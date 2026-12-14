@@ -3782,8 +3782,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ScrollToPosition.Center, true, false, ItemsLayoutOrientation.Horizontal, true)]
 		[InlineData(ScrollToPosition.Center, false, false, ItemsLayoutOrientation.Horizontal, true)]
 		[InlineData(ScrollToPosition.Center, true, false, ItemsLayoutOrientation.Horizontal, false)]
+		[InlineData(ScrollToPosition.Center, true, false, ItemsLayoutOrientation.Horizontal, false, true)]
 		public async Task ScrollToSettledPageSupersedesPendingPosition(
-			ScrollToPosition alignment, bool replaceSource, bool scrollDuringReset, ItemsLayoutOrientation orientation, bool animate)
+			ScrollToPosition alignment, bool replaceSource, bool scrollDuringReset, ItemsLayoutOrientation orientation, bool animate, bool loop = false)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -3796,7 +3797,7 @@ namespace Microsoft.Maui.DeviceTests
 			var indicator = new IndicatorView();
 			var carousel = new CarouselView
 			{
-				Loop = false,
+				Loop = loop,
 				WidthRequest = 200,
 				HeightRequest = 300,
 				HorizontalOptions = LayoutOptions.Center,

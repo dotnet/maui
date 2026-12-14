@@ -1789,13 +1789,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			return alreadyAtDestination ? target : -1;
 		}
 
-		internal void CompleteScrollToAtCurrentDestination(int target, ScrollToPosition scrollToPosition)
+		internal void CompleteScrollToAtCurrentDestination(int target, ScrollToPosition scrollToPosition) =>
+			CompleteScrollToAtCurrentDestination(target,
+				Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(scrollToPosition, GetScrollDirection()));
+
+		internal void CompleteScrollToAtCurrentDestination(int target, UICollectionViewScrollPosition alignment)
 		{
-			var alignment = Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(scrollToPosition, GetScrollDirection());
 			if (_scrollToTarget == target && _scrollToAlignment == alignment &&
 				(!_scrollToIsSourceReset || IsNotifyingSourceReset) &&
 				_scrollDebounce is null && _gotoPosition < 0 && !_isRotating && !_isResizing &&
-				ItemsView is { Loop: false } carousel && carousel.Position == _scrollToOrigin &&
+				ItemsView is CarouselView carousel && carousel.Position == _scrollToOrigin &&
 				(!IsHorizontal || IsHorizontalCenterAlignment(alignment)) &&
 				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment))
 			{
@@ -1817,13 +1820,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			alignment == UICollectionViewScrollPosition.CenteredHorizontally ||
 			(UsesOrthogonalSectionScrolling && alignment == UICollectionViewScrollPosition.CenteredVertically);
 
-		internal void PrepareLoopScrollTo(ScrollToRequestEventArgs args, int target, UICollectionViewScrollPosition alignment)
+		internal bool PrepareLoopScrollTo(ScrollToRequestEventArgs args, int target, UICollectionViewScrollPosition alignment)
 		{
 			if (IsRestoringAnimatedSourceReset(args))
 			{
-				return;
+				return false;
 			}
 
+			bool canSupersedeSourceResetDebounce = _sourceResetDebounceOrigin >= 0 &&
+				_scrollDebounce is not null && _gotoPosition < 0 && _scrollToTarget < 0;
 			ClearScrollToRange();
 
 			// Only real items can be replayed after resize; leave loop sentinels to UIKit.
@@ -1835,7 +1840,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					CancelPositionDebounce();
 				}
 
-				if (args.IsAnimated)
+				// UIKit need not report arrival at the same native page after the reset
+				// notification has unwound and a public scroll takes over the selection.
+				bool alreadyAtDestination = canSupersedeSourceResetDebounce && !IsCapturingSourceResetScroll &&
+					target != carousel.Position && (!IsHorizontal || IsHorizontalCenterAlignment(alignment)) &&
+					!IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment);
+				if (args.IsAnimated || alreadyAtDestination)
 				{
 					ClearSourceResetScrollTarget();
 					TrackScrollTo(args, target, carousel.Position, alignment);
@@ -1844,7 +1854,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				{
 					RecordSourceResetScrollTarget(target);
 				}
+
+				return alreadyAtDestination;
 			}
+
+			return false;
 		}
 
 		internal bool IsNotifyingSourceReset =>

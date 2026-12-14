@@ -97,7 +97,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				UICollectionViewScrollDirection scrollDirection = IsHorizontal ? UICollectionViewScrollDirection.Horizontal : UICollectionViewScrollDirection.Vertical;
 				var loopScrollPosition = args.ScrollToPosition.ToCollectionViewScrollPosition(scrollDirection);
 
-				carouselViewController2.PrepareLoopScrollTo(args, target, loopScrollPosition);
+				var source = carouselViewController2.ItemsSource;
+				bool completeAtDestination = carouselViewController2.PrepareLoopScrollTo(args, target, loopScrollPosition);
 
 				// This looping path bypasses the base ScrollToRequested, so it must clear/arm
 				// the MacCatalyst pending restore itself; otherwise this scroll is not protected from
@@ -113,12 +114,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					loopScrollPosition,
 					args.IsAnimated);
 
+				bool sourceAndViewUnchanged = ReferenceEquals(carouselViewController2.ItemsSource, source) &&
+					ReferenceEquals(carouselViewController2.ItemsView, sender);
 #if MACCATALYST
-				if (!args.IsAnimated && Controller?.CollectionView is MauiCollectionView mauiCVAfter)
+				if (sourceAndViewUnchanged && !args.IsAnimated && Controller?.CollectionView is MauiCollectionView mauiCVAfter)
 				{
 					mauiCVAfter.SetPendingScrollRestore((int)goToIndexPath.Section, (int)goToIndexPath.Item, loopScrollPosition);
 				}
 #endif
+				if (completeAtDestination && sourceAndViewUnchanged)
+				{
+					carouselViewController2.CompleteScrollToAtCurrentDestination(target, loopScrollPosition);
+				}
 			}
 			else
 			{
