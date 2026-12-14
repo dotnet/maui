@@ -1541,6 +1541,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, true, true)]
 		[InlineData(false, false, true, true, true)]
 		[InlineData(false, false, true, true, true, BindingMode.TwoWay)]
+		[InlineData(false, false, true, false, true, BindingMode.OneWayToSource)]
 		[InlineData(false, false, true, false, false, BindingMode.OneWay, true)]
 		public void IndependentPickerHandlerRefreshesItemsBeforeItemsSourceMapping(
 			bool echoIndex, bool interfaceOnly = false, bool bindStableItem = false, bool outputOnlyItem = false,
@@ -1554,7 +1555,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			else
 				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex),
 					echoIndex ? BindingMode.TwoWay : BindingMode.OneWay);
-			var previous = new PickerSelectionContext(["A", "old"], bindStableItem ? "A" : null, selectedIndex: 0);
+			bool growItems = explicitInputIndex && explicitIndexMode == BindingMode.OneWayToSource;
+			var previous = new PickerSelectionContext(growItems ? ["A"] : ["A", "old"], bindStableItem ? "A" : null, selectedIndex: 0);
 			picker.BindingContext = previous;
 			if (explicitInputIndex)
 				picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(PickerSelectionContext.SelectedIndex),
@@ -1576,7 +1578,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				[nameof(IPicker.Items)] = (_, view) =>
 				{
-					snapshot = view.Items[1];
+					snapshot = view.Items[^1];
 					calls.Add((nameof(IPicker.Items), snapshot));
 					if (reloading && echoIndex)
 						view.SelectedIndex = 1;
@@ -1592,7 +1594,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 			else
 				new IndependentPickerHandler(mapper).SetVirtualView(picker);
-			Assert.Equal("old", snapshot);
+			Assert.Equal(growItems ? "A" : "old", snapshot);
 			calls.Clear();
 			reloading = true;
 			var previousWrites = previous.IndexWrites;

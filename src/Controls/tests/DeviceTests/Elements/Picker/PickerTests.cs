@@ -776,6 +776,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, false, BindingMode.OneWay, true)]
 		[InlineData(true, true, false, BindingMode.OneWay, true)]
 #if ANDROID
+		[InlineData(true, false, true, BindingMode.OneWayToSource)]
 		[InlineData(true, false, false, BindingMode.OneWay, false, RelativeBindingSourceMode.Self)]
 		[InlineData(true, false, false, BindingMode.OneWay, false, RelativeBindingSourceMode.FindAncestor)]
 		[InlineData(true, false, false, BindingMode.OneWay, false, RelativeBindingSourceMode.TemplatedParent)]
