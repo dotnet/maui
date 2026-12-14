@@ -168,12 +168,33 @@ public class Issue33037NonShell : _IssuesUITest
 		}
 	}
 
-	void Open(string scenario)
+	[Test]
+	[Category(UITestCategories.Navigation)]
+	public void RevealingAListWithoutRelayoutAllowsTheLargeTitleToCollapse()
+	{
+		Open("RevealList", waitForScroller: false);
+		try
+		{
+			GetTitle(expanded: true);
+			App.WaitForElement("RevealScroller").Click();
+			App.WaitForElement("Item 0");
+			Assert.That(App.WaitForElement("Scroller").GetRect().Y, Is.LessThanOrEqualTo(2));
+			App.ScrollDown("Scroller", ScrollStrategy.Gesture, swipePercentage: 0.3, withInertia: false);
+			Assert.That(GetTitle().Height, Is.LessThan(30));
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
+	void Open(string scenario, bool waitForScroller = true)
 	{
 		if (App is not AppiumIOSApp iosApp || !HelperExtensions.IsIOS26OrHigher(iosApp))
 			Assert.Ignore("The fix is specific to iOS 26 and later.");
 		App.WaitForElement(scenario).Click();
-		App.WaitForElement("Scroller");
+		if (waitForScroller)
+			App.WaitForElement("Scroller");
 	}
 
 	[Test]

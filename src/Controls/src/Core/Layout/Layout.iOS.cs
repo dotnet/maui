@@ -40,11 +40,11 @@ namespace Microsoft.Maui.Controls
 		internal void AdjustLargeTitleScrollBounds(IView child, ref Rect bounds) =>
 			_largeTitleScrollCoordinator?.AdjustBounds(child, ref bounds);
 
-		// Finds visible large-title scrollers reachable through nested layouts. Layouts between the
-		// root and the scroller must contain nothing else, because they are stretched under the bar.
+		// Layouts between the root and the scroller must contain nothing else, because they are
+		// stretched under the bar. Opacity alone does not invalidate layout.
 		static void Collect(IView view, bool isRoot, ref IView host, ref int count)
 		{
-			if (view.Visibility != Visibility.Visible || view.Opacity <= 0.01)
+			if (view.Visibility != Visibility.Visible)
 				return;
 
 			if (LargeTitleScrollCoordinator.IsLargeTitleScroller(view))

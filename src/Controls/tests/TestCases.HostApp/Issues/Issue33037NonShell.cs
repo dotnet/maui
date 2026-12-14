@@ -25,7 +25,7 @@ class Issue33037MenuPage : ContentPage
 		var grid = new Grid { Padding = 16, RowSpacing = 8, ColumnSpacing = 8 };
 		grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-		string[] scenarios = ["Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight"];
+		string[] scenarios = ["Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList"];
 		for (var i = 0; i < scenarios.Length; i++)
 		{
 			if (i % 2 == 0)
@@ -154,6 +154,15 @@ class Issue33037ListPage : ContentPage
 		{
 			if (scenario == "Explicit")
 				content.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
+			if (scenario == "RevealList")
+			{
+				scroller.Opacity = 0;
+				var reveal = new Button { Text = "Reveal list", AutomationId = "RevealScroller", ZIndex = 1 };
+				reveal.Clicked += (_, _) => scroller.Opacity = 1;
+				AbsoluteLayout.SetLayoutFlags(reveal, AbsoluteLayoutFlags.PositionProportional);
+				AbsoluteLayout.SetLayoutBounds(reveal, new Rect(0.5, 0.85, 200, 44));
+				content.Add(reveal);
+			}
 			if (scenario == "Dynamic")
 			{
 				var toggle = new Button { Text = "Use explicit safe area", AutomationId = "ToggleSafeArea" };
