@@ -4897,6 +4897,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("SearchBar", true)]
 	[InlineData("RadioButton", false)]
 	[InlineData("RadioButton", true)]
+	[InlineData("ScrollView", false)]
+	[InlineData("ScrollView", true)]
+	[InlineData("RefreshView", false)]
+	[InlineData("RefreshView", true)]
 	public Task LayoutReplacementOfHiddenControlsDoesNotRescanAncestor(string control, bool clipped)
 	{
 		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(static handlers =>
@@ -4913,6 +4917,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"ActivityIndicator" => new ActivityIndicator { IsRunning = true },
 				"SearchBar" => new SearchBar(),
 				"RadioButton" => new RadioButton { Content = "Hidden" },
+				"ScrollView" => new ScrollView { Content = new BoxView() },
+				"RefreshView" => new RefreshView { Content = new BoxView() },
 				_ => new Entry(),
 			};
 			view.IsVisible = false;
@@ -4934,6 +4940,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			handler.PlatformView.LayoutIfNeeded();
 			var firstControl = Assert.IsAssignableFrom<UIView>(layout[1].Handler!.PlatformView);
 			Assert.NotNull(firstControl.Window);
+			if (clipped && (control is "ScrollView" or "RefreshView"))
+				Assert.Same(Assert.IsType<WrapperView>(((IViewHandler)layout[1].Handler!).ContainerView), firstControl.Superview);
 			using var plainChild = new UIView { Hidden = true };
 			if (control == "RadioButton")
 				Assert.IsType<SemanticSwitchContentView>(firstControl);

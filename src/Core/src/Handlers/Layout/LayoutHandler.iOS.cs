@@ -152,7 +152,7 @@ namespace Microsoft.Maui.Handlers
 			if (child is IScrollView scrollContent && child.Handler is ScrollViewHandler scrollHandler
 				&& scrollHandler.GetType() == typeof(ScrollViewHandler)
 				&& ScrollViewHandler.PlatformViewFactory is null && scrollHandler.UsesOnlyFrameworkMappings
-				&& scrollHandler.PlatformView is { HasMovedToWindowListeners: false } scrollView
+				&& scrollHandler.PlatformView is Platform.MauiScrollView { HasMovedToWindowListeners: false } scrollView
 				&& scrollView.GetType() == typeof(Platform.MauiScrollView)
 				&& (ReferenceEquals(scrollView, childPlatformView)
 					|| (childPlatformView.GetType() == typeof(WrapperView)
@@ -170,7 +170,11 @@ namespace Microsoft.Maui.Handlers
 				&& child.Handler is RefreshViewHandler refreshHandler && refreshHandler.GetType() == typeof(RefreshViewHandler)
 				&& RefreshViewHandler.PlatformViewFactory is null && refreshHandler.UsesOnlyFrameworkMappings
 				&& refreshHandler.PlatformView is { HasMovedToWindowListeners: false } refreshView
-				&& refreshView.GetType() == typeof(Platform.MauiRefreshView) && ReferenceEquals(refreshView, childPlatformView)
+				&& refreshView.GetType() == typeof(Platform.MauiRefreshView)
+				&& (ReferenceEquals(refreshView, childPlatformView)
+					|| (childPlatformView.GetType() == typeof(WrapperView)
+						&& ReferenceEquals(refreshHandler.ContainerView, childPlatformView)
+						&& childPlatformView.Subviews is [var wrappedRefreshView] && ReferenceEquals(refreshView, wrappedRefreshView)))
 				&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 			{
 				var content = (child as IContentView)?.PresentedContent ?? refreshContent.Content;
@@ -453,6 +457,10 @@ namespace Microsoft.Maui.Handlers
 			if (view is Platform.MauiCheckBox checkBox)
 				return !Platform.SemanticExtensions.IsAccessibleBranch(view) && IsCheckBoxNativeTreeWithoutWindowCallbacks(checkBox, depth);
 
+			if (IsStockScrollingContentHost(type))
+				return (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(view))
+					&& IsScrollingContentHostWithoutWindowCallbacks(view, depth);
+
 			if (type == typeof(Platform.MauiImageView))
 				return ((Platform.MauiImageView)view).IsStockImageWithoutWindowActions && view.Subviews.Length == 0;
 
@@ -475,6 +483,11 @@ namespace Microsoft.Maui.Handlers
 
 				if (wrapped is Platform.MauiCheckBox wrappedCheckBox && !Platform.SemanticExtensions.IsAccessibleBranch(wrapper))
 					return IsCheckBoxNativeTreeWithoutWindowCallbacks(wrappedCheckBox, depth + 1);
+
+				if (IsStockScrollingContentHost(wrapped.GetType()))
+					return !wrapper.IsFirstResponder
+						&& IsDecorativeNativeTreeWithoutWindowCallbacks(wrapped, depth + 1,
+							excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(wrapper));
 
 				if (wrapper.Clip is not null)
 					return IsDecorativeNativeTreeWithoutWindowCallbacks(wrapped, depth + 1,
@@ -552,7 +565,16 @@ namespace Microsoft.Maui.Handlers
 			|| type == typeof(Platform.MauiPicker) || type == typeof(NativeDatePicker) || type == typeof(NativeTimePicker)
 			|| type == typeof(Platform.MauiActivityIndicator) || type == typeof(Platform.MauiSearchBar);
 
-		static bool HasNoCustomWindowCallbacksInSubviews(PlatformView view, int depth, PlatformView? checkedChild = null)
+		static bool IsStockScrollingContentHost(Type type) =>
+			type == typeof(Platform.MauiScrollView) || type == typeof(Platform.MauiRefreshView);
+
+		static bool IsScrollingContentHostWithoutWindowCallbacks(PlatformView view, int depth) =>
+			!view.IsFirstResponder && view is not Platform.MauiScrollView { HasMovedToWindowListeners: true }
+			&& view is not Platform.MauiView { HasMovedToWindowListeners: true }
+			&& HasNoCustomWindowCallbacksInSubviews(view, depth, allowExcludedStockBranches: true);
+
+		static bool HasNoCustomWindowCallbacksInSubviews(PlatformView view, int depth, PlatformView? checkedChild = null,
+			bool allowExcludedStockBranches = false)
 		{
 			if (depth == MaxDecorativeProbeDepth)
 				return false;
@@ -563,10 +585,15 @@ namespace Microsoft.Maui.Handlers
 				if (ReferenceEquals(child, checkedChild))
 					continue;
 
-				if (child.IsFirstResponder
-					|| !(view is Platform.MauiTextView editor && child is Platform.MauiLabel label && editor.IsPlaceholderLabel(label)
-						? !label.HasMovedToWindowListeners : Platform.SemanticExtensions.UsesDefaultWindowMoveCallbacks(child))
-					|| !HasNoCustomWindowCallbacksInSubviews(child, depth + 1))
+				if (child.IsFirstResponder)
+					return false;
+
+				bool usesDefaultCallbacks = view is Platform.MauiTextView editor && child is Platform.MauiLabel label
+					&& editor.IsPlaceholderLabel(label) ? !label.HasMovedToWindowListeners
+					: Platform.SemanticExtensions.UsesDefaultWindowMoveCallbacks(child);
+				if (usesDefaultCallbacks
+					? !HasNoCustomWindowCallbacksInSubviews(child, depth + 1, allowExcludedStockBranches: allowExcludedStockBranches)
+					: !allowExcludedStockBranches || !IsDecorativeNativeTreeWithoutWindowCallbacks(child, depth + 1, excludedByParent: true))
 					return false;
 			}
 
