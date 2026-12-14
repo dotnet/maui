@@ -751,7 +751,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						{
 							BeginInitialVerticalLoopScroll(itemsView);
 						}
-						else if (itemsView.Loop && !itemsView.AnimateCurrentItemChanges
+						else if (itemsView.Loop
 							&& _deferredInitialVerticalLoopScroll is null
 							&& _lastInitialVerticalLoopRequest is { Item: { } requestedItem, Index: var index }
 							&& ReferenceEquals(itemsView.CurrentItem, requestedItem)
@@ -887,7 +887,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			// Notify app code now, but let startup own the native middle-copy scroll.
 			var request = new ScrollToRequestEventArgs(position, -1, ScrollToPosition.Center, itemsView.AnimateCurrentItemChanges);
-			_initialVerticalLoopScrollAnimated = request.IsAnimated;
+			_initialVerticalLoopScrollAnimated = request.IsAnimated && _initialVerticalLoopCenteredRedirect is null;
 			var source = CollectionViewSource;
 			var originalItem = itemsView.CurrentItem;
 			var originalPosition = itemsView.Position;
