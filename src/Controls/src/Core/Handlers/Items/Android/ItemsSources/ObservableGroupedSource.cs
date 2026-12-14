@@ -720,22 +720,44 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_pendingNativeGrowth is { } growth)
 			{
-				// Each replay walks the ranges and the group prefix. Bound the total
-				// work across a fragmented burst unless the app opts in.
-				if (change <= 0 || !TryAddNativeGrowthRange(growth, position, change))
-					_pendingNativeGrowth = null;
-				else if (growth.Count > MaxPendingNativeRangeChanges
-					&& !(AppContext.TryGetSwitch(ReplayLargeNativeGroupBatchesSwitch, out var replayLargeGrowth) && replayLargeGrowth))
+				if (change < 0)
 				{
+					// Surviving growth ranges can be replayed as insertions in
+					// ascending adapter order, followed by this removal.
 					_pendingNativeGrowth = null;
-					_nativeGroupCountsUncertain = true;
+					var growthOperations = new List<(int Position, int Change)>(growth.Count);
+					long totalGrowth = 0;
+					foreach (var (start, end) in growth)
+					{
+						if (end - start is <= 0 or > int.MaxValue)
+						{
+							_nativeGroupCountsUncertain = true;
+							return;
+						}
+						var size = (int)(end - start);
+						growthOperations.Add((start, size));
+						totalGrowth += size;
+					}
+					_unreconciledNativeCountChange = (growth[0].Start, growth[^1].End, totalGrowth, false, true, growthOperations);
 				}
-				else if (TryReconcileCompleteNativeGrowth(CollectionsMarshal.AsSpan(growth)))
+				else
 				{
-					_pendingNativeGrowth = null;
-					_nativeGroupCountsUncertain = false;
+					// Bound repeated range and group-prefix walks unless the app opts in.
+					if (!TryAddNativeGrowthRange(growth, position, change))
+						_pendingNativeGrowth = null;
+					else if (growth.Count > MaxPendingNativeRangeChanges
+						&& !(AppContext.TryGetSwitch(ReplayLargeNativeGroupBatchesSwitch, out var replayLargeGrowth) && replayLargeGrowth))
+					{
+						_pendingNativeGrowth = null;
+						_nativeGroupCountsUncertain = true;
+					}
+					else if (TryReconcileCompleteNativeGrowth(CollectionsMarshal.AsSpan(growth)))
+					{
+						_pendingNativeGrowth = null;
+						_nativeGroupCountsUncertain = false;
+					}
+					return;
 				}
-				return;
 			}
 
 			if (_pendingNativeRangeChanges is { Count: > 0 } rangesToInvalidate)

@@ -2215,6 +2215,48 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task RemovingGroupAfterNativeGrowthAndReplacementUsesPublishedCounts()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "a" };
+				var second = new List<string> { "b" };
+				var third = new List<string> { "c" };
+				var groups = new ObservableCollection<List<string>> { first, second, third, new() { "d" } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					first.Add("x");
+					second.Add("y");
+					third.Clear();
+					third.AddRange(["z", "w"]);
+					adapter.NotifyItemInserted(1);
+					adapter.NotifyItemInserted(3);
+					adapter.NotifyItemRemoved(4);
+					adapter.NotifyItemRangeInserted(4, 2);
+					observer.Removals.Clear();
+
+					groups.RemoveAt(0);
+
+					Assert.Equal((0, 2), Assert.Single(observer.Removals));
+					Assert.Equal(0, observer.ResetCount);
+					Assert.Equal(5, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
