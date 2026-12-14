@@ -668,6 +668,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void RepeatedOffGridWritesDoNotBoxRetainedRequestKey()
+		{
+			var slider = new Slider(0, 10, 4) { StepSize = 3 };
+			Assert.Equal(3d, slider.Value);
+			for (int i = 0; i < 128; i++)
+				slider.Value = 4;
+
+			const int iterations = 1024;
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < iterations; i++)
+				slider.Value = 4;
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			// Allow boxes for the requested and coerced values, but not the dictionary key.
+			int boxedDoubleSize = 2 * IntPtr.Size + sizeof(double);
+			Assert.InRange(allocated, 0L, 2L * boxedDoubleSize * iterations);
+			slider.StepSize = null;
+			Assert.Equal(4d, slider.Value);
+		}
+
+		[Fact]
 		public void ReentrantClrWriteOfProjectedValueReplacesPendingRawRequest()
 		{
 			var slider = new Slider(0, 10, 6) { StepSize = 3 };

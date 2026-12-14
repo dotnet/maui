@@ -16,7 +16,7 @@ namespace Microsoft.Maui.Controls
 	/// 
 	/// Then everything coming from the Handlers has a special priority. it is always applied, but is overridden by almost everything else
 	/// </remarks>
-	internal readonly struct SetterSpecificity
+	internal readonly struct SetterSpecificity : IEquatable<SetterSpecificity>
 	{
 		const byte ExtrasVsm = 0x01;
 		const byte ExtrasHandler = 0xFF;
@@ -247,7 +247,8 @@ namespace Microsoft.Maui.Controls
 			return new SetterSpecificity(newValue);
 		}
 
-		public override bool Equals(object obj) => obj is SetterSpecificity s && s._value == _value;
+		public bool Equals(SetterSpecificity other) => _value == other._value;
+		public override bool Equals(object obj) => obj is SetterSpecificity other && Equals(other);
 		public override int GetHashCode() => _value.GetHashCode();
 
 		public static bool operator <(SetterSpecificity left, SetterSpecificity right) => left._value < right._value;
