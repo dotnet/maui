@@ -80,6 +80,7 @@ internal class TabbedViewManager
     IDisposable _pendingFragment;
     TabbedNavigationSidebar _sidebar;
     (ITabbedViewSource Element, Color Color)? _sidebarBackgroundColorReplay;
+    ITabbedViewSource _sidebarForegroundReplay;
     HashSet<int> _deferredTabIconUpdates;
     bool _bottomMenuNeedsRefresh;
     AView _navigationLayout;
@@ -526,35 +527,40 @@ internal class TabbedViewManager
                     {
                         ReplayAppearance(nameof(TabbedPage.BarBackgroundColor), preserveTabBackground: true);
                         ReplayAppearance(nameof(TabbedPage.BarBackground));
-                        ReplayAppearance(nameof(TabbedPage.BarTextColor));
-                        ReplayAppearance(nameof(TabbedPage.SelectedTabColor));
-                        ReplayAppearance(nameof(TabbedPage.UnselectedTabColor));
+                        ReplayAppearance(nameof(TabbedPage.BarTextColor), preserveTabForeground: true);
+                        ReplayAppearance(nameof(TabbedPage.SelectedTabColor), preserveTabForeground: true);
+                        ReplayAppearance(nameof(TabbedPage.UnselectedTabColor), preserveTabForeground: true);
                     }
                     // The initial handler mappings run after CreatePlatformView returns.
                     if (replayDisplayModeMapping && handler.PlatformView is not null)
                         ReplayAppearance(nameof(TabbedPage.TabBarDisplayMode));
 
-                    void ReplayAppearance(string property, bool preserveTabBackground = false)
+                    void ReplayAppearance(string property, bool preserveTabBackground = false, bool preserveTabForeground = false)
                     {
                         if (ReferenceEquals(sidebar, _sidebar) && sidebar.IsAttached &&
                             ReferenceEquals(handler, owner.Handler) && Element is { } element)
                         {
-                            if (!preserveTabBackground)
+                            if (!preserveTabBackground && !preserveTabForeground)
                             {
                                 handler.UpdateValue(property);
                                 return;
                             }
 
                             // Replay app mappings for the new sidebar without repainting the retained tab bar.
-                            var previousReplay = _sidebarBackgroundColorReplay;
-                            _sidebarBackgroundColorReplay = (element, element.BarBackgroundColor);
+                            var previousBackgroundReplay = _sidebarBackgroundColorReplay;
+                            var previousForegroundReplay = _sidebarForegroundReplay;
+                            if (preserveTabBackground)
+                                _sidebarBackgroundColorReplay = (element, element.BarBackgroundColor);
+                            if (preserveTabForeground)
+                                _sidebarForegroundReplay = element;
                             try
                             {
                                 handler.UpdateValue(property);
                             }
                             finally
                             {
-                                _sidebarBackgroundColorReplay = previousReplay;
+                                _sidebarBackgroundColorReplay = previousBackgroundReplay;
+                                _sidebarForegroundReplay = previousForegroundReplay;
                             }
                         }
                     }
@@ -1560,7 +1566,7 @@ internal class TabbedViewManager
         Color barTextColor = Element.BarTextColor;
         Color barSelectedItemColor = BarSelectedItemColor;
 
-        if (_tabItemStyleLoaded &&
+        if ((_tabItemStyleLoaded || (IsSidebarVisible && ReferenceEquals(_sidebarForegroundReplay, Element))) &&
             _currentBarItemColor == barItemColor &&
             _currentBarTextColor == barTextColor &&
             _currentBarSelectedItemColor == barSelectedItemColor)
@@ -1569,9 +1575,9 @@ internal class TabbedViewManager
         }
 
         _tabItemStyleLoaded = true;
-        _currentBarItemColor = BarItemColor;
-        _currentBarTextColor = Element.BarTextColor;
-        _currentBarSelectedItemColor = BarSelectedItemColor;
+        _currentBarItemColor = barItemColor;
+        _currentBarTextColor = barTextColor;
+        _currentBarSelectedItemColor = barSelectedItemColor;
 
         UpdateBarTextColor();
         UpdateItemIconColor();

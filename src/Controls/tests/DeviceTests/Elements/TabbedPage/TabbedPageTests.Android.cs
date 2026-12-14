@@ -396,6 +396,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		public async Task NativeTabTextColorSurvivesSidebarReplayUntilManagedColorChanges(bool bottomPlacement, bool changeColor)
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.PrependToMapping(nameof(TabbedPage.BarTextColor), (_, view) =>
+					{
+						if (changeColor && view is TabbedPage { TabBarDisplayMode: TabBarDisplayMode.Sidebar, BarTextColor: null } tabs)
+							tabs.BarTextColor = Colors.Green;
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var page = CreateBasicTabbedPage(bottomTabs: bottomPlacement);
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				var bottomTabs = page.TabbedPageManager.BottomNavigationView;
+				var topTabs = page.TabbedPageManager.TabLayout;
+				await AssertEventually(() => bottomPlacement ? bottomTabs.Parent is not null : topTabs.Parent is not null);
+				var purple = global::Android.Content.Res.ColorStateList.ValueOf(Colors.Purple.ToPlatform());
+				if (bottomPlacement)
+					bottomTabs.ItemTextColor = purple;
+				else
+					topTabs.TabTextColors = purple;
+
+				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
+				var expectedColor = (changeColor ? Colors.Green : Colors.Purple).ToPlatform().ToArgb();
+				Assert.Equal(expectedColor, sidebar.ItemTextColor.DefaultColor);
+				await AssertEventually(() => bottomPlacement ? bottomTabs.Parent is null : topTabs.Parent is null);
+
+				page.TabBarDisplayMode = TabBarDisplayMode.Default;
+				await AssertEventually(() => bottomPlacement ? bottomTabs.Parent is not null : topTabs.Parent is not null);
+				Assert.Equal(expectedColor, (bottomPlacement ? bottomTabs.ItemTextColor : topTabs.TabTextColors).DefaultColor);
+			});
+		}
+
 		[Fact]
 		public async Task SidebarGradientChangeKeepsForegroundColors()
 		{
