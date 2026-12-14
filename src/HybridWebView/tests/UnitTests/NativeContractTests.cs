@@ -275,6 +275,26 @@ public sealed class NativeContractTests
 	}
 
 	[Fact]
+	public void EvictedShareFilesDoNotRetainCacheBookkeeping()
+	{
+		var root = TestDirectory();
+		var cache = new HybridShareCache(root, TimeProvider.System);
+		try
+		{
+			var path = cache.Stage("evicted.txt", [1]);
+			cache.BeginShare([path]);
+			cache.EndShare([path]);
+			File.Delete(path);
+			cache.Prune();
+			var retained = (System.Collections.IDictionary)typeof(HybridShareCache)
+				.GetField("_retainedUntil", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+				.GetValue(cache)!;
+			Assert.Empty(retained);
+		}
+		finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+	}
+
+	[Fact]
 	public async Task RealGeolocationRequestAndLocationUseNativeContractsAndExplicitPermissionFailures()
 	{
 		var services = TestComposition.Services();

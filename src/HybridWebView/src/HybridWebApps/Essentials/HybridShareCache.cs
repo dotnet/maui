@@ -77,11 +77,15 @@ internal sealed class HybridShareCache
 	internal void Prune()
 	{
 		lock (_gate)
-		{ if (Directory.Exists(_root)) PruneLocked(); }
+			PruneLocked();
 	}
 	FileInfo[] Files() => Directory.GetFiles(_root, "*", SearchOption.AllDirectories).Select(path => new FileInfo(path)).ToArray();
 	void PruneLocked()
 	{
+		foreach (var path in _retainedUntil.Keys.Where(path => !_active.Contains(path) && !File.Exists(path)).ToArray())
+			_retainedUntil.Remove(path);
+		if (!Directory.Exists(_root))
+			return;
 		foreach (var file in Files())
 			if (!_active.Contains(file.FullName) && (!_retainedUntil.TryGetValue(file.FullName, out var until) || until <= _time.GetUtcNow()) &&
 				_time.GetUtcNow().UtcDateTime - file.LastWriteTimeUtc >= Retention)
