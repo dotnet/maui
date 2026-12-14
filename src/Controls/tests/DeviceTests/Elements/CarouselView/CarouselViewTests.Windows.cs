@@ -3001,6 +3001,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ClearingItemsSourceFromScrolledSkipsRemainingItemsThreshold()
+		{
+			SetupBuilder();
+			var carouselView = CreateCarouselView(CreateItems(), SnapPointsType.MandatorySingle, loop: false);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+				Assert.NotNull(handler.PlatformView.ItemsSource);
+				carouselView.RemainingItemsThreshold = 0;
+				int thresholdNotifications = 0;
+				carouselView.RemainingItemsThresholdReached += (_, _) => thresholdNotifications++;
+				bool clearedSource = false;
+				carouselView.Scrolled += (_, _) =>
+				{
+					clearedSource = true;
+					carouselView.ItemsSource = null;
+				};
+
+				handler.HandleScroll(scrollViewer);
+
+				Assert.True(clearedSource);
+				Assert.Null(carouselView.ItemsSource);
+				Assert.Null(handler.PlatformView.ItemsSource);
+				Assert.Same(carouselView, ((IElementHandler)handler).VirtualView);
+				Assert.Equal(0, thresholdNotifications);
+			});
+		}
+
+		[Fact]
 		public async Task NestedNativeScrollRestoresOuterPositionAttribution()
 		{
 			SetupBuilder();
