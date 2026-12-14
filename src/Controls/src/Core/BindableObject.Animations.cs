@@ -206,7 +206,7 @@ namespace Microsoft.Maui.Controls
 
 				try
 				{
-					SetValueCore(property, value, SetValueFlags.None, SetValuePrivateFlags.Converted, baseSpecificity);
+					SetValueCore(property, value, SetValueFlags.None, SetValuePrivateFlags.Converted | SetValuePrivateFlags.AnimationCommit, baseSpecificity);
 				}
 				catch when (outerWrite)
 				{
@@ -224,9 +224,7 @@ namespace Microsoft.Maui.Controls
 				value = property.CoerceValue(this, value);
 
 			context.Values.SetValue(baseSpecificity, value);
-			if (baseSpecificity == SetterSpecificity.DefaultValue
-				? property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true
-				: RetainsStyleRequest(property, baseSpecificity))
+			if (RetainsStyleRequest(property, baseSpecificity, animationCommit: true))
 				context.RecordStyleRequest(baseSpecificity, value, request);
 			ClearAnimationValue(property, owner);
 		}

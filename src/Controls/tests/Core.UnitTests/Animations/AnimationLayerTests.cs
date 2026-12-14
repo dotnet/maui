@@ -787,6 +787,55 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 			Assert.Equal(8d, slider.Value);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void SliderSkipToFillOverDefaultRetainsRawEndpointAfterVisualState(bool queueCommit)
+		{
+			var slider = new Slider { StepSize = 3, Maximum = 10 };
+			var selected = new VisualState { Name = "Selected" };
+			selected.Setters.Add(new Setter { Property = Slider.ValueProperty, Value = 4d });
+			VisualStateManager.SetVisualStateGroups(slider, new VisualStateGroupList
+			{
+				new VisualStateGroup { States = { new VisualState { Name = "Empty" }, selected } }
+			});
+			var player = Storyboard.Create()
+				.WithDuration(Ms(100))
+				.WithFillMode(AnimationFillMode.Forward)
+				.AddTrack<double>(Slider.ValueProperty, track => track.At(0, 6d).At(1, 8d))
+				.Build()
+				.CreatePlayer(slider);
+
+			if (queueCommit)
+				slider.PropertyChanging += CommitWhileSettingValue;
+			else
+			{
+				player.SkipToFill();
+				Assert.Equal(9d, slider.Value);
+			}
+
+			Assert.True(VisualStateManager.GoToState(slider, "Selected"));
+			Assert.True(player.Completion.IsCompletedSuccessfully);
+			Assert.Equal(AnimationResult.Completed, player.Completion.Result);
+			Assert.False(slider.HasAnimationValue(Slider.ValueProperty));
+			Assert.Equal(3d, slider.Value);
+			Assert.True(VisualStateManager.GoToState(slider, "Empty"));
+			Assert.Equal(SetterSpecificity.DefaultValue, slider.GetContext(Slider.ValueProperty).Values.GetSpecificity());
+			Assert.Equal(9d, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(8d, slider.Value);
+
+			void CommitWhileSettingValue(object sender, PropertyChangingEventArgs args)
+			{
+				if (args.PropertyName != nameof(Slider.Value))
+					return;
+
+				slider.PropertyChanging -= CommitWhileSettingValue;
+				player.SkipToFill();
+			}
+		}
+
 		[Fact]
 		public void AnimatedValuesCountAsSetForPresentationConsumers()
 		{

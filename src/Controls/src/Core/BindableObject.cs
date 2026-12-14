@@ -805,7 +805,7 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 				var coerced = coerceForSet(this, value, specificity);
-				if (RetainsStyleRequest(property, specificity))
+				if (RetainsStyleRequest(property, specificity, (privateAttributes & SetValuePrivateFlags.AnimationCommit) != 0))
 				{
 					var styleContext = GetOrCreateContextForWrite(property);
 					ReplaceDeferredDefaultValue(styleContext, specificity);
@@ -827,10 +827,11 @@ namespace Microsoft.Maui.Controls
 				SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity);
 		}
 
-		bool RetainsStyleRequest(BindableProperty property, SetterSpecificity specificity)
+		bool RetainsStyleRequest(BindableProperty property, SetterSpecificity specificity, bool animationCommit = false)
 			=> (specificity.StyleInfo.Style != 0 || specificity.IsBinding || specificity.IsDynamicResource ||
 				specificity == SetterSpecificity.ManualValueSetter || specificity.IsTrigger ||
-				specificity == SetterSpecificity.VisualStateSetter)
+				specificity == SetterSpecificity.VisualStateSetter ||
+				(animationCommit && specificity == SetterSpecificity.DefaultValue))
 				&& property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true;
 
 		// A reentrant clear can make a shadowed write effective before the queue is drained.
@@ -2302,6 +2303,7 @@ namespace Microsoft.Maui.Controls
 			FromStyle = 1 << 3,
 			Converted = 1 << 4,
 			Validated = 1 << 5,
+			AnimationCommit = 1 << 6,
 			Default = None
 		}
 
