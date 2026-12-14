@@ -412,12 +412,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public static void MapCurrentItem(CarouselViewHandler handler, CarouselView carouselView)
 		{
-			// The initial mapper can run before sizing, when a native scroll would
-			// compete with startup and publish Position before the control is laid out.
-			if (!handler.InitialPositionSet && !handler._initialVerticalLoopScrollPending
-				&& carouselView.Loop && carouselView.ItemsLayout.Orientation == ItemsLayoutOrientation.Vertical)
-				return;
-
 			handler.UpdateCurrentItem();
 		}
 
@@ -892,6 +886,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!IsValidPosition(position) || itemsView.Position == position)
 				return;
 
+			PublishInitialVerticalLoopPosition(itemsView, source, item, position, beforeLayout: false);
+		}
+
+		void PublishInitialVerticalLoopPosition(CarouselView itemsView, CollectionViewSource source, object item, int position, bool beforeLayout)
+		{
 			var collectionChangeVersion = _collectionChangeVersion;
 
 			// Publish the explicit selection now, but leave native scrolling to the layout callback.
@@ -899,7 +898,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			try
 			{
 				SetCarouselViewPosition(position);
-				if (IsInitialVerticalLoopSelectionActive(itemsView)
+				if ((beforeLayout
+						? ReferenceEquals(((IElementHandler)this).VirtualView, itemsView)
+						: IsInitialVerticalLoopSelectionActive(itemsView))
 					&& ReferenceEquals(CollectionViewSource, source) && collectionChangeVersion == _collectionChangeVersion
 					&& itemsView.Position != position && ReferenceEquals(itemsView.CurrentItem, item))
 				{
@@ -1137,7 +1138,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			var currentItemPosition = GetItemPositionInCarousel(ItemsView.CurrentItem);
+			var itemsView = ItemsView;
+			var currentItem = itemsView.CurrentItem;
+			var currentItemPosition = GetItemPositionInCarousel(currentItem);
 
 			if (!IsValidPosition(currentItemPosition))
 			{
@@ -1149,9 +1152,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			if (!InitialPositionSet && itemsView.Loop && CarouselItemsLayout.Orientation == ItemsLayoutOrientation.Vertical)
+			{
+				if (!_isCarouselViewReady && itemsView.AnimateCurrentItemChanges && itemsView.Position != currentItemPosition)
+				{
+					PublishInitialVerticalLoopPosition(itemsView, CollectionViewSource, currentItem, currentItemPosition, beforeLayout: true);
+				}
+
+				return;
+			}
+
 			// Disable animation during collection changes to prevent cascading scroll events
-			var animate = ItemsView.AnimateCurrentItemChanges && !_isInternalPositionUpdate;
-			ItemsView.ScrollTo(currentItemPosition, position: ScrollToPosition.Center, animate: animate);
+			var animate = itemsView.AnimateCurrentItemChanges && !_isInternalPositionUpdate;
+			itemsView.ScrollTo(currentItemPosition, position: ScrollToPosition.Center, animate: animate);
 		}
 
 		void UpdatePosition()

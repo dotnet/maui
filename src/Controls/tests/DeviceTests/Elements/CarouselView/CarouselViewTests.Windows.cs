@@ -1176,15 +1176,26 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task MappingCurrentItemDoesNotScrollVerticalLoopBeforeLayout()
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		public async Task MappingCurrentItemPublishesPositionWithoutScrollingBeforeLayout(bool animate, bool redirect)
 		{
 			SetupBuilder();
 			var items = CreateItems();
 			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = animate;
 			carouselView.CurrentItem = items[1];
 			var requests = 0;
 			carouselView.ScrollToRequested += (_, _) => requests++;
+			var positions = new List<int>();
+			carouselView.PositionChanged += (_, args) =>
+			{
+				positions.Add(args.CurrentPosition);
+				if (redirect && args.CurrentPosition == 1)
+					carouselView.Position = 2;
+			};
 
 			await InvokeOnMainThreadAsync(() =>
 			{
@@ -1193,8 +1204,10 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Assert.False(handler.InitialPositionSet);
 					Assert.Equal(0, requests);
-					Assert.Equal(0, carouselView.Position);
-					Assert.Same(items[1], carouselView.CurrentItem);
+					int[] expectedPositions = redirect ? [1, 2] : animate ? [1] : [];
+					Assert.Equal(expectedPositions, positions);
+					Assert.Equal(redirect ? 2 : animate ? 1 : 0, carouselView.Position);
+					Assert.Same(items[redirect ? 2 : 1], carouselView.CurrentItem);
 				}
 				finally
 				{
