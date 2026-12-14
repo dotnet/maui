@@ -729,8 +729,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ReplacingNativeTitleBarContentTemplateUpdatesRestoredTitle()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReplacingNativeTitleBarContentTemplateUpdatesRestoredTitle(bool useSelector)
 		{
 			SetupBuilder();
 			var window = new Window(new ContentPage()) { Title = "Initial title" };
@@ -740,7 +742,8 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => root.AppTitle is { IsLoaded: true, Text: "Initial title" });
 				var oldTitle = Assert.IsType<Microsoft.UI.Xaml.Controls.TextBlock>(root.AppTitle);
 				var control = Assert.IsType<Microsoft.UI.Xaml.Controls.ContentControl>(root.AppTitleBarContentControl);
-				control.ContentTemplate = (Microsoft.UI.Xaml.DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("""
+				var stockSelector = control.ContentTemplateSelector;
+				var customTemplate = (Microsoft.UI.Xaml.DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("""
 					<DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
 						xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 						<Grid x:Name="CustomNativeTitleBar">
@@ -748,6 +751,16 @@ namespace Microsoft.Maui.DeviceTests
 						</Grid>
 					</DataTemplate>
 					""");
+				if (useSelector)
+				{
+					Assert.NotNull(stockSelector);
+					Assert.Null(control.ContentTemplate);
+					control.ContentTemplateSelector = new TitleBarTemplateSelector(customTemplate);
+				}
+				else
+				{
+					control.ContentTemplate = customTemplate;
+				}
 				await AssertEventually(() => control.GetDescendantByName<Microsoft.UI.Xaml.Controls.Grid>("CustomNativeTitleBar")
 					is { IsLoaded: true });
 				var customGrid = control.GetDescendantByName<Microsoft.UI.Xaml.Controls.Grid>("CustomNativeTitleBar");
@@ -761,14 +774,34 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(customForeground, customTitle.Foreground);
 				Assert.Equal("Initial title", oldTitle.Text);
 
-				control.ContentTemplate = (Microsoft.UI.Xaml.DataTemplate)Microsoft.UI.Xaml.Application.Current.Resources["MauiAppTitleBarTemplateDefault"];
+				if (useSelector)
+				{
+					Assert.Null(control.ContentTemplate);
+					control.ContentTemplateSelector = stockSelector;
+				}
+				else
+				{
+					control.ContentTemplate = (Microsoft.UI.Xaml.DataTemplate)Microsoft.UI.Xaml.Application.Current.Resources["MauiAppTitleBarTemplateDefault"];
+				}
 				await AssertEventually(() => root.AppTitle is { IsLoaded: true, Text: "Title while custom" } &&
 					!ReferenceEquals(root.AppTitle, oldTitle) && ReferenceEquals(root.AppTitle.Foreground, foreground));
+
+				if (!useSelector)
+				{
+					var restoredTitle = root.AppTitle;
+					control.ContentTemplateSelector = new TitleBarTemplateSelector(customTemplate);
+					Assert.Same(restoredTitle, root.AppTitle);
+				}
 
 				window.Title = "Title after restore";
 				Assert.Equal("Title after restore", root.AppTitle.Text);
 				Assert.Equal("Initial title", oldTitle.Text);
 			});
+		}
+
+		sealed partial class TitleBarTemplateSelector(Microsoft.UI.Xaml.DataTemplate template) : Microsoft.UI.Xaml.Controls.DataTemplateSelector
+		{
+			protected override Microsoft.UI.Xaml.DataTemplate SelectTemplateCore(object item, Microsoft.UI.Xaml.DependencyObject container) => template;
 		}
 
 		[Fact]
