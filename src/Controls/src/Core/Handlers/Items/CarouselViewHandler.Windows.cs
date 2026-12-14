@@ -36,6 +36,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		(CollectionViewSource Source, int Position, object Item, object Target)? _initialVerticalLoopCenteredRedirect;
 		bool _initialVerticalLoopScrollPending;
 		bool _initialVerticalLoopScrollAnimated;
+		ScrollToRequestEventArgs _deferredInitialVerticalLoopScroll;
 		int _initialVerticalLoopIndex = -1;
 		bool _initialVerticalLoopScrollSettled;
 		ItemsViewScrolledEventArgs _initialVerticalLoopScrollEvent;
@@ -131,6 +132,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_initialVerticalLoopScrollPending = false;
 			_initialVerticalLoopIndex = -1;
 			_initialVerticalLoopScrollSettled = false;
+			_deferredInitialVerticalLoopScroll = null;
 			_lastInitialVerticalLoopRequest = default;
 			_initialVerticalLoopReplacementSelection = null;
 			_initialVerticalLoopCenteredRedirect = null;
@@ -457,6 +459,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				&& CollectionViewSource is { } source && FindBoundItem(args) is ItemTemplateContext context)
 			{
 				// Let the layout callback realize the requested middle copy before trying to center it.
+				_deferredInitialVerticalLoopScroll = null;
 				_initialVerticalLoopCenteredRedirect = (source, itemsView.Position, itemsView.CurrentItem, context.Item);
 				_initialVerticalLoopScrollAnimated = false;
 				return;
@@ -464,10 +467,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if ((InitialPositionSet || _initialVerticalLoopScrollRequest is not null)
 				&& _initialVerticalLoopScrollPending && CollectionViewSource is not null
-				&& (args.Mode == ScrollToMode.Position
-					? IsValidPosition(args.Index)
-					: ItemsView.ItemTemplate is not null && FindBoundItem(args) is not null))
+				&& IsValidStartupScrollRequest(args))
 			{
+				if (!InitialPositionSet && itemsView.Loop && !args.IsAnimated)
+				{
+					// Resolve against the sized source, not the template contexts from attachment.
+					_deferredInitialVerticalLoopScroll = args;
+					return;
+				}
+
 				// Requests made by a startup observer take over from native loop initialization.
 				InitialPositionSet = true;
 				CancelInitialVerticalLoopScroll();
@@ -514,6 +522,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_gotoPosition = -1;
 			}
 		}
+
+		bool IsValidStartupScrollRequest(ScrollToRequestEventArgs args) =>
+			args.Mode == ScrollToMode.Position
+				? IsValidPosition(args.Index)
+				: ItemsView.ItemTemplate is not null && FindBoundItem(args) is not null;
 
 		public static void MapPosition(CarouselViewHandler handler, CarouselView carouselView)
 		{
@@ -940,6 +953,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_initialVerticalLoopScrollPending = false;
 			_initialVerticalLoopIndex = -1;
 			_initialVerticalLoopScrollSettled = false;
+			_deferredInitialVerticalLoopScroll = null;
 			_lastInitialVerticalLoopRequest = default;
 			_initialVerticalLoopReplacementSelection = null;
 			_initialVerticalLoopCenteredRedirect = null;
@@ -978,6 +992,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				|| panel.FirstVisibleIndex < 0
 				|| ListViewBase.ContainerFromIndex(panel.FirstVisibleIndex) is not FrameworkElement { ActualHeight: > 0 })
 				return;
+
+			if (_deferredInitialVerticalLoopScroll is { } request)
+			{
+				if (!ListViewBase.IsLoaded)
+					return;
+
+				_deferredInitialVerticalLoopScroll = null;
+				if (IsValidStartupScrollRequest(request))
+				{
+					ScrollTo(request).FireAndForget(this);
+					return;
+				}
+			}
 
 			if (_initialVerticalLoopIndex >= 0)
 			{
@@ -1195,6 +1222,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							return;
 
 						_initialVerticalLoopCenteredRedirect = null;
+						_deferredInitialVerticalLoopScroll = null;
 						SendInitialVerticalLoopScrollRequest(itemsView, currentItemPosition);
 					}
 					else
