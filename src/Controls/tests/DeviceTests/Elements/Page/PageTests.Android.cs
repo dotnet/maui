@@ -6,6 +6,7 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Xunit;
 using AView = Android.Views.View;
+using MeasureSpecMode = Android.Views.MeasureSpecMode;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -21,8 +22,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				Scale = scale,
 				AnchorX = 0.25,
-				AnchorY = 0.75,
-				Content = new Label { Text = "Scaled content" }
+				AnchorY = 0.75
 			};
 
 			await CreateHandlerAndAddToWindow<PageHandler>(page, handler =>
@@ -33,8 +33,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(page.Height > 0);
 				Assert.Equal(scale, platformView.ScaleX, 5);
 				Assert.Equal(scale, platformView.ScaleY, 5);
-				Assert.Equal(platformView.ToPixels(page.AnchorX * page.Width), platformView.PivotX, 3);
-				Assert.Equal(platformView.ToPixels(page.AnchorY * page.Height), platformView.PivotY, 3);
+				Assert.Equal(page.AnchorX * platformView.Width, platformView.PivotX, 3);
+				Assert.Equal(page.AnchorY * platformView.Height, platformView.PivotY, 3);
 
 				page.Scale = 1;
 
@@ -42,6 +42,32 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(1f, platformView.ScaleY);
 			});
 		}
+
+		[Fact]
+		public Task InitialScaleUsesFullPageBoundsWithNativePadding() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var page = new ContentPage
+				{
+					Scale = 0.5,
+					AnchorX = 0.25,
+					AnchorY = 0.75
+				};
+				var platformView = CreateHandler<PageHandler>(page).PlatformView;
+
+				platformView.SetPadding(16, 0, 0, 32);
+				const int width = 201;
+				const int height = 301;
+				platformView.Measure(
+					AView.MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.Exactly),
+					AView.MeasureSpec.MakeMeasureSpec(height, MeasureSpecMode.Exactly));
+				platformView.Layout(0, 0, width, height);
+
+				Assert.Equal(platformView.FromPixels(width - 16), page.Width, 3);
+				Assert.Equal(platformView.FromPixels(height - 32), page.Height, 3);
+				Assert.Equal(page.AnchorX * width, platformView.PivotX, 3);
+				Assert.Equal(page.AnchorY * height, platformView.PivotY, 3);
+			});
 
 		//src/Compatibility/Core/tests/Android/EmbeddingTests.cs
 		[Fact(DisplayName = "Can Create Platform View From ContentPage")]
