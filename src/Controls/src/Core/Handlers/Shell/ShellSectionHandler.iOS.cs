@@ -1679,7 +1679,14 @@ namespace Microsoft.Maui.Controls.Handlers
         void SetMoreNavigationBackAction(UIViewController controller)
         {
             if (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
-                controller.NavigationItem.BackAction = UIAction.Create((e) => SendPop(ActiveNavigationController().TopViewController));
+            {
+                var handler = new WeakReference<ShellSectionHandler>(this);
+                controller.NavigationItem.BackAction = UIAction.Create(_ =>
+                {
+                    if (handler.TryGetTarget(out var section))
+                        section.SendPop();
+                });
+            }
         }
 
         internal bool ReconcileMoreNavigationStack(UITabBarController controller, bool useMore)

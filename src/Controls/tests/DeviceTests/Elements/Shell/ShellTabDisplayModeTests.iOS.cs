@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Foundation;
 using Microsoft.Maui.Controls;
@@ -35,6 +36,71 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.True(controller.TabBarHidden);
 			});
+		}
+
+		[Fact]
+		public async Task TransferredBackActionDoesNotRetainRemovedSectionHandler()
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
+				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
+				return;
+
+			SetupShellHandlerHierarchy();
+			var shell = await CreateShellAsync(shell =>
+			{
+				var tabs = new TabBar();
+				for (int i = 0; i < 7; i++)
+					tabs.Items.Add(new Tab { Title = $"Tab {i}", Items = { new ShellContent { Content = new ContentPage() } } });
+				shell.Items.Add(tabs);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				var (handler, action) = await TransferStackAndRemoveSection(shell);
+				await AssertionExtensions.WaitForGC(handler);
+				GC.KeepAlive(action);
+				GC.KeepAlive(shell);
+			});
+
+			async Task<(WeakReference Handler, UIAction Action)> TransferStackAndRemoveSection(Shell shell)
+			{
+				await OnNavigatedToAsync(shell.CurrentPage);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+				controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Regular;
+				await AssertEventually(() => controller.TraitCollection.HorizontalSizeClass == UIUserInterfaceSizeClass.Regular);
+
+				var tabs = shell.CurrentItem;
+				var overflow = tabs.Items[6];
+				var root = Assert.IsType<ContentPage>(overflow.Items[0].Content);
+				tabs.CurrentItem = overflow;
+				await OnNavigatedToAsync(root);
+				var sectionNavigation = Assert.IsAssignableFrom<UINavigationController>(controller.SelectedViewController);
+				var detail = new ContentPage();
+				await root.Navigation.PushAsync(detail, false);
+				var nativeDetail = Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController;
+				Assert.Same(nativeDetail, sectionNavigation.TopViewController);
+
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Default);
+				await AssertEventually(() => controller.MoreNavigationController.TopViewController == nativeDetail);
+				var action = Assert.IsType<UIAction>(nativeDetail.NavigationItem.BackAction);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Regular;
+				await AssertEventually(() => sectionNavigation.TopViewController == nativeDetail);
+				tabs.CurrentItem = tabs.Items[0];
+				await OnNavigatedToAsync(shell.CurrentPage);
+				Assert.Same(detail, overflow.Stack[^1]);
+				return (RemoveSection(tabs, overflow), action);
+			}
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static WeakReference RemoveSection(ShellItem tabs, ShellSection section)
+			{
+				var handler = new WeakReference(Assert.IsAssignableFrom<ShellSectionHandler>(section.Handler));
+				Assert.True(tabs.Items.Remove(section));
+				Assert.Null(section.Handler);
+				return handler;
+			}
 		}
 
 		sealed class HiddenNativeTabBar : TabBar, IPropertyMapperView
