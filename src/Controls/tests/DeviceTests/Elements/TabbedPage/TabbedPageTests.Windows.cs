@@ -157,6 +157,51 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ColorReplayStopsWhenAppMappingRestoresDefaultTabs()
+		{
+			const string key = "NavigationViewSelectionIndicatorForeground";
+			var tabs = CreateBasicTabbedPage();
+			tabs.SelectedTabColor = Colors.Orange;
+			bool restoreDefault = false;
+			int selectedMappings = 0;
+			int unselectedMappings = 0;
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.BarTextColor), (_, _) =>
+					{
+						if (restoreDefault)
+							tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+					});
+					mapper.AppendToMapping(nameof(TabbedPage.SelectedTabColor), (_, _) => selectedMappings++);
+					mapper.AppendToMapping(nameof(TabbedPage.UnselectedTabColor), (_, _) => unselectedMappings++);
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea?.Resources.ContainsKey(key) == true);
+				var nativeIndicator = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				nav.TopNavArea.Resources[key] = nativeIndicator;
+
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Automatic;
+				Assert.NotSame(nativeIndicator, nav.TopNavArea.Resources[key]);
+				selectedMappings = unselectedMappings = 0;
+				restoreDefault = true;
+				tabs.Handler.UpdateValue(nameof(TabbedPage.TabBarDisplayMode));
+
+				Assert.Equal(TabBarDisplayMode.Default, tabs.TabBarDisplayMode);
+				Assert.Same(nativeIndicator, nav.TopNavArea.Resources[key]);
+				Assert.Equal(0, selectedMappings);
+				Assert.Equal(0, unselectedMappings);
+			});
+		}
+
+		[Fact]
 		public async Task DisappearingTabsDoNotCollapseSidebarClaimedBySelectionCallback()
 		{
 			SetupBuilder();

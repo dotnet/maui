@@ -379,7 +379,9 @@ namespace Microsoft.Maui.Controls
 			{
 				UpdateInitialBarBackground(handler, nameof(BarBackground));
 				UpdateMappedItemsSource(navigationView);
-				UpdateMappedTabColors();
+				UpdateMappedTabColor(nameof(BarTextColor));
+				UpdateMappedTabColor(nameof(SelectedTabColor));
+				UpdateMappedTabColor(nameof(UnselectedTabColor));
 			}
 			else
 				UpdateMappedItemsSource(navigationView);
@@ -448,7 +450,13 @@ namespace Microsoft.Maui.Controls
 			var iconForegrounds = CaptureIconForegrounds(navigationView);
 			// A replay must not turn changes since the last mapping into values to undo.
 			_topForegroundBeforeOptIn?.Foreground.PreserveLiveValues();
-			UpdateMappedTabColors(replayAdaptiveAppearance: true);
+			UpdateMappedTabColor(nameof(BarTextColor), replayAdaptiveAppearance: true);
+			if (!StillReplaying())
+				return;
+			UpdateMappedTabColor(nameof(SelectedTabColor), replayAdaptiveAppearance: true);
+			if (!StillReplaying())
+				return;
+			UpdateMappedTabColor(nameof(UnselectedTabColor), replayAdaptiveAppearance: true);
 			if (!StillReplaying())
 				return;
 
@@ -540,24 +548,17 @@ namespace Microsoft.Maui.Controls
 				_data.TryGetTarget(out var target) && ReferenceEquals(target, data?.GetTargetOrDefault());
 		}
 
-		void UpdateMappedTabColors(bool replayAdaptiveAppearance = false)
+		void UpdateMappedTabColor(string property, bool replayAdaptiveAppearance = false)
 		{
-			UpdateColor(nameof(BarTextColor));
-			UpdateColor(nameof(SelectedTabColor));
-			UpdateColor(nameof(UnselectedTabColor));
-
-			void UpdateColor(string property)
+			var previous = _replayedTabColor;
+			_replayedTabColor = replayAdaptiveAppearance ? property : null;
+			try
 			{
-				var previous = _replayedTabColor;
-				_replayedTabColor = replayAdaptiveAppearance ? property : null;
-				try
-				{
-					Handler?.UpdateValue(property);
-				}
-				finally
-				{
-					_replayedTabColor = previous;
-				}
+				Handler?.UpdateValue(property);
+			}
+			finally
+			{
+				_replayedTabColor = previous;
 			}
 		}
 
