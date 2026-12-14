@@ -2054,20 +2054,27 @@ namespace Microsoft.Maui.DeviceTests
 			carouselView.CurrentItem = items[1];
 			Assert.Equal(0, carouselView.Position);
 			var layout = new Grid { Children = { carouselView } };
-			IElementHandler disconnectedHandler = null;
-			Microsoft.UI.Xaml.Controls.ListViewBase disconnectedList = null;
+			var disconnected = new TaskCompletionSource<(IElementHandler Handler, Microsoft.UI.Xaml.Controls.ListViewBase List)>(
+				TaskCreationOptions.RunContinuationsAsynchronously);
 			carouselView.PositionChanged += (_, args) =>
 			{
 				if (args.CurrentPosition != 1 || carouselView.Handler is not CarouselViewHandler handler)
 					return;
 
-				disconnectedHandler = handler;
-				disconnectedList = handler.PlatformView;
-				disconnectedHandler.DisconnectHandler();
+				var list = handler.PlatformView;
+				try
+				{
+					((IElementHandler)handler).DisconnectHandler();
+					disconnected.TrySetResult((handler, list));
+				}
+				catch (Exception exception)
+				{
+					disconnected.TrySetException(exception);
+				}
 			};
 			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
 			{
-				Assert.True(await Wait(() => disconnectedHandler is not null));
+				var (disconnectedHandler, disconnectedList) = await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(3));
 				var handler = Assert.IsType<CarouselViewHandler>(disconnectedHandler);
 				Assert.Null(disconnectedHandler.VirtualView);
 				Assert.False(handler.InitialPositionSet);

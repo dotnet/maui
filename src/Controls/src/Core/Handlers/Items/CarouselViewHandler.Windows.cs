@@ -35,6 +35,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _isCarouselViewReady;
 		(CollectionViewSource Source, int Position, object Item, object Target)? _initialVerticalLoopCenteredRedirect;
 		bool _initialVerticalLoopScrollPending;
+		bool _replacingStartupLoopSource;
+		CollectionViewSource _nonLoopStartupScrollSource;
 		bool _initialVerticalLoopScrollAnimated;
 		ScrollToRequestEventArgs _deferredInitialVerticalLoopScroll;
 		int _initialVerticalLoopIndex = -1;
@@ -96,6 +98,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected override IItemsLayout Layout { get; }
 
 		LinearItemsLayout CarouselItemsLayout => ItemsView?.ItemsLayout;
+		private protected override bool IsInitialScrollTargetPending =>
+			_initialVerticalLoopScrollPending || _replacingStartupLoopSource
+			|| (_nonLoopStartupScrollSource is not null && ReferenceEquals(CollectionViewSource, _nonLoopStartupScrollSource))
+			|| (!InitialPositionSet && ((IElementHandler)this).VirtualView is CarouselView
+			{
+				Loop: true,
+				ItemsLayout.Orientation: ItemsLayoutOrientation.Vertical
+			});
 		WDataTemplate CarouselItemsViewTemplate => (WDataTemplate)WApp.Current.Resources["CarouselItemsViewDefaultTemplate"];
 
 		protected override void ConnectHandler(ListViewBase platformView)
@@ -132,6 +142,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_currentSize = default;
 			_isCarouselViewReady = false;
 			_initialVerticalLoopScrollPending = false;
+			_nonLoopStartupScrollSource = null;
 			_initialVerticalLoopIndex = -1;
 			_initialVerticalLoopScrollSettled = false;
 			_deferredInitialVerticalLoopScroll = null;
@@ -177,6 +188,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (itemTemplate == null)
 				return;
 
+			_nonLoopStartupScrollSource = null;
 			if (_initialVerticalLoopScrollPending && CollectionViewSource is not null)
 			{
 				var itemsView = ItemsView;
@@ -809,7 +821,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							CancelInitialVerticalLoopScroll();
 							// Windows doesn't map Loop changes, so replace the looping source before scrolling.
 							if (_loopableCollectionView?.IsLoopingEnabled == true)
-								UpdateLoop();
+							{
+								_replacingStartupLoopSource = true;
+								try
+								{
+									UpdateLoop();
+								}
+								finally
+								{
+									_replacingStartupLoopSource = false;
+								}
+							}
 
 							if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
 								return;
@@ -839,7 +861,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 										return;
 								}
 
-								ScrollTo(new ScrollToRequestEventArgs(position, -1, ScrollToPosition.Center, itemsView.AnimateCurrentItemChanges))
+								ScrollToNonLoopStartupTarget(position, itemsView.AnimateCurrentItemChanges)
 									.FireAndForget(this);
 							}
 							return;
@@ -866,6 +888,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					UpdatePosition();
 
 				InitialPositionSet = true;
+			}
+		}
+
+		async Task ScrollToNonLoopStartupTarget(int position, bool animate)
+		{
+			var source = CollectionViewSource;
+			_nonLoopStartupScrollSource = source;
+			try
+			{
+				await ScrollTo(new ScrollToRequestEventArgs(position, -1, ScrollToPosition.Center, animate));
+			}
+			finally
+			{
+				if (ReferenceEquals(_nonLoopStartupScrollSource, source))
+					_nonLoopStartupScrollSource = null;
 			}
 		}
 
@@ -1089,7 +1126,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_loopableCollectionView.CenterMode = true;
 			var target = GetItemAtPosition(position);
 			_initialVerticalLoopIndex = _loopableCollectionView.IndexOf(target);
-			if (!ItemsView.IsScrolling && _scrollViewer.VerticalOffset > 0
+			if (!itemsView.IsScrolling && _scrollViewer.VerticalOffset > 0
 				&& _initialVerticalLoopIndex >= panel.FirstVisibleIndex
 				&& _initialVerticalLoopIndex <= panel.LastVisibleIndex
 				&& ListViewBase.ContainerFromIndex(_initialVerticalLoopIndex) is FrameworkElement { ActualHeight: > 0 } container
@@ -1107,6 +1144,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					CompleteInitialVerticalLoopScroll();
 					return;
 				}
+
+				// ScrollIntoView can leave a visible but unaligned item in place.
+				if (_scrollViewer.ChangeView(null, leadingOffset, null, true))
+					return;
 			}
 
 			ListViewBase.ScrollIntoView(target, ScrollIntoViewAlignment.Leading);
