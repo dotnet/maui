@@ -290,7 +290,7 @@ namespace Microsoft.Maui.Controls
 		bool _itemSelectedAfterIndexRequest;
 		bool _handlerItemsPending;
 		bool _suppressedAncestorMultiBindingItemWrite;
-		(MultiBinding Binding, bool OnlyImplicitSources)? _deferredOutputItemWrite;
+		(MultiBinding Binding, bool OnlyContextSources)? _deferredOutputItemWrite;
 
 		internal bool IsRebindingSelection => IsApplyingBindingContext;
 		IViewHandler _deferredItemsSourceHandler;
@@ -604,11 +604,12 @@ namespace Microsoft.Maui.Controls
 				{
 					_deferredOutputItemWrite = null;
 					// A source setter may have selected an item before the remaining children reattached.
-					if (binding == GetContext(property)?.Bindings.GetValue() && HasReattachedSelectionSources(binding, BindingContext))
+					if (binding == GetContext(property)?.Bindings.GetValue() &&
+						HasReattachedSelectionSources(binding, BindingContext, allowIndependentMultiBinding: true))
 					{
 						var context = BindingContext;
-						ApplyBindingFromTarget(binding, deferred.OnlyImplicitSources
-							? SetValuePrivateFlags.OnlyImplicitMultiBindingSourceUpdates : SetValuePrivateFlags.Default);
+						ApplyBindingFromTarget(binding, deferred.OnlyContextSources
+							? SetValuePrivateFlags.OnlyContextMultiBindingSourceUpdates : SetValuePrivateFlags.Default);
 						if (!ReferenceEquals(context, BindingContext) || binding != GetContext(property)?.Bindings.GetValue())
 							return;
 					}

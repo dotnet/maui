@@ -7315,6 +7315,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 		}
 
+		[Fact]
+		public void OutputItemMultiBindingReplaysSelectionAfterAncestorSourcesReattach()
+		{
+			var picker = new Picker { Items = { "A", "B" } };
+			var previous = new OutputSelection();
+			var next = new OutputSelection
+			{
+				Changed = item =>
+				{
+					if (item == "B")
+						picker.SelectedIndex = 0;
+				}
+			};
+			var parent = new ContentView { BindingContext = previous, Content = picker };
+			picker.SetBinding(Picker.SelectedItemProperty, new MultiBinding
+			{
+				Mode = BindingMode.OneWayToSource,
+				Bindings = [CreateChild(), CreateChild()],
+				Converter = new PickerItemConverter()
+			});
+			picker.SelectedIndex = 1;
+			var outgoingWrites = previous.Writes;
+
+			parent.BindingContext = next;
+
+			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal("A", next.Item);
+			Assert.Equal("B", previous.Item);
+			Assert.Equal(outgoingWrites, previous.Writes);
+
+			static BindingBase CreateChild() => new TypedBinding<OutputSelection, string>(
+				model => (model.Item, true), (model, item) => model.Item = item, null)
+			{
+				Mode = BindingMode.OneWayToSource,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(OutputSelection))
+			};
+		}
+
 		sealed class IndependentOutputConverter : IMultiValueConverter
 		{
 			int _conversion;

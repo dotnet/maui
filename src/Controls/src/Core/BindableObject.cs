@@ -1127,7 +1127,7 @@ namespace Microsoft.Maui.Controls
 			Converted = 1 << 4,
 			SkipSourceUpdate = 1 << 5,
 			SkipImplicitMultiBindingSourceUpdates = 1 << 6,
-			OnlyImplicitMultiBindingSourceUpdates = 1 << 7,
+			OnlyContextMultiBindingSourceUpdates = 1 << 7,
 			Default = None
 		}
 

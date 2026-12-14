@@ -158,7 +158,7 @@ namespace Microsoft.Maui.Controls
 						return;
 					bool cacheOutput = IsPickerOutputAncestorIndexBinding(targetObject);
 					var sourceFlags = privateAttributes & (BindableObject.SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates |
-						BindableObject.SetValuePrivateFlags.OnlyImplicitMultiBindingSourceUpdates);
+						BindableObject.SetValuePrivateFlags.OnlyContextMultiBindingSourceUpdates);
 					for (var i = 0; i < Math.Min(_bpProxies.Length, values.Length); i++)
 					{
 						if (ReferenceEquals(values[i], DoNothing) || ReferenceEquals(values[i], BindableProperty.UnsetValue))
@@ -174,11 +174,11 @@ namespace Microsoft.Maui.Controls
 							_proxyObject.SetValue(_bpProxies[i], values[i]);
 						else if (sourceFlags == BindableObject.SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates
 							? !Bindings[i].HasOutgoingBindingContextSource(_proxyObject)
-							: Bindings[i] is MultiBinding || Bindings[i].HasOutgoingBindingContextSource(_proxyObject))
+							: Bindings[i] is MultiBinding || Bindings[i].UsesBindingContextSource)
 						{
 							var setFlags = SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource;
 							// A nested proxy may already cache this value from updating only its independent children.
-							if (sourceFlags == BindableObject.SetValuePrivateFlags.OnlyImplicitMultiBindingSourceUpdates &&
+							if (sourceFlags == BindableObject.SetValuePrivateFlags.OnlyContextMultiBindingSourceUpdates &&
 								Bindings[i] is MultiBinding)
 								setFlags |= SetValueFlags.RaiseOnEqual;
 							_proxyObject.SetValueCore(_bpProxies[i], values[i],
