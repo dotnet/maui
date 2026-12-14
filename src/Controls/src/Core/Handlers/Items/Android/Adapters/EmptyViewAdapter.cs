@@ -801,7 +801,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(property == VisualElement.OpacityProperty || property == VisualElement.BackgroundProperty ||
 							IsTransformProperty(property) || property == Element.ClassIdProperty ||
-							property == Element.AutomationIdProperty || IsSemanticTextProperty(property)) &&
+							property == Element.AutomationIdProperty || IsSemanticTextProperty(property) ||
+							property == SemanticProperties.HeadingLevelProperty) &&
 						HasExplicitSource(binding)),
 				// A subclass can react to inheriting a disabled state when attached.
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: -1 } contentView
