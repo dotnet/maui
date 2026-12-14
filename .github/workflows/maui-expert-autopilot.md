@@ -385,16 +385,16 @@ on:
           if (stage === 'done' || stage === 'stop') { await stopLoop(note, stage === 'done' ? 'waiting-for-maintainer-review' : 'needs-maintainer-decision'); stage = 'none'; }
           else await setPhase({ review: 'reviewing', fix: 'fixing', redispatch: source ? 'fixing' : 'reviewing', tests: 'testing', wait: 'testing' }[stage]);
 
-          // gh-aw pushes plain commits to this repository's PR branches. publish_direct (maintainer token) pushes
-          // fork PR fixes, conflict merges, and fixes on PRs already changing files outside src/ (gh-aw checks the
-          // whole branch). Otherwise the work goes to an autopilot/pr-<n> follow-up PR.
+          // publish_direct (maintainer token) pushes fork fixes, conflict merges, and fixes gh-aw would refuse because
+          // the branch's commits touch files outside src/. Otherwise: gh-aw's push, or an autopilot/pr-<n> follow-up.
           const fork = pr.head.repo?.full_name !== pr.base.repo.full_name;
           const hasPushToken = process.env.HAS_PUSH_TOKEN === 'true';
           const pushable = !fork || (hasPushToken && pr.maintainer_can_modify && !!pr.head.repo &&
             pr.head.ref !== pr.head.repo.default_branch && pr.head.ref !== pr.base.ref);
           const isFork = !pushable || (conflicting && !hasPushToken);
           const outsideSrc = stage === 'fix' && !fork && !conflicting && hasPushToken &&
-            (await github.paginate(github.rest.pulls.listFiles, { ...context.repo, pull_number: number })).some(f => !/^src\//.test(f.filename));
+            ((await github.paginate(github.rest.pulls.listFiles, { ...context.repo, pull_number: number })).some(f => !/^src\//.test(f.filename)) ||
+            (await github.paginate(github.rest.pulls.listCommits, { ...context.repo, pull_number: number })).some(c => c.parents.length > 1));
           const publish = isFork ? 'follow_up_pr' : (fork || conflicting || outsideSrc) ? 'workflow' : 'push_to_pull_request_branch';
           core.setOutput('publish', publish);
           core.setOutput('push_repo', isFork ? pr.base.repo.full_name : pr.head.repo.full_name);
@@ -559,8 +559,8 @@ jobs:
           git init -q repo && cd repo
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git fetch -q --no-tags --filter=blob:none origin "+refs/heads/${BASE_REF}:refs/autopilot/base"
-          git fetch -q --no-tags --filter=blob:none origin "+refs/pull/${PR_NUMBER}/head:refs/autopilot/pr" ||
-            git fetch -q --no-tags --filter=blob:none origin "+${PR_HEAD}:refs/autopilot/pr"
+          git fetch -q --no-tags --filter=blob:none origin "+${PR_HEAD}:refs/autopilot/pr" ||
+            git fetch -q --no-tags --filter=blob:none origin "+refs/pull/${PR_NUMBER}/head:refs/autopilot/pr"
           git cat-file -e "${PR_HEAD}^{commit}"
           git fetch -q "${DIR}/publish.bundle" "refs/autopilot/new:refs/autopilot/new"
           NEW="$(git rev-parse refs/autopilot/new)"
@@ -774,7 +774,7 @@ jobs:
             }
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
             const retrying = labels.some(l => l.name === 's/autopilot-retrying');
-            const jobFailed = process.env.AGENT_RESULT === 'failure' || ['failure', 'skipped'].includes(process.env.SAFE_OUTPUTS_RESULT) ||
+            const jobFailed = process.env.AGENT_RESULT === 'failure' || ['failure', 'skipped', 'cancelled'].includes(process.env.SAFE_OUTPUTS_RESULT) ||
               process.env.PUBLISH_DIRECT_RESULT === 'failure';
             // Missing model output or a checkpoint is a failed round, not a clean result.
             let jobs = null;
@@ -1036,12 +1036,12 @@ steps:
       cp -R .github/instructions "${TRUSTED}/instructions"
 
       git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
-      # GitHub sometimes has no refs/pull/<n>/head for a PR; fall back to the head commit this round was decided for.
-      git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-${PR_NUMBER}" ||
-        git fetch --no-tags origin "+${PR_HEAD}:refs/remotes/origin/pr-${PR_NUMBER}"
-      # publish_direct pushes on top of the head this round was decided for; a newer head gets its own round.
-      if [ "${PUBLISH}" = "workflow" ] && [ "$(git rev-parse "refs/remotes/origin/pr-${PR_NUMBER}")" != "${PR_HEAD}" ]; then
-        echo "::error::The PR head moved from ${PR_HEAD} since this round started."; exit 1
+      # Fetch the exact head this round was decided for. refs/pull/<n>/head can lag the branch by many minutes (or be
+      # missing) after a push, which made the round see an older head. publish_direct re-checks the live head.
+      git fetch --no-tags origin "+${PR_HEAD}:refs/remotes/origin/pr-${PR_NUMBER}" ||
+        git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-${PR_NUMBER}"
+      if [ "$(git rev-parse "refs/remotes/origin/pr-${PR_NUMBER}")" != "${PR_HEAD}" ]; then
+        echo "::error::Could not fetch the PR head ${PR_HEAD} this round was decided for."; exit 1
       fi
       echo "base_sha=$(git rev-parse "refs/remotes/origin/${BASE_REF}")" >> "${GITHUB_OUTPUT}"
       # Where a fix for a build break already on the base goes: main, or net11 for .NET 11 servicing bases.
@@ -1473,6 +1473,9 @@ network:
 
 safe-outputs:
   needs: [publication_context]
+  # Not ubuntu-slim: it ends every job at 15 minutes, and the publishing checkout (full history of this repository)
+  # alone can take that long, so a round's push and thread replies were cancelled before they ran.
+  runs-on: ubuntu-latest
   threat-detection:
     prompt: |
       The trusted publication context for this run is target PR
@@ -1511,6 +1514,9 @@ safe-outputs:
     title-prefix: "[autopilot] "
     labels: [agentic-workflows]
     max: 1
+    # A follow-up PR carries the contributor's whole change; UI-test PRs often update hundreds of screenshot
+    # baselines (the default limit of 100 files turned #40922's 294-file follow-up into a review issue).
+    max-patch-files: 1000
     # The patch is diffed against base-branch (the agent job reads pre_activation, safe_outputs reads
     # publication_context), so it follows the PR's lane; a net11 PR diffed against main overflows (ENOBUFS).
     base-branch: "${{ needs.publication_context.outputs.pr_base || needs.pre_activation.outputs.autopilot_pr_base || 'main' }}"
@@ -1739,7 +1745,7 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
    contributor's commits. Remove the two worktrees.
 6. **Publish.** `publish` in the context file says how:
    - `push_to_pull_request_branch`: call `push_to_pull_request_branch` with `branch` set to `work_branch`.
-   - `workflow` (a fork PR whose author allows edits by maintainers, a PR that already changes files outside `src/`,
+   - `workflow` (a fork PR whose author allows edits by maintainers, a PR that already changes files outside `src/` or has merge commits,
      or a conflicts merge): commit on `work_branch`
      and call **neither** `push_to_pull_request_branch` nor `create_pull_request`; after this round the workflow
      checks the commits and pushes them to the PR's branch, keeping their SHAs. Then call `noop` with one line on
@@ -1813,6 +1819,8 @@ Use this for the fix round's own validation and for build or restore failures th
    codes, missing TRX files, and missing SDKs, workloads, packages or framework references do not establish a base
    defect. If environment setup or unavailable evidence prevents attribution, report the concrete blocker with
    `MAUI_AUTOPILOT_INCOMPLETE:` rather than calling it a base defect or silently treating it as a passing test.
+   That applies only when nothing else is left: when the round has items the PR itself causes, fix and publish
+   them first as step 4 says, and name the unattributed build failure in the round's comment.
    Before reporting it, still search open PRs into `base_fix_branch` for the same diagnostic code and file, and
    name any match in the comment so a maintainer can see what the PR is waiting for.
 2. Once the source or dependency configuration at the merge base is proven to cause the error, look for a fix.
@@ -1833,7 +1841,12 @@ Use this for the fix round's own validation and for build or restore failures th
    Body: the note block required by the trusted `copilot-instructions.md`, the error, the blocked PR, and the
    command that failed before the fix and passed afterward. Never add `eng/Versions.props` changes to a
    contributor's branch or to an `autopilot/pr-<pr_number>` follow-up PR.
-4. Stop without pushing to the contributor's PR or replying to or resolving threads. Call `add_comment` once
+4. If this round also has items the PR itself causes (findings, threads, or failures judged `related`), don't
+   defer them: fix, commit and publish them as usual, answer their threads, and mention the base break in the
+   round's comment with its fix link. Don't call `noop`; the loop continues on the new head, and once only the
+   base break is left, the next round stops for it as below. A failure that couldn't run because of the break
+   isn't an item. Otherwise:
+   Stop without pushing to the contributor's PR or replying to or resolving threads. Call `add_comment` once
    with the `**MAUI Autopilot** · round <round>` line, the causal diagnostic, the command or CI link proving it
    at `merge_base`, and the existing fix link (or what still needs a maintainer fix). If you requested a new
    fix PR in this round, the workflow looks it up after publication and links it in the final status; do not

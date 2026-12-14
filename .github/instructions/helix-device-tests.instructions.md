@@ -7,7 +7,10 @@ description: "Direct dotnet test device execution, matrix preservation, ownershi
 
 Device tests execute in the pipeline job using `dotnet test`, not a remote Helix
 submission or XHarness. Keep vendored `eng/common` and historical/external Helix
-log readers unchanged.
+log readers unchanged. The only exception is the opt-in, default-off
+`runOnHelix` lane (`stage-device-tests-helix.yml`, `eng/helix/devicetests/`),
+which runs the same `dotnet test` command on Helix machines to measure Helix as
+extra capacity. Never enable it by default or route the direct lanes through it.
 
 ## Coverage
 

@@ -86,7 +86,9 @@ the fix round; it waits 15 minutes and continues.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
 - **Stopped because the base branch is broken**: fix-round build failures and CI restore/build failures that
   prevent selected tests from running use the same triage. The round verifies the same causal diagnostic at the
-  merge base, then reports `MAUI_AUTOPILOT_BASE_BROKEN` and stops without a retry. The status comment links the
+  merge base. If the PR also has its own items (findings, threads, or failures caused by the PR), the round still
+  fixes and publishes those, so they don't wait for the base fix. Once only the break is left, the round reports
+  `MAUI_AUTOPILOT_BASE_BROKEN` and stops without a retry. The status comment links the
   existing fix or a fix PR that the workflow opens as `github-actions` from `autopilot/base-fix-pr-<n>` into `main`
   (or `net11` for .NET 11 servicing bases). The pull request safe output diffs against the same lane, so a `net11`
   fix isn't diffed against `main`. The branch is written with `AUTOPILOT_PUSH_TOKEN`: `GITHUB_TOKEN` can't create a
@@ -182,7 +184,8 @@ The items come from:
 
 How the fixes are published:
 
-- **Same-repository PRs:** the round pushes to the PR branch. If the PR already changes files outside `src/`, gh-aw's
+- **Same-repository PRs:** the round pushes to the PR branch. If the PR already changes files outside `src/`, or its history has a merge commit (which
+  can bring them in even when the net diff doesn't), gh-aw's
   push (which checks every file the branch changed since the base) would refuse it, so `publish_direct` pushes the
   round's commits instead, checking only those commits stay under `src/`.
 - **Fork PRs whose author allows edits by maintainers** (and whose branch isn't the fork's default branch): the round
