@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.PlatformConfiguration;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
@@ -26,13 +27,13 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				Scale = scale,
 				AnchorX = 0.25,
-				AnchorY = 0.75,
-				Content = new Label { Text = "Scaled content" }
+				AnchorY = 0.75
 			};
 
 			await CreateHandlerAndAddToWindow<PageHandler>(page, handler =>
 			{
-				var layer = handler.PlatformView.Layer;
+				var platformView = handler.PlatformView;
+				var layer = platformView.Layer;
 
 				Assert.True(page.Width > 0);
 				Assert.True(page.Height > 0);
@@ -40,6 +41,17 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(scale, (double)layer.Transform.M22, 5);
 				Assert.Equal(page.AnchorX, (double)layer.AnchorPoint.X, 5);
 				Assert.Equal(page.AnchorY, (double)layer.AnchorPoint.Y, 5);
+
+				var controller = Assert.IsType<PageViewController>(handler.ViewController);
+				var originalBounds = platformView.Bounds;
+				controller.View!.Bounds = new CGRect(0, 0, 320, 480);
+				controller.ViewDidLayoutSubviews();
+				platformView.LayoutIfNeeded();
+
+				Assert.Equal(new CGRect(originalBounds.X, originalBounds.Y, 320, 480), platformView.Bounds);
+				Assert.Equal(new CGPoint(160, 240), platformView.Center);
+				Assert.Equal(scale, (double)layer.Transform.M11, 5);
+				Assert.Equal(scale, (double)layer.Transform.M22, 5);
 
 				page.Scale = 1;
 
