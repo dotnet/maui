@@ -14,6 +14,8 @@ Microsoft.Maui.Controls.StructuredItemsView.AnchorMode.set -> void
 Microsoft.Maui.Controls.StructuredItemsView.IsAnchored.get -> bool
 Microsoft.Maui.Controls.StructuredItemsView.ScrollToEnd(bool animate = true) -> void
 Microsoft.Maui.Controls.StructuredItemsView.ScrollToStart(bool animate = true) -> void
+Microsoft.Maui.Controls.GroupableItemsView.ScrollToGroup(int groupIndex, bool animate = true) -> void
+Microsoft.Maui.Controls.GroupableItemsView.ScrollToGroup(object! group, bool animate = true) -> void
 override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.OnScrollStateChanged(int state) -> void
 override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.OnScrolled(int dx, int dy) -> void
 ~static Microsoft.Maui.Controls.Handlers.Items.StructuredItemsViewHandler<TItemsView>.MapAnchorMode(Microsoft.Maui.Controls.Handlers.Items.StructuredItemsViewHandler<TItemsView> handler, Microsoft.Maui.Controls.StructuredItemsView itemsView) -> void
@@ -60,6 +62,7 @@ Microsoft.Maui.Controls.Span.TextDecorationThickness.set -> void
 ~static readonly Microsoft.Maui.Controls.Span.TextDecorationThicknessProperty -> Microsoft.Maui.Controls.BindableProperty
 ~static Microsoft.Maui.Controls.ResourceDictionary.CreateMergedDictionary<T>(Microsoft.Maui.Controls.ResourceDictionary mergeTarget) -> T
 ~override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.SetAdapter(AndroidX.RecyclerView.Widget.RecyclerView.Adapter adapter) -> void
+~override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.SetRecycledViewPool(AndroidX.RecyclerView.Widget.RecyclerView.RecycledViewPool pool) -> void
 ~override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.SwapAdapter(AndroidX.RecyclerView.Widget.RecyclerView.Adapter adapter, bool removeAndRecycleExistingViews) -> void
 Microsoft.Maui.Controls.Animations.FadeTransition
 Microsoft.Maui.Controls.Animations.FadeTransition.FadeTransition() -> void

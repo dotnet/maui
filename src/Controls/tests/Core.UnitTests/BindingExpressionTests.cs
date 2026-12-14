@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -143,6 +145,93 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public void EmptyPathThrowsIndexOutOfRange(string path)
 		{
 			Assert.Throws<IndexOutOfRangeException>(() => new BindingExpression(new Binding(), path));
+		}
+
+		[Fact]
+		public void SourceBindingContextNotificationsDoNotAllocate()
+		{
+			var source = new NotificationSource();
+			int notifications = 0;
+			string propertyName = null;
+			PropertyChangedEventHandler handler = (_, args) =>
+			{
+				notifications++;
+				propertyName = args.PropertyName;
+			};
+			var proxy = new BindingExpression.WeakPropertyChangedProxy(source, handler);
+			source.RaiseBindingContextChanged();
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				source.RaiseBindingContextChanged();
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			proxy.Unsubscribe();
+			GC.KeepAlive(handler);
+			Assert.Equal(0, allocated);
+			Assert.Equal(101, notifications);
+			Assert.Equal(nameof(BindableObject.BindingContext), propertyName);
+		}
+
+		[Fact]
+		public void UnrelatedIndexedNotificationsDoNotAllocate()
+		{
+			var source = new NotificationSource { [0] = "initial" };
+			var target = new MockBindable();
+			target.SetBinding(MockBindable.TextProperty, new Binding("[0]", BindingMode.OneWay, source: source));
+			source[0] = "changed";
+			source.Raise("Entry[1]");
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				source.Raise("Entry[1]");
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(0, allocated);
+			source.Raise("Entry[0]suffix");
+			source.Raise("Entry[]");
+			Assert.Equal("initial", target.Text);
+			source.Raise("Entry[0]");
+			Assert.Equal("changed", target.Text);
+		}
+
+		[Theory]
+		[InlineData("Value", BindingMode.TwoWay)]
+		[InlineData("[0]", BindingMode.TwoWay)]
+		[InlineData("Value", BindingMode.OneWayToSource)]
+		[InlineData("[0]", BindingMode.OneWayToSource)]
+		public void RepeatedReflectionWriteBackDoesNotAllocate(string path, BindingMode mode)
+		{
+			var source = new NotificationSource();
+			var target = new MockBindable();
+			target.SetBinding(MockBindable.TextProperty, new Binding(path, mode, source: source));
+			target.Text = "a";
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				target.Text = (i & 1) == 0 ? "b" : "c";
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(0, allocated);
+			Assert.Equal("c", path == "[0]" ? source[0] : source.Value);
+		}
+
+		sealed class NotificationSource : BindableObject
+		{
+			readonly string[] _values = new string[2];
+
+			public string Value { get; set; }
+
+			[IndexerName("Entry")]
+			public string this[int index]
+			{
+				get => _values[index];
+				set => _values[index] = value;
+			}
+
+			public void Raise(string propertyName) => OnPropertyChanged(propertyName);
+
+			public void RaiseBindingContextChanged() => OnBindingContextChanged();
 		}
 
 		static object[] TryConvertWithNumbersAndCulturesCases => new object[]
