@@ -1221,7 +1221,7 @@ namespace Microsoft.Maui.Controls
 				if (AsTwoWayTypedAncestorBinding(child, property) is { } candidate)
 					ancestor ??= candidate;
 				else if (child.Mode is not (BindingMode.OneWay or BindingMode.OneTime) ||
-					(!HasExplicitSource(child) && !HasAncestorContextSource(child) && !HasSelfSource(child) &&
+					(!IsImplicitBinding(child) && !HasExplicitSource(child) && !HasAncestorContextSource(child) && !HasSelfSource(child) &&
 					 !HasAncestorElementSource(child) && !HasAppliedTemplatedParentSource(child)))
 					return null;
 			}

@@ -6054,6 +6054,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public void WritableTypedAncestorItemWithImplicitAuxiliaryPreservesObserverOrder(bool changeCaption)
+		{
+			var previous = new PickerSelectionContext(null, "A") { Caption = "A" };
+			var next = new PickerSelectionContext(null, "B") { Caption = changeCaption ? "C" : "A" };
+			var picker = new Picker { Items = { "A", "B", "C" } };
+			var parent = new ContentView { Content = picker, BindingContext = previous };
+			var observed = new List<(int, object)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.SetBinding(Picker.SelectedItemProperty, new MultiBinding
+			{
+				Bindings =
+				[
+					new TypedBinding<PickerSelectionContext, string>(model => (model.SelectedItem, true),
+						(model, item) => model.SelectedItem = item, null)
+					{
+						Mode = BindingMode.TwoWay,
+						Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+					},
+					new Binding(nameof(PickerSelectionContext.Caption), BindingMode.OneWay)
+				],
+				Mode = BindingMode.TwoWay,
+				Converter = new PickerItemConverter(sourceIndex: changeCaption ? 1 : 0, skipOtherSources: true)
+			});
+			var previousWrites = previous.ItemWrites;
+
+			parent.BindingContext = next;
+
+			Assert.Equal(changeCaption ? (2, (object)"C") : (0, (object)"A"), Assert.Single(observed));
+			Assert.Equal(changeCaption ? (2, (object)"C") : (1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(previousWrites, previous.ItemWrites);
+			Assert.Equal(0, next.ChangedItemWrites);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public void AncestorMultiBindingRestoresEqualIncomingSelectionOnlyAfterSuppressedWrite(bool stableAncestor)
 		{
 			var previous = new PickerSelectionContext(null, "B") { Caption = "Previous" };
