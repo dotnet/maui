@@ -2179,7 +2179,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var first = new List<string> { "a", "b" };
 				var second = new List<string> { "c", "d" };
-				IEnumerable<string> sibling = observableSibling ? new ObservableCollection<string> { "e" } : new List<string> { "e" };
+				var observable = observableSibling ? new ObservableEnumerableGroup { "e" } : null;
+				IEnumerable<string> sibling = observable is null ? new List<string> { "e" } : observable;
 				var groups = new ObservableCollection<IEnumerable<string>> { first, second, sibling };
 				var prefix = new ObservableEnumerableGroup { "Prefix" };
 				int offset = pendingObservableChange ? 1 : 0;
@@ -2199,10 +2200,12 @@ namespace Microsoft.Maui.DeviceTests
 					second.AddRange(["z", "w"]);
 					if (pendingObservableChange)
 						RunWhileUiQueueIsBlocked(() => prefix.Add("Unpublished"));
+					var enumerations = observable?.Enumerations;
 					adapter.NotifyItemRemoved(offset + 1);
 					adapter.NotifyItemRemoved(offset + 2);
 					adapter.NotifyItemRangeInserted(offset + (publishBoundaries ? 1 : 2), 2);
 					adapter.NotifyItemRangeInserted(offset + 4, 2);
+					Assert.Equal(enumerations, observable?.Enumerations);
 					observer.Removals.Clear();
 
 					groups.RemoveAt(offset);

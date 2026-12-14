@@ -1015,7 +1015,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			for (int n = 0; n < _groups.Count; n++)
 			{
 				var group = _groups[n];
-				var liveCount = group.Count;
+				var liveCount = group is ObservableItemsSource { ObserveChanges: true } observable
+					? observable.GetCurrentCount() : group.Count;
 				// Leave observable group counts alone: a changed count can have a managed callback queued.
 				if (!CanReconcileNativeCount(group) && liveCount != _groupCounts[n])
 					return false;

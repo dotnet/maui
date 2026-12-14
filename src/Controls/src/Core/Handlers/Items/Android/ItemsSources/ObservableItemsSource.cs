@@ -225,16 +225,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return IsPublishedItemRange(index, items.Count) ? index : -1;
 			}
 
-			if (_itemsSource is ICollection collection)
-				return index <= collection.Count - items.Count ? index : -1;
-
-			var version = Volatile.Read(ref _countVersion);
-			if (_cachedCountVersion != version)
-			{
-				_cachedItemCount = ItemsCount();
-				_cachedCountVersion = version;
-			}
-			return index <= _cachedItemCount - items.Count ? index : -1;
+			return index <= GetCurrentItemCount() - items.Count ? index : -1;
 		}
 
 		int FindReplacementRange(IList items, bool inPlace)
@@ -429,6 +420,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			Interlocked.Increment(ref _changeEpoch);
 			_cachedItemCount = ItemsCount();
 			return _cachedItemCount + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
+		}
+
+		internal int GetCurrentCount() => GetCurrentItemCount() + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
+
+		int GetCurrentItemCount()
+		{
+			if (_itemsSource is ICollection collection)
+				return collection.Count;
+
+			var version = Volatile.Read(ref _countVersion);
+			if (_cachedCountVersion != version)
+			{
+				_cachedItemCount = ItemsCount();
+				_cachedCountVersion = version;
+			}
+			return _cachedItemCount;
 		}
 
 		internal int ItemsCount()
