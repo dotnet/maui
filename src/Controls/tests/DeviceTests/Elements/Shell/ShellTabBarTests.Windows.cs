@@ -766,17 +766,62 @@ namespace Microsoft.Maui.DeviceTests
 			}, MauiContext);
 		});
 
-		[Fact]
-		public Task DirectCustomFlyoutItemStillSynchronizesSelection() => InvokeOnMainThreadAsync(async () =>
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public Task DirectCustomFlyoutItemPreservesNativeSelection(bool useBinding, bool useStyle) => InvokeOnMainThreadAsync(async () =>
 		{
 			SetupBuilder();
 			var content = new Controls.Platform.ShellFlyoutItemView();
-			var item = new Controls.Platform.ShellNavigationViewItem { Content = content };
-			await item.AttachAndRun(() =>
+			var property = Controls.Platform.ShellFlyoutItemView.IsSelectedProperty;
+			var source = new UI.Xaml.Controls.Border { IsHitTestVisible = false };
+			if (useBinding)
 			{
-				item.IsSelected = true;
-				Assert.True(content.IsSelected);
+				content.SetBinding(property, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.IsHitTestVisible)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay,
+				});
+			}
+			else if (useStyle)
+			{
+				content.Style = new UI.Xaml.Style(typeof(Controls.Platform.ShellFlyoutItemView))
+				{
+					Setters = { new UI.Xaml.Setter(property, false) }
+				};
+			}
+			else
+			{
 				content.IsSelected = false;
+			}
+
+			var item = new Controls.Platform.ShellNavigationViewItem { Content = content, IsSelected = true };
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => item.IsLoaded);
+				Assert.True(item.IsSelected);
+				Assert.False(content.IsSelected);
+				if (useStyle)
+					Assert.Same(UI.Xaml.DependencyProperty.UnsetValue, content.ReadLocalValue(property));
+
+				item.IsSelected = false;
+				item.IsSelected = true;
+				Assert.False(content.IsSelected);
+				item.IsSelected = false;
+
+				if (useBinding)
+				{
+					Assert.Same(source, content.GetBindingExpression(property)?.ParentBinding.Source);
+					source.IsHitTestVisible = true;
+					await AssertEventually(() => content.IsSelected);
+				}
+				else
+				{
+					content.IsSelected = true;
+				}
+
 				Assert.False(item.IsSelected);
 			}, MauiContext);
 		});

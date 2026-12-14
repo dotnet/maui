@@ -47,12 +47,12 @@ namespace Microsoft.Maui.Controls.Platform
 			if (_trackingItem)
 				return;
 
-			_flyoutItemView = Content as ShellFlyoutItemView;
-			_trackingItem = UsesFrameworkTemplate || _flyoutItemView != null;
+			_flyoutItemView = IsDefaultFlyoutItem ? Content as ShellFlyoutItemView : null;
+			_trackingItem = UsesFrameworkTemplate;
 			if (_flyoutItemView != null)
 			{
 				var property = ShellFlyoutItemView.IsSelectedProperty;
-				if (IsDefaultFlyoutItem && _flyoutSelectionSource is null &&
+				if (_flyoutSelectionSource is null &&
 					_flyoutItemView.GetBindingExpression(property) is null &&
 					_flyoutItemView.ReadLocalValue(property) == DependencyProperty.UnsetValue)
 				{
@@ -273,8 +273,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnIsSelectedChanged(DependencyObject sender, DependencyProperty property)
 		{
-			if (!_updatingItem && _trackingItem && Content is ShellFlyoutItemView flyoutItemView)
-				UpdateFlyoutSelection(flyoutItemView);
+			if (!_updatingItem && IsDefaultFlyoutItem && _flyoutItemView != null && ReferenceEquals(Content, _flyoutItemView))
+				UpdateFlyoutSelection(_flyoutItemView);
 		}
 
 		bool OwnsFlyoutSelection(ShellFlyoutItemView flyoutItemView) =>
@@ -284,16 +284,14 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void UpdateFlyoutSelection(ShellFlyoutItemView flyoutItemView)
 		{
-			if (!IsDefaultFlyoutItem)
-				flyoutItemView.IsSelected = IsSelected;
-			else if (OwnsFlyoutSelection(flyoutItemView))
+			if (OwnsFlyoutSelection(flyoutItemView))
 				_flyoutSelectionSource.Value = IsSelected;
 		}
 
 		void OnFlyoutIsSelectedChanged(DependencyObject sender, DependencyProperty property)
 		{
-			if (sender is ShellFlyoutItemView flyoutItemView && ReferenceEquals(Content, flyoutItemView) &&
-				(!IsDefaultFlyoutItem || OwnsFlyoutSelection(flyoutItemView)) && IsSelected != flyoutItemView.IsSelected)
+			if (IsDefaultFlyoutItem && sender is ShellFlyoutItemView flyoutItemView && ReferenceEquals(Content, flyoutItemView) &&
+				OwnsFlyoutSelection(flyoutItemView) && IsSelected != flyoutItemView.IsSelected)
 			{
 				IsSelected = flyoutItemView.IsSelected;
 			}
