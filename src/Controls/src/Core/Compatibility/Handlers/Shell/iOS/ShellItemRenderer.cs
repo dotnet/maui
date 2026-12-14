@@ -1146,12 +1146,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				}
 #endif
 
-				if (TabBarHidden == !ShellItemController.ShowTabs)
-				{
-					return;
-				}
+				if (TabBarHidden != !ShellItemController.ShowTabs)
+					TabBarHidden = !ShellItemController.ShowTabs;
 
-				TabBarHidden = !ShellItemController.ShowTabs;
+				if (ShellItemController.ShowTabs)
+					_displayMode.RestoreDefaultSidebarVisibility(this);
 			}
 			else
 			{

@@ -760,12 +760,11 @@ namespace Microsoft.Maui.Controls.Handlers
                 }
 #endif
 
-                if (_tabBarController.TabBarHidden == !shellItemController.ShowTabs)
-                {
-                    return;
-                }
+                if (_tabBarController.TabBarHidden != !shellItemController.ShowTabs)
+                    _tabBarController.TabBarHidden = !shellItemController.ShowTabs;
 
-                _tabBarController.TabBarHidden = !shellItemController.ShowTabs;
+                if (shellItemController.ShowTabs)
+                    _tabManager?.DisplayMode.RestoreDefaultSidebarVisibility(_tabBarController);
             }
             else
             {

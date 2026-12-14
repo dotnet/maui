@@ -203,6 +203,48 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task ReturningToDefaultWhileHiddenRestoresNativeSidebarWhenShown(bool useShellHandlerHierarchy, bool initiallyOpen)
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
+				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
+				return;
+
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var first = new ContentPage();
+			var shell = await CreateTwoTabShellAsync(first, new ContentPage());
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(first);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+				controller.Mode = UITabBarControllerMode.TabSidebar;
+				controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Regular;
+				await AssertEventually(() => controller.TraitCollection.HorizontalSizeClass == UIUserInterfaceSizeClass.Regular);
+				controller.Sidebar.Hidden = !initiallyOpen;
+				Assert.Equal(!initiallyOpen, controller.Sidebar.Hidden);
+
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				Shell.SetTabBarIsVisible(first, false);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Default);
+				controller.View.LayoutIfNeeded();
+				Assert.True(controller.TabBarHidden);
+				Assert.True(controller.Sidebar.Hidden);
+
+				Shell.SetTabBarIsVisible(first, true);
+				controller.View.LayoutIfNeeded();
+				Assert.False(controller.TabBarHidden);
+				Assert.Equal(!initiallyOpen, controller.Sidebar.Hidden);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false, false)]
 		[InlineData(true, false, false)]
 		[InlineData(false, true, false)]

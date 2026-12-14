@@ -121,5 +121,17 @@ namespace Microsoft.Maui.Platform
 
 			_hidden = !visible;
 		}
+
+		[SupportedOSPlatform("ios18.0")]
+		[SupportedOSPlatform("maccatalyst18.0")]
+		internal void RestoreDefaultSidebarVisibility(UITabBarController controller)
+		{
+			// A return to Default while hidden defers restoring the native sidebar until tabs are shown.
+			if (!UsingAdaptiveTabs && _hidden)
+			{
+				_hidden = false;
+				controller.Sidebar.Hidden = _defaultSidebarHidden;
+			}
+		}
 	}
 }
