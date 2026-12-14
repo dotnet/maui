@@ -15,6 +15,69 @@ namespace Microsoft.Maui.Resizetizer.Tests
 		}
 
 		[Fact]
+		public void DesignTimeBuildDoesNotProcessResourcesOrWriteStamps()
+		{
+			Directory.CreateDirectory(DestinationDirectory);
+			var projectFile = Path.Combine(DestinationDirectory, "DesignTimeResources.proj");
+			var intermediateDirectory = Path.Combine(DestinationDirectory, "obj") + Path.DirectorySeparatorChar;
+			File.WriteAllText(projectFile,
+				$$"""
+				<Project>
+				  <PropertyGroup>
+				    <DesignTimeBuild>true</DesignTimeBuild>
+				    <IntermediateOutputPath>{{intermediateDirectory}}</IntermediateOutputPath>
+				    <TargetFrameworkIdentifier>.NETCoreApp</TargetFrameworkIdentifier>
+				    <TargetPlatformIdentifier>android</TargetPlatformIdentifier>
+				    <AndroidApplication>true</AndroidApplication>
+				  </PropertyGroup>
+				  <Import Project="{{GetTargetFile()}}" />
+				  <ItemGroup>
+				    <MauiImage Include="missing-image.png" />
+				    <MauiFont Include="missing-font.ttf" />
+				    <MauiSplashScreen Include="missing-splash.svg" />
+				    <MauiAsset Include="missing-asset.txt" />
+				  </ItemGroup>
+				  <Target Name="Validate" DependsOnTargets="ResizetizeCollectItems;ProcessMauiAssets;ProcessMauiFonts;ProcessMauiSplashScreens;ResizetizeImages">
+				    <Error Condition="'@(FileWrites)' != ''" Text="Design-time resource processing must not register writes: @(FileWrites)" />
+				  </Target>
+				</Project>
+				""");
+
+			RunDotnetMSBuild(projectFile);
+			Assert.False(Directory.Exists(intermediateDirectory), "Design-time builds must not create resource outputs, input caches or stamps.");
+		}
+
+		[Fact]
+		public void DesignTimeBuildDoesNotInvalidateExistingResourceCaches()
+		{
+			Directory.CreateDirectory(DestinationDirectory);
+			var projectFile = Path.Combine(DestinationDirectory, "DesignTimeCaches.proj");
+			var fontCache = Path.Combine(DestinationDirectory, "font.outputs");
+			var splashCache = Path.Combine(DestinationDirectory, "splash.outputs");
+			var iconCache = Path.Combine(DestinationDirectory, "icon.inputs");
+			foreach (var file in new[] { fontCache, splashCache, iconCache })
+				File.WriteAllText(file, "missing-output");
+
+			File.WriteAllText(projectFile,
+				$$"""
+				<Project>
+				  <Import Project="{{GetTargetFile()}}" />
+				  <PropertyGroup>
+				    <DesignTimeBuild>true</DesignTimeBuild>
+				    <_MauiFontOutputsFile>{{fontCache}}</_MauiFontOutputsFile>
+				    <_MauiSplashOutputsFile>{{splashCache}}</_MauiSplashOutputsFile>
+				    <_MauiNativeAppleIconInputsFile>{{iconCache}}</_MauiNativeAppleIconInputsFile>
+				  </PropertyGroup>
+				  <Target Name="Validate" DependsOnTargets="_ReadMauiFontOutputs;_ReadMauiSplashOutputs;_InvalidateRemovedMauiNativeAppleIconCache" />
+				</Project>
+				""");
+
+			RunDotnetMSBuild(projectFile);
+			foreach (var file in new[] { fontCache, splashCache, iconCache })
+				Assert.Equal("missing-output", File.ReadAllText(file));
+		}
+
+		[Fact]
 		public void ProcessMauiSplashScreensSelectsFirstSplashForThemedAppleMetadata()
 		{
 			var targetFile = GetTargetFile();
