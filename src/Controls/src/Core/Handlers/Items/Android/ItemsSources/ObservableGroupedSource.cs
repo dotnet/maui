@@ -327,7 +327,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_nativeGroupCountsUncertain = true;
 			}
 			if (_nativeGroupCountsUncertain)
+			{
+				// A mixed count replay cannot account for an untracked prefix transfer.
+				if (_unreconciledNativeCountChange is { } prefixBatch
+					&& (count != 1 || !IsCountNeutralNativeMove(fromPosition, toPosition)
+						|| (long)_nativeRangeLookup.Offset + (HasHeader ? 1 : 0) + _groupCounts[_nativeRangeLookup.Group] > prefixBatch.Start))
+					_unreconciledNativeCountChange = null;
 				return;
+			}
 
 			if (_pendingNativeInsertion != null || count != 1)
 			{

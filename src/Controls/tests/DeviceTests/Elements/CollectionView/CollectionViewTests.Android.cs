@@ -2216,6 +2216,57 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RemovingGroupAfterMixedNativeChangesDoesNotUseStalePrefixCounts(bool transfer)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "m0", "m1" };
+				var middle = new List<string> { "n" };
+				var last = new List<string> { "a", "b" };
+				var groups = new ObservableCollection<List<string>> { first, middle, last };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					last.RemoveAt(1);
+					last.AddRange(["x", "y"]);
+					if (transfer)
+					{
+						middle.Add(first[1]);
+						first.RemoveAt(1);
+					}
+					else
+						first.Reverse();
+
+					adapter.NotifyItemRemoved(4);
+					adapter.NotifyItemMoved(transfer ? 1 : 0, transfer ? 2 : 1);
+					adapter.NotifyItemRangeInserted(4, 2);
+					observer.Removals.Clear();
+
+					groups.RemoveAt(0);
+					if (transfer)
+						Assert.Empty(observer.Removals);
+					else
+						Assert.Equal((0, 2), Assert.Single(observer.Removals));
+					Assert.Equal(transfer ? 1 : 0, observer.ResetCount);
+					Assert.Equal(transfer ? 5 : 4, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]
