@@ -192,6 +192,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
+			if (_isUpdating && (_orientationChangePending || _rotationRequestPendingAfterInteraction))
+			{
+				// Reload can lay out synchronously before the replacement selection is ready.
+				View.SetNeedsLayout();
+				return;
+			}
+
 			bool orientationChangePending = _orientationChangePending;
 			_orientationChangePending = false;
 			await UpdateInitialPosition();
@@ -520,9 +527,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					(IsHorizontal ? current.PeekAreaInsets.HorizontalThickness : verticalPeek) != 0);
 			UnsubscribeCollectionItemsSourceChanged(ItemsSource);
 			_isUpdating = true;
-			// Pending scroll and restoration targets belong to the old source.
+			// Pending targets belong to the old source, but an undelivered rotation request does not.
 			CancelPositionDebounce();
-			CancelBoundsChangeRestoration();
+			bool pendingOrientation = _orientationChangePending || (_isRotating && !_applyingBoundsRestoration);
+			CancelBoundsChangeRestoration(preserveRotationRequest: _rotationRequestPendingAfterInteraction);
+			_orientationChangePending = pendingOrientation && !_rotationRequestPendingAfterInteraction;
 			_gotoPosition = -1;
 			ClearScrollToRange();
 			bool wasReloadingSource = _isReloadingSource;

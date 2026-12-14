@@ -2385,6 +2385,66 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		public async Task RotationRequestSurvivesItemsSourceReplacementBeforeLayout(int oldPosition)
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<ScrollRequestCarouselView, ScrollRequestCarouselViewHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var items = oldPosition == 0 ? new[] { "First" } : new[] { "First", "Second" };
+			var replacement = new[] { "New First" };
+			var size = new CGSize(200, 200);
+			var carousel = new ScrollRequestCarouselView
+			{
+				Loop = false,
+				Position = oldPosition,
+				PeekAreaInsets = Thickness.Zero,
+				WidthRequest = 200,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<ScrollRequestCarouselViewHandler>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet &&
+					controller.CollectionView.Bounds.Size == size && carousel.Position == oldPosition &&
+					ReferenceEquals(carousel.CurrentItem, items[oldPosition]));
+
+				carousel.ScrollRequests.Clear();
+				handler.ScrollRequests.Clear();
+				var requests = new List<ScrollToRequestEventArgs>();
+				carousel.ScrollToRequested += (_, args) => requests.Add(args);
+
+				NSNotificationCenter.DefaultCenter.PostNotificationName(UIDevice.OrientationDidChangeNotification, UIDevice.CurrentDevice);
+				carousel.ItemsSource = replacement;
+				controller.ViewDidLayoutSubviews();
+				controller.ViewDidLayoutSubviews();
+
+				await AssertEventually(() => ReferenceEquals(carousel.CurrentItem, replacement[0]));
+				Assert.Equal(size, controller.CollectionView.Bounds.Size);
+				Assert.Equal(0, carousel.Position);
+				var request = Assert.Single(requests);
+				Assert.Equal(0, request.Index);
+				Assert.Equal(-1, request.GroupIndex);
+				Assert.Equal(ScrollToPosition.Center, request.ScrollToPosition);
+				Assert.False(request.IsAnimated);
+				Assert.Same(request, Assert.Single(carousel.ScrollRequests));
+				Assert.Same(request, Assert.Single(handler.ScrollRequests));
+			});
+		}
+
+		[Theory]
 		[InlineData(false, 0)]
 		[InlineData(true, 0)]
 		[InlineData(false, 3)]
