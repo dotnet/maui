@@ -860,6 +860,25 @@ namespace Microsoft.Maui.Platform
 				&& (handler.ContainerView is not UIView container || ReferenceEquals(container, view)
 					|| IsAccessibleBranch(container));
 
+		internal static bool UsesDefaultWindowMoveCallbacks(UIView view)
+		{
+			var type = GetObjectClass(view.Handle);
+			bool matches = type != IntPtr.Zero
+				&& GetMethodImplementation(type, WindowMoveCallbacks.WillMove.Handle) == WindowMoveCallbacks.DefaultWillMove
+				&& GetMethodImplementation(type, WindowMoveCallbacks.DidMove.Handle) == WindowMoveCallbacks.DefaultDidMove;
+			GC.KeepAlive(view);
+			return matches;
+		}
+
+		static class WindowMoveCallbacks
+		{
+			internal static readonly Selector WillMove = new("willMoveToWindow:");
+			internal static readonly Selector DidMove = new("didMoveToWindow");
+			static readonly IntPtr s_viewClass = Class.GetHandle("UIView");
+			internal static readonly IntPtr DefaultWillMove = GetMethodImplementation(s_viewClass, WillMove.Handle);
+			internal static readonly IntPtr DefaultDidMove = GetMethodImplementation(s_viewClass, DidMove.Handle);
+		}
+
 		internal static bool IsAccessibleSubtree(IViewHandler handler, UIView view)
 		{
 			var scan = new AccessibilityScan();

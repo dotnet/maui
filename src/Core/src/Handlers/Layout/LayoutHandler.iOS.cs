@@ -421,6 +421,11 @@ namespace Microsoft.Maui.Handlers
 				return !((Platform.MauiLabel)view).HasMovedToWindowListeners
 					&& !Platform.SemanticExtensions.IsAccessibleBranch(view) && view.Subviews.Length == 0;
 
+			if (type == typeof(Platform.MauiTextField))
+				return !((Platform.MauiTextField)view).HasMovedToWindowListeners
+					&& !view.IsFirstResponder && !Platform.SemanticExtensions.IsAccessibleBranch(view)
+					&& HasNoCustomWindowCallbacksInSubviews(view, depth);
+
 			if (type == typeof(Platform.MauiImageView))
 				return ((Platform.MauiImageView)view).IsStockImageWithoutWindowActions && view.Subviews.Length == 0;
 
@@ -472,6 +477,23 @@ namespace Microsoft.Maui.Handlers
 				if (!(type == typeof(UILabel) && ReferenceEquals(child, button.TitleLabel)
 					|| type == typeof(UIImageView) && ReferenceEquals(child, button.ImageView))
 					|| child.Subviews.Length != 0)
+					return false;
+			}
+
+			return true;
+		}
+
+		static bool HasNoCustomWindowCallbacksInSubviews(PlatformView view, int depth)
+		{
+			if (depth == MaxDecorativeProbeDepth)
+				return false;
+
+			// A text field can have UIKit-owned descendants, so validate the callbacks
+			// rather than requiring it to have no children or trusting managed types.
+			foreach (var child in view.Subviews)
+			{
+				if (child.IsFirstResponder || !Platform.SemanticExtensions.UsesDefaultWindowMoveCallbacks(child)
+					|| !HasNoCustomWindowCallbacksInSubviews(child, depth + 1))
 					return false;
 			}
 
