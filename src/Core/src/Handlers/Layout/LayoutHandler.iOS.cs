@@ -251,11 +251,7 @@ namespace Microsoft.Maui.Handlers
 				|| (child.Handler is StepperHandler stepperHandler && stepperHandler.GetType() == typeof(StepperHandler)
 					&& StepperHandler.PlatformViewFactory is null && stepperHandler.UsesOnlyFrameworkMappings
 					&& stepperHandler.PlatformView is { } stepper && stepper.GetType() == typeof(UIStepper)
-					&& (ReferenceEquals(stepper, childPlatformView)
-						|| (childPlatformView.GetType() == typeof(WrapperView)
-							&& ReferenceEquals(stepperHandler.ContainerView, childPlatformView)
-							&& ReferenceEquals(stepper.Superview, childPlatformView)))
-					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
+					&& IsDecorativeControlWithoutWindowCallbacks(stepperHandler, childPlatformView, stepper, excludedByParent, depth))
 				|| (child.Handler is ImageHandler imageHandler && imageHandler.GetType() == typeof(ImageHandler)
 					&& ImageHandler.PlatformViewFactory is null && imageHandler.UsesOnlyFrameworkMappings
 					&& imageHandler.PlatformView is Platform.MauiImageView { HasMovedToWindowListeners: false } image
@@ -291,6 +287,7 @@ namespace Microsoft.Maui.Handlers
 						|| (childPlatformView.GetType() == typeof(WrapperView)
 							&& ReferenceEquals(searchBarHandler.ContainerView, childPlatformView)
 							&& ReferenceEquals(searchBar.Superview, childPlatformView)))
+					&& !searchBar.HasMovedToWindowListeners
 					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is PickerHandler pickerHandler && pickerHandler.GetType() == typeof(PickerHandler)
 					&& PickerHandler.PlatformViewFactory is null && pickerHandler.UsesOnlyFrameworkMappings
