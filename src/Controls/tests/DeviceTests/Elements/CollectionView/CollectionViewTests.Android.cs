@@ -4862,7 +4862,9 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false, false, "Reset", 0, false)]
+		[InlineData(false, false, false, false, "Change", 4, false)]
+		[InlineData(false, false, true, false, "Reset", 0, false)]
+		[InlineData(false, true, false, false, "Reset", 0, false)]
 		[InlineData(true, false, false, false, "Change", 4, false)]
 		[InlineData(true, false, true, false, "Change", 6, false)]
 		[InlineData(true, true, false, false, "Reset", 0, false)]

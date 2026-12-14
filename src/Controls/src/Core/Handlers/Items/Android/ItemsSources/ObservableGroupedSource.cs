@@ -2473,28 +2473,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool TryNotifyLegacyUnchangedAliases(NotifyCollectionChangedEventArgs args, int aliasStart, int start, int count)
 		{
-			var groupCount = args.NewItems.Count;
 			if (_hasGroupHeaders || _hasGroupFooters
-				|| aliasStart > start - groupCount
-				|| _groupSource.IndexOf(args.OldItems[0]) != aliasStart || _groupSource.IndexOf(args.NewItems[0]) != start)
+				|| _groupSource.IndexOf(args.OldItems[0]) != aliasStart
+				|| !MatchesUnchangedAliasRange(args.OldItems, args.NewItems, aliasStart, start))
 				return false;
-
-			// The old callback may omit replaced rows. Preserve it only when those
-			// rows still display the same objects as the first, untouched aliases.
-			for (int n = 0; n < groupCount; n++)
-			{
-				if (!SameGroup(_groupItems[aliasStart + n], args.OldItems[n])
-					|| _groupItems[aliasStart + n] is not IList oldRows || _groups[aliasStart + n] is not ListSource
-					|| _groupItems[start + n] is not IList newRows || _groups[start + n] is not ListSource
-					|| oldRows.Count != newRows.Count)
-					return false;
-
-				for (int row = 0; row < oldRows.Count; row++)
-				{
-					if (!ReferenceEquals(oldRows[row], newRows[row]))
-						return false;
-				}
-			}
 
 			var position = GetAbsolutePosition(_groups[aliasStart], 0);
 			var legacyCount = 2L * count;
@@ -2585,12 +2567,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var strict = AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh", out var strictEnabled) && strictEnabled;
 			// Collection decorations don't affect matching the underlying groups.
 			var compatibleSingleGroup = newItems.Count == 1 && !_hasGroupHeaders && !_hasGroupFooters && !strict;
+			var canKeepUnchangedAliases = !legacy && !strict && newItems.Count > 1 && !_hasGroupHeaders && !_hasGroupFooters;
 			var changesReferences = false;
 			for (int n = 0; n < newItems.Count; n++)
 			{
 				if (!SameGroup(oldItems[n], newItems[n]))
 				{
-					if (strict || !legacy && !compatibleSingleGroup)
+					if (strict || !legacy && !compatibleSingleGroup && !canKeepUnchangedAliases)
 						return -1;
 
 					changesReferences = true;
@@ -2649,12 +2632,46 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						matched = prefixes[matched - 1];
 					}
 				}
+
+				if (start >= 0 && changesReferences && !legacy)
+				{
+					var alias = _groupSource.IndexOf(oldItems[0]);
+					if (alias < 0 || !MatchesUnchangedAliasRange(oldItems, newItems, alias, start))
+						return -1;
+
+					legacyReplacement = true;
+				}
 				return start;
 			}
 			finally
 			{
 				ArrayPool<int>.Shared.Return(prefixes);
 			}
+		}
+
+		bool MatchesUnchangedAliasRange(IList oldItems, IList newItems, int alias, int start)
+		{
+			if (alias > start - oldItems.Count || _groupSource.IndexOf(newItems[0]) != start)
+				return false;
+
+			// The historical range can omit the replacement, so those rows
+			// must still display the very same objects.
+			for (int n = 0; n < oldItems.Count; n++)
+			{
+				if (!SameGroup(_groupItems[alias + n], oldItems[n])
+					|| _groups[alias + n] is not ListSource
+					|| _groupItems[alias + n] is not IList oldRows
+					|| newItems[n] is not IList newRows || newRows is INotifyCollectionChanged
+					|| oldRows.Count != newRows.Count)
+					return false;
+
+				for (int row = 0; row < oldRows.Count; row++)
+				{
+					if (!ReferenceEquals(oldRows[row], newRows[row]))
+						return false;
+				}
+			}
+			return true;
 		}
 
 		static void BuildMatchPrefixes(IList items, IList replacementItems, int[] prefixes)
