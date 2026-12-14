@@ -2379,6 +2379,80 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData("prefix replacement")]
+		[InlineData("suffix replacement")]
+		[InlineData("suffix move")]
+		[InlineData("shared boundary")]
+		public async Task ManagedChildChangeDuringUnfinishedNativeBatchUsesPublishedPosition(string scenario)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "a" };
+				var second = new List<string> { "c" };
+				var observable = new ObservableCollection<string> { "b" };
+				var beforeBatch = scenario == "prefix replacement";
+				var move = scenario == "suffix move";
+				var atBoundary = scenario == "shared boundary";
+				if (move)
+					observable.Add("other");
+				var groups = new ObservableCollection<IList<string>> { first, second };
+				groups.Insert(beforeBatch ? 0 : atBoundary ? 1 : groups.Count, observable);
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = new DataTemplate(() => new Label()),
+					GroupFooterTemplate = atBoundary ? null : new DataTemplate(() => new Label()),
+				};
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var changes = new ChangeObserver();
+				using var moves = new MoveObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(changes);
+				adapter.RegisterAdapterDataObserver(moves);
+
+				try
+				{
+					first.AddRange(["x", "y"]);
+					first.RemoveAt(2);
+					second.Add("z");
+
+					var editOffset = beforeBatch ? 3 : 0;
+					adapter.NotifyItemRangeInserted(editOffset + 2, 2);
+					if (move)
+						observable.Move(0, 1);
+					else
+						observable[0] = "replacement";
+					if (atBoundary)
+					{
+						Assert.Empty(changes.Changes);
+						Assert.Equal(1, changes.ResetCount);
+						return;
+					}
+
+					adapter.NotifyItemRemoved(editOffset + 3);
+					adapter.NotifyItemInserted(editOffset + 6);
+
+					if (move)
+						Assert.Equal((9, 10, 1), Assert.Single(moves.Moves));
+					else
+						Assert.Equal((beforeBatch ? 1 : 9, 1), Assert.Single(changes.Changes));
+					Assert.Equal(0, changes.ResetCount);
+					Assert.Equal(move ? 12 : 11, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(moves);
+					adapter.UnregisterAdapterDataObserver(changes);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]

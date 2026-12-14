@@ -214,10 +214,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void NotifyItemMoved(IItemsViewSource group, int localFromIndex, int localToIndex)
 		{
-			if (!TryGetPublishedPosition(group, ref localFromIndex))
+			var from = localFromIndex;
+			if (!TryGetPublishedPosition(group, ref from))
 				return;
-			localToIndex = GetAbsolutePosition(group, localToIndex);
-			_notifier.NotifyItemMoved(this, localFromIndex, localToIndex);
+			_notifier.NotifyItemMoved(this, from, from - localFromIndex + localToIndex);
 		}
 
 		public void NotifyItemRangeChanged(IItemsViewSource group, int localStartIndex, int localEndIndex)
@@ -2951,7 +2951,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 			}
 
-			index = GetAbsolutePosition(group, index);
+			var start = GetAbsolutePosition(group, 0);
+			if (_unreconciledNativeCountChange is { } batch)
+			{
+				// The batch has already shifted every group strictly beyond its original
+				// edit bounds, even though its group counts have not been reconciled yet.
+				if (start > batch.End && (long)start + batch.Change >= 0
+					&& start + batch.Change + Math.Max(group.Count, index) <= int.MaxValue)
+					start = (int)(start + batch.Change);
+				else if ((long)start + _groupCounts[_groups.IndexOf(group)] > batch.Start)
+				{
+					Reload();
+					return false;
+				}
+			}
+
+			index += start;
 			return true;
 		}
 
