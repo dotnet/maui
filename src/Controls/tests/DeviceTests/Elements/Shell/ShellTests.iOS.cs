@@ -1070,6 +1070,76 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task MoreTabAbsoluteRouteExposesQueriedDestinationAtSelection(bool useShellHandler)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			const string detailRoute = "attached-more-tab-detail";
+			const string subRoute = "attached-more-tab-sub";
+			Routing.RegisterRoute(detailRoute, typeof(ContentPage));
+			Routing.RegisterRoute(subRoute, typeof(MoreTabQueryPage));
+			try
+			{
+				var shell = await CreateShellAsync(AddMoreTabs);
+				if (useShellHandler)
+					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, handler => VerifyAsync(handler));
+				else
+					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, handler => VerifyAsync(handler));
+
+				async Task VerifyAsync(IShellContext context)
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var tabs = shell.CurrentItem;
+					var destination = tabs.Items[5];
+					Assert.Same(tabs.Items[0], tabs.CurrentItem);
+					Assert.Single(destination.Stack);
+					var selections = new List<(Page Page, string? QueryId, IElementHandler? Handler)>();
+					tabs.PropertyChanged += OnSelectionChanged;
+					try
+					{
+						await shell.GoToAsync($"//MoreTabs/Tab6/{detailRoute}/{subRoute}?id=destination", false)
+							.WaitAsync(TimeSpan.FromSeconds(5));
+
+						var selected = Assert.Single(selections);
+						var page = Assert.IsType<MoreTabQueryPage>(shell.CurrentPage);
+						Assert.Same(page, selected.Page);
+						Assert.Equal("destination", selected.QueryId);
+						Assert.Null(selected.Handler);
+						Assert.Equal(1, page.QueryCount);
+						Assert.Equal(3, destination.Stack.Count);
+						Assert.Same(page, destination.Stack[2]);
+						var tabBar = Assert.IsAssignableFrom<UITabBarController>(context.CurrentShellItemRenderer.ViewController);
+						var pageHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(page.Handler);
+						await AssertEventually(() => tabBar.MoreNavigationController.TopViewController == pageHandler.ViewController);
+					}
+					finally
+					{
+						tabs.PropertyChanged -= OnSelectionChanged;
+					}
+
+					void OnSelectionChanged(object? sender, PropertyChangedEventArgs args)
+					{
+						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == destination)
+						{
+							var page = shell.CurrentPage;
+							selections.Add((page, (page as MoreTabQueryPage)?.QueryId, page.Handler));
+						}
+					}
+				}
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(subRoute);
+				Routing.UnRegisterRoute(detailRoute);
+			}
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]

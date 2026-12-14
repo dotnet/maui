@@ -13,6 +13,19 @@ namespace Microsoft.Maui.Controls
 		readonly Shell _shell;
 		ShellNavigatedEventArgs _accumulatedEvent;
 		bool _accumulateNavigatedEvents;
+		(ShellItem Item, ShellSection Section, ShellContent Content, (Page Page, bool Created)[] Pages) _moreTabSelection;
+
+		internal Page PreparedMoreTabCurrentPage =>
+			_moreTabSelection.Pages != null &&
+			ReferenceEquals(_shell.CurrentItem, _moreTabSelection.Item) &&
+			ReferenceEquals(_moreTabSelection.Item.CurrentItem, _moreTabSelection.Section) &&
+			ReferenceEquals(_moreTabSelection.Section.CurrentItem, _moreTabSelection.Content) &&
+			_moreTabSelection.Section.Stack.Count == 1 &&
+			_moreTabSelection.Section.Navigation.ModalStack.Count == 0 &&
+			AllPreparedRoutesAreNonModal(_moreTabSelection.Pages)
+				? _moreTabSelection.Pages[_moreTabSelection.Pages.Length - 1].Page
+				: null;
+
 		public bool AccumulateNavigatedEvents => _accumulateNavigatedEvents;
 		public event EventHandler<ShellNavigatedEventArgs> Navigated;
 		public event EventHandler<ShellNavigatingEventArgs> Navigating;
@@ -213,6 +226,7 @@ namespace Microsoft.Maui.Controls
 				IsTargetInMoreTab(shellItem, nextActiveSection);
 
 			bool preparesRetainedMoreStack = false;
+			bool preparesRootOnlyMoreRoute = false;
 			(Page Page, bool Created)[] preparedPages = null;
 			if (deferGlobalRouteUntilMoreTabIsSelected &&
 				!isRelativePopping &&
@@ -281,6 +295,19 @@ namespace Microsoft.Maui.Controls
 							// Only a populated stack can be replaced on its owning controller before selection.
 							preparesRetainedMoreStack = stackStillMatches && modalCount == 0 && !isModal && snapshot.Length > 1;
 							deferGlobalRouteUntilMoreTabIsSelected = !stackStillMatches || (!isModal && !preparesRetainedMoreStack);
+
+							if (stackStillMatches && modalCount == 0 && !isModal && snapshot.Length == 1)
+							{
+								for (int i = 1; i < routes.Count; i++)
+								{
+									page = nextActiveSection.CreateGlobalRoutePage(navigationRequest, i, parameters, services);
+									preparedPages[i] = (page, true);
+									if (ShellSection.IsModal(page) || !StackStillMatches())
+										break;
+								}
+
+								preparesRootOnlyMoreRoute = StackStillMatches() && preparedPages[preparedPages.Length - 1].Created;
+							}
 						}
 
 						bool StackStillMatches()
@@ -364,19 +391,31 @@ namespace Microsoft.Maui.Controls
 				}
 
 				if (shellSection != null)
-				{
 					ApplyQueryAttributes(shellSection, parameters, navigationRequest.Request.Content == null, false);
-					if (shellItem.CurrentItem != shellSection)
+
+				var previousMoreTabSelection = _moreTabSelection;
+				// Expose the queried page during selection without touching UIKit's shared More stack.
+				_moreTabSelection = preparesRootOnlyMoreRoute
+					? (shellItem, nextActiveSection, shellContent ?? nextActiveSection.CurrentItem, preparedPages)
+					: default;
+
+				try
+				{
+					if (shellSection != null && shellItem.CurrentItem != shellSection)
 					{
 						shellItem.SetValueFromRenderer(ShellItem.CurrentItemProperty, shellSection);
 						navigatedToNewShellElement = true;
 					}
-				}
 
-				if (_shell.CurrentItem != shellItem)
+					if (_shell.CurrentItem != shellItem)
+					{
+						_shell.SetValueFromRenderer(Shell.CurrentItemProperty, shellItem);
+						navigatedToNewShellElement = true;
+					}
+				}
+				finally
 				{
-					_shell.SetValueFromRenderer(Shell.CurrentItemProperty, shellItem);
-					navigatedToNewShellElement = true;
+					_moreTabSelection = previousMoreTabSelection;
 				}
 
 				// Setting the current item isn't an async operation but it triggers an async
@@ -483,6 +522,16 @@ namespace Microsoft.Maui.Controls
 			}
 #endif
 			return false;
+		}
+
+		static bool AllPreparedRoutesAreNonModal((Page Page, bool Created)[] preparedPages)
+		{
+			// A later route's query can change the presentation mode of an earlier page.
+			for (int i = 0; i < preparedPages.Length; i++)
+				if (ShellSection.IsModal(preparedPages[i].Page))
+					return false;
+
+			return true;
 		}
 
 		internal static bool StackStartsWithGlobalRoutes(IReadOnlyList<Page> stack, List<string> globalRoutes, int routeCount)
