@@ -696,7 +696,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(3, navController.ViewControllers.Length);
 					var newController = navController.ViewControllers[2];
 					Assert.NotSame(originalController, newController);
-					Assert.NotEqual(IntPtr.Zero, newController.Handle);
+					Assert.NotEqual<IntPtr>(IntPtr.Zero, newController.Handle);
 					var handler = detail.Handler;
 					Assert.NotNull(handler);
 					Assert.False(detail.HasNavigatedTo);
@@ -770,7 +770,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(2, navController.ViewControllers.Length);
 					var newController = navController.ViewControllers[1];
 					Assert.NotSame(originalController, newController);
-					Assert.NotEqual(IntPtr.Zero, newController.Handle);
+					Assert.NotEqual<IntPtr>(IntPtr.Zero, newController.Handle);
 
 					navDelegate.DidShowViewController(navController, newController, false);
 					await repush.WaitAsync(TimeSpan.FromSeconds(5));
