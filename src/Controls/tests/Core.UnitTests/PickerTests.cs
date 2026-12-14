@@ -5080,6 +5080,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal((1, "B"), (previous.SelectedIndex, previous.SelectedItem));
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		public void SharedBoundItemsRemovalReconcilesTwoWayIndexWithIndependentItem(bool bindSelf, bool leaveExtraItem)
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			if (leaveExtraItem)
+				items.Add("C");
+			var picker = new SelfSelectionPicker { Choice = "B" };
+			var explicitItem = new PickerSelectionContext(null, "B");
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.SelectedItemProperty, bindSelf
+				? new Binding(nameof(SelfSelectionPicker.Choice), BindingMode.TwoWay, source: RelativeBindingSource.Self)
+				: new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay, source: explicitItem));
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			var previous = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "First" };
+			picker.BindingContext = previous;
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			var observed = ObserveRemovalDuringContextChange(picker, items);
+			var next = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "Second" };
+
+			picker.BindingContext = next;
+
+			Assert.Equal((0, "B"), Assert.Single(observed));
+			Assert.Equal((0, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(0, next.SelectedIndex);
+			Assert.Equal(1, previous.SelectedIndex);
+			Assert.Equal("B", bindSelf ? picker.Choice : explicitItem.SelectedItem);
+		}
+
 		[Fact]
 		public void ManualIndexDuringRebindingWritesToAlreadyAttachedOutputOnlyItemBinding()
 		{
