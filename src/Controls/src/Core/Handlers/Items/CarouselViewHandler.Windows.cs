@@ -751,6 +751,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						{
 							BeginInitialVerticalLoopScroll(itemsView);
 						}
+						else if (itemsView.Loop && !itemsView.AnimateCurrentItemChanges
+							&& _deferredInitialVerticalLoopScroll is null
+							&& _lastInitialVerticalLoopRequest is { Item: { } requestedItem, Index: var index }
+							&& ReferenceEquals(itemsView.CurrentItem, requestedItem)
+							&& GetItemPositionInCarousel(requestedItem) == index && IsValidPosition(index))
+						{
+							// A subscriber added after the attachment request can still redirect first layout.
+							SendInitialVerticalLoopScrollRequest(itemsView, index);
+						}
 
 						if (!IsInitialVerticalLoopSelectionActive(itemsView))
 							return;
