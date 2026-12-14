@@ -421,7 +421,12 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources[templateKey];
 			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
-			var model = new NavigationViewItemViewModel { MenuItemsSource = new() { new NavigationViewItemViewModel() } };
+			var flyoutItem = templateKey == "ShellFlyoutBaseShellItemTemplate" ? new FlyoutItem() : null;
+			var model = new NavigationViewItemViewModel
+			{
+				Data = flyoutItem,
+				MenuItemsSource = new() { new NavigationViewItemViewModel() }
+			};
 			item.DataContext = model;
 			var host = new UI.Xaml.Controls.Grid { Children = { item } };
 			await host.AttachAndRun(async () =>
@@ -452,6 +457,9 @@ namespace Microsoft.Maui.DeviceTests
 				item.DataContext = model;
 				Assert.Same(submenu, item.MenuItemsSource);
 			}, MauiContext);
+
+			// The navigation view model holds Data weakly.
+			GC.KeepAlive(flyoutItem);
 		});
 
 		[Fact]
