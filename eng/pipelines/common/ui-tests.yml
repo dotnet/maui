@@ -32,6 +32,9 @@ parameters:
   - name: macosPool
     type: object
     default: {}
+  - name: maxParallel
+    type: number
+    default: 16
   - name: iosVersions
     type: object
     default: ['latest']
@@ -242,6 +245,7 @@ stages:
             - ${{ if not(containsValue(project.androidApiLevelsExclude, api)) }}:
               - job: android_ui_tests_${{ project.name }}_${{ api }}
                 strategy:
+                  maxParallel: ${{ parameters.maxParallel }}
                   matrix:
                     # SafeAreaEdges is excluded here; it runs on a dedicated Pixel 3 XL (notch) stage on Android
                     ${{ each categoryGroup in parameters.categoryGroupsToTest }}:
@@ -298,6 +302,7 @@ stages:
             - ${{ if not(containsValue(project.androidApiLevelsExclude, api)) }}:
               - job: shell_renderer_android_ui_tests_${{ project.name }}_${{ api }}
                 strategy:
+                  maxParallel: ${{ parameters.maxParallel }}
                   matrix:
                     ${{ if or(eq(length(parameters.selectedCategories), 0), containsValue(parameters.selectedCategories, 'Shell'), containsValue(parameters.selectedCategories, 'Shell1'), containsValue(parameters.selectedCategories, 'android:Shell1')) }}:
                       Shell1:
@@ -431,6 +436,7 @@ stages:
             - ${{ if not(containsValue(project.iosVersionsExclude, version)) }}:
               - job: ios_ui_tests_coreclr_${{ project.name }}_${{ replace(version, '.', '_') }}
                 strategy:
+                  maxParallel: ${{ parameters.maxParallel }}
                   matrix:
                     ${{ each categoryGroup in parameters.categoryGroupsToTest }}:
                       ${{ if eq(length(parameters.selectedCategories), 0) }}:
@@ -490,6 +496,7 @@ stages:
               - ${{ if not(containsValue(project.iosVersionsExclude, version)) }}:
                 - job: ios_ui_tests_nativeaot_${{ project.name }}_${{ replace(version, '.', '_') }}
                   strategy:
+                    maxParallel: ${{ parameters.maxParallel }}
                     matrix:
                       ${{ each categoryGroup in parameters.categoryGroupsToTest }}:
                         ${{ if eq(length(parameters.selectedCategories), 0) }}:
@@ -538,6 +545,7 @@ stages:
         - ${{ if ne(project.winui, '') }}:
               - job: winui_ui_tests_${{ project.name }}
                 strategy:
+                  maxParallel: ${{ parameters.maxParallel }}
                   matrix:
                     # WebView is excluded on Windows: Appium driver cannot attach to WebView2
                     # (appium/appium#22217 / dotnet/maui#35334). Remove this filter once fixed.
@@ -588,6 +596,7 @@ stages:
         - ${{ if ne(project.winui, '') }}:
               - job: CV1_winui_ui_tests_${{ project.name }}
                 strategy:
+                  maxParallel: ${{ parameters.maxParallel }}
                   matrix:
                     ${{ each categoryGroup in parameters.categoryGroupsToTest }}:
                       ${{ if startsWith(categoryGroup, 'CollectionView') }}:
@@ -631,6 +640,7 @@ stages:
         - ${{ if ne(project.mac, '') }}:
               - job: maccatalyst_ui_tests_coreclr_${{ project.name }}
                 strategy:
+                  maxParallel: ${{ parameters.maxParallel }}
                   matrix:
                     ${{ each categoryGroup in parameters.categoryGroupsToTest }}:
                       ${{ if eq(length(parameters.selectedCategories), 0) }}:
