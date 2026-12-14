@@ -485,7 +485,16 @@ Microsoft.Maui.Controls.Picker.IsClearButtonVisible.set -> void
 ~static readonly Microsoft.Maui.Controls.Picker.IsClearButtonVisibleProperty -> Microsoft.Maui.Controls.BindableProperty
 Microsoft.Maui.Controls.FlexLayout.ColumnGap.get -> double
 Microsoft.Maui.Controls.FlexLayout.ColumnGap.set -> void
+Microsoft.Maui.Controls.FlexLayout.JustifyLastLine.get -> Microsoft.Maui.Layouts.FlexJustify?
+Microsoft.Maui.Controls.FlexLayout.JustifyLastLine.set -> void
+Microsoft.Maui.Controls.FlexLayout.MaxItemsPerLine.get -> int
+Microsoft.Maui.Controls.FlexLayout.MaxItemsPerLine.set -> void
 Microsoft.Maui.Controls.FlexLayout.RowGap.get -> double
 Microsoft.Maui.Controls.FlexLayout.RowGap.set -> void
 ~static readonly Microsoft.Maui.Controls.FlexLayout.ColumnGapProperty -> Microsoft.Maui.Controls.BindableProperty
 ~static readonly Microsoft.Maui.Controls.FlexLayout.RowGapProperty -> Microsoft.Maui.Controls.BindableProperty
+~static Microsoft.Maui.Controls.FlexLayout.GetWrapBefore(Microsoft.Maui.Controls.BindableObject bindable) -> bool
+~static Microsoft.Maui.Controls.FlexLayout.SetWrapBefore(Microsoft.Maui.Controls.BindableObject bindable, bool value) -> void
+~static readonly Microsoft.Maui.Controls.FlexLayout.JustifyLastLineProperty -> Microsoft.Maui.Controls.BindableProperty
+~static readonly Microsoft.Maui.Controls.FlexLayout.MaxItemsPerLineProperty -> Microsoft.Maui.Controls.BindableProperty
+~static readonly Microsoft.Maui.Controls.FlexLayout.WrapBeforeProperty -> Microsoft.Maui.Controls.BindableProperty

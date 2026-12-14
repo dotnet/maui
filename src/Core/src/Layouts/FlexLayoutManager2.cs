@@ -5,7 +5,7 @@ using Microsoft.Maui.Primitives;
 
 namespace Microsoft.Maui.Layouts
 {
-	internal sealed class FlexLayoutManager2(IFlexLayout layout) : LayoutManager(layout)
+	internal sealed class FlexLayoutManager2(IFlexLayout layout, Func<IView, bool> getWrapBefore) : LayoutManager(layout)
 	{
 		Pass _completedPass = new();
 		int _passDepth;
@@ -13,6 +13,8 @@ namespace Microsoft.Maui.Layouts
 
 		public double RowGap { get; set; }
 		public double ColumnGap { get; set; }
+		public FlexJustify? JustifyLastLine { get; set; }
+		public int MaxItemsPerLine { get; set; }
 
 		public override Size Measure(double widthConstraint, double heightConstraint)
 		{
@@ -109,8 +111,11 @@ namespace Microsoft.Maui.Layouts
 			double crossGap = vertical ? ColumnGap : RowGap;
 			var wrapMode = layout.Wrap;
 			var justify = layout.JustifyContent;
+			var justifyLastLine = JustifyLastLine;
 			var alignContent = layout.AlignContent;
-			bool wrap = wrapMode != FlexWrap.NoWrap && !double.IsPositiveInfinity(mainLimit);
+			bool wrap = wrapMode != FlexWrap.NoWrap;
+			bool wrapOnOverflow = wrap && !double.IsPositiveInfinity(mainLimit);
+			int maxItemsPerLine = MaxItemsPerLine;
 			int count = layout.Count;
 			EnsureCapacity(ref pass.Items, count);
 			EnsureCapacity(ref pass.Frames, count);
@@ -118,7 +123,7 @@ namespace Microsoft.Maui.Layouts
 			if (measure)
 				pass.MeasurementCount = 0;
 
-			int itemCount = CollectItems(ref pass, count);
+			int itemCount = CollectItems(ref pass, count, wrap);
 			MeasureItems(ref pass, itemCount, mainLimit, crossLimit, vertical, measure);
 			bool stretch = !measure && wrapMode == FlexWrap.NoWrap && !double.IsPositiveInfinity(crossLimit);
 			int lineCount = 0;
@@ -136,7 +141,9 @@ namespace Microsoft.Maui.Layouts
 			{
 				ref var item = ref pass.Items[i];
 				double outerMain = item.Main + item.MainLeading + item.MainTrailing;
-				if (wrap && i > first && line.Main + mainGap + outerMain > mainLimit + wrapTolerance)
+				if (wrap && i > first && (item.WrapBefore
+					|| (maxItemsPerLine > 0 && i - first >= maxItemsPerLine)
+					|| (wrapOnOverflow && line.Main + mainGap + outerMain > mainLimit + wrapTolerance)))
 				{
 					FinishLine(ref pass, first, i, line, mainLimit, vertical, stretch, ref lineCount, ref desiredMain, ref desiredCross);
 					first = i;
@@ -149,7 +156,7 @@ namespace Microsoft.Maui.Layouts
 			desiredCross += Math.Max(0, lineCount - 1) * crossGap;
 
 			var placement = new Placement(lineCount, mainLimit, crossLimit, mainGap, crossGap, desiredCross,
-				direction, wrapMode, justify, alignContent);
+				direction, wrapMode, justify, justifyLastLine, alignContent);
 			pass.FrameCount = count;
 			pass.MeasurementCount = count;
 			pass.PendingPlacement = null;
@@ -165,7 +172,7 @@ namespace Microsoft.Maui.Layouts
 			return vertical ? new Size(desiredCross, desiredMain) : new Size(desiredMain, desiredCross);
 		}
 
-		int CollectItems(ref Pass pass, int count)
+		int CollectItems(ref Pass pass, int count, bool wrap)
 		{
 			int itemCount = 0;
 			int previousOrder = int.MinValue;
@@ -201,6 +208,7 @@ namespace Microsoft.Maui.Layouts
 					Basis = layout.GetBasis(child),
 					Grow = Weight(layout.GetGrow(child)),
 					Shrink = Weight(layout.GetShrink(child)),
+					WrapBefore = wrap && getWrapBefore(child),
 					Align = align == FlexAlignSelf.Auto ? alignItems : (FlexAlignItems)align
 				};
 			}
@@ -368,7 +376,7 @@ namespace Microsoft.Maui.Layouts
 
 		static void PlaceItems(ref Pass pass, Placement placement)
 		{
-			var (lineCount, mainLimit, crossLimit, mainGap, crossGap, desiredCross, direction, wrap, justify, align) = placement;
+			var (lineCount, mainLimit, crossLimit, mainGap, crossGap, desiredCross, direction, wrap, justify, justifyLastLine, align) = placement;
 			bool vertical = direction is FlexDirection.Column or FlexDirection.ColumnReverse;
 			bool boundedMain = !double.IsPositiveInfinity(mainLimit);
 			bool boundedCross = !double.IsPositiveInfinity(crossLimit);
@@ -396,7 +404,10 @@ namespace Microsoft.Maui.Layouts
 				double main = 0;
 				double spacing = 0;
 				if (boundedMain)
-					(main, spacing) = Distribute(justify, Math.Max(0, mainLimit - line.Main), line.End - line.First);
+				{
+					var lineJustify = !singleLine && lineCount > 1 && l == lineCount - 1 ? justifyLastLine ?? justify : justify;
+					(main, spacing) = Distribute(lineJustify, Math.Max(0, mainLimit - line.Main), line.End - line.First);
+				}
 				if (reverse)
 					main = (boundedMain ? mainLimit : line.Main) - main;
 
@@ -461,7 +472,7 @@ namespace Microsoft.Maui.Layouts
 			public int Index, Order;
 			public double Main, BaseMain, Minimum, Maximum, Cross, NaturalMain, CrossOffer, Grow, Shrink;
 			public double MainLeading, MainTrailing, CrossLeading, CrossTrailing;
-			public bool ExplicitCross, AdjustedBasis;
+			public bool ExplicitCross, AdjustedBasis, WrapBefore;
 			public FlexBasis Basis;
 			public FlexAlignItems Align;
 
@@ -488,7 +499,8 @@ namespace Microsoft.Maui.Layouts
 		}
 
 		readonly record struct Placement(int LineCount, double MainLimit, double CrossLimit, double MainGap, double CrossGap,
-			double DesiredCross, FlexDirection Direction, FlexWrap Wrap, FlexJustify Justify, FlexAlignContent AlignContent);
+			double DesiredCross, FlexDirection Direction, FlexWrap Wrap, FlexJustify Justify, FlexJustify? JustifyLastLine,
+			FlexAlignContent AlignContent);
 
 		struct Pass()
 		{

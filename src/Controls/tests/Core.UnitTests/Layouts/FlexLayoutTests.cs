@@ -928,6 +928,111 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public FlexLayout2Tests() => AppContext.SetSwitch(FlexLayout2Switch, true);
 
 		[Fact]
+		public void WrapBeforeUsesFlexOrderEvenWhenMainAxisIsUnbounded()
+		{
+			var first = new FixedSizeLabel(20, 10);
+			var second = new FixedSizeLabel(20, 10);
+			var third = new FixedSizeLabel(20, 10);
+			var layout = new FlexLayout
+			{
+				Wrap = FlexWrap.Wrap,
+				RowGap = 5,
+				AlignItems = FlexAlignItems.Start,
+				Children = { second, first, third }
+			};
+			FlexLayout.SetOrder(first, -1);
+			FlexLayout.SetWrapBefore(first, true);
+
+			Assert.Equal(new Size(60, 10), layout.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
+
+			FlexLayout.SetWrapBefore(second, true);
+
+			Assert.Equal(new Size(40, 25), layout.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
+			Assert.Equal(new Point(0, 0), layout.GetFlexFrame(first).Location);
+			Assert.Equal(new Point(0, 15), layout.GetFlexFrame(second).Location);
+			Assert.Equal(new Point(20, 15), layout.GetFlexFrame(third).Location);
+		}
+
+		[Fact]
+		public void ItemLimitCountsOnlyParticipatingItemsAndCombinesWithExplicitBreak()
+		{
+			var first = new FixedSizeLabel(10, 20);
+			var second = new FixedSizeLabel(10, 20);
+			var third = new FixedSizeLabel(10, 20);
+			FlexLayout.SetWrapBefore(third, true);
+			var layout = new FlexLayout
+			{
+				Direction = FlexDirection.Column,
+				Wrap = FlexWrap.Wrap,
+				MaxItemsPerLine = 2,
+				ColumnGap = 5,
+				AlignItems = FlexAlignItems.Start,
+				Children = { first, new FixedSizeLabel(10, 20) { IsVisible = false }, second, third }
+			};
+
+			Assert.Equal(new Size(25, 40), layout.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
+			Assert.Equal(new Point(0, 20), layout.GetFlexFrame(second).Location);
+			Assert.Equal(new Point(15, 0), layout.GetFlexFrame(third).Location);
+
+			Assert.Equal(new Size(40, 20), layout.CrossPlatformMeasure(double.PositiveInfinity, 25));
+		}
+
+		[Fact]
+		public void JustifyLastLineOverridesOnlyTheFinalWrappedLine()
+		{
+			var layout = new FlexLayout
+			{
+				Wrap = FlexWrap.Wrap,
+				AlignContent = FlexAlignContent.Start,
+				AlignItems = FlexAlignItems.Start,
+				MaxItemsPerLine = 3,
+				JustifyContent = FlexJustify.SpaceBetween,
+				JustifyLastLine = FlexJustify.Start,
+				ColumnGap = 5
+			};
+			for (int i = 0; i < 5; i++)
+				layout.Add(new FixedSizeLabel(20, 10));
+
+			Assert.Equal(new Size(70, 20), layout.CrossPlatformMeasure(100, 20));
+			layout.CrossPlatformArrange(new Rect(0, 0, 100, 20));
+			Assert.Equal(new Point(80, 0), layout.GetFlexFrame(layout[2]).Location);
+			Assert.Equal(new Point(25, 10), layout.GetFlexFrame(layout[4]).Location);
+
+			layout.ClearValue(FlexLayout.JustifyLastLineProperty);
+			layout.CrossPlatformArrange(new Rect(0, 0, 100, 20));
+			Assert.Equal(new Point(80, 10), layout.GetFlexFrame(layout[4]).Location);
+
+			layout.RemoveAt(4);
+			layout.RemoveAt(3);
+			layout.JustifyLastLine = FlexJustify.Start;
+			layout.CrossPlatformArrange(new Rect(0, 0, 100, 20));
+			Assert.Equal(new Point(80, 0), layout.GetFlexFrame(layout[2]).Location);
+		}
+
+		[Theory]
+		[InlineData(false, FlexWrap.Wrap)]
+		[InlineData(true, FlexWrap.NoWrap)]
+		public void LineControlsDoNotAffectLegacyOrNoWrap(bool useFlexLayout2, FlexWrap wrap)
+		{
+			var layout = useFlexLayout2 ? new FlexLayout() : CreateLegacyLayout();
+			new Grid().Add(layout);
+			layout.Wrap = wrap;
+			layout.AlignItems = FlexAlignItems.Start;
+			layout.MaxItemsPerLine = 1;
+			layout.JustifyContent = FlexJustify.End;
+			layout.JustifyLastLine = FlexJustify.Start;
+			layout.Add(new FixedSizeLabel(20, 10));
+			var second = new FixedSizeLabel(20, 10);
+			layout.Add(second);
+			FlexLayout.SetWrapBefore(second, true);
+
+			layout.CrossPlatformMeasure(100, 20);
+			layout.CrossPlatformArrange(new Rect(0, 0, 100, 20));
+
+			Assert.Equal(new Point(80, 0), layout.GetFlexFrame(second).Location);
+		}
+
+		[Fact]
 		public void SwitchSelectsEngineForNewInstancesOnly()
 		{
 			var enabled = new FlexLayout { ColumnGap = 5, AlignItems = FlexAlignItems.Start };

@@ -27,7 +27,7 @@ namespace Microsoft.Maui.Controls
 		public FlexLayout()
 		{
 			if (RuntimeFeature.IsFlexLayout2Enabled)
-				_independentManager = new FlexLayoutManager2(this);
+				_independentManager = new FlexLayoutManager2(this, static view => view is BindableObject bindable && GetWrapBefore(bindable));
 		}
 
 		internal FlexLayoutManager2 IndependentManager => _independentManager;
@@ -41,6 +41,65 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty ColumnGapProperty = BindableProperty.Create(
 			nameof(ColumnGap), typeof(double), typeof(FlexLayout), 0d,
 			validateValue: IsValidGap, propertyChanged: OnGapChanged);
+
+		/// <summary>Bindable property for <see cref="JustifyLastLine"/>.</summary>
+		public static readonly BindableProperty JustifyLastLineProperty =
+			BindableProperty<FlexJustify?>.CreateCompatible(nameof(JustifyLastLine), typeof(FlexLayout), null,
+				propertyChanged: static (bindable, _, value) =>
+				{
+					var layout = (FlexLayout)bindable;
+					if (layout.IndependentManager is { } manager)
+					{
+						manager.JustifyLastLine = value;
+						layout.InvalidateMeasure();
+					}
+				});
+
+		/// <summary>Bindable property for <see cref="MaxItemsPerLine"/>.</summary>
+		public static readonly BindableProperty MaxItemsPerLineProperty =
+			BindableProperty<int>.CreateCompatible(nameof(MaxItemsPerLine), typeof(FlexLayout), 0,
+				validateValue: static (_, value) => value >= 0,
+				propertyChanged: static (bindable, _, value) =>
+				{
+					var layout = (FlexLayout)bindable;
+					if (layout.IndependentManager is { } manager)
+					{
+						manager.MaxItemsPerLine = value;
+						layout.InvalidateMeasure();
+					}
+				});
+
+		/// <summary>Bindable property for the <c>WrapBefore</c> attached property.</summary>
+		public static readonly BindableProperty WrapBeforeProperty = BindableProperty.CreateAttached(
+			"WrapBefore", typeof(bool), typeof(FlexLayout), false,
+			propertyChanged: static (bindable, _, _) => InvalidateIndependentFlexParent(bindable));
+
+		/// <summary>Gets or sets the justification of the final flex line when wrapping produces more than one line.</summary>
+		/// <remarks><see langword="null"/> uses <see cref="JustifyContent"/>. Requires the FlexLayout2 engine.</remarks>
+		public FlexJustify? JustifyLastLine
+		{
+			get => GetValue((BindableProperty<FlexJustify?>)JustifyLastLineProperty);
+			set => SetValue((BindableProperty<FlexJustify?>)JustifyLastLineProperty, value);
+		}
+
+		/// <summary>Gets or sets the maximum number of items on a flex line when wrapping.</summary>
+		/// <remarks>Zero means unlimited. Requires the FlexLayout2 engine.</remarks>
+		public int MaxItemsPerLine
+		{
+			get => GetValue((BindableProperty<int>)MaxItemsPerLineProperty);
+			set => SetValue((BindableProperty<int>)MaxItemsPerLineProperty, value);
+		}
+
+		/// <summary>Gets whether the element starts a new flex line when wrapping.</summary>
+		/// <param name="bindable">The child element.</param>
+		/// <returns><see langword="true"/> if the child starts a new line; otherwise, <see langword="false"/>.</returns>
+		public static bool GetWrapBefore(BindableObject bindable) => (bool)bindable.GetValue(WrapBeforeProperty);
+
+		/// <summary>Sets whether the element starts a new flex line when wrapping with the FlexLayout2 engine.</summary>
+		/// <param name="bindable">The child element.</param>
+		/// <param name="value">Whether the child starts a new line.</param>
+		public static void SetWrapBefore(BindableObject bindable, bool value) =>
+			bindable.SetValue(WrapBeforeProperty, BooleanBoxes.Box(value));
 
 		/// <summary>Gets or sets the minimum spacing between adjacent rows, in device-independent units.</summary>
 		/// <remarks>
