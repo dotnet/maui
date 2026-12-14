@@ -154,15 +154,21 @@ namespace Microsoft.Maui.Handlers
 				throw new ArgumentException("Binary protocol marker is missing.");
 			if (values.TryGetValue("Origin", out var origin))
 			{
-				if (origin != AppOrigin.TrimEnd('/'))
+				if (origin != AppOrigin.TrimEnd('/') &&
+					!(AppOriginUri.Scheme == "app" && origin == "null" && HasLocalReferer(values)))
 					throw new ArgumentException("Binary request origin is not trusted.");
 			}
-			else if (!values.TryGetValue("Referer", out var referer) || !IsBinaryAppDocument(referer))
+			else if (!HasLocalReferer(values))
 				throw new ArgumentException("Binary request origin is missing.");
 			if (values.TryGetValue("Sec-Fetch-Dest", out var destination) && destination != "empty")
 				throw new ArgumentException("Binary endpoints only accept fetch requests.");
 			return values;
 		}
+
+		static bool HasLocalReferer(Dictionary<string, string> values) =>
+			values.TryGetValue("Referer", out var referer) &&
+			Uri.TryCreate(referer, UriKind.Absolute, out var uri) && uri.UserInfo.Length == 0 &&
+			AppOriginUri.IsBaseOf(uri);
 
 		static string Required(Dictionary<string, string> values, string name, int maximumLength)
 		{
