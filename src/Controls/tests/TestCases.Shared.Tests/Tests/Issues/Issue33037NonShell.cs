@@ -234,6 +234,38 @@ public class Issue33037NonShell : _IssuesUITest
 		}
 	}
 
+	[Test]
+	[Category(UITestCategories.Navigation)]
+	public void ListRefreshRequiresPullingPastTheLargeTitleInset()
+	{
+		App.SetOrientationPortrait();
+		Open("Refresh");
+		try
+		{
+			var expanded = GetTitle(expanded: true);
+			var list = App.WaitForElement("Scroller").GetRect();
+			Assert.That(list.Y, Is.LessThan(expanded.Y));
+			Assert.That(App.WaitForElement("Item 0").GetRect().Y, Is.InRange(expanded.Bottom - 2, expanded.Bottom + 50));
+			Assert.That(App.WaitForElement("RefreshCount").GetText(), Is.EqualTo("Refreshes: 0"));
+
+			var x = list.CenterX();
+			var y = expanded.Bottom + 80;
+			var itemY = App.WaitForElement("Item 2").GetRect().Y;
+			App.DragCoordinates(x, y, x, y - 30);
+			Assert.That(App.WaitForElement("RefreshCount").GetText(), Is.EqualTo("Refreshes: 0"));
+			Assert.That(App.WaitForElement("Item 2").GetRect().Y, Is.LessThan(itemY - 5));
+
+			App.DragCoordinates(x, y, x, list.Bottom - 50);
+			App.WaitForElement(
+				() => App.FindElements("RefreshCount").FirstOrDefault(e => e.GetText() == "Refreshes: 1"),
+				"Pulling past the resting top should execute the refresh command.");
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
 	void Open(string scenario, bool waitForScroller = true)
 	{
 		if (App is not AppiumIOSApp iosApp || !HelperExtensions.IsIOS26OrHigher(iosApp))

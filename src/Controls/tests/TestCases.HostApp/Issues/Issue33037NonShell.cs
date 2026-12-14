@@ -26,7 +26,7 @@ class Issue33037MenuPage : ContentPage
 		var grid = new Grid { Padding = 16, RowSpacing = 8, ColumnSpacing = 8 };
 		grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-		string[] scenarios = ["Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility", "SplitWrapper", "FullHeightWrappers", "CustomList"];
+		string[] scenarios = ["Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility", "SplitWrapper", "FullHeightWrappers", "CustomList", "Refresh"];
 		for (var i = 0; i < scenarios.Length; i++)
 		{
 			if (i % 2 == 0)
@@ -99,6 +99,21 @@ class Issue33037ListPage : ContentPage
 			ZIndex = 1
 		};
 		close.Clicked += async (_, _) => await Navigation.PopModalAsync();
+
+		if (scenario == "Refresh" && scroller is ListView refreshList)
+		{
+			var count = 0;
+			var status = new Label { AutomationId = "RefreshCount", Text = "Refreshes: 0", VerticalOptions = LayoutOptions.Center };
+			refreshList.IsPullToRefreshEnabled = true;
+			refreshList.RefreshCommand = new Command(() => status.Text = $"Refreshes: {++count}");
+
+			var footer = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Spacing = 12, Children = { close, status } };
+			var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
+			grid.Add(refreshList);
+			grid.Add(footer, 0, 1);
+			Content = grid;
+			return;
+		}
 
 		if (scenario is "SplitWrapper" or "FullHeightWrappers")
 		{

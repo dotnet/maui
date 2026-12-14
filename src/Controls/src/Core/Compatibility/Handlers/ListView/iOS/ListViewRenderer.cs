@@ -1386,7 +1386,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					_isDragging = true;
 				}
 
-				if (_isDragging && scrollView.ContentOffset.Y < -10f && uiTableViewController._usingLargeTitles && DeviceDisplay.MainDisplayInfo.Orientation.IsPortrait())
+				if (_isDragging && uiTableViewController._usingLargeTitles &&
+					scrollView.ContentOffset.Y + scrollView.AdjustedContentInset.Top < -10f &&
+					DeviceDisplay.MainDisplayInfo.Orientation.IsPortrait())
 				{
 					uiTableViewController.ForceRefreshing();
 				}
