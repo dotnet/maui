@@ -37,66 +37,38 @@ namespace Microsoft.Maui.Handlers
 			// We narrow the desired width to the widest rendered line, but only when that narrowing
 			// won't cause re-wrapping that exceeds MaxLines and truncates visible text.
 			if (VirtualView.HorizontalLayoutAlignment != Primitives.LayoutAlignment.Fill &&
-				PlatformView?.Layout is Layout layout &&
-				layout.LineCount > 1 &&
-				PlatformView.Ellipsize == null)
+				PlatformView is { } platformView &&
+				PlatformInterop.GetWidestWrappedLineWidth(platformView) is var maxLineWidth &&
+				maxLineWidth > 0)
 			{
-				float maxLineWidth = 0;
-				float maxLineRight = 0;
-				for (int i = 0; i < layout.LineCount; i++)
+				var actualWidth = Context.FromPixels(maxLineWidth + platformView.PaddingLeft + platformView.PaddingRight);
+				if (actualWidth < size.Width)
 				{
-					float lineWidth = layout.GetLineWidth(i);
-					if (lineWidth > maxLineWidth)
-						maxLineWidth = lineWidth;
-
-					// GetLineRight() captures the true visual right edge, including RTL/bidi
-					// offsets that GetLineWidth() can under-report for non-left-anchored text.
-					float lineRight = layout.GetLineRight(i);
-					if (lineRight > maxLineRight)
+					// When MaxLines is constrained, verify that narrowing doesn't cause the text
+					// to re-wrap into more lines than MaxLines allows (which would truncate text).
+					// Re-measure at exactly the pixel width the view will be arranged at.
+					if (platformView.MaxLines != int.MaxValue)
 					{
-						maxLineRight = lineRight;
-					}
-				}
+						var narrowedPx = (int)Context.ToPixels(actualWidth);
 
-				if (maxLineWidth > 0)
-				{
-					// If any line's visual right edge exceeds the computed content width,
-					// narrowing to that width would clip the text (e.g. RTL/bidi in an RTL
-					// container). Return the original size without an extra measure pass.
-					if (maxLineRight > maxLineWidth)
-					{
-						return size;
-					}
+						// AtMost mirrors how the layout pass constrains width, ensuring the
+						// re-measurement reflects the same wrapping behaviour the view will
+						// experience when arranged at actualWidth.
+						platformView.Measure(
+							MeasureSpecMode.AtMost.MakeMeasureSpec(narrowedPx),
+							MeasureSpecMode.Unspecified.MakeMeasureSpec(0));
 
-					var actualWidth = Context.FromPixels(maxLineWidth + PlatformView.PaddingLeft + PlatformView.PaddingRight);
-					if (actualWidth < size.Width)
-					{
-						// When MaxLines is constrained, verify that narrowing doesn't cause the text
-						// to re-wrap into more lines than MaxLines allows (which would truncate text).
-						// Re-measure at exactly the pixel width the view will be arranged at.
-						if (PlatformView.MaxLines != int.MaxValue)
+						// Fail-safe: if the text isn't laid out after re-measurement we cannot verify
+						// that truncation won't occur, so return the original size.
+						var measuredLineCount = PlatformInterop.GetLayoutLineCount(platformView);
+
+						if (measuredLineCount < 0 || measuredLineCount > platformView.MaxLines)
 						{
-							var narrowedPx = (int)Context.ToPixels(actualWidth);
-
-							// AtMost mirrors how the layout pass constrains width, ensuring the
-							// re-measurement reflects the same wrapping behaviour the view will
-							// experience when arranged at actualWidth.
-							PlatformView.Measure(
-								MeasureSpecMode.AtMost.MakeMeasureSpec(narrowedPx),
-								MeasureSpecMode.Unspecified.MakeMeasureSpec(0));
-
-							// Fail-safe: if Layout is null after re-measurement we cannot verify
-							// that truncation won't occur, so return the original size.
-							var measuredLayout = PlatformView.Layout;
-
-							if (measuredLayout is null || measuredLayout.LineCount > PlatformView.MaxLines)
-							{
-								return size; // Narrowing causes truncation (or unverifiable); return original size
-							}
+							return size; // Narrowing causes truncation (or unverifiable); return original size
 						}
-
-						return new Size(actualWidth, size.Height);
 					}
+
+					return new Size(actualWidth, size.Height);
 				}
 			}
 

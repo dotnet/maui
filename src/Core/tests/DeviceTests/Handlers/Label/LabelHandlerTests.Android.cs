@@ -253,6 +253,58 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task WrappedTextWidthIsMeasuredWithoutSurfacingTextLayout()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var label = new LabelStub
+				{
+					Text = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor",
+					HorizontalLayoutAlignment = Primitives.LayoutAlignment.Start
+				};
+
+				var handler = CreateHandler(label);
+				handler.PlatformView.SetMaxLines(10);
+
+				var layoutPeers = SurfacedPeers.CreatedBy<global::Android.Text.Layout>(
+					() => handler.GetDesiredSize(200, double.PositiveInfinity));
+
+				Assert.Empty(layoutPeers);
+			});
+		}
+
+		[Theory]
+		[InlineData("Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor", false)]
+		[InlineData("Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor", true)]
+		[InlineData("Lorem", false)]
+		[InlineData("\u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd abc \u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd \u05e9\u05dc\u05d5\u05dd", false)]
+		public async Task WidestWrappedLineMatchesTheTextLayout(string text, bool ellipsize)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var textView = new global::Android.Widget.TextView(MauiContext.Context) { Text = text, Ellipsize = ellipsize ? global::Android.Text.TextUtils.TruncateAt.End : null };
+				textView.Measure(
+					MeasureSpecMode.AtMost.MakeMeasureSpec(300),
+					MeasureSpecMode.Unspecified.MakeMeasureSpec(0));
+
+				// What LabelHandler computed from the layout before it used PlatformInterop
+				var layout = textView.Layout;
+				Assert.NotNull(layout);
+				float expected = 0;
+				if (layout.LineCount > 1 && textView.Ellipsize is null)
+				{
+					var widestLine = Enumerable.Range(0, layout.LineCount).Max(layout.GetLineWidth);
+					var rightmostEdge = Enumerable.Range(0, layout.LineCount).Max(layout.GetLineRight);
+					expected = rightmostEdge > widestLine ? 0 : widestLine;
+				}
+
+				Assert.Equal(expected, PlatformInterop.GetWidestWrappedLineWidth(textView));
+				Assert.Equal(layout.LineCount, PlatformInterop.GetLayoutLineCount(textView));
+				Assert.Equal(-1, PlatformInterop.GetLayoutLineCount(new global::Android.Widget.TextView(MauiContext.Context)));
+			});
+		}
+
 		[Fact(DisplayName = "LineHeight Spaces All Lines Evenly")]
 		public async Task LineHeightSpacesAllLinesEvenly()
 		{

@@ -160,6 +160,40 @@ public class PlatformInterop {
     }
 
     /**
+     * Gets the width of the widest line of a TextView's wrapped text, without exposing the text
+     * Layout to .NET, so that the view can be narrowed to its text. Returns 0 when it shouldn't be
+     * narrowed: when the text isn't laid out, has a single line or is ellipsized, or when a line's
+     * visual right edge (for example of RTL or bidi text) is beyond the widest line width, where
+     * narrowing would clip the text.
+     */
+    public static float getWidestWrappedLineWidth(@NonNull android.widget.TextView textView) {
+        android.text.Layout layout = textView.getLayout();
+        if (layout == null || layout.getLineCount() <= 1 || textView.getEllipsize() != null) {
+            return 0;
+        }
+
+        float maxLineWidth = 0;
+        float maxLineRight = 0;
+        for (int i = 0; i < layout.getLineCount(); i++) {
+            maxLineWidth = Math.max(maxLineWidth, layout.getLineWidth(i));
+            // getLineRight captures the true visual right edge, including RTL/bidi offsets
+            // that getLineWidth can under-report for text that isn't anchored to the left.
+            maxLineRight = Math.max(maxLineRight, layout.getLineRight(i));
+        }
+
+        return maxLineRight > maxLineWidth ? 0 : maxLineWidth;
+    }
+
+    /**
+     * Gets the number of lines of a TextView's text layout, or -1 when the text isn't laid out,
+     * without exposing the Layout to .NET.
+     */
+    public static int getLayoutLineCount(@NonNull android.widget.TextView textView) {
+        android.text.Layout layout = textView.getLayout();
+        return layout != null ? layout.getLineCount() : -1;
+    }
+
+    /**
      * Applies a MAUI line height (a multiple of the natural line height) to a TextView, without
      * exposing the text or the font metrics to .NET. The line spacing multiplier also scales the
      * font padding that TextView adds to the first line, so plain text gets the same fixed extra
