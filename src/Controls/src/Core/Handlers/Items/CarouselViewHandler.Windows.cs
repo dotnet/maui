@@ -43,6 +43,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		ScrollToRequestEventArgs _initialVerticalLoopScrollRequest;
 		(CollectionViewSource Source, int Position, object Item) _initialVerticalLoopRequestSelection;
 		(object Item, int Index) _lastInitialVerticalLoopRequest;
+		object _initialVerticalLoopItemRedirect;
 		(int Index, int ExpectedPosition, object OriginalItem)? _initialVerticalLoopReplacementSelection;
 		bool _isInternalPositionUpdate;
 		bool _isPositionUpdateFromCollection;
@@ -134,6 +135,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_initialVerticalLoopScrollSettled = false;
 			_deferredInitialVerticalLoopScroll = null;
 			_lastInitialVerticalLoopRequest = default;
+			_initialVerticalLoopItemRedirect = null;
 			_initialVerticalLoopReplacementSelection = null;
 			_initialVerticalLoopCenteredRedirect = null;
 			InitialPositionSet = false;
@@ -758,18 +760,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (CarouselItemsLayout.Orientation == ItemsLayoutOrientation.Vertical || _initialVerticalLoopScrollPending)
 					{
 						var itemsView = ItemsView;
-						if (!_initialVerticalLoopScrollPending)
+						var wasPending = _initialVerticalLoopScrollPending;
+						if (!wasPending)
 						{
 							BeginInitialVerticalLoopScroll(itemsView);
+							if (!IsInitialVerticalLoopSelectionActive(itemsView))
+								return;
 						}
-						else if (itemsView.Loop
+
+						if (itemsView.Loop
+							&& CollectionViewSource is not null
 							&& _deferredInitialVerticalLoopScroll is null
-							&& _lastInitialVerticalLoopRequest is { Item: { } requestedItem, Index: var index }
-							&& ReferenceEquals(itemsView.CurrentItem, requestedItem)
-							&& GetItemPositionInCarousel(requestedItem) == index && IsValidPosition(index))
+							&& itemsView.CurrentItem is { } currentItem)
 						{
-							// A subscriber added after the attachment request can still redirect first layout.
-							SendInitialVerticalLoopScrollRequest(itemsView, index);
+							var itemRedirected = _initialVerticalLoopCenteredRedirect is null
+								&& ReferenceEquals(currentItem, _initialVerticalLoopItemRedirect);
+							if (itemRedirected || (wasPending && ReferenceEquals(currentItem, _lastInitialVerticalLoopRequest.Item)))
+							{
+								var index = GetItemPositionInCarousel(currentItem);
+								if (IsValidPosition(index) && (itemRedirected || index == _lastInitialVerticalLoopRequest.Index))
+								{
+									// A subscriber added after attachment can observe or redirect the live selection.
+									SendInitialVerticalLoopScrollRequest(itemsView, index);
+								}
+							}
 						}
 
 						if (!IsInitialVerticalLoopSelectionActive(itemsView))
@@ -903,6 +917,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var originalItem = itemsView.CurrentItem;
 			var originalPosition = itemsView.Position;
 			_lastInitialVerticalLoopRequest = (originalItem, position);
+			_initialVerticalLoopItemRedirect = null;
 			var previousRequest = _initialVerticalLoopScrollRequest;
 			var previousSelection = _initialVerticalLoopRequestSelection;
 			_initialVerticalLoopScrollRequest = request;
@@ -955,8 +970,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			try
 			{
 				SetCarouselViewPosition(position);
-				if (IsInitialVerticalLoopSelectionActive(itemsView)
-					&& ReferenceEquals(CollectionViewSource, source) && collectionChangeVersion == _collectionChangeVersion
+				if (!IsInitialVerticalLoopSelectionActive(itemsView))
+					return;
+
+				if (!InitialPositionSet && !ReferenceEquals(itemsView.CurrentItem, item))
+				{
+					// A CurrentItem change in PositionChanged could not run its mapper during this request.
+					_initialVerticalLoopItemRedirect = itemsView.CurrentItem;
+				}
+				else if (ReferenceEquals(CollectionViewSource, source) && collectionChangeVersion == _collectionChangeVersion
 					&& itemsView.Position != position && ReferenceEquals(itemsView.CurrentItem, item))
 				{
 					SetCarouselViewCurrentItem(itemsView.Position);
@@ -975,6 +997,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_initialVerticalLoopScrollSettled = false;
 			_deferredInitialVerticalLoopScroll = null;
 			_lastInitialVerticalLoopRequest = default;
+			_initialVerticalLoopItemRedirect = null;
 			_initialVerticalLoopReplacementSelection = null;
 			_initialVerticalLoopCenteredRedirect = null;
 			if (ListViewBase is { } list)
