@@ -9,6 +9,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Devices.Sensors;
 using Microsoft.Maui.Maps;
+using Microsoft.Maui.Maps.Handlers;
 
 namespace Microsoft.Maui.Controls.Maps
 {
@@ -541,9 +542,10 @@ namespace Microsoft.Maui.Controls.Maps
 			// Append only the new overlays; other changes rebuild to preserve native drawing order.
 			if (e.Action == NotifyCollectionChangedAction.Add &&
 				e.NewItems is { } newItems &&
-				e.NewStartingIndex == _mapElements.Count - newItems.Count)
+				e.NewStartingIndex == _mapElements.Count - newItems.Count &&
+				Handler is MapHandler mapHandler)
 			{
-				Handler?.Invoke(nameof(IMap.Elements), newItems);
+				mapHandler.UpdateMapElements(newItems);
 			}
 			else
 			{

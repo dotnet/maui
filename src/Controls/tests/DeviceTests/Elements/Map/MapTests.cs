@@ -1,8 +1,15 @@
+using System.Linq;
 using System.Threading.Tasks;
+#if IOS || MACCATALYST
+using MapKit;
+#endif
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Maps;
 using Microsoft.Maui.Devices.Sensors;
+using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Maps;
+using Microsoft.Maui.Maps.Handlers;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
@@ -51,6 +58,128 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(first.MapElementId);
 				Assert.Empty(handler.PlatformView.Overlays);
 			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AppendingElementsHonorsCustomPropertyMapping(bool useViewMapper)
+		{
+			var mapper = new PropertyMapper<IMap, IMapHandler>(MapHandler.Mapper);
+			var map = useViewMapper ? new MapWithElementsMapper(mapper) : new Map();
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<Map>(_ => new MapHandler(useViewMapper ? null : mapper))));
+			var handler = Assert.IsType<MapHandler>(await CreateHandlerAsync(map));
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var updates = 0;
+				// Customizations made after attachment must also disable the append fast path.
+				mapper[nameof(IMap.Elements)] = (h, m) =>
+				{
+					updates++;
+					MapHandler.MapElements(h, m);
+				};
+
+				map.MapElements.Add(CreatePolygon());
+
+				Assert.Equal(1, updates);
+				Assert.Single(handler.PlatformView.Overlays);
+			});
+		}
+
+		[Fact]
+		public async Task AppendingElementsHonorsGlobalPropertyMapping()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var originalMapper = MapHandler.Mapper;
+				var updates = 0;
+				try
+				{
+					MapHandler.Mapper = new PropertyMapper<IMap, IMapHandler>(originalMapper)
+					{
+						[nameof(IMap.Elements)] = (h, m) =>
+						{
+							updates++;
+							MapHandler.MapElements(h, m);
+						}
+					};
+					var map = new Map();
+					var handler = CreateHandler<MapHandler>(map);
+					updates = 0;
+
+					map.MapElements.Add(CreatePolygon());
+
+					Assert.Equal(1, updates);
+					Assert.Single(handler.PlatformView.Overlays);
+				}
+				finally
+				{
+					MapHandler.Mapper = originalMapper;
+				}
+			});
+		}
+
+		[Fact]
+		public async Task AppendingElementsWorksWithoutAnElementsCommand()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<Map>(_ => new MapHandler(commandMapper: new CommandMapper<IMap, IMapHandler>()))));
+			var map = new Map();
+			var handler = Assert.IsType<MapHandler>(await CreateHandlerAsync(map));
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var polygon = CreatePolygon();
+				map.MapElements.Add(polygon);
+
+				Assert.NotNull(polygon.MapElementId);
+				Assert.Single(handler.PlatformView.Overlays);
+			});
+		}
+
+		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		[InlineData(2)]
+		public async Task EditingThenAppendingElementsPreservesDrawingOrder(int editedIndex)
+		{
+			var map = new Map();
+			map.MapElements.Add(CreatePolygon());
+			map.MapElements.Add(new Polyline
+			{
+				Geopath = { new Location(47.64, -122.14), new Location(47.65, -122.11) }
+			});
+			map.MapElements.Add(new Circle
+			{
+				Center = new Location(47.64, -122.14),
+				Radius = Distance.FromMeters(500)
+			});
+			var handler = await CreateHandlerAsync<MapHandler>(map);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				map.MapElements[editedIndex].StrokeColor = Colors.Red;
+				AssertDrawingOrder();
+
+				var overlaysAfterEdit = handler.PlatformView.Overlays;
+				map.MapElements.Add(CreatePolygon());
+
+				AssertDrawingOrder();
+				for (int i = 0; i < overlaysAfterEdit.Length; i++)
+					Assert.Same(overlaysAfterEdit[i], map.MapElements[i].MapElementId);
+
+				void AssertDrawingOrder() =>
+					Assert.Equal(
+						map.MapElements.Select(element => Assert.IsAssignableFrom<IMKOverlay>(element.MapElementId).Handle),
+						handler.PlatformView.Overlays.Select(overlay => overlay.Handle));
+			});
+		}
+
+		class MapWithElementsMapper : Map
+		{
+			public MapWithElementsMapper(PropertyMapper mapper) => propertyMapper = mapper;
 		}
 
 		// Regression test for https://github.com/dotnet/maui/issues/30097

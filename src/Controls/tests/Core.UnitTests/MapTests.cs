@@ -1391,7 +1391,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void AppendingMapElementsDoesNotResynchronizeExistingElements()
+		public void AppendingMapElementsUpdatesCustomHandler()
 		{
 			var map = new Map();
 			var handler = new UpdateValueTrackingHandlerStub();
@@ -1403,14 +1403,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			foreach (var circle in circles)
 				map.MapElements.Add(circle);
 
-			Assert.DoesNotContain(nameof(IMap.Elements), handler.UpdatedProperties);
-			Assert.Equal(circles.Length, handler.InvokedCommands.Count);
-			for (int i = 0; i < circles.Length; i++)
-			{
-				var command = handler.InvokedCommands[i];
-				Assert.Equal(nameof(IMap.Elements), command.Command);
-				Assert.Same(circles[i], Assert.Single(Assert.IsAssignableFrom<IList>(command.Args).Cast<object>()));
-			}
+			Assert.Equal(circles.Length, handler.UpdatedProperties.Count);
+			Assert.All(handler.UpdatedProperties, property => Assert.Equal(nameof(IMap.Elements), property));
+			Assert.Empty(handler.InvokedCommands);
 		}
 
 		[Theory]

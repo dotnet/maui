@@ -537,7 +537,7 @@ namespace Microsoft.Maui.Maps.Handlers
 			map.UpdateMapStyle(virtualView);
 
 			InitialUpdate();
-			MapElements(this, virtualView);
+			UpdateValue(nameof(IMap.Elements));
 		}
 
 		/// <summary>

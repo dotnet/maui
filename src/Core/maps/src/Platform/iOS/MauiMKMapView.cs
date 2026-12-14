@@ -618,7 +618,9 @@ namespace Microsoft.Maui.Maps.Platform
 			_clusterImageVersion = int.MinValue;
 		}
 
-		internal void AddElements(IList elements)
+		internal void AddElements(IList elements) => AddElements(elements, -1);
+
+		internal void AddElements(IList elements, int index)
 		{
 			_trackedMapElements ??= new HashSet<IMapElement>(ReferenceEqualityComparer.Instance);
 
@@ -650,7 +652,10 @@ namespace Microsoft.Maui.Maps.Platform
 				{
 					element.MapElementId = overlay;
 					_mapElementsByOverlay[overlay.Handle] = element;
-					AddOverlay(overlay);
+					if (index >= 0)
+						InsertOverlay(overlay, (nuint)index++, MKOverlayLevel.AboveRoads);
+					else
+						AddOverlay(overlay);
 				}
 			}
 		}

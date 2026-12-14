@@ -38,22 +38,14 @@ namespace Microsoft.Maui.Maps.Handlers
 			[nameof(IMap.Elements)] = MapElements,
 		};
 
+		static readonly Action<IElementHandler, IElement>? DefaultMapElementsMapping = Mapper.GetProperty(nameof(IMap.Elements));
+		readonly IPropertyMapper _mapMapper;
+
 		/// <summary>
 		/// The command mapper that maps cross-platform commands to platform-specific methods.
 		/// </summary>
 		public static CommandMapper<IMap, IMapHandler> CommandMapper = new(ViewCommandMapper)
 		{
-			[nameof(IMap.Elements)] = (handler, map, args) =>
-			{
-#if __IOS__ || MACCATALYST || MONOANDROID
-				if (handler is MapHandler mapHandler && args is IList elements)
-				{
-					mapHandler.AppendMapElements(elements);
-					return;
-				}
-#endif
-				handler.UpdateValue(nameof(IMap.Elements));
-			},
 			[nameof(IMap.MoveToRegion)] = MapMoveToRegion,
 			[nameof(IMap.ShowInfoWindow)] = MapShowInfoWindow,
 			[nameof(IMap.HideInfoWindow)] = MapHideInfoWindow,
@@ -63,7 +55,7 @@ namespace Microsoft.Maui.Maps.Handlers
 		/// <summary>
 		/// Initializes a new instance of the <see cref="MapHandler"/> class with default mappers.
 		/// </summary>
-		public MapHandler() : base(Mapper, CommandMapper)
+		public MapHandler() : this(null, null)
 		{
 
 		}
@@ -76,11 +68,28 @@ namespace Microsoft.Maui.Maps.Handlers
 		public MapHandler(IPropertyMapper? mapper = null, CommandMapper? commandMapper = null)
 		: base(mapper ?? Mapper, commandMapper ?? CommandMapper)
 		{
+			_mapMapper = mapper ?? Mapper;
 		}
 
 		IMap IMapHandler.VirtualView => VirtualView;
 
 		PlatformView IMapHandler.PlatformView => PlatformView;
+
+		internal void UpdateMapElements(IList elements)
+		{
+			var mapper = (VirtualView as IPropertyMapperView)?.GetPropertyMapperOverrides() ?? _mapMapper;
+			// Derived handlers and customized mappings must keep their existing UpdateValue behavior.
+			if (GetType() == typeof(MapHandler) &&
+				mapper.GetProperty(nameof(IMap.Elements)) == DefaultMapElementsMapping)
+			{
+#if __IOS__ || MACCATALYST || MONOANDROID
+				AppendMapElements(elements);
+				return;
+#endif
+			}
+
+			UpdateValue(nameof(IMap.Elements));
+		}
 
 		/// <summary>
 		/// Maps the <see cref="IMapHandler.UpdateMapElement"/> command to the platform-specific implementation.

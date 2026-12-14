@@ -1,4 +1,5 @@
-﻿using System.Collections;
+﻿using System;
+using System.Collections;
 using CoreLocation;
 using MapKit;
 using Microsoft.Maui.Handlers;
@@ -115,8 +116,12 @@ namespace Microsoft.Maui.Maps.Handlers
 
 		public void UpdateMapElement(IMapElement element)
 		{
+			var overlays = PlatformView.Overlays;
+			var index = element.MapElementId is IMKOverlay overlay && overlays is not null
+				? Array.IndexOf(overlays, overlay)
+				: -1;
 			PlatformView.RemoveElements(new[] { element });
-			PlatformView.AddElements(new[] { element });
+			PlatformView.AddElements(new[] { element }, index);
 		}
 
 		void MoveToRegion(MapSpan mapSpan, bool animated = true)
