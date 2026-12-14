@@ -48,6 +48,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	bool _selectionDirty;
 	bool _selectionUpdateQueued;
 	bool _platformSelectionUpdateQueued;
+	int _managedSelectionVersion;
 	int _itemTapConnection;
 	ItemActivationOverride _itemInvokedOverride;
 	Action<int>? _containerPreparedHandler;
@@ -97,12 +98,12 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 	public static void MapSelectedItem(CollectionViewHandler2 handler, SelectableItemsView itemsView)
 	{
-		handler.UpdatePlatformSelection();
+		handler.ApplyManagedSelection();
 	}
 
 	public static void MapSelectedItems(CollectionViewHandler2 handler, SelectableItemsView itemsView)
 	{
-		handler.UpdatePlatformSelection();
+		handler.ApplyManagedSelection();
 	}
 
 	/// <summary>
@@ -130,7 +131,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 	public static void MapSelectionMode(CollectionViewHandler2 handler, SelectableItemsView itemsView)
 	{
-		handler.UpdatePlatformSelection();
+		handler.ApplyManagedSelection();
 		handler.UpdateMultiSelectContentMargin();
 		// The margin change affects item sizes, so invalidate the MeasureFirstItem cache
 		// to avoid stale sizes being applied to items realized after the mode switch.
@@ -776,6 +777,12 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	/// </summary>
 	void VirtualSelectionChanged(object? sender, SelectionChangedEventArgs? e)
 	{
+		ApplyManagedSelection();
+	}
+
+	void ApplyManagedSelection()
+	{
+		_managedSelectionVersion++;
 		UpdatePlatformSelection();
 	}
 
@@ -822,6 +829,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 
 		// Native selection may be newer than the managed selection until the dispatcher runs.
+		var managedSelectionVersion = _managedSelectionVersion;
 		var pendingSelection = platformView.IsLoaded && _platformSelectionUpdateQueued
 			? ExtractPlatformSelectedItems()
 			: null;
@@ -841,7 +849,9 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			// Publish only the restored selection, excluding any rows removed by the change.
 			if (platformView.IsLoaded)
 			{
-				UpdatePlatformSelection(useSelectionSet: true, pendingSelection: pendingSelection);
+				// A Reset subscriber may have applied a newer managed selection during notification.
+				UpdatePlatformSelection(useSelectionSet: true,
+					pendingSelection: managedSelectionVersion == _managedSelectionVersion ? pendingSelection : null);
 				QueuePlatformSelectionUpdate(platformView);
 			}
 			else
@@ -1080,6 +1090,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			return;
 		}
 
+		var wasIgnoringPlatformSelectionChange = _ignorePlatformSelectionChange;
 		_ignorePlatformSelectionChange = true;
 
 		switch (PlatformView.SelectionMode)
@@ -1133,7 +1144,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				break;
 		}
 
-		_ignorePlatformSelectionChange = false;
+		_ignorePlatformSelectionChange = wasIgnoringPlatformSelectionChange;
 		UpdateVisualStates();
 	}
 

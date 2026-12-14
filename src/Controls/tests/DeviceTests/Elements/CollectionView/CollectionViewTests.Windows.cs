@@ -2411,6 +2411,62 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task UntemplatedGroupedResetPrefersManagedSelectionChangedDuringNotification()
+		{
+			SetupBuilderCollectionView2();
+			var first = new object();
+			var second = new object();
+			var replacement = new object();
+			var sibling = new ObservableCollection<object> { new object() };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new IEnumerable[] { new[] { first, second, replacement }, sibling },
+				SelectedItems = new[] { first }
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = handler.PlatformView;
+				var rows = Assert.IsType<GroupedItemTemplateCollection2>(handler.GroupedRows);
+				await AssertEventually(() => platform.SelectedItems.Count() == 1);
+				rows.CollectionChanged += OnRowsChanged;
+				platform.SelectionChanged += OnNativeSelectionChanged;
+				try
+				{
+					platform.Select(1);
+					await AssertEventually(() => sibling.Count == 0);
+					var drained = new TaskCompletionSource();
+					Assert.True(platform.DispatcherQueue.TryEnqueue(
+						Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => drained.SetResult()));
+					await drained.Task;
+					Assert.Same(replacement, Assert.Single(platform.SelectedItems));
+					Assert.Same(replacement, Assert.Single(collectionView.SelectedItems));
+				}
+				finally
+				{
+					rows.CollectionChanged -= OnRowsChanged;
+					platform.SelectionChanged -= OnNativeSelectionChanged;
+				}
+
+				void OnNativeSelectionChanged(UI.Xaml.Controls.ItemsView sender, UI.Xaml.Controls.ItemsViewSelectionChangedEventArgs args)
+				{
+					sender.SelectionChanged -= OnNativeSelectionChanged;
+					Assert.Same(first, Assert.Single(collectionView.SelectedItems));
+					sibling.Clear();
+				}
+
+				void OnRowsChanged(object? sender, NotifyCollectionChangedEventArgs args)
+				{
+					if (args.Action == NotifyCollectionChangedAction.Reset)
+						collectionView.SelectedItems = new[] { replacement };
+				}
+			});
+		}
+
+		[Fact]
 		public Task UntemplatedProjectedRangeMoveKeepsSelectionBeforeLoaded()
 		{
 			SetupBuilderCollectionView2();
