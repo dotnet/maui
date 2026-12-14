@@ -2701,6 +2701,67 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task DisposedMoreTabCompletesPopToRootAndDisposesRemovedPages()
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler(typeof(Shell), typeof(HeldPopShellRenderer))));
+			var shell = await CreateShellAsync(AddMoreTabs);
+
+			await CreateHandlerAndAddToWindow<HeldPopShellRenderer>(shell, async handler =>
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				await shell.GoToAsync("//MoreTabs/Tab6", false).WaitAsync(TimeSpan.FromSeconds(5));
+				var section = shell.CurrentItem.CurrentItem;
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(((IShellContext)handler).CurrentShellItemRenderer.ViewController);
+				var renderer = Assert.IsType<HeldPopSectionRenderer>(tabBar.ViewControllers[5]);
+				var more = tabBar.MoreNavigationController;
+				var root = renderer.ViewControllers[0];
+				await AssertEventually(() => more.TopViewController == root);
+
+				var first = new ContentPage();
+				var second = new ContentPage();
+				await shell.Navigation.PushAsync(first, false).WaitAsync(TimeSpan.FromSeconds(5));
+				var firstHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(first.Handler);
+				await AssertEventually(() => more.TopViewController == firstHandler.ViewController);
+				await shell.Navigation.PushAsync(second, false).WaitAsync(TimeSpan.FromSeconds(5));
+				var secondHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(second.Handler);
+				await AssertEventually(() => more.TopViewController == secondHandler.ViewController);
+				var firstTracker = Assert.Single(handler.Trackers, tracker => ((IShellPageRendererTracker)tracker).Page == first);
+				var secondTracker = Assert.Single(handler.Trackers, tracker => ((IShellPageRendererTracker)tracker).Page == second);
+
+				var transition = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+				var requestStarted = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+				renderer.HeldPopToRootTransition = transition.Task;
+				renderer.HeldPopToRootRequest = requestStarted;
+				int popToRootCalls = renderer.PopToRootCalls;
+				var popToRoot = shell.Navigation.PopToRootAsync(true);
+				var request = await requestStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.Equal(popToRootCalls + 1, renderer.PopToRootCalls);
+				Assert.Same(more, renderer.HeldPopToRootNavigationController);
+				Assert.Same(secondHandler.ViewController, more.TopViewController);
+				Assert.Single(section.Stack);
+				Assert.NotNull(request);
+				Assert.False(request.IsCompleted);
+				Assert.False(firstTracker.IsDisposed);
+				Assert.False(secondTracker.IsDisposed);
+				Assert.NotNull(firstHandler.PlatformView);
+				Assert.NotNull(secondHandler.PlatformView);
+
+				((IElementHandler)handler).DisconnectHandler();
+
+				await popToRoot.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.True(request.IsCompletedSuccessfully);
+				Assert.False(transition.Task.IsCompleted);
+				Assert.Null(renderer.ShellSection);
+				Assert.True(firstTracker.IsDisposed);
+				Assert.True(secondTracker.IsDisposed);
+				Assert.Null(firstHandler.PlatformView);
+				Assert.Null(secondHandler.PlatformView);
+			});
+		}
+
 		static void AddMoreTabs(Shell shell)
 		{
 			var tabs = new TabBar { Route = "MoreTabs" };
@@ -2828,67 +2889,6 @@ namespace Microsoft.Maui.DeviceTests
 				await posted.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
 				Assert.Empty(context.Exceptions);
-			});
-		}
-
-		[Fact]
-		public async Task DisposedMoreTabCompletesPopToRootAndDisposesRemovedPages()
-		{
-			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
-				handlers.AddHandler(typeof(Shell), typeof(HeldPopShellRenderer))));
-			var shell = await CreateShellAsync(AddMoreTabs);
-
-			await CreateHandlerAndAddToWindow<HeldPopShellRenderer>(shell, async handler =>
-			{
-				await OnLoadedAsync(shell.CurrentPage);
-				await shell.GoToAsync("//MoreTabs/Tab6", false).WaitAsync(TimeSpan.FromSeconds(5));
-				var section = shell.CurrentItem.CurrentItem;
-				var tabBar = Assert.IsAssignableFrom<UITabBarController>(((IShellContext)handler).CurrentShellItemRenderer.ViewController);
-				var renderer = Assert.IsType<HeldPopSectionRenderer>(tabBar.ViewControllers[5]);
-				var more = tabBar.MoreNavigationController;
-				var root = renderer.ViewControllers[0];
-				await AssertEventually(() => more.TopViewController == root);
-
-				var first = new ContentPage();
-				var second = new ContentPage();
-				await shell.Navigation.PushAsync(first, false).WaitAsync(TimeSpan.FromSeconds(5));
-				var firstHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(first.Handler);
-				await AssertEventually(() => more.TopViewController == firstHandler.ViewController);
-				await shell.Navigation.PushAsync(second, false).WaitAsync(TimeSpan.FromSeconds(5));
-				var secondHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(second.Handler);
-				await AssertEventually(() => more.TopViewController == secondHandler.ViewController);
-				var firstTracker = Assert.Single(handler.Trackers, tracker => ((IShellPageRendererTracker)tracker).Page == first);
-				var secondTracker = Assert.Single(handler.Trackers, tracker => ((IShellPageRendererTracker)tracker).Page == second);
-
-				var transition = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-				var requestStarted = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
-				renderer.HeldPopToRootTransition = transition.Task;
-				renderer.HeldPopToRootRequest = requestStarted;
-				int popToRootCalls = renderer.PopToRootCalls;
-				var popToRoot = shell.Navigation.PopToRootAsync(true);
-				var request = await requestStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-
-				Assert.Equal(popToRootCalls + 1, renderer.PopToRootCalls);
-				Assert.Same(more, renderer.HeldPopToRootNavigationController);
-				Assert.Same(secondHandler.ViewController, more.TopViewController);
-				Assert.Single(section.Stack);
-				Assert.NotNull(request);
-				Assert.False(request.IsCompleted);
-				Assert.False(firstTracker.IsDisposed);
-				Assert.False(secondTracker.IsDisposed);
-				Assert.NotNull(firstHandler.PlatformView);
-				Assert.NotNull(secondHandler.PlatformView);
-
-				((IElementHandler)handler).DisconnectHandler();
-
-				await popToRoot.WaitAsync(TimeSpan.FromSeconds(5));
-				Assert.True(request.IsCompletedSuccessfully);
-				Assert.False(transition.Task.IsCompleted);
-				Assert.Null(renderer.ShellSection);
-				Assert.True(firstTracker.IsDisposed);
-				Assert.True(secondTracker.IsDisposed);
-				Assert.Null(firstHandler.PlatformView);
-				Assert.Null(secondHandler.PlatformView);
 			});
 		}
 
