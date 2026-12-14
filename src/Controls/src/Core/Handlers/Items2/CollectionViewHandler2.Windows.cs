@@ -1116,7 +1116,8 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 				var selectedItems = ItemsView.SelectedItems;
 				HashSet<object?>? selection = null;
-				if (pendingSelection is null && useSelectionSet && selectedItems.Count > 1)
+				if (pendingSelection is null && useSelectionSet &&
+					selectedItems is SelectionList { UsesDefaultContains: true, Count: > 1 })
 				{
 					selection = new HashSet<object?>(selectedItems.Count);
 					for (var index = 0; index < selectedItems.Count; index++)

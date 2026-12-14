@@ -2773,6 +2773,47 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task UntemplatedGroupedResetHonorsSelectedItemsContains()
+		{
+			SetupBuilderCollectionView2();
+			var first = new CountingSelectionRow(1, () => { });
+			var equalButUnselected = new CountingSelectionRow(1, () => { });
+			var second = new object();
+			var sibling = new ObservableCollection<object> { new object() };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new IEnumerable[] { new object[] { first, equalButUnselected, second }, sibling },
+				SelectedItems = new ReferenceSelectionList { first, second }
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.SelectedItems.Count() == 2);
+				var drained = new TaskCompletionSource();
+				Assert.True(platform.DispatcherQueue.TryEnqueue(
+					Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => drained.SetResult()));
+				await drained.Task;
+				Assert.False(collectionView.SelectedItems.Contains(equalButUnselected));
+				Assert.DoesNotContain(platform.SelectedItems, item => ReferenceEquals(equalButUnselected, item));
+
+				sibling.Clear();
+
+				Assert.Equal(2, platform.SelectedItems.Count());
+				Assert.Contains(platform.SelectedItems, item => ReferenceEquals(first, item));
+				Assert.Contains(platform.SelectedItems, item => ReferenceEquals(second, item));
+			});
+		}
+
+		sealed class ReferenceSelectionList : List<object>, IList<object>
+		{
+			bool ICollection<object>.Contains(object item) => this.Any(selected => ReferenceEquals(selected, item));
+		}
+
 		sealed class CountingSelectionRow(int id, Action compare)
 		{
 			int Id => id;
