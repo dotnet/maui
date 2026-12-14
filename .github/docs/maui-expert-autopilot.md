@@ -232,17 +232,20 @@ How the fixes are published:
   for each of their commit authors (publication re-creates commits under the push token's identity, and the patch may
   only change `src/` and `PublicAPI.Unshipped.txt`). The loop moves to it, and the original PR is closed with a
   **Superseded by** comment that credits its author. A conflicts round there applies
-  the PR's changes onto the base tip as one commit.
+  the PR's changes onto the base tip as one commit. `publish_direct` writes the `autopilot/pr-<n>` branch and opens
+  the PR, not gh-aw: the patch carries the contributor's whole change, and a UI-test PR's screenshot baselines
+  exceed gh-aw's 10 MB patch limit. Threat detection reviews that whole patch, and `publish_direct` publishes only
+  linear commits on the base whose regenerated patch matches it byte for byte and that change only `src/`.
 
 `AUTOPILOT_PUSH_TOKEN` is a secret in the `copilot-pat-pool` environment: a classic PAT of a maintainer with the
 `public_repo` and `workflow` scopes (fine-grained tokens can't write to other users' forks). Pushes made with it
 show that maintainer as the pusher. Only `pre_activation` (to know whether it exists, and to update a branch that
 is behind its base), `publish_direct` and the
-`safe_outputs` branch write of a follow-up or base-fix PR (after gh-aw's allowed-files and protected-files checks) use
+`safe_outputs` branch write of a base-fix PR (after gh-aw's allowed-files and protected-files checks) use
 it; the PR is still opened with `GITHUB_TOKEN`, and the agent job never sees the token. Before pushing, `publish_direct` requires that threat detection reviewed the change the
 agent authored and passed, and that this change only touches `src/` and no protected files: plain commits on the PR
 head, or exactly one merge of a base commit into the PR head whose files outside `src/` are what Git merges on its own.
-The push is never forced.
+The push to a PR's own branch is never forced; the follow-up branch is re-created on each publication.
 
 ### The conversation happens in the review threads
 
