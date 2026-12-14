@@ -283,7 +283,7 @@ namespace Microsoft.Maui.Handlers
 					&& EntryHandler.PlatformViewFactory is null && entryHandler.UsesOnlyFrameworkMappings
 					&& entryHandler.PlatformView is { HasMovedToWindowListeners: false } entry
 					&& entry.GetType() == typeof(Platform.MauiTextField)
-					&& IsDecorativeTextInputWithoutWindowCallbacks(entryHandler, childPlatformView, entry, excludedByParent, depth))
+					&& IsDecorativeControlWithoutWindowCallbacks(entryHandler, childPlatformView, entry, excludedByParent, depth))
 				|| (child.Handler is SearchBarHandler searchBarHandler && searchBarHandler.GetType() == typeof(SearchBarHandler)
 					&& SearchBarHandler.PlatformViewFactory is null && searchBarHandler.UsesOnlyFrameworkMappings
 					&& searchBarHandler.PlatformView is { } searchBar && searchBar.GetType() == typeof(Platform.MauiSearchBar)
@@ -320,7 +320,7 @@ namespace Microsoft.Maui.Handlers
 					&& EditorHandler.PlatformViewFactory is null && editorHandler.UsesOnlyFrameworkMappings
 					&& editorHandler.PlatformView is { HasMovedToWindowListeners: false } editor
 					&& editor.GetType() == typeof(Platform.MauiTextView)
-					&& IsDecorativeTextInputWithoutWindowCallbacks(editorHandler, childPlatformView, editor, excludedByParent, depth))
+					&& IsDecorativeControlWithoutWindowCallbacks(editorHandler, childPlatformView, editor, excludedByParent, depth))
 				|| (child.Handler is SwitchHandler switchHandler && switchHandler.GetType() == typeof(SwitchHandler)
 					&& SwitchHandler.PlatformViewFactory is null && switchHandler.UsesOnlyFrameworkMappings
 					&& switchHandler.PlatformView is { } nativeSwitch
@@ -338,11 +338,8 @@ namespace Microsoft.Maui.Handlers
 					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is SliderHandler sliderHandler && sliderHandler.GetType() == typeof(SliderHandler)
 					&& SliderHandler.PlatformViewFactory is null && sliderHandler.UsesOnlyFrameworkMappings
-					&& sliderHandler.PlatformView?.GetType() == typeof(UISlider)
-					&& (ReferenceEquals(sliderHandler.PlatformView, childPlatformView)
-						|| (childPlatformView.GetType() == typeof(WrapperView)
-							&& ReferenceEquals(sliderHandler.ContainerView, childPlatformView)))
-					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
+					&& sliderHandler.PlatformView is { } slider && slider.GetType() == typeof(UISlider)
+					&& IsDecorativeControlWithoutWindowCallbacks(sliderHandler, childPlatformView, slider, excludedByParent, depth))
 				|| (child.Handler is ProgressBarHandler progressHandler && progressHandler.GetType() == typeof(ProgressBarHandler)
 					&& ProgressBarHandler.PlatformViewFactory is null && progressHandler.UsesOnlyFrameworkMappings
 					&& progressHandler.PlatformView is { } progressView && progressView.GetType() == typeof(UIProgressView)
@@ -440,7 +437,7 @@ namespace Microsoft.Maui.Handlers
 					&& !view.IsFirstResponder && !Platform.SemanticExtensions.IsAccessibleBranch(view)
 					&& HasNoCustomWindowCallbacksInSubviews(view, depth);
 
-			if (type == typeof(UIProgressView))
+			if (type == typeof(UIProgressView) || type == typeof(UISlider))
 				return !view.IsFirstResponder && !Platform.SemanticExtensions.IsAccessibleBranch(view)
 					&& HasNoCustomWindowCallbacksInSubviews(view, depth);
 
@@ -457,7 +454,8 @@ namespace Microsoft.Maui.Handlers
 					return false;
 
 				var wrapped = wrappedSubviews[0];
-				if (wrapped.GetType() == typeof(UIProgressView) && !Platform.SemanticExtensions.IsAccessibleBranch(wrapper))
+				if ((wrapped.GetType() == typeof(UIProgressView) || wrapped.GetType() == typeof(UISlider))
+					&& !Platform.SemanticExtensions.IsAccessibleBranch(wrapper))
 					return !wrapped.IsFirstResponder && HasNoCustomWindowCallbacksInSubviews(wrapped, depth + 1);
 
 				if (wrapped is UISwitch nativeSwitch && !Platform.SemanticExtensions.IsAccessibleBranch(wrapper))
@@ -512,13 +510,13 @@ namespace Microsoft.Maui.Handlers
 			view.GetType() == typeof(UISwitch) && !view.IsFirstResponder
 			&& HasNoCustomWindowCallbacksInSubviews(view, depth);
 
-		static bool IsDecorativeTextInputWithoutWindowCallbacks(IViewHandler handler, PlatformView root, PlatformView input,
+		static bool IsDecorativeControlWithoutWindowCallbacks(IViewHandler handler, PlatformView root, PlatformView control,
 			bool excludedByParent, int depth) =>
 			(excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(root))
-			&& (ReferenceEquals(root, input)
+			&& (ReferenceEquals(root, control)
 				|| (root.GetType() == typeof(WrapperView) && ReferenceEquals(handler.ContainerView, root)
-					&& root.Subviews is [var wrapped] && ReferenceEquals(wrapped, input)))
-			&& !input.IsFirstResponder && HasNoCustomWindowCallbacksInSubviews(input, depth);
+					&& root.Subviews is [var wrapped] && ReferenceEquals(wrapped, control)))
+			&& !control.IsFirstResponder && HasNoCustomWindowCallbacksInSubviews(control, depth);
 
 		static bool HasNoCustomWindowCallbacksInSubviews(PlatformView view, int depth)
 		{

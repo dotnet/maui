@@ -4735,25 +4735,30 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false, false)]
-	[InlineData(true, false)]
-	[InlineData(true, true)]
-	public Task LayoutReplacementOfHiddenProgressBarsDoesNotRescanAncestor(bool clipped, bool addNativeCallback) =>
+	[InlineData(false, false, false)]
+	[InlineData(true, false, false)]
+	[InlineData(true, true, false)]
+	[InlineData(false, false, true)]
+	[InlineData(false, true, true)]
+	[InlineData(true, false, true)]
+	[InlineData(true, true, true)]
+	public Task LayoutReplacementOfHiddenProgressBarsAndSlidersDoesNotRescanAncestor(bool clipped, bool addNativeCallback, bool slider) =>
 		InvokeOnMainThreadAsync(() =>
 		{
-			ProgressBar CreateHiddenProgress()
+			View CreateHiddenControl()
 			{
-				var progress = new ProgressBar { Progress = 0.5, IsVisible = false };
+				View control = slider ? new Slider { Value = 0.5 } : new ProgressBar { Progress = 0.5 };
+				control.IsVisible = false;
 				if (clipped)
-					progress.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
-				return progress;
+					control.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
+				return control;
 			}
 
 			var sentinel = new BoxView();
 			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
 			var layout = new VerticalStackLayout { sentinel };
 			for (int i = 0; i < 8; i++)
-				layout.Add(CreateHiddenProgress());
+				layout.Add(CreateHiddenControl());
 
 			var host = new ContentView { Content = layout };
 			SemanticProperties.SetDescription(host, "Progress");
@@ -4764,13 +4769,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			int updates = handler.SemanticsUpdates;
 			for (int i = 1; i < layout.Count; i++)
 			{
-				var progressHandler = Assert.IsType<ProgressBarHandler>(layout[i].Handler);
-				var progress = Assert.IsType<UIProgressView>(progressHandler.PlatformView);
-				Assert.True(clipped ? Assert.IsType<WrapperView>(progressHandler.ContainerView).Hidden : progress.Hidden);
+				var controlHandler = Assert.IsAssignableFrom<IViewHandler>(layout[i].Handler);
+				var control = Assert.IsAssignableFrom<UIView>(controlHandler.PlatformView);
+				Assert.True(clipped ? Assert.IsType<WrapperView>(controlHandler.ContainerView).Hidden : control.Hidden);
 				using var callback = addNativeCallback ? new AccessibilityWindowCallbackView() : null;
 				if (callback is not null)
-					progress.AddSubview(callback);
-				layout[i] = CreateHiddenProgress();
+					control.AddSubview(callback);
+				layout[i] = CreateHiddenControl();
 			}
 
 			if (addNativeCallback)
