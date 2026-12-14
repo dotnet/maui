@@ -6009,6 +6009,49 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeMoveWithinUnchangedSuffixPreservesUnfinishedStructuralBatch(bool hasSeparator)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "a", "b" };
+				var last = new List<string> { "c", "d" };
+				var groups = new ObservableCollection<List<string>> { first, last };
+				if (hasSeparator)
+					groups.Insert(1, ["m"]);
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					first.RemoveAt(1);
+					first.AddRange(["x", "y"]);
+					last.Reverse();
+					adapter.NotifyItemRemoved(1);
+					var suffixStart = hasSeparator ? 2 : 1;
+					adapter.NotifyItemMoved(suffixStart + 1, suffixStart);
+					adapter.NotifyItemRangeInserted(1, 2);
+					observer.Removals.Clear();
+
+					groups.RemoveAt(0);
+
+					Assert.Equal((0, 3), Assert.Single(observer.Removals));
+					Assert.Equal(0, observer.ResetCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task RemovingGroupAfterReorderUsesCurrentItemCount()
 		{

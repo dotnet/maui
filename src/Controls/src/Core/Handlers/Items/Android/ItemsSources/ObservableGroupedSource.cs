@@ -301,10 +301,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_pendingNativeGrowth != null)
 				_nativeGroupCountsUncertain = true;
 			_pendingNativeGrowth = null;
-			// A move wholly before a pending edit leaves that edit's positions intact.
+			// A move before the edit or within an unchanged suffix group does not
+			// reorder any rows that the pending structural replay depends on.
 			if (_unreconciledNativeCountChange is { } countChange
 				&& Math.Max(fromPosition, toPosition) >= countChange.Start)
 			{
+				var start = Math.Min(fromPosition, toPosition) - countChange.Change;
+				var end = Math.Max(fromPosition, toPosition) - countChange.Change;
+				if (count == 1 && start >= countChange.End && end < int.MaxValue
+					&& IsCountNeutralNativeMove((int)start, (int)end, countChange.End))
+					return;
+
 				_unreconciledNativeCountChange = null;
 				_nativeGroupCountsUncertain = true;
 			}
@@ -390,7 +397,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		bool IsCountNeutralNativeMove(int fromPosition, int toPosition)
+		bool IsCountNeutralNativeMove(int fromPosition, int toPosition, long minimumGroupStart = -1)
 		{
 			var header = HasHeader ? 1 : 0;
 			var start = Math.Min(fromPosition, toPosition);
@@ -404,7 +411,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var group = _groups[index];
 			var offset = relativeOffset + header;
 			var size = _groupCounts[index];
-			if (start < offset + (group.HasHeader ? 1 : 0)
+			if (offset < minimumGroupStart || start < offset + (group.HasHeader ? 1 : 0)
 				|| Math.Max(fromPosition, toPosition) >= offset + size - (group.HasFooter ? 1 : 0)
 				|| !CanReconcileNativeCount(group) || group.Count != size)
 				return false;
