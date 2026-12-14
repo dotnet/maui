@@ -2808,8 +2808,10 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(items, snapshot.Cast<int>());
 		}
 
-		[Fact]
-		public void ForegroundReplacementsReusePendingSiblingShiftBounds()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ForegroundReplacementsReusePendingSiblingShiftBounds(bool ascending)
 		{
 			const int groupCount = 256;
 			var groups = Enumerable.Range(0, groupCount).Select(i => new ObservableCollection<int> { i }).ToArray();
@@ -2828,8 +2830,8 @@ namespace Microsoft.Maui.DeviceTests
 			MarshalingObservableCollection Snapshot(int index) =>
 				((ObservableItemsSource)groupedSource.GetGroupItemsViewSource(index)).Snapshot;
 
-			for (int i = groupCount - 1; i >= 2; i--)
-				changeDispatcher.DispatchChange(static () => { }, false, shift, Snapshot(i));
+			for (int i = 2; i < groupCount; i++)
+				changeDispatcher.DispatchChange(static () => { }, false, shift, Snapshot(ascending ? i : groupCount + 1 - i));
 			dispatcher.IsDispatchRequired = false;
 			var target = Snapshot(1);
 			for (int i = 0; i < groupCount; i++)
@@ -2837,18 +2839,22 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(groupCount, delivered);
 			Assert.Equal(1, collectionDispatcher.PendingGroupShiftBoundsBuildCount);
 
-			dispatcher.RunPending();
-			changeDispatcher.DispatchChange(() => delivered++, true, replacement, target);
-			Assert.Equal(groupCount + 1, delivered);
-			Assert.Equal(1, collectionDispatcher.PendingGroupShiftBoundsBuildCount);
+			for (int batch = 1; batch <= 3; batch++)
+			{
+				dispatcher.RunPending();
+				changeDispatcher.DispatchChange(() => delivered++, true, replacement, target);
+				Assert.Equal(groupCount + batch, delivered);
+				Assert.Equal(1, collectionDispatcher.PendingGroupShiftBoundsBuildCount);
+			}
 
 			dispatcher.IsDispatchRequired = true;
 			changeDispatcher.DispatchChange(static () => { }, false, shift, Snapshot(0));
 			dispatcher.IsDispatchRequired = false;
 			changeDispatcher.DispatchChange(() => delivered++, true, replacement, target);
-			Assert.Equal(groupCount + 1, delivered);
+			Assert.Equal(groupCount + 3, delivered);
+			Assert.Equal(1, collectionDispatcher.PendingGroupShiftBoundsBuildCount);
 			dispatcher.RunAllPending();
-			Assert.Equal(groupCount + 2, delivered);
+			Assert.Equal(groupCount + 4, delivered);
 		}
 
 		[Fact]
