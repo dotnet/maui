@@ -6591,21 +6591,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false, false, true, true, false, false, true)]
 		[InlineData(true, false, false, true, true, false, false, false, true)]
 		[InlineData(true, false, false, true, true, false, false, false, false, true)]
+		[InlineData(true, false, false, true, true, false, false, false, false, false, true)]
 		public void DualTypedAncestorSelectionsRetainContextNotificationOrderWithImplicitItems(bool replaceItems, bool bindItemsLast = false,
 			bool equivalentReplacement = false, bool retainSelectedSlot = true, bool useCompositeItem = false,
 			bool useImplicitAuxiliary = false, bool useAncestorAuxiliary = false, bool useExplicitAuxiliary = false,
-			bool useSelfAuxiliary = false, bool useAncestorElementAuxiliary = false)
+			bool useSelfAuxiliary = false, bool useAncestorElementAuxiliary = false, bool useTemplatedAuxiliary = false)
 		{
 			IList<string> items = equivalentReplacement ? new[] { "A", "B" } : new ObservableCollection<string> { "A", "B" };
 			var picker = new Picker { Title = "Stable" };
 			var previous = new PickerCaptionContext(items, "A", 0, "Outgoing");
-			var parent = new ContentView
-			{
-				BindingContext = previous,
-				Content = picker
-			};
-			if (useAncestorElementAuxiliary)
+			var parent = new ContentView { BindingContext = previous };
+			if (useAncestorElementAuxiliary || useTemplatedAuxiliary)
 				parent.AutomationId = "Stable";
+			if (useTemplatedAuxiliary)
+				parent.ControlTemplate = new ControlTemplate(() => picker);
+			else
+				parent.Content = picker;
 			if (!bindItemsLast)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			var observed = new List<(int Index, object Item)>();
@@ -6633,7 +6634,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 							? new Binding(nameof(PickerCaptionContext.AuxiliaryCaption), BindingMode.OneWay, source: previous)
 							: useSelfAuxiliary ? new Binding(nameof(Picker.Title), BindingMode.OneWay, source: RelativeBindingSource.Self)
 							: useAncestorElementAuxiliary ? new Binding(nameof(Element.AutomationId), BindingMode.OneWay,
-								source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentView))) : null;
+								source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentView)))
+							: useTemplatedAuxiliary ? new Binding(nameof(Element.AutomationId), BindingMode.OneWay,
+								source: RelativeBindingSource.TemplatedParent) : null;
 				itemBinding = new MultiBinding
 				{
 					Bindings = auxiliary is null ? [itemBinding] : [itemBinding, auxiliary],
@@ -6665,7 +6668,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(incomingItem, picker.SelectedItem);
 			if (useImplicitAuxiliary || useAncestorAuxiliary)
 				Assert.Contains("Incoming", observedCaptions);
-			if (useSelfAuxiliary || useAncestorElementAuxiliary)
+			if (useSelfAuxiliary || useAncestorElementAuxiliary || useTemplatedAuxiliary)
 				Assert.Contains("Stable", observedCaptions);
 			if (useImplicitAuxiliary)
 			{
