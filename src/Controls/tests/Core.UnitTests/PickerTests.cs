@@ -2354,8 +2354,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData("SharedImplicitItems", BindingMode.TwoWay)]
 		[InlineData("SharedImplicitItems", BindingMode.TwoWay, true)]
 		[InlineData("SharedImplicitItems", BindingMode.TwoWay, true, true)]
+		[InlineData("SharedImplicitItems", BindingMode.TwoWay, true, false, true)]
+		[InlineData("SharedImplicitItems", BindingMode.TwoWay, true, false, true, true)]
+		[InlineData("SharedImplicitItems", BindingMode.TwoWay, true, true, true, true)]
 		public void ItemBindingUpdatesIndexBeforeTitleWithIndependentBindingSources(string sourceKind, BindingMode itemMode = BindingMode.OneWay,
-			bool bindItemsLast = false, bool reorderItems = false)
+			bool bindItemsLast = false, bool reorderItems = false, bool attachHandler = false, bool ancestorIndex = false)
 		{
 			var picker = new SelfSelectionPicker();
 			var owner = new PickerOptionsHost { Content = picker };
@@ -2366,7 +2369,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), itemMode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			var indexBinding = new Binding(nameof(PickerOptionsHost.Index), BindingMode.TwoWay,
-				source: sourceKind == "AncestorContextItems" ? RelativeBindingSource.Self : owner);
+				source: sourceKind == "AncestorContextItems" ? RelativeBindingSource.Self : ancestorIndex
+					? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost)) : owner);
 			picker.SetBinding(Picker.SelectedIndexProperty, sourceKind == "CompositeIndex"
 				? new MultiBinding { Bindings = [indexBinding], Converter = new PickerItemConverter(), Mode = BindingMode.TwoWay }
 				: indexBinding);
@@ -2393,6 +2397,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var next = new PickerSelectionContext(reorderItems ? new[] { "B", "A" } : items, "B") { Caption = "Second" };
 			picker.BindingContext = previous;
 			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+			if (attachHandler)
+				AttachPickerReloadHandler(picker, mapItemsSource: true);
 			var previousWrites = previous.ItemWrites;
 
 			int SourceIndex() => sourceKind == "AncestorContextItems" ? picker.Index : owner.Index;

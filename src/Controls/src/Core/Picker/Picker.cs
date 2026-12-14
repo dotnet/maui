@@ -550,6 +550,16 @@ namespace Microsoft.Maui.Controls
 			// context and coercion cannot write an incorrect index back.
 			var indexMode = binding.GetRealizedMode(SelectedIndexProperty);
 			var index = (int)value;
+			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
+			if (index == SelectedIndex && indexMode == BindingMode.TwoWay &&
+				itemsBinding != _reattachedItemsSourceBinding && IsImplicitBinding(itemsBinding) &&
+				HasAppliedAncestorElementSource(binding) && CanApplyTwoWayItemBeforeIndex(index))
+			{
+				// The ancestor is echoing the index just set by the incoming item. Don't replay
+				// that index as a separate request if the incoming list later moves the item.
+				return false;
+			}
+
 			if ((index >= Items.Count && indexMode is BindingMode.OneWay or BindingMode.OneTime &&
 				 (GetContext(SelectedItemProperty)?.Bindings.GetValue() is null || HasTwoInputOnlySelectionBindings)) ||
 				(index != SelectedIndex && CanDeferAncestorItemsForLocalIndex(binding)))
@@ -904,7 +914,7 @@ namespace Microsoft.Maui.Controls
 			IsImplicitBinding(itemsBinding) &&
 			((itemsBinding == _reattachedItemsSourceBinding && itemsBinding.HasAppliedSource(BindingContext)) ||
 			 // The item already resolves in the current list and the index source cannot be outgoing.
-			 (Handler is null && index >= 0 && IsImplicitBinding(GetContext(SelectedItemProperty)?.Bindings.GetValue())));
+			 (index >= 0 && IsImplicitBinding(GetContext(SelectedItemProperty)?.Bindings.GetValue())));
 
 		bool CanApplyItemBeforeIndependentIndex =>
 			_itemBindingApplied && _indexRequest is null && !_itemsChangedWhileApplyingBindingContext &&
