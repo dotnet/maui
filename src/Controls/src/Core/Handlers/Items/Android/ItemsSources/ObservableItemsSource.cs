@@ -216,11 +216,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (Volatile.Read(ref _newDeferredSnapshot) == 0 ||
 				Interlocked.Exchange(ref _newDeferredSnapshot, 0) == 0 ||
-				args.Action is not (NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove) ||
-				_deferredItems is not { } snapshot || snapshot.Count != LiveItemsCount())
+				args.Action is not (NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Move) ||
+				_deferredItems is not { } snapshot)
 				return null;
 
-			// Opt-in saw the changed enumerable but seeded holders at their old adapter positions.
+			if (args.Action != NotifyCollectionChangedAction.Move && snapshot.Count != LiveItemsCount())
+				return null;
+
+			// A move does not change the count, so rebuild from the notification's order rather
+			// than replay it into a new snapshot that may have already seen it.
 			return MaterializeItems();
 		}
 

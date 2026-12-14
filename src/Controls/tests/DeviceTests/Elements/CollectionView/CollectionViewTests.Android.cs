@@ -1352,6 +1352,53 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task FirstMoveAfterTapOptInKeepsProjectedOrder(bool enableInsideNotification)
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var items = new ProjectingNotifyingGroup();
+				for (int i = 2; i < 40; i++)
+					items.Append(i);
+
+				var view = new CollectionView
+				{
+					ItemsSource = items,
+					ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 80, Text = "Row" })
+				};
+				if (enableInsideNotification)
+					items.CollectionChanged += (_, _) => EnableTaps();
+
+				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var displayed = holder.View.BindingContext;
+				Assert.Null(platform.FindViewHolderForAdapterPosition(39));
+				var source = Assert.IsAssignableFrom<IItemsViewAdapter>(platform.GetAdapter()).ItemsSource;
+
+				if (!enableInsideNotification)
+					EnableTaps();
+				items.Move(39, 0);
+
+				Assert.Equal(40, source.Count);
+				Assert.Equal("Item 39", source.GetItem(0).ToString());
+				Assert.Same(displayed, source.GetItem(1));
+				Assert.Equal("Item 38", source.GetItem(39).ToString());
+
+				items.Move(0, 39);
+				Assert.Same(displayed, source.GetItem(0));
+				Assert.Equal("Item 39", source.GetItem(39).ToString());
+
+				void EnableTaps()
+				{
+					if (!view.IsItemTapEnabled)
+						view.ItemTapped += (_, _) => { };
+				}
+			});
+		}
+
 		[Fact]
 		public async Task TapOptInDoesNotReplayQueuedRemovalIntoNewSnapshot()
 		{
@@ -2551,6 +2598,10 @@ namespace Microsoft.Maui.DeviceTests
 			public void ReplaceFirstItem(int item) => _items[0] = item;
 
 			public void InsertFirst(int item) => _items.Insert(0, item);
+
+			public void Append(int item) => _items.Add(item);
+
+			public void Move(int from, int to) => _items.Move(from, to);
 
 			public void RemoveFirst() => _items.RemoveAt(0);
 
