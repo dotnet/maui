@@ -2315,9 +2315,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task RemovingGroupAfterMixedNativeChangesDoesNotUseStalePrefixCounts(bool transfer)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task RemovingGroupAfterMixedNativeChangesDoesNotUseStalePrefixCounts(bool transfer, bool unpublishedGrowth)
 		{
 			SetupBuilder();
 
@@ -2336,6 +2338,8 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					last.RemoveAt(1);
 					last.AddRange(["x", "y"]);
+					if (unpublishedGrowth)
+						last.Add("unpublished");
 					if (transfer)
 					{
 						middle.Add(first[1]);
@@ -2350,12 +2354,12 @@ namespace Microsoft.Maui.DeviceTests
 					observer.Removals.Clear();
 
 					groups.RemoveAt(0);
-					if (transfer)
+					if (unpublishedGrowth)
 						Assert.Empty(observer.Removals);
 					else
-						Assert.Equal((0, 2), Assert.Single(observer.Removals));
-					Assert.Equal(transfer ? 1 : 0, observer.ResetCount);
-					Assert.Equal(transfer ? 5 : 4, adapter.ItemCount);
+						Assert.Equal((0, transfer ? 1 : 2), Assert.Single(observer.Removals));
+					Assert.Equal(unpublishedGrowth ? 1 : 0, observer.ResetCount);
+					Assert.Equal(4 + (transfer ? 1 : 0) + (unpublishedGrowth ? 1 : 0), adapter.ItemCount);
 				}
 				finally
 				{

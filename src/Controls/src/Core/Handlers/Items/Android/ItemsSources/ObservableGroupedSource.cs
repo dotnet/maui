@@ -367,11 +367,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			if (_nativeGroupCountsUncertain)
 			{
-				// A mixed count replay cannot account for an untracked prefix transfer.
-				if (_unreconciledNativeCountChange is { } prefixBatch
-					&& (count != 1 || !IsCountNeutralNativeMove(fromPosition, toPosition)
-						|| (long)_nativeRangeLookup.Offset + (HasHeader ? 1 : 0) + _groupCounts[_nativeRangeLookup.Group] > prefixBatch.Start))
-					_unreconciledNativeCountChange = null;
+				if (_unreconciledNativeCountChange is { } prefixBatch)
+				{
+					if (count != 1)
+						_unreconciledNativeCountChange = null;
+					else if (IsCountNeutralNativeMove(fromPosition, toPosition)
+						&& (long)_nativeRangeLookup.Offset + (HasHeader ? 1 : 0) + _groupCounts[_nativeRangeLookup.Group] <= prefixBatch.Start)
+						return;
+					else if (TryReconcileNativePrefixTransfer(fromPosition, toPosition, prefixBatch.Start))
+					{
+						// The transfer leaves all saved edit positions unchanged. Still
+						// require the structural history to account for every other group.
+						prefixBatch.RequiresFullReplay = true;
+						_unreconciledNativeCountChange = prefixBatch;
+					}
+					else
+						_unreconciledNativeCountChange = null;
+				}
 				return;
 			}
 
@@ -501,6 +513,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			return false;
+		}
+
+		bool TryReconcileNativePrefixTransfer(int fromPosition, int toPosition, int batchStart)
+		{
+			var header = HasHeader ? 1 : 0;
+			var firstPosition = Math.Min(fromPosition, toPosition);
+			if (fromPosition == toPosition || firstPosition < header || Math.Max(fromPosition, toPosition) >= batchStart)
+				return false;
+
+			var lookup = FindNativeChangeGroup(_groupCounts, firstPosition - header,
+				_nativeRangeLookup, ref _nativeChangeGroupEnds);
+			var (fromGroup, toGroup, otherDestination) = FindNativeTransfer(fromPosition, toPosition, lookup, batchStart);
+			if (toGroup < 0 || otherDestination != -1
+				|| _groups[fromGroup].Count != _groupCounts[fromGroup] - 1
+				|| _groups[toGroup].Count != (long)_groupCounts[toGroup] + 1)
+				return false;
+
+			AdjustNativeTransferCounts(fromGroup, toGroup);
+			return true;
 		}
 
 		bool IsCountNeutralNativeMove(int fromPosition, int toPosition, long minimumGroupStart = -1)
@@ -636,7 +667,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		(int From, int To, int OtherDestination) FindNativeTransfer(int fromPosition, int toPosition,
-			(int Group, int Offset) start = default)
+			(int Group, int Offset) start = default, long prefixEnd = long.MaxValue)
 		{
 			var startOffset = start.Offset + (HasHeader ? 1 : 0);
 			var offset = startOffset;
@@ -645,6 +676,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				var group = _groups[n];
 				var end = offset + _groupCounts[n];
+				if (end > prefixEnd)
+					break;
 				if (fromPosition < end)
 				{
 					if (fromPosition >= offset + (group.HasHeader ? 1 : 0)
@@ -669,6 +702,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				var group = _groups[n];
 				var end = offset + _groupCounts[n] - (n == fromGroup ? 1 : 0);
+				if ((long)end + (n >= fromGroup ? 1 : 0) > prefixEnd)
+					break;
 				var firstRow = offset + (group.HasHeader ? 1 : 0);
 				var afterLastRow = end - (group.HasFooter ? 1 : 0);
 				if (n != fromGroup && toPosition >= firstRow && toPosition <= afterLastRow && CanReconcileNativeCount(group))
