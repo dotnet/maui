@@ -9,6 +9,19 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests;
 public class HybridHostPageRendererTests
 {
 	[Fact]
+	public async Task CustomRenderModeCreatesMountAndRegistersBoundary()
+	{
+		using var services = new ServiceCollection().BuildServiceProvider();
+
+		var result = await HybridHostPageRenderer.RenderAsync(services, typeof(HostWithCustomRenderMode));
+
+		Assert.Equal("<div id=\"app\"></div>", result.Html);
+		var registration = Assert.Single(result.Registrations);
+		Assert.Equal("#app", registration.Selector);
+		Assert.Equal(typeof(LiveBoundary), registration.ComponentType);
+	}
+
+	[Fact]
 	public async Task InteractiveBoundaryRejectsAuthoredParameter()
 	{
 		using var services = new ServiceCollection().BuildServiceProvider();
@@ -83,6 +96,18 @@ public class HybridHostPageRendererTests
 
 	private sealed class LoadingBoundary : ComponentBase { }
 	internal sealed class LiveBoundary : ComponentBase { }
+
+	private sealed class CustomRenderMode : IComponentRenderMode { }
+
+	private sealed class HostWithCustomRenderMode : ComponentBase
+	{
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenComponent<LiveBoundary>(0);
+			builder.AddComponentRenderMode(new CustomRenderMode());
+			builder.CloseComponent();
+		}
+	}
 
 	private sealed class HostWithParameterizedBoundary : ComponentBase
 	{
