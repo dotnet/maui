@@ -3368,8 +3368,8 @@ namespace Microsoft.Maui.DeviceTests
 				SetPrivateField(handler, "_isPositionUpdateFromCollection", true);
 				SetPrivateField(handler, "_hasCurrentItemUpdateFromScroll", true);
 				SetPrivateField(handler, "_currentItemUpdateFromScroll", new object());
-				SetPrivateField(handler, "_hasCurrentItemUpdateFromCollection", true);
-				SetPrivateField(handler, "_currentItemUpdateFromCollection", new object());
+				SetPrivateField(handler, "_hasInternalCurrentItemUpdate", true);
+				SetPrivateField(handler, "_internalCurrentItemUpdate", new object());
 				SetPrivateField(handler, "_collectionCurrentItemOverride", new object());
 				SetPrivateField(handler, "_collectionItemsSource", new ArrayList());
 				SetPrivateField(handler, "_isRecentering", true);
@@ -3402,8 +3402,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(GetPrivateField<bool>(handler, "_isPositionUpdateFromCollection"));
 				Assert.False(GetPrivateField<bool>(handler, "_hasCurrentItemUpdateFromScroll"));
 				Assert.Null(GetPrivateField<object>(handler, "_currentItemUpdateFromScroll"));
-				Assert.False(GetPrivateField<bool>(handler, "_hasCurrentItemUpdateFromCollection"));
-				Assert.Null(GetPrivateField<object>(handler, "_currentItemUpdateFromCollection"));
+				Assert.False(GetPrivateField<bool>(handler, "_hasInternalCurrentItemUpdate"));
+				Assert.Null(GetPrivateField<object>(handler, "_internalCurrentItemUpdate"));
 				Assert.Null(GetPrivateField<object>(handler, "_collectionCurrentItemOverride"));
 				Assert.Null(GetPrivateField<IList>(handler, "_collectionItemsSource"));
 				Assert.False(GetPrivateField<bool>(handler, "_isRecentering"));
