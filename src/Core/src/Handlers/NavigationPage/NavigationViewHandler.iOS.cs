@@ -285,7 +285,11 @@ namespace Microsoft.Maui.Handlers
 			// A native pop cannot remove the entire stack.
 			if (poppedViews.Count > 0 && poppedViews.Count < NavigationStack.Count)
 			{
-				_unsyncedNativePops.AddRange(poppedViews);
+				// Each batch is in bottom-to-top stack order, and a later batch contains
+				// pages below the earlier batch. Prepend later discoveries so reversing the
+				// full collection preserves chronological order across batches while
+				// retaining top-to-bottom order within each batch.
+				_unsyncedNativePops.InsertRange(0, poppedViews);
 				NavigationStack = NavigationStack.Except(poppedViews).ToList();
 			}
 		}

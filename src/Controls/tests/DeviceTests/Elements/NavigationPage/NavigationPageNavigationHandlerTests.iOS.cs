@@ -481,6 +481,74 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task NativePopsDiscoveredWhilePushIsHeldFireInChronologicalOrder()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler(typeof(Toolbar), typeof(ToolbarHandler));
+				handlers.AddHandler(typeof(NavigationPage), typeof(QueuedPushNavigationHandler));
+			}));
+			var root = new ContentPage();
+			var lower = new ContentPage();
+			var middle = new ContentPage();
+			var detail = new ContentPage();
+			var next = new ContentPage();
+			var navPage = new NavigationPage(root);
+			var popped = new List<Page>();
+			navPage.Popped += (_, args) => popped.Add(args.Page);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				await navPage.PushAsync(lower).WaitAsync(TimeSpan.FromSeconds(5));
+				await navPage.PushAsync(middle).WaitAsync(TimeSpan.FromSeconds(5));
+				await navPage.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(5));
+				var handler = Assert.IsType<QueuedPushNavigationHandler>(navPage.Handler);
+				var navController = Assert.IsAssignableFrom<UINavigationController>(((IPlatformViewHandler)handler).ViewController);
+				var navDelegate = navController.Delegate;
+				var rootController = navController.ViewControllers[0];
+				var lowerController = navController.ViewControllers[1];
+
+				navController.Delegate = null!;
+				try
+				{
+					// The push discovers this pop as one reconciliation batch.
+					Assert.Equal(2, navController.PopToViewController(lowerController, animated: false).Length);
+					handler.HoldPush = true;
+					var push = navPage.PushAsync(next, animated: false);
+					var nextController = handler.HeldController;
+					Assert.NotNull(nextController);
+					Assert.False(push.IsCompleted);
+
+					navDelegate.DidShowViewController(navController, lowerController, false);
+					Assert.False(push.IsCompleted);
+					Assert.Empty(popped);
+
+					// A second pop occurs while the managed push remains outside UIKit.
+					// It is discovered in a separate batch when the push completes.
+					Assert.Same(lowerController, navController.PopViewController(animated: false));
+					Assert.Same(rootController, Assert.Single(navController.ViewControllers));
+					navDelegate.DidShowViewController(navController, rootController, false);
+					Assert.False(push.IsCompleted);
+					Assert.Empty(popped);
+
+					handler.ReleasePush(nextController);
+					navDelegate.DidShowViewController(navController, nextController, false);
+					await push.WaitAsync(TimeSpan.FromSeconds(5));
+
+					Assert.Equal(new Page[] { detail, middle, lower }, popped);
+					Assert.Equal(new Page[] { root, next }, navPage.Navigation.NavigationStack);
+					Assert.Equal(new[] { rootController, nextController }, navController.ViewControllers);
+				}
+				finally
+				{
+					navController.Delegate = navDelegate;
+				}
+			});
+		}
+
 #nullable enable
 		public class QueuedPushNavigationHandler : NavigationViewHandler
 		{
