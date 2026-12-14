@@ -1731,6 +1731,49 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task LoopedVerticalCarouselTracksNativeScrollAfterStartupViewChanged()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.Mandatory, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			var issuedReplacement = false;
+			carouselView.HandlerChanged += (_, _) =>
+			{
+				if (carouselView.Handler is not CarouselViewHandler handler)
+					return;
+
+				var list = handler.PlatformView;
+				list.Loaded += OnLoaded;
+
+				void OnLoaded(object sender, Microsoft.UI.Xaml.RoutedEventArgs args)
+				{
+					list.Loaded -= OnLoaded;
+					var viewer = list.GetChildren<WScrollViewer>().Single();
+					viewer.ViewChanged += OnViewChanged;
+
+					void OnViewChanged(object nativeSender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs nativeArgs)
+					{
+						if (nativeArgs.IsIntermediate || !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")
+							|| GetCenteredPhysicalPosition(handler, viewer, 0) < items.Length)
+							return;
+
+						viewer.ViewChanged -= OnViewChanged;
+						issuedReplacement = viewer.ChangeView(null, viewer.VerticalOffset + 2 * viewer.ViewportHeight, null, true);
+					}
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var viewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForCenteredPositionAsync(handler, viewer, 2, items[2]);
+				Assert.True(issuedReplacement);
+				Assert.False(GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"));
+			});
+		}
+
+		[Fact]
 		public async Task LoopedVerticalCarouselCentersStartupWhilePointerIsHeldStill()
 		{
 			SetupBuilder();
