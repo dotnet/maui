@@ -2000,7 +2000,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				currentItemIndex.Row != _positionDebounceCurrentItem && currentItemIndex.Row != _lastSyncedPosition;
 			bool sourceReset = IsCapturingSourceResetScroll || confirmsPendingResetPosition;
 			bool animate = carousel.AnimateCurrentItemChanges;
-			if (!animate && !sourceReset && !IsHorizontal && !carousel.Loop &&
+			if (!animate && !sourceReset && !IsHorizontal &&
+				(!carousel.Loop || (carousel.ItemsLayout is LinearItemsLayout { ItemSpacing: 0 } &&
+					carousel.PeekAreaInsets.Top == 0 && carousel.PeekAreaInsets.Bottom == 0)) &&
 				_isResizing && !_isRotating && !_pagingAxisChanged &&
 				!_orientationChangePending && !_rotationRequestPendingAfterInteraction && !_applyingBoundsRestoration &&
 				_boundsSelectionAnimation == BoundsSelectionAnimation.None && !_deferredForcedBoundsScroll &&

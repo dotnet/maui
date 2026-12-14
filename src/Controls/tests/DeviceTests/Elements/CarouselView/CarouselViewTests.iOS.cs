@@ -2120,16 +2120,17 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task NonanimatedCurrentItemScrollsImmediatelyDuringWidthOnlyResize(bool startAligned)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task NonanimatedCurrentItemScrollsImmediatelyDuringWidthOnlyResize(bool startAligned, bool loop)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
 			int startPosition = startAligned ? 2 : 0;
 			var carousel = new CarouselView
 			{
-				Loop = false,
+				Loop = loop,
 				Position = startPosition,
 				WidthRequest = 300,
 				HeightRequest = 200,
