@@ -45,6 +45,7 @@
 		public const string Shape = "Shape";
 		public const string Shell = "Shell";
 		public const string Slider = "Slider";
+		public const string StyleSheet = nameof(StyleSheet);
 		public const string SwipeView = "SwipeView";
 		public const string Switch = "Switch";
 		public const string TabbedPage = "TabbedPage";

@@ -598,10 +598,21 @@ jobs:
           fi
           # Same limits as gh-aw's push: only src/, and no protected files.
           PROTECTED='^(package\.json|global\.json|NuGet\.Config|Directory\.Packages\.props|package-lock\.json|yarn\.lock|CODEOWNERS|README\.md|CONTRIBUTING\.md|CHANGELOG\.md|SECURITY\.md|CODE_OF_CONDUCT\.md|AGENTS\.md|DESIGN\.md)$'
+          # A conflicts merge may also resolve files Git reported as conflicting outside src/. Protected ones,
+          # workflows and Arcade's shared files must end up exactly as on the base.
+          CONFLICTED=""
+          if [ "${SOURCE}" = "conflicts" ]; then
+            CONFLICTED="$( { git merge-tree --write-tree --name-only --no-messages "${PR_HEAD}" "${BASE_SHA}" || true; } | tail -n +2)"
+          fi
           BAD=""
           while IFS= read -r FILE; do
             [ -n "${FILE}" ] || continue
-            if [[ ! "${FILE}" =~ ^src/ ]] || [[ "$(basename "${FILE}")" =~ ${PROTECTED} ]]; then BAD="${BAD} ${FILE}"; fi
+            if [[ "${FILE}" =~ ^src/ ]] && [[ ! "$(basename "${FILE}")" =~ ${PROTECTED} ]]; then continue; fi
+            if grep -qxF -- "${FILE}" <<< "${CONFLICTED}"; then
+              if [[ ! "$(basename "${FILE}")" =~ ${PROTECTED} ]] && [[ ! "${FILE}" =~ ^(\.github/|eng/common/|eng/Version\.Details\.xml$) ]]; then continue; fi
+              [ "$(git rev-parse -q --verify "${NEW}:${FILE}" || true)" = "$(git rev-parse -q --verify "${BASE_SHA}:${FILE}" || true)" ] && continue
+            fi
+            BAD="${BAD} ${FILE}"
           done < <(git diff --name-only --no-renames "${FROM}" "${NEW}")
           if [ -n "${BAD}" ]; then echo "::error::The round changes files it may not change:${BAD}"; exit 1; fi
           git diff --stat "${FROM}" "${NEW}"
@@ -1085,6 +1096,15 @@ steps:
           { grep -vxFf /tmp/api-removed /tmp/api-ours || true; cat /tmp/api-added; } > "${FILE}"
           git add -- "${FILE}"
         done
+        # Files the round may not author (toolchain pins, repo policy, workflows) keep the base's version in a merge;
+        # publish_direct accepts them only if they match the base exactly.
+        AUTO_BASE=""
+        if [ "${MERGE_MODE}" = "true" ]; then
+          for FILE in $(git diff --name-only --diff-filter=U | grep -E '(^|/)(package\.json|global\.json|NuGet\.Config|Directory\.Packages\.props|package-lock\.json|yarn\.lock|CODEOWNERS|README\.md|CONTRIBUTING\.md|CHANGELOG\.md|SECURITY\.md|CODE_OF_CONDUCT\.md|AGENTS\.md|DESIGN\.md)$|^\.github/|^eng/common/|^eng/Version\.Details\.xml$' || true); do
+            if git cat-file -e ":${BASE_STAGE}:${FILE}" 2>/dev/null; then git show ":${BASE_STAGE}:${FILE}" > "${FILE}"; git add -- "${FILE}"; else git rm -q -f -- "${FILE}"; fi
+            AUTO_BASE="${AUTO_BASE}${FILE}"$'\n'
+          done
+        fi
         {
           echo "# Merge conflicts with ${BASE_REF}"
           echo
@@ -1094,6 +1114,11 @@ steps:
             echo "The PR's changes were applied onto the tip of \`${BASE_REF}\` on \`${WORK_BRANCH}\`."
           fi
           echo "PublicAPI.Unshipped.txt conflicts were resolved by combining the entries. Commit author: ${CONFLICT_AUTHOR:-github-actions[bot]}"
+          if [ -n "${AUTO_BASE}" ]; then
+            echo
+            echo "Took the base's version (the round may not edit these):"
+            printf '%s' "${AUTO_BASE}" | sed 's/^/- /'
+          fi
           echo
           echo "Still conflicting:"
           git diff --name-only --diff-filter=U | sed 's/^/- /'
@@ -1546,8 +1571,11 @@ whether the PR is merged.
   `github-actions[bot]`, marked `<!-- review-run-tests-head: <head_sha> -->`) reports failing tests.
 - `conflicts`: the PR has merge conflicts with its base. `/tmp/gh-aw/autopilot/conflicts.md` lists what still
   conflicts; `PublicAPI.Unshipped.txt` entries are already combined. **This round only resolves the conflicts;**
-  make no other changes. Fix every remaining conflict marker so both sides' intent survives (only under `src/`; if a
-  conflict is anywhere else, publish nothing and say why), and `git add` the files. Build what you can to check it.
+  make no other changes. Fix every remaining conflict marker so both sides' intent survives, and `git add` the files.
+  Build what you can to check it. With `merge_mode` `true` that includes conflicts outside `src/` (solution files,
+  docs, build files): combine both sides there too, and leave the files setup already took from the base alone. Never
+  edit a file outside `src/` that wasn't conflicting. With `merge_mode` `false`, only conflicts under `src/` can be
+  published; if one is anywhere else, publish nothing and say why.
   - `merge_mode` is `true`: setup started `git merge <base_ref>` into the PR branch on `work_branch`. Finish it with
     `git commit --no-edit` (if setup already committed the merge, there is nothing left to resolve). If the merged
     code doesn't build, fix it under `src/` and amend the merge (`git commit --amend --no-edit`); never add another
