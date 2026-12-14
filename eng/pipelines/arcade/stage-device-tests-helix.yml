@@ -238,7 +238,6 @@ stages:
             HelixProjectArguments: >-
               /p:HelixDeviceTestPayload=$(Pipeline.Workspace)/helix_payload_${{ platform }}
               /p:TestRunNamePrefix=HelixDeviceTests_${{ platform }}_
-              ${{ iif(eq(platform, 'windows'), '/p:HelixDeviceTestCommand="call run.cmd"', '') }}
             # Passed as an environment variable; HelixProjectArguments is expanded unquoted into the script.
             HelixTargetQueues: ${{ iif(eq(platform, 'windows'), parameters.windowsHelixQueue, parameters.appleHelixQueue) }}
             HelixConfiguration: $(_BuildConfig)
@@ -286,9 +285,16 @@ stages:
             # against paths inside the tree. Helix machines have their own JDK of the same major version,
             # linked in by run.sh; the SDK subset is shipped.
             sdk="${ANDROID_SDK_ROOT:?}"
-            for part in platform-tools build-tools platforms licenses; do
+            # Only what building and deploying API 37 needs: the SDK's default build-tools (37.0.0, or the
+            # newest installed), the android-37 platform, platform-tools (adb) and the licenses.
+            for part in platform-tools licenses; do
               cp -a "$sdk/$part" "$(HelixTree)/android-sdk/$part"
             done
+            tools="$(ls "$sdk/build-tools" | grep -x '37.0.0' || ls "$sdk/build-tools" | sort -V | tail -1)"
+            mkdir -p "$(HelixTree)/android-sdk/build-tools" "$(HelixTree)/android-sdk/platforms"
+            cp -a "$sdk/build-tools/$tools" "$(HelixTree)/android-sdk/build-tools/"
+            for platform in "$sdk"/platforms/android-37*; do cp -a "$platform" "$(HelixTree)/android-sdk/platforms/"; done
+            ls "$(HelixTree)/android-sdk/build-tools" "$(HelixTree)/android-sdk/platforms"
             jdk="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")}"
             ln -s "$jdk" "$(HelixTree)/jdk"
             "$jdk/bin/java" -version 2>&1 | head -1 | sed -E 's/.*version "([0-9]+).*/\1/' > "$(HelixTree)/jdk-major.txt"
@@ -321,6 +327,10 @@ stages:
               continueOnError: false
               envVariables:
                 NUGET_PACKAGES: $(HelixTree)/.packages
+                # Gradle (Core's AndroidNative) rejects differing ANDROID_HOME/ANDROID_SDK_ROOT values.
+                ANDROID_HOME: $(HelixTree)/android-sdk
+                ANDROID_SDK_ROOT: $(HelixTree)/android-sdk
+                JAVA_HOME: $(HelixTree)/jdk
 
           - pwsh: >-
               $(HelixTree)/eng/helix/devicetests/New-HelixDeviceTestPayload.ps1 -RepoRoot $(HelixTree) -Mode WorkItem -Platform android

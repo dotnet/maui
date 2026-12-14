@@ -190,6 +190,11 @@ function Initialize-DotNet {
     $env:DOTNET_HOST_PATH = $dotnet
     $env:NUGET_PACKAGES = Join-Path $RepoRoot '.packages'
     $env:PATH = "$dotnetRoot$([IO.Path]::PathSeparator)$env:PATH"
+    if ($Platform -eq 'android' -and (Test-Path -LiteralPath (Join-Path $RepoRoot 'android-sdk'))) {
+        # The same SDK/JDK paths the tree was built with; anything rebuilt must not see other locations.
+        $env:ANDROID_HOME = $env:ANDROID_SDK_ROOT = Join-Path $RepoRoot 'android-sdk'
+        $env:JAVA_HOME = Join-Path $RepoRoot 'jdk'
+    }
     foreach ($name in @('GITHUB_TOKEN', 'GH_TOKEN', 'SYSTEM_ACCESSTOKEN', 'HELIX_ACCESSTOKEN')) {
         [Environment]::SetEnvironmentVariable($name, $null, 'Process')
     }
