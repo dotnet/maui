@@ -28,6 +28,7 @@ namespace Microsoft.Maui.Controls
 		bool _mappingInitialBarBackground;
 		bool _replayingAdaptiveBackground;
 		bool _skipReplayedBarBackgroundColor;
+		bool _replayingSelectedTabColor;
 		List<string>? _pendingTabAppearanceMappings;
 		(NavigationViewPaneDisplayMode Mode, bool ToggleVisible, bool IsOpen)? _paneBeforeOptIn;
 		TabBarDisplayModeExtensions.SidebarAppearanceSnapshot? _sidebarAppearanceBeforeOptIn;
@@ -443,7 +444,7 @@ namespace Microsoft.Maui.Controls
 			var iconForegrounds = CaptureIconForegrounds(navigationView);
 			// A replay must not turn changes since the last mapping into values to undo.
 			_topForegroundBeforeOptIn?.Foreground.PreserveLiveValues();
-			UpdateMappedTabColors();
+			UpdateMappedTabColors(replayAdaptiveAppearance: true);
 			if (!StillReplaying())
 				return;
 
@@ -535,10 +536,19 @@ namespace Microsoft.Maui.Controls
 				_data.TryGetTarget(out var target) && ReferenceEquals(target, data?.GetTargetOrDefault());
 		}
 
-		void UpdateMappedTabColors()
+		void UpdateMappedTabColors(bool replayAdaptiveAppearance = false)
 		{
 			Handler?.UpdateValue(nameof(TabbedPage.BarTextColor));
-			Handler?.UpdateValue(nameof(TabbedPage.SelectedTabColor));
+			bool wasReplaying = _replayingSelectedTabColor;
+			_replayingSelectedTabColor = replayAdaptiveAppearance;
+			try
+			{
+				Handler?.UpdateValue(nameof(TabbedPage.SelectedTabColor));
+			}
+			finally
+			{
+				_replayingSelectedTabColor = wasReplaying;
+			}
 			Handler?.UpdateValue(nameof(TabbedPage.UnselectedTabColor));
 		}
 
@@ -882,15 +892,19 @@ namespace Microsoft.Maui.Controls
 
 		internal static void MapSelectedTabColor(ITabbedViewHandler handler, TabbedPage view)
 		{
+			bool replaying = view._replayingSelectedTabColor;
+			view._replayingSelectedTabColor = false;
 			if (view.DeferTabAppearanceMapping(nameof(SelectedTabColor)))
 				return;
 
-			view.UpdateSelectedTabColor();
+			view.UpdateSelectedTabColor(replaying);
 		}
 
-		void UpdateSelectedTabColor()
+		void UpdateSelectedTabColor(bool replaying = false)
 		{
-			GetTabAppearanceNavigationView()?.UpdateTopNavigationViewItemSelectedColor(SelectedTabColor?.AsPaint());
+			// A display-mode replay of an unset color is not a request to clear native styling.
+			if (!replaying || SelectedTabColor is not null)
+				GetTabAppearanceNavigationView()?.UpdateTopNavigationViewItemSelectedColor(SelectedTabColor?.AsPaint());
 			UpdateBarTextColor(updateSelected: BarTextColor is null, updateUnselected: false, updateIndicator: true);
 		}
 
