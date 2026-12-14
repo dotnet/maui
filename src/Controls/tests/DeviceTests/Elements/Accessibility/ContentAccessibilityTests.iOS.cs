@@ -4973,14 +4973,22 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Theory]
-	[InlineData(false, false)]
-	[InlineData(true, false)]
-	[InlineData(false, true)]
-	[InlineData(true, true)]
-	public async Task RemovingDecorationWithNativeWindowCallbackRefreshesSiblingRole(bool attachToWrapper, bool useContentHost)
+	[InlineData(false, "Shape")]
+	[InlineData(true, "Shape")]
+	[InlineData(false, "ContentView")]
+	[InlineData(true, "ContentView")]
+	[InlineData(false, "Button")]
+	[InlineData(false, "Label")]
+	public async Task RemovingDecorationWithNativeWindowCallbackRefreshesSiblingRole(bool attachToWrapper, string control)
 	{
 		var sibling = new BoxView();
-		View decoration = useContentHost ? new ContentView() : new BoxView();
+		View decoration = control switch
+		{
+			"ContentView" => new ContentView(),
+			"Button" => new Button { IsVisible = false, Text = "Hidden" },
+			"Label" => new Label { IsVisible = false, Text = "Hidden" },
+			_ => new BoxView(),
+		};
 		if (attachToWrapper)
 			decoration.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
 		var layout = new Grid { sibling, decoration };

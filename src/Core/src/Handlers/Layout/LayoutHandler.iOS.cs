@@ -234,7 +234,10 @@ namespace Microsoft.Maui.Handlers
 					&& ButtonHandler.PlatformViewFactory is null
 					&& ReferenceEquals(buttonHandler.ContainerView, childPlatformView)
 					&& buttonHandler.UsesOnlyFrameworkMappings
-					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
+					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+					&& childPlatformView.Subviews is [UIButton button]
+					&& ReferenceEquals(buttonHandler.PlatformView, button)
+					&& IsButtonNativeTreeWithoutWindowCallbacks(button))
 				|| (child.Handler is ImageButtonHandler imageButtonHandler && imageButtonHandler.GetType() == typeof(ImageButtonHandler)
 					&& ImageButtonHandler.PlatformViewFactory is null && imageButtonHandler.UsesOnlyFrameworkMappings
 					&& imageButtonHandler.PlatformView is { } imageButton && imageButton.GetType() == typeof(UIButton)
@@ -263,13 +266,16 @@ namespace Microsoft.Maui.Handlers
 							&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))))
 				|| (child.Handler is LabelHandler labelHandler && labelHandler.GetType() == typeof(LabelHandler)
 					&& LabelHandler.PlatformViewFactory is null && labelHandler.UsesOnlyFrameworkMappings
-					&& labelHandler.PlatformView?.GetType() == typeof(Platform.MauiLabel)
-					&& (ReferenceEquals(labelHandler.PlatformView, childPlatformView)
+					&& labelHandler.PlatformView is { HasMovedToWindowListeners: false } label
+					&& label.GetType() == typeof(Platform.MauiLabel)
+					&& (ReferenceEquals(label, childPlatformView)
 						? excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)
 							|| !childPlatformView.IsAccessibilityElement
 						: childPlatformView.GetType() == typeof(WrapperView)
 							&& ReferenceEquals(labelHandler.ContainerView, childPlatformView)
-							&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))))
+							&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+							&& childPlatformView.Subviews is [var wrappedLabel] && ReferenceEquals(wrappedLabel, label))
+					&& HasNoCustomWindowCallbacksInSubviews(label, 0))
 				|| (child.Handler is EntryHandler entryHandler && entryHandler.GetType() == typeof(EntryHandler)
 					&& EntryHandler.PlatformViewFactory is null && entryHandler.UsesOnlyFrameworkMappings
 					&& entryHandler.PlatformView?.GetType() == typeof(Platform.MauiTextField)
