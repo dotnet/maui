@@ -27,7 +27,9 @@ namespace Microsoft.Maui.Handlers
 		{
 			base.SetVirtualView(view);
 
-			_proxy.SetVirtualView(PlatformView);
+			IElementHandler handler = this;
+			if (ReferenceEquals(handler.VirtualView, view) && handler.PlatformView is MauiTextField platformView)
+				_proxy.SetVirtualView(platformView);
 		}
 
 		protected override void ConnectHandler(MauiTextField platformView)
