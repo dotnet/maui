@@ -266,11 +266,7 @@ namespace Microsoft.Maui.Handlers
 				&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IViewHandler exclusionHandler)
 			{
 				// The stock exclusion mapper only toggles the subtree's hidden flag.
-				// A decorative shape with no native descendants cannot change participation.
-				if (UsesOnlyFrameworkMappings && this is ShapeViewHandler { IsStockShapeHandler: true, UsedPlatformViewFactory: false }
-					&& PlatformView is Platform.MauiShapeView decoration && decoration.GetType() == typeof(Platform.MauiShapeView)
-					&& !decoration.IsAccessibilityElement && decoration.Subviews.Length == 0
-					&& !Platform.SemanticExtensions.HasCustomContentRoleProvider(decoration))
+				if (UsesOnlyFrameworkMappings && CanSkipDecorativeExclusionRefresh())
 				{
 					Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
 					return;
@@ -356,6 +352,30 @@ namespace Microsoft.Maui.Handlers
 
 		bool IsExcludedStockLabel(UIKit.UIView view) =>
 			IsStockLabel(view) && view.AccessibilityElementsHidden;
+
+		bool CanSkipDecorativeExclusionRefresh()
+		{
+			if (PlatformView is not UIKit.UIView native)
+				return false;
+
+			if (this is ShapeViewHandler { IsStockShapeHandler: true, UsedPlatformViewFactory: false }
+				&& native.GetType() == typeof(Platform.MauiShapeView))
+				return !native.IsAccessibilityElement && native.Subviews.Length == 0
+					&& !Platform.SemanticExtensions.HasCustomContentRoleProvider(native);
+
+			if (this is not BorderHandler { UsedPlatformViewFactory: false } || GetType() != typeof(BorderHandler)
+				|| native.GetType() != typeof(Platform.ContentView) || native.IsAccessibilityElement
+				|| VirtualView is not IBorderView border || border.Semantics is not null
+				|| border is Platform.IContentViewAccessibility { HasAccessibleGesture: true }
+					or Platform.IContentViewAccessibility { IsInAccessibleTree: true }
+				|| border.PresentedContent is not { Handler: ShapeViewHandler
+					{ IsStockShapeHandler: true, UsedPlatformViewFactory: false, UsesOnlyFrameworkMappings: true } child }
+				|| child.PlatformView is not Platform.MauiShapeView shape || shape.GetType() != typeof(Platform.MauiShapeView)
+				|| shape.IsAccessibilityElement || shape.Subviews.Length != 0 || !ReferenceEquals(shape.Superview, native))
+				return false;
+
+			return native.Subviews.Length == 1 && !Platform.SemanticExtensions.HasCustomContentRoleProvider(shape);
+		}
 
 		bool IsStockControlOutsideAccessibleBranch(IViewHandler handler, UIKit.UIView view) =>
 			(IsStockLabel(view) || (this is ButtonHandler { UsedPlatformViewFactory: false }
