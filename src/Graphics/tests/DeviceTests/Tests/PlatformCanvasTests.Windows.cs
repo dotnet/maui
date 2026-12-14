@@ -22,7 +22,7 @@ public class PlatformCanvasWindowsTests
 		for (int offset = 40; offset <= 60; offset += 20)
 		{
 			using var session = target.CreateDrawingSession();
-			var start = Matrix3x2.CreateTranslation(offset, 10);
+			var start = Matrix3x2.CreateScale(2) * Matrix3x2.CreateTranslation(offset, 10);
 			session.Transform = start;
 
 			if (canvas is W2DCanvas w2d)
@@ -32,7 +32,7 @@ public class PlatformCanvasWindowsTests
 
 			canvas.SaveState();
 			canvas.SetTransform(Matrix3x2.CreateTranslation(5, 0));
-			Assert.Equal(Matrix3x2.CreateTranslation(offset + 5, 10), session.Transform);
+			Assert.Equal(new Matrix3x2(2, 0, 0, 2, offset + 10, 10), session.Transform);
 			Assert.True(canvas.RestoreState());
 			Assert.Equal(start, session.Transform);
 
