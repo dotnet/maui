@@ -752,6 +752,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 	protected override void UpdateItemsSource()
 	{
+		var managedSelectionVersion = _managedSelectionVersion;
 		var pendingSelection = IsPreservingViewportOnSourceUpdate && _platformSelectionUpdateQueued &&
 			PlatformView is { IsLoaded: true }
 			? ExtractPlatformSelectedItems()
@@ -767,7 +768,9 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		try
 		{
 			base.UpdateItemsSource();
-			UpdatePlatformSelection(pendingSelection: pendingSelection, pendingFromNative: pendingFromNative);
+			UpdatePlatformSelection(
+				pendingSelection: managedSelectionVersion == _managedSelectionVersion ? pendingSelection : null,
+				pendingFromNative: pendingFromNative);
 		}
 		finally
 		{

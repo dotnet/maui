@@ -2078,6 +2078,62 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task UntemplatedGroupedTapObserverRemovalPrefersNewerManagedSelection()
+		{
+			SetupBuilderCollectionView2();
+			var first = new object();
+			var second = new object();
+			var replacement = new object();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new[] { new[] { first, second, replacement } },
+				SelectedItems = new[] { first }
+			};
+			collectionView.ItemTapped += OnTap;
+
+			return CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.SelectedItems.Count() == 1);
+				var sourceProperty = UI.Xaml.Controls.ItemsView.ItemsSourceProperty;
+				var updatedSelection = false;
+				var token = platform.RegisterPropertyChangedCallback(sourceProperty, (_, _) =>
+				{
+					updatedSelection = true;
+					collectionView.SelectedItems = new[] { replacement };
+				});
+				platform.SelectionChanged += OnNativeSelectionChanged;
+				try
+				{
+					platform.Select(1);
+					await AssertEventually(() => updatedSelection);
+					var drained = new TaskCompletionSource();
+					Assert.True(platform.DispatcherQueue.TryEnqueue(
+						Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => drained.SetResult()));
+					await drained.Task;
+					Assert.Same(replacement, Assert.Single(platform.SelectedItems));
+					Assert.Same(replacement, Assert.Single(collectionView.SelectedItems));
+				}
+				finally
+				{
+					platform.SelectionChanged -= OnNativeSelectionChanged;
+					platform.UnregisterPropertyChangedCallback(sourceProperty, token);
+				}
+
+				void OnNativeSelectionChanged(UI.Xaml.Controls.ItemsView sender, UI.Xaml.Controls.ItemsViewSelectionChangedEventArgs args)
+				{
+					sender.SelectionChanged -= OnNativeSelectionChanged;
+					Assert.Same(first, Assert.Single(collectionView.SelectedItems));
+					collectionView.ItemTapped -= OnTap;
+				}
+			});
+
+			static void OnTap(object? sender, ItemTappedEventArgs args) { }
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
