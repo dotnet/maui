@@ -412,8 +412,7 @@ public class WebViewFeatureTests : _GalleryUITest
 		VerifyJavaScriptTitle("Example Domain");
 	}
 
-	[Test]
-	[Category(UITestCategories.WebView)]
+	[Test, Order(13)]
 	public void WebView_VerifyReloadFunctionalityForHtmlWebViewSource()
 	{
 		App.WaitForElement(Options);
