@@ -1455,11 +1455,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool CanRemoveAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index)
 		{
-			if (_collectionView is not
-				{
-					AnchorMode: ScrollAnchorMode.None,
-					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset
-				} view || snapshot.OriginalCollection is not IList ||
+			if (_collectionView is not { AnchorMode: ScrollAnchorMode.None } view ||
+				(view.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepScrollOffset &&
+				 (view.IsGrouped || view.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepItemsInView)) ||
+				snapshot.OriginalCollection is not IList ||
 				_pendingMainThreadChangeCount != 0 || _pending.Count != _pendingChangeCount || _indexedSuffixCount == _pending.Count)
 				return false;
 
