@@ -50,6 +50,8 @@ namespace Microsoft.Maui.Controls
 	/// or with <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/> for ungrouped collections or uniquely occurring
 	/// groups. In a uniquely occurring group with <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
 	/// a replacement can precede disjoint indexed background replacements or trailing insertions in the same group.
+	/// With a start or end anchor enabled, the synchronous append switch also lets an indexed replacement in a
+	/// uniquely occurring group precede indexed background replacements in other uniquely occurring groups.
 	/// In either scroll mode, an ungrouped UI-thread move can also precede indexed background replacements and
 	/// insertions that don't affect the moved range. In <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>,
 	/// a move in an ungrouped <c>IList</c> or within a uniquely occurring <c>IList</c> group can also precede

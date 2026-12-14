@@ -3185,6 +3185,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, true, false, ScrollAnchorMode.Start, false)]
 		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, true, false, ScrollAnchorMode.Start, true, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, true, false, ScrollAnchorMode.End, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, false, ScrollAnchorMode.Start, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, false, ScrollAnchorMode.Start, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, false, ScrollAnchorMode.End, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, false, false, ScrollAnchorMode.Start, true)]
 		public Task MainThreadGroupedReplacementOvertakesOnlyDisjointBackgroundReplacement(
 			ItemsUpdatingScrollMode scrollMode, bool sameGroup, bool overlap, ScrollAnchorMode anchor = ScrollAnchorMode.None,
 			bool synchronous = false, bool repeated = false)
@@ -3228,6 +3232,7 @@ namespace Microsoft.Maui.DeviceTests
 							(true, _, true) => new[] { "change:0:1|y,b,c,d", "change:1:1|y,x,c,d" },
 							(true, _, false) => new[] { "change:0:1|y,b,c,d", "change:2:1|y,b,x,d" },
 							(false, true, _) => new[] { "change:0:1|x,b,c,d", "change:0:1|y,b,c,d" },
+							(false, _, false) => new[] { "change:2:1|a,b,x,d", "change:0:1|y,b,x,d" },
 							_ => new[] { "change:1:1|a,x,c,d", "change:0:1|y,x,c,d" }
 						}, observer.Events);
 					Layout(recycler);

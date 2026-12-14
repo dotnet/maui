@@ -1113,8 +1113,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			 (!collectionView.IsGrouped || ((collectionView.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView ||
 				(collectionView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView && snapshot.OriginalCollection is IList)) &&
 				GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true)) &&
-			 (collectionView.AnchorMode & (ScrollAnchorMode.Start | ScrollAnchorMode.End)) != ScrollAnchorMode.None &&
-			 IsSynchronousAppendEnabled() && HasOnlyBackgroundReplacements(snapshot)) ||
+			 HasScrollAnchor(collectionView) &&
+			 IsSynchronousAppendEnabled() &&
+			 (HasOnlyBackgroundReplacements(snapshot) ||
+			  (_indexScroll is null && collectionView.IsGrouped && HasOnlyBackgroundReplacementsInOtherGroups(snapshot)))) ||
 			(_carouselView is { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } &&
 			 HasOnlyBackgroundReplacements(snapshot)) ||
 			(_carouselView is { Loop: false,
@@ -1310,7 +1312,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				(view.AnchorMode != ScrollAnchorMode.None &&
 				 (!HasScrollAnchor(view) ||
 				  (view.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepScrollOffset && !IsSynchronousAppendEnabled()))) ||
-				snapshot.OriginalCollection is not IList || _pendingMainThreadChangeCount != 0 ||
+				snapshot.OriginalCollection is not IList)
+				return false;
+
+			return HasOnlyBackgroundReplacementsInOtherGroups(snapshot);
+		}
+
+		bool HasOnlyBackgroundReplacementsInOtherGroups(MarshalingObservableCollection snapshot)
+		{
+			if (snapshot.IsGroupedRoot || _pendingMainThreadChangeCount != 0 ||
 				_pending.Count == 0 || _pending.Count != _pendingChangeCount || GroupedSource is not { } grouped)
 				return false;
 
