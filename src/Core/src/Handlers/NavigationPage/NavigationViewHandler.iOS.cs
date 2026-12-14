@@ -102,6 +102,12 @@ namespace Microsoft.Maui.Handlers
 			{
 				newStack = newStack.Except(_unsyncedNativePops).ToList();
 				oldStack = NavigationStack;
+				if (newStack.Count == 0)
+				{
+					// The native pop won the race. Keep the remaining UIKit stack instead
+					// of removing its last page, and finish the managed request below.
+					newStack = oldStack;
+				}
 			}
 
 			// Determine what navigation operation(s) to perform
@@ -258,7 +264,8 @@ namespace Microsoft.Maui.Handlers
 				.Where(view => _viewControllerMap.TryGetValue(view, out var vc) && !activeVCs.Contains(vc))
 				.ToList();
 
-			if (poppedViews.Count > 0)
+			// A native pop cannot remove the entire stack.
+			if (poppedViews.Count > 0 && poppedViews.Count < NavigationStack.Count)
 			{
 				_unsyncedNativePops.AddRange(poppedViews);
 				NavigationStack = NavigationStack.Except(poppedViews).ToList();

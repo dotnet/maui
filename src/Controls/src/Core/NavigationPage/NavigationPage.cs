@@ -1057,7 +1057,10 @@ namespace Microsoft.Maui.Controls
 				if (!Owner.InternalChildren.Contains(page))
 					throw new ArgumentException("Page to remove must be contained on this Navigation Page");
 
-				Owner.SendHandlerUpdateAsync(false,
+#if IOS || MACCATALYST
+				bool deferDisconnect = page == Owner.RootPage && Owner.Handler is NavigationViewHandler;
+#endif
+				var removal = Owner.SendHandlerUpdateAsync(false,
 					() =>
 					{
 						Owner.NavigationType = NavigationType.Remove;
@@ -1065,6 +1068,9 @@ namespace Microsoft.Maui.Controls
 
 						// Disconnect handlers for the removed non-visible page.
 						// Note: When the current page is removed, PopAsync() is called instead.
+#if IOS || MACCATALYST
+						if (!deferDisconnect)
+#endif
 						page?.DisconnectHandlers();
 
 						if (Owner.RootPage == page)
@@ -1083,7 +1089,27 @@ namespace Microsoft.Maui.Controls
 						// RemovePage changes the stack depth without triggering SendNavigated,
 						// so refresh the predictive back callback here.
 						(Owner.Window as Window)?.NotifyNavigationStateChanged();
-					}).FireAndForget();
+					});
+
+#if IOS || MACCATALYST
+				if (deferDisconnect)
+					removal = DisconnectRemovedRootAsync(removal);
+
+				async Task DisconnectRemovedRootAsync(Task completion)
+				{
+					try
+					{
+						await completion;
+					}
+					finally
+					{
+						// A concurrent native pop may have left this page as the only live root.
+						if (page.Parent is null)
+							page.DisconnectHandlers();
+					}
+				}
+#endif
+				removal.FireAndForget();
 			}
 		}
 	}
