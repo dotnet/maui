@@ -5245,6 +5245,59 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task AdapterRefreshRejectsLegacyIndexlessReplacementOutsidePublishedRows()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ObservableEnumerableGroup { "A" };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new[] { group }
+				};
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var changes = new ChangeObserver();
+				using var insertions = new InsertionObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(changes);
+				adapter.RegisterAdapterDataObserver(insertions);
+				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessItemReplace";
+				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
+				try
+				{
+					System.AppContext.SetSwitch(legacySwitch, true);
+					RunWhileUiQueueIsBlocked(() => group.ReplaceWithoutIndex(0, "B"));
+					adapter.NotifyDataSetChanged();
+					RunWhileUiQueueIsBlocked(() =>
+					{
+						group.Replace(0, "X");
+						group.Add("B");
+						group.Add("B");
+					});
+					Assert.Empty(changes.Changes);
+					Assert.Empty(insertions.Insertions);
+
+					await collectionView.Dispatcher.DispatchAsync(() =>
+					{
+						Assert.Equal((0, 1), Assert.Single(changes.Changes));
+						Assert.Equal(new[] { (1, 1), (2, 1) }, insertions.Insertions);
+						Assert.Equal(1, changes.ResetCount);
+					}).WaitAsync(System.TimeSpan.FromSeconds(5));
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
+					adapter.UnregisterAdapterDataObserver(insertions);
+					adapter.UnregisterAdapterDataObserver(changes);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
