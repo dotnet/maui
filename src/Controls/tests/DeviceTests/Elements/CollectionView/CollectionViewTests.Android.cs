@@ -4881,12 +4881,16 @@ namespace Microsoft.Maui.DeviceTests
 
 			public void ReplaceRange(int index, params string[] items) => _items.ReplaceRange(index, items);
 
+			public void Refresh() => _items.Refresh();
+
 			public IEnumerator<string> GetEnumerator() => _items.GetEnumerator();
 
 			IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
 			sealed class RangeObservableCollection : ObservableCollection<string>
 			{
+				public void Refresh() => OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+
 				public void ReplaceRange(int index, string[] items)
 				{
 					var oldItems = new string[items.Length];
@@ -4899,6 +4903,41 @@ namespace Microsoft.Maui.DeviceTests
 					OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, items, oldItems, index));
 				}
 			}
+		}
+
+		[Fact]
+		public async Task AdapterRefreshPreservesQueuedResetFromEnumerableGroup()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ObservableEnumerableGroup { "first" };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var observer = new ChangeObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					RunWhileUiQueueIsBlocked(group.Refresh);
+					adapter.NotifyDataSetChanged();
+					Assert.Equal(1, observer.ResetCount);
+
+					await collectionView.Dispatcher.DispatchAsync(() =>
+					{
+						Assert.Equal(2, observer.ResetCount);
+						Assert.Empty(observer.Changes);
+						Assert.Equal(1, adapter.ItemCount);
+					}).WaitAsync(System.TimeSpan.FromSeconds(5));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
 		}
 
 		[Theory]

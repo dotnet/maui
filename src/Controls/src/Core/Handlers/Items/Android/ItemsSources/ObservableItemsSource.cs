@@ -142,7 +142,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			var afterRefresh = epoch != Volatile.Read(ref _changeEpoch);
-			if (afterRefresh && !IsValidReplacementAfterRefresh(args))
+			// Replaying Reset only republishes the current state; unlike queued
+			// structural edits, it never applies a stale position or count delta.
+			if (afterRefresh && args.Action != NotifyCollectionChangedAction.Reset && !IsValidReplacementAfterRefresh(args))
 				return;
 
 			switch (args.Action)
