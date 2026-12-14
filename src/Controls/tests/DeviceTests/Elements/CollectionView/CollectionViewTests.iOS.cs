@@ -3485,9 +3485,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task TapOptInBeforeSourceReceivesGroupedInsertKeepsProjectedRows(bool useItems2)
+		[InlineData(false, true, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(false, false, true, false)]
+		[InlineData(true, false, true, false)]
+		[InlineData(false, true, true, false)]
+		[InlineData(true, true, true, false)]
+		[InlineData(false, false, true, true)]
+		[InlineData(true, false, true, true)]
+		public async Task ChangingTapPolicyBeforeSourceReceivesGroupedInsertOrMoveKeepsProjectedRows(bool useItems2, bool grouped, bool move, bool disableTaps)
 		{
 #pragma warning disable CS0618 // This test intentionally covers the legacy handler.
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
@@ -3500,13 +3506,19 @@ namespace Microsoft.Maui.DeviceTests
 
 			var items = new ObservableGeneratingGroup();
 			items.InsertFirst(2);
-			var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { items } };
+			var view = new CollectionView { IsGrouped = grouped, ItemsSource = grouped ? new[] { items } : items };
+			var command = new Command(() => { });
+			if (disableTaps)
+				view.ItemTappedCommand = command;
+
 			UICollectionView nativeView = null;
+			var policyChanged = false;
 			items.CollectionChanged += (_, _) =>
 			{
-				if (view.ItemTappedCommand is null)
+				if (!policyChanged)
 				{
-					view.ItemTappedCommand = new Command(() => { });
+					policyChanged = true;
+					view.ItemTappedCommand = disableTaps ? null : command;
 					nativeView.LayoutIfNeeded();
 				}
 			};
@@ -3521,10 +3533,20 @@ namespace Microsoft.Maui.DeviceTests
 					: ((CollectionViewHandler)handler).Controller.ItemsSource;
 				nativeView = controller.CollectionView;
 
-				items.InsertFirst(3);
-				AssertRows(["Item 3", "Item 2", "Item 0", "Item 1"]);
-				items.InsertFirst(4);
-				AssertRows(["Item 4", "Item 3", "Item 2", "Item 0", "Item 1"]);
+				if (move)
+				{
+					items.Move(0, 2);
+					AssertRows(["Item 0", "Item 1", "Item 2"]);
+					items.Move(2, 0);
+					AssertRows(["Item 2", "Item 0", "Item 1"]);
+				}
+				else
+				{
+					items.InsertFirst(3);
+					AssertRows(["Item 3", "Item 2", "Item 0", "Item 1"]);
+					items.InsertFirst(4);
+					AssertRows(["Item 4", "Item 3", "Item 2", "Item 0", "Item 1"]);
+				}
 				return Task.CompletedTask;
 
 				void AssertRows(string[] expected)
@@ -3548,6 +3570,7 @@ namespace Microsoft.Maui.DeviceTests
 			public void ReplaceLastItem() => _items[^1]++;
 			public void InsertFirst(int item) => _items.Insert(0, item);
 			public void RemoveFirst() => _items.RemoveAt(0);
+			public void Move(int from, int to) => _items.Move(from, to);
 			public void Clear() => _items.Clear();
 
 			public event System.Collections.Specialized.NotifyCollectionChangedEventHandler CollectionChanged

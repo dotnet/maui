@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		WeakEventProxyFinalizer _weakEventProxyFinalizer;
 		bool _disposed;
 		volatile List<object> _deferredItems;
-		volatile bool _reloadedForTapPolicy;
+		int _reloadedForTapPolicy;
 		int _snapshotVersion;
 		int _queuedDeferredChanges;
 
@@ -144,6 +144,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var snapshotVersion = Volatile.Read(ref _snapshotVersion);
+			var reloadedForTapPolicy = Volatile.Read(ref _reloadedForTapPolicy) != 0 &&
+				Interlocked.Exchange(ref _reloadedForTapPolicy, 0) != 0;
+			var postChangeCount = reloadedForTapPolicy &&
+				args.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove
+				? LiveItemsCount()
+				: -1;
+			// Count cannot distinguish an already-applied move from a new move. Capture the
+			// order at notification time and reload rather than moving rows a second time.
+			var tapPolicyMove = reloadedForTapPolicy && args.Action == NotifyCollectionChangedAction.Move
+				? new DeferredItemsSnapshot.CapturedChange(null, MaterializeItems())
+				: default;
 			var onMainThread = ApplicationModel.MainThread.IsMainThread;
 			var deferred = _itemsSource is not IList;
 			if (!onMainThread || Volatile.Read(ref _queuedDeferredChanges) != 0)
@@ -153,11 +164,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var dispatched = false;
 				try
 				{
-					var captured = deferred && (_deferredItems is not null ||
+					var captured = tapPolicyMove.Replacement is not null ? tapPolicyMove :
+						deferred && (_deferredItems is not null ||
 						(_groupedSource?.TryGetTarget(out var grouped) == true && grouped.MaterializesDeferredGroups))
 						? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
 						: default;
-					var postChangeCount = GetPostChangeCount(args);
 					// Unlike MainThread.BeginInvokeOnMainThread, this also queues calls from the UI thread.
 					NSRunLoop.Main.BeginInvokeOnMainThread(() =>
 					{
@@ -181,14 +192,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else
 			{
-				CollectionChanged(args, snapshotVersion, postChangeCount: GetPostChangeCount(args));
+				CollectionChanged(args, snapshotVersion, tapPolicyMove, postChangeCount);
 			}
 		}
-
-		int GetPostChangeCount(NotifyCollectionChangedEventArgs args) =>
-			_reloadedForTapPolicy && args.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove
-				? LiveItemsCount()
-				: -1;
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args, int snapshotVersion,
 			DeferredItemsSnapshot.CapturedChange captured = default, int postChangeCount = -1)
@@ -204,10 +210,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (snapshotVersion != _snapshotVersion)
 				return;
 
-			var reloadedForTapPolicy = _reloadedForTapPolicy;
-			_reloadedForTapPolicy = false;
 			// The reload can happen inside an earlier subscriber to this very change.
-			if (reloadedForTapPolicy && Count == postChangeCount)
+			if (Count == postChangeCount)
 				return;
 
 			if (_deferredItems is not null && !DeferredItemsSnapshot.TryUpdate(_deferredItems, _itemsSource, args, captured))
@@ -217,10 +221,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if (_itemsSource is not IList && _groupedSource?.TryGetTarget(out var groupedSource) == true &&
-				groupedSource.DeferredGroupNeedsReload(_section, _itemsSource, args, captured))
+			var capturedMoveCount = args.Action == NotifyCollectionChangedAction.Move ? captured.Replacement?.Count : null;
+			if ((_itemsSource is not IList && _groupedSource?.TryGetTarget(out var groupedSource) == true &&
+				groupedSource.DeferredGroupNeedsReload(_section, _itemsSource, args, captured)) || capturedMoveCount.HasValue)
 			{
-				Reload();
+				Reload(capturedMoveCount);
 				return;
 			}
 
@@ -246,14 +251,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		void Reload()
+		void Reload(int? appliedCount = null)
 		{
 			if (!_collectionViewController.TryGetTarget(out var controller))
 				return;
 
 			var args = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset);
 
-			Count = ItemsCount();
+			Count = appliedCount ?? ItemsCount();
 
 			OnCollectionViewUpdating(args);
 
@@ -422,7 +427,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 
 			// The reload already includes changes whose notifications have not reached the UI thread yet.
-			_reloadedForTapPolicy = true;
+			Volatile.Write(ref _reloadedForTapPolicy, 1);
 			InvalidateQueuedChanges();
 			_deferredItems = enabled ? MaterializeItems() : null;
 			Count = ItemsCount();
@@ -432,7 +437,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal void ReconcileCountForReload()
 		{
 			if (_itemsSource is not IList)
-				_reloadedForTapPolicy = true;
+				Volatile.Write(ref _reloadedForTapPolicy, 1);
 			InvalidateQueuedChanges();
 			Count = ItemsCount();
 		}
