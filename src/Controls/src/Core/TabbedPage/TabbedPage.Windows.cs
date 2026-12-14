@@ -28,7 +28,7 @@ namespace Microsoft.Maui.Controls
 		bool _mappingInitialBarBackground;
 		bool _replayingAdaptiveBackground;
 		bool _skipReplayedBarBackgroundColor;
-		bool _replayingSelectedTabColor;
+		string? _replayedTabColor;
 		List<string>? _pendingTabAppearanceMappings;
 		(NavigationViewPaneDisplayMode Mode, bool ToggleVisible, bool IsOpen)? _paneBeforeOptIn;
 		TabBarDisplayModeExtensions.SidebarAppearanceSnapshot? _sidebarAppearanceBeforeOptIn;
@@ -538,18 +538,32 @@ namespace Microsoft.Maui.Controls
 
 		void UpdateMappedTabColors(bool replayAdaptiveAppearance = false)
 		{
-			Handler?.UpdateValue(nameof(TabbedPage.BarTextColor));
-			bool wasReplaying = _replayingSelectedTabColor;
-			_replayingSelectedTabColor = replayAdaptiveAppearance;
-			try
+			UpdateColor(nameof(BarTextColor));
+			UpdateColor(nameof(SelectedTabColor));
+			UpdateColor(nameof(UnselectedTabColor));
+
+			void UpdateColor(string property)
 			{
-				Handler?.UpdateValue(nameof(TabbedPage.SelectedTabColor));
+				var previous = _replayedTabColor;
+				_replayedTabColor = replayAdaptiveAppearance ? property : null;
+				try
+				{
+					Handler?.UpdateValue(property);
+				}
+				finally
+				{
+					_replayedTabColor = previous;
+				}
 			}
-			finally
-			{
-				_replayingSelectedTabColor = wasReplaying;
-			}
-			Handler?.UpdateValue(nameof(TabbedPage.UnselectedTabColor));
+		}
+
+		bool ConsumeTabColorReplay(string property)
+		{
+			if (_replayedTabColor != property)
+				return false;
+
+			_replayedTabColor = null;
+			return true;
 		}
 
 		bool DeferTabAppearanceMapping(string property)
@@ -851,7 +865,7 @@ namespace Microsoft.Maui.Controls
 			view.UpdateBarBackground(nameof(BarBackgroundColor));
 		}
 
-		void UpdateBarTextColor(bool updateSelected = true, bool updateUnselected = true, bool updateIndicator = false)
+		void UpdateBarTextColor(bool updateSelected = true, bool updateUnselected = true, bool updateIndicator = false, bool replaying = false)
 		{
 			var unselected = (BarTextColor ?? UnselectedTabColor);
 			var selected = (BarTextColor ?? SelectedTabColor);
@@ -860,9 +874,10 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			bool adaptive = TabBarDisplayMode != TabBarDisplayMode.Default;
-			if (!adaptive || updateUnselected)
+			// Replaying an unset color is not a request to clear native styling.
+			if ((!adaptive || updateUnselected) && (!replaying || unselected is not null))
 				navigationView.UpdateTopNavigationViewItemTextColor(unselected?.AsPaint());
-			if (!adaptive || updateSelected)
+			if ((!adaptive || updateSelected) && (!replaying || selected is not null))
 				navigationView.UpdateTopNavigationViewItemTextSelectedColor(selected?.AsPaint());
 			if (adaptive && (updateSelected || updateUnselected || updateIndicator))
 				navigationView.UpdateTabSidebarForeground(selected?.AsPaint(), unselected?.AsPaint(), SelectedTabColor?.AsPaint(),
@@ -872,28 +887,30 @@ namespace Microsoft.Maui.Controls
 
 		internal static void MapBarTextColor(ITabbedViewHandler handler, TabbedPage view)
 		{
+			bool replaying = view.ConsumeTabColorReplay(nameof(BarTextColor));
 			if (!view.DeferTabAppearanceMapping(nameof(BarTextColor)))
-				view.UpdateBarTextColor();
+				view.UpdateBarTextColor(replaying: replaying);
 		}
 
 		internal static void MapUnselectedTabColor(ITabbedViewHandler handler, TabbedPage view)
 		{
+			bool replaying = view.ConsumeTabColorReplay(nameof(UnselectedTabColor));
 			if (view.DeferTabAppearanceMapping(nameof(UnselectedTabColor)))
 				return;
 
-			view.UpdateUnselectedTabColor();
+			view.UpdateUnselectedTabColor(replaying);
 		}
 
-		void UpdateUnselectedTabColor()
+		void UpdateUnselectedTabColor(bool replaying = false)
 		{
-			GetTabAppearanceNavigationView()?.UpdateTopNavigationViewItemUnselectedColor(UnselectedTabColor?.AsPaint());
-			UpdateBarTextColor(updateSelected: false, updateUnselected: BarTextColor is null);
+			if (!replaying || UnselectedTabColor is not null)
+				GetTabAppearanceNavigationView()?.UpdateTopNavigationViewItemUnselectedColor(UnselectedTabColor?.AsPaint());
+			UpdateBarTextColor(updateSelected: false, updateUnselected: BarTextColor is null, replaying: replaying);
 		}
 
 		internal static void MapSelectedTabColor(ITabbedViewHandler handler, TabbedPage view)
 		{
-			bool replaying = view._replayingSelectedTabColor;
-			view._replayingSelectedTabColor = false;
+			bool replaying = view.ConsumeTabColorReplay(nameof(SelectedTabColor));
 			if (view.DeferTabAppearanceMapping(nameof(SelectedTabColor)))
 				return;
 
@@ -905,7 +922,7 @@ namespace Microsoft.Maui.Controls
 			// A display-mode replay of an unset color is not a request to clear native styling.
 			if (!replaying || SelectedTabColor is not null)
 				GetTabAppearanceNavigationView()?.UpdateTopNavigationViewItemSelectedColor(SelectedTabColor?.AsPaint());
-			UpdateBarTextColor(updateSelected: BarTextColor is null, updateUnselected: false, updateIndicator: true);
+			UpdateBarTextColor(updateSelected: BarTextColor is null, updateUnselected: false, updateIndicator: true, replaying: replaying);
 		}
 
 		internal static void MapItemsSource(ITabbedViewHandler handler, TabbedPage view)

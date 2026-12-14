@@ -427,6 +427,81 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(TabBarDisplayMode.TabBar)]
+		[InlineData(TabBarDisplayMode.Automatic)]
+		[InlineData(TabBarDisplayMode.Sidebar)]
+		public async Task AdaptiveTopTabsKeepNativeTitleColorsWhenManagedColorsAreUnset(TabBarDisplayMode mode)
+		{
+			(bool Bar, bool Selected, bool Unselected) mapped = default;
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.BarTextColor), (_, _) => mapped.Bar = true);
+					mapper.AppendToMapping(nameof(TabbedPage.SelectedTabColor), (_, _) => mapped.Selected = true);
+					mapper.AppendToMapping(nameof(TabbedPage.UnselectedTabColor), (_, _) => mapped.Unselected = true);
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var tabs = CreateBasicTabbedPage();
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				const string selectedKey = "TopNavigationViewItemForegroundSelected";
+				const string unselectedKey = "TopNavigationViewItemForeground";
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				nav.Width = nav.MinWidth = nav.MaxWidth = 800;
+				await AssertEventually(() => nav.ActualWidth == 800 && nav.TopNavArea is not null &&
+					nav.SelectedItem is NavigationViewItemViewModel);
+				var item = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem);
+				nav.UpdateTopNavigationViewItemTextSelectedColor(new SolidPaint(Colors.Purple));
+				nav.UpdateTopNavigationViewItemTextColor(new SolidPaint(Colors.Green));
+				var resources = nav.TopNavArea.Resources;
+				var selected = resources[selectedKey];
+				var unselected = resources[unselectedKey];
+
+				mapped = default;
+				tabs.TabBarDisplayMode = mode;
+				Assert.Equal((true, true, true), mapped);
+				if (mode == TabBarDisplayMode.Sidebar)
+				{
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+					AssertNativeTitles();
+					tabs.TabBarDisplayMode = TabBarDisplayMode.Automatic;
+				}
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
+				AssertNativeTitles();
+
+				tabs.BarTextColor = Colors.Orange;
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(item.SelectedTitleColor).Color);
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(item.UnselectedTitleColor).Color);
+				tabs.BarTextColor = null;
+				Assert.False(resources.ContainsKey(selectedKey));
+				Assert.False(resources.ContainsKey(unselectedKey));
+				Assert.Null(item.SelectedTitleColor);
+				Assert.Null(item.UnselectedTitleColor);
+
+				tabs.SelectedTabColor = Colors.Orange;
+				nav.UpdateTopNavigationViewItemTextSelectedColor(new SolidPaint(Colors.Purple));
+				nav.UpdateTopNavigationViewItemTextColor(new SolidPaint(Colors.Green));
+				unselected = resources[unselectedKey];
+				tabs.Handler.UpdateValue(nameof(TabbedPage.TabBarDisplayMode));
+
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(resources[selectedKey]).Color);
+				Assert.Same(unselected, resources[unselectedKey]);
+				Assert.Same(unselected, item.UnselectedTitleColor);
+
+				void AssertNativeTitles()
+				{
+					Assert.Same(selected, resources[selectedKey]);
+					Assert.Same(unselected, resources[unselectedKey]);
+					Assert.Same(selected, item.SelectedTitleColor);
+					Assert.Same(unselected, item.UnselectedTitleColor);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task ClearingSelectedTabColorRestoresNativeSidebarIndicator(bool hadNativeIndicator)
