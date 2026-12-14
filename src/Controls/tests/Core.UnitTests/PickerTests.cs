@@ -2750,6 +2750,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(previousWrites, previous.ItemWrites);
 		}
 
+		[Theory]
+		[InlineData("B")]
+		[InlineData(null)]
+		[InlineData(null, true)]
+		public void EqualNullBoundSelectionDoesNotSelectItemAddedAfterCollectionReset(string replacement, bool selectReplacement = false)
+		{
+			var items = new ObservableCollection<string> { null };
+			var previous = new PickerSelectionContext(items) { Caption = "First" };
+			var next = new PickerSelectionContext(items) { Caption = "Second" };
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.BindingContext = previous;
+			picker.SelectedIndex = 0;
+			Assert.Equal((0, (object)null), (picker.SelectedIndex, picker.SelectedItem));
+			var previousWrites = previous.ItemWrites;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title) && picker.Title == "Second")
+				{
+					items.Clear();
+					items.Add(replacement);
+					if (selectReplacement)
+						picker.SelectedIndex = 0;
+				}
+			};
+
+			picker.BindingContext = next;
+
+			Assert.Single(picker.Items);
+			Assert.Equal(selectReplacement ? 0 : -1, picker.SelectedIndex);
+			Assert.Null(picker.SelectedItem);
+			Assert.Null(next.SelectedItem);
+			Assert.Equal(0, next.ItemWrites);
+			Assert.Equal(previousWrites, previous.ItemWrites);
+		}
+
 		[Fact]
 		public void EqualNullBoundSelectionRetainsIndexWhenSlotStillContainsNull()
 		{

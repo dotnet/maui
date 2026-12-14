@@ -284,6 +284,7 @@ namespace Microsoft.Maui.Controls
 		bool _itemsChangedBeforeAbortedBindingContext;
 		bool _itemsResetBeforeAbortedBindingContext;
 		bool _itemsResetAfterIndexRequest;
+		bool _deferredResetClearedNullSelection;
 		bool _reconcileCollectionAfterIndex;
 		bool _selectedItemChangedWhileApplyingBindingContext;
 		bool _selectedItemChangedBeforeAbortedBindingContext;
@@ -525,6 +526,7 @@ namespace Microsoft.Maui.Controls
 				(privateAttributes & SetValuePrivateFlags.Converted) != 0 && binding is MultiBinding;
 			if (specificity == SetterSpecificity.ManualValueSetter && !compositeUpdate)
 			{
+				_deferredResetClearedNullSelection = false;
 				_manualIndexAfterBindingRequest = _indexRequest is not null;
 				if (GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null)
 					_indexRequestedAfterItemChange = _selectedItemChangedWhileApplyingBindingContext;
@@ -1721,7 +1723,7 @@ namespace Microsoft.Maui.Controls
 					RemoveItems(e);
 					break;
 				default: //Move, Replace, Reset
-					ResyncItemsAndReconcileSelection();
+					ResyncItemsAndReconcileSelection(e.Action);
 					break;
 			}
 
@@ -1814,7 +1816,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void ResyncItemsAndReconcileSelection()
+		void ResyncItemsAndReconcileSelection(NotifyCollectionChangedAction action)
 		{
 			if (ItemsSource == null)
 				return;
@@ -1825,7 +1827,12 @@ namespace Microsoft.Maui.Controls
 				((LockableObservableListWrapper)Items).InternalAdd(GetDisplayMember(item));
 
 			if (DeferItemsUpdateForBindingContext())
+			{
+				// A Reset to empty clears the selection even when the list is repopulated before reconciliation.
+				_deferredResetClearedNullSelection |= action == NotifyCollectionChangedAction.Reset &&
+					Items.Count == 0 && SelectedItem is null && SelectedIndex >= 0;
 				return;
+			}
 
 			if (!IsApplyingBindingContext || !CanReconcileIndependentCollectionInOrder ||
 				CanMapCollectionBeforeReattachedIndex())
@@ -2119,6 +2126,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			var itemsReset = _itemsResetWhileApplyingBindingContext || _itemsResetBeforeAbortedBindingContext;
+			var resetClearedNullSelection = _deferredResetClearedNullSelection;
 			var reconcileCollectionAfterIndex = _reconcileCollectionAfterIndex;
 			var itemSupersedesIndex = _itemSelectedAfterIndexRequest &&
 				(_itemsResetAfterIndexRequest || _indexRequest is { AppliedImmediately: false });
@@ -2144,6 +2152,7 @@ namespace Microsoft.Maui.Controls
 			_itemsSourceChangedSinceBindingsCompleted = false;
 			_itemsSourceReplacedSelection = false;
 			_itemsResetBeforeAbortedBindingContext = false;
+			_deferredResetClearedNullSelection = false;
 			_selectedItemChangedBeforeAbortedBindingContext = false;
 			ClearBindingContextSelectionRequests();
 
@@ -2174,10 +2183,11 @@ namespace Microsoft.Maui.Controls
 				: null;
 			// An equal incoming null doesn't raise SelectedItemChanged. Do not retain an old null slot
 			// if it no longer exists or contains a different item and no index request selects it.
-			bool clearReplacedNullItem = itemsReset && itemBindingApplied && request is null && SelectedItem is null &&
+			bool clearReplacedNullItem = (itemsReset || resetClearedNullSelection) &&
+				itemBindingApplied && request is null && SelectedItem is null && SelectedIndex >= 0 &&
 				itemBinding is not null && itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource &&
-				ItemsSource is { } currentItems && SelectedIndex >= 0 &&
-				(SelectedIndex >= currentItems.Count || currentItems[SelectedIndex] is not null);
+				ItemsSource is { } currentItems && (resetClearedNullSelection ||
+				 SelectedIndex >= currentItems.Count || currentItems[SelectedIndex] is not null);
 			bool useLaterIndex = !reconcileItemAfterDeferredIndex &&
 				(indexRequestedAfterItemChange || (itemsChanged && indexRequestedAfterItemBinding)) &&
 				(Items.Count > 0 || keepPendingIndex);
