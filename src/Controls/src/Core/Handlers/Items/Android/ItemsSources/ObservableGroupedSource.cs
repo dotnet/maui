@@ -188,13 +188,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public int GetPosition(object item)
 		{
 			int previousGroupsOffset = 0;
+			var lookupSource = GetGroupLookupSource();
+			var lookupCount = lookupSource.Count;
+			var groupCount = Math.Max(lookupCount, _groupSource.Count);
 
-			for (int groupIndex = 0; groupIndex < _groupSource.Count; groupIndex++)
+			for (int groupIndex = 0; groupIndex < groupCount; groupIndex++)
 			{
-				if (_groupSource[groupIndex].Equals(item))
+				if (groupIndex < lookupCount && lookupSource[groupIndex].Equals(item))
 				{
 					return AdjustPositionForHeader(groupIndex);
 				}
+
+				// The opt-in changes group identity lookup, not the staged rows or counts.
+				if (groupIndex >= _groups.Count)
+					continue;
 
 				var group = _groups[groupIndex];
 				var inGroup = group.GetPosition(item);

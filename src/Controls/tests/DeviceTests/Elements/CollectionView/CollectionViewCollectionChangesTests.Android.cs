@@ -160,11 +160,16 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
-		public async Task GroupedRootLookupCanOptIntoLiveReadsOutsideLayout(bool enabled, bool duringLayout)
+		[InlineData(true, false, true)]
+		public async Task GroupedRootLookupCanOptIntoLiveReadsOutsideLayout(bool enabled, bool duringLayout, bool precedingGroup = false)
 		{
 			var first = new ObservableCollection<string> { "a" };
 			var replacement = new ObservableCollection<string> { "b" };
 			var groups = new ObservableCollection<ObservableCollection<string>> { first };
+			if (precedingGroup)
+				groups.Insert(0, new ObservableCollection<string> { "prior row", "another prior row" });
+			var groupIndex = precedingGroup ? 1 : 0;
+			var headerPosition = precedingGroup ? 3 : 0;
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
 			view.GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 20 });
@@ -172,11 +177,16 @@ namespace Microsoft.Maui.DeviceTests
 			object seenGroup = null;
 			object seenHeader = null;
 			object seenRow = null;
+			var seenReplacementPosition = -2;
+			var seenOriginalPosition = -2;
+			Func<object, int> getPosition = null;
 			groups.CollectionChanged += (_, _) =>
 			{
-				seenGroup = source.GetGroup(0);
-				seenHeader = source.GetItem(0);
-				seenRow = source.GetItem(1);
+				seenGroup = source.GetGroup(groupIndex);
+				seenHeader = source.GetItem(headerPosition);
+				seenRow = source.GetItem(headerPosition + 1);
+				seenReplacementPosition = getPosition(replacement);
+				seenOriginalPosition = getPosition(first);
 			};
 
 			const string switchName = ObservableGroupedSource.LiveGroupedRootLookupSwitch;
@@ -188,24 +198,28 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					AppContext.SetSwitch(switchName, originalValue);
 					source = adapter.ItemsSource;
+					getPosition = adapter.GetPositionForItem;
 					var recycler = handler.PlatformView;
 					if (duringLayout)
 					{
-						var manager = new ReentrantLayoutManager(recycler.Context, () => groups[0] = replacement);
+						var manager = new ReentrantLayoutManager(recycler.Context, () => groups[groupIndex] = replacement);
 						recycler.SetLayoutManager(manager);
 						Layout(recycler);
 						Assert.True(manager.Invoked);
 					}
 					else
-						groups[0] = replacement;
+						groups[groupIndex] = replacement;
 
 					Assert.Same(enabled && !duringLayout ? replacement : first, seenGroup);
 					Assert.Same(enabled && !duringLayout ? replacement : first, seenHeader);
+					// Legacy GetPositionForItem uses the group ordinal for group objects.
+					Assert.Equal(enabled && !duringLayout ? groupIndex : -1, seenReplacementPosition);
+					Assert.Equal(enabled && !duringLayout ? -1 : groupIndex, seenOriginalPosition);
 					Assert.Equal("a", seenRow);
 					await DispatchBarrier(view);
-					Assert.Same(replacement, source.GetGroup(0));
-					Assert.Same(replacement, source.GetItem(0));
-					Assert.Equal("b", source.GetItem(1));
+					Assert.Same(replacement, source.GetGroup(groupIndex));
+					Assert.Same(replacement, source.GetItem(headerPosition));
+					Assert.Equal("b", source.GetItem(headerPosition + 1));
 				});
 			}
 			finally
