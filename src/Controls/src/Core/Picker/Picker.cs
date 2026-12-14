@@ -1222,7 +1222,7 @@ namespace Microsoft.Maui.Controls
 			 (binding.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay && (IsImplicitBinding(index) || HasExplicitSource(index)) &&
 			  index.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime) ||
 			 (binding.GetRealizedMode(SelectedItemProperty) == BindingMode.OneWayToSource &&
-			  HasExplicitSource(index) && IsInputOnlySelectionBinding(SelectedIndexProperty))) &&
+			  (HasExplicitSource(index) || IsImplicitBinding(index)) && IsInputOnlySelectionBinding(SelectedIndexProperty))) &&
 			HasUnchangedSelectionForItemsReload();
 
 		bool CanUseRebuiltItemsForSelectionInOrder =>

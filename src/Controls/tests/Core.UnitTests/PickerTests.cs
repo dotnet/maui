@@ -7191,11 +7191,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, BindingMode.OneWay)]
 		[InlineData(true, BindingMode.OneWay)]
 		[InlineData(true, BindingMode.OneTime)]
-		public void PendingItemsRefreshBeforePrependedItemsSourceCallback(bool explicitIndex, BindingMode indexMode)
+		[InlineData(false, BindingMode.OneWay, true)]
+		public void PendingItemsRefreshBeforePrependedItemsSourceCallback(bool explicitIndex, BindingMode indexMode, bool outputOnlyItem = false)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
-			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem),
+				outputOnlyItem ? BindingMode.OneWayToSource : BindingMode.TwoWay);
 			picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(PickerSelectionContext.SelectedIndex),
 				indexMode, source: explicitIndex ? new PickerSelectionContext(null, selectedIndex: 0) : null));
 			picker.BindingContext = new PickerSelectionContext(["A"], "A", 0);
@@ -7208,11 +7210,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			new IndependentPickerHandler(mapper).SetVirtualView(picker);
 			summaries.Clear();
 
-			picker.BindingContext = new PickerSelectionContext(["A", "B"], "A", 0);
+			var next = new PickerSelectionContext(["A", "B"], outputOnlyItem ? null : "A", 0);
+			picker.BindingContext = next;
 
 			Assert.Equal(2, snapshot);
 			Assert.Equal(2, Assert.Single(summaries));
 			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal("A", next.SelectedItem);
 		}
 
 		[Theory]
