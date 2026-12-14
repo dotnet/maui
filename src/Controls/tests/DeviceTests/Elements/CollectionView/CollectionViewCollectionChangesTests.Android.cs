@@ -4073,6 +4073,111 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(0, 1, 4, false, true)]
+		[InlineData(0, 1, 2, false, true)]
+		[InlineData(0, 1, 1, false, false)]
+		[InlineData(2, 3, 0, false, false)]
+		[InlineData(0, 1, 4, true, false)]
+		[InlineData(0, 1, 4, false, false, true)]
+		public Task MainThreadRemovalOvertakesOnlyEarlierBackgroundMove(int from, int to, int removeAt, bool duringLayout, bool inline,
+			bool appendAfterMove = false)
+		{
+			var items = new ObservableCollection<object> { "a", "b", "c", "d", "e" };
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, appendAfterMove ? 3 : 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					var initialItems = items.ToArray();
+					Task.Run(() =>
+					{
+						items.Move(from, to);
+						if (appendAfterMove)
+							items.Add("f");
+					}).GetAwaiter().GetResult();
+					var afterMove = string.Join(",", items.Take(initialItems.Length));
+					var removed = items[removeAt];
+					if (duringLayout)
+					{
+						var manager = new ReentrantLayoutManager(recycler.Context, () => items.RemoveAt(removeAt));
+						recycler.SetLayoutManager(manager);
+						Layout(recycler);
+						Assert.True(manager.Invoked);
+					}
+					else
+						items.RemoveAt(removeAt);
+
+					var inlineRemoval = $"remove:{removeAt}:1|{string.Join(",", initialItems.Where((_, index) => index != removeAt))}";
+					Assert.Equal(inline ? 4 : 5, adapter.ItemCount);
+					Assert.Equal(inline ? -1 : Array.IndexOf(initialItems, removed), adapter.GetPositionForItem(removed));
+					Assert.Equal(inline ? new[] { inlineRemoval } : Array.Empty<string>(), observer.Events);
+
+					await DispatchBarrier(view);
+					var finalItems = string.Join(",", items);
+					var move = $"move:{from}:{to}:1|{afterMove}";
+					var removal = $"remove:{removeAt}:1|{finalItems}";
+					Assert.Equal(inline
+						? new[] { inlineRemoval, $"move:{from}:{to}:1|{finalItems}" }
+						: appendAfterMove ? new[] { move, $"insert:5:1|{afterMove},f", removal }
+						: new[] { move, removal }, observer.Events);
+					Assert.Equal(items.Count, adapter.ItemCount);
+					Assert.Equal(-1, adapter.GetPositionForItem(removed));
+					Assert.Equal(items, Items(adapter.ItemsSource));
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(1, true)]
+		[InlineData(2, false)]
+		public Task MainThreadRemovalBehindMoveAlsoRespectsPendingReplacementRange(int replaceAt, bool inline)
+		{
+			var items = new RangeObservableCollection<object>("a", "b", "c", "d", "e");
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						items.Move(0, 1);
+						items.ReplaceRange(replaceAt, 2, "x", "y");
+					}).GetAwaiter().GetResult();
+					items.RemoveAt(3);
+
+					Assert.Equal(inline ? 4 : 5, adapter.ItemCount);
+					Assert.Equal(inline ? new[] { "remove:3:1|a,b,c,e" } : Array.Empty<string>(), observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(inline
+						? new[] { "remove:3:1|a,b,c,e", "move:0:1:1|b,a,c,e", "change:1:2|b,x,y,e" }
+						: new[] { "move:0:1:1|b,a,c,d,e", "change:2:2|b,a,x,y,e", "remove:3:1|b,a,x,e" }, observer.Events);
+					Assert.Equal(items, Items(adapter.ItemsSource));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, false)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, true)]

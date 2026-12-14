@@ -82,6 +82,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				HasMoves && _unsupported == 0 && _shiftCount == 0 && _children.Count == 1 &&
 				_children.ContainsKey(snapshot);
 
+			internal bool HasOnlyMovesAndReplacementsBefore(MarshalingObservableCollection snapshot, int index) =>
+				HasOnlyMovesAndReplacements(snapshot) && _children[snapshot].HasOnlyNonShiftingChangesBefore(index, index);
+
 			internal bool CanAppendRootGroups(ObservableGroupedSource grouped, IList added)
 			{
 				if (!HasOnlyUniqueChildReplacements(grouped))
@@ -331,6 +334,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				PriorityQueue<long, int>? _shifts;
 				Dictionary<int, int>? _replacements;
+				int _replacementMaxEnd;
 				Dictionary<(int Start, int End), int>? _moves;
 				MoveCoverage? _moveCoverage;
 				(int Start, int End) _moveBounds;
@@ -350,6 +354,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (change.Action == NotifyCollectionChangedAction.Replace)
 					{
 						UpdateReplacementIndices(_replacements ??= new(), change, delta);
+						if (add)
+							_replacementMaxEnd = Math.Max(_replacementMaxEnd, change.NewStartingIndex + change.NewItems!.Count);
+						else if (_replacements.Count == 0)
+							_replacementMaxEnd = 0;
 						return;
 					}
 					if (change.Action == NotifyCollectionChangedAction.Move)
@@ -389,14 +397,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					if (ShiftCount != 0)
 						return false;
-					if (_moves is not null)
+					// Bounds can retain delivered edits; inspect the live ranges only when needed.
+					if (_moveBounds.End > moveBoundary && _moves is not null)
+					{
+						var maxEnd = 0;
 						foreach (var move in _moves.Keys)
+						{
 							if (move.End > moveBoundary)
 								return false;
-					if (_replacements is not null)
+							maxEnd = Math.Max(maxEnd, move.End);
+						}
+						_moveBounds.End = maxEnd;
+					}
+					if (_replacementMaxEnd > index && _replacements is not null)
+					{
+						var maxEnd = 0;
 						foreach (var replacementIndex in _replacements.Keys)
+						{
 							if (replacementIndex >= index)
 								return false;
+							maxEnd = Math.Max(maxEnd, replacementIndex + 1);
+						}
+						_replacementMaxEnd = maxEnd;
+					}
 					return true;
 				}
 
@@ -1392,7 +1415,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				  allowKeepLastItemInView: position >= 0 && change.OldStartingIndex > position &&
 					  snapshot.OriginalCollection is IList))) &&
 			((HasOnlyBackgroundReplacements(snapshot) && _replacementMaxEnd <= change.OldStartingIndex) ||
+			 CanRemoveAheadOfBackgroundMoves(snapshot, change.OldStartingIndex) ||
 			 CanRemoveAheadOfOtherChildReplacements(snapshot));
+
+		bool CanRemoveAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index) =>
+			_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } && snapshot.OriginalCollection is IList &&
+			_pendingMainThreadChangeCount == 0 && _pending.Count == _pendingChangeCount &&
+			// A removal shifts every following index, not just the indices in its own range.
+			_indexedSuffixCount != _pending.Count && GetIndexedBacklog().HasOnlyMovesAndReplacementsBefore(snapshot, index);
 
 		bool CanRemoveAheadOfOtherChildReplacements(MarshalingObservableCollection snapshot)
 		{
