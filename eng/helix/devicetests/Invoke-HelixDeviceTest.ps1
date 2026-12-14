@@ -329,7 +329,9 @@ try {
 
     if (!$noMatchingTests) {
         Write-Section 'Verify results'
-        & (Join-Path $RepoRoot 'eng/scripts/Assert-TestResults.ps1') -ResultsDirectory $ResultsDirectory
+        # A filtered category shard may be entirely skipped on this platform
+        # (for example WebView on unpackaged Windows); unfiltered items must execute tests.
+        & (Join-Path $RepoRoot 'eng/scripts/Assert-TestResults.ps1') -ResultsDirectory $ResultsDirectory -AllowAllSkipped:([bool]$TestArguments)
     }
 }
 catch {
