@@ -1378,6 +1378,8 @@ namespace Microsoft.Maui.Controls
 				!(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
 				  (canReconcileReattachedSelection || CanReconcileInlineCollectionInOrder())))
 			{
+				_deferredResetClearedNullSelection |= e.Action == NotifyCollectionChangedAction.Reset &&
+					Items.Count == 0 && SelectedItem is null && SelectedIndex >= 0;
 				_itemsChangedWhileApplyingBindingContext = true;
 				_handlerItemsPending = true;
 				_reconcileCollectionAfterIndex =
@@ -2204,8 +2206,8 @@ namespace Microsoft.Maui.Controls
 			bool clearReplacedNullItem = (itemsReset || resetClearedNullSelection) &&
 				itemBindingApplied && request is null && SelectedItem is null && SelectedIndex >= 0 &&
 				itemBinding is not null && itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource &&
-				ItemsSource is { } currentItems && (resetClearedNullSelection ||
-				 SelectedIndex >= currentItems.Count || currentItems[SelectedIndex] is not null);
+				(resetClearedNullSelection || (ItemsSource is { } currentItems &&
+				 (SelectedIndex >= currentItems.Count || currentItems[SelectedIndex] is not null)));
 			bool useLaterIndex = !reconcileItemAfterDeferredIndex &&
 				(indexRequestedAfterItemChange || (itemsChanged && indexRequestedAfterItemBinding)) &&
 				(Items.Count > 0 || keepPendingIndex);

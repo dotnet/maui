@@ -2773,15 +2773,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData("B")]
 		[InlineData(null)]
 		[InlineData(null, true)]
-		public void EqualNullBoundSelectionDoesNotSelectItemAddedAfterCollectionReset(string replacement, bool selectReplacement = false)
+		[InlineData("B", false, true)]
+		[InlineData(null, false, true)]
+		[InlineData(null, true, true)]
+		public void EqualNullBoundSelectionDoesNotSelectItemAddedAfterCollectionReset(string replacement, bool selectReplacement = false,
+			bool inline = false)
 		{
 			var items = new ObservableCollection<string> { null };
-			var previous = new PickerSelectionContext(items) { Caption = "First" };
-			var next = new PickerSelectionContext(items) { Caption = "Second" };
+			var previous = new PickerSelectionContext(inline ? null : items) { Caption = "First" };
+			var next = new PickerSelectionContext(inline ? null : items) { Caption = "Second" };
 			var picker = new Picker();
-			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			if (!inline)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			if (inline)
+				picker.Items.Add(null);
+			var editableItems = inline ? picker.Items : items;
 			picker.BindingContext = previous;
 			picker.SelectedIndex = 0;
 			Assert.Equal((0, (object)null), (picker.SelectedIndex, picker.SelectedItem));
@@ -2790,8 +2798,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				if (args.PropertyName == nameof(Picker.Title) && picker.Title == "Second")
 				{
-					items.Clear();
-					items.Add(replacement);
+					editableItems.Clear();
+					editableItems.Add(replacement);
 					if (selectReplacement)
 						picker.SelectedIndex = 0;
 				}
