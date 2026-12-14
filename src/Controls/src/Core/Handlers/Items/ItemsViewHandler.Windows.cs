@@ -180,6 +180,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			// A CarouselView startup request owns the target even while Position is still zero.
+			if (isReset && IsInitialScrollTargetPending)
+				return;
+
 			// Defer when WinUI may still be mutating the projection (grouped sources, or any
 			// Reset notification) so the scroll runs against a settled state.
 			bool shouldDefer = isGrouped || isReset;
@@ -193,13 +197,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 				}
 
-				dispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, ScrollIntoViewIfNeeded);
+				if (isReset)
+				{
+					var source = CollectionViewSource;
+					dispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
+					{
+						if (ReferenceEquals(((IElementHandler)this).VirtualView, itemsView)
+							&& ReferenceEquals(CollectionViewSource, source)
+							&& !IsInitialScrollTargetPending
+							&& itemsView is CarouselView { Position: 0 })
+							ScrollIntoViewIfNeeded();
+					});
+				}
+				else
+					dispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, ScrollIntoViewIfNeeded);
 			}
 			else
 			{
 				ScrollIntoViewIfNeeded();
 			}
 		}
+
+		private protected virtual bool IsInitialScrollTargetPending => false;
 
 		void ScrollIntoViewIfNeeded()
 		{
@@ -242,21 +261,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		private void CleanUpCollectionViewSource(ListViewBase platformView, bool disconnecting)
 		{
-			if (CollectionViewSource is not null)
+			var detachLoopBeforeClearing = disconnecting && VirtualView is CarouselView
 			{
-				if (CollectionViewSource.Source is IDisposable disposableItemTemplateCollection)
-				{
-					disposableItemTemplateCollection.Dispose();
-				}
-
-				if (CollectionViewSource.Source is INotifyCollectionChanged incc)
-				{
-					incc.CollectionChanged -= ItemsChanged;
-				}
-
-				CollectionViewSource.Source = null;
-				CollectionViewSource = null;
-			}
+				Loop: true,
+				ItemsLayout.Orientation: ItemsLayoutOrientation.Vertical
+			};
+			if (!detachLoopBeforeClearing)
+				ClearCollectionViewSource();
 
 			// Header and footer templates belong to the ListViewBase, not to the ItemsSource.
 			if (VirtualView is not null)
@@ -279,10 +290,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			if (disconnecting || VirtualView?.ItemsSource is null)
-			{
 				platformView.ItemsSource = null;
+
+			// A startup observer can disconnect while WinUI still uses the source projection.
+			if (detachLoopBeforeClearing)
+				ClearCollectionViewSource();
+		}
+
+		void ClearCollectionViewSource()
+		{
+			if (CollectionViewSource is not { } source)
 				return;
-			}
+
+			if (source.Source is IDisposable disposableItemTemplateCollection)
+				disposableItemTemplateCollection.Dispose();
+
+			if (source.Source is INotifyCollectionChanged incc)
+				incc.CollectionChanged -= ItemsChanged;
+
+			source.Source = null;
+			CollectionViewSource = null;
 		}
 
 		void ItemsChanged(object sender, NotifyCollectionChangedEventArgs e)
