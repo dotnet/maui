@@ -1,6 +1,4 @@
-using System.Runtime.CompilerServices;
-using Android.Content.Res;
-using AndroidX.AppCompat.Widget;
+﻿using AndroidX.AppCompat.Widget;
 using Microsoft.Maui.Graphics;
 using AColor = Android.Graphics.Color;
 
@@ -8,8 +6,6 @@ namespace Microsoft.Maui.Platform
 {
 	public static class CheckBoxExtensions
 	{
-		static readonly ConditionalWeakTable<AppCompatCheckBox, DefaultButtonTint> _defaultButtonTints = new();
-
 		public static void UpdateBackground(this AppCompatCheckBox platformCheckBox, ICheckBox check) =>
 			platformCheckBox.UpdateCheckBoxBackground(check);
 
@@ -37,28 +33,19 @@ namespace Microsoft.Maui.Platform
 
 		internal static void UpdateCheckBoxColor(this AppCompatCheckBox platformCheckBox, Graphics.Color? color)
 		{
-			var defaultTint = RuntimeFeature.IsMaterial3Enabled
-				? _defaultButtonTints.GetValue(platformCheckBox, static view => new DefaultButtonTint(view.ButtonTintList)).Tint
-				: null;
-
 			if (color is not null)
 			{
-				PlatformInterop.SetCheckBoxColor(platformCheckBox, color.ToPlatform());
+				PlatformInterop.SetCheckBoxButtonTint(platformCheckBox, false, color.ToPlatform().ToArgb());
+				return;
 			}
-			else if (defaultTint is not null)
-			{
-				PlatformInterop.ApplyCheckBoxTint(platformCheckBox, defaultTint);
-			}
-			else
-			{
-				Graphics.Color accent = platformCheckBox.Context?.GetAccentColor() ?? Graphics.Color.FromArgb("#ff33b5e5");
-				PlatformInterop.SetCheckBoxColor(platformCheckBox, accent.ToPlatform());
-			}
-		}
 
-		sealed class DefaultButtonTint(ColorStateList? tint)
-		{
-			public ColorStateList? Tint { get; } = tint;
+			if (RuntimeFeature.IsMaterial3Enabled && PlatformInterop.SetCheckBoxButtonTint(platformCheckBox, true, 0))
+			{
+				return;
+			}
+
+			Graphics.Color accent = platformCheckBox.Context?.GetAccentColor() ?? Graphics.Color.FromArgb("#ff33b5e5");
+			PlatformInterop.SetCheckBoxButtonTint(platformCheckBox, false, accent.ToPlatform().ToArgb());
 		}
 	}
 }

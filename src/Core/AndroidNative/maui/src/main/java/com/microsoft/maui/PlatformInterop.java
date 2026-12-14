@@ -1028,6 +1028,36 @@ public class PlatformInterop {
         }
     }
 
+    private static final Object NO_DEFAULT_CHECKBOX_TINT = new Object();
+
+    /**
+     * Tints the button of a check box with a color or, when useThemeDefault is true, with the
+     * themed button tint that it had the first time this was called, without exposing the
+     * ColorStateList to .NET. Returns false, without changing the tint, when useThemeDefault is
+     * true and the check box had no button tint.
+     */
+    public static boolean setCheckBoxButtonTint(@NonNull android.widget.CompoundButton checkBox, boolean useThemeDefault, @ColorInt int color) {
+        Object defaultTint = checkBox.getTag(microsoft.maui.R.id.maui_default_button_tint_tag);
+        if (defaultTint == null) {
+            ColorStateList currentTint = checkBox.getButtonTintList();
+            defaultTint = currentTint != null ? currentTint : NO_DEFAULT_CHECKBOX_TINT;
+            checkBox.setTag(microsoft.maui.R.id.maui_default_button_tint_tag, defaultTint);
+        }
+
+        ColorStateList tint;
+        if (!useThemeDefault) {
+            tint = CheckBoxColorCache.get(color);
+        } else if (defaultTint instanceof ColorStateList) {
+            tint = (ColorStateList) defaultTint;
+        } else {
+            return false;
+        }
+
+        androidx.core.widget.CompoundButtonCompat.setButtonTintList(checkBox, tint);
+        androidx.core.widget.CompoundButtonCompat.setButtonTintMode(checkBox, PorterDuff.Mode.SRC_IN);
+        return true;
+    }
+
     @NonNull
     public static ColorStateList getSwitchColorStateList(int disabled, int on, int normal)
     {
