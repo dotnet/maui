@@ -3166,6 +3166,82 @@ namespace Microsoft.Maui.DeviceTests
 			bool ICollection<object>.Contains(object item) => this.Any(selected => ReferenceEquals(selected, item));
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task GroupedResetKeepsPendingNativeReplacementByAnEqualReference(bool templated)
+		{
+			SetupBuilderCollectionView2();
+			var first = new CountingSelectionRow(1, () => { });
+			var replacement = new CountingSelectionRow(1, () => { });
+			var second = new object();
+			var firstSibling = new ObservableCollection<object> { new object() };
+			var secondSibling = new ObservableCollection<object> { new object() };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new IEnumerable[] { new[] { first, replacement, second }, firstSibling, secondSibling },
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null,
+				SelectedItems = new ReferenceSelectionList { first, second }
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.SelectedItems.Count() == 2);
+				await DrainSelectionQueue();
+				var reset = false;
+				platform.SelectionChanged += OnNativeSelectionChanged;
+				try
+				{
+					platform.Deselect(0);
+					platform.Select(1);
+					await AssertEventually(() => reset);
+				}
+				finally
+				{
+					platform.SelectionChanged -= OnNativeSelectionChanged;
+				}
+
+				await AssertEventually(() => collectionView.SelectedItems.Contains(replacement));
+				AssertSelection();
+				secondSibling.Clear();
+				await DrainSelectionQueue();
+				AssertSelection();
+
+				void OnNativeSelectionChanged(UI.Xaml.Controls.ItemsView sender, UI.Xaml.Controls.ItemsViewSelectionChangedEventArgs args)
+				{
+					if (!sender.SelectedItems.Any(item => ReferenceEquals(replacement, Unwrap(item))))
+						return;
+
+					sender.SelectionChanged -= OnNativeSelectionChanged;
+					Assert.False(collectionView.SelectedItems.Contains(replacement));
+					firstSibling.Clear();
+					reset = true;
+				}
+
+				void AssertSelection()
+				{
+					Assert.Collection(collectionView.SelectedItems, item => Assert.Same(second, item), item => Assert.Same(replacement, item));
+					Assert.Equal(2, platform.SelectedItems.Count());
+					Assert.Contains(platform.SelectedItems, item => ReferenceEquals(replacement, Unwrap(item)));
+					Assert.Contains(platform.SelectedItems, item => ReferenceEquals(second, Unwrap(item)));
+				}
+
+				Task DrainSelectionQueue()
+				{
+					var drained = new TaskCompletionSource();
+					Assert.True(platform.DispatcherQueue.TryEnqueue(
+						Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => drained.SetResult()));
+					return drained.Task;
+				}
+
+				static object? Unwrap(object? row) => row is ItemTemplateContext2 context ? context.Item : row;
+			});
+		}
+
 		sealed class CountingSelectionRow(int id, Action compare)
 		{
 			int Id => id;

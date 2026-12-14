@@ -1029,8 +1029,9 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 		ItemsView.SelectionChanged -= VirtualSelectionChanged;
 
-		var newSelection = ComputeNewMultipleSelection();
-		if (!SelectionListsAreEqual(newSelection, ItemsView.SelectedItems))
+		var comparer = GetGroupedSelectionComparer();
+		var newSelection = ComputeNewMultipleSelection(comparer);
+		if (!SelectionListsAreEqual(newSelection, ItemsView.SelectedItems, comparer))
 		{
 			ItemsView.UpdateSelectedItems(newSelection);
 		}
@@ -1042,12 +1043,12 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 	}
 
-	static bool SelectionListsAreEqual(IList<object> list1, IList<object> list2)
+	static bool SelectionListsAreEqual(IList<object> list1, IList<object> list2, IEqualityComparer<object>? comparer)
 	{
 		if (list1.Count != list2.Count)
 			return false;
 
-		var set2 = new HashSet<object>(list2);
+		var set2 = new HashSet<object>(list2, comparer);
 		for (int i = 0; i < list1.Count; i++)
 		{
 			if (!set2.Contains(list1[i]))
@@ -1061,13 +1062,13 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	/// with the existing virtual selection, preserving the order of previously selected items
 	/// and appending newly selected items at the end.
 	/// </summary>
-	List<object> ComputeNewMultipleSelection()
+	List<object> ComputeNewMultipleSelection(IEqualityComparer<object>? comparer)
 	{
 		// Extract actual items from platform selection (unwrapping ItemTemplateContext2)
-		var currentPlatformSelection = ExtractPlatformSelectedItems();
-		var previousSelection = new HashSet<object>(ItemsView.SelectedItems);
+		var currentPlatformSelection = ExtractPlatformSelectedItems(comparer);
+		var previousSelection = new HashSet<object>(ItemsView.SelectedItems, comparer);
 		var newSelection = new List<object>();
-		var addedToSelection = new HashSet<object>();
+		var addedToSelection = new HashSet<object>(comparer);
 
 		// Keep existing items that are still selected (maintains their order)
 		foreach (var existingItem in ItemsView.SelectedItems)
@@ -1109,12 +1110,15 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 	HashSet<object> CapturePendingPlatformSelection()
 	{
-		// A custom selection list can distinguish value-equal reference rows.
-		var preserveIdentity = _platformSelectionUpdateFromNative && GroupedRows is not null &&
-			PlatformView.SelectionMode == ItemsViewSelectionMode.Multiple &&
-			ItemsView.SelectedItems is not SelectionList { UsesDefaultContains: true };
-		return ExtractPlatformSelectedItems(preserveIdentity ? PendingRowComparer.Instance : null);
+		return ExtractPlatformSelectedItems(_platformSelectionUpdateFromNative &&
+			PlatformView.SelectionMode == ItemsViewSelectionMode.Multiple ? GetGroupedSelectionComparer() : null);
 	}
+
+	IEqualityComparer<object>? GetGroupedSelectionComparer() =>
+		// A custom selection list can distinguish value-equal reference rows.
+		GroupedRows is not null && ItemsView.SelectedItems is not SelectionList { UsesDefaultContains: true }
+			? PendingRowComparer.Instance
+			: null;
 
 	static class PendingRowComparer
 	{
