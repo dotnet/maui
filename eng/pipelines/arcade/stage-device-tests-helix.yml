@@ -300,10 +300,13 @@ stages:
             "$jdk/bin/java" -version 2>&1 | head -1 | sed -E 's/.*version "([0-9]+).*/\1/' > "$(HelixTree)/jdk-major.txt"
             echo "JDK $(cat "$(HelixTree)/jdk-major.txt") at $jdk"; du -sh "$(HelixTree)/android-sdk"
             # Provisioning set these as pipeline variables, which a step's env: cannot override. Gradle
-            # rejects differing ANDROID_HOME/ANDROID_SDK_ROOT values, so point every later step at the tree.
+            # rejects differing ANDROID_HOME/ANDROID_SDK_ROOT values, and the Helix machine needs the
+            # restored packages inside the tree, so point every later step at the tree.
             echo "##vso[task.setvariable variable=ANDROID_SDK_ROOT]$(HelixTree)/android-sdk"
             echo "##vso[task.setvariable variable=ANDROID_HOME]$(HelixTree)/android-sdk"
             echo "##vso[task.setvariable variable=JAVA_HOME]$(HelixTree)/jdk"
+            mkdir -p "$(HelixTree)/.packages"
+            echo "##vso[task.setvariable variable=NUGET_PACKAGES]$(HelixTree)/.packages"
           displayName: Create the fixed-path build tree
 
         - script: dotnet cake --target=dotnet-buildtasks --configuration="${{ parameters.BuildConfiguration }}"
