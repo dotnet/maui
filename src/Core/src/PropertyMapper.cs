@@ -458,6 +458,22 @@ namespace Microsoft.Maui
 
 			if (PropertyMapperPassScope.Current is { } pass && pass.IsMappingKey(viewHandler, property))
 				UpdatePropertyWithinOwnBulkStep(pass, viewHandler, virtualView, property);
+#if WINDOWS
+			else if (viewHandler is Handlers.SliderHandler slider && slider.GuardsValueMapping(property) &&
+				!PropertyMapperPassScope.IsMapping(viewHandler))
+			{
+				// A custom bulk mapper can dispatch through this single-key entry point.
+				var mapping = PropertyMapperPassScope.BeginPass(viewHandler, keys: null);
+				try
+				{
+					TryUpdatePropertyCore(property, viewHandler, virtualView);
+				}
+				finally
+				{
+					PropertyMapperPassScope.EndPass(mapping);
+				}
+			}
+#endif
 			else
 				TryUpdatePropertyCore(property, viewHandler, virtualView);
 		}

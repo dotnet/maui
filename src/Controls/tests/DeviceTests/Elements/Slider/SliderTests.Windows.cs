@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
@@ -159,8 +161,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task StandaloneWindowsSliderBulkMappingDoesNotWriteBackWhenStepped()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task StandaloneWindowsSliderBulkMappingDoesNotWriteBackWhenStepped(bool enumerate)
 		{
 			var source = new Slider(0, 10, 3);
 			var slider = new Slider(0, 10, 3) { StepSize = 1 };
@@ -180,7 +184,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(native.IsLoaded);
 				customize = true;
 
-				mapper.UpdateProperties(handler, slider);
+				IPropertyMapper dispatcher = enumerate ? new EnumeratingWindowsSliderMapper(mapper) : mapper;
+				dispatcher.UpdateProperties(handler, slider);
 
 				Assert.Equal(4d, native.Value);
 				Assert.Equal(3d, slider.Value);
@@ -190,6 +195,19 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(5d, slider.Value);
 				Assert.Equal(5d, source.Value);
 			});
+		}
+
+		sealed class EnumeratingWindowsSliderMapper(IPropertyMapper mapper) : IPropertyMapper
+		{
+			public Action<IElementHandler, IElement>? GetProperty(string key) => mapper.GetProperty(key);
+			public IEnumerable<string> GetKeys() => mapper.GetKeys();
+			public void UpdateProperty(IElementHandler handler, IElement view, string key) => mapper.UpdateProperty(handler, view, key);
+
+			public void UpdateProperties(IElementHandler handler, IElement view)
+			{
+				foreach (string key in GetKeys())
+					UpdateProperty(handler, view, key);
+			}
 		}
 
 		[Fact]

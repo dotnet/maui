@@ -105,10 +105,7 @@ namespace Microsoft.Maui.Handlers
 		/// <inheritdoc />
 		public override void UpdateValue(string property)
 		{
-			bool guardMapping = property == nameof(ISteppedSlider.StepSize) ||
-				(property == nameof(ISlider.Value) &&
-					(_wasStepped || ((IElementHandler)this).VirtualView is ISteppedSlider { StepSize: not null }));
-			if (!guardMapping)
+			if (!GuardsValueMapping(property))
 			{
 				base.UpdateValue(property);
 				return;
@@ -129,6 +126,10 @@ namespace Microsoft.Maui.Handlers
 					_continuousStepFrequency = null;
 			}
 		}
+
+		internal bool GuardsValueMapping(string property) => property == nameof(ISteppedSlider.StepSize) ||
+			(property == nameof(ISlider.Value) &&
+				(_wasStepped || ((IElementHandler)this).VirtualView is ISteppedSlider { StepSize: not null }));
 
 		static void UpdatePlatform(ISliderHandler handler, ISlider slider, System.Action<Slider, ISlider> update, bool refreshValue = false)
 		{
