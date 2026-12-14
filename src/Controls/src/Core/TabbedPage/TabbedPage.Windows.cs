@@ -9,10 +9,12 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using WApp = Microsoft.UI.Xaml.Application;
+using WBinding = Microsoft.UI.Xaml.Data.Binding;
 using WBrush = Microsoft.UI.Xaml.Media.Brush;
 using WContentPresenter = Microsoft.UI.Xaml.Controls.ContentPresenter;
 using WFrame = Microsoft.UI.Xaml.Controls.Frame;
 using WPage = Microsoft.UI.Xaml.Controls.Page;
+using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
 
 namespace Microsoft.Maui.Controls
 {
@@ -32,6 +34,8 @@ namespace Microsoft.Maui.Controls
 		string? _replayedTabColor;
 		List<string>? _pendingTabAppearanceMappings;
 		(StackPanel Area, object? Value)? _pendingSelectionIndicator;
+		(StackPanel Area, string Property, object? Value, WBinding? Binding,
+			TabBarDisplayModeExtensions.BackgroundSnapshot Background)? _pendingTabBackground;
 		(NavigationViewPaneDisplayMode Mode, bool ToggleVisible, bool IsOpen)? _paneBeforeOptIn;
 		TabBarDisplayModeExtensions.SidebarAppearanceSnapshot? _sidebarAppearanceBeforeOptIn;
 		(StackPanel Area, TabBarDisplayModeExtensions.BackgroundSnapshot Background, Brush? Paint, Color? Color)? _topBackgroundBeforeOptIn;
@@ -207,6 +211,7 @@ namespace Microsoft.Maui.Controls
 			_iconForegroundsBeforeOptIn = null;
 			_pendingTabAppearanceMappings = null;
 			_pendingSelectionIndicator = null;
+			_pendingTabBackground = null;
 		}
 
 		void OnTabbedPageAppearing(object? sender, EventArgs e)
@@ -243,6 +248,7 @@ namespace Microsoft.Maui.Controls
 				{
 					_pendingTabAppearanceMappings = null;
 					_pendingSelectionIndicator = null;
+					_pendingTabBackground = null;
 				}
 
 				// Re-sync this page's children before restoring selection on the shared view.
@@ -573,24 +579,45 @@ namespace Microsoft.Maui.Controls
 
 		private protected override void UpdateHandlerValue(string property, bool valueChanged)
 		{
+			bool backgroundMapping = property is nameof(BarBackground) or nameof(BarBackgroundColor);
+			bool observeIndicator = property == nameof(SelectedTabColor) ||
+				((backgroundMapping || property is nameof(BarTextColor) or nameof(UnselectedTabColor)) &&
+					_pendingTabAppearanceMappings?.Contains(nameof(SelectedTabColor)) == true);
 			if (valueChanged && _hasDisappeared && TabBarDisplayMode == TabBarDisplayMode.Default &&
-				(property == nameof(SelectedTabColor) ||
-					(property is nameof(BarTextColor) or nameof(UnselectedTabColor) or nameof(BarBackground) or nameof(BarBackgroundColor) &&
-						_pendingTabAppearanceMappings?.Contains(nameof(SelectedTabColor)) == true)) &&
+				(backgroundMapping || observeIndicator) &&
 				GetTabAppearanceNavigationView() is null &&
 				_navigationView?.TopNavArea is { } area && Handler is { } handler)
 			{
 				// Observe app writes during the covered page's mapping, not writes by the active page before pop.
-				var before = ReadLocalSelectionIndicator(area);
+				var before = observeIndicator ? ReadLocalSelectionIndicator(area) : null;
+				var backgroundBefore = backgroundMapping ? area.ReadLocalValue(StackPanel.BackgroundProperty) : null;
+				var bindingBefore = backgroundMapping ? area.GetBindingExpression(StackPanel.BackgroundProperty)?.ParentBinding : null;
+				var colorBefore = backgroundMapping ? (area.Background as WSolidColorBrush)?.Color : null;
 				base.UpdateHandlerValue(property, valueChanged);
-				if (_hasDisappeared && ReferenceEquals(Handler, handler) && ReferenceEquals(_navigationView?.TopNavArea, area) &&
-					_pendingTabAppearanceMappings?.Contains(nameof(SelectedTabColor)) == true)
+				if (_hasDisappeared && ReferenceEquals(Handler, handler) && ReferenceEquals(_navigationView?.TopNavArea, area))
 				{
-					var after = ReadLocalSelectionIndicator(area);
-					if (!ReferenceEquals(before, after))
-						_pendingSelectionIndicator = (area, after);
-					else if (property == nameof(SelectedTabColor))
-						_pendingSelectionIndicator = null;
+					if (observeIndicator && _pendingTabAppearanceMappings?.Contains(nameof(SelectedTabColor)) == true)
+					{
+						var after = ReadLocalSelectionIndicator(area);
+						if (!ReferenceEquals(before, after))
+							_pendingSelectionIndicator = (area, after);
+						else if (property == nameof(SelectedTabColor))
+							_pendingSelectionIndicator = null;
+					}
+
+					if (backgroundMapping && _pendingTabAppearanceMappings?.Contains(property) == true)
+					{
+						var backgroundAfter = area.ReadLocalValue(StackPanel.BackgroundProperty);
+						var bindingAfter = area.GetBindingExpression(StackPanel.BackgroundProperty)?.ParentBinding;
+						if (!ReferenceEquals(backgroundBefore, backgroundAfter) || !ReferenceEquals(bindingBefore, bindingAfter) ||
+							colorBefore != (area.Background as WSolidColorBrush)?.Color)
+							_pendingTabBackground = (area, property, backgroundAfter, bindingAfter, new(area, StackPanel.BackgroundProperty));
+						// A repeated mapping may reassign the same cached native brush.
+						else if (_pendingTabBackground is { } previous &&
+							(!ReferenceEquals(previous.Area, area) || previous.Property != property ||
+								!ReferenceEquals(previous.Value, backgroundAfter) || !ReferenceEquals(previous.Binding, bindingAfter)))
+							_pendingTabBackground = null;
+					}
 				}
 				return;
 			}
@@ -630,6 +657,7 @@ namespace Microsoft.Maui.Controls
 				{
 					_pendingTabAppearanceMappings = null;
 					_pendingSelectionIndicator = null;
+					_pendingTabBackground = null;
 					return;
 				}
 
@@ -640,7 +668,18 @@ namespace Microsoft.Maui.Controls
 				{
 					case nameof(BarBackground):
 					case nameof(BarBackgroundColor):
+						bool lastBackground = !pending.Contains(nameof(BarBackground)) && !pending.Contains(nameof(BarBackgroundColor));
+						var background = lastBackground ? _pendingTabBackground : null;
+						if (lastBackground)
+							_pendingTabBackground = null;
+						var paint = BarBackground;
+						var color = BarBackgroundColor;
 						UpdateBarBackground(property);
+						if (background is { } customBackground && ReferenceEquals(customBackground.Area, navigationView.TopNavArea) &&
+							ReferenceEquals(Handler, handler) && GetActiveTabNavigationView() == navigationView &&
+							TabBarDisplayMode == TabBarDisplayMode.Default &&
+							ReferenceEquals(paint, BarBackground) && Equals(color, BarBackgroundColor))
+							customBackground.Background.Restore();
 						break;
 					case nameof(BarTextColor):
 						UpdateBarTextColor();

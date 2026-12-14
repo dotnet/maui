@@ -1277,6 +1277,66 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReturningToCoveredDefaultTabbedPagePreservesBackgroundMapperOverride(bool useBrush)
+		{
+			var covered = CreateBasicTabbedPage();
+			int mapperUpdates = 0;
+			WSolidColorBrush customBackground = null;
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(useBrush ? nameof(TabbedPage.BarBackground) : nameof(TabbedPage.BarBackgroundColor), (handler, view) =>
+					{
+						if (ReferenceEquals(view, covered) && GetMauiNavigationView(handler.MauiContext).TopNavArea is { } top)
+						{
+							mapperUpdates++;
+							customBackground ??= new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+							customBackground.Opacity = mapperUpdates == 1 ? 0.5 : 0.75;
+							top.Background = customBackground;
+						}
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var sidebar = CreateBasicTabbedPage();
+			sidebar.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			var navigation = new NavigationPage(covered);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				await navigation.PushAsync(sidebar, false);
+				nav.TopNavArea.Background = new WSolidColorBrush(Colors.Blue.ToWindowsColor());
+				mapperUpdates = 0;
+
+				if (useBrush)
+				{
+					covered.BarBackground = new SolidColorBrush(Colors.Orange);
+					covered.BarBackground = new SolidColorBrush(Colors.Red);
+				}
+				else
+				{
+					covered.BarBackgroundColor = Colors.Orange;
+					covered.BarBackgroundColor = Colors.Red;
+				}
+
+				Assert.Equal(2, mapperUpdates);
+				Assert.Same(customBackground, nav.TopNavArea.Background);
+				sidebar.BarBackgroundColor = Colors.Green;
+				await navigation.PopAsync(false);
+
+				Assert.Same(customBackground, nav.TopNavArea.Background);
+				Assert.Equal(Colors.Purple.ToWindowsColor(), customBackground.Color);
+				Assert.Equal(0.75, customBackground.Opacity);
+				Assert.Equal(2, mapperUpdates);
+			});
+		}
+
 		[Fact]
 		public async Task ProjectedTabItemsStillReceiveAppearanceUpdatesAndHideOnPush()
 		{
