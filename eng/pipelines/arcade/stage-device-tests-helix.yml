@@ -299,6 +299,11 @@ stages:
             ln -s "$jdk" "$(HelixTree)/jdk"
             "$jdk/bin/java" -version 2>&1 | head -1 | sed -E 's/.*version "([0-9]+).*/\1/' > "$(HelixTree)/jdk-major.txt"
             echo "JDK $(cat "$(HelixTree)/jdk-major.txt") at $jdk"; du -sh "$(HelixTree)/android-sdk"
+            # Provisioning set these as pipeline variables, which a step's env: cannot override. Gradle
+            # rejects differing ANDROID_HOME/ANDROID_SDK_ROOT values, so point every later step at the tree.
+            echo "##vso[task.setvariable variable=ANDROID_SDK_ROOT]$(HelixTree)/android-sdk"
+            echo "##vso[task.setvariable variable=ANDROID_HOME]$(HelixTree)/android-sdk"
+            echo "##vso[task.setvariable variable=JAVA_HOME]$(HelixTree)/jdk"
           displayName: Create the fixed-path build tree
 
         - script: dotnet cake --target=dotnet-buildtasks --configuration="${{ parameters.BuildConfiguration }}"
@@ -327,10 +332,6 @@ stages:
               continueOnError: false
               envVariables:
                 NUGET_PACKAGES: $(HelixTree)/.packages
-                # Gradle (Core's AndroidNative) rejects differing ANDROID_HOME/ANDROID_SDK_ROOT values.
-                ANDROID_HOME: $(HelixTree)/android-sdk
-                ANDROID_SDK_ROOT: $(HelixTree)/android-sdk
-                JAVA_HOME: $(HelixTree)/jdk
 
           - pwsh: >-
               $(HelixTree)/eng/helix/devicetests/New-HelixDeviceTestPayload.ps1 -RepoRoot $(HelixTree) -Mode WorkItem -Platform android
