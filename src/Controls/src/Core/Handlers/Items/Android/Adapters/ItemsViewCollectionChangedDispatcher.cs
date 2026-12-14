@@ -1210,8 +1210,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool CanAppendAheadOfGroupedReplacements(MarshalingObservableCollection snapshot, int index) =>
 			index == snapshot.Count && _collectionView is { IsGrouped: true } view &&
-			(view.AnchorMode == ScrollAnchorMode.None ||
-			 (HasScrollAnchor(view) && view.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset)) &&
+			(view.AnchorMode == ScrollAnchorMode.None || HasScrollAnchor(view)) &&
 			!_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null &&
 			// Appending changes no existing child indices. Pending replacements resolve flattened offsets at delivery.
 			_pendingMainThreadChangeCount == 0 && GroupedSource is not null &&
