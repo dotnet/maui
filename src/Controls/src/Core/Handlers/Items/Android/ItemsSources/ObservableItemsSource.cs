@@ -225,7 +225,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return IsPublishedItemRange(index, items.Count) ? index : -1;
 			}
 
-			return index <= GetCurrentItemCount() - items.Count ? index : -1;
+			return IsPublishedItemRange(index, items.Count) && index <= GetCurrentItemCount() - items.Count ? index : -1;
 		}
 
 		int FindReplacementRange(IList items, bool inPlace)

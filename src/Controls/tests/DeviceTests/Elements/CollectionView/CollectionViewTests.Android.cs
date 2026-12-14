@@ -5581,6 +5581,48 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task AdapterRefreshDoesNotReplayQueuedIndexedReplacementBeforeItsRowIsPublished()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ObservableEnumerableGroup { "A", "B" };
+				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(view);
+				using var changes = new ChangeObserver();
+				using var insertions = new InsertionObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(changes);
+				adapter.RegisterAdapterDataObserver(insertions);
+				try
+				{
+					RunWhileUiQueueIsBlocked(() =>
+					{
+						group.Replace(1, "X");
+						group.RemoveAt(1);
+					});
+					adapter.NotifyDataSetChanged();
+					RunWhileUiQueueIsBlocked(() => group.Add("Y"));
+					await view.Dispatcher.DispatchAsync(() =>
+					{
+						Assert.Empty(changes.Changes);
+						Assert.Equal(1, changes.ResetCount);
+						Assert.Equal((1, 1), Assert.Single(insertions.Insertions));
+						Assert.Equal(2, adapter.ItemCount);
+					}).WaitAsync(System.TimeSpan.FromSeconds(5));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(insertions);
+					adapter.UnregisterAdapterDataObserver(changes);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task MovingIgnoredScalarDoesNotReorderGroups()
 		{
 			SetupBuilder();
