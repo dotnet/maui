@@ -415,7 +415,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (ItemsView.SelectionMode == SelectionMode.None)
 				return false;
 
-			if (TryGetBoundItem(holder, position, out var boundItem))
+			if (TryGetBoundItem(holder, position, out var boundItem, checkDeferredPosition: false))
 			{
 				if (ItemsView.SelectionMode == SelectionMode.Single && UsesDeferredSelectionPosition)
 					return ItemsView.SelectedItem is { } selectedItem && ItemsEqual(boundItem, selectedItem) &&
@@ -536,13 +536,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		object GetItem(SelectableViewHolder holder, int position, HashSet<object> selectedSet = null) =>
 			TryGetBoundItem(holder, position, out var item, selectedSet) ? item : ItemsSource.GetItem(position);
 
-		bool TryGetBoundItem(SelectableViewHolder holder, int position, out object item, HashSet<object> selectedSet = null)
+		bool TryGetBoundItem(SelectableViewHolder holder, int position, out object item, HashSet<object> selectedSet = null,
+			bool checkDeferredPosition = true)
 		{
 			// Keep the legacy lookup until opt-in. A projected selection must still be toggleable
-			// after the last observer is removed.
+			// after the last observer is removed. During binding HasBoundItem already describes this position.
 			if (holder is { HasBoundItem: true } &&
 				(ItemsView.IsItemTapEnabled || (_hasUsedDeferredTapIdentity && IsBoundItemSelected(holder.BoundItem, selectedSet))) &&
-				HasDeferredItems(position))
+				(!checkDeferredPosition || HasDeferredItems(position)))
 			{
 				_hasUsedDeferredTapIdentity = true;
 				item = holder.BoundItem;

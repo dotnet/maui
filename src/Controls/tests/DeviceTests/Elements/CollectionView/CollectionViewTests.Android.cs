@@ -2532,8 +2532,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task BindingObservedDeferredGroupWithoutSelectionEnumeratesPrecedingGroupOnce()
+		[Theory]
+		[InlineData(SelectionMode.None)]
+		[InlineData(SelectionMode.Multiple)]
+		public Task BindingObservedDeferredGroupEnumeratesPrecedingGroupOnce(SelectionMode mode)
 		{
 			SetupBuilder();
 			return InvokeOnMainThreadAsync(() =>
@@ -2542,6 +2544,7 @@ namespace Microsoft.Maui.DeviceTests
 				var view = new CollectionView
 				{
 					IsGrouped = true,
+					SelectionMode = mode,
 					ItemsSource = new System.Collections.IEnumerable[] { group, new ProjectingNotifyingGroup() }
 				};
 				view.ItemTapped += (_, _) => { };
