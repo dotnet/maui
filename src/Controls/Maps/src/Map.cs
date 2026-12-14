@@ -573,6 +573,10 @@ namespace Microsoft.Maui.Controls.Maps
 			if (sender is MapElement mapElement)
 			{
 				var index = MapElements.IndexOf(mapElement);
+				// Reset notifications have no OldItems, so cleared elements may still raise events.
+				if (index < 0)
+					return;
+
 				var args = new Maui.Maps.Handlers.MapElementHandlerUpdate(index, mapElement);
 				Handler?.Invoke(nameof(Maui.Maps.Handlers.IMapHandler.UpdateMapElement), args);
 			}

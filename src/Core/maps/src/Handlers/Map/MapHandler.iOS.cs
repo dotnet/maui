@@ -116,12 +116,22 @@ namespace Microsoft.Maui.Maps.Handlers
 
 		public void UpdateMapElement(IMapElement element)
 		{
-			var overlays = PlatformView.Overlays;
-			var index = element.MapElementId is IMKOverlay overlay && overlays is not null
-				? Array.IndexOf(overlays, overlay)
-				: -1;
+			// Reinsert at the same level and per-level index; Overlays does not reflect drawing order.
+			var level = MKOverlayLevel.AboveRoads;
+			var index = -1;
+			if (element.MapElementId is IMKOverlay overlay)
+			{
+				index = Array.IndexOf(PlatformView.OverlaysInLevel(level), overlay);
+				if (index < 0)
+				{
+					level = MKOverlayLevel.AboveLabels;
+					index = Array.IndexOf(PlatformView.OverlaysInLevel(level), overlay);
+					if (index < 0)
+						level = MKOverlayLevel.AboveRoads;
+				}
+			}
 			PlatformView.RemoveElements(new[] { element });
-			PlatformView.AddElements(new[] { element }, index);
+			PlatformView.AddElements(new[] { element }, index, level);
 		}
 
 		void MoveToRegion(MapSpan mapSpan, bool animated = true)

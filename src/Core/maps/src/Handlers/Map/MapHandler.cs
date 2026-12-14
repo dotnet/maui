@@ -38,7 +38,8 @@ namespace Microsoft.Maui.Maps.Handlers
 			[nameof(IMap.Elements)] = MapElements,
 		};
 
-		static readonly Action<IElementHandler, IElement>? DefaultMapElementsMapping = Mapper.GetProperty(nameof(IMap.Elements));
+		static readonly IPropertyMapper DefaultMapper = Mapper;
+		static readonly Action<IElementHandler, IElement>? DefaultMapElementsMapping = DefaultMapper.GetProperty(nameof(IMap.Elements));
 		readonly IPropertyMapper _mapMapper;
 
 		/// <summary>
@@ -80,6 +81,7 @@ namespace Microsoft.Maui.Maps.Handlers
 			var mapper = (VirtualView as IPropertyMapperView)?.GetPropertyMapperOverrides() ?? _mapMapper;
 			// Derived handlers and customized mappings must keep their existing UpdateValue behavior.
 			if (GetType() == typeof(MapHandler) &&
+				ReferenceEquals(mapper, DefaultMapper) &&
 				mapper.GetProperty(nameof(IMap.Elements)) == DefaultMapElementsMapping)
 			{
 #if __IOS__ || MACCATALYST || MONOANDROID

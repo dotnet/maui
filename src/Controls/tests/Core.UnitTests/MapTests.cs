@@ -1444,6 +1444,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void EditingClearedMapElementDoesNotUpdateHandler()
+		{
+			var map = new Map();
+			var circle = new Circle();
+			map.MapElements.Add(circle);
+			var handler = new UpdateValueTrackingHandlerStub();
+			map.Handler = handler;
+			map.MapElements.Clear();
+			handler.InvokedCommands.Clear();
+
+			circle.StrokeColor = Colors.Red;
+
+			Assert.Empty(handler.InvokedCommands);
+		}
+
+		[Fact]
 		public void SettingItemsSourceUpdatesPinsOnce()
 		{
 			// The pins mapper rebuilds every native marker, so one update per created pin was quadratic.

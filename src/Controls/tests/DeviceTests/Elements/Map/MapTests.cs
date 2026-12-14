@@ -121,6 +121,39 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData("Handler")]
+		[InlineData("View")]
+		[InlineData("Global")]
+		public async Task AppendingElementsHonorsCustomMapperUpdateProperty(string mapperSource)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var originalMapper = MapHandler.Mapper;
+				var mapper = new ElementsUpdatePropertyMapper(originalMapper);
+				try
+				{
+					if (mapperSource == "Global")
+						MapHandler.Mapper = mapper;
+
+					EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+						handlers.AddHandler<Map>(_ => new MapHandler(mapperSource == "Handler" ? mapper : null))));
+					var map = mapperSource == "View" ? new MapWithElementsMapper(mapper) : new Map();
+					var handler = Assert.IsType<MapHandler>(CreateHandler(map));
+					mapper.ElementsUpdates = 0;
+
+					map.MapElements.Add(CreatePolygon());
+
+					Assert.Equal(1, mapper.ElementsUpdates);
+					Assert.Single(handler.PlatformView.Overlays);
+				}
+				finally
+				{
+					MapHandler.Mapper = originalMapper;
+				}
+			});
+		}
+
 		[Fact]
 		public async Task AppendingElementsWorksWithoutAnElementsCommand()
 		{
@@ -163,18 +196,94 @@ namespace Microsoft.Maui.DeviceTests
 				map.MapElements[editedIndex].StrokeColor = Colors.Red;
 				AssertDrawingOrder();
 
-				var overlaysAfterEdit = handler.PlatformView.Overlays;
+				var overlaysAfterEdit = handler.PlatformView.OverlaysInLevel(MKOverlayLevel.AboveRoads);
 				map.MapElements.Add(CreatePolygon());
 
 				AssertDrawingOrder();
 				for (int i = 0; i < overlaysAfterEdit.Length; i++)
 					Assert.Same(overlaysAfterEdit[i], map.MapElements[i].MapElementId);
 
-				void AssertDrawingOrder() =>
+				void AssertDrawingOrder()
+				{
 					Assert.Equal(
 						map.MapElements.Select(element => Assert.IsAssignableFrom<IMKOverlay>(element.MapElementId).Handle),
-						handler.PlatformView.Overlays.Select(overlay => overlay.Handle));
+						handler.PlatformView.OverlaysInLevel(MKOverlayLevel.AboveRoads).Select(overlay => overlay.Handle));
+					Assert.Empty(handler.PlatformView.OverlaysInLevel(MKOverlayLevel.AboveLabels));
+				}
 			});
+		}
+
+		[Theory]
+		[InlineData(MKOverlayLevel.AboveLabels)]
+		[InlineData(MKOverlayLevel.AboveRoads)]
+		public async Task EditingElementsPreservesOverlayLevelAndOrder(MKOverlayLevel level)
+		{
+			var map = new Map();
+			for (int i = 0; i < 4; i++)
+				map.MapElements.Add(CreatePolygon());
+			var handler = await CreateHandlerAsync<MapHandler>(map);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformView = handler.PlatformView;
+				foreach (var element in map.MapElements.Take(3))
+				{
+					var overlay = Assert.IsAssignableFrom<IMKOverlay>(element.MapElementId);
+					platformView.RemoveOverlay(overlay);
+					platformView.AddOverlay(overlay, level);
+				}
+
+				var otherLevel = level == MKOverlayLevel.AboveLabels
+					? MKOverlayLevel.AboveRoads : MKOverlayLevel.AboveLabels;
+				var otherOverlay = Assert.IsAssignableFrom<IMKOverlay>(map.MapElements[3].MapElementId);
+				platformView.RemoveOverlay(otherOverlay);
+				platformView.AddOverlay(otherOverlay, otherLevel);
+
+				map.MapElements[1].StrokeColor = Colors.Red;
+
+				Assert.Equal(
+					map.MapElements.Take(3).Select(element => Assert.IsAssignableFrom<IMKOverlay>(element.MapElementId).Handle),
+					platformView.OverlaysInLevel(level).Select(overlay => overlay.Handle));
+				Assert.Equal(otherOverlay.Handle, Assert.Single(platformView.OverlaysInLevel(otherLevel)).Handle);
+			});
+		}
+
+		[Fact]
+		public async Task EditingClearedElementThenAppendingDoesNotRestoreRemovedOverlay()
+		{
+			var map = new Map();
+			var removed = CreatePolygon();
+			map.MapElements.Add(removed);
+			var handler = await CreateHandlerAsync<MapHandler>(map);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				map.MapElements.Clear();
+				removed.StrokeColor = Colors.Red;
+
+				Assert.Null(removed.MapElementId);
+				Assert.Empty(handler.PlatformView.Overlays);
+
+				var appended = CreatePolygon();
+				map.MapElements.Add(appended);
+
+				Assert.Equal(appended.MapElementId, Assert.Single(handler.PlatformView.Overlays));
+			});
+		}
+
+		class ElementsUpdatePropertyMapper : PropertyMapper<IMap, IMapHandler>, IPropertyMapper
+		{
+			public ElementsUpdatePropertyMapper(IPropertyMapper chained) : base(chained) { }
+
+			public int ElementsUpdates { get; set; }
+
+			void IPropertyMapper.UpdateProperty(IElementHandler handler, IElement view, string property)
+			{
+				if (property == nameof(IMap.Elements))
+					ElementsUpdates++;
+
+				UpdateProperty(handler, view, property);
+			}
 		}
 
 		class MapWithElementsMapper : Map
