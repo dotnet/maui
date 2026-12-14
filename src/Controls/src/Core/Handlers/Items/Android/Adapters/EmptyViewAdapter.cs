@@ -786,7 +786,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						!HasStatesOrTriggers(contentView) && !HasStatesOrTriggers(child) =>
 					element.HasBindingsOtherThan(!inheritsDisabled && contentView.IsEnabled && HasNoGridDefinitions(child)
 						? static (property, binding) => IsPlainContainerNonSizingBinding(property, binding) ||
-							(IsSemanticTextProperty(property) && HasExplicitSource(binding))
+							((IsSemanticTextProperty(property) || property == SemanticProperties.HeadingLevelProperty) &&
+								HasExplicitSource(binding))
 						: static (property, binding) => IsExplicitSourceContainerPresentationBinding(property, binding) ||
 							(IsSemanticTextProperty(property) && HasExplicitSource(binding))),
 				ContentView { Content: StackBase { Count: 0 } child, ControlTemplate: null } contentView
@@ -806,7 +807,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						? IsNonSizingLeafContentViewBinding
 						: static (property, binding) => IsNonSizingLeafContentViewBinding(property, binding) ||
 							((property == Element.ClassIdProperty || property == VisualElement.IsEnabledProperty ||
-								property == VisualElement.BackgroundProperty || IsTransformProperty(property)) &&
+								property == VisualElement.BackgroundProperty || IsTransformProperty(property) ||
+								property == SemanticProperties.DescriptionProperty) &&
 								HasExplicitSource(binding))),
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: 0 } contentView
 					when !HasStatesOrTriggers(contentView) =>
@@ -966,7 +968,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				property == Element.ClassIdProperty || property == VisualElement.ZIndexProperty ||
 				property == VisualElement.IsEnabledProperty || property == VisualElement.HeightRequestProperty ||
 				property == VisualElement.WidthRequestProperty || IsSemanticTextProperty(property) ||
-				property == SemanticProperties.HeadingLevelProperty) && HasExplicitSource(binding);
+				property == SemanticProperties.HeadingLevelProperty ||
+				property == BindableObject.BindingContextProperty) && HasExplicitSource(binding);
 
 		static bool IsNonSizingLeafContentViewBinding(BindableProperty property, BindingBase binding) =>
 			(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
