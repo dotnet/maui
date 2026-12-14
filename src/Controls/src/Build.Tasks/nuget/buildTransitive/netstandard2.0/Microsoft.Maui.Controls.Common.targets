@@ -36,6 +36,7 @@
 		<CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="LazyRD" />
 		<CompilerVisibleProperty Include="_MauiBindingInterceptorsSupport" />
     <CompilerVisibleProperty Include="MauiXamlTrimmableStyles" />
+    <CompilerVisibleProperty Include="MauiEnhancedCssEnabled" />
 		<CompilerVisibleProperty Include="MauiXamlInferDataTemplateDataType" />
 		<CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="TrimmableStyles" />
     <CompilerVisibleProperty Include="EnableMauiIncrementalHotReload" />

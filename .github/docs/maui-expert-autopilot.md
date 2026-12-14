@@ -86,7 +86,9 @@ the fix round; it waits 15 minutes and continues.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
 - **Stopped because the base branch is broken**: fix-round build failures and CI restore/build failures that
   prevent selected tests from running use the same triage. The round verifies the same causal diagnostic at the
-  merge base, then reports `MAUI_AUTOPILOT_BASE_BROKEN` and stops without a retry. The status comment links the
+  merge base. If the PR also has its own items (findings, threads, or failures caused by the PR), the round still
+  fixes and publishes those, so they don't wait for the base fix. Once only the break is left, the round reports
+  `MAUI_AUTOPILOT_BASE_BROKEN` and stops without a retry. The status comment links the
   existing fix or a fix PR that the workflow opens as `github-actions` from `autopilot/base-fix-pr-<n>` into `main`
   (or `net11` for .NET 11 servicing bases). The pull request safe output diffs against the same lane, so a `net11`
   fix isn't diffed against `main`. The branch is written with `AUTOPILOT_PUSH_TOKEN`: `GITHUB_TOKEN` can't create a
@@ -217,11 +219,13 @@ How the fixes are published:
   `AUTOPILOT_PUSH_TOKEN`. The loop then runs again on the new head and posts an Updated comment. This happens at most
   twice per `/review autopilot`, so a busy base doesn't keep restarting the review. Fork PRs are updated only when
   maintainers can modify them.
-- **Merge conflicts:** the round merges the base into the PR branch, the agent resolves the conflicts under `src/`
+- **Merge conflicts:** the round merges the base into the PR branch, the agent resolves the conflicts
   (`PublicAPI.Unshipped.txt` entries are combined automatically), and `publish_direct` pushes the merge commit to the PR,
   same-repository or fork. A merge brings in the base's workflow changes, which `GITHUB_TOKEN` can't push.
-  Conflicts outside `src/` (for example in `.github/`) are left for the author: the round publishes nothing and says
-  which files still conflict.
+  Conflicts outside `src/` (solution files, docs, build files) are resolved the same way. Files the round may not author
+  (`global.json`, `NuGet.Config`, `.github/`, `eng/common/`, `eng/Version.Details.xml` and the other protected files)
+  take the base's version, and `publish_direct` rejects the merge unless they match the base exactly and every other
+  file changed outside `src/` was one Git reported as conflicting.
 - **Any other fork PR**, or any PR when `AUTOPILOT_PUSH_TOKEN` is missing: the round opens an `[autopilot]` follow-up PR. That PR
   carries the contributor's changes, squashed into one commit with the same net change and a `Co-authored-by` trailer
   for each of their commit authors (publication re-creates commits under the push token's identity, and the patch may
