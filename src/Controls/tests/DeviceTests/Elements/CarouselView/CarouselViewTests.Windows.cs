@@ -1413,6 +1413,44 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task RestoringCurrentItemAfterClearBeforeLayoutPublishesNewScrollRequest()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.CurrentItem = items[1];
+			var requests = new List<int>();
+			carouselView.HandlerChanged += (_, _) =>
+			{
+				if (carouselView.Handler is not CarouselViewHandler handler)
+					return;
+
+				carouselView.ScrollToRequested += (_, args) => requests.Add(args.Index);
+				Assert.False(handler.InitialPositionSet);
+				carouselView.CurrentItem = null;
+				Assert.Empty(requests);
+				carouselView.CurrentItem = items[1];
+				Assert.Equal(1, Assert.Single(requests));
+				handler.UpdateValue(nameof(CarouselView.CurrentItem));
+				Assert.Single(requests);
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CarouselViewHandler>(carouselView);
+				try
+				{
+					Assert.Single(requests);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ReplacingSelectedItemAtSameIndexBeforeLayoutPublishesOneNewScrollRequest()
 		{
 			SetupBuilder();
