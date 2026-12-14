@@ -544,7 +544,7 @@ namespace Microsoft.Maui.Controls
 
 		bool DeferTabAppearanceMapping(string property)
 		{
-			if (!_hasDisappeared)
+			if (!_hasDisappeared || GetTabAppearanceNavigationView() is not null)
 				return false;
 
 			var pending = _pendingTabAppearanceMappings ??= new(5);
@@ -568,7 +568,23 @@ namespace Microsoft.Maui.Controls
 
 				var property = pending[0];
 				pending.RemoveAt(0);
-				handler.UpdateValue(property);
+				// The app's mapper already ran for the original property change.
+				switch (property)
+				{
+					case nameof(BarBackground):
+					case nameof(BarBackgroundColor):
+						UpdateBarBackground(property);
+						break;
+					case nameof(BarTextColor):
+						UpdateBarTextColor();
+						break;
+					case nameof(SelectedTabColor):
+						UpdateSelectedTabColor();
+						break;
+					case nameof(UnselectedTabColor):
+						UpdateUnselectedTabColor();
+						break;
+				}
 			}
 		}
 
@@ -661,7 +677,7 @@ namespace Microsoft.Maui.Controls
 			if (DeferTabAppearanceMapping(property))
 				return;
 
-			var navigationView = _mappingInitialBarBackground ? _navigationView : GetActiveTabNavigationView();
+			var navigationView = _mappingInitialBarBackground ? _navigationView : GetTabAppearanceNavigationView();
 			if (navigationView is null)
 				return;
 
@@ -808,6 +824,18 @@ namespace Microsoft.Maui.Controls
 		MauiNavigationView? GetActiveTabNavigationView() =>
 			!_hasDisappeared && _navigationView is { } navigationView && OwnsNavigationView(navigationView) ? navigationView : null;
 
+		MauiNavigationView? GetTabAppearanceNavigationView()
+		{
+			// A regular page covering Default tabs does not own the tab appearance.
+			// Keep the framework write synchronous so app mappings can customize it.
+			if (_hasDisappeared && TabBarDisplayMode == TabBarDisplayMode.Default &&
+				_pendingTabAppearanceMappings is null && _navigationView is { } navigationView &&
+				!s_tabOwners.TryGetValue(navigationView, out _))
+				return navigationView;
+
+			return GetActiveTabNavigationView();
+		}
+
 		internal static void MapBarBackgroundColor(ITabbedViewHandler handler, TabbedPage view)
 		{
 			view.UpdateBarBackground(nameof(BarBackgroundColor));
@@ -818,7 +846,7 @@ namespace Microsoft.Maui.Controls
 			var unselected = (BarTextColor ?? UnselectedTabColor);
 			var selected = (BarTextColor ?? SelectedTabColor);
 
-			if (GetActiveTabNavigationView() is not { } navigationView)
+			if (GetTabAppearanceNavigationView() is not { } navigationView)
 				return;
 
 			bool adaptive = TabBarDisplayMode != TabBarDisplayMode.Default;
@@ -843,8 +871,13 @@ namespace Microsoft.Maui.Controls
 			if (view.DeferTabAppearanceMapping(nameof(UnselectedTabColor)))
 				return;
 
-			view.GetActiveTabNavigationView()?.UpdateTopNavigationViewItemUnselectedColor(view.UnselectedTabColor?.AsPaint());
-			view.UpdateBarTextColor(updateSelected: false, updateUnselected: view.BarTextColor is null);
+			view.UpdateUnselectedTabColor();
+		}
+
+		void UpdateUnselectedTabColor()
+		{
+			GetTabAppearanceNavigationView()?.UpdateTopNavigationViewItemUnselectedColor(UnselectedTabColor?.AsPaint());
+			UpdateBarTextColor(updateSelected: false, updateUnselected: BarTextColor is null);
 		}
 
 		internal static void MapSelectedTabColor(ITabbedViewHandler handler, TabbedPage view)
@@ -852,8 +885,13 @@ namespace Microsoft.Maui.Controls
 			if (view.DeferTabAppearanceMapping(nameof(SelectedTabColor)))
 				return;
 
-			view.GetActiveTabNavigationView()?.UpdateTopNavigationViewItemSelectedColor(view.SelectedTabColor?.AsPaint());
-			view.UpdateBarTextColor(updateSelected: view.BarTextColor is null, updateUnselected: false, updateIndicator: true);
+			view.UpdateSelectedTabColor();
+		}
+
+		void UpdateSelectedTabColor()
+		{
+			GetTabAppearanceNavigationView()?.UpdateTopNavigationViewItemSelectedColor(SelectedTabColor?.AsPaint());
+			UpdateBarTextColor(updateSelected: BarTextColor is null, updateUnselected: false, updateIndicator: true);
 		}
 
 		internal static void MapItemsSource(ITabbedViewHandler handler, TabbedPage view)

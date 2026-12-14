@@ -88,9 +88,10 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task DefaultTabsReplayAppearanceInOrderBeforeItemsSourceAfterPop(bool customizeItemsSource)
+		public async Task DefaultTabsKeepAppMappingOrderAndCallbacksAfterContentPagePop(bool customizeItemsSource)
 		{
 			var updatedColors = new List<string>();
+			bool customizeWhileCovered = false;
 			bool customizeOnReturn = false;
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -103,7 +104,7 @@ namespace Microsoft.Maui.DeviceTests
 					mapper.AppendToMapping(nameof(TabbedPage.BarBackgroundColor), (handler, _) =>
 					{
 						updatedColors.Add(nameof(TabbedPage.BarBackgroundColor));
-						if (customizeOnReturn)
+						if (customizeWhileCovered)
 							GetMauiNavigationView(handler.MauiContext).UpdateTopNavigationViewItemSelectedColor(new SolidPaint(Colors.Purple));
 					});
 					mapper.AppendToMapping(nameof(TabbedPage.ItemsSource), (handler, _) =>
@@ -125,18 +126,22 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(Colors.Blue.ToWindowsColor(), ReadIndicator().Color);
 
 				await navigation.PushAsync(new ContentPage(), false);
+				updatedColors.Clear();
+				customizeWhileCovered = true;
 				tabs.UnselectedTabColor = Colors.Green;
 				tabs.SelectedTabColor = Colors.Orange;
+				Assert.Equal(Colors.Orange.ToWindowsColor(), ReadIndicator().Color);
 				tabs.BarBackgroundColor = Colors.White;
-				tabs.BarTextColor = Colors.Purple;
-				updatedColors.Clear();
+				tabs.BarTextColor = Colors.Black;
+				string[] expectedUpdates = [nameof(TabbedPage.UnselectedTabColor), nameof(TabbedPage.SelectedTabColor), nameof(TabbedPage.BarBackgroundColor), nameof(TabbedPage.BarTextColor)];
+				Assert.Equal(expectedUpdates, updatedColors);
+				Assert.Equal(Colors.Purple.ToWindowsColor(), ReadIndicator().Color);
+
 				customizeOnReturn = true;
 				await navigation.PopAsync(false);
 
 				Assert.Equal((customizeItemsSource ? Colors.Red : Colors.Purple).ToWindowsColor(), ReadIndicator().Color);
-				Assert.Equal(
-					new[] { nameof(TabbedPage.UnselectedTabColor), nameof(TabbedPage.SelectedTabColor), nameof(TabbedPage.BarBackgroundColor), nameof(TabbedPage.BarTextColor) },
-					updatedColors);
+				Assert.Equal(expectedUpdates, updatedColors);
 
 				WSolidColorBrush ReadIndicator() => Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[key]);
 			});
@@ -1072,8 +1077,30 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public async Task CoveredTabbedPageDoesNotChangeVisibleSidebarSelectionColor()
 		{
-			SetupBuilder();
+			const string key = "NavigationViewSelectionIndicatorForeground";
 			var covered = CreateBasicTabbedPage();
+			int coveredColorUpdates = 0;
+			bool itemsSawReplayedColor = false;
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.SelectedTabColor), (_, view) =>
+					{
+						if (ReferenceEquals(view, covered))
+							coveredColorUpdates++;
+					});
+					mapper.AppendToMapping(nameof(TabbedPage.ItemsSource), (handler, view) =>
+					{
+						if (ReferenceEquals(view, covered) &&
+							GetMauiNavigationView(handler.MauiContext).TopNavArea?.Resources.TryGetValue(key, out var value) == true &&
+							value is WSolidColorBrush brush && brush.Color == Colors.Purple.ToWindowsColor())
+							itemsSawReplayedColor = true;
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
 			var visible = CreateBasicTabbedPage();
 			visible.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
 			visible.SelectedTabColor = Colors.Orange;
@@ -1086,11 +1113,11 @@ namespace Microsoft.Maui.DeviceTests
 				var pane = nav.PaneContentGrid;
 				var selected = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem);
 				var icon = Assert.IsAssignableFrom<UI.Xaml.Controls.IconElement>(selected.Icon);
-				const string key = "NavigationViewSelectionIndicatorForeground";
 				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(pane.Resources[key]).Color);
 				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(icon.Foreground).Color);
 				Assert.NotNull(covered.Handler);
 
+				coveredColorUpdates = 0;
 				var items = nav.MenuItemsSource;
 				covered.Children.Add(new ContentPage { Title = "Hidden tab" });
 				covered.SelectedTabColor = Colors.Purple;
@@ -1099,6 +1126,13 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(selected, nav.SelectedItem);
 				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(pane.Resources[key]).Color);
 				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(icon.Foreground).Color);
+				Assert.Equal(1, coveredColorUpdates);
+
+				await navigation.PopAsync(false);
+
+				Assert.True(itemsSawReplayedColor);
+				Assert.Equal(Colors.Purple.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[key]).Color);
+				Assert.Equal(1, coveredColorUpdates);
 			});
 		}
 
