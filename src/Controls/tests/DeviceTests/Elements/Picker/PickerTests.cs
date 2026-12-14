@@ -488,6 +488,7 @@ namespace Microsoft.Maui.DeviceTests
 		sealed class PickerOptionsHost : ContentView
 		{
 			public string[] Options { get; init; }
+			public int FixedIndex => 0;
 		}
 
 		sealed class FirstValueConverter : IMultiValueConverter
@@ -774,12 +775,23 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, true, BindingMode.TwoWay)]
 		[InlineData(true, false, false, BindingMode.OneWay, true)]
 		[InlineData(true, true, false, BindingMode.OneWay, true)]
+#if ANDROID
+		[InlineData(true, false, false, BindingMode.OneWay, false, RelativeBindingSourceMode.Self)]
+		[InlineData(true, false, false, BindingMode.OneWay, false, RelativeBindingSourceMode.FindAncestor)]
+		[InlineData(true, false, false, BindingMode.OneWay, false, RelativeBindingSourceMode.TemplatedParent)]
+#endif
 		public async Task PrependedItemsSourceMappingRefreshesPendingItemsForStableWritableSelection(bool bindItem,
 			bool outputOnlyItem = false, bool explicitInputIndex = false, BindingMode explicitIndexMode = BindingMode.OneWay,
-			bool implicitInputIndex = false)
+			bool implicitInputIndex = false, RelativeBindingSourceMode? relativeInputIndex = null)
 		{
 			var previous = new PendingItemsContext(["A"], 0);
-			var picker = new Picker { BindingContext = previous };
+			Picker picker = relativeInputIndex == RelativeBindingSourceMode.Self ? new FixedIndexPicker() : new Picker();
+			PickerOptionsHost indexHost = null;
+			if (relativeInputIndex == RelativeBindingSourceMode.FindAncestor)
+				indexHost = new PickerOptionsHost { Content = picker };
+			else if (relativeInputIndex == RelativeBindingSourceMode.TemplatedParent)
+				indexHost = new PickerOptionsHost { ControlTemplate = new ControlTemplate(() => picker) };
+			picker.BindingContext = previous;
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PendingItemsContext.Items), BindingMode.OneWay);
 			if (bindItem)
 				picker.SetBinding(Picker.SelectedItemProperty, nameof(PendingItemsContext.Item),
@@ -791,6 +803,14 @@ namespace Microsoft.Maui.DeviceTests
 					explicitIndexMode, source: previous));
 			else if (implicitInputIndex)
 				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PendingItemsContext.Index), BindingMode.OneWay);
+			else if (relativeInputIndex is { } mode)
+			{
+				var source = mode == RelativeBindingSourceMode.FindAncestor
+					? new RelativeBindingSource(mode, typeof(PickerOptionsHost))
+					: new RelativeBindingSource(mode);
+				picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(FixedIndexPicker.FixedIndex),
+					BindingMode.OneWay, source: source));
+			}
 			else if (outputOnlyItem)
 				picker.SelectedIndex = 0;
 
@@ -824,6 +844,12 @@ namespace Microsoft.Maui.DeviceTests
 					handler._mapper = originalMapper;
 				}
 			}));
+			GC.KeepAlive(indexHost);
+		}
+
+		sealed class FixedIndexPicker : Picker
+		{
+			public int FixedIndex => 0;
 		}
 
 #if ANDROID
