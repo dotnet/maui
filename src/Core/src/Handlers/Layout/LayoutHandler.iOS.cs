@@ -428,6 +428,11 @@ namespace Microsoft.Maui.Handlers
 					&& !view.IsFirstResponder && !Platform.SemanticExtensions.IsAccessibleBranch(view)
 					&& HasNoCustomWindowCallbacksInSubviews(view, depth);
 
+			if (type == typeof(Platform.MauiTextView))
+				return !((Platform.MauiTextView)view).HasMovedToWindowListeners
+					&& !view.IsFirstResponder && !Platform.SemanticExtensions.IsAccessibleBranch(view)
+					&& HasNoCustomWindowCallbacksInSubviews(view, depth);
+
 			if (type == typeof(Platform.MauiImageView))
 				return ((Platform.MauiImageView)view).IsStockImageWithoutWindowActions && view.Subviews.Length == 0;
 
@@ -490,11 +495,12 @@ namespace Microsoft.Maui.Handlers
 			if (depth == MaxDecorativeProbeDepth)
 				return false;
 
-			// A text field can have UIKit-owned descendants, so validate the callbacks
-			// rather than requiring it to have no children or trusting managed types.
+			// Text inputs can have UIKit-owned descendants and a MAUI placeholder label.
 			foreach (var child in view.Subviews)
 			{
-				if (child.IsFirstResponder || !Platform.SemanticExtensions.UsesDefaultWindowMoveCallbacks(child)
+				if (child.IsFirstResponder
+					|| !(view is Platform.MauiTextView editor && child is Platform.MauiLabel label && editor.IsPlaceholderLabel(label)
+						? !label.HasMovedToWindowListeners : Platform.SemanticExtensions.UsesDefaultWindowMoveCallbacks(child))
 					|| !HasNoCustomWindowCallbacksInSubviews(child, depth + 1))
 					return false;
 			}

@@ -4629,21 +4629,26 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task LayoutReplacementOfHiddenEntriesDoesNotRescanAncestor(bool clipped)
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public Task LayoutReplacementOfHiddenTextInputsDoesNotRescanAncestor(bool editor, bool clipped)
 	{
 		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(static handlers =>
 			handlers.AddHandler<ContentView, CountingContentViewHandler>()));
 
-		Entry CreateHiddenEntry() => new()
+		InputView CreateHiddenInput()
 		{
-			IsVisible = false,
-			Clip = clipped ? new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) } : null,
-		};
+			InputView input = editor ? new Editor { Placeholder = "Hidden" } : new Entry();
+			input.IsVisible = false;
+			if (clipped)
+				input.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
+			return input;
+		}
 		var layout = new VerticalStackLayout();
 		for (int i = 0; i < 16; i++)
-			layout.Add(CreateHiddenEntry());
+			layout.Add(CreateHiddenInput());
 		var host = new ContentView { Content = layout };
 		SemanticProperties.SetDescription(host, "Fields");
 
@@ -4653,27 +4658,26 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView;
 			layout.Insert(0, sentinel);
 			handler.PlatformView.LayoutIfNeeded();
-			var firstEntry = Assert.IsType<MauiTextField>(layout[1].Handler!.PlatformView);
-			Assert.NotNull(firstEntry.Window);
+			var firstInput = Assert.IsAssignableFrom<UIView>(layout[1].Handler!.PlatformView);
+			Assert.NotNull(firstInput.Window);
 			using var plainChild = new UIView { Hidden = true };
-			firstEntry.AddSubview(plainChild);
+			firstInput.AddSubview(plainChild);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 			int updates = handler.SemanticsUpdates;
 			nativeSentinel.HiddenReads = 0;
 
 			for (int i = 1; i < layout.Count; i++)
-				layout[i] = CreateHiddenEntry();
+				layout[i] = CreateHiddenInput();
 
 			Assert.Equal(updates, handler.SemanticsUpdates);
 			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
 
-			var native = Assert.IsType<MauiTextField>(layout[1].Handler!.PlatformView);
-			var lifecycle = (IUIViewLifeCycleEvents)native;
+			var lifecycle = Assert.IsAssignableFrom<IUIViewLifeCycleEvents>(layout[1].Handler!.PlatformView);
 			EventHandler listener = static (_, _) => { };
 			lifecycle.MovedToWindow += listener;
 			try
 			{
-				layout[1] = CreateHiddenEntry();
+				layout[1] = CreateHiddenInput();
 				Assert.True(handler.SemanticsUpdates > updates);
 			}
 			finally
@@ -4681,10 +4685,27 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				lifecycle.MovedToWindow -= listener;
 			}
 
+			if (editor)
+			{
+				updates = handler.SemanticsUpdates;
+				var currentEditor = Assert.IsType<MauiTextView>(layout[1].Handler!.PlatformView);
+				var placeholder = (IUIViewLifeCycleEvents)Assert.Single(currentEditor.Subviews, child => child is MauiLabel);
+				placeholder.MovedToWindow += listener;
+				try
+				{
+					layout[1] = CreateHiddenInput();
+					Assert.True(handler.SemanticsUpdates > updates);
+				}
+				finally
+				{
+					placeholder.MovedToWindow -= listener;
+				}
+			}
+
 			updates = handler.SemanticsUpdates;
 			using var customChild = new AccessibilityWindowCallbackView { Hidden = true };
-			Assert.IsType<MauiTextField>(layout[1].Handler!.PlatformView).AddSubview(customChild);
-			layout[1] = CreateHiddenEntry();
+			Assert.IsAssignableFrom<UIView>(layout[1].Handler!.PlatformView).AddSubview(customChild);
+			layout[1] = CreateHiddenInput();
 			Assert.True(handler.SemanticsUpdates > updates);
 		});
 	}
