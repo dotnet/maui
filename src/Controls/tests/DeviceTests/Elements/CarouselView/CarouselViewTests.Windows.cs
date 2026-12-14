@@ -1357,12 +1357,14 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(0, carouselView.Position);
 			var layout = new Grid { Children = { carouselView } };
 			IElementHandler disconnectedHandler = null;
+			Microsoft.UI.Xaml.Controls.ListViewBase disconnectedList = null;
 			carouselView.PositionChanged += (_, args) =>
 			{
 				if (args.CurrentPosition != 1 || carouselView.Handler is not CarouselViewHandler handler)
 					return;
 
 				disconnectedHandler = handler;
+				disconnectedList = handler.PlatformView;
 				disconnectedHandler.DisconnectHandler();
 			};
 			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
@@ -1372,6 +1374,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(disconnectedHandler.VirtualView);
 				Assert.False(handler.InitialPositionSet);
 				Assert.False(GetPrivateField<bool>(handler, "_isCarouselViewReady"));
+				Assert.Null(disconnectedList.ItemsSource);
 			});
 		}
 

@@ -57,6 +57,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected override void DisconnectHandler(ListViewBase platformView)
 		{
 			VirtualView.ScrollToRequested -= ScrollToRequested;
+			if (_scrollViewer is not null)
+			{
+				_scrollViewer.ViewChanged -= ScrollViewChanged;
+				_scrollViewer = null;
+			}
 			CleanUpCollectionViewSource(platformView, disconnecting: true);
 			_formsEmptyView?.Handler?.DisconnectHandler();
 			base.DisconnectHandler(platformView);
@@ -265,7 +270,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
-			if (VirtualView?.ItemsSource is null)
+			if (disconnecting || VirtualView?.ItemsSource is null)
 			{
 				platformView.ItemsSource = null;
 				return;
@@ -457,6 +462,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void FindScrollViewer(ListViewBase listView)
 		{
+			if (!ReferenceEquals(((IElementHandler)this).PlatformView, listView))
+				return;
+
 			var scrollViewer = listView.GetFirstDescendant<ScrollViewer>();
 
 			if (scrollViewer != null)
@@ -548,11 +556,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ScrollViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
 		{
-			HandleScroll(_scrollViewer);
+			if (_scrollViewer is { } scrollViewer && ReferenceEquals(sender, scrollViewer))
+				HandleScroll(scrollViewer);
 		}
 
 		internal void HandleScroll(ScrollViewer scrollViewer)
 		{
+			if (((IElementHandler)this).VirtualView is not TItemsView itemsView)
+				return;
+
 			var itemsViewScrolledEventArgs = new ItemsViewScrolledEventArgs
 			{
 				HorizontalOffset = scrollViewer.HorizontalOffset,
@@ -582,7 +594,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			itemsViewScrolledEventArgs = ComputeVisibleIndexes(itemsViewScrolledEventArgs, layoutOrientaton, advancing);
 
-			var itemsView = Element;
 			SendScrolled(itemsView, itemsViewScrolledEventArgs);
 			if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
 				return;

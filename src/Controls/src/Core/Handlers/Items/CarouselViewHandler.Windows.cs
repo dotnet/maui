@@ -423,6 +423,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				// Commit position before animation so PreviousPosition/PreviousItem are correct immediately.
 				SetCarouselViewPosition(_gotoPosition);
+				if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
+					return;
 			}
 
 			try
@@ -1325,7 +1327,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void OnScrollViewChanging(object sender, ScrollViewerViewChangingEventArgs e)
 		{
-			if (ItemsView.ItemsSource is null)
+			if (!ReferenceEquals(sender, _scrollViewer)
+				|| ((IElementHandler)this).VirtualView is not CarouselView { ItemsSource: not null } itemsView)
 				return;
 
 			if (_initialVerticalLoopScrollPending)
@@ -1352,8 +1355,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_recenteringAttemptCount = 0;
 			}
 
-			ItemsView.SetIsDragging(true);
-			ItemsView.IsScrolling = true;
+			itemsView.SetIsDragging(true);
+			if (ReferenceEquals(sender, _scrollViewer))
+				itemsView.IsScrolling = true;
 		}
 
 		void OnScrollViewerPointerPressed(object sender, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args) =>
@@ -1408,13 +1412,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void OnScrollViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
 		{
 			// A Scrolled or PositionChanged callback can disconnect before this listener runs.
-			if (!ReferenceEquals(sender, _scrollViewer))
+			if (!ReferenceEquals(sender, _scrollViewer)
+				|| ((IElementHandler)this).VirtualView is not CarouselView itemsView)
 				return;
 
 			if (!_isRecentering)
 			{
-				ItemsView.SetIsDragging(e.IsIntermediate);
-				ItemsView.IsScrolling = e.IsIntermediate;
+				itemsView.SetIsDragging(e.IsIntermediate);
+				if (!ReferenceEquals(sender, _scrollViewer))
+					return;
+				itemsView.IsScrolling = e.IsIntermediate;
+				if (!ReferenceEquals(sender, _scrollViewer))
+					return;
 			}
 
 			if (e.IsIntermediate)
