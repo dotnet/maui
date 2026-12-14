@@ -44,7 +44,7 @@
                         <ContentView>
                             <Frame Margin="2,6"
                                    CornerRadius="20">
-                                <Label Text="{Binding }" FontSize="Title"/>
+                                <Label Text="{Binding }" FontSize="24"/>
                             </Frame>
                         </ContentView>
                     </Grid>

@@ -25,15 +25,15 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Points"/>.</summary>
 		public static readonly BindableProperty PointsProperty =
-			BindableProperty.Create(nameof(Points), typeof(PointCollection), typeof(PolyQuadraticBezierSegment), null);
+			BindableProperty<PointCollection>.CreateCompatible(nameof(Points), typeof(PolyQuadraticBezierSegment), null);
 
 		/// <summary>
 		/// Gets or sets the control and end points of the quadratic Bezier curves. This is a bindable property.
 		/// </summary>
 		public PointCollection Points
 		{
-			set { SetValue(PointsProperty, value); }
-			get { return (PointCollection)GetValue(PointsProperty); }
+			set { SetValue((BindableProperty<PointCollection>)PointsProperty, value); }
+			get { return GetValue((BindableProperty<PointCollection>)PointsProperty); }
 		}
 	}
 }

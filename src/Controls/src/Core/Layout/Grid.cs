@@ -12,70 +12,77 @@ namespace Microsoft.Maui.Controls
 		static readonly ColumnDefinitionCollection DefaultColumnDefinitions = new(new ColumnDefinition { Width = GridLength.Star });
 		static readonly RowDefinitionCollection DefaultRowDefinitions = new(new RowDefinition { Height = GridLength.Star });
 
-		readonly Dictionary<IView, GridInfo> _viewInfo = new();
+		// Only non-BindableObject children store their attached values here, so create it on first use.
+		Dictionary<IView, GridInfo> _viewInfo;
+
+		GridInfo GetViewInfo(IView view)
+		{
+			ArgumentNullException.ThrowIfNull(view, "key");
+			return _viewInfo is not null ? _viewInfo[view] : throw new KeyNotFoundException();
+		}
 
 		/// <summary>Bindable property for <see cref="ColumnDefinitions"/>.</summary>
-		public static readonly BindableProperty ColumnDefinitionsProperty = BindableProperty.Create(nameof(ColumnDefinitions),
-			typeof(ColumnDefinitionCollection), typeof(Grid), null, validateValue: (bindable, value) => value != null,
+		public static readonly BindableProperty ColumnDefinitionsProperty = BindableProperty<ColumnDefinitionCollection>.CreateCompatible(nameof(ColumnDefinitions),
+			typeof(Grid), null, validateValue: (bindable, value) => value != null,
 			propertyChanged: UpdateSizeChangedHandlers, defaultValueCreator: bindable =>
 			{
 				var colDef = new ColumnDefinitionCollection();
-				colDef.ItemSizeChanged += ((Grid)bindable).DefinitionsChanged;
+				colDef.TryAttachOwner((Grid)bindable);
 				return colDef;
-			});
+			}).WithDeferredDefaultValueCreation();
 
 		/// <summary>Bindable property for <see cref="RowDefinitions"/>.</summary>
-		public static readonly BindableProperty RowDefinitionsProperty = BindableProperty.Create(nameof(RowDefinitions),
-			typeof(RowDefinitionCollection), typeof(Grid), null, validateValue: (bindable, value) => value != null,
+		public static readonly BindableProperty RowDefinitionsProperty = BindableProperty<RowDefinitionCollection>.CreateCompatible(nameof(RowDefinitions),
+			typeof(Grid), null, validateValue: (bindable, value) => value != null,
 			propertyChanged: UpdateSizeChangedHandlers, defaultValueCreator: bindable =>
 			{
 				var rowDef = new RowDefinitionCollection();
-				rowDef.ItemSizeChanged += ((Grid)bindable).DefinitionsChanged;
+				rowDef.TryAttachOwner((Grid)bindable);
 				return rowDef;
-			});
+			}).WithDeferredDefaultValueCreation();
 
 		/// <summary>Bindable property for <see cref="RowSpacing"/>.</summary>
-		public static readonly BindableProperty RowSpacingProperty = BindableProperty.Create(nameof(RowSpacing), typeof(double),
-			typeof(Grid), 0d, propertyChanged: Invalidate);
+		public static readonly BindableProperty RowSpacingProperty = BindableProperty<double>.CreateCompatible(nameof(RowSpacing),
+			typeof(Grid), 0d, propertyChanged: (bindable, _, _) => Invalidate(bindable, null, null));
 
 		/// <summary>Bindable property for <see cref="ColumnSpacing"/>.</summary>
-		public static readonly BindableProperty ColumnSpacingProperty = BindableProperty.Create(nameof(ColumnSpacing), typeof(double),
-			typeof(Grid), 0d, propertyChanged: Invalidate);
+		public static readonly BindableProperty ColumnSpacingProperty = BindableProperty<double>.CreateCompatible(nameof(ColumnSpacing),
+			typeof(Grid), 0d, propertyChanged: (bindable, _, _) => Invalidate(bindable, null, null));
 
 		#region Row/Column/Span Attached Properties
 
 		/// <summary>Bindable property for attached property <c>Row</c>.</summary>
-		public static readonly BindableProperty RowProperty = BindableProperty.CreateAttached("Row",
-			typeof(int), typeof(Grid), default(int), validateValue: (bindable, value) => (int)value >= 0,
-			propertyChanged: InvalidateParent);
+		public static readonly BindableProperty RowProperty = BindableProperty<int>.CreateCompatible("Row",
+			typeof(Grid), default(int), validateValue: (bindable, value) => value >= 0,
+			propertyChanged: (bindable, _, _) => InvalidateParent(bindable, null, null));
 
 		/// <summary>Bindable property for attached property <c>RowSpan</c>.</summary>
-		public static readonly BindableProperty RowSpanProperty = BindableProperty.CreateAttached("RowSpan",
-			typeof(int), typeof(Grid), 1, validateValue: (bindable, value) => (int)value >= 1,
-			propertyChanged: InvalidateParent);
+		public static readonly BindableProperty RowSpanProperty = BindableProperty<int>.CreateCompatible("RowSpan",
+			typeof(Grid), 1, validateValue: (bindable, value) => value >= 1,
+			propertyChanged: (bindable, _, _) => InvalidateParent(bindable, null, null));
 
 		/// <summary>Bindable property for attached property <c>Column</c>.</summary>
-		public static readonly BindableProperty ColumnProperty = BindableProperty.CreateAttached("Column",
-			typeof(int), typeof(Grid), default(int), validateValue: (bindable, value) => (int)value >= 0,
-			propertyChanged: InvalidateParent);
+		public static readonly BindableProperty ColumnProperty = BindableProperty<int>.CreateCompatible("Column",
+			typeof(Grid), default(int), validateValue: (bindable, value) => value >= 0,
+			propertyChanged: (bindable, _, _) => InvalidateParent(bindable, null, null));
 
 		/// <summary>Bindable property for attached property <c>ColumnSpan</c>.</summary>
-		public static readonly BindableProperty ColumnSpanProperty = BindableProperty.CreateAttached("ColumnSpan",
-			typeof(int), typeof(Grid), 1, validateValue: (bindable, value) => (int)value >= 1,
-			propertyChanged: InvalidateParent);
+		public static readonly BindableProperty ColumnSpanProperty = BindableProperty<int>.CreateCompatible("ColumnSpan",
+			typeof(Grid), 1, validateValue: (bindable, value) => value >= 1,
+			propertyChanged: (bindable, _, _) => InvalidateParent(bindable, null, null));
 
 		/// <summary>Gets the column of the <paramref name="bindable" /> child element.</summary>
 		/// <param name="bindable">An element that belongs to the Grid layout.</param>
 		/// <returns>The column that the child element is in.</returns>
 		public static int GetColumn(BindableObject bindable)
 		{
-			return (int)bindable.GetValue(ColumnProperty);
+			return bindable.GetValue((BindableProperty<int>)ColumnProperty);
 		}
 
 		/// <returns>The number of columns spanned by the element; defaults to 1.</returns>
 		public static int GetColumnSpan(BindableObject bindable)
 		{
-			return (int)bindable.GetValue(ColumnSpanProperty);
+			return bindable.GetValue((BindableProperty<int>)ColumnSpanProperty);
 		}
 
 		/// <summary>Gets the row of the <paramref name="bindable" /> child element.</summary>
@@ -83,7 +90,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The row that the child element is in.</returns>
 		public static int GetRow(BindableObject bindable)
 		{
-			return (int)bindable.GetValue(RowProperty);
+			return bindable.GetValue((BindableProperty<int>)RowProperty);
 		}
 
 		/// <summary>Gets the row span of the <paramref name="bindable" /> child element.</summary>
@@ -91,7 +98,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The row span value of the given element.</returns>
 		public static int GetRowSpan(BindableObject bindable)
 		{
-			return (int)bindable.GetValue(RowSpanProperty);
+			return bindable.GetValue((BindableProperty<int>)RowSpanProperty);
 		}
 
 		/// <summary>Changes the column in which a child element will be placed.</summary>
@@ -99,7 +106,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="value">The column in which to place the child element.</param>
 		public static void SetColumn(BindableObject bindable, int value)
 		{
-			bindable.SetValue(ColumnProperty, value);
+			bindable.SetValue((BindableProperty<int>)ColumnProperty, value);
 		}
 
 		/// <summary>Changes the column span of the specified child element.</summary>
@@ -107,7 +114,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="value">The new column span.</param>
 		public static void SetColumnSpan(BindableObject bindable, int value)
 		{
-			bindable.SetValue(ColumnSpanProperty, value);
+			bindable.SetValue((BindableProperty<int>)ColumnSpanProperty, value);
 		}
 
 		/// <summary>Changes the row in which a child element will be placed.</summary>
@@ -115,7 +122,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="value">The row in which to place the child element.</param>
 		public static void SetRow(BindableObject bindable, int value)
 		{
-			bindable.SetValue(RowProperty, value);
+			bindable.SetValue((BindableProperty<int>)RowProperty, value);
 		}
 
 		/// <summary>Changes the row span of the specified child element.</summary>
@@ -123,7 +130,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="value">The new row span.</param>
 		public static void SetRowSpan(BindableObject bindable, int value)
 		{
-			bindable.SetValue(RowSpanProperty, value);
+			bindable.SetValue((BindableProperty<int>)RowSpanProperty, value);
 		}
 
 		#endregion
@@ -137,8 +144,8 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(ColumnDefinitionCollectionTypeConverter))]
 		public ColumnDefinitionCollection ColumnDefinitions
 		{
-			get { return (ColumnDefinitionCollection)GetValue(ColumnDefinitionsProperty); }
-			set { SetValue(ColumnDefinitionsProperty, value); }
+			get { return GetValue((BindableProperty<ColumnDefinitionCollection>)ColumnDefinitionsProperty); }
+			set { SetValue((BindableProperty<ColumnDefinitionCollection>)ColumnDefinitionsProperty, value); }
 		}
 
 		/// <summary>Provides the interface for the bound property that gets or sets the collection of RowDefinition objects that control the heights of each row.</summary>
@@ -148,22 +155,22 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(RowDefinitionCollectionTypeConverter))]
 		public RowDefinitionCollection RowDefinitions
 		{
-			get { return (RowDefinitionCollection)GetValue(RowDefinitionsProperty); }
-			set { SetValue(RowDefinitionsProperty, value); }
+			get { return GetValue((BindableProperty<RowDefinitionCollection>)RowDefinitionsProperty); }
+			set { SetValue((BindableProperty<RowDefinitionCollection>)RowDefinitionsProperty, value); }
 		}
 
 		/// <summary>Gets or sets the amount of space between rows in the Grid. This is a bindable property.</summary>
 		public double RowSpacing
 		{
-			get { return (double)GetValue(RowSpacingProperty); }
-			set { SetValue(RowSpacingProperty, value); }
+			get { return GetValue((BindableProperty<double>)RowSpacingProperty); }
+			set { SetValue((BindableProperty<double>)RowSpacingProperty, value); }
 		}
 
 		/// <summary>Gets or sets the amount of space between columns in the Grid. This is a bindable property.</summary>
 		public double ColumnSpacing
 		{
-			get { return (double)GetValue(ColumnSpacingProperty); }
-			set { SetValue(ColumnSpacingProperty, value); }
+			get { return GetValue((BindableProperty<double>)ColumnSpacingProperty); }
+			set { SetValue((BindableProperty<double>)ColumnSpacingProperty, value); }
 		}
 
 		/// <summary>
@@ -176,8 +183,8 @@ namespace Microsoft.Maui.Controls
 		{
 			return view switch
 			{
-				BindableObject bo => (int)bo.GetValue(ColumnProperty),
-				_ => _viewInfo[view].Col,
+				BindableObject bo => bo.GetValue((BindableProperty<int>)ColumnProperty),
+				_ => GetViewInfo(view).Col,
 			};
 		}
 
@@ -191,8 +198,8 @@ namespace Microsoft.Maui.Controls
 		{
 			return view switch
 			{
-				BindableObject bo => (int)bo.GetValue(ColumnSpanProperty),
-				_ => _viewInfo[view].ColSpan,
+				BindableObject bo => bo.GetValue((BindableProperty<int>)ColumnSpanProperty),
+				_ => GetViewInfo(view).ColSpan,
 			};
 		}
 
@@ -206,8 +213,8 @@ namespace Microsoft.Maui.Controls
 		{
 			return view switch
 			{
-				BindableObject bo => (int)bo.GetValue(RowProperty),
-				_ => _viewInfo[view].Row,
+				BindableObject bo => bo.GetValue((BindableProperty<int>)RowProperty),
+				_ => GetViewInfo(view).Row,
 			};
 		}
 
@@ -221,8 +228,8 @@ namespace Microsoft.Maui.Controls
 		{
 			return view switch
 			{
-				BindableObject bo => (int)bo.GetValue(RowSpanProperty),
-				_ => _viewInfo[view].RowSpan,
+				BindableObject bo => bo.GetValue((BindableProperty<int>)RowSpanProperty),
+				_ => GetViewInfo(view).RowSpan,
 			};
 		}
 
@@ -258,10 +265,10 @@ namespace Microsoft.Maui.Controls
 			switch (view)
 			{
 				case BindableObject bo:
-					bo.SetValue(RowProperty, row);
+					bo.SetValue((BindableProperty<int>)RowProperty, row);
 					break;
 				default:
-					_viewInfo[view].Row = row;
+					GetViewInfo(view).Row = row;
 					InvalidateMeasure();
 					break;
 			}
@@ -279,10 +286,10 @@ namespace Microsoft.Maui.Controls
 			switch (view)
 			{
 				case BindableObject bo:
-					bo.SetValue(RowSpanProperty, span);
+					bo.SetValue((BindableProperty<int>)RowSpanProperty, span);
 					break;
 				default:
-					_viewInfo[view].RowSpan = span;
+					GetViewInfo(view).RowSpan = span;
 					InvalidateMeasure();
 					break;
 			}
@@ -300,10 +307,10 @@ namespace Microsoft.Maui.Controls
 			switch (view)
 			{
 				case BindableObject bo:
-					bo.SetValue(ColumnProperty, col);
+					bo.SetValue((BindableProperty<int>)ColumnProperty, col);
 					break;
 				default:
-					_viewInfo[view].Col = col;
+					GetViewInfo(view).Col = col;
 					InvalidateMeasure();
 					break;
 			}
@@ -321,10 +328,10 @@ namespace Microsoft.Maui.Controls
 			switch (view)
 			{
 				case BindableObject bo:
-					bo.SetValue(ColumnSpanProperty, span);
+					bo.SetValue((BindableProperty<int>)ColumnSpanProperty, span);
 					break;
 				default:
-					_viewInfo[view].ColSpan = span;
+					GetViewInfo(view).ColSpan = span;
 					InvalidateMeasure();
 					break;
 			}
@@ -334,7 +341,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (view is not BindableObject)
 			{
-				_viewInfo[view] = new GridInfo();
+				(_viewInfo ??= new())[view] = new GridInfo();
 			}
 
 			base.OnAdd(index, view);
@@ -342,13 +349,13 @@ namespace Microsoft.Maui.Controls
 
 		protected override void OnClear()
 		{
-			_viewInfo.Clear();
+			_viewInfo?.Clear();
 			base.OnClear();
 		}
 
 		protected override void OnRemove(int index, IView view)
 		{
-			_viewInfo.Remove(view);
+			_viewInfo?.Remove(view);
 			base.OnRemove(index, view);
 		}
 
@@ -356,7 +363,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (view is not BindableObject)
 			{
-				_viewInfo[view] = new GridInfo();
+				(_viewInfo ??= new())[view] = new GridInfo();
 			}
 
 			base.OnInsert(index, view);
@@ -364,11 +371,11 @@ namespace Microsoft.Maui.Controls
 
 		protected override void OnUpdate(int index, IView view, IView oldView)
 		{
-			_viewInfo.Remove(oldView);
+			_viewInfo?.Remove(oldView);
 
 			if (view is not BindableObject)
 			{
-				_viewInfo[view] = new GridInfo();
+				(_viewInfo ??= new())[view] = new GridInfo();
 			}
 
 			base.OnUpdate(index, view, oldView);
@@ -382,20 +389,31 @@ namespace Microsoft.Maui.Controls
 
 			if (oldValue is ColumnDefinitionCollection oldColDefs)
 			{
-				oldColDefs.ItemSizeChanged -= gridLayout.DefinitionsChanged;
+				if (!oldColDefs.DetachOwner(gridLayout))
+					oldColDefs.ItemSizeChanged -= gridLayout.DefinitionsChanged;
 			}
 			else if (oldValue is RowDefinitionCollection oldRowDefs)
 			{
-				oldRowDefs.ItemSizeChanged -= gridLayout.DefinitionsChanged;
+				if (!oldRowDefs.DetachOwner(gridLayout))
+					oldRowDefs.ItemSizeChanged -= gridLayout.DefinitionsChanged;
 			}
 
+			// A default collection restored by ClearValue was already subscribed by its creator: subscribe once.
 			if (newValue is ColumnDefinitionCollection newColDefs)
 			{
-				newColDefs.ItemSizeChanged += gridLayout.DefinitionsChanged;
+				if (!newColDefs.TryAttachOwner(gridLayout))
+				{
+					newColDefs.ItemSizeChanged -= gridLayout.DefinitionsChanged;
+					newColDefs.ItemSizeChanged += gridLayout.DefinitionsChanged;
+				}
 			}
 			else if (newValue is RowDefinitionCollection newRowDefs)
 			{
-				newRowDefs.ItemSizeChanged += gridLayout.DefinitionsChanged;
+				if (!newRowDefs.TryAttachOwner(gridLayout))
+				{
+					newRowDefs.ItemSizeChanged -= gridLayout.DefinitionsChanged;
+					newRowDefs.ItemSizeChanged += gridLayout.DefinitionsChanged;
+				}
 			}
 
 			gridLayout.DefinitionsChanged(bindable, EventArgs.Empty);
@@ -417,7 +435,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void DefinitionsChanged(object sender, EventArgs args)
+		internal void DefinitionsChanged(object sender, EventArgs args)
 		{
 			// Clear out the IGridLayout row/col defs; they'll be set up again next time they're accessed
 			_rowDefs = null;
@@ -431,7 +449,6 @@ namespace Microsoft.Maui.Controls
 		protected override void InvalidateMeasure()
 		{
 			base.InvalidateMeasure();
-			(this as IView)?.InvalidateMeasure();
 		}
 
 		protected override void OnBindingContextChanged()

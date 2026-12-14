@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -22,16 +23,17 @@ namespace Microsoft.Maui.Controls.SourceGen;
 /// <para>
 /// The method is emitted UNCONDITIONALLY and is present on EVERY generation — even the first compile
 /// and no-op edits — so a XIHR type never gains or loses the method across generations (that member
-/// churn is what crashes Roslyn's EnC delta tracking). Its body is EMPTY when this generation carries
-/// no XAML change and contains the patch when the XAML changed:
+/// churn is what crashes Roslyn's EnC delta tracking). Its body contains the patch of the last XAML
+/// edit, and is EMPTY when there is no pending patch:
 /// <code>
 /// internal void UpdateComponent()
 /// {
 ///     /* absolute previous→current patch (property sets assign target values); empty when unchanged */
 /// }
 /// </code>
-/// The empty-vs-non-empty body is also the runtime's "is this a XAML change?" signal (see
-/// <c>XamlIncrementalHotReloadHandler</c>). Because patch property-sets are absolute, a single patch
+/// Next to it, a companion type (<see cref="SignalTypeName"/>) carries a fingerprint of the patch. A delta
+/// changes the companion only when the patch itself changed, which is the runtime's "is this a XAML
+/// change?" signal (see <c>XamlIncrementalHotReloadHandler</c>). Because patch property-sets are absolute, a single patch
 /// brings any live instance to the current state regardless of which edit it was last updated to, and a
 /// revert to earlier content collapses to the earlier patch — deterministic, revert-stable output for
 /// identical XAML (no accumulated chain, no stale intermediate values).
@@ -54,6 +56,38 @@ static class UpdateComponentCodeWriter
 	const string NewLine = "\n";
 
 	/// <summary>
+	/// Name of the companion type nested in every XIHR root. Must match
+	/// <c>XamlIncrementalHotReloadHandler.SignalTypeName</c> in Microsoft.Maui.Controls.Xaml.
+	/// </summary>
+	internal const string SignalTypeName = "__XamlHotReloadSignal";
+
+	/// <summary>
+	/// Prefix of the <c>XamlComponentRegistry</c> entry that records the
+	/// generation a live instance is at (https://github.com/dotnet/maui/issues/36937). The entry is per
+	/// XAML type, because a XAML class deriving from another XAML class runs both
+	/// <c>InitializeComponent()</c> on the same instance.
+	/// </summary>
+	internal const string GenerationMarkerPrefix = "__xihr_generation:";
+
+	internal static string GetGenerationMarkerKey(INamedTypeSymbol rootType)
+		=> GenerationMarkerPrefix + rootType.ToFQDisplayString();
+
+	/// <summary>
+	/// A patch for live instances at the generation identified by <see cref="BaselineKey"/>.
+	/// </summary>
+	internal readonly struct BaselinePatch
+	{
+		public BaselinePatch(string baselineKey, string? patchBody)
+		{
+			BaselineKey = baselineKey;
+			PatchBody = patchBody;
+		}
+
+		public string BaselineKey { get; }
+		public string? PatchBody { get; }
+	}
+
+	/// <summary>
 	/// Generates the statements that apply a single previous→current patch (property sets, child-list
 	/// changes, etc.). The caller
 	/// (<see cref="GenerateUpdateComponent(INamedTypeSymbol, string, string?)"/>) wraps this body in the
@@ -63,6 +97,7 @@ static class UpdateComponentCodeWriter
 	/// <param name="fromVersion">Vestigial: the monotonic version no longer drives dispatch (kept for the state/bookkeeping call chain and test signatures).</param>
 	/// <param name="toVersion">Vestigial: see <paramref name="fromVersion"/>.</param>
 	/// <param name="newIds">ID dictionary for added nodes (from the new tree). May be null for tests.</param>
+	/// <param name="previousResources">Previous root resources, used to distinguish implicit additions from updates.</param>
 	public static string? GeneratePatchBody(
 		XamlTreeDiff diff,
 		int fromVersion,
@@ -75,7 +110,9 @@ static class UpdateComponentCodeWriter
 		SourceProductionContext sourceProductionContext = default,
 		ProjectItem? projectItem = null,
 		Dictionary<string, XmlType>? generatedFields = null,
-		ISet<string>? templateNodeIds = null)
+		ISet<string>? templateNodeIds = null,
+		INode? previousResources = null,
+		ISet<string>? potentiallyLazyResourceIds = null)
 	{
 		if (diff.IsEmpty)
 			return null;
@@ -114,9 +151,22 @@ static class UpdateComponentCodeWriter
 		EmitNameChanges(codeWriter, diff, unregister: false, rootType, compilation, xmlnsCache, typeCache, generatedFields, templateNodeIds);
 
 		int compIdx = 0;
+		var replacedStyles = new HashSet<ElementNode>();
+		var oldImplicitStyleKeys = new List<string>();
+		var retargetedStyles = new List<(ElementNode Old, ElementNode New, INamedTypeSymbol OldTarget, INamedTypeSymbol? NewTarget)>();
+		var replacementNodes = new List<(ElementNode Original, ElementNode Expanded, bool IsImplicit)>();
+		bool replacementUsesStaticResource = false;
 		foreach (var nodeDiff in diff.NodeChanges)
 		{
 			bool isRoot = string.IsNullOrEmpty(nodeDiff.NodeId);
+
+			var styleChange = TryEmitImplicitStyleSetterChange(codeWriter, nodeDiff, replacedStyles, oldImplicitStyleKeys, retargetedStyles,
+				replacementNodes, ref replacementUsesStaticResource, newIds,
+				generatedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+			if (styleChange is null)
+				return null;
+			if (styleChange == true)
+				continue;
 
 			if (isRoot)
 			{
@@ -128,7 +178,11 @@ static class UpdateComponentCodeWriter
 				{
 					if (propDiff.PropertyName == XmlName.xName)
 						continue;
-					EmitRootPropertyChange(codeWriter, propDiff, rootNodeType ?? rootType, compilation, xmlnsCache, typeCache, sourceProductionContext, projectItem);
+					if (!EmitRootPropertyChange(codeWriter, propDiff,
+						propDiff.PropertyName.LocalName == "Resources" ? rootType : rootNodeType ?? rootType,
+						compilation, xmlnsCache, typeCache, sourceProductionContext, projectItem, newIds, generatedFields, previousResources,
+						nodeDiff.NewNode))
+						return null;
 				}
 				codeWriter.WriteLine();
 				continue;
@@ -150,12 +204,33 @@ static class UpdateComponentCodeWriter
 				continue;
 			}
 
-			if (templateNodeIds?.Contains(nodeDiff.NodeId) == true)
+			var isTemplateNode = templateNodeIds?.Contains(nodeDiff.NodeId) == true;
+			var mayHaveLazyInstances = !isTemplateNode && potentiallyLazyResourceIds?.Contains(nodeDiff.NodeId) == true;
+			if (isTemplateNode)
 				codeWriter.WriteLine($"foreach (var {varName} in global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.GetTemplateComponents(this, \"{nodeDiff.NodeId}\"))");
+			else if (mayHaveLazyInstances)
+			{
+				// Live roots may have been created before or after a resource became lazy.
+				var instances = $"{varName}_realized";
+				var eager = $"{varName}_eager";
+				var hasEager = $"{varName}_hasEager";
+				var index = $"{varName}_index";
+				var id = EscapeString(nodeDiff.NodeId);
+				codeWriter.WriteLine($"var {instances} = global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.GetTemplateComponents(this, \"{id}\");");
+				codeWriter.WriteLine($"var {hasEager} = global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.TryGet(this, \"{id}\", out var {eager});");
+				// Index -1 visits the optional eager registration before the realized list.
+				codeWriter.WriteLine($"for (var {index} = {hasEager} ? -1 : 0; {index} < {instances}.Count; {index}++)");
+			}
 			else
 				codeWriter.WriteLine($"if (global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.TryGet(this, \"{nodeDiff.NodeId}\", out var {varName}))");
 			using (PrePost.NewBlock(codeWriter))
 			{
+				if (mayHaveLazyInstances)
+				{
+					codeWriter.WriteLine($"var {varName} = {varName}_index < 0 ? {varName}_eager : {varName}_realized[{varName}_index];");
+					codeWriter.WriteLine($"if ({varName}_index >= 0 && global::System.Object.ReferenceEquals({varName}, {varName}_eager)) continue;");
+				}
+
 				INamedTypeSymbol? nodeType = null;
 				if (nodeDiff.NodeXmlType is { } xmlType
 					&& xmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out nodeType)
@@ -168,7 +243,10 @@ static class UpdateComponentCodeWriter
 					{
 						if (propDiff.PropertyName == XmlName.xName)
 							continue;
-						EmitPropertyChange(codeWriter, castPrefix, propDiff, nodeType, varName, generatedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+						// An edit that can't be applied to the live object (e.g. a construction-only
+						// property) aborts the whole patch, like an unsupported child-list change above.
+						if (!EmitPropertyChange(codeWriter, castPrefix, propDiff, nodeType, varName, generatedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, nodeDiff.NewNode, isTemplateNode))
+							return null;
 					}
 				}
 				else
@@ -184,8 +262,154 @@ static class UpdateComponentCodeWriter
 			codeWriter.WriteLine();
 		}
 
+		// Additions and replacement styles can reference each other. Do not remove any live keys
+		// when there is no safe ordering for this combined root-dictionary edit.
+		if (oldImplicitStyleKeys.Count > 0 && diff.ChildListChanges.Any(change =>
+			string.IsNullOrEmpty(change.ParentNodeId) && change.NewChildren.Any(child => child.Kind == ChildChangeKind.Added)))
+			return null;
+
+		// Adding a factory can synchronously realize it through a live consumer, before
+		// the other replacement keys are installed.
+		if (oldImplicitStyleKeys.Count > 0 && replacedStyles.Count > 1 && replacementUsesStaticResource)
+			return null;
+
+		if (retargetedStyles.Count > 0)
+		{
+			INode? ExpandReferenceMarkup(MarkupNode markup) =>
+				ExpandMarkupForUC(markup, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext,
+					projectItem, static _ => { });
+			var referenceType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.ReferenceExtension");
+			var staticResourceType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.StaticResourceExtension");
+			if (HasIncomingStyleReference(retargetedStyles.Select(pair => (pair.Old, (INamedTypeSymbol?)pair.OldTarget)))
+				|| HasIncomingStyleReference(retargetedStyles.Select(pair => (pair.New, pair.NewTarget))))
+				return null;
+
+			// A consumer can retain an old reference even if its source changed in this edit.
+			bool HasIncomingStyleReference(IEnumerable<(ElementNode Style, INamedTypeSymbol? Target)> styles)
+			{
+				var names = new HashSet<string>(StringComparer.Ordinal);
+				var keys = new HashSet<string>(StringComparer.Ordinal);
+				var replacedStylesInDictionary = new HashSet<ElementNode>();
+				bool unknownKey = false;
+				SGRootNode? dictionary = null;
+				foreach (var (style, target) in styles)
+				{
+					if (style.Parent is not SGRootNode parent)
+						continue;
+
+					dictionary = parent;
+					replacedStylesInDictionary.Add(style);
+					if (style.Properties.TryGetValue(XmlName.xName, out var nameNode)
+						&& nameNode is ValueNode { Value: string name })
+						names.Add(name);
+
+					// Metadata names match Type.FullName except for constructed generic types.
+					if (target is null || target.IsGenericType)
+						unknownKey = true;
+					else
+						keys.Add(target.GetMetadataFullName());
+				}
+
+				if (dictionary is null)
+					return false;
+
+				// Look for consumers only in the effective tree, not in ignored or inactive markup.
+				var snapshot = new SGRootNode(dictionary.XmlType, dictionary.NamespaceResolver);
+				var replacedStylesInSnapshot = new HashSet<INode>();
+				INode CloneResource(INode resource)
+				{
+					var clone = resource.Clone();
+					if (resource is ElementNode element && replacedStylesInDictionary.Contains(element))
+						replacedStylesInSnapshot.Add(clone);
+					return clone;
+				}
+
+				foreach (var pair in dictionary.Properties)
+					snapshot.Properties.Add(pair.Key, CloneResource(pair.Value));
+				snapshot.CollectionItems.AddRange(dictionary.CollectionItems.Select(CloneResource));
+				snapshot.IgnorablePrefixes = dictionary.IgnorablePrefixes;
+				snapshot.Accept(new XamlNodeVisitor((node, parent) =>
+				{
+					node.Parent = parent;
+					if (node.IgnorablePrefixes is { } prefixes)
+						node.IgnorablePrefixes = [.. prefixes];
+				}), null);
+				snapshot.Accept(new PruneIgnoredNodesVisitor(false), null);
+				if (!string.IsNullOrEmpty(projectItem?.TargetFramework))
+					snapshot.Accept(new SimplifyOnPlatformVisitor(projectItem!.TargetFramework!), null);
+				snapshot.Accept(new XamlNodeVisitor((node, parent) => node.Parent = parent), null);
+
+				var localNames = names.Count > 0 ? CollectLocalResourceNames(snapshot, snapshot) : null;
+				var scopeContext = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache,
+					typeCache, rootType, projectItem, diagnosticReporter: static _ => { });
+
+				bool ReferencesStyleKey(ElementNode extension, INode origin)
+				{
+					if (!TryGetExtensionArgument(extension, "Key", out var key))
+						return true;
+					if (!unknownKey && !keys.Contains(key))
+						return false;
+					var owner = origin as ElementNode ?? origin.Parent as ElementNode ?? origin.Parent?.Parent as ElementNode;
+					return owner is null || KnownMarkups.GetResourceNodeIncludingLazy(owner, scopeContext, key, includeImplicitStyles: true) is null;
+				}
+
+				bool ReferencesStyle(ElementNode element, INode origin) =>
+					(localNames is not null && referenceType is not null
+						&& element.XmlType.Name is "Reference" or "ReferenceExtension"
+						&& TryGetReferenceName(element, out var name) && names.Contains(name)
+						&& element.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var type)
+						&& SymbolEqualityComparer.Default.Equals(type, referenceType)
+						&& !IsResourceNameShadowed(origin, name, snapshot, localNames))
+					|| (staticResourceType is not null && IsStaticResourceExtension(element.XmlType.Name)
+						&& element.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var resourceType)
+						&& SymbolEqualityComparer.Default.Equals(resourceType, staticResourceType)
+						&& ReferencesStyleKey(element, origin));
+
+				return snapshot.CollectionItems.Concat(snapshot.Properties.Values).Any(node =>
+					!replacedStylesInSnapshot.Contains(node)
+					&& ContainsResourceReference(node, ReferencesStyle, ExpandReferenceMarkup));
+			}
+		}
+
+		// x:Reference would read the old field or registration if the named replacement
+		// has not been published yet. Decline before emitting any live dictionary changes.
+		if (oldImplicitStyleKeys.Count > 0 && replacementNodes.Count > 1 && newIds is not null)
+		{
+			var referenceType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.ReferenceExtension");
+			foreach (var (original, expanded, _) in replacementNodes)
+			{
+				var enclosingScope = GetEnclosingResourceNameScope(original.Parent);
+				var replacedNames = new HashSet<string>(StringComparer.Ordinal);
+				foreach (var named in newIds.Keys)
+				{
+					if (named.Properties.TryGetValue(XmlName.xName, out var nameNode)
+						&& nameNode is ValueNode { Value: string name }
+						&& GetEnclosingResourceNameScope(named) == enclosingScope
+						&& !IsResourceDescendant(named, original)
+						&& replacementNodes.Any(other => other.IsImplicit && IsResourceDescendant(named, other.Original)))
+						replacedNames.Add(name);
+				}
+
+				if (replacedNames.Count == 0)
+					continue;
+				var localNames = CollectLocalResourceNames(expanded, enclosingScope);
+				if (ContainsResourceReference(expanded,
+					(element, origin) => element.XmlType.Name is "Reference" or "ReferenceExtension"
+						&& element.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var type)
+						&& SymbolEqualityComparer.Default.Equals(type, referenceType)
+						&& TryGetReferenceName(element, out var name) && replacedNames.Contains(name)
+						&& !IsResourceNameShadowed(origin, name, enclosingScope, localNames),
+					markup => ExpandMarkupForUC(markup, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext,
+						projectItem, static _ => { })))
+					return null;
+			}
+		}
+
 		codeWriter.Flush();
-		return codeWriter.InnerWriter.ToString();
+		// Remove stale keys before any resource writes, including child-list additions. A replacement
+		// can take the old key of another style in the same patch.
+		return string.Concat(oldImplicitStyleKeys.Select(key => $"this.Remove({key});{NewLine}"))
+			+ codeWriter.InnerWriter.ToString();
 	}
 
 	static void EmitNameChanges(
@@ -290,6 +514,98 @@ static class UpdateComponentCodeWriter
 		INamedTypeSymbol rootType,
 		string accessModifier,
 		string? patchBody)
+		=> GenerateUpdateComponent(
+			rootType,
+			accessModifier,
+			codeWriter =>
+			{
+				if (!string.IsNullOrWhiteSpace(patchBody))
+					WriteIndentedBody(codeWriter, patchBody!);
+			},
+			patchBody);
+
+	/// <summary>
+	/// Generates an <c>UpdateComponent()</c> that brings a live instance to the generation identified by
+	/// <paramref name="generationKey"/> from whichever retained generation it is at
+	/// (https://github.com/dotnet/maui/issues/36937). The generator can't tell which generations reached the
+	/// running app (a throwaway run with different XAML advances its cache to a generation that was never
+	/// applied), so each instance records its generation, and the patch picks the branch diffed from it.
+	/// An instance at an unknown generation gets <paramref name="defaultPatchBody"/>, the patch from the
+	/// previous generation; an instance already at the current generation is left alone.
+	/// </summary>
+	public static string GenerateUpdateComponent(
+		INamedTypeSymbol rootType,
+		string accessModifier,
+		string generationKey,
+		string? defaultPatchBody,
+		IReadOnlyList<BaselinePatch> baselinePatches)
+	{
+		var markerKey = SymbolDisplay.FormatLiteral(GetGenerationMarkerKey(rootType), quote: true);
+		var currentKey = SymbolDisplay.FormatLiteral(generationKey, quote: true);
+		var body = new StringBuilder();
+		body.Append("global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.TryGet(this, ").Append(markerKey).Append(", out var __xihrGeneration);").Append(NewLine);
+		body.Append("var __xihrFrom = __xihrGeneration as string;").Append(NewLine);
+		// No early return: patch bodies are emitted inline, and the tooling expects no `return;` in UC.
+		body.Append("if (__xihrFrom != ").Append(currentKey).Append(')').Append(NewLine);
+		body.Append('{').Append(NewLine);
+		var prefix = "if";
+		foreach (var baselinePatch in baselinePatches)
+		{
+			body.Append('\t').Append(prefix).Append(" (__xihrFrom == ").Append(SymbolDisplay.FormatLiteral(baselinePatch.BaselineKey, quote: true)).Append(')').Append(NewLine);
+			AppendBlock(body, baselinePatch.PatchBody);
+			prefix = "else if";
+		}
+		if (baselinePatches.Count > 0)
+		{
+			body.Append('\t').Append("else").Append(NewLine);
+			AppendBlock(body, defaultPatchBody);
+		}
+		else if (!string.IsNullOrWhiteSpace(defaultPatchBody))
+		{
+			AppendBlock(body, defaultPatchBody);
+		}
+		body.Append('\t').Append("global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.Register(this, ").Append(markerKey).Append(", ").Append(currentKey).Append(");").Append(NewLine);
+		body.Append('}').Append(NewLine);
+
+		var bodyText = body.ToString();
+		return GenerateUpdateComponent(rootType, accessModifier, codeWriter => WriteBody(codeWriter, bodyText), bodyText);
+
+		static void AppendBlock(StringBuilder builder, string? patchBody)
+		{
+			builder.Append("\t{").Append(NewLine);
+			if (!string.IsNullOrWhiteSpace(patchBody))
+			{
+				foreach (var line in patchBody!.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None))
+				{
+					if (!string.IsNullOrWhiteSpace(line))
+						builder.Append("\t\t").Append(line.TrimStart('\t'));
+					builder.Append(NewLine);
+				}
+			}
+			builder.Append("\t}").Append(NewLine);
+		}
+
+		static void WriteBody(IndentedTextWriter codeWriter, string text)
+		{
+			foreach (var line in text.Split(new[] { NewLine }, StringSplitOptions.None))
+			{
+				if (line.Length == 0)
+					continue;
+				var depth = 0;
+				while (depth < line.Length && line[depth] == '\t')
+					depth++;
+				codeWriter.Indent += depth;
+				codeWriter.WriteLine(line.Substring(depth));
+				codeWriter.Indent -= depth;
+			}
+		}
+	}
+
+	static string GenerateUpdateComponent(
+		INamedTypeSymbol rootType,
+		string accessModifier,
+		Action<IndentedTextWriter> writeBody,
+		string? fingerprintSource)
 	{
 		using var codeWriter = new IndentedTextWriter(new StringWriter(CultureInfo.InvariantCulture), "\t") { NewLine = NewLine };
 
@@ -311,22 +627,31 @@ static class UpdateComponentCodeWriter
 			codeWriter.WriteLine($"[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
 			codeWriter.WriteLine($"internal void UpdateComponent()");
 
-			// The method is ALWAYS emitted (member stability / no EnC churn), but its BODY is empty when
-			// this generation carries no XAML change (first compile, empty/reverted diff, structural
-			// reset). A non-empty body means the XAML actually changed. The SDK's MetadataUpdateHandler
-			// classifies a delta as a XAML change by inspecting whether this method's body is non-empty
-			// (its compiled IL is more than a trivial return) — an empty UpdateComponent() therefore reads
-			// as "not a XAML change", which is what keeps pure C#/code-behind edits out of the XAML-change
-			// signal while still guaranteeing the method never appears/disappears across generations.
+			// The method is ALWAYS emitted (member stability / no EnC churn). Its BODY is the pending patch
+			// (the diff of the last XAML edit), or empty when there is none (first compile, empty diff,
+			// structural reset). The SDK's MetadataUpdateHandler only invokes it when the delta also changes
+			// the companion signal type below, so re-emitting the same patch on a C#-only edit is a no-op.
 			using (PrePost.NewBlock(codeWriter))
 			{
-				if (!string.IsNullOrWhiteSpace(patchBody))
-					WriteIndentedBody(codeWriter, patchBody!);
+				writeBody(codeWriter);
+			}
+
+			// XAML-change signal (https://github.com/dotnet/maui/issues/36937). A pending patch is re-emitted
+			// unchanged on later generations (C#-only edits, repeated or throwaway evaluations), so the
+			// UpdateComponent() body alone can't tell a delta that carries a new patch from one that doesn't.
+			// The fingerprint only changes when the patch changes, so Roslyn's delta lists this type exactly
+			// when there is a new patch to apply. Like UpdateComponent(), it is emitted on every generation.
+			codeWriter.WriteLine();
+			codeWriter.WriteLine($"[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
+			codeWriter.WriteLine($"static class {SignalTypeName}");
+			using (PrePost.NewBlock(codeWriter))
+			{
+				codeWriter.WriteLine($"internal static string Fingerprint() => \"{ComputeFingerprint(fingerprintSource)}\";");
 			}
 		}
 
 		codeWriter.Flush();
-		return codeWriter.InnerWriter.ToString();
+		return GeneratorHelpers.LiftFallbackUsings(codeWriter.InnerWriter.ToString(), NewLine);
 	}
 
 	/// <summary>
@@ -348,6 +673,19 @@ static class UpdateComponentCodeWriter
 			return null;
 
 		return GenerateUpdateComponent(rootType, accessModifier, patchBody);
+	}
+
+	internal static string ComputeFingerprint(string? patchBody)
+	{
+		if (string.IsNullOrWhiteSpace(patchBody))
+			return string.Empty;
+
+		using var sha = System.Security.Cryptography.SHA256.Create();
+		var hash = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(patchBody!.Replace("\r\n", "\n")));
+		var builder = new System.Text.StringBuilder(hash.Length * 2);
+		foreach (var b in hash)
+			builder.Append(b.ToString("x2", CultureInfo.InvariantCulture));
+		return builder.ToString();
 	}
 
 	static void WriteIndentedBody(IndentedTextWriter codeWriter, string body)
@@ -377,6 +715,16 @@ static class UpdateComponentCodeWriter
 		ProjectItem? projectItem)
 	{
 		bool isRoot = string.IsNullOrEmpty(change.ParentNodeId);
+
+		if (isRoot && InheritsFrom(rootType, "global::Microsoft.Maui.Controls.ResourceDictionary")
+			&& change.RemovedNodeIds.Count == 0
+			&& change.NewChildren.All(child => child.Kind == ChildChangeKind.Retained
+				|| child.Kind == ChildChangeKind.Added && child.NewElement is { } element
+					&& CanEmitResourceAddition(element)))
+		{
+			return EmitResourceAdditions(codeWriter, change.NewChildren.Where(child => child.Kind == ChildChangeKind.Added).Select(child => child.NewElement!),
+				"this", compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, newIds, existingNamedFields);
+		}
 
 		if (change.RemovedNames.Count > 0
 			&& InheritsFrom(rootType, "global::Microsoft.Maui.Controls.BindableObject"))
@@ -749,35 +1097,34 @@ static class UpdateComponentCodeWriter
 		AssemblyAttributes xmlnsCache,
 		IDictionary<XmlType, INamedTypeSymbol> typeCache)
 	{
-		if (!InheritsFrom(typeSymbol, "global::Microsoft.Maui.Controls.Element")
-			|| !InheritsFrom(rootType, "global::Microsoft.Maui.Controls.BindableObject"))
+		var isElement = InheritsFrom(typeSymbol, "global::Microsoft.Maui.Controls.Element");
+		if (InheritsFrom(rootType, "global::Microsoft.Maui.Controls.BindableObject"))
 		{
-			return;
-		}
-
-		var nameScopeVar = $"__ns_{varName}";
-		using (PrePost.NewConditional(codeWriter, "!_MAUIXAML_SG_NAMESCOPE_DISABLE"))
-		{
-			codeWriter.WriteLine($"var {nameScopeVar} = global::Microsoft.Maui.Controls.Internals.NameScope.GetNameScope(this);");
-			codeWriter.WriteLine($"if ({nameScopeVar} != null)");
-			using (PrePost.NewBlock(codeWriter))
+			var nameScopeVar = $"__ns_{varName}";
+			using (PrePost.NewConditional(codeWriter, "!_MAUIXAML_SG_NAMESCOPE_DISABLE"))
 			{
-				codeWriter.WriteLine($"{varName}.transientNamescope = {nameScopeVar};");
-
-				if (element.Properties.TryGetValue(XmlName.xName, out var nameNode)
-					&& nameNode is ValueNode { Value: string name })
+				codeWriter.WriteLine($"var {nameScopeVar} = global::Microsoft.Maui.Controls.Internals.NameScope.GetNameScope(this);");
+				codeWriter.WriteLine($"if ({nameScopeVar} != null)");
+				using (PrePost.NewBlock(codeWriter))
 				{
-					var escapedName = EscapeString(name);
-					var previousVar = $"__previous_{varName}";
-					codeWriter.WriteLine($"var {previousVar} = {nameScopeVar}.FindByName(\"{escapedName}\");");
-					codeWriter.WriteLine($"if (!global::System.Object.ReferenceEquals({previousVar}, {varName}))");
-					using (PrePost.NewBlock(codeWriter))
+					if (isElement)
+						codeWriter.WriteLine($"{varName}.transientNamescope = {nameScopeVar};");
+
+					if (element.Properties.TryGetValue(XmlName.xName, out var nameNode)
+						&& nameNode is ValueNode { Value: string name })
 					{
-						codeWriter.WriteLine($"if ({previousVar} != null)");
-						codeWriter.Indent++;
-						codeWriter.WriteLine($"{nameScopeVar}.UnregisterName(\"{escapedName}\");");
-						codeWriter.Indent--;
-						codeWriter.WriteLine($"{nameScopeVar}.RegisterName(\"{escapedName}\", {varName});");
+						var escapedName = EscapeString(name);
+						var previousVar = $"__previous_{varName}";
+						codeWriter.WriteLine($"var {previousVar} = {nameScopeVar}.FindByName(\"{escapedName}\");");
+						codeWriter.WriteLine($"if (!global::System.Object.ReferenceEquals({previousVar}, {varName}))");
+						using (PrePost.NewBlock(codeWriter))
+						{
+							codeWriter.WriteLine($"if ({previousVar} != null)");
+							codeWriter.Indent++;
+							codeWriter.WriteLine($"{nameScopeVar}.UnregisterName(\"{escapedName}\");");
+							codeWriter.Indent--;
+							codeWriter.WriteLine($"{nameScopeVar}.RegisterName(\"{escapedName}\", {varName});");
+						}
 					}
 				}
 			}
@@ -793,7 +1140,8 @@ static class UpdateComponentCodeWriter
 			{
 				codeWriter.WriteLine($"this.{GeneratorHelpers.EscapeIdentifier(fieldName)} = {varName};");
 			}
-			codeWriter.WriteLine($"{varName}.StyleId ??= \"{EscapeString(fieldName)}\";");
+			if (isElement)
+				codeWriter.WriteLine($"{varName}.StyleId ??= \"{EscapeString(fieldName)}\";");
 		}
 	}
 
@@ -887,9 +1235,9 @@ static class UpdateComponentCodeWriter
 	}
 
 	/// <summary>
-	/// Emits an element-valued property while constructing a new element. This deliberately uses
-	/// the InitializeComponent visitor pipeline; mutations on existing elements continue through
-	/// <see cref="EmitPropertyChange"/> and retain their narrower supported surface.
+	/// Emits an element-valued property through the InitializeComponent visitor pipeline. Used while
+	/// constructing a new element, and by <see cref="TryEmitExistingElementComplexProperty"/> to
+	/// rebuild and reassign a single element value on an existing element.
 	/// </summary>
 	static bool TryEmitNewElementComplexProperty(
 		IndentedTextWriter codeWriter,
@@ -996,6 +1344,170 @@ static class UpdateComponentCodeWriter
 		return true;
 	}
 
+	/// <summary>
+	/// Replaces an element-valued property (e.g. <c>&lt;Label.Background&gt;&lt;SolidColorBrush .../&gt;&lt;/Label.Background&gt;</c>)
+	/// on an existing element by rebuilding the value with the InitializeComponent visitor pipeline
+	/// and reassigning it. Outside templates, any edit inside such a property element surfaces as a
+	/// whole-property diff on the owner, so the value is always rebuilt rather than patched.
+	/// Only single values implicitly assignable to the property type are supported: collections,
+	/// markup extensions, and values containing unexpanded markup keep the skip path, as do edits
+	/// inside realized templates or where either value subtree declares <c>x:Name</c>.
+	/// </summary>
+	static bool TryEmitExistingElementComplexProperty(
+		IndentedTextWriter codeWriter,
+		ElementNode? ownerNode,
+		PropertyDiff propDiff,
+		INamedTypeSymbol ownerType,
+		string ownerExpression,
+		Compilation compilation,
+		AssemblyAttributes xmlnsCache,
+		IDictionary<XmlType, INamedTypeSymbol> typeCache,
+		INamedTypeSymbol rootType,
+		SourceProductionContext sourceProductionContext,
+		ProjectItem? projectItem)
+	{
+		var propName = propDiff.PropertyName.LocalName;
+		if (ownerNode is null
+			|| propDiff.NewNode is not ElementNode valueNode
+			|| propName.Contains('.')
+			|| !ownerNode.Properties.TryGetValue(propDiff.PropertyName, out var ownerValue)
+			|| !ReferenceEquals(ownerValue, valueNode)
+			|| (propDiff.OldNode is { } oldValue && ContainsNode(oldValue, IsNamedElement)))
+			return false;
+
+		// Prepare a detached subtree: the parsed tree is also used for node IDs and future diffs.
+		var emissionOwner = CloneIgnorableAncestors(ownerNode);
+		valueNode = (ElementNode)valueNode.Clone();
+		emissionOwner.Properties[propDiff.PropertyName] = valueNode;
+		valueNode.Accept(new XamlNodeVisitor((node, parent) =>
+		{
+			node.Parent = parent;
+			node.IgnorablePrefixes = node.IgnorablePrefixes?.ToList();
+		}), emissionOwner);
+		var pruneVisitor = new PruneIgnoredNodesVisitor();
+		pruneVisitor.Visit(emissionOwner, emissionOwner.Parent ?? emissionOwner);
+		if (!emissionOwner.Properties.ContainsKey(propDiff.PropertyName))
+			return false;
+		valueNode.Accept(pruneVisitor, emissionOwner);
+
+		var markupExtension = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IMarkupExtension");
+		var valueProvider = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IValueProvider");
+		if (ContainsNode(valueNode, node => node is MarkupNode || IsNamedElement(node)
+			|| (node is ElementNode element
+				&& element.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var type)
+				&& type is not null
+				&& ((markupExtension is not null && type.Implements(markupExtension))
+					// Inline styles can still use triggers and setters, which do not resolve names.
+					|| (valueProvider is not null && type.Implements(valueProvider)
+						&& !InheritsFrom(type, "global::Microsoft.Maui.Controls.TriggerBase")
+						&& type.ToFQDisplayString() != "global::Microsoft.Maui.Controls.Setter")))))
+			return false;
+
+		if (!valueNode.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var valueType)
+			|| valueType is null
+			|| InheritsFrom(valueType, "global::Microsoft.Maui.Controls.ElementTemplate")
+			|| (valueProvider is not null && valueType.Implements(valueProvider)))
+			return false;
+
+		var property = FindProperty(ownerType, propName);
+		if (property is null || property.SetMethod is null || !IsAssignableTo(valueType, property.Type, compilation))
+			return false;
+
+		using var captureStringWriter = new StringWriter(CultureInfo.InvariantCulture);
+		using var captureWriter = new IndentedTextWriter(captureStringWriter, "\t") { NewLine = NewLine };
+		const string ownerLocal = "__uc_owner";
+		if (!TryEmitNewElementComplexProperty(captureWriter, emissionOwner, valueNode, ownerLocal, ownerType,
+			compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+			return false;
+
+		captureWriter.Flush();
+		codeWriter.WriteLine("{");
+		codeWriter.Indent++;
+		codeWriter.WriteLine($"var {ownerLocal} = {ownerExpression};");
+		EmitRemoveBindingIfNeeded(codeWriter, ownerLocal, ownerType, propName);
+		foreach (var line in captureStringWriter.ToString().Split(new[] { "\r\n", "\n" }, StringSplitOptions.None))
+		{
+			if (!string.IsNullOrEmpty(line))
+				codeWriter.WriteLine(line);
+		}
+		codeWriter.Indent--;
+		codeWriter.WriteLine("}");
+		return true;
+	}
+
+	static ElementNode CloneIgnorableAncestors(ElementNode node)
+	{
+		var ancestors = new Stack<INode>();
+		for (INode? ancestor = node; ancestor is not null; ancestor = ancestor.Parent)
+			ancestors.Push(ancestor);
+
+		var visitor = new PruneIgnoredNodesVisitor();
+		var ignorableName = new XmlName(XamlParser.McUri, "Ignorable");
+		INode? parent = null;
+		while (ancestors.Count != 0)
+		{
+			var ancestor = ancestors.Pop();
+			if (ancestor is ListNode list)
+			{
+				parent = new ListNode([], list.NamespaceResolver)
+				{
+					Parent = parent,
+					XmlName = list.XmlName,
+					IgnorablePrefixes = list.IgnorablePrefixes?.ToList()
+				};
+				continue;
+			}
+			if (ancestor is not ElementNode original)
+				continue;
+
+			var clone = new ElementNode(original.XmlType, original.NamespaceURI, original.NamespaceResolver)
+			{
+				Parent = parent,
+				DefaultXmlNamespace = original.DefaultXmlNamespace,
+				IgnorablePrefixes = original.IgnorablePrefixes?.ToList()
+			};
+			if (original.Properties.TryGetValue(ignorableName, out var ignorable))
+				clone.Properties[ignorableName] = ignorable.Clone();
+			if (original.Properties.TryGetValue(XmlName.xDataType, out var dataType))
+				clone.Properties[XmlName.xDataType] = dataType.Clone();
+			visitor.Visit(clone, parent ?? clone);
+			clone.Properties.Remove(ignorableName);
+			parent = clone;
+		}
+		return (ElementNode)parent!;
+	}
+
+	static bool IsNamedElement(INode node) => node is ElementNode element && element.Properties.ContainsKey(XmlName.xName);
+
+	static bool ContainsNode(INode node, Func<INode, bool> predicate)
+	{
+		if (predicate(node))
+			return true;
+
+		if (node is ElementNode element)
+		{
+			foreach (var property in element.Properties.Values)
+			{
+				if (ContainsNode(property, predicate))
+					return true;
+			}
+			foreach (var child in element.CollectionItems)
+			{
+				if (ContainsNode(child, predicate))
+					return true;
+			}
+		}
+		else if (node is ListNode list)
+		{
+			foreach (var child in list.CollectionItems)
+			{
+				if (ContainsNode(child, predicate))
+					return true;
+			}
+		}
+		return false;
+	}
+
 	static bool ContainsInlineResources(INode node)
 	{
 		if (node is ElementNode element)
@@ -1035,27 +1547,33 @@ static class UpdateComponentCodeWriter
 	}
 
 	static bool ContainsStaticResourceReference(INode node, Func<MarkupNode, INode?> expandMarkup)
+		=> ContainsResourceReference(node, element => IsStaticResourceExtension(element.XmlType.Name), expandMarkup);
+
+	static bool ContainsResourceReference(INode node, Func<ElementNode, bool> matches, Func<MarkupNode, INode?> expandMarkup)
+		=> ContainsResourceReference(node, (element, _) => matches(element), expandMarkup);
+
+	static bool ContainsResourceReference(INode node, Func<ElementNode, INode, bool> matches, Func<MarkupNode, INode?> expandMarkup, INode? markupOrigin = null)
 	{
 		if (node is MarkupNode markup)
 		{
 			var expanded = expandMarkup(markup);
-			return expanded is not null && ContainsStaticResourceReference(expanded, expandMarkup);
+			return expanded is not null && ContainsResourceReference(expanded, matches, expandMarkup, markupOrigin ?? markup);
 		}
 
 		if (node is ElementNode element)
 		{
-			if (IsStaticResourceExtension(element.XmlType.Name))
+			if (matches(element, markupOrigin ?? element))
 				return true;
 
 			foreach (var property in element.Properties.Values)
 			{
-				if (ContainsStaticResourceReference(property, expandMarkup))
+				if (ContainsResourceReference(property, matches, expandMarkup, markupOrigin))
 					return true;
 			}
 
 			foreach (var child in element.CollectionItems)
 			{
-				if (ContainsStaticResourceReference(child, expandMarkup))
+				if (ContainsResourceReference(child, matches, expandMarkup, markupOrigin))
 					return true;
 			}
 
@@ -1066,7 +1584,7 @@ static class UpdateComponentCodeWriter
 		{
 			foreach (var child in list.CollectionItems)
 			{
-				if (ContainsStaticResourceReference(child, expandMarkup))
+				if (ContainsResourceReference(child, matches, expandMarkup, markupOrigin))
 					return true;
 			}
 		}
@@ -1179,12 +1697,11 @@ static class UpdateComponentCodeWriter
 	}
 
 	/// <summary>
-	/// Emits code to patch the page's <c>Resources</c> dictionary from the new XAML node.
-	/// Removes old resource keys not present in the new XAML, then adds/updates all new keyed resources.
-	/// Tracks resource keys via <see cref="XamlComponentRegistry"/> so subsequent patches know what to remove.
+	/// Emits guarded additions for explicit dictionaries and addition-only implicit containers.
+	/// Other implicit resource edits retain the existing keyed update/removal path.
 	/// </summary>
-	/// <returns><see langword="true"/> if resource emission was handled; <see langword="false"/> to fall through.</returns>
-	static bool TryEmitResourceDictionaryChange(
+	/// <returns><see langword="false"/> if the entire patch must use structural fallback.</returns>
+	static bool EmitResourceDictionaryChange(
 		IndentedTextWriter codeWriter,
 		INode newNode,
 		Compilation compilation,
@@ -1192,7 +1709,10 @@ static class UpdateComponentCodeWriter
 		IDictionary<XmlType, INamedTypeSymbol> typeCache,
 		INamedTypeSymbol rootType,
 		SourceProductionContext sourceProductionContext,
-		ProjectItem? projectItem)
+		ProjectItem? projectItem,
+		IReadOnlyDictionary<ElementNode, string>? nodeIds,
+		Dictionary<string, XmlType>? existingNamedFields,
+		INode? previousResources)
 	{
 		// Collect resource elements from the new node
 		var resourceElements = new List<ElementNode>();
@@ -1206,16 +1726,49 @@ static class UpdateComponentCodeWriter
 		}
 		else if (newNode is ElementNode singleElement)
 		{
-			resourceElements.Add(singleElement);
+			if (singleElement.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var resourceType)
+				&& resourceType != null
+				&& (resourceType.ToFQDisplayString() == "global::Microsoft.Maui.Controls.ResourceDictionary"
+					|| InheritsFrom(resourceType, "global::Microsoft.Maui.Controls.ResourceDictionary")))
+			{
+				var additions = singleElement.CollectionItems.OfType<ElementNode>().Where(CanEmitResourceAddition)
+					.Where(resource => previousResources is not ElementNode previousDictionary
+						|| !previousDictionary.CollectionItems.Any(previous => XamlNodeDiff.NodeValueEquals(previous, resource)));
+				return EmitResourceAdditions(codeWriter, additions, "this.Resources", compilation, xmlnsCache, typeCache,
+					rootType, sourceProductionContext, projectItem, nodeIds, existingNamedFields);
+			}
+			else
+				resourceElements.Add(singleElement);
 		}
 
-		// Verify all resources have x:Key — required for dictionary patching
+		var previousElements = previousResources switch
+		{
+			ListNode previousList => previousList.CollectionItems,
+			ElementNode previousElement => new List<INode> { previousElement },
+			_ => new List<INode>()
+		};
+		// Only additions use guarded inflation. Keep the existing update/removal path for other edits.
+		var retainedIndex = 0;
+		foreach (var element in resourceElements)
+			if (retainedIndex < previousElements.Count && XamlNodeDiff.NodeValueEquals(previousElements[retainedIndex], element))
+				retainedIndex++;
+		var addedResources = resourceElements.Where(resource =>
+			!previousElements.Any(previous => XamlNodeDiff.NodeValueEquals(previous, resource))).ToList();
+		if (retainedIndex == previousElements.Count && addedResources.All(CanEmitResourceAddition))
+		{
+			return EmitResourceAdditions(codeWriter, addedResources, "this.Resources", compilation, xmlnsCache, typeCache,
+				rootType, sourceProductionContext, projectItem, nodeIds, existingNamedFields, trackResourceKeys: true);
+		}
+
+		var implicitStyles = addedResources.Where(element => element.XmlType.Name == "Style"
+			&& !element.Properties.ContainsKey(XmlName.xKey)
+			&& !element.Properties.ContainsKey(new XmlName("", "Class"))).ToList();
+
 		var keyedResources = new List<(string key, ElementNode element)>();
 		foreach (var elem in resourceElements)
 		{
 			if (elem.Properties.TryGetValue(XmlName.xKey, out var keyNode) && keyNode is ValueNode keyVal && keyVal.Value is string key)
 				keyedResources.Add((key, elem));
-			// Resources without x:Key (e.g., implicit styles) are skipped
 		}
 
 		// Pre-compute which resources can actually be encoded as C# expressions.
@@ -1243,7 +1796,7 @@ static class UpdateComponentCodeWriter
 			codeWriter.WriteLine("this.Resources.Remove(__rk);");
 			codeWriter.Indent--;
 			codeWriter.WriteLine("global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.RegisterResourceKeys(this, global::System.Array.Empty<string>());");
-			return true;
+			return EmitResourceAdditions(codeWriter, implicitStyles, "this.Resources", compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, nodeIds, existingNamedFields);
 		}
 
 		// Remove old resource keys that are no longer in the new XAML (only keys we manage).
@@ -1275,7 +1828,589 @@ static class UpdateComponentCodeWriter
 		var keysArrayExpr = string.Join(", ", emittableResources.Select(kr => $"\"{EscapeString(kr.key)}\""));
 		codeWriter.WriteLine($"global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.RegisterResourceKeys(this, new string[] {{ {keysArrayExpr} }});");
 
+		return EmitResourceAdditions(codeWriter, implicitStyles, "this.Resources", compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, nodeIds, existingNamedFields);
+	}
+
+	// Null means the whole patch must fall back, not just this individual change.
+	static bool? TryEmitImplicitStyleSetterChange(
+		IndentedTextWriter codeWriter,
+		NodeDiff nodeDiff,
+		HashSet<ElementNode> replacedStyles,
+		List<string> oldImplicitStyleKeys,
+		List<(ElementNode Old, ElementNode New, INamedTypeSymbol OldTarget, INamedTypeSymbol? NewTarget)> retargetedStyles,
+		List<(ElementNode Original, ElementNode Expanded, bool IsImplicit)> replacementNodes,
+		ref bool replacementUsesStaticResource,
+		Dictionary<ElementNode, string>? nodeIds,
+		Dictionary<string, XmlType>? existingNamedFields,
+		Compilation compilation,
+		AssemblyAttributes xmlnsCache,
+		IDictionary<XmlType, INamedTypeSymbol> typeCache,
+		INamedTypeSymbol rootType,
+		SourceProductionContext sourceProductionContext,
+		ProjectItem? projectItem)
+	{
+		if (!InheritsFrom(rootType, "global::Microsoft.Maui.Controls.ResourceDictionary")
+			|| nodeDiff.NewNode is not ElementNode changedNode)
+			return false;
+
+		ElementNode? style;
+		bool IsStyle(ElementNode node)
+			=> node.XmlType.Name == "Style"
+				&& node.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var type)
+				&& type?.ToFQDisplayString() == "global::Microsoft.Maui.Controls.Style";
+		static ElementNode? GetParentElement(ElementNode node)
+			=> (node.Parent is ListNode list ? list.Parent : node.Parent) as ElementNode;
+		bool changesTargetType = IsStyle(changedNode);
+		var targetTypeName = new XmlName("", "TargetType");
+		if (changesTargetType)
+		{
+			// Style.TargetType is construction-only and keys implicit styles, so a changed
+			// TargetType must rebuild the style instead of assigning the read-only property.
+			if (!nodeDiff.PropertyChanges.Any(change => change.PropertyName == targetTypeName))
+				return false;
+			style = changedNode;
+		}
+		else if (changedNode.XmlType.Name == "Setter"
+			&& changedNode.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var setterType)
+			&& setterType?.ToFQDisplayString() == "global::Microsoft.Maui.Controls.Setter"
+			&& !nodeDiff.PropertyChanges.Any(change => change.PropertyName.LocalName != "Value"
+				|| change.Kind != PropertyDiffKind.Set || change.NewNode is not null))
+		{
+			style = GetParentElement(changedNode);
+		}
+		else
+			return false;
+
+		if (style is null || !IsStyle(style) || style.Parent is not SGRootNode dictionary)
+			return false;
+
+		string? key = null;
+		if (style.Properties.TryGetValue(XmlName.xKey, out var keyNode))
+		{
+			if (keyNode is not ValueNode { Value: string keyString })
+				return false;
+			key = keyString;
+		}
+		bool isImplicitStyle = key is null && !style.Properties.ContainsKey(new XmlName("", "Class"));
+		// Keyed and Class styles are updated in place, which can't change their TargetType.
+		if (!isImplicitStyle && changesTargetType)
+			return false;
+		string? classStyleId = null;
+		if (!isImplicitStyle && key is null && (nodeIds?.TryGetValue(style, out classStyleId) != true || string.IsNullOrEmpty(classStyleId)))
+			return false;
+
+		if (replacedStyles.Contains(style))
+			return true;
+
+		INamedTypeSymbol? oldTargetType = null;
+		if (changesTargetType)
+		{
+			// A runtime-valued old TargetType has no known dictionary key. Let the
+			// construction-only fallback handle the edit rather than leaving a stale style.
+			if (nodeDiff.OldNode is not { } oldStyle
+				|| oldStyle.Properties.ContainsKey(XmlName.xKey)
+				|| oldStyle.Properties.ContainsKey(new XmlName("", "Class")))
+				return false;
+			var context = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache,
+				typeCache, rootType, projectItem, diagnosticReporter: static _ => { });
+			var oldClone = (ElementNode)oldStyle.Clone();
+			oldClone.Accept(new XamlNodeVisitor((node, parentNode) => node.Parent = parentNode), dictionary);
+			oldClone.Accept(new ExpandMarkupsVisitor(context), null);
+			oldClone.Accept(new SimplifyTypeExtensionVisitor(), null);
+			oldTargetType = SetPropertyHelpers.GetStyleTargetType(oldClone, context, reportDiagnostics: false);
+			if (oldTargetType is null)
+				return false;
+		}
+
+		replacedStyles.Add(style);
+		// Mutating the live Setter neither converts Setter.Value through the IC pipeline nor
+		// reapplies the style. Rebuild the style instead. Replacing an implicit style notifies its
+		// consumers (they look it up by type); keyed and Class styles are held directly by their
+		// consumers (StaticResource, StyleClass, BasedOn), so their live instance is updated in place.
+		using (PrePost.NewBlock(codeWriter))
+		{
+			var context = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache,
+				typeCache, rootType, projectItem, codeWriter);
+			context.Variables[dictionary] = new DirectValue(rootType, "this");
+			SetResourceOuterNames(codeWriter, dictionary, style, context, nodeIds, existingNamedFields,
+				rootType, compilation, xmlnsCache, typeCache);
+			Dictionary<ElementNode, string>? replacementIds = null;
+			ElementNode CreateReplacement(bool includeBase)
+			{
+				var clone = (ElementNode)style.Clone();
+				if (isImplicitStyle && nodeIds is not null)
+					replacementIds = NodeIdHelper.TransferIds(clone, nodeIds, style);
+				if (!includeBase)
+				{
+					// Existing styles retain their base without resolving its resources again.
+					foreach (var name in clone.Properties.Keys.Where(name => name.LocalName == "BasedOn").ToArray())
+						clone.Properties.Remove(name);
+				}
+				clone.Accept(new XamlNodeVisitor((node, parentNode) => node.Parent = parentNode), dictionary);
+				clone.Accept(new ExpandMarkupsVisitor(context), null);
+				clone.Accept(new PruneIgnoredNodesVisitor(), null);
+				clone.Accept(new SimplifyTypeExtensionVisitor(), null);
+				if (!string.IsNullOrEmpty(context.ProjectItem.TargetFramework))
+					clone.Accept(new SimplifyOnPlatformVisitor(context.ProjectItem.TargetFramework), null);
+				clone.Accept(new InferOnIdiomTypeArgumentsVisitor(context), null);
+				return clone;
+			}
+
+			var replacement = CreateReplacement(includeBase: true);
+			replacementNodes.Add((style, replacement, isImplicitStyle));
+			if (!replacementUsesStaticResource)
+				replacementUsesStaticResource = ContainsStaticResourceReference(replacement, markup =>
+					ExpandMarkupForUC(markup, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext,
+						projectItem, context.ReportDiagnostic));
+			if (oldTargetType is not null)
+			{
+				var newTargetType = SetPropertyHelpers.GetStyleTargetType(replacement, context, reportDiagnostics: false);
+				if (!SymbolEqualityComparer.Default.Equals(oldTargetType, newTargetType))
+				{
+					retargetedStyles.Add((nodeDiff.OldNode!, style, oldTargetType, newTargetType));
+					oldImplicitStyleKeys.Add($"typeof({oldTargetType.ToFQDisplayString()}).FullName!");
+				}
+			}
+			if (replacement.IsLazyResource(dictionary, context))
+			{
+				var preserveLegacyKey = !changesTargetType && isImplicitStyle
+					&& GetDeferredLegacyKeyType(style, replacement, context, isAddition: false) is not null;
+				// Don't run a deferred TargetType extension merely to discover the live key.
+				// Its inferred key may not match the key of a hot-added factory.
+				if (!changesTargetType && isImplicitStyle && !preserveLegacyKey
+					&& SetPropertyHelpers.GetStyleTargetType(replacement, context, reportDiagnostics: false) is null
+					&& SetPropertyHelpers.GetLegacyLazyStyleTargetType(replacement, context) is not null)
+					return null;
+				if (isImplicitStyle)
+					context.NodeIds = replacementIds;
+				var styleId = nodeIds?.TryGetValue(style, out var id) == true
+					? id : $"{style.LineNumber}_{style.LinePosition}";
+				// Trimming-enabled hot additions use the runtime key, not the cold factory's hint.
+				var requireColdRegistration = preserveLegacyKey && context.ProjectItem.TrimmableStyles;
+				if (requireColdRegistration)
+				{
+					if (nodeIds?.ContainsKey(style) != true)
+						return null;
+					codeWriter.WriteLine($"if (global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.GetComponent(this, \"{SetPropertyHelpers.GetLegacyStyleRegistrationId(styleId)}\") != null)");
+				}
+				using var coldRegistrationGuard = requireColdRegistration ? PrePost.NewBlock(codeWriter) : PrePost.NoBlock();
+				string? liveFactory = null;
+				if (!isImplicitStyle && style.Properties.Keys.Any(name => name.LocalName == "BasedOn"))
+				{
+					liveFactory = $"CreateLiveStyle_{styleId}";
+					SetPropertyHelpers.AddLazyResourceToResourceDictionary(codeWriter,
+						context.Variables[dictionary], CreateReplacement(includeBase: false), context,
+						replacementFactoryName: liveFactory, emitReplacement: false);
+				}
+				SetPropertyHelpers.AddLazyResourceToResourceDictionary(codeWriter,
+					context.Variables[dictionary], replacement, context, replacementFactoryName: $"CreateStyle_{styleId}",
+					updateLiveStyle: !isImplicitStyle, liveStyleFactoryName: liveFactory, preserveLegacyKey: preserveLegacyKey);
+			}
+			else
+			{
+				if (!isImplicitStyle)
+					replacement = CreateReplacement(includeBase: false);
+				if (isImplicitStyle)
+					context.NodeIds = replacementIds;
+				replacement.Accept(new CreateValuesVisitor(context), null);
+				replacement.Accept(new SetNamescopesAndRegisterNamesVisitor(context), null);
+				replacement.Accept(new SetResourcesVisitor(context), null);
+				replacement.Accept(new SetPropertiesVisitor(context, stopOnResourceDictionary: true), null);
+				var styleVariable = context.Variables[replacement].ValueAccessor;
+				if (isImplicitStyle)
+				{
+					// The dictionary entry and the references used by later patches must agree.
+					EmitEagerResourceRegistrations(codeWriter, dictionary, context, replacementIds,
+						rootType, existingNamedFields, compilation, xmlnsCache, typeCache);
+					codeWriter.WriteLine($"this[{styleVariable}.TargetType.FullName!] = {styleVariable};");
+				}
+				else if (key is null)
+				{
+					codeWriter.WriteLine($"if (!global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.TryUpdateClassStyle(this, \"{EscapeString(classStyleId!)}\", {styleVariable}))");
+					codeWriter.Indent++;
+					codeWriter.WriteLine($"throw new global::System.InvalidOperationException(\"Unable to update class style {EscapeString(classStyleId!)}.\");");
+					codeWriter.Indent--;
+				}
+				else
+				{
+					var keyExpression = $"\"{EscapeString(key)}\"";
+					codeWriter.WriteLine($"if (!global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.TryUpdateStyle(this, {keyExpression}, {styleVariable}))");
+					using (PrePost.NewBlock(codeWriter))
+					{
+						if (style.Properties.Keys.Any(name => name.LocalName == "BasedOn"))
+						{
+							var fallback = CreateReplacement(includeBase: true);
+							fallback.Accept(new CreateValuesVisitor(context), null);
+							fallback.Accept(new SetNamescopesAndRegisterNamesVisitor(context), null);
+							fallback.Accept(new SetResourcesVisitor(context), null);
+							fallback.Accept(new SetPropertiesVisitor(context, stopOnResourceDictionary: true), null);
+							styleVariable = context.Variables[fallback].ValueAccessor;
+						}
+						codeWriter.WriteLine($"this[{keyExpression}] = {styleVariable};");
+					}
+				}
+			}
+			foreach (var localMethod in context.LocalMethods)
+				codeWriter.WriteLine(localMethod);
+		}
 		return true;
+	}
+
+	static bool CanEmitResourceAddition(ElementNode resource) =>
+		resource.Properties.TryGetValue(XmlName.xKey, out var key) && key is ValueNode { Value: string }
+		|| resource.XmlType.Name == "Style"
+			&& !resource.Properties.ContainsKey(XmlName.xKey)
+			&& !resource.Properties.ContainsKey(new XmlName("", "Class"));
+
+	static bool EmitResourceAdditions(
+		IndentedTextWriter codeWriter,
+		IEnumerable<ElementNode> resources,
+		string target,
+		Compilation compilation,
+		AssemblyAttributes xmlnsCache,
+		IDictionary<XmlType, INamedTypeSymbol> typeCache,
+		INamedTypeSymbol rootType,
+		SourceProductionContext sourceProductionContext,
+		ProjectItem? projectItem,
+		IReadOnlyDictionary<ElementNode, string>? nodeIds,
+		Dictionary<string, XmlType>? existingNamedFields,
+		bool trackResourceKeys = false)
+	{
+		var additions = resources.ToList();
+		if (additions.Count == 0)
+			return true;
+		using (PrePost.NewBlock(codeWriter))
+		{
+			codeWriter.WriteLine("var __resourceInitializers = new global::System.Collections.Generic.List<global::System.Action>();");
+			if (trackResourceKeys)
+				codeWriter.WriteLine("var __resourceKeys = new global::System.Collections.Generic.List<string>(global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.GetResourceKeys(this));");
+			foreach (var resource in additions)
+				if (!EmitResourceAddition(codeWriter, resource, target, compilation, xmlnsCache, typeCache, rootType,
+					sourceProductionContext, projectItem, nodeIds, existingNamedFields, trackResourceKeys, additions))
+					return false;
+			codeWriter.WriteLine("foreach (var __initializeResource in __resourceInitializers)");
+			codeWriter.Indent++;
+			codeWriter.WriteLine("__initializeResource();");
+			codeWriter.Indent--;
+			if (trackResourceKeys)
+				codeWriter.WriteLine("global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.RegisterResourceKeys(this, __resourceKeys.ToArray());");
+		}
+		return true;
+	}
+
+	static bool EmitResourceAddition(
+		IndentedTextWriter codeWriter,
+		ElementNode resource,
+		string target,
+		Compilation compilation,
+		AssemblyAttributes xmlnsCache,
+		IDictionary<XmlType, INamedTypeSymbol> typeCache,
+		INamedTypeSymbol rootType,
+		SourceProductionContext sourceProductionContext,
+		ProjectItem? projectItem,
+		IReadOnlyDictionary<ElementNode, string>? nodeIds,
+		Dictionary<string, XmlType>? existingNamedFields,
+		bool trackResourceKeys,
+		IReadOnlyList<ElementNode> additions)
+	{
+		var key = resource.Properties.TryGetValue(XmlName.xKey, out var keyNode) && keyNode is ValueNode { Value: string resourceKey }
+			? $"\"{EscapeString(resourceKey)}\"" : null;
+		if (key != null)
+			codeWriter.WriteLine($"if (!{target}.ContainsKey({key}))");
+		using (PrePost.NewBlock(codeWriter))
+		{
+			var context = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem, codeWriter);
+			context.UseLocalResourceFactories = true;
+			var dictionary = new ElementNode(new XmlType(XamlParser.MauiUri, "ResourceDictionary", null),
+				XamlParser.MauiUri, resource.NamespaceResolver)
+			{ Parent = CloneResourceAncestors(resource.Parent, context) };
+			context.Variables[dictionary] = new DirectValue(
+				compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary")!, target);
+			SetResourceOuterNames(codeWriter, dictionary, resource, context, nodeIds, existingNamedFields,
+				rootType, compilation, xmlnsCache, typeCache);
+			var node = (ElementNode)resource.Clone();
+			var originalElements = new List<ElementNode>();
+			resource.Accept(new XamlNodeVisitor((child, _) =>
+			{
+				if (child is ElementNode element)
+					originalElements.Add(element);
+			}), resource.Parent);
+			var clonedIds = new Dictionary<ElementNode, string>();
+			var elementIndex = 0;
+			node.Accept(new XamlNodeVisitor((child, _) =>
+			{
+				if (child is ElementNode element && nodeIds?.TryGetValue(originalElements[elementIndex++], out var id) == true)
+					clonedIds[element] = id;
+			}), dictionary);
+			context.NodeIds = clonedIds;
+			dictionary.CollectionItems.Add(node);
+			node.Accept(new XamlNodeVisitor((child, parent) =>
+			{
+				child.Parent = parent;
+				child.IgnorablePrefixes = child.IgnorablePrefixes?.ToList();
+			}), dictionary);
+			node.Accept(new ExpandMarkupsVisitor(context), dictionary);
+			node.Accept(new PruneIgnoredNodesVisitor(false), dictionary);
+			node.Accept(new SimplifyTypeExtensionVisitor(), dictionary);
+			if (!string.IsNullOrEmpty(context.ProjectItem.TargetFramework))
+				node.Accept(new SimplifyOnPlatformVisitor(context.ProjectItem.TargetFramework), dictionary);
+			node = (ElementNode)dictionary.CollectionItems[0];
+			var targetType = key == null ? SetPropertyHelpers.GetStyleTargetTypeExpression(node, context) : null;
+			var legacyTarget = key is null && targetType is null && node.IsStyle(context)
+				? GetDeferredLegacyKeyType(resource, node, context, isAddition: true)
+				: null;
+			var isLazy = node.IsLazyResource(dictionary, context, preserveLegacyKey: legacyTarget is not null);
+			if (!isLazy)
+				legacyTarget = null;
+			// A runtime target can depend on a sibling addition, or vice versa.
+			if (additions.Count > 1 && key is null && targetType is null && node.IsStyle(context)
+				&& (legacyTarget is null || legacyTarget.IsGenericType
+					|| !CanDeferLegacyStyleInBatch(node, resource, additions, legacyTarget.GetMetadataFullName())))
+				return false;
+			if (legacyTarget is not null)
+				targetType = $"typeof({legacyTarget.ToFQDisplayString()})";
+			if (targetType != null)
+				codeWriter.WriteLine($"if (!{target}.ContainsKey({targetType}.FullName))");
+			using var implicitStyleGuard = targetType != null ? PrePost.NewBlock(codeWriter) : PrePost.NoBlock();
+			if (isLazy)
+			{
+				SetPropertyHelpers.AddLazyResourceToResourceDictionary(codeWriter, context.Variables[dictionary], node, context,
+					useLocalFactory: true, guardRuntimeKey: true, preserveLegacyKey: legacyTarget is not null);
+				if (trackResourceKeys && key != null)
+					codeWriter.WriteLine($"__resourceKeys.Add({key});");
+			}
+			else
+			{
+				string? runtimeTarget = null;
+				if (key == null && targetType == null && node.IsStyle(context))
+				{
+					runtimeTarget = SetPropertyHelpers.EmitRuntimeStyleTarget(codeWriter, node, context);
+					if (runtimeTarget is null)
+						return true;
+					codeWriter.WriteLine($"if (!{target}.ContainsKey({runtimeTarget}.FullName!))");
+					node.Properties.Remove(new XmlName("", "TargetType"));
+				}
+				using var runtimeKeyGuard = runtimeTarget != null ? PrePost.NewBlock(codeWriter) : PrePost.NoBlock();
+				node.Accept(new CreateValuesVisitor(context, node, runtimeTarget), null);
+				node.Accept(new SetNamescopesAndRegisterNamesVisitor(context), dictionary);
+				EmitEagerResourceRegistrations(codeWriter, dictionary, context, clonedIds,
+					rootType, existingNamedFields, compilation, xmlnsCache, typeCache);
+				// Resolve reference-dependent properties only after all eager additions have live names.
+				codeWriter.WriteLine("void __InitializeResource()");
+				using (PrePost.NewBlock(codeWriter))
+				{
+					node.Accept(new SetResourcesVisitor(context), null);
+					node.Accept(new SetPropertiesVisitor(context, true), null);
+					var value = context.Variables[node].ValueAccessor;
+					codeWriter.WriteLine(key != null ? $"{target}.Add({key}, {value});" : $"{target}.Add({value});");
+					if (trackResourceKeys && key != null)
+						codeWriter.WriteLine($"__resourceKeys.Add({key});");
+				}
+				codeWriter.WriteLine("__resourceInitializers.Add(new global::System.Action(__InitializeResource));");
+			}
+			foreach (var localMethod in context.LocalMethods)
+				codeWriter.WriteLine(localMethod);
+		}
+		return true;
+	}
+
+	static INamedTypeSymbol? GetDeferredLegacyKeyType(ElementNode original, ElementNode expanded, SourceGenContext context, bool isAddition)
+	{
+		var targetName = new XmlName("", "TargetType");
+		if ((isAddition && context.ProjectItem.TrimmableStyles)
+			|| !original.Properties.TryGetValue(targetName, out var originalTarget)
+			|| !expanded.Properties.TryGetValue(targetName, out var expandedTarget))
+			return null;
+
+		return originalTarget is ElementNode
+			|| (originalTarget is MarkupNode
+				&& expandedTarget is ElementNode { Properties.Count: 0, CollectionItems.Count: 1 } extension
+				&& extension.CollectionItems[0] is ValueNode { Value: string })
+			? SetPropertyHelpers.GetLegacyLazyStyleTargetType(expanded, context)
+			: null;
+	}
+
+	// Defer the extension until lookup, after independent keyed siblings have been registered.
+	// The siblings cannot look up the style themselves or occupy its registration key.
+	static bool CanDeferLegacyStyleInBatch(ElementNode style, ElementNode resource, IReadOnlyList<ElementNode> additions, string styleKey)
+		=> style.Properties.TryGetValue(new XmlName("", "TargetType"), out var target)
+			&& target is ElementNode extension
+			&& ((extension.CollectionItems.Count == 0
+					&& extension.Properties.All(pair => pair.Key.LocalName == "TypeName" && pair.Value is ValueNode))
+				|| (extension.Properties.Count == 0 && extension.CollectionItems.Count == 1
+					&& extension.CollectionItems[0] is ValueNode { Value: string }))
+			&& style.Properties.All(pair => pair.Value == target || pair.Key == XmlName.xShared)
+			&& style.CollectionItems.All(child => child is ElementNode { XmlType: { NamespaceUri: XamlParser.MauiUri, Name: "Setter" } } setter
+				&& setter.CollectionItems.Count == 0 && setter.Properties.Values.All(value => value is ValueNode))
+			&& additions.All(other => other == resource
+				|| (other.Properties.TryGetValue(XmlName.xKey, out var key) && key is ValueNode { Value: string siblingKey }
+					&& siblingKey != styleKey
+					&& (CreateValuesVisitor.IsXaml2009LanguagePrimitive(other)
+						|| other.XmlType.NamespaceUri == XamlParser.X2006Uri && other.XmlType.Name == "String"
+						|| other.XmlType is { NamespaceUri: XamlParser.MauiUri, Name: "Style" }
+						|| other.XmlType is { NamespaceUri: XamlParser.MauiUri, Name: "SolidColorBrush" })
+					&& other.Properties.Values.All(value => value is ValueNode)
+					&& other.CollectionItems.All(value => value is ValueNode)));
+
+	static void SetResourceOuterNames(
+		IndentedTextWriter codeWriter,
+		ElementNode dictionary,
+		ElementNode resource,
+		SourceGenContext context,
+		IReadOnlyDictionary<ElementNode, string>? nodeIds,
+		Dictionary<string, XmlType>? existingNamedFields,
+		INamedTypeSymbol rootType,
+		Compilation compilation,
+		AssemblyAttributes xmlnsCache,
+		IDictionary<XmlType, INamedTypeSymbol> typeCache)
+	{
+		var outerNames = new Dictionary<string, ILocalValue>(StringComparer.Ordinal);
+		if (nodeIds != null)
+		{
+			var enclosingScope = GetEnclosingResourceNameScope(resource.Parent);
+			foreach (var pair in nodeIds)
+			{
+				if (GetEnclosingResourceNameScope(pair.Key) != enclosingScope
+					|| IsResourceDescendant(pair.Key, resource)
+					|| !pair.Key.Properties.TryGetValue(XmlName.xName, out var nameNode)
+					|| nameNode is not ValueNode { Value: string name }
+					|| !pair.Key.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var namedType)
+					|| namedType == null)
+					continue;
+				var accessor = $"global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.GetComponent(this, \"{EscapeString(pair.Value)}\")";
+				if (InheritsFrom(rootType, "global::Microsoft.Maui.Controls.BindableObject"))
+					accessor = $"global::Microsoft.Maui.Controls.Internals.NameScope.GetNameScope(this)?.FindByName(\"{EscapeString(name)}\") ?? {accessor}";
+				else if (existingNamedFields?.TryGetValue(name, out var fieldXmlType) == true
+					&& fieldXmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var fieldType)
+					&& fieldType != null && IsAssignableTo(namedType, fieldType, compilation))
+					accessor = $"this.{GeneratorHelpers.EscapeIdentifier(name)}";
+				outerNames[name] = pair.Value.Length == 0 ? new DirectValue(rootType, "this")
+					: new DirectValue(namedType, $"(({namedType.ToFQDisplayString()})({accessor})!)");
+			}
+		}
+		context.Scopes[dictionary] = (SetNamescopesAndRegisterNamesVisitor.CreateNamescope(codeWriter, context), outerNames);
+	}
+
+	static void EmitEagerResourceRegistrations(
+		IndentedTextWriter codeWriter,
+		ElementNode dictionary,
+		SourceGenContext context,
+		IReadOnlyDictionary<ElementNode, string>? nodeIds,
+		INamedTypeSymbol rootType,
+		Dictionary<string, XmlType>? existingNamedFields,
+		Compilation compilation,
+		AssemblyAttributes xmlnsCache,
+		IDictionary<XmlType, INamedTypeSymbol> typeCache)
+	{
+		foreach (var entry in context.Variables)
+		{
+			if (entry.Key is not ElementNode element || element == dictionary || string.IsNullOrEmpty(entry.Value.ValueAccessor))
+				continue;
+			if (nodeIds?.TryGetValue(element, out var id) == true && id.Length != 0)
+			{
+				codeWriter.WriteLine($"if ((object?){entry.Value.ValueAccessor} is not null)");
+				codeWriter.Indent++;
+				codeWriter.WriteLine($"global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.Register(this, \"{EscapeString(id)}\", {entry.Value.ValueAccessor});");
+				codeWriter.Indent--;
+			}
+			if (element.Properties.ContainsKey(XmlName.xName)
+				&& GetEnclosingResourceNameScope(element) == GetEnclosingResourceNameScope(dictionary)
+				&& entry.Value.Type is INamedTypeSymbol namedType)
+				EmitNewElementNameScope(codeWriter, element, entry.Value.ValueAccessor, namedType,
+					rootType, existingNamedFields, compilation, xmlnsCache, typeCache);
+		}
+	}
+
+	static bool IsResourceDescendant(INode node, INode resource)
+	{
+		for (INode? current = node; current != null; current = current.Parent)
+			if (current == resource)
+				return true;
+		return false;
+	}
+
+	static INode? CloneResourceAncestors(INode? node, SourceGenContext context)
+	{
+		if (node == null)
+			return null;
+		var parent = CloneResourceAncestors(node.Parent, context);
+		if (node is ListNode list)
+			return new ListNode([], list.NamespaceResolver)
+			{
+				Parent = parent,
+				XmlName = list.XmlName,
+				IgnorablePrefixes = list.IgnorablePrefixes?.ToList()
+			};
+		if (node is not ElementNode element)
+			return parent;
+		var clone = new ElementNode(element.XmlType, element.NamespaceURI, element.NamespaceResolver)
+		{
+			Parent = parent,
+			IgnorablePrefixes = element.IgnorablePrefixes?.ToList()
+		};
+		var ignorableName = new XmlName(XamlParser.McUri, "Ignorable");
+		if (element.Properties.TryGetValue(ignorableName, out var ignorable))
+			clone.Properties[ignorableName] = ignorable.Clone();
+		if (element.Properties.TryGetValue(XmlName.xDataType, out var dataType))
+		{
+			clone.Properties[XmlName.xDataType] = dataType.Clone();
+			clone.Accept(new XamlNodeVisitor((child, owner) => child.Parent = owner), parent);
+			clone.Accept(new ExpandMarkupsVisitor(context), parent);
+			clone.Accept(new SimplifyTypeExtensionVisitor(), parent);
+		}
+		clone.Accept(new PruneIgnoredNodesVisitor(false), parent ?? clone);
+		if (parent is ElementNode parentElement && node.TryGetPropertyName(node.Parent, out var propertyName))
+			parentElement.Properties[propertyName] = clone;
+		return clone;
+	}
+
+	static INode? GetEnclosingResourceNameScope(INode? node)
+	{
+		for (; node != null; node = node.Parent)
+			if (node is RootNode || node is ElementNode element
+				&& (SetNamescopesAndRegisterNamesVisitor.IsDataTemplate(element, element.Parent)
+					|| SetNamescopesAndRegisterNamesVisitor.IsStyle(element, element.Parent)
+					|| SetNamescopesAndRegisterNamesVisitor.IsVisualStateGroupList(element)))
+				return node;
+		return null;
+	}
+
+	static HashSet<(INode Scope, string Name)> CollectLocalResourceNames(ElementNode tree, INode? enclosingScope)
+	{
+		var localNames = new HashSet<(INode Scope, string Name)>();
+		tree.Accept(new XamlNodeVisitor((node, _) =>
+		{
+			if (node is not ElementNode named
+				|| !named.Properties.TryGetValue(XmlName.xName, out var nameNode)
+				|| nameNode is not ValueNode { Value: string name }
+				|| GetEnclosingResourceNameScope(named) is not ElementNode scope || scope == enclosingScope)
+				return;
+
+			// Names in unresolved conditional markup do not prove shadowing.
+			for (INode? candidate = named; candidate is not null; candidate = candidate.Parent)
+			{
+				if (candidate is ElementNode { XmlType: { NamespaceUri: XamlParser.MauiUri,
+					Name: "OnPlatform" or "OnPlatformExtension" or "OnIdiom" or "OnIdiomExtension" } })
+					return;
+				if (candidate == scope)
+					break;
+			}
+			localNames.Add((scope, name));
+		}), tree.Parent);
+		return localNames;
+	}
+
+	static bool IsResourceNameShadowed(INode? origin, string name, INode? enclosingScope,
+		HashSet<(INode Scope, string Name)> localNames)
+	{
+		// x:Reference falls back through enclosing scopes if the inner scope has no name.
+		while (GetEnclosingResourceNameScope(origin) is ElementNode scope && scope != enclosingScope)
+		{
+			if (localNames.Contains((scope, name)))
+				return true;
+			origin = scope.Parent;
+		}
+		return false;
 	}
 
 	static bool TryEmitResourceDictionaryItemChange(
@@ -1389,7 +2524,7 @@ static class UpdateComponentCodeWriter
 		return null;
 	}
 
-	static void EmitRootPropertyChange(
+	static bool EmitRootPropertyChange(
 		IndentedTextWriter codeWriter,
 		PropertyDiff propDiff,
 		INamedTypeSymbol rootType,
@@ -1397,7 +2532,11 @@ static class UpdateComponentCodeWriter
 		AssemblyAttributes xmlnsCache,
 		IDictionary<XmlType, INamedTypeSymbol> typeCache,
 		SourceProductionContext sourceProductionContext,
-		ProjectItem? projectItem)
+		ProjectItem? projectItem,
+		IReadOnlyDictionary<ElementNode, string>? nodeIds,
+		Dictionary<string, XmlType>? existingNamedFields,
+		INode? previousResources,
+		ElementNode? ownerNode)
 	{
 		var propName = propDiff.PropertyName.LocalName;
 
@@ -1408,14 +2547,14 @@ static class UpdateComponentCodeWriter
 			if (string.IsNullOrEmpty(contentPropName))
 			{
 				codeWriter.WriteLine($"// Type '{rootType.Name}' has no [ContentProperty] — text content change skipped");
-				return;
+				return true;
 			}
 			propName = contentPropName!;
 		}
 
 		// Event handlers: unsubscribe old, subscribe new
-		if (TryEmitEventChange(codeWriter, propDiff, rootType, "this.", rootType))
-			return;
+		if (TryEmitEventChange(codeWriter, propDiff, rootType, "this.", rootType, compilation, projectItem))
+			return true;
 
 		// Attached properties on root element (e.g., Shell.NavBarIsVisible on ContentPage)
 		if (propName.Contains('.'))
@@ -1424,35 +2563,33 @@ static class UpdateComponentCodeWriter
 				EmitAttachedPropertyClear(codeWriter, propDiff, "this", compilation, xmlnsCache, typeCache);
 			else
 				TryEmitAttachedPropertyChange(codeWriter, propDiff, "this", rootType, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
-			return;
+			return true;
 		}
 
 		if (propDiff.Kind == PropertyDiffKind.Clear)
 		{
-			var bpFieldName = $"{propName}Property";
-			var bp = FindStaticField(rootType, bpFieldName);
-			if (bp != null)
+			if (TryResolveBindablePropertyFieldFqn(rootType, propName, out var bpFieldFqn, qualifyWithOwnerType: true))
 			{
-				var fqType = rootType.ToFQDisplayString();
 				// Remove any existing binding before clearing (prevents zombie bindings)
-				codeWriter.WriteLine($"(this as global::Microsoft.Maui.Controls.BindableObject)?.RemoveBinding({fqType}.{bpFieldName});");
-				codeWriter.WriteLine($"(this as global::Microsoft.Maui.Controls.BindableObject)?.ClearValue({fqType}.{bpFieldName});");
-				return;
+				codeWriter.WriteLine($"(this as global::Microsoft.Maui.Controls.BindableObject)?.RemoveBinding({bpFieldFqn});");
+				codeWriter.WriteLine($"(this as global::Microsoft.Maui.Controls.BindableObject)?.ClearValue({bpFieldFqn});");
+				return true;
 			}
 			codeWriter.WriteLine($"// Property '{propName}' cleared on root — skipped (no BP found)");
-			return;
+			return true;
 		}
 
 		if (propDiff.NewNode != null)
 		{
-			// Resource dictionary: emit Clear() + re-add all keyed resources
-			if (propName == "Resources" && TryEmitResourceDictionaryChange(codeWriter, propDiff.NewNode, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
-				return;
+			if (propName == "Resources")
+				return EmitResourceDictionaryChange(codeWriter, propDiff.NewNode, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, nodeIds, existingNamedFields, previousResources);
 
 			if (TryEmitMarkupNodeChange(codeWriter, propDiff, rootType, "this", isRoot: true, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
-				return;
+				return true;
+			if (TryEmitExistingElementComplexProperty(codeWriter, ownerNode, propDiff, rootType, "this", compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+				return true;
 			codeWriter.WriteLine($"// Complex root property '{propName}' ({propDiff.NewNode.GetType().Name}) — skipped (not yet supported)");
-			return;
+			return true;
 		}
 
 		var rawValue = propDiff.NewValue ?? string.Empty;
@@ -1461,15 +2598,17 @@ static class UpdateComponentCodeWriter
 		if (valueExpr == null)
 		{
 			codeWriter.WriteLine($"// Cannot encode root '{propName}' = \"{EscapeString(rawValue)}\" inline — skipped");
-			return;
+			return true;
 		}
 
 		// Remove any existing binding before setting a static value
 		EmitRemoveBindingIfNeeded(codeWriter, "this", rootType, propName);
 		codeWriter.WriteLine($"this.{propName} = {valueExpr};");
+		return true;
 	}
 
-	static void EmitPropertyChange(
+	/// <returns><see langword="false"/> when the change can't be applied to the live object.</returns>
+	static bool EmitPropertyChange(
 		IndentedTextWriter codeWriter,
 		string castPrefix,
 		PropertyDiff propDiff,
@@ -1481,7 +2620,9 @@ static class UpdateComponentCodeWriter
 		IDictionary<XmlType, INamedTypeSymbol> typeCache,
 		INamedTypeSymbol rootType,
 		SourceProductionContext sourceProductionContext,
-		ProjectItem? projectItem)
+		ProjectItem? projectItem,
+		ElementNode? ownerNode,
+		bool isTemplateNode)
 	{
 		var propName = propDiff.PropertyName.LocalName;
 
@@ -1495,14 +2636,14 @@ static class UpdateComponentCodeWriter
 			if (string.IsNullOrEmpty(contentPropName))
 			{
 				codeWriter.WriteLine($"// Type '{nodeType.Name}' has no [ContentProperty] — text content change skipped");
-				return;
+				return true;
 			}
 			propName = contentPropName!;
 		}
 
 		// Event handlers: unsubscribe old, subscribe new
-		if (TryEmitEventChange(codeWriter, propDiff, nodeType, castPrefix, rootType))
-			return;
+		if (TryEmitEventChange(codeWriter, propDiff, nodeType, castPrefix, rootType, compilation, projectItem))
+			return true;
 
 		if (propDiff.Kind == PropertyDiffKind.Clear)
 		{
@@ -1510,25 +2651,18 @@ static class UpdateComponentCodeWriter
 			{
 				// Attached property clear: "Grid.Row" → Grid.RowProperty
 				EmitAttachedPropertyClear(codeWriter, propDiff, varName, compilation, xmlnsCache, typeCache);
-				return;
+				return true;
 			}
 			// Use ClearValue via the BindableObject API when we know the bindable property field
-			if (nodeType != null)
+			if (nodeType != null && TryResolveBindablePropertyFieldFqn(nodeType, propName, out var bpFieldFqn, qualifyWithOwnerType: true))
 			{
-				// Look for a static BindableProperty field named {PropName}Property
-				var bpFieldName = $"{propName}Property";
-				var bp = FindStaticField(nodeType, bpFieldName);
-				if (bp != null)
-				{
-					var fqType = nodeType.ToFQDisplayString();
-					// Remove any existing binding before clearing (prevents zombie bindings)
-					codeWriter.WriteLine($"({varName} as global::Microsoft.Maui.Controls.BindableObject)?.RemoveBinding({fqType}.{bpFieldName});");
-					codeWriter.WriteLine($"({varName} as global::Microsoft.Maui.Controls.BindableObject)?.ClearValue({fqType}.{bpFieldName});");
-					return;
-				}
+				// Remove any existing binding before clearing (prevents zombie bindings)
+				codeWriter.WriteLine($"({varName} as global::Microsoft.Maui.Controls.BindableObject)?.RemoveBinding({bpFieldFqn});");
+				codeWriter.WriteLine($"({varName} as global::Microsoft.Maui.Controls.BindableObject)?.ClearValue({bpFieldFqn});");
+				return true;
 			}
 			codeWriter.WriteLine($"// Property '{propName}' cleared — skipped (no BP found)");
-			return;
+			return true;
 		}
 
 		// Kind == Set
@@ -1538,30 +2672,55 @@ static class UpdateComponentCodeWriter
 		if (propName.Contains('.'))
 		{
 			TryEmitAttachedPropertyChange(codeWriter, propDiff, varName, nodeType, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
-			return;
+			return true;
 		}
 
+		var property = nodeType is null ? null : FindProperty(nodeType, propName, compilation, rootType);
+		var canAssign = property is null || (property.SetMethod is { IsInitOnly: false } setter
+			&& compilation.IsSymbolAccessibleWithin(setter, rootType, throughType: nodeType));
 		if (propDiff.NewNode != null)
 		{
+			// The markup pipeline can also write a bindable property or add to a getter-only collection.
+			if (nodeType != null && !canAssign
+				&& !TryResolveBindablePropertyFieldFqn(nodeType, propName, out _, qualifyWithOwnerType: true))
+			{
+				if (propDiff.NewNode is not MarkupNode)
+					return false;
+
+				var context = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem);
+				if (!SetPropertyHelpers.CanGet(nodeType, propName, context, out var collectionType, out _)
+					|| collectionType is null
+					|| !collectionType.CanAdd(context)
+					|| SetPropertyHelpers.GetCollectionAdder(collectionType, context) is not { IsStatic: false } adder
+					|| !compilation.IsSymbolAccessibleWithin(adder, rootType, throughType: adder.ReceiverType))
+					return false;
+			}
 			if (nodeType != null && TryEmitMarkupNodeChange(codeWriter, propDiff, nodeType, varName, isRoot: false, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
-				return;
+				return true;
+			// The reconstruction context does not register newly created template components.
+			if (!isTemplateNode && nodeType != null && TryEmitExistingElementComplexProperty(codeWriter, ownerNode, propDiff, nodeType, $"(({nodeType.ToFQDisplayString()}){varName}!)", compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+				return true;
 			codeWriter.WriteLine($"// Complex property '{propName}' ({propDiff.NewNode.GetType().Name}) — skipped (not yet supported)");
-			return;
+			return true;
 		}
 
+		if (!canAssign)
+			return false;
+
 		var rawValue = propDiff.NewValue ?? string.Empty;
-		var valueExpr = BuildValueExpression(rawValue, nodeType, propName, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+		var valueExpr = property is null ? null : BuildValueExpression(rawValue, property, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
 
 		if (valueExpr == null)
 		{
 			// Cannot encode value inline — skip this property
 			codeWriter.WriteLine($"// Cannot encode '{propName}' = \"{EscapeString(rawValue)}\" inline — skipped");
-			return;
+			return true;
 		}
 
 		// Remove any existing binding before setting a static value
 		EmitRemoveBindingIfNeeded(codeWriter, varName, nodeType, propName);
 		codeWriter.WriteLine($"{castPrefix}{propName} = {valueExpr};");
+		return true;
 	}
 
 	/// <summary>
@@ -1780,15 +2939,42 @@ static class UpdateComponentCodeWriter
 
 		var markupString = markupNode.MarkupString;
 		var propName = propDiff.PropertyName.LocalName;
+		var expansionContext = CreateConversionContext(
+			compilation,
+			sourceProductionContext,
+			xmlnsCache,
+			typeCache,
+			rootType,
+			projectItem);
 
 		// Use ExpandMarkupsVisitor to convert the MarkupNode, reusing the same
 		// classification and parsing logic as InitializeComponent.
-		var expandedNode = ExpandMarkupForUC(markupNode, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+		var expandedNode = ExpandMarkupForUC(
+			markupNode,
+			compilation,
+			xmlnsCache,
+			typeCache,
+			rootType,
+			sourceProductionContext,
+			projectItem,
+			conversionContext: expansionContext);
 
-		if (expandedNode is ValueNode valueNode && valueNode.Value is Expression)
+		if (expandedNode is ValueNode valueNode && valueNode.Value is Expression expandedExpression)
 		{
 			// C# expression — generate SetBinding with TypedBinding
-			return TryEmitExpressionBinding(codeWriter, markupString, propName, ownerType, targetAccessor, isRoot, compilation, xmlnsCache, typeCache, rootType, markupNode);
+			return TryEmitExpressionBinding(
+				codeWriter,
+				expandedExpression,
+				propName,
+				ownerType,
+				targetAccessor,
+				isRoot,
+				compilation,
+				xmlnsCache,
+				typeCache,
+				rootType,
+				markupNode,
+				expansionContext);
 		}
 
 		if (expandedNode is ElementNode elementNode)
@@ -1802,16 +2988,12 @@ static class UpdateComponentCodeWriter
 		}
 
 		// Fallback: bare string value from escape sequence {}{...}
-		if (expandedNode is ValueNode plainValue && plainValue.Value is string sv)
+		if (expandedNode is ValueNode plainValue && plainValue.Value is string sv
+			&& TryResolveBindablePropertyFieldFqn(ownerType, propName, out var bpFieldFqn))
 		{
-			var bpFieldName = $"{propName}Property";
-			var bpField = FindStaticField(ownerType, bpFieldName);
-			if (bpField != null)
-			{
-				var target = isRoot ? "this" : $"(({ownerType.ToFQDisplayString()}){targetAccessor}!)";
-				codeWriter.WriteLine($"{target}.SetValue({bpField.ToFQDisplayString()}, \"{EscapeString(sv)}\");");
-				return true;
-			}
+			var target = isRoot ? "this" : $"(({ownerType.ToFQDisplayString()}){targetAccessor}!)";
+			codeWriter.WriteLine($"{target}.SetValue({bpFieldFqn}, \"{EscapeString(sv)}\");");
+			return true;
 		}
 
 		return false;
@@ -1830,19 +3012,21 @@ static class UpdateComponentCodeWriter
 		INamedTypeSymbol rootType,
 		SourceProductionContext sourceProductionContext,
 		ProjectItem? projectItem,
-		Action<Diagnostic>? diagnosticReporter = null)
+		Action<Diagnostic>? diagnosticReporter = null,
+		SourceGenContext? conversionContext = null)
 	{
 		var markupString = markupNode.MarkupString;
 
 		// Build a minimal SourceGenContext for ExpandMarkupsVisitor's parser
-		var ctx = CreateConversionContext(
-			compilation,
-			sourceProductionContext,
-			xmlnsCache,
-			typeCache,
-			rootType,
-			projectItem,
-			diagnosticReporter: diagnosticReporter);
+		var ctx = conversionContext
+			?? CreateConversionContext(
+				compilation,
+				sourceProductionContext,
+				xmlnsCache,
+				typeCache,
+				rootType,
+				projectItem,
+				diagnosticReporter: diagnosticReporter);
 
 		// Classification: expression or markup extension?
 		bool TryResolveMarkup(string name)
@@ -1860,10 +3044,23 @@ static class UpdateComponentCodeWriter
 			TryResolveMarkup,
 			_ => true); // treat bare identifiers as properties for UC
 
+		// A trailing ", BindBack=Method" clause is not part of the C# expression
+		string? bindBack = null;
+		if (CSharpExpressionHelpers.TrySplitBindBack(markupString, out var withoutBindBack, out var splitBindBack)
+			&& CSharpExpressionHelpers.ClassifyExpression(withoutBindBack, TryResolveMarkup, _ => true).IsExpression)
+		{
+			classification = CSharpExpressionHelpers.ClassifyExpression(withoutBindBack, TryResolveMarkup, _ => true);
+			markupString = withoutBindBack;
+			bindBack = splitBindBack;
+		}
+
 		if (classification.IsExpression)
 		{
+			TryResolveXDataType(markupNode, ctx, out var dataTypeSymbol);
 			var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
-			return new ValueNode(new Expression(expressionCode), markupNode.NamespaceResolver, markupNode.LineNumber, markupNode.LinePosition);
+			expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, markupNode.NamespaceResolver, compilation, xmlnsCache, typeCache, dataTypeSymbol, rootType);
+			expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
+			return new ValueNode(new Expression(expressionCode, bindBack), markupNode.NamespaceResolver, markupNode.LineNumber, markupNode.LinePosition);
 		}
 
 		// Escape sequence: {}{...} → plain string
@@ -1920,6 +3117,8 @@ static class UpdateComponentCodeWriter
 		var captureStringWriter = new StringWriter(CultureInfo.InvariantCulture);
 		var captureWriter = new IndentedTextWriter(captureStringWriter, "\t") { NewLine = NewLine };
 		var ctx = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem, captureWriter);
+		// The runtime StaticResource and x:Reference patches below assign to the extension instance.
+		ctx.InlineBindingExtensions = false;
 		var referenceLookups = new List<(string VariableName, string ElementAccessor, string Name)>();
 
 		// Create a synthetic parent variable so SetPropertyValue can emit "parent.SetValue(...)"
@@ -2122,23 +3321,25 @@ static class UpdateComponentCodeWriter
 	}
 
 	static bool TryGetReferenceName(ElementNode referenceElement, out string referenceName)
+		=> TryGetExtensionArgument(referenceElement, "Name", out referenceName);
+
+	static bool TryGetExtensionArgument(ElementNode extension, string propertyName, out string argument)
 	{
-		if ((referenceElement.Properties.TryGetValue(new XmlName("", "Name"), out var nameNode)
-				|| referenceElement.Properties.TryGetValue(new XmlName(null, "Name"), out nameNode))
-			&& nameNode is ValueNode { Value: string name })
+		if (extension.Properties.TryGetValue(new XmlName("", propertyName), out var property)
+			|| extension.Properties.TryGetValue(new XmlName(null, propertyName), out property))
 		{
-			referenceName = name;
+			argument = (property as ValueNode)?.Value as string ?? string.Empty;
+			return property is ValueNode { Value: string };
+		}
+
+		if (extension.CollectionItems.Count == 1
+			&& extension.CollectionItems[0] is ValueNode { Value: string content })
+		{
+			argument = content;
 			return true;
 		}
 
-		if (referenceElement.CollectionItems.Count == 1
-			&& referenceElement.CollectionItems[0] is ValueNode { Value: string contentName })
-		{
-			referenceName = contentName;
-			return true;
-		}
-
-		referenceName = string.Empty;
+		argument = string.Empty;
 		return false;
 	}
 
@@ -2151,7 +3352,7 @@ static class UpdateComponentCodeWriter
 	/// </summary>
 	static bool TryEmitExpressionBinding(
 		IndentedTextWriter codeWriter,
-		string markupString,
+		Expression expression,
 		string propName,
 		INamedTypeSymbol ownerType,
 		string targetAccessor,
@@ -2160,75 +3361,77 @@ static class UpdateComponentCodeWriter
 		AssemblyAttributes xmlnsCache,
 		IDictionary<XmlType, INamedTypeSymbol> typeCache,
 		INamedTypeSymbol rootType,
-		MarkupNode markupNode)
+		MarkupNode markupNode,
+		SourceGenContext context)
 	{
-		// Find the BindableProperty field
-		var bpFieldName = $"{propName}Property";
-		var bpField = FindStaticField(ownerType, bpFieldName);
-		if (bpField == null)
+		// Find the BindableProperty field (or heuristic attribute for source-generated bindable properties)
+		if (!TryResolveBindablePropertyFieldFqn(ownerType, propName, out var bpName))
 			return false;
 
-		// Resolve x:DataType using shared resolver
-		if (!TryResolveXDataType(markupNode, compilation, xmlnsCache, typeCache, out var dataTypeSymbol) || dataTypeSymbol == null)
-			return false;
-
-		var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
 		var setBindingTarget = isRoot ? "this" : $"(({ownerType.ToFQDisplayString()}){targetAccessor}!)";
-		var bpName = bpField.ToFQDisplayString();
 
-		SetPropertyHelpers.SetExpressionBindingForUC(codeWriter, setBindingTarget, bpName, expressionCode, dataTypeSymbol, rootType, compilation);
+		// Like InitializeComponent, a named element (e.g. {Root.BindingContext.Cmd}) takes precedence over x:DataType.
+		if (TryEmitNamedElementExpressionBinding(codeWriter, expression.Code, markupNode, setBindingTarget, bpName))
+			return true;
+
+		if (!TryResolveXDataType(markupNode, context, out var dataTypeSymbol) || dataTypeSymbol == null)
+			return false;
+
+		SetPropertyHelpers.SetExpressionBindingForUC(codeWriter, setBindingTarget, bpName, expression.Code, dataTypeSymbol, rootType, compilation, expression.BindBack);
 		return true;
 	}
 
 	/// <summary>
-	/// Walks up the XAML node tree from a MarkupNode to find the nearest x:DataType declaration.
-	/// Simplified version of <c>XDataTypeResolver.TryGetXDataType</c> that doesn't require <c>SourceGenContext</c>.
+	/// Emits a path binding whose source is a named element. Hot reload favors a string-based binding over
+	/// InitializeComponent's typed binding; it has the same change tracking and TwoWay writeback.
 	/// </summary>
+	static bool TryEmitNamedElementExpressionBinding(IndentedTextWriter codeWriter, string expressionCode, MarkupNode markupNode, string setBindingTarget, string bpName)
+	{
+		if (markupNode.Parent is not ElementNode parentElement
+			|| !SetPropertyHelpers.TryParseNamedElementMemberPath(expressionCode, out var elementName, out var memberPath)
+			|| SetPropertyHelpers.FindNamedElementInEnclosingScopes(parentElement, elementName) is not ElementNode namedElement)
+			return false;
+
+		var path = SymbolDisplay.FormatLiteral(memberPath, true);
+		if (namedElement is RootNode)
+		{
+			codeWriter.WriteLine($"{setBindingTarget}.SetBinding({bpName}, new global::Microsoft.Maui.Controls.Binding({path}, source: this));");
+			return true;
+		}
+
+		// Same lookup as x:Reference in UpdateComponent: it honors the transient namescope of newly added elements.
+		using (PrePost.NewBlock(codeWriter))
+		{
+			codeWriter.WriteLine("global::System.Object? __namedElementSource = null;");
+			codeWriter.WriteLine("try");
+			using (PrePost.NewBlock(codeWriter))
+			{
+				codeWriter.WriteLine($"__namedElementSource = ((global::Microsoft.Maui.Controls.Element){setBindingTarget}).FindByName({SymbolDisplay.FormatLiteral(elementName, true)});");
+			}
+			codeWriter.WriteLine("catch (global::System.InvalidOperationException)");
+			using (PrePost.NewBlock(codeWriter))
+			{
+			}
+			codeWriter.WriteLine("catch (global::System.NotSupportedException)");
+			using (PrePost.NewBlock(codeWriter))
+			{
+			}
+			codeWriter.WriteLine("if (__namedElementSource != null)");
+			codeWriter.Indent++;
+			codeWriter.WriteLine($"{setBindingTarget}.SetBinding({bpName}, new global::Microsoft.Maui.Controls.Binding({path}, source: __namedElementSource));");
+			codeWriter.Indent--;
+		}
+		return true;
+	}
+
 	static bool TryResolveXDataType(
 		MarkupNode markupNode,
-		Compilation compilation,
-		AssemblyAttributes xmlnsCache,
-		IDictionary<XmlType, INamedTypeSymbol> typeCache,
+		SourceGenContext context,
 		out ITypeSymbol? dataTypeSymbol)
 	{
 		dataTypeSymbol = null;
-
-		// Walk up: MarkupNode → parent ElementNode → ancestors
-		var current = markupNode.Parent as ElementNode;
-		while (current != null)
-		{
-			if (current.Properties.TryGetValue(XmlName.xDataType, out var dtNode))
-			{
-				// x:DataType="local:TypeName" stored as ValueNode
-				if (dtNode is ValueNode vn && vn.Value is string dtString)
-				{
-					XmlType? xmlType;
-					try
-					{
-						xmlType = TypeArgumentsParser.ParseSingle(dtString, current.NamespaceResolver, null);
-					}
-					catch (XamlParseException)
-					{
-						return false;
-					}
-					if (xmlType != null && xmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var resolved))
-					{
-						dataTypeSymbol = resolved;
-						return true;
-					}
-				}
-				return false;
-			}
-
-			// Walk up to parent ElementNode
-			var parent = current.Parent;
-			if (parent is ListNode listNode)
-				current = listNode.Parent as ElementNode;
-			else
-				current = parent as ElementNode;
-		}
-
-		return false;
+		return markupNode.Parent is ElementNode parentElement
+			&& XDataTypeResolver.TryGetXDataType(parentElement, context, out dataTypeSymbol);
 	}
 
 	/// <summary>
@@ -2249,13 +3452,21 @@ static class UpdateComponentCodeWriter
 		SourceProductionContext sourceProductionContext,
 		ProjectItem? projectItem)
 	{
-		if (nodeType == null)
-			return null;
+		return nodeType != null && FindProperty(nodeType, propertyName) is { } property
+			? BuildValueExpression(rawXamlValue, property, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem)
+			: null;
+	}
 
-		var property = FindProperty(nodeType, propertyName);
-		if (property == null)
-			return null;
-
+	static string? BuildValueExpression(
+		string rawXamlValue,
+		IPropertySymbol property,
+		Compilation compilation,
+		AssemblyAttributes xmlnsCache,
+		IDictionary<XmlType, INamedTypeSymbol> typeCache,
+		INamedTypeSymbol rootType,
+		SourceProductionContext sourceProductionContext,
+		ProjectItem? projectItem)
+	{
 		// Build a lightweight SourceGenContext for the converter pipeline
 		var ctx = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem);
 
@@ -2294,24 +3505,42 @@ static class UpdateComponentCodeWriter
 	/// </summary>
 	static void EmitRemoveBindingIfNeeded(IndentedTextWriter codeWriter, string varName, INamedTypeSymbol? nodeType, string propName)
 	{
-		if (nodeType == null)
+		if (nodeType == null || !TryResolveBindablePropertyFieldFqn(nodeType, propName, out var bpFieldFqn, qualifyWithOwnerType: true))
 			return;
-		var bpFieldName = $"{propName}Property";
-		var bp = FindStaticField(nodeType, bpFieldName);
-		if (bp == null)
-			return;
-		var fqType = nodeType.ToFQDisplayString();
-		codeWriter.WriteLine($"({varName} as global::Microsoft.Maui.Controls.BindableObject)?.RemoveBinding({fqType}.{bpFieldName});");
+		codeWriter.WriteLine($"({varName} as global::Microsoft.Maui.Controls.BindableObject)?.RemoveBinding({bpFieldFqn});");
 	}
 
-	static IPropertySymbol? FindProperty(INamedTypeSymbol type, string name)
+	static bool TryResolveBindablePropertyFieldFqn(INamedTypeSymbol ownerType, string propName, out string bpFieldFqn, bool qualifyWithOwnerType = false)
+	{
+		var bpFieldName = $"{propName}Property";
+		var bpField = FindStaticField(ownerType, bpFieldName);
+		if (bpField != null)
+		{
+			bpFieldFqn = qualifyWithOwnerType
+				? $"{ownerType.ToFQDisplayString()}.{bpFieldName}"
+				: bpField.ToFQDisplayString();
+			return true;
+		}
+
+		if (ownerType.HasBindablePropertyHeuristic(propName, context: null, out var explicitPropertyName))
+		{
+			bpFieldFqn = $"{ownerType.ToFQDisplayString()}.{explicitPropertyName ?? bpFieldName}";
+			return true;
+		}
+
+		bpFieldFqn = string.Empty;
+		return false;
+	}
+
+	static IPropertySymbol? FindProperty(INamedTypeSymbol type, string name, Compilation? compilation = null, INamedTypeSymbol? rootType = null)
 	{
 		var current = (ITypeSymbol)type;
 		while (current != null)
 		{
 			foreach (var member in current.GetMembers(name))
 			{
-				if (member is IPropertySymbol prop)
+				if (member is IPropertySymbol prop && (compilation is null || (rootType is not null
+					&& !prop.IsStatic && !prop.IsIndexer && compilation.IsSymbolAccessibleWithin(prop, rootType, throughType: type))))
 					return prop;
 			}
 			current = current.BaseType!;
@@ -2354,7 +3583,9 @@ static class UpdateComponentCodeWriter
 		PropertyDiff propDiff,
 		INamedTypeSymbol? nodeType,
 		string varPrefix,
-		INamedTypeSymbol rootType)
+		INamedTypeSymbol rootType,
+		Compilation compilation,
+		ProjectItem? projectItem)
 	{
 		if (nodeType == null)
 			return false;
@@ -2366,11 +3597,13 @@ static class UpdateComponentCodeWriter
 		if (eventSymbol == null)
 			return false;
 
+		var eventHandlerAccessor = CodeBehindCodeWriter.GetEventHandlerAccessor(projectItem, compilation);
+
 		if (propDiff.Kind == PropertyDiffKind.Clear)
 		{
 			// Event handler removed — unsubscribe old handler if known
 			if (propDiff.OldValue != null && IsValidCSharpIdentifier(propDiff.OldValue))
-				codeWriter.WriteLine($"{varPrefix}{propName} -= {propDiff.OldValue};");
+				EmitEventUnsubscription(codeWriter, varPrefix, eventSymbol, propDiff.OldValue, rootType, compilation, eventHandlerAccessor);
 			else
 				codeWriter.WriteLine($"// Event '{propName}' cleared — old handler unknown or invalid, cannot unsubscribe");
 			return true;
@@ -2382,16 +3615,124 @@ static class UpdateComponentCodeWriter
 		{
 			// Still unsubscribe old handler even if new is invalid
 			if (propDiff.OldValue != null && IsValidCSharpIdentifier(propDiff.OldValue))
-				codeWriter.WriteLine($"{varPrefix}{propName} -= {propDiff.OldValue};");
+				EmitEventUnsubscription(codeWriter, varPrefix, eventSymbol, propDiff.OldValue, rootType, compilation, eventHandlerAccessor);
 			codeWriter.WriteLine($"// Event '{propName}' new handler is not a valid identifier — skipped subscribe");
 			return true;
 		}
 
 		if (propDiff.OldValue != null && IsValidCSharpIdentifier(propDiff.OldValue))
-			codeWriter.WriteLine($"{varPrefix}{propName} -= {propDiff.OldValue};");
+			EmitEventUnsubscription(codeWriter, varPrefix, eventSymbol, propDiff.OldValue, rootType, compilation, eventHandlerAccessor);
 
-		codeWriter.WriteLine($"{varPrefix}{propName} += {newHandler};");
+		if (eventHandlerAccessor is null)
+		{
+			codeWriter.WriteLine($"{varPrefix}{propName} += {newHandler};");
+		}
+		else
+		{
+			var eventType = eventSymbol.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToFQDisplayString();
+			var target = varPrefix.Substring(0, varPrefix.Length - 1);
+			using (PrePost.NewBlock(codeWriter))
+			{
+				codeWriter.WriteLine($"var __newHandler = new {eventType}({newHandler});");
+				codeWriter.WriteLine($"{varPrefix}{propName} += __newHandler;");
+				codeWriter.WriteLine($"{eventHandlerAccessor}().GetOrCreateValue({target})[{Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(propName, true)}] = __newHandler;");
+			}
+		}
 		return true;
+	}
+
+	static void EmitEventUnsubscription(
+		IndentedTextWriter codeWriter,
+		string varPrefix,
+		IEventSymbol eventSymbol,
+		string handler,
+		INamedTypeSymbol rootType,
+		Compilation compilation,
+		string? eventHandlerAccessor)
+	{
+		if (eventHandlerAccessor is null)
+		{
+			codeWriter.WriteLine($"{varPrefix}{eventSymbol.Name} -= {handler};");
+			return;
+		}
+
+		var eventType = eventSymbol.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToFQDisplayString();
+		var target = varPrefix.Substring(0, varPrefix.Length - 1);
+		var eventName = Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(eventSymbol.Name, true);
+		using (PrePost.NewBlock(codeWriter))
+		{
+			codeWriter.WriteLine($"if ({eventHandlerAccessor}().TryGetValue({target}, out var __events) && __events.TryGetValue({eventName}, out var __previousHandler))");
+			using (PrePost.NewBlock(codeWriter))
+			{
+				codeWriter.WriteLine($"if (__previousHandler is not {eventType} __typedHandler)");
+				codeWriter.Indent++;
+				codeWriter.WriteLine($"throw new global::System.InvalidOperationException(\"The previous XAML event handler for '{EscapeString(eventSymbol.Name)}' has an incompatible type.\");");
+				codeWriter.Indent--;
+				codeWriter.WriteLine($"{varPrefix}{eventSymbol.Name} -= __typedHandler;");
+				codeWriter.WriteLine($"__events.Remove({eventName});");
+			}
+			codeWriter.WriteLine("else");
+			using (PrePost.NewBlock(codeWriter))
+				EmitEventUnsubscriptionFallback(codeWriter, varPrefix, eventSymbol, handler, rootType, compilation);
+		}
+	}
+
+	static void EmitEventUnsubscriptionFallback(
+		IndentedTextWriter codeWriter,
+		string varPrefix,
+		IEventSymbol eventSymbol,
+		string handler,
+		INamedTypeSymbol rootType,
+		Compilation compilation)
+	{
+		var invoke = (eventSymbol.Type as INamedTypeSymbol)?.DelegateInvokeMethod;
+		bool compatibleConversion(ITypeSymbol source, ITypeSymbol target)
+		{
+			var conversion = compilation.ClassifyConversion(source, target);
+			return conversion.IsIdentity || (conversion.IsImplicit && conversion.IsReference);
+		}
+
+		var hasHandler = invoke != null && rootType.GetAllMethods(handler, context: null).Any(method =>
+			!method.IsGenericMethod
+			&& method.ReturnsVoid == invoke.ReturnsVoid
+			&& (method.ReturnsVoid || compatibleConversion(method.ReturnType, invoke.ReturnType))
+			&& method.Parameters.Length == invoke.Parameters.Length
+			&& method.Parameters.Zip(invoke.Parameters, (parameter, argument) =>
+				parameter.RefKind == argument.RefKind && compatibleConversion(argument.Type, parameter.Type)).All(matches => matches));
+		if (hasHandler)
+		{
+			codeWriter.WriteLine($"{varPrefix}{eventSymbol.Name} -= {handler};");
+			return;
+		}
+
+		// A handler removed from x:Code is absent from the new compilation but can still be attached
+		// to live instances from the previous Hot Reload generation.
+		var eventType = eventSymbol.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToFQDisplayString();
+		using (PrePost.NewBlock(codeWriter))
+		{
+			codeWriter.WriteLine("global::System.Delegate? __oldHandler = null;");
+			codeWriter.WriteLine($"for (global::System.Type? __type = typeof({rootType.ToFQDisplayString()}); __type != null && __oldHandler == null; __type = __type.BaseType)");
+			using (PrePost.NewBlock(codeWriter))
+			{
+				codeWriter.WriteLine("foreach (var __method in __type.GetMethods(global::System.Reflection.BindingFlags.DeclaredOnly | global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.Static | global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.NonPublic))");
+				using (PrePost.NewBlock(codeWriter))
+				{
+					codeWriter.WriteLine($"if (__method.Name == \"{EscapeString(handler)}\" && !__method.ContainsGenericParameters)");
+					codeWriter.Indent++;
+					codeWriter.WriteLine($"__oldHandler = global::System.Delegate.CreateDelegate(typeof({eventType}), __method.IsStatic ? null : this, __method, false);");
+					codeWriter.Indent--;
+					codeWriter.WriteLine("if (__oldHandler != null)");
+					codeWriter.Indent++;
+					codeWriter.WriteLine("break;");
+					codeWriter.Indent--;
+				}
+			}
+			codeWriter.WriteLine($"if (__oldHandler is not {eventType} __typedHandler)");
+			codeWriter.Indent++;
+			codeWriter.WriteLine($"throw new global::System.InvalidOperationException(\"Unable to remove the previous XAML event handler '{EscapeString(handler)}' during Hot Reload.\");");
+			codeWriter.Indent--;
+			codeWriter.WriteLine($"{varPrefix}{eventSymbol.Name} -= __typedHandler;");
+		}
 	}
 
 	static bool IsValidCSharpIdentifier(string name)
@@ -2437,6 +3778,44 @@ static class UpdateComponentCodeWriter
 #pragma warning disable CS8765
 		public override bool TryGetValue(string key, out string? value) { value = null; return false; }
 #pragma warning restore CS8765
+	}
+
+	/// <summary>
+	/// Finds resources (and descendants) that can have lazy factory registrations in any generation.
+	/// A successful patch advances the version stamp without changing how the live resource was created.
+	/// </summary>
+	internal static ISet<string>? GetPotentiallyLazyResourceIds(
+		ElementNode root,
+		IReadOnlyDictionary<ElementNode, string> nodeIds,
+		Compilation compilation,
+		SourceProductionContext sourceProductionContext,
+		AssemblyAttributes xmlnsCache,
+		IDictionary<XmlType, INamedTypeSymbol> typeCache,
+		INamedTypeSymbol rootType,
+		ProjectItem projectItem)
+	{
+		if (!projectItem.LazyRD)
+			return null;
+
+		var result = new HashSet<string>(StringComparer.Ordinal);
+		var context = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem);
+		root.Accept(new XamlNodeVisitor((node, parent) =>
+		{
+			if (node is not ElementNode element
+				|| !nodeIds.TryGetValue(element, out var id)
+				|| result.Contains(id)
+				|| !element.IsLazyResource(parent, context, includeEagerVariants: true))
+				return;
+
+			element.Accept(new XamlNodeVisitor((child, _) =>
+			{
+				if (child is ElementNode childElement
+					&& nodeIds.TryGetValue(childElement, out var childId)
+					&& !string.IsNullOrEmpty(childId))
+					result.Add(childId);
+			}), parent);
+		}), null);
+		return result;
 	}
 
 	/// <summary>

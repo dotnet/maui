@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace Microsoft.Maui.Graphics.Platform
 {
-#if NETSTANDARD || NETSTANDARD2_0 || NETSTANDARD2_1 || (NET6_0_OR_GREATER && !PLATFORM)
+#if !PLATFORM
 	/// <summary>
 	/// Provides a platform-agnostic implementation of an image.
 	/// </summary>
@@ -107,7 +107,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 		}
 
-		/// <inheritdoc cref="Save"/>
+		/// <inheritdoc cref="Save(System.IO.Stream, ImageFormat, float)"/>
 		public Task SaveAsync(Stream stream, ImageFormat format = ImageFormat.Png, float quality = 1)
 		{
 			if (quality < 0 || quality > 1)
@@ -237,6 +237,21 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public IImage ToPlatformImage()
 			=> this;
+
+		/// <inheritdoc/>
+#nullable enable
+		public IImageMetadata? Metadata => null;
+
+		/// <inheritdoc/>
+		public void Save(Stream stream, ImageFormat format, ImageSaveOptions? options)
+			=> Save(stream, format, ClampQuality((options ?? new ImageSaveOptions()).Quality));
+
+		/// <inheritdoc/>
+		public Task SaveAsync(Stream stream, ImageFormat format, ImageSaveOptions? options)
+			=> SaveAsync(stream, format, ClampQuality((options ?? new ImageSaveOptions()).Quality));
+
+		static float ClampQuality(float quality) => Math.Max(0f, Math.Min(1f, quality));
+#nullable restore
 	}
 #endif
 }

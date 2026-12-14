@@ -11,7 +11,7 @@ using System;
 using PlatformImage = Microsoft.UI.Xaml.Media.ImageSource;
 using PlatformImageView = Microsoft.UI.Xaml.Controls.Image;
 using PlatformView = Microsoft.UI.Xaml.Controls.Button;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformImage = System.Object;
 using PlatformImageView = System.Object;
 using PlatformView = System.Object;
@@ -25,6 +25,7 @@ namespace Microsoft.Maui.Handlers
 
 		public static IPropertyMapper<IImageButton, IImageButtonHandler> Mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageMapper)
 		{
+			[nameof(IButton.Menu)] = MapMenu,
 			[nameof(IButtonStroke.StrokeThickness)] = MapStrokeThickness,
 			[nameof(IButtonStroke.StrokeColor)] = MapStrokeColor,
 			[nameof(IButtonStroke.CornerRadius)] = MapCornerRadius,
@@ -32,13 +33,14 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID || WINDOWS || __IOS__ || MACCATALYST
 			[nameof(IImageButton.Background)] = MapBackground,
 #endif
-		};
+		}.WithFrameworkMappingsSealed();
 
 		public static CommandMapper<IImageButton, IImageButtonHandler> CommandMapper = new(ViewHandler.ViewCommandMapper)
 		{
 		};
 
 		ImageSourcePartLoader? _imageSourcePartLoader;
+		ButtonMenu? _menu;
 
 		public virtual ImageSourcePartLoader SourceLoader =>
 			_imageSourcePartLoader ??= new ImageSourcePartLoader(new ImageButtonImageSourcePartSetter(this));
@@ -73,6 +75,15 @@ namespace Microsoft.Maui.Handlers
 		PlatformView IImageButtonHandler.PlatformView => PlatformView;
 
 		ImageSourcePartLoader IImageHandler.SourceLoader => SourceLoader;
+
+		/// <summary>Maps the image button's primary-action menu.</summary>
+		/// <param name="handler">The image button handler.</param>
+		/// <param name="button">The image button.</param>
+		public static void MapMenu(IImageButtonHandler handler, IImageButton button)
+		{
+			if (handler is ImageButtonHandler buttonHandler)
+				ButtonMenu.Map(handler, button, ref buttonHandler._menu);
+		}
 
 		partial class ImageButtonImageSourcePartSetter : ImageSourcePartSetter<IImageButtonHandler>
 		{

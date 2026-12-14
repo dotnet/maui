@@ -8,23 +8,27 @@ using Microsoft.Maui.Controls.Internals;
 
 using Microsoft.Maui.Devices;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>A <see cref="Page"/> that manages two panes of information: a flyout that presents a menu or navigation, and a detail that presents the selected content.</summary>
 	[ContentProperty(nameof(Detail))]
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
+#if WINDOWS || ANDROID || IOS || MACCATALYST || TIZEN
+	[ElementHandler(typeof(FlyoutViewHandler))]
+#endif
 	public partial class FlyoutPage : Page, IFlyoutPageController, IElementConfiguration<FlyoutPage>, IFlyoutView
 	{
 		/// <summary>Bindable property for <see cref="IsGestureEnabled"/>.</summary>
-		public static readonly BindableProperty IsGestureEnabledProperty = BindableProperty.Create(nameof(IsGestureEnabled), typeof(bool), typeof(FlyoutPage), BooleanBoxes.TrueBox);
+		public static readonly BindableProperty IsGestureEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsGestureEnabled), typeof(FlyoutPage), true);
 
 		/// <summary>Bindable property for <see cref="IsPresented"/>.</summary>
-		public static readonly BindableProperty IsPresentedProperty = BindableProperty.Create(nameof(IsPresented), typeof(bool), typeof(FlyoutPage), BooleanBoxes.FalseBox,
+		public static readonly BindableProperty IsPresentedProperty = BindableProperty<bool>.CreateCompatible(nameof(IsPresented), typeof(FlyoutPage), false,
 			propertyChanged: OnIsPresentedPropertyChanged, propertyChanging: OnIsPresentedPropertyChanging, defaultValueCreator: GetDefaultValue);
 
 		/// <summary>Bindable property for <see cref="FlyoutLayoutBehavior"/>.</summary>
-		public static readonly BindableProperty FlyoutLayoutBehaviorProperty = BindableProperty.Create(nameof(FlyoutLayoutBehavior), typeof(FlyoutLayoutBehavior), typeof(FlyoutPage), default(FlyoutLayoutBehavior),
+		public static readonly BindableProperty FlyoutLayoutBehaviorProperty = BindableProperty<FlyoutLayoutBehavior>.CreateCompatible(nameof(FlyoutLayoutBehavior), typeof(FlyoutPage), default(FlyoutLayoutBehavior),
 			propertyChanged: OnFlyoutLayoutBehaviorPropertyChanged);
 
 		Page _detail;
@@ -94,15 +98,15 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets a value that indicates whether swipe gestures can open the flyout. This is a bindable property.</summary>
 		public bool IsGestureEnabled
 		{
-			get { return (bool)GetValue(IsGestureEnabledProperty); }
-			set { SetValue(IsGestureEnabledProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsGestureEnabledProperty); }
+			set { SetValue((BindableProperty<bool>)IsGestureEnabledProperty, value); }
 		}
 
 		/// <summary>Gets or sets a value that indicates whether the flyout is presented. This is a bindable property.</summary>
 		public bool IsPresented
 		{
-			get { return (bool)GetValue(IsPresentedProperty); }
-			set { SetValue(IsPresentedProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsPresentedProperty); }
+			set { SetValue((BindableProperty<bool>)IsPresentedProperty, value); }
 		}
 
 		/// <summary>Gets or sets the flyout page that is used to present a menu or navigation options.</summary>
@@ -125,7 +129,7 @@ namespace Microsoft.Maui.Controls
 
 				// TODO MAUI refine this to fire earlier
 				var previousFlyout = _flyout;
-				
+
 				// TODO MAUI refine this to fire earlier
 				previousFlyout?.SendNavigatingFrom(new NavigatingFromEventArgs(value, NavigationType.Replace));
 
@@ -141,7 +145,7 @@ namespace Microsoft.Maui.Controls
 					previousFlyout?.SendDisappearing();
 					_flyout?.SendAppearing();
 				}
-				
+
 				previousFlyout?.SendNavigatedFrom(new NavigatedFromEventArgs(_flyout, NavigationType.Replace));
 				_flyout?.SendNavigatedTo(new NavigatedToEventArgs(previousFlyout, NavigationType.Replace));
 			}
@@ -150,8 +154,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets a value that indicates how the flyout page displays on the screen. This is a bindable property.</summary>
 		public FlyoutLayoutBehavior FlyoutLayoutBehavior
 		{
-			get { return (FlyoutLayoutBehavior)GetValue(FlyoutLayoutBehaviorProperty); }
-			set { SetValue(FlyoutLayoutBehaviorProperty, value); }
+			get { return GetValue((BindableProperty<FlyoutLayoutBehavior>)FlyoutLayoutBehaviorProperty); }
+			set { SetValue((BindableProperty<FlyoutLayoutBehavior>)FlyoutLayoutBehaviorProperty, value); }
 		}
 
 		bool IFlyoutPageController.CanChangeIsPresented { get; set; } = true;
@@ -288,7 +292,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		static void OnIsPresentedPropertyChanged(BindableObject sender, object oldValue, object newValue)
+		static void OnIsPresentedPropertyChanged(BindableObject sender, bool oldValue, bool newValue)
 		{
 			var flyoutPage = (FlyoutPage)sender;
 			flyoutPage.IsPresentedChanged?.Invoke(sender, EventArgs.Empty);
@@ -297,7 +301,7 @@ namespace Microsoft.Maui.Controls
 			(flyoutPage.Window as Window)?.NotifyNavigationStateChanged();
 		}
 
-		static void OnIsPresentedPropertyChanging(BindableObject sender, object oldValue, object newValue)
+		static void OnIsPresentedPropertyChanging(BindableObject sender, bool oldValue, bool newValue)
 		{
 			if (sender is Maui.IElement element && element.IsShimmed())
 			{
@@ -306,20 +310,20 @@ namespace Microsoft.Maui.Controls
 			}
 			else
 			{
-				if ((!(bool)newValue) && sender is IFlyoutPageController fpc && fpc.ShouldShowSplitMode && sender is FlyoutPage fp)
+				if ((!newValue) && sender is IFlyoutPageController fpc && fpc.ShouldShowSplitMode && sender is FlyoutPage fp)
 				{
 					throw new InvalidOperationException(string.Format("Can't change IsPresented when setting {0}", fp.FlyoutLayoutBehavior));
 				}
 			}
 		}
 
-		static void OnFlyoutLayoutBehaviorPropertyChanged(BindableObject sender, object oldValue, object newValue)
+		static void OnFlyoutLayoutBehaviorPropertyChanged(BindableObject sender, FlyoutLayoutBehavior oldValue, FlyoutLayoutBehavior newValue)
 		{
 			var page = (FlyoutPage)sender;
 			UpdateFlyoutLayoutBehavior(page);
 		}
 
-		static object GetDefaultValue(BindableObject bindable)
+		static bool GetDefaultValue(BindableObject bindable)
 		{
 			return DeviceInfo.Platform == DevicePlatform.macOS;
 		}
@@ -328,7 +332,8 @@ namespace Microsoft.Maui.Controls
 		public FlyoutPage()
 		{
 			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<FlyoutPage>>(() => new PlatformConfigurationRegistry<FlyoutPage>(this));
-			(this as IControlsVisualElement).WindowChanged += OnWindowChanged;
+			(this as IControlsVisualElement).WindowChanged += OnWindowOrHandlerChanged;
+			HandlerChanged += OnWindowOrHandlerChanged;
 			this.SizeChanged += OnSizeChanged;
 		}
 
@@ -349,15 +354,16 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void OnWindowChanged(object sender, EventArgs e)
+		void OnWindowOrHandlerChanged(object sender, EventArgs e)
 		{
+			DeviceDisplay.MainDisplayInfoChanged -= OnMainDisplayInfoChanged;
+
 			if (Window is null)
 			{
 				SizeChanged -= OnSizeChanged;
 				SizeChanged += OnSizeChanged;
-				DeviceDisplay.MainDisplayInfoChanged -= OnMainDisplayInfoChanged;
 			}
-			else
+			else if (Handler is not null)
 			{
 				DeviceDisplay.MainDisplayInfoChanged += OnMainDisplayInfoChanged;
 			}

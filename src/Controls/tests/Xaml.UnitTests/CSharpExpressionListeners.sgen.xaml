@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Microsoft.Maui.Controls.Xaml.UnitTests"
+             x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.CSharpExpressionListeners"
+             x:DataType="local:ExpressionListenersViewModel">
+    <VerticalStackLayout>
+        <!-- A null object in the first member chain must not stop the binding from observing the second one. -->
+        <Label x:Name="chainsLabel" Text="{= First != null ? First.Name : Second.Name}" />
+
+        <!-- Nullable<T>.Value throws when there's no value, so the binding must observe the other chains without reading it. -->
+        <Label x:Name="nullableLabel" Text="{= Info.HasValue ? Info.Value.Title : Name}" />
+
+        <!-- A member that throws in one chain must not stop the binding from observing the other chains. -->
+        <Label x:Name="throwingLabel" Text="{= First != null ? First.Name + Device.Configuration.Name : Second.Name}" />
+
+        <!-- An object whose event accessor throws must not stop the binding from observing the other chains. -->
+        <Label x:Name="throwingSubscriptionLabel" Text="{= Disposed.Name + Second.Name}" />
+    </VerticalStackLayout>
+</ContentPage>

@@ -10,7 +10,6 @@ namespace Microsoft.Maui.Controls.Xaml
 	/// Provides a XAML markup extension that returns the value of a static field or property.
 	/// </summary>
 	[ContentProperty(nameof(Member))]
-	[ProvideCompiled("Microsoft.Maui.Controls.Build.Tasks.StaticExtension")]
 	[RequiresUnreferencedCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
 	[RequireService([typeof(IXamlTypeResolver)])]
 	public class StaticExtension : IMarkupExtension

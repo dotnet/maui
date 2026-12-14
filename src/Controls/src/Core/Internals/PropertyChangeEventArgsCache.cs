@@ -35,9 +35,17 @@ sealed class PropertyChangeEventArgsCache<TArgs> : ICache<string, TArgs>
 	/// <summary>The number of distinct property names to cache before refusing to grow.</summary>
 	/// <remarks>
 	/// Sized well above what an app is expected to need, since entries cost nothing until they exist — the
-	/// dictionary grows with the names actually seen, not with this number.
+	/// dictionary starts at <see cref="InitialCapacity"/> and grows with the names actually seen, not with this number.
 	/// </remarks>
 	public const int DefaultCapacity = 2048;
+
+	/// <summary>The number of buckets the dictionary starts with.</summary>
+	/// <remarks>
+	/// The capacity passed to <see cref="ConcurrentDictionary{TKey, TValue}"/> preallocates its bucket array, so
+	/// sizing it to <see cref="Capacity"/> would spend that memory up front on names that never arrive. Start small
+	/// and let the dictionary grow with the names actually seen.
+	/// </remarks>
+	internal const int InitialCapacity = 31;
 
 	/// <summary>
 	/// StringComparer.Ordinal is not the default comparer, and it is worth asking for: it lets the dictionary use a
@@ -72,7 +80,7 @@ sealed class PropertyChangeEventArgsCache<TArgs> : ICache<string, TArgs>
 			throw new ArgumentOutOfRangeException(nameof(capacity), "capacity must be at least 1");
 		}
 
-		_entries = new ConcurrentDictionary<string, TArgs>(1, capacity, StringComparer.Ordinal);
+		_entries = new ConcurrentDictionary<string, TArgs>(1, Math.Min(capacity, InitialCapacity), StringComparer.Ordinal);
 		_factory = factory;
 		_capacity = capacity;
 	}

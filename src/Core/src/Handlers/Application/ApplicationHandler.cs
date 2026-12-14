@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID || IOS
 			[nameof(IApplication.UserAppTheme)] = MapAppTheme,
 #endif
-		};
+		}.WithFrameworkMappingsSealed();
 
 		public static CommandMapper<IApplication, ApplicationHandler> CommandMapper = new(ElementCommandMapper)
 		{
@@ -57,7 +57,7 @@ namespace Microsoft.Maui.Handlers
 		ILogger? Logger =>
 			_logger ??= MauiContext?.Services.CreateLogger<ApplicationHandler>();
 
-#if !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 		protected override PlatformView CreatePlatformElement() =>
 			MauiContext?.Services.GetService<PlatformView>() ?? throw new InvalidOperationException($"MauiContext did not have a valid application.");
 #endif

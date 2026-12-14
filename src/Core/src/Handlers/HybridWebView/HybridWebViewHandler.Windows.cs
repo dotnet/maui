@@ -36,14 +36,15 @@ namespace Microsoft.Maui.Handlers
 				platformView.Loaded += OnWebViewLoaded;
 			}
 
-			PlatformView.DispatcherQueue.TryEnqueue(async () =>
+			platformView.DispatcherQueue.TryEnqueue(() =>
 			{
-				var isWebViewInitialized = await (PlatformView as MauiHybridWebView)!.WebViewReadyTask!;
-
-				if (isWebViewInitialized)
+				((MauiHybridWebView)platformView).RunAfterInitialize(() =>
 				{
-					PlatformView.Source = new Uri(new Uri(AppOriginUri, "/").ToString());
-				}
+					if (ReferenceEquals(PlatformView, platformView) && VirtualView is not null)
+					{
+						platformView.Source = new Uri(new Uri(AppOriginUri, "/").ToString());
+					}
+				});
 			});
 
 		}
@@ -82,7 +83,13 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			hybridPlatformWebView.RunAfterInitialize(() => hybridPlatformWebView.EvaluateJavaScript(request));
+			request.RunAndReport(EvaluateJavaScriptAfterInitialize(hybridPlatformWebView, request.Script));
+		}
+
+		static async Task<string> EvaluateJavaScriptAfterInitialize(MauiHybridWebView webView, string script)
+		{
+			await webView.EnsureInitializedAsync();
+			return await webView.ExecuteScriptAsync(script);
 		}
 
 		public static void MapSendRawMessage(IHybridWebViewHandler handler, IHybridWebView hybridWebView, object? arg)
@@ -329,24 +336,69 @@ namespace Microsoft.Maui.Handlers
 					userDataFolder: initializingArgs.UserDataFolder,
 					options: environmentOptions);
 
+				if (Handler is not HybridWebViewHandler handler || handler.VirtualView is null ||
+					!ReferenceEquals(handler.PlatformView, webView))
+				{
+					return false;
+				}
+
 				var options = env.CreateCoreWebView2ControllerOptions();
 				options.ScriptLocale = initializingArgs.ScriptLocale;
 				options.IsInPrivateModeEnabled = initializingArgs.IsInPrivateModeEnabled;
 				options.ProfileName = initializingArgs.ProfileName;
 
-				await webView.EnsureCoreWebView2Async(env, options);
+				Exception? initializationException = null;
+				void OnCoreWebView2Initialized(WebView2 sender, CoreWebView2InitializedEventArgs args)
+				{
+					initializationException = args.Exception;
+				}
 
-				webView.CoreWebView2.Settings.AreDevToolsEnabled = Handler?.DeveloperTools.Enabled ?? false;
-				webView.CoreWebView2.Settings.IsWebMessageEnabled = true;
+				// WinUI reports controller creation failures through this event, even when
+				// EnsureCoreWebView2Async completes successfully.
+				webView.CoreWebView2Initialized += OnCoreWebView2Initialized;
+				try
+				{
+					await webView.EnsureCoreWebView2Async(env, options);
+				}
+				finally
+				{
+					webView.CoreWebView2Initialized -= OnCoreWebView2Initialized;
+				}
 
-				webView.CoreWebView2.AddWebResourceRequestedFilter($"*", CoreWebView2WebResourceContext.All);
+				if (initializationException is not null)
+				{
+					throw new InvalidOperationException("Failed to initialize HybridWebView's CoreWebView2.", initializationException);
+				}
+
+				// A disconnected control must not subscribe events or navigate after initialization.
+				if (!ReferenceEquals(Handler, handler) || handler.VirtualView is null ||
+					!ReferenceEquals(handler.PlatformView, webView))
+				{
+					return false;
+				}
+
+				if (webView.CoreWebView2 is not CoreWebView2 coreWebView2)
+				{
+					throw new InvalidOperationException("HybridWebView initialization completed without a CoreWebView2. The control may have been closed.");
+				}
+
+				coreWebView2.Settings.AreDevToolsEnabled = Handler?.DeveloperTools.Enabled ?? false;
+				coreWebView2.Settings.IsWebMessageEnabled = true;
+
+				coreWebView2.AddWebResourceRequestedFilter($"*", CoreWebView2WebResourceContext.All);
 
 				// Invoke the WebViewInitialized event to signal that the web view has been initialized
-				var initializedArgs = new WebViewInitializationCompletedEventArgs(webView.CoreWebView2, webView.CoreWebView2.Settings);
+				var initializedArgs = new WebViewInitializationCompletedEventArgs(coreWebView2, coreWebView2.Settings);
 				VirtualView?.WebViewInitializationCompleted(initializedArgs);
 
+				if (!ReferenceEquals(Handler, handler) || handler.VirtualView is null ||
+					!ReferenceEquals(handler.PlatformView, webView) || webView.CoreWebView2 is null)
+				{
+					return false;
+				}
+
 				webView.WebMessageReceived += OnWebMessageReceived;
-				webView.CoreWebView2.WebResourceRequested += OnWebResourceRequested;
+				coreWebView2.WebResourceRequested += OnWebResourceRequested;
 
 				return true;
 			}
@@ -365,10 +417,11 @@ namespace Microsoft.Maui.Handlers
 			public void Disconnect(WebView2 platformView)
 			{
 				platformView.WebMessageReceived -= OnWebMessageReceived;
-				platformView.CoreWebView2.WebResourceRequested -= OnWebResourceRequested;
 
+				// CoreWebView2 is null until initialization completes and again after the control is closed.
 				if (platformView.CoreWebView2 is CoreWebView2 webView2)
 				{
+					webView2.WebResourceRequested -= OnWebResourceRequested;
 					webView2.Stop();
 				}
 

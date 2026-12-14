@@ -115,7 +115,7 @@ namespace Microsoft.Maui.Controls
 			{
 				// Shell.GetEffectiveValue doesn't check the Shell itself, so check it here
 				if (_shell.IsSet(Shell.NavBarIsVisibleProperty))
-					return (bool)_shell.GetValue(Shell.NavBarIsVisibleProperty);
+					return _shell.GetValue((BindableProperty<bool>)Shell.NavBarIsVisibleProperty);
 
 #if WINDOWS
 				return (!String.IsNullOrEmpty(Title) ||

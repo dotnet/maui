@@ -56,9 +56,11 @@ public partial class TestPage : ContentPage
 
 namespace Test;
 
-[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Maui.Controls.SourceGen, Version=11.0.0.0, Culture=neutral, PublicKeyToken=null", "11.0.0.0")]
+[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Maui.Controls.SourceGen, Version=12.0.0.0, Culture=neutral, PublicKeyToken=null", "12.0.0.0")]
 public partial class TestPage
 {
+	static global::System.Uri? __xamlSourceInfoUri;
+
 	private partial void InitializeComponent()
 	{
 		// Fallback to Runtime inflation if the page was updated by HotReload
@@ -87,11 +89,11 @@ public partial class TestPage
 		}
 
 		var label = new global::Microsoft.Maui.Controls.Label();
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(label!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 7, 4);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(label!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 7, 4);
 		var flexLayout = new global::Microsoft.Maui.Controls.FlexLayout();
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(flexLayout!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 3);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(flexLayout!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 3);
 		var __root = this;
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
 		global::Microsoft.Maui.Controls.Internals.INameScope iNameScope = global::Microsoft.Maui.Controls.Internals.NameScope.GetNameScope(__root) ?? new global::Microsoft.Maui.Controls.Internals.NameScope();
 #endif
@@ -182,9 +184,11 @@ public partial class TestPage : ContentPage
 
 namespace Test;
 
-[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Maui.Controls.SourceGen, Version=11.0.0.0, Culture=neutral, PublicKeyToken=null", "11.0.0.0")]
+[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Maui.Controls.SourceGen, Version=12.0.0.0, Culture=neutral, PublicKeyToken=null", "12.0.0.0")]
 public partial class TestPage
 {
+	static global::System.Uri? __xamlSourceInfoUri;
+
 	private partial void InitializeComponent()
 	{
 		// Fallback to Runtime inflation if the page was updated by HotReload
@@ -213,11 +217,11 @@ public partial class TestPage
 		}
 
 		var label = new global::Microsoft.Maui.Controls.Label();
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(label!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 7, 4);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(label!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 7, 4);
 		var flexLayout = new global::Microsoft.Maui.Controls.FlexLayout();
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(flexLayout!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 3);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(flexLayout!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 3);
 		var __root = this;
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
 		global::Microsoft.Maui.Controls.Internals.INameScope iNameScope = global::Microsoft.Maui.Controls.Internals.NameScope.GetNameScope(__root) ?? new global::Microsoft.Maui.Controls.Internals.NameScope();
 #endif
@@ -303,9 +307,11 @@ InitializeComponent();
 
 namespace Test;
 
-[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Maui.Controls.SourceGen, Version=11.0.0.0, Culture=neutral, PublicKeyToken=null", "11.0.0.0")]
+[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Maui.Controls.SourceGen, Version=12.0.0.0, Culture=neutral, PublicKeyToken=null", "12.0.0.0")]
 public partial class TestPage
 {
+	static global::System.Uri? __xamlSourceInfoUri;
+
 	private partial void InitializeComponent()
 	{
 		// Fallback to Runtime inflation if the page was updated by HotReload
@@ -334,11 +340,11 @@ public partial class TestPage
 		}
 
 		var label = new global::Microsoft.Maui.Controls.Label();
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(label!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 7, 4);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(label!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 7, 4);
 		var flexLayout = new global::Microsoft.Maui.Controls.FlexLayout();
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(flexLayout!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 3);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(flexLayout!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 3);
 		var __root = this;
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
 		global::Microsoft.Maui.Controls.Internals.INameScope iNameScope = global::Microsoft.Maui.Controls.Internals.NameScope.GetNameScope(__root) ?? new global::Microsoft.Maui.Controls.Internals.NameScope();
 #endif

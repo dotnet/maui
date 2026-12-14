@@ -2,12 +2,14 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components.WebView.Maui;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Maui.Controls;
 using Microsoft.Maui.MauiBlazorWebView.DeviceTests.Components;
 using Xunit;
 #if ANDROID
@@ -44,7 +46,8 @@ public partial class BlazorWebViewTests
 		TestLoggerProvider? testLoggerProvider = null,
 		Type? componentType = null,
 		string? indexHtml = null,
-		Func<PlatformWebView, Task>? waitForReady = null)
+		Func<PlatformWebView, Task>? waitForReady = null,
+		Action<BlazorWebView>? configureBlazorWebView = null)
 	{
 		EnsureHandlerCreated(additionalCreationActions: appBuilder =>
 		{
@@ -68,6 +71,7 @@ public partial class BlazorWebViewTests
 			},
 		};
 		bwv.RootComponents.Add(new RootComponent { ComponentType = componentType ?? typeof(NoOpComponent), Selector = "#app", });
+		configureBlazorWebView?.Invoke(bwv);
 
 		await InvokeOnMainThreadAsync(async () =>
 		{
@@ -100,6 +104,85 @@ public partial class BlazorWebViewTests
 	});
 
 #if ANDROID
+	[Fact]
+	public async Task BlazorStartsWhileThePageIsStillLoading()
+	{
+		const string slowImageFileName = "slow-image.png";
+
+		var indexHtml = TestStaticFilesContents.DefaultMauiIndexHtmlContent.Replace(
+			"</body>",
+			$"""
+			    <img src="{slowImageFileName}" alt="" />
+			</body>
+			""",
+			StringComparison.Ordinal);
+
+		// The page does not finish loading until the image gets its response.
+		var imageContent = new TaskCompletionSource<Stream?>(TaskCreationOptions.RunContinuationsAsynchronously);
+		BlazorWebView? blazorWebView = null;
+
+		try
+		{
+			await RunBlazorStartupTest(
+				async (_, platformWebView) =>
+				{
+					var readyState = await WebViewHelpers.ExecuteScriptAsync(platformWebView, "document.readyState");
+					Assert.Equal("\"interactive\"", readyState);
+				},
+				indexHtml: indexHtml,
+				configureBlazorWebView: bwv =>
+				{
+					blazorWebView = bwv;
+					blazorWebView.WebResourceRequested += OnWebResourceRequested;
+				});
+		}
+		finally
+		{
+			imageContent.TrySetResult(null);
+
+			if (blazorWebView is not null)
+			{
+				blazorWebView.WebResourceRequested -= OnWebResourceRequested;
+			}
+		}
+
+		void OnWebResourceRequested(object? sender, WebViewWebResourceRequestedEventArgs e)
+		{
+			if (e.Uri.AbsolutePath.EndsWith(slowImageFileName, StringComparison.Ordinal))
+			{
+				e.SetResponse(200, "OK", "image/png", imageContent.Task);
+				e.Handled = true;
+			}
+		}
+	}
+
+	[Fact]
+	public Task BlazorStartsWhenItsScriptIsAddedAfterTheDomIsReady()
+	{
+		var indexHtml = TestStaticFilesContents.DefaultMauiIndexHtmlContent.Replace(
+			"""<script src="_framework/blazor.webview.js" autostart="false"></script>""",
+			"""
+			<script>
+			        document.addEventListener('DOMContentLoaded', function () {
+			            const script = document.createElement('script');
+			            script.src = '_framework/blazor.webview.js';
+			            script.setAttribute('autostart', 'false');
+			            document.body.appendChild(script);
+			            window.__blazorScriptAdded = true;
+			        });
+			    </script>
+			""",
+			StringComparison.Ordinal);
+
+		return RunBlazorStartupTest(
+			async platformWebView =>
+			{
+				var scriptAdded = await WebViewHelpers.ExecuteScriptAsync(platformWebView, "window.__blazorScriptAdded === true");
+				Assert.Equal("true", scriptAdded);
+			},
+			indexHtml: indexHtml);
+	}
+
 	[Fact]
 	public Task BlazorStartupSetsStartingAndStartedFlags() => RunBlazorStartupTest(async platformWebView =>
 	{

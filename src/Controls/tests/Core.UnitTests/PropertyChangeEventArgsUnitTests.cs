@@ -58,6 +58,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void GrowsPastItsInitialSizeUpToCapacity()
+		{
+			const int capacity = PropertyChangeEventArgsCache<PropertyChangedEventArgs>.InitialCapacity * 4;
+			var cache = CreateCache(capacity);
+			var args = new PropertyChangedEventArgs[capacity];
+
+			for (var i = 0; i < capacity; i++)
+			{
+				args[i] = cache.Get("Property" + i);
+			}
+
+			Assert.Equal(capacity, cache.Count);
+			for (var i = 0; i < capacity; i++)
+			{
+				Assert.Same(args[i], cache.Get("Property" + i));
+			}
+		}
+
+		[Fact]
+		public void DoesNotPreallocateForItsCapacity()
+		{
+			static long AllocatedBy(int capacity)
+			{
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				GC.KeepAlive(CreateCache(capacity));
+				return GC.GetAllocatedBytesForCurrentThread() - before;
+			}
+
+			AllocatedBy(1); // warm up
+			var small = AllocatedBy(PropertyChangeEventArgsCache<PropertyChangedEventArgs>.InitialCapacity);
+			var large = AllocatedBy(PropertyChangeEventArgsCache<PropertyChangedEventArgs>.DefaultCapacity);
+
+			Assert.Equal(small, large);
+		}
+
+		[Fact]
 		public void KeepsServingTheNamesItCachedOnceFull()
 		{
 			var cache = CreateCache(4);

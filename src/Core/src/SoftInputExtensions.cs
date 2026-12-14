@@ -11,7 +11,7 @@ using PlatformView = UIKit.UIView;
 using PlatformView = Android.Views.View;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformView = System.Object;
 using IPlatformViewHandler = Microsoft.Maui.IViewHandler;
 #endif
@@ -32,9 +32,6 @@ public static partial class SoftInputExtensions
 	/// Returns <c>true</c> if the platform was able to hide the soft input pane.</returns>
 	public static Task<bool> HideSoftInputAsync(this ITextInput targetView, CancellationToken token)
 	{
-#if NETSTANDARD
-		return Task.FromResult(false);
-#else
 		token.ThrowIfCancellationRequested();
 		if (!targetView.TryGetPlatformView(out var platformView, out _, out _))
 		{
@@ -42,7 +39,6 @@ public static partial class SoftInputExtensions
 		}
 
 		return Task.FromResult(platformView.HideSoftInput());
-#endif
 	}
 
 	/// <summary>
@@ -54,9 +50,6 @@ public static partial class SoftInputExtensions
 	/// Returns <c>true</c> if the platform was able to show the soft input pane.</returns>
 	public static Task<bool> ShowSoftInputAsync(this ITextInput targetView, CancellationToken token)
 	{
-#if NETSTANDARD
-		return Task.FromResult(false);
-#else
 		token.ThrowIfCancellationRequested();
 
 		if (!targetView.TryGetPlatformView(out var platformView, out var handler, out var view))
@@ -92,7 +85,6 @@ public static partial class SoftInputExtensions
 			var result = platformView.ShowSoftInput();
 			return Task.FromResult(result).WaitAsync(token);
 		}
-#endif
 	}
 
 	/// <summary>
@@ -143,7 +135,7 @@ public static partial class SoftInputExtensions
 	}
 }
 
-#if NETSTANDARD || !PLATFORM
+#if !PLATFORM
 public static partial class SoftInputExtensions
 {
 	static bool HideSoftInput(this object _) => throw new NotSupportedException();

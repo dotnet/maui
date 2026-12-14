@@ -8,7 +8,6 @@ using Microsoft.Maui.Controls.Internals;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>Class that takes a string representation of a <see cref="Microsoft.Maui.Controls.LayoutOptions"/> and returns a corresponding <see cref="Microsoft.Maui.Controls.LayoutOptions"/>.</summary>
-	[Xaml.ProvideCompiled("Microsoft.Maui.Controls.XamlC.LayoutOptionsConverter")]
 	public sealed class LayoutOptionsConverter : TypeConverter
 	{
 		public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType)

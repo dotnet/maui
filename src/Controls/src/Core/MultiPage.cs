@@ -16,15 +16,15 @@ namespace Microsoft.Maui.Controls
 	public abstract class MultiPage<[DynamicallyAccessedMembers(BindableProperty.DeclaringTypeMembers | BindableProperty.ReturnTypeMembers)] T> : Page, IViewContainer<T>, IPageContainer<T>, IItemsView<T>, IMultiPageController<T> where T : Page
 	{
 		/// <summary>Bindable property for <see cref="ItemsSource"/>.</summary>
-		public static readonly BindableProperty ItemsSourceProperty = BindableProperty.Create(nameof(ItemsSource), typeof(IEnumerable), typeof(MultiPage<>), null);
+		public static readonly BindableProperty ItemsSourceProperty = BindableProperty<IEnumerable>.CreateCompatible(nameof(ItemsSource), typeof(MultiPage<>), null);
 
 		/// <summary>Bindable property for <see cref="ItemTemplate"/>.</summary>
-		public static readonly BindableProperty ItemTemplateProperty = BindableProperty.Create(nameof(ItemTemplate), typeof(DataTemplate), typeof(MultiPage<>), null);
+		public static readonly BindableProperty ItemTemplateProperty = BindableProperty<DataTemplate>.CreateCompatible(nameof(ItemTemplate), typeof(MultiPage<>), null);
 
 		/// <summary>Bindable property for <see cref="SelectedItem"/>.</summary>
 		public static readonly BindableProperty SelectedItemProperty = BindableProperty.Create(nameof(SelectedItem), typeof(object), typeof(MultiPage<>), null, BindingMode.TwoWay);
 
-		internal static readonly BindableProperty IndexProperty = BindableProperty.Create("Index", typeof(int), typeof(Page), -1);
+		internal static readonly BindableProperty IndexProperty = BindableProperty<int>.CreateCompatible("Index", typeof(Page), -1);
 
 		readonly ElementCollection<T> _children;
 		readonly TemplatedItemsList<MultiPage<T>, T> _templatedItems;
@@ -42,14 +42,14 @@ namespace Microsoft.Maui.Controls
 
 		public IEnumerable ItemsSource
 		{
-			get { return (IEnumerable)GetValue(ItemsSourceProperty); }
-			set { SetValue(ItemsSourceProperty, value); }
+			get { return GetValue((BindableProperty<IEnumerable>)ItemsSourceProperty); }
+			set { SetValue((BindableProperty<IEnumerable>)ItemsSourceProperty, value); }
 		}
 
 		public DataTemplate ItemTemplate
 		{
-			get { return (DataTemplate)GetValue(ItemTemplateProperty); }
-			set { SetValue(ItemTemplateProperty, value); }
+			get { return GetValue((BindableProperty<DataTemplate>)ItemTemplateProperty); }
+			set { SetValue((BindableProperty<DataTemplate>)ItemTemplateProperty, value); }
 		}
 
 		public object SelectedItem
@@ -186,7 +186,7 @@ namespace Microsoft.Maui.Controls
 			if (page == null)
 				throw new ArgumentNullException(nameof(page));
 
-			return (int)page.GetValue(IndexProperty);
+			return page.GetValue((BindableProperty<int>)IndexProperty);
 		}
 
 		[EditorBrowsable(EditorBrowsableState.Never)]
@@ -206,7 +206,7 @@ namespace Microsoft.Maui.Controls
 			if (page == null)
 				throw new ArgumentNullException(nameof(page));
 
-			page.SetValue(IndexProperty, index);
+			page.SetValue((BindableProperty<int>)IndexProperty, index);
 		}
 
 		void OnChildrenChanged(object sender, NotifyCollectionChangedEventArgs e)

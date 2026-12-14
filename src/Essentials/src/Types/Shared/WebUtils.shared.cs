@@ -7,7 +7,6 @@ namespace Microsoft.Maui
 {
 	static class WebUtils
 	{
-#if !NETSTANDARD
 		static readonly char[] s_queryOrFragmentDelimiters = new[] { '?', '#' };
 
 		internal static string RemovePossibleQueryString(string? url)
@@ -38,7 +37,6 @@ namespace Microsoft.Maui
 
 			return relativePath ?? string.Empty;
 		}
-#endif
 
 		internal static Dictionary<string, string> ParseQueryString(Uri uri, bool includeFragment = true)
 		{
@@ -68,6 +66,8 @@ namespace Microsoft.Maui
 		// 2. avoids the use of unsafe code
 		internal static void UnpackParameters(ReadOnlySpan<char> query, Dictionary<string, string> parameters)
 		{
+			Span<char> stackBuffer = stackalloc char[256];
+
 			while (!query.IsEmpty)
 			{
 				int delimeterIndex = query.IndexOf('&');
@@ -88,29 +88,27 @@ namespace Microsoft.Maui
 				if (!segment.IsEmpty)
 				{
 					var equalIndex = segment.IndexOf('=');
-					string name, value;
 
 					if (equalIndex >= 0)
 					{
-						name = segment.Slice(0, equalIndex).ToString();
+						var name = Uri.UnescapeDataString(segment.Slice(0, equalIndex));
+						var value = segment.Slice(equalIndex + 1);
 
-						var span = segment.Slice(equalIndex + 1);
-						var chars = new char[span.Length];
-
-						for (int i = 0; i < span.Length; i++)
-							chars[i] = span[i] == '+' ? ' ' : span[i];
-
-						value = new string(chars);
+						if (value.Contains('+'))
+						{
+							var buffer = value.Length <= stackBuffer.Length ? stackBuffer.Slice(0, value.Length) : new char[value.Length];
+							value.Replace(buffer, '+', ' ');
+							parameters[name] = Uri.UnescapeDataString(buffer);
+						}
+						else
+						{
+							parameters[name] = Uri.UnescapeDataString(value);
+						}
 					}
 					else
 					{
-						name = segment.ToString();
-						value = string.Empty;
+						parameters[Uri.UnescapeDataString(segment)] = string.Empty;
 					}
-
-					name = Uri.UnescapeDataString(name);
-
-					parameters[name] = Uri.UnescapeDataString(value);
 				}
 			}
 		}

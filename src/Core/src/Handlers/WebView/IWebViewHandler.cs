@@ -4,7 +4,7 @@ using PlatformView = WebKit.WKWebView;
 using PlatformView = Android.Webkit.WebView;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.WebView2;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 

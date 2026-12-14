@@ -125,6 +125,8 @@ pre-agent-steps:
       GH_AW_ACTION_PIN_REFRESH
 
 timeout-minutes: 15
+max-ai-credits: 500
+max-daily-ai-credits: 1000
 
 network:
   allowed:

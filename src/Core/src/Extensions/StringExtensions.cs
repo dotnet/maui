@@ -9,20 +9,12 @@ namespace Microsoft.Maui
 	{
 		public static bool ContainsChar(this string toSearch, char character)
 		{
-#if NETSTANDARD2_0
-			return toSearch.Contains(character.ToString());
-#else
 			return toSearch.Contains(character, StringComparison.Ordinal);
-#endif
 		}
 
 		public static int IndexOfChar(this string toSearch, char character)
 		{
-#if NETSTANDARD2_0
-			return toSearch.IndexOf(character);
-#else
 			return toSearch.IndexOf(character, StringComparison.Ordinal);
-#endif
 		}
 	}
 }

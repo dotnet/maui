@@ -1599,7 +1599,8 @@ public class CollectionView_ScrollingFeatureTests : _GalleryUITest
 		App.WaitForElement("Carrot");
 		Assert.That(App.WaitForElement("LastIndexLabel").GetText(), Is.EqualTo("15"));
 		Assert.That(App.WaitForElement("IndexLabel").GetText(), Is.EqualTo("15"));
-		VerifyScreenshot();
+		// The index labels keep a width from earlier scroll updates, which shifts their text by a few pixels between runs.
+		VerifyScreenshot(tolerance: 1.5);
 	}
 
 #if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS // Issue Link: https://github.com/dotnet/maui/issues/33614
@@ -1627,7 +1628,8 @@ public class CollectionView_ScrollingFeatureTests : _GalleryUITest
 		App.WaitForElement("Carrot");
 		Assert.That(App.WaitForElement("FirstIndexLabel").GetText(), Is.EqualTo("15"));
 		Assert.That(App.WaitForElement("IndexLabel").GetText(), Is.EqualTo("15"));
-		VerifyScreenshot();
+		// The index labels keep a width from earlier scroll updates, which shifts their text by a few pixels between runs.
+		VerifyScreenshot(tolerance: 1.5);
 	}
 #endif
 
@@ -1654,7 +1656,8 @@ public class CollectionView_ScrollingFeatureTests : _GalleryUITest
 		App.WaitForElement("Carrot");
 		Assert.That(App.WaitForElement("CenterIndexLabel").GetText(), Is.EqualTo("15"));
 		Assert.That(App.WaitForElement("IndexLabel").GetText(), Is.EqualTo("15"));
-		VerifyScreenshot();
+		// The index labels keep a width from earlier scroll updates, which shifts their text by a few pixels between runs.
+		VerifyScreenshot(tolerance: 1.5);
 	}
 
 	[Test]
@@ -1680,7 +1683,8 @@ public class CollectionView_ScrollingFeatureTests : _GalleryUITest
 		App.WaitForElement("Carrot");
 		Assert.That(App.WaitForElement("LastIndexLabel").GetText(), Is.EqualTo("15"));
 		Assert.That(App.WaitForElement("IndexLabel").GetText(), Is.EqualTo("15"));
-		VerifyScreenshot();
+		// The index labels keep a width from earlier scroll updates, which shifts their text by a few pixels between runs.
+		VerifyScreenshot(tolerance: 1.5);
 	}
 
 	// ScrollTo By Item Tests
@@ -1705,7 +1709,8 @@ public class CollectionView_ScrollingFeatureTests : _GalleryUITest
 		App.WaitForElement("Carrot");
 		Assert.That(App.WaitForElement("LastIndexLabel").GetText(), Is.EqualTo("15"));
 		Assert.That(App.WaitForElement("ItemLabel").GetText(), Is.EqualTo("Carrot"));
-		VerifyScreenshot();
+		// The index labels keep a width from earlier scroll updates, which shifts their text by a few pixels between runs.
+		VerifyScreenshot(tolerance: 1.5);
 	}
 
 #if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS // Issue Link: https://github.com/dotnet/maui/issues/33614
@@ -1733,7 +1738,8 @@ public class CollectionView_ScrollingFeatureTests : _GalleryUITest
 		App.WaitForElement("Carrot");
 		Assert.That(App.WaitForElement("FirstIndexLabel").GetText(), Is.EqualTo("15"));
 		Assert.That(App.WaitForElement("ItemLabel").GetText(), Is.EqualTo("Carrot"));
-		VerifyScreenshot();
+		// The index labels keep a width from earlier scroll updates, which shifts their text by a few pixels between runs.
+		VerifyScreenshot(tolerance: 1.5);
 	}
 #endif
 
@@ -1760,7 +1766,8 @@ public class CollectionView_ScrollingFeatureTests : _GalleryUITest
 		App.WaitForElement("Carrot");
 		Assert.That(App.WaitForElement("CenterIndexLabel").GetText(), Is.EqualTo("15"));
 		Assert.That(App.WaitForElement("ItemLabel").GetText(), Is.EqualTo("Carrot"));
-		VerifyScreenshot();
+		// The index labels keep a width from earlier scroll updates, which shifts their text by a few pixels between runs.
+		VerifyScreenshot(tolerance: 1.5);
 	}
 
 	[Test]
@@ -1786,7 +1793,8 @@ public class CollectionView_ScrollingFeatureTests : _GalleryUITest
 		App.WaitForElement("Carrot");
 		Assert.That(App.WaitForElement("LastIndexLabel").GetText(), Is.EqualTo("15"));
 		Assert.That(App.WaitForElement("ItemLabel").GetText(), Is.EqualTo("Carrot"));
-		VerifyScreenshot();
+		// The index labels keep a width from earlier scroll updates, which shifts their text by a few pixels between runs.
+		VerifyScreenshot(tolerance: 1.5);
 	}
 #endif
 

@@ -18,7 +18,14 @@ namespace Microsoft.Maui.Controls
 	///	</remarks>
 	public class AbsoluteLayout : Layout, IAbsoluteLayout
 	{
-		readonly Dictionary<IView, AbsoluteLayoutInfo> _viewInfo = new();
+		// Only non-BindableObject children store their attached values here, so create it on first use.
+		Dictionary<IView, AbsoluteLayoutInfo> _viewInfo;
+
+		AbsoluteLayoutInfo GetViewInfo(IView view)
+		{
+			ArgumentNullException.ThrowIfNull(view, "key");
+			return _viewInfo is not null ? _viewInfo[view] : throw new KeyNotFoundException();
+		}
 
 		protected override ILayoutManager CreateLayoutManager()
 		{
@@ -35,14 +42,14 @@ namespace Microsoft.Maui.Controls
 		#region Attached Properties
 
 		/// <summary>Bindable property for attached property <c>LayoutFlags</c>.</summary>
-		public static readonly BindableProperty LayoutFlagsProperty = BindableProperty.CreateAttached("LayoutFlags",
-			typeof(AbsoluteLayoutFlags), typeof(AbsoluteLayout), AbsoluteLayoutFlags.None);
+		public static readonly BindableProperty LayoutFlagsProperty = BindableProperty<AbsoluteLayoutFlags>.CreateCompatible("LayoutFlags",
+			typeof(AbsoluteLayout), AbsoluteLayoutFlags.None);
 
 		/// <summary>Bindable property for attached property <c>LayoutBounds</c>.</summary>
-		public static readonly BindableProperty LayoutBoundsProperty = BindableProperty.CreateAttached("LayoutBounds",
-			typeof(Rect), typeof(AbsoluteLayout), new Rect(0, 0, AutoSize, AutoSize), propertyChanged: LayoutBoundsPropertyChanged);
+		public static readonly BindableProperty LayoutBoundsProperty = BindableProperty<Rect>.CreateCompatible("LayoutBounds",
+			typeof(AbsoluteLayout), new Rect(0, 0, AutoSize, AutoSize), propertyChanged: LayoutBoundsPropertyChanged);
 
-		static void LayoutBoundsPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void LayoutBoundsPropertyChanged(BindableObject bindable, Rect oldValue, Rect newValue)
 		{
 			if (bindable is View view && view.Parent is Maui.ILayout layout)
 			{
@@ -57,7 +64,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The layout flags applied to the given bindable object.</returns>
 		public static AbsoluteLayoutFlags GetLayoutFlags(BindableObject bindable)
 		{
-			return (AbsoluteLayoutFlags)bindable.GetValue(LayoutFlagsProperty);
+			return bindable.GetValue((BindableProperty<AbsoluteLayoutFlags>)LayoutFlagsProperty);
 		}
 
 		/// <summary>
@@ -68,7 +75,7 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(BoundsTypeConverter))]
 		public static Rect GetLayoutBounds(BindableObject bindable)
 		{
-			return (Rect)bindable.GetValue(LayoutBoundsProperty);
+			return bindable.GetValue((BindableProperty<Rect>)LayoutBoundsProperty);
 		}
 
 		/// <summary>
@@ -80,7 +87,7 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public static void SetLayoutFlags(BindableObject bindable, AbsoluteLayoutFlags flags)
 		{
-			bindable.SetValue(LayoutFlagsProperty, flags);
+			bindable.SetValue((BindableProperty<AbsoluteLayoutFlags>)LayoutFlagsProperty, flags);
 		}
 
 		/// <summary>
@@ -90,7 +97,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="bounds">The bounds to set on the given bindable object.</param>
 		public static void SetLayoutBounds(BindableObject bindable, Rect bounds)
 		{
-			bindable.SetValue(LayoutBoundsProperty, bounds);
+			bindable.SetValue((BindableProperty<Rect>)LayoutBoundsProperty, bounds);
 		}
 
 		#endregion
@@ -104,8 +111,8 @@ namespace Microsoft.Maui.Controls
 		{
 			return view switch
 			{
-				BindableObject bo => (AbsoluteLayoutFlags)bo.GetValue(LayoutFlagsProperty),
-				_ => _viewInfo[view].LayoutFlags,
+				BindableObject bo => bo.GetValue((BindableProperty<AbsoluteLayoutFlags>)LayoutFlagsProperty),
+				_ => GetViewInfo(view).LayoutFlags,
 			};
 		}
 
@@ -118,8 +125,8 @@ namespace Microsoft.Maui.Controls
 		{
 			return view switch
 			{
-				BindableObject bo => (Rect)bo.GetValue(LayoutBoundsProperty),
-				_ => _viewInfo[view].LayoutBounds,
+				BindableObject bo => bo.GetValue((BindableProperty<Rect>)LayoutBoundsProperty),
+				_ => GetViewInfo(view).LayoutBounds,
 			};
 		}
 
@@ -133,10 +140,10 @@ namespace Microsoft.Maui.Controls
 			switch (view)
 			{
 				case BindableObject bo:
-					bo.SetValue(LayoutFlagsProperty, flags);
+					bo.SetValue((BindableProperty<AbsoluteLayoutFlags>)LayoutFlagsProperty, flags);
 					break;
 				default:
-					_viewInfo[view].LayoutFlags = flags;
+					GetViewInfo(view).LayoutFlags = flags;
 					break;
 			}
 		}
@@ -151,10 +158,10 @@ namespace Microsoft.Maui.Controls
 			switch (view)
 			{
 				case BindableObject bo:
-					bo.SetValue(LayoutBoundsProperty, bounds);
+					bo.SetValue((BindableProperty<Rect>)LayoutBoundsProperty, bounds);
 					break;
 				default:
-					_viewInfo[view].LayoutBounds = bounds;
+					GetViewInfo(view).LayoutBounds = bounds;
 					break;
 			}
 		}
@@ -163,7 +170,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (view is not BindableObject)
 			{
-				_viewInfo[view] = new AbsoluteLayoutInfo();
+				(_viewInfo ??= new())[view] = new AbsoluteLayoutInfo();
 			}
 
 			base.OnAdd(index, view);
@@ -171,13 +178,13 @@ namespace Microsoft.Maui.Controls
 
 		protected override void OnClear()
 		{
-			_viewInfo.Clear();
+			_viewInfo?.Clear();
 			base.OnClear();
 		}
 
 		protected override void OnRemove(int index, IView view)
 		{
-			_viewInfo.Remove(view);
+			_viewInfo?.Remove(view);
 			base.OnRemove(index, view);
 		}
 
@@ -185,7 +192,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (view is not BindableObject)
 			{
-				_viewInfo[view] = new AbsoluteLayoutInfo();
+				(_viewInfo ??= new())[view] = new AbsoluteLayoutInfo();
 			}
 
 			base.OnInsert(index, view);
@@ -193,11 +200,11 @@ namespace Microsoft.Maui.Controls
 
 		protected override void OnUpdate(int index, IView view, IView oldView)
 		{
-			_viewInfo.Remove(oldView);
+			_viewInfo?.Remove(oldView);
 
 			if (view is not BindableObject)
 			{
-				_viewInfo[view] = new AbsoluteLayoutInfo();
+				(_viewInfo ??= new())[view] = new AbsoluteLayoutInfo();
 			}
 
 			base.OnUpdate(index, view, oldView);

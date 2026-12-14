@@ -42,7 +42,7 @@
             <Label Text="Scroll X: "
                    FontSize="14"/>
             <Label
-                Text="{Binding ScrollXInt ,Mode=TwoWay}"
+                Text="{Binding ScrollXInt, Mode=OneWay}"
                 FontSize="14"
                 AutomationId="ScrollXLabel"/>
         </HorizontalStackLayout>
@@ -52,7 +52,7 @@
                 Text="Scroll Y: "
                 FontSize="14"/>
             <Label
-                Text="{Binding ScrollYInt, Mode=TwoWay}"
+                Text="{Binding ScrollYInt, Mode=OneWay}"
                 FontSize="14"
                 AutomationId="ScrollYLabel"/>
         </HorizontalStackLayout>

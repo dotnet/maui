@@ -5,6 +5,10 @@ using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
+#if WINDOWS
+using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
+#endif
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
@@ -37,7 +41,9 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			await InvokeOnMainThreadAsync(() =>
 			{
+				// Views only create their gesture manager once they have gestures
 				var view = new Label();
+				view.GestureRecognizers.Add(new TapGestureRecognizer());
 				var services = new CountingServiceProvider();
 
 				// A handler that satisfies IViewHandler but is not an IPlatformViewHandler and does
@@ -70,6 +76,37 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(2, services.GestureFactoryRequestCount);
 			});
 		}
+
+#if WINDOWS
+		// Views without gestures only get a gesture manager when they need one without gestures.
+		// On Windows, handlers that stop taps from bubbling to the parent's gestures need it, and so does
+		// a CollectionView whose SelectionMode (and so its bubbling) can change later.
+		[Fact]
+		public async Task GesturelessViewsGetGestureManagerOnlyWhenTheyBlockTapBubbling()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<Button, ButtonHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+				handlers.AddHandler<CollectionView, Microsoft.Maui.Controls.Handlers.Items2.CollectionViewHandler2>();
+			}));
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var button = new Button { Text = "Button" };
+				var label = new Label { Text = "Label" };
+				var collectionView = new CollectionView { SelectionMode = SelectionMode.None };
+
+				CreateHandler<ButtonHandler>(button);
+				CreateHandler<LabelHandler>(label);
+				CreateHandler<Microsoft.Maui.Controls.Handlers.Items2.CollectionViewHandler2>(collectionView);
+
+				Assert.True(button.GestureManagerForTesting?.IsConnected);
+				Assert.True(collectionView.GestureManagerForTesting?.IsConnected);
+				Assert.Null(label.GestureManagerForTesting);
+			});
+		}
+#endif
 
 		// Minimal handler that implements IViewHandler but deliberately does NOT implement
 		// IPlatformViewHandler (nor IGesturePlatformManagerProvider), mimicking a custom/third-party

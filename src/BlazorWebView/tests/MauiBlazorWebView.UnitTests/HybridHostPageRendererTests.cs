@@ -27,10 +27,10 @@ public class HybridHostPageRendererTests
 		using var services = new ServiceCollection().AddSingleton(gate).BuildServiceProvider();
 
 		var render = HybridHostPageRenderer.RenderAsync(services, typeof(AsyncHost));
-		await gate.LoadingRendered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+		await gate.LoadingRendered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 		Assert.False(render.IsCompleted);
 		gate.Completion.SetResult();
-		var result = await render.WaitAsync(TimeSpan.FromSeconds(10));
+		var result = await render.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
 		Assert.Equal(new[] { HybridHostPageRenderer.HeadOutletSelector, "#app-1", "#app-2" },
 			result.Registrations.Select(registration => registration.Selector));

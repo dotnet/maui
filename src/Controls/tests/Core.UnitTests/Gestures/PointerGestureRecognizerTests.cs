@@ -59,6 +59,58 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 
 		[Fact]
+		public void PointerOverVsmGestureUpdatesIsPointerOver()
+		{
+			var view = new View();
+			AddPointerOverVisualState(view);
+			var gesture = ((IGestureController)view).CompositeGestureRecognizers.OfType<PointerGestureRecognizer>().Single();
+
+			gesture.SendPointerEntered(view, null);
+			Assert.True(view.IsPointerOver);
+
+			gesture.SendPointerExited(view, null);
+			Assert.False(view.IsPointerOver);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void CheckingForPointerOverStateDoesNotAllocate(bool hasPointerOverState)
+		{
+			// A plain VisualElement runs the same visual state change without the pointer-over check.
+			var view = new View();
+			var element = new VisualElement();
+			foreach (var target in new VisualElement[] { view, element })
+			{
+				if (hasPointerOverState)
+					AddPointerOverVisualState(target);
+				else
+					VisualStateManager.SetVisualStateGroups(target, new VisualStateGroupList { new VisualStateGroup { Name = "CommonStates" } });
+			}
+			_ = ((IGestureController)view).CompositeGestureRecognizers;
+
+			Assert.Equal(AllocatedByChangeVisualState(element), AllocatedByChangeVisualState(view));
+		}
+
+		static long AllocatedByChangeVisualState(VisualElement element)
+		{
+			// Take the least of a few attempts, in case the runtime allocates on this thread during one
+			// (for example when tiered compilation replaces code).
+			var allocated = long.MaxValue;
+			for (var attempt = 0; attempt < 6; attempt++)
+			{
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < 100; i++)
+					element.ChangeVisualState();
+
+				if (attempt > 0)
+					allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+			}
+
+			return allocated;
+		}
+
+		[Fact]
 		public void ClearingGestureRecognizers()
 		{
 			var view = new View();

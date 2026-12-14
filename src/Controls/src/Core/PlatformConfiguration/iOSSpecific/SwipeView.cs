@@ -7,14 +7,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	public static class SwipeView
 	{
 		/// <summary>Bindable property for <see cref="SwipeTransitionMode"/>.</summary>
-		public static readonly BindableProperty SwipeTransitionModeProperty = BindableProperty.Create("SwipeTransitionMode", typeof(SwipeTransitionMode), typeof(SwipeView), SwipeTransitionMode.Reveal);
+		public static readonly BindableProperty SwipeTransitionModeProperty = BindableProperty<SwipeTransitionMode>.CreateCompatible("SwipeTransitionMode", typeof(SwipeView), SwipeTransitionMode.Reveal);
 
 		/// <summary>Gets the swipe transition mode on iOS.</summary>
 		/// <param name="element">The element to get the value from.</param>
 		/// <returns>The swipe transition mode.</returns>
 		public static SwipeTransitionMode GetSwipeTransitionMode(BindableObject element)
 		{
-			return (SwipeTransitionMode)element.GetValue(SwipeTransitionModeProperty);
+			return element.GetValue((BindableProperty<SwipeTransitionMode>)SwipeTransitionModeProperty);
 		}
 
 		/// <summary>Sets the swipe transition mode on iOS.</summary>
@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value">The swipe transition mode to apply.</param>
 		public static void SetSwipeTransitionMode(BindableObject element, SwipeTransitionMode value)
 		{
-			element.SetValue(SwipeTransitionModeProperty, value);
+			element.SetValue((BindableProperty<SwipeTransitionMode>)SwipeTransitionModeProperty, value);
 		}
 
 		/// <summary>Gets the swipe transition mode on iOS.</summary>

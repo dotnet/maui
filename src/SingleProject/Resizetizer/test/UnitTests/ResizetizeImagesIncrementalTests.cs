@@ -5,7 +5,6 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Microsoft.Maui.Resizetizer.Tests
 {
@@ -57,6 +56,43 @@ namespace Microsoft.Maui.Resizetizer.Tests
 
 			AssertGeneratedImageExists(project);
 			Assert.Contains("Skipping target \"ResizetizeImages\"", output, StringComparison.Ordinal);
+		}
+
+		[Fact]
+		public void ConsumerSkipsWhenAForcedResizetizeTaskChangesNoOutputs()
+		{
+			var project = CreateProject(throughLink: false);
+			Assert.NotNull(project);
+
+			Build(project, "ProbeResizetizerConsumer");
+
+			var generated = Path.Combine(project.PhysicalDirectory, GeneratedImage);
+			var contentStamp = Path.Combine(project.PhysicalDirectory, "obj", "mauiimage.stamp");
+			var outputManifest = Path.Combine(project.PhysicalDirectory, "obj", "mauiimage.outputs");
+			var inputsManifest = Path.Combine(project.PhysicalDirectory, "obj", "mauiimage.inputs");
+			var consumerStamp = Path.Combine(project.PhysicalDirectory, "obj", "resizetizer-consumer.stamp");
+			var targets = Path.Combine(project.PhysicalDirectory, "Microsoft.Maui.Resizetizer.After.targets");
+			var outputTime = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+
+			File.SetLastWriteTimeUtc(Path.Combine(project.ImagesDirectory, ImageName), outputTime.AddDays(-1));
+			File.SetLastWriteTimeUtc(inputsManifest, outputTime.AddDays(-1));
+			File.SetLastWriteTimeUtc(generated, outputTime);
+			File.SetLastWriteTimeUtc(contentStamp, outputTime);
+			File.SetLastWriteTimeUtc(outputManifest, outputTime);
+			File.SetLastWriteTimeUtc(consumerStamp, outputTime);
+			File.SetLastWriteTimeUtc(targets, outputTime.AddSeconds(1));
+
+			var generatedBefore = File.GetLastWriteTimeUtc(generated);
+			var contentStampBefore = File.GetLastWriteTimeUtc(contentStamp);
+			var consumerStampBefore = File.GetLastWriteTimeUtc(consumerStamp);
+
+			var output = Build(project, "ProbeResizetizerConsumer");
+
+			Assert.DoesNotContain("Skipping target \"ResizetizeImages\"", output, StringComparison.Ordinal);
+			Assert.Contains("Skipping target \"ProbeResizetizerConsumer\"", output, StringComparison.Ordinal);
+			Assert.Equal(generatedBefore, File.GetLastWriteTimeUtc(generated));
+			Assert.Equal(contentStampBefore, File.GetLastWriteTimeUtc(contentStamp));
+			Assert.Equal(consumerStampBefore, File.GetLastWriteTimeUtc(consumerStamp));
 		}
 
 		[Theory]
@@ -601,6 +637,12 @@ namespace Microsoft.Maui.Resizetizer.Tests
 				    <MauiImage Include="images\{ImageName}" />
 				  </ItemGroup>
 				  <Import Project="{targets}" />
+				  <Target Name="ProbeResizetizerConsumer"
+				      DependsOnTargets="ResizetizeImages"
+				      Inputs="$(_ResizetizerStampFile)"
+				      Outputs="$(IntermediateOutputPath)resizetizer-consumer.stamp">
+				    <Touch Files="$(IntermediateOutputPath)resizetizer-consumer.stamp" AlwaysCreate="true" />
+				  </Target>
 				</Project>
 				""");
 

@@ -32,7 +32,7 @@ namespace Microsoft.Maui.UnitTests.Hosting
 		[Fact]
 		public void WithoutCustomImpl_IsMainThread_Throws()
 		{
-			// On netstandard with no backing implementation, IsMainThread should throw
+			// On the platform-neutral TFM with no backing implementation, IsMainThread should throw
 			Assert.Throws<NotImplementedInReferenceAssemblyException>(
 				() => _ = MainThread.IsMainThread);
 		}
@@ -40,7 +40,7 @@ namespace Microsoft.Maui.UnitTests.Hosting
 		[Fact]
 		public void WithoutCustomImpl_BeginInvoke_Throws()
 		{
-			// On netstandard with no backing implementation, BeginInvokeOnMainThread should throw
+			// On the platform-neutral TFM with no backing implementation, BeginInvokeOnMainThread should throw
 			Assert.Throws<NotImplementedInReferenceAssemblyException>(
 				() => MainThread.BeginInvokeOnMainThread(() => { }));
 		}

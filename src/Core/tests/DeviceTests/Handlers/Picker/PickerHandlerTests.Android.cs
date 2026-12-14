@@ -17,6 +17,250 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerHandlerTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task NativeDialogReselectionRestoresClearButtonForNonNotifyingPicker(bool material) => InvokeOnMainThreadAsync(async () =>
+		{
+			var picker = new ClearablePickerStub { Items = ["One", "Two"], SelectedIndex = 1 };
+			IViewHandler handler = material ? CreateHandler<PickerHandler2>(picker) : CreateHandler<TestDialogPickerHandler>(picker);
+			try
+			{
+				await ((View)handler.PlatformView).AttachAndRun(async () =>
+				{
+					picker.IsOpen = true;
+					handler.UpdateValue(nameof(IPicker.IsOpen));
+					var dialog = handler is PickerHandler2 materialHandler
+						? materialHandler.PickerDialog
+						: ((TestDialogPickerHandler)handler).Dialog;
+					Assert.NotNull(dialog);
+					AndroidX.AppCompat.Widget.AppCompatEditText field = handler is PickerHandler2 materialPickerHandler
+						? materialPickerHandler.PlatformView.Picker
+						: ((TestDialogPickerHandler)handler).PlatformView;
+					dialog.GetButton((int)DialogButtonType.Neutral).PerformClick();
+					Assert.Equal(-1, picker.SelectedIndex);
+					Assert.Null(field.GetCompoundDrawablesRelative()[2]);
+					Assert.True(dialog.IsShowing);
+
+					var list = dialog.ListView;
+					await AssertHelpers.AssertEventually(() => list.ChildCount > 0);
+					Assert.True(list.PerformItemClick(list.GetChildAt(0), 0, list.Adapter.GetItemId(0)));
+
+					Assert.Equal(0, picker.SelectedIndex);
+					Assert.Equal("One", field.Text);
+					Assert.NotNull(field.GetCompoundDrawablesRelative()[2]);
+				});
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
+		sealed class TestDialogPickerHandler : PickerHandler
+		{
+			public TestDialogPickerHandler() { }
+
+			public AndroidX.AppCompat.App.AlertDialog Dialog => _dialog;
+		}
+
+		[Fact]
+		public Task WrappedMaterialMapperDoesNotRecurse() => InvokeOnMainThreadAsync(() =>
+		{
+			var original = PickerHandler2.Mapper;
+			PickerHandler2.Mapper = new PropertyMapper<IPicker, PickerHandler2>(original);
+			PickerHandler2 handler = null;
+			try
+			{
+				var picker = new PickerStub { IsEnabled = false, Items = new[] { "One" } };
+				handler = CreateHandler<PickerHandler2>(picker);
+				Assert.False(handler.PlatformView.Picker.Enabled);
+			}
+			finally
+			{
+				PickerHandler2.Mapper = original;
+				((IElementHandler)handler)?.DisconnectHandler();
+			}
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task SyntheticClearCancelDoesNotClearReplacementPicker(bool material) => InvokeOnMainThreadAsync(() =>
+		{
+			var original = new ClearablePickerStub { Items = ["One", "Two"], SelectedIndex = 1 };
+			var replacement = new ClearablePickerStub { Items = ["Replacement"], SelectedIndex = 0 };
+			replacement.PropertyMapperOverrides = new PropertyMapper<IPicker>
+			{
+				[nameof(IPickerClearButton.IsClearButtonVisible)] = static (_, _) => { },
+			};
+			IViewHandler handler = material ? CreateHandler<PickerHandler2>(original) : CreateHandler(original);
+			var platformView = (View)handler.PlatformView;
+			AndroidX.AppCompat.Widget.AppCompatEditText field = platformView switch
+			{
+				MauiPicker legacy => legacy,
+				MauiMaterialPickerTextInputLayout materialView => materialView.Picker,
+				_ => throw new InvalidOperationException("Unexpected Picker platform view."),
+			};
+			using var listener = new ReplaceOnCancelTouchListener(() => handler.SetVirtualView(replacement));
+			try
+			{
+				field.Layout(0, 0, 400, 100);
+				field.SetOnTouchListener(listener);
+				var x = field.LayoutDirection == LayoutDirection.Rtl ? 1 : field.Width - 1;
+				var downTime = SystemClock.UptimeMillis();
+				using var down = MotionEvent.Obtain(downTime, downTime, MotionEventActions.Down, x, field.Height / 2, 0);
+				using var up = MotionEvent.Obtain(downTime, downTime + 16, MotionEventActions.Up, x, field.Height / 2, 0);
+
+				field.DispatchTouchEvent(down);
+				Assert.True(field.DispatchTouchEvent(up));
+
+				Assert.Same(replacement, handler.VirtualView);
+				Assert.Equal(1, original.SelectedIndex);
+				Assert.Equal(0, replacement.SelectedIndex);
+			}
+			finally
+			{
+				field.SetOnTouchListener(null);
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+
+		sealed class ReplaceOnCancelTouchListener(Action replace) : Java.Lang.Object, View.IOnTouchListener
+		{
+			public bool OnTouch(View view, MotionEvent motion)
+			{
+				if (motion.ActionMasked == MotionEventActions.Cancel)
+					replace();
+
+				return false;
+			}
+		}
+
+		[Fact]
+		public async Task MenuPopupSelectsAndDismissesWithoutChangingSelectionOnCancel()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var picker = new PickerStub
+				{
+					Items = new[] { "One", "Two" },
+					SelectedIndex = 0,
+					PresentationMode = PickerPresentationMode.Menu
+				};
+				using var anchor = new MauiPicker(MauiContext.Context);
+				using var popup = new PickerMenuPopup(MauiContext.Context);
+				await anchor.AttachAndRun(() =>
+				{
+					popup.Show(picker, anchor);
+					Assert.True(picker.IsOpen);
+					popup.OnItemClick(null, null, 1, 1);
+					Assert.Equal(1, picker.SelectedIndex);
+					Assert.False(picker.IsOpen);
+
+					popup.Show(picker, anchor);
+					Assert.True(picker.IsOpen);
+					popup.Dismiss();
+					Assert.False(picker.IsOpen);
+					Assert.Equal(1, picker.SelectedIndex);
+
+					picker.IsEnabled = false;
+					popup.Show(picker, anchor);
+					Assert.False(picker.IsOpen);
+					return Task.CompletedTask;
+				});
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task NativeMenuReselectionRestoresClearButtonForNonNotifyingPicker(bool material) => InvokeOnMainThreadAsync(async () =>
+		{
+			var picker = new ClearablePickerStub
+			{
+				Items = ["One", "Two"],
+				SelectedIndex = 1,
+				PresentationMode = PickerPresentationMode.Menu
+			};
+			IViewHandler handler = material ? CreateHandler<PickerHandler2>(picker) : CreateHandler(picker);
+			try
+			{
+				var platformView = (View)handler.PlatformView;
+				AndroidX.AppCompat.Widget.AppCompatEditText field = handler is PickerHandler2 materialHandler
+					? materialHandler.PlatformView.Picker
+					: ((PickerHandler)handler).PlatformView;
+				await platformView.AttachAndRun(async () =>
+				{
+					Assert.NotNull(field.GetCompoundDrawablesRelative()[2]);
+					Assert.True(picker.ClearSelection());
+					Assert.Equal(-1, picker.SelectedIndex);
+					Assert.Null(field.GetCompoundDrawablesRelative()[2]);
+
+					picker.IsOpen = true;
+					handler.UpdateValue(nameof(IPicker.IsOpen));
+					var popup = handler is PickerHandler2 materialPickerHandler
+						? materialPickerHandler.MenuPopup
+						: ((PickerHandler)handler).MenuPopup;
+					Assert.NotNull(popup);
+					await AssertHelpers.AssertEventually(() => popup.IsShowing);
+					popup.OnItemClick(null, null, 0, 0);
+
+					Assert.Equal(0, picker.SelectedIndex);
+					Assert.Equal("One", field.Text);
+					Assert.NotNull(field.GetCompoundDrawablesRelative()[2]);
+					Assert.False(picker.IsOpen);
+				});
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task DisabledMenuOpenResetsVirtualState(bool material) => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new PickerStub { IsEnabled = false, Items = new[] { "One" }, PresentationMode = PickerPresentationMode.Menu };
+			IViewHandler handler = material ? CreateHandler<PickerHandler2>(picker) : CreateHandler(picker);
+			try
+			{
+				picker.IsOpen = true;
+				handler.UpdateValue(nameof(IPicker.IsOpen));
+				Assert.False(picker.IsOpen);
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MenuOpenWaitsForAnchorDuringHandlerInitialization(bool material) => InvokeOnMainThreadAsync(async () =>
+		{
+			var picker = new PickerStub { IsOpen = true, Items = new[] { "One" }, PresentationMode = PickerPresentationMode.Menu };
+			IViewHandler handler = material ? CreateHandler<PickerHandler2>(picker) : CreateHandler(picker);
+			try
+			{
+				Assert.False(picker.IsFocused);
+				await ((View)handler.PlatformView).AttachAndRun(async () =>
+				{
+					await AssertHelpers.AssertEventually(() => picker.IsFocused && picker.IsOpen);
+					picker.PresentationMode = PickerPresentationMode.Default;
+					handler.UpdateValue(nameof(IPicker.PresentationMode));
+					await AssertHelpers.AssertEventually(() => !picker.IsFocused && !picker.IsOpen);
+				});
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
 		[Fact(DisplayName = "Title Initializes Correctly")]
 		public async Task TitleInitializesCorrectly()
 		{
@@ -38,6 +282,91 @@ namespace Microsoft.Maui.DeviceTests
 			};
 
 			await ValidatePropertyInitValue(picker, () => picker.TitleColor, GetNativeTitleColor, picker.TitleColor);
+		}
+
+		[Fact(DisplayName = "Clearing Title Color Restores Native Hint Colors")]
+		public async Task ClearingTitleColorRestoresNativeHintColors()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var picker = new PickerStub
+				{
+					Title = "Select an Item"
+				};
+				var handler = CreateHandler(picker);
+				var platformPicker = handler.PlatformView;
+				var defaultHintTextColors = platformPicker.HintTextColors;
+				Assert.NotNull(defaultHintTextColors);
+
+				try
+				{
+					foreach (var color in new[] { Colors.Red, Colors.Blue })
+					{
+						picker.TitleColor = color;
+						handler.UpdateValue(nameof(IPicker.TitleColor));
+						Assert.Equal(color.ToPlatform().ToArgb(), platformPicker.CurrentHintTextColor);
+
+						picker.TitleColor = null;
+						handler.UpdateValue(nameof(IPicker.TitleColor));
+
+						var restoredColors = platformPicker.HintTextColors;
+						Assert.NotNull(restoredColors);
+						Assert.Equal(defaultHintTextColors.DefaultColor, restoredColors.DefaultColor);
+						Assert.Equal(defaultHintTextColors.IsStateful, restoredColors.IsStateful);
+
+						platformPicker.Enabled = false;
+						Assert.Equal(
+							defaultHintTextColors.GetColorForState(platformPicker.GetDrawableState(), new AColor(defaultHintTextColors.DefaultColor)),
+							platformPicker.CurrentHintTextColor);
+						platformPicker.Enabled = true;
+						Assert.Equal(
+							defaultHintTextColors.GetColorForState(platformPicker.GetDrawableState(), new AColor(defaultHintTextColors.DefaultColor)),
+							platformPicker.CurrentHintTextColor);
+					}
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact(DisplayName = "Clearing Material Title Color Restores Native Hint Colors")]
+		public async Task ClearingMaterialTitleColorRestoresNativeHintColors()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var picker = new PickerStub
+				{
+					Title = "Select an Item"
+				};
+				var handler = CreateHandler<PickerHandler2>(picker);
+				var platformPicker = handler.PlatformView;
+
+				try
+				{
+					var defaultHintTextColors = platformPicker.DefaultHintTextColor;
+
+					foreach (var color in new[] { Colors.Red, Colors.Blue })
+					{
+						picker.TitleColor = color;
+						handler.UpdateValue(nameof(IPicker.TitleColor));
+
+						var customColors = platformPicker.DefaultHintTextColor;
+						Assert.NotNull(customColors);
+						Assert.Equal(color.ToPlatform().ToArgb(), customColors.DefaultColor);
+
+						picker.TitleColor = null;
+						handler.UpdateValue(nameof(IPicker.TitleColor));
+
+						Assert.Equal(defaultHintTextColors, platformPicker.DefaultHintTextColor);
+					}
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
 		}
 
 		[Fact(DisplayName = "Text Color Initializes Correctly")]

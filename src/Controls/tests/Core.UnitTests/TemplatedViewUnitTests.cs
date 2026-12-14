@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Microsoft.Maui.Controls.Xaml;
 using Xunit;
@@ -21,6 +22,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Single(internalChildren);
 			Assert.IsType<ExpectedView>(internalChildren[0]);
+		}
+
+		[Fact]
+		public void RemoveAtWithoutChildrenThrowsArgumentOutOfRange()
+		{
+			var controlTemplated = (IControlTemplated)new TemplatedView();
+
+			Assert.Throws<ArgumentOutOfRangeException>(() => controlTemplated.RemoveAt(0));
 		}
 
 		[Fact]

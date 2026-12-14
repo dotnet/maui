@@ -10,14 +10,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		#region HasBreadCrumbsBar
 		/// <summary>Bindable property for attached property <c>HasBreadCrumbsBar</c>.</summary>
 		public static readonly BindableProperty HasBreadCrumbsBarProperty
-			= BindableProperty.CreateAttached("HasBreadCrumbsBar", typeof(bool), typeof(FormsElement), BooleanBoxes.FalseBox);
+			= BindableProperty<bool>.CreateCompatible("HasBreadCrumbsBar", typeof(FormsElement), false);
 
 		/// <summary>Returns a Boolean value that tells whether the navigation page has a bread crumb bar.</summary>
 		/// <param name="element">The navigation page on the Tizen platform whose font weight icon to get.</param>
 		/// <returns><see langword="true"/> if the navigation page has a bread crumb bar. Otherwise, <see langword="false"/>.</returns>
 		public static bool GetHasBreadCrumbsBar(BindableObject element)
 		{
-			return (bool)element.GetValue(HasBreadCrumbsBarProperty);
+			return element.GetValue((BindableProperty<bool>)HasBreadCrumbsBarProperty);
 		}
 
 		/// <summary>Sets whether the navigation page has a bread crumb bar.</summary>
@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <param name="value"><see langword="true"/> to show a bread crumb bar; otherwise, <see langword="false"/>.</param>
 		public static void SetHasBreadCrumbsBar(BindableObject element, bool value)
 		{
-			element.SetValue(HasBreadCrumbsBarProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)HasBreadCrumbsBarProperty, value);
 		}
 
 		/// <summary>Returns a Boolean value that tells whether the navigation page has a bread crumb bar.</summary>

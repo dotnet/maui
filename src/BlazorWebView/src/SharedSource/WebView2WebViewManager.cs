@@ -15,21 +15,23 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
-#if WEBVIEW2_WINFORMS
+#if WEBVIEW2_WINFORMS || WEBVIEW2_WPF
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+#endif
+#if WEBVIEW2_WINFORMS
 using Microsoft.AspNetCore.Components.WebView.WindowsForms;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Web.WebView2;
 using Microsoft.Web.WebView2.Core;
 using WebView2Control = Microsoft.Web.WebView2.WinForms.WebView2;
-using System.Reflection;
 #elif WEBVIEW2_WPF
-using System.Diagnostics;
 using Microsoft.AspNetCore.Components.WebView.Wpf;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Web.WebView2.Core;
 using WebView2Control = Microsoft.Web.WebView2.Wpf.IWebView2;
-using System.Reflection;
 #elif WEBVIEW2_MAUI
 using Microsoft.AspNetCore.Components.WebView.Maui;
 using Microsoft.Extensions.DependencyInjection;
@@ -406,19 +408,59 @@ namespace Microsoft.AspNetCore.Components.WebView.WebView2
 
 		private void LaunchUriInExternalBrowser(Uri uri)
 		{
+			if (!uri.IsAbsoluteUri)
+			{
+				return;
+			}
+
 			_logger.LaunchExternalBrowser(uri);
 
 #if WEBVIEW2_WINFORMS || WEBVIEW2_WPF
-			using (var launchBrowser = new Process())
-			{
-				launchBrowser.StartInfo.UseShellExecute = true;
-				launchBrowser.StartInfo.FileName = uri.ToString();
-				launchBrowser.Start();
-			}
+			LaunchExternalBrowserProcess(uri);
 #elif WEBVIEW2_MAUI
 			_ = Launcher.LaunchUriAsync(uri);
 #endif
 		}
+
+#if WEBVIEW2_WINFORMS || WEBVIEW2_WPF
+		internal static bool TryCreateExternalBrowserProcessStartInfo(
+			Uri? uri,
+			[NotNullWhen(true)] out ProcessStartInfo? startInfo)
+		{
+			if (uri is null || !uri.IsAbsoluteUri)
+			{
+				startInfo = null;
+				return false;
+			}
+
+			startInfo = new ProcessStartInfo
+			{
+				UseShellExecute = true,
+				FileName = uri.AbsoluteUri,
+			};
+			return true;
+		}
+
+		internal static void LaunchExternalBrowserProcess(Uri uri)
+		{
+			if (!TryCreateExternalBrowserProcessStartInfo(uri, out var startInfo))
+			{
+				return;
+			}
+
+			try
+			{
+				using (var launchBrowser = new Process())
+				{
+					launchBrowser.StartInfo = startInfo;
+					launchBrowser.Start();
+				}
+			}
+			catch (Win32Exception)
+			{
+			}
+		}
+#endif
 
 		private protected static string GetHeaderString(IDictionary<string, string> headers) =>
 			string.Join(Environment.NewLine, headers.Select(kvp => $"{kvp.Key}: {kvp.Value}"));

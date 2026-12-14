@@ -443,7 +443,7 @@ pwsh .github/scripts/BuildAndRunHostApp.ps1 -Platform ios -TestFilter "Issue1234
 ```
 
 **What the script handles automatically:**
-- ✅ Automatic device detection and boot (iPhone Xs for iOS, first available for Android)
+- ✅ Automatic device detection and boot (375pt iPhone 11 Pro/Xs on iOS 26.4 to match snapshots, first available for Android)
 - ✅ Building TestCases.HostApp (always fresh build)
 - ✅ App installation and deployment
 - ✅ Running your NUnit test via `dotnet test`
@@ -470,8 +470,8 @@ Time 120000 ms for the service starting has been expired!
 **Solution: Always kill existing Appium processes before running tests:**
 
 ```bash
-# Kill any Appium processes on port 4723
-lsof -i :4723 | grep LISTEN | awk '{print $2}' | xargs kill -9 2>/dev/null && echo "✅ Killed existing Appium processes" || echo "ℹ️ No Appium processes running on port 4723"
+lsof -nP -i :4723 -sTCP:LISTEN   # inspect first; kill only your own stale Appium PID
+kill <PID>
 ```
 
 **Why this is needed:** The UITest framework automatically starts and manages its own Appium server. If there's already an Appium process running (from a previous test run or manual testing), the framework will timeout trying to start a new one.
@@ -579,7 +579,7 @@ Verify the following checklist before committing UI tests:
 - ✅ Testing XAML templates (DataTemplate, ControlTemplate)
 - ✅ Testing XAML styles and resources
 - ✅ Testing XAML markup extensions
-- ✅ Testing XamlC compilation behavior
+- ✅ Testing XAML source generator (XSG) compilation behavior
 - ✅ Testing XAML-specific parsing or compilation issues
 
 **Examples:**
@@ -746,8 +746,8 @@ Safe area behavior differs significantly between macOS versions. Tests must acco
 
 | macOS Version | Title Bar Safe Area | CI Environment |
 |---------------|---------------------|----------------|
-| **macOS 14/15** | ~28px top inset | ✅ Used by CI |
-| **macOS 26 (Liquid Glass)** | ~0px top inset | ❌ Local dev only |
+| **macOS 14/15** | ~28px top inset | ❌ |
+| **macOS 26 (Liquid Glass)** | ~0px top inset | ✅ Used by CI (Tahoe) |
 
 **Rules for safe area tests:**
 
@@ -778,4 +778,4 @@ Assert.That(contentRect.Y, Is.GreaterThan(0).And.LessThan(50),
 
 **Platform scope**: Safe area tests should typically run on iOS and MacCatalyst (not just one).
 
-**See also**: `.github/instructions/safe-area-debugging.instructions.md` for investigation guidelines
+**See also**: `.github/instructions/safe-area-ios.instructions.md`

@@ -204,12 +204,26 @@ namespace Microsoft.Maui.Platform
                 return;
             }
 
-            _flyoutView?.RemoveFromParent();
+            if (_flyoutView is not null)
+            {
+                _flyoutView.Touch -= OnFlyoutViewTouch;
+                _flyoutView.RemoveFromParent();
+            }
+
             _flyoutView = flyoutView;
+
+            if (_flyoutView is not null)
+            {
+                // The flyout has to consume the touches its content doesn't handle,
+                // otherwise they fall through to the content view behind it
+                _flyoutView.Touch += OnFlyoutViewTouch;
+            }
 
             UpdateLayout();
             EnsureListening();
         }
+
+        static void OnFlyoutViewTouch(object? sender, TouchEventArgs e) => e.Handled = true;
 
         /// <summary>
         /// Opens the flyout drawer.
@@ -260,17 +274,23 @@ namespace Microsoft.Maui.Platform
         /// <summary>
         /// Sets the flyout behavior (Disabled/Flyout/Locked).
         /// </summary>
-        public void SetBehavior(FlyoutBehavior behavior)
+        public void SetBehavior(FlyoutBehavior behavior) =>
+            SetBehavior(behavior, isPresentedAfterUnlock: false);
+
+        internal void SetBehavior(FlyoutBehavior behavior, bool isPresentedAfterUnlock)
         {
-            bool closeAfterUpdate = (behavior == FlyoutBehavior.Flyout && _currentBehavior == FlyoutBehavior.Locked);
+            bool isUnlocking = behavior == FlyoutBehavior.Flyout && _currentBehavior == FlyoutBehavior.Locked;
             _currentBehavior = behavior;
 
             UpdateLayout();
             UpdateLockMode();
 
-            if (closeAfterUpdate && _flyoutView != null && _flyoutView.Parent == this)
+            if (isUnlocking && _flyoutView != null && _flyoutView.Parent == this)
             {
-                CloseDrawer(_flyoutView, false);
+                if (isPresentedAfterUnlock)
+                    OpenDrawer(_flyoutView, false);
+                else
+                    CloseDrawer(_flyoutView, false);
             }
         }
 

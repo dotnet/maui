@@ -71,16 +71,12 @@
             <Button 
                 Text="Fragment One"
                 Command="{Binding OpenFragmentOneCommand}"
-                Height="40"
-                Width="100"
                 BackgroundColor="Red"/>
             
             <Button 
                 Text="Fragment Two"
                 AutomationId="openFragmentTwoButton"
                 Command="{Binding OpenFragmentTwoCommand}"
-                Height="40"
-                Width="100"
                 BackgroundColor="Red"/>
         </HorizontalStackLayout>
     </Grid>

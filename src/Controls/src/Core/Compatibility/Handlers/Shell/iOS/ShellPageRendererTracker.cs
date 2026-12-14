@@ -79,8 +79,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		SearchHandler? _searchHandler;
 		Page? _page;
 		NSCache _nSCache;
-		SearchHandlerAppearanceTracker? _searchHandlerAppearanceTracker;
+		IShellSearchHandlerAppearanceTracker? _searchHandlerAppearanceTracker;
 		IFontManager _fontManager;
+
+		// Installed by the SearchHandler constructor so apps without Shell search can trim the search UI.
+		internal static Func<UISearchBar, SearchHandler, IFontManager, IShellSearchHandlerAppearanceTracker>? SearchHandlerAppearanceTrackerFactory { get; set; }
+
 		bool _isVisiblePage;
 		NSObject? _keyboardWillHideObserver;
 		bool _pendingKeyboardNavigation;
@@ -465,6 +469,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				foreach (var item in System.Linq.Enumerable.OrderBy(Page.ToolbarItems, x => x.Priority))
 				{
 					TrackToolbarItem(item);
+					if (!item.IsVisible)
+						continue;
 
 					if (item.Order == ToolbarItemOrder.Secondary)
 					{
@@ -493,6 +499,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				foreach (var item in System.Linq.Enumerable.OrderBy(shellToolbarItems, x => x.Priority))
 				{
 					TrackToolbarItem(item);
+					if (!item.IsVisible)
+						continue;
 
 					if (item.Order == ToolbarItemOrder.Secondary)
 					{
@@ -589,12 +597,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "ToolbarItem PropertyChanged subscriptions are removed before replacement and in Dispose.")]
 		void OnToolbarItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
-			if (sender is not ToolbarItem { Order: ToolbarItemOrder.Secondary })
-				return;
-
-			if (e.PropertyName != MenuItem.IsEnabledProperty.PropertyName &&
-				e.PropertyName != MenuItem.TextProperty.PropertyName &&
-				e.PropertyName != MenuItem.IconImageSourceProperty.PropertyName)
+			if (e.PropertyName != ToolbarItem.IsVisibleProperty.PropertyName &&
+				(sender is not ToolbarItem { IsVisible: true, Order: ToolbarItemOrder.Secondary } ||
+					(e.PropertyName != MenuItem.IsEnabledProperty.PropertyName &&
+					 e.PropertyName != MenuItem.TextProperty.PropertyName &&
+					 e.PropertyName != MenuItem.IconImageSourceProperty.PropertyName)))
 			{
 				return;
 			}
@@ -1304,7 +1311,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			searchBar.ShowsBookmarkButton = SearchHandler.ClearPlaceholderEnabled;
 
-			_searchHandlerAppearanceTracker = new SearchHandlerAppearanceTracker(searchBar, SearchHandler, _fontManager);
+			_searchHandlerAppearanceTracker = SearchHandlerAppearanceTrackerFactory?.Invoke(searchBar, SearchHandler, _fontManager);
 
 			UpdateFlowDirection();
 			UpdateAutomationId();

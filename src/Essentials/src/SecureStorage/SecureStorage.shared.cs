@@ -288,7 +288,7 @@ namespace Microsoft.Maui.Storage
 
 		internal static string GetDefaultPackageName()
 		{
-#if !NETSTANDARD && PLATFORM
+#if PLATFORM
 			return AppInfoImplementation.GetDefaultPackageName();
 #else
 			return string.Empty;

@@ -5,7 +5,7 @@ using PlatformView = Microsoft.Maui.Platform.MauiPageControl;
 using PlatformView = Microsoft.Maui.Platform.MauiPageControl;
 #elif WINDOWS
 using PlatformView = Microsoft.Maui.Platform.MauiPageControl;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -27,6 +27,7 @@ namespace Microsoft.Maui.Handlers
 #if __IOS__ || MACCATALYST
 			[nameof(IView.FlowDirection)] = MapFlowDirection,
 #endif
+			[nameof(ITemplatedIndicatorView.IndicatorsLayoutOverride)] = MapIndicatorsLayoutOverride
 		};
 
 		public static CommandMapper<IIndicatorView, IIndicatorViewHandler> CommandMapper = new(ViewCommandMapper)

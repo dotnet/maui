@@ -48,6 +48,8 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 
 		public bool IsOpen { get; set; }
 
+		public PickerPresentationMode PresentationMode { get; set; }
+
 		public void OnIsOpenPropertyChanged(bool oldValue, bool newValue)
 		{
 

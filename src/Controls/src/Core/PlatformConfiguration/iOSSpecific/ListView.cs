@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <summary>Bindable property for <see cref="SeparatorStyle"/>.</summary>
 #pragma warning disable CS0618 // Type or member is obsolete
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
-		public static readonly BindableProperty SeparatorStyleProperty = BindableProperty.Create(nameof(SeparatorStyle), typeof(SeparatorStyle), typeof(FormsElement), SeparatorStyle.Default);
+		public static readonly BindableProperty SeparatorStyleProperty = BindableProperty<SeparatorStyle>.CreateCompatible(nameof(SeparatorStyle), typeof(FormsElement), SeparatorStyle.Default);
 #pragma warning restore CS0618 // Type or member is obsolete
 
 		/// <summary>Gets the separator style for the ListView on iOS.</summary>
@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
 		public static SeparatorStyle GetSeparatorStyle(BindableObject element)
 		{
-			return (SeparatorStyle)element.GetValue(SeparatorStyleProperty);
+			return element.GetValue((BindableProperty<SeparatorStyle>)SeparatorStyleProperty);
 		}
 
 		/// <summary>Sets the separator style for the ListView on iOS.</summary>
@@ -29,7 +29,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
 		public static void SetSeparatorStyle(BindableObject element, SeparatorStyle value)
 		{
-			element.SetValue(SeparatorStyleProperty, value);
+			element.SetValue((BindableProperty<SeparatorStyle>)SeparatorStyleProperty, value);
 		}
 
 		/// <summary>Gets the separator style for the ListView on iOS.</summary>
@@ -61,7 +61,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <summary>Bindable property for <see cref="GroupHeaderStyle"/>.</summary>
 #pragma warning disable CS0618 // Type or member is obsolete
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
-		public static readonly BindableProperty GroupHeaderStyleProperty = BindableProperty.Create(nameof(GroupHeaderStyle), typeof(GroupHeaderStyle), typeof(FormsElement), GroupHeaderStyle.Plain);
+		public static readonly BindableProperty GroupHeaderStyleProperty = BindableProperty<GroupHeaderStyle>.CreateCompatible(nameof(GroupHeaderStyle), typeof(FormsElement), GroupHeaderStyle.Plain);
 #pragma warning restore CS0618 // Type or member is obsolete
 
 		/// <summary>Gets the group header style for the ListView on iOS.</summary>
@@ -70,7 +70,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
 		public static GroupHeaderStyle GetGroupHeaderStyle(BindableObject element)
 		{
-			return (GroupHeaderStyle)element.GetValue(GroupHeaderStyleProperty);
+			return element.GetValue((BindableProperty<GroupHeaderStyle>)GroupHeaderStyleProperty);
 		}
 
 		/// <summary>Sets the group header style for the ListView on iOS.</summary>
@@ -79,7 +79,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
 		public static void SetGroupHeaderStyle(BindableObject element, GroupHeaderStyle value)
 		{
-			element.SetValue(GroupHeaderStyleProperty, value);
+			element.SetValue((BindableProperty<GroupHeaderStyle>)GroupHeaderStyleProperty, value);
 		}
 
 		/// <summary>Gets the group header style for the ListView on iOS.</summary>
@@ -110,13 +110,13 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 
 		/// <summary>Bindable property for <see cref="RowAnimationsEnabled"/>.</summary>
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
-		public static readonly BindableProperty RowAnimationsEnabledProperty = BindableProperty.Create(nameof(RowAnimationsEnabled), typeof(bool), typeof(ListView), BooleanBoxes.TrueBox);
+		public static readonly BindableProperty RowAnimationsEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(RowAnimationsEnabled), typeof(ListView), true);
 
 		/// <param name="element">The element parameter.</param>	
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
 		public static bool GetRowAnimationsEnabled(BindableObject element)
 		{
-			return (bool)element.GetValue(RowAnimationsEnabledProperty);
+			return element.GetValue((BindableProperty<bool>)RowAnimationsEnabledProperty);
 		}
 
 		/// <summary>Sets whether row animations are enabled for the ListView on iOS.</summary>
@@ -125,7 +125,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
 		public static void SetRowAnimationsEnabled(BindableObject element, bool value)
 		{
-			element.SetValue(RowAnimationsEnabledProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)RowAnimationsEnabledProperty, value);
 		}
 
 		/// <summary>Sets whether row animations are enabled for the ListView on iOS.</summary>

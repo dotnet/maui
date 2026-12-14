@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Runtime.Versioning;
 using Android.Content;
+using Android.Graphics;
 using Android.Runtime;
 using Android.Webkit;
 using Java.Net;
@@ -12,7 +12,6 @@ using AWebView = Android.Webkit.WebView;
 
 namespace Microsoft.AspNetCore.Components.WebView.Maui
 {
-	[SupportedOSPlatform("android23.0")]
 	internal class WebKitWebViewClient : WebViewClient
 	{
 		// Using an IP address means that WebView doesn't wait for any DNS resolution,
@@ -23,11 +22,12 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		private static readonly Uri AppOriginUri = new(AppOrigin);
 
 		// Single startup script that:
-		//  - Is idempotent (guarded by window.__BlazorStarting) so duplicate OnPageFinished calls are safe.
+		//  - Is idempotent (guarded by window.__BlazorStarting) so running it again in the same page is safe.
 		//  - Sets up window.external.sendMessage/receiveMessage for the Blazor interop bridge.
 		//  - Listens for the native 'capturePort' message that delivers the native WebMessagePort.
 		//  - Calls Blazor.start() only after the native port is captured, ensuring window.external.sendMessage
 		//    has a live port before Blazor sends any messages.
+		//  - Calls Blazor.start() once the DOM is ready, without waiting for images and other content to load.
 		//  - Sets window.__BlazorStarted after the Blazor.start() Promise resolves (used by test helpers as a readiness signal).
 		//  - Logs startup failures without discarding the captured native port because Blazor may already be attached.
 		//  - Dispatches native→JS messages (arriving via PostWebMessage) directly to window.external.__callback.
@@ -37,6 +37,15 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			(function () {
 				if (window.__BlazorStarting) { return 'false'; }
 				window.__BlazorStarting = true;
+
+				function waitFor(eventName) {
+					return new Promise(function (resolve) {
+						window.addEventListener(eventName, resolve, { once: true });
+					});
+				}
+
+				// document.readyState does not tell whether DOMContentLoaded has already been dispatched.
+				var domReady = performance.timing.domContentLoadedEventStart ? Promise.resolve() : waitFor('DOMContentLoaded');
 
 				window.external = window.external || {};
 				window.external.sendMessage = function (message) {
@@ -61,7 +70,12 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 					if (event.data === 'capturePort') {
 						if (event.ports && event.ports[0] && !window.__nativePort) {
 							window.__nativePort = event.ports[0];
-							Promise.resolve().then(function () {
+							domReady.then(function () {
+								// blazor.webview.js can still be loading, for example when its script tag is async.
+								if (!window.Blazor && document.readyState !== 'complete') {
+									return waitFor('load');
+								}
+							}).then(function () {
 								return Blazor.start();
 							}).then(function () {
 								window.__BlazorStarted = true;
@@ -87,7 +101,6 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			ActivityFlags.ExcludeStoppedPackages |
 			ActivityFlags.ClearTop |
 			ActivityFlags.SingleTop |
-			ActivityFlags.MatchExternal |
 			ActivityFlags.NewTask |
 			ActivityFlags.MultipleTask |
 			ActivityFlags.NewDocument |
@@ -113,9 +126,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		}
 
 		public override bool ShouldOverrideUrlLoading(AWebView? view, IWebResourceRequest? request)
-#pragma warning disable CA1416 // TODO: base.ShouldOverrideUrlLoading(,) is supported from Android 24.0
 			=> ShouldOverrideUrlLoadingCore(request) || base.ShouldOverrideUrlLoading(view, request);
-#pragma warning restore CA1416
 
 		private bool ShouldOverrideUrlLoadingCore(IWebResourceRequest? request)
 		{
@@ -138,12 +149,12 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 					var intent = CreateIntentForExternalUri(uri);
 					_webViewHandler.Context.StartActivity(intent);
 				}
-				catch (URISyntaxException)
+				catch (Java.Lang.Throwable ex) when (IsJavaException<URISyntaxException>(ex, "java.net.URISyntaxException"))
 				{
 					// This can occur if there is a problem with the URI formatting given its specified scheme.
 					// Other platforms will silently ignore formatting issues, so we do the same here.
 				}
-				catch (ActivityNotFoundException)
+				catch (Java.Lang.Throwable ex) when (IsJavaException<ActivityNotFoundException>(ex, "android.content.ActivityNotFoundException"))
 				{
 					// Do nothing if there is no activity to handle the intent. This is consistent with the
 					// behavior on other platforms when a URL with an unknown scheme is clicked.
@@ -153,6 +164,12 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 			return callbackArgs.UrlLoadingStrategy != UrlLoadingStrategy.OpenInWebView;
 		}
+
+		// The runtime can surface a Java exception through a base wrapper type (for example
+		// Java.Lang.RuntimeException for android.content.ActivityNotFoundException), so also match the Java class.
+		private static bool IsJavaException<TException>(Java.Lang.Throwable exception, string javaClassName)
+			where TException : Java.Lang.Throwable
+			=> exception is TException || string.Equals(exception.Class?.Name, javaClassName, StringComparison.Ordinal);
 
 		internal static Intent CreateIntentForExternalUri(Uri uri)
 		{
@@ -166,7 +183,10 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				intent.AddCategory(Intent.CategoryBrowsable);
 				intent.SetComponent(null);
 				intent.Selector = null;
-				intent.SetFlags(intent.Flags & AllowedIntentFlags);
+				var allowedFlags = AllowedIntentFlags;
+				if (OperatingSystem.IsAndroidVersionAtLeast(28))
+					allowedFlags |= ActivityFlags.MatchExternal;
+				intent.SetFlags(intent.Flags & allowedFlags);
 			}
 
 			return intent;
@@ -246,6 +266,10 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			{
 				var contentType = headers["Content-Type"];
 
+				// Android WebView writes the mimeType argument as the Content-Type header and then appends every
+				// entry of responseHeaders, so leaving Content-Type in the map sends it twice ("text/css, text/css").
+				headers.Remove("Content-Type");
+
 				// By default local caching is disabled so that user scripts are always re-executed. Applications can
 				// opt specific resources into caching via BlazorWebView.StaticContentCacheControlProvider.
 				// The original (unstripped) URI is passed so the provider can act on query strings (e.g. img.png?v=2).
@@ -302,16 +326,21 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				new Dictionary<string, string>(response.Headers, StringComparer.OrdinalIgnoreCase),
 				new MemoryStream(response.Content, writable: false));
 
+		public override void OnPageStarted(AWebView? view, string? url, Bitmap? favicon)
+		{
+			base.OnPageStarted(view, url, favicon);
+
+			// Sets up the connection to the page while the page loads, so that Blazor can start when the DOM is ready.
+			RunBlazorStartupScripts(view, url);
+		}
+
 		public override void OnPageFinished(AWebView? view, string? url)
 		{
 			base.OnPageFinished(view, url);
 
-			if (view != null && url != null && AppOriginUri.IsBaseOfPage(url))
-			{
-				// Startup scripts must run in OnPageFinished. If scripts are run earlier they will have no lasting
-				// effect because once the page content loads all the document state gets reset.
-				RunBlazorStartupScripts(view);
-			}
+			// Needed if the scripts ran in OnPageStarted before the WebView had switched to the new document, which
+			// resets all the document state. Otherwise this does nothing.
+			RunBlazorStartupScripts(view, url);
 
 			_webViewHandler?.UpdateBackNavigationState();
 		}
@@ -325,14 +354,19 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			_webViewHandler?.UpdateBackNavigationState();
 		}
 
-		private void RunBlazorStartupScripts(AWebView view)
+		private void RunBlazorStartupScripts(AWebView? view, string? url)
 		{
+			if (view == null || url == null || !AppOriginUri.IsBaseOfPage(url))
+			{
+				return;
+			}
+
 			_webViewHandler?.Logger.RunningBlazorStartupScripts();
 
 			view.EvaluateJavascript(BlazorInitScript, new JavaScriptValueCallback(result =>
 			{
 				// The init script returns 'true' if it performed first-time setup, or
-				// 'false' if it was a no-op (duplicate OnPageFinished). Only create the
+				// 'false' if it was a no-op (it already ran in this page). Only create the
 				// native MessageChannel when setup actually ran.
 				if (result?.ToString() == "\"true\"")
 				{

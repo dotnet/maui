@@ -12,6 +12,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	public abstract class SelectableViewHolder : RecyclerView.ViewHolder, global::Android.Views.View.IOnClickListener
 	{
 		bool _isSelected;
+		// Whether the item view and its content show _isSelected; see UpdateIsSelected.
+		bool _isSelectionApplied;
+		// The UseDefaultSelectionColor value the last applied selection used.
+		bool _appliedDefaultSelectionColor;
 		Drawable _selectedDrawable;
 		Drawable _selectableItemDrawable;
 		bool _isSelectionEnabled;
@@ -46,6 +50,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			set
 			{
 				_isSelected = value;
+				_isSelectionApplied = true;
 
 				SetSelectionStates(_isSelected);
 
@@ -54,6 +59,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				OnSelectedChanged();
 			}
 		}
+
+		/// <summary>
+		/// Sets <see cref="IsSelected"/>, unless the item view and its content already show <paramref name="isSelected"/>.
+		/// </summary>
+		/// <remarks>
+		/// The adapter sets the selection of every item it binds or recycles, and with selection off it is always false:
+		/// applying a value the item already shows would only repeat four calls into Java.
+		/// A selected item is applied again when its content's visual states changed whether the item view shows the
+		/// default selection color.
+		/// </remarks>
+		internal void UpdateIsSelected(bool isSelected)
+		{
+			if (_isSelectionApplied && _isSelected == isSelected
+				&& (!isSelected || UseDefaultSelectionColor == _appliedDefaultSelectionColor))
+			{
+				return;
+			}
+
+			IsSelected = isSelected;
+		}
+
+		/// <summary>
+		/// Makes the next <see cref="UpdateIsSelected"/> apply the selection, because the item's content has been replaced.
+		/// </summary>
+		internal void InvalidateIsSelected() => _isSelectionApplied = false;
 
 		protected virtual bool UseDefaultSelectionColor => true;
 
@@ -67,6 +97,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public event EventHandler<int> Clicked;
 
+		/// <summary>
+		/// Called when <see cref="IsSelected"/> is set.
+		/// </summary>
+		/// <remarks>
+		/// Binding or recycling the holder sets <see cref="IsSelected"/> only when the item's selection, its content or
+		/// whether it uses the default selection color changed, so this isn't called for every bind.
+		/// </remarks>
 		protected virtual void OnSelectedChanged()
 		{
 		}
@@ -78,7 +115,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void SetSelectionStates(bool isSelected)
 		{
-			if (!UseDefaultSelectionColor)
+			_appliedDefaultSelectionColor = UseDefaultSelectionColor;
+			if (!_appliedDefaultSelectionColor)
 			{
 				return;
 			}

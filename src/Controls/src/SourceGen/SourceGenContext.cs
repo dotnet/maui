@@ -3,6 +3,7 @@ using System.CodeDom.Compiler;
 using System.Collections.Generic;
 using System.IO;
 using Microsoft.CodeAnalysis;
+using Microsoft.Maui.Controls.SourceGen.TypeConverters;
 using Microsoft.Maui.Controls.Xaml;
 using static Microsoft.Maui.Controls.SourceGen.NodeSGExtensions;
 
@@ -13,6 +14,9 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 {
 	static readonly Action<Diagnostic> s_noOpDiagnosticReporter = static _ => { };
 	List<Diagnostic>? _bufferedDiagnostics;
+	IDictionary<ElementNode, XDataTypeScope> _xDataTypeScopes = new Dictionary<ElementNode, XDataTypeScope>();
+	IDictionary<INode, string> _relativeSourceModes = new Dictionary<INode, string>();
+	SourceGenContext? _parentContext;
 
 	internal static SourceGenContext CreateNewForTests(Action<Diagnostic>? diagnosticReporter = null) => new SourceGenContext(
 		null!,
@@ -37,6 +41,12 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 	public IDictionary<INode, object> Values { get; } = new Dictionary<INode, object>();
 	public IDictionary<INode, ILocalValue> Variables { get; } = new Dictionary<INode, ILocalValue>();
 	public IReadOnlyDictionary<ElementNode, string>? NodeIds { get; set; }
+	public bool UseLocalResourceFactories { get; set; }
+	/// <summary>
+	/// When true, <c>{Binding}</c> and <c>{TemplateBinding}</c> extensions whose values are all known at compile time
+	/// are not instantiated; the binding is created directly from the XAML property values.
+	/// </summary>
+	public bool InlineBindingExtensions { get; set; } = true;
 	public void ReportDiagnostic(Diagnostic diagnostic)
 	{
 		if (ParentContext is not null)
@@ -46,22 +56,8 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 		}
 
 		// Check if this diagnostic should be suppressed based on NoWarn
-		var noWarn = ProjectItem?.NoWarn;
-		if (!string.IsNullOrEmpty(noWarn))
-		{
-			var suppressedIds = noWarn!.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
-			foreach (var id in suppressedIds)
-			{
-				var code = id.Trim();
-				// Match full ID (e.g., "MAUIX2015") or bare numeric suffix (e.g., "2015")
-				if (code.Equals(diagnostic.Id, StringComparison.OrdinalIgnoreCase) ||
-					(diagnostic.Id.StartsWith("MAUIX", StringComparison.OrdinalIgnoreCase) &&
-					 code == diagnostic.Id.Substring("MAUIX".Length)))
-				{
-					return; // Suppress this diagnostic
-				}
-			}
-		}
+		if (XamlDiagnosticHelpers.IsSuppressed(ProjectItem?.NoWarn, diagnostic.Id))
+			return;
 
 		if (_bufferedDiagnostics is not null)
 		{
@@ -100,15 +96,34 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 
 	public IDictionary<INode, ILocalValue> ServiceProviders { get; } = new Dictionary<INode, ILocalValue>();
 	public IDictionary<INode, (ILocalValue namescope, IDictionary<string, ILocalValue> namesInScope)> Scopes = new Dictionary<INode, (ILocalValue, IDictionary<string, ILocalValue>)>();
-	public SourceGenContext? ParentContext { get; set; }
+	public SourceGenContext? ParentContext
+	{
+		get => _parentContext;
+		set
+		{
+			_parentContext = value;
+			if (value is not null)
+			{
+				foreach (var scope in _xDataTypeScopes)
+					value.XDataTypeScopes[scope.Key] = scope.Value;
+				_xDataTypeScopes = value.XDataTypeScopes;
+				_relativeSourceModes = value.RelativeSourceModes;
+			}
+		}
+	}
 	public ITypeSymbol? BaseType { get; } = baseType;
 	public IDictionary<INode, ITypeSymbol> Types { get; } = new Dictionary<INode, ITypeSymbol>();
+	public IDictionary<INode, string> RelativeSourceModes => _relativeSourceModes;
+	public IDictionary<ElementNode, XDataTypeScope> XDataTypeScopes => _xDataTypeScopes;
 	public IDictionary<ILocalValue, HashSet<string>> KeysInRD { get; } = new Dictionary<ILocalValue, HashSet<string>>();
 	public IDictionary<(ILocalValue, IFieldSymbol?, IPropertySymbol?), ILocalValue> VariablesProperties { get; } = new Dictionary<(ILocalValue, IFieldSymbol?, IPropertySymbol?), ILocalValue>();
 	public IList<string> LocalMethods { get; } = new List<string>();
 	public ProjectItem ProjectItem { get; } = projectItem;
 
 	public Dictionary<string, int> lastIdForName = [];
+
+	//extension containers brought in scope by a xmlns, keyed by the xmlns uri
+	internal Dictionary<string, INamedTypeSymbol[]>? extensionContainersInScope;
 
 	public void AddLocalMethod(string code)
 	{
@@ -133,18 +148,22 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 
 	public bool TryGetNodeId(ElementNode node, out string nodeId)
 	{
-		if (ParentContext != null)
-			return ParentContext.TryGetNodeId(node, out nodeId);
-
 		if (NodeIds != null && NodeIds.TryGetValue(node, out nodeId!))
 			return true;
+
+		if (ParentContext != null)
+			return ParentContext.TryGetNodeId(node, out nodeId);
 
 		nodeId = string.Empty;
 		return false;
 	}
 
 	internal Dictionary<ITypeSymbol, (ConverterDelegate, ITypeSymbol)>? knownSGTypeConverters;
+	internal Dictionary<ITypeSymbol, ISGTryTypeConverter>? knownSGTryTypeConverters;
 	internal Dictionary<ITypeSymbol, IKnownMarkupValueProvider>? knownSGValueProviders;
 	internal Dictionary<ITypeSymbol, ProvideValueDelegate>? knownSGEarlyMarkupExtensions;
 	internal Dictionary<ITypeSymbol, ProvideValueDelegate>? knownSGLateMarkupExtensions;
+
+	internal bool TryGetXDataTypeScope(ElementNode node, out XDataTypeScope scope)
+		=> XDataTypeScopes.TryGetValue(node, out scope);
 }

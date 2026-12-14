@@ -86,7 +86,7 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests
 			Assert.Same(current, view.GetAppTypeRenderAsync(services));
 
 			gate.Completion.SetResult();
-			await Task.WhenAll(obsolete, current).WaitAsync(TimeSpan.FromSeconds(10));
+			await Task.WhenAll(obsolete, current).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 			Assert.False(view.TryApplyAppTypeRender(obsolete));
 			Assert.Empty(view.RootComponents);
 			Assert.True(view.TryApplyAppTypeRender(current));
@@ -103,7 +103,7 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests
 
 			var attempt = view.GetAppTypeRenderAsync(services);
 			gate.Completion.SetException(new InvalidOperationException("Host initialization failed."));
-			await Assert.ThrowsAsync<InvalidOperationException>(() => attempt.WaitAsync(TimeSpan.FromSeconds(10)));
+			await Assert.ThrowsAsync<InvalidOperationException>(() => attempt.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
 			Assert.True(view.TryApplyAppTypeRender(attempt));
 			Assert.False(view.IsAppTypeRendered);
 			Assert.Empty(view.RootComponents);
@@ -111,7 +111,7 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests
 			gate.Completion = new();
 			gate.Completion.SetResult();
 			var retry = view.GetAppTypeRenderAsync(services);
-			await retry.WaitAsync(TimeSpan.FromSeconds(10));
+			await retry.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 			Assert.True(view.TryApplyAppTypeRender(retry));
 			Assert.True(view.IsAppTypeRendered);
 			Assert.Equal(3, view.RootComponents.Count);

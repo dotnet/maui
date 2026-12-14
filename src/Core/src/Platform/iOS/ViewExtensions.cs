@@ -166,9 +166,11 @@ namespace Microsoft.Maui.Platform
 			{
 				platformView.SemanticContentAttribute = updateValue;
 
-				if (view is ITextAlignment)
+				// Refresh logical alignment without replaying an unset Button's mapper.
+				if (view is ITextAlignment &&
+					(view is not IButtonTextAlignment { HasHorizontalTextAlignment: false } ||
+						view.Handler is ButtonHandler { OwnsHorizontalTextAlignment: true }))
 				{
-					// A change in flow direction may mean a change in text alignment
 					view.Handler?.UpdateValue(nameof(ITextAlignment.HorizontalTextAlignment));
 				}
 

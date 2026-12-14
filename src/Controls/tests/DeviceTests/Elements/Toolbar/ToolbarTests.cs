@@ -98,6 +98,31 @@ namespace Microsoft.Maui.DeviceTests
 
 
 #if !IOS && !MACCATALYST
+		[Theory]
+		[InlineData(ToolbarItemOrder.Primary)]
+		[InlineData(ToolbarItemOrder.Secondary)]
+		public async Task BoundToolbarItemVisibilityUpdatesNativeCommands(ToolbarItemOrder order)
+		{
+			SetupBuilder();
+			var source = new Switch();
+			var toggled = new ToolbarItem { Text = "Toggled", Priority = 0, Order = order };
+			var neighbor = new ToolbarItem { Text = "Neighbor", Priority = 1, Order = order };
+			toggled.SetBinding(ToolbarItem.IsVisibleProperty, nameof(Switch.IsToggled));
+			var page = new ContentPage { BindingContext = source, ToolbarItems = { toggled, neighbor } };
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(new NavigationPage(page)), handler =>
+			{
+				ToolbarItemsMatch(handler, neighbor);
+				source.IsToggled = true;
+				ToolbarItemsMatch(handler, toggled, neighbor);
+				source.IsToggled = false;
+				ToolbarItemsMatch(handler, neighbor);
+				source.IsToggled = true;
+				ToolbarItemsMatch(handler, toggled, neighbor);
+				return Task.CompletedTask;
+			});
+		}
+
 		[Fact(DisplayName = "Toolbar Items Map Correctly")]
 		public async Task ToolbarItemsMapCorrectly()
 		{

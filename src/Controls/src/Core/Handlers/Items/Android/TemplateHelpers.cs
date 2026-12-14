@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var handler = view.Handler;
 
 			if (handler == null)
-				handler = (IPlatformViewHandler)view.ToHandler(context);
+				handler = (IPlatformViewHandler)view.ToHandlerForFramework(context);
 
 			return (IPlatformViewHandler)handler;
 		}

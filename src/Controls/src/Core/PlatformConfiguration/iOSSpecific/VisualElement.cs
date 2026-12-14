@@ -13,7 +13,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	public static class VisualElement
 	{
 		/// <summary>Bindable property for attached property <c>BlurEffect</c>.</summary>
-		public static readonly BindableProperty BlurEffectProperty = BindableProperty.Create("BlurEffect", typeof(BlurEffectStyle), typeof(VisualElement), BlurEffectStyle.None);
+		public static readonly BindableProperty BlurEffectProperty = BindableProperty<BlurEffectStyle>.CreateCompatible("BlurEffect", typeof(VisualElement), BlurEffectStyle.None);
 
 		/// <summary>
 		/// Returns a value that controls which, if any, blur effect is applied.
@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns>A value that controls which, if any, blur effect is applied.</returns>
 		public static BlurEffectStyle GetBlurEffect(BindableObject element)
 		{
-			return (BlurEffectStyle)element.GetValue(BlurEffectProperty);
+			return element.GetValue((BindableProperty<BlurEffectStyle>)BlurEffectProperty);
 		}
 
 		/// <summary>
@@ -32,7 +32,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value">The new property value to assign.</param>
 		public static void SetBlurEffect(BindableObject element, BlurEffectStyle value)
 		{
-			element.SetValue(BlurEffectProperty, value);
+			element.SetValue((BindableProperty<BlurEffectStyle>)BlurEffectProperty, value);
 		}
 
 		/// <summary>
@@ -69,13 +69,12 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 
 		/// <summary>Bindable property for attached property <c>IsShadowEnabled</c>.</summary>
 		public static readonly BindableProperty IsShadowEnabledProperty =
-			BindableProperty.Create("IsShadowEnabled", typeof(bool),
-			typeof(VisualElement), BooleanBoxes.FalseBox, propertyChanged: OnIsShadowEnabledChanged);
+			BindableProperty<bool>.CreateCompatible("IsShadowEnabled", typeof(VisualElement), false, propertyChanged: OnIsShadowEnabledChanged);
 
-		static void OnIsShadowEnabledChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnIsShadowEnabledChanged(BindableObject bindable, bool oldValue, bool newValue)
 		{
 			var visualElement = bindable as FormsElement;
-			var enabled = (bool)newValue;
+			var enabled = newValue;
 			if (enabled)
 			{
 				visualElement.Effects.Add(new ShadowEffect());
@@ -100,7 +99,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns><see langword="true" /> if the shadow effect is enabled. Otherwise, <see langword="false" />.</returns>
 		public static bool GetIsShadowEnabled(BindableObject element)
 		{
-			return (bool)element.GetValue(IsShadowEnabledProperty);
+			return element.GetValue((BindableProperty<bool>)IsShadowEnabledProperty);
 		}
 
 		/// <summary>
@@ -110,7 +109,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value"><see langword="true" /> to enable the shadow. Otherwise, <see langword="false" />.</param>
 		public static void SetIsShadowEnabled(BindableObject element, bool value)
 		{
-			element.SetValue(IsShadowEnabledProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)IsShadowEnabledProperty, value);
 		}
 
 		/// <summary>
@@ -137,8 +136,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 
 		/// <summary>Bindable property for attached property <c>ShadowColor</c>.</summary>
 		public static readonly BindableProperty ShadowColorProperty =
-			BindableProperty.Create("ShadowColor", typeof(Color),
-			typeof(VisualElement), null);
+			BindableProperty<Color>.CreateCompatible("ShadowColor", typeof(VisualElement), null);
 
 		/// <summary>
 		/// Gets the current shadow color.
@@ -147,7 +145,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns>The current shadow color.</returns>
 		public static Color GetShadowColor(BindableObject element)
 		{
-			return (Color)element.GetValue(ShadowColorProperty);
+			return element.GetValue((BindableProperty<Color>)ShadowColorProperty);
 		}
 
 		/// <summary>
@@ -157,7 +155,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value">The new shadow color value.</param>
 		public static void SetShadowColor(BindableObject element, Color value)
 		{
-			element.SetValue(ShadowColorProperty, value);
+			element.SetValue((BindableProperty<Color>)ShadowColorProperty, value);
 		}
 
 		/// <summary>
@@ -184,8 +182,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 
 		/// <summary>Bindable property for attached property <c>ShadowRadius</c>.</summary>
 		public static readonly BindableProperty ShadowRadiusProperty =
-			BindableProperty.Create("ShadowRadius", typeof(double),
-			typeof(VisualElement), 10.0);
+			BindableProperty<double>.CreateCompatible("ShadowRadius", typeof(VisualElement), 10.0);
 
 		/// <summary>
 		/// Gets the current shadow radius.
@@ -194,7 +191,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns>The current shadow radius.</returns>
 		public static double GetShadowRadius(BindableObject element)
 		{
-			return (double)element.GetValue(ShadowRadiusProperty);
+			return element.GetValue((BindableProperty<double>)ShadowRadiusProperty);
 		}
 
 		/// <summary>
@@ -204,7 +201,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value">The new shadow radius value.</param>
 		public static void SetShadowRadius(BindableObject element, double value)
 		{
-			element.SetValue(ShadowRadiusProperty, value);
+			element.SetValue((BindableProperty<double>)ShadowRadiusProperty, value);
 		}
 
 		/// <summary>
@@ -231,8 +228,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 
 		/// <summary>Bindable property for attached property <c>ShadowOffset</c>.</summary>
 		public static readonly BindableProperty ShadowOffsetProperty =
-		BindableProperty.Create("ShadowOffset", typeof(Size),
-		typeof(VisualElement), Size.Zero);
+		BindableProperty<Size>.CreateCompatible("ShadowOffset", typeof(VisualElement), Size.Zero);
 
 		/// <summary>
 		/// Gets the current shadow offset.
@@ -241,7 +237,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns>The current shadow offset.</returns>
 		public static Size GetShadowOffset(BindableObject element)
 		{
-			return (Size)element.GetValue(ShadowOffsetProperty);
+			return element.GetValue((BindableProperty<Size>)ShadowOffsetProperty);
 		}
 
 		/// <summary>
@@ -251,7 +247,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value">The new shadow offset value.</param>
 		public static void SetShadowOffset(BindableObject element, Size value)
 		{
-			element.SetValue(ShadowOffsetProperty, value);
+			element.SetValue((BindableProperty<Size>)ShadowOffsetProperty, value);
 		}
 
 		/// <summary>
@@ -278,8 +274,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 
 		/// <summary>Bindable property for attached property <c>ShadowOpacity</c>.</summary>
 		public static readonly BindableProperty ShadowOpacityProperty =
-		BindableProperty.Create("ShadowOpacity", typeof(double),
-		typeof(VisualElement), 0.5);
+		BindableProperty<double>.CreateCompatible("ShadowOpacity", typeof(VisualElement), 0.5);
 
 		/// <summary>
 		/// Gets the current shadow opacity.
@@ -288,7 +283,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns>The current shadow opacity.</returns>
 		public static double GetShadowOpacity(BindableObject element)
 		{
-			return (double)element.GetValue(ShadowOpacityProperty);
+			return element.GetValue((BindableProperty<double>)ShadowOpacityProperty);
 		}
 
 		/// <summary>
@@ -298,7 +293,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value">The new shadow opacity value.</param>
 		public static void SetShadowOpacity(BindableObject element, double value)
 		{
-			element.SetValue(ShadowOpacityProperty, value);
+			element.SetValue((BindableProperty<double>)ShadowOpacityProperty, value);
 		}
 
 		/// <summary>
@@ -329,8 +324,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 
 		/// <summary>Bindable property for attached property <c>IsLegacyColorModeEnabled</c>.</summary>
 		public static readonly BindableProperty IsLegacyColorModeEnabledProperty =
-			BindableProperty.CreateAttached("IsLegacyColorModeEnabled", typeof(bool),
-				typeof(FormsElement), BooleanBoxes.TrueBox);
+			BindableProperty<bool>.CreateCompatible("IsLegacyColorModeEnabled", typeof(FormsElement), true);
 
 		/// <summary>
 		/// Returns whether or not the legacy color mode is enabled.
@@ -339,7 +333,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns><see langword="true" /> if the legacy color mode is enabled. Otherwise, <see langword="false" />.</returns>
 		public static bool GetIsLegacyColorModeEnabled(BindableObject element)
 		{
-			return (bool)element.GetValue(IsLegacyColorModeEnabledProperty);
+			return element.GetValue((BindableProperty<bool>)IsLegacyColorModeEnabledProperty);
 		}
 
 		/// <summary>
@@ -349,7 +343,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value"><see langword="true" /> to enable legacy color mode. Otherwise, <see langword="false" />.</param>
 		public static void SetIsLegacyColorModeEnabled(BindableObject element, bool value)
 		{
-			element.SetValue(IsLegacyColorModeEnabledProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)IsLegacyColorModeEnabledProperty, value);
 		}
 
 		/// <summary>
@@ -359,7 +353,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns><see langword="true" /> if the legacy color mode is enabled. Otherwise, <see langword="false" />.</returns>
 		public static bool GetIsLegacyColorModeEnabled(this IPlatformElementConfiguration<iOS, FormsElement> config)
 		{
-			return (bool)config.Element.GetValue(IsLegacyColorModeEnabledProperty);
+			return config.Element.GetValue((BindableProperty<bool>)IsLegacyColorModeEnabledProperty);
 		}
 
 		/// <summary>
@@ -371,14 +365,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		public static IPlatformElementConfiguration<iOS, FormsElement> SetIsLegacyColorModeEnabled(
 			this IPlatformElementConfiguration<iOS, FormsElement> config, bool value)
 		{
-			config.Element.SetValue(IsLegacyColorModeEnabledProperty, BooleanBoxes.Box(value));
+			config.Element.SetValue((BindableProperty<bool>)IsLegacyColorModeEnabledProperty, value);
 			return config;
 		}
 
 		#endregion
 
 		/// <summary>Bindable property for <see cref="CanBecomeFirstResponder"/>.</summary>
-		public static readonly BindableProperty CanBecomeFirstResponderProperty = BindableProperty.Create(nameof(CanBecomeFirstResponder), typeof(bool), typeof(VisualElement), BooleanBoxes.FalseBox);
+		public static readonly BindableProperty CanBecomeFirstResponderProperty = BindableProperty<bool>.CreateCompatible(nameof(CanBecomeFirstResponder), typeof(VisualElement), false);
 
 		/// <summary>
 		/// Gets whether this element can become the first responder to touch events, rather than the page containing the element.
@@ -387,7 +381,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns><see langword="true" /> when this element can become first responder. Otherwise, <see langword="false" />.</returns>
 		public static bool GetCanBecomeFirstResponder(BindableObject element)
 		{
-			return (bool)element.GetValue(CanBecomeFirstResponderProperty);
+			return element.GetValue((BindableProperty<bool>)CanBecomeFirstResponderProperty);
 		}
 
 		/// <summary>
@@ -397,7 +391,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value"><see langword="true" /> to set this element as the first responder. Otherwise, <see langword="false" />.</param>
 		public static void SetCanBecomeFirstResponder(BindableObject element, bool value)
 		{
-			element.SetValue(CanBecomeFirstResponderProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)CanBecomeFirstResponderProperty, value);
 		}
 
 		/// <summary>

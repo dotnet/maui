@@ -70,7 +70,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// <param name="webView">The <see cref="IBlazorWebView"/>.</param>
 		public static void MapHostPage(BlazorWebViewHandler handler, IBlazorWebView webView)
 		{
-#if !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 			handler.HostPage = webView.HostPage;
 			handler.StartWebViewCoreOrRenderAppType();
 #endif
@@ -83,7 +83,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// <param name="webView">The <see cref="IBlazorWebView"/>.</param>
 		public static void MapRootComponents(BlazorWebViewHandler handler, IBlazorWebView webView)
 		{
-#if !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 			handler.RootComponents = webView.RootComponents;
 			handler.StartWebViewCoreOrRenderAppType();
 #endif
@@ -93,7 +93,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		{
 			get
 			{
-#if !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 				return _webviewManager is not null;
 #else
 				return false;
@@ -101,7 +101,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			}
 		}
 
-#if !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 		private (Task Render, object Token)? _appTypeStartup;
 
 		// AppType startup needs both mappers and the rendered document. The legacy HostPage path
@@ -189,6 +189,9 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 		internal void UrlLoading(UrlLoadingEventArgs args) =>
 			VirtualView.UrlLoading(args);
+
+		internal void ProcessTerminated(WebProcessTerminatedEventArgs args) =>
+			VirtualView.ProcessTerminated(args);
 
 		private RootComponentsCollection? _rootComponents;
 

@@ -11,6 +11,15 @@ namespace Microsoft.Maui.Controls
 	{
 		bool IPinchGestureController.IsPinching { get; set; }
 
+		/// <summary>Initializes a new instance of the <see cref="PinchGestureRecognizer"/> class.</summary>
+		public PinchGestureRecognizer()
+		{
+#if ANDROID
+			// Only apps that create a pinch recognizer need the platform scale detector.
+			Platform.GesturePlatformManager.ScaleDetectorFactory ??= static manager => manager.InitializeScaleDetector();
+#endif
+		}
+
 		void IPinchGestureController.SendPinch(Element sender, double delta, Point currentScalePoint)
 		{
 			EventHandler<PinchGestureUpdatedEventArgs> handler = PinchUpdated;

@@ -79,9 +79,7 @@ namespace Microsoft.Maui.Devices
 		/// <returns>The computed hash code for this device idiom or <c>0</c> when the device idiom is <see langword="null"/>.</returns>
 		public override int GetHashCode() =>
 			deviceIdiom == null ? 0 : deviceIdiom.GetHashCode(
-#if !NETSTANDARD2_0
 					StringComparison.Ordinal
-#endif
 				);
 
 		/// <summary>

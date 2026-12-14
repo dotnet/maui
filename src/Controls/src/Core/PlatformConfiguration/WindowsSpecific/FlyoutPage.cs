@@ -12,10 +12,9 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 
 		/// <summary>Bindable property for <see cref="CollapseStyle"/>.</summary>
 		public static readonly BindableProperty CollapseStyleProperty =
-			BindableProperty.CreateAttached("CollapseStyle", typeof(CollapseStyle),
-				typeof(FlyoutPage), CollapseStyle.Full, propertyChanged: OnCollapseStylePropertyChanged);
+			BindableProperty<CollapseStyle>.CreateCompatible("CollapseStyle", typeof(FlyoutPage), CollapseStyle.Full, propertyChanged: OnCollapseStylePropertyChanged);
 
-		static void OnCollapseStylePropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnCollapseStylePropertyChanged(BindableObject bindable, CollapseStyle oldValue, CollapseStyle newValue)
 		{
 			if (bindable is Microsoft.Maui.Controls.FlyoutPage flyoutPage && flyoutPage.Handler is not null)
 			{
@@ -28,7 +27,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns>The collapse style.</returns>
 		public static CollapseStyle GetCollapseStyle(BindableObject element)
 		{
-			return (CollapseStyle)element.GetValue(CollapseStyleProperty);
+			return element.GetValue((BindableProperty<CollapseStyle>)CollapseStyleProperty);
 		}
 
 		/// <summary>Sets the collapse style for the flyout pane on Windows.</summary>
@@ -36,7 +35,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <param name="collapseStyle">The collapse style to set.</param>
 		public static void SetCollapseStyle(BindableObject element, CollapseStyle collapseStyle)
 		{
-			element.SetValue(CollapseStyleProperty, collapseStyle);
+			element.SetValue((BindableProperty<CollapseStyle>)CollapseStyleProperty, collapseStyle);
 		}
 
 		/// <summary>Gets the collapse style for the flyout pane on Windows.</summary>
@@ -44,7 +43,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns>The collapse style.</returns>
 		public static CollapseStyle GetCollapseStyle(this IPlatformElementConfiguration<Windows, FormsElement> config)
 		{
-			return (CollapseStyle)config.Element.GetValue(CollapseStyleProperty);
+			return config.Element.GetValue((BindableProperty<CollapseStyle>)CollapseStyleProperty);
 		}
 
 		/// <summary>Sets the collapse style for the flyout pane on Windows.</summary>
@@ -54,7 +53,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		public static IPlatformElementConfiguration<Windows, FormsElement> SetCollapseStyle(
 			this IPlatformElementConfiguration<Windows, FormsElement> config, CollapseStyle value)
 		{
-			config.Element.SetValue(CollapseStyleProperty, value);
+			config.Element.SetValue((BindableProperty<CollapseStyle>)CollapseStyleProperty, value);
 			return config;
 		}
 
@@ -74,18 +73,17 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 
 		/// <summary>Bindable property for attached property <c>CollapsedPaneWidth</c>.</summary>
 		public static readonly BindableProperty CollapsedPaneWidthProperty =
-			BindableProperty.CreateAttached("CollapsedPaneWidth", typeof(double),
-				typeof(FlyoutPage), 48d, validateValue: (bindable, value) => (double)value >= 0, propertyChanged : OnCollapsedPaneWidthChanged);
+			BindableProperty<double>.CreateCompatible("CollapsedPaneWidth", typeof(FlyoutPage), 48d, validateValue: (bindable, value) => value >= 0, propertyChanged : OnCollapsedPaneWidthChanged);
 
 		/// <summary>Gets the width of the collapsed flyout pane on Windows.</summary>
 		/// <param name="element">The element to get the collapsed pane width from.</param>
 		/// <returns>The collapsed pane width in device-independent units.</returns>
 		public static double GetCollapsedPaneWidth(BindableObject element)
 		{
-			return (double)element.GetValue(CollapsedPaneWidthProperty);
+			return element.GetValue((BindableProperty<double>)CollapsedPaneWidthProperty);
 		}
 
-		static void OnCollapsedPaneWidthChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnCollapsedPaneWidthChanged(BindableObject bindable, double oldValue, double newValue)
 		{
 			if (bindable is Microsoft.Maui.Controls.FlyoutPage flyoutPage && flyoutPage.Handler is not null)
 			{
@@ -98,7 +96,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <param name="collapsedPaneWidth">The collapsed pane width in device-independent units.</param>
 		public static void SetCollapsedPaneWidth(BindableObject element, double collapsedPaneWidth)
 		{
-			element.SetValue(CollapsedPaneWidthProperty, collapsedPaneWidth);
+			element.SetValue((BindableProperty<double>)CollapsedPaneWidthProperty, collapsedPaneWidth);
 		}
 
 		/// <summary>Gets the width of the collapsed flyout pane on Windows.</summary>
@@ -106,7 +104,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns>The collapsed pane width in device-independent units.</returns>
 		public static double CollapsedPaneWidth(this IPlatformElementConfiguration<Windows, FormsElement> config)
 		{
-			return (double)config.Element.GetValue(CollapsedPaneWidthProperty);
+			return config.Element.GetValue((BindableProperty<double>)CollapsedPaneWidthProperty);
 		}
 
 		/// <summary>Sets the width of the collapsed flyout pane on Windows.</summary>
@@ -116,7 +114,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		public static IPlatformElementConfiguration<Windows, FormsElement> CollapsedPaneWidth(
 			this IPlatformElementConfiguration<Windows, FormsElement> config, double value)
 		{
-			config.Element.SetValue(CollapsedPaneWidthProperty, value);
+			config.Element.SetValue((BindableProperty<double>)CollapsedPaneWidthProperty, value);
 			return config;
 		}
 

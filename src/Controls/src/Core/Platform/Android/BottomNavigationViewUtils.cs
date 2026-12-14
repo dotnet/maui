@@ -98,8 +98,6 @@ namespace Microsoft.Maui.Controls.Platform
 			(string title, ImageSource icon, bool tabEnabled) item,
 			IMenu menu,
 			int index,
-			int currentIndex,
-			BottomNavigationView bottomView,
 			IMauiContext mauiContext,
 			Func<bool> isCurrent,
 			out IMenuItem menuItem,
@@ -115,11 +113,6 @@ namespace Microsoft.Maui.Controls.Platform
 				isCurrent,
 				onIconLoaded);
 			UpdateEnabled(item.tabEnabled, menuItem);
-			if (index == currentIndex)
-			{
-				menuItem.SetChecked(true);
-				bottomView.SelectedItemId = index;
-			}
 
 			return returnValue;
 		}
@@ -161,8 +154,6 @@ namespace Microsoft.Maui.Controls.Platform
 						item,
 						menu,
 						i,
-						currentIndex,
-						bottomView,
 						mauiContext,
 						isCurrent,
 						out menuItem,
@@ -177,8 +168,6 @@ namespace Microsoft.Maui.Controls.Platform
 							item,
 							menu,
 							i,
-							currentIndex,
-							bottomView,
 							mauiContext,
 							isCurrent,
 							out menuItem,
@@ -193,16 +182,12 @@ namespace Microsoft.Maui.Controls.Platform
 							mauiContext,
 							isCurrent,
 							onIconLoaded));
-						// Reapply enabled/selected state since this IMenuItem is being reused, not recreated.
+						// Reapply enabled state since this IMenuItem is being reused, not recreated.
 						UpdateEnabled(item.tabEnabled, menuItem);
-						if (i == currentIndex)
-						{
-							menuItem.SetChecked(true);
-							bottomView.SelectedItemId = i;
-						}
 					}
 				}
 
+				// Setting SelectedItemId invokes item listeners, even during menu synchronization.
 				if (i == currentIndex)
 					menuItem.SetChecked(true);
 
@@ -377,7 +362,8 @@ namespace Microsoft.Maui.Controls.Platform
 			IMauiContext mauiContext,
 			List<(string title, ImageSource icon, bool tabEnabled)> items,
 			int maxItemCount,
-			Action<int, AView> rowCreated = null)
+			Action<int, AView> rowCreated = null,
+			Action<global::Android.Views.View, int> setAutomationId = null)
 		{
 			maxItemCount = Math.Min(maxItemCount, MaxBottomNavigationItems);
 			var context = mauiContext.Context;
@@ -409,7 +395,7 @@ namespace Microsoft.Maui.Controls.Platform
 						innerLayout.Click -= clickCallback;
 				}
 				innerLayout.Click += clickCallback;
-
+				setAutomationId?.Invoke(innerLayout, i_local);
 				var image = new ImageView(context);
 				var lp = new LinearLayout.LayoutParams((int)context.ToPixels(32), (int)context.ToPixels(32))
 				{

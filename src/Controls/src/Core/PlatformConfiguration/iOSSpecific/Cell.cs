@@ -11,19 +11,19 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	{
 		/// <summary>Bindable property for <see cref="DefaultBackgroundColor"/>.</summary>
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
-		public static readonly BindableProperty DefaultBackgroundColorProperty = BindableProperty.Create(nameof(DefaultBackgroundColor), typeof(Color), typeof(Cell), null);
+		public static readonly BindableProperty DefaultBackgroundColorProperty = BindableProperty<Color>.CreateCompatible(nameof(DefaultBackgroundColor), typeof(Cell), null);
 
 		/// <param name="element">The element parameter.</param>
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
 		public static Color GetDefaultBackgroundColor(BindableObject element)
-			=> (Color)element.GetValue(DefaultBackgroundColorProperty);
+			=> element.GetValue((BindableProperty<Color>)DefaultBackgroundColorProperty);
 
 		/// <summary>Sets the default background color for cells in ListView on iOS.</summary>
 		/// <param name="element">The element to set the value on.</param>
 		/// <param name="value">The background color to apply.</param>
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
 		public static void SetDefaultBackgroundColor(BindableObject element, Color value)
-			=> element.SetValue(DefaultBackgroundColorProperty, value);
+			=> element.SetValue((BindableProperty<Color>)DefaultBackgroundColorProperty, value);
 
 		/// <param name="config">The config parameter.</param>
 #pragma warning disable CS0618 // Type or member is obsolete

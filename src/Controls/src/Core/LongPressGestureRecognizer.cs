@@ -11,25 +11,25 @@ namespace Microsoft.Maui.Controls
 	public sealed class LongPressGestureRecognizer : GestureRecognizer
 	{
 		/// <summary>Bindable property for <see cref="Command"/>.</summary>
-		public static readonly BindableProperty CommandProperty = BindableProperty.Create(nameof(Command), typeof(ICommand), typeof(LongPressGestureRecognizer), null);
+		public static readonly BindableProperty CommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(Command), typeof(LongPressGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="CommandParameter"/>.</summary>
 		public static readonly BindableProperty CommandParameterProperty = BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(LongPressGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="MinimumPressDuration"/>.</summary>
-		public static readonly BindableProperty MinimumPressDurationProperty = BindableProperty.Create(nameof(MinimumPressDuration), typeof(int), typeof(LongPressGestureRecognizer), 500,
-			validateValue: (_, value) => (int)value >= 0);
+		public static readonly BindableProperty MinimumPressDurationProperty = BindableProperty<int>.CreateCompatible(nameof(MinimumPressDuration), typeof(LongPressGestureRecognizer), 500,
+			validateValue: (_, value) => value >= 0);
 
 		/// <summary>Bindable property for <see cref="NumberOfTouchesRequired"/>.</summary>
-		public static readonly BindableProperty NumberOfTouchesRequiredProperty = BindableProperty.Create(nameof(NumberOfTouchesRequired), typeof(int), typeof(LongPressGestureRecognizer), 1,
-			validateValue: (_, value) => (int)value > 0);
+		public static readonly BindableProperty NumberOfTouchesRequiredProperty = BindableProperty<int>.CreateCompatible(nameof(NumberOfTouchesRequired), typeof(LongPressGestureRecognizer), 1,
+			validateValue: (_, value) => value > 0);
 
 		/// <summary>Bindable property for <see cref="AllowableMovement"/>.</summary>
-		public static readonly BindableProperty AllowableMovementProperty = BindableProperty.Create(nameof(AllowableMovement), typeof(double), typeof(LongPressGestureRecognizer), 10.0,
-			validateValue: (_, value) => (double)value >= 0.0);
+		public static readonly BindableProperty AllowableMovementProperty = BindableProperty<double>.CreateCompatible(nameof(AllowableMovement), typeof(LongPressGestureRecognizer), 10.0,
+			validateValue: (_, value) => value >= 0.0);
 
 		/// <summary>Bindable property for <see cref="State"/>.</summary>
-		public static readonly BindableProperty StateProperty = BindableProperty.Create(nameof(State), typeof(GestureStatus), typeof(LongPressGestureRecognizer), GestureStatus.Canceled, BindingMode.OneWayToSource);
+		public static readonly BindableProperty StateProperty = BindableProperty<GestureStatus>.CreateCompatible(nameof(State), typeof(LongPressGestureRecognizer), GestureStatus.Canceled, BindingMode.OneWayToSource);
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="LongPressGestureRecognizer"/> class.
@@ -43,8 +43,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ICommand? Command
 		{
-			get { return (ICommand?)GetValue(CommandProperty); }
-			set { SetValue(CommandProperty, value); }
+			get { return GetValue((BindableProperty<ICommand?>)CommandProperty); }
+			set { SetValue((BindableProperty<ICommand?>)CommandProperty, value); }
 		}
 
 		/// <summary>
@@ -68,8 +68,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public int MinimumPressDuration
 		{
-			get { return (int)GetValue(MinimumPressDurationProperty); }
-			set { SetValue(MinimumPressDurationProperty, value); }
+			get { return GetValue((BindableProperty<int>)MinimumPressDurationProperty); }
+			set { SetValue((BindableProperty<int>)MinimumPressDurationProperty, value); }
 		}
 
 		/// <summary>
@@ -81,8 +81,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public int NumberOfTouchesRequired
 		{
-			get { return (int)GetValue(NumberOfTouchesRequiredProperty); }
-			set { SetValue(NumberOfTouchesRequiredProperty, value); }
+			get { return GetValue((BindableProperty<int>)NumberOfTouchesRequiredProperty); }
+			set { SetValue((BindableProperty<int>)NumberOfTouchesRequiredProperty, value); }
 		}
 
 		/// <summary>
@@ -91,8 +91,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public double AllowableMovement
 		{
-			get { return (double)GetValue(AllowableMovementProperty); }
-			set { SetValue(AllowableMovementProperty, value); }
+			get { return GetValue((BindableProperty<double>)AllowableMovementProperty); }
+			set { SetValue((BindableProperty<double>)AllowableMovementProperty, value); }
 		}
 
 		/// <summary>
@@ -101,12 +101,12 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public GestureStatus State
 		{
-			get { return (GestureStatus)GetValue(StateProperty); }
-			internal set { SetValue(StateProperty, value); }
+			get { return GetValue((BindableProperty<GestureStatus>)StateProperty); }
+			internal set { SetValue((BindableProperty<GestureStatus>)StateProperty, value); }
 		}
 
 		/// <summary>
-		/// Occurs when the long press gesture is completed (when the user releases after the minimum duration).
+		/// Occurs when the long press gesture is recognized, while the user is still pressing.
 		/// </summary>
 		public event EventHandler<LongPressedEventArgs>? LongPressed;
 
@@ -115,8 +115,8 @@ namespace Microsoft.Maui.Controls
 		/// for tracking Started, Running, Completed, and Canceled states.
 		/// </summary>
 		/// <remarks>
-		/// On Android and Windows, this event fires when the gesture completes or is cancelled,
-		/// but does not provide Started/Running state updates.
+		/// On Android and Windows, this event reports Completed at recognition, rather than release,
+		/// and does not provide Started/Running state updates.
 		/// </remarks>
 		public event EventHandler<LongPressingEventArgs>? LongPressing;
 
@@ -127,9 +127,12 @@ namespace Microsoft.Maui.Controls
 		/// <param name="getPosition">A function that returns the long press position relative to a specified element.</param>
 		/// <remarks>
 		/// <para>This infrastructure method is intended for gesture platform managers.</para>
-		/// <para>Platform backends should raise this when the press completes successfully, immediately
-		/// followed by <see cref="SendLongPressing(View, GestureStatus, Func{IElement, Point?})"/> with
-		/// <see cref="GestureStatus.Completed"/>. It must be called on the UI thread.</para>
+		/// <para>Platform backends should raise this once when the press is recognized, without waiting
+		/// for release. Backends with continuous state updates should first raise
+		/// <see cref="GestureStatus.Started"/> and report <see cref="GestureStatus.Completed"/> on release
+		/// or <see cref="GestureStatus.Canceled"/> on cancellation. Backends that only report recognition
+		/// may raise <see cref="GestureStatus.Completed"/> immediately afterward. It must be called on
+		/// the UI thread.</para>
 		/// </remarks>
 		/// <exception cref="ArgumentNullException"><paramref name="sender"/> is <see langword="null"/>.</exception>
 		[EditorBrowsable(EditorBrowsableState.Never)]
@@ -152,10 +155,12 @@ namespace Microsoft.Maui.Controls
 		/// <param name="getPosition">A function that returns the long press position relative to a specified element.</param>
 		/// <remarks>
 		/// <para>This infrastructure method is intended for gesture platform managers.</para>
-		/// <para>Platform backends should raise <see cref="GestureStatus.Started"/> once the press is
-		/// recognized, <see cref="GestureStatus.Running"/> while it is held, and finish with either
-		/// <see cref="GestureStatus.Completed"/> or <see cref="GestureStatus.Canceled"/>. It must be
-		/// called on the UI thread.</para>
+		/// <para>Backends with continuous state updates should raise <see cref="GestureStatus.Started"/>
+		/// once the press is recognized, <see cref="GestureStatus.Running"/> while it is held, and finish
+		/// with either <see cref="GestureStatus.Completed"/> or <see cref="GestureStatus.Canceled"/>.
+		/// Backends that only report recognition may raise <see cref="GestureStatus.Completed"/>
+		/// immediately after <see cref="SendLongPressed(View, Func{IElement, Point?})"/>.
+		/// It must be called on the UI thread.</para>
 		/// </remarks>
 		/// <exception cref="ArgumentNullException"><paramref name="sender"/> is <see langword="null"/>.</exception>
 		[EditorBrowsable(EditorBrowsableState.Never)]

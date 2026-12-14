@@ -122,6 +122,7 @@ namespace Microsoft.Maui.Handlers
 			handler.UpdateValue(nameof(IEntry.Text));
 
 			handler.PlatformView?.UpdateIsReadOnly(entry);
+			handler.UpdateValue(nameof(IEntry.ClearButtonVisibility));
 		}
 
 		public static void MapKeyboard(IEntryHandler handler, IEntry entry)
@@ -149,7 +150,10 @@ namespace Microsoft.Maui.Handlers
 		static void MapFocus(IEntryHandler handler, IEntry entry, object? args)
 		{
 			if (args is FocusRequest request)
+			{
+				ViewHandler.RememberForFocusTracking(handler);
 				handler.PlatformView.Focus(request);
+			}
 		}
 
 		void OnTextChanged(object? sender, TextChangedEventArgs e)
@@ -177,7 +181,10 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
+			// Synced before the rest of the focus handling, as handlers and listeners expect
+			VirtualView.IsFocused = e.HasFocus;
 			MapClearButtonVisibility(this, VirtualView);
+			PlatformView.HideSoftInputIfReadOnly(VirtualView, e.HasFocus);
 		}
 
 		// Check whether the touched position inbounds with clear button.

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Microsoft.Maui.Controls.Internals;
@@ -285,78 +287,162 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			else
 				command = new Command(() => { });
 
-			List<WeakReference> weakReferences = new List<WeakReference>();
-
-			// Create a button in a separate scope to ensure no references remain
-			{
-				var control = (BindableObject)Activator.CreateInstance(controlType);
-				switch (control)
-				{
-					case Button b:
-						b.Command = command;
-						break;
-					case RefreshView r:
-						r.Command = command;
-						break;
-					case TextCell t:
-						t.Command = command;
-						break;
-					case ImageButton i:
-						i.Command = command;
-						break;
-					case MenuItem m:
-						m.Command = command;
-						break;
-					case SearchBar s:
-						s.SearchCommand = command;
-						break;
-					case SearchHandler sh:
-						sh.Command = command;
-						sh.ClearPlaceholderCommand = command;
-						break;
-					case BackButtonBehavior bbb:
-						bbb.Command = command;
-						break;
-					case SwipeItemView sv:
-						sv.Command = command;
-						break;
-				}
-
-				// Create a weak reference to the button
-				weakReferences.Add(new WeakReference(control));
-
-				if (control is ICommandElement commandElement)
-				{
-					// Add weak references to the command and its cleanup tracker
-					weakReferences.Add(new WeakReference(commandElement.CleanupTracker));
-					weakReferences.Add(new WeakReference(commandElement.CleanupTracker.Proxy));
-				}
-				else if (control is SearchHandler searchHandler)
-				{
-					// Add weak references to the command and its cleanup tracker
-					weakReferences.Add(new WeakReference(searchHandler.CommandSubscription));
-					weakReferences.Add(new WeakReference(searchHandler.CommandSubscription.Proxy));
-					weakReferences.Add(new WeakReference(searchHandler.ClearPlaceholderCommandSubscription));
-					weakReferences.Add(new WeakReference(searchHandler.ClearPlaceholderCommandSubscription.Proxy));
-				}
-
-				await TestHelpers.Collect();
-				await TestHelpers.Collect();
-
-				// Make sure everything is still alive if the button is still in scope
-				// We need to reference the button here again to keep it alive 
-				// awaiting a Task appears to move us to a new scope and causes the button to be collected
-				Assert.NotNull(control);
-
-				foreach (var weakRef in weakReferences)
-				{
-					Assert.True(weakRef.IsAlive);
-				}
-			}
+			var weakReferences = CreateControlWithCommand(controlType, command);
 
 			foreach (var weakRef in weakReferences)
 			{
 				Assert.False(await weakRef.WaitForCollect());
+			}
+
+			GC.KeepAlive(command);
+		}
+
+		// Must not be async: with runtime async, locals that are live across an await are spilled into
+		// a continuation object, which can stay reachable from the resumed frame and keep the control alive.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static List<WeakReference> CreateControlWithCommand(Type controlType, ICommand command)
+		{
+			var weakReferences = new List<WeakReference>();
+			var control = (BindableObject)Activator.CreateInstance(controlType);
+			switch (control)
+			{
+				case Button b:
+					b.Command = command;
+					break;
+				case RefreshView r:
+					r.Command = command;
+					break;
+				case TextCell t:
+					t.Command = command;
+					break;
+				case ImageButton i:
+					i.Command = command;
+					break;
+				case MenuItem m:
+					m.Command = command;
+					break;
+				case SearchBar s:
+					s.SearchCommand = command;
+					break;
+				case SearchHandler sh:
+					sh.Command = command;
+					sh.ClearPlaceholderCommand = command;
+					break;
+				case BackButtonBehavior bbb:
+					bbb.Command = command;
+					break;
+				case SwipeItemView sv:
+					sv.Command = command;
+					break;
+			}
+
+			// Create a weak reference to the button
+			weakReferences.Add(new WeakReference(control));
+
+			if (control is ICommandElement commandElement)
+			{
+				// Add weak references to the command and its cleanup tracker
+				weakReferences.Add(new WeakReference(commandElement.CleanupTracker));
+				weakReferences.Add(new WeakReference(commandElement.CleanupTracker.Proxy));
+			}
+			else if (control is SearchHandler searchHandler)
+			{
+				// Add weak references to the command and its cleanup tracker
+				weakReferences.Add(new WeakReference(searchHandler.CommandSubscription));
+				weakReferences.Add(new WeakReference(searchHandler.CommandSubscription.Proxy));
+				weakReferences.Add(new WeakReference(searchHandler.ClearPlaceholderCommandSubscription));
+				weakReferences.Add(new WeakReference(searchHandler.ClearPlaceholderCommandSubscription.Proxy));
+			}
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			// Make sure everything is still alive while the control is still in scope
+			foreach (var weakRef in weakReferences)
+			{
+				Assert.True(weakRef.IsAlive);
+			}
+
+			GC.KeepAlive(control);
+			return weakReferences;
+		}
+
+		[Fact]
+		public void CanExecuteDoesNotRefreshCollectedButtonBindings()
+		{
+			var command = new CommandWithoutWeakEventHandler();
+			var liveButton = new Button { Command = command };
+			using var entered = new ManualResetEventSlim();
+			using var release = new ManualResetEventSlim();
+
+			try
+			{
+				CreateFinalizerGate(entered, release);
+				GC.Collect();
+				Assert.True(entered.Wait(TimeSpan.FromSeconds(10)), "The finalizer gate did not start.");
+
+				var abandonedButton = CreateAbandonedButton(command);
+				GC.Collect();
+				Assert.False(HasTarget(abandonedButton));
+
+				command.CanExecuteResult = false;
+				command.ChangeCanExecute();
+				Assert.False(liveButton.IsEnabled);
+
+				command.CanExecuteResult = true;
+				command.ChangeCanExecute();
+				Assert.True(liveButton.IsEnabled);
+			}
+			finally
+			{
+				release.Set();
+				GC.WaitForPendingFinalizers();
+				GC.KeepAlive(liveButton);
+				GC.KeepAlive(command);
+			}
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference<Button> CreateAbandonedButton(ICommand command)
+		{
+			var button = new Button { BindingContext = new NullCommandParameter() };
+			button.SetBinding(Button.CommandParameterProperty,
+				new TypedBinding<NullCommandParameter, object>(model => (model.Value, true), null, null));
+			button.Command = command;
+			return new WeakReference<Button>(button);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static bool HasTarget(WeakReference<Button> reference) => reference.TryGetTarget(out _);
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static void CreateFinalizerGate(ManualResetEventSlim entered, ManualResetEventSlim release)
+		{
+			var gate = new FinalizerGate(entered, release);
+			GC.KeepAlive(gate);
+		}
+
+		class NullCommandParameter
+		{
+			public object Value => null;
+		}
+
+		sealed class FinalizerGate
+		{
+			readonly ManualResetEventSlim _entered;
+			readonly ManualResetEventSlim _release;
+
+			public FinalizerGate(ManualResetEventSlim entered, ManualResetEventSlim release)
+			{
+				_entered = entered;
+				_release = release;
+			}
+
+			~FinalizerGate()
+			{
+				_entered.Set();
+				_release.Wait(TimeSpan.FromSeconds(30));
 			}
 		}
 
@@ -364,7 +450,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			public event EventHandler CanExecuteChanged;
 
-			public bool CanExecute(object parameter) => true;
+			public bool CanExecuteResult { get; set; } = true;
+
+			public bool CanExecute(object parameter) => CanExecuteResult;
 
 			public void Execute(object parameter) { }
 

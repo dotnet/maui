@@ -1,6 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
+    <MemorySafetyRulesVersion>2</MemorySafetyRulesVersion>
     <!-- Uncomment the below line to use the .NET MAUI NuGet packages instead of the complete .NET MAUI source for building this project -->
     <!-- <UseMaui>true</UseMaui> -->
     <!-- Uncomment the below line to use the specified .NET MAUI version instead of the version provided by the installed workload -->

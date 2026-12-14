@@ -9,14 +9,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 	public static class WebView
 	{
 		/// <summary>Bindable property for <see cref="IsJavaScriptAlertEnabled"/>.</summary>
-		public static readonly BindableProperty IsJavaScriptAlertEnabledProperty = BindableProperty.Create("IsJavaScriptAlertEnabled", typeof(bool), typeof(WebView), false);
+		public static readonly BindableProperty IsJavaScriptAlertEnabledProperty = BindableProperty<bool>.CreateCompatible("IsJavaScriptAlertEnabled", typeof(WebView), false);
 
 		/// <summary>Returns a Boolean value that tells whether the web view allows JavaScript alerts.</summary>
 		/// <param name="element">The web view element whose JavaScript alert permissions to return.</param>
 		/// <returns>A Boolean value that tells whether the web view allows JavaScript alerts.</returns>
 		public static bool GetIsJavaScriptAlertEnabled(BindableObject element)
 		{
-			return (bool)element.GetValue(IsJavaScriptAlertEnabledProperty);
+			return element.GetValue((BindableProperty<bool>)IsJavaScriptAlertEnabledProperty);
 		}
 
 		/// <summary>Sets whether JavaScript alerts are enabled for the web view on Windows.</summary>
@@ -24,7 +24,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <param name="value"><see langword="true"/> to enable JavaScript alerts.</param>
 		public static void SetIsJavaScriptAlertEnabled(BindableObject element, bool value)
 		{
-			element.SetValue(IsJavaScriptAlertEnabledProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)IsJavaScriptAlertEnabledProperty, value);
 		}
 
 		/// <summary>Returns a Boolean value that tells whether the web view allows JavaScript alerts.</summary>
@@ -46,16 +46,16 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		}
 
 		/// <summary>Bindable property for attached property <c>ExecutionMode</c>.</summary>
-		public static readonly BindableProperty ExecutionModeProperty = BindableProperty.Create("ExecutionMode", typeof(WebViewExecutionMode), typeof(WebView), WebViewExecutionMode.SameThread);
+		public static readonly BindableProperty ExecutionModeProperty = BindableProperty<WebViewExecutionMode>.CreateCompatible("ExecutionMode", typeof(WebView), WebViewExecutionMode.SameThread);
 
 		public static WebViewExecutionMode GetExecutionMode(BindableObject element)
 		{
-			return (WebViewExecutionMode)element.GetValue(ExecutionModeProperty);
+			return element.GetValue((BindableProperty<WebViewExecutionMode>)ExecutionModeProperty);
 		}
 
 		public static void SetExecutionMode(BindableObject element, WebViewExecutionMode value)
 		{
-			element.SetValue(ExecutionModeProperty, value);
+			element.SetValue((BindableProperty<WebViewExecutionMode>)ExecutionModeProperty, value);
 		}
 
 		public static WebViewExecutionMode GetExecutionMode(this IPlatformElementConfiguration<Windows, FormsElement> config)

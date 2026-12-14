@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Android.Content;
 using Android.Graphics.Drawables;
 using Android.OS;
+using Android.Runtime;
 using Android.Util;
 using Android.Views;
 using Android.Views.InputMethods;
@@ -134,15 +135,19 @@ namespace Microsoft.Maui.Platform
 				if (platformView == null || platformView.IsDisposed())
 					return;
 
-				platformView?.RequestFocus();
+				// Views can be in windows without MAUI layouts, which start following the focus when attached
+				PlatformFocusTracker.Observe(platformView);
 
-				if (platformView?.RequestFocus() == true)
+				platformView.RequestFocus();
+
+				if (platformView.RequestFocus())
 					focusRequested?.Invoke();
 			}
 		}
 
 		public static void Unfocus(this AView platformView, IView view)
 		{
+			PlatformFocusTracker.Observe(platformView);
 			platformView.ClearFocus();
 		}
 
@@ -355,12 +360,17 @@ namespace Microsoft.Maui.Platform
 
 		internal static void UpdateOpacity(this AView platformView, double opacity)
 		{
-			platformView.Alpha = (float)opacity;
+			var alpha = (float)opacity;
+			platformView.Alpha = alpha;
 
-			if (platformView is WrapperView wrapperView && wrapperView.Shadow != null && wrapperView.IsLoaded())
+			if (platformView is WrapperView wrapperView)
 			{
-				// Post invalidation to ensure shadow redraws correctly after opacity changes.
-				wrapperView.ScheduleInvalidate();
+				wrapperView.UpdateBorderOpacityLayer(alpha);
+				if (wrapperView.Shadow != null && wrapperView.IsLoaded())
+				{
+					// Post invalidation to ensure shadow redraws correctly after opacity changes.
+					wrapperView.ScheduleInvalidate();
+				}
 			}
 		}
 
@@ -820,7 +830,8 @@ namespace Microsoft.Maui.Platform
 
 		internal static bool HideSoftInput(this AView inputView)
 		{
-			using var inputMethodManager = (InputMethodManager?)inputView.Context?.GetSystemService(Context.InputMethodService);
+			// The input method service is shared by the context and must not be disposed.
+			var inputMethodManager = inputView.Context?.GetSystemService(Context.InputMethodService)?.JavaCast<InputMethodManager>();
 			var windowToken = inputView.WindowToken;
 
 			if (windowToken is not null && inputMethodManager is not null)
@@ -833,7 +844,7 @@ namespace Microsoft.Maui.Platform
 
 		internal static bool ShowSoftInput(this TextView inputView)
 		{
-			using var inputMethodManager = (InputMethodManager?)inputView.Context?.GetSystemService(Context.InputMethodService);
+			var inputMethodManager = inputView.Context?.GetSystemService(Context.InputMethodService)?.JavaCast<InputMethodManager>();
 
 			// The zero value for the second parameter comes from 
 			// https://developer.android.com/reference/android/view/inputmethod/InputMethodManager#showSoftInput(android.view.View,%20int)

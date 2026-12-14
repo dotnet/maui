@@ -152,9 +152,24 @@
   <data name="DuplicateTypeError" xml:space="preserve">
     <value>Znaleziono wiele typów dla „{0}”.</value>
   </data>
+  <data name="ConflictingXmlnsTypeTitle" xml:space="preserve">
+    <value>Conflicting XAML namespace types</value>
+  </data>
+  <data name="ConflictingXmlnsTypeMessage" xml:space="preserve">
+    <value>Type "{1}" in XML namespace "{0}" is ambiguous between: {2}.</value>
+    <comment>{0} is the XML namespace, {1} is the type name, and {2} is the list of matching types and assemblies.</comment>
+  </data>
   <data name="MemberResolution" xml:space="preserve">
     <value>Nie znaleziono właściwości z ułatwieniami dostępu, właściwości BindableProperty ani zdarzenia dla elementu „{0}” lub niezgodności typu między wartością i właściwością.</value>
     <comment>{0} is a property name</comment>
+  </data>
+  <data name="ExtensionPropertyAmbiguous" xml:space="preserve">
+    <value>Ambiguous extension property "{0}" for "{2}" in {1}. Multiple declarations apply, but none has a uniquely most-specific receiver.</value>
+    <comment>{0} is a property name, {1} is the namespace or container, {2} is the target type name</comment>
+  </data>
+  <data name="ExtensionPropertyResolution" xml:space="preserve">
+    <value>Cannot resolve the extension property "{0}" on "{1}". The extension property must be a non-generic instance extension property, declared in an accessible non-generic static extension container, with a receiver type matching "{2}" and an accessor for the requested operation, and it must be unambiguous.</value>
+    <comment>{0} is a property name, {1} is the extension container type name, {2} is the target type name</comment>
   </data>
   <data name="EasingConversionFailed" xml:space="preserve">
     <value>Nie można przekonwertować wartości „{0}” na wartość Rozmycie. Oczekiwana wartość to „Linear”, „SinOut”, „SinIn”, „SinInOut”, „CubicIn”, „CubicInOut”, „BounceOut”, „BounceIn”, „SpringIn” lub „SpringOut”.</value>
@@ -170,9 +185,6 @@
   </data>
   <data name="ListStringConversionFailed" xml:space="preserve">
     <value>Nie można przekonwertować wartości „{0}” na wartość Lista&lt;ciąg&gt;. Oczekiwany format to „x, y, z”.</value>
-  </data>
-  <data name="StrokeShapeConversionFailed" xml:space="preserve">
-    <value>Nie można przekonwertować wartości „{0}” na wartość Kształt (lub element podrzędny).</value>
   </data>
   <data name="ColumnDefinitionCollectionConversionFailed" xml:space="preserve">
     <value>Nie można przekonwertować wartości „{0}” na wartość ColumnDefinitionCollection. Oczekiwane wartości to „*”, „n*”, „Auto” lub „n” (lub kombinacja tych oddzielonych przecinkami), gdzie n jest wartością liczbową.</value>
@@ -223,8 +235,19 @@
     <value>Powiązanie: nie znaleziono właściwości „{0}” w typie „{1}”. Powiązanie będzie korzystać z wolniejszego, opartego na refleksji, powiązania w czasie wykonywania. Jeśli ta właściwość jest generowana przez inny generator źródła, rozważ zgłoszenie tego na https://github.com/dotnet/maui/issues, aby pomóc nam poprawić współpracę generatorów źródła.</value>
     <comment>0 is property name, 1 is type name</comment>
   </data>
+  <data name="BindingSourceNotWritable" xml:space="preserve">
+    <value>Binding: "{0}" on "{1}" has no public set accessor usable after initialization, so the {2} binding cannot update the source. Set Mode=OneWay, or provide a public set accessor (not an init accessor).</value>
+    <comment>0 is binding path, 1 is source type name, 2 is the binding mode, e.g. "TwoWay" or "TwoWay (default for Editor.Text)"</comment>
+  </data>
   <data name="BindingWithXDataTypeFromOuterScope" xml:space="preserve">
     <value>Powiązanie może być niepoprawnie skompilowane, ponieważ adnotacja x:DataType pochodzi z zakresu zewnętrznego. Upewnij się, że adnotujesz wszystkie elementy XAML DataTemplate z poprawną adnotacją x:DataType. Aby uzyskać więcej informacji, zobacz https://learn.microsoft.com/dotnet/maui/fundamentals/data-binding/compiled-bindings.</value>
+  </data>
+  <data name="TemplateDataTypeMismatchTitle" xml:space="preserve">
+    <value>Explicit template data type differs from inferred item type</value>
+  </data>
+  <data name="TemplateDataTypeMismatch" xml:space="preserve">
+    <value>DataTemplate for "{2}" declares x:DataType "{0}", but ItemsSource suggests "{1}". The explicit x:DataType is used; keep it if intentional.</value>
+    <comment>0 is the explicit type, 1 is the inferred type, 2 is the owner and template property</comment>
   </data>
   <data name="NamescopeError" xml:space="preserve">
     <value>Błąd zakresu nazw</value>
@@ -239,5 +262,40 @@
   <data name="MissingEventHandler" xml:space="preserve">
     <value>Event handler '{0}' with correct signature not found in type '{1}'.</value>
     <comment>0 is handler name, 1 is type name</comment>
+  </data>
+  <data name="DuplicatePropertyAssignmentTitle" xml:space="preserve">
+    <value>Property set multiple times</value>
+  </data>
+  <data name="DuplicatePropertyAssignmentMessage" xml:space="preserve">
+    <value>Property '{0}' is being set multiple times. Only the last value will be used.</value>
+    <comment>0 is a property name (e.g., "Border.Content", "Label.Text")</comment>
+  </data>
+  <data name="ObsoleteFontSizeTitle" xml:space="preserve">
+    <value>Obsolete FontSize value</value>
+  </data>
+  <data name="ObsoleteFontSizeMessage" xml:space="preserve">
+    <value>"{0}" is obsolete: Named font sizes are obsolete; use a numeric FontSize value instead.</value>
+    <comment>0 is the NamedSize member name (e.g., "NamedSize.Large")</comment>
+  </data>
+  <data name="ReadOnlyBindablePropertyTitle" xml:space="preserve">
+    <value>Read-only bindable property cannot be set</value>
+  </data>
+  <data name="ReadOnlyBindablePropertyMessage" xml:space="preserve">
+    <value>"{0}" on "{1}" is a read-only bindable property; the value set in XAML is ignored at runtime.</value>
+    <comment>0 is the property name (e.g., "Height"), 1 is the type name (e.g., "Button")</comment>
+  </data>
+  <data name="RelativeSourceBindingOnNonElementTitle" xml:space="preserve">
+    <value>RelativeSource binding target is not an Element</value>
+  </data>
+  <data name="RelativeSourceBindingOnNonElementMessage" xml:space="preserve">
+    <value>"{0}" on "{1}" uses a RelativeSource binding, but "{1}" is not an Element and has no parent to resolve the source from; the binding throws at runtime. Use Source={{x:Reference}} or set the BindingContext explicitly.</value>
+    <comment>0 is the property name (e.g., "Command"), 1 is the type name (e.g., "EventToCommandBehavior")</comment>
+  </data>
+  <data name="StyleTargetTypeMismatchTitle" xml:space="preserve">
+    <value>Style TargetType is not compatible with the element</value>
+  </data>
+  <data name="StyleTargetTypeMismatchMessage" xml:space="preserve">
+    <value>Style '{0}' has TargetType '{1}', which is not compatible with '{2}'. The style will not be applied.</value>
+    <comment>0 is a resource key, 1 is the style's target type, 2 is the element type</comment>
   </data>
 </root>

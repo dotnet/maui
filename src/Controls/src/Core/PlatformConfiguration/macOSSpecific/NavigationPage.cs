@@ -7,9 +7,9 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.macOSSpecific
 	public static class NavigationPage
 	{
 		/// <summary>Bindable property for attached property <c>NavigationTransitionPushStyle</c>.</summary>
-		public static readonly BindableProperty NavigationTransitionPushStyleProperty = BindableProperty.Create("NavigationTransitionPushStyle", typeof(NavigationTransitionStyle), typeof(NavigationPage), NavigationTransitionStyle.SlideForward);
+		public static readonly BindableProperty NavigationTransitionPushStyleProperty = BindableProperty<NavigationTransitionStyle>.CreateCompatible("NavigationTransitionPushStyle", typeof(NavigationPage), NavigationTransitionStyle.SlideForward);
 		/// <summary>Bindable property for attached property <c>NavigationTransitionPopStyle</c>.</summary>
-		public static readonly BindableProperty NavigationTransitionPopStyleProperty = BindableProperty.Create("NavigationTransitionPopStyle", typeof(NavigationTransitionStyle), typeof(NavigationPage), NavigationTransitionStyle.SlideBackward);
+		public static readonly BindableProperty NavigationTransitionPopStyleProperty = BindableProperty<NavigationTransitionStyle>.CreateCompatible("NavigationTransitionPopStyle", typeof(NavigationPage), NavigationTransitionStyle.SlideBackward);
 
 		#region PushStyle
 		/// <summary>Gets the navigation transition style used when pushing pages onto the navigation stack.</summary>
@@ -17,7 +17,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.macOSSpecific
 		/// <returns>The navigation transition push style for the element.</returns>
 		public static NavigationTransitionStyle GetNavigationTransitionPushStyle(BindableObject element)
 		{
-			return (NavigationTransitionStyle)element.GetValue(NavigationTransitionPushStyleProperty);
+			return element.GetValue((BindableProperty<NavigationTransitionStyle>)NavigationTransitionPushStyleProperty);
 		}
 
 		/// <summary>Sets the navigation transition style used when pushing pages onto the navigation stack.</summary>
@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.macOSSpecific
 		/// <param name="value">The navigation transition style to use for push operations.</param>
 		public static void SetNavigationTransitionPushStyle(BindableObject element, NavigationTransitionStyle value)
 		{
-			element.SetValue(NavigationTransitionPushStyleProperty, value);
+			element.SetValue((BindableProperty<NavigationTransitionStyle>)NavigationTransitionPushStyleProperty, value);
 		}
 
 		/// <summary>Gets the navigation transition style used when pushing pages onto the navigation stack.</summary>
@@ -43,7 +43,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.macOSSpecific
 		/// <returns>The navigation transition pop style for the element.</returns>
 		public static NavigationTransitionStyle GetNavigationTransitionPopStyle(BindableObject element)
 		{
-			return (NavigationTransitionStyle)element.GetValue(NavigationTransitionPopStyleProperty);
+			return element.GetValue((BindableProperty<NavigationTransitionStyle>)NavigationTransitionPopStyleProperty);
 		}
 
 		/// <summary>Sets the navigation transition style used when popping pages from the navigation stack.</summary>
@@ -51,7 +51,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.macOSSpecific
 		/// <param name="value">The navigation transition style to use for pop operations.</param>
 		public static void SetNavigationTransitionPopStyle(BindableObject element, NavigationTransitionStyle value)
 		{
-			element.SetValue(NavigationTransitionPopStyleProperty, value);
+			element.SetValue((BindableProperty<NavigationTransitionStyle>)NavigationTransitionPopStyleProperty, value);
 		}
 
 		/// <summary>Gets the navigation transition style used when popping pages from the navigation stack.</summary>

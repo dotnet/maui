@@ -5,23 +5,44 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Microsoft.Maui.Controls.Internals;
 
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>A <see cref="Microsoft.Maui.Controls.View"/> that displays text.</summary>
 	[ContentProperty(nameof(Text))]
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
+#if ANDROID
+	[LabelHandler]
+#else
+	[ElementHandler(typeof(LabelHandler))]
+#endif
 	public partial class Label : View, IFontElement, ITextElement, ITextAlignmentElement, ILineHeightElement, IElementConfiguration<Label>, IDecorableTextElement, IPaddingElement, ILabel
 	{
+#if ANDROID
+		internal sealed class LabelHandlerAttribute : ElementHandlerAttribute
+		{
+			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
+			public override Type GetHandlerType()
+			{
+				if (RuntimeFeature.IsMaterial3Enabled)
+					return typeof(LabelHandler2);
+
+				return typeof(LabelHandler);
+			}
+		}
+#endif
+
 		/// <summary>Bindable property for <see cref="HorizontalTextAlignment"/>.</summary>
 		public static readonly BindableProperty HorizontalTextAlignmentProperty = TextAlignmentElement.HorizontalTextAlignmentProperty;
 
 		/// <summary>Bindable property for <see cref="VerticalTextAlignment"/>.</summary>
-		public static readonly BindableProperty VerticalTextAlignmentProperty = BindableProperty.Create(nameof(VerticalTextAlignment), typeof(TextAlignment), typeof(Label), TextAlignment.Start);
+		public static readonly BindableProperty VerticalTextAlignmentProperty = BindableProperty<TextAlignment>.CreateCompatible(nameof(VerticalTextAlignment), typeof(Label), TextAlignment.Start);
 
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
 		public static readonly BindableProperty TextColorProperty = TextElement.TextColorProperty;
@@ -30,7 +51,7 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty CharacterSpacingProperty = TextElement.CharacterSpacingProperty;
 
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
-		public static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(Text), typeof(string), typeof(Label), default(string), propertyChanged: OnTextPropertyChanged);
+		public static readonly BindableProperty TextProperty = BindableProperty<string>.CreateCompatible(nameof(Text), typeof(Label), default(string), propertyChanged: OnTextPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="FontFamily"/>.</summary>
 		public static readonly BindableProperty FontFamilyProperty = FontElement.FontFamilyProperty;
@@ -51,12 +72,12 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty TextDecorationsProperty = DecorableTextElement.TextDecorationsProperty;
 
 		/// <summary>Bindable property for <see cref="FormattedText"/>.</summary>
-		public static readonly BindableProperty FormattedTextProperty = BindableProperty.Create(nameof(FormattedText), typeof(FormattedString), typeof(Label), default(FormattedString),
+		public static readonly BindableProperty FormattedTextProperty = BindableProperty<FormattedString>.CreateCompatible(nameof(FormattedText), typeof(Label), default(FormattedString),
 			propertyChanging: (bindable, oldvalue, newvalue) =>
 			{
 				if (oldvalue != null)
 				{
-					var formattedString = ((FormattedString)oldvalue);
+					var formattedString = oldvalue;
 					var label = ((Label)bindable);
 
 					formattedString.SpansCollectionChanged -= label.Span_CollectionChanged;
@@ -71,7 +92,7 @@ namespace Microsoft.Maui.Controls
 
 				if (newvalue != null)
 				{
-					var formattedString = (FormattedString)newvalue;
+					var formattedString = newvalue;
 					formattedString.Parent = label;
 					label.SubscribeFormattedStringPropertyEvents(formattedString);
 					formattedString.SpansCollectionChanged += label.Span_CollectionChanged;
@@ -88,8 +109,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="Microsoft.Maui.TextTransform"/> value that specifies how the text should be transformed.</value>
 		public TextTransform TextTransform
 		{
-			get { return (TextTransform)GetValue(TextTransformProperty); }
-			set { SetValue(TextTransformProperty, value); }
+			get { return GetValue((BindableProperty<TextTransform>)TextTransformProperty); }
+			set { SetValue((BindableProperty<TextTransform>)TextTransformProperty, value); }
 		}
 
 		/// <param name="source">The source parameter.</param>
@@ -98,21 +119,24 @@ namespace Microsoft.Maui.Controls
 			=> TextTransformUtilities.GetTransformedText(source, textTransform);
 
 		/// <summary>Bindable property for <see cref="LineBreakMode"/>.</summary>
-		public static readonly BindableProperty LineBreakModeProperty = BindableProperty.Create(nameof(LineBreakMode), typeof(LineBreakMode), typeof(Label), LineBreakMode.WordWrap,
+		public static readonly BindableProperty LineBreakModeProperty = BindableProperty<LineBreakMode>.CreateCompatible(nameof(LineBreakMode), typeof(Label), LineBreakMode.WordWrap,
 			propertyChanged: (bindable, oldvalue, newvalue) => ((Label)bindable).InvalidateMeasureIfLabelSizeable());
 
 		/// <summary>Bindable property for <see cref="LineHeight"/>.</summary>
 		public static readonly BindableProperty LineHeightProperty = LineHeightElement.LineHeightProperty;
 
+		/// <summary>Bindable property for <see cref="IsTextSelectable"/>.</summary>
+		public static readonly BindableProperty IsTextSelectableProperty = BindableProperty<bool>.CreateCompatible(nameof(IsTextSelectable), typeof(Label), false);
+
 		/// <summary>Bindable property for <see cref="MaxLines"/>.</summary>
-		public static readonly BindableProperty MaxLinesProperty = BindableProperty.Create(nameof(MaxLines), typeof(int), typeof(Label), -1,
+		public static readonly BindableProperty MaxLinesProperty = BindableProperty<int>.CreateCompatible(nameof(MaxLines), typeof(Label), -1,
 			propertyChanged: (bindable, oldvalue, newvalue) => ((Label)bindable).InvalidateMeasureIfLabelSizeable());
 
 		/// <summary>Bindable property for <see cref="Padding"/>.</summary>
 		public static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
 
 		/// <summary>Bindable property for <see cref="TextType"/>.</summary>
-		public static readonly BindableProperty TextTypeProperty = BindableProperty.Create(nameof(TextType), typeof(TextType), typeof(Label), TextType.Text,
+		public static readonly BindableProperty TextTypeProperty = BindableProperty<TextType>.CreateCompatible(nameof(TextType), typeof(Label), TextType.Text,
 			propertyChanged: (bindable, oldvalue, newvalue) => ((Label)bindable).InvalidateMeasureIfLabelSizeable());
 
 		readonly Lazy<PlatformConfigurationRegistry<Label>> _platformConfigurationRegistry;
@@ -126,21 +150,17 @@ namespace Microsoft.Maui.Controls
 		WeakNotifyPropertyChangingProxy _formattedStringPropertyChangingProxy;
 		WeakNotifyPropertyChangedProxy _formattedStringPropertyChangedProxy;
 
-		~Label()
-		{
-			_formattedStringPropertyChangingProxy?.Unsubscribe();
-			_formattedStringPropertyChangedProxy?.Unsubscribe();
-		}
-
 		void SubscribeFormattedStringPropertyEvents(FormattedString formattedString)
 		{
 			_onFormattedTextChanging ??= OnFormattedTextChanging;
 			_onFormattedTextChanged ??= OnFormattedTextChanged;
 
 			_formattedStringPropertyChangingProxy ??= new();
+			TrackWeakEventProxy(_formattedStringPropertyChangingProxy);
 			_formattedStringPropertyChangingProxy.Subscribe(formattedString, _onFormattedTextChanging);
 
 			_formattedStringPropertyChangedProxy ??= new();
+			TrackWeakEventProxy(_formattedStringPropertyChangedProxy);
 			_formattedStringPropertyChangedProxy.Subscribe(formattedString, _onFormattedTextChanged);
 		}
 
@@ -167,15 +187,15 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Setting FormattedText to a non-null value will set the Text property to null.</remarks>
 		public FormattedString FormattedText
 		{
-			get { return (FormattedString)GetValue(FormattedTextProperty); }
-			set { SetValue(FormattedTextProperty, value); }
+			get { return GetValue((BindableProperty<FormattedString>)FormattedTextProperty); }
+			set { SetValue((BindableProperty<FormattedString>)FormattedTextProperty, value); }
 		}
 
 		/// <summary>Gets or sets the horizontal alignment of the Text property. This is a bindable property.</summary>
 		public TextAlignment HorizontalTextAlignment
 		{
-			get { return (TextAlignment)GetValue(TextAlignmentElement.HorizontalTextAlignmentProperty); }
-			set { SetValue(TextAlignmentElement.HorizontalTextAlignmentProperty, value); }
+			get { return GetValue((BindableProperty<TextAlignment>)TextAlignmentElement.HorizontalTextAlignmentProperty); }
+			set { SetValue((BindableProperty<TextAlignment>)TextAlignmentElement.HorizontalTextAlignmentProperty, value); }
 		}
 
 		/// <summary>
@@ -184,103 +204,113 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public LineBreakMode LineBreakMode
 		{
-			get { return (LineBreakMode)GetValue(LineBreakModeProperty); }
-			set { SetValue(LineBreakModeProperty, value); }
+			get { return GetValue((BindableProperty<LineBreakMode>)LineBreakModeProperty); }
+			set { SetValue((BindableProperty<LineBreakMode>)LineBreakModeProperty, value); }
 		}
 
 		/// <summary>Gets or sets the text for the Label. This is a bindable property.</summary>
 		/// <remarks>Setting Text to a non-null value will set the FormattedText property to null.</remarks>
 		public string Text
 		{
-			get { return (string)GetValue(TextProperty); }
-			set { SetValue(TextProperty, value); }
+			get { return GetValue((BindableProperty<string>)TextProperty); }
+			set { SetValue((BindableProperty<string>)TextProperty, value); }
 		}
 
 		/// <summary>Gets or sets the <see cref="Microsoft.Maui.Graphics.Color"/> for the text of this Label. This is a bindable property.</summary>
 		public Color TextColor
 		{
-			get { return (Color)GetValue(TextElement.TextColorProperty); }
-			set { SetValue(TextElement.TextColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)TextElement.TextColorProperty); }
+			set { SetValue((BindableProperty<Color>)TextElement.TextColorProperty, value); }
 		}
 
 		/// <summary>Gets or sets the character spacing for the label text. This is a bindable property.</summary>
 		/// <value>A <see cref="double"/> representing the spacing between characters.</value>
 		public double CharacterSpacing
 		{
-			get { return (double)GetValue(TextElement.CharacterSpacingProperty); }
-			set { SetValue(TextElement.CharacterSpacingProperty, value); }
+			get { return GetValue((BindableProperty<double>)TextElement.CharacterSpacingProperty); }
+			set { SetValue((BindableProperty<double>)TextElement.CharacterSpacingProperty, value); }
 		}
 
 		/// <summary>Gets or sets the vertical alignement of the Text property. This is a bindable property.</summary>
 		public TextAlignment VerticalTextAlignment
 		{
-			get { return (TextAlignment)GetValue(VerticalTextAlignmentProperty); }
-			set { SetValue(VerticalTextAlignmentProperty, value); }
+			get { return GetValue((BindableProperty<TextAlignment>)VerticalTextAlignmentProperty); }
+			set { SetValue((BindableProperty<TextAlignment>)VerticalTextAlignmentProperty, value); }
 		}
 
 		/// <summary>Gets a value that indicates whether the font for the label is bold, italic, or neither. This is a bindable property.</summary>
 		public FontAttributes FontAttributes
 		{
-			get { return (FontAttributes)GetValue(FontAttributesProperty); }
-			set { SetValue(FontAttributesProperty, value); }
+			get { return GetValue((BindableProperty<FontAttributes>)FontElement.FontAttributesProperty); }
+			set { SetValue((BindableProperty<FontAttributes>)FontElement.FontAttributesProperty, value); }
 		}
 
 		/// <summary>Gets or sets the <see cref="Microsoft.Maui.TextDecorations"/> applied to <see cref="Microsoft.Maui.Controls.Label.Text"/>.</summary>
 		public TextDecorations TextDecorations
 		{
-			get { return (TextDecorations)GetValue(TextDecorationsProperty); }
-			set { SetValue(TextDecorationsProperty, value); }
+			get { return GetValue((BindableProperty<TextDecorations>)TextDecorationsProperty); }
+			set { SetValue((BindableProperty<TextDecorations>)TextDecorationsProperty, value); }
 		}
 
 		/// <summary>Gets or sets the font family to which the font for the label belongs.</summary>
 		/// <remarks>The font family can refer to a system font or a custom font.</remarks>
 		public string FontFamily
 		{
-			get { return (string)GetValue(FontFamilyProperty); }
-			set { SetValue(FontFamilyProperty, value); }
+			get { return GetValue((BindableProperty<string>)FontFamilyProperty); }
+			set { SetValue((BindableProperty<string>)FontFamilyProperty, value); }
 		}
 
 		/// <summary>Gets the size of the font for the label.</summary>
 		[System.ComponentModel.TypeConverter(typeof(FontSizeConverter))]
 		public double FontSize
 		{
-			get { return (double)GetValue(FontSizeProperty); }
-			set { SetValue(FontSizeProperty, value); }
+			get { return GetValue((BindableProperty<double>)FontElement.FontSizeProperty); }
+			set { SetValue((BindableProperty<double>)FontElement.FontSizeProperty, value); }
 		}
 
 		public bool FontAutoScalingEnabled
 		{
-			get => (bool)GetValue(FontAutoScalingEnabledProperty);
-			set => SetValue(FontAutoScalingEnabledProperty, value);
+			get => GetValue((BindableProperty<bool>)FontElement.FontAutoScalingEnabledProperty);
+			set => SetValue((BindableProperty<bool>)FontElement.FontAutoScalingEnabledProperty, value);
 		}
 
 		/// <summary>Gets or sets the multiplier to apply to the default line height when displaying text. This is a bindable property.</summary>
 		public double LineHeight
 		{
-			get { return (double)GetValue(LineHeightProperty); }
-			set { SetValue(LineHeightProperty, value); }
+			get { return GetValue((BindableProperty<double>)LineHeightProperty); }
+			set { SetValue((BindableProperty<double>)LineHeightProperty, value); }
+		}
+
+		/// <summary>Gets or sets a value that indicates whether the user can select the text of the <see cref="Microsoft.Maui.Controls.Label"/>, for example to copy it. The default value is <see langword="false"/>. This is a bindable property.</summary>
+		/// <remarks>
+		/// On Android, the native text view does not apply <see cref="Microsoft.Maui.LineBreakMode"/> truncation (an ellipsis) to selectable text.
+		/// </remarks>
+		public bool IsTextSelectable
+		{
+			get => GetValue((BindableProperty<bool>)IsTextSelectableProperty);
+			set => SetValue((BindableProperty<bool>)IsTextSelectableProperty, value);
 		}
 
 		/// <summary>Gets or sets the maximum number of lines allowed in the <see cref="Microsoft.Maui.Controls.Label"/>.</summary>
 		public int MaxLines
 		{
-			get => (int)GetValue(MaxLinesProperty);
-			set => SetValue(MaxLinesProperty, value);
+			get => GetValue((BindableProperty<int>)MaxLinesProperty);
+			set => SetValue((BindableProperty<int>)MaxLinesProperty, value);
 		}
 
 		/// <summary>Gets or sets the padding for the label. This is a bindable property.</summary>
 		/// <value>A <see cref="Thickness"/> structure that represents the padding around the label content.</value>
 		public Thickness Padding
 		{
-			get { return (Thickness)GetValue(PaddingProperty); }
-			set { SetValue(PaddingProperty, value); }
+			get { return GetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty); }
+			set { SetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty, value); }
 		}
 
 		/// <summary>Determines whether the Label should display plain text or HTML text. This is a bindable property.</summary>
 		public TextType TextType
 		{
-			get => (TextType)GetValue(TextTypeProperty);
-			set => SetValue(TextTypeProperty, value);
+			get => GetValue((BindableProperty<TextType>)TextTypeProperty);
+			set => SetValue((BindableProperty<TextType>)TextTypeProperty, value);
 		}
 
 		double IFontElement.FontSizeDefaultValueCreator() =>
@@ -301,7 +331,11 @@ namespace Microsoft.Maui.Controls
 		void HandleFontChanged()
 		{
 			Handler?.UpdateValue(nameof(ITextStyle.Font));
-			InvalidateMeasureIfLabelSizeable();
+
+			if (!PlatformViewGuardsTextSize)
+			{
+				InvalidateMeasureIfLabelSizeable();
+			}
 		}
 
 		void ILineHeightElement.OnLineHeightChanged(double oldValue, double newValue) =>
@@ -316,7 +350,11 @@ namespace Microsoft.Maui.Controls
 		void OnFormattedTextChanged(object sender, PropertyChangedEventArgs e)
 		{
 			OnPropertyChanged(nameof(FormattedText));
-			InvalidateMeasureIfLabelSizeable();
+
+			if (!PlatformViewGuardsTextSize)
+			{
+				InvalidateMeasureIfLabelSizeable();
+			}
 		}
 
 		void SetupSpans(IEnumerable spans)
@@ -334,11 +372,11 @@ namespace Microsoft.Maui.Controls
 				GestureController.CompositeGestureRecognizers.Add(new ChildGestureRecognizer() { GestureRecognizer = gestureRecognizer });
 		}
 
-
 		void RemoveSpans(IEnumerable spans)
 		{
 			foreach (Span span in spans)
 			{
+
 				RemoveSpanGestureRecognizers(span.GestureRecognizers);
 				span.GestureRecognizersCollectionChanged -= Span_GestureRecognizer_CollectionChanged;
 			}
@@ -352,11 +390,11 @@ namespace Microsoft.Maui.Controls
 						GestureController.CompositeGestureRecognizers.Remove(spanRecognizer);
 		}
 
-
 		void Span_CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
 			switch (e.Action)
 			{
+
 				case NotifyCollectionChangedAction.Add:
 					SetupSpans(e.NewItems);
 					break;
@@ -392,6 +430,32 @@ namespace Microsoft.Maui.Controls
 					// is never called, because the clear command is overridden.
 					break;
 			}
+
+			OnSpanGestureRecognizersChanged();
+		}
+
+		partial void OnSpanGestureRecognizersChanged();
+
+		/// <summary>
+		/// Gets whether any span has gesture recognizers, which are the only consumers of the span regions.
+		/// </summary>
+		internal bool HasSpanGestureRecognizers()
+		{
+			var spans = FormattedText?.Spans;
+			if (spans is null)
+			{
+				return false;
+			}
+
+			for (int i = 0; i < spans.Count; i++)
+			{
+				if (spans[i].GestureRecognizers.Count > 0)
+				{
+					return true;
+				}
+			}
+
+			return false;
 		}
 
 		void ITextAlignmentElement.OnHorizontalTextAlignmentPropertyChanged(TextAlignment oldValue, TextAlignment newValue)
@@ -411,7 +475,7 @@ namespace Microsoft.Maui.Controls
 			// for labels that can grow in at least one direction (IsLabelSizeable),
 			// even for single-line horizontally-fixed labels (e.g. TailTruncation in
 			// a VerticalStackLayout), because the label height changes from 0 to line height.
-			if (TextChangedShouldInvalidateMeasure(label) || (wasEmpty != isEmpty && IsLabelSizeable(label)))
+			if ((TextChangedShouldInvalidateMeasure(label) && !label.PlatformViewGuardsTextSize) || (wasEmpty != isEmpty && IsLabelSizeable(label)))
 			{
 				label.InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
 			}
@@ -522,7 +586,7 @@ namespace Microsoft.Maui.Controls
 			var constraint = label.Constraint;
 			var breakMode = label.LineBreakMode;
 			var isHorizontallySizeable = (constraint & LayoutConstraint.HorizontallyFixed) == 0;
-			var isMultiline = breakMode == LineBreakMode.CharacterWrap || breakMode == LineBreakMode.WordWrap;
+			var isMultiline = breakMode == LineBreakMode.CharacterWrap || breakMode == LineBreakMode.WordWrap || label.MaxLines > 1;
 			var isSingleLine = !isMultiline;
 
 			// If the label cannot grow horizontally and is only single line,
@@ -535,10 +599,23 @@ namespace Microsoft.Maui.Controls
 			return true;
 		}
 
+#if !ANDROID
+		/// <summary>
+		/// Whether the platform view requests a new layout itself when a text or font change alters its size.
+		/// </summary>
+		bool PlatformViewGuardsTextSize => false;
+#endif
+
 		private protected override string GetDebuggerDisplay()
 		{
 			var debugText = DebuggerDisplayHelpers.GetDebugText(nameof(Text), Text);
 			return $"{base.GetDebuggerDisplay()}, {debugText}";
+		}
+
+		internal override bool TrySetValue(string text)
+		{
+			Text = text;
+			return true;
 		}
 	}
 }

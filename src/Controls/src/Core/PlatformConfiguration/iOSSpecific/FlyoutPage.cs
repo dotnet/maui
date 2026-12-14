@@ -10,14 +10,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	{
 		#region ApplyShadow
 		/// <summary>Bindable property for attached property <c>ApplyShadow</c>.</summary>
-		public static readonly BindableProperty ApplyShadowProperty = BindableProperty.Create("ApplyShadow", typeof(bool), typeof(FlyoutPage), false);
+		public static readonly BindableProperty ApplyShadowProperty = BindableProperty<bool>.CreateCompatible("ApplyShadow", typeof(FlyoutPage), false);
 
 		/// <summary>Gets whether a drop shadow is applied to the detail page when the flyout is revealed on iOS.</summary>
 		/// <param name="element">The element to get the value from.</param>
 		/// <returns><see langword="true"/> if shadow is applied; otherwise, <see langword="false"/>.</returns>
 		public static bool GetApplyShadow(BindableObject element)
 		{
-			return (bool)element.GetValue(ApplyShadowProperty);
+			return element.GetValue((BindableProperty<bool>)ApplyShadowProperty);
 		}
 
 		/// <summary>Sets whether a drop shadow is applied to the detail page when the flyout is revealed on iOS.</summary>
@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value"><see langword="true"/> to apply shadow; otherwise, <see langword="false"/>.</param>
 		public static void SetApplyShadow(BindableObject element, bool value)
 		{
-			element.SetValue(ApplyShadowProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)ApplyShadowProperty, value);
 		}
 
 		/// <summary>Sets whether a drop shadow is applied to the detail page when the flyout is revealed on iOS.</summary>

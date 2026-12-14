@@ -17,40 +17,40 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Title"/>.</summary>
-		public static readonly BindableProperty TitleProperty = BindableProperty.Create(nameof(Title), typeof(string), typeof(AppLinkEntry), default(string));
+		public static readonly BindableProperty TitleProperty = BindableProperty<string>.CreateCompatible(nameof(Title), typeof(AppLinkEntry), default(string));
 
 		/// <summary>Bindable property for <see cref="Description"/>.</summary>
-		public static readonly BindableProperty DescriptionProperty = BindableProperty.Create(nameof(Description), typeof(string), typeof(AppLinkEntry), default(string));
+		public static readonly BindableProperty DescriptionProperty = BindableProperty<string>.CreateCompatible(nameof(Description), typeof(AppLinkEntry), default(string));
 
 		/// <summary>Bindable property for <see cref="Thumbnail"/>.</summary>
-		public static readonly BindableProperty ThumbnailProperty = BindableProperty.Create(nameof(Thumbnail), typeof(ImageSource), typeof(AppLinkEntry), default(ImageSource));
+		public static readonly BindableProperty ThumbnailProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(Thumbnail), typeof(AppLinkEntry), default(ImageSource));
 
 		/// <summary>Bindable property for <see cref="AppLinkUri"/>.</summary>
-		public static readonly BindableProperty AppLinkUriProperty = BindableProperty.Create(nameof(AppLinkUri), typeof(Uri), typeof(AppLinkEntry), null);
+		public static readonly BindableProperty AppLinkUriProperty = BindableProperty<Uri>.CreateCompatible(nameof(AppLinkUri), typeof(AppLinkEntry), null);
 
 		/// <summary>Bindable property for <see cref="IsLinkActive"/>.</summary>
-		public static readonly BindableProperty IsLinkActiveProperty = BindableProperty.Create(nameof(IsLinkActive), typeof(bool), typeof(AppLinkEntry), BooleanBoxes.FalseBox);
+		public static readonly BindableProperty IsLinkActiveProperty = BindableProperty<bool>.CreateCompatible(nameof(IsLinkActive), typeof(AppLinkEntry), false);
 
 		/// <summary>Gets or sets an application-specific URI that uniquely describes content within an app. This is a bindable property.</summary>
 		public Uri AppLinkUri
 		{
-			get { return (Uri)GetValue(AppLinkUriProperty); }
-			set { SetValue(AppLinkUriProperty, value); }
+			get { return GetValue((BindableProperty<Uri>)AppLinkUriProperty); }
+			set { SetValue((BindableProperty<Uri>)AppLinkUriProperty, value); }
 		}
 
 		/// <summary>Gets or sets a description that appears with the item in search results. This is a bindable property.</summary>
 		public string Description
 		{
-			get { return (string)GetValue(DescriptionProperty); }
-			set { SetValue(DescriptionProperty, value); }
+			get { return GetValue((BindableProperty<string>)DescriptionProperty); }
+			set { SetValue((BindableProperty<string>)DescriptionProperty, value); }
 		}
 
 		/// <summary>Gets or sets a value that tells whether the item that is identified by the link entry is currently open.</summary>
 		/// <remarks>Application developers can set this value in <see cref="Microsoft.Maui.Controls.Application.PageAppearing"/> and <see cref="Microsoft.Maui.Controls.Application.PageDisappearing"/> methods to control whether the app link is shown for indexing or Handoff.</remarks>
 		public bool IsLinkActive
 		{
-			get { return (bool)GetValue(IsLinkActiveProperty); }
-			set { SetValue(IsLinkActiveProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsLinkActiveProperty); }
+			set { SetValue((BindableProperty<bool>)IsLinkActiveProperty, value); }
 		}
 
 		/// <summary>Gets a dictionary of application-specific key-value pairs.</summary>
@@ -63,15 +63,15 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets a small image that appears with the item in search results. This is a bindable property.</summary>
 		public ImageSource Thumbnail
 		{
-			get { return (ImageSource)GetValue(ThumbnailProperty); }
-			set { SetValue(ThumbnailProperty, value); }
+			get { return GetValue((BindableProperty<ImageSource>)ThumbnailProperty); }
+			set { SetValue((BindableProperty<ImageSource>)ThumbnailProperty, value); }
 		}
 
 		/// <summary>Gets or sets the title of the item. This is a bindable property.</summary>
 		public string Title
 		{
-			get { return (string)GetValue(TitleProperty); }
-			set { SetValue(TitleProperty, value); }
+			get { return GetValue((BindableProperty<string>)TitleProperty); }
+			set { SetValue((BindableProperty<string>)TitleProperty, value); }
 		}
 
 		/// <summary>Creates and returns a new <see cref="Microsoft.Maui.Controls.AppLinkEntry"/> for the specified <paramref name="uri"/>.</summary>

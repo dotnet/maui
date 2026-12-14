@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		// action does not populate OldItems).
 		readonly List<PathFigure> _subscribedFigures = new List<PathFigure>();
 		WeakNotifyCollectionChangedProxy _figuresCollectionChangedProxy;
+		WeakEventProxyFinalizer _weakEventProxyFinalizer;
 		NotifyCollectionChangedEventHandler _figuresCollectionChanged;
 
 		/// <summary>
@@ -49,19 +50,14 @@ namespace Microsoft.Maui.Controls.Shapes
 			FillRule = fillRule;
 		}
 
-		~PathGeometry()
-		{
-			_figuresCollectionChangedProxy?.Unsubscribe();
-		}
-
 		/// <summary>Bindable property for <see cref="Figures"/>.</summary>
 		public static readonly BindableProperty FiguresProperty =
-			BindableProperty.Create(nameof(Figures), typeof(PathFigureCollection), typeof(PathGeometry), null,
+			BindableProperty<PathFigureCollection>.CreateCompatible(nameof(Figures), typeof(PathGeometry), null,
 				propertyChanged: OnPathFigureCollectionChanged);
 
 		/// <summary>Bindable property for <see cref="FillRule"/>.</summary>
 		public static readonly BindableProperty FillRuleProperty =
-			BindableProperty.Create(nameof(FillRule), typeof(FillRule), typeof(PathGeometry), FillRule.EvenOdd);
+			BindableProperty<FillRule>.CreateCompatible(nameof(FillRule), typeof(PathGeometry), FillRule.EvenOdd);
 
 		static void OnPathFigureCollectionChanged(BindableObject bindable, object oldValue, object newValue)
 		{
@@ -75,8 +71,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		[System.ComponentModel.TypeConverter(typeof(PathFigureCollectionConverter))]
 		public PathFigureCollection Figures
 		{
-			set { SetValue(FiguresProperty, value); }
-			get { return (PathFigureCollection)GetValue(FiguresProperty); }
+			set { SetValue((BindableProperty<PathFigureCollection>)FiguresProperty, value); }
+			get { return GetValue((BindableProperty<PathFigureCollection>)FiguresProperty); }
 		}
 
 		/// <summary>
@@ -85,8 +81,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public FillRule FillRule
 		{
-			set { SetValue(FillRuleProperty, value); }
-			get { return (FillRule)GetValue(FillRuleProperty); }
+			set { SetValue((BindableProperty<FillRule>)FillRuleProperty, value); }
+			get { return GetValue((BindableProperty<FillRule>)FillRuleProperty); }
 		}
 
 		internal event EventHandler InvalidatePathGeometryRequested;
@@ -247,6 +243,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 			_figuresCollectionChanged ??= OnPathFigureCollectionChanged;
 			_figuresCollectionChangedProxy ??= new WeakNotifyCollectionChangedProxy();
+			WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, _figuresCollectionChangedProxy);
 			_figuresCollectionChangedProxy.Subscribe(newCollection, _figuresCollectionChanged);
 
 			foreach (var newPathFigure in newCollection)

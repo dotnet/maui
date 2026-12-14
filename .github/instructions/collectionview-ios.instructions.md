@@ -1,6 +1,7 @@
 ---
 applyTo:
-  - "src/Controls/src/Core/Handlers/Items2/**"
+  - "src/Controls/src/Core/Handlers/Items2/iOS/**"
+  - "src/Controls/src/Core/Handlers/Items2/*.iOS.cs"
   - "src/Controls/src/Core/Handlers/Items/iOS/**"
   - "src/Controls/src/Core/Handlers/Items/*.iOS.cs"
   - "src/Controls/src/Core/Handlers/Items/*.ios.cs"

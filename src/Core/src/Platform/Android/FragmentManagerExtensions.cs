@@ -86,7 +86,6 @@ namespace Microsoft.Maui.Platform
 			if (obj.IsStateSaved)
 			{
 				var callback = new CallBacks(context, onResume, obj);
-				obj.RegisterFragmentLifecycleCallbacks(callback, false);
 				return new ActionDisposable(() =>
 				{
 					callback?.Disconnect();

@@ -453,6 +453,84 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task SingleUseParametersStaySingleUseWithAPageTransition()
+		{
+			var shell = new Shell();
+			var item = CreateShellItem(shellSectionRoute: "section2");
+			Routing.RegisterRoute("details", typeof(ShellTestPage));
+			shell.Items.Add(item);
+			var obj = new object();
+			var parameter = new ShellNavigationQueryParameters
+			{
+				{"DoubleQueryParameter", 2d },
+				{"ComplexObject", obj}
+			};
+
+			await Microsoft.Maui.Controls.Animations.PageTransitions.GoToAsync(shell, new ShellNavigationState("details"), new Microsoft.Maui.Controls.Animations.FadeTransition(), parameter);
+			var testPage = shell.CurrentPage as ShellTestPage;
+
+			await shell.Navigation.PushAsync(new ContentPage());
+			testPage.DoubleQueryParameter = -1d;
+			testPage.ComplexObject = null;
+
+			await shell.GoToAsync("..");
+
+			// Going back doesn't deliver the single-use parameters again.
+			Assert.Equal(-1d, testPage.DoubleQueryParameter);
+			Assert.Null(testPage.ComplexObject);
+			Assert.Single(testPage.AppliedQueryAttributes);
+			Assert.True(testPage.AppliedQueryAttributes[0].IsReadOnly);
+		}
+
+		// Records the GoToAsync transition in force when it joins a Shell section, which happens while its navigation runs.
+		public class TransitionCapturePage : ContentPage
+		{
+			public static Microsoft.Maui.Controls.Animations.PageTransition Seen;
+
+			protected override void OnParentSet()
+			{
+				base.OnParentSet();
+				if (Parent is not null)
+				{
+					Seen ??= Microsoft.Maui.Controls.Animations.PageTransitionResolver.GetShellOverride(this);
+				}
+			}
+		}
+
+		[Fact]
+		public async Task AGoToAsyncTransitionAppliesOnlyWhileItsOwnNavigationRuns()
+		{
+			TransitionCapturePage.Seen = null;
+			var shell = new Shell();
+			shell.Items.Add(CreateShellItem(shellSectionRoute: "section2"));
+			Routing.RegisterRoute("transitionfirst", typeof(TransitionCapturePage));
+			Routing.RegisterRoute("transitionsecond", typeof(ContentPage));
+
+			var deferrals = new System.Collections.Generic.List<ShellNavigatingDeferral>();
+			shell.Navigating += (_, args) => deferrals.Add(args.GetDeferral());
+
+			// The first navigation is suspended in Navigating, and a second one is started meanwhile.
+			var first = Microsoft.Maui.Controls.Animations.PageTransitions.GoToAsync(shell, "transitionfirst", new Microsoft.Maui.Controls.Animations.FadeTransition());
+			var second = Microsoft.Maui.Controls.Animations.PageTransitions.GoToAsync(shell, "transitionsecond", new Microsoft.Maui.Controls.Animations.ScaleTransition());
+
+			// Neither transition is installed while its navigation is suspended.
+			Assert.Null(Microsoft.Maui.Controls.Animations.PageTransitionResolver.GetShellOverride(shell.CurrentPage));
+
+			deferrals[0].Complete();
+			await first.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.IsType<Microsoft.Maui.Controls.Animations.FadeTransition>(TransitionCapturePage.Seen);
+
+			foreach (var deferral in deferrals)
+			{
+				deferral.Complete();
+			}
+
+			await second.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.Null(Microsoft.Maui.Controls.Animations.PageTransitionResolver.GetShellOverride(shell.CurrentPage));
+		}
+
+		[Fact]
 		public async Task ExtraParametersArentReAppliedWhenNavigatingBackToShellContent()
 		{
 			var shell = new Shell();
@@ -481,13 +559,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			// Navigate away and back to page with params
 			await shell.GoToAsync(new ShellNavigationState($"//start"));
+			Assert.Same(item, shell.CurrentItem);
 			shell.CurrentItem = withParams;
-			await Task.Yield();
+			Assert.Same(withParams, shell.CurrentItem);
 
-			var testPage2 = shell.CurrentPage as ShellTestPage;
+			var testPage2 = Assert.IsType<ShellTestPage>(shell.CurrentPage);
+			Assert.Same(testPage, testPage2);
 			Assert.Null(testPage2.SomeQueryParameter);
 			Assert.Null(testPage2.ComplexObject);
-			Assert.Equal(testPage2, testPage);
 		}
 
 		[Fact]
@@ -583,7 +662,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		// which triggers ApplyQueryAttributes on the page/viewmodel implementing IQueryAttributable.
 
 		[Fact]
-		public async Task TabBarNavigationSetsQueryAttributesProperty()
+		public void TabBarNavigationSetsQueryAttributesProperty()
 		{
 			// Arrange: Create a TabBar with two tabs
 			var testPage1 = new ShellTestPage();
@@ -611,7 +690,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			// Act: Switch to the second tab
 			tabBar.CurrentItem = tab2;
-			await Task.Yield();
 
 			// Assert: QueryAttributesProperty should now be set on tab2's content
 			// This is what triggers ApplyQueryAttributes on the page
@@ -680,7 +758,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public async Task NavigatingBackToTabSetsQueryAttributesProperty()
+		public void NavigatingBackToTabSetsQueryAttributesProperty()
 		{
 			// Arrange: Create a TabBar with two tabs
 			var testPage1 = new ShellTestPage();
@@ -704,13 +782,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			// Act: Navigate tab1 -> tab2 -> tab1
 			tabBar.CurrentItem = tab2;
-			await Task.Yield();
 
 			Assert.True(content2.IsSet(ShellContent.QueryAttributesProperty),
 				"QueryAttributesProperty should be set when switching to tab2");
 
 			tabBar.CurrentItem = tab1;
-			await Task.Yield();
 
 			// Assert: QueryAttributesProperty should be set on tab1 when navigating back
 			Assert.True(content1.IsSet(ShellContent.QueryAttributesProperty),
@@ -744,7 +820,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public async Task ShellSectionChangedSetsQueryAttributesProperty()
+		public void ShellSectionChangedSetsQueryAttributesProperty()
 		{
 			// Arrange: Create Shell with multiple sections in a single ShellItem
 			var testPage1 = new ShellTestPage();
@@ -772,7 +848,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			// Act: Change the current section
 			shellItem.CurrentItem = section2;
-			await Task.Yield();
 
 			// Assert: QueryAttributesProperty should be set
 			Assert.True(content2.IsSet(ShellContent.QueryAttributesProperty),

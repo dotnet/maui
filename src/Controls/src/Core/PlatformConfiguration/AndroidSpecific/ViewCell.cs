@@ -12,15 +12,15 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <summary>Bindable property for attached property <c>IsContextActionsLegacyModeEnabled</c>.</summary>
 #pragma warning disable CS0618 // Type or member is obsolete
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
-		public static readonly BindableProperty IsContextActionsLegacyModeEnabledProperty = BindableProperty.Create("IsContextActionsLegacyModeEnabled", typeof(bool), typeof(Maui.Controls.ViewCell), false, propertyChanged: OnIsContextActionsLegacyModeEnabledPropertyChanged);
+		public static readonly BindableProperty IsContextActionsLegacyModeEnabledProperty = BindableProperty<bool>.CreateCompatible("IsContextActionsLegacyModeEnabled", typeof(Maui.Controls.ViewCell), false, propertyChanged: OnIsContextActionsLegacyModeEnabledPropertyChanged);
 #pragma warning restore CS0618 // Type or member is obsolete
 
-		private static void OnIsContextActionsLegacyModeEnabledPropertyChanged(BindableObject element, object oldValue, object newValue)
+		private static void OnIsContextActionsLegacyModeEnabledPropertyChanged(BindableObject element, bool oldValue, bool newValue)
 		{
 #pragma warning disable CS0618 // Type or member is obsolete
 			var cell = element as FormsCell;
 #pragma warning restore CS0618 // Type or member is obsolete
-			cell.IsContextActionsLegacyModeEnabled = (bool)newValue;
+			cell.IsContextActionsLegacyModeEnabled = newValue;
 		}
 
 		/// <summary>Gets whether the legacy context actions mode is enabled on Android.</summary>
@@ -29,7 +29,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		[Obsolete("With the deprecation of ListView, this class is obsolete. Please use CollectionView instead.")]
 		public static bool GetIsContextActionsLegacyModeEnabled(BindableObject element)
 		{
-			return (bool)element.GetValue(IsContextActionsLegacyModeEnabledProperty);
+			return element.GetValue((BindableProperty<bool>)IsContextActionsLegacyModeEnabledProperty);
 		}
 
 		/// <summary>Sets whether the legacy context actions mode is enabled on Android.</summary>
@@ -38,7 +38,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		[Obsolete("With the deprecation of ListView, this class is obsolete. Please use CollectionView instead.")]
 		public static void SetIsContextActionsLegacyModeEnabled(BindableObject element, bool value)
 		{
-			element.SetValue(IsContextActionsLegacyModeEnabledProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)IsContextActionsLegacyModeEnabledProperty, value);
 		}
 
 		/// <summary>Gets whether the legacy context actions mode is enabled on Android.</summary>

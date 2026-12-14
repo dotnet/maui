@@ -29,9 +29,7 @@ namespace Microsoft.Maui
 		/// </summary>
 		new Size CrossPlatformArrange(Rect bounds);
 
-#if !NETSTANDARD2_0
 		Size ICrossPlatformLayout.CrossPlatformArrange(Microsoft.Maui.Graphics.Rect bounds) => CrossPlatformArrange(bounds);
 		Size ICrossPlatformLayout.CrossPlatformMeasure(double widthConstraint, double heightConstraint) => CrossPlatformMeasure(widthConstraint, heightConstraint);
-#endif
 	}
 }

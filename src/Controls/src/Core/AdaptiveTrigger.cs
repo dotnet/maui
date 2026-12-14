@@ -25,13 +25,13 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public double MinWindowHeight
 		{
-			get => (double)GetValue(MinWindowHeightProperty);
-			set => SetValue(MinWindowHeightProperty, value);
+			get => GetValue((BindableProperty<double>)MinWindowHeightProperty);
+			set => SetValue((BindableProperty<double>)MinWindowHeightProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="MinWindowHeight"/>.</summary>
 		public static readonly BindableProperty MinWindowHeightProperty =
-			BindableProperty.Create(nameof(MinWindowHeight), typeof(double), typeof(AdaptiveTrigger), -1d,
+			BindableProperty<double>.CreateCompatible(nameof(MinWindowHeight), typeof(AdaptiveTrigger), -1d,
 				propertyChanged: OnMinWindowDimensionChanged);
 
 		/// <summary>
@@ -39,16 +39,16 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public double MinWindowWidth
 		{
-			get => (double)GetValue(MinWindowWidthProperty);
-			set => SetValue(MinWindowWidthProperty, value);
+			get => GetValue((BindableProperty<double>)MinWindowWidthProperty);
+			set => SetValue((BindableProperty<double>)MinWindowWidthProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="MinWindowWidth"/>.</summary>
 		public static readonly BindableProperty MinWindowWidthProperty =
-			BindableProperty.Create(nameof(MinWindowWidth), typeof(double), typeof(AdaptiveTrigger), -1d,
+			BindableProperty<double>.CreateCompatible(nameof(MinWindowWidth), typeof(AdaptiveTrigger), -1d,
 				propertyChanged: OnMinWindowDimensionChanged);
 
-		static void OnMinWindowDimensionChanged(BindableObject bindable, object oldvalue, object newvalue) =>
+		static void OnMinWindowDimensionChanged(BindableObject bindable, double oldvalue, double newvalue) =>
 			((AdaptiveTrigger)bindable).UpdateState();
 
 		protected override void OnAttached()

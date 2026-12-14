@@ -210,7 +210,9 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 	/// </summary>
 	internal readonly struct HybridRootComponentRegistration
 	{
-		public HybridRootComponentRegistration(string selector, Type componentType)
+		public HybridRootComponentRegistration(
+			string selector,
+			[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type componentType)
 		{
 			Selector = selector;
 			ComponentType = componentType;
@@ -220,6 +222,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		public string Selector { get; }
 
 		/// <summary>Gets the interactive component type.</summary>
+		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)]
 		public Type ComponentType { get; }
 	}
 }

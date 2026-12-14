@@ -13,9 +13,7 @@ namespace Microsoft.Maui.Controls.Hosting
 {
 	internal static class CompatibilityCheck
 	{
-		// This code is currently here because RelativeLayout is still in Controls
-		// I ran into issues with XamlC and moving RelativeLayout to compatibility
-		// If that issue gets resolved then we can move this back to Compatibility
+		// RelativeLayout remains in Controls for compatibility.
 		static bool _compatibilityEnabled = false;
 		internal static void CheckForCompatibility([CallerMemberName] string memberName = "")
 		{

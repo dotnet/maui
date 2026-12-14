@@ -61,7 +61,8 @@ namespace Maui.Controls.Sample.Issues
 				var mainWindowHandle = (Application.Current.Windows[0].Handler.PlatformView as MauiWinUIWindow).GetWindowHandle();
 				var childWindowHandle = (Handler.PlatformView as MauiWinUIWindow).GetWindowHandle();
 
-				Platform.PlatformMethods.SetParent(childWindowHandle, mainWindowHandle);
+				// SAFETY: both handles belong to live MAUI windows; SetParent takes no pointers.
+				unsafe { Platform.PlatformMethods.SetParent(childWindowHandle, mainWindowHandle); }
 			}
 #endif
 		}

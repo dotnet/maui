@@ -38,5 +38,70 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(40, request.Width);
 			Assert.Equal(40, request.Height);
 		}
+
+		[Fact]
+		public void PathWithoutCornerRadiusIsRectangle()
+		{
+			var path = ((IShape)new BoxView()).PathForBounds(new Rect(0, 0, 20, 10));
+
+			Assert.Equal(
+				new[] { PathOperation.Move, PathOperation.Line, PathOperation.Line, PathOperation.Line, PathOperation.Close },
+				path.SegmentTypes);
+			Assert.Equal(
+				new[] { new PointF(0, 0), new PointF(20, 0), new PointF(20, 10), new PointF(0, 10) },
+				path.Points);
+		}
+
+		[Fact]
+		public void PathWithOneRoundedCornerIsRounded()
+		{
+			var path = ((IShape)new BoxView { CornerRadius = new CornerRadius(0, 0, 0, 2) }).PathForBounds(new Rect(0, 0, 20, 10));
+
+			Assert.Contains(PathOperation.Cubic, path.SegmentTypes);
+		}
+
+		[Fact]
+		public void ReusablePathIsKeptUntilBoundsOrCornerRadiusChange()
+		{
+			var box = new BoxView();
+			var shape = (IShapeWithReusablePath)box;
+			var bounds = new Rect(0, 0, 20, 10);
+
+			var path = shape.GetReusablePathForBounds(bounds);
+
+			Assert.Same(path, shape.GetReusablePathForBounds(bounds));
+			Assert.NotSame(path, ((IShape)box).PathForBounds(bounds));
+
+			var resizedPath = shape.GetReusablePathForBounds(new Rect(0, 0, 20, 12));
+			Assert.NotSame(path, resizedPath);
+			Assert.Equal(new PointF(20, 12), resizedPath[2]);
+
+			box.CornerRadius = 4;
+			var roundedPath = shape.GetReusablePathForBounds(new Rect(0, 0, 20, 12));
+			Assert.NotSame(resizedPath, roundedPath);
+			Assert.Contains(PathOperation.Cubic, roundedPath.SegmentTypes);
+		}
+
+		[Fact]
+		public void ReusablePathOfSubclassUsesItsPathForBounds()
+		{
+			var box = new EllipseBoxView();
+
+			var path = ((IShapeWithReusablePath)box).GetReusablePathForBounds(new Rect(0, 0, 20, 10));
+
+			Assert.Same(box.LastPath, path);
+		}
+
+		class EllipseBoxView : BoxView, IShape
+		{
+			public PathF LastPath { get; private set; }
+
+			PathF IShape.PathForBounds(Rect bounds)
+			{
+				LastPath = new PathF();
+				LastPath.AppendEllipse(bounds);
+				return LastPath;
+			}
+		}
 	}
 }

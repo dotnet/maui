@@ -10,18 +10,28 @@ class SimplifyOnPlatformVisitor : IXamlNodeVisitor
 {
 	public SimplifyOnPlatformVisitor(string targetFramework)
 	{
+		Target = GetTargetPlatform(targetFramework);
+	}
 
+	/// <summary>
+	/// Returns the OnPlatform platform name selected at build time for <paramref name="targetFramework"/>,
+	/// or null when the platform is only known at runtime.
+	/// </summary>
+	internal static string GetTargetPlatform(string targetFramework)
+	{
 		if (string.IsNullOrEmpty(targetFramework))
-			return;
+			return null;
 
+		string target = null;
 		if (targetFramework.IndexOf("-android", StringComparison.OrdinalIgnoreCase) != -1)
-			Target = "Android";
+			target = "Android";
 		if (targetFramework.IndexOf("-ios", StringComparison.OrdinalIgnoreCase) != -1)
-			Target = "iOS";
+			target = "iOS";
 		if (targetFramework.IndexOf("-macos", StringComparison.OrdinalIgnoreCase) != -1)
-			Target = "macOS";
+			target = "macOS";
 		if (targetFramework.IndexOf("-maccatalyst", StringComparison.OrdinalIgnoreCase) != -1)
-			Target = "MacCatalyst";
+			target = "MacCatalyst";
+		return target;
 	}
 
 	public string Target { get; }
@@ -30,7 +40,9 @@ class SimplifyOnPlatformVisitor : IXamlNodeVisitor
 	public bool StopOnDataTemplate => false;
 	public bool VisitNodeOnDataTemplate => true;
 	public bool StopOnResourceDictionary => false;
+	public bool StopOnStyle => false;
 	public bool IsResourceDictionary(ElementNode node) => false;
+	public bool IsStyle(ElementNode node) => false;
 	public bool SkipChildren(INode node, INode parentNode) => false;
 
 	public void Visit(ValueNode node, INode parentNode)
@@ -50,22 +62,12 @@ class SimplifyOnPlatformVisitor : IXamlNodeVisitor
 		//`{OnPlatform}` markup extension
 		if (node.XmlType.IsOfAnyType("OnPlatformExtension"))
 		{
-			if (node.Properties.TryGetValue(new XmlName("", Target), out INode targetNode)
-				|| node.Properties.TryGetValue(new XmlName(null, Target), out targetNode)
-				|| node.Properties.TryGetValue(new XmlName("", "Default"), out targetNode)
-				|| node.Properties.TryGetValue(new XmlName(null, "Default"), out targetNode))
+			if (GetOnPlatformExtensionValue(node, Target) is INode targetNode)
 			{
 				if (!node.TryGetPropertyName(parentNode, out XmlName name))
 					return;
 				if (parentNode is ElementNode parentEnode)
 					SetProperty(parentEnode, name, targetNode);
-			}
-			else if (node.CollectionItems.Count > 0) // syntax like {OnPlatform foo, iOS=bar}
-			{
-				if (!node.TryGetPropertyName(parentNode, out XmlName name))
-					return;
-				if (parentNode is ElementNode parentEnode)
-					SetProperty(parentEnode, name, node.CollectionItems[0]);
 			}
 			else //no prop for target and no Default set
 			{
@@ -170,41 +172,54 @@ class SimplifyOnPlatformVisitor : IXamlNodeVisitor
 				}
 			}
 		}
+	}
 
-		INode GetOnNode(ElementNode onPlatform, string target)
+	/// <summary>
+	/// Returns the value a <c>{OnPlatform}</c> markup extension provides for <paramref name="target"/>:
+	/// the platform property, Default, then the positional argument.
+	/// </summary>
+	internal static INode GetOnPlatformExtensionValue(ElementNode onPlatform, string target)
+	{
+		if (onPlatform.Properties.TryGetValue(new XmlName("", target), out INode targetNode)
+			|| onPlatform.Properties.TryGetValue(new XmlName(null, target), out targetNode)
+			|| onPlatform.Properties.TryGetValue(new XmlName("", "Default"), out targetNode)
+			|| onPlatform.Properties.TryGetValue(new XmlName(null, "Default"), out targetNode))
+			return targetNode;
+		return onPlatform.CollectionItems.Count > 0 ? onPlatform.CollectionItems[0] : null;
+	}
+
+	internal static INode GetOnNode(ElementNode onPlatform, string target)
+	{
+		foreach (var onNode in onPlatform.CollectionItems)
 		{
-			foreach (var onNode in onPlatform.CollectionItems)
+			if (onNode is ElementNode elementNode && elementNode.Properties.TryGetValue(new XmlName("", "Platform"), out var platform))
 			{
-				if (onNode is ElementNode elementNode && elementNode.Properties.TryGetValue(new XmlName("", "Platform"), out var platform))
+				var splits = ((platform as ValueNode).Value as string).Split(',');
+				foreach (var split in splits)
 				{
-					var splits = ((platform as ValueNode).Value as string).Split(',');
-					foreach (var split in splits)
+					if (string.IsNullOrWhiteSpace(split))
+						continue;
+					if (split.Trim() == target)
 					{
-						if (string.IsNullOrWhiteSpace(split))
-							continue;
-						if (split.Trim() == target)
-						{
-							if (elementNode.Properties.TryGetValue(new XmlName("", "Value"), out var valueNode))
-								return valueNode;
+						if (elementNode.Properties.TryGetValue(new XmlName("", "Value"), out var valueNode))
+							return valueNode;
 
-							return elementNode.CollectionItems.FirstOrDefault();
-						}
+						return elementNode.CollectionItems.FirstOrDefault();
 					}
 				}
 			}
-			return null;
 		}
+		return null;
+	}
 
-		INode GetDefault(ElementNode onPlatform)
-		{
-			// Check both empty namespace (attribute syntax) and MAUI namespace (element syntax)
-			if (onPlatform.Properties.TryGetValue(new XmlName("", "Default"), out INode defaultNode))
-				return defaultNode;
-			if (onPlatform.Properties.TryGetValue(new XmlName(XamlParser.MauiUri, "Default"), out defaultNode))
-				return defaultNode;
-			return null;
-		}
-
+	internal static INode GetDefault(ElementNode onPlatform)
+	{
+		// Check both empty namespace (attribute syntax) and MAUI namespace (element syntax)
+		if (onPlatform.Properties.TryGetValue(new XmlName("", "Default"), out INode defaultNode))
+			return defaultNode;
+		if (onPlatform.Properties.TryGetValue(new XmlName(XamlParser.MauiUri, "Default"), out defaultNode))
+			return defaultNode;
+		return null;
 	}
 
 	public void Visit(RootNode node, INode parentNode)
