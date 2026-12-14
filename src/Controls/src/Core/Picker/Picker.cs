@@ -291,7 +291,8 @@ namespace Microsoft.Maui.Controls
 		bool _handlerItemsPending;
 		bool _suppressedAncestorMultiBindingItemWrite;
 		(MultiBinding Binding, bool OnlyContextSources, HashSet<BindingBase> OutgoingAncestors)? _deferredOutputItemWrite;
-		HashSet<BindingBase> _replayingOutgoingItemAncestors;
+		(MultiBinding Binding, bool OnlyContextSources, HashSet<BindingBase> OutgoingAncestors)? _deferredOutputIndexWrite;
+		HashSet<BindingBase> _replayingOutgoingOutputAncestors;
 
 		internal bool IsRebindingSelection => IsApplyingBindingContext;
 		IViewHandler _deferredItemsSourceHandler;
@@ -445,7 +446,7 @@ namespace Microsoft.Maui.Controls
 				((specificity == SetterSpecificity.FromHandler && _mappingItemsBeforeIndexReattached) ||
 				 (specificity == SetterSpecificity.ManualValueSetter &&
 				  (_reenteredBindingContext || (privateAttributes & SetValuePrivateFlags.Converted) == 0))))
-				privateAttributes |= GetOutgoingIndexWriteFlags(checkAppliedSource: specificity == SetterSpecificity.ManualValueSetter);
+				privateAttributes |= GetOutgoingIndexWriteFlags((int)value, checkAppliedSource: specificity == SetterSpecificity.ManualValueSetter);
 
 			if (property == SelectedItemProperty)
 			{
@@ -606,24 +607,10 @@ namespace Microsoft.Maui.Controls
 				{
 					_deferredOutputItemWrite = null;
 					// A source setter may have selected an item before the remaining children reattached.
-					if (binding == GetContext(property)?.Bindings.GetValue() &&
-						HasReattachedSelectionSources(binding, BindingContext, allowIndependentMultiBinding: true))
-					{
-						var context = BindingContext;
-						var previousAncestors = _replayingOutgoingItemAncestors;
-						_replayingOutgoingItemAncestors = deferred.OutgoingAncestors;
-						try
-						{
-							ApplyBindingFromTarget(binding, deferred.OnlyContextSources
-								? SetValuePrivateFlags.OnlyContextMultiBindingSourceUpdates : SetValuePrivateFlags.Default);
-						}
-						finally
-						{
-							_replayingOutgoingItemAncestors = previousAncestors;
-						}
-						if (!ReferenceEquals(context, BindingContext) || binding != GetContext(property)?.Bindings.GetValue())
-							return;
-					}
+					var context = BindingContext;
+					if (ReplayOutputSelection(property, binding, deferred.OnlyContextSources, deferred.OutgoingAncestors) &&
+						(!ReferenceEquals(context, BindingContext) || binding != GetContext(property)?.Bindings.GetValue()))
+						return;
 				}
 				if (SelectedItem is { } item && (CanUseRebuiltItemsForSelectionInOrder || CanSelectReattachedItemFromRebuiltItems))
 				{
@@ -647,6 +634,11 @@ namespace Microsoft.Maui.Controls
 
 				_reattachedIndexBinding = binding;
 				_reattachedIndexBeforeItem = _reattachedItemBinding is null;
+				if (_deferredOutputIndexWrite is { } deferred && binding == deferred.Binding)
+				{
+					_deferredOutputIndexWrite = null;
+					ReplayOutputSelection(property, binding, deferred.OnlyContextSources, deferred.OutgoingAncestors);
+				}
 			}
 			else if (property == ItemsSourceProperty)
 			{
@@ -696,13 +688,41 @@ namespace Microsoft.Maui.Controls
 			binding.Apply(BindingContext, this, property, fromBindingContextChanged: true, specificity);
 		}
 
-		SetValuePrivateFlags GetOutgoingIndexWriteFlags(bool checkAppliedSource = false)
+		bool ReplayOutputSelection(BindableProperty property, BindingBase binding, bool onlyContextSources,
+			HashSet<BindingBase> outgoingAncestors)
+		{
+			if (binding != GetContext(property)?.Bindings.GetValue() ||
+				!HasReattachedSelectionSources(binding, BindingContext, allowIndependentMultiBinding: true))
+				return false;
+
+			var previousAncestors = _replayingOutgoingOutputAncestors;
+			_replayingOutgoingOutputAncestors = outgoingAncestors;
+			try
+			{
+				ApplyBindingFromTarget(binding, onlyContextSources
+					? SetValuePrivateFlags.OnlyContextMultiBindingSourceUpdates : SetValuePrivateFlags.Default);
+			}
+			finally
+			{
+				_replayingOutgoingOutputAncestors = previousAncestors;
+			}
+			return true;
+		}
+
+		SetValuePrivateFlags GetOutgoingIndexWriteFlags(int index, bool checkAppliedSource = false)
 		{
 			if (GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not { } binding ||
 				binding == _reattachedIndexBinding || (checkAppliedSource && HasReattachedSelectionSources(binding, BindingContext)))
 				return SetValuePrivateFlags.Default;
 
 			var (implicitWrite, independentWrite) = GetSelectionBindingWrites(binding, SelectedIndexProperty.DefaultBindingMode);
+			if (implicitWrite && index.Clamp(-1, Items.Count - 1) != SelectedIndex &&
+				binding is MultiBinding outputIndex &&
+				outputIndex.GetRealizedMode(SelectedIndexProperty) == BindingMode.OneWayToSource)
+			{
+				_deferredOutputIndexWrite = (outputIndex, independentWrite,
+					independentWrite ? GetOutgoingOutputAncestors(outputIndex, null) : null);
+			}
 			return !implicitWrite ? SetValuePrivateFlags.Default :
 				independentWrite ? SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates : SetValuePrivateFlags.SkipSourceUpdate;
 		}
@@ -742,8 +762,8 @@ namespace Microsoft.Maui.Controls
 			return ancestors;
 		}
 
-		internal bool ShouldReplayOutputItemChild(BindingBase binding) =>
-			IsImplicitBinding(binding) || _replayingOutgoingItemAncestors?.Contains(binding) == true;
+		internal bool ShouldReplayOutputSelectionChild(BindingBase binding) =>
+			IsImplicitBinding(binding) || _replayingOutgoingOutputAncestors?.Contains(binding) == true;
 
 		static bool HasOnlyIndependentSources(BindingBase binding, Element target)
 		{
@@ -2027,6 +2047,7 @@ namespace Microsoft.Maui.Controls
 			_reenteredBindingContext = false;
 			_itemBindingApplied = false;
 			_deferredOutputItemWrite = null;
+			_deferredOutputIndexWrite = null;
 			_reattachedItemBinding = null;
 			_reattachedIndexBinding = null;
 			_reattachedItemsSourceBinding = null;
@@ -2612,7 +2633,7 @@ namespace Microsoft.Maui.Controls
 				var bindingContext = BindingContext;
 				// A mapper can write back before all bindings have switched to the incoming context.
 				var flags = IsApplyingBindingContext
-					? GetOutgoingIndexWriteFlags(checkAppliedSource: true)
+					? GetOutgoingIndexWriteFlags(value, checkAppliedSource: true)
 					: SetValuePrivateFlags.Default;
 				SetSelectedIndexFromHandler(value, flags);
 				if (IsApplyingBindingContext && previousIndex != SelectedIndex &&

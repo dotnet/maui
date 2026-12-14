@@ -196,7 +196,7 @@ namespace Microsoft.Maui.Controls
 					while (target is ProxyElement proxy)
 						target = proxy.Parent;
 
-					return target is Picker picker && picker.ShouldReplayOutputItemChild(child);
+					return target is Picker picker && picker.ShouldReplayOutputSelectionChild(child);
 				}
 
 			}

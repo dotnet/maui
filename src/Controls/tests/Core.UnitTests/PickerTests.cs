@@ -7391,6 +7391,49 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void OutputIndexMultiBindingReplaysSelectionAfterContextReattaches(bool includeIndependentOutput)
+		{
+			var previous = new PickerSelectionContext(null) { Caption = "Previous" };
+			var next = new PickerSelectionContext(null) { Caption = "Next" };
+			var independent = new OutputSelection();
+			var picker = new Picker { BindingContext = previous };
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			var child = new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWayToSource);
+			picker.SetBinding(Picker.SelectedIndexProperty, new MultiBinding
+			{
+				Mode = BindingMode.OneWayToSource,
+				Bindings = includeIndependentOutput
+					? [child, new Binding(nameof(OutputSelection.Item), BindingMode.OneWayToSource, source: independent)]
+					: [child],
+				Converter = includeIndependentOutput ? new IndependentOutputConverter() : new PickerItemConverter()
+			});
+			picker.Items.Add("A");
+			picker.Items.Add("B");
+			picker.SelectedIndex = 1;
+			var outgoingWrites = previous.IndexWrites;
+			var independentWrites = independent.Writes;
+			picker.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Picker.Title))
+					picker.SelectedIndex = 0;
+			};
+
+			picker.BindingContext = next;
+
+			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(0, next.SelectedIndex);
+			Assert.Equal(1, previous.SelectedIndex);
+			Assert.Equal(outgoingWrites, previous.IndexWrites);
+			if (includeIndependentOutput)
+			{
+				Assert.StartsWith("0:", independent.Item, StringComparison.Ordinal);
+				Assert.Equal(independentWrites + 1, independent.Writes);
+			}
+		}
+
 		[Fact]
 		public void OutputItemMultiBindingReplaysSelectionAfterAncestorSourcesReattach()
 		{
