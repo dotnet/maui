@@ -1816,6 +1816,8 @@ Use this for the fix round's own validation and for build or restore failures th
    codes, missing TRX files, and missing SDKs, workloads, packages or framework references do not establish a base
    defect. If environment setup or unavailable evidence prevents attribution, report the concrete blocker with
    `MAUI_AUTOPILOT_INCOMPLETE:` rather than calling it a base defect or silently treating it as a passing test.
+   That applies only when nothing else is left: when the round has items the PR itself causes, fix and publish
+   them first as step 4 says, and name the unattributed build failure in the round's comment.
    Before reporting it, still search open PRs into `base_fix_branch` for the same diagnostic code and file, and
    name any match in the comment so a maintainer can see what the PR is waiting for.
 2. Once the source or dependency configuration at the merge base is proven to cause the error, look for a fix.
