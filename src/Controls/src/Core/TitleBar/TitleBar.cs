@@ -54,42 +54,74 @@ namespace Microsoft.Maui.Controls
 #if MACCATALYST
 		static int GetMacCatalystLeadingMargin() =>
 			OperatingSystem.IsMacCatalystVersionAtLeast(26) ? MacCatalystMarginLiquidGlass : MacCatalystMargin;
+
+		bool IsMacCatalystFullScreen()
+		{
+			if (OperatingSystem.IsMacCatalystVersionAtLeast(16)
+				&& Window?.Handler?.PlatformView is UIKit.UIWindow uiwindow)
+			{
+				return uiwindow.WindowScene?.FullScreen ?? false;
+			}
+
+			return false;
+		}
+
+		void ApplyMacCatalystMargin()
+		{
+			if (!_isDefaultControlTemplate)
+			{
+				return;
+			}
+
+			if (_templateRoot is not Grid contentGrid)
+			{
+				return;
+			}
+
+			if (IsMacCatalystFullScreen())
+			{
+				contentGrid.Margin = new Thickness(0);
+				return;
+			}
+
+			contentGrid.Margin = FlowDirection == FlowDirection.RightToLeft
+				? new Thickness(0, 0, GetMacCatalystLeadingMargin(), 0)
+				: new Thickness(GetMacCatalystLeadingMargin(), 0, 0, 0);
+		}
 #endif
 
 		// Margin space (150px) required for Windows title bar system buttons
 		const int WindowsMargin = 150;
 
 		/// <summary>Bindable property for <see cref="Icon"/>.</summary>
-		public static readonly BindableProperty IconProperty = BindableProperty.Create(nameof(Icon), typeof(ImageSource),
-			typeof(TitleBar), null, propertyChanged: OnIconChanged);
+		public static readonly BindableProperty IconProperty = BindableProperty<ImageSource?>.CreateCompatible(nameof(Icon), typeof(TitleBar), null, propertyChanged: OnIconChanged);
 
 		/// <summary>Bindable property for <see cref="LeadingContent"/>.</summary>
-		public static readonly BindableProperty LeadingContentProperty = BindableProperty.Create(nameof(LeadingContent), typeof(IView),
-			typeof(TitleBar), null, propertyChanged: OnLeadingChanged);
+		public static readonly BindableProperty LeadingContentProperty = BindableProperty<IView?>.CreateCompatible(nameof(LeadingContent), typeof(TitleBar), null, propertyChanged: OnLeadingChanged);
 
 		/// <summary>Bindable property for <see cref="Content"/>.</summary>
-		public static readonly BindableProperty ContentProperty = BindableProperty.Create(nameof(Content), typeof(IView),
-			typeof(TitleBar), null, propertyChanged: OnContentChanged);
+		public static readonly BindableProperty ContentProperty = BindableProperty<IView?>.CreateCompatible(nameof(Content), typeof(TitleBar), null, propertyChanged: OnContentChanged);
 
 		/// <summary>Bindable property for <see cref="TrailingContent"/>.</summary>
-		public static readonly BindableProperty TrailingContentProperty = BindableProperty.Create(nameof(TrailingContent), typeof(IView),
-			typeof(TitleBar), null, propertyChanged: OnTrailingContentChanged);
+		public static readonly BindableProperty TrailingContentProperty = BindableProperty<IView?>.CreateCompatible(nameof(TrailingContent), typeof(TitleBar), null, propertyChanged: OnTrailingContentChanged);
 
 		/// <summary>Bindable property for <see cref="Title"/>.</summary>
-		public static readonly BindableProperty TitleProperty = BindableProperty.Create(nameof(Title), typeof(string),
-			typeof(TitleBar), null, propertyChanged: OnTitleChanged);
+		public static readonly BindableProperty TitleProperty = BindableProperty<string?>.CreateCompatible(nameof(Title), typeof(TitleBar), null, propertyChanged: OnTitleChanged);
 
 		/// <summary>Bindable property for <see cref="Subtitle"/>.</summary>
-		public static readonly BindableProperty SubtitleProperty = BindableProperty.Create(nameof(Subtitle), typeof(string),
-			typeof(TitleBar), null, propertyChanged: OnSubtitleChanged);
+		public static readonly BindableProperty SubtitleProperty = BindableProperty<string?>.CreateCompatible(nameof(Subtitle), typeof(TitleBar), null, propertyChanged: OnSubtitleChanged);
 
 		/// <summary>Bindable property for <see cref="ForegroundColor"/>.</summary>
-		public static readonly BindableProperty ForegroundColorProperty = BindableProperty.Create(nameof(ForegroundColor),
-			typeof(Color), typeof(TitleBar));
+		public static readonly BindableProperty ForegroundColorProperty = BindableProperty<Color?>.CreateCompatible(nameof(ForegroundColor),
+			typeof(TitleBar));
 
-		static void OnLeadingChanged(BindableObject bindable, object oldValue, object newValue)
+		/// <summary>Bindable property for <see cref="TitleFontAttributes"/>.</summary>
+		public static readonly BindableProperty TitleFontAttributesProperty =
+			BindableProperty<FontAttributes>.CreateCompatible(nameof(TitleFontAttributes), typeof(TitleBar), FontAttributes.None);
+
+		static void OnLeadingChanged(BindableObject bindable, object? oldValue, object? newValue)
 		{
-			var titlebar = (TitleBar)bindable;
+			var titleBar = (TitleBar)bindable;
 
 			if (oldValue is BindableObject oldLeadingContent)
 			{
@@ -103,58 +135,58 @@ namespace Microsoft.Maui.Controls
 
 			if (newValue is null)
 			{
-				titlebar.ApplyVisibleState(LeadingHiddenState);
+				titleBar.ApplyVisibleState(LeadingHiddenState);
 			}
 			else
 			{
-				titlebar.ApplyVisibleState(LeadingVisibleState);
+				titleBar.ApplyVisibleState(LeadingVisibleState);
 				(newValue as Layout)?.IgnoreLayoutSafeArea();
 			}
 		}
 
-		static void OnIconChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnIconChanged(BindableObject bindable, object? oldValue, object? newValue)
 		{
-			var titlebar = (TitleBar)bindable;
+			var titleBar = (TitleBar)bindable;
 			var imageSource = newValue as ImageSource;
 			if (imageSource is null || imageSource.IsEmpty)
 			{
-				titlebar.ApplyVisibleState(IconHiddenState);
+				titleBar.ApplyVisibleState(IconHiddenState);
 			}
 			else
 			{
-				titlebar.ApplyVisibleState(IconVisibleState);
+				titleBar.ApplyVisibleState(IconVisibleState);
 			}
 		}
 
-		static void OnTitleChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnTitleChanged(BindableObject bindable, object? oldValue, object? newValue)
 		{
-			var titlebar = (TitleBar)bindable;
+			var titleBar = (TitleBar)bindable;
 			if (newValue is null)
 			{
-				titlebar.ApplyVisibleState(TitleHiddenState);
+				titleBar.ApplyVisibleState(TitleHiddenState);
 			}
 			else
 			{
-				titlebar.ApplyVisibleState(TitleVisibleState);
+				titleBar.ApplyVisibleState(TitleVisibleState);
 			}
 		}
 
-		static void OnSubtitleChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnSubtitleChanged(BindableObject bindable, object? oldValue, object? newValue)
 		{
-			var titlebar = (TitleBar)bindable;
+			var titleBar = (TitleBar)bindable;
 			if (newValue is null)
 			{
-				titlebar.ApplyVisibleState(SubtitleHiddenState);
+				titleBar.ApplyVisibleState(SubtitleHiddenState);
 			}
 			else
 			{
-				titlebar.ApplyVisibleState(SubtitleVisibleState);
+				titleBar.ApplyVisibleState(SubtitleVisibleState);
 			}
 		}
 
-		static void OnContentChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnContentChanged(BindableObject bindable, object? oldValue, object? newValue)
 		{
-			var titlebar = (TitleBar)bindable;
+			var titleBar = (TitleBar)bindable;
 
 			if (oldValue is BindableObject oldContent)
 			{
@@ -168,18 +200,18 @@ namespace Microsoft.Maui.Controls
 
 			if (newValue is null)
 			{
-				titlebar.ApplyVisibleState(ContentHiddenState);
+				titleBar.ApplyVisibleState(ContentHiddenState);
 			}
 			else
 			{
-				titlebar.ApplyVisibleState(ContentVisibleState);
+				titleBar.ApplyVisibleState(ContentVisibleState);
 				(newValue as Layout)?.IgnoreLayoutSafeArea();
 			}
 		}
 
-		static void OnTrailingContentChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnTrailingContentChanged(BindableObject bindable, object? oldValue, object? newValue)
 		{
-			var titlebar = (TitleBar)bindable;
+			var titleBar = (TitleBar)bindable;
 
 			if (oldValue is BindableObject oldTrailingContent)
 			{
@@ -193,11 +225,11 @@ namespace Microsoft.Maui.Controls
 
 			if (newValue is null)
 			{
-				titlebar.ApplyVisibleState(TrailingHiddenState);
+				titleBar.ApplyVisibleState(TrailingHiddenState);
 			}
 			else
 			{
-				titlebar.ApplyVisibleState(TrailingVisibleState);
+				titleBar.ApplyVisibleState(TrailingVisibleState);
 				(newValue as Layout)?.IgnoreLayoutSafeArea();
 			}
 		}
@@ -227,8 +259,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ImageSource Icon
 		{
-			get { return (ImageSource)GetValue(IconProperty); }
-			set { SetValue(IconProperty, value); }
+			get { return GetValue((BindableProperty<ImageSource>)IconProperty); }
+			set { SetValue((BindableProperty<ImageSource?>)IconProperty, value); }
 		}
 
 		/// <summary>
@@ -241,8 +273,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public IView? LeadingContent
 		{
-			get { return (View?)GetValue(LeadingContentProperty); }
-			set { SetValue(LeadingContentProperty, value); }
+			get { return (View?)GetValue((BindableProperty<IView?>)LeadingContentProperty); }
+			set { SetValue((BindableProperty<IView?>)LeadingContentProperty, value); }
 		}
 
 		/// <summary>
@@ -251,8 +283,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public string Title
 		{
-			get { return (string)GetValue(TitleProperty); }
-			set { SetValue(TitleProperty, value); }
+			get { return GetValue((BindableProperty<string>)TitleProperty); }
+			set { SetValue((BindableProperty<string?>)TitleProperty, value); }
 		}
 
 		/// <summary>
@@ -261,8 +293,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public string Subtitle
 		{
-			get { return (string)GetValue(SubtitleProperty); }
-			set { SetValue(SubtitleProperty, value); }
+			get { return GetValue((BindableProperty<string>)SubtitleProperty); }
+			set { SetValue((BindableProperty<string?>)SubtitleProperty, value); }
 		}
 
 		/// <summary>
@@ -274,8 +306,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public IView? Content
 		{
-			get { return (View?)GetValue(TitleBar.ContentProperty); }
-			set { SetValue(TitleBar.ContentProperty, value); }
+			get { return (View?)GetValue((BindableProperty<IView?>)TitleBar.ContentProperty); }
+			set { SetValue((BindableProperty<IView?>)TitleBar.ContentProperty, value); }
 		}
 
 		/// <summary>
@@ -288,8 +320,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public IView? TrailingContent
 		{
-			get { return (View?)GetValue(TrailingContentProperty); }
-			set { SetValue(TrailingContentProperty, value); }
+			get { return (View?)GetValue((BindableProperty<IView?>)TrailingContentProperty); }
+			set { SetValue((BindableProperty<IView?>)TrailingContentProperty, value); }
 		}
 
 		/// <summary>
@@ -298,8 +330,18 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public Color ForegroundColor
 		{
-			get { return (Color)GetValue(ForegroundColorProperty); }
-			set { SetValue(ForegroundColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)ForegroundColorProperty); }
+			set { SetValue((BindableProperty<Color?>)ForegroundColorProperty, value); }
+		}
+
+		/// <summary>
+		/// Gets or sets the <see cref="FontAttributes"/> applied to the title text.
+		/// Defaults to <see cref="FontAttributes.None"/>.
+		/// </summary>
+		public FontAttributes TitleFontAttributes
+		{
+			get => GetValue((BindableProperty<FontAttributes>)TitleFontAttributesProperty);
+			set => SetValue((BindableProperty<FontAttributes>)TitleFontAttributesProperty, value);
 		}
 
 		/// <inheritdoc/>
@@ -313,11 +355,18 @@ namespace Microsoft.Maui.Controls
 
 		static ControlTemplate? _defaultTemplate;
 		View? _templateRoot;
+#if MACCATALYST
+		bool _isDefaultControlTemplate;
+#endif
 
 		public TitleBar()
 		{
 			PassthroughElements = new List<IView>();
 			PropertyChanged += TitleBar_PropertyChanged;
+
+#if MACCATALYST
+			SizeChanged += OnSizeChanged;
+#endif
 
 			if (ControlTemplate is null)
 			{
@@ -325,9 +374,21 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+#if MACCATALYST
+		void OnSizeChanged(object? sender, EventArgs e)
+		{
+			ApplyMacCatalystMargin();
+		}
+#endif
+
 		internal void Cleanup()
 		{
 			PropertyChanged -= TitleBar_PropertyChanged;
+
+#if MACCATALYST
+			SizeChanged -= OnSizeChanged;
+#endif
+
 			if (Window is not null)
 			{
 				Window.Activated -= Window_Activated;
@@ -358,6 +419,11 @@ namespace Microsoft.Maui.Controls
 				: TitleBarLTRState;
 
 			ApplyVisibleState(flowDirectionState);
+
+#if MACCATALYST
+			ApplyMacCatalystMargin();
+#endif
+
 		}
 
 		internal void ApplyVisibleState(string stateGroup)
@@ -390,6 +456,10 @@ namespace Microsoft.Maui.Controls
 			var controlTemplate = (this as IControlTemplated);
 
 			_templateRoot = controlTemplate?.TemplateRoot as View;
+
+#if MACCATALYST
+			_isDefaultControlTemplate = ReferenceEquals(ControlTemplate, DefaultTemplate);
+#endif
 
 			if (controlTemplate?.GetTemplateChild(TitleBarLeading) is IView leadingContent)
 			{
@@ -428,7 +498,7 @@ namespace Microsoft.Maui.Controls
 			var contentGrid = new Grid()
 			{
 #if MACCATALYST
-				Margin = new Thickness(GetMacCatalystLeadingMargin(), 0, 0, 0),
+				Margin = new Thickness(0),
 #endif
 				HorizontalOptions = LayoutOptions.Fill,
 				ColumnDefinitions =
@@ -526,6 +596,11 @@ namespace Microsoft.Maui.Controls
 			titleLabel.SetBinding(
 				Label.TextColorProperty,
 				static (TitleBar tb) => tb.ForegroundColor,
+				source: RelativeBindingSource.TemplatedParent);
+
+			titleLabel.SetBinding(
+				Label.FontAttributesProperty,
+				static (TitleBar tb) => tb.TitleFontAttributes,
 				source: RelativeBindingSource.TemplatedParent);
 
 			var activeVisualState = new VisualState() { Name = TitleBarActiveState };
@@ -630,30 +705,30 @@ namespace Microsoft.Maui.Controls
 
 			// Left-to-Right state (default)
 			var ltrState = new VisualState() { Name = TitleBarLTRState };
+
+#if !MACCATALYST
 			ltrState.Setters.Add(new Setter()
 			{
 				Property = MarginProperty,
 				TargetName = TemplateRootName,
-#if MACCATALYST
-				Value = new Thickness(GetMacCatalystLeadingMargin(), 0, 0, 0)  // System buttons on left in macOS
-#else
 				Value = new Thickness(0, 0, WindowsMargin, 0)  // System buttons on right in Windows
-#endif
 			});
+#endif
+
 			flowDirectionGroup.States.Add(ltrState);
 
 			// Right-to-Left state
 			var rtlState = new VisualState() { Name = TitleBarRTLState };
+
+#if !MACCATALYST
 			rtlState.Setters.Add(new Setter()
 			{
 				Property = MarginProperty,
 				TargetName = TemplateRootName,
-#if MACCATALYST
-				Value = new Thickness(0, 0, GetMacCatalystLeadingMargin(), 0)  // System buttons on right in macOS RTL
-#else
 				Value = new Thickness(WindowsMargin, 0, 0, 0)  // System buttons on left in Windows RTL
-#endif
 			});
+#endif
+
 			flowDirectionGroup.States.Add(rtlState);
 
 			visualStateGroups.Add(flowDirectionGroup);

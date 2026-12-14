@@ -33,9 +33,9 @@ public static class MockSourceGenerator
 	public static Compilation WithAdditionalSource(this Compilation compilation, string sourceCode, string hintName = "File.Xaml.cs") =>
 		compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(sourceCode, path: hintName));
 
-	public record AdditionalFile(AdditionalText Text, string Kind, string RelativePath, string? TargetPath, string? ManifestResourceName, string? TargetFramework, bool EnablePreviewFeatures = true);
-	public record AdditionalXamlFile(string Path, string Content, string? RelativePath = null, string? TargetPath = null, string? ManifestResourceName = null, string? TargetFramework = null, bool EnablePreviewFeatures = true)
-		: AdditionalFile(Text: ToAdditionalText(Path, Content), Kind: "Xaml", RelativePath: RelativePath ?? Path, TargetPath: TargetPath, ManifestResourceName: ManifestResourceName, TargetFramework: TargetFramework, EnablePreviewFeatures: EnablePreviewFeatures);
+	public record AdditionalFile(AdditionalText Text, string Kind, string RelativePath, string? TargetPath, string? ManifestResourceName, string? TargetFramework);
+	public record AdditionalXamlFile(string Path, string Content, string? RelativePath = null, string? TargetPath = null, string? ManifestResourceName = null, string? TargetFramework = null)
+		: AdditionalFile(Text: ToAdditionalText(Path, Content), Kind: "Xaml", RelativePath: RelativePath ?? Path, TargetPath: TargetPath, ManifestResourceName: ManifestResourceName, TargetFramework: TargetFramework);
 
 	public static AdditionalText ToAdditionalText(string path, string text) => CustomAdditionalText.From(path, text);
 
@@ -57,13 +57,13 @@ public static class MockSourceGenerator
 			return searchDirectory;
 
 		if (maxSearchDepth <= 0)
-			return null; // Return null instead of throwing when running outside repo (e.g., Helix)
+			return null;
 
 		return GetTopDirRecursive(Directory.GetParent(searchDirectory)?.FullName ?? "", --maxSearchDepth);
 	}
 
 	/// <summary>
-	/// Gets the path to the SourceGen DLL, checking both local repo and Helix payload locations.
+	/// Gets the source generator from the test output or repository build artifacts.
 	/// </summary>
 	static string GetSourceGenDllPath()
 	{
@@ -72,28 +72,23 @@ public static class MockSourceGenerator
 #else
 		var config = "Release";
 #endif
-		// First, check Helix correlation payload (HELIX_CORRELATION_PAYLOAD environment variable)
-		var helixPayload = Environment.GetEnvironmentVariable("HELIX_CORRELATION_PAYLOAD");
-		if (!string.IsNullOrEmpty(helixPayload))
-		{
-			var helixPath = Path.Combine(helixPayload, "sourcegen", "Microsoft.Maui.Controls.SourceGen.dll");
-			if (File.Exists(helixPath))
-				return helixPath;
-		}
+		var outputPath = Path.Combine(AppContext.BaseDirectory, "Microsoft.Maui.Controls.SourceGen.dll");
+		if (File.Exists(outputPath))
+			return outputPath;
 
 		// Fall back to local repo path
-		var top = GetTopDirRecursive(Directory.GetCurrentDirectory());
+		var top = GetTopDirRecursive(AppContext.BaseDirectory) ?? GetTopDirRecursive(Directory.GetCurrentDirectory());
 		if (top == null)
 			throw new InvalidOperationException(
 				"SourceGen tests require the Microsoft.Maui.Controls.SourceGen.dll. " +
-				"Ensure the DLL is built locally (artifacts/bin/Controls.SourceGen/) or included in HELIX_CORRELATION_PAYLOAD/sourcegen/.");
+				"Build Microsoft.Maui.BuildTasks.slnf before running the tests.");
 
 		var path = Path.Combine(top, "artifacts", "bin", "Controls.SourceGen", config, "netstandard2.0", "Microsoft.Maui.Controls.SourceGen.dll");
 		if (!File.Exists(path))
 			throw new InvalidOperationException(
 				$"SourceGen DLL not found at {path}. " +
-				"Ensure the DLL is built locally (dotnet build Microsoft.Maui.BuildTasks.slnf) or included in HELIX_CORRELATION_PAYLOAD/sourcegen/.");
-		
+				"Build Microsoft.Maui.BuildTasks.slnf before running the tests.");
+
 		return path;
 	}
 
@@ -218,7 +213,6 @@ public static class MockSourceGenerator
 					"build_metadata.additionalfiles.RelativePath" => _additionalFile.RelativePath,
 					"build_metadata.additionalfiles.Inflator" => "SourceGen",
 					"build_property.targetFramework" => _additionalFile.TargetFramework,
-					"build_property.EnablePreviewFeatures" => _additionalFile.EnablePreviewFeatures ? "true" : null,
 					_ => null
 				};
 

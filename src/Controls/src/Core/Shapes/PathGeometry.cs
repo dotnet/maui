@@ -14,6 +14,14 @@ namespace Microsoft.Maui.Controls.Shapes
 	[ContentProperty("Figures")]
 	public sealed class PathGeometry : Geometry
 	{
+		// Tracks figures whose PropertyChanged and InvalidatePathSegmentRequested events are
+		// subscribed so we can unsubscribe them even when the collection is cleared (Reset
+		// action does not populate OldItems).
+		readonly List<PathFigure> _subscribedFigures = new List<PathFigure>();
+		WeakNotifyCollectionChangedProxy _figuresCollectionChangedProxy;
+		WeakEventProxyFinalizer _weakEventProxyFinalizer;
+		NotifyCollectionChangedEventHandler _figuresCollectionChanged;
+
 		/// <summary>
 		/// Initializes a new instance of the <see cref="PathGeometry"/> class.
 		/// </summary>
@@ -44,12 +52,12 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Figures"/>.</summary>
 		public static readonly BindableProperty FiguresProperty =
-			BindableProperty.Create(nameof(Figures), typeof(PathFigureCollection), typeof(PathGeometry), null,
+			BindableProperty<PathFigureCollection>.CreateCompatible(nameof(Figures), typeof(PathGeometry), null,
 				propertyChanged: OnPathFigureCollectionChanged);
 
 		/// <summary>Bindable property for <see cref="FillRule"/>.</summary>
 		public static readonly BindableProperty FillRuleProperty =
-			BindableProperty.Create(nameof(FillRule), typeof(FillRule), typeof(PathGeometry), FillRule.EvenOdd);
+			BindableProperty<FillRule>.CreateCompatible(nameof(FillRule), typeof(PathGeometry), FillRule.EvenOdd);
 
 		static void OnPathFigureCollectionChanged(BindableObject bindable, object oldValue, object newValue)
 		{
@@ -63,8 +71,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		[System.ComponentModel.TypeConverter(typeof(PathFigureCollectionConverter))]
 		public PathFigureCollection Figures
 		{
-			set { SetValue(FiguresProperty, value); }
-			get { return (PathFigureCollection)GetValue(FiguresProperty); }
+			set { SetValue((BindableProperty<PathFigureCollection>)FiguresProperty, value); }
+			get { return GetValue((BindableProperty<PathFigureCollection>)FiguresProperty); }
 		}
 
 		/// <summary>
@@ -73,8 +81,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public FillRule FillRule
 		{
-			set { SetValue(FillRuleProperty, value); }
-			get { return (FillRule)GetValue(FillRuleProperty); }
+			set { SetValue((BindableProperty<FillRule>)FillRuleProperty, value); }
+			get { return GetValue((BindableProperty<FillRule>)FillRuleProperty); }
 		}
 
 		internal event EventHandler InvalidatePathGeometryRequested;
@@ -198,54 +206,79 @@ namespace Microsoft.Maui.Controls.Shapes
 			}
 		}
 
+		void SubscribeFigure(PathFigure figure)
+		{
+			figure.PropertyChanged += OnPathFigurePropertyChanged;
+			figure.InvalidatePathSegmentRequested += OnInvalidatePathSegmentRequested;
+			_subscribedFigures.Add(figure);
+		}
+
+		void UnsubscribeFigure(PathFigure figure)
+		{
+			figure.PropertyChanged -= OnPathFigurePropertyChanged;
+			figure.InvalidatePathSegmentRequested -= OnInvalidatePathSegmentRequested;
+			_subscribedFigures.Remove(figure);
+		}
+
+		void UnsubscribeAllFigures()
+		{
+			foreach (var figure in _subscribedFigures)
+			{
+				figure.PropertyChanged -= OnPathFigurePropertyChanged;
+				figure.InvalidatePathSegmentRequested -= OnInvalidatePathSegmentRequested;
+			}
+			_subscribedFigures.Clear();
+		}
+
 		void UpdatePathFigureCollection(PathFigureCollection oldCollection, PathFigureCollection newCollection)
 		{
 			if (oldCollection != null)
 			{
-				oldCollection.CollectionChanged -= OnPathFigureCollectionChanged;
-
-				foreach (var oldPathFigure in oldCollection)
-				{
-					oldPathFigure.PropertyChanged -= OnPathFigurePropertyChanged;
-					oldPathFigure.InvalidatePathSegmentRequested -= OnInvalidatePathSegmentRequested;
-				}
+				_figuresCollectionChangedProxy?.Unsubscribe();
+				UnsubscribeAllFigures();
 			}
 
 			if (newCollection == null)
 				return;
 
-			newCollection.CollectionChanged += OnPathFigureCollectionChanged;
+			_figuresCollectionChanged ??= OnPathFigureCollectionChanged;
+			_figuresCollectionChangedProxy ??= new WeakNotifyCollectionChangedProxy();
+			WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, _figuresCollectionChangedProxy);
+			_figuresCollectionChangedProxy.Subscribe(newCollection, _figuresCollectionChanged);
 
 			foreach (var newPathFigure in newCollection)
 			{
-				newPathFigure.PropertyChanged += OnPathFigurePropertyChanged;
-				newPathFigure.InvalidatePathSegmentRequested += OnInvalidatePathSegmentRequested;
+				SubscribeFigure(newPathFigure);
 			}
 		}
 
 		void OnPathFigureCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
-			if (e.OldItems != null)
+			if (e.OldItems != null && e.Action != NotifyCollectionChangedAction.Move)
 			{
 				foreach (var oldItem in e.OldItems)
 				{
-					if (!(oldItem is PathFigure oldPathFigure))
-						continue;
-
-					oldPathFigure.PropertyChanged -= OnPathFigurePropertyChanged;
-					oldPathFigure.InvalidatePathSegmentRequested -= OnInvalidatePathSegmentRequested;
+					if (oldItem is PathFigure oldPathFigure)
+					{
+						UnsubscribeFigure(oldPathFigure);
+					}
 				}
 			}
+			if (e.Action == NotifyCollectionChangedAction.Reset)
+			{
+				// Clear() raises Reset with OldItems = null; unsubscribe all tracked figures
+				// to prevent the cleared figures from retaining this PathGeometry alive.
+				UnsubscribeAllFigures();
+			}
 
-			if (e.NewItems != null)
+			if (e.NewItems != null && e.Action != NotifyCollectionChangedAction.Move)
 			{
 				foreach (var newItem in e.NewItems)
 				{
-					if (!(newItem is PathFigure newPathFigure))
-						continue;
-
-					newPathFigure.PropertyChanged += OnPathFigurePropertyChanged;
-					newPathFigure.InvalidatePathSegmentRequested += OnInvalidatePathSegmentRequested;
+					if (newItem is PathFigure newPathFigure)
+					{
+						SubscribeFigure(newPathFigure);
+					}
 				}
 			}
 

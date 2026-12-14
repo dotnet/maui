@@ -7,14 +7,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 	public static class Entry
 	{
 		/// <summary>Bindable property for <see cref="ImeOptions"/>.</summary>
-		public static readonly BindableProperty ImeOptionsProperty = BindableProperty.Create(nameof(ImeOptions), typeof(ImeFlags), typeof(Entry), ImeFlags.Default);
+		public static readonly BindableProperty ImeOptionsProperty = BindableProperty<ImeFlags>.CreateCompatible(nameof(ImeOptions), typeof(Entry), ImeFlags.Default);
 
 		/// <summary>Returns flags that specify input method editor options, such as the kind of action that is sent by the editor.</summary>
 		/// <param name="element">The Android entry for which to get the input method editor options.</param>
 		/// <returns>The flags that specify input method editor options, such as the kind of action that is sent by the editor.</returns>
 		public static ImeFlags GetImeOptions(BindableObject element)
 		{
-			return (ImeFlags)element.GetValue(ImeOptionsProperty);
+			return element.GetValue((BindableProperty<ImeFlags>)ImeOptionsProperty);
 		}
 
 		/// <summary>Sets the input method editor (IME) action button behavior for the Android soft keyboard.</summary>
@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <param name="value">The IME flags specifying keyboard action behavior.</param>
 		public static void SetImeOptions(BindableObject element, ImeFlags value)
 		{
-			element.SetValue(ImeOptionsProperty, value);
+			element.SetValue((BindableProperty<ImeFlags>)ImeOptionsProperty, value);
 		}
 
 		/// <summary>Returns flags that specify input method editor options, such as the kind of action that is sent by the editor.</summary>

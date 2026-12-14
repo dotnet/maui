@@ -30,6 +30,16 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		RootComponentsCollection RootComponents { get; }
 
 		/// <summary>
+		/// Gets a callback that returns the <c>Cache-Control</c> header value to use for a static content request
+		/// served by the <see cref="BlazorWebView"/>, or <see langword="null"/> to use the default (which disables
+		/// caching). Returning <see langword="null"/> or an empty string from the callback for a given request also
+		/// falls back to the default for that request. The callback may be invoked on a background thread, so it
+		/// must not access UI state directly. If the callback throws, the exception is logged and the request falls
+		/// back to the default header. Cache entries remain subject to platform limits, expiration, and eviction.
+		/// </summary>
+		Func<BlazorWebViewStaticContentRequest, string?>? StaticContentCacheControlProvider => null;
+
+		/// <summary>
 		/// Gets the <see cref="JSComponentConfigurationStore"/>.
 		/// </summary>
 		JSComponentConfigurationStore JSComponents { get; }
@@ -61,5 +71,12 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// </summary>
 		/// <param name="args">The arguments for the event.</param>
 		void BlazorWebViewInitialized(BlazorWebViewInitializedEventArgs args);
+
+		/// <summary>
+		/// Notifies the control that the process rendering its web content has ended unexpectedly and the
+		/// ProcessTerminated event should be raised with the specified <paramref name="args"/>.
+		/// </summary>
+		/// <param name="args">The platform details of the terminated process.</param>
+		void ProcessTerminated(WebProcessTerminatedEventArgs args) { }
 	}
 }

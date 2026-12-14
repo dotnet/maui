@@ -13,22 +13,22 @@ namespace Microsoft.Maui.Controls
 		double _totalX, _totalY;
 
 		/// <summary>Bindable property for <see cref="Command"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty CommandProperty = BindableProperty.Create(nameof(Command), typeof(ICommand), typeof(SwipeGestureRecognizer), null);
+		public static readonly BindableProperty CommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(Command), typeof(SwipeGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="CommandParameter"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty CommandParameterProperty = BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(SwipeGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="Direction"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty DirectionProperty = BindableProperty.Create(nameof(Direction), typeof(SwipeDirection), typeof(SwipeGestureRecognizer), default(SwipeDirection));
+		public static readonly BindableProperty DirectionProperty = BindableProperty<SwipeDirection>.CreateCompatible(nameof(Direction), typeof(SwipeGestureRecognizer), default(SwipeDirection));
 
 		/// <summary>Bindable property for <see cref="Threshold"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty ThresholdProperty = BindableProperty.Create(nameof(Threshold), typeof(uint), typeof(SwipeGestureRecognizer), DefaultSwipeThreshold);
+		public static readonly BindableProperty ThresholdProperty = BindableProperty<uint>.CreateCompatible(nameof(Threshold), typeof(SwipeGestureRecognizer), DefaultSwipeThreshold);
 
 		/// <summary>Gets or sets the command to invoke when the gesture is recognized. This is a bindable property.</summary>
 		public ICommand Command
 		{
-			get { return (ICommand)GetValue(CommandProperty); }
-			set { SetValue(CommandProperty, value); }
+			get { return GetValue((BindableProperty<ICommand>)CommandProperty); }
+			set { SetValue((BindableProperty<ICommand>)CommandProperty, value); }
 		}
 
 		/// <summary>Gets or sets the parameter to pass to the <see cref="Command"/>. This is a bindable property.</summary>
@@ -41,15 +41,15 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the direction(s) of swipes to recognize. This is a bindable property.</summary>
 		public SwipeDirection Direction
 		{
-			get { return (SwipeDirection)GetValue(DirectionProperty); }
-			set { SetValue(DirectionProperty, value); }
+			get { return GetValue((BindableProperty<SwipeDirection>)DirectionProperty); }
+			set { SetValue((BindableProperty<SwipeDirection>)DirectionProperty, value); }
 		}
 
 		/// <summary>Gets or sets the minimum distance in pixels the swipe must travel to be recognized. Default is 100. This is a bindable property.</summary>
 		public uint Threshold
 		{
-			get { return (uint)GetValue(ThresholdProperty); }
-			set { SetValue(ThresholdProperty, value); }
+			get { return GetValue((BindableProperty<uint>)ThresholdProperty); }
+			set { SetValue((BindableProperty<uint>)ThresholdProperty, value); }
 		}
 
 		/// <summary>Occurs when a swipe gesture is recognized on the element.</summary>

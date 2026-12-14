@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Android.Content;
 using Android.OS;
 using Android.Views;
+using Android.Views.Animations;
 using AndroidX.Fragment.App;
 using AndroidX.Navigation;
 using AndroidX.Navigation.Fragment;
@@ -22,6 +23,10 @@ namespace Microsoft.Maui.Platform
 		FragmentManager? _fragmentManager;
 		FragmentContainerView? _fragmentContainerView;
 		Type _navigationViewFragmentType = typeof(NavigationViewFragment);
+		Queue<NavigationRequest> _navigationQueue = new Queue<NavigationRequest>();
+
+		bool _processingQueue;
+		bool _applyingNavigationRequest;
 
 		internal IView? VirtualView { get; private set; }
 		internal IStackNavigation? NavigationView { get; private set; }
@@ -29,6 +34,13 @@ namespace Microsoft.Maui.Platform
 		internal bool IsInitialNavigation { get; private set; }
 		internal bool? IsPopping { get; private set; }
 		internal bool IsAnimated { get; set; } = true;
+
+		// The navigation's resolved transition (see NavigationTransitionHooks), until the navigation finishes.
+		object? _preparedTransition;
+
+		// The incoming page's transition animation: the navigation isn't finished until it has run.
+		Animation? _enteringAnimation;
+		int _navigationGeneration;
 		internal NavigationRequest? ActiveRequestedArgs { get; private set; }
 		internal NavigationRequest? OnResumeRequestedArgs { get; private set; }
 		public IReadOnlyList<IView> NavigationStack { get; private set; } = [];
@@ -83,11 +95,25 @@ namespace Microsoft.Maui.Platform
 		{
 			if (IsNavigating && OnResumeRequestedArgs is null)
 			{
-				// This should really never fire for the developer. Our xplat code should be handling waiting for navigation to
-				// complete before requesting another navigation from Core
-				// Maybe some day we'll put a navigation queue into Core? For now we won't
-				throw new InvalidOperationException("Previous Navigation Request is still Processing");
+				// Queue the navigation request to be processed after the current one completes
+				_navigationQueue.Enqueue(args);
+				return;
 			}
+
+			_applyingNavigationRequest = true;
+
+			try
+			{
+				ApplyNavigationRequestCore(args);
+			}
+			finally
+			{
+				_applyingNavigationRequest = false;
+			}
+		}
+
+		void ApplyNavigationRequestCore(NavigationRequest args)
+		{
 
 			if (args.NavigationStack.Count == 0)
 			{
@@ -153,6 +179,16 @@ namespace Microsoft.Maui.Platform
 
 			IsAnimated = animated;
 
+			// Resolve the transition once for the whole navigation; both fragments' animations come from it.
+			_preparedTransition = IsPopping is null || NavigationTransitionHooks.Current is not { } hooks
+				? null
+				: hooks.PrepareNavigation(
+					NavigationView as IView,
+					previousNavigationStack[previousNavigationStackCount - 1],
+					newPageStack[newPageStack.Count - 1],
+					IsPopping.Value,
+					animated);
+
 			var fragmentNavDestinations = new List<FragmentNavigator.Destination>();
 			navController.IterateBackStack(d => fragmentNavDestinations.Add(d));
 
@@ -181,7 +217,14 @@ namespace Microsoft.Maui.Platform
 			else
 			{
 				int popToId = fragmentNavDestinations[newPageStack.Count - 1].Id;
-				navController.PopBackStack(popToId, false);
+
+				// Remove the popped destinations from the graph right away. IterateBackStack below looks up every
+				// destination of the graph on the back stack, which throws an IllegalArgumentException for a popped one
+				if (navController.PopBackStack(popToId, false))
+				{
+					for (int i = newPageStack.Count; i < fragmentNavDestinations.Count; i++)
+						NavGraph.Remove(fragmentNavDestinations[i]);
+				}
 			}
 
 			// We only keep destinations around that are on the backstack
@@ -247,12 +290,81 @@ namespace Microsoft.Maui.Platform
 			return destination;
 		}
 
+		/// <summary>
+		/// Creates the animation for a navigation transition. Override to provide custom page transition animations.
+		/// Called by <see cref="NavigationViewFragment.OnCreateAnimation"/> during push/pop navigation.
+		/// </summary>
+		/// <param name="context">The Android context for loading animation resources.</param>
+		/// <param name="isPopping">True if navigating back, false if navigating forward.</param>
+		/// <param name="enter">True for the entering fragment's animation, false for the exiting fragment's animation.</param>
+		/// <returns>The animation to use, or null to skip animation.</returns>
+		public virtual Animation? OnCreateNavigationAnimation(Context context, bool isPopping, bool enter)
+		{
+			// Page transitions and navigation-transition providers. An override of this method that doesn't
+			// call the base keeps precedence over both.
+			if (_preparedTransition is { } prepared
+				&& NavigationTransitionHooks.Current is { } hooks
+				&& hooks.TryCreateAnimation(prepared, context, enter, out var transition))
+			{
+				// The navigation completes when the outgoing fragment goes, which can be before a longer entrance ends.
+				if (enter)
+				{
+					_enteringAnimation = transition;
+				}
+
+				return transition;
+			}
+
+			int id;
+			if (isPopping)
+			{
+				id = enter
+					? Resource.Animation.nav_default_pop_enter_anim
+					: Resource.Animation.nav_default_pop_exit_anim;
+			}
+			else
+			{
+				id = enter
+					? Resource.Animation.nav_default_enter_anim
+					: Resource.Animation.nav_default_exit_anim;
+			}
+
+			return id > 0 ? AnimationUtils.LoadAnimation(context, id) : null;
+		}
+
 		internal void NavigationFinished(IStackNavigation? navigationView)
 		{
 			IsInitialNavigation = false;
 			IsPopping = null;
+			_preparedTransition = null;
+			_enteringAnimation = null;
+			_navigationGeneration++;
 			ActiveRequestedArgs = null;
 			navigationView?.NavigationFinished(NavigationStack);
+
+			// Process queued navigation requests
+			ProcessNavigationQueue();
+		}
+
+		void ProcessNavigationQueue()
+		{
+			if (_processingQueue || _navigationQueue.Count == 0)
+				return;
+
+			_processingQueue = true;
+
+			try
+			{
+				while (_navigationQueue.Count > 0 && !IsNavigating)
+				{
+					var nextRequest = _navigationQueue.Dequeue();
+					ApplyNavigationRequest(nextRequest);
+				}
+			}
+			finally
+			{
+				_processingQueue = false;
+			}
 		}
 
 		// This occurs when the navigation page is first being renderer so we sync up the
@@ -301,6 +413,8 @@ namespace Microsoft.Maui.Platform
 
 		public virtual void Disconnect()
 		{
+			_navigationQueue.Clear();
+
 			if (IsNavigating)
 				NavigationFinished(NavigationView);
 
@@ -323,23 +437,46 @@ namespace Microsoft.Maui.Platform
 			_fragmentManager = null;
 		}
 
-		public virtual void Connect(IView navigationView)
+		// Used by NavigationPage: connects the navigation view without an external
+		// FragmentContainerView (NavigationPage owns and manages its own container internally).
+		// To intercept all Connect calls in a subclass, override the two-arg overload below.
+		public virtual void Connect(IView navigationView) => Connect(navigationView, null);
+
+		// Shell provides an external FragmentContainerView; NavigationPage passes null,
+		// falling back to navigationView.Handler.PlatformView as the container.
+		public virtual void Connect(IView navigationView, FragmentContainerView? fragmentContainerView = null)
 		{
 			VirtualView = navigationView;
 			NavigationView = (IStackNavigation)navigationView;
 
-			_fragmentContainerView = navigationView.Handler?.PlatformView as FragmentContainerView;
+			// For Shell sections the FragmentContainerView is created externally
+			// so we accept it as a parameter.
+			if (fragmentContainerView is not null)
+			{
+				_fragmentContainerView = fragmentContainerView;
+			}
+			else
+			{
+				_fragmentContainerView = navigationView.Handler?.PlatformView as FragmentContainerView;
+			}
 
 			_fragmentManager = MauiContext?.GetFragmentManager();
 
 			_ = _fragmentManager ?? throw new InvalidOperationException($"GetFragmentManager returned null");
 			_ = NavigationView ?? throw new InvalidOperationException($"VirtualView cannot be null");
 
-			var navHostFragment = _fragmentManager.FindFragmentById(Resource.Id.nav_host);
+			// Use the container's actual ID instead of hardcoded Resource.Id.nav_host
+			// This allows each Shell tab to have its own unique navigation container
+			var containerId = _fragmentContainerView?.Id ?? Resource.Id.nav_host;
+
+			var navHostFragment = _fragmentManager.FindFragmentById(containerId);
+
 			SetNavHost(navHostFragment as NavHostFragment);
 
-			if (_navHost == null)
+			if (_navHost is null)
+			{
 				throw new InvalidOperationException($"No NavHostFragment found");
+			}
 
 			if (_fragmentContainerView is not null)
 			{
@@ -457,8 +594,40 @@ namespace Microsoft.Maui.Platform
 
 			if (IsNavigating)
 			{
+				// A transition's entrance can outlast the outgoing page: finish when it has run, not before.
+				var remaining = RemainingEntranceMilliseconds();
+				if (remaining > 0 && _navHost?.View is { } host)
+				{
+					var generation = _navigationGeneration;
+					host.PostDelayed(() =>
+					{
+						if (generation == _navigationGeneration && IsNavigating)
+						{
+							NavigationFinished(NavigationView);
+						}
+					}, remaining);
+					return;
+				}
+
 				NavigationFinished(NavigationView);
 			}
+		}
+
+		long RemainingEntranceMilliseconds()
+		{
+			if (_enteringAnimation is not { } entrance)
+			{
+				return 0;
+			}
+
+			var length = entrance.ComputeDurationHint();
+			var started = entrance.StartTime;
+			var remaining = started <= 0
+				? length
+				: started + length - AnimationUtils.CurrentAnimationTimeMillis();
+
+			// Within a frame of the end is the end.
+			return remaining > 16 ? remaining : 0;
 		}
 
 		protected virtual void OnNavigationViewFragmentResumed(AndroidX.Fragment.App.FragmentManager fm, NavigationViewFragment navHostPageFragment)
@@ -471,6 +640,36 @@ namespace Microsoft.Maui.Platform
 
 		protected virtual void OnDestinationChanged(NavController navController, NavDestination navDestination, Bundle? bundle)
 		{
+		}
+
+		internal void HandleDestinationChanged(NavController navController, NavDestination navDestination, Bundle? bundle)
+		{
+			ReconcileExternallyPoppedStack();
+			OnDestinationChanged(navController, navDestination, bundle);
+		}
+
+		// A platform back stack smaller than the one MAUI requested means something popped
+		// natively without a navigation request — e.g. a system back press consumed by an
+		// AndroidX callback while the push transition was still running. Without this the
+		// pending navigation never finishes: the Task returned by PushAsync never completes
+		// and the cross-platform stack keeps a page that is no longer on screen.
+		void ReconcileExternallyPoppedStack()
+		{
+			if (_applyingNavigationRequest || IsInitialNavigation || NavigationStack.Count == 0 || _navHost is null)
+				return;
+
+			int platformCount = 0;
+			NavController.IterateBackStack(_ => platformCount++);
+
+			if (platformCount == 0 || platformCount >= NavigationStack.Count)
+				return;
+
+			var newStack = new List<IView>();
+			for (int i = 0; i < platformCount; i++)
+				newStack.Add(NavigationStack[i]);
+
+			UpdateNavigationStack(newStack);
+			NavigationFinished(NavigationView);
 		}
 
 		FragmentManager? ChildFragmentManager
@@ -547,7 +746,7 @@ namespace Microsoft.Maui.Platform
 			void NavController.IOnDestinationChangedListener.OnDestinationChanged(
 				NavController p0, NavDestination p1, Bundle? p2)
 			{
-				_stackNavigationManager?.OnDestinationChanged(p0, p1, p2);
+				_stackNavigationManager?.HandleDestinationChanged(p0, p1, p2);
 			}
 
 			#endregion

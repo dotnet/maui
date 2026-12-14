@@ -1,3 +1,4 @@
+using System;
 using Microsoft.Maui.Devices.Sensors;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Maps;
@@ -10,23 +11,20 @@ namespace Microsoft.Maui.Controls.Maps
 	public partial class Circle : MapElement
 	{
 		/// <summary>Bindable property for <see cref="Center"/>.</summary>
-		public static readonly BindableProperty CenterProperty = BindableProperty.Create(
+		public static readonly BindableProperty CenterProperty = BindableProperty<Location?>.CreateCompatible(
 			nameof(Center),
-			typeof(Location),
 			typeof(Circle),
 			default(Location));
 
 		/// <summary>Bindable property for <see cref="Radius"/>.</summary>
-		public static readonly BindableProperty RadiusProperty = BindableProperty.Create(
+		public static readonly BindableProperty RadiusProperty = BindableProperty<Distance>.CreateCompatible(
 			nameof(Radius),
-			typeof(Distance),
 			typeof(Circle),
 			default(Distance));
 
 		/// <summary>Bindable property for <see cref="FillColor"/>.</summary>
-		public static readonly BindableProperty FillColorProperty = BindableProperty.Create(
+		public static readonly BindableProperty FillColorProperty = BindableProperty<Color?>.CreateCompatible(
 			nameof(FillColor),
-			typeof(Color),
 			typeof(Circle),
 			null);
 
@@ -35,8 +33,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public Location Center
 		{
-			get => (Location)GetValue(CenterProperty);
-			set => SetValue(CenterProperty, value);
+			get => GetValue((BindableProperty<Location>)CenterProperty);
+			set => SetValue((BindableProperty<Location?>)CenterProperty, value);
 		}
 
 		/// <summary>
@@ -44,8 +42,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public Distance Radius
 		{
-			get => (Distance)GetValue(RadiusProperty);
-			set => SetValue(RadiusProperty, value);
+			get => GetValue((BindableProperty<Distance>)RadiusProperty);
+			set => SetValue((BindableProperty<Distance>)RadiusProperty, value);
 		}
 
 		/// <summary>
@@ -53,8 +51,19 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public Color FillColor
 		{
-			get => (Color)GetValue(FillColorProperty);
-			set => SetValue(FillColorProperty, value);
+			get => GetValue((BindableProperty<Color>)FillColorProperty);
+			set => SetValue((BindableProperty<Color?>)FillColorProperty, value);
 		}
+
+		/// <summary>
+		/// Occurs when the user clicks/taps on the circle element
+		/// </summary>
+		public event EventHandler? CircleClicked;
+
+		void IMapElement.Clicked()
+		{
+			CircleClicked?.Invoke(this, EventArgs.Empty);
+		}
+
 	}
 }

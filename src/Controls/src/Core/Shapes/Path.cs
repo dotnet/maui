@@ -3,14 +3,21 @@ using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Controls.Handlers;
 
 namespace Microsoft.Maui.Controls.Shapes
 {
 	/// <summary>
 	/// A shape that can draw complex geometries defined by a <see cref="PathGeometry"/>.
 	/// </summary>
+	[ElementHandler(typeof(PathHandler))]
 	public sealed partial class Path : Shape, IShape
 	{
+		WeakGeometryChangedProxy _dataProxy;
+		EventHandler _dataChanged;
+		WeakNotifyPropertyChangedProxy _transformProxy;
+		PropertyChangedEventHandler _transformChanged;
+
 		/// <summary>
 		/// Initializes a new instance of the <see cref="Path"/> class.
 		/// </summary>
@@ -25,13 +32,31 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Data"/>.</summary>
 		public static readonly BindableProperty DataProperty =
-			 BindableProperty.Create(nameof(Data), typeof(Geometry), typeof(Path), null,
-				 propertyChanged: OnGeometryPropertyChanged);
+			 BindableProperty<Geometry>.CreateCompatible(nameof(Data), typeof(Path), null,
+				 propertyChanging: (bindable, oldValue, newValue) =>
+				 {
+					 if (oldValue != null)
+						 (bindable as Path)?.StopNotifyingDataChanges();
+				 },
+				 propertyChanged: (bindable, oldValue, newValue) =>
+				 {
+					 if (newValue != null)
+						 (bindable as Path)?.NotifyDataChanges();
+				 });
 
 		/// <summary>Bindable property for <see cref="RenderTransform"/>.</summary>
 		public static readonly BindableProperty RenderTransformProperty =
-			BindableProperty.Create(nameof(RenderTransform), typeof(Transform), typeof(Path), null,
-				propertyChanged: OnTransformPropertyChanged);
+			BindableProperty<Transform>.CreateCompatible(nameof(RenderTransform), typeof(Path), null,
+				propertyChanging: (bindable, oldValue, newValue) =>
+				{
+					if (oldValue != null)
+						(bindable as Path)?.StopNotifyingTransformChanges();
+				},
+				propertyChanged: (bindable, oldValue, newValue) =>
+				{
+					if (newValue != null)
+						(bindable as Path)?.NotifyTransformChanges();
+				});
 
 		/// <summary>
 		/// Gets or sets the <see cref="Geometry"/> that specifies the shape to be drawn. This is a bindable property.
@@ -39,8 +64,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		[System.ComponentModel.TypeConverter(typeof(PathGeometryConverter))]
 		public Geometry Data
 		{
-			set { SetValue(DataProperty, value); }
-			get { return (Geometry)GetValue(DataProperty); }
+			set { SetValue((BindableProperty<Geometry>)DataProperty, value); }
+			get { return GetValue((BindableProperty<Geometry>)DataProperty); }
 		}
 
 		/// <summary>
@@ -48,50 +73,44 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public Transform RenderTransform
 		{
-			set { SetValue(RenderTransformProperty, value); }
-			get { return (Transform)GetValue(RenderTransformProperty); }
+			set { SetValue((BindableProperty<Transform>)RenderTransformProperty, value); }
+			get { return GetValue((BindableProperty<Transform>)RenderTransformProperty); }
 		}
 
-		static void OnGeometryPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		void NotifyDataChanges()
 		{
-			if (oldValue != null)
+			var data = Data;
+
+			if (data != null)
 			{
-				(oldValue as Geometry).PropertyChanged -= (bindable as Path).OnGeometryPropertyChanged;
-
-				if (oldValue is PathGeometry pathGeometry)
-					pathGeometry.InvalidatePathGeometryRequested -= (bindable as Path).OnInvalidatePathGeometryRequested;
-			}
-
-			if (newValue != null)
-			{
-				(newValue as Geometry).PropertyChanged += (bindable as Path).OnGeometryPropertyChanged;
-
-				if (newValue is PathGeometry pathGeometry)
-					pathGeometry.InvalidatePathGeometryRequested += (bindable as Path).OnInvalidatePathGeometryRequested;
+				_dataChanged ??= (sender, e) => OnPropertyChanged(nameof(Data));
+				_dataProxy ??= new WeakGeometryChangedProxy();
+				TrackWeakEventProxy(_dataProxy);
+				_dataProxy.Subscribe(data, _dataChanged);
 			}
 		}
 
-		static void OnTransformPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		void StopNotifyingDataChanges()
 		{
-			if (oldValue != null)
-			{
-				(oldValue as Transform).PropertyChanged -= (bindable as Path).OnTransformPropertyChanged;
-			}
+			_dataProxy?.Unsubscribe();
+		}
 
-			if (newValue != null)
+		void NotifyTransformChanges()
+		{
+			var renderTransform = RenderTransform;
+
+			if (renderTransform != null)
 			{
-				(newValue as Transform).PropertyChanged += (bindable as Path).OnTransformPropertyChanged;
+				_transformChanged ??= OnTransformPropertyChanged;
+				_transformProxy ??= new WeakNotifyPropertyChangedProxy();
+				TrackWeakEventProxy(_transformProxy);
+				_transformProxy.Subscribe(renderTransform, _transformChanged);
 			}
 		}
 
-		void OnGeometryPropertyChanged(object sender, PropertyChangedEventArgs args)
+		void StopNotifyingTransformChanges()
 		{
-			OnPropertyChanged(nameof(Data));
-		}
-
-		void OnInvalidatePathGeometryRequested(object sender, EventArgs e)
-		{
-			OnPropertyChanged(nameof(Data));
+			_transformProxy?.Unsubscribe();
 		}
 
 		void OnTransformPropertyChanged(object sender, PropertyChangedEventArgs args)

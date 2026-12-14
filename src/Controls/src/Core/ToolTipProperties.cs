@@ -6,9 +6,9 @@ namespace Microsoft.Maui.Controls
 	{
 		/// <summary>Bindable property for attached property <c>Text</c>.</summary>
 		public static readonly BindableProperty TextProperty =
- 			BindableProperty.CreateAttached("Text", typeof(string), typeof(ToolTipProperties), defaultValue: null, propertyChanged: OnToolTipPropertyChanged);
+ 			BindableProperty<string?>.CreateCompatible("Text", typeof(ToolTipProperties), defaultValue: null, propertyChanged: OnToolTipPropertyChanged);
 
-		static void OnToolTipPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnToolTipPropertyChanged(BindableObject bindable, object? oldValue, object? newValue)
 		{
 			if (bindable is IElement element)
 				element?.Handler?.UpdateValue(nameof(IToolTipElement.ToolTip));

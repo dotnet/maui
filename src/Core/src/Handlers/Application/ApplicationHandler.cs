@@ -8,8 +8,6 @@ using PlatformView = UIKit.IUIApplicationDelegate;
 using PlatformView = Android.App.Application;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Application;
-#elif TIZEN
-using PlatformView = Tizen.Applications.CoreApplication;
 #endif
 
 namespace Microsoft.Maui.Handlers
@@ -27,7 +25,7 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID || IOS
 			[nameof(IApplication.UserAppTheme)] = MapAppTheme,
 #endif
-		};
+		}.WithFrameworkMappingsSealed();
 
 		public static CommandMapper<IApplication, ApplicationHandler> CommandMapper = new(ElementCommandMapper)
 		{
@@ -59,7 +57,7 @@ namespace Microsoft.Maui.Handlers
 		ILogger? Logger =>
 			_logger ??= MauiContext?.Services.CreateLogger<ApplicationHandler>();
 
-#if !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 		protected override PlatformView CreatePlatformElement() =>
 			MauiContext?.Services.GetService<PlatformView>() ?? throw new InvalidOperationException($"MauiContext did not have a valid application.");
 #endif

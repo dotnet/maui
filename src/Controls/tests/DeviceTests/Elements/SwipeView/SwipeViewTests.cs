@@ -1,13 +1,29 @@
 ﻿using System;
+#if WINDOWS
+using System.Linq;
+#endif
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Xunit;
+#if IOS || MACCATALYST
+using CollectionViewHandler = Microsoft.Maui.Controls.Handlers.Items2.CollectionViewHandler2;
+#else
+using Microsoft.Maui.Controls.Handlers.Items;
+#endif
 
 namespace Microsoft.Maui.DeviceTests
 {
+#if WINDOWS
+	[CollectionDefinition(nameof(SwipeViewTests), DisableParallelization = true)]
+	public sealed class SwipeViewTestsCollection
+	{
+	}
+
+	[Collection(nameof(SwipeViewTests))]
+#endif
 	[Category(TestCategory.SwipeView)]
 	public partial class SwipeViewTests : ControlsHandlerTestBase
 	{
@@ -20,12 +36,84 @@ namespace Microsoft.Maui.DeviceTests
 					handlers.AddHandler(typeof(VerticalStackLayout), typeof(LayoutHandler));
 					handlers.AddHandler(typeof(Grid), typeof(LayoutHandler));
 					handlers.AddHandler(typeof(Button), typeof(ButtonHandler));
+					handlers.AddHandler(typeof(Label), typeof(LabelHandler));
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
 					handlers.AddHandler<SwipeView, SwipeViewHandler>();
 					handlers.AddHandler<SwipeItem, SwipeItemMenuItemHandler>();
 					handlers.AddHandler<SwipeItemView, SwipeItemViewHandler>();
 				});
 			});
 		}
+
+#if WINDOWS
+		[Fact]
+		public async Task RightRevealActionsAreOrderedFromTheOuterEdge()
+		{
+			SetupBuilder();
+			var swipeView = new SwipeView
+			{
+				Content = new Label { Text = "Row" },
+				LeftItems = new SwipeItems { new SwipeItem { Text = "Left first" }, new SwipeItem { Text = "Left second" } },
+				RightItems = new SwipeItems { new SwipeItem { Text = "Favorite" }, new SwipeItem { Text = "Delete" } }
+			};
+
+			await CreateHandlerAndAddToWindow<SwipeViewHandler>(swipeView, handler =>
+			{
+				Assert.Equal(new[] { "Left first", "Left second" }, handler.PlatformView.LeftItems.Select(item => item.Text));
+				Assert.Equal(new[] { "Delete", "Favorite" }, handler.PlatformView.RightItems.Select(item => item.Text));
+			});
+		}
+
+		[Fact]
+		public async Task RightRevealActionsKeepDeclarationOrderWithLegacySwitch()
+		{
+			SetupBuilder();
+			const string switchName = SwipeViewHandler.UseLegacyRightSwipeRevealOrderSwitch;
+			AppContext.TryGetSwitch(switchName, out var originalValue);
+
+			try
+			{
+				AppContext.SetSwitch(switchName, true);
+				var swipeView = new SwipeView
+				{
+					Content = new Label { Text = "Row" },
+					RightItems = new SwipeItems { new SwipeItem { Text = "Favorite" }, new SwipeItem { Text = "Delete" } }
+				};
+
+				await CreateHandlerAndAddToWindow<SwipeViewHandler>(swipeView, handler =>
+				{
+					Assert.Equal(new[] { "Favorite", "Delete" }, handler.PlatformView.RightItems.Select(item => item.Text));
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, originalValue);
+			}
+		}
+
+		[Fact]
+		public async Task RightExecuteActionsUseOnlyTheFirstDeclaredAction()
+		{
+			SetupBuilder();
+			var rightItems = new SwipeItems
+			{
+				new SwipeItem { Text = "Favorite" },
+				new SwipeItem { Text = "Delete" }
+			};
+			rightItems.Mode = SwipeMode.Execute;
+
+			var swipeView = new SwipeView
+			{
+				Content = new Label { Text = "Row" },
+				RightItems = rightItems
+			};
+
+			await CreateHandlerAndAddToWindow<SwipeViewHandler>(swipeView, handler =>
+			{
+				Assert.Equal("Favorite", Assert.Single(handler.PlatformView.RightItems).Text);
+			});
+		}
+#endif
 
 #if !WINDOWS
 		[Fact(DisplayName = "SwipeView LogicalChildren Works Correctly")]

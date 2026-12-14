@@ -224,5 +224,61 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 		}
+
+		[Fact, Category(TestCategory.Layout)]
+		public async Task CollapsedLayoutMadeVisibleDuringArrangeIsMeasured()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler(typeof(Label), typeof(LabelHandler));
+					handlers.AddHandler(typeof(Layout), typeof(LayoutHandler));
+					handlers.AddHandler(typeof(Controls.ContentView), typeof(ContentViewHandler));
+					handlers.AddHandler(typeof(ScrollView), typeof(ScrollViewHandler));
+				});
+			});
+
+			var toggler = new ShowOnSizeAllocatedView();
+			var scrollView = new ScrollView
+			{
+				Content = new VerticalStackLayout { Children = { toggler } }
+			};
+
+			await AttachAndRun(scrollView, async handler =>
+			{
+				await AssertHelpers.AssertEventually(() => toggler.Collapsed.Height > 0 && toggler.Collapsed.Width > 0, 2000);
+			});
+		}
+
+		// Shows a collapsed child from OnSizeAllocated, during its parent's arrange pass,
+		// and changes the child's content at the same time (like adapting to the width).
+		sealed class ShowOnSizeAllocatedView : Controls.ContentView
+		{
+			public readonly FlexLayout Collapsed = new() { IsVisible = false, Wrap = Layouts.FlexWrap.Wrap };
+			readonly Label _label = new();
+
+			public ShowOnSizeAllocatedView()
+			{
+				Collapsed.Add(_label);
+				Content = new VerticalStackLayout
+				{
+					Children = { new Label { Text = "Header" }, new VerticalStackLayout { Children = { Collapsed } } }
+				};
+			}
+
+			protected override void OnSizeAllocated(double width, double height)
+			{
+				base.OnSizeAllocated(width, height);
+
+				if (width <= 0)
+				{
+					return;
+				}
+
+				Collapsed.IsVisible = true;
+				_label.Text = $"Width {width}";
+			}
+		}
 	}
 }

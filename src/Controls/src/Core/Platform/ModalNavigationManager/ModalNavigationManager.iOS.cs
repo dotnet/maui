@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 using System.Threading.Tasks;
+using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
 using Microsoft.Maui.Platform;
@@ -48,10 +49,10 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		Task SyncModalStackWhenPlatformIsReadyAsync() =>
+		Task SyncModalStackWhenPlatformIsReadyCoreAsync() =>
 			SyncPlatformModalStackAsync();
 
-		bool IsModalPlatformReady => _platformActivated && !_waitForModalToFinish;
+		bool IsModalPlatformReadyCore => _platformActivated && !_waitForModalToFinish;
 
 		void OnPlatformWindowHandlerChanging(object? sender, HandlerChangingEventArgs e)
 		{
@@ -83,9 +84,10 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		async Task<Page> PopModalPlatformAsync(bool animated)
+		async Task<Page> PopModalPlatformCoreAsync(bool animated)
 		{
 			var modal = CurrentPlatformModalPage;
+			var isFinalModal = _platformModalPages.Count == 1;
 			_platformModalPages.Remove(modal);
 
 			var controller = (modal.Handler as IPlatformViewHandler)?.ViewController;
@@ -93,17 +95,31 @@ namespace Microsoft.Maui.Controls.Platform
 			if (controller?.ParentViewController is ModalWrapper modalWrapper &&
 				modalWrapper.PresentingViewController is not null)
 			{
+				var presenter = _platformModalPages.Count > 0 ? _platformModalPages[_platformModalPages.Count - 1] : _window.Page;
+				animated = Animations.ModalPageTransitions.PrepareDismiss(modalWrapper, modal, presenter, animated);
+
+				if (isFinalModal &&
+					_window.Page is Shell shell &&
+					shell.Navigation.ModalStack.Count == 0 &&
+					shell.GetCurrentShellPage() is Page shellPage)
+				{
+					// A Shell item change under the modal can leave its toolbar appearance stale.
+					((IShellController)shell).AppearanceChanged(shellPage, false);
+				}
+
 				await modalWrapper.PresentingViewController.DismissViewControllerAsync(animated);
+				DisposeHelpers.DisposeModalAndChildHandlers(modal);
 				return modal;
 			}
 
 			// if the presenting VC is null that means the modal window was already dismissed
 			// this will usually happen as a result of swapping out the content on the window
 			// which is what was acting as the PresentingViewController
+			DisposeHelpers.DisposeModalAndChildHandlers(modal);
 			return modal;
 		}
 
-		Task PushModalPlatformAsync(Page modal, bool animated)
+		Task PushModalPlatformCoreAsync(Page modal, bool animated)
 		{
 			EndEditing();
 
@@ -127,6 +143,9 @@ namespace Microsoft.Maui.Controls.Platform
 				_waitForModalToFinish = true;
 
 				var wrapper = new ControlsModalWrapper(modal.ToHandler(WindowMauiContext));
+
+				var presenter = _platformModalPages.Count > 1 ? _platformModalPages[_platformModalPages.Count - 2] : _window.Page;
+				animated = Animations.ModalPageTransitions.PreparePresent(wrapper, presenter, modal, animated);
 
 				if (_platformModalPages.Count > 1)
 				{

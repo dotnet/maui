@@ -6,7 +6,7 @@ using Microsoft.Maui.Media;
 using System.IO;
 using System.Collections.Generic;
 
-#if (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
+#if !PLATFORM || (!IOS && !ANDROID)
 using IPlatformViewHandler = Microsoft.Maui.IViewHandler;
 #endif
 #if IOS || MACCATALYST
@@ -18,9 +18,6 @@ using ParentView = Android.Views.IViewParent;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
 using ParentView = Microsoft.UI.Xaml.DependencyObject;
-#elif TIZEN
-using PlatformView = Tizen.NUI.BaseComponents.View;
-using ParentView = Tizen.NUI.BaseComponents.View;
 #else
 using PlatformView = System.Object;
 using ParentView = System.Object;
@@ -52,9 +49,7 @@ namespace Microsoft.Maui.Platform
 			(IPlatformViewHandler)ElementExtensions.ToHandler(view, context);
 
 		internal static T? GetParentOfType<T>(this ParentView? view)
-#if ANDROID
-			where T : class, ParentView
-#elif PLATFORM
+#if PLATFORM && !ANDROID
 			where T : ParentView
 #else
 			where T : class
@@ -108,9 +103,7 @@ namespace Microsoft.Maui.Platform
 
 #if WINDOWS || ANDROID
 		internal static T? GetParentOfType<T>(this PlatformView view)
-#if ANDROID
-			where T : class, ParentView
-#elif PLATFORM
+#if PLATFORM && !ANDROID
 			where T : ParentView
 #else
 			where T : class
@@ -233,13 +226,6 @@ namespace Microsoft.Maui.Platform
 				PlatformView? child;
 				while ((child = descendantView?.GetChildAt<PlatformView>(i)) is not null)
 				{
-#if TIZEN
-					// I had to add this check for Tizen to compile.
-					// I think Tizen isn't accounting for the null check
-					// in the while loop correctly
-					if (child is null)
-						break;
-#endif
 					queue.Enqueue(child);
 					i++;
 				}

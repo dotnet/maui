@@ -5,7 +5,6 @@ using UITest.Core;
 
 namespace Microsoft.Maui.TestCases.Tests.Issues;
 
-[Category(UITestCategories.Shell)]
 public class Issue20685 : _IssuesUITest
 {
 
@@ -23,6 +22,10 @@ public class Issue20685 : _IssuesUITest
 
     private void OpenMenuAndTapItem(string menuItem)
     {
+#if MACCATALYST
+        App.WaitForElement("InitializeMenu");
+        App.Tap("InitializeMenu");
+#endif
         App.WaitForElement(MenuItems);
         App.Tap(MenuItems);
         App.WaitForElement(menuItem);
@@ -30,6 +33,7 @@ public class Issue20685 : _IssuesUITest
     }
 
     [Test]
+    [ShardedTestCategory(UITestCategories.Shell, shard: 1)]
     public void MenuFlyoutItem_ClickedEventWorks()
     {
         OpenMenuAndTapItem(ClickedEventItem);
@@ -37,6 +41,7 @@ public class Issue20685 : _IssuesUITest
     }
 
     [Test]
+    [ShardedTestCategory(UITestCategories.Shell, shard: 2)]
     public void MenuFlyoutItem_CommandWorks()
     {
         OpenMenuAndTapItem(CommandItem);
@@ -44,6 +49,7 @@ public class Issue20685 : _IssuesUITest
     }
 
     [Test]
+    [ShardedTestCategory(UITestCategories.Shell, shard: 2)]
     public void MenuFlyoutItem_CommandWithParameterWorks()
     {
         OpenMenuAndTapItem(CommandWithParamItem);

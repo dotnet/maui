@@ -35,6 +35,13 @@ namespace Microsoft.Maui.Platform
 			base.WillMoveToWindow(window);
 		}
 
+		/// <inheritdoc/>
+		/// <remarks>Adds the items of the context flyout of the text input, or of one of its parents, to the edit menu.</remarks>
+		[System.Runtime.Versioning.SupportedOSPlatform("ios16.0")]
+		[System.Runtime.Versioning.SupportedOSPlatform("maccatalyst16.0")]
+		public override UIMenu? GetEditMenu(UITextRange textRange, UIMenuElement[] suggestedActions) =>
+			ContextFlyoutEditMenu.AddItems(this, base.GetEditMenu(textRange, suggestedActions), suggestedActions);
+
 		public override UITextAlignment TextAlignment
 		{
 			get => base.TextAlignment;
@@ -92,6 +99,13 @@ namespace Microsoft.Maui.Platform
 				}
 			}
 		}
+
+		/// <summary>
+		/// When true, the Editor is allowed to grow beyond its current frame to fit content
+		/// (AutoSize=TextChanges mode). When false, GetDesiredSize may cap the height to
+		/// preserve scrollability.
+		/// </summary>
+		internal bool AllowAutoGrowth { get; set; }
 
 		public override string? Text
 		{
@@ -224,7 +238,7 @@ namespace Microsoft.Maui.Platform
 		{
 			_defaultPlaceholderSize ??= _placeholderLabel.Font.PointSize;
 			_placeholderLabel.Font = value ?? _placeholderLabel.Font.WithSize(
-				value?.PointSize ?? _defaultPlaceholderSize.Value);
+				value?.PointSize ?? _defaultPlaceholderSize.Value)!;
 		}
 
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = IUIViewLifeCycleEvents.UnconditionalSuppressMessage)]

@@ -1,6 +1,6 @@
 ---
 name: pr-finalize
-description: Finalizes any PR for merge by verifying title/description match implementation AND performing code review for best practices. Use when asked to "finalize PR", "check PR description", "review commit message", before merging any PR, or when PR implementation changed during review. Do NOT use for extracting lessons (use learn-from-pr), writing tests (use write-tests-agent), or investigating build failures (use azdo-build-investigator and ci-analysis).
+description: Finalizes any PR for merge by verifying title/description match implementation AND performing code review for best practices. Use when asked to "finalize PR", "check PR description", "review commit message", before merging any PR, or when PR implementation changed during review. Do NOT use for extracting lessons (use learn-from-pr), writing tests (use write-tests-agent), or investigating build failures (use azdo-build-investigator).
 ---
 
 # PR Finalize
@@ -39,7 +39,7 @@ Ensures PR title and description accurately reflect the implementation, and perf
 
 **Correct workflow:**
 1. **This skill**: Analyze PR, produce findings and write to `pr-finalize-summary.md`
-2. **Review-PR.ps1** calls `post-pr-finalize-comment.ps1` to post the summary
+2. **Human-controlled follow-up**: PR finalization is not part of the automated `Review-PR.ps1` flow. Only post or use the summary when a user explicitly asks for PR finalization.
 
 **Only humans control when comments are posted.** Your job is to analyze and present findings.
 
@@ -366,7 +366,7 @@ gh pr diff XXXXX -- path/to/file.cs
 
 **Workflow:**
 1. **This skill**: Analyze PR, produce findings and write to `pr-finalize-summary.md`
-2. **Review-PR.ps1** calls `post-pr-finalize-comment.ps1` to post the summary
+2. **Human-controlled follow-up**: PR finalization is not part of the automated `Review-PR.ps1` flow. Only post or use the summary when a user explicitly asks for PR finalization.
 
 The user controls when comments are posted. Your job is to analyze and present findings.
 

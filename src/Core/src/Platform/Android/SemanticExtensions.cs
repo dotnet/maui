@@ -8,8 +8,7 @@ namespace Microsoft.Maui.Platform
 {
 	public static partial class SemanticExtensions
 	{
-		// Cached once to avoid repeated JNI/type lookups on every accessibility traversal.
-		static readonly string s_radioButtonClassName = Java.Lang.Class.FromType(typeof(global::Android.Widget.RadioButton)).Name;
+		const string RadioButtonClassName = "android.widget.RadioButton";
 		public static void UpdateSemanticNodeInfo(this View platformView, IView virtualView, AccessibilityNodeInfoCompat? info)
 		{
 			if (info == null || virtualView == null)
@@ -24,6 +23,8 @@ namespace Microsoft.Maui.Platform
 
 			if (!string.IsNullOrEmpty(desc))
 			{
+				newContentDescription = desc;
+
 				// Edit Text fields won't read anything for the content description
 				if (platformView is EditText et)
 				{
@@ -32,8 +33,6 @@ namespace Microsoft.Maui.Platform
 					else
 						newText = $"{desc}";
 				}
-				else
-					newContentDescription = desc;
 			}
 
 			if (!string.IsNullOrEmpty(hint))
@@ -94,9 +93,9 @@ namespace Microsoft.Maui.Platform
 
 			if (virtualView is IRadioButton radioButton)
 			{
-				info.ClassName = s_radioButtonClassName;
+				info.ClassName = RadioButtonClassName;
 				info.Checkable = true;
-				info.Checked = radioButton.IsChecked;
+				info.Checked = radioButton.IsChecked ? 1 : 0;
 			}
 
 			if (!string.IsNullOrWhiteSpace(virtualView.AutomationId) &&

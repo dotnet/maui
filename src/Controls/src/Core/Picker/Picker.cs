@@ -6,7 +6,9 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Xaml;
 
@@ -23,8 +25,46 @@ namespace Microsoft.Maui.Controls
 	/// The visual representation is similar to an <see cref="Entry"/>, but displays a picker interface instead of a keyboard.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	public partial class Picker : View, IFontElement, ITextElement, ITextAlignmentElement, IElementConfiguration<Picker>, IPicker
+#if ANDROID
+	[PickerHandler]
+#else
+	[ElementHandler(typeof(PickerHandler))]
+#endif
+	public partial class Picker : View, IFontElement, ITextElement, ITextAlignmentElement, IElementConfiguration<Picker>, IPicker, IPickerClearButton, IPickerSelectionMapping
 	{
+#if ANDROID
+		internal sealed class PickerHandlerAttribute : ElementHandlerAttribute
+		{
+			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
+			public override Type GetHandlerType()
+			{
+				if (RuntimeFeature.IsMaterial3Enabled)
+					return typeof(PickerHandler2);
+
+				return typeof(PickerHandler);
+			}
+		}
+#endif
+
+		/// <summary>Bindable property for <see cref="IsClearButtonVisible"/>.</summary>
+		public static readonly BindableProperty IsClearButtonVisibleProperty =
+			BindableProperty<bool>.CreateCompatible(nameof(IsClearButtonVisible), typeof(Picker), false);
+
+		/// <summary>Gets or sets whether a clear button is shown when an item is selected. This is a bindable property.</summary>
+		/// <remarks>
+		/// Defaults to <see langword="false"/>. Supported on Android, iOS, Mac Catalyst, and Windows.
+		/// Clearing resets <see cref="SelectedIndex"/> to -1 without closing an open picker.
+		/// When enabled and no item is selected, assigning <see langword="null"/> to
+		/// <see cref="SelectedItem"/> does not select a null item in <see cref="ItemsSource"/>.
+		/// On Windows, this option is not supported with custom templates that place the
+		/// <c>ContentPresenter</c> template part directly inside a <c>RelativePanel</c>.
+		/// </remarks>
+		public bool IsClearButtonVisible
+		{
+			get => GetValue((BindableProperty<bool>)IsClearButtonVisibleProperty);
+			set => SetValue((BindableProperty<bool>)IsClearButtonVisibleProperty, value);
+		}
+
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
 		public static readonly BindableProperty TextColorProperty = TextElement.TextColorProperty;
 
@@ -33,20 +73,39 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="Title"/>.</summary>
 		public static readonly BindableProperty TitleProperty =
-			BindableProperty.Create(nameof(Title), typeof(string), typeof(Picker), default(string));
+			BindableProperty<string>.CreateCompatible(nameof(Title), typeof(Picker), default(string));
 
 		/// <summary>Bindable property for <see cref="TitleColor"/>.</summary>
 		public static readonly BindableProperty TitleColorProperty =
-			BindableProperty.Create(nameof(TitleColor), typeof(Color), typeof(Picker), default(Color));
+			BindableProperty<Color>.CreateCompatible(nameof(TitleColor), typeof(Picker), default(Color));
+
+		/// <summary>Bindable property for <see cref="PresentationMode"/>.</summary>
+		public static readonly BindableProperty PresentationModeProperty =
+			BindableProperty<PickerPresentationMode>.CreateCompatible(nameof(PresentationMode), typeof(Picker), PickerPresentationMode.Default,
+				validateValue: (bindable, value) => value is PickerPresentationMode.Default or PickerPresentationMode.Menu);
+
+		/// <summary>Gets or sets how choices are presented. This is a bindable property.</summary>
+		/// <remarks>
+		/// The default preserves the platform's existing presentation. Menu uses a native anchored
+		/// menu on iOS and Mac Catalyst, an anchored list on Android, and the existing dropdown on Windows.
+		/// Menu contents use native system styling.
+		/// On iOS and Mac Catalyst before 17.4, menus can only be opened through user interaction;
+		/// programmatic opening with IsOpen or Focus requires 17.4 or later.
+		/// </remarks>
+		public PickerPresentationMode PresentationMode
+		{
+			get => GetValue((BindableProperty<PickerPresentationMode>)PresentationModeProperty);
+			set => SetValue((BindableProperty<PickerPresentationMode>)PresentationModeProperty, value);
+		}
 
 		/// <summary>Bindable property for <see cref="SelectedIndex"/>.</summary>
 		public static readonly BindableProperty SelectedIndexProperty =
-			BindableProperty.Create(nameof(SelectedIndex), typeof(int), typeof(Picker), -1, BindingMode.TwoWay,
+			BindableProperty<int>.CreateCompatible(nameof(SelectedIndex), typeof(Picker), -1, BindingMode.TwoWay,
 									propertyChanged: OnSelectedIndexChanged, coerceValue: CoerceSelectedIndex);
 
 		/// <summary>Bindable property for <see cref="ItemsSource"/>.</summary>
 		public static readonly BindableProperty ItemsSourceProperty =
-			BindableProperty.Create(nameof(ItemsSource), typeof(IList), typeof(Picker), default(IList),
+			BindableProperty<IList>.CreateCompatible(nameof(ItemsSource), typeof(Picker), default(IList),
 									propertyChanged: OnItemsSourceChanged);
 
 		/// <summary>Bindable property for <see cref="SelectedItem"/>.</summary>
@@ -74,30 +133,32 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="IsOpen"/>.</summary>
 		public static readonly BindableProperty IsOpenProperty =
-			BindableProperty.Create(nameof(IPicker.IsOpen), typeof(bool), typeof(Picker), default, BindingMode.TwoWay,
+			BindableProperty<bool>.CreateCompatible(nameof(IPicker.IsOpen), typeof(Picker), default, BindingMode.TwoWay,
 				propertyChanged: OnIsOpenPropertyChanged);
 
 		readonly Lazy<PlatformConfigurationRegistry<Picker>> _platformConfigurationRegistry;
+		readonly NotifyCollectionChangedEventHandler _itemsSourceCollectionChangedEventHandler;
 
 		/// <summary>Initializes a new instance of the Picker class.</summary>
 		public Picker()
 		{
 			((INotifyCollectionChanged)Items).CollectionChanged += OnItemsCollectionChanged;
+			_itemsSourceCollectionChangedEventHandler = CollectionChanged;
 			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Picker>>(() => new PlatformConfigurationRegistry<Picker>(this));
 		}
 		/// <summary>Gets a value that indicates whether the font for the searchbar text is bold, italic, or neither. This is a bindable property.</summary>
 		public FontAttributes FontAttributes
 		{
-			get { return (FontAttributes)GetValue(FontAttributesProperty); }
-			set { SetValue(FontAttributesProperty, value); }
+			get { return GetValue((BindableProperty<FontAttributes>)FontAttributesProperty); }
+			set { SetValue((BindableProperty<FontAttributes>)FontAttributesProperty, value); }
 		}
 
 		/// <summary>Gets or sets the font family for the picker text. This is a bindable property.</summary>
 		/// <value>The name of the font family.</value>
 		public string FontFamily
 		{
-			get { return (string)GetValue(FontFamilyProperty); }
-			set { SetValue(FontFamilyProperty, value); }
+			get { return GetValue((BindableProperty<string>)FontFamilyProperty); }
+			set { SetValue((BindableProperty<string>)FontFamilyProperty, value); }
 		}
 
 		/// <summary>Gets or sets the size of the font for the text in the picker. This is a bindable property.</summary>
@@ -105,16 +166,16 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(FontSizeConverter))]
 		public double FontSize
 		{
-			get { return (double)GetValue(FontSizeProperty); }
-			set { SetValue(FontSizeProperty, value); }
+			get { return GetValue((BindableProperty<double>)FontSizeProperty); }
+			set { SetValue((BindableProperty<double>)FontSizeProperty, value); }
 		}
 
 		/// <summary>Gets or sets a value indicating whether font auto-scaling is enabled. This is a bindable property.</summary>
 		/// <value><see langword="true"/> if font auto-scaling is enabled; otherwise, <see langword="false"/>.</value>
 		public bool FontAutoScalingEnabled
 		{
-			get => (bool)GetValue(FontAutoScalingEnabledProperty);
-			set => SetValue(FontAutoScalingEnabledProperty, value);
+			get => GetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty);
+			set => SetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty, value);
 		}
 
 		TextTransform ITextElement.TextTransform
@@ -159,16 +220,16 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the source list of items to template and display. This is a bindable property.</summary>
 		public IList ItemsSource
 		{
-			get { return (IList)GetValue(ItemsSourceProperty); }
-			set { SetValue(ItemsSourceProperty, value); }
+			get { return GetValue((BindableProperty<IList>)ItemsSourceProperty); }
+			set { SetValue((BindableProperty<IList>)ItemsSourceProperty, value); }
 		}
 
 		/// <summary>Gets or sets the index of the selected item of the picker. This is a bindable property.</summary>
 		/// <remarks>A value of -1 represents no item selected.</remarks>
 		public int SelectedIndex
 		{
-			get { return (int)GetValue(SelectedIndexProperty); }
-			set { SetValue(SelectedIndexProperty, value); }
+			get { return GetValue((BindableProperty<int>)SelectedIndexProperty); }
+			set { SetValue((BindableProperty<int>)SelectedIndexProperty, value); }
 		}
 
 		/// <summary>Gets or sets the selected item. This is a bindable property.</summary>
@@ -181,48 +242,48 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the text color. This is a bindable property.</summary>
 		public Color TextColor
 		{
-			get { return (Color)GetValue(TextElement.TextColorProperty); }
-			set { SetValue(TextElement.TextColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)TextElement.TextColorProperty); }
+			set { SetValue((BindableProperty<Color>)TextElement.TextColorProperty, value); }
 		}
 
 		/// <summary>Gets or sets the character spacing for the picker text. This is a bindable property.</summary>
 		/// <value>A <see cref="double"/> representing the spacing between characters.</value>
 		public double CharacterSpacing
 		{
-			get { return (double)GetValue(TextElement.CharacterSpacingProperty); }
-			set { SetValue(TextElement.CharacterSpacingProperty, value); }
+			get { return GetValue((BindableProperty<double>)TextElement.CharacterSpacingProperty); }
+			set { SetValue((BindableProperty<double>)TextElement.CharacterSpacingProperty, value); }
 		}
 
 		/// <summary>Gets or sets the title for the Picker. This is a bindable property.</summary>
 		/// <remarks>Depending on the platform, the Title is shown as a placeholder, headline, or not showed at all.</remarks>
 		public string Title
 		{
-			get { return (string)GetValue(TitleProperty); }
-			set { SetValue(TitleProperty, value); }
+			get { return GetValue((BindableProperty<string>)TitleProperty); }
+			set { SetValue((BindableProperty<string>)TitleProperty, value); }
 		}
 
 		/// <summary>Gets or sets the color of the title text. This is a bindable property.</summary>
 		/// <value>The <see cref="Color"/> of the title text.</value>
 		public Color TitleColor
 		{
-			get { return (Color)GetValue(TitleColorProperty); }
-			set { SetValue(TitleColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)TitleColorProperty); }
+			set { SetValue((BindableProperty<Color>)TitleColorProperty, value); }
 		}
 
 		/// <summary>Gets or sets the horizontal text alignment. This is a bindable property.</summary>
 		/// <value>A <see cref="TextAlignment"/> value representing the horizontal alignment.</value>
 		public TextAlignment HorizontalTextAlignment
 		{
-			get { return (TextAlignment)GetValue(TextAlignmentElement.HorizontalTextAlignmentProperty); }
-			set { SetValue(TextAlignmentElement.HorizontalTextAlignmentProperty, value); }
+			get { return GetValue((BindableProperty<TextAlignment>)TextAlignmentElement.HorizontalTextAlignmentProperty); }
+			set { SetValue((BindableProperty<TextAlignment>)TextAlignmentElement.HorizontalTextAlignmentProperty, value); }
 		}
 
 		/// <summary>Gets or sets the vertical text alignment. This is a bindable property.</summary>
 		/// <value>A <see cref="TextAlignment"/> value representing the vertical alignment.</value>
 		public TextAlignment VerticalTextAlignment
 		{
-			get { return (TextAlignment)GetValue(TextAlignmentElement.VerticalTextAlignmentProperty); }
-			set { SetValue(TextAlignmentElement.VerticalTextAlignmentProperty, value); }
+			get { return GetValue((BindableProperty<TextAlignment>)TextAlignmentElement.VerticalTextAlignmentProperty); }
+			set { SetValue((BindableProperty<TextAlignment>)TextAlignmentElement.VerticalTextAlignmentProperty, value); }
 		}
 
 		BindingBase _itemDisplayBinding;
@@ -248,13 +309,13 @@ namespace Microsoft.Maui.Controls
 		/// <value><see langword="true"/> if the picker is open; otherwise, <see langword="false"/>.</value>
 		public bool IsOpen
 		{
-			get => (bool)GetValue(IsOpenProperty);
-			set => SetValue(IsOpenProperty, value);
+			get => GetValue((BindableProperty<bool>)IsOpenProperty);
+			set => SetValue((BindableProperty<bool>)IsOpenProperty, value);
 		}
 
-		static void OnIsOpenPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnIsOpenPropertyChanged(BindableObject bindable, bool oldValue, bool newValue)
 		{
-			((Picker)bindable).OnIsOpenPropertyChanged((bool)oldValue, (bool)newValue);
+			((Picker)bindable).OnIsOpenPropertyChanged(oldValue, newValue);
 		}
 
 		public event EventHandler SelectedIndexChanged;
@@ -262,7 +323,13 @@ namespace Microsoft.Maui.Controls
 		public event EventHandler<PickerClosedEventArgs> Closed;
 
 		static readonly BindableProperty s_displayProperty =
-			BindableProperty.Create("Display", typeof(string), typeof(Picker), default(string));
+			BindableProperty<string>.CreateCompatible("Display", typeof(Picker), default(string));
+
+		bool _hasPendingSelectedIndex;
+		int _pendingSelectedIndex;
+		bool _settingSelectedIndexInternally;
+		bool _suppressSelectedIndexChanged;
+		int _selectedIndexMappingVersion;
 
 		string GetDisplayMember(object item)
 		{
@@ -271,13 +338,34 @@ namespace Microsoft.Maui.Controls
 
 			ItemDisplayBinding.Apply(item, this, s_displayProperty, false, SetterSpecificity.FromBinding);
 			ItemDisplayBinding.Unapply();
-			return (string)GetValue(s_displayProperty);
+			return GetValue((BindableProperty<string>)s_displayProperty);
 		}
 
-		static object CoerceSelectedIndex(BindableObject bindable, object value)
+		static int CoerceSelectedIndex(BindableObject bindable, int value)
 		{
 			var picker = (Picker)bindable;
-			return picker.Items == null ? -1 : ((int)value).Clamp(-1, picker.Items.Count - 1);
+			var selectedIndex = value;
+
+			if (picker.Items == null)
+				return -1;
+
+			if (!picker._settingSelectedIndexInternally)
+			{
+				if (picker.Items.Count == 0)
+				{
+					if (selectedIndex >= 0)
+						picker.SetPendingSelectedIndex(selectedIndex);
+					else
+						picker.ClearPendingSelectedIndex();
+
+					return -1;
+				}
+
+				picker.ClearPendingSelectedIndex();
+			}
+
+			var clamped = selectedIndex.Clamp(-1, picker.Items.Count - 1);
+			return clamped == selectedIndex ? value : clamped;
 		}
 
 		void OnItemDisplayBindingChanged(BindingBase oldValue, BindingBase newValue)
@@ -292,8 +380,12 @@ namespace Microsoft.Maui.Controls
 			if (((LockableObservableListWrapper)Items).IsLocked)
 				return;
 
-			int index = GetSelectedIndex();
-			ClampSelectedIndex(index);
+			if (!TryApplyPendingSelectedIndex(forceClamp: false))
+			{
+				int index = GetSelectedIndex();
+				ClampSelectedIndex(index);
+			}
+
 			Handler?.UpdateValue(nameof(IPicker.Items));
 		}
 
@@ -304,15 +396,13 @@ namespace Microsoft.Maui.Controls
 
 		void OnItemsSourceChanged(IList oldValue, IList newValue)
 		{
-			var oldObservable = oldValue as INotifyCollectionChanged;
-			if (oldObservable != null)
-				oldObservable.CollectionChanged -= CollectionChanged;
-
-			var newObservable = newValue as INotifyCollectionChanged;
-			if (newObservable != null)
+			if (ReferenceEquals(oldValue, _subscribedItemsSourceCollection))
 			{
-				newObservable.CollectionChanged += CollectionChanged;
+				UnsubscribeFromItemsSourceCollection();
 			}
+
+			// Always subscribe — OnHandlerChanged will unsubscribe when Handler is detached
+			SubscribeToItemsSourceCollection(newValue as INotifyCollectionChanged);
 
 			if (newValue != null)
 			{
@@ -328,6 +418,8 @@ namespace Microsoft.Maui.Controls
 		}
 
 		readonly Queue<Action> _pendingIsOpenActions = new Queue<Action>();
+		INotifyCollectionChanged _subscribedItemsSourceCollection;
+		readonly WeakNotifyCollectionChangedProxy _itemsSourceCollectionChangedProxy = new();
 
 		void OnIsOpenPropertyChanged(bool oldValue, bool newValue)
 		{
@@ -343,7 +435,23 @@ namespace Microsoft.Maui.Controls
 
 		protected override void OnHandlerChanged()
 		{
+			if (Handler is null)
+			{
+				UnsubscribeFromItemsSourceCollection();
+			}
+
 			base.OnHandlerChanged();
+
+			if (Handler is not null)
+			{
+				SubscribeToItemsSourceCollection(ItemsSource as INotifyCollectionChanged);
+
+				// Keep display items in sync if this Picker is detached and later reattached.
+				if (ItemsSource is not null)
+				{
+					ResetItems();
+				}
+			}
 
 			// Process any pending actions when handler becomes available
 			while (_pendingIsOpenActions.Count > 0 && Handler != null)
@@ -364,6 +472,30 @@ namespace Microsoft.Maui.Controls
 				picker.Closed?.Invoke(picker, PickerClosedEventArgs.Empty);
 		}
 
+		void SubscribeToItemsSourceCollection(INotifyCollectionChanged collection)
+		{
+			if (collection is null || ReferenceEquals(collection, _subscribedItemsSourceCollection))
+			{
+				return;
+			}
+
+			UnsubscribeFromItemsSourceCollection();
+			_subscribedItemsSourceCollection = collection;
+			TrackWeakEventProxy(_itemsSourceCollectionChangedProxy);
+			_itemsSourceCollectionChangedProxy.Subscribe(_subscribedItemsSourceCollection, _itemsSourceCollectionChangedEventHandler);
+		}
+
+		void UnsubscribeFromItemsSourceCollection()
+		{
+			if (_subscribedItemsSourceCollection is null)
+			{
+				return;
+			}
+
+			_itemsSourceCollectionChangedProxy.Unsubscribe();
+			_subscribedItemsSourceCollection = null;
+		}
+
 		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
 			switch (e.Action)
@@ -375,7 +507,7 @@ namespace Microsoft.Maui.Controls
 					RemoveItems(e);
 					break;
 				default: //Move, Replace, Reset
-					ResetItems();
+					ResyncItemsAndReconcileSelection();
 					break;
 			}
 
@@ -386,13 +518,17 @@ namespace Microsoft.Maui.Controls
 		{
 			int insertIndex = e.NewStartingIndex < 0 ? Items.Count : e.NewStartingIndex;
 			int index = insertIndex;
+
 			foreach (object newItem in e.NewItems)
 				((LockableObservableListWrapper)Items).InternalInsert(index++, GetDisplayMember(newItem));
 
+			if (TryApplyPendingSelectedIndex(forceClamp: false))
+				return;
+
 			index = GetSelectedIndex();
+
 			if (insertIndex <= index)
 			{
-				// When an item is inserted before the current selection, the selected item changes because the selected index is not properly updated.
 				ClampSelectedIndex(index);
 			}
 		}
@@ -400,18 +536,15 @@ namespace Microsoft.Maui.Controls
 		void RemoveItems(NotifyCollectionChangedEventArgs e)
 		{
 			int removeStart;
-			// Items are removed in reverse order, so index starts at the index of the last item to remove
 			int index;
 
 			if (e.OldStartingIndex < Items.Count)
 			{
-				// Remove e.OldItems.Count items starting at e.OldStartingIndex
 				removeStart = e.OldStartingIndex;
 				index = e.OldStartingIndex + e.OldItems.Count - 1;
 			}
 			else
 			{
-				// Remove e.OldItems.Count items at the end when e.OldStartingIndex is past the end of the Items collection
 				removeStart = Items.Count - e.OldItems.Count;
 				index = Items.Count - 1;
 			}
@@ -419,21 +552,50 @@ namespace Microsoft.Maui.Controls
 			foreach (object _ in e.OldItems)
 				((LockableObservableListWrapper)Items).InternalRemoveAt(index--);
 
-			index = GetSelectedIndex();
-			if (removeStart <= index)
+			if (SelectedItem is not null)
 			{
-				ClampSelectedIndex(index);
+				ClampSelectedIndex(ItemsSource?.IndexOf(SelectedItem) ?? -1);
+			}
+			else
+			{
+				index = GetSelectedIndex();
+
+				if (removeStart <= index)
+				{
+					ClampSelectedIndex(index);
+				}
+			}
+		}
+
+		void ResyncItemsAndReconcileSelection()
+		{
+			if (ItemsSource == null)
+				return;
+
+			((LockableObservableListWrapper)Items).InternalClear();
+
+			foreach (object item in ItemsSource)
+				((LockableObservableListWrapper)Items).InternalAdd(GetDisplayMember(item));
+
+			Handler?.UpdateValue(nameof(IPicker.Items));
+
+			if (SelectedItem is not null)
+			{
+				ClampSelectedIndex(ItemsSource.IndexOf(SelectedItem));
+			}
+			else
+			{
+				ClampSelectedIndex(SelectedIndex);
 			}
 		}
 
 		int GetSelectedIndex()
 		{
 			if (SelectedItem is null)
-			{
 				return SelectedIndex;
-			}
 
 			int newIndex = ItemsSource?.IndexOf(SelectedItem) ?? Items?.IndexOf(SelectedItem) ?? -1;
+
 			return newIndex >= 0 ? newIndex : SelectedIndex;
 		}
 
@@ -441,19 +603,34 @@ namespace Microsoft.Maui.Controls
 		{
 			if (ItemsSource == null)
 				return;
+
 			((LockableObservableListWrapper)Items).InternalClear();
+
 			foreach (object item in ItemsSource)
 				((LockableObservableListWrapper)Items).InternalAdd(GetDisplayMember(item));
+
 			Handler?.UpdateValue(nameof(IPicker.Items));
 
-			ClampSelectedIndex(SelectedIndex);
+			if (!TryApplyPendingSelectedIndex(forceClamp: true))
+			{
+				var index = SelectedIndex;
+
+				// SelectedItem can be set before ItemsSource (e.g. because of the XAML attribute order),
+				// when it can't be found yet; select it now that the items are loaded
+				if (index < 0 && SelectedItem is not null)
+					index = ItemsSource.IndexOf(SelectedItem);
+
+				ClampSelectedIndex(index);
+			}
 		}
 
-		static void OnSelectedIndexChanged(object bindable, object oldValue, object newValue)
+		static void OnSelectedIndexChanged(object bindable, int oldValue, int newValue)
 		{
 			var picker = (Picker)bindable;
 			picker.UpdateSelectedItem(picker.SelectedIndex);
-			picker.SelectedIndexChanged?.Invoke(bindable, EventArgs.Empty);
+
+			if (!picker._suppressSelectedIndexChanged)
+				picker.SelectedIndexChanged?.Invoke(bindable, EventArgs.Empty);
 		}
 
 		static void OnSelectedItemChanged(BindableObject bindable, object oldValue, object newValue)
@@ -461,13 +638,12 @@ namespace Microsoft.Maui.Controls
 			var picker = (Picker)bindable;
 			picker.UpdateSelectedIndex(newValue);
 		}
-
 		void ClampSelectedIndex(int selectedIndex)
 		{
 			var oldIndex = selectedIndex;
 			var newIndex = selectedIndex.Clamp(-1, Items.Count - 1);
 			//FIXME use the specificity of the caller
-			SetValue(SelectedIndexProperty, newIndex, SetterSpecificity.FromHandler);
+			SetSelectedIndexFromHandler(newIndex);
 			// If the index has not changed, still need to change the selected item
 			if (newIndex == oldIndex)
 				UpdateSelectedItem(newIndex);
@@ -477,12 +653,78 @@ namespace Microsoft.Maui.Controls
 		{
 			//FIXME use the specificity of the caller
 
-			if (ItemsSource != null)
+			ClearPendingSelectedIndex();
+
+			if (selectedItem is null && SelectedIndex == -1 && IsClearButtonVisible)
 			{
-				SetValue(SelectedIndexProperty, ItemsSource.IndexOf(selectedItem), SetterSpecificity.FromHandler);
 				return;
 			}
-			SetValue(SelectedIndexProperty, Items.IndexOf(selectedItem), SetterSpecificity.FromHandler);
+
+			var index = ItemsSource != null ? ItemsSource.IndexOf(selectedItem) : Items.IndexOf(selectedItem);
+
+			// SelectedItem is usually updated from SelectedIndex, so they're already in sync. Setting SelectedIndex
+			// again is not only redundant: when SelectedIndex is being set (e.g. from a SelectedIndexChanged handler),
+			// the nested set is queued and replayed later with a stale value, making SelectedIndex and SelectedItem
+			// update each other forever (#8874).
+			if (index == SelectedIndex)
+				return;
+
+			SetSelectedIndexFromHandler(index);
+		}
+
+		void SetPendingSelectedIndex(int selectedIndex)
+		{
+			_hasPendingSelectedIndex = true;
+			_pendingSelectedIndex = selectedIndex;
+		}
+
+		void ClearPendingSelectedIndex()
+		{
+			_hasPendingSelectedIndex = false;
+			_pendingSelectedIndex = -1;
+		}
+
+		bool TryApplyPendingSelectedIndex(bool forceClamp)
+		{
+			if (!_hasPendingSelectedIndex || Items == null || Items.Count == 0)
+				return false;
+
+			var pendingSelectedIndex = _pendingSelectedIndex;
+			if (!forceClamp && pendingSelectedIndex >= Items.Count)
+				return false;
+
+			ClearPendingSelectedIndex();
+
+			var selectedIndex = pendingSelectedIndex.Clamp(-1, Items.Count - 1);
+			var oldSuppressSelectedIndexChanged = _suppressSelectedIndexChanged;
+			_suppressSelectedIndexChanged = true;
+			try
+			{
+				var oldSelectedIndex = SelectedIndex;
+				SetSelectedIndexFromHandler(selectedIndex);
+				if (oldSelectedIndex == selectedIndex)
+					UpdateSelectedItem(selectedIndex);
+			}
+			finally
+			{
+				_suppressSelectedIndexChanged = oldSuppressSelectedIndexChanged;
+			}
+
+			return true;
+		}
+
+		void SetSelectedIndexFromHandler(int selectedIndex)
+		{
+			var oldSettingSelectedIndexInternally = _settingSelectedIndexInternally;
+			_settingSelectedIndexInternally = true;
+			try
+			{
+				SetValue(SelectedIndexProperty, selectedIndex, SetterSpecificity.FromHandler);
+			}
+			finally
+			{
+				_settingSelectedIndexInternally = oldSettingSelectedIndexInternally;
+			}
 		}
 
 		void UpdateSelectedItem(int index)
@@ -529,10 +771,20 @@ namespace Microsoft.Maui.Controls
 
 		IList<string> IPicker.Items => Items;
 
+		int IPickerSelectionMapping.SelectedIndexMappingVersion => _selectedIndexMappingVersion;
+
+		private protected override void UpdateHandlerValue(string property, bool valueChanged)
+		{
+			if (valueChanged && property == nameof(SelectedIndex) && Handler is not null)
+				_selectedIndexMappingVersion++;
+
+			base.UpdateHandlerValue(property, valueChanged);
+		}
+
 		int IPicker.SelectedIndex
 		{
 			get => SelectedIndex;
-			set => SetValue(SelectedIndexProperty, value, SetterSpecificity.FromHandler);
+			set => SetSelectedIndexFromHandler(value);
 		}
 
 		int IItemDelegate<string>.GetCount() => Items?.Count ?? ItemsSource?.Count ?? 0;

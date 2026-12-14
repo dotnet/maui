@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
@@ -16,6 +17,7 @@ using AndroidX.ViewPager2.Widget;
 using Google.Android.Material.AppBar;
 using Google.Android.Material.Tabs;
 using Microsoft.Extensions.Logging;
+using Microsoft.Maui.Controls.Diagnostics;
 using Microsoft.Maui.Platform;
 using AToolbar = AndroidX.AppCompat.Widget.Toolbar;
 using AView = Android.Views.View;
@@ -29,7 +31,16 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void TabLayoutMediator.ITabConfigurationStrategy.OnConfigureTab(TabLayout.Tab tab, int position)
 		{
-			tab.SetText(new String(SectionController.GetItems()[position].Title));
+			var shellContent = SectionController.GetItems()[position];
+			tab.SetText(new String(shellContent.Title));
+			if (tab.View is AView tabView)
+			{
+				_nativeTabRegistrations.RegisterExclusive(
+					shellContent,
+					tabView,
+					NativeElementRoles.ShellTab,
+					NativeElementDiscriminators.RealizedView);
+			}
 		}
 
 		void UpdateCurrentItem(ShellContent content)
@@ -68,6 +79,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		#endregion IOnClickListener
 
 		readonly IShellContext _shellContext;
+		readonly List<ShellContent> _subscribedContents = new();
 		CoordinatorLayout _rootView;
 		bool _selecting;
 		TabLayout _tablayout;
@@ -77,6 +89,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		IShellToolbarTracker _toolbarTracker;
 		ViewPager2 _viewPager;
 		bool _disposed;
+		readonly NativeElementRegistrationSet _nativeTabRegistrations = new NativeElementRegistrationSet();
 		IShellController ShellController => _shellContext.Shell;
 		public event EventHandler AnimationFinished;
 		Fragment IShellObservableFragment.Fragment => this;
@@ -114,6 +127,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_toolbar = (AToolbar)_shellToolbar.ToPlatform(_shellContext.Shell.FindMauiContext());
 			appbar.AddView(_toolbar);
 			_tablayout = PlatformInterop.CreateShellTabLayout(context, appbar, actionBarHeight);
+			_nativeTabRegistrations.Register(
+				shellSection,
+				_tablayout,
+				NativeElementRoles.ShellTab,
+				NativeElementDiscriminators.TabBar);
 
 			var pagerContext = MauiContext.MakeScoped(layoutInflater: inflater, fragmentManager: ChildFragmentManager);
 			var adapter = new ShellFragmentStateAdapter(shellSection, ChildFragmentManager, pagerContext);
@@ -149,7 +167,18 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_tablayout.LayoutChange += OnTabLayoutChange;
 
 			_tabLayoutAppearanceTracker = _shellContext.CreateTabLayoutAppearanceTracker(ShellSection);
+
+			if (RuntimeFeature.IsMaterial3Enabled && _tabLayoutAppearanceTracker is ShellTabLayoutAppearanceTracker concreteTabLayoutAppearanceTracker)
+			{
+				concreteTabLayoutAppearanceTracker.CaptureNativeColors(_tablayout);
+			}
+
 			_toolbarAppearanceTracker = _shellContext.CreateToolbarAppearanceTracker();
+
+			if (RuntimeFeature.IsMaterial3Enabled && _toolbarAppearanceTracker is ShellToolbarAppearanceTracker concreteToolbarAppearanceTracker)
+			{
+				concreteToolbarAppearanceTracker.CaptureNativeColors(_toolbar);
+			}
 
 			HookEvents();
 
@@ -161,6 +190,26 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (e.PropertyName == ShellContent.TitleProperty.PropertyName && sender is ShellContent shellContent)
 			{
 				UpdateTabTitle(shellContent);
+			}
+			else if (e.PropertyName == ShellContent.ContentProperty.PropertyName && sender is ShellContent changedContent)
+			{
+				// The page inside this ShellContent changed — force ViewPager2 to recreate the
+				// fragment so it picks up the new content.
+				if (_viewPager?.Adapter is ShellFragmentStateAdapter adapter)
+				{
+					adapter.InvalidateShellContent(changedContent);
+					SafeNotifyDataSetChanged();
+
+					// Keep toolbar state in sync when the active tab's content page is replaced.
+					if (ShellSection?.CurrentItem == changedContent && _toolbarTracker is not null)
+					{
+						var page = ((IShellContentController)changedContent).GetOrCreateContent();
+						if (page is not null)
+						{
+							_toolbarTracker.Page = page;
+						}
+					}
+				}
 			}
 		}
 
@@ -191,12 +240,21 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				var tab = _tablayout.GetTabAt(i);
 
 				if (tab.View != null)
+				{
 					AutomationPropertiesProvider.AccessibilitySettingsChanged(tab.View, items[i]);
+					_nativeTabRegistrations.RegisterExclusive(
+						items[i],
+						tab.View,
+						NativeElementRoles.ShellTab,
+						NativeElementDiscriminators.RealizedView);
+				}
 			}
 		}
 
 		void Destroy()
 		{
+			_nativeTabRegistrations.Clear();
+
 			if (_rootView != null)
 			{
 				// Clean up the coordinator layout and local listener first
@@ -242,11 +300,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			Destroy();
 			base.OnDestroy();
 		}
-		
+
 		public override void OnHiddenChanged(bool hidden)
 		{
 			base.OnHiddenChanged(hidden);
-			
+
 			if (!hidden && _shellToolbar?.Handler != null)
 			{
 				_shellToolbar.Handler.UpdateValue(nameof(Toolbar.TitleView));
@@ -273,6 +331,26 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		protected virtual void OnItemsCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
+			UpdateContentSubscriptions();
+
+			if (e.Action == NotifyCollectionChangedAction.Reset)
+			{
+				_nativeTabRegistrations.Clear();
+				if (_tablayout is not null)
+				{
+					_nativeTabRegistrations.Register(
+						ShellSection,
+						_tablayout,
+						NativeElementRoles.ShellTab,
+						NativeElementDiscriminators.TabBar);
+				}
+			}
+			else if (e.OldItems is not null)
+			{
+				foreach (ShellContent oldItem in e.OldItems)
+					_nativeTabRegistrations.UnregisterOwner(oldItem);
+			}
+
 			UpdateTablayoutVisibility();
 
 			if (_viewPager?.Adapter is ShellFragmentStateAdapter adapter)
@@ -342,15 +420,37 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			if (e.PropertyName == ShellSection.CurrentItemProperty.PropertyName)
 			{
-				var newIndex = SectionController.GetItems().IndexOf(ShellSection.CurrentItem);
-
+				var currentItem = ShellSection.CurrentItem;
 				if (SectionController.GetItems().Count != _viewPager.ChildCount)
 				{
 					SafeNotifyDataSetChanged();
 				}
 
+				// Refreshing the adapter can change which tabs are visible or selected.
+				if (_rootView is null || currentItem is null || currentItem != ShellSection.CurrentItem || !SectionController.GetItems().Contains(currentItem))
+				{
+					return;
+				}
+
+				var page = ((IShellContentController)currentItem).GetOrCreateContent();
+				// Page creation can change the selection before we update the toolbar.
+				if (_rootView is null || currentItem != ShellSection.CurrentItem)
+				{
+					return;
+				}
+
+				_toolbarTracker.Page = page;
+
+				// Toolbar callbacks can change the selection; look up the latest index before moving the pager.
+				if (_rootView is null || currentItem != ShellSection.CurrentItem)
+				{
+					return;
+				}
+
+				var newIndex = SectionController.GetItems().IndexOf(currentItem);
 				if (newIndex >= 0)
 				{
+					_toolbarTracker.Page = ((IShellContentController)ShellSection.CurrentItem).GetOrCreateContent();
 					_viewPager.CurrentItem = newIndex;
 				}
 			}
@@ -373,9 +473,30 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			SectionController.ItemsCollectionChanged += OnItemsCollectionChanged;
 			((IShellController)_shellContext.Shell).AddAppearanceObserver(this, ShellSection);
 			ShellSection.PropertyChanged += OnShellItemPropertyChanged;
-			foreach (var item in SectionController.GetItems())
+			UpdateContentSubscriptions();
+		}
+
+		void UpdateContentSubscriptions()
+		{
+			var items = SectionController.GetItems();
+			for (int i = _subscribedContents.Count - 1; i >= 0; i--)
 			{
+				var item = _subscribedContents[i];
+				if (!items.Contains(item))
+				{
+					item.PropertyChanged -= OnShellContentPropertyChanged;
+					_subscribedContents.RemoveAt(i);
+				}
+			}
+
+			for (int i = 0; i < items.Count; i++)
+			{
+				var item = items[i];
+				if (_subscribedContents.Contains(item))
+					continue;
+
 				item.PropertyChanged += OnShellContentPropertyChanged;
+				_subscribedContents.Add(item);
 			}
 		}
 
@@ -384,10 +505,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			SectionController.ItemsCollectionChanged -= OnItemsCollectionChanged;
 			((IShellController)_shellContext?.Shell)?.RemoveAppearanceObserver(this);
 			ShellSection.PropertyChanged -= OnShellItemPropertyChanged;
-			foreach (var item in SectionController.GetItems())
+			for (int i = 0; i < _subscribedContents.Count; i++)
 			{
-				item.PropertyChanged -= OnShellContentPropertyChanged;
+				_subscribedContents[i].PropertyChanged -= OnShellContentPropertyChanged;
 			}
+			_subscribedContents.Clear();
 		}
 
 		protected virtual void OnPageSelected(int position)

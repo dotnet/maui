@@ -6,9 +6,7 @@ using PlatformView = UIKit.UIImageView;
 using PlatformView = Android.Widget.ImageView;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.Image;
-#elif TIZEN
-using PlatformView = Tizen.UIExtensions.NUI.Image;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID && !TIZEN)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -18,20 +16,23 @@ namespace Microsoft.Maui.Handlers
 	{
 		public static IPropertyMapper<IImage, IImageHandler> Mapper = new PropertyMapper<IImage, IImageHandler>(ViewHandler.ViewMapper)
 		{
-#if __ANDROID__ || WINDOWS || TIZEN
-			[nameof(IImage.Background)] = MapBackground,
-#endif
 #if WINDOWS
 			[nameof(IImage.Height)] = MapHeight,
 			[nameof(IImage.Width)] = MapWidth,
 #endif
 			[nameof(IImage.Aspect)] = MapAspect,
 			[nameof(IImage.IsAnimationPlaying)] = MapIsAnimationPlaying,
+#if __ANDROID__ || __IOS__ || MACCATALYST || WINDOWS
+			[nameof(IImage.Background)] = MapBackground,
+#endif
 			[nameof(IImage.Source)] = MapSource,
 		};
 
+		internal const string ReloadCommand = "Reload";
+
 		public static CommandMapper<IImage, IImageHandler> CommandMapper = new(ViewHandler.ViewCommandMapper)
 		{
+			[ReloadCommand] = MapReload,
 		};
 
 		ImageSourcePartLoader? _imageSourcePartLoader;
@@ -53,6 +54,15 @@ namespace Microsoft.Maui.Handlers
 		{
 		}
 
+
+		/// <summary>
+		/// Loads the image source again, for example after it failed to load.
+		/// </summary>
+		/// <param name="handler">The handler of the image.</param>
+		/// <param name="image">The image to reload.</param>
+		/// <param name="args">Not used.</param>
+		public static void MapReload(IImageHandler handler, IImage image, object? args) =>
+			handler.UpdateValue(nameof(IImage.Source));
 
 		// TODO MAUI: Should we remove all shadowing? 
 		IImage IImageHandler.VirtualView => VirtualView;

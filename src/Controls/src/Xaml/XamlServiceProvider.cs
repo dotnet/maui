@@ -16,9 +16,7 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 		static IValueConverterProvider defaultValueConverterProvider = new ValueConverterProvider();
 
 		[RequiresUnreferencedCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#if !NETSTANDARD
 		[RequiresDynamicCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#endif
 		internal XamlServiceProvider(INode node, HydrationContext context)
 		{
 			if (context != null && node != null && node.Parent != null && context.Values.TryGetValue(node.Parent, out object targetObject))
@@ -32,7 +30,7 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 			}
 
 			if (node is IXmlLineInfo xmlLineInfo)
-				IXmlLineInfoProvider = new XmlLineInfoProvider(xmlLineInfo);
+				Add(typeof(XamlLineInfo), XamlLineInfo.FromXmlLineInfo(xmlLineInfo));
 
 			IValueConverterProvider = defaultValueConverterProvider;
 
@@ -79,7 +77,23 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 			set => services[typeof(IValueConverterProvider)] = value;
 		}
 
-		public object GetService(Type serviceType) => services.TryGetValue(serviceType, out var service) ? service : null;
+		public object GetService(Type serviceType)
+		{
+			if (services.TryGetValue(serviceType, out var service))
+				return service;
+
+			if (serviceType == typeof(IXmlLineInfoProvider)
+				&& services.TryGetValue(typeof(XamlLineInfo), out var xamlLineInfoService)
+				&& xamlLineInfoService is XamlLineInfo xamlLineInfo)
+				return new XmlLineInfoProvider(xamlLineInfo.ToXmlLineInfo());
+
+			if (serviceType == typeof(XamlLineInfo)
+				&& services.TryGetValue(typeof(IXmlLineInfoProvider), out var xmlLineInfoProviderService)
+				&& xmlLineInfoProviderService is IXmlLineInfoProvider xmlLineInfoProvider)
+				return XamlLineInfo.FromXmlLineInfo(xmlLineInfoProvider.XmlLineInfo);
+
+			return null;
+		}
 
 		public void Add(Type type, object service) => services.Add(type, service);
 	}
@@ -150,7 +164,7 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 		readonly INameScope[] scopes;
 
 		[Obsolete("Use the other ctor")]
-		//used by XamlC
+		// Retained for compatibility with existing compiled XAML.
 		public SimpleValueTargetProvider(object[] objectAndParents, object targetProperty, INameScope scope)
 			: this(objectAndParents, targetProperty, [scope], false)
 		{
@@ -209,9 +223,7 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 		readonly IXmlNamespaceResolver namespaceResolver;
 
 		[RequiresUnreferencedCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#if !NETSTANDARD
 		[RequiresDynamicCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#endif
 		public XamlTypeResolver(IXmlNamespaceResolver namespaceResolver, Assembly currentAssembly)
 			: this(namespaceResolver, XamlParser.GetElementType, currentAssembly)
 		{
@@ -225,9 +237,6 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 			this.getTypeFromXmlName = getTypeFromXmlName ?? throw new ArgumentNullException();
 		}
 
-#if NETSTANDARD2_0
-		Type IXamlTypeResolver.Resolve(string qualifiedTypeName, IServiceProvider serviceProvider) => ((IXamlTypeResolver)this).Resolve(qualifiedTypeName, serviceProvider, true);
-#endif
 
 		Type IXamlTypeResolver.Resolve(string qualifiedTypeName, IServiceProvider serviceProvider, bool expandToExtension)
 		{
@@ -255,7 +264,9 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 			IXmlLineInfo xmlLineInfo = null;
 			if (serviceProvider != null)
 			{
-				if (serviceProvider.GetService(typeof(IXmlLineInfoProvider)) is IXmlLineInfoProvider lineInfoProvider)
+				if (serviceProvider.GetService(typeof(XamlLineInfo)) is XamlLineInfo xamlLineInfo)
+					xmlLineInfo = xamlLineInfo.ToXmlLineInfo();
+				else if (serviceProvider.GetService(typeof(IXmlLineInfoProvider)) is IXmlLineInfoProvider lineInfoProvider)
 					xmlLineInfo = lineInfoProvider.XmlLineInfo;
 			}
 
@@ -320,14 +331,23 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 		public void Add(string prefix, string ns) => namespaces.Add(prefix, ns);
 	}
 
-	public class XamlDataTypeProvider : IXamlDataTypeProvider
+	/// <summary>
+	/// Extended internal interface for <see cref="IXamlDataTypeProvider"/> implementations
+	/// that can report whether the x:DataType was declared directly on the binding node
+	/// (as opposed to being inherited from an ancestor such as a DataTemplate).
+	/// This avoids a concrete cast to <see cref="XamlDataTypeProvider"/> in consumers.
+	/// </summary>
+	internal interface IXamlDataTypeProviderWithBindingNodeInfo : IXamlDataTypeProvider
+	{
+		bool IsDataTypeOnBindingNode { get; }
+	}
+
+	public class XamlDataTypeProvider : IXamlDataTypeProviderWithBindingNodeInfo
 	{
 		public XamlDataTypeProvider(string dataType) => this.dataType = dataType;
 
 		[RequiresUnreferencedCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#if !NETSTANDARD
 		[RequiresDynamicCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#endif
 		internal XamlDataTypeProvider(ElementNode node, HydrationContext context)
 		{
 			Context = context;
@@ -354,10 +374,12 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 
 			static bool DoesNotInheritDataType(ElementNode node, HydrationContext context)
 			{
-				if (node.TryGetPropertyName(node.Parent, out XmlName name)
-					&& node.Parent is ElementNode parent
+				// Collection items (e.g. Behaviors) are wrapped in a ListNode owned by the property.
+				INode propertyValue = node.Parent is ListNode listNode ? listNode : node;
+				if (propertyValue.TryGetPropertyName(propertyValue.Parent, out XmlName name)
+					&& propertyValue.Parent is ElementNode parent
 					&& XamlParser.GetElementType(parent.XmlType,
-												 new XmlLineInfo(((IXmlLineInfo)node).LineNumber, ((IXmlLineInfo)node).LinePosition),
+												 ((IXmlLineInfo)node).Clone(),
 												 context.RootElement.GetType().Assembly, true, out var xpe) is Type parentType
 					&& parentType.GetRuntimeProperties().FirstOrDefault(p => p.Name == name.LocalName) is PropertyInfo propertyInfo
 					&& propertyInfo.CustomAttributes.Any(ca => ca.AttributeType == typeof(DoesNotInheritDataTypeAttribute)))
@@ -367,14 +389,22 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 				return false;
 			}
 
+			static bool IsDataTemplate(ElementNode node)
+				=> node.XmlType.Name == nameof(DataTemplate)
+					&& (node.XmlType.NamespaceUri == XamlParser.MauiUri || node.XmlType.NamespaceUri == XamlParser.MauiGlobalUri);
+
 			INode dataTypeNode = null;
 			ElementNode n = node as ElementNode;
+			var firstNode = n;
 
 			// Special handling for BindingContext={Binding ...}
 			// The order of checks is:
 			// - x:DataType on the binding itself
 			// - SKIP looking for x:DataType on the parent
 			// - continue looking for x:DataType on the parent's parent...
+			// Note: skipNode = GetParent(node), so skipNode CANNOT equal firstNode (= node).
+			// The first loop iteration always checks the binding node itself for x:DataType,
+			// regardless of whether it is a BindingContext binding.
 			ElementNode skipNode = null;
 			if (IsBindingContextBinding(node))
 			{
@@ -392,13 +422,31 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 				{
 					break;
 				}
+				// A DataTemplate without x:DataType starts a new binding-context scope (the item).
+				// The outer x:DataType does not describe it; SourceGen infers it from ItemsSource instead.
+				if (n != firstNode && IsDataTemplate(n))
+				{
+					break;
+				}
 				n = GetParent(n);
 			}
 			if (dataTypeNode is ValueNode valueNode)
 				this.dataType = valueNode.Value as string;
+			// Track whether x:DataType was found directly on the binding node, not inherited from
+			// an ancestor (e.g. a DataTemplate). This lets BindingExtension correctly skip the
+			// DataType for RelativeSource bindings whose DataType is only the DataTemplate item type.
+			IsDataTypeOnBindingNode = dataTypeNode != null && n == firstNode;
 		}
 		string dataType;
 		string IXamlDataTypeProvider.BindingDataType => dataType;
+		bool IXamlDataTypeProviderWithBindingNodeInfo.IsDataTypeOnBindingNode => IsDataTypeOnBindingNode;
 		internal HydrationContext Context { get; }
+
+		/// <summary>
+		/// Gets whether the x:DataType was found directly on the binding node itself
+		/// (as opposed to being inherited from an ancestor element such as a DataTemplate).
+		/// </summary>
+		[EditorBrowsable(EditorBrowsableState.Never)]
+		internal bool IsDataTypeOnBindingNode { get; }
 	}
 }

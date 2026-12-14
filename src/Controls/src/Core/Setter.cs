@@ -12,10 +12,9 @@ namespace Microsoft.Maui.Controls
 	/// Sets a property value within a <see cref="Style"/> or <see cref="TriggerBase"/>.
 	/// </summary>
 	[ContentProperty(nameof(Value))]
-	[ProvideCompiled("Microsoft.Maui.Controls.XamlC.SetterValueProvider")]
 	[RequireService(
 		[typeof(IValueConverterProvider),
-		 typeof(IXmlLineInfoProvider)])]
+		 typeof(XamlLineInfo)])]
 	public sealed class Setter : IValueProvider
 	{
 		/// <summary>
@@ -80,14 +79,43 @@ namespace Microsoft.Maui.Controls
 			if (Property == null)
 				return;
 
-			if (Value is BindingBase binding)
+			if (AppThemeSetterValues.CanApply(targetObject, Property, GetThemeSnapshot(), specificity, out var themedElement, out var themeValues))
+				AppThemeSetterValues.Apply(themedElement, Property, themeValues, specificity);
+			else if (Value is BindingBase binding)
 				targetObject.SetBinding(Property, binding.Clone(), specificity);
 			else if (Value is DynamicResource dynamicResource)
 				targetObject.SetDynamicResource(Property, dynamicResource.Key, specificity);
 			else if (Value is IList<VisualStateGroup> visualStateGroupCollection)
 				targetObject.SetValue(Property, visualStateGroupCollection.Clone(), specificity);
+			else if (Value is Style style && (Property == StyleableElement.StyleProperty || Property == Span.StyleProperty))
+			{
+				// When setting a Style through a Setter (e.g., in VisualStateManager),
+				// we need to call the Style's Apply method to ensure all its setters are applied
+				((IStyle)style).Apply(targetObject, specificity);
+			}
 			else
 				targetObject.SetValue(Property, Value, specificity: specificity);
+		}
+
+		AppThemeBinding _themeSnapshot;
+		AppThemeBinding _themeSnapshotSource;
+		int _themeSnapshotVersion;
+
+		// Targets share one copy of the theme values, like the per-target clones they replace: editing the
+		// setter's AppThemeBinding afterwards affects only targets the setter is applied to later.
+		object GetThemeSnapshot()
+		{
+			if (Value is not AppThemeBinding binding)
+				return Value;
+
+			if (!ReferenceEquals(_themeSnapshotSource, binding) || _themeSnapshotVersion != binding.Version)
+			{
+				_themeSnapshot = (AppThemeBinding)binding.Clone();
+				_themeSnapshotSource = binding;
+				_themeSnapshotVersion = binding.Version;
+			}
+
+			return _themeSnapshot;
 		}
 
 		internal void UnApply(BindableObject target, SetterSpecificity specificity)
@@ -102,14 +130,24 @@ namespace Microsoft.Maui.Controls
 
 			if (Property == null)
 				return;
+			// Remove a themed entry even if Value has changed since Apply (e.g. Hot Reload).
+			if (targetObject is Element themedElement)
+				AppThemeSetterValues.Remove(themedElement, Property, specificity);
 			if (Value is BindingBase binding)
 				targetObject.RemoveBinding(Property, specificity);
 			else if (Value is DynamicResource dynamicResource)
 				targetObject.RemoveDynamicResource(Property, specificity);
+			else if (Value is Style style && (Property == StyleableElement.StyleProperty || Property == Span.StyleProperty))
+			{
+				// When un-applying a Style that was set through a Setter,
+				// we need to call the Style's UnApply method to properly clean up
+				((IStyle)style).UnApply(targetObject);
+				return;
+			}
 			targetObject.ClearValue(Property, specificity);
 		}
 
-		static BindableObject FindTargetByName(Element element, string name)
+		internal static BindableObject FindTargetByName(Element element, string name)
 		{
 			// Try standard lookup first (works for same or child namescopes)
 			if (element.FindByName(name) is BindableObject target)

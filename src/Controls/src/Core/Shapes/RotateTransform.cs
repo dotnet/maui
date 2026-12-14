@@ -40,17 +40,17 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Angle"/>.</summary>
 		public static readonly BindableProperty AngleProperty =
-			BindableProperty.Create(nameof(Angle), typeof(double), typeof(RotateTransform), 0.0,
+			BindableProperty<double>.CreateCompatible(nameof(Angle), typeof(RotateTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="CenterX"/>.</summary>
 		public static readonly BindableProperty CenterXProperty =
-			BindableProperty.Create(nameof(CenterX), typeof(double), typeof(RotateTransform), 0.0,
+			BindableProperty<double>.CreateCompatible(nameof(CenterX), typeof(RotateTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="CenterY"/>.</summary>
 		public static readonly BindableProperty CenterYProperty =
-			BindableProperty.Create(nameof(CenterY), typeof(double), typeof(RotateTransform), 0.0,
+			BindableProperty<double>.CreateCompatible(nameof(CenterY), typeof(RotateTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>
@@ -58,8 +58,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double Angle
 		{
-			set { SetValue(AngleProperty, value); }
-			get { return (double)GetValue(AngleProperty); }
+			set { SetValue((BindableProperty<double>)AngleProperty, value); }
+			get { return GetValue((BindableProperty<double>)AngleProperty); }
 		}
 
 		/// <summary>
@@ -67,8 +67,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double CenterX
 		{
-			set { SetValue(CenterXProperty, value); }
-			get { return (double)GetValue(CenterXProperty); }
+			set { SetValue((BindableProperty<double>)CenterXProperty, value); }
+			get { return GetValue((BindableProperty<double>)CenterXProperty); }
 		}
 
 		/// <summary>
@@ -76,11 +76,11 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double CenterY
 		{
-			set { SetValue(CenterYProperty, value); }
-			get { return (double)GetValue(CenterYProperty); }
+			set { SetValue((BindableProperty<double>)CenterYProperty, value); }
+			get { return GetValue((BindableProperty<double>)CenterYProperty); }
 		}
 
-		static void OnTransformPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnTransformPropertyChanged(BindableObject bindable, double oldValue, double newValue)
 		{
 			(bindable as RotateTransform).OnTransformPropertyChanged();
 		}

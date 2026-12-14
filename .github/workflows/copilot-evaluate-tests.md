@@ -1,5 +1,21 @@
 ---
 description: Evaluates test quality, coverage, and appropriateness on PRs that add or modify tests
+
+# ###############################################################
+# Select a PAT from the pool and override COPILOT_GITHUB_TOKEN.
+# Run agentic jobs in an isolated `copilot-pat-pool` environment.
+#
+# When org-level billing is available, this will be removed.
+# See `shared/pat_pool.README.md` for more information.
+# ###############################################################
+imports:
+  - shared/gpt-6.1-sol.md
+  - uses: shared/pat_pool.md
+    with:
+      environment: copilot-pat-pool
+
+environment: copilot-pat-pool
+
 on:
   # pull_request_target is intentionally disabled — we don't want auto-runs on PR create/update.
   # pull_request_target:
@@ -14,7 +30,7 @@ on:
     inputs:
       pr_number:
         description: 'PR number to evaluate'
-        required: true
+        required: false
         type: number
       suppress_output:
         description: 'Dry-run — evaluate but do not post output on the PR'
@@ -38,9 +54,12 @@ permissions:
   issues: read
   pull-requests: read
 
+model: gpt-6.1-sol
 engine:
   id: copilot
-  model: claude-sonnet-4.6
+  env:
+    COPILOT_PROVIDER_WIRE_API: responses
+    COPILOT_GITHUB_TOKEN: ${{ case(needs.pat_pool.outputs.pat_number == '0', secrets.COPILOT_PAT_0, needs.pat_pool.outputs.pat_number == '1', secrets.COPILOT_PAT_1, needs.pat_pool.outputs.pat_number == '2', secrets.COPILOT_PAT_2, needs.pat_pool.outputs.pat_number == '3', secrets.COPILOT_PAT_3, needs.pat_pool.outputs.pat_number == '4', secrets.COPILOT_PAT_4, needs.pat_pool.outputs.pat_number == '5', secrets.COPILOT_PAT_5, needs.pat_pool.outputs.pat_number == '6', secrets.COPILOT_PAT_6, needs.pat_pool.outputs.pat_number == '7', secrets.COPILOT_PAT_7, needs.pat_pool.outputs.pat_number == '8', secrets.COPILOT_PAT_8, needs.pat_pool.outputs.pat_number == '9', secrets.COPILOT_PAT_9, 'NO COPILOT PAT AVAILABLE') }}
 
 safe-outputs:
   add-comment:
@@ -66,6 +85,8 @@ concurrency:
   cancel-in-progress: false
 
 timeout-minutes: 20
+max-ai-credits: 500
+max-daily-ai-credits: 1000
 
 steps:
   - name: Gate — skip if no test source files in diff

@@ -9,14 +9,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 	public static class Switch
 	{
 		/// <summary>Bindable property for <see cref="Color"/>.</summary>
-		public static readonly BindableProperty ColorProperty = BindableProperty.Create(nameof(Color), typeof(Color), typeof(FormsElement), null);
+		public static readonly BindableProperty ColorProperty = BindableProperty<Color>.CreateCompatible(nameof(Color), typeof(FormsElement), null);
 
 		/// <summary>Gets the color for the switch.</summary>
 		/// <param name="element">The switch element whose color to get.</param>
 		/// <returns>The switch color.</returns>
 		public static Color GetColor(BindableObject element)
 		{
-			return (Color)element.GetValue(ColorProperty);
+			return element.GetValue((BindableProperty<Color>)ColorProperty);
 		}
 
 		/// <summary>Sets the color for the switch.</summary>
@@ -24,7 +24,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <param name="color">The switch color.</param>
 		public static void SetColor(BindableObject element, Color color)
 		{
-			element.SetValue(ColorProperty, color);
+			element.SetValue((BindableProperty<Color>)ColorProperty, color);
 		}
 
 		/// <summary>Gets the color for the switch.</summary>

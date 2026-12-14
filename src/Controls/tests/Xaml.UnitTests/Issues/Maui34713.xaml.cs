@@ -164,7 +164,7 @@ internal void SourceGenCompilesBindingWithConverterToTypedBinding()
 	var generated = result.GeneratedInitializeComponent();
 
 	Assert.Contains("TypedBinding", generated, StringComparison.Ordinal);
-	Assert.Contains("Converter = extension.Converter", generated, StringComparison.Ordinal);
+	Assert.Contains("Converter = converter", generated, StringComparison.Ordinal);
 	Assert.DoesNotContain("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 }
 

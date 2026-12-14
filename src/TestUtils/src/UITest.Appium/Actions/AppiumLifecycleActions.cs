@@ -13,6 +13,7 @@ namespace UITest.Appium
 		const string ResetAppCommand = "resetApp";
 		const string CloseAppCommand = "closeApp";
 		const string ForceCloseAppCommand = "forceCloseApp";
+		const string RecoverFromCrashCommand = "recoverFromCrash";
 		const string BackCommand = "back";
 		const string RefreshCommand = "refresh";
 
@@ -26,6 +27,7 @@ namespace UITest.Appium
 			ResetAppCommand,
 			CloseAppCommand,
 			ForceCloseAppCommand,
+			RecoverFromCrashCommand,
 			BackCommand,
 			RefreshCommand
 		};
@@ -50,6 +52,7 @@ namespace UITest.Appium
 				ResetAppCommand => ResetApp(parameters),
 				CloseAppCommand => CloseApp(parameters),
 				ForceCloseAppCommand => ForceCloseApp(parameters),
+				RecoverFromCrashCommand => RecoverFromCrash(parameters),
 				BackCommand => Back(parameters),
 				RefreshCommand => Refresh(parameters),
 				_ => CommandResponse.FailedEmptyResponse,
@@ -93,6 +96,10 @@ namespace UITest.Appium
 					{ "environment", args },
 				});
 			}
+			else if (_app is AppiumAndroidApp androidApp)
+			{
+				androidApp.ActivateApp();
+			}
 			else
 			{
 				_app.Driver.ActivateApp(_app.GetAppId());
@@ -112,7 +119,11 @@ namespace UITest.Appium
 			}
 			else
 			{
-				_app.Driver.ActivateApp(_app.GetAppId());
+				if (_app is AppiumAndroidApp androidApp)
+					androidApp.ActivateApp();
+				else
+					_app.Driver.ActivateApp(_app.GetAppId());
+
 				// Give it time for the animation to settle, otherwise there's a risk
 				// of picking wrong elements coordinates and `Tap`s will fail silently.
 				Thread.Sleep(100);
@@ -210,96 +221,171 @@ namespace UITest.Appium
 			{
 				var appId = _app.GetAppId();
 				var testDevice = _app.GetTestDevice();
+				var udid = testDevice == TestDevice.iOS
+					? _app.Config.GetProperty<string>("Udid")
+					: null;
 
-				if (testDevice == TestDevice.iOS)
-				{
-					var udid = _app.Config.GetProperty<string>("Udid");
-					if (!string.IsNullOrEmpty(udid))
-					{
-						Debug.WriteLine($">>>>> ForceCloseApp: xcrun simctl terminate {udid} {appId}");
-						using var process = Process.Start(new ProcessStartInfo
-						{
-							FileName = "xcrun",
-							ArgumentList = { "simctl", "terminate", udid, appId },
-							RedirectStandardOutput = true,
-							RedirectStandardError = true,
-							UseShellExecute = false,
-						});
-						if (process is not null && !process.WaitForExit(10000))
-						{
-							Debug.WriteLine(">>>>> ForceCloseApp: xcrun simctl terminate timed out, killing process");
-							try { process.Kill(); } catch { }
-						}
-						return CommandResponse.SuccessEmptyResponse;
-					}
-					else
-					{
-						Debug.WriteLine(">>>>> ForceCloseApp: iOS UDID not available, cannot force-terminate via simctl");
-					}
-				}
-				else if (testDevice == TestDevice.Android)
-				{
-					Debug.WriteLine($">>>>> ForceCloseApp: adb shell am force-stop {appId}");
-					using var process = Process.Start(new ProcessStartInfo
-					{
-						FileName = "adb",
-						ArgumentList = { "shell", "am", "force-stop", appId },
-						RedirectStandardOutput = true,
-						RedirectStandardError = true,
-						UseShellExecute = false,
-					});
-					if (process is not null && !process.WaitForExit(10000))
-					{
-						Debug.WriteLine(">>>>> ForceCloseApp: adb force-stop timed out, killing process");
-						try { process.Kill(); } catch { }
-					}
-					return CommandResponse.SuccessEmptyResponse;
-				}
-				else if (testDevice == TestDevice.Mac)
-				{
-					// Use pkill -9 instead of osascript "tell app to quit" because a hung app
-					// won't process the cooperative Apple Event from osascript.
-					Debug.WriteLine($">>>>> ForceCloseApp: macOS force-kill for {appId}");
-					using var process = Process.Start(new ProcessStartInfo
-					{
-						FileName = "pkill",
-						ArgumentList = { "-9", "-f", appId },
-						RedirectStandardOutput = true,
-						RedirectStandardError = true,
-						UseShellExecute = false,
-					});
-					if (process is not null && !process.WaitForExit(10000))
-					{
-						Debug.WriteLine(">>>>> ForceCloseApp: pkill timed out, killing process");
-						try { process.Kill(); } catch { }
-					}
-					return CommandResponse.SuccessEmptyResponse;
-				}
-				else if (testDevice == TestDevice.Windows)
-				{
-					Debug.WriteLine($">>>>> ForceCloseApp: Windows taskkill for {appId}");
-					using var process = Process.Start(new ProcessStartInfo
-					{
-						FileName = "taskkill",
-						ArgumentList = { "/F", "/IM", $"{appId}.exe" },
-						RedirectStandardOutput = true,
-						RedirectStandardError = true,
-						UseShellExecute = false,
-					});
-					if (process is not null && !process.WaitForExit(10000))
-					{
-						Debug.WriteLine(">>>>> ForceCloseApp: taskkill timed out, killing process");
-						try { process.Kill(); } catch { }
-					}
-					return CommandResponse.SuccessEmptyResponse;
-				}
+				return ForceClose(testDevice, appId, udid, AppiumProcessRunner.Run);
 			}
 			catch (Exception ex)
 			{
-				Debug.WriteLine($">>>>> ForceCloseApp failed: {ex.Message}");
+				Debug.WriteLine($">>>>> ForceCloseApp failed: {ex.GetType().Name}");
 			}
 
 			return CommandResponse.FailedEmptyResponse;
+		}
+
+		internal static CommandResponse ForceClose(TestDevice testDevice, string appId, string? udid,
+			Func<AppiumProcessCommand, AppiumProcessResult> runProcess)
+		{
+			AppiumProcessCommand command;
+			var timeout = TimeSpan.FromSeconds(10);
+
+			switch (testDevice)
+			{
+				case TestDevice.iOS when !string.IsNullOrWhiteSpace(udid):
+					command = new AppiumProcessCommand(
+						"xcrun",
+						["simctl", "terminate", udid, appId],
+						timeout,
+						"xcrun simctl terminate");
+					break;
+				case TestDevice.iOS:
+					Debug.WriteLine(">>>>> ForceCloseApp: iOS UDID not available, cannot force-terminate via simctl");
+					return CommandResponse.FailedEmptyResponse;
+				case TestDevice.Android:
+					command = new AppiumProcessCommand(
+						"adb",
+						["shell", "am", "force-stop", appId],
+						timeout,
+						"adb shell am force-stop");
+					break;
+				case TestDevice.Mac:
+					// A hung app will not process the cooperative Apple Event sent by osascript.
+					command = new AppiumProcessCommand(
+						"pkill",
+						["-9", "-f", appId],
+						timeout,
+						"pkill");
+					break;
+				case TestDevice.Windows:
+					command = new AppiumProcessCommand(
+						"taskkill",
+						["/F", "/IM", $"{appId}.exe"],
+						timeout,
+						"taskkill");
+					break;
+				default:
+					Debug.WriteLine($">>>>> ForceCloseApp: unsupported test device {testDevice}");
+					return CommandResponse.FailedEmptyResponse;
+			}
+
+			Debug.WriteLine($">>>>> ForceCloseApp: {command.Description}");
+			var result = runProcess(command);
+			if (result.Succeeded)
+				return CommandResponse.SuccessEmptyResponse;
+
+			LogProcessFailure(command.Description, result);
+			return CommandResponse.FailedEmptyResponse;
+		}
+
+		/// <summary>
+		/// Attempts to recover from a HostApp crash so a single crash doesn't cascade into
+		/// every following fixture failing OneTimeSetUp. On Android a crash can leave the
+		/// system showing an "App keeps stopping" / "isn't responding" dialog that blocks the
+		/// relaunched activity (so every subsequent "Go To Test button" wait times out).
+		/// This dismisses that dialog, force-stops the app, optionally clears its data
+		/// ("hard" — breaks a corrupt-state startup crash loop), then relaunches it.
+		/// </summary>
+		CommandResponse RecoverFromCrash(IDictionary<string, object> parameters)
+		{
+			if (_app?.Driver is null)
+				return CommandResponse.FailedEmptyResponse;
+
+			var hard = parameters.TryGetValue("hard", out var h) && h is bool hb && hb;
+
+			// Only Android exhibits the system "keeps stopping" dialog that blocks relaunch.
+			// For other platforms a force-close + relaunch is the best available recovery.
+			if (_app.GetTestDevice() != TestDevice.Android)
+			{
+				ForceCloseApp(parameters);
+				try { LaunchApp(parameters); } catch (Exception ex) { Debug.WriteLine($">>>>> RecoverFromCrash relaunch failed: {ex.Message}"); }
+				return CommandResponse.SuccessEmptyResponse;
+			}
+
+			var appId = _app.GetAppId();
+			try
+			{
+				// 1. Dismiss any Android system crash/ANR dialog so it can't block the
+				//    relaunched activity (BACK closes the dialog, HOME clears the surface).
+				RunAdb("shell", "input", "keyevent", "KEYCODE_BACK");
+				RunAdb("shell", "input", "keyevent", "KEYCODE_HOME");
+
+				// 2. Force-stop the crashed/looping app to clear its pending-crash state.
+				RunAdb("shell", "am", "force-stop", appId);
+
+				// 3. On a hard recovery, clear app data to break a corrupt-state startup
+				//    crash loop — the app then starts completely fresh on the next launch.
+				if (hard)
+					RunAdb("shell", "pm", "clear", appId);
+
+				// 4. Relaunch the app's main activity. Prefer Appium; fall back to adb in
+				//    case the driver session is wedged from the crash.
+				try
+				{
+					LaunchApp(parameters);
+				}
+				catch (Exception ex)
+				{
+					Debug.WriteLine($">>>>> RecoverFromCrash launch failed, falling back to adb: {ex.Message}");
+					var args = _app.Config.GetProperty<Dictionary<string, string>>("TestConfigurationArgs");
+					if (args is not null && args.TryGetValue("TEST_CONFIGURATION_ARGS", out var configurationArgs) && !string.IsNullOrEmpty(configurationArgs))
+					{
+						RunAdb("shell", "am", "start", "-W", "-n", $"{appId}/{appId}.MainActivity",
+							"--es", "TEST_CONFIGURATION_ARGS", configurationArgs);
+					}
+					else
+					{
+						RunAdb("shell", "monkey", "-p", appId, "-c", "android.intent.category.LAUNCHER", "1");
+					}
+				}
+
+				return CommandResponse.SuccessEmptyResponse;
+			}
+			catch (Exception ex)
+			{
+				Debug.WriteLine($">>>>> RecoverFromCrash failed: {ex.Message}");
+			}
+
+			return CommandResponse.FailedEmptyResponse;
+		}
+
+		/// <summary>
+		/// Runs an <c>adb</c> command with a hard timeout so a wedged emulator can't hang the
+		/// test run. Best-effort: failures are logged and swallowed.
+		/// </summary>
+		static void RunAdb(params string[] args)
+		{
+			try
+			{
+				var command = new AppiumProcessCommand(
+					"adb",
+					args,
+					TimeSpan.FromSeconds(15),
+					"RunAdb");
+				var result = AppiumProcessRunner.Run(command);
+				if (!result.Succeeded)
+					LogProcessFailure(command.Description, result);
+			}
+			catch (Exception ex)
+			{
+				Debug.WriteLine($">>>>> RunAdb failed: {ex.GetType().Name}");
+			}
+		}
+
+		static void LogProcessFailure(string command, AppiumProcessResult result)
+		{
+			Debug.WriteLine($">>>>> {command} failed: {result.DescribeFailure()}");
 		}
 
 		CommandResponse Back(IDictionary<string, object> parameters)

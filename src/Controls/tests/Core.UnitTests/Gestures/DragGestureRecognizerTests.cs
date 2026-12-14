@@ -46,6 +46,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SendDragStartingThrowsForNullElement()
+		{
+			var dragRec = new DragGestureRecognizer();
+
+			Assert.Throws<ArgumentNullException>(() => dragRec.SendDragStarting(null));
+		}
+
+		[Fact]
 		public void UserSpecifiedTextIsntOverwritten()
 		{
 			var dragRec = new DragGestureRecognizer();
@@ -107,6 +115,67 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, counter);
 		}
 
+		[Fact]
+		public void SendDropCompletedThrowsForNullArgs()
+		{
+			var dragRec = new DragGestureRecognizer();
+
+			Assert.Throws<ArgumentNullException>(() => dragRec.SendDropCompleted(null));
+		}
+
+		[Fact]
+		public void NullDropCompletedArgsDoesNotClearActiveDrag()
+		{
+			int counter = 0;
+			var dragRec = new DragGestureRecognizer
+			{
+				DropCompletedCommand = new Command(() => counter++)
+			};
+
+			dragRec.SendDragStarting(new Label());
+
+			Assert.Throws<ArgumentNullException>(() => dragRec.SendDropCompleted(null));
+
+			dragRec.SendDropCompleted(new DropCompletedEventArgs());
+
+			Assert.Equal(1, counter);
+		}
+
+		[Fact]
+		public void CanceledDragStartingClearsPreviousActiveDrag()
+		{
+			int counter = 0;
+			var dragRec = new DragGestureRecognizer
+			{
+				DropCompletedCommand = new Command(() => counter++)
+			};
+
+			dragRec.SendDragStarting(new Label());
+			dragRec.DragStarting += (_, args) => args.Cancel = true;
+
+			dragRec.SendDragStarting(new Label());
+			dragRec.SendDropCompleted(new DropCompletedEventArgs());
+
+			Assert.Equal(0, counter);
+		}
+
+		[Fact]
+		public void ReplacementDragStartingReplacesPreviousActiveDrag()
+		{
+			int counter = 0;
+			var dragRec = new DragGestureRecognizer
+			{
+				DropCompletedCommand = new Command(() => counter++)
+			};
+
+			dragRec.SendDragStarting(new Label());
+			dragRec.SendDragStarting(new Label());
+			dragRec.SendDropCompleted(new DropCompletedEventArgs());
+			dragRec.SendDropCompleted(new DropCompletedEventArgs());
+
+			Assert.Equal(1, counter);
+		}
+
 		[Theory]
 		[InlineData(typeof(Entry), "EntryTest")]
 		[InlineData(typeof(Label), "LabelTest")]
@@ -124,13 +193,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(result, args.Data.Text);
 		}
 
-		[Theory]
-		[InlineData(typeof(DatePicker), "12/12/2020 12:00:00 AM")]
-		public void DateTextPackageCorrectlyExtractedFromCompatibleElement(Type fieldType, string result)
+		[Fact]
+		public void DateTextPackageCorrectlyExtractedFromCompatibleElement()
 		{
-			var date = DateTime.Parse(result);
-			result = date.ToString();
-			TextPackageCorrectlyExtractedFromCompatibleElement(fieldType, result);
+			var datePicker = new DatePicker { Date = new DateTime(2020, 12, 12) };
+			var dragRec = new DragGestureRecognizer();
+
+			var args = dragRec.SendDragStarting(datePicker);
+
+			Assert.Equal(datePicker.Date.ToString(), args.Data.Text);
 		}
 
 		[Fact]

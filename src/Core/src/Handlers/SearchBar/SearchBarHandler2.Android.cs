@@ -9,11 +9,10 @@ using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Handlers;
 
-// TODO: material3 - make it public in .net 11
-internal class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTextInputLayout>
+public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTextInputLayout>
 {
     public static PropertyMapper<ISearchBar, SearchBarHandler2> Mapper =
-    new(ViewMapper)
+    new PropertyMapper<ISearchBar, SearchBarHandler2>(ViewMapper)
     {
         [nameof(ISearchBar.Background)] = MapBackground,
         [nameof(ISearchBar.CharacterSpacing)] = MapCharacterSpacing,
@@ -36,7 +35,7 @@ internal class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBar
         [nameof(ISearchBar.IsEnabled)] = MapIsEnabled,
         [nameof(ISearchBar.CursorPosition)] = MapCursorPosition,
         [nameof(ISearchBar.SelectionLength)] = MapSelectionLength,
-    };
+    }.WithFrameworkMappingsSealed();
 
     public static CommandMapper<ISearchBar, SearchBarHandler2> CommandMapper =
             new(ViewCommandMapper)
@@ -120,6 +119,8 @@ internal class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBar
 
     public static void MapIsReadOnly(SearchBarHandler2 handler, ISearchBar searchBar)
     {
+        handler.UpdateValue(nameof(ISearchBar.Text));
+
         handler.PlatformView?.EditText?.UpdateIsReadOnly(searchBar);
     }
 
@@ -212,6 +213,7 @@ internal class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBar
     {
         if (args is FocusRequest request)
         {
+            ViewHandler.RememberForFocusTracking(handler);
             handler.PlatformView?.EditText?.Focus(request);
         }
     }
@@ -252,7 +254,10 @@ internal class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBar
         {
             var actionId = e.ActionId;
             var evt = e.Event;
-            ImeAction currentInputImeFlag = PlatformView.EditText.ImeOptions;
+            // Mask out ImeFlags (e.g., NoFullscreen) so we compare only the action bits.
+            // Without the mask, ImeOptions may contain 0x02000000 (NoFullscreen) OR'd with
+            // the action value, causing action comparisons (e.g., ImeAction.Done) to fail.
+            ImeAction currentInputImeFlag = (ImeAction)((int)PlatformView.EditText.ImeOptions & (int)ImeAction.ImeMaskAction);
 
             // On API 34 the issue where actionId is ImeAction.ImeNull when using a hardware keyboard was fixed.
             // Normalize it here so the rest of the logic is consistent across API levels.
@@ -313,5 +318,8 @@ internal class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBar
     void OnFocusChange(object? sender, View.FocusChangeEventArgs e)
     {
         VirtualView?.IsFocused = e.HasFocus;
+
+        if (VirtualView is not null)
+            PlatformView.HideSoftInputIfReadOnly(VirtualView, e.HasFocus);
     }
 }

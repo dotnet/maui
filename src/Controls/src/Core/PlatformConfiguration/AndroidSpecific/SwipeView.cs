@@ -7,14 +7,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 	public static class SwipeView
 	{
 		/// <summary>Bindable property for <see cref="SwipeTransitionMode"/>.</summary>
-		public static readonly BindableProperty SwipeTransitionModeProperty = BindableProperty.Create("SwipeTransitionMode", typeof(SwipeTransitionMode), typeof(SwipeView), SwipeTransitionMode.Reveal);
+		public static readonly BindableProperty SwipeTransitionModeProperty = BindableProperty<SwipeTransitionMode>.CreateCompatible("SwipeTransitionMode", typeof(SwipeView), SwipeTransitionMode.Reveal);
 
 		/// <summary>Gets the swipe transition animation mode on Android.</summary>
 		/// <param name="element">The SwipeView element.</param>
 		/// <returns>The swipe transition mode (Reveal or Drag).</returns>
 		public static SwipeTransitionMode GetSwipeTransitionMode(BindableObject element)
 		{
-			return (SwipeTransitionMode)element.GetValue(SwipeTransitionModeProperty);
+			return element.GetValue((BindableProperty<SwipeTransitionMode>)SwipeTransitionModeProperty);
 		}
 
 		/// <summary>Sets the swipe transition animation mode on Android.</summary>
@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <param name="value">The swipe transition mode (Reveal or Drag).</param>
 		public static void SetSwipeTransitionMode(BindableObject element, SwipeTransitionMode value)
 		{
-			element.SetValue(SwipeTransitionModeProperty, value);
+			element.SetValue((BindableProperty<SwipeTransitionMode>)SwipeTransitionModeProperty, value);
 		}
 
 		/// <summary>Gets the swipe transition animation mode on Android.</summary>

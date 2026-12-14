@@ -20,6 +20,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void PaintConversionsAreIndependentSnapshots()
+		{
+			var brush = new SolidColorBrush(Colors.Red);
+			var first = Assert.IsType<SolidPaint>((Paint)brush);
+			first.Color = Colors.Blue;
+			first.BackgroundColor = Colors.Green;
+			first.ForegroundColor = Colors.Yellow;
+
+			var second = Assert.IsType<SolidPaint>((Paint)brush);
+			Assert.Equal(Colors.Red, second.Color);
+			Assert.Null(second.BackgroundColor);
+			Assert.Null(second.ForegroundColor);
+			Assert.NotSame(first, second);
+			Assert.Equal(Colors.Red, brush.Color);
+
+			brush.Color = Colors.Green;
+			var third = Assert.IsType<SolidPaint>((Paint)brush);
+			Assert.Equal(Colors.Green, third.Color);
+			Assert.Equal(Colors.Red, second.Color);
+		}
+
+		[Fact]
 		public void TestEmptySolidColorBrush()
 		{
 			SolidColorBrush solidColorBrush = new SolidColorBrush();
@@ -40,6 +62,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			SolidColorBrush solidColorBrush = Brush.Yellow;
 			Assert.False(Brush.IsNullOrEmpty(solidColorBrush));
+		}
+
+		[Fact]
+		public void NamedBrushesAreCachedAndUseNamedColors()
+		{
+			Assert.Same(Brush.AliceBlue, Brush.AliceBlue);
+			Assert.Equal(Colors.AliceBlue, Brush.AliceBlue.Color);
+			Assert.Same(Brush.Transparent, Brush.Transparent);
+			Assert.Equal(Colors.Transparent, Brush.Transparent.Color);
+			Assert.Same(Brush.YellowGreen, Brush.YellowGreen);
+			Assert.Equal(Colors.YellowGreen, Brush.YellowGreen.Color);
 		}
 
 		[Fact]

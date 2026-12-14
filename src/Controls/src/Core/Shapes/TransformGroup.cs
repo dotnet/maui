@@ -1,4 +1,5 @@
 #nullable disable
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
 
@@ -10,10 +11,15 @@ namespace Microsoft.Maui.Controls.Shapes
 	[ContentProperty("Children")]
 	public sealed class TransformGroup : Transform
 	{
+		readonly Dictionary<INotifyPropertyChanged, RefCountedNotifyPropertyChangedProxy> _subscribedTransforms = new();
+		WeakNotifyCollectionChangedProxy _childrenCollectionChangedProxy;
+		WeakEventProxyFinalizer _weakEventProxyFinalizer;
+		NotifyCollectionChangedEventHandler _childrenCollectionChanged;
+		PropertyChangedEventHandler _transformPropertyChanged;
+
 		/// <summary>Bindable property for <see cref="Children"/>.</summary>
 		public static readonly BindableProperty ChildrenProperty =
-			BindableProperty.Create(nameof(Children), typeof(TransformCollection), typeof(TransformGroup), null,
-				propertyChanged: OnTransformGroupChanged);
+			BindableProperty<TransformCollection>.CreateCompatible(nameof(Children), typeof(TransformGroup), null, propertyChanged: OnChildrenChanged);
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="TransformGroup"/> class.
@@ -28,40 +34,134 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public TransformCollection Children
 		{
-			set { SetValue(ChildrenProperty, value); }
-			get { return (TransformCollection)GetValue(ChildrenProperty); }
+			set { SetValue((BindableProperty<TransformCollection>)ChildrenProperty, value); }
+			get { return GetValue((BindableProperty<TransformCollection>)ChildrenProperty); }
 		}
 
-		static void OnTransformGroupChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnChildrenChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			if (oldValue != null)
+			var transformGroup = (TransformGroup)bindable;
+			transformGroup.UpdateChildren(
+			 oldValue as TransformCollection,
+			 newValue as TransformCollection);
+		}
+
+		void UpdateChildren(TransformCollection oldCollection, TransformCollection newCollection)
+		{
+			DetachCollection(oldCollection);
+			AttachCollection(newCollection);
+
+			UpdateTransformMatrix();
+		}
+
+		void AttachCollection(TransformCollection collection)
+		{
+			if (collection is null)
 			{
-				(oldValue as TransformCollection).CollectionChanged -= (bindable as TransformGroup).OnChildrenCollectionChanged;
+				return;
 			}
 
-			if (newValue != null)
+			_childrenCollectionChanged ??= OnChildrenCollectionChanged;
+			_childrenCollectionChangedProxy ??= new WeakNotifyCollectionChangedProxy();
+			WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, _childrenCollectionChangedProxy);
+			_childrenCollectionChangedProxy.Subscribe(collection, _childrenCollectionChanged);
+
+			foreach (var transform in collection)
 			{
-				(newValue as TransformCollection).CollectionChanged += (bindable as TransformGroup).OnChildrenCollectionChanged;
+				SubscribeToTransformPropertyChanged(transform);
+			}
+		}
+
+		void DetachCollection(TransformCollection collection)
+		{
+			if (collection is null)
+			{
+				return;
 			}
 
-			(bindable as TransformGroup).UpdateTransformMatrix();
+			_childrenCollectionChangedProxy?.Unsubscribe();
+
+			ClearAllTransformSubscriptions();
 		}
 
 		void OnChildrenCollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
 		{
-			if (args.NewItems != null)
-				foreach (INotifyPropertyChanged item in args.NewItems)
+			if (args.Action == NotifyCollectionChangedAction.Reset)
+			{
+				ClearAllTransformSubscriptions();
+
+				if (sender is TransformCollection collection)
 				{
-					item.PropertyChanged += OnTransformPropertyChanged;
+					foreach (INotifyPropertyChanged item in collection)
+					{
+						SubscribeToTransformPropertyChanged(item);
+					}
+				}
+			}
+			else
+			{
+				if (args.OldItems is not null)
+				{
+					foreach (INotifyPropertyChanged item in args.OldItems)
+					{
+						UnsubscribeFromTransformPropertyChanged(item);
+					}
 				}
 
-			if (args.OldItems != null)
-				foreach (INotifyPropertyChanged item in args.OldItems)
+				if (args.NewItems is not null)
 				{
-					item.PropertyChanged -= OnTransformPropertyChanged;
+					foreach (INotifyPropertyChanged item in args.NewItems)
+					{
+						SubscribeToTransformPropertyChanged(item);
+					}
 				}
+			}
 
 			UpdateTransformMatrix();
+		}
+
+		void SubscribeToTransformPropertyChanged(INotifyPropertyChanged item)
+		{
+			if (_subscribedTransforms.TryGetValue(item, out var subscription))
+			{
+				subscription.Count++;
+				return;
+			}
+
+			_transformPropertyChanged ??= OnTransformPropertyChanged;
+			// Track only the proxy, never the dictionary, whose keys are the child transforms.
+			var proxy = new RefCountedNotifyPropertyChangedProxy(item, _transformPropertyChanged);
+			WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, proxy);
+			_subscribedTransforms[item] = proxy;
+		}
+
+		void UnsubscribeFromTransformPropertyChanged(INotifyPropertyChanged item)
+		{
+			if (!_subscribedTransforms.TryGetValue(item, out var subscription))
+			{
+				return;
+			}
+
+			if (subscription.Count > 1)
+			{
+				subscription.Count--;
+				return;
+			}
+
+			subscription.Unsubscribe();
+			WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, subscription);
+			_subscribedTransforms.Remove(item);
+		}
+
+		void ClearAllTransformSubscriptions()
+		{
+			foreach (var subscription in _subscribedTransforms.Values)
+			{
+				subscription.Unsubscribe();
+				WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, subscription);
+			}
+
+			_subscribedTransforms.Clear();
 		}
 
 		void OnTransformPropertyChanged(object sender, PropertyChangedEventArgs args)

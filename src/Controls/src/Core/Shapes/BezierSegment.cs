@@ -31,23 +31,23 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Point1"/>.</summary>
 		public static readonly BindableProperty Point1Property =
-			BindableProperty.Create(nameof(Point1), typeof(Point), typeof(BezierSegment), new Point(0, 0));
+			BindableProperty<Point>.CreateCompatible(nameof(Point1), typeof(BezierSegment), new Point(0, 0));
 
 		/// <summary>Bindable property for <see cref="Point2"/>.</summary>
 		public static readonly BindableProperty Point2Property =
-			BindableProperty.Create(nameof(Point2), typeof(Point), typeof(BezierSegment), new Point(0, 0));
+			BindableProperty<Point>.CreateCompatible(nameof(Point2), typeof(BezierSegment), new Point(0, 0));
 
 		/// <summary>Bindable property for <see cref="Point3"/>.</summary>
 		public static readonly BindableProperty Point3Property =
-			BindableProperty.Create(nameof(Point3), typeof(Point), typeof(BezierSegment), new Point(0, 0));
+			BindableProperty<Point>.CreateCompatible(nameof(Point3), typeof(BezierSegment), new Point(0, 0));
 
 		/// <summary>
 		/// Gets or sets the first control point of the cubic Bezier curve. This is a bindable property.
 		/// </summary>
 		public Point Point1
 		{
-			set { SetValue(Point1Property, value); }
-			get { return (Point)GetValue(Point1Property); }
+			set { SetValue((BindableProperty<Point>)Point1Property, value); }
+			get { return GetValue((BindableProperty<Point>)Point1Property); }
 		}
 
 		/// <summary>
@@ -55,8 +55,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public Point Point2
 		{
-			set { SetValue(Point2Property, value); }
-			get { return (Point)GetValue(Point2Property); }
+			set { SetValue((BindableProperty<Point>)Point2Property, value); }
+			get { return GetValue((BindableProperty<Point>)Point2Property); }
 		}
 
 		/// <summary>
@@ -64,8 +64,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public Point Point3
 		{
-			set { SetValue(Point3Property, value); }
-			get { return (Point)GetValue(Point3Property); }
+			set { SetValue((BindableProperty<Point>)Point3Property, value); }
+			get { return GetValue((BindableProperty<Point>)Point3Property); }
 		}
 	}
 }

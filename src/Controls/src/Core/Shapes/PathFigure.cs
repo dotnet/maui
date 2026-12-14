@@ -1,7 +1,9 @@
 #nullable disable
 using System;
 using System.Collections.Specialized;
+using System.Collections.Generic;
 using System.ComponentModel;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Controls.Shapes
@@ -12,6 +14,10 @@ namespace Microsoft.Maui.Controls.Shapes
 	[ContentProperty("Segments")]
 	public sealed class PathFigure : BindableObject, IAnimatable
 	{
+		readonly WeakNotifyCollectionChangedProxy _segmentsCollectionProxy = new();
+		readonly List<PathSegment> _subscribedSegments = new();
+		NotifyCollectionChangedEventHandler _segmentsCollectionChanged;
+
 		/// <summary>
 		/// Initializes a new instance of the <see cref="PathFigure"/> class.
 		/// </summary>
@@ -20,9 +26,11 @@ namespace Microsoft.Maui.Controls.Shapes
 			Segments = new PathSegmentCollection();
 		}
 
+		~PathFigure() => _segmentsCollectionProxy.Unsubscribe();
+
 		/// <summary>Bindable property for <see cref="Segments"/>.</summary>
 		public static readonly BindableProperty SegmentsProperty =
-			BindableProperty.Create(nameof(Segments), typeof(PathSegmentCollection), typeof(PathFigure), null,
+			BindableProperty<PathSegmentCollection>.CreateCompatible(nameof(Segments), typeof(PathFigure), null,
 				propertyChanged: OnPathSegmentCollectionChanged);
 
 		static void OnPathSegmentCollectionChanged(BindableObject bindable, object oldValue, object newValue)
@@ -32,23 +40,23 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="StartPoint"/>.</summary>
 		public static readonly BindableProperty StartPointProperty =
-			BindableProperty.Create(nameof(StartPoint), typeof(Point), typeof(PathFigure), new Point(0, 0));
+			BindableProperty<Point>.CreateCompatible(nameof(StartPoint), typeof(PathFigure), new Point(0, 0));
 
 		/// <summary>Bindable property for <see cref="IsClosed"/>.</summary>
 		public static readonly BindableProperty IsClosedProperty =
-			BindableProperty.Create(nameof(IsClosed), typeof(bool), typeof(PathFigure), false);
+			BindableProperty<bool>.CreateCompatible(nameof(IsClosed), typeof(PathFigure), false);
 
 		/// <summary>Bindable property for <see cref="IsFilled"/>.</summary>
 		public static readonly BindableProperty IsFilledProperty =
-			BindableProperty.Create(nameof(IsFilled), typeof(bool), typeof(PathFigure), true);
+			BindableProperty<bool>.CreateCompatible(nameof(IsFilled), typeof(PathFigure), true);
 
 		/// <summary>
 		/// Gets or sets the collection of path segments that define this figure. This is a bindable property.
 		/// </summary>
 		public PathSegmentCollection Segments
 		{
-			set { SetValue(SegmentsProperty, value); }
-			get { return (PathSegmentCollection)GetValue(SegmentsProperty); }
+			set { SetValue((BindableProperty<PathSegmentCollection>)SegmentsProperty, value); }
+			get { return GetValue((BindableProperty<PathSegmentCollection>)SegmentsProperty); }
 		}
 
 		/// <summary>
@@ -56,8 +64,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public Point StartPoint
 		{
-			set { SetValue(StartPointProperty, value); }
-			get { return (Point)GetValue(StartPointProperty); }
+			set { SetValue((BindableProperty<Point>)StartPointProperty, value); }
+			get { return GetValue((BindableProperty<Point>)StartPointProperty); }
 		}
 
 		/// <summary>
@@ -65,8 +73,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public bool IsClosed
 		{
-			set { SetValue(IsClosedProperty, value); }
-			get { return (bool)GetValue(IsClosedProperty); }
+			set { SetValue((BindableProperty<bool>)IsClosedProperty, value); }
+			get { return GetValue((BindableProperty<bool>)IsClosedProperty); }
 		}
 
 		/// <summary>
@@ -74,8 +82,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public bool IsFilled
 		{
-			set { SetValue(IsFilledProperty, value); }
-			get { return (bool)GetValue(IsFilledProperty); }
+			set { SetValue((BindableProperty<bool>)IsFilledProperty, value); }
+			get { return GetValue((BindableProperty<bool>)IsFilledProperty); }
 		}
 
 		internal event EventHandler InvalidatePathSegmentRequested;
@@ -94,29 +102,43 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		void UpdatePathSegmentCollection(PathSegmentCollection oldCollection, PathSegmentCollection newCollection)
 		{
-			if (oldCollection != null)
+			if (oldCollection is not null)
 			{
-				oldCollection.CollectionChanged -= OnPathSegmentCollectionChanged;
-
-				foreach (var oldPathSegment in oldCollection)
-				{
-					oldPathSegment.PropertyChanged -= OnPathSegmentPropertyChanged;
-				}
+				_segmentsCollectionProxy.Unsubscribe();
 			}
+
+			UnsubscribeFromAllPathSegmentPropertyChanged();
 
 			if (newCollection == null)
 				return;
 
-			newCollection.CollectionChanged += OnPathSegmentCollectionChanged;
+			_segmentsCollectionChanged ??= OnPathSegmentCollectionChanged;
+			_segmentsCollectionProxy.Subscribe(newCollection, _segmentsCollectionChanged);
 
 			foreach (var newPathSegment in newCollection)
 			{
-				newPathSegment.PropertyChanged += OnPathSegmentPropertyChanged;
+				SubscribeToPathSegmentPropertyChanged(newPathSegment);
 			}
 		}
 
 		void OnPathSegmentCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
+			if (e.Action == NotifyCollectionChangedAction.Reset)
+			{
+				UnsubscribeFromAllPathSegmentPropertyChanged();
+
+				if (sender is PathSegmentCollection pathSegmentCollection)
+				{
+					foreach (var pathSegment in pathSegmentCollection)
+					{
+						SubscribeToPathSegmentPropertyChanged(pathSegment);
+					}
+				}
+
+				Invalidate();
+				return;
+			}
+
 			if (e.OldItems != null)
 			{
 				foreach (var oldItem in e.OldItems)
@@ -124,7 +146,7 @@ namespace Microsoft.Maui.Controls.Shapes
 					if (!(oldItem is PathSegment oldPathSegment))
 						continue;
 
-					oldPathSegment.PropertyChanged -= OnPathSegmentPropertyChanged;
+					UnsubscribeFromPathSegmentPropertyChanged(oldPathSegment);
 				}
 			}
 
@@ -135,11 +157,41 @@ namespace Microsoft.Maui.Controls.Shapes
 					if (!(newItem is PathSegment newPathSegment))
 						continue;
 
-					newPathSegment.PropertyChanged += OnPathSegmentPropertyChanged;
+					SubscribeToPathSegmentPropertyChanged(newPathSegment);
 				}
 			}
 
 			Invalidate();
+		}
+
+		void SubscribeToPathSegmentPropertyChanged(PathSegment pathSegment)
+		{
+			if (_subscribedSegments.Contains(pathSegment))
+			{
+				return;
+			}
+
+			pathSegment.PropertyChanged += OnPathSegmentPropertyChanged;
+			_subscribedSegments.Add(pathSegment);
+		}
+
+		void UnsubscribeFromPathSegmentPropertyChanged(PathSegment pathSegment)
+		{
+			if (!_subscribedSegments.Contains(pathSegment))
+			{
+				return;
+			}
+
+			pathSegment.PropertyChanged -= OnPathSegmentPropertyChanged;
+			_subscribedSegments.Remove(pathSegment);
+		}
+
+		void UnsubscribeFromAllPathSegmentPropertyChanged()
+		{
+			for (int i = _subscribedSegments.Count - 1; i >= 0; i--)
+			{
+				UnsubscribeFromPathSegmentPropertyChanged(_subscribedSegments[i]);
+			}
 		}
 
 		void OnPathSegmentPropertyChanged(object sender, PropertyChangedEventArgs e)

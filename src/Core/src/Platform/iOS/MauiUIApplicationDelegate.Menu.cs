@@ -95,6 +95,34 @@ namespace Microsoft.Maui
 		}
 
 		[SupportedOSPlatform("ios13.0")]
+		public override void ValidateCommand(UICommand command)
+		{
+			if (command.PropertyList is NSString nsString &&
+				int.TryParse(nsString.ToString(), out int index) &&
+				MenuFlyoutItemHandler.menus.TryGetValue(index, out var menuElement))
+			{
+				bool isEnabled = menuElement.IsEnabled;
+
+				// Check if the parent MenuBarItem is disabled
+				if (menuElement is IElement element)
+				{
+					if (isEnabled && element.Parent is IMenuBarItem menuBarItem && !menuBarItem.IsEnabled)
+						isEnabled = false;
+
+					if (element.Handler?.PlatformView is UIMenuElement platformMenuElement)
+						command.Image = platformMenuElement.Image;
+				}
+
+				command.Attributes = isEnabled
+					? (UIMenuElementAttributes)0
+					: UIMenuElementAttributes.Disabled;
+				return;
+			}
+
+			base.ValidateCommand(command);
+		}
+
+		[SupportedOSPlatform("ios13.0")]
 		[Export(KeyboardAcceleratorExtensions.MenuItemSelectedSelector)]
 #pragma warning disable CA1822 // Selectors can't be static, or else it won't be found
 		internal void MenuItemSelected(UICommand uiCommand)

@@ -7,22 +7,27 @@ namespace Microsoft.Maui.Controls
 {
 	/// <summary>A <see cref="Microsoft.Maui.Controls.Cell"/> with a label and a single line text entry field.</summary>
 	[Obsolete("The controls which use EntryCell (ListView and TableView) are obsolete. Please use CollectionView instead.")]
+#if WINDOWS || ANDROID || IOS || MACCATALYST
+#pragma warning disable CS0618 // Type or member is obsolete
+	[ElementHandler(typeof(Handlers.Compatibility.EntryCellRenderer))]
+#pragma warning restore CS0618 // Type or member is obsolete
+#endif
 	public class EntryCell : Cell, ITextAlignmentElement, IEntryCellController, ITextAlignment
 	{
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
-		public static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(Text), typeof(string), typeof(EntryCell), null, BindingMode.TwoWay);
+		public static readonly BindableProperty TextProperty = BindableProperty<string>.CreateCompatible(nameof(Text), typeof(EntryCell), null, BindingMode.TwoWay);
 
 		/// <summary>Bindable property for <see cref="Label"/>.</summary>
-		public static readonly BindableProperty LabelProperty = BindableProperty.Create(nameof(Label), typeof(string), typeof(EntryCell), null);
+		public static readonly BindableProperty LabelProperty = BindableProperty<string>.CreateCompatible(nameof(Label), typeof(EntryCell), null);
 
 		/// <summary>Bindable property for <see cref="Placeholder"/>.</summary>
-		public static readonly BindableProperty PlaceholderProperty = BindableProperty.Create(nameof(Placeholder), typeof(string), typeof(EntryCell), null);
+		public static readonly BindableProperty PlaceholderProperty = BindableProperty<string>.CreateCompatible(nameof(Placeholder), typeof(EntryCell), null);
 
 		/// <summary>Bindable property for <see cref="LabelColor"/>.</summary>
-		public static readonly BindableProperty LabelColorProperty = BindableProperty.Create(nameof(LabelColor), typeof(Color), typeof(EntryCell), null);
+		public static readonly BindableProperty LabelColorProperty = BindableProperty<Color>.CreateCompatible(nameof(LabelColor), typeof(EntryCell), null);
 
 		/// <summary>Bindable property for <see cref="Keyboard"/>.</summary>
-		public static readonly BindableProperty KeyboardProperty = BindableProperty.Create(nameof(Keyboard), typeof(Keyboard), typeof(EntryCell), Keyboard.Default);
+		public static readonly BindableProperty KeyboardProperty = BindableProperty<Keyboard>.CreateCompatible(nameof(Keyboard), typeof(EntryCell), Keyboard.Default);
 
 		/// <summary>Bindable property for <see cref="HorizontalTextAlignment"/>.</summary>
 		public static readonly BindableProperty HorizontalTextAlignmentProperty = TextAlignmentElement.HorizontalTextAlignmentProperty;
@@ -33,51 +38,51 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the horizontal alignement of the Text property. This is a bindable property.</summary>
 		public TextAlignment HorizontalTextAlignment
 		{
-			get { return (TextAlignment)GetValue(TextAlignmentElement.HorizontalTextAlignmentProperty); }
-			set { SetValue(TextAlignmentElement.HorizontalTextAlignmentProperty, value); }
+			get { return GetValue((BindableProperty<TextAlignment>)TextAlignmentElement.HorizontalTextAlignmentProperty); }
+			set { SetValue((BindableProperty<TextAlignment>)TextAlignmentElement.HorizontalTextAlignmentProperty, value); }
 		}
 
 		/// <summary>Gets or sets the vertical alignment of the Text property. This is a bindable property.</summary>
 		public TextAlignment VerticalTextAlignment
 		{
-			get { return (TextAlignment)GetValue(TextAlignmentElement.VerticalTextAlignmentProperty); }
-			set { SetValue(TextAlignmentElement.VerticalTextAlignmentProperty, value); }
+			get { return GetValue((BindableProperty<TextAlignment>)TextAlignmentElement.VerticalTextAlignmentProperty); }
+			set { SetValue((BindableProperty<TextAlignment>)TextAlignmentElement.VerticalTextAlignmentProperty, value); }
 		}
 
 		/// <summary>Gets or sets the Keyboard to display while editing the EntryCell. This is a bindable property.</summary>
 		[System.ComponentModel.TypeConverter(typeof(Converters.KeyboardTypeConverter))]
 		public Keyboard Keyboard
 		{
-			get { return (Keyboard)GetValue(KeyboardProperty); }
-			set { SetValue(KeyboardProperty, value); }
+			get { return GetValue((BindableProperty<Keyboard>)KeyboardProperty); }
+			set { SetValue((BindableProperty<Keyboard>)KeyboardProperty, value); }
 		}
 
 		/// <summary>Gets or sets the fixed text presented next to the Entry in the EntryCell. This is a bindable property.</summary>
 		public string Label
 		{
-			get { return (string)GetValue(LabelProperty); }
-			set { SetValue(LabelProperty, value); }
+			get { return GetValue((BindableProperty<string>)LabelProperty); }
+			set { SetValue((BindableProperty<string>)LabelProperty, value); }
 		}
 
 		/// <summary>Gets or sets the Color used for rendering the Label property. This is a bindable property.</summary>
 		public Color LabelColor
 		{
-			get { return (Color)GetValue(LabelColorProperty); }
-			set { SetValue(LabelColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)LabelColorProperty); }
+			set { SetValue((BindableProperty<Color>)LabelColorProperty, value); }
 		}
 
 		/// <summary>Gets or sets the placeholder text displayed in the Entry when the Text is null or empty. This is a bindable property.</summary>
 		public string Placeholder
 		{
-			get { return (string)GetValue(PlaceholderProperty); }
-			set { SetValue(PlaceholderProperty, value); }
+			get { return GetValue((BindableProperty<string>)PlaceholderProperty); }
+			set { SetValue((BindableProperty<string>)PlaceholderProperty, value); }
 		}
 
 		/// <summary>Gets or sets the content of the Entry of the EntryCell. This is a bindable property.</summary>
 		public string Text
 		{
-			get { return (string)GetValue(TextProperty); }
-			set { SetValue(TextProperty, value); }
+			get { return GetValue((BindableProperty<string>)TextProperty); }
+			set { SetValue((BindableProperty<string>)TextProperty, value); }
 		}
 
 		public event EventHandler Completed;

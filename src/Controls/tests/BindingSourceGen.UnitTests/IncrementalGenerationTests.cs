@@ -19,11 +19,11 @@ public class IncrementalGenerationTests
 
 		var inputCompilation1 = SourceGenHelpers.CreateCompilation(source);
 		var driver1 = SourceGenHelpers.CreateDriver([new BindingSourceGenerator().AsSourceGenerator()]);
-		var result1 = driver1.RunGenerators(inputCompilation1).GetRunResult().Results.Single();
+		var result1 = driver1.RunGenerators(inputCompilation1, TestContext.Current.CancellationToken).GetRunResult().Results.Single();
 
 		var inputCompilation2 = SourceGenHelpers.CreateCompilation(source);
 		var driver2 = SourceGenHelpers.CreateDriver([new BindingSourceGenerator().AsSourceGenerator()]);
-		var result2 = driver2.RunGenerators(inputCompilation2).GetRunResult().Results.Single();
+		var result2 = driver2.RunGenerators(inputCompilation2, TestContext.Current.CancellationToken).GetRunResult().Results.Single();
 
 		Assert.Equal(result1.TrackedSteps.Count, result2.TrackedSteps.Count);
 		CompareGeneratorOutputs(result1, result2);
@@ -192,6 +192,12 @@ public class IncrementalGenerationTests
 			{ Name: "ImplementationSourceOutput" } => step.Inputs[0].Source.Outputs[0].Value,
 			_ => null
 		};
+
+		// Outputs combined with compilation-wide inputs are tuples whose first item is the binding.
+		while (bindingCandidate is System.Runtime.CompilerServices.ITuple { Length: > 0 } tuple)
+		{
+			bindingCandidate = tuple[0];
+		}
 
 		return bindingCandidate switch
 		{

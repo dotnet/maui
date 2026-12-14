@@ -147,7 +147,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			var appBar = _root.FindViewById<AppBarLayout>(Resource.Id.shellcontent_appbar);
 			appBar.AddView(_toolbar);
-			_viewhandler = _page.ToHandler(shellContentMauiContext);
+			_viewhandler = (IPlatformViewHandler)_page.ToHandlerForFramework(shellContentMauiContext);
 
 			_shellPageContainer = new ShellPageContainer(Context, _viewhandler);
 
@@ -161,6 +161,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_toolbarTracker.CanNavigateBack = _shellContent == null;
 
 			_appearanceTracker = _shellContext.CreateToolbarAppearanceTracker();
+			if (RuntimeFeature.IsMaterial3Enabled && _appearanceTracker is ShellToolbarAppearanceTracker concreteAppearanceTracker)
+			{
+				concreteAppearanceTracker.CaptureNativeColors(_toolbar);
+			}
 
 			((IShellController)_shellContext.Shell).AddAppearanceObserver(this, _page);
 

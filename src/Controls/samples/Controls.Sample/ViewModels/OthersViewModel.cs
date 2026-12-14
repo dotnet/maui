@@ -15,8 +15,11 @@ namespace Maui.Controls.Sample.ViewModels
 			new SectionModel(typeof(StyleSheetsPage), "StyleSheets",
 				"Demonstrates the usage of CSS in XAML."),
 
+			new SectionModel(typeof(EnhancedCssPage), "Enhanced CSS",
+				"Demonstrates a Bootstrap-like stylesheet with enhanced CSS (MauiEnhancedCssEnabled)."),
+
 			new SectionModel(typeof(TwoPaneViewPage), "Foldable",
-				"Demonstrates the usage of TwoPaneView and hinge sensor."),
+				"Demonstrates TwoPaneView adapting to division regions and hinge changes on foldable devices."),
 
 			new SectionModel(typeof(RenderViewPage), "Render Views",
 				"Demonstrates rendering views as images."),

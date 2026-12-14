@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Controls.Platform
 		SwipeGestureHandler _swipeGestureHandler;
 		DragAndDropGestureHandler _dragAndDropGestureHandler;
 		PointerGestureHandler _pointerGestureHandler;
+		LongPressGestureHandler _longPressGestureHandler;
 		bool _isScrolling;
 		float _lastX;
 		float _lastY;
@@ -35,19 +36,22 @@ namespace Microsoft.Maui.Controls.Platform
 			PanGestureHandler panGestureHandler,
 			SwipeGestureHandler swipeGestureHandler,
 			DragAndDropGestureHandler dragAndDropGestureHandler,
-			PointerGestureHandler pointerGestureHandler)
+			PointerGestureHandler pointerGestureHandler,
+			LongPressGestureHandler longPressGestureHandler)
 		{
 			_ = tapGestureHandler ?? throw new ArgumentNullException(nameof(tapGestureHandler));
 			_ = panGestureHandler ?? throw new ArgumentNullException(nameof(panGestureHandler));
 			_ = swipeGestureHandler ?? throw new ArgumentNullException(nameof(swipeGestureHandler));
 			_ = dragAndDropGestureHandler ?? throw new ArgumentNullException(nameof(dragAndDropGestureHandler));
 			_ = pointerGestureHandler ?? throw new ArgumentNullException(nameof(pointerGestureHandler));
+			_ = longPressGestureHandler ?? throw new ArgumentNullException(nameof(longPressGestureHandler));
 
 			_tapGestureHandler = tapGestureHandler;
 			_panGestureHandler = panGestureHandler;
 			_swipeGestureHandler = swipeGestureHandler;
 			_dragAndDropGestureHandler = dragAndDropGestureHandler;
 			_pointerGestureHandler = pointerGestureHandler;
+			_longPressGestureHandler = longPressGestureHandler;
 
 			_tapDelegate = tapGestureHandler.OnTap;
 			_tapGestureRecognizers = tapGestureHandler.TapGestureRecognizers;
@@ -59,11 +63,15 @@ namespace Microsoft.Maui.Controls.Platform
 		}
 
 		public bool EnableLongPressGestures =>
-			_dragAndDropGestureHandler.HasAnyDragGestures();
+			_dragAndDropGestureHandler.HasAnyDragGestures() || _longPressGestureHandler.HasAnyGestures();
 
 		bool HasAnyGestures()
 		{
-			return (_panGestureHandler?.HasAnyGestures() ?? false) || (_tapGestureHandler?.HasAnyGestures() ?? false) || (_swipeGestureHandler?.HasAnyGestures() ?? false);
+			// A long press only needs to consume ACTION_DOWN when the platform view is not natively
+			// clickable; a clickable view (e.g. Button) consumes the sequence itself and the detector
+			// still sees the UP that cancels its pending LONG_PRESS, while consuming DOWN here would
+			// steal the native click
+			return (_panGestureHandler?.HasAnyGestures() ?? false) || (_tapGestureHandler?.HasAnyGestures() ?? false) || (_swipeGestureHandler?.HasAnyGestures() ?? false) || (_dragAndDropGestureHandler?.HasAnyDragGestures() ?? false) || ((_longPressGestureHandler?.HasAnyGestures() ?? false) && !(_longPressGestureHandler?.IsPlatformViewClickable ?? false));
 		}
 
 		// This is needed because GestureRecognizer callbacks can be delayed several hundred milliseconds
@@ -134,6 +142,7 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			SetStartingPosition(e);
 			_dragAndDropGestureHandler.OnLongPress(e);
+			_longPressGestureHandler.OnLongPress(e);
 		}
 
 		bool GestureDetector.IOnGestureListener.OnScroll(MotionEvent e1, MotionEvent e2, float distanceX, float distanceY)
@@ -228,6 +237,7 @@ namespace Microsoft.Maui.Controls.Platform
 				_dragAndDropGestureHandler?.Dispose();
 				_dragAndDropGestureHandler = null;
 				_pointerGestureHandler = null;
+				_longPressGestureHandler = null;
 			}
 
 			base.Dispose(disposing);
@@ -246,6 +256,10 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (!_isScrolling && _scrollStartedDelegate != null)
 				_scrollStartedDelegate(e2.PointerCount);
+
+			// A PanUpdated handler can remove the view, which disposes this listener
+			if (_disposed)
+				return false;
 
 			_isScrolling = true;
 

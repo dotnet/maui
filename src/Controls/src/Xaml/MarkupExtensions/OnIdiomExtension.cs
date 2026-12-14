@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
-using System.Xml;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Devices;
 
@@ -15,7 +14,7 @@ namespace Microsoft.Maui.Controls.Xaml
 	[RequireService(
 		[typeof(IProvideValueTarget),
 		 typeof(IValueConverterProvider),
-		 typeof(IXmlLineInfoProvider),
+		 typeof(XamlLineInfo),
 		 typeof(IConverterOptions)])]
 	[RequiresUnreferencedCode("The OnIdiomExtension is not trim safe. Use OnIdiom<T> instead.")]
 	public class OnIdiomExtension : IMarkupExtension
@@ -92,12 +91,39 @@ namespace Microsoft.Maui.Controls.Xaml
 							  ?? throw new InvalidOperationException("Cannot determine property to provide the value for.");
 
 			var value = GetValue();
-			if (value == null && propertyType.IsValueType)
-				return Activator.CreateInstance(propertyType);
+			// The value returns null when no value is specified for the OnIdiom.
+			if (value == null)
+			{
+				if (bp != null)
+				{
+					object targetObject = valueProvider.TargetObject;
+					if (targetObject is Setter)
+					{
+						return null;
+					}
+					else
+					{
+						// If the target object is a BindableObject, retrieve the default value from it.
+						return bp.GetDefaultValue(targetObject as BindableObject);
+					}
+				}
+
+				if (propertyType.IsValueType)
+				{
+					return Activator.CreateInstance(propertyType);
+				}
+
+				return null;
+			}
 
 			if (Converter != null)
 				return Converter.Convert(value, propertyType, ConverterParameter, CultureInfo.CurrentUICulture);
 
+			return ConvertValue(value, propertyType, bp, pi, serviceProvider);
+		}
+
+		static object ConvertValue(object value, Type propertyType, BindableProperty bp, PropertyInfo pi, IServiceProvider serviceProvider)
+		{
 			var converterProvider = serviceProvider?.GetService<IValueConverterProvider>();
 			if (converterProvider != null)
 			{

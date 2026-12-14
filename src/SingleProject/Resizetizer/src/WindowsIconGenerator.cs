@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using Microsoft.Build.Framework;
 using SkiaSharp;
 
 namespace Microsoft.Maui.Resizetizer
@@ -9,15 +10,17 @@ namespace Microsoft.Maui.Resizetizer
 	/// </summary>
 	internal class WindowsIconGenerator
 	{
-		public WindowsIconGenerator(ResizeImageInfo info, string intermediateOutputPath, ILogger logger)
+		public WindowsIconGenerator(ResizeImageInfo info, string intermediateOutputPath, string inputsFile, ILogger logger)
 		{
 			Info = info;
 			Logger = logger;
 			IntermediateOutputPath = intermediateOutputPath;
+			InputsFile = inputsFile;
 		}
 
 		public ResizeImageInfo Info { get; private set; }
 		public string IntermediateOutputPath { get; private set; }
+		public string InputsFile { get; private set; }
 		public ILogger Logger { get; private set; }
 
 		public ResizedImageInfo Generate()
@@ -26,20 +29,16 @@ namespace Microsoft.Maui.Resizetizer
 
 			string fileName = Path.GetFileNameWithoutExtension(Info.OutputName);
 			string destination = Path.Combine(destinationFolder, $"{fileName}.ico");
-			Directory.CreateDirectory(destinationFolder);
-
-			var (sourceExists, sourceModified) = Utils.FileExists(Info.Filename);
-			var (destinationExists, destinationModified) = Utils.FileExists(destination);
+			Directory.CreateDirectory(new AbsolutePath(destinationFolder));
 
 			Logger.Log($"Generating ICO: {destination}");
 
 			var tools = new SkiaSharpAppIconTools(Info, Logger);
 			var dpi = new DpiPath(fileName, 1.0m, size: new SKSize(64, 64));
 
-			if (destinationModified > sourceModified)
+			if (Resizer.IsUpToDate(new[] { Info.Filename, Info.ForegroundFilename }, destination, InputsFile, Logger, Info.ItemSpec))
 			{
-				Logger.Log($"Skipping `{Info.Filename}` => `{destination}` file is up to date.");
-				return new ResizedImageInfo { Dpi = dpi, Filename = destination };
+				return new ResizedImageInfo { Dpi = dpi, Filename = destination, WasUpToDate = true };
 			}
 
 			using MemoryStream memoryStream = new MemoryStream();
@@ -47,7 +46,7 @@ namespace Microsoft.Maui.Resizetizer
 			memoryStream.Position = 0;
 
 			int numberOfImages = 1;
-			using BinaryWriter writer = new BinaryWriter(File.Create(destination));
+			using BinaryWriter writer = new BinaryWriter(File.Create(new AbsolutePath(destination)));
 			writer.Write((short)0x0); // Reserved. Must always be 0.
 			writer.Write((short)0x1); // Specifies image type: 1 for icon (.ICO) image
 			writer.Write((short)numberOfImages); // Specifies number of images in the file.

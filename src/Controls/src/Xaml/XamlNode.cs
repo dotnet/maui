@@ -34,13 +34,33 @@ class NameScopeRef
 
 abstract class BaseNode(IXmlNamespaceResolver namespaceResolver, int linenumber = -1, int lineposition = -1) : IXmlLineInfo, INode
 {
-	public IXmlNamespaceResolver NamespaceResolver { get; } = namespaceResolver;
+	public IXmlNamespaceResolver NamespaceResolver { get; } =
+#if __SOURCEGEN__
+		SnapshotNamespaceResolver(namespaceResolver);
+#else
+		namespaceResolver;
+#endif
 	public INode Parent { get; set; }
 	public List<string> IgnorablePrefixes { get; set; }
 	public int LineNumber { get; set; } = linenumber;
 	public int LinePosition { get; set; } = lineposition;
 
 	public bool HasLineInfo() => LineNumber >= 0 && LinePosition >= 0;
+
+#if __SOURCEGEN__
+	static IXmlNamespaceResolver SnapshotNamespaceResolver(IXmlNamespaceResolver resolver)
+	{
+		if (resolver is not XmlReader)
+			return resolver;
+		var snapshot = new XmlNamespaceManager(new NameTable());
+		foreach (var pair in resolver.GetNamespacesInScope(XmlNamespaceScope.All))
+		{
+			if (pair.Key is not ("xml" or "xmlns"))
+				snapshot.AddNamespace(pair.Key, pair.Value);
+		}
+		return snapshot;
+	}
+#endif
 
 	public abstract void Accept(IXamlNodeVisitor visitor, INode parentNode);
 	public abstract INode Clone();
@@ -117,7 +137,11 @@ class ElementNode(XmlType type, string namespaceURI, IXmlNamespaceResolver names
 	public XmlType XmlType { get; } = type;
 	public string NamespaceURI { get; } = namespaceURI;
 	public NameScopeRef NameScopeRef { get; set; }
-	
+#if __SOURCEGEN__
+	// The parser's XmlReader advances after this element; preserve its local default namespace.
+	public string DefaultXmlNamespace { get; set; } = namespaceResolver?.LookupNamespace(string.Empty);
+#endif
+
 	/// <summary>
 	/// When true, this node represents a default value for an OnPlatform element
 	/// where no matching platform was found. SourceGen should generate default(T)
@@ -132,15 +156,24 @@ class ElementNode(XmlType type, string namespaceURI, IXmlNamespaceResolver names
 
 		if (!SkipChildren(visitor, this, parentNode))
 		{
-			foreach (var node in Properties.Values.ToArray())
-				node.Accept(visitor, this);
-			foreach (var node in CollectionItems.ToArray())
-				node.Accept(visitor, this);
+			if (visitor.StopOnStyle && IsDeferredStyle(visitor))
+			{
+				// Deferred style content is emitted by the style's lazy initializer; other properties are visited normally.
+				foreach (var property in Properties.ToArray())
+					if (property.Key != XmlName._StyleContent && !SkipProperties.Contains(property.Key))
+						property.Value.Accept(visitor, this);
+			}
+			else
+			{
+				foreach (var node in Properties.Values.ToArray())
+					node.Accept(visitor, this);
+				foreach (var node in CollectionItems.ToArray())
+					node.Accept(visitor, this);
+			}
 		}
 
 		if (visitor.VisitingMode == TreeVisitingMode.BottomUp && !SkipVisitNode(visitor, parentNode))
 			visitor.Visit(this, parentNode);
-
 	}
 
 	bool IsDataTemplate(INode parentNode)
@@ -151,6 +184,9 @@ class ElementNode(XmlType type, string namespaceURI, IXmlNamespaceResolver names
 			return true;
 		return false;
 	}
+
+	bool IsDeferredStyle(IXamlNodeVisitor visitor)
+		=> Properties.ContainsKey(XmlName._StyleContent) && visitor.IsStyle(this);
 
 	protected bool SkipChildren(IXamlNodeVisitor visitor, INode node, INode parentNode) =>
 		   (visitor.StopOnDataTemplate && IsDataTemplate(parentNode))
@@ -167,6 +203,9 @@ class ElementNode(XmlType type, string namespaceURI, IXmlNamespaceResolver names
 			IgnorablePrefixes = IgnorablePrefixes,
 			IsOnPlatformDefaultValue = IsOnPlatformDefaultValue
 		};
+#if __SOURCEGEN__
+		clone.DefaultXmlNamespace = DefaultXmlNamespace;
+#endif
 		foreach (var kvp in Properties)
 			clone.Properties.Add(kvp.Key, kvp.Value.Clone());
 		foreach (var p in SkipProperties)

@@ -16,13 +16,21 @@ namespace Microsoft.Maui.Platform
 	{
 		// When alpha < 1 and HasOverlappingRendering is true, Android renders into an
 		// offscreen buffer bounded by the view's own dimensions, clipping overflowing
-		// children. Return false only when semi-transparent so Android applies alpha
-		// per-child instead, avoiding the implicit clip.
-		// When fully opaque (Alpha >= 1), preserve the base class behavior so any
-		// future or subclass override is respected rather than hardcoding true.
-		public override bool HasOverlappingRendering => Alpha >= 1.0f && base.HasOverlappingRendering;
+		// children. For ordinary content views, avoid this implicit clip by allowing Android
+		// to apply alpha per draw. Borders already clip their content and need group opacity
+		// so overlapping fill and stroke don't blend separately.
+		public override bool HasOverlappingRendering =>
+			(CrossPlatformLayout is IBorderView || Alpha >= 1.0f) && base.HasOverlappingRendering;
 
 		IBorderStroke? _clip;
+		IShape? _clipShape;
+		int _clipShapeVersion;
+		double _clipStrokeThickness;
+		bool _hasManagedClip;
+		bool _hasTranslucentWrapper;
+		bool _hasHardwareLayer;
+		bool _isUpdatingHardwareLayer;
+		bool _isLayerTypeSetByApp;
 		readonly Context _context;
 		bool _didSafeAreaEdgeConfigurationChange = true;
 		bool _isInsetListenerSet;
@@ -57,6 +65,7 @@ namespace Microsoft.Maui.Platform
 		protected override void OnAttachedToWindow()
 		{
 			base.OnAttachedToWindow();
+			PlatformFocusTracker.Observe(this);
 
 			// If we're inside a ScrollView, we don't need to set the global listener
 			// ScrollViews handle their own insets
@@ -64,6 +73,18 @@ namespace Microsoft.Maui.Platform
 			{
 				_isInsetListenerSet = MauiWindowInsetListenerExtensions.TrySetMauiWindowInsetListener(this, _context);
 			}
+		}
+
+		protected override void OnFocusChanged(bool gainFocus, FocusSearchDirection direction, global::Android.Graphics.Rect? previouslyFocusedRect)
+		{
+			var notifyBeforeNative = PlatformFocusTracker.NotifyBeforeNativeFocusCallback(gainFocus);
+			if (notifyBeforeNative)
+				PlatformFocusTracker.OnFocusChanged(this, gainFocus);
+
+			base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
+
+			if (!notifyBeforeNative && !PlatformFocusTracker.HasWindowFocusObserver(this))
+				PlatformFocusTracker.OnFocusChanged(this, gainFocus);
 		}
 
 		protected override void OnDetachedFromWindow()
@@ -152,7 +173,10 @@ namespace Microsoft.Maui.Platform
 
 			CrossPlatformArrange(destination);
 
-			if (_didSafeAreaEdgeConfigurationChange && _isInsetListenerSet)
+			// Overlap-based padding otherwise stays stale after a safe-area view resizes. See #36269.
+			if (_isInsetListenerSet &&
+				(_didSafeAreaEdgeConfigurationChange ||
+					(changed && SafeAreaExtensions.ShouldReapplyInsetsForResize(CrossPlatformLayout, this))))
 			{
 				ViewCompat.RequestApplyInsets(this);
 				_didSafeAreaEdgeConfigurationChange = false;
@@ -173,6 +197,7 @@ namespace Microsoft.Maui.Platform
 		/// </summary>
 		internal void MarkSafeAreaEdgeConfigurationChanged()
 		{
+			_isInsetListenerSet = MauiWindowInsetListenerExtensions.RefreshMauiWindowInsetListener(this, _context);
 			_didSafeAreaEdgeConfigurationChange = true;
 			// Ensure a layout pass so that OnLayout will trigger InvalidateWindowInsets
 			RequestLayout();
@@ -183,9 +208,77 @@ namespace Microsoft.Maui.Platform
 			get => _clip;
 			set
 			{
+				var shape = value?.Shape;
+				var strokeThickness = value?.StrokeThickness ?? 0;
+				var versionedShape = shape as IVersionedShape;
+
+				// Avoid rebuilding the clip when a recycled view is bound to an unchanged border
+				if (value == _clip && shape == _clipShape && strokeThickness == _clipStrokeThickness &&
+					(value is null || (versionedShape is not null && versionedShape.Version == _clipShapeVersion)))
+				{
+					return;
+				}
+
 				_clip = value;
-				// NOTE: calls PostInvalidate()
-				SetHasClip(_clip is not null);
+				_clipShape = shape;
+				_clipShapeVersion = versionedShape?.Version ?? 0;
+				_clipStrokeThickness = strokeThickness;
+
+				float density = _context.GetDisplayDensity();
+				var kind = shape.GetNativeShape(density, out var cornerRadius, out var shapeStrokeThickness);
+
+				// NOTE: calls Invalidate()
+				SetClipShape(value is not null, (int)kind, (float)(strokeThickness * density), cornerRadius, shapeStrokeThickness, versionedShape is not null);
+
+				_hasManagedClip = shape is not null && kind == NativeShapeKind.None;
+				UpdateHardwareLayer();
+			}
+		}
+
+		/// <summary>
+		/// Gets or sets whether a hardware layer is used while the clip path is built in .NET,
+		/// so the path isn't rebuilt each time the view is invalidated.
+		/// </summary>
+		internal bool UseHardwareLayerForManagedClip { get; set; }
+
+		internal void SetTranslucentWrapper(bool value)
+		{
+			if (value == _hasTranslucentWrapper)
+				return;
+
+			_hasTranslucentWrapper = value;
+			UpdateHardwareLayer();
+		}
+
+		public override void SetLayerType(LayerType layerType, global::Android.Graphics.Paint? paint)
+		{
+			if (!_isUpdatingHardwareLayer)
+				_isLayerTypeSetByApp = true;
+
+			base.SetLayerType(layerType, paint);
+		}
+
+		void UpdateHardwareLayer()
+		{
+			// A layer type set by the app takes precedence over the layer MAUI would use for the clip or opacity
+			if (_isLayerTypeSetByApp)
+				return;
+
+			var useHardwareLayer = _hasTranslucentWrapper || (UseHardwareLayerForManagedClip && _hasManagedClip);
+			if (useHardwareLayer == _hasHardwareLayer)
+			{
+				return;
+			}
+
+			_hasHardwareLayer = useHardwareLayer;
+			_isUpdatingHardwareLayer = true;
+			try
+			{
+				SetLayerType(useHardwareLayer ? LayerType.Hardware : LayerType.None, null);
+			}
+			finally
+			{
+				_isUpdatingHardwareLayer = false;
 			}
 		}
 
@@ -208,7 +301,7 @@ namespace Microsoft.Maui.Platform
 
 			var bounds = new Graphics.RectF(x, y, w, h);
 
-			Path? platformPath = clipShape.ToPlatform(bounds, strokeThickness, density, true);
+			Path? platformPath = clipShape.ToPlatform(bounds, strokeThickness, density, innerPath: true, includeShapeStroke: true);
 			return platformPath;
 		}
 

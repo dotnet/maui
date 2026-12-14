@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Dispatching;
@@ -25,6 +27,39 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			DispatcherProvider.SetCurrent(null);
 			_dispatcherProvider.StopAllDispatchers();
 			_dispatcherProvider = null;
+		}
+
+		[Fact, Category(TestCategory.Memory)]
+		public async Task UndisposedCollectionDoesNotLeaveProxyOnSource()
+		{
+			// Long-lived source, e.g. a view model collection shown by a CollectionView that was removed from the tree
+			// without disconnecting its handler, so the MarshalingObservableCollection is never disposed.
+			var source = new ObservableCollection<int> { 1 };
+			var references = CreateUndisposedCollections(source, 10);
+
+			await TestHelpers.Collect();
+			foreach (var reference in references)
+			{
+				Assert.False(await reference.WaitForCollect(), "MarshalingObservableCollection should not be alive!");
+			}
+			await TestHelpers.Collect();
+
+			var handlers = (Delegate)typeof(ObservableCollection<int>)
+				.GetField(nameof(ObservableCollection<int>.CollectionChanged), BindingFlags.Instance | BindingFlags.NonPublic)
+				.GetValue(source);
+			Assert.Null(handlers);
+			GC.KeepAlive(source);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static List<WeakReference> CreateUndisposedCollections(ObservableCollection<int> source, int count)
+		{
+			var references = new List<WeakReference>();
+			for (int i = 0; i < count; i++)
+			{
+				references.Add(new(new MarshalingObservableCollection(source)));
+			}
+			return references;
 		}
 
 		[Fact("Added items don't show up until they've been processed on the UI thread")]

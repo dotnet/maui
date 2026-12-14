@@ -1,5 +1,6 @@
 ﻿#nullable disable
 using System;
+using AndroidX.CustomView.PoolingContainer;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 
@@ -18,6 +19,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_itemContentView = itemContentView;
 			_template = template;
+
+			// The adapter keeps the view of a scrolled-out item parented while its holder is pooled;
+			// RecyclerView reports when it releases the holder's view from its pool
+			PoolingContainer.AddPoolingContainerListener(itemContentView, new PoolReleaseListener(this));
 		}
 
 		protected override void OnSelectedChanged()
@@ -29,9 +34,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			VisualStateManager.GoToState(View, IsSelected
-				? VisualStateManager.CommonStates.Selected
-				: VisualStateManager.CommonStates.Normal);
+			View.IsItemSelected = IsSelected;
 		}
 
 		public void Recycle(ItemsView itemsView)
@@ -42,14 +45,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			itemsView.RemoveLogicalChild(View);
+		}
 
-			// Disconnect and clear the handler via ItemContentView.Recycle(), which calls
-			// DisconnectHandlers() before releasing Content. Reset _selectedTemplate so the
-			// next Bind() call always goes through the templateChanging path and recreates
-			// the handler (since we just disconnected it).
-			_itemContentView.Recycle();
-			View = null; // clear reference to the disconnected view
-			_selectedTemplate = null; // force templateChanging=true on next Bind() to recreate the view
+		void OnReleasedFromPool()
+		{
+			if (View?.Parent is not ItemsView itemsView)
+			{
+				return;
+			}
+
+			// When RecyclerView is detached from the window, it also releases its children and the
+			// holders it caches, and it reuses them later without binding them again. Only pooled or
+			// discarded holders have no binding adapter.
+			if (this.IsAlive() && BindingAdapter is not null)
+			{
+				return;
+			}
+
+			itemsView.RemoveLogicalChild(View);
 		}
 
 		public void Bind(object itemBindingContext, ItemsView itemsView,
@@ -61,6 +74,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (templateChanging)
 			{
+				// The view is about to be replaced, so it can't stay behind as a logical child
+				if (View?.Parent is ItemsView previousItemsView)
+				{
+					previousItemsView.RemoveLogicalChild(View);
+				}
+
 				// Clean up any content we're still holding on to
 				_itemContentView.Recycle();
 
@@ -84,6 +103,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_itemContentView.RealizeContent(View, itemsView);
 
 				_selectedTemplate = template;
+
+				// The new content isn't selected yet, and its visual states decide whether the item view shows the
+				// default selection color.
+				InvalidateIsSelected();
 			}
 
 			_itemContentView.HandleItemSizingStrategy(reportMeasure, size);
@@ -94,7 +117,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				View.BindingContext = itemBindingContext;
 			}
 
-			itemsView.AddLogicalChild(View);
+			View.SetValue((BindableProperty<bool>)StructuredItemsView.IsItemTemplateRootProperty, true);
+
+			// A view that stayed parented while its holder was pooled only needs the new data
+			var parent = View.Parent;
+			if (parent != itemsView)
+			{
+				// A pool shared with another ItemsView can hand over a view that's still a logical child of it
+				(parent as ItemsView)?.RemoveLogicalChild(View);
+				itemsView.AddLogicalChild(View);
+			}
 		}
 
 		protected override bool UseDefaultSelectionColor
@@ -137,6 +169,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			return false;
+		}
+
+		sealed class PoolReleaseListener : Java.Lang.Object, IPoolingContainerListener
+		{
+			readonly TemplatedItemViewHolder _holder;
+
+			public PoolReleaseListener(TemplatedItemViewHolder holder)
+			{
+				_holder = holder;
+			}
+
+			public void OnRelease() => _holder.OnReleasedFromPool();
 		}
 	}
 }

@@ -1,1 +1,9 @@
 #nullable enable
+Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver
+static Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.Resolve(string! key, System.ReadOnlySpan<object?> parentObjects, Microsoft.Maui.Controls.BindableProperty! targetProperty, object! rootObject, int lineNumber, int linePosition) -> object?
+static Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.Resolve(string! key, System.ReadOnlySpan<object?> parentObjects, System.Type? targetPropertyType, System.Func<System.Reflection.PropertyInfo?>? getTargetProperty, object! rootObject, int lineNumber, int linePosition) -> object?
+static Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.HasMaterializedStyle(Microsoft.Maui.Controls.ResourceDictionary! dictionary, string! key) -> bool
+static Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.TryUpdateClassStyle(Microsoft.Maui.Controls.ResourceDictionary! dictionary, string! nodeId, Microsoft.Maui.Controls.Style! replacement) -> bool
+static Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.TryUpdateStyle(Microsoft.Maui.Controls.ResourceDictionary! dictionary, string! key, Microsoft.Maui.Controls.Style! replacement) -> bool
+~Microsoft.Maui.Controls.Xaml.BindingExtension.BindBack.get -> string
+~Microsoft.Maui.Controls.Xaml.BindingExtension.BindBack.set -> void

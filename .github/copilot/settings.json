@@ -8,6 +8,7 @@
     }
   },
   "enabledPlugins": {
-    "dotnet-dnceng@dotnet-arcade-skills": true
+    "dotnet-dnceng@dotnet-arcade-skills": true,
+    "dotnet-codeflow@dotnet-arcade-skills": true
   }
 }

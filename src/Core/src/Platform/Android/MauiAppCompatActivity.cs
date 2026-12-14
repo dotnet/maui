@@ -1,7 +1,5 @@
-using System;
 using Android.OS;
 using Android.Views;
-using Android.Window;
 using AndroidX.Activity;
 using AndroidX.AppCompat.App;
 using AndroidX.Core.Content.Resources;
@@ -35,32 +33,30 @@ namespace Microsoft.Maui
 				this.CreatePlatformWindow(IPlatformApplication.Current.Application, savedInstanceState);
 			}
 
-			// Register predictive back callback (Android 13+/API 33+) if available.
-			// This integrates MAUI lifecycle OnBackPressed events with the system back gesture animation.
-			// Guidance: route custom back handling through AndroidX OnBackPressedDispatcher so
-			// predictive back works correctly:
-			// https://developer.android.com/guide/navigation/custom-back/predictive-back-gesture#update-custom
-			if (OperatingSystem.IsAndroidVersionAtLeast(33) && _predictiveBackCallback is null)
-			{
-				_predictiveBackCallback = new PredictiveBackCallback(this);
-				// Priority 0 = PRIORITY_DEFAULT: callback invoked only when no higher-priority callback handles the event
-				OnBackInvokedDispatcher?.RegisterOnBackInvokedCallback(0, _predictiveBackCallback);
-			}
+			// Use OnBackPressedCallback (AndroidX) so the system predictive back-to-home
+			// animation plays when the app has nothing to handle (IsEnabled = false).
+			// IOnBackInvokedCallback (Android 13+ API) was avoided here because registering
+			// one always suppresses the back-to-home animation regardless of IsEnabled.
+			_mauiOnBackPressedCallback = new MauiOnBackPressedCallback(this);
+			OnBackPressedDispatcher.AddCallback(this, _mauiOnBackPressedCallback);
+			UpdatePredictiveBackRegistration();
 		}
 
 		protected override void OnDestroy()
 		{
-			if (OperatingSystem.IsAndroidVersionAtLeast(33) && _predictiveBackCallback is not null)
-			{
-				OnBackInvokedDispatcher?.UnregisterOnBackInvokedCallback(_predictiveBackCallback);
-				_predictiveBackCallback.Dispose();
-				_predictiveBackCallback = null;
-			}
+			_mauiOnBackPressedCallback?.Remove();
+			_mauiOnBackPressedCallback?.Dispose();
+			_mauiOnBackPressedCallback = null;
 			base.OnDestroy();
 		}
 
 		public override bool DispatchTouchEvent(MotionEvent? e)
 		{
+			// Context flyouts observe touches before they're dispatched; this only consumes the event
+			// when a context menu was opened by the current touch.
+			if (ContextFlyoutTouchTracker.OnDispatchTouchEvent(Window, e))
+				return true;
+
 			// For current purposes this needs to get called before we propagate
 			// this message out. In Controls this dispatch call will unfocus the 
 			// current focused element which is important for timing if we should
@@ -75,19 +71,73 @@ namespace Microsoft.Maui
 			return handled || implHandled;
 		}
 
-		PredictiveBackCallback? _predictiveBackCallback;
+		/// <summary>
+		/// Dispatches a key event to the window, after letting context flyouts observe it.
+		/// </summary>
+		/// <param name="e">The key event.</param>
+		/// <returns><see langword="true"/> when the event was handled.</returns>
+		/// <remarks>
+		/// Holding a confirm key (Enter, D-pad center, ...) on a focused view opens its context flyout, like a native
+		/// long click from the keyboard. Keys aren't consumed unless that opened a menu; the rest of that key press is
+		/// then swallowed so the view doesn't click. An override that handles a key without calling this method keeps
+		/// it from the context flyouts too.
+		/// Apps whose view-level key listeners handle confirm keys can set the
+		/// <c>Microsoft.Maui.RuntimeFeature.IsAndroidContextFlyoutKeyTrackingEnabled</c> AppContext switch to
+		/// <see langword="false"/> before creating their first activity to disable MAUI's confirm-key tracking
+		/// without disabling touch or accessibility context flyouts.
+		/// </remarks>
+		public override bool DispatchKeyEvent(KeyEvent? e)
+		{
+			if (RuntimeFeature.AreMobileContextFlyoutsEnabled && RuntimeFeature.IsAndroidContextFlyoutKeyTrackingEnabled &&
+				ContextFlyoutKeyTracker.OnDispatchKeyEvent(Window, e))
+				return true;
 
-		sealed class PredictiveBackCallback : Java.Lang.Object, IOnBackInvokedCallback
+			return base.DispatchKeyEvent(e);
+		}
+
+		MauiOnBackPressedCallback? _mauiOnBackPressedCallback;
+
+		// Must be called at every navigation state change so that Enabled reflects the current back
+		// stack before the predictive back drag preview starts (Android reads Enabled before commit).
+		// Call sites: Page.SendAppearing, Shell.SendNavigated, NavigationPage, Window.
+		internal void UpdatePredictiveBackRegistration()
+		{
+			if (_mauiOnBackPressedCallback is null)
+				return;
+
+			_mauiOnBackPressedCallback.Enabled = ShouldRegisterPredictiveBackCallback();
+		}
+
+		bool ShouldRegisterPredictiveBackCallback()
+		{
+			var services = IPlatformApplication.Current?.Services;
+			if (services is null)
+				return false;
+
+			// Early exit after the first match — avoids iterating all registered delegates unnecessarily.
+			bool hasAnyHandler = false;
+			foreach (var handler in services.GetNamedLifecycleEventDelegates<AndroidLifecycle.OnBackPressed>(nameof(AndroidLifecycle.OnBackPressed)))
+			{
+				hasAnyHandler = true;
+				break;
+			}
+
+			if (!hasAnyHandler)
+				return false;
+
+			return this.GetWindow() is IBackNavigationState { CanConsumeBackNavigation: true };
+		}
+
+		sealed class MauiOnBackPressedCallback : OnBackPressedCallback
 		{
 			readonly MauiAppCompatActivity _activity;
-			public PredictiveBackCallback(MauiAppCompatActivity activity)
+			public MauiOnBackPressedCallback(MauiAppCompatActivity activity) : base(false)
 			{
 				_activity = activity;
 			}
 
-			public void OnBackInvoked()
+			public override void HandleOnBackPressed()
 			{
-				// Reuse unified handling (will invoke lifecycle events and conditionally propagate).
 				_activity.HandleBackNavigation();
 			}
 		}

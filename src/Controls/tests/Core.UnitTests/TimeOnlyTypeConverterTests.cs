@@ -1,5 +1,3 @@
-#if NET6_0_OR_GREATER
-
 namespace Microsoft.Maui.Controls.Core.UnitTests;
 
 using System;
@@ -69,4 +67,3 @@ public class TimeOnlyTypeConverterTests : BaseTestFixture
 		public TimeOnly SelectedTime { get; set; }
 	}
 }
-#endif

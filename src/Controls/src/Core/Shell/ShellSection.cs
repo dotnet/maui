@@ -5,10 +5,10 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Internals;
 
 namespace Microsoft.Maui.Controls
@@ -28,12 +28,30 @@ namespace Microsoft.Maui.Controls
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	[TypeConverter(typeof(ShellSectionTypeConverter))]
 	[DebuggerTypeProxy(typeof(ShellSectionDebugView))]
+#if IOS || MACCATALYST
+	[ShellSectionHandler]
+#elif ANDROID || WINDOWS || TIZEN
+	[ElementHandler(typeof(Handlers.ShellSectionHandler))]
+#endif
 	public partial class ShellSection : ShellGroupItem, IShellSectionController, IPropertyPropagationController, IVisualTreeElement, IStackNavigation
 	{
+#if IOS || MACCATALYST
+		/// <summary>
+		/// Declares the Apple ShellSectionHandler only when the <c>UseiOSShellHandler</c> feature switch is enabled. Otherwise the
+		/// compatibility Shell renderer manages sections itself, and the handler is trimmed.
+		/// </summary>
+		internal sealed class ShellSectionHandlerAttribute : ElementHandlerAttribute
+		{
+			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
+			public override Type GetHandlerType() =>
+				RuntimeFeature.IsiOSShellHandlerEnabled ? typeof(Handlers.ShellSectionHandler) : null;
+		}
+#endif
+
 		#region PropertyKeys
 
 		static readonly BindablePropertyKey ItemsPropertyKey =
-			BindableProperty.CreateReadOnly(nameof(Items), typeof(ShellContentCollection), typeof(ShellSection), null,
+			BindableProperty<ShellContentCollection>.CreateReadOnlyCompatible(nameof(Items), typeof(ShellSection), null,
 				defaultValueCreator: bo => new ShellContentCollection() { Inner = new ElementCollection<ShellContent>(((ShellSection)bo).DeclaredChildren) });
 
 		#endregion PropertyKeys
@@ -207,7 +225,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="CurrentItem"/>.</summary>
 		public static readonly BindableProperty CurrentItemProperty =
-			BindableProperty.Create(nameof(CurrentItem), typeof(ShellContent), typeof(ShellSection), null, BindingMode.TwoWay,
+			BindableProperty<ShellContent>.CreateCompatible(nameof(CurrentItem), typeof(ShellSection), null, BindingMode.TwoWay,
 				propertyChanged: OnCurrentItemChanged);
 
 		/// <summary>Bindable property for <see cref="Items"/>.</summary>
@@ -252,8 +270,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ShellContent CurrentItem
 		{
-			get { return (ShellContent)GetValue(CurrentItemProperty); }
-			set { SetValue(CurrentItemProperty, value); }
+			get { return GetValue((BindableProperty<ShellContent>)CurrentItemProperty); }
+			set { SetValue((BindableProperty<ShellContent>)CurrentItemProperty, value); }
 		}
 
 		/// <summary>
@@ -277,7 +295,7 @@ namespace Microsoft.Maui.Controls
 
 				_displayedPage = value;
 
-				foreach (var item in _displayedPageObservers)
+				foreach (var item in _displayedPageObservers.ToArray())
 					item.Callback(_displayedPage);
 			}
 		}
@@ -309,6 +327,9 @@ namespace Microsoft.Maui.Controls
 			shellSection.SetBinding(TitleProperty, static (BaseShellItem item) => item.Title, BindingMode.OneWay, source: shellContent);
 			shellSection.SetBinding(IconProperty, static (BaseShellItem item) => item.Icon, BindingMode.OneWay, source: shellContent);
 			shellSection.SetBinding(FlyoutIconProperty, static (BaseShellItem item) => item.FlyoutIcon, BindingMode.OneWay, source: shellContent);
+			shellSection.SetBinding(BadgeTextProperty, static (BaseShellItem item) => item.BadgeText, BindingMode.OneWay, source: shellContent);
+			shellSection.SetBinding(BadgeColorProperty, static (BaseShellItem item) => item.BadgeColor, BindingMode.OneWay, source: shellContent);
+			shellSection.SetBinding(BadgeTextColorProperty, static (BaseShellItem item) => item.BadgeTextColor, BindingMode.OneWay, source: shellContent);
 
 			return shellSection;
 		}
@@ -328,7 +349,7 @@ namespace Microsoft.Maui.Controls
 			return (ShellSection)(ShellContent)page;
 		}
 
-		async Task PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, bool isRelativePopping)
+		async Task<bool> PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isPopping, Func<bool> dismissalStillApplies, Func<bool> dismissalDestinationStillApplies)
 		{
 			string route = "";
 			List<Page> navStack = null;
@@ -369,13 +390,22 @@ namespace Microsoft.Maui.Controls
 						// Routes match so don't do anything
 						if (navIndex < _navStack.Count && Routing.GetRoute(_navStack[navIndex]) == globalRoutes[i])
 						{
+							// Update ResolvedRoute in case the resolved value changed
+							// (e.g. navigating from product/apple to product/banana)
+							if (resolvedRoutes?.Count > i && Routing.IsTemplateRoute(globalRoutes[i]))
+								Routing.SetResolvedRoute(_navStack[navIndex], resolvedRoutes[i]);
 							continue;
 						}
 
-						var page = GetOrCreateFromRoute(globalRoutes[i], queryData, services, i == globalRoutes.Count - 1, false);
+						var page = GetOrCreateFromRoute(globalRoutes[i], resolvedRoutes?.Count > i ? resolvedRoutes[i] : null, queryData, services, i == globalRoutes.Count - 1, false);
 						if (IsModal(page))
 						{
 							await PushModalAsync(page, IsNavigationAnimated(page));
+#if IOS || MACCATALYST
+							// Remove obsolete pages beneath the modal without dismissing and presenting it again.
+							while (_navStack.Count > navIndex)
+								OnRemovePage(_navStack[_navStack.Count - 1]);
+#endif
 							break;
 						}
 						else if (!isLast && navIndex < _navStack.Count)
@@ -415,7 +445,11 @@ namespace Microsoft.Maui.Controls
 							// if the routes do match and this is the last in the loop
 							// pop everything after this route
 							popCount = i + 2;
-							ShellNavigationManager.ApplyQueryAttributes(navPage, queryData, isLast, isRelativePopping);
+							ShellNavigationManager.ApplyQueryAttributes(navPage, queryData, isLast, isPopping);
+
+							// Update ResolvedRoute for reused template pages
+							if (resolvedRoutes?.Count > i && Routing.IsTemplateRoute(route))
+								Routing.SetResolvedRoute(navPage, resolvedRoutes[i]);
 
 							// If we're not on the last loop of the stack then continue
 							// otherwise pop the rest of the stack
@@ -426,34 +460,37 @@ namespace Microsoft.Maui.Controls
 						// We use this inside ModalNavigationManager to indicate that we're going to be popping multiple
 						// modal pages so we don't want it to fire any appearing events
 						IsPoppingModalStack = true;
-
-						while (navStack.Count > popCount && Navigation.ModalStack.Count > 0)
+						try
 						{
-							bool isAnimated = animate ?? IsNavigationAnimated(navStack[navStack.Count - 1]);
-
-							var nextModalPageToPopIndex = navStack.Count - 2;
-							// Check if we've reached the last modal page to pop before revealing the target modal page.
-							// The IsPoppingModalStack flag instructs ModalNavigationManager to suppress lifecycle events
-							// during a bulk pop operation.
-							// This approach is required because the standard modal APIs do not support popping multiple
-							// pages at once, while Shell URI navigation does.
-							// Ideally, this logic would be refactored into ModalNavigationManager to expose batch popping
-							// via the INavigation APIs.
-							if (nextModalPageToPopIndex >= 0 && navStack[nextModalPageToPopIndex] == navPage)
+							while (navStack.Count > popCount && Navigation.ModalStack.Count > 0)
 							{
-								IsPoppingModalStack = false;
-							}
+								if (dismissalStillApplies?.Invoke() == false)
+									return false;
 
-							if (Navigation.ModalStack.Contains(navStack[navStack.Count - 1]))
-							{
-								await PopModalAsync(isAnimated);
-							}
-							else if (Navigation.ModalStack.Count > 0)
-							{
-								await Navigation.ModalStack[Navigation.ModalStack.Count - 1].Navigation.PopAsync(isAnimated);
-							}
+								bool isAnimated = animate ?? IsNavigationAnimated(navStack[navStack.Count - 1]);
 
-							navStack = ShellNavigationManager.BuildFlattenedNavigationStack(_navStack, Navigation?.ModalStack);
+								// Allow appearing events when the next page is the requested destination.
+								if (navStack.Count >= 2 && navStack[navStack.Count - 2] == navPage)
+									IsPoppingModalStack = false;
+
+								if (Navigation.ModalStack.Contains(navStack[navStack.Count - 1]))
+								{
+									if (await PopModalAsync(isAnimated) is null || dismissalDestinationStillApplies?.Invoke() == false)
+										return false;
+								}
+								else
+								{
+									await Navigation.ModalStack[Navigation.ModalStack.Count - 1].Navigation.PopAsync(isAnimated);
+									if (dismissalStillApplies?.Invoke() == false)
+										return false;
+								}
+
+								navStack = ShellNavigationManager.BuildFlattenedNavigationStack(_navStack, Navigation?.ModalStack);
+							}
+						}
+						finally
+						{
+							IsPoppingModalStack = false;
 						}
 
 						while (_navStack.Count > popCount)
@@ -473,12 +510,12 @@ namespace Microsoft.Maui.Controls
 
 						navStack = ShellNavigationManager.BuildFlattenedNavigationStack(_navStack, Navigation?.ModalStack);
 
-						IsPoppingModalStack = false;
-
 						break;
 					}
 				}
 			}
+
+			return true;
 
 			void RemoveExcessPathsWithinTheRoute()
 			{
@@ -506,21 +543,35 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		Page GetOrCreateFromRoute(string route, ShellRouteParameters queryData, IServiceProvider services, bool isLast, bool isPopping)
+		Page GetOrCreateFromRoute(string route, string resolvedRoute, ShellRouteParameters queryData, IServiceProvider services, bool isLast, bool isPopping)
 		{
-			var content = Routing.GetOrCreateContent(route, services) as Page;
-			if (content == null)
+			var element = Routing.GetOrCreateContent(route, services);
+			if (element is not Page content)
 			{
-				Application.Current?.FindMauiContext()?.CreateLogger<ShellSection>()?.LogWarning("Failed to Create Content For: {route}", route);
+				throw new InvalidOperationException($"Content for route {route} should be of type {nameof(Page)}, but was {element?.GetType().FullName ?? "null"}");
+			}
+
+			// For template routes (e.g. "product/{sku}"), store the resolved value
+			// (e.g. "product/seed-tomato") in a separate attached property. The
+			// page's Route stays as the registered template key so factory
+			// lookups and stack-reuse comparisons still work.
+			if (resolvedRoute != null && resolvedRoute != route
+				&& Routing.IsTemplateRoute(route))
+			{
+				Routing.SetResolvedRoute(content, resolvedRoute);
 			}
 
 			ShellNavigationManager.ApplyQueryAttributes(content, queryData, isLast, isPopping);
 			return content;
 		}
 
-		internal async Task GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping)
+		internal async Task<bool> GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping, Func<bool> dismissalStillApplies = null, Func<bool> dismissalDestinationStillApplies = null, bool isBottomSheetDismissal = false)
 		{
+			if (dismissalStillApplies?.Invoke() == false)
+				return false;
+
 			List<string> globalRoutes = request.Request.GlobalRoutes;
+			List<string> resolvedRoutes = request.Request.ResolvedGlobalRoutes;
 			if (globalRoutes == null || globalRoutes.Count == 0)
 			{
 				if (_navStack.Count == 2)
@@ -528,10 +579,12 @@ namespace Microsoft.Maui.Controls
 				else
 					await OnPopToRootAsync(animate ?? true);
 
-				return;
+				return true;
 			}
 
-			await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, isRelativePopping);
+			bool isPopping = isRelativePopping || isBottomSheetDismissal;
+			if (!await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isPopping, dismissalStillApplies, dismissalDestinationStillApplies))
+				return false;
 
 			List<Page> modalPageStacks = new List<Page>();
 			List<Page> nonModalPageStacks = new List<Page>();
@@ -546,10 +599,13 @@ namespace Microsoft.Maui.Controls
 			if (request.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt)
 				whereToStartNavigation = currentNavStack.Count - 1;
 
-			for (int i = whereToStartNavigation; i < globalRoutes.Count; i++)
+			// A relative pop ("..") must never create pages. Its routes were captured from
+			// the stack as it was when the pop was requested; if a concurrent navigation
+			// already popped some of them, re-creating them here would undo that pop.
+			for (int i = whereToStartNavigation; !isRelativePopping && i < globalRoutes.Count; i++)
 			{
 				bool isLast = i == globalRoutes.Count - 1;
-				var content = GetOrCreateFromRoute(globalRoutes[i], queryData, services, isLast, false);
+				var content = GetOrCreateFromRoute(globalRoutes[i], resolvedRoutes?.Count > i ? resolvedRoutes[i] : null, queryData, services, isLast, false);
 				if (content == null)
 				{
 					break;
@@ -576,6 +632,10 @@ namespace Microsoft.Maui.Controls
 					activeModalNavigationPage = np;
 					break;
 				}
+
+				// Pages pushed now must not go into a navigation stack hidden under a bottom sheet.
+				if (BottomSheet.GetIsEnabled(Navigation.ModalStack[i]))
+					break;
 			}
 
 			for (int i = 0; i < modalPageStacks.Count; i++)
@@ -590,6 +650,12 @@ namespace Microsoft.Maui.Controls
 					await PushModalAsync(modalPage, isAnimated);
 					activeModalNavigationPage = np;
 				}
+				else if (BottomSheet.GetIsEnabled(modalPage))
+				{
+					// A bottom sheet is always its own modal presentation.
+					await PushModalAsync(modalPage, isAnimated);
+					activeModalNavigationPage = null;
+				}
 				else
 				{
 					if (activeModalNavigationPage != null)
@@ -600,9 +666,10 @@ namespace Microsoft.Maui.Controls
 			}
 
 			await PushStackOfPages(nonModalPageStacks, animate);
+			return true;
 		}
 
-		Task PopModalAsync(bool isAnimated)
+		Task<Page> PopModalAsync(bool isAnimated)
 		{
 			if (Navigation is NavigationImpl shellSectionProxy)
 				return shellSectionProxy.PopModalInnerAsync(isAnimated);
@@ -636,7 +703,8 @@ namespace Microsoft.Maui.Controls
 
 		bool IsModal(BindableObject bo)
 		{
-			return (Shell.GetPresentationMode(bo) & PresentationMode.Modal) == PresentationMode.Modal;
+			return (Shell.GetPresentationMode(bo) & PresentationMode.Modal) == PresentationMode.Modal
+				|| BottomSheet.GetIsEnabled(bo);
 		}
 
 		bool IsNavigationAnimated(BindableObject bo)
@@ -700,13 +768,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (child is IShellContentController sc && (sc.Page?.IsPlatformEnabled == true))
 			{
-				sc.Page.PlatformEnabledChanged += WaitForRendererToGetRemoved;
-				void WaitForRendererToGetRemoved(object s, EventArgs p)
-				{
-					sc.Page.PlatformEnabledChanged -= WaitForRendererToGetRemoved;
-					base.OnChildRemoved(child, oldLogicalIndex);
-				}
-				;
+				OnChildRemovedWhenPlatformDisabled(sc, child, oldLogicalIndex);
 			}
 			else
 			{
@@ -714,6 +776,17 @@ namespace Microsoft.Maui.Controls
 			}
 
 			OnVisibleChildRemoved(child);
+		}
+
+		void OnChildRemovedWhenPlatformDisabled(IShellContentController sc, Element child, int oldLogicalIndex)
+		{
+			sc.Page.PlatformEnabledChanged += WaitForRendererToGetRemoved;
+
+			void WaitForRendererToGetRemoved(object s, EventArgs p)
+			{
+				sc.Page.PlatformEnabledChanged -= WaitForRendererToGetRemoved;
+				base.OnChildRemoved(child, oldLogicalIndex);
+			}
 		}
 
 		void OnVisibleChildAdded(Element child)
@@ -745,7 +818,24 @@ namespace Microsoft.Maui.Controls
 
 		void InvokeNavigationRequest(NavigationRequestedEventArgs args)
 		{
+			// A GoToAsync transition is tied to its own request (it flows with it); staged here, where the request and
+			// the page it moves are both known, it reaches a platform that applies the navigation later too.
+			var kind = args.RequestType switch
+			{
+				NavigationRequestType.Push => Animations.NavigationTransitionKind.Push,
+				NavigationRequestType.Pop or NavigationRequestType.PopToRoot => Animations.NavigationTransitionKind.Pop,
+				_ => (Animations.NavigationTransitionKind?)null,
+			};
+			var staged = kind is { } navigationKind ? Animations.PageTransitionResolver.StageShellOverride(Shell, args.Page, navigationKind) : null;
+
 			_navigationRequested?.Invoke(this, args);
+
+			if (staged is not null)
+			{
+				Task navigation = args.Task;
+				navigation ??= _handlerBasedNavigationCompletionSource?.Task;
+				Animations.PageTransitionResolver.ClearPendingWhenDone(args.Page, staged, navigation);
+			}
 		}
 
 		protected virtual void OnInsertPageBefore(Page page, Page before)
@@ -909,7 +999,7 @@ namespace Microsoft.Maui.Controls
 				Task.CompletedTask;
 		}
 
-		internal async Task PopModalStackToPage(Page page, bool? animated)
+		internal async Task<bool> PopModalStackToPage(Page page, bool? animated, Func<bool> dismissalStillApplies = null)
 		{
 			try
 			{
@@ -917,6 +1007,12 @@ namespace Microsoft.Maui.Controls
 				int modalStackCount = Navigation.ModalStack.Count;
 				for (int i = 0; i < modalStackCount; i++)
 				{
+					if (dismissalStillApplies?.Invoke() == false)
+						return false;
+
+					if (Navigation.ModalStack.Count == 0)
+						break;
+
 					var pageToPop = Navigation.ModalStack[Navigation.ModalStack.Count - 1];
 					if (pageToPop == page)
 						break;
@@ -933,8 +1029,11 @@ namespace Microsoft.Maui.Controls
 					}
 
 					bool isAnimated = animated ?? (Shell.GetPresentationMode(pageToPop) & PresentationMode.NotAnimated) != PresentationMode.NotAnimated;
-					await PopModalAsync(isAnimated);
+					if (await PopModalAsync(isAnimated) is null)
+						return false;
 				}
+
+				return true;
 			}
 			finally
 			{
@@ -972,7 +1071,6 @@ namespace Microsoft.Maui.Controls
 				PresentedPageAppearing();
 
 			RemovePage(page);
-			page?.DisconnectHandlers();
 			var args = new NavigationRequestedEventArgs(page, false)
 			{
 				RequestType = NavigationRequestType.Remove
@@ -1033,18 +1131,35 @@ namespace Microsoft.Maui.Controls
 		{
 			var shellSection = (ShellSection)bindable;
 
+			var isFromHandler =
+				shellSection.GetContext(CurrentItemProperty)?.Values.GetSpecificity() == SetterSpecificity.FromHandler;
+
+			if (!isFromHandler &&
+				newValue is ShellContent newContent &&
+				shellSection.Parent?.Parent is Shell parentShell &&
+				shellSection.IsVisibleSection)
+			{
+				parentShell.NavigationManager.ProposeNavigationOutsideGotoAsync(
+					ShellNavigationSource.ShellContentChanged,
+					parentShell.CurrentItem,
+					shellSection,
+					newContent,
+					shellSection.Stack,
+					canCancel: false,
+					isAnimated: true);
+			}
+
 			if (oldValue is ShellContent oldShellItem)
 				oldShellItem.SendDisappearing();
 
 			if (newValue == null)
 				return;
 
+			((ShellContent)newValue).ApplyQueryAttributesFromSelection();
 			shellSection.PresentedPageAppearing();
 
 			if (shellSection.Parent?.Parent is IShellController shell && shellSection.IsVisibleSection)
-			{
 				shell.UpdateCurrentState(ShellNavigationSource.ShellContentChanged);
-			}
 
 			shellSection.SendStructureChanged();
 
@@ -1062,6 +1177,7 @@ namespace Microsoft.Maui.Controls
 		void RemovePage(Page page)
 		{
 			RemoveLogicalChild(page);
+			page?.DisconnectHandlers();
 		}
 
 		void SendAppearanceChanged() => ((IShellController)Parent?.Parent)?.AppearanceChanged(this, false);
@@ -1292,16 +1408,16 @@ namespace Microsoft.Maui.Controls
 			_handlerBasedNavigationCompletionSource = null;
 			source?.SetResult(true);
 		}
-#nullable disable
+
 
 		private sealed class ShellSectionTypeConverter : TypeConverter
 		{
-			public override bool CanConvertTo(ITypeDescriptorContext context, Type destinationType) => false;
-			public override object ConvertTo(ITypeDescriptorContext context, CultureInfo cultureInfo, object value, Type destinationType) => throw new NotSupportedException();
+			public override bool CanConvertTo(ITypeDescriptorContext? context, Type? destinationType) => false;
+			public override object? ConvertTo(ITypeDescriptorContext? context, CultureInfo? cultureInfo, object? value, Type destinationType) => throw new NotSupportedException();
 
-			public override bool CanConvertFrom(ITypeDescriptorContext context, Type sourceType)
+			public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType)
 				=> sourceType == typeof(ShellContent) || sourceType == typeof(TemplatedPage);
-			public override object ConvertFrom(ITypeDescriptorContext context, System.Globalization.CultureInfo culture, object value)
+			public override object? ConvertFrom(ITypeDescriptorContext? context, System.Globalization.CultureInfo? culture, object value)
 				=> value switch
 				{
 					ShellContent shellContent => (ShellSection)shellContent,
@@ -1309,7 +1425,7 @@ namespace Microsoft.Maui.Controls
 					_ => throw new NotSupportedException(),
 				};
 		}
-
+#nullable disable
 		/// <summary>
 		/// Provides a debug view for the <see cref="ShellSection"/> class.
 		/// </summary>

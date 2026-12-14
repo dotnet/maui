@@ -1,7 +1,9 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Xaml.Internals;
 
 namespace Microsoft.Maui.Controls.Xaml
 {
@@ -33,6 +35,12 @@ namespace Microsoft.Maui.Controls.Xaml
 		public object ConverterParameter { get; set; }
 
 		/// <summary>
+		/// Gets or sets the culture information used by the converter.
+		/// </summary>
+		[TypeConverter(typeof(CultureInfoConverter))]
+		public CultureInfo ConverterCulture { get; set; }
+
+		/// <summary>
 		/// Gets or sets a format string to use when converting the bound value to a string.
 		/// </summary>
 		public string StringFormat { get; set; }
@@ -57,6 +65,18 @@ namespace Microsoft.Maui.Controls.Xaml
 		/// </summary>
 		public object FallbackValue { get; set; }
 
+		/// <summary>
+		/// Gets or sets the name of a method on the binding source that receives the target value in
+		/// <see cref="BindingMode.TwoWay"/> and <see cref="BindingMode.OneWayToSource"/> bindings.
+		/// </summary>
+		/// <remarks>
+		/// Use <c>BindBack</c> when the <see cref="Path"/> can't be assigned, for example when it ends in a method call:
+		/// <c>{Binding GetName(), BindBack=SetName}</c>. The method must be an accessible instance method of the
+		/// <c>x:DataType</c> with one parameter, and it replaces assigning the path. <c>BindBack</c> requires a binding
+		/// compiled by the XAML source generator; other bindings report an error.
+		/// </remarks>
+		public string BindBack { get; set; }
+
 		/// <summary>For internal use only. This API can be changed or removed without notice at any time.</summary>
 		[EditorBrowsable(EditorBrowsableState.Never)] public TypedBindingBase TypedBinding { get; set; }
 
@@ -64,12 +84,16 @@ namespace Microsoft.Maui.Controls.Xaml
 		{
 			if (TypedBinding is null)
 			{
+				if (BindBack is not null)
+					throw new InvalidOperationException($"{nameof(BindBack)} '{BindBack}' requires a binding compiled by the XAML source generator with an x:DataType.");
+
 				return CreateBinding();
 			}
 
 			TypedBinding.Mode = Mode;
 			TypedBinding.Converter = Converter;
 			TypedBinding.ConverterParameter = ConverterParameter;
+			TypedBinding.ConverterCulture = ConverterCulture;
 			TypedBinding.StringFormat = StringFormat;
 			TypedBinding.Source = Source;
 			TypedBinding.UpdateSourceEventName = UpdateSourceEventName;
@@ -78,34 +102,46 @@ namespace Microsoft.Maui.Controls.Xaml
 			return TypedBinding;
 
 			[UnconditionalSuppressMessage("TrimAnalysis", "IL2026",
-				Justification = "If this method is invoked, we have already produced warnings in XamlC " +
-					"when the compilation of this binding failed or was skipped.")]
+				Justification = "String-path bindings use reflection and require the bound members to be preserved.")]
 			BindingBase CreateBinding()
 			{
 				Type bindingXDataType = null;
+				IXamlDataTypeProvider dataTypeProvider = null;
 				if (serviceProvider is not null &&
 					(serviceProvider.GetService(typeof(IXamlTypeResolver)) is IXamlTypeResolver typeResolver)
-					&& (serviceProvider.GetService(typeof(IXamlDataTypeProvider)) is IXamlDataTypeProvider dataTypeProvider)
-					&& dataTypeProvider.BindingDataType != null)
+					&& (serviceProvider.GetService(typeof(IXamlDataTypeProvider)) is IXamlDataTypeProvider dtProvider)
+					&& dtProvider.BindingDataType != null)
 				{
+					dataTypeProvider = dtProvider;
 					typeResolver.TryResolve(dataTypeProvider.BindingDataType, out bindingXDataType);
 				}
+				// Runtime inflation still creates a string-path Binding. This path is intentionally
+				// not trim-safe for AOT (it is reflection-based and carries trim warnings).
+				// SourceGen TypedBinding generation is the trim-safe path.
 				return new Binding(Path, Mode, Converter, ConverterParameter, StringFormat, Source)
 				{
+					ConverterCulture = ConverterCulture,
 					UpdateSourceEventName = UpdateSourceEventName,
 					FallbackValue = FallbackValue,
 					TargetNullValue = TargetNullValue,
-					// When Source is set to a concrete element reference (e.g. x:Reference), the
-					// DataType from IXamlDataTypeProvider reflects the DataTemplate item type, not
-					// the explicit source type. Assigning that mismatched DataType causes
-					// BindingExpression.Apply to null-out the binding source when
-					// IsXamlCBindingWithSourceCompilationEnabled is true (.NET 10 default for
-					// AOT/trimmed builds). See https://github.com/dotnet/maui/issues/33291.
+					// When Source is set to any explicit source, the DataType from
+					// IXamlDataTypeProvider may reflect the DataTemplate item type (inherited from an
+					// ancestor DataTemplate) rather than the explicit source type. Assigning that
+					// mismatched DataType causes BindingExpression.Apply to null-out the binding
+					// source.
 					//
-					// RelativeBindingSource is excluded: the developer likely set x:DataType on
-					// the binding to describe the expected type of the resolved ancestor, and
-					// that validation should be preserved.
-					DataType = (Source is null || Source is RelativeBindingSource) ? bindingXDataType : null,
+					// - Source=null           → DataType applies (BindingContext IS described by x:DataType)
+					// - Source={x:Reference}  → DataType must be null (see https://github.com/dotnet/maui/issues/33291)
+					// - Source={RelativeSource AncestorType=...}
+					//     • x:DataType was set *directly* on the Binding itself: the developer explicitly
+					//       typed the binding source, so preserve DataType for the type-mismatch check.
+					//     • x:DataType was *inherited* from a DataTemplate ancestor: the type describes
+					//       the template item, not the ancestor — set DataType to null to avoid false
+					//       mismatch failures (see https://github.com/dotnet/maui/issues/35564).
+					DataType = Source is null || (Source is RelativeBindingSource
+						&& dataTypeProvider is IXamlDataTypeProviderWithBindingNodeInfo { IsDataTypeOnBindingNode: true })
+						? bindingXDataType
+						: null,
 				};
 			}
 		}

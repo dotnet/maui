@@ -5,6 +5,7 @@ namespace UITest.Appium
 {
 	public class AppiumCatalystTouchActions : ICommandExecutionGroup
 	{
+		const string TapCommand = "tap";
 		const string TapCoordinatesCommand = "tapCoordinates";
 		const string DoubleTapCommand = "doubleTap";
 		const string DragAndDropCommand = "dragAndDrop";
@@ -12,6 +13,7 @@ namespace UITest.Appium
 
 		readonly List<string> _commands = new()
 		{
+			TapCommand,
 			TapCoordinatesCommand,
 			DoubleTapCommand,
 			DragAndDropCommand,
@@ -34,12 +36,25 @@ namespace UITest.Appium
 		{
 			return commandName switch
 			{
+				TapCommand => Tap(parameters),
 				TapCoordinatesCommand => TapCoordinates(parameters),
 				DoubleTapCommand => DoubleTap(parameters),
 				DragAndDropCommand => DragAndDrop(parameters),
 				DragCoordinatesCommand => DragCoordinates(parameters),
 				_ => CommandResponse.FailedEmptyResponse,
 			};
+		}
+
+		CommandResponse Tap(IDictionary<string, object> parameters)
+		{
+			if (parameters.TryGetValue("button", out var button) &&
+				string.Equals(button?.ToString(), "right", StringComparison.OrdinalIgnoreCase))
+			{
+				return new AppiumTouchActions(_appiumApp).Execute(TapCommand, parameters);
+			}
+
+			// Element/query taps need the same stale-element recovery and mouse fallback as string taps.
+			return _appiumApp.CommandExecutor.Execute("click", parameters);
 		}
 
 		CommandResponse TapCoordinates(IDictionary<string, object> parameters)
@@ -82,10 +97,11 @@ namespace UITest.Appium
 			{
 				_appiumApp.Driver.ExecuteScript("macos: clickAndDragAndHold", new Dictionary<string, object>
 				{
-					{ "holdDuration", .1 }, // Length of time to hold before releasing
-                    { "duration", 1 }, // Length of time to hold after click before start dragging
-                    { "velocity", 2500 }, // How fast to drag
-                    { "sourceElementId", sourceAppiumElement.Id },
+					// Give Catalyst time to recognize the drag and deliver DragOver before releasing.
+					{ "holdDuration", 1 },
+					{ "duration", 1 },
+					{ "velocity", 500 },
+					{ "sourceElementId", sourceAppiumElement.Id },
 					{ "destinationElementId", destinationAppiumElement.Id },
 				});
 				return CommandResponse.SuccessEmptyResponse;

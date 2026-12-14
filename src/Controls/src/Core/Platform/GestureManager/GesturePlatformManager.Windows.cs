@@ -12,19 +12,29 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Input;
 using Windows.Storage.Streams;
+using Windows.System;
+using Windows.UI.Core;
 
 namespace Microsoft.Maui.Controls.Platform
 {
-	class GesturePlatformManager : IDisposable
+	class GesturePlatformManager : IGesturePlatformManager
 	{
 		readonly IPlatformViewHandler _handler;
 		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
 		readonly List<uint> _fingers = new List<uint>();
+		// Tracks tap recognizers that currently have HandleTapGestureRecognizerPropertyChanged subscribed.
+		// Using an explicit set ensures removed recognizers are unsubscribed even after they leave GestureRecognizers,
+		// preventing stale PropertyChanged subscriptions from keeping this manager alive (memory leak fix).
+		readonly HashSet<TapGestureRecognizer> _subscribedTapRecognizers = new();
 		FrameworkElement? _container;
 		FrameworkElement? _control;
 		VisualElement? _element;
 		TappedEventHandler? _tappedEventHandler;
 		DoubleTappedEventHandler? _doubleTappedEventHandler;
+
+		// Text input controls and selectable text mark Tapped/DoubleTapped as handled, so listen for handled events too.
+		bool ReceivesHandledTapEvents => _control is TextBox || (_control is TextBlock && Element is Label { IsTextSelectable: true });
+		LongPressGestureHandler? _longPressGestureHandler;
 
 		SubscriptionFlags _subscriptionFlags = SubscriptionFlags.None;
 
@@ -113,6 +123,12 @@ namespace Microsoft.Maui.Controls.Platform
 					{
 						_control.DoubleTapped -= HandleDoubleTapped;
 					}
+
+					// Needed for handler re-use or hot-reload: if _control is reassigned while a KeyDown
+					// subscription is live, detach it from the old ContentPanel before the swap.
+					// During Dispose this is a no-op because ClearContainerEventHandlers() already
+					// cleared ContentPanelKeyDownSubscribed before Control is set to null.
+					UpdateContentPanelIsTapStop(false);
 				}
 
 				_control = value;
@@ -132,7 +148,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			var view = Element as View;
-			var gestures = view?.GestureRecognizers;
+			var gestures = view?.GestureRecognizersOrEmpty;
 
 			if (gestures is null)
 			{
@@ -229,7 +245,7 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 				catch (Exception dropExc)
 				{
-					Application.Current?.FindMauiContext()?.CreateLogger<DropGestureRecognizer>()?.LogWarning(dropExc, "Error sending event");
+					MauiLogger<DropGestureRecognizer>.Log(LogLevel.Warning, dropExc, "Error sending event");
 				}
 			});
 		}
@@ -297,12 +313,20 @@ namespace Microsoft.Maui.Controls.Platform
 					gestureRecognizersBefore.CollectionChanged -= _collectionChangedHandler;
 				}
 
+				// Unsubscribe from the old element before swapping, to avoid stale callbacks.
+				_element?.PropertyChanged -= HandleElementPropertyChanged;
+
 				_element = value;
 
 				if (_element is View && ElementGestureRecognizers is { } gestureRecognizersAfter)
 				{
 					gestureRecognizersAfter.CollectionChanged += _collectionChangedHandler;
 				}
+
+				// Subscribe to IsEnabled changes so Border keyboard focus state stays in sync
+				// when IsEnabled is toggled at runtime (ContentPanel is a Panel, not a Control,
+				// so MapIsEnabled does not propagate IsEnabled to it automatically).
+				_element?.PropertyChanged += HandleElementPropertyChanged;
 			}
 		}
 
@@ -339,7 +363,7 @@ namespace Microsoft.Maui.Controls.Platform
 				{
 					_subscriptionFlags &= ~SubscriptionFlags.ContainerTapAndRightTabEventSubscribed;
 
-					if (_control is TextBox)
+					if (_tappedEventHandler is not null)
 					{
 						_container.RemoveHandler(FrameworkElement.TappedEvent, _tappedEventHandler);
 						_tappedEventHandler = null;
@@ -356,7 +380,7 @@ namespace Microsoft.Maui.Controls.Platform
 				{
 					_subscriptionFlags &= ~SubscriptionFlags.ContainerDoubleTapEventSubscribed;
 
-					if (_control is TextBox)
+					if (_doubleTappedEventHandler is not null)
 					{
 						_container.RemoveHandler(FrameworkElement.DoubleTappedEvent, _doubleTappedEventHandler);
 						_doubleTappedEventHandler = null;
@@ -398,6 +422,108 @@ namespace Microsoft.Maui.Controls.Platform
 					{
 						dropGesture.PropertyChanged -= HandleDragAndDropGesturePropertyChanged;
 					}
+					foreach (var tapGesture in _subscribedTapRecognizers)
+					{
+						tapGesture.PropertyChanged -= HandleTapGestureRecognizerPropertyChanged;
+					}
+					_subscribedTapRecognizers.Clear();
+				}
+			}
+
+			// Reset tab stop state when clearing gesture handlers for Border
+			UpdateContentPanelIsTapStop(false);
+		}
+
+		// Sets or resets the IsTabStop property on ContentPanel (Border) when gesture recognizers are added or removed for border.
+		// This allows Border to be focusable when it has TapGestureRecognizers for keyboard accessibility.
+		void UpdateContentPanelIsTapStop(bool canAllowTabStop)
+		{
+			if (_control is ContentPanel contentPanel && contentPanel.CrossPlatformLayout is IBorderView)
+			{
+				// A disabled or input-transparent Border must not be keyboard-focusable even if it has a TapGestureRecognizer.
+				// ContentPanel derives from Panel, so MapIsEnabled does not propagate IsEnabled to it.
+				// InputTransparent on Windows only disables hit-testing (mouse), not tab navigation — guard it explicitly.
+				bool shouldEnable = canAllowTabStop && (Element is not View v || (v.IsEnabled && !v.InputTransparent));
+				bool isSubscribed = (_subscriptionFlags & SubscriptionFlags.ContentPanelKeyDownSubscribed) != 0;
+
+				if (shouldEnable && !isSubscribed)
+				{
+					contentPanel.IsTabStop = true;
+					contentPanel.UseSystemFocusVisuals = true;
+					contentPanel.KeyDown += ContentPanelOnKeyDown;
+					_subscriptionFlags |= SubscriptionFlags.ContentPanelKeyDownSubscribed;
+				}
+				else if (!shouldEnable && isSubscribed)
+				{
+					contentPanel.IsTabStop = false;
+					contentPanel.UseSystemFocusVisuals = false;
+					contentPanel.KeyDown -= ContentPanelOnKeyDown;
+					_subscriptionFlags &= ~SubscriptionFlags.ContentPanelKeyDownSubscribed;
+				}
+			}
+		}
+
+		// Handle Enter and Space key presses to trigger TapGestureRecognizers on Border for keyboard accessibility
+		// This is only applicable when the Border has TapGestureRecognizers attached
+		void ContentPanelOnKeyDown(object sender, KeyRoutedEventArgs e)
+		{
+			// Only handle events originating directly from the ContentPanel (i.e. the Border itself is focused).
+			// KeyDown is a bubbling routed event; without this guard a child element's unhandled Enter/Space
+			// would bubble up and spuriously fire the Border's TapGestureRecognizer.
+			if (!ReferenceEquals(e.OriginalSource, sender))
+			{
+				return;
+			}
+
+			// Ignore auto-repeat events fired while the key is held down.
+			// KeyDown fires repeatedly for a single held key press; we only want to act once per press,
+			// consistent with Android's OnKeyPress which acts on KeyEventActions.Up.
+			if (e.KeyStatus.WasKeyDown)
+			{
+				return;
+			}
+
+			if (e.Key == VirtualKey.Enter || e.Key == VirtualKey.Space)
+			{
+				// Suppress modifier chords (Ctrl+Enter, Shift+Space, Alt+Space, etc.).
+				// Alt+Space is the Windows system menu accelerator — consuming it would break OS behavior.
+				// Standard WinUI controls (e.g. Button) do not activate on modifier+key chords.
+				// Pattern follows MauiPasswordTextBox.cs which uses the same API for Ctrl detection.
+				if (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down) ||
+					InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down) ||
+					InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(CoreVirtualKeyStates.Down))
+				{
+					return;
+				}
+
+				if (Element is View view)
+				{
+					if (!view.IsEnabled || view.InputTransparent)
+					{
+						return;
+					}
+
+					IEnumerable<TapGestureRecognizer> tapGestures = view.GestureRecognizersOrEmpty.GetGesturesFor<TapGestureRecognizer>(recognizer =>
+						recognizer.NumberOfTapsRequired == 1 &&
+						(recognizer.Buttons & ButtonsMask.Primary) == ButtonsMask.Primary);
+
+					bool handled = false;
+
+					foreach (var recognizer in tapGestures)
+					{
+						recognizer.SendTapped(view, (relativeTo) =>
+						{
+							// Keyboard taps have no physical position, use Point.Zero
+							// consistent with Android keyboard behavior.
+							return Point.Zero;
+						});
+						handled = true;
+					}
+
+					if (handled)
+					{
+						e.Handled = true;
+					}
 				}
 			}
 		}
@@ -417,6 +543,9 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			ClearContainerEventHandlers();
+
+			_longPressGestureHandler?.Dispose();
+			_longPressGestureHandler = null;
 
 			if (_element is View && ElementGestureRecognizers is { } gestureRecognizers)
 			{
@@ -450,7 +579,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_isSwiping = true;
 
-			foreach (SwipeGestureRecognizer recognizer in view.GestureRecognizers.GetGesturesFor<SwipeGestureRecognizer>())
+			foreach (SwipeGestureRecognizer recognizer in view.GestureRecognizersOrEmpty.GetGesturesFor<SwipeGestureRecognizer>())
 			{
 				((ISwipeGestureController)recognizer).SendSwipe(view, e.Cumulative.Translation.X, e.Cumulative.Translation.Y);
 				e.Handled = true;
@@ -466,7 +595,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_isPanning = true;
 
-			foreach (IPanGestureController recognizer in view.GestureRecognizers.GetGesturesFor<PanGestureRecognizer>().Where(g => g.TouchPoints == _fingers.Count))
+			foreach (IPanGestureController recognizer in view.GestureRecognizersOrEmpty.GetGesturesFor<PanGestureRecognizer>().Where(g => g.TouchPoints == _fingers.Count))
 			{
 				if (!_wasPanGestureStartedSent)
 				{
@@ -489,7 +618,7 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				global::Windows.Foundation.Point translationPoint = container.TransformToVisual(Container).TransformPoint(e.Position);
 				var scaleOriginPoint = new Point(translationPoint.X / view.Width, translationPoint.Y / view.Height);
-				IEnumerable<PinchGestureRecognizer> pinchGestures = view.GestureRecognizers.GetGesturesFor<PinchGestureRecognizer>();
+				IEnumerable<PinchGestureRecognizer> pinchGestures = view.GestureRecognizersOrEmpty.GetGesturesFor<PinchGestureRecognizer>();
 
 				foreach (IPinchGestureController recognizer in pinchGestures)
 				{
@@ -681,7 +810,7 @@ namespace Microsoft.Maui.Controls.Platform
 			catch (Exception ex)
 			{
 				// Log the exception for diagnostics
-				Application.Current?.FindMauiContext()?.CreateLogger<GesturePlatformManager>()?.LogError(ex, "An error occurred while validating pointer event relevance.");
+				MauiLogger<GesturePlatformManager>.Log(LogLevel.Error, ex, "An error occurred while validating pointer event relevance.");
 				return false;
 			}
 		}
@@ -752,6 +881,14 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
+			if (Element is SelectableItemsView &&
+				IsTapOnCollectionViewItem(_control, e.OriginalSource, out var tappedCollectionView) &&
+				!ReferenceEquals(tappedCollectionView, _control))
+			{
+				e.SetHandled(true);
+				return;
+			}
+
 			if (!view.IsEnabled)
 			{
 				return;
@@ -773,7 +910,7 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			IEnumerable<TapGestureRecognizer> tapGestures = view.GestureRecognizers.GetGesturesFor<TapGestureRecognizer>(ValidateGesture);
+			IEnumerable<TapGestureRecognizer> tapGestures = view.GestureRecognizersOrEmpty.GetGesturesFor<TapGestureRecognizer>(ValidateGesture);
 			ProcessGestureRecognizers(tapGestures);
 
 			bool ProcessGestureRecognizers(IEnumerable<TapGestureRecognizer>? tapGestures)
@@ -850,7 +987,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (success)
 			{
-				foreach (SwipeGestureRecognizer recognizer in view.GestureRecognizers.GetGesturesFor<SwipeGestureRecognizer>())
+				foreach (SwipeGestureRecognizer recognizer in view.GestureRecognizersOrEmpty.GetGesturesFor<SwipeGestureRecognizer>())
 				{
 					((ISwipeGestureController)recognizer).DetectSwipe(view, recognizer.Direction);
 				}
@@ -866,7 +1003,7 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			foreach (IPanGestureController recognizer in view.GestureRecognizers.GetGesturesFor<PanGestureRecognizer>().Where(g => g.TouchPoints == _fingers.Count))
+			foreach (IPanGestureController recognizer in view.GestureRecognizersOrEmpty.GetGesturesFor<PanGestureRecognizer>().Where(g => g.TouchPoints == _fingers.Count))
 			{
 				if (success)
 				{
@@ -889,7 +1026,7 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			IEnumerable<PinchGestureRecognizer> pinchGestures = view.GestureRecognizers.GetGesturesFor<PinchGestureRecognizer>();
+			IEnumerable<PinchGestureRecognizer> pinchGestures = view.GestureRecognizersOrEmpty.GetGesturesFor<PinchGestureRecognizer>();
 			foreach (IPinchGestureController recognizer in pinchGestures)
 			{
 				if (success)
@@ -907,7 +1044,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void UpdateDragAndDropGestureRecognizers()
 		{
-			if (_container is null || Element is not View view || view.GestureRecognizers is not IList<IGestureRecognizer> gestures)
+			if (_container is null || Element is not View view || view.GestureRecognizersOrEmpty is not IList<IGestureRecognizer> gestures)
 			{
 				return;
 			}
@@ -948,7 +1085,7 @@ namespace Microsoft.Maui.Controls.Platform
 		void UpdatingGestureRecognizers()
 		{
 			var view = Element as View;
-			IList<IGestureRecognizer>? gestures = view?.GestureRecognizers;
+			IList<IGestureRecognizer>? gestures = view?.GestureRecognizersOrEmpty;
 
 			if (_container is null || gestures is null)
 			{
@@ -958,14 +1095,50 @@ namespace Microsoft.Maui.Controls.Platform
 			ClearContainerEventHandlers();
 			UpdateDragAndDropGestureRecognizers();
 
+			// Handle LongPressGestureRecognizer
+			bool hasLongPressGesture = gestures.HasAnyGesturesFor<LongPressGestureRecognizer>();
+			if (hasLongPressGesture)
+			{
+				_longPressGestureHandler ??= new LongPressGestureHandler(_handler);
+				_longPressGestureHandler.SubscribeEvents();
+			}
+			else
+			{
+				_longPressGestureHandler?.UnsubscribeEvents();
+			}
+
 			var children = (view as IGestureController)?.GetChildElements(Point.Zero);
 
-			if (gestures.HasAnyGesturesFor<TapGestureRecognizer>(g => g.NumberOfTapsRequired == 1)
+			bool hasSelfSingleTap = gestures.HasAnyGesturesFor<TapGestureRecognizer>(g =>
+				g.NumberOfTapsRequired == 1);
+
+			bool hasSelfPrimarySingleTap = gestures.HasAnyGesturesFor<TapGestureRecognizer>(g =>
+				g.NumberOfTapsRequired == 1 &&
+				(g.Buttons & ButtonsMask.Primary) == ButtonsMask.Primary);
+
+			// Unsubscribe all previously tracked tap recognizers before re-subscribing.
+			// This ensures removed recognizers (no longer in GestureRecognizers) are detached —
+			// they would be missed if we only iterated the current collection here.
+			foreach (var oldTapGesture in _subscribedTapRecognizers)
+			{
+				oldTapGesture.PropertyChanged -= HandleTapGestureRecognizerPropertyChanged;
+			}
+			_subscribedTapRecognizers.Clear();
+
+			// Subscribe to property changes on all current tap recognizers so IsTabStop stays in sync
+			// when Buttons or NumberOfTapsRequired change at runtime without a collection change.
+			foreach (var tapGesture in gestures.GetGesturesFor<TapGestureRecognizer>())
+			{
+				tapGesture.PropertyChanged += HandleTapGestureRecognizerPropertyChanged;
+				_subscribedTapRecognizers.Add(tapGesture);
+			}
+
+			if (hasSelfSingleTap
 				|| children?.GetChildGesturesFor<TapGestureRecognizer>(g => g.NumberOfTapsRequired == 1).Any() == true)
 			{
 				_subscriptionFlags |= SubscriptionFlags.ContainerTapAndRightTabEventSubscribed;
 
-				if (_control is TextBox)
+				if (ReceivesHandledTapEvents)
 				{
 					_tappedEventHandler = new TappedEventHandler(OnTap);
 					_container.AddHandler(FrameworkElement.TappedEvent, _tappedEventHandler, true);
@@ -976,6 +1149,11 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 
 				_container.RightTapped += OnTap;
+
+				// Only enable tab stop when the border itself has a primary-button single-tap gesture.
+				// Children should handle their own keyboard focus independently, and secondary-only
+				// gestures are not activated via Enter/Space.
+				UpdateContentPanelIsTapStop(hasSelfPrimarySingleTap);
 			}
 			else
 			{
@@ -991,7 +1169,7 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				_subscriptionFlags |= SubscriptionFlags.ContainerDoubleTapEventSubscribed;
 
-				if (_control is TextBox)
+				if (ReceivesHandledTapEvents)
 				{
 					_doubleTappedEventHandler = new DoubleTappedEventHandler(OnTap);
 					_container.AddHandler(FrameworkElement.DoubleTappedEvent, _doubleTappedEventHandler, true);
@@ -1032,17 +1210,17 @@ namespace Microsoft.Maui.Controls.Platform
 				var logger = Application.Current?.FindMauiContext()?.CreateLogger<GesturePlatformManager>();
 				if (hasPinchGesture)
 				{
-					logger?.LogWarning("PinchGestureRecognizer is not supported on a ScrollView in Windows Platforms");
+					logger?.Log(LogLevel.Warning, "PinchGestureRecognizer is not supported on a ScrollView in Windows Platforms");
 				}
 
 				if (hasPanGesture)
 				{
-					logger?.LogWarning("PanGestureRecognizer is not supported on a ScrollView in Windows Platforms");
+					logger?.Log(LogLevel.Warning, "PanGestureRecognizer is not supported on a ScrollView in Windows Platforms");
 				}
 
 				if (hasSwipeGesture)
 				{
-					logger?.LogWarning("SwipeGestureRecognizer is not supported on a ScrollView in Windows Platforms");
+					logger?.Log(LogLevel.Warning, "SwipeGestureRecognizer is not supported on a ScrollView in Windows Platforms");
 				}
 
 				return;
@@ -1075,12 +1253,63 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void HandleTapped(object sender, TappedRoutedEventArgs tappedRoutedEventArgs)
 		{
-			tappedRoutedEventArgs.Handled = true;
+			if (Element is not SelectableItemsView ||
+				IsTapOnCollectionViewItem(sender as FrameworkElement, tappedRoutedEventArgs.OriginalSource, out _))
+			{
+				tappedRoutedEventArgs.Handled = true;
+			}
 		}
 
 		void HandleDoubleTapped(object sender, DoubleTappedRoutedEventArgs doubleTappedRoutedEventArgs)
 		{
-			doubleTappedRoutedEventArgs.Handled = true;
+			if (Element is not SelectableItemsView ||
+				IsTapOnCollectionViewItem(sender as FrameworkElement, doubleTappedRoutedEventArgs.OriginalSource, out _))
+			{
+				doubleTappedRoutedEventArgs.Handled = true;
+			}
+		}
+
+		static bool IsTapOnCollectionViewItem(FrameworkElement? control, object? originalSource, out FrameworkElement? tappedCollectionView)
+		{
+			tappedCollectionView = null;
+			if (control is null || originalSource is not DependencyObject source)
+			{
+				return false;
+			}
+
+			bool isInsideItem = false;
+			for (var current = source; current is not null; current = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(current))
+			{
+				if (ReferenceEquals(current, control))
+				{
+					if (isInsideItem)
+					{
+						tappedCollectionView = control;
+					}
+
+					return isInsideItem;
+				}
+
+				if (current is ItemContainer or ListViewItem)
+				{
+					isInsideItem = true;
+				}
+				else if (current is Microsoft.UI.Xaml.Controls.ItemsView or ListViewBase)
+				{
+					if (isInsideItem)
+					{
+						tappedCollectionView = current as FrameworkElement;
+						return tappedCollectionView is not null;
+					}
+
+					if (ReferenceEquals(current, control))
+					{
+						return false;
+					}
+				}
+			}
+
+			return false;
 		}
 
 		void HandleDragAndDropGesturePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -1089,6 +1318,42 @@ namespace Microsoft.Maui.Controls.Platform
 				e.PropertyName == DropGestureRecognizer.AllowDropProperty.PropertyName)
 			{
 				UpdateDragAndDropGestureRecognizers();
+			}
+		}
+
+		void HandleElementPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName == SelectableItemsView.SelectionModeProperty.PropertyName)
+			{
+				UpdatingGestureRecognizers();
+				return;
+			}
+
+			if (e.PropertyName == Label.IsTextSelectableProperty.PropertyName && _control is TextBlock)
+			{
+				// Selectable text marks Tapped/DoubleTapped as handled, so the subscriptions have to be rebuilt.
+				UpdatingGestureRecognizers();
+				return;
+			}
+
+			if ((e.PropertyName == VisualElement.IsEnabledProperty.PropertyName ||
+				 e.PropertyName == VisualElement.InputTransparentProperty.PropertyName)
+				&& _control is ContentPanel { CrossPlatformLayout: IBorderView })
+			{
+				// ContentPanel derives from Panel, so MapIsEnabled does not propagate to it.
+				// InputTransparent on Windows only disables hit-testing, not tab navigation — recompute here.
+				// Recompute keyboard focus state when IsEnabled or InputTransparent changes at runtime.
+				UpdatingGestureRecognizers();
+			}
+		}
+
+		void HandleTapGestureRecognizerPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName is nameof(TapGestureRecognizer.NumberOfTapsRequired) or nameof(TapGestureRecognizer.Buttons)
+				&& _control is ContentPanel { CrossPlatformLayout: IBorderView })
+			{
+				// Recompute keyboard focus state when tap recognizer properties change at runtime.
+				UpdatingGestureRecognizers();
 			}
 		}
 
@@ -1101,7 +1366,7 @@ namespace Microsoft.Maui.Controls.Platform
 		}
 
 		[Flags]
-		enum SubscriptionFlags : byte
+		enum SubscriptionFlags : ushort
 		{
 			None = 0,
 			ContainerDragEventsSubscribed = 1,
@@ -1111,7 +1376,8 @@ namespace Microsoft.Maui.Controls.Platform
 			ContainerTapAndRightTabEventSubscribed = 1 << 4,
 			ContainerDoubleTapEventSubscribed = 1 << 5,
 			ControlTapEventSubscribed = 1 << 6,
-			ControlDoubleTapEventSubscribed = 1 << 7
+			ControlDoubleTapEventSubscribed = 1 << 7,
+			ContentPanelKeyDownSubscribed = 1 << 8
 		}
 	}
 }

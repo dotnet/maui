@@ -22,6 +22,34 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			});
 		}
 
+#if ANDROID
+		[Fact]
+		public Task Screen_Metrics_Are_Read_Once_Until_The_Configuration_Changes()
+		{
+			return Utils.OnMainThread(() =>
+			{
+				var display = new DeviceDisplayImplementation();
+				var metrics = display.MainDisplayInfo;
+
+				// Reading the info anew creates Java objects (the window manager, display, metrics and configuration).
+				var peers = CountJavaPeers();
+				var allReadsEqual = true;
+				for (var i = 0; i < 10; i++)
+					allReadsEqual &= metrics.Equals(display.MainDisplayInfo);
+
+				Assert.True(allReadsEqual);
+				Assert.Equal(peers, CountJavaPeers());
+
+				display.InvalidateMainDisplayInfo();
+				Assert.Equal(metrics, display.MainDisplayInfo);
+				Assert.Equal(DeviceDisplay.MainDisplayInfo, display.MainDisplayInfo);
+			});
+		}
+
+		static int CountJavaPeers() =>
+			Java.Interop.JniEnvironment.Runtime.ValueManager.GetSurfacedPeers().Count;
+#endif
+
 		[Fact]
 		[Trait(Traits.UI, Traits.FeatureSupport.Supported)]
 		public Task ScreenLock_Locks()

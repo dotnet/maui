@@ -1,16 +1,16 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 
 namespace Microsoft.Maui.Hosting
 {
 	internal sealed class ImageSourceToImageSourceServiceTypeMapping
 	{
-		private static readonly ConcurrentDictionary<IImageSourceServiceCollection, ImageSourceToImageSourceServiceTypeMapping> s_instances = new();
+		private static readonly ConditionalWeakTable<IImageSourceServiceCollection, ImageSourceToImageSourceServiceTypeMapping> s_instances = new();
 
 		internal static ImageSourceToImageSourceServiceTypeMapping GetInstance(IImageSourceServiceCollection collection) =>
-			s_instances.GetOrAdd(collection, static _ => new ImageSourceToImageSourceServiceTypeMapping());
+			s_instances.GetValue(collection, static _ => new ImageSourceToImageSourceServiceTypeMapping());
 
 		private readonly Dictionary<Type, Type> _concreteTypeMapping = new();
 		private readonly Dictionary<Type, Type> _interfaceTypeMapping = new();
@@ -80,14 +80,4 @@ namespace Microsoft.Maui.Hosting
 		}
 	}
 
-#if NETSTANDARD
-	internal static class KeyValuePairExtensions
-	{
-		internal static void Deconstruct(this KeyValuePair<Type, Type> pair, out Type key, out Type value)
-		{
-			key = pair.Key;
-			value = pair.Value;
-		}
-	}
-#endif
 }

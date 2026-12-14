@@ -7,13 +7,14 @@ using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
-	public class ItemContentView : ViewGroup
+	public class ItemContentView : ViewGroup, IVisualTreeElementProvidable
 	{
 		Size? _pixelSize;
 		WeakReference _reportMeasure;
 		WeakReference _retrieveStaticSize;
 		int _previousPixelWidth = -1;
 		int _previousPixelHeight = -1;
+		EventHandler _measureInvalidatedHandler;
 
 		Action<Size> ReportMeasure
 		{
@@ -22,6 +23,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected IPlatformViewHandler Content;
 		internal IView View => Content?.VirtualView;
+
+		IVisualTreeElement IVisualTreeElementProvidable.GetElement() => View as IVisualTreeElement;
 
 		public ItemContentView(Context context) : base(context)
 		{
@@ -34,7 +37,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal Func<Size?> RetrieveStaticSize
 		{
 			get => _retrieveStaticSize?.Target as Func<Size?>;
-			set => _retrieveStaticSize = new WeakReference(value);
+			set => WeakReferenceExtensions.SetWeakTarget(ref _retrieveStaticSize, value);
 		}
 
 		internal void RealizeContent(View view, ItemsView itemsView)
@@ -48,7 +51,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (View is VisualElement visualElement)
 			{
-				visualElement.MeasureInvalidated += ElementMeasureInvalidated;
+				visualElement.MeasureInvalidated += _measureInvalidatedHandler ??= ElementMeasureInvalidated;
 			}
 		}
 
@@ -56,7 +59,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (View is VisualElement visualElement)
 			{
-				visualElement.MeasureInvalidated -= ElementMeasureInvalidated;
+				visualElement.MeasureInvalidated -= _measureInvalidatedHandler;
 			}
 
 			var platformView = PlatformView;
@@ -66,21 +69,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				RemoveView(platformView);
 			}
 
-			// Capture the current platform view before disconnecting handlers, because
-			// DisconnectHandlers() may null out the handler's PlatformView/ContainerView.
-			View?.DisconnectHandlers();
-
 			Content = null;
 			_pixelSize = null;
-			_reportMeasure = null;
+			WeakReferenceExtensions.SetWeakTarget(ref _reportMeasure, null);
 			_previousPixelWidth = -1;
 			_previousPixelHeight = -1;
 		}
 
 		internal void HandleItemSizingStrategy(Action<Size> reportMeasure, Size? size)
 		{
-			_reportMeasure = new WeakReference(reportMeasure);
+			WeakReferenceExtensions.SetWeakTarget(ref _reportMeasure, reportMeasure);
 			_pixelSize = size;
+		}
+
+		/// <summary>
+		/// Invalidates the cached size so the next measure pass will re-measure the content.
+		/// Called when the parent RecyclerView's size changes (e.g., after orientation change).
+		/// </summary>
+		internal void InvalidateCachedSize()
+		{
+			_pixelSize = null;
+			_previousPixelWidth = -1;
+			_previousPixelHeight = -1;
 		}
 
 		protected override void OnLayout(bool changed, int l, int t, int r, int b)
@@ -209,6 +219,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			SetMeasuredDimension(pixelWidth, pixelHeight);
 		}
 
+		internal bool CanSkipMeasureInvalidation(VisualElement view) =>
+			ReferenceEquals(View, view) && !view.HasMeasureInvalidatedSubscribers(_measureInvalidatedHandler);
+
 		void ElementMeasureInvalidated(object sender, EventArgs e)
 		{
 			if (this.IsAlive())
@@ -217,7 +230,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else if (sender is VisualElement ve)
 			{
-				ve.MeasureInvalidated -= ElementMeasureInvalidated;
+				ve.MeasureInvalidated -= _measureInvalidatedHandler;
 			}
 		}
 

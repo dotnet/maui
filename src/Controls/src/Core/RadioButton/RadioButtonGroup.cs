@@ -9,19 +9,19 @@ namespace Microsoft.Maui.Controls
 	public static class RadioButtonGroup
 	{
 		static readonly BindableProperty RadioButtonGroupControllerProperty =
-			BindableProperty.CreateAttached("RadioButtonGroupController", typeof(RadioButtonGroupController), typeof(Maui.ILayout), default(RadioButtonGroupController),
+			BindableProperty<RadioButtonGroupController>.CreateCompatible("RadioButtonGroupController", typeof(Maui.ILayout), default(RadioButtonGroupController),
 			defaultValueCreator: (b) => new RadioButtonGroupController(b as Maui.ILayout),
-			propertyChanged: (b, o, n) => OnControllerChanged(b, (RadioButtonGroupController)o, (RadioButtonGroupController)n));
+			propertyChanged: (b, o, n) => OnControllerChanged(b, o, n));
 
 		static RadioButtonGroupController GetRadioButtonGroupController(BindableObject b)
 		{
-			return (RadioButtonGroupController)b.GetValue(RadioButtonGroupControllerProperty);
+			return b.GetValue((BindableProperty<RadioButtonGroupController>)RadioButtonGroupControllerProperty);
 		}
 
 		/// <summary>Bindable property for attached property <c>GroupName</c>.</summary>
 		public static readonly BindableProperty GroupNameProperty =
-			BindableProperty.Create("GroupName", typeof(string), typeof(Maui.ILayout), null,
-			propertyChanged: (b, o, n) => { GetRadioButtonGroupController(b).GroupName = (string)n; });
+			BindableProperty<string>.CreateCompatible("GroupName", typeof(Maui.ILayout), null,
+			propertyChanged: (b, o, n) => { GetRadioButtonGroupController(b).GroupName = n; });
 
 		/// <summary>
 		/// Gets the group name for the specified layout, used to logically group radio buttons.
@@ -30,7 +30,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The group name assigned to the layout.</returns>
 		public static string GetGroupName(BindableObject b)
 		{
-			return (string)b.GetValue(GroupNameProperty);
+			return b.GetValue((BindableProperty<string>)GroupNameProperty);
 		}
 
 		/// <summary>
@@ -40,7 +40,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="groupName">The group name to assign.</param>
 		public static void SetGroupName(BindableObject bindable, string groupName)
 		{
-			bindable.SetValue(GroupNameProperty, groupName);
+			bindable.SetValue((BindableProperty<string>)GroupNameProperty, groupName);
 		}
 
 		/// <summary>Bindable property for attached property <c>SelectedValue</c>.</summary>
@@ -79,7 +79,15 @@ namespace Microsoft.Maui.Controls
 		{
 			if (!string.IsNullOrEmpty(radioButton.GroupName))
 			{
-				var root = GetVisualRoot(radioButton) ?? radioButton.Parent;
+				var root = GetVisualRoot(radioButton);
+
+				// If no Page ancestor exists (e.g., during initial layout construction before the
+				// layout is attached to a Page), fall back to the controller's layout element.
+				// This ensures RadioButtons inside ContentView ControlTemplates are correctly found
+				// and unchecked even before the visual tree has a Page root (fixes issue #34759).
+				root ??= RadioButtonGroupController.GetGroupController(radioButton)?.Layout;
+				root ??= (Element)radioButton.Parent;
+
 				if (root is not IElementController rootController)
 				{
 					return;

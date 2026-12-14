@@ -26,7 +26,7 @@ Additive — **multiple** can coexist on a single PR.
 
 | Label | Color | Description | Applied When |
 |-------|-------|-------------|--------------|
-| `s/agent-gate-passed` | 🟢 `#4CAF50` | AI verified tests catch the bug (fail without fix, pass with fix) | Validate phase passes |
+| `s/agent-gate-passed` | 🟢 `#4CAF50` | Selected PR-test verification passed; inspect the report for mode and coverage | Full-review Validate phase passes |
 | `s/agent-gate-failed` | 🟠 `#FF9800` | AI could not verify tests catch the bug | Validate phase fails |
 | `s/agent-fix-win` | 🟢 `#66BB6A` | AI found a better alternative fix than the PR | Fix phase: alternative selected over PR's fix |
 | `s/agent-fix-pr-picked` | 🟠 `#FF7043` | AI could not beat the PR fix — PR is the best among all candidates | Fix phase: PR selected as best after comparison |
@@ -41,13 +41,14 @@ Always applied on every completed agent run.
 |-------|-------|-------------|--------------|
 | `s/agent-reviewed` | 🔵 `#1565C0` | PR was reviewed by AI agent workflow (full 4-phase review) | Every completed agent run |
 
-### Manual Label
+### Manual / Lock Labels
 
-Applied by MAUI maintainers, not by automation.
+Manual labels are applied by MAUI maintainers. The review lock is applied by the review trigger, not by AI.
 
 | Label | Color | Description | Applied When |
 |-------|-------|-------------|--------------|
 | `s/agent-fix-implemented` | 🟣 `#7B1FA2` | PR author implemented the agent's suggested fix | Maintainer applies when PR author adopts agent's recommendation |
+| `s/agent-review-in-progress` | 🟡 `#FBCA04` | AI review is currently running for this PR | Applied before triggering the async AzDO review pipeline and removed by pipeline cleanup; stale locks can be recovered after a conservative timeout |
 
 ---
 
@@ -62,16 +63,22 @@ Review-PR.ps1
 │   ├── Validate   → writes content.md
 │   ├── Fix        → writes content.md
 │   └── Report     → writes content.md
-├── Phase 2: PR Finalize (optional)
-├── Phase 3: Post Comments (optional)
-└── Phase 4: Apply Labels  ← labels are applied here
+├── Phase 2: Post Comments (optional)
+└── Phase 3: Apply Labels  ← labels are applied here
     ├── Parse content.md files
     ├── Determine outcome + signal labels
     ├── Apply via GitHub REST API
     └── Non-fatal: errors warn but don't fail the workflow
 ```
 
-Labels are applied exclusively from `Review-PR.ps1` Phase 4. No other script applies agent labels. This single-source design avoids label conflicts and simplifies debugging.
+The full outcome/alternative-fix labels above belong to hosted `/review` and
+local `Review-PR.ps1` reviews. The integrated test-verification phase also
+drives the gate pass/fail signals only when its trusted verdict applies to the
+live PR head. Required label-operation failures make publication incomplete
+rather than silently reporting success.
+`s/agent-review-in-progress` remains the shared async lock. It normally clears in
+the Azure cleanup stage; very old locks are treated as stale so cancellation
+does not permanently block another review or gate.
 
 ### How Labels Are Parsed
 
@@ -89,7 +96,10 @@ The `Parse-PhaseOutcomes` function in `Update-AgentLabels.ps1` reads `content.md
 
 ### Self-Bootstrapping
 
-Labels are created automatically on first use via `Ensure-LabelExists`. No manual setup required. If a label already exists but has a stale description or color, it is updated.
+Local full-review helpers create labels on first use via `Ensure-LabelExists`
+and update stale descriptions or colors. Hosted gate publication requires the
+existing gate signal labels and changes only their PR assignments; it does not
+require permission to manage repository-wide label definitions.
 
 ---
 
@@ -140,6 +150,8 @@ is:pr label:s/agent-reviewed
 |------|---------|
 | `.github/scripts/shared/Update-AgentLabels.ps1` | Label helper module (all label logic) |
 | `.github/scripts/Review-PR.ps1` | Orchestrator that calls `Apply-AgentLabels` in Phase 4 |
+| `.github/workflows/review-trigger.yml` | `/review` trigger that applies the shared in-progress lock before queueing |
+| `eng/pipelines/ci-copilot.yml` | Full review, including test verification |
 | `.github/skills/pr-review/SKILL.md` | Documents label system for the pr-review skill |
 
 ### Key Functions
@@ -151,14 +163,17 @@ is:pr label:s/agent-reviewed
 | `Update-AgentOutcomeLabel` | Applies one outcome label, removes conflicting ones |
 | `Update-AgentSignalLabels` | Adds/removes validate and fix signal labels |
 | `Update-AgentReviewedLabel` | Ensures tracking label is present |
+| `Set-AgentReviewInProgress` | Applies the async review lock label |
+| `Clear-AgentReviewInProgress` | Removes the async review lock label |
+| `Test-AgentReviewInProgressIsStale` | Checks whether a lock label is old enough to recover |
 | `Ensure-LabelExists` | Creates or updates a label in the repository |
 
 ### Design Principles
 
 - **Idempotent**: Safe to re-run — checks before add/remove, GitHub ignores duplicate adds
-- **Non-fatal**: Label failures emit warnings but never fail the overall workflow
-- **Single source**: All labels applied from `Review-PR.ps1` only — no other scripts touch labels
-- **Self-bootstrapping**: Labels are created on first use via GitHub API
+- **Failure handling**: Local full-review label failures warn; required hosted validation-signal failures fail full-review publication explicitly
+- **Shared helpers**: Local full reviews and the hosted validation phase use the same PR-label assignment helpers
+- **Self-bootstrapping**: Local full-review helpers create labels on first use; hosted validation publication uses existing gate signals
 - **Mutual exclusivity enforced**: Outcome labels and same-category signal labels automatically remove their counterpart
 
 ---

@@ -7,14 +7,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 	public static class Entry
 	{
 		/// <summary>Bindable property for <see cref="FontWeight"/>.</summary>
-		public static readonly BindableProperty FontWeightProperty = BindableProperty.Create("FontWeight", typeof(string), typeof(FormsElement), FontWeight.None);
+		public static readonly BindableProperty FontWeightProperty = BindableProperty<string>.CreateCompatible("FontWeight", typeof(FormsElement), FontWeight.None);
 
 		/// <summary>Gets the font weight for the entry.</summary>
 		/// <param name="element">The entry element whose font weight to get.</param>
 		/// <returns>The font weight value.</returns>
 		public static string GetFontWeight(BindableObject element)
 		{
-			return (string)element.GetValue(FontWeightProperty);
+			return element.GetValue((BindableProperty<string>)FontWeightProperty);
 		}
 
 		/// <summary>Sets the font weight for the entry.</summary>
@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <param name="weight">The font weight value.</param>
 		public static void SetFontWeight(BindableObject element, string weight)
 		{
-			element.SetValue(FontWeightProperty, weight);
+			element.SetValue((BindableProperty<string>)FontWeightProperty, weight);
 		}
 
 		/// <summary>Gets the font weight for the entry.</summary>

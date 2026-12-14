@@ -28,13 +28,11 @@ namespace Microsoft.Maui.Hosting
 
 		public IImageSourceService? GetImageSourceService(Type imageSource)
 		{
-			var imageSourceService = _serviceCache.GetOrAdd(imageSource, _imageSourceMapping.FindImageSourceServiceType);
+			var imageSourceService = _serviceCache.GetOrAdd(imageSource, static (type, mapping) => mapping.FindImageSourceServiceType(type), _imageSourceMapping);
 			return (IImageSourceService?)GetService(imageSourceService);
 		}
 
-#if !NETSTANDARD
 		[RequiresDynamicCode("The GetImageSourceServiceType method is not AOT compatible. Use GetImageSourceService instead.")]
-#endif
 		[RequiresUnreferencedCode("The GetImageSourceServiceType method is not trimming compatible. Use GetImageSourceService instead.")]
 		public Type GetImageSourceServiceType(Type imageSource)
 		{

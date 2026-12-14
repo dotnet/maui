@@ -28,7 +28,7 @@ public static class UIWindowExtensions
 	class UINSWindow
 	{
 		[DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
-		static extern void void_objc_msgSend_CGRect_bool_bool(IntPtr receiver, IntPtr selector, CGRect arg1, bool arg2, bool arg3);
+		static unsafe extern void void_objc_msgSend_CGRect_bool_bool(IntPtr receiver, IntPtr selector, CGRect arg1, bool arg2, bool arg3);
 
 		static NativeHandle? nsApplicationHandle;
 		static NativeHandle NSApplicationHandle =>
@@ -69,7 +69,12 @@ public static class UIWindowExtensions
 				frame.Width / 1.3,
 				frame.Height / 1.3);
 
-			void_objc_msgSend_CGRect_bool_bool(Handle.Handle, SetFrameSelector.Handle, frame, display, animate);
+			// SAFETY: Handle is an NSWindow found in NSApplication.windows and setFrame:display:animate: takes
+			// (NSRect, BOOL, BOOL), matching this objc_msgSend signature.
+			unsafe
+			{
+				void_objc_msgSend_CGRect_bool_bool(Handle.Handle, SetFrameSelector.Handle, frame, display, animate);
+			}
 		}
 
 		internal static UINSWindow? From(UIWindow uiWindow)
@@ -79,19 +84,27 @@ public static class UIWindowExtensions
 				return null;
 
 			var sharedApp = nsapp.PerformSelector(SharedApplicationSelector);
-			var windows = sharedApp.PerformSelector(WindowsSelector) as NSArray;
+			if (sharedApp is null)
+				return null;
 
-			for (nuint i = 0; i < windows!.Count; i++)
+			var windows = sharedApp.PerformSelector(WindowsSelector) as NSArray;
+			if (windows is null)
+				return null;
+
+			for (nuint i = 0; i < windows.Count; i++)
 			{
 				var nswin = windows.GetItem<NSObject>(i);
+				if (nswin is null)
+					continue;
 
-				var uiwindows = nswin.PerformSelector(UIWindowsSelector) as NSArray;
+				if (nswin.PerformSelector(UIWindowsSelector) is not NSArray uiwindows)
+					continue;
 
-				for (nuint j = 0; j < uiwindows!.Count; j++)
+				for (nuint j = 0; j < uiwindows.Count; j++)
 				{
 					var uiwin = uiwindows.GetItem<UIWindow>(j);
 
-					if (uiwin.Handle == uiWindow.Handle)
+					if (uiwin is not null && uiwin.Handle == uiWindow.Handle)
 						return new UINSWindow(nswin.Handle, uiWindow);
 				}
 			}

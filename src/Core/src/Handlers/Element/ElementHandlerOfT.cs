@@ -2,7 +2,7 @@ using System;
 
 namespace Microsoft.Maui.Handlers
 {
-	public abstract partial class ElementHandler<TVirtualView, TPlatformView> : ElementHandler, IElementHandler
+	public abstract partial class ElementHandler<TVirtualView, TPlatformView> : ElementHandler, IElementHandler, IElementHandler<TVirtualView, TPlatformView>
 		where TVirtualView : class, IElement
 		where TPlatformView : class
 	{
@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Handlers
 		public new TPlatformView PlatformView
 		{
 			get => (TPlatformView?)base.PlatformView ?? throw new InvalidOperationException($"PlatformView cannot be null here");
-			private set => base.PlatformView = value;
+			private protected set => base.PlatformView = value;
 		}
 
 		public new TVirtualView VirtualView

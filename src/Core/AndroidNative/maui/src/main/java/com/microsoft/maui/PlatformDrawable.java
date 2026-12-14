@@ -39,6 +39,12 @@ public abstract class PlatformDrawable extends PaintDrawable implements Platform
     // State flags
     private boolean invalidatePath = true;
 
+    // Native shape description (see PlatformShapes); NONE means paths are built in .NET
+    private int nativeShapeKind = PlatformShapes.NONE;
+    private float nativeShapeCornerRadius;
+    private float nativeShapeStrokeThickness;
+    private final float[] nativeShapeGeometry = new float[PlatformShapes.GEOMETRY_SIZE];
+
     // Constructor (note: we're keeping Context here in case we need it for future style computations)
     public PlatformDrawable(Context context) {
         super();
@@ -174,6 +180,23 @@ public abstract class PlatformDrawable extends PaintDrawable implements Platform
         invalidateSelf();
     }
 
+    /**
+     * Describes the shape so the clip paths can be built without calling into .NET.
+     * All values are in pixels. Pass PlatformShapes.NONE to use updateClipPath() instead.
+     */
+    public void setNativeShape(int kind, float cornerRadius, float shapeStrokeThickness) {
+        if (this.nativeShapeKind == kind
+            && this.nativeShapeCornerRadius == cornerRadius
+            && this.nativeShapeStrokeThickness == shapeStrokeThickness) {
+            return;
+        }
+
+        this.nativeShapeKind = kind;
+        this.nativeShapeCornerRadius = cornerRadius;
+        this.nativeShapeStrokeThickness = shapeStrokeThickness;
+        invalidateShapePath();
+    }
+
     // State management
     public void invalidateShapePath() {
         this.invalidatePath = true;
@@ -239,7 +262,9 @@ public abstract class PlatformDrawable extends PaintDrawable implements Platform
             this.invalidatePath = false;
             
             if (this.hasShape) {
-                updateClipPath(this.width, this.height);
+                if (!tryBuildNativeClipPaths()) {
+                    updateClipPath(this.width, this.height);
+                }
             } else {
                 this.fullClipPath = null;
                 this.clipPath = null;
@@ -247,12 +272,41 @@ public abstract class PlatformDrawable extends PaintDrawable implements Platform
         }
     }
     
+    private boolean tryBuildNativeClipPaths() {
+        if (this.nativeShapeKind == PlatformShapes.NONE) {
+            return false;
+        }
+
+        Path path = this.clipPath != null ? this.clipPath : new Path();
+        if (!PlatformShapes.buildPath(path, this.nativeShapeGeometry, this.nativeShapeKind, this.width, this.height,
+                this.strokeThickness, this.nativeShapeCornerRadius, this.nativeShapeStrokeThickness)) {
+            return false;
+        }
+
+        Path fullPath = this.fullClipPath != null ? this.fullClipPath : new Path();
+        if (!PlatformShapes.buildPath(fullPath, this.nativeShapeGeometry, this.nativeShapeKind, this.width, this.height,
+                0, this.nativeShapeCornerRadius, this.nativeShapeStrokeThickness)) {
+            return false;
+        }
+
+        this.clipPath = path;
+        this.fullClipPath = fullPath;
+        return true;
+    }
+
     protected abstract void updateClipPath(int width, int height);
 
     // PlatformShadowDrawable implementation
     @Override
     public boolean canDrawShadow() {
-        return this.backgroundStyle.getIsSolid() && (this.strokeThickness == 0 || this.borderStyle.getPaintType() == PlatformPaintType.NONE || this.borderStyle.getIsSolid());
+        // Fast-path is safe when the background defines the silhouette and the stroke
+        // contributes no visible pixels (thickness=0, no paint, opaque, or transparent).
+        // See #36942 — Border { Stroke=Transparent } falls here to avoid the SW-bake path.
+        return this.backgroundStyle.getIsSolid()
+            && (this.strokeThickness == 0
+                || this.borderStyle.getPaintType() == PlatformPaintType.NONE
+                || this.borderStyle.getIsSolid()
+                || this.borderStyle.getIsFullyTransparent());
     }
 
     @Override
@@ -268,7 +322,11 @@ public abstract class PlatformDrawable extends PaintDrawable implements Platform
             if (this.fullClipPath == null) {
                 return;
             }
-            contentPath = this.fullClipPath;
+            // Use the inner clipPath when the border draws no pixels so the shadow
+            // hugs the visible fill instead of the outer stroke bounds (#36942).
+            contentPath = this.borderStyle.getIsFullyTransparent()
+                ? this.clipPath
+                : this.fullClipPath;
         } else {
             contentPath = new Path();
             contentPath.addRect(0, 0, this.width, this.height, Path.Direction.CW);

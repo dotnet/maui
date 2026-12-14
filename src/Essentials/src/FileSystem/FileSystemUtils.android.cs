@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Diagnostics;
 using System.IO;
+using System.Threading.Tasks;
 using Android.App;
 using Android.Provider;
 using Android.Webkit;
@@ -52,16 +53,53 @@ namespace Microsoft.Maui.Storage
 			return tmpFile;
 		}
 
+		// Determines whether a path is a temporary file that MAUI itself created via
+		// GetTemporaryFile - i.e. one that lives under the "<CacheDir>/<EssentialsFolderHash>/"
+		// folder in the app's internal cache. This is a reliable ownership marker:
+		// files picked from the gallery, an SD card, another app's shared storage, or resolved
+		// to a raw physical path are never located under that folder, so callers can safely
+		// clean up an owned temporary input without any risk of touching a user-owned source.
+		internal static bool IsMauiOwnedTemporaryFile(string path)
+		{
+			if (string.IsNullOrEmpty(path))
+				return false;
+
+			try
+			{
+				var canonicalPath = new Java.IO.File(path).CanonicalPath;
+
+				var ownedRoot = new Java.IO.File(Application.Context.CacheDir, EssentialsFolderHash).CanonicalPath + Java.IO.File.Separator;
+				return canonicalPath.StartsWith(ownedRoot, StringComparison.Ordinal);
+			}
+			catch
+			{
+				// If the path cannot be canonicalized, err on the side of caution and never treat
+				// it as owned - callers use this to decide whether to delete, so false is the safe default.
+			}
+
+			return false;
+		}
+
+		// Picker results may resolve to shared files, but must not point back into the
+		// receiving app's private storage.
 		public static string EnsurePhysicalPath(AndroidUri uri, bool requireExtendedAccess = true)
 		{
-			// if this is a file, use that
 			if (uri.Scheme.Equals(UriSchemeFile, StringComparison.OrdinalIgnoreCase))
-				return uri.Path;
+			{
+				if (TryGetValidatedPhysicalPath(uri.Path, out var filePath))
+					return filePath;
+
+				throw new FileNotFoundException($"Unable to resolve absolute path or retrieve contents of URI '{uri}'.");
+			}
 
 			// try resolve using the content provider
 			var absolute = ResolvePhysicalPath(uri, requireExtendedAccess);
-			if (!string.IsNullOrWhiteSpace(absolute) && Path.IsPathRooted(absolute))
-				return absolute;
+			// On API 28 and below, ResolvePhysicalPath may return a raw filesystem path that passes
+			// File.Exists() but lacks read permission, causing UnauthorizedAccessException.
+			// IsFileReadable uses Java.IO.File.canRead() to verify actual read access before using the path.
+			// On API 29+, ResolvePhysicalPath typically returns null for content URIs, so the fallback path is used instead.
+			if (TryGetValidatedPhysicalPath(absolute, out var resolvedPath))
+				return resolvedPath;
 
 			// fall back to just copying it
 			var cached = CacheContentFile(uri);
@@ -71,17 +109,66 @@ namespace Microsoft.Maui.Storage
 			throw new FileNotFoundException($"Unable to resolve absolute path or retrieve contents of URI '{uri}'.");
 		}
 
+		internal static bool IsFileReadable(string path)
+		{
+			using var file = new Java.IO.File(path);
+			return file.IsFile && file.CanRead();
+		}
+
+		internal static bool TryGetValidatedPhysicalPath(string path, out string validatedPath)
+		{
+			validatedPath = null;
+
+			if (string.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path))
+				return false;
+
+			try
+			{
+				using var file = new Java.IO.File(path);
+				var canonicalPath = file.CanonicalPath;
+
+				if (IsPathWithinRoot(canonicalPath, Application.Context.DataDir?.CanonicalPath))
+					return false;
+
+				var deviceProtectedContext = Application.Context.CreateDeviceProtectedStorageContext();
+				if (IsPathWithinRoot(canonicalPath, deviceProtectedContext?.DataDir?.CanonicalPath))
+					return false;
+
+				if (!file.IsFile || !file.CanRead())
+					return false;
+
+				validatedPath = canonicalPath;
+				return true;
+			}
+			catch (Java.IO.IOException)
+			{
+				return false;
+			}
+		}
+
+		static bool IsPathWithinRoot(string path, string root)
+		{
+			if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(root))
+				return false;
+
+			return string.Equals(path, root, StringComparison.Ordinal) ||
+				path.StartsWith(root + Java.IO.File.Separator, StringComparison.Ordinal);
+		}
+
+		public static Task<string> EnsurePhysicalPathAsync(AndroidUri uri, bool requireExtendedAccess = true)
+		{
+			// file:// URIs do not need provider queries or stream copies.
+			if (string.Equals(uri.Scheme, UriSchemeFile, StringComparison.OrdinalIgnoreCase))
+			{
+				return Task.FromResult(EnsurePhysicalPath(uri, requireExtendedAccess));
+			}
+
+			return Task.Run(() => EnsurePhysicalPath(uri, requireExtendedAccess));
+		}
+
 		static string ResolvePhysicalPath(AndroidUri uri, bool requireExtendedAccess = true)
 		{
-			if (uri.Scheme.Equals(UriSchemeFile, StringComparison.OrdinalIgnoreCase))
-			{
-				// if it is a file, then return directly
-
-				var resolved = uri.Path;
-				if (File.Exists(resolved))
-					return resolved;
-			}
-			else if (!requireExtendedAccess || !OperatingSystem.IsAndroidVersionAtLeast(29))
+			if (!requireExtendedAccess || !OperatingSystem.IsAndroidVersionAtLeast(29))
 			{
 				// if this is on an older OS version, or we just need it now
 
@@ -214,17 +301,12 @@ namespace Microsoft.Maui.Storage
 				return null;
 
 			// resolve or generate a valid destination path
-			var filename = GetColumnValue(uri, MediaStore.IMediaColumns.DisplayName) ?? Guid.NewGuid().ToString("N");
+			var filename = EnsureFileName(
+				GetColumnValue(uri, MediaStore.IMediaColumns.DisplayName),
+				extension);
 
-			if (!Path.HasExtension(filename) && !string.IsNullOrEmpty(extension))
-				filename = Path.ChangeExtension(filename, extension);
-
-			// create a temporary file
-			var hasPermission = Permissions.IsDeclaredInManifest(global::Android.Manifest.Permission.WriteExternalStorage);
-			var root = hasPermission
-				? Application.Context.ExternalCacheDir
-				: Application.Context.CacheDir;
-			var tmpFile = GetTemporaryFile(root, filename);
+			// create a temporary file in the app's internal cache
+			using var tmpFile = GetTemporaryFile(Application.Context.CacheDir, filename);
 
 			// copy to the destination
 			using var dstStream = File.Create(tmpFile.CanonicalPath);
@@ -350,23 +432,14 @@ namespace Microsoft.Maui.Storage
 			}
 			else
 			{
-				var root = FileProvider.GetTemporaryRootDirectory();
-
-				var tmpFile = FileSystemUtils.GetTemporaryFile(root, file.FileName);
+				var tmpFile = FileSystemUtils.GetTemporaryFile(Application.Context.CacheDir, file.FileName);
 
 				System.IO.File.Copy(file.FullPath, tmpFile.CanonicalPath);
 
 				sharedFile = tmpFile;
 			}
 
-			// create the uri, if N use file provider
-			if (OperatingSystem.IsAndroidVersionAtLeast(24))
-			{
-				return FileProvider.GetUriForFile(sharedFile);
-			}
-
-			// use the shared file path created
-			return AndroidUri.FromFile(sharedFile);
+			return FileProvider.GetUriForFile(sharedFile);
 		}
 	}
 }

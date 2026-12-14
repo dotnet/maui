@@ -7,6 +7,7 @@ using Android.Util;
 using Android.Views;
 using Android.Widget;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Maui.Handlers;
 using AImageButton = Android.Widget.ImageButton;
 using AView = Android.Views.View;
 using Color = Microsoft.Maui.Graphics.Color;
@@ -20,6 +21,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		SearchHandler _searchHandler;
 		bool _disposed;
+		bool _hasCustomBackground;
+		LinearLayout _linearLayout;
 		AView _control;
 		InputTypes _inputType;
 
@@ -34,9 +37,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_searchHandler.ShowSoftInputRequested += OnShowSoftInputRequested;
 			_searchHandler.HideSoftInputRequested += OnHideSoftInputRequested;
 			_editText = (_control as ViewGroup).GetChildrenOfType<EditText>().FirstOrDefault();
+			_linearLayout = (_control as ViewGroup)?.GetFirstChildOfType<LinearLayout>();
 			_editText.FocusChange += EditTextFocusChange;
 			UpdateSearchBarColors();
 			UpdateFont();
+			UpdateCharacterSpacing();
 			UpdateHorizontalTextAlignment();
 			UpdateVerticalTextAlignment();
 			UpdateInputType();
@@ -68,6 +73,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				UpdateFont();
 			}
+			else if (e.Is(SearchHandler.CharacterSpacingProperty))
+			{
+				UpdateCharacterSpacing();
+			}
 			else if (e.Is(SearchHandler.CancelButtonColorProperty))
 			{
 				UpdateCancelButtonColor();
@@ -88,6 +97,21 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				UpdateAutomationId();
 			}
+			else if (e.Is(SearchHandler.QueryProperty))
+			{
+				UpdateText();
+			}
+		}
+
+		void UpdateText()
+		{
+			if (_searchHandler.DataFlowDirection == DataFlowDirection.FromPlatform)
+			{
+				_editText.UpdateTextFromPlatform(_searchHandler);
+				return;
+			}
+
+			_editText.UpdateText(_searchHandler);
 		}
 
 		void EditTextFocusChange(object s, AView.FocusChangeEventArgs args)
@@ -121,9 +145,14 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_editText.SetTextSize(ComplexUnitType.Sp, (float)_searchHandler.FontSize);
 		}
 
+		void UpdateCharacterSpacing()
+		{
+			_editText.UpdateCharacterSpacing(_searchHandler);
+		}
+
 		void UpdatePlaceholder()
 		{
-			_editText.Hint = _searchHandler.Placeholder;
+			_editText.UpdatePlaceholder(_searchHandler);
 		}
 
 		void UpdatePlaceholderColor()
@@ -143,16 +172,33 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void UpdateTextTransform()
 		{
-			_editText.Text = _searchHandler.UpdateFormsText(_editText.Text, _searchHandler.TextTransform);
+			UpdateText();
 		}
 
 		void UpdateBackgroundColor()
 		{
-			if (_searchHandler.BackgroundColor == null)
+			if (_linearLayout is null)
+			{
 				return;
+			}
 
-			var linearLayout = (_control as ViewGroup).GetChildrenOfType<LinearLayout>().FirstOrDefault();
-			linearLayout.SetBackgroundColor(_searchHandler.BackgroundColor.ToPlatform());
+			var backgroundColor = _searchHandler.BackgroundColor;
+
+			if (!_hasCustomBackground && backgroundColor is null)
+			{
+				return;
+			}
+
+			if (backgroundColor is null)
+			{
+				_linearLayout.Background = null;
+				_hasCustomBackground = false;
+			}
+			else
+			{
+				_hasCustomBackground = true;
+				_linearLayout.SetBackgroundColor(backgroundColor.ToPlatform());
+			}
 		}
 
 		void UpdateCancelButtonColor()
@@ -249,6 +295,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				if (_searchHandler != null)
 				{
 					_searchHandler.PropertyChanged -= SearchHandlerPropertyChanged;
+				}
+				if (_editText != null)
+				{
 					_editText.FocusChange -= EditTextFocusChange;
 					_searchHandler.ShowSoftInputRequested -= OnShowSoftInputRequested;
 					_searchHandler.HideSoftInputRequested -= OnHideSoftInputRequested;

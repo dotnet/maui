@@ -1,4 +1,5 @@
 ﻿using System;
+using Microsoft.Maui.Graphics;
 using UIKit;
 
 namespace Microsoft.Maui.Handlers
@@ -39,11 +40,39 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(UIButton platformView)
 		{
+			_menu?.Dispose();
+			_menu = null;
+
 			_proxy.Disconnect(platformView);
 
 			base.DisconnectHandler(platformView);
 
 			SourceLoader.Reset();
+		}
+
+		//TODO : Make it public in NET 11.
+		internal static void MapBackground(IImageButtonHandler handler, IImageButton imageButton)
+		{
+			var platformView = handler.PlatformView;
+
+			if (platformView is null)
+				return;
+
+			if (imageButton.Background is ImageSourcePaint imagePaint)
+			{
+				var provider = handler.GetRequiredService<IImageSourceServiceProvider>();
+				platformView.UpdateBackgroundImageSourceAsync(imagePaint.ImageSource, provider)
+					.FireAndForget(handler);
+			}
+			else if (imageButton.Background.IsNullOrEmpty())
+			{
+				platformView.RemoveBackgroundLayer();
+				platformView.BackgroundColor = UIColor.Clear;
+			}
+			else
+			{
+				platformView.UpdateBackground(imageButton);
+			}
 		}
 
 		public static void MapStrokeColor(IImageButtonHandler handler, IButtonStroke buttonStroke)
@@ -103,6 +132,7 @@ namespace Microsoft.Maui.Handlers
 
 				platformView.TouchUpInside += OnButtonTouchUpInside;
 				platformView.TouchUpOutside += OnButtonTouchUpOutside;
+				platformView.TouchCancel += OnButtonTouchUpOutside;
 				platformView.TouchDown += OnButtonTouchDown;
 			}
 
@@ -110,6 +140,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				platformView.TouchUpInside -= OnButtonTouchUpInside;
 				platformView.TouchUpOutside -= OnButtonTouchUpOutside;
+				platformView.TouchCancel -= OnButtonTouchUpOutside;
 				platformView.TouchDown -= OnButtonTouchDown;
 			}
 
@@ -118,7 +149,8 @@ namespace Microsoft.Maui.Handlers
 				if (VirtualView is IImageButton imageButton)
 				{
 					imageButton.Released();
-					imageButton.Clicked();
+					if (imageButton.Menu is null)
+						imageButton.Clicked();
 				}
 			}
 

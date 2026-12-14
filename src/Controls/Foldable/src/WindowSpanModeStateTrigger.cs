@@ -10,6 +10,9 @@ namespace Microsoft.Maui.Controls.Foldable
 	/// </summary>
 	public sealed class WindowSpanModeStateTrigger : StateTriggerBase
 	{
+		VisualElement _visualElement;
+		DualScreenInfo _info;
+
 		/// <summary>
 		/// Initializes a new instance of the <see cref="WindowSpanModeStateTrigger"/> class.
 		/// </summary>
@@ -24,16 +27,16 @@ namespace Microsoft.Maui.Controls.Foldable
 		/// </summary>
 		public TwoPaneViewMode SpanMode
 		{
-			get => (TwoPaneViewMode)GetValue(SpanModeProperty);
-			set => SetValue(SpanModeProperty, value);
+			get => GetValue((BindableProperty<TwoPaneViewMode>)SpanModeProperty);
+			set => SetValue((BindableProperty<TwoPaneViewMode>)SpanModeProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="SpanMode"/>.</summary>
 		public static readonly BindableProperty SpanModeProperty =
-			BindableProperty.Create(nameof(SpanMode), typeof(TwoPaneViewMode), typeof(WindowSpanModeStateTrigger), default(TwoPaneViewMode),
+			BindableProperty<TwoPaneViewMode>.CreateCompatible(nameof(SpanMode), typeof(WindowSpanModeStateTrigger), default(TwoPaneViewMode),
 				propertyChanged: OnSpanModeChanged);
 
-		static void OnSpanModeChanged(BindableObject bindable, object oldvalue, object newvalue)
+		static void OnSpanModeChanged(BindableObject bindable, TwoPaneViewMode oldvalue, TwoPaneViewMode newvalue)
 		{
 			((WindowSpanModeStateTrigger)bindable).UpdateState();
 		}
@@ -44,8 +47,10 @@ namespace Microsoft.Maui.Controls.Foldable
 
 			if (!DesignMode.IsDesignModeEnabled)
 			{
+				AttachToVisualElement();
+				_info?.PropertyChanged -= OnDualScreenInfoPropertyChanged;
+				_info?.PropertyChanged += OnDualScreenInfoPropertyChanged;
 				UpdateState();
-				DualScreenInfo.Current.PropertyChanged += OnDualScreenInfoPropertyChanged;
 			}
 		}
 
@@ -53,7 +58,10 @@ namespace Microsoft.Maui.Controls.Foldable
 		{
 			base.OnDetached();
 
-			DualScreenInfo.Current.PropertyChanged -= OnDualScreenInfoPropertyChanged;
+			_info?.PropertyChanged -= OnDualScreenInfoPropertyChanged;
+			_info?.Dispose();
+			_info = null;
+			_visualElement = null;
 		}
 
 		void OnDualScreenInfoPropertyChanged(object sender, PropertyChangedEventArgs e)
@@ -63,7 +71,10 @@ namespace Microsoft.Maui.Controls.Foldable
 
 		void UpdateState()
 		{
-			var spanMode = DualScreenInfo.Current.SpanMode;
+			if (IsAttached)
+				AttachToVisualElement();
+
+			var spanMode = _info?.SpanMode ?? DualScreenInfo.Current.SpanMode;
 
 			switch (SpanMode)
 			{
@@ -77,6 +88,21 @@ namespace Microsoft.Maui.Controls.Foldable
 					SetActive(spanMode == TwoPaneViewMode.Wide);
 					break;
 			}
+		}
+
+		void AttachToVisualElement()
+		{
+			var visualElement = VisualState?.VisualStateGroup?.VisualElement;
+			if (visualElement == null || visualElement == _visualElement)
+				return;
+
+			_info?.PropertyChanged -= OnDualScreenInfoPropertyChanged;
+
+			_visualElement = visualElement;
+			_info = new DualScreenInfo(visualElement);
+
+			if (IsAttached)
+				_info.PropertyChanged += OnDualScreenInfoPropertyChanged;
 		}
 	}
 }

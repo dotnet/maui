@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:local="clr-namespace:Microsoft.Maui.Controls.Xaml.UnitTests"
+    x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.Maui21834"
+    x:DataType="local:Maui21834">
+    <ContentPage.Resources>
+        <local:Maui21834FirstConverter x:Key="First" />
+    </ContentPage.Resources>
+    <VerticalStackLayout>
+        <CarouselView x:Name="Carousel" ItemsSource="{Binding Items}">
+            <CarouselView.ItemTemplate>
+                <DataTemplate>
+                    <Label Text="{Binding Name}" />
+                </DataTemplate>
+            </CarouselView.ItemTemplate>
+        </CarouselView>
+        <Label x:Name="MultiSelf" AutomationId="multi">
+            <Label.Text>
+                <MultiBinding Converter="{StaticResource First}">
+                    <Binding Path="AutomationId" Source="{RelativeSource Self}" />
+                </MultiBinding>
+            </Label.Text>
+        </Label>
+        <Label x:Name="TriggerSelf" AutomationId="trigger">
+            <Label.Triggers>
+                <DataTrigger TargetType="Label" Binding="{Binding AutomationId, Source={RelativeSource Self}}" Value="trigger">
+                    <Setter Property="Text" Value="triggered" />
+                </DataTrigger>
+            </Label.Triggers>
+        </Label>
+        <VerticalStackLayout>
+            <VerticalStackLayout.BindingContext>
+                <local:Maui21834Factories x:FactoryMethod="Create">
+                    <x:Arguments>
+                        <x:String>factory</x:String>
+                    </x:Arguments>
+                </local:Maui21834Factories>
+            </VerticalStackLayout.BindingContext>
+            <Label x:Name="FactoryLabel" Text="{Binding Name}" />
+        </VerticalStackLayout>
+        <VerticalStackLayout BindingContext="{OnIdiom Phone={x:Static local:Maui21834Factories.Shared}, Default={x:Static local:Maui21834Factories.Shared}}">
+            <Label x:Name="IdiomLabel" Text="{Binding Name}" />
+        </VerticalStackLayout>
+    </VerticalStackLayout>
+</ContentPage>

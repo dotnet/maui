@@ -115,7 +115,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				if (!(_context.TryGetTarget(out context)))
 					return;
 
-				PlatformView = view.ToPlatform(_mauiContext);
+				PlatformView = view.ToPlatformForHandler(_mauiContext);
 				Handler = view.Handler;
 			}
 			else

@@ -102,7 +102,23 @@ namespace Microsoft.Maui.Controls.Platform
 				if (textDecorations.HasFlag(TextDecorations.Strikethrough))
 					spannable.SetSpan(new StrikethroughSpan(), start, end, SpanTypes.InclusiveInclusive);
 				if (textDecorations.HasFlag(TextDecorations.Underline))
-					spannable.SetSpan(new UnderlineSpan(), start, end, SpanTypes.InclusiveInclusive);
+				{
+					// A decoration color or thickness draws the underline in its own color / thickness (API 29+; below that the span
+					// falls back to the standard text-colored underline). Android has no public API for a strikethrough color or
+					// thickness, so strikethrough stays as it is.
+					var decorationColor = span.TextDecorationColor;
+					var decorationThickness = span.TextDecorationThickness;
+					if (decorationColor is not null || decorationThickness > 0)
+					{
+						var thicknessPixels = decorationThickness > 0 ? (float)(decorationThickness * (context ?? AAplication.Context).GetDisplayDensity()) : -1f;
+						spannable.SetSpan(new PlatformUnderlineSpan(decorationColor is not null, decorationColor?.ToPlatform().ToArgb() ?? 0, thicknessPixels),
+							start, end, SpanTypes.InclusiveInclusive);
+					}
+					else
+					{
+						spannable.SetSpan(new UnderlineSpan(), start, end, SpanTypes.InclusiveInclusive);
+					}
+				}
 			}
 
 			return spannable;
@@ -125,6 +141,13 @@ namespace Microsoft.Maui.Controls.Platform
 			var layout = textView.Layout;
 			if (layout == null)
 				return;
+
+			// Fix for https://github.com/dotnet/maui/issues/35755: skip spans in the
+			// ellipsized tail to avoid IndexOutOfBoundsException.
+			var lastLayoutLine = layout.LineCount - 1;
+			if (lastLayoutLine < 0)
+				return;
+			var layoutEndOffset = layout.GetLineEnd(lastLayoutLine);
 
 			int next = 0;
 			int count = 0;
@@ -163,8 +186,16 @@ namespace Microsoft.Maui.Controls.Platform
 				var spanStartOffset = spannableString.GetSpanStart(startSpan);
 				var spanEndOffset = spannableString.GetSpanEnd(endSpan);
 
+				// Safe for TailTruncation only: both offsets share the same string prefix.
+				if (spanStartOffset >= layoutEndOffset)
+					continue;
+
 				var spanStartLine = layout.GetLineForOffset(spanStartOffset);
-				var spanEndLine = layout.GetLineForOffset(spanEndOffset);
+				var spanEndLine = layout.GetLineForOffset(System.Math.Min(spanEndOffset, layoutEndOffset - 1));
+
+				// OEM guard: some Layout subclasses don't cap GetLineForOffset at lineCount-1.
+				// Not dead code — see https://github.com/dotnet/maui/issues/35755
+				spanEndLine = System.Math.Min(spanEndLine, lastLayoutLine);
 
 				// Go through all lines that are affected by the span and calculate a rectangle for each
 				List<Graphics.Rect> spanRectangles = new List<Graphics.Rect>();

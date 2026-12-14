@@ -400,19 +400,23 @@ function Test-XamlTestConventions {
 
     $content = Get-Content $TestFile -Raw
 
-    $tests = [regex]::Matches($content, '\[Test\]')
-    $info += "Test methods: $($tests.Count)"
+    $facts = [regex]::Matches($content, '\[Fact(?:\s*\([^\]]*\))?\]')
+    $theories = [regex]::Matches($content, '\[Theory(?:\s*\([^\]]*\))?\]')
+    $info += "Fact methods: $($facts.Count), Theory methods: $($theories.Count)"
 
-    # Check for XamlInflator parameter
-    if ($content -match "\[Values\]\s*XamlInflator") {
-        $info += "Uses ``[Values] XamlInflator`` (tests all inflator variants)"
+    $inflatorData = [regex]::Match($content, '\[(XamlInflator(?:Pair)?Data)\]')
+    if ($inflatorData.Success) {
+        $info += "Uses ``[$($inflatorData.Groups[1].Value)]`` (tests Runtime and SourceGen)"
     }
-    elseif ($tests.Count -gt 0) {
-        $issues += "Missing ``[Values] XamlInflator`` parameter — test should cover Runtime, XamlC, and SourceGen"
+    elseif ($content -match '\[InlineData\s*\(\s*XamlInflator\.') {
+        $info += "Uses explicit ``[InlineData]`` inflator values; review Runtime and SourceGen coverage where applicable"
+    }
+    elseif ($theories.Count -gt 0) {
+        $info += "Review Runtime and SourceGen coverage where applicable"
     }
 
     # File naming for issues
-    $fileName = [System.IO.Path]::GetFileNameWithoutExtension($TestFile)
+    $fileName = [System.IO.Path]::GetFileNameWithoutExtension($TestFile) -replace '(?:\.(?:rt|sgen|rtsg))?\.xaml$', ''
     if ($TestFile -match "Issues/" -and $fileName -notmatch "^Maui\d+$") {
         $safeName = Escape-ForCodeSpan $fileName
         $issues += "Issue test file name ``$safeName`` doesn't follow ``MauiXXXXX`` pattern"
@@ -474,7 +478,7 @@ else {
     $report += "| Type | Count | Preference |"
     $report += "|------|-------|------------|"
     $report += "| Unit Tests | $($unitTestFiles.Count) | ⭐ Most preferred (fast, isolated) |"
-    $report += "| XAML Tests | $($xamlTestFiles.Count) | ⭐ Most preferred (compile-time) |"
+    $report += "| XAML Tests | $($xamlTestFiles.Count) | ⭐ Most preferred (runtime and source generation) |"
     $report += "| Device Tests | $($deviceTestFiles.Count) | ⭐⭐ Good (platform-specific) |"
     $report += "| UI Tests | $($uiTestFiles.Count) | ⭐⭐⭐ When needed (slow, Appium) |"
 }

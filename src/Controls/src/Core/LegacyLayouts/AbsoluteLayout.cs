@@ -15,10 +15,10 @@ namespace Microsoft.Maui.Controls.Compatibility
 	public class AbsoluteLayout : Layout<View>, IElementConfiguration<AbsoluteLayout>
 	{
 		/// <summary>Bindable property for attached property <c>LayoutFlags</c>.</summary>
-		public static readonly BindableProperty LayoutFlagsProperty = BindableProperty.CreateAttached("LayoutFlags", typeof(AbsoluteLayoutFlags), typeof(AbsoluteLayout), AbsoluteLayoutFlags.None);
+		public static readonly BindableProperty LayoutFlagsProperty = BindableProperty<AbsoluteLayoutFlags>.CreateCompatible("LayoutFlags", typeof(AbsoluteLayout), AbsoluteLayoutFlags.None);
 
 		/// <summary>Bindable property for attached property <c>LayoutBounds</c>.</summary>
-		public static readonly BindableProperty LayoutBoundsProperty = BindableProperty.CreateAttached("LayoutBounds", typeof(Rect), typeof(AbsoluteLayout), new Rect(0, 0, AutoSize, AutoSize));
+		public static readonly BindableProperty LayoutBoundsProperty = BindableProperty<Rect>.CreateCompatible("LayoutBounds", typeof(AbsoluteLayout), new Rect(0, 0, AutoSize, AutoSize));
 
 		readonly AbsoluteElementCollection _children;
 		readonly Lazy<PlatformConfigurationRegistry<AbsoluteLayout>> _platformConfigurationRegistry;
@@ -47,22 +47,22 @@ namespace Microsoft.Maui.Controls.Compatibility
 		[System.ComponentModel.TypeConverter(typeof(BoundsTypeConverter))]
 		public static Rect GetLayoutBounds(BindableObject bindable)
 		{
-			return (Rect)bindable.GetValue(LayoutBoundsProperty);
+			return bindable.GetValue((BindableProperty<Rect>)LayoutBoundsProperty);
 		}
 
 		public static AbsoluteLayoutFlags GetLayoutFlags(BindableObject bindable)
 		{
-			return (AbsoluteLayoutFlags)bindable.GetValue(LayoutFlagsProperty);
+			return bindable.GetValue((BindableProperty<AbsoluteLayoutFlags>)LayoutFlagsProperty);
 		}
 
 		public static void SetLayoutBounds(BindableObject bindable, Rect bounds)
 		{
-			bindable.SetValue(LayoutBoundsProperty, bounds);
+			bindable.SetValue((BindableProperty<Rect>)LayoutBoundsProperty, bounds);
 		}
 
 		public static void SetLayoutFlags(BindableObject bindable, AbsoluteLayoutFlags flags)
 		{
-			bindable.SetValue(LayoutFlagsProperty, flags);
+			bindable.SetValue((BindableProperty<AbsoluteLayoutFlags>)LayoutFlagsProperty, flags);
 		}
 
 #pragma warning disable CS0672 // Member overrides obsolete member

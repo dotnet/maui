@@ -17,8 +17,29 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		public IDictionary<string, string> Declarations { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
 		Dictionary<KeyValuePair<string, string>, object> convertedValues = new Dictionary<KeyValuePair<string, string>, object>();
 
+		// Compiled counterpart of Parse: the source generator read these declarations with Parse's grammar.
+		public static Style FromDeclarations(KeyValuePair<string, string>[] declarations)
+		{
+			if (!RuntimeFeature.IsCssEnabled)
+				throw new NotSupportedException(
+					"CSS stylesheets are disabled because no MauiCss items were found in the project. " +
+					"To enable CSS support, add <MauiCssEnabled>true</MauiCssEnabled> to your project file, " +
+					"or add CSS files as MauiCss build items.");
+
+			var style = new Style();
+			foreach (var declaration in declarations)
+				style.Declarations.Add(declaration.Key, declaration.Value);
+			return style;
+		}
+
 		public static Style Parse(CssReader reader, char stopChar = '\0')
 		{
+			if (!RuntimeFeature.IsCssEnabled)
+				throw new NotSupportedException(
+					"CSS stylesheets are disabled because no MauiCss items were found in the project. " +
+					"To enable CSS support, add <MauiCssEnabled>true</MauiCssEnabled> to your project file, " +
+					"or add CSS files as MauiCss build items.");
+
 			Style style = new Style();
 			string propertyName = null, propertyValue = null;
 
@@ -62,6 +83,12 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		public void Apply(VisualElement styleable, Selector.SelectorSpecificity selectorSpecificity = default, bool inheriting = false)
 		{
+			if (!RuntimeFeature.IsCssEnabled)
+				throw new NotSupportedException(
+					"CSS stylesheets are disabled because no MauiCss items were found in the project. " +
+					"To enable CSS support, add <MauiCssEnabled>true</MauiCssEnabled> to your project file, " +
+					"or add CSS files as MauiCss build items.");
+
 			if (styleable == null)
 				throw new ArgumentNullException(nameof(styleable));
 
@@ -92,7 +119,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		static object Convert(object target, object value, BindableProperty property)
+		internal static object Convert(object target, object value, BindableProperty property)
 		{
 			var serviceProvider = new StyleSheetServiceProvider(target, property);
 			Func<MemberInfo> minforetriever =

@@ -111,7 +111,7 @@ namespace Microsoft.Maui
 		}
 
 		/// <summary>
-		/// A <see cref="SafeAreaEdges"/> with all edges set to <see cref="SafeAreaRegions.None"/>.
+		/// A <see cref="SafeAreaEdges"/> with all edges set to <see cref="SafeAreaRegions.Default"/>.
 		/// </summary>
 		public static SafeAreaEdges Default { get; } = new(SafeAreaRegions.Default);
 
@@ -126,9 +126,9 @@ namespace Microsoft.Maui
 		public static SafeAreaEdges All { get; } = new(SafeAreaRegions.All);
 
 		/// <summary>
-		/// A <see cref="SafeAreaEdges"/> with all edges set to <see cref="SafeAreaRegions.All"/>.
+		/// A <see cref="SafeAreaEdges"/> with all edges set to <see cref="SafeAreaRegions.Container"/>.
 		/// </summary>
-		internal static SafeAreaEdges Container { get; } = new(SafeAreaRegions.Container);
+		public static SafeAreaEdges Container { get; } = new(SafeAreaRegions.Container);
 
 		public static bool operator ==(SafeAreaEdges left, SafeAreaEdges right)
 		{
@@ -150,22 +150,8 @@ namespace Microsoft.Maui
 			return obj is SafeAreaEdges other && Equals(other);
 		}
 
-#if NETSTANDARD2_0
-	public override int GetHashCode()
-	{
-		unchecked
-		{
-			int hashCode = Left.GetHashCode();
-			hashCode = (hashCode * 397) ^ Top.GetHashCode();
-			hashCode = (hashCode * 397) ^ Right.GetHashCode();
-			hashCode = (hashCode * 397) ^ Bottom.GetHashCode();
-			return hashCode;
-		}
-	}
-#else
 		public override int GetHashCode() =>
 			HashCode.Combine(Left, Top, Right, Bottom);
-#endif
 		public override string ToString() =>
 			$"{Left}, {Top}, {Right}, {Bottom}";
 	}

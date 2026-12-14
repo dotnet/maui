@@ -2,6 +2,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using Microsoft.Build.Framework;
 using SkiaSharp;
 
 namespace Microsoft.Maui.Resizetizer
@@ -15,15 +16,15 @@ namespace Microsoft.Maui.Resizetizer
 
 			AppIconName = info.OutputName;
 
-			var hasBackground = !string.IsNullOrWhiteSpace(info.Filename) && File.Exists(info.Filename);
-			var hasForeground = !string.IsNullOrWhiteSpace(info.ForegroundFilename) && File.Exists(info.ForegroundFilename);
+			var hasBackground = !string.IsNullOrWhiteSpace(info.Filename) && File.Exists(new AbsolutePath(info.Filename!));
+			var hasForeground = !string.IsNullOrWhiteSpace(info.ForegroundFilename) && File.Exists(new AbsolutePath(info.ForegroundFilename!));
 			if (!hasBackground && !hasForeground)
 				throw new InvalidOperationException("An app icon needs at least one image.");
 
 			if (hasBackground)
-				backgroundTools = SkiaSharpTools.Create(info.IsVector, info.Filename, null, null, null, logger);
+				backgroundTools = SkiaSharpTools.Create(info.IsVector, info.Filename, null, null, null, info.Quality, logger);
 			if (hasForeground)
-				foregroundTools = SkiaSharpTools.Create(info.ForegroundIsVector, info.ForegroundFilename, null, null, info.TintColor, logger);
+				foregroundTools = SkiaSharpTools.Create(info.ForegroundIsVector, info.ForegroundFilename, null, null, info.TintColor, info.Quality, logger);
 		}
 
 		SkiaSharpTools? backgroundTools;
@@ -68,10 +69,10 @@ namespace Microsoft.Maui.Resizetizer
 			}
 			else
 			{
-				var dir = Path.GetDirectoryName(destination);
-				Directory.CreateDirectory(dir);
+				AbsolutePath file = new(destination);
+				Directory.CreateDirectory(Path.GetDirectoryName(file));
 
-				using var wrapper = File.Create(destination);
+				using var wrapper = File.Create(file);
 				tempBitmap.Encode(wrapper, SKEncodedImageFormat.Png, 100);
 			}
 		}
@@ -155,10 +156,12 @@ namespace Microsoft.Maui.Resizetizer
 				var radius = Math.Min(canvasSize.Width, canvasSize.Height) / 2;
 
 				var clip = new SKPath();
+#pragma warning disable CS0618 // SKPath.AddCircle is obsolete in newer SkiaSharp; keep using it to avoid a hard build break on the current SkiaSharp band.
 				clip.AddCircle(
 					canvasSize.Width / 2,
 					canvasSize.Height / 2,
 					radius);
+#pragma warning restore CS0618
 				return clip;
 			}
 

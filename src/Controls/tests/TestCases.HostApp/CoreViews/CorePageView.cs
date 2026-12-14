@@ -52,6 +52,7 @@ namespace Maui.Controls.Sample
 			new GalleryPageFactory(() => new DefaultThemePage(), "App Theme"),
 			new GalleryPageFactory(() => new BoxViewCoreGalleryPage(), "Box Gallery"),
 			new GalleryPageFactory(() => new ButtonControlPage(), "Button Feature Matrix"),
+			new GalleryPageFactory(() => new ContentButtonControlPage(), "ContentButton Feature Matrix"),
 			new GalleryPageFactory(() => new ButtonCoreGalleryPage(), "Button Gallery"),
 			new GalleryPageFactory(() => new CarouselViewCoreGalleryPage(), "CarouselView Gallery"),
 			new GalleryPageFactory(() => new CheckBoxCoreGalleryPage(), "CheckBox Gallery"),
@@ -130,7 +131,9 @@ namespace Maui.Controls.Sample
 			new GalleryPageFactory(() => new ShellFeaturePage(), "Shell Feature Matrix"),
 			new GalleryPageFactory(() => new BrushesControlPage(), "Brushes Feature Matrix"),
 			new GalleryPageFactory(() => new BindableLayoutControlPage(), "BindableLayout Feature Matrix"),
-   			new GalleryPageFactory(() => new VisualTransformControlPage(), "VisualTransform Feature Matrix"),
+   		new GalleryPageFactory(() => new VisualTransformControlPage(), "VisualTransform Feature Matrix"),
+			new GalleryPageFactory(() => new MenuBarItemControlPage(), "MenuBarItem Feature Matrix"),
+			new GalleryPageFactory(() => new SafeAreaFeaturePage(), "SafeArea Feature Matrix"),
 		};
 
 

@@ -16,9 +16,7 @@ using static System.String;
 namespace Microsoft.Maui.Controls.Xaml
 {
 	[RequiresUnreferencedCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#if !NETSTANDARD
 	[RequiresDynamicCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#endif
 	class ApplyPropertiesVisitor : IXamlNodeVisitor
 	{
 		public static readonly IList<XmlName> Skips = [
@@ -46,8 +44,10 @@ namespace Microsoft.Maui.Controls.Xaml
 		public bool StopOnDataTemplate => true;
 		public bool StopOnResourceDictionary { get; }
 		public bool VisitNodeOnDataTemplate => true;
+		public bool StopOnStyle => false;
 		public bool SkipChildren(INode node, INode parentNode) => false;
 		public bool IsResourceDictionary(ElementNode node) => Context.Types.TryGetValue(node, out var type) && typeof(ResourceDictionary).IsAssignableFrom(type);
+		public bool IsStyle(ElementNode node) => false;
 
 		public void Visit(ValueNode node, INode parentNode)
 		{
@@ -61,6 +61,8 @@ namespace Microsoft.Maui.Controls.Xaml
 			{
 				if (TrySetRuntimeName(propertyName, source, value, node))
 					return;
+				if (propertyName == XmlName.xShared)
+					throw new XamlParseException("x:Shared is only supported with SourceGen inflator. Remove the attribute or switch to SourceGen.", node);
 				if (Skips.Contains(propertyName))
 					return;
 				if (parentElement.SkipProperties.Contains(propertyName))
@@ -103,6 +105,9 @@ namespace Microsoft.Maui.Controls.Xaml
 
 			var parentElement = parentNode as ElementNode;
 			propertyName = XmlName.Empty;
+
+			if (!Values.ContainsKey(node))
+				CreateDeferredMergedDictionary(node, parentNode);
 
 			//Simplify ListNodes with single elements
 			if (parentNode is ListNode pList && pList.CollectionItems.Count == 1)
@@ -229,6 +234,34 @@ namespace Microsoft.Maui.Controls.Xaml
 			}
 		}
 
+		void CreateDeferredMergedDictionary(ElementNode node, INode parentNode)
+		{
+			if (!Context.Types.TryGetValue(node, out var type)
+				|| !CreateValuesVisitor.IsDeferredMergedDictionary(node, parentNode, type, out var mergeTargetNode)
+				|| !Values.TryGetValue(mergeTargetNode, out var mergeTarget))
+				return;
+
+			try
+			{
+				Values[node] = ResourceDictionary.CreateMergedDictionary(mergeTarget as ResourceDictionary, () =>
+				{
+					try
+					{
+						return (ResourceDictionary)Activator.CreateInstance(type);
+					}
+					catch (TargetInvocationException tie) when (tie.InnerException is XamlParseException || tie.InnerException is XmlException)
+					{
+						System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(tie.InnerException).Throw();
+						throw;
+					}
+				});
+			}
+			catch (Exception e) when (Context.ExceptionHandler != null)
+			{
+				Context.ExceptionHandler(e);
+			}
+		}
+
 		public void Visit(RootNode node, INode parentNode)
 		{
 		}
@@ -281,12 +314,18 @@ namespace Microsoft.Maui.Controls.Xaml
 			}
 			catch (Exception e)
 			{
-				// StaticResourceExtension must always rethrow even when a handler is present —
-				// unlike other markup extensions, swallowing this exception would silently apply
-				// an invalid value to the property. Notify the handler first to log the error.
 				if (markupExtension is StaticResourceExtension)
 				{
-					Context.ExceptionHandler?.Invoke(e);
+					if (Context.ExceptionHandler != null)
+					{
+						// During Hot Reload (handler present), report the exception and skip the
+						// property rather than re-throwing.
+						// Re-throwing here propagates through iOS UIKit lifecycle callbacks during
+						// Shell item setup, corrupting Shell state and crashing the app (#35018).
+						Context.ExceptionHandler(e);
+						value = null;
+						return;
+					}
 					throw;
 				}
 
@@ -382,15 +421,6 @@ namespace Microsoft.Maui.Controls.Xaml
 			var localName = propertyName.LocalName;
 			xpe = null;
 
-			void registerSourceInfo(object target, string path)
-			{
-				if (VisualDiagnostics.GetSourceInfo(target) != null)
-					return;
-				var assemblyName = rootElement.GetType().Assembly?.GetName().Name;
-				if (lineInfo != null)
-					VisualDiagnostics.RegisterSourceInfo(target, new Uri($"{path};assembly={assemblyName}", UriKind.Relative), lineInfo.LineNumber, lineInfo.LinePosition);
-			}
-
 			//If it's an attached BP, update elementType and propertyName
 			var bpOwnerType = element.GetType();
 			var attached = GetRealNameAndType(ref bpOwnerType, propertyName.NamespaceURI, ref localName, rootElement, lineInfo);
@@ -407,32 +437,28 @@ namespace Microsoft.Maui.Controls.Xaml
 			//If value is BindingBase, SetBinding
 			if (xpe == null && TrySetBinding(element, property, localName, value, lineInfo, out var binding, out xpe))
 			{
-				if (binding != null && XamlFilePathAttribute.GetFilePathForObject(rootElement) is string path)
-					registerSourceInfo(binding, path);
+				XamlSourceInfoRegistrar.Register(binding, rootElement, null, lineInfo, onlyIfMissing: true);
 				return true;
 			}
 
 			//If it's a BindableProberty, SetValue
 			if (xpe == null && TrySetValue(element, property, attached, value, lineInfo, serviceProvider, out xpe))
 			{
-				if (value != null && !value.GetType().IsValueType && XamlFilePathAttribute.GetFilePathForObject(rootElement) is string path)
-					registerSourceInfo(value, path);
+				XamlSourceInfoRegistrar.Register(value, rootElement, null, lineInfo, onlyIfMissing: true);
 				return true;
 			}
 
 			//If we can assign that value to a normal property, let's do it
 			if (xpe == null && TrySetProperty(element, localName, value, lineInfo, serviceProvider, rootElement, out xpe))
 			{
-				if (value != null && !value.GetType().IsValueType && XamlFilePathAttribute.GetFilePathForObject(rootElement) is string path)
-					registerSourceInfo(value, path);
+				XamlSourceInfoRegistrar.Register(value, rootElement, null, lineInfo, onlyIfMissing: true);
 				return true;
 			}
 
 			//If it's an already initialized property, add to it
 			if (xpe == null && TryAddToProperty(element, propertyName, value, xKey, lineInfo, serviceProvider, rootElement, out xpe))
 			{
-				if (value != null && !value.GetType().IsValueType && XamlFilePathAttribute.GetFilePathForObject(rootElement) is string path)
-					registerSourceInfo(value, path);
+				XamlSourceInfoRegistrar.Register(value, rootElement, null, lineInfo, onlyIfMissing: true);
 				return true;
 			}
 
@@ -547,7 +573,9 @@ namespace Microsoft.Maui.Controls.Xaml
 				return false;
 			}
 
+			bindable.RemoveBinding(property);
 			bindable.SetDynamicResource(property, dynamicResource.Key);
+			bindable.ClearValue(property);
 			return true;
 		}
 

@@ -8,13 +8,21 @@ using ViewGroup = Android.Views.ViewGroup;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
-	public class ItemsViewAdapter<TItemsView, TItemsViewSource> : RecyclerView.Adapter
+	// Lets Android layout helpers reach the items source without knowing the adapter's generic arguments.
+	internal interface IItemsViewAdapter
+	{
+		IItemsViewSource ItemsSource { get; }
+	}
+
+	public class ItemsViewAdapter<TItemsView, TItemsViewSource> : RecyclerView.Adapter, IItemsViewAdapter
 		where TItemsView : ItemsView
 		where TItemsViewSource : IItemsViewSource
 	{
 		protected readonly TItemsView ItemsView;
 		readonly Func<View, Context, ItemContentView> _createItemContentView;
 		protected internal TItemsViewSource ItemsSource;
+
+		IItemsViewSource IItemsViewAdapter.ItemsSource => ItemsSource;
 
 		bool _disposed;
 		bool _usingItemTemplate = false;
@@ -52,7 +60,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override void OnViewRecycled(Object holder)
 		{
-			if (holder is TemplatedItemViewHolder templatedItemViewHolder)
+			// A holder that still has an adapter position was scrolled out of view. Its view stays a
+			// logical child of the ItemsView while the holder is pooled, so binding it again only
+			// changes its BindingContext; the holder removes it when RecyclerView releases it from
+			// the pool. The views of removed items, or of a data set that changed, leave now.
+			if (holder is TemplatedItemViewHolder templatedItemViewHolder
+				&& (ItemsView.Handler?.PlatformView is not IItemViewRecycling { KeepItemViewsParented: true }
+					|| templatedItemViewHolder.AbsoluteAdapterPosition == RecyclerView.NoPosition))
 			{
 				templatedItemViewHolder.Recycle(ItemsView);
 			}
@@ -150,6 +164,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected virtual void BindTemplatedItemViewHolder(TemplatedItemViewHolder templatedItemViewHolder, object context)
 		{
 			templatedItemViewHolder.Bind(context, ItemsView);
+		}
+
+		/// <summary>
+		/// Clears any cached item size used by the MeasureFirstItem sizing strategy.
+		/// Called when the RecyclerView's size changes (e.g., after an orientation change).
+		/// </summary>
+		internal virtual void ClearMeasureCache()
+		{
 		}
 
 		void UpdateUsingItemTemplate()

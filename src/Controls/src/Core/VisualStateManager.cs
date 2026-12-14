@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Linq;
 using Microsoft.Maui.Controls.Xaml;
 
@@ -25,31 +26,17 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for attached property <c>VisualStateGroups</c>.</summary>
 		public static readonly BindableProperty VisualStateGroupsProperty =
-			BindableProperty.CreateAttached("VisualStateGroups", typeof(VisualStateGroupList), typeof(VisualElement),
+			BindableProperty<VisualStateGroupList>.CreateCompatible("VisualStateGroups", typeof(VisualElement),
 				defaultValue: null, propertyChanged: VisualStateGroupsPropertyChanged,
-				defaultValueCreator: bindable => new VisualStateGroupList(true) { VisualElement = (VisualElement)bindable });
+				defaultValueCreator: bindable => new VisualStateGroupList(true) { VisualElement = (VisualElement)bindable }).WithDeferredDefaultValueCreation();
 
 		static void VisualStateGroupsPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			if (oldValue is VisualStateGroupList { VisualElement: { } oldElement } oldVisualStateGroupList)
+			if (oldValue is VisualStateGroupList { VisualElement: { } } oldVisualStateGroupList)
 			{
-				var vsgSpecificity = oldVisualStateGroupList.Specificity;
-				var baseSpecificity = vsgSpecificity.CopyStyle(1, 0, 0, 0);
-
 				foreach (var group in oldVisualStateGroupList)
 				{
-					if (group.CurrentState is { } state)
-					{
-						// Only promote system-driven states (Disabled, Focused, etc.) to full VSM priority.
-						// Custom developer-defined states keep downgraded priority.
-						var unapplySpecificity = IsSystemDrivenState(state.Name)
-							? baseSpecificity.WithFullVsmPriority()
-							: baseSpecificity;
-						foreach (var setter in state.Setters)
-						{
-							setter.UnApply(oldElement, unapplySpecificity);
-						}
-					}
+					oldVisualStateGroupList.OnGroupRemoving(group);
 				}
 				oldVisualStateGroupList.VisualElement = null;
 			}
@@ -62,6 +49,14 @@ namespace Microsoft.Maui.Controls
 			visualElement.ChangeVisualState();
 
 			UpdateStateTriggers(visualElement);
+
+			// Attach state triggers from the incoming groups if the element is already in a Window.
+			// Normally triggers are attached via VisualElement.InvalidateStateTriggers(true) when the
+			// element joins a Window, but that event has already fired before this replacement occurs.
+			if (newValue != null && visualElement.Window != null)
+			{
+				visualElement.InvalidateStateTriggers(true);
+			}
 		}
 
 		/// <summary>
@@ -69,8 +64,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="visualElement">The visual element to get visual state groups from.</param>
 		/// <returns>The collection of visual state groups.</returns>
-		public static IList<VisualStateGroup> GetVisualStateGroups(VisualElement visualElement)
-			=> (IList<VisualStateGroup>)visualElement.GetValue(VisualStateGroupsProperty);
+		public static VisualStateGroupList GetVisualStateGroups(VisualElement visualElement)
+			=> visualElement.GetValue((BindableProperty<VisualStateGroupList>)VisualStateGroupsProperty);
 
 		/// <summary>
 		/// Sets the collection of <see cref="VisualStateGroup"/> objects for the specified <paramref name="visualElement"/>.
@@ -78,7 +73,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="visualElement">The visual element to set visual state groups on.</param>
 		/// <param name="value">The collection of visual state groups to set.</param>
 		public static void SetVisualStateGroups(VisualElement visualElement, VisualStateGroupList value)
-			=> visualElement.SetValue(VisualStateGroupsProperty, value);
+			=> visualElement.SetValue((BindableProperty<VisualStateGroupList>)VisualStateGroupsProperty, value);
 
 		/// <summary>
 		/// Transitions the <paramref name="visualElement"/> to the specified visual state.
@@ -87,6 +82,9 @@ namespace Microsoft.Maui.Controls
 		/// <param name="name">The name of the visual state to transition to.</param>
 		/// <returns><see langword="true"/> if the transition was successful; otherwise, <see langword="false"/>.</returns>
 		public static bool GoToState(VisualElement visualElement, string name)
+			=> GoToState(visualElement, name, force: false);
+
+		internal static bool GoToState(VisualElement visualElement, string name, bool force)
 		{
 			var context = visualElement.GetContext(VisualStateGroupsProperty);
 			if (context is null)
@@ -106,19 +104,25 @@ namespace Microsoft.Maui.Controls
 
 			var baseSpecificity = vsgSpecificity.CopyStyle(1, 0, 0, 0);
 
-			foreach (VisualStateGroup group in groups)
+			// Typed iteration: the class's public enumerator is the internal list's, boxed as an interface.
+			if (groups.Groups is not { } groupList)
 			{
-				if (group.CurrentState?.Name == name)
-				{
-					// We're already in the target state; nothing else to do
-					return true;
-				}
+				return false;
+			}
 
+			foreach (VisualStateGroup group in groupList)
+			{
 				// See if this group contains the new state
 				var target = group.GetState(name);
 				if (target == null)
 				{
 					continue;
+				}
+
+				if (group.CurrentState?.Name == name && !force)
+				{
+					// We're already in the target state; nothing else to do
+					return true;
 				}
 
 				// If we've got a new state to transition to, unapply the setters from the current state
@@ -128,10 +132,7 @@ namespace Microsoft.Maui.Controls
 					var unapplySpecificity = IsSystemDrivenState(group.CurrentState.Name)
 						? baseSpecificity.WithFullVsmPriority()
 						: baseSpecificity;
-					foreach (Setter setter in group.CurrentState.Setters)
-					{
-						setter.UnApply(visualElement, unapplySpecificity);
-					}
+					group.CurrentState.UnApplySetters(visualElement, unapplySpecificity);
 				}
 
 				// Update the current state
@@ -145,10 +146,7 @@ namespace Microsoft.Maui.Controls
 					: baseSpecificity;
 
 				// Apply the setters from the new state
-				foreach (Setter setter in target.Setters)
-				{
-					setter.Apply(visualElement, applySpecificity);
-				}
+				target.ApplySetters(visualElement, applySpecificity);
 
 				return true;
 			}
@@ -170,6 +168,16 @@ namespace Microsoft.Maui.Controls
 			stateName == CommonStates.PointerOver ||
 			stateName == ButtonElement.PressedVisualState;
 
+		internal static void UnapplyState(VisualElement visualElement, VisualState state, SetterSpecificity vsgSpecificity)
+		{
+			var baseSpecificity = vsgSpecificity.CopyStyle(1, 0, 0, 0);
+			var unapplySpecificity = IsSystemDrivenState(state.Name)
+				? baseSpecificity.WithFullVsmPriority()
+				: baseSpecificity;
+
+			state.UnApplySetters(visualElement, unapplySpecificity);
+		}
+
 		/// <summary>
 		/// Determines whether the specified <paramref name="element"/> has any visual state groups defined.
 		/// </summary>
@@ -186,11 +194,59 @@ namespace Microsoft.Maui.Controls
 			return true;
 		}
 
+		/// <summary>
+		/// Forces unapply and reapply of the current visual state setters for the specified <paramref name="visualElement"/>.
+		/// This method is intended for infrastructure use (e.g., Hot Reload) and should not be used in application code.
+		/// </summary>
+		/// <param name="visualElement">The visual element whose visual states should be reapplied.</param>
+		[EditorBrowsable(EditorBrowsableState.Never)]
+		public static void InvalidateVisualStates(VisualElement visualElement)
+		{
+			var context = visualElement.GetContext(VisualStateGroupsProperty);
+			if (context is null)
+			{
+				return;
+			}
+
+			var vsgSpecificityValue = context.Values.GetSpecificityAndValue();
+			var groups = (VisualStateGroupList)vsgSpecificityValue.Value;
+			if (groups?.IsDefault != false)
+			{
+				return;
+			}
+
+			var vsgSpecificity = vsgSpecificityValue.Key;
+			// Build a VSM setter specificity that preserves the style origin so setters
+			// are unapplied/reapplied at the correct priority level.
+			var specificity = vsgSpecificity.CopyStyle(extras: 1, manual: 0, isDynamicResource: 0, isBinding: 0);
+
+			if (groups.Groups is not { } groupList)
+			{
+				return;
+			}
+
+			foreach (VisualStateGroup group in groupList)
+			{
+				if (group.CurrentState is not { } state)
+				{
+					continue;
+				}
+
+				state.UnApplySetters(visualElement, specificity);
+				state.ApplySetters(visualElement, specificity);
+			}
+		}
+
 		internal static void UpdateStateTriggers(VisualElement visualElement)
 		{
-			var groups = (IList<VisualStateGroup>)visualElement.GetValue(VisualStateGroupsProperty);
+			var groups = visualElement.GetValue((BindableProperty<VisualStateGroupList>)VisualStateGroupsProperty);
 
-			foreach (VisualStateGroup group in groups)
+			if (groups?.Groups is not { } groupList)
+			{
+				return;
+			}
+
+			foreach (VisualStateGroup group in groupList)
 			{
 				group.VisualElement = visualElement;
 				group.UpdateStateTriggers();
@@ -203,12 +259,18 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	public class VisualStateGroupList : IList<VisualStateGroup>
 	{
-		readonly IList<VisualStateGroup> _internalList;
+		// Created on first mutation: most elements only ever see the empty default list.
+		WatchList<VisualStateGroup> _internalList;
+
+		// Typed access, so that foreach uses the struct enumerator.
+		internal WatchList<VisualStateGroup> Groups => _internalList;
 		internal bool IsDefault { get; private set; }
 
 		// Used to check for duplicate names; we keep it around because it's cheaper to create it once and clear it
 		// than to create one every time we need to validate
-		readonly HashSet<string> _names = new HashSet<string>(StringComparer.Ordinal);
+		HashSet<string> _names;
+
+		WatchList<VisualStateGroup> InternalList => _internalList ??= new WatchList<VisualStateGroup>(ValidateAndNotify, OnGroupAdded, OnGroupRemoving);
 
 		void Validate(IList<VisualStateGroup> groups)
 		{
@@ -217,6 +279,7 @@ namespace Microsoft.Maui.Controls
 			// If we only have 1 group, no need to worry about duplicate group names
 			if (groupCount > 1)
 			{
+				_names ??= new HashSet<string>(StringComparer.Ordinal);
 				_names.Clear();
 
 				// Using a for loop to avoid allocating an enumerator
@@ -233,6 +296,7 @@ namespace Microsoft.Maui.Controls
 			// State names must be unique within this group list, so we'll iterate over all the groups
 			// and their states and add the state names to a HashSet; we throw an exception if a duplicate shows up
 
+			_names ??= new HashSet<string>(StringComparer.Ordinal);
 			_names.Clear();
 
 			// Using nested for loops to avoid allocating enumerators
@@ -270,12 +334,54 @@ namespace Microsoft.Maui.Controls
 		public VisualStateGroupList(bool isDefault)
 		{
 			IsDefault = isDefault;
-			_internalList = new WatchAddList<VisualStateGroup>(ValidateAndNotify);
+		}
+
+		void OnGroupAdded(VisualStateGroup group)
+		{
+			group.StatesChanged += ValidateAndNotify;
+			group.VisualElement = VisualElement;
+
+			if (VisualElement?.Window == null)
+			{
+				return;
+			}
+
+			foreach (var state in group.StateList)
+			{
+				foreach (var trigger in state.StateTriggerList)
+				{
+					trigger.SendAttached();
+				}
+			}
+		}
+
+		internal void OnGroupRemoving(VisualStateGroup group)
+		{
+			foreach (var state in group.StateList)
+			{
+				foreach (var trigger in state.StateTriggerList)
+				{
+					trigger.SendDetached();
+				}
+			}
+
+			if (group.CurrentState is { } currentState)
+			{
+				if (group.VisualElement is { } visualElement)
+				{
+					VisualStateManager.UnapplyState(visualElement, currentState, Specificity);
+				}
+
+				group.CurrentState = null;
+			}
+
+			group.StatesChanged -= ValidateAndNotify;
+			group.VisualElement = null;
 		}
 
 		void ValidateAndNotify(object sender, EventArgs eventArgs)
 		{
-			ValidateAndNotify(_internalList);
+			ValidateAndNotify(InternalList);
 		}
 
 		void ValidateAndNotify(IList<VisualStateGroup> groups)
@@ -290,12 +396,12 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc />
 		public IEnumerator<VisualStateGroup> GetEnumerator()
 		{
-			return _internalList.GetEnumerator();
+			return _internalList?.GetEnumerator() ?? ((IEnumerable<VisualStateGroup>)Array.Empty<VisualStateGroup>()).GetEnumerator();
 		}
 
 		IEnumerator IEnumerable.GetEnumerator()
 		{
-			return ((IEnumerable)_internalList).GetEnumerator();
+			return GetEnumerator();
 		}
 
 		/// <inheritdoc />
@@ -306,32 +412,39 @@ namespace Microsoft.Maui.Controls
 				throw new ArgumentNullException(nameof(item));
 			}
 
-			_internalList.Add(item);
+			// If a group with the same name already exists (e.g., set by an implicit style),
+			// remove it so the explicitly-added group takes precedence.
+			if (!string.IsNullOrEmpty(item.Name))
+			{
+				for (int i = Count - 1; i >= 0; i--)
+				{
+					if (string.Equals(_internalList[i].Name, item.Name, StringComparison.Ordinal))
+					{
+						RemoveAt(i);
+						break;
+					}
+				}
+			}
 
-			item.StatesChanged += ValidateAndNotify;
+			InternalList.Add(item);
 		}
 
 		/// <inheritdoc />
 		public void Clear()
 		{
-			foreach (var group in _internalList)
-			{
-				group.StatesChanged -= ValidateAndNotify;
-			}
-
-			_internalList.Clear();
+			_internalList?.Clear();
 		}
 
 		/// <inheritdoc />
 		public bool Contains(VisualStateGroup item)
 		{
-			return _internalList.Contains(item);
+			return _internalList?.Contains(item) ?? false;
 		}
 
 		/// <inheritdoc />
 		public void CopyTo(VisualStateGroup[] array, int arrayIndex)
 		{
-			_internalList.CopyTo(array, arrayIndex);
+			InternalList.CopyTo(array, arrayIndex);
 		}
 
 		/// <inheritdoc />
@@ -342,12 +455,11 @@ namespace Microsoft.Maui.Controls
 				throw new ArgumentNullException(nameof(item));
 			}
 
-			item.StatesChanged -= ValidateAndNotify;
-			return _internalList.Remove(item);
+			return _internalList?.Remove(item) ?? false;
 		}
 
 		/// <inheritdoc />
-		public int Count => _internalList.Count;
+		public int Count => _internalList?.Count ?? 0;
 
 		/// <inheritdoc />
 		public bool IsReadOnly => false;
@@ -355,7 +467,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc />
 		public int IndexOf(VisualStateGroup item)
 		{
-			return _internalList.IndexOf(item);
+			return _internalList?.IndexOf(item) ?? -1;
 		}
 
 		/// <inheritdoc />
@@ -366,21 +478,33 @@ namespace Microsoft.Maui.Controls
 				throw new ArgumentNullException(nameof(item));
 			}
 
-			item.StatesChanged += ValidateAndNotify;
-			_internalList.Insert(index, item);
+			InternalList.Insert(index, item);
 		}
 
 		/// <inheritdoc />
 		public void RemoveAt(int index)
 		{
-			_internalList[index].StatesChanged -= ValidateAndNotify;
-			_internalList.RemoveAt(index);
+			InternalList.RemoveAt(index);
 		}
 
 		public VisualStateGroup this[int index]
 		{
-			get => _internalList[index];
-			set => _internalList[index] = value;
+			get => InternalList[index];
+			set
+			{
+				if (value == null)
+				{
+					throw new ArgumentNullException(nameof(value));
+				}
+
+				var oldItem = InternalList[index];
+				if (ReferenceEquals(oldItem, value))
+				{
+					return;
+				}
+
+				_internalList[index] = value;
+			}
 		}
 
 		WeakReference<VisualElement> _visualElement;
@@ -393,10 +517,7 @@ namespace Microsoft.Maui.Controls
 				_visualElement.TryGetTarget(out var ve);
 				return ve;
 			}
-			set
-			{
-				_visualElement = new WeakReference<VisualElement>(value);
-			}
+			set => WeakReferenceExtensions.SetWeakTarget(ref _visualElement, value);
 		}
 
 		internal SetterSpecificity Specificity { get; set; }
@@ -446,7 +567,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public VisualStateGroup()
 		{
-			States = new WatchAddList<VisualState>(OnStatesChanged);
+			_states = new WatchList<VisualState>(OnStatesCollectionChanged, OnStateAdded, OnStateRemoving);
 		}
 
 		/// <summary>
@@ -462,7 +583,12 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets the collection of <see cref="VisualState"/> objects in this group.
 		/// </summary>
-		public IList<VisualState> States { get; }
+		public IList<VisualState> States => _states;
+
+		readonly WatchList<VisualState> _states;
+
+		// Typed access, so that foreach uses the struct enumerator.
+		internal WatchList<VisualState> StateList => _states;
 
 		/// <summary>
 		/// Gets the currently active <see cref="VisualState"/> in this group.
@@ -479,15 +605,12 @@ namespace Microsoft.Maui.Controls
 				_visualElement.TryGetTarget(out var ve);
 				return ve;
 			}
-			set
-			{
-				_visualElement = new WeakReference<VisualElement>(value);
-			}
+			set => WeakReferenceExtensions.SetWeakTarget(ref _visualElement, value);
 		}
 
 		internal VisualState GetState(string name)
 		{
-			foreach (VisualState state in States)
+			foreach (VisualState state in _states)
 			{
 				if (string.Equals(state.Name, name, StringComparison.Ordinal))
 				{
@@ -500,18 +623,15 @@ namespace Microsoft.Maui.Controls
 
 		internal bool HasStateTriggers()
 		{
-			bool hasStateTriggers = false;
-
-			foreach (VisualState state in States)
+			foreach (VisualState state in _states)
 			{
-				if (state.StateTriggers.Count > 0)
+				if (state.StateTriggerList.Count > 0)
 				{
-					hasStateTriggers = true;
-					break;
+					return true;
 				}
 			}
 
-			return hasStateTriggers;
+			return false;
 		}
 
 		internal VisualState GetActiveTrigger()
@@ -523,10 +643,8 @@ namespace Microsoft.Maui.Controls
 			for (var stateIndex = 0; stateIndex < States.Count; stateIndex++)
 			{
 				var state = States[stateIndex];
-				for (var triggerIndex = 0; triggerIndex < state.StateTriggers.Count; triggerIndex++)
+				foreach (var trigger in state.StateTriggerList)
 				{
-					var trigger = state.StateTriggers[triggerIndex];
-
 					if (trigger.IsActive)
 					{
 						if (visualState == defaultState)
@@ -563,16 +681,25 @@ namespace Microsoft.Maui.Controls
 				return firstExistCustomTrigger.VisualState;
 			}
 
-			var adaptiveTriggers = conflicts.Where(c => c is AdaptiveTrigger);
-
-			var minWindowWidthAdaptiveTriggers = adaptiveTriggers.Where(c => ((AdaptiveTrigger)c).MinWindowWidth != -1d).OrderByDescending(c => ((AdaptiveTrigger)c).MinWindowWidth);
-			var latestMinWindowWidthAdaptiveTrigger = minWindowWidthAdaptiveTriggers.FirstOrDefault();
+			// First trigger with the largest value, as OrderByDescending(...).FirstOrDefault() would return.
+			AdaptiveTrigger latestMinWindowWidthAdaptiveTrigger = null;
+			foreach (var conflict in conflicts)
+			{
+				if (conflict is AdaptiveTrigger trigger && trigger.MinWindowWidth != -1d &&
+					(latestMinWindowWidthAdaptiveTrigger is null || trigger.MinWindowWidth > latestMinWindowWidthAdaptiveTrigger.MinWindowWidth))
+					latestMinWindowWidthAdaptiveTrigger = trigger;
+			}
 
 			if (latestMinWindowWidthAdaptiveTrigger != null)
 				return latestMinWindowWidthAdaptiveTrigger.VisualState;
 
-			var minWindowHeightAdaptiveTriggers = adaptiveTriggers.Where(c => ((AdaptiveTrigger)c).MinWindowHeight != -1d).OrderByDescending(c => ((AdaptiveTrigger)c).MinWindowHeight);
-			var latestMinWindowHeightAdaptiveTrigger = minWindowHeightAdaptiveTriggers.FirstOrDefault();
+			AdaptiveTrigger latestMinWindowHeightAdaptiveTrigger = null;
+			foreach (var conflict in conflicts)
+			{
+				if (conflict is AdaptiveTrigger trigger && trigger.MinWindowHeight != -1d &&
+					(latestMinWindowHeightAdaptiveTrigger is null || trigger.MinWindowHeight > latestMinWindowHeightAdaptiveTrigger.MinWindowHeight))
+					latestMinWindowHeightAdaptiveTrigger = trigger;
+			}
 
 			if (latestMinWindowHeightAdaptiveTrigger != null)
 				return latestMinWindowHeightAdaptiveTrigger.VisualState;
@@ -582,9 +709,9 @@ namespace Microsoft.Maui.Controls
 
 		internal VisualStateGroup Clone()
 		{
-			var clone = new VisualStateGroup { TargetType = TargetType, Name = Name, CurrentState = CurrentState, VisualElement = VisualElement };
+			var clone = new VisualStateGroup { TargetType = TargetType, Name = Name, CurrentState = CurrentState };
 
-			foreach (VisualState state in States)
+			foreach (VisualState state in _states)
 			{
 				state.VisualStateGroup = clone;
 				clone.States.Add(state.Clone());
@@ -621,9 +748,9 @@ namespace Microsoft.Maui.Controls
 
 		internal event EventHandler StatesChanged;
 
-		void OnStatesChanged(IList<VisualState> states)
+		void OnStatesCollectionChanged(List<VisualState> states)
 		{
-			if (states.Any(state => string.IsNullOrEmpty(state.Name)))
+			if (states.Exists(state => string.IsNullOrEmpty(state.Name)))
 			{
 				throw new InvalidOperationException("State names may not be null or empty");
 			}
@@ -634,6 +761,43 @@ namespace Microsoft.Maui.Controls
 			}
 
 			StatesChanged?.Invoke(this, EventArgs.Empty);
+		}
+
+		void OnStateAdded(VisualState state)
+		{
+			if (VisualElement is not { Window: not null } visualElement ||
+				VisualStateManager.GetVisualStateGroups(visualElement) is not VisualStateGroupList groups ||
+				!groups.Any(group => ReferenceEquals(group, this)))
+			{
+				return;
+			}
+
+			foreach (var trigger in state.StateTriggerList)
+			{
+				trigger.SendAttached();
+			}
+		}
+
+		void OnStateRemoving(VisualState state)
+		{
+			if (CurrentState == state)
+			{
+				if (VisualElement is { } visualElement &&
+					VisualStateManager.GetVisualStateGroups(visualElement) is VisualStateGroupList groups &&
+					groups.Any(group => ReferenceEquals(group, this)))
+				{
+					VisualStateManager.UnapplyState(visualElement, state, groups.Specificity);
+				}
+
+				CurrentState = null;
+			}
+
+			foreach (var trigger in state.StateTriggerList)
+			{
+				trigger.SendDetached();
+			}
+
+			state.VisualStateGroup = null;
 		}
 
 		public override bool Equals(object obj) => Equals(obj as VisualStateGroup);
@@ -679,8 +843,6 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public VisualState()
 		{
-			Setters = new ObservableCollection<Setter>();
-			StateTriggers = new WatchAddList<StateTriggerBase>(OnStateTriggersChanged);
 		}
 
 		/// <summary>
@@ -688,15 +850,62 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public string Name { get; set; }
 
+		// Both collections are created on first access: many states (and their per-element clones) have
+		// no setters and almost none have state triggers.
+		SetterCollection _setters;
+		WatchList<StateTriggerBase> _stateTriggers;
+
 		/// <summary>
 		/// Gets the collection of <see cref="Setter"/> objects that define property values for this state.
 		/// </summary>
-		public IList<Setter> Setters { get; }
+		public IList<Setter> Setters => _setters ??= new SetterCollection();
+
+		// Read-only access that doesn't create the collection.
+		internal int SetterCount => _setters?.Count ?? 0;
 
 		/// <summary>
 		/// Gets the collection of <see cref="StateTriggerBase"/> objects that activate this state.
 		/// </summary>
-		public IList<StateTriggerBase> StateTriggers { get; }
+		public IList<StateTriggerBase> StateTriggers => _stateTriggers ??= new WatchList<StateTriggerBase>(OnStateTriggersChanged, onItemRemoving: OnStateTriggerRemoving);
+
+		static readonly List<StateTriggerBase> s_noStateTriggers = new(0);
+
+		// Read-only access that doesn't create the collection. Iterating the List<T> keeps its struct
+		// enumerator, which throws if a trigger callback modifies the collection during iteration.
+		internal List<StateTriggerBase> StateTriggerList => _stateTriggers?.UnderlyingList ?? s_noStateTriggers;
+
+		internal void ApplySetters(VisualElement visualElement, SetterSpecificity specificity)
+			=> _setters?.ApplyOrUnApply(visualElement, specificity, apply: true);
+
+		internal void UnApplySetters(VisualElement visualElement, SetterSpecificity specificity)
+			=> _setters?.ApplyOrUnApply(visualElement, specificity, apply: false);
+
+		sealed class SetterCollection : ObservableCollection<Setter>
+		{
+			internal void ApplyOrUnApply(VisualElement visualElement, SetterSpecificity specificity, bool apply)
+			{
+				// Keep the list's mutation checks without boxing its enumerator.
+				if (Items is List<Setter> list)
+				{
+					foreach (var setter in list)
+						UpdateSetter(setter, visualElement, specificity, apply);
+				}
+				else
+				{
+					// If the runtime uses different backing storage, preserve its normal enumeration behavior.
+					foreach (var setter in this)
+						UpdateSetter(setter, visualElement, specificity, apply);
+				}
+
+				static void UpdateSetter(Setter setter, VisualElement visualElement, SetterSpecificity specificity, bool apply)
+				{
+					if (apply)
+						setter.Apply(visualElement, specificity);
+					else
+						setter.UnApply(visualElement, specificity);
+				}
+			}
+		}
 
 		/// <summary>
 		/// Gets or sets the type that this visual state targets.
@@ -708,15 +917,22 @@ namespace Microsoft.Maui.Controls
 		{
 			var clone = new VisualState { Name = Name, TargetType = TargetType };
 
-			foreach (var setter in Setters)
+			if (_setters is { Count: > 0 } setters)
 			{
-				clone.Setters.Add(setter);
+				var cloneSetters = clone.Setters;
+				for (var i = 0; i < setters.Count; i++)
+				{
+					cloneSetters.Add(setters[i]);
+				}
 			}
 
-			foreach (var stateTrigger in StateTriggers)
+			if (_stateTriggers is { Count: > 0 } stateTriggers)
 			{
-				stateTrigger.VisualState = this;
-				clone.StateTriggers.Add(stateTrigger);
+				foreach (var stateTrigger in stateTriggers)
+				{
+					stateTrigger.VisualState = this;
+					clone.StateTriggers.Add(stateTrigger);
+				}
 			}
 
 			if (VisualDiagnostics.IsEnabled && VisualDiagnostics.GetSourceInfo(this) is SourceInfo info)
@@ -725,7 +941,7 @@ namespace Microsoft.Maui.Controls
 			return clone;
 		}
 
-		void OnStateTriggersChanged(IList<StateTriggerBase> stateTriggers)
+		void OnStateTriggersChanged(List<StateTriggerBase> stateTriggers)
 		{
 			foreach (var stateTrigger in stateTriggers)
 			{
@@ -733,6 +949,12 @@ namespace Microsoft.Maui.Controls
 			}
 
 			VisualStateGroup?.UpdateStateTriggers();
+		}
+
+		void OnStateTriggerRemoving(StateTriggerBase stateTrigger)
+		{
+			stateTrigger.SendDetached();
+			stateTrigger.VisualState = null;
 		}
 
 		public override bool Equals(object obj) => Equals(obj as VisualState);
@@ -747,15 +969,15 @@ namespace Microsoft.Maui.Controls
 				return false;
 			if (TargetType != other.TargetType)
 				return false;
-			if (Setters.Count != other.Setters.Count)
+			if (SetterCount != other.SetterCount)
 				return false;
-			if (StateTriggers.Count != other.StateTriggers.Count)
+			if (StateTriggerList.Count != other.StateTriggerList.Count)
 				return false;
-			for (var i = 0; i < Setters.Count; i++)
-				if (!Setters[i].Equals(other.Setters[i]))
+			for (var i = 0; i < SetterCount; i++)
+				if (!_setters[i].Equals(other._setters[i]))
 					return false;
-			for (var i = 0; i < StateTriggers.Count; i++)
-				if (!StateTriggers[i].Equals(other.StateTriggers[i]))
+			for (var i = 0; i < StateTriggerList.Count; i++)
+				if (!_stateTriggers[i].Equals(other._stateTriggers[i]))
 					return false;
 			return true;
 		}
@@ -765,10 +987,10 @@ namespace Microsoft.Maui.Controls
 			unchecked
 			{
 				var hash = (Name, TargetType).GetHashCode();
-				for (var i = 0; i < Setters.Count; i++)
-					hash = (hash * 43) ^ Setters[i].GetHashCode();
-				for (var i = 0; i < StateTriggers.Count; i++)
-					hash = (hash * 43) ^ StateTriggers[i].GetHashCode();
+				for (var i = 0; i < SetterCount; i++)
+					hash = (hash * 43) ^ _setters[i].GetHashCode();
+				for (var i = 0; i < StateTriggerList.Count; i++)
+					hash = (hash * 43) ^ _stateTriggers[i].GetHashCode();
 				return hash;
 			}
 		}
@@ -780,10 +1002,9 @@ namespace Microsoft.Maui.Controls
 		{
 			var clone = new VisualStateGroupList();
 
-			foreach (var group in groups)
+			for (var i = 0; i < groups.Count; i++)
 			{
-				group.VisualElement = clone.VisualElement;
-				clone.Add(group.Clone());
+				clone.Add(groups[i].Clone());
 			}
 
 			// Preserve specificity when cloning (issue #27202)
@@ -800,7 +1021,10 @@ namespace Microsoft.Maui.Controls
 
 		internal static bool HasVisualState(this VisualElement element, string name)
 		{
-			IList<VisualStateGroup> list = VisualStateManager.GetVisualStateGroups(element);
+			// Read without creating the default (empty) list: every View checks this whenever its visual state changes.
+			if (element.GetContext(VisualStateManager.VisualStateGroupsProperty)?.Values.GetSpecificityAndValue().Value is not IList<VisualStateGroup> list)
+				return false;
+
 			for (var i = 0; i < list.Count; i++)
 			{
 				VisualStateGroup group = list[i];
@@ -816,31 +1040,33 @@ namespace Microsoft.Maui.Controls
 
 		internal static bool IsElementInSelectedState(this VisualElement element)
 		{
-			var groups = VisualStateManager.GetVisualStateGroups(element);
-			foreach (var group in groups)
-			{
-				if (group.CurrentState?.Name == VisualStateManager.CommonStates.Selected)
-				{
-					return true;
-				}
-			}
-
-			return false;
+			return element.IsItemSelected;
 		}
 	}
 
-	internal class WatchAddList<T> : IList<T>
+	internal class WatchList<T> : IList<T>
 	{
-		readonly Action<List<T>> _onAdd;
+		readonly Action<List<T>> _onCollectionChanged;
+		readonly Action<T> _onItemAdded;
+		readonly Action<T> _onItemRemoving;
 		readonly List<T> _internalList;
 
-		public WatchAddList(Action<List<T>> onAdd)
+		public WatchList(Action<List<T>> onCollectionChanged, Action<T> onItemAdded = null, Action<T> onItemRemoving = null)
 		{
-			_onAdd = onAdd;
+			_onCollectionChanged = onCollectionChanged;
+			_onItemAdded = onItemAdded;
+			_onItemRemoving = onItemRemoving;
 			_internalList = new List<T>();
 		}
 
-		public IEnumerator<T> GetEnumerator()
+		public List<T>.Enumerator GetEnumerator()
+		{
+			return _internalList.GetEnumerator();
+		}
+
+		internal List<T> UnderlyingList => _internalList;
+
+		IEnumerator<T> IEnumerable<T>.GetEnumerator()
 		{
 			return _internalList.GetEnumerator();
 		}
@@ -853,12 +1079,28 @@ namespace Microsoft.Maui.Controls
 		public void Add(T item)
 		{
 			_internalList.Add(item);
-			_onAdd(_internalList);
+			_onCollectionChanged(_internalList);
+			_onItemAdded?.Invoke(item);
 		}
 
 		public void Clear()
 		{
+			if (_internalList.Count == 0)
+				return;
+
+			if (_onItemRemoving != null)
+			{
+				foreach (var item in _internalList)
+				{
+					_onItemRemoving(item);
+				}
+			}
+
 			_internalList.Clear();
+			if (_onItemRemoving != null)
+			{
+				_onCollectionChanged(_internalList);
+			}
 		}
 
 		public bool Contains(T item)
@@ -873,7 +1115,12 @@ namespace Microsoft.Maui.Controls
 
 		public bool Remove(T item)
 		{
-			return _internalList.Remove(item);
+			var index = _internalList.IndexOf(item);
+			if (index < 0)
+				return false;
+
+			RemoveAt(index);
+			return true;
 		}
 
 		public int Count => _internalList.Count;
@@ -888,18 +1135,35 @@ namespace Microsoft.Maui.Controls
 		public void Insert(int index, T item)
 		{
 			_internalList.Insert(index, item);
-			_onAdd(_internalList);
+			_onCollectionChanged(_internalList);
+			_onItemAdded?.Invoke(item);
 		}
 
 		public void RemoveAt(int index)
 		{
+			_onItemRemoving?.Invoke(_internalList[index]);
 			_internalList.RemoveAt(index);
+			if (_onItemRemoving != null)
+			{
+				_onCollectionChanged(_internalList);
+			}
 		}
 
 		public T this[int index]
 		{
 			get => _internalList[index];
-			set => _internalList[index] = value;
+			set
+			{
+				if (ReferenceEquals(_internalList[index], value))
+				{
+					return;
+				}
+
+				_onItemRemoving?.Invoke(_internalList[index]);
+				_internalList[index] = value;
+				_onCollectionChanged(_internalList);
+				_onItemAdded?.Invoke(value);
+			}
 		}
 	}
 }

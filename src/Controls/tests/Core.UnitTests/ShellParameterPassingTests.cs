@@ -453,6 +453,84 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task SingleUseParametersStaySingleUseWithAPageTransition()
+		{
+			var shell = new Shell();
+			var item = CreateShellItem(shellSectionRoute: "section2");
+			Routing.RegisterRoute("details", typeof(ShellTestPage));
+			shell.Items.Add(item);
+			var obj = new object();
+			var parameter = new ShellNavigationQueryParameters
+			{
+				{"DoubleQueryParameter", 2d },
+				{"ComplexObject", obj}
+			};
+
+			await Microsoft.Maui.Controls.Animations.PageTransitions.GoToAsync(shell, new ShellNavigationState("details"), new Microsoft.Maui.Controls.Animations.FadeTransition(), parameter);
+			var testPage = shell.CurrentPage as ShellTestPage;
+
+			await shell.Navigation.PushAsync(new ContentPage());
+			testPage.DoubleQueryParameter = -1d;
+			testPage.ComplexObject = null;
+
+			await shell.GoToAsync("..");
+
+			// Going back doesn't deliver the single-use parameters again.
+			Assert.Equal(-1d, testPage.DoubleQueryParameter);
+			Assert.Null(testPage.ComplexObject);
+			Assert.Single(testPage.AppliedQueryAttributes);
+			Assert.True(testPage.AppliedQueryAttributes[0].IsReadOnly);
+		}
+
+		// Records the GoToAsync transition in force when it joins a Shell section, which happens while its navigation runs.
+		public class TransitionCapturePage : ContentPage
+		{
+			public static Microsoft.Maui.Controls.Animations.PageTransition Seen;
+
+			protected override void OnParentSet()
+			{
+				base.OnParentSet();
+				if (Parent is not null)
+				{
+					Seen ??= Microsoft.Maui.Controls.Animations.PageTransitionResolver.GetShellOverride(this);
+				}
+			}
+		}
+
+		[Fact]
+		public async Task AGoToAsyncTransitionAppliesOnlyWhileItsOwnNavigationRuns()
+		{
+			TransitionCapturePage.Seen = null;
+			var shell = new Shell();
+			shell.Items.Add(CreateShellItem(shellSectionRoute: "section2"));
+			Routing.RegisterRoute("transitionfirst", typeof(TransitionCapturePage));
+			Routing.RegisterRoute("transitionsecond", typeof(ContentPage));
+
+			var deferrals = new System.Collections.Generic.List<ShellNavigatingDeferral>();
+			shell.Navigating += (_, args) => deferrals.Add(args.GetDeferral());
+
+			// The first navigation is suspended in Navigating, and a second one is started meanwhile.
+			var first = Microsoft.Maui.Controls.Animations.PageTransitions.GoToAsync(shell, "transitionfirst", new Microsoft.Maui.Controls.Animations.FadeTransition());
+			var second = Microsoft.Maui.Controls.Animations.PageTransitions.GoToAsync(shell, "transitionsecond", new Microsoft.Maui.Controls.Animations.ScaleTransition());
+
+			// Neither transition is installed while its navigation is suspended.
+			Assert.Null(Microsoft.Maui.Controls.Animations.PageTransitionResolver.GetShellOverride(shell.CurrentPage));
+
+			deferrals[0].Complete();
+			await first.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.IsType<Microsoft.Maui.Controls.Animations.FadeTransition>(TransitionCapturePage.Seen);
+
+			foreach (var deferral in deferrals)
+			{
+				deferral.Complete();
+			}
+
+			await second.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.Null(Microsoft.Maui.Controls.Animations.PageTransitionResolver.GetShellOverride(shell.CurrentPage));
+		}
+
+		[Fact]
 		public async Task ExtraParametersArentReAppliedWhenNavigatingBackToShellContent()
 		{
 			var shell = new Shell();
@@ -481,13 +559,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			// Navigate away and back to page with params
 			await shell.GoToAsync(new ShellNavigationState($"//start"));
+			Assert.Same(item, shell.CurrentItem);
 			shell.CurrentItem = withParams;
-			await Task.Yield();
+			Assert.Same(withParams, shell.CurrentItem);
 
-			var testPage2 = shell.CurrentPage as ShellTestPage;
+			var testPage2 = Assert.IsType<ShellTestPage>(shell.CurrentPage);
+			Assert.Same(testPage, testPage2);
 			Assert.Null(testPage2.SomeQueryParameter);
 			Assert.Null(testPage2.ComplexObject);
-			Assert.Equal(testPage2, testPage);
 		}
 
 		[Fact]
@@ -583,7 +662,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		// which triggers ApplyQueryAttributes on the page/viewmodel implementing IQueryAttributable.
 
 		[Fact]
-		public async Task TabBarNavigationSetsQueryAttributesProperty()
+		public void TabBarNavigationSetsQueryAttributesProperty()
 		{
 			// Arrange: Create a TabBar with two tabs
 			var testPage1 = new ShellTestPage();
@@ -611,7 +690,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			// Act: Switch to the second tab
 			tabBar.CurrentItem = tab2;
-			await Task.Yield();
 
 			// Assert: QueryAttributesProperty should now be set on tab2's content
 			// This is what triggers ApplyQueryAttributes on the page
@@ -680,7 +758,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public async Task NavigatingBackToTabSetsQueryAttributesProperty()
+		public void NavigatingBackToTabSetsQueryAttributesProperty()
 		{
 			// Arrange: Create a TabBar with two tabs
 			var testPage1 = new ShellTestPage();
@@ -704,13 +782,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			// Act: Navigate tab1 -> tab2 -> tab1
 			tabBar.CurrentItem = tab2;
-			await Task.Yield();
 
 			Assert.True(content2.IsSet(ShellContent.QueryAttributesProperty),
 				"QueryAttributesProperty should be set when switching to tab2");
 
 			tabBar.CurrentItem = tab1;
-			await Task.Yield();
 
 			// Assert: QueryAttributesProperty should be set on tab1 when navigating back
 			Assert.True(content1.IsSet(ShellContent.QueryAttributesProperty),
@@ -744,7 +820,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public async Task ShellSectionChangedSetsQueryAttributesProperty()
+		public void ShellSectionChangedSetsQueryAttributesProperty()
 		{
 			// Arrange: Create Shell with multiple sections in a single ShellItem
 			var testPage1 = new ShellTestPage();
@@ -772,11 +848,282 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			// Act: Change the current section
 			shellItem.CurrentItem = section2;
-			await Task.Yield();
 
 			// Assert: QueryAttributesProperty should be set
 			Assert.True(content2.IsSet(ShellContent.QueryAttributesProperty),
 				"QueryAttributesProperty should be set when changing ShellSection");
+		}
+
+		[Fact]
+		public async Task IntermediatePageReceivesPrefixedQueryParamsViaIQueryAttributable()
+		{
+			var shell = new TestShell();
+			var item = CreateShellItem(shellSectionRoute: "section", shellContentRoute: "content");
+			shell.Items.Add(item);
+
+			var intermediatePage = new ShellTestPage();
+			shell.RegisterPage("product", intermediatePage);
+			Routing.RegisterRoute("review", typeof(ShellTestPage));
+
+			await shell.GoToAsync("product/review?product.sku=seed-tomato&stars=5");
+
+			// Intermediate page should have received the prefixed param "sku"
+			Assert.Single(intermediatePage.AppliedQueryAttributes);
+			Assert.True(intermediatePage.AppliedQueryAttributes[0].ContainsKey("sku"));
+			Assert.Equal("seed-tomato", intermediatePage.AppliedQueryAttributes[0]["sku"]);
+
+			// Last page should have received "stars"
+			var lastPage = shell.CurrentPage as ShellTestPage;
+			Assert.NotNull(lastPage);
+			Assert.NotEqual(intermediatePage, lastPage);
+			Assert.Single(lastPage.AppliedQueryAttributes);
+			Assert.True(lastPage.AppliedQueryAttributes[0].ContainsKey("stars"));
+			Assert.Equal("5", lastPage.AppliedQueryAttributes[0]["stars"]);
+		}
+
+		[Fact]
+		public async Task IntermediatePagePreservesLegacyShellNavigationQueryParametersPayload()
+		{
+			var shell = new TestShell();
+			var item = CreateShellItem(shellSectionRoute: "section", shellContentRoute: "content");
+			shell.Items.Add(item);
+
+			var intermediatePage = new ShellTestPage();
+			shell.RegisterPage("product", intermediatePage);
+			Routing.RegisterRoute("review", typeof(ShellTestPage));
+			var parameters = new ShellNavigationQueryParameters
+			{
+				["product.id"] = 42,
+				["stars"] = 5,
+			};
+
+			await shell.GoToAsync(new ShellNavigationState("product/review"), parameters);
+
+			var query = Assert.IsType<ShellNavigationQueryParameters>(
+				Assert.Single(intermediatePage.AppliedQueryAttributes));
+			Assert.True(query.IsReadOnly);
+			Assert.Equal(42, query["product.id"]);
+			Assert.Equal(42, query["id"]);
+			Assert.Equal(5, query["stars"]);
+		}
+
+		[Fact]
+		public async Task IntermediatePageReceivesQueryPropertyAttributes()
+		{
+			var shell = new TestShell();
+			var item = CreateShellItem(shellSectionRoute: "section", shellContentRoute: "content");
+			shell.Items.Add(item);
+
+			var intermediatePage = new ShellTestPage();
+			shell.RegisterPage("product", intermediatePage);
+			Routing.RegisterRoute("review", typeof(ShellTestPage));
+
+			await shell.GoToAsync($"product/review?product.{nameof(ShellTestPage.SomeQueryParameter)}=hello");
+
+			Assert.Equal("hello", intermediatePage.SomeQueryParameter);
+		}
+
+		[Fact]
+		public async Task LastPageStillReceivesUnprefixedParamsWithIntermediatePages()
+		{
+			var shell = new TestShell();
+			var item = CreateShellItem(shellSectionRoute: "section", shellContentRoute: "content");
+			shell.Items.Add(item);
+
+			Routing.RegisterRoute("product", typeof(ShellTestPage));
+			Routing.RegisterRoute("review", typeof(ShellTestPage));
+
+			await shell.GoToAsync($"product/review?{nameof(ShellTestPage.SomeQueryParameter)}=world&stars=5");
+
+			// Last page (review) should get the unprefixed params
+			var lastPage = shell.CurrentPage as ShellTestPage;
+			Assert.NotNull(lastPage);
+			Assert.True(lastPage.AppliedQueryAttributes[0].ContainsKey(nameof(ShellTestPage.SomeQueryParameter)));
+			Assert.Equal("world", lastPage.AppliedQueryAttributes[0][nameof(ShellTestPage.SomeQueryParameter)]);
+			Assert.True(lastPage.AppliedQueryAttributes[0].ContainsKey("stars"));
+		}
+
+		[Fact]
+		public async Task MultipleIntermediatePagesEachReceiveOwnPrefixedParams()
+		{
+			var shell = new TestShell();
+			var item = CreateShellItem(shellSectionRoute: "section", shellContentRoute: "content");
+			shell.Items.Add(item);
+
+			var categoryPage = new ShellTestPage();
+			var productPage = new ShellTestPage();
+			shell.RegisterPage("category", categoryPage);
+			shell.RegisterPage("product", productPage);
+			Routing.RegisterRoute("review", typeof(ShellTestPage));
+
+			await shell.GoToAsync("category/product/review?category.name=seeds&product.sku=tomato&stars=5");
+
+			// First intermediate page gets category-prefixed params
+			Assert.Single(categoryPage.AppliedQueryAttributes);
+			Assert.True(categoryPage.AppliedQueryAttributes[0].ContainsKey("name"));
+			Assert.Equal("seeds", categoryPage.AppliedQueryAttributes[0]["name"]);
+
+			// Second intermediate page gets product-prefixed params
+			Assert.Single(productPage.AppliedQueryAttributes);
+			Assert.True(productPage.AppliedQueryAttributes[0].ContainsKey("sku"));
+			Assert.Equal("tomato", productPage.AppliedQueryAttributes[0]["sku"]);
+
+			// Last page gets unprefixed params
+			var lastPage = shell.CurrentPage as ShellTestPage;
+			Assert.NotNull(lastPage);
+			Assert.True(lastPage.AppliedQueryAttributes[0].ContainsKey("stars"));
+			Assert.Equal("5", lastPage.AppliedQueryAttributes[0]["stars"]);
+		}
+
+		[Fact]
+		public async Task OverlappingParamNamesDeliverCorrectValueToEachPage()
+		{
+			var shell = new TestShell();
+			var item = CreateShellItem(shellSectionRoute: "section", shellContentRoute: "content");
+			shell.Items.Add(item);
+
+			var intermediatePage = new ShellTestPage();
+			shell.RegisterPage("product", intermediatePage);
+			Routing.RegisterRoute("review", typeof(ShellTestPage));
+
+			// Both pages have "name" as key, but intermediate gets it via prefix
+			await shell.GoToAsync("product/review?product.name=IntermediateValue&name=DetailValue");
+
+			// Intermediate page should get "name=IntermediateValue"
+			Assert.Single(intermediatePage.AppliedQueryAttributes);
+			Assert.True(intermediatePage.AppliedQueryAttributes[0].ContainsKey("name"));
+			Assert.Equal("IntermediateValue", intermediatePage.AppliedQueryAttributes[0]["name"]);
+
+			// Last page should get "name=DetailValue", NOT "IntermediateValue"
+			var lastPage = shell.CurrentPage as ShellTestPage;
+			Assert.NotNull(lastPage);
+			Assert.NotEqual(intermediatePage, lastPage);
+			Assert.True(lastPage.AppliedQueryAttributes[0].ContainsKey("name"));
+			Assert.Equal("DetailValue", lastPage.AppliedQueryAttributes[0]["name"]);
+		}
+
+		[Fact]
+		public async Task IntermediatePageDoesNotReceiveUnprefixedParams()
+		{
+			var shell = new TestShell();
+			var item = CreateShellItem(shellSectionRoute: "section", shellContentRoute: "content");
+			shell.Items.Add(item);
+
+			var intermediatePage = new ShellTestPage();
+			shell.RegisterPage("product", intermediatePage);
+			Routing.RegisterRoute("review", typeof(ShellTestPage));
+
+			// "stars" is unprefixed — should only go to the last page
+			// "product.sku" is prefixed — should only go to intermediate
+			await shell.GoToAsync("product/review?product.sku=seed-tomato&stars=5&name=Alice");
+
+			// Intermediate page should only get "sku" (from "product.sku")
+			Assert.Single(intermediatePage.AppliedQueryAttributes);
+			Assert.True(intermediatePage.AppliedQueryAttributes[0].ContainsKey("sku"));
+			Assert.Equal("seed-tomato", intermediatePage.AppliedQueryAttributes[0]["sku"]);
+			// Should NOT contain unprefixed params
+			Assert.False(intermediatePage.AppliedQueryAttributes[0].ContainsKey("stars"));
+			Assert.False(intermediatePage.AppliedQueryAttributes[0].ContainsKey("name"));
+
+			// Last page should get both unprefixed params
+			var lastPage = shell.CurrentPage as ShellTestPage;
+			Assert.NotNull(lastPage);
+			Assert.True(lastPage.AppliedQueryAttributes[0].ContainsKey("stars"));
+			Assert.True(lastPage.AppliedQueryAttributes[0].ContainsKey("name"));
+			Assert.Equal("Alice", lastPage.AppliedQueryAttributes[0]["name"]);
+		}
+
+		[Fact]
+		public async Task IntermediatePageWithNoPrefixedParamsDoesNotReceiveEmptyQuery()
+		{
+			var shell = new TestShell();
+			var item = CreateShellItem(shellSectionRoute: "section", shellContentRoute: "content");
+			shell.Items.Add(item);
+
+			var intermediatePage = new ShellTestPage();
+			shell.RegisterPage("product", intermediatePage);
+			Routing.RegisterRoute("review", typeof(ShellTestPage));
+
+			// No prefixed params for "product" — only unprefixed params for last page
+			await shell.GoToAsync("product/review?name=Alice");
+
+			// Intermediate page should NOT receive ApplyQueryAttributes at all
+			Assert.Empty(intermediatePage.AppliedQueryAttributes);
+
+			// Last page should still get the param
+			var lastPage = shell.CurrentPage as ShellTestPage;
+			Assert.NotNull(lastPage);
+			Assert.Single(lastPage.AppliedQueryAttributes);
+			Assert.Equal("Alice", lastPage.AppliedQueryAttributes[0]["name"]);
+		}
+
+		[Fact]
+		public async Task IntermediatePageReceivesParamsOnReNavigation()
+		{
+			var shell = new TestShell();
+			var item = CreateShellItem(shellSectionRoute: "section", shellContentRoute: "content");
+			shell.Items.Add(item);
+
+			var intermediatePage = new ShellTestPage();
+			shell.RegisterPage("product", intermediatePage);
+			Routing.RegisterRoute("review", typeof(ShellTestPage));
+
+			// First navigation: push product + review
+			await shell.GoToAsync("product/review?product.sku=tomato&stars=5");
+			Assert.Single(intermediatePage.AppliedQueryAttributes);
+			Assert.Equal("tomato", intermediatePage.AppliedQueryAttributes[0]["sku"]);
+
+			// Navigate back to root
+			await shell.GoToAsync("//section/content");
+
+			// Second navigation with different params
+			await shell.GoToAsync("product/review?product.sku=pepper&stars=3");
+			Assert.Equal(2, intermediatePage.AppliedQueryAttributes.Count);
+			Assert.Equal("pepper", intermediatePage.AppliedQueryAttributes[1]["sku"]);
+		}
+
+		// ApplyQueryAttributes should NOT be called on an inactive (non-target) page's ViewModel
+		// when navigating back with query params on the second cycle through the same pages.
+		[Fact]
+		public async Task ApplyQueryAttributesNotCalledOnInactivePageDuringBackNavigation()
+		{
+			Routing.RegisterRoute("secondPage", typeof(ShellTestPage));
+			Routing.RegisterRoute("thirdPage", typeof(ShellTestPage));
+
+			var mainPage = new ShellTestPage();
+			mainPage.BindingContext = mainPage;
+
+			var shellContent = new ShellContent
+			{
+				Route = "mainPage",
+				Content = mainPage
+			};
+			shellContent.SetValue(Shell.PresentationModeProperty, PresentationMode.NotAnimated);
+
+			var shell = new TestShell(shellContent);
+
+			// Cycle 1: main → second → third → back(third→second) → back(second→main)
+			await shell.GoToAsync("secondPage?fromMain=1");
+			await shell.GoToAsync("thirdPage?fromSecond=2");
+			await shell.GoToAsync("..?fromThird=3");  // Third → Second
+
+			int callsAfterCycle1Back = mainPage.AppliedQueryAttributes.Count;
+
+			await shell.GoToAsync("..?backToMain=1");  // Second → Main
+
+			// Cycle 2: navigate the same sequence again
+			await shell.GoToAsync("secondPage?fromMain=1");
+			await shell.GoToAsync("thirdPage?fromSecond=2");
+
+			int callsBeforeCycle2ThirdBack = mainPage.AppliedQueryAttributes.Count;
+
+			// This is where the bug triggered: main's ApplyQueryAttributes was incorrectly called
+			await shell.GoToAsync("..?fromThird=3");  // Third → Second
+
+			int callsAfterCycle2ThirdBack = mainPage.AppliedQueryAttributes.Count;
+
+			// Main's ApplyQueryAttributes should NOT have been called when Third navigated back to Second
+			Assert.Equal(callsBeforeCycle2ThirdBack, callsAfterCycle2ThirdBack);
 		}
 	}
 }

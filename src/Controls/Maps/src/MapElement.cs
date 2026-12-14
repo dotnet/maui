@@ -13,26 +13,36 @@ namespace Microsoft.Maui.Controls.Maps
 	public partial class MapElement : Element
 	{
 		/// <summary>Bindable property for <see cref="StrokeColor"/>.</summary>
-		public static readonly BindableProperty StrokeColorProperty = BindableProperty.Create(
+		public static readonly BindableProperty StrokeColorProperty = BindableProperty<Color?>.CreateCompatible(
 			nameof(StrokeColor),
-			typeof(Color),
 			typeof(MapElement),
 			null);
 
 		/// <summary>Bindable property for <see cref="StrokeWidth"/>.</summary>
-		public static readonly BindableProperty StrokeWidthProperty = BindableProperty.Create(
+		public static readonly BindableProperty StrokeWidthProperty = BindableProperty<float>.CreateCompatible(
 			nameof(StrokeWidth),
-			typeof(float),
 			typeof(MapElement),
 			5f);
+
+		/// <summary>Bindable property for <see cref="IsVisible"/>.</summary>
+		public static readonly BindableProperty IsVisibleProperty = BindableProperty<bool>.CreateCompatible(
+			nameof(IsVisible),
+			typeof(MapElement),
+			true);
+
+		/// <summary>Bindable property for <see cref="ZIndex"/>.</summary>
+		public static readonly BindableProperty ZIndexProperty = BindableProperty<int>.CreateCompatible(
+			nameof(ZIndex),
+			typeof(MapElement),
+			0);
 
 		/// <summary>
 		/// Gets or sets the stroke color. This is a bindable property.
 		/// </summary>
 		public Color StrokeColor
 		{
-			get => (Color)GetValue(StrokeColorProperty);
-			set => SetValue(StrokeColorProperty, value);
+			get => GetValue((BindableProperty<Color>)StrokeColorProperty);
+			set => SetValue((BindableProperty<Color?>)StrokeColorProperty, value);
 		}
 
 		/// <summary>
@@ -41,8 +51,30 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public float StrokeWidth
 		{
-			get => (float)GetValue(StrokeWidthProperty);
-			set => SetValue(StrokeWidthProperty, value);
+			get => GetValue((BindableProperty<float>)StrokeWidthProperty);
+			set => SetValue((BindableProperty<float>)StrokeWidthProperty, value);
+		}
+
+		/// <summary>
+		/// Gets or sets a value indicating whether the map element is visible on the map.
+		/// The default value is <see langword="true"/>.
+		/// This is a bindable property.
+		/// </summary>
+		public bool IsVisible
+		{
+			get => GetValue((BindableProperty<bool>)IsVisibleProperty);
+			set => SetValue((BindableProperty<bool>)IsVisibleProperty, value);
+		}
+
+		/// <summary>
+		/// Gets or sets the z-index of the map element, which controls its draw order relative to other elements.
+		/// Higher values are drawn on top of lower values. The default value is <c>0</c>.
+		/// This is a bindable property.
+		/// </summary>
+		public int ZIndex
+		{
+			get => GetValue((BindableProperty<int>)ZIndexProperty);
+			set => SetValue((BindableProperty<int>)ZIndexProperty, value);
 		}
 
 		/// <summary>

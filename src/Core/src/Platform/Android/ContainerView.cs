@@ -20,7 +20,9 @@ namespace Microsoft.Maui.Platform
 		}
 
 		public ContainerView(IMauiContext context)
-			: base(context.Context)
+			: base(context.Context ?? throw new InvalidOperationException(
+				"Unable to create a ContainerView: the Android Context is no longer available. " +
+				"This can occur when the Activity has been collected during a lifecycle transition."))
 		{
 			_context = context;
 		}
@@ -62,7 +64,7 @@ namespace Microsoft.Maui.Platform
 
 			_view = view;
 
-			if (_view is IHotReloadableView ihr)
+			if (RuntimeFeature.IsHotReloadEnabled && _view is IHotReloadableView ihr)
 			{
 				ihr.ReloadHandler = this;
 				MauiHotReloadHelper.AddActiveView(ihr);

@@ -59,7 +59,6 @@ When `UseMaui` != 'true', the project:
     - `Controls.Xaml.csproj`
     - `Controls.Core.csproj`
     - `Microsoft.AspNetCore.Components.WebView.Maui.csproj`
-    - `Compatibility.csproj` (if enabled)
     - `Controls.Maps.csproj`
     - `Graphics.csproj`
 - Imports `Maui.InTree.props` for additional build configuration
@@ -158,12 +157,11 @@ We will only be testing with the latest nightly build MAUI controls package. Add
 ```
 
 ### Project Configuration for Nightly Builds
-Navigate to the Microsoft.Maui.Controls package on the nightly feed (or use tools like NuGet Package Explorer or browse the feed's index) to find the latest version (e.g., 8.0.0-nightly.8832+sha.feb791fc7-azdo.8163102). Open the .csproj for the project being tested and replace the package versions for Microsoft.Maui.Controls and Microsoft.Maui.Controls.Compatibility:
+Navigate to the Microsoft.Maui.Controls package on the nightly feed (or use tools like NuGet Package Explorer or browse the feed's index) to find the latest version (e.g., 8.0.0-nightly.8832+sha.feb791fc7-azdo.8163102). Open the .csproj for the project being tested and replace the package version for Microsoft.Maui.Controls:
 
 ```xml
 <ItemGroup Condition="$(MajorFrameworkVersion) >= 8.0">
     <PackageReference Include="Microsoft.Maui.Controls" Version="8.0.0-nightly.8832+sha.feb791fc7-azdo.8163102" />
-    <PackageReference Include="Microsoft.Maui.Controls.Compatibility" Version="8.0.0-nightly.8832+sha.feb791fc7-azdo.8163102" />
 </ItemGroup>
 ```
 
@@ -202,7 +200,6 @@ When `UseMaui` == 'true', the project:
 - Uses `PackageReference` instead of `ProjectReference`
 - References these NuGet packages:
     - `Microsoft.Maui.Controls.Maps`
-    - `Microsoft.Maui.Controls.Compatibility`
 - Uses the version specified in `$(MauiVersion)` property
 - Core MAUI dependencies are resolved via the SDK or NuGet, depending on the context
 
@@ -259,7 +256,6 @@ Find-Package Microsoft.Maui.Controls -AllVersions -IncludePrerelease
 <ItemGroup Condition=" '$(UseMaui)' == 'true' ">
   <!-- Used ONLY in NuGet Package Mode -->
   <PackageReference Include="Microsoft.Maui.Controls.Maps" Version="$(MauiVersion)" />
-  <PackageReference Include="Microsoft.Maui.Controls.Compatibility" Version="$(MauiVersion)" />
 </ItemGroup>
 ```
 
@@ -275,7 +271,6 @@ The project supports multiple target frameworks based on `$(MauiManualTestsPlatf
 - `net10.0-ios` - iOS applications
 - `net10.0-maccatalyst` - macOS Catalyst applications
 - `net10.0-windows10.0.17763.0` - Windows applications
-- `net10.0-tizen` - Tizen applications
 
 ### Building for Specific Platforms
 
@@ -309,6 +304,28 @@ dotnet build
 - Windows App SDK
 
 ---
+
+## Android text alignment with RTL support disabled
+
+This procedure covers migrated apps that declare `android:supportsRtl="false"`
+([#17014](https://github.com/dotnet/maui/issues/17014)).
+
+1. In a local checkout, temporarily set `android:supportsRtl="false"` on the
+   `application` element of both Android device-test manifests:
+   - [Controls.DeviceTests](../DeviceTests/Platforms/Android/AndroidManifest.xml)
+   - [Core.DeviceTests](../../../Core/tests/DeviceTests/Platforms/Android/AndroidManifest.xml)
+2. Rebuild both Android device-test apps and install the rebuilt packages on an
+   emulator or device. Restart the apps so they read the updated manifest.
+3. Run `HorizontalTextAlignedWhenRtlIsFalse` and
+   `VerticalTextAlignedWhenRtlIsFalse` in the following test classes:
+   - Controls.DeviceTests: `LabelTests`
+   - Core.DeviceTests: `EntryTextInputTests`, `EditorTextInputTests`, and
+     `SearchBarTextInputTests`
+4. Verify all eight cases pass. The horizontal cases check for centered text
+   without start or end alignment, and the vertical cases check for centered
+   text without top or bottom alignment. The cases return early in a build
+   where RTL support is still enabled.
+5. Restore both manifests to their original values.
 
 ## Filing Bugs
 

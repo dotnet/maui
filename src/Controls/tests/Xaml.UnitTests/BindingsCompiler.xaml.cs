@@ -85,6 +85,9 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests
 				GC.Collect();
 				vm.Text = "Text2";
 				Assert.Equal("Text2", layout.label0.Text);
+				Assert.Equal("Text0", layout.label8.Text); // OneTime
+				vm.Model.Text = "Notified through struct";
+				Assert.Equal("Notified through struct", layout.label14.Text);
 
 				//https://github.com/dotnet/maui/issues/21181
 				vm.Model[3] = "TextIndex2";
@@ -107,7 +110,7 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests
 
 				//testing standalone bindings
 				var binding = layout.picker0.ItemDisplayBinding;
-				if (inflator == XamlInflator.XamlC || inflator == XamlInflator.SourceGen)
+				if (inflator == XamlInflator.SourceGen)
 				{
 					Assert.IsType<TypedBinding<MockItemViewModel, string>>(binding);
 				}
@@ -139,6 +142,20 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests
 		}
 		public int I { get; set; }
 		public MockViewModel Model { get; set; }
+	}
+
+	readonly struct MockNotifyingStruct : INotifyPropertyChanged
+	{
+		readonly MockViewModel _model;
+
+		public MockNotifyingStruct(MockViewModel model) => _model = model;
+		public string Text => _model.Text;
+
+		public event PropertyChangedEventHandler PropertyChanged
+		{
+			add => _model.PropertyChanged += value;
+			remove => _model.PropertyChanged -= value;
+		}
 	}
 
 	class GlobalViewModel
@@ -184,6 +201,7 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests
 		}
 
 		MockViewModel _model;
+		public MockNotifyingStruct NotifyingStruct => new MockNotifyingStruct(Model);
 		public MockViewModel Model
 		{
 			get { return _model; }

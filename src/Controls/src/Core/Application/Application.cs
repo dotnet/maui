@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// Represents the main application class that provides lifecycle management, resources, and theming.
 	/// </summary>
+	[ElementHandler(typeof(ApplicationHandler))]
 	public partial class Application : Element, IResourcesProvider, IApplicationController, IElementConfiguration<Application>, IVisualTreeElement, IApplication
 	{
 		readonly WeakEventManager _weakEventManager = new WeakEventManager();
@@ -51,6 +52,8 @@ namespace Microsoft.Maui.Controls
 				if (systemResources is not null)
 				{
 					systemResources.ValuesChanged += OnParentResourcesChanged;
+					if (systemResources is ResourceDictionary dictionary)
+						dictionary.ValuesRemoved += OnParentResourcesChanged;
 				}
 				return systemResources;
 			});
@@ -128,8 +131,8 @@ namespace Microsoft.Maui.Controls
 
 				if (value is not null)
 				{
-					value.OnResourcesChanged(this.GetMergedResources());
-					((IElementDefinition)this).AddResourcesChangedListener(value.OnParentResourcesChanged);
+					value.OnParentResourcesChanged(this.GetMergedResources());
+					AddResourceScopeChangedListener(value.OnParentResourcesChanged, includeRemovals: true);
 				}
 
 				if (Windows.Count == 1)
@@ -148,6 +151,44 @@ namespace Microsoft.Maui.Controls
 		public NavigationProxy? NavigationProxy { get; private set; }
 
 		internal IResourceDictionary? SystemResources => _systemResources.Value;
+
+		internal IResourceDictionary? SystemResourcesIfCreated => _systemResources.IsValueCreated ? _systemResources.Value : null;
+
+		/// <summary>
+		/// Gets the system resources when they exist or may define keys other than the <c>Device.Styles</c> keys;
+		/// otherwise <see langword="null"/>, and only the <c>Device.Styles</c> keys can be reached.
+		/// </summary>
+		internal IResourceDictionary? SystemResourcesIfKeysUnknown =>
+			_systemResources.IsValueCreated || HasCustomSystemResources() ? _systemResources.Value : null;
+
+		/// <summary>
+		/// Gets the system resources when they may contain <paramref name="key"/>, without creating them for
+		/// other keys when the provider is known to define only the <c>Device.Styles</c> keys.
+		/// </summary>
+		internal bool TryGetSystemResources(string key, [NotNullWhen(true)] out IResourceDictionary? systemResources)
+		{
+			systemResources = _systemResources.IsValueCreated || IsSystemStyleKey(key) || HasCustomSystemResources()
+				? _systemResources.Value : null;
+			return systemResources is not null;
+		}
+
+#pragma warning disable CS0612 // Type or member is obsolete
+		static bool HasCustomSystemResources() =>
+			DependencyService.GetImplementationType<ISystemResourcesProvider>() is { } type &&
+			!typeof(IDeviceStylesResourcesProvider).IsAssignableFrom(type);
+
+		internal static readonly string[] SystemStyleKeys =
+		[
+			Device.Styles.TitleStyleKey,
+			Device.Styles.SubtitleStyleKey,
+			Device.Styles.BodyStyleKey,
+			Device.Styles.ListItemTextStyleKey,
+			Device.Styles.ListItemDetailTextStyleKey,
+			Device.Styles.CaptionStyleKey,
+		];
+
+		static bool IsSystemStyleKey(string key) => Array.IndexOf(SystemStyleKeys, key) >= 0;
+#pragma warning restore CS0612 // Type or member is obsolete
 
 		/// <summary>
 		/// Sets the provider for app indexing and deep linking.
@@ -173,6 +214,7 @@ namespace Microsoft.Maui.Controls
 
 				_resources = new ResourceDictionary();
 				((IResourceDictionary)_resources).ValuesChanged += OnResourcesChanged;
+				_resources.ValuesRemoved += OnResourcesChanged;
 				return _resources;
 			}
 			set
@@ -180,12 +222,19 @@ namespace Microsoft.Maui.Controls
 				if (_resources == value)
 					return;
 				OnPropertyChanging();
+				var oldResources = _resources;
 				if (_resources != null)
+				{
 					((IResourceDictionary)_resources).ValuesChanged -= OnResourcesChanged;
+					_resources.ValuesRemoved -= OnResourcesChanged;
+				}
 				_resources = value;
-				OnResourcesChanged(value);
 				if (_resources != null)
+				{
 					((IResourceDictionary)_resources).ValuesChanged += OnResourcesChanged;
+					_resources.ValuesRemoved += OnResourcesChanged;
+				}
+				OnResourcesReplaced(oldResources, value);
 				OnPropertyChanged();
 			}
 		}
@@ -267,6 +316,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		bool _themeChangedFiring;
+		AppTheme? _cssMediaEvaluationTheme;
 		AppTheme _platformAppTheme = AppTheme.Unspecified;
 		AppTheme _lastAppTheme = AppTheme.Unspecified;
 		AppTheme _userAppTheme = AppTheme.Unspecified;
@@ -275,27 +325,58 @@ namespace Microsoft.Maui.Controls
 		{
 			var newTheme = RequestedTheme;
 
-			// On iOS the event is triggered more than once.
-			// To minimize that for us, we only do it when the theme actually changes and it's not currently firing
-			if (_themeChangedFiring || newTheme == _lastAppTheme)
+			if (_themeChangedFiring)
+			{
+				// A walk may observe an intermediate theme even if a later callback restores the original.
+				if (_cssMediaEvaluationTheme is { } cssTheme && newTheme != cssTheme)
+					_cssMediaEvaluationTheme = null;
+				return;
+			}
+
+			// Ignore duplicate platform notifications (iOS can send more than one).
+			if (newTheme == _lastAppTheme)
 				return;
 
 			try
 			{
 				_themeChangedFiring = true;
-				_lastAppTheme = newTheme;
+				const int maxCssThemeReplays = 4;
+				for (var replay = 0; ; replay++)
+				{
+					if (newTheme != _lastAppTheme)
+					{
+						_lastAppTheme = newTheme;
 
-				OnPropertyChanged(nameof(UserAppTheme));
+						OnPropertyChanged(nameof(UserAppTheme));
 #if WINDOWS
-				// Notify platform so it can apply the correct UI theme
-				OnRequestedThemeChangedPlatform(newTheme);
+						// Notify platform so it can apply the correct UI theme
+						OnRequestedThemeChangedPlatform(newTheme);
 #endif
 
-				OnParentResourcesChanged([new KeyValuePair<string, object>(AppThemeBinding.AppThemeResource, newTheme)]);
-				_weakEventManager.HandleEvent(this, new AppThemeChangedEventArgs(newTheme), nameof(RequestedThemeChanged));
+						OnParentResourcesChanged([new KeyValuePair<string, object>(AppThemeBinding.AppThemeResource, newTheme)]);
+						_weakEventManager.HandleEvent(this, new AppThemeChangedEventArgs(newTheme), nameof(RequestedThemeChanged));
+					}
+
+					_cssMediaEvaluationTheme = RequestedTheme;
+					foreach (var window in _windows.ToArray())
+						window.EvaluateCssMediaQueries();
+
+					if (_cssMediaEvaluationTheme.HasValue)
+						break;
+
+					// CSS callbacks can change the theme during the walk, or oscillate on every replay.
+					if (replay == maxCssThemeReplays)
+					{
+						Logger?.LogWarning("CSS media query callbacks repeatedly changed the requested theme.");
+						break;
+					}
+
+					newTheme = RequestedTheme;
+				}
 			}
 			finally
 			{
+				_cssMediaEvaluationTheme = null;
 				_themeChangedFiring = false;
 			}
 		}
@@ -382,8 +463,9 @@ namespace Microsoft.Maui.Controls
 
 			var innerKeys = new HashSet<string>(StringComparer.Ordinal);
 			var changedResources = new List<KeyValuePair<string, object>>();
-			foreach (KeyValuePair<string, object> c in Resources)
-				innerKeys.Add(c.Key);
+			// Iterate keys only to avoid resolving lazy resources (issue #35500).
+			foreach (string key in Resources.Keys)
+				innerKeys.Add(key);
 			foreach (KeyValuePair<string, object> value in values)
 			{
 				if (innerKeys.Add(value.Key))

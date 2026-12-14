@@ -1,5 +1,6 @@
 #nullable disable
 using System.Collections.Generic;
+using Microsoft.Maui.Controls.Internals;
 
 namespace Microsoft.Maui.Controls
 {
@@ -9,7 +10,7 @@ namespace Microsoft.Maui.Controls
 
 		public MultiCondition()
 		{
-			_aggregatedStateProperty = BindableProperty.CreateAttached("AggregatedState", typeof(bool), typeof(MultiCondition), false, propertyChanged: OnAggregatedStatePropertyChanged);
+			_aggregatedStateProperty = BindableProperty<bool>.CreateCompatible("AggregatedState", typeof(MultiCondition), false, propertyChanged: OnAggregatedStatePropertyChanged);
 			Conditions = new TriggerBase.SealedList<Condition>();
 		}
 
@@ -17,41 +18,42 @@ namespace Microsoft.Maui.Controls
 
 		internal override bool GetState(BindableObject bindable)
 		{
-			return (bool)bindable.GetValue(_aggregatedStateProperty);
+			return bindable.GetValue((BindableProperty<bool>)_aggregatedStateProperty);
 		}
 
 		internal override void OnSealed()
 		{
-			((TriggerBase.SealedList<Condition>)Conditions).IsReadOnly = true;
-			foreach (Condition condition in Conditions)
+			var conditions = (TriggerBase.SealedList<Condition>)Conditions;
+			conditions.IsReadOnly = true;
+			foreach (Condition condition in conditions)
 				condition.ConditionChanged = OnConditionChanged;
 		}
 
 		internal override void SetUp(BindableObject bindable)
 		{
-			foreach (Condition condition in Conditions)
+			foreach (Condition condition in (TriggerBase.SealedList<Condition>)Conditions)
 				condition.SetUp(bindable);
 		}
 
 		internal override void TearDown(BindableObject bindable)
 		{
-			foreach (Condition condition in Conditions)
+			foreach (Condition condition in (TriggerBase.SealedList<Condition>)Conditions)
 				condition.TearDown(bindable);
 		}
 
-		void OnAggregatedStatePropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		void OnAggregatedStatePropertyChanged(BindableObject bindable, bool oldValue, bool newValue)
 		{
-			if ((bool)oldValue == (bool)newValue)
+			if (oldValue == newValue)
 				return;
 
-			ConditionChanged?.Invoke(bindable, (bool)oldValue, (bool)newValue);
+			ConditionChanged?.Invoke(bindable, oldValue, newValue);
 		}
 
 		void OnConditionChanged(BindableObject bindable, bool oldValue, bool newValue)
 		{
-			var oldState = (bool)bindable.GetValue(_aggregatedStateProperty);
+			var oldState = bindable.GetValue((BindableProperty<bool>)_aggregatedStateProperty);
 			var newState = true;
-			foreach (Condition condition in Conditions)
+			foreach (Condition condition in (TriggerBase.SealedList<Condition>)Conditions)
 			{
 				if (!condition.GetState(bindable))
 				{
@@ -60,7 +62,7 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 			if (newState != oldState)
-				bindable.SetValue(_aggregatedStateProperty, newState);
+				bindable.SetValue((BindableProperty<bool>)_aggregatedStateProperty, newState);
 		}
 	}
 }

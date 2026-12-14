@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -9,17 +10,15 @@ using Microsoft.Maui.Devices;
 using Microsoft.Maui.Essentials;
 using Microsoft.Maui.Graphics.Platform;
 using Microsoft.Maui.Storage;
-using MobileCoreServices;
 using Photos;
 using PhotosUI;
 using UIKit;
+using UniformTypeIdentifiers;
 
 namespace Microsoft.Maui.Media
 {
 	partial class MediaPickerImplementation : IMediaPicker
 	{
-		static UIViewController PickerRef;
-
 		public bool IsCaptureSupported
 			=> UIImagePickerController.IsSourceTypeAvailable(UIImagePickerControllerSourceType.Camera);
 
@@ -27,7 +26,7 @@ namespace Microsoft.Maui.Media
 			=> PhotoAsync(options, true, true);
 
 		public Task<List<FileResult>> PickPhotosAsync(MediaPickerOptions options)
-			=> PhotosAsync(options, true, true);
+			=> PhotosAsync(options, true);
 
 		public Task<FileResult> CapturePhotoAsync(MediaPickerOptions options)
 		{
@@ -43,7 +42,7 @@ namespace Microsoft.Maui.Media
 			=> PhotoAsync(options, false, true);
 
 		public Task<List<FileResult>> PickVideosAsync(MediaPickerOptions options)
-			=> PhotosAsync(options, false, true);
+			=> PhotosAsync(options, false);
 
 		public Task<FileResult> CaptureVideoAsync(MediaPickerOptions options)
 		{
@@ -75,8 +74,11 @@ namespace Microsoft.Maui.Media
 
 			var vc = WindowStateManager.Default.GetCurrentUIViewController(true);
 			var tcs = new TaskCompletionSource<FileResult>();
+			UIViewController pickerRef = null;
 
-			if (pickExisting && OperatingSystem.IsIOSVersionAtLeast(14, 0))
+			PHPickerFileResult.CleanupTemporaryFiles();
+
+			if (pickExisting)
 			{
 				var config = new PHPickerConfiguration
 				{
@@ -85,24 +87,32 @@ namespace Microsoft.Maui.Media
 						: PHPickerFilter.VideosFilter
 				};
 
+				if (!photo)
+				{
+					config.PreferredAssetRepresentationMode = PHPickerConfigurationAssetRepresentationMode.Compatible;
+				}
+
 				var picker = new PHPickerViewController(config)
 				{
 					Delegate = new Media.PhotoPickerDelegate
 					{
 						CompletedHandler = res =>
-							tcs.TrySetResult(PickerResultsToMediaFile(res))
+							_ = CompletePickerResultAsync(res, options, tcs)
 					}
 				};
 
-				PickerRef = picker;
+				pickerRef = picker;
 			}
 			else
 			{
-				var sourceType = pickExisting
-					? UIImagePickerControllerSourceType.PhotoLibrary
-					: UIImagePickerControllerSourceType.Camera;
+				if (!pickExisting && options?.SaveToGallery == true)
+				{
+					await Permissions.EnsureGrantedAsync<Permissions.PhotosAddOnly>();
+				}
 
-				var mediaType = photo ? UTType.Image : UTType.Movie;
+				var sourceType = UIImagePickerControllerSourceType.Camera;
+
+				var mediaType = photo ? UTTypes.Image.Identifier : UTTypes.Movie.Identifier;
 
 				if (!UIImagePickerController.IsSourceTypeAvailable(sourceType))
 				{
@@ -128,46 +138,51 @@ namespace Microsoft.Maui.Media
 					picker.CameraCaptureMode = UIImagePickerControllerCameraCaptureMode.Video;
 				}
 
-				PickerRef = picker;
+				pickerRef = picker;
 
 				picker.Delegate = new PhotoPickerDelegate
 				{
 					CompletedHandler = info =>
 					{
-						GetFileResult(info, tcs, options);
+						_ = CompleteUIImagePickerResultAsync(info, options, tcs);
 					}
 				};
 			}
 
 			if (!string.IsNullOrWhiteSpace(options?.Title))
 			{
-				PickerRef.Title = options.Title;
+				pickerRef.Title = options.Title;
 			}
 
 			if (DeviceInfo.Idiom == DeviceIdiom.Tablet)
 			{
-				PickerRef.ModalPresentationStyle = UIModalPresentationStyle.PageSheet;
+				pickerRef.ModalPresentationStyle = UIModalPresentationStyle.PageSheet;
 			}
 
-			if (PickerRef.PresentationController is not null)
+			pickerRef.PresentationController?.Delegate = new PhotoPickerPresentationControllerDelegate
 			{
-				PickerRef.PresentationController.Delegate = new PhotoPickerPresentationControllerDelegate
+				Handler = () => tcs.TrySetResult(null)
+			};
+
+			try
+			{
+				await vc.PresentViewControllerAsync(pickerRef, true);
+				var result = await tcs.Task;
+
+				if (!pickExisting && result is not null && options?.SaveToGallery == true)
 				{
-					Handler = () => tcs.TrySetResult(null)
-				};
+					await SaveToPhotoLibraryAsync(result);
+				}
+
+				return result;
 			}
-
-			await vc.PresentViewControllerAsync(PickerRef, true);
-
-			var result = await tcs.Task;
-
-			PickerRef?.Dispose();
-			PickerRef = null;
-
-			return result;
+			finally
+			{
+				pickerRef?.Dispose();
+			}
 		}
 
-		async Task<List<FileResult>> PhotosAsync(MediaPickerOptions options, bool photo, bool pickExisting)
+		async Task<List<FileResult>> PhotosAsync(MediaPickerOptions options, bool photo)
 		{
 			// iOS 14+ only supports multiple selection
 			// TODO throw exception?
@@ -176,154 +191,68 @@ namespace Microsoft.Maui.Media
 				return [];
 			}
 
-			if (!photo && !pickExisting)
-			{
-				await Permissions.EnsureGrantedAsync<Permissions.Microphone>();
-			}
-
-			// Check if picking existing or not and ensure permission accordingly as they can be set independently from each other
-			if (pickExisting && !OperatingSystem.IsIOSVersionAtLeast(11, 0))
-			{
-				await Permissions.EnsureGrantedAsync<Permissions.Photos>();
-			}
-
-			if (!pickExisting)
-			{
-				await Permissions.EnsureGrantedAsync<Permissions.Camera>();
-			}
-
 			var vc = WindowStateManager.Default.GetCurrentUIViewController(true);
 			var tcs = new TaskCompletionSource<List<FileResult>>();
+			UIViewController pickerRef = null;
 
-			if (pickExisting)
+			PHPickerFileResult.CleanupTemporaryFiles();
+
+			var config = new PHPickerConfiguration
 			{
-				var config = new PHPickerConfiguration
-				{
-					Filter = photo
-						? PHPickerFilter.ImagesFilter
-						: PHPickerFilter.VideosFilter,
-					SelectionLimit = options?.SelectionLimit ?? 1,
-				};
+				Filter = photo
+					? PHPickerFilter.ImagesFilter
+					: PHPickerFilter.VideosFilter,
+				SelectionLimit = options?.SelectionLimit ?? 1
+			};
 
-				var picker = new PHPickerViewController(config)
-				{
-					Delegate = new Media.PhotoPickerDelegate
-					{
-						CompletedHandler = async res =>
-						{
-							var result = await PickerResultsToMediaFiles(res, options);
-							tcs.TrySetResult(result);
-						}
-					}
-				};
-
-				PickerRef = picker;
+			if (!photo)
+			{
+				config.PreferredAssetRepresentationMode = PHPickerConfigurationAssetRepresentationMode.Compatible;
 			}
+
+			var picker = new PHPickerViewController(config)
+			{
+				Delegate = new Media.PhotoPickerDelegate
+				{
+					CompletedHandler = res =>
+						_ = CompletePickerResultsAsync(res, options, tcs)
+				}
+			};
+
+			pickerRef = picker;
 
 			if (!string.IsNullOrWhiteSpace(options?.Title))
 			{
-				PickerRef.Title = options.Title;
+				pickerRef.Title = options.Title;
 			}
 
 			if (DeviceInfo.Idiom == DeviceIdiom.Tablet)
 			{
-				PickerRef.ModalPresentationStyle = UIModalPresentationStyle.PageSheet;
+				pickerRef.ModalPresentationStyle = UIModalPresentationStyle.PageSheet;
 			}
 
-			if (PickerRef.PresentationController is not null)
+			pickerRef.PresentationController?.Delegate = new PhotoPickerPresentationControllerDelegate
 			{
-				PickerRef.PresentationController.Delegate = new PhotoPickerPresentationControllerDelegate
-				{
-					Handler = () => tcs.TrySetResult([])
-				};
+				Handler = () => tcs.TrySetResult([])
+			};
+
+			try
+			{
+				await vc.PresentViewControllerAsync(pickerRef, true);
+				return await tcs.Task;
 			}
-
-			await vc.PresentViewControllerAsync(PickerRef, true);
-
-			var result = await tcs.Task;
-
-			PickerRef?.Dispose();
-			PickerRef = null;
-
-			return result;
+			finally
+			{
+				pickerRef?.Dispose();
+			}
 		}
 
-		static FileResult PickerResultsToMediaFile(PHPickerResult[] results)
-		{
-			var file = results?.FirstOrDefault();
-
-			return file == null
-				? null
-				: new PHPickerFileResult(file.ItemProvider);
-		}
-
-		static async Task<List<FileResult>> PickerResultsToMediaFiles(PHPickerResult[] results, MediaPickerOptions options = null)
-		{
-			// Handle null or empty results (cancellation) - return empty list per API contract
-			if (results == null || results.Length == 0)
-				return [];
-
-			var fileResults = results
-				.Select(file => (FileResult)new PHPickerFileResult(file.ItemProvider))
-				.ToList();
-
-			// Apply rotation if needed for images
-			if (ImageProcessor.IsRotationNeeded(options))
-			{
-				var rotatedResults = new List<FileResult>();
-				foreach (var result in fileResults)
-				{
-					try
-					{
-						using var originalStream = await result.OpenReadAsync();
-						using var rotatedStream = await ImageProcessor.RotateImageAsync(originalStream, result.FileName);
-
-						// Create a temp file for the rotated image
-						var tempFileName = $"{Guid.NewGuid()}{Path.GetExtension(result.FileName)}";
-						var tempFilePath = Path.Combine(Path.GetTempPath(), tempFileName);
-
-						using (var fileStream = File.Create(tempFilePath))
-						{
-							rotatedStream.Position = 0;
-							await rotatedStream.CopyToAsync(fileStream);
-						}
-
-						var rotatedResult = new FileResult(tempFilePath)
-						{
-							FileName = result.FileName,
-							ContentType = result.ContentType
-						};
-						rotatedResults.Add(rotatedResult);
-					}
-					catch
-					{
-						// If rotation fails, use the original file
-						rotatedResults.Add(result);
-					}
-				}
-				fileResults = rotatedResults;
-			}
-
-			// Apply resizing and compression if specified and dealing with images
-			if (ImageProcessor.IsProcessingNeeded(options?.MaximumWidth, options?.MaximumHeight, options?.CompressionQuality ?? 100))
-			{
-				var compressedResults = new List<FileResult>();
-				foreach (var result in fileResults)
-				{
-					var compressedResult = new PHPickerProcessedFileResult(result, options?.MaximumWidth, options?.MaximumHeight, options?.CompressionQuality ?? 100, options?.RotateImage ?? false, options?.PreserveMetaData ?? true);
-					compressedResults.Add(compressedResult);
-				}
-				return compressedResults;
-			}
-
-			return fileResults;
-		}
-
-		static void GetFileResult(NSDictionary info, TaskCompletionSource<FileResult> tcs, MediaPickerOptions options = null)
+		static async Task CompletePickerResultAsync(PHPickerResult[] results, MediaPickerOptions options, TaskCompletionSource<FileResult> tcs)
 		{
 			try
 			{
-				tcs.TrySetResult(DictionaryToMediaFile(info, options));
+				var result = await PickerResultsToMediaFiles(results, options).ConfigureAwait(false);
+				tcs.TrySetResult(result.FirstOrDefault());
 			}
 			catch (Exception ex)
 			{
@@ -331,7 +260,103 @@ namespace Microsoft.Maui.Media
 			}
 		}
 
-		static FileResult DictionaryToMediaFile(NSDictionary info, MediaPickerOptions options = null)
+		static async Task CompletePickerResultsAsync(PHPickerResult[] results, MediaPickerOptions options, TaskCompletionSource<List<FileResult>> tcs)
+		{
+			try
+			{
+				var result = await PickerResultsToMediaFiles(results, options).ConfigureAwait(false);
+				tcs.TrySetResult(result);
+			}
+			catch (Exception ex)
+			{
+				tcs.TrySetException(ex);
+			}
+		}
+
+		static async Task<List<FileResult>> PickerResultsToMediaFiles(PHPickerResult[] results, MediaPickerOptions options = null)
+		{
+			// Handle null or empty results (cancellation) - return empty list per API contract
+			if (results == null || results.Length == 0)
+				return new List<FileResult>();
+
+			// Rotation, resizing and recompression are all handled together by a single Graphics-based
+			// pass (see PHPickerProcessedFileResult).
+			var needsProcessing = ImageProcessor.IsProcessingNeeded(options);
+			var processingOptions = new ImageProcessingOptions(
+				options?.MaximumWidth,
+				options?.MaximumHeight,
+				options?.CompressionQuality ?? 100,
+				options?.RotateImage ?? false,
+				options?.PreserveMetaData ?? true);
+
+			// Read all UIKit item providers on the picker delegate's main thread before awaiting.
+			var pickedFiles = new List<PHPickerFileResult>(results.Length);
+			var fileResults = new List<FileResult>(results.Length);
+
+			// Tracks the result being built but not yet handed to the list, so it (and anything it owns)
+			// can be disposed if a later await throws mid-construction.
+			FileResult pending = null;
+			try
+			{
+				foreach (var result in results)
+					pickedFiles.Add(new PHPickerFileResult(result.ItemProvider));
+
+				foreach (var pickedFile in pickedFiles)
+				{
+					// Materialize the picked item to a real file up-front so FullPath is immediately usable for
+					// direct filesystem access (for example File.Copy(result.FullPath, ...)) — see #32832.
+					pending = pickedFile;
+					await pickedFile.LoadFileRepresentationAsync().ConfigureAwait(false);
+
+					// Only images are processed; videos and other files pass through untouched. Processing is
+					// performed eagerly (and takes ownership of the picked file) so the processed result also
+					// exposes a ready-to-read FullPath.
+					if (needsProcessing && IsImageFile(pickedFile.FileName))
+					{
+						var processed = new PHPickerProcessedFileResult(pickedFile, processingOptions);
+						pending = processed;
+						await processed.LoadProcessedFileAsync().ConfigureAwait(false);
+					}
+
+					fileResults.Add(pending);
+					pending = null;
+				}
+			}
+			catch
+			{
+				(pending as IDisposable)?.Dispose();
+				DisposeFileResults(fileResults);
+				for (var i = fileResults.Count + (pending is null ? 0 : 1); i < pickedFiles.Count; i++)
+					pickedFiles[i].Dispose();
+				throw;
+			}
+
+			return fileResults;
+		}
+
+		static void DisposeFileResults(IEnumerable<FileResult> fileResults)
+		{
+			foreach (var fileResult in fileResults)
+			{
+				PHPickerFileResult.TryDeleteTemporaryFile(fileResult.FullPath);
+				(fileResult as IDisposable)?.Dispose();
+			}
+		}
+
+		static async Task CompleteUIImagePickerResultAsync(NSDictionary info, MediaPickerOptions options, TaskCompletionSource<FileResult> tcs)
+		{
+			try
+			{
+				var result = await DictionaryToMediaFile(info, options).ConfigureAwait(false);
+				tcs.TrySetResult(result);
+			}
+			catch (Exception ex)
+			{
+				tcs.TrySetException(ex);
+			}
+		}
+
+		static async Task<FileResult> DictionaryToMediaFile(NSDictionary info, MediaPickerOptions options = null)
 		{
 			// This method should only be called for iOS < 14
 			if (!OperatingSystem.IsIOSVersionAtLeast(14))
@@ -365,7 +390,7 @@ namespace Microsoft.Maui.Media
 						{
 							try
 							{
-								var rotatedResult = RotateImageFile(docResult).GetAwaiter().GetResult();
+								var rotatedResult = await RotateImageFile(docResult).ConfigureAwait(false);
 								if (rotatedResult != null)
 									return rotatedResult;
 							}
@@ -378,18 +403,22 @@ namespace Microsoft.Maui.Media
 						return docResult;
 					}
 
+#pragma warning disable CA1422 // Legacy UIImagePickerController asset lookup, kept for compatibility
 					phAsset = info.ValueForKey(UIImagePickerController.PHAsset) as PHAsset;
+#pragma warning restore CA1422
 				}
 			}
 
 #if !MACCATALYST
 			if (phAsset is null)
 			{
+#pragma warning disable CA1422 // Legacy UIImagePickerController asset lookup, kept for compatibility
 				assetUrl = info[UIImagePickerController.ReferenceUrl] as NSUrl;
 
 				if (assetUrl is not null)
 				{
 					phAsset = PHAsset.FetchAssets([assetUrl], null)?.LastObject as PHAsset;
+#pragma warning restore CA1422
 				}
 			}
 #endif
@@ -400,13 +429,16 @@ namespace Microsoft.Maui.Media
 
 				if (img is not null)
 				{
-					// Apply rotation if needed for the UIImage
-					if (ImageProcessor.IsRotationNeeded(options) && img.Orientation != UIImageOrientation.Up)
-					{
-						img = img.NormalizeOrientation();
-					}
+					// A captured UIImage is processed entirely in memory through the shared Graphics
+					// pipeline (see CompressedUIImageFileResult); there is no source file to preserve.
+					var processingOptions = new ImageProcessingOptions(
+						options?.MaximumWidth,
+						options?.MaximumHeight,
+						options?.CompressionQuality ?? 100,
+						options?.RotateImage ?? false,
+						preserveMetadata: false);
 
-					return new CompressedUIImageFileResult(img, null, options?.MaximumWidth, options?.MaximumHeight, options?.CompressionQuality ?? 100);
+					return new CompressedUIImageFileResult(img, null, processingOptions);
 				}
 			}
 
@@ -415,7 +447,15 @@ namespace Microsoft.Maui.Media
 				return null;
 			}
 
-			string originalFilename = PHAssetResource.GetAssetResources(phAsset).FirstOrDefault()?.OriginalFilename;
+			var resource = PHAssetResource.GetAssetResources(phAsset).FirstOrDefault();
+			string originalFilename = null;
+			if (resource is not null)
+			{
+				if (OperatingSystem.IsIOSVersionAtLeast(27) || OperatingSystem.IsMacCatalystVersionAtLeast(27))
+					originalFilename = resource.Filename;
+				else
+					originalFilename = resource.OriginalFilename;
+			}
 			var assetResult = new PHAssetFileResult(assetUrl, phAsset, originalFilename);
 
 			// Apply rotation if needed and this is a photo
@@ -423,7 +463,7 @@ namespace Microsoft.Maui.Media
 			{
 				try
 				{
-					var rotatedResult = RotateImageFile(assetResult).GetAwaiter().GetResult();
+					var rotatedResult = await RotateImageFile(assetResult).ConfigureAwait(false);
 					if (rotatedResult != null)
 						return rotatedResult;
 				}
@@ -455,19 +495,22 @@ namespace Microsoft.Maui.Media
 			try
 			{
 				using var originalStream = await original.OpenReadAsync();
-				using var rotatedStream = await ImageProcessor.RotateImageAsync(originalStream, original.FileName);
 
-				// Create a temp file for the rotated image
-				var tempFileName = $"{Guid.NewGuid()}{Path.GetExtension(original.FileName)}";
-				var tempFilePath = Path.Combine(Path.GetTempPath(), tempFileName);
+				var outputPath = await ImageProcessor.ProcessImageToCacheFileAsync(
+					originalStream,
+					original.FileName,
+					new ImageProcessingOptions(
+						maximumWidth: null,
+						maximumHeight: null,
+						compressionQuality: 100,
+						rotateImage: true,
+						preserveMetadata: true));
 
-				using (var fileStream = File.Create(tempFilePath))
-				{
-					rotatedStream.Position = 0;
-					await rotatedStream.CopyToAsync(fileStream);
-				}
+				var contentType = ImageProcessor.GetOutputFormat(outputPath) == Microsoft.Maui.Graphics.ImageFormat.Png
+					? "image/png"
+					: "image/jpeg";
 
-				return new FileResult(tempFilePath, original.FileName);
+				return new FileResult(outputPath, contentType);
 			}
 			catch (Exception ex)
 			{
@@ -476,16 +519,108 @@ namespace Microsoft.Maui.Media
 			}
 		}
 
+		/// <summary>
+		/// Saves the captured media file to the device's photo library using PHPhotoLibrary.
+		/// </summary>
+		static async Task SaveToPhotoLibraryAsync(FileResult fileResult)
+		{
+			string tempPath = null;
+
+			try
+			{
+				using var stream = await fileResult.OpenReadAsync();
+				var extension = System.IO.Path.GetExtension(fileResult.FileName);
+				tempPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"{Guid.NewGuid()}{extension}");
+				using (var fileStream = File.Create(tempPath))
+				{
+					if (stream.CanSeek)
+					{
+						stream.Position = 0;
+					}
+
+					await stream.CopyToAsync(fileStream);
+				}
+
+				using var url = NSUrl.FromFilename(tempPath);
+
+				await PerformPhotoLibraryChangesAsync(() =>
+				{
+					if (IsImageFile(fileResult.FileName))
+					{
+						PHAssetChangeRequest.FromImage(url);
+					}
+					else
+					{
+						PHAssetChangeRequest.FromVideo(url);
+					}
+				});
+			}
+			finally
+			{
+				DeleteTemporaryPhotoLibraryFile(tempPath);
+			}
+		}
+
+		static Task PerformPhotoLibraryChangesAsync(Action changeHandler)
+		{
+			var tcs = new TaskCompletionSource<bool>();
+
+			PHPhotoLibrary.SharedPhotoLibrary.PerformChanges(changeHandler, (success, error) =>
+			{
+				if (success)
+				{
+					tcs.TrySetResult(true);
+				}
+				else if (error is not null)
+				{
+					tcs.TrySetException(new NSErrorException(error));
+				}
+				else
+				{
+					tcs.TrySetException(new InvalidOperationException("Unable to save the captured media to the photo library."));
+				}
+			});
+
+			return tcs.Task;
+		}
+
+		static void DeleteTemporaryPhotoLibraryFile(string tempPath)
+		{
+			if (string.IsNullOrEmpty(tempPath))
+			{
+				return;
+			}
+
+			try
+			{
+				File.Delete(tempPath);
+			}
+			catch (Exception ex)
+			{
+				System.Diagnostics.Debug.WriteLine($"Failed to delete temporary photo library file: {ex.Message}");
+			}
+		}
+
 		class PhotoPickerDelegate : UIImagePickerControllerDelegate
 		{
 			public Action<NSDictionary> CompletedHandler { get; set; }
 			public override void FinishedPickingMedia(UIImagePickerController picker, NSDictionary info)
-            {
+			{
+				if (picker.PresentationController?.Delegate is PhotoPickerPresentationControllerDelegate pd)
+				{
+					pd.Handler = null;
+				}
+
 				picker.DismissViewController(true, () => CompletedHandler?.Invoke(info));
-            }
+			}
 
 			public override void Canceled(UIImagePickerController picker)
 			{
+				if (picker.PresentationController?.Delegate is PhotoPickerPresentationControllerDelegate pd)
+				{
+					pd.Handler = null;
+				}
+
 				picker.DismissViewController(true, () => CompletedHandler?.Invoke(null));
 			}
 		}
@@ -497,8 +632,16 @@ namespace Microsoft.Maui.Media
 
 		public override void DidFinishPicking(PHPickerViewController picker, PHPickerResult[] results)
 		{
+			// Null out the presentation delegate handler before dismiss to prevent a GC race condition.
+			// Without this, Dispose() on PhotoPickerPresentationControllerDelegate can fire tcs.TrySetResult([])
+			// while the async CompletedHandler is still processing (especially slow for HEIC transcoding).
+			if (picker.PresentationController?.Delegate is PhotoPickerPresentationControllerDelegate pd)
+			{
+				pd.Handler = null;
+			}
+
 			var captured = results?.Length > 0 ? results : [];
-            picker.DismissViewController(true, () => CompletedHandler?.Invoke(captured));
+			picker.DismissViewController(true, () => CompletedHandler?.Invoke(captured));
 		}
 	}
 
@@ -516,19 +659,33 @@ namespace Microsoft.Maui.Media
 		}
 	}
 
-	class PHPickerFileResult : FileResult
+	class PHPickerFileResult : FileResult, IDisposable
 	{
+		const string TemporaryDirectoryName = "maui-mediapicker";
+		static readonly TimeSpan TemporaryFileRetention = TimeSpan.FromDays(1);
+
 		readonly string _identifier;
 		readonly NSItemProvider _provider;
+		readonly object _loadLock = new();
+		Task _loadFileTask;
+		TaskCompletionSource<bool> _loadTcs;
+		NSProgress _loadProgress;
+		bool _isFileLoaded;
+		bool _disposed;
+
+		static string TemporaryDirectory =>
+			Path.Combine(Path.GetTempPath(), TemporaryDirectoryName);
 
 		internal PHPickerFileResult(NSItemProvider provider)
 		{
 			_provider = provider;
 			var identifiers = provider?.RegisteredTypeIdentifiers;
 
-			_identifier = (identifiers?.Any(i => i.StartsWith(UTType.LivePhoto)) ?? false)
-				&& (identifiers?.Contains(UTType.JPEG) ?? false)
-				? identifiers?.FirstOrDefault(i => i == UTType.JPEG)
+			var livePhoto = UTTypes.LivePhoto.Identifier;
+			var jpeg = UTTypes.Jpeg.Identifier;
+			_identifier = (identifiers?.Any(i => i.StartsWith(livePhoto)) ?? false)
+				&& (identifiers?.Contains(jpeg) ?? false)
+				? identifiers?.FirstOrDefault(i => i == jpeg)
 				: identifiers?.FirstOrDefault();
 
 			if (string.IsNullOrWhiteSpace(_identifier))
@@ -536,313 +693,567 @@ namespace Microsoft.Maui.Media
 				return;
 			}
 
-			FileName = FullPath
-				= $"{provider?.SuggestedName}.{GetTag(_identifier, UTType.TagClassFilenameExtension)}";
+			var extension = GetFileExtension(_identifier);
+			FileName = GetFileName(provider?.SuggestedName, extension);
+			FullPath = CreateTemporaryFilePath(Path.GetExtension(FileName));
 		}
 
 		internal override async Task<Stream> PlatformOpenReadAsync()
-			=> (await _provider?.LoadDataRepresentationAsync(_identifier))?.AsStream();
+		{
+			await LoadFileRepresentationAsync().ConfigureAwait(false);
 
-		protected internal static string GetTag(string identifier, string tagClass)
-			   => UTType.CopyAllTags(identifier, tagClass)?.FirstOrDefault();
+			return File.Open(FullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+		}
+
+		internal Task LoadFileRepresentationAsync()
+		{
+			ValidateFileRepresentation();
+
+			TaskCompletionSource<bool> loadTcs = null;
+			Task loadTask;
+
+			lock (_loadLock)
+			{
+				ThrowIfDisposedNoLock();
+
+				if (_isFileLoaded)
+				{
+					return Task.CompletedTask;
+				}
+
+				if (_loadFileTask is null)
+				{
+					loadTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+					_loadTcs = loadTcs;
+					_loadFileTask = loadTcs.Task;
+				}
+
+				loadTask = _loadFileTask;
+			}
+
+			if (loadTcs is not null)
+			{
+				StartLoadFileRepresentation(loadTcs);
+			}
+
+			return AwaitLoadFileRepresentationAsync(loadTask);
+		}
+
+		internal static void CleanupTemporaryFiles()
+		{
+			var temporaryDirectory = TemporaryDirectory;
+
+			if (!Directory.Exists(temporaryDirectory))
+			{
+				return;
+			}
+
+			var cutoff = DateTime.UtcNow - TemporaryFileRetention;
+
+			try
+			{
+				foreach (var file in Directory.EnumerateFiles(temporaryDirectory))
+				{
+					DeleteTemporaryFileIfStale(file, cutoff);
+				}
+			}
+			catch (IOException ex)
+			{
+				Debug.WriteLine($"Unable to enumerate MediaPicker temporary files: {ex}");
+			}
+			catch (UnauthorizedAccessException ex)
+			{
+				Debug.WriteLine($"Unable to enumerate MediaPicker temporary files: {ex}");
+			}
+		}
+
+		async Task AwaitLoadFileRepresentationAsync(Task loadTask)
+		{
+			try
+			{
+				await loadTask.ConfigureAwait(false);
+			}
+			catch
+			{
+				lock (_loadLock)
+				{
+					if (ReferenceEquals(_loadFileTask, loadTask))
+					{
+						_loadFileTask = null;
+					}
+				}
+
+				throw;
+			}
+		}
+
+		void ValidateFileRepresentation()
+		{
+			if (_provider is null)
+			{
+				throw new InvalidOperationException("Item provider is null.");
+			}
+
+			if (string.IsNullOrWhiteSpace(_identifier))
+			{
+				throw new InvalidOperationException("Item provider does not contain a supported file representation.");
+			}
+
+			if (string.IsNullOrWhiteSpace(FullPath))
+			{
+				throw new InvalidOperationException("Destination file path is not set.");
+			}
+		}
+
+		void StartLoadFileRepresentation(TaskCompletionSource<bool> tcs)
+		{
+			var destinationPath = FullPath;
+
+			try
+			{
+				var progress = _provider.LoadFileRepresentation(_identifier, (url, error) =>
+				{
+					try
+					{
+						if (error is not null)
+						{
+							ClearLoadOperation(tcs);
+							tcs.TrySetException(new NSErrorException(error));
+							return;
+						}
+
+						if (string.IsNullOrWhiteSpace(url?.Path))
+						{
+							ClearLoadOperation(tcs);
+							tcs.TrySetException(new InvalidOperationException("Item provider did not return a file URL."));
+							return;
+						}
+
+						ThrowIfDisposed();
+						CopyTemporaryFile(url.Path, destinationPath);
+
+						lock (_loadLock)
+						{
+							ClearLoadOperationNoLock(tcs);
+
+							if (_disposed)
+							{
+								TryDeleteTemporaryFile(destinationPath);
+								tcs.TrySetException(new ObjectDisposedException(nameof(PHPickerFileResult)));
+								return;
+							}
+
+							_isFileLoaded = true;
+						}
+
+						tcs.TrySetResult(true);
+					}
+					catch (Exception ex)
+					{
+						ClearLoadOperation(tcs);
+						tcs.TrySetException(ex);
+					}
+				});
+
+				lock (_loadLock)
+				{
+					if (_disposed)
+					{
+						progress?.Cancel();
+					}
+					else if (!_isFileLoaded && ReferenceEquals(_loadTcs, tcs) && !tcs.Task.IsCompleted)
+					{
+						_loadProgress = progress;
+					}
+				}
+			}
+			catch (Exception ex)
+			{
+				ClearLoadOperation(tcs);
+				tcs.TrySetException(ex);
+			}
+		}
+
+		void ClearLoadOperation(TaskCompletionSource<bool> tcs)
+		{
+			lock (_loadLock)
+			{
+				ClearLoadOperationNoLock(tcs);
+			}
+		}
+
+		void ClearLoadOperationNoLock(TaskCompletionSource<bool> tcs)
+		{
+			if (ReferenceEquals(_loadTcs, tcs))
+			{
+				_loadTcs = null;
+				_loadProgress = null;
+			}
+		}
+
+		void ThrowIfDisposed()
+		{
+			lock (_loadLock)
+			{
+				ThrowIfDisposedNoLock();
+			}
+		}
+
+		void ThrowIfDisposedNoLock()
+		{
+			if (_disposed)
+			{
+				throw new ObjectDisposedException(nameof(PHPickerFileResult));
+			}
+		}
+
+		internal static string CreateTemporaryFilePath(string extension)
+		{
+			Directory.CreateDirectory(TemporaryDirectory);
+
+			return Path.Combine(TemporaryDirectory, $"{Guid.NewGuid():N}{NormalizeExtension(extension)}");
+		}
+
+		static void CopyTemporaryFile(string sourcePath, string destinationPath)
+		{
+			try
+			{
+				File.Copy(sourcePath, destinationPath, overwrite: true);
+				File.SetLastWriteTimeUtc(destinationPath, DateTime.UtcNow);
+			}
+			catch
+			{
+				TryDeleteTemporaryFile(destinationPath);
+				throw;
+			}
+		}
+
+		static void DeleteTemporaryFileIfStale(string path, DateTime cutoff)
+		{
+			try
+			{
+				if (File.GetLastWriteTimeUtc(path) < cutoff)
+				{
+					TryDeleteTemporaryFile(path);
+				}
+			}
+			catch (IOException ex)
+			{
+				Debug.WriteLine($"Unable to inspect MediaPicker temporary file '{path}': {ex}");
+			}
+			catch (UnauthorizedAccessException ex)
+			{
+				Debug.WriteLine($"Unable to inspect MediaPicker temporary file '{path}': {ex}");
+			}
+		}
+
+		internal static void TryDeleteTemporaryFile(string path)
+		{
+			if (string.IsNullOrWhiteSpace(path) || !IsTemporaryFile(path))
+			{
+				return;
+			}
+
+			try
+			{
+				if (File.Exists(path))
+				{
+					File.Delete(path);
+				}
+			}
+			catch (IOException ex)
+			{
+				Debug.WriteLine($"Unable to delete MediaPicker temporary file '{path}': {ex}");
+			}
+			catch (UnauthorizedAccessException ex)
+			{
+				Debug.WriteLine($"Unable to delete MediaPicker temporary file '{path}': {ex}");
+			}
+		}
+
+		static bool IsTemporaryFile(string path)
+		{
+			var fullDirectory = Path.GetFullPath(TemporaryDirectory + Path.DirectorySeparatorChar);
+			var fullPath = Path.GetFullPath(path);
+
+			return fullPath.StartsWith(fullDirectory, StringComparison.Ordinal);
+		}
+
+		static string NormalizeExtension(string extension)
+		{
+			return string.IsNullOrWhiteSpace(extension)
+				? string.Empty
+				: $".{extension.TrimStart('.')}";
+		}
+
+		static string GetFileExtension(string identifier)
+		{
+			var extension = UTType.CreateFromIdentifier(identifier)?.PreferredFilenameExtension;
+
+			return NormalizeExtension(extension);
+		}
+
+		static string GetFileName(string suggestedName, string extension)
+		{
+			var fileName = string.IsNullOrWhiteSpace(suggestedName)
+				? Guid.NewGuid().ToString("N")
+				: Path.GetFileName(suggestedName);
+
+			if (string.IsNullOrWhiteSpace(Path.GetExtension(fileName)) && !string.IsNullOrWhiteSpace(extension))
+			{
+				fileName += extension;
+			}
+
+			return fileName;
+		}
+
+		public void Dispose()
+		{
+			TaskCompletionSource<bool> loadTcs;
+			NSProgress loadProgress;
+
+			lock (_loadLock)
+			{
+				if (_disposed)
+				{
+					return;
+				}
+
+				_disposed = true;
+				loadTcs = _loadTcs;
+				_loadTcs = null;
+				loadProgress = _loadProgress;
+				_loadProgress = null;
+			}
+
+			loadProgress?.Cancel();
+			loadTcs?.TrySetException(new ObjectDisposedException(nameof(PHPickerFileResult)));
+			TryDeleteTemporaryFile(FullPath);
+		}
 	}
 
 	class CompressedUIImageFileResult : FileResult
 	{
 		readonly UIImage uiImage;
-		readonly int? maximumWidth;
-		readonly int? maximumHeight;
-		readonly int compressionQuality;
-		readonly string originalFileName;
-		NSData data;
+		readonly ImageProcessingOptions options;
+		readonly Microsoft.Maui.Graphics.ImageFormat format;
+		byte[] data;
 
-		// Static factory method to create compressed result from existing FileResult
-		internal static async Task<FileResult> CreateCompressedFromFileResult(FileResult originalResult, int? maximumWidth, int? maximumHeight, int compressionQuality = 100, bool rotateImage = false, bool preserveMetaData = true)
-		{
-			if (originalResult is null || !ImageProcessor.IsProcessingNeeded(maximumWidth, maximumHeight, compressionQuality))
-				return originalResult;
-
-			try
-			{
-				using var originalStream = await originalResult.OpenReadAsync();
-				using var processedStream = await ImageProcessor.ProcessImageAsync(
-					originalStream, maximumWidth, maximumHeight, compressionQuality, originalResult.FileName, rotateImage, preserveMetaData);
-
-				// If ImageProcessor returns null (e.g., on .NET Standard), return original file
-				if (processedStream is null)
-				{
-					return originalResult;
-				}
-
-				// Read processed stream into memory
-				var memoryStream = new MemoryStream();
-				await processedStream.CopyToAsync(memoryStream);
-				memoryStream.Position = 0;
-
-				return new ProcessedImageFileResult(memoryStream, originalResult.FileName);
-			}
-			catch
-			{
-				// If compression fails, return original
-			}
-
-			return originalResult;
-		}
-
-		internal CompressedUIImageFileResult(UIImage image, string originalFileName = null, int? maximumWidth = null, int? maximumHeight = null, int compressionQuality = 100)
+		internal CompressedUIImageFileResult(UIImage image, string originalFileName, ImageProcessingOptions options)
 			: base()
 		{
 			uiImage = image;
-			this.originalFileName = originalFileName;
-			this.maximumWidth = maximumWidth;
-			this.maximumHeight = maximumHeight;
-			this.compressionQuality = Math.Max(0, Math.Min(100, compressionQuality));
+			this.options = options;
 
-			// Determine output format: preserve PNG when appropriate, otherwise use JPEG
-			var extension = ShouldUsePngFormat() ? FileExtensions.Png : FileExtensions.Jpg;
+			// Deterministic output container: PNG stays PNG, everything else becomes JPEG (matching the
+			// shared Graphics processor). A captured photo has no original name, so it becomes JPEG.
+			format = ImageProcessor.GetOutputFormat(originalFileName);
+			var extension = ImageProcessor.GetOutputExtension(format, originalFileName);
 			FullPath = Guid.NewGuid().ToString() + extension;
 			FileName = FullPath;
-		}
-
-		bool ShouldUsePngFormat()
-		{
-			// Use PNG if:
-			// 1. Original file was PNG
-			// 2. High quality (>=90) and no resizing needed (preserves original format)
-
-			bool originalWasPng = !string.IsNullOrEmpty(originalFileName) &&
-									Path.GetExtension(originalFileName).Equals(".png", StringComparison.OrdinalIgnoreCase);
-
-			return originalWasPng || (compressionQuality >= 90 && !maximumWidth.HasValue && !maximumHeight.HasValue);
-		}
-
-		internal override Task<Stream> PlatformOpenReadAsync()
-		{
-			if (data == null)
-			{
-				var normalizedImage = uiImage.NormalizeOrientation();
-
-				// First, apply resizing if needed
-				var workingImage = normalizedImage;
-				var originalSize = normalizedImage.Size;
-				var newSize = CalculateResizedDimensions(originalSize.Width, originalSize.Height, maximumWidth, maximumHeight);
-
-				if (newSize.Width != originalSize.Width || newSize.Height != originalSize.Height)
-				{
-					// Resize the image
-					UIGraphics.BeginImageContextWithOptions(newSize, false, normalizedImage.CurrentScale);
-					normalizedImage.Draw(new CoreGraphics.CGRect(CoreGraphics.CGPoint.Empty, newSize));
-					workingImage = UIGraphics.GetImageFromCurrentImageContext();
-					UIGraphics.EndImageContext();
-				}
-
-				// Then determine output format and apply compression
-				bool usePng = ShouldUsePngFormat();
-
-				if (usePng)
-				{
-					// Use PNG format - lossless compression, supports transparency
-					data = workingImage.AsPNG();
-				}
-				else
-				{
-					// Use JPEG with quality-based compression
-					if (compressionQuality < 90)
-					{
-						// Use JPEG compression with quality setting for aggressive compression
-						var qualityFloat = compressionQuality / 100.0f;
-						data = workingImage.AsJPEG(qualityFloat);
-					}
-					else if (compressionQuality < 100)
-					{
-						// Use JPEG with high quality
-						data = workingImage.AsJPEG(0.9f);
-					}
-					else
-					{
-						// Use JPEG with maximum quality
-						data = workingImage.AsJPEG(0.95f);
-					}
-				}
-			}
-
-			return Task.FromResult(data.AsStream());
-		}
-
-		static CoreGraphics.CGSize CalculateResizedDimensions(nfloat originalWidth, nfloat originalHeight, int? maxWidth, int? maxHeight)
-		{
-			if (!maxWidth.HasValue && !maxHeight.HasValue)
-				return new CoreGraphics.CGSize(originalWidth, originalHeight);
-
-			nfloat scaleWidth = maxWidth.HasValue ? (nfloat)maxWidth.Value / originalWidth : nfloat.MaxValue;
-			nfloat scaleHeight = maxHeight.HasValue ? (nfloat)maxHeight.Value / originalHeight : nfloat.MaxValue;
-
-			// Use the smaller scale to ensure both constraints are respected
-			nfloat scale = (nfloat)Math.Min(Math.Min((double)scaleWidth, (double)scaleHeight), 1.0); // Don't scale up
-
-			return new CoreGraphics.CGSize(originalWidth * scale, originalHeight * scale);
-		}
-	}
-
-	/// <summary>
-	/// FileResult implementation for processed images using MAUI Graphics
-	/// </summary>
-	internal class ProcessedImageFileResult : FileResult, IDisposable
-	{
-		readonly MemoryStream imageData;
-		readonly string originalFileName;
-
-		internal ProcessedImageFileResult(MemoryStream imageData, string originalFileName = null)
-			: base()
-		{
-			this.imageData = imageData;
-			this.originalFileName = originalFileName;
-
-			// Determine output format extension using ImageProcessor's improved logic
-			var extension = ImageProcessor.DetermineOutputExtension(imageData, 75, originalFileName);
-			FullPath = Guid.NewGuid().ToString() + extension;
-			FileName = FullPath;
-		}
-
-		internal override Task<Stream> PlatformOpenReadAsync()
-		{
-			// Reset position and return a copy of the stream
-			imageData.Position = 0;
-			var copyStream = new MemoryStream(imageData.ToArray());
-			return Task.FromResult<Stream>(copyStream);
-		}
-
-		protected virtual void Dispose(bool disposing)
-		{
-			if (disposing)
-			{
-				imageData?.Dispose();
-			}
-		}
-
-		public void Dispose()
-		{
-			Dispose(true);
-			GC.SuppressFinalize(this);
-		}
-	}
-
-	/// <summary>
-	/// Wrapper that applies compression lazily when the stream is opened.
-	/// This avoids iOS resource limits when processing multiple photos.
-	/// </summary>
-	class PHPickerProcessedFileResult : FileResult, IDisposable
-	{
-		readonly FileResult _originalResult;
-		readonly int? _maximumWidth;
-		readonly int? _maximumHeight;
-		readonly int _compressionQuality;
-		readonly bool _rotateImage;
-		readonly bool _preserveMetaData;
-
-		// Cached result of the first call to PlatformOpenReadAsync to avoid re-processing
-		byte[] _cachedData;
-
-		internal PHPickerProcessedFileResult(FileResult originalResult, int? maximumWidth, int? maximumHeight, int compressionQuality, bool rotateImage, bool preserveMetaData)
-			: base()
-		{
-			_originalResult = originalResult;
-			_maximumWidth = maximumWidth;
-			_maximumHeight = maximumHeight;
-			_compressionQuality = compressionQuality;
-			_rotateImage = rotateImage;
-			_preserveMetaData = preserveMetaData;
-
-			// Copy metadata from original, adjusting extension for compressed output
-			var originalFileName = originalResult.FileName;
-			var originalFullPath = originalResult.FullPath;
-			var originalContentType = originalResult.ContentType;
-
-			// Preserve the original format: PNG stays PNG, everything else compresses to JPEG.
-			// When no compression is applied (quality == 100), preserve the original extension as-is.
-			var originalWasPng = !string.IsNullOrEmpty(originalFileName) &&
-				Path.GetExtension(originalFileName).Equals(".png", StringComparison.OrdinalIgnoreCase);
-			string outputExtension;
-			if (compressionQuality == 100)
-				outputExtension = Path.GetExtension(originalFileName ?? string.Empty);
-			else if (originalWasPng)
-				outputExtension = ".png";
-			else
-				outputExtension = ".jpg";
-
-			FileName = !string.IsNullOrEmpty(originalFileName) && !string.IsNullOrEmpty(outputExtension)
-				? Path.ChangeExtension(originalFileName, outputExtension)
-				: originalFileName;
-
-			FullPath = !string.IsNullOrEmpty(originalFullPath) && !string.IsNullOrEmpty(outputExtension)
-				? Path.ChangeExtension(originalFullPath, outputExtension)
-				: originalFullPath;
-
-			ContentType = string.Equals(outputExtension, ".png", StringComparison.OrdinalIgnoreCase)
-				? "image/png"
-				: string.Equals(outputExtension, ".jpg", StringComparison.OrdinalIgnoreCase) || string.Equals(outputExtension, ".jpeg", StringComparison.OrdinalIgnoreCase)
-					? "image/jpeg"
-					: originalContentType;
+			ContentType = format == Microsoft.Maui.Graphics.ImageFormat.Png ? "image/png" : "image/jpeg";
 		}
 
 		internal override async Task<Stream> PlatformOpenReadAsync()
 		{
-			// Return cached result on subsequent calls to avoid re-processing
-			if (_cachedData is not null)
-				return new MemoryStream(_cachedData, writable: false);
-
-			// Load the original stream into memory once to avoid multiple expensive NSItemProvider loads.
-			byte[] originalData;
-			using (var originalStream = await _originalResult.OpenReadAsync())
-			using (var buffer = new MemoryStream())
+			if (data is null)
 			{
-				await originalStream.CopyToAsync(buffer);
-				originalData = buffer.ToArray();
+				// UIImage.AsJPEG/AsPNG encode the raw CGImage and ignore imageOrientation, so the
+				// orientation must be baked into the pixels first. Unlike the file-based pick path there
+				// is no EXIF channel to carry orientation forward, so a capture is always normalized.
+				using var image = new Microsoft.Maui.Graphics.Platform.PlatformImage(uiImage.NormalizeOrientation());
+
+				// Resize and encode entirely in memory through the shared Graphics pipeline — no file.
+				using var memory = new MemoryStream();
+				await ImageProcessor.SaveImageAsync(image, memory, format, options).ConfigureAwait(false);
+				data = memory.ToArray();
 			}
 
-			Stream processedStream = null;
+			return new MemoryStream(data, writable: false);
+		}
+	}
+
+	class PHPickerProcessedFileResult : FileResult, IDisposable
+	{
+		readonly FileResult _originalResult;
+		readonly ImageProcessingOptions _options;
+		readonly object _processLock = new();
+		Task _processFileTask;
+		bool _isProcessed;
+		bool _disposed;
+
+		// Path to the processed cache file once produced; used for cleanup. Null until (and unless)
+		// processing succeeds — before then FullPath still points at the materialized original.
+		string _processedCachePath;
+
+		internal PHPickerProcessedFileResult(FileResult originalResult, ImageProcessingOptions options)
+			: base()
+		{
+			_originalResult = originalResult;
+			_options = options;
+
+			// Until processing runs, mirror the materialized original so FullPath is already usable; the
+			// processed output (with any corrected extension) replaces these once produced.
+			FileName = originalResult.FileName;
+			FullPath = originalResult.FullPath;
+			ContentType = originalResult.ContentType;
+		}
+
+		internal override async Task<Stream> PlatformOpenReadAsync()
+		{
+			await LoadProcessedFileAsync().ConfigureAwait(false);
+
+			return File.Open(FullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+		}
+
+		// Processes the picked image exactly once (idempotent and thread-safe) and materializes it to a
+		// real cache file so FullPath points to a readable file even before the stream is opened.
+		internal Task LoadProcessedFileAsync()
+		{
+			Task processTask;
+
+			lock (_processLock)
+			{
+				ThrowIfDisposedNoLock();
+
+				if (_isProcessed)
+				{
+					return Task.CompletedTask;
+				}
+
+				_processFileTask ??= ProcessAndWriteFileAsync();
+				processTask = _processFileTask;
+			}
+
+			return AwaitProcessedFileAsync(processTask);
+		}
+
+		async Task AwaitProcessedFileAsync(Task processTask)
+		{
 			try
 			{
-				// processedStream is always an independent MemoryStream from ImageProcessor.ProcessImageAsync;
-				// it does not reference or depend on originalStream after this call completes.
-				using var originalForProcessing = new MemoryStream(originalData, writable: false);
-				processedStream = await ImageProcessor.ProcessImageAsync(
-					originalForProcessing,
-					_maximumWidth,
-					_maximumHeight,
-					_compressionQuality,
-					_originalResult.FileName,
-					_rotateImage,
-					_preserveMetaData);
+				await processTask.ConfigureAwait(false);
 			}
 			catch
 			{
-				// Swallow processing exceptions and fall back to the original data.
-				processedStream = null;
-			}
-
-			if (processedStream is null)
-			{
-				// Fall back to the original data if processing failed or returned null.
-				_cachedData = originalData;
-			}
-			else
-			{
-				using (processedStream)
-				using (var buffer = new MemoryStream())
+				lock (_processLock)
 				{
-					await processedStream.CopyToAsync(buffer);
-					_cachedData = buffer.ToArray();
+					if (ReferenceEquals(_processFileTask, processTask))
+					{
+						_processFileTask = null;
+					}
 				}
+
+				throw;
+			}
+		}
+
+		async Task ProcessAndWriteFileAsync()
+		{
+			string processedPath;
+			try
+			{
+				// Load the original once (NSItemProvider loads are expensive) and process it straight to a
+				// cache file through the shared Graphics pipeline — no in-memory buffering of the encoded image.
+				using var originalStream = await _originalResult.OpenReadAsync().ConfigureAwait(false);
+
+				processedPath = await ImageProcessor.ProcessImageToCacheFileAsync(
+					originalStream,
+					_originalResult.FileName,
+					_options).ConfigureAwait(false);
+			}
+			catch (Exception ex)
+			{
+				// Processing failed (for example an undecodable image): fall back to the materialized
+				// original, which FileName/FullPath/ContentType already point at.
+				Debug.WriteLine($"Unable to process picked image '{_originalResult.FileName}': {ex}");
+				lock (_processLock)
+				{
+					ThrowIfDisposedNoLock();
+					_isProcessed = true;
+				}
+
+				return;
 			}
 
-			return new MemoryStream(_cachedData, writable: false);
+			var processedContentType = ImageProcessor.GetOutputFormat(processedPath) == Microsoft.Maui.Graphics.ImageFormat.Png
+				? "image/png"
+				: "image/jpeg";
+
+			lock (_processLock)
+			{
+				if (_disposed)
+				{
+					TryDeleteProcessedCacheFile(processedPath);
+					throw new ObjectDisposedException(nameof(PHPickerProcessedFileResult));
+				}
+
+				FileName = Path.GetFileName(processedPath);
+				FullPath = processedPath;
+				ContentType = processedContentType;
+				_processedCachePath = processedPath;
+				_isProcessed = true;
+			}
+
+			// The processed file supersedes the picked original; reclaim the original temp file.
+			PHPickerFileResult.TryDeleteTemporaryFile(_originalResult.FullPath);
+			(_originalResult as IDisposable)?.Dispose();
 		}
 
 		public void Dispose()
 		{
+			string processedCachePath;
+
+			lock (_processLock)
+			{
+				if (_disposed)
+				{
+					return;
+				}
+
+				_disposed = true;
+				processedCachePath = _processedCachePath;
+			}
+
+			// Only reclaim a path we produced; the original picked file is swept from the temp folder.
+			TryDeleteProcessedCacheFile(processedCachePath);
+			PHPickerFileResult.TryDeleteTemporaryFile(_originalResult.FullPath);
 			(_originalResult as IDisposable)?.Dispose();
-			GC.SuppressFinalize(this);
+		}
+
+		// The processed file lives in its own unique sub-directory of the app cache (not the MediaPicker
+		// temp folder), so it is removed directly rather than via PHPickerFileResult.TryDeleteTemporaryFile.
+		static void TryDeleteProcessedCacheFile(string path)
+		{
+			if (string.IsNullOrEmpty(path))
+			{
+				return;
+			}
+
+			try
+			{
+				var directory = Path.GetDirectoryName(path);
+				if (!string.IsNullOrEmpty(directory) && Directory.Exists(directory))
+				{
+					Directory.Delete(directory, recursive: true);
+				}
+				else if (File.Exists(path))
+				{
+					File.Delete(path);
+				}
+			}
+			catch
+			{
+				// Best-effort cleanup.
+			}
+		}
+
+		void ThrowIfDisposedNoLock()
+		{
+			if (_disposed)
+			{
+				throw new ObjectDisposedException(nameof(PHPickerProcessedFileResult));
+			}
 		}
 	}
 }
