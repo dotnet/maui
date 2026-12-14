@@ -38,7 +38,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		SortedSet<(int Start, long End)> _overflowNativeRangeChanges;
 		(int Start, int Position, int Count)? _pendingInsertionBetweenChanges;
 		(int Group, int Offset) _nativeRangeLookup;
-		long[] _nativeChangeGroupEnds;
+		NativeGroupCountIndex _nativeChangeGroupEnds;
 		bool _nativeGroupCountsUncertain;
 		bool _checkNativeMoveCounts;
 		(int Start, long End, long Change, bool Mixed, bool RequiresFullReplay, List<(int Position, int Change)> Operations)? _unreconciledNativeCountChange;
@@ -494,7 +494,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// A distant transfer would immediately invalidate the index. Build it
 			// only after confirming that the move preserves the published counts.
 			if (_nativeChangeGroupEnds == null && Math.Abs(index - previous.Group) >= NativeGroupLookupStepLimit)
-				_nativeChangeGroupEnds = BuildNativeGroupEnds(_groupCounts);
+				_nativeChangeGroupEnds = new(_groupCounts);
 			_nativeRangeLookup = (index, relativeOffset);
 			return true;
 		}
@@ -684,7 +684,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (change == 0)
 				return;
 
-			_nativeChangeGroupEnds = null;
 			_pendingInsertionBetweenChanges = null;
 			if (DiscardOverflowNativeRanges())
 				_nativeGroupCountsUncertain = true;
@@ -767,7 +766,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (first >= 0 && first == last && TryRebasePendingNativeCountChange(
 						(long)lookupOffset + (HasHeader ? 1 : 0) + CountItemsInGroups(lookupGroup, first - lookupGroup + 1), change))
 					{
-						_groupCounts[first] += change;
+						ChangePublishedGroupCount(first, change);
 						return;
 					}
 
@@ -851,7 +850,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var (first, last) = FindNativeInsertionGroups(before ? position : position - outstanding.Count, change);
 				if (first >= 0 && first == last && (before ? first < outstanding.FirstGroup : first > outstanding.LastGroup))
 				{
-					_groupCounts[first] += change;
+					ChangePublishedGroupCount(first, change);
 					if (before)
 						outstanding.Position += change;
 					_pendingNativeInsertion = outstanding;
@@ -910,7 +909,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
-			_groupCounts[first] += count;
+			ChangePublishedGroupCount(first, count);
 			return true;
 		}
 
@@ -961,7 +960,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (match < 0)
 				return false;
 
-			_groupCounts[match] = _groups[match].Count;
+			SetPublishedGroupCount(match, _groups[match].Count);
 			return true;
 		}
 
@@ -1033,6 +1032,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (CanReconcileNativeCount(_groups[n]))
 					_groupCounts[n] = _groups[n].Count;
 			}
+			_nativeChangeGroupEnds = null;
 			return true;
 		}
 
@@ -1247,7 +1247,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal static (int Group, int Offset) FindNativeChangeGroup(IReadOnlyList<int> groupCounts,
-			int position, (int Group, int Offset) previous, ref long[] groupEnds)
+			int position, (int Group, int Offset) previous, ref NativeGroupCountIndex groupEnds)
 		{
 			if (groupEnds == null)
 			{
@@ -1256,30 +1256,53 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return found;
 
 				// Index distant lookups while keeping nearby changes allocation-free.
-				groupEnds = BuildNativeGroupEnds(groupCounts);
+				groupEnds = new(groupCounts);
 			}
 
-			// Include the earliest of several equal (empty) group ends.
-			var low = 0;
-			var high = groupEnds.Length;
-			while (low < high)
-			{
-				var mid = low + (high - low) / 2;
-				if (groupEnds[mid] < position)
-					low = mid + 1;
-				else
-					high = mid;
-			}
-			return (low, low == 0 ? 0 : (int)groupEnds[low - 1]);
+			return groupEnds.Find(position);
 		}
 
-		static long[] BuildNativeGroupEnds(IReadOnlyList<int> groupCounts)
+		internal sealed class NativeGroupCountIndex
 		{
-			var groupEnds = new long[groupCounts.Count];
-			long end = 0;
-			for (int n = 0; n < groupEnds.Length; n++)
-				groupEnds[n] = end += groupCounts[n];
-			return groupEnds;
+			// A Fenwick tree keeps prefix lookup and count updates logarithmic.
+			readonly long[] _sums;
+			readonly int _highestStep;
+
+			internal NativeGroupCountIndex(IReadOnlyList<int> counts)
+			{
+				_sums = new long[counts.Count + 1];
+				_highestStep = 1 << System.Numerics.BitOperations.Log2((uint)counts.Count);
+				for (int n = 1; n < _sums.Length; n++)
+				{
+					_sums[n] += counts[n - 1];
+					var parent = n + (n & -n);
+					if ((uint)parent < (uint)_sums.Length)
+						_sums[parent] += _sums[n];
+				}
+			}
+
+			internal void Add(int group, int delta)
+			{
+				for (int n = group + 1; (uint)n < (uint)_sums.Length; n += n & -n)
+					_sums[n] += delta;
+			}
+
+			internal (int Group, int Offset) Find(int position)
+			{
+				var group = 0;
+				long offset = 0;
+				for (var step = _highestStep; step != 0; step >>= 1)
+				{
+					var next = group + step;
+					// Keep the earliest group ending exactly at the position.
+					if (next < _sums.Length && offset + _sums[next] < position)
+					{
+						offset += _sums[next];
+						group = next;
+					}
+				}
+				return (group, (int)offset);
+			}
 		}
 
 		internal static (int Group, int Offset) FindNativeRangeGroup(IReadOnlyList<int> groupCounts,
@@ -1498,6 +1521,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (CanReconcileNativeCount(_groups[n]))
 					_groupCounts[n] = _groups[n].Count;
 			}
+			_nativeChangeGroupEnds = null;
 
 			return true;
 		}
@@ -1513,7 +1537,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 
 			if (lastMatchingGroup == matchingGroup)
-				_groupCounts[matchingGroup] += change;
+				ChangePublishedGroupCount(matchingGroup, change);
 			else
 				_pendingNativeInsertion = (position, change, matchingGroup, lastMatchingGroup);
 
@@ -1527,7 +1551,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return (-1, -1);
 
 			var (startGroup, relativeOffset) = _nativeRangeLookup =
-				FindNativeRangeGroup(_groupCounts, position - header, _nativeRangeLookup);
+				FindNativeChangeGroup(_groupCounts, position - header, _nativeRangeLookup, ref _nativeChangeGroupEnds);
 			var offset = relativeOffset + header;
 			var matchingGroup = -1;
 			var lastMatchingGroup = -1;
@@ -1564,7 +1588,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// Like removal, insertion changes only counts at or after this cursor.
 			var (startGroup, relativeOffset) = _nativeRangeLookup =
-				FindNativeRangeGroup(_groupCounts, position - header, _nativeRangeLookup);
+				FindNativeChangeGroup(_groupCounts, position - header, _nativeRangeLookup, ref _nativeChangeGroupEnds);
 			var offset = relativeOffset + header;
 			var firstGroup = -1;
 			var remaining = count;
@@ -1599,9 +1623,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					for (int index = firstGroup; index < n; index++)
 					{
 						if (CanReconcileNativeCount(_groups[index]))
-							_groupCounts[index] = _groups[index].Count;
+							SetPublishedGroupCount(index, _groups[index].Count);
 					}
-					_groupCounts[n] += inserted;
+					ChangePublishedGroupCount(n, inserted);
 					return true;
 				}
 
@@ -1623,7 +1647,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// A removal only changes counts at or after this cursor, so its prefix
 			// remains valid for the next notification in either direction.
 			var (startGroup, relativeOffset) = _nativeRangeLookup =
-				FindNativeRangeGroup(_groupCounts, position - header, _nativeRangeLookup);
+				FindNativeChangeGroup(_groupCounts, position - header, _nativeRangeLookup, ref _nativeChangeGroupEnds);
 			var offset = relativeOffset + header;
 			var firstGroup = -1;
 			var firstRemoved = 0;
@@ -1648,12 +1672,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (remaining == 0)
 					{
 						// No cached count changes until the whole range is accounted for.
-						_groupCounts[n] -= removed;
+						ChangePublishedGroupCount(n, -removed);
 						if (firstGroup >= 0)
 						{
-							_groupCounts[firstGroup] -= firstRemoved;
+							ChangePublishedGroupCount(firstGroup, -firstRemoved);
 							for (int skipped = firstGroup + 1; skipped < n; skipped++)
-								_groupCounts[skipped] = 0;
+								SetPublishedGroupCount(skipped, 0);
 						}
 
 						return true;
@@ -1677,6 +1701,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// An observable group can have its own managed notification waiting in the dispatcher.
 		static bool CanReconcileNativeCount(IItemsViewSource group) =>
 			group is not ObservableItemsSource { ObserveChanges: true };
+
+		void SetPublishedGroupCount(int group, int count) =>
+			ChangePublishedGroupCount(group, count - _groupCounts[group]);
+
+		void ChangePublishedGroupCount(int group, int delta)
+		{
+			_groupCounts[group] += delta;
+			if (delta != 0)
+				_nativeChangeGroupEnds?.Add(group, delta);
+		}
 
 		void AdjustGroupCount(IItemsViewSource group, int change)
 		{

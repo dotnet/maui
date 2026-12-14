@@ -6928,7 +6928,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			const int groupCount = 10_000;
 			var counts = new IndexReadCountingGroupCounts(Enumerable.Repeat(1, groupCount).ToArray());
-			long[] groupEnds = null;
+			ObservableGroupedSource.NativeGroupCountIndex groupEnds = null;
 			(int Group, int Offset) cursor = default;
 			for (int i = 0; i < groupCount / 2; i++)
 			{
@@ -6987,19 +6987,25 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Fact]
-		public void AscendingNativeInsertionLookupReadsLinearNumberOfPublishedGroups()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void NativeInsertionLookupReadsLinearNumberOfPublishedGroups(bool alternate)
 		{
 			const int groupCount = 10_000;
 			var counts = new IndexReadCountingGroupCounts(Enumerable.Repeat(2, groupCount).ToArray());
 			(int Group, int Offset) cursor = default;
-			for (int group = 0; group < groupCount; group++)
+			ObservableGroupedSource.NativeGroupCountIndex groupEnds = null;
+			for (int n = 0; n < groupCount; n++)
 			{
-				cursor = ObservableGroupedSource.FindNativeRangeGroup(counts, group * 3 + 1, cursor);
+				var group = alternate ? n % 2 == 0 ? n / 2 : groupCount - 1 - n / 2 : n;
+				var offset = 2 * group + (alternate ? (n + 1) / 2 : n);
+				cursor = ObservableGroupedSource.FindNativeChangeGroup(counts, offset + 1, cursor, ref groupEnds);
+				Assert.Equal((group, offset), cursor);
 				counts[cursor.Group]++;
+				groupEnds?.Add(group, 1);
 			}
 
-			Assert.Equal((groupCount - 1, (groupCount - 1) * 3), cursor);
 			Assert.InRange(counts.IndexReads, groupCount, 2 * groupCount);
 		}
 
@@ -7131,8 +7137,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task SequentialNativeAdapterInsertionsKeepThePublishedLookupPrefix()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeAdapterInsertionsKeepThePublishedLookupPrefix(bool alternate)
 		{
 			SetupBuilder();
 
@@ -7149,11 +7157,13 @@ namespace Microsoft.Maui.DeviceTests
 				recyclerView.SetAdapter(adapter);
 				try
 				{
-					for (int group = 0; group < groupCount; group++)
+					for (int n = 0; n < groupCount; n++)
 					{
+						var group = alternate ? n % 2 == 0 ? n / 2 : groupCount - 1 - n / 2 : n;
+						var offset = 2 * group + (alternate ? (n + 1) / 2 : n);
 						groups[group].Insert(1, "Inserted");
-						adapter.NotifyItemInserted(group * 3 + 1);
-						Assert.Equal((group, group * 3), source.NativeRangeLookup);
+						adapter.NotifyItemInserted(offset + 1);
+						Assert.Equal((group, offset), source.NativeRangeLookup);
 					}
 				}
 				finally
