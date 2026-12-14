@@ -112,6 +112,67 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task PushCompletionCanPushPageFromOverlappingNativePop()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var detail = new ContentPage();
+			var next = new ContentPage();
+			var navPage = new NavigationPage(root);
+			Task repush = null;
+			var popCount = 0;
+			navPage.Pushed += (_, args) =>
+			{
+				if (args.Page == next)
+					repush = navPage.PushAsync(detail, animated: false);
+			};
+			navPage.Popped += (_, _) => popCount++;
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				await navPage.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(5));
+				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
+				var originalController = navController.ViewControllers[1];
+				var navDelegate = navController.Delegate;
+
+				navController.Delegate = null!;
+				try
+				{
+					Assert.Same(originalController, navController.PopViewController(animated: false));
+					var push = navPage.PushAsync(next, animated: false);
+					Assert.False(push.IsCompleted);
+					Assert.Equal(2, navController.ViewControllers.Length);
+					navDelegate.DidShowViewController(navController, navController.ViewControllers[1], false);
+
+					await push.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.NotNull(repush);
+					Assert.False(repush.IsCompleted);
+					Assert.Equal(3, navController.ViewControllers.Length);
+					var newController = navController.ViewControllers[2];
+					Assert.NotSame(originalController, newController);
+					Assert.NotEqual(IntPtr.Zero, newController.Handle);
+					var handler = detail.Handler;
+					Assert.NotNull(handler);
+					Assert.False(detail.HasNavigatedTo);
+
+					navDelegate.DidShowViewController(navController, newController, false);
+					await repush.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal(new Page[] { root, next, detail }, navPage.Navigation.NavigationStack);
+					Assert.Same(detail, navPage.CurrentPage);
+					Assert.Same(newController, navController.TopViewController);
+					Assert.Same(handler, detail.Handler);
+					Assert.True(detail.HasNavigatedTo);
+					Assert.Equal(1, popCount);
+				}
+				finally
+				{
+					navController.Delegate = navDelegate;
+				}
+			});
+		}
+
+		[Fact]
 		public async Task CancelledNativePopKeepsRestoredControllerDuringPush()
 		{
 			SetupBuilder();

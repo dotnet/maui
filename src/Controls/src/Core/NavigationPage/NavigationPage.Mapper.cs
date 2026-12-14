@@ -40,6 +40,13 @@ namespace Microsoft.Maui.Controls
 				{
 					if (navigationView is NavigationPage navPage && poppedPage is Page page)
 					{
+						// Navigation completion handlers can already have pushed this page again.
+						if (navPage.InternalChildren.Contains(page))
+						{
+							navPage.Popped?.Invoke(navPage, new NavigationEventArgs(page));
+							return;
+						}
+
 						// Match renderer's RemoveAsyncInner — fire lifecycle events
 						// that NavigationFinished (stack sync) does not handle.
 						navPage.FireDisappearing(page);
