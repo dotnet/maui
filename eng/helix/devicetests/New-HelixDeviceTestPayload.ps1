@@ -145,6 +145,10 @@ if ($Mode -eq 'FullTree') {
         '.git', '.dotnet/packs', 'artifacts/log', 'artifacts/tmp',
         'src/Controls/tests/TestCases.*', 'src/Controls/samples', 'src/Templates', 'docs', 'Assets'
     )
+    foreach ($directory in @('.dotnet', '.packages', 'android-sdk', 'artifacts/bin', 'artifacts/obj', 'src')) {
+        $path = Join-Path $RepoRoot $directory
+        if (Test-Path -LiteralPath $path) { Write-Host "$directory`t$(& du -sh $path | ForEach-Object { ($_ -split '\s+')[0] })" }
+    }
     $tarArguments = @('-cf', $archive, '-C', $RepoRoot)
     foreach ($pattern in $exclude) { $tarArguments += "--exclude=./$pattern" }
     & tar @tarArguments .
@@ -156,16 +160,25 @@ if ($Mode -eq 'FullTree') {
     & gzip -f $archive
     Set-Content -LiteralPath (Join-Path $correlation 'root.txt') -Value $RepoRoot -NoNewline
     Write-Host "Android build tree: $([math]::Round((Get-Item "$archive.gz").Length / 1MB)) MB from $RepoRoot"
-    # The Helix SDK zips a payload directory in memory, which fails above 2 GB. Wrap the tree in a
-    # store-only zip that it uploads as a file and Helix extracts next to the correlation directory.
-    $tree = Join-Path $OutputDirectory 'tree'
-    $treeArchive = Join-Path $OutputDirectory 'maui-tree.zip'
-    Remove-Item -LiteralPath $tree, $treeArchive -Recurse -Force -ErrorAction SilentlyContinue
-    New-Item -ItemType Directory -Path $tree | Out-Null
-    Move-Item -LiteralPath "$archive.gz" -Destination $tree
+    # The Helix SDK zips a payload directory in memory, which fails above 2 GB, and the Helix client
+    # refuses to unpack archives that large. Split the tree into store-only zips the SDK streams
+    # from disk; run.sh joins the parts.
+    Get-ChildItem -LiteralPath $OutputDirectory -Filter 'maui-tree*.zip' -File | Remove-Item -Force
+    $parts = Join-Path $OutputDirectory 'parts'
+    Remove-Item -LiteralPath $parts -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Path $parts | Out-Null
+    & split -b 900m -d -a 2 "$archive.gz" (Join-Path $parts 'maui.tar.gz.part')
+    Remove-Item -LiteralPath "$archive.gz" -Force
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [IO.Compression.ZipFile]::CreateFromDirectory($tree, $treeArchive, [IO.Compression.CompressionLevel]::NoCompression, $false)
-    Remove-Item -LiteralPath $tree -Recurse -Force
+    foreach ($part in Get-ChildItem -LiteralPath $parts -File) {
+        $partDirectory = Join-Path $parts "dir-$($part.Name)"
+        New-Item -ItemType Directory -Path $partDirectory | Out-Null
+        Move-Item -LiteralPath $part.FullName -Destination $partDirectory
+        $zip = Join-Path $OutputDirectory "maui-tree-$($part.Name.Substring($part.Name.Length - 2)).zip"
+        [IO.Compression.ZipFile]::CreateFromDirectory($partDirectory, $zip, [IO.Compression.CompressionLevel]::NoCompression, $false)
+        Write-Host "$([IO.Path]::GetFileName($zip)): $([math]::Round((Get-Item $zip).Length / 1MB)) MB"
+    }
+    Remove-Item -LiteralPath $parts -Recurse -Force
     Save-Pwsh
     return
 }

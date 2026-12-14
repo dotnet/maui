@@ -18,9 +18,15 @@ marker="$tree/.extracted-${HELIX_CORRELATION_ID:-local}"
 if [ ! -f "$marker" ]; then
   rm -rf "$tree"
   mkdir -p "$tree"
-  echo "Extracting $(du -h "$payload/maui.tar.gz" | cut -f1) payload into $tree..."
   start=$(date +%s)
-  tar -xzf "$payload/maui.tar.gz" -C "$tree"
+  if [ -f "$payload/maui.tar.gz" ]; then
+    echo "Extracting $(du -h "$payload/maui.tar.gz" | cut -f1) payload into $tree..."
+    tar -xzf "$payload/maui.tar.gz" -C "$tree"
+  else
+    # Android: the tree arrives split into maui.tar.gz.partNN (see New-HelixDeviceTestPayload.ps1).
+    echo "Extracting $(cat "$payload"/maui.tar.gz.part* | wc -c) bytes of payload parts into $tree..."
+    cat "$payload"/maui.tar.gz.part* | tar -xz -C "$tree"
+  fi
   echo "Extracted in $(( $(date +%s) - start ))s"
   if [ -f "$tree/jdk-major.txt" ]; then
     major="$(cat "$tree/jdk-major.txt")"
