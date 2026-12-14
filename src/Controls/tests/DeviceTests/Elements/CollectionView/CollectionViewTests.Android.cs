@@ -5797,6 +5797,66 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task NativeMovePreservesUnfinishedStructuralBatchOnlyBeforeItsRows(bool moveBeforeBatch)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "M0", "M1" };
+				var second = new List<string> { "N" };
+				var last = new List<string> { "A" };
+				var groups = new ObservableCollection<List<string>> { first, second, last };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = new DataTemplate(() => new Label()),
+					GroupFooterTemplate = new DataTemplate(() => new Label())
+				};
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					last.Add("X");
+					adapter.NotifyItemRangeInserted(9, 2);
+					if (moveBeforeBatch)
+					{
+						second.Add(first[1]);
+						first.RemoveAt(1);
+						adapter.NotifyItemMoved(2, 5);
+					}
+					else
+					{
+						last.Reverse();
+						adapter.NotifyItemMoved(9, 8);
+					}
+					adapter.NotifyItemRemoved(10);
+					observer.Removals.Clear();
+
+					groups.RemoveAt(2);
+
+					if (moveBeforeBatch)
+						Assert.Equal((7, 4), Assert.Single(observer.Removals));
+					else
+						Assert.Empty(observer.Removals);
+					Assert.Equal(moveBeforeBatch ? 0 : 1, observer.ResetCount);
+					Assert.Equal(7, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task ReorderDoesNotReconcileUnrelatedSilentCountDeltas()
 		{

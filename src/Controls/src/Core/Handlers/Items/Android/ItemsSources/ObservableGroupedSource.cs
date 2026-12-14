@@ -298,8 +298,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			_pendingNativeRangeChanges?.Clear();
-			_unreconciledNativeCountChange = null;
+			if (_pendingNativeGrowth != null)
+				_nativeGroupCountsUncertain = true;
 			_pendingNativeGrowth = null;
+			// A move wholly before a pending edit leaves that edit's positions intact.
+			if (_unreconciledNativeCountChange is { } countChange
+				&& Math.Max(fromPosition, toPosition) >= countChange.Start)
+			{
+				_unreconciledNativeCountChange = null;
+				_nativeGroupCountsUncertain = true;
+			}
 			if (_nativeGroupCountsUncertain)
 				return;
 
