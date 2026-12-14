@@ -960,7 +960,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		};
 
 		static bool IsContextBoundClassId(BindableProperty property, BindingBase binding) =>
-			property == Element.ClassIdProperty && binding is Binding
+			property == Element.ClassIdProperty && IsPlainContextBinding(binding);
+
+		static bool IsPlainContextBinding(BindingBase binding) =>
+			binding is Binding
 			{
 				Source: null, Converter: null, StringFormat: null,
 				Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
@@ -1050,6 +1053,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			property == SemanticProperties.DescriptionProperty || property == SemanticProperties.HintProperty;
 
 		static bool IsStockLeafContentViewNonSizingBinding(BindableProperty property, BindingBase binding) =>
+			((property == VisualElement.OpacityProperty || property == Element.ClassIdProperty) &&
+				IsPlainContextBinding(binding)) ||
 			(IsPresentationOrTransformProperty(property) || property == Element.AutomationIdProperty ||
 				property == Element.ClassIdProperty || property == VisualElement.ZIndexProperty ||
 				property == VisualElement.IsEnabledProperty || property == VisualElement.HeightRequestProperty ||
