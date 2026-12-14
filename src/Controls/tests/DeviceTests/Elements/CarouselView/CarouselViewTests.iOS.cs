@@ -1757,8 +1757,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task CurrentItemAtRetainedPositionSupersedesAnimatedHorizontalSourceReset()
+		[Theory]
+		[InlineData(ItemsLayoutOrientation.Horizontal)]
+		[InlineData(ItemsLayoutOrientation.Vertical)]
+		public async Task CurrentItemAtRetainedPositionSupersedesAnimatedSourceReset(ItemsLayoutOrientation orientation)
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -1770,6 +1772,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
 			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			bool horizontal = orientation == ItemsLayoutOrientation.Horizontal;
 			var carousel = new CarouselView
 			{
 				Loop = false,
@@ -1780,6 +1783,14 @@ namespace Microsoft.Maui.DeviceTests
 				IsScrollAnimated = true,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
+			if (!horizontal)
+			{
+				carousel.ItemsLayout = new LinearItemsLayout(orientation) { SnapPointsType = SnapPointsType.None };
+			}
+
+			var alignment = horizontal
+				? UICollectionViewScrollPosition.CenteredHorizontally
+				: UICollectionViewScrollPosition.CenteredVertically;
 
 			await CreateHandlerAndAddToWindow<ReplayTrackingCarouselViewHandler>(carousel, async handler =>
 			{
@@ -1800,7 +1811,7 @@ namespace Microsoft.Maui.DeviceTests
 				};
 
 				carousel.ItemsSource = replacement;
-				Assert.Contains((3, UICollectionViewScrollPosition.CenteredHorizontally, true), controller.SelectionScrolls);
+				Assert.Contains((3, alignment, true), controller.SelectionScrolls);
 				Assert.Equal(4, carousel.Position);
 				Assert.Same(replacement[3], carousel.CurrentItem);
 				controller.SelectionScrolls.Clear();
@@ -1809,7 +1820,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				var selection = Assert.Single(controller.SelectionScrolls);
 				Assert.Equal(4, selection.Item);
-				Assert.Equal(UICollectionViewScrollPosition.CenteredHorizontally, selection.Alignment);
+				Assert.Equal(alignment, selection.Alignment);
 				if (selection.Animated)
 				{
 					// The superseded page may still be reported before the new request arrives.
@@ -1823,10 +1834,15 @@ namespace Microsoft.Maui.DeviceTests
 					var collectionView = controller.CollectionView;
 					var cell = collectionView.VisibleCells.OfType<TemplatedCell2>().FirstOrDefault(candidate =>
 						candidate.PlatformHandler?.VirtualView is View view && ReferenceEquals(view.BindingContext, replacement[4]));
-					return carousel.Position == 4 && ReferenceEquals(carousel.CurrentItem, replacement[4]) &&
-						cell is { Hidden: false } && cell.Bounds.Width > 0 &&
-						Math.Abs((double)(cell.ConvertRectToView(cell.Bounds, collectionView).GetMidX() -
-							collectionView.Bounds.GetMidX())) <= 1;
+					if (carousel.Position != 4 || !ReferenceEquals(carousel.CurrentItem, replacement[4]) ||
+						cell is not { Hidden: false } || cell.Bounds.Width <= 0 || cell.Bounds.Height <= 0)
+					{
+						return false;
+					}
+
+					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
+					var bounds = collectionView.Bounds;
+					return Math.Abs((double)(horizontal ? frame.GetMidX() - bounds.GetMidX() : frame.GetMidY() - bounds.GetMidY())) <= 1;
 				});
 			});
 		}
