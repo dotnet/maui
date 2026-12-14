@@ -1453,6 +1453,12 @@ namespace Microsoft.Maui.Controls
 				var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
 				bool reattachedInputOnlyItem = _itemBindingApplied && !_hasPendingSelectedIndex &&
 					itemBinding == _reattachedItemBinding && IsInputOnlySelectionBinding(SelectedItemProperty);
+				bool appliedExplicitItem = !_hasPendingSelectedIndex &&
+					indexMode is BindingMode.OneWay or BindingMode.OneTime &&
+					itemsBinding == _reattachedItemsSourceBinding && IsImplicitBinding(itemsBinding) &&
+					itemsBinding.HasAppliedSource(BindingContext) &&
+					itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
+					HasAppliedExplicitSource(itemBinding);
 				bool reattachedOutputItem = !_hasPendingSelectedIndex && itemBinding == _reattachedItemBinding &&
 					itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.OneWayToSource &&
 					(HasAppliedExplicitSource(itemBinding) ||
@@ -1472,7 +1478,8 @@ namespace Microsoft.Maui.Controls
 					 request.Binding == indexBinding &&
 					 (request.Index == SelectedIndex ||
 					  (_selectedItemChangedWhileApplyingBindingContext && request.MatchesSelection)))) &&
-					((_itemBindingApplied && CanReconcileWithReattachedItem) || reattachedInputOnlyItem || reattachedOutputItem);
+					((_itemBindingApplied && CanReconcileWithReattachedItem) || reattachedInputOnlyItem ||
+					 reattachedOutputItem || appliedExplicitItem);
 			}
 		}
 
