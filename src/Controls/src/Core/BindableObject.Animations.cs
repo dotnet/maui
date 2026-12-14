@@ -130,23 +130,9 @@ namespace Microsoft.Maui.Controls
 
 			var animated = context.Values.GetValue();
 			var animatedVersion = context.AnimationVersion;
-			var shown = context.Values.GetClearedValue();
 			try
 			{
-				var revealedSpecificity = context.Values.GetClearedSpecificity();
-				var request = context.GetStyleRequest(revealedSpecificity) ?? shown;
-				//there's some side effect implemented in CoerceValue (see IsEnabled) that we need to trigger here
-				if (property.CoerceValue is { } coerce)
-				{
-					var projected = coerce(this, request);
-					if (property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true && !IsSameValue(property, projected, shown))
-					{
-						context.Values.SetValue(revealedSpecificity, projected);
-						context.RecordStyleRequest(revealedSpecificity, projected, request);
-						shown = projected;
-					}
-				}
-
+				var shown = CoerceRevealedAnimationBase(context);
 				if (IsSameValue(property, shown, animated))
 					context.Values.Remove(SetterSpecificity.Animation);
 				else
@@ -160,6 +146,27 @@ namespace Microsoft.Maui.Controls
 				if (context.Values.GetSpecificity() == SetterSpecificity.Animation && context.AnimationVersion == animatedVersion)
 					context.Values.Remove(SetterSpecificity.Animation);
 			}
+		}
+
+		object CoerceRevealedAnimationBase(BindablePropertyContext context)
+		{
+			var property = context.Property;
+			var specificity = context.Values.GetClearedSpecificity();
+			var shown = context.Values.GetClearedValue();
+			var request = context.GetStyleRequest(specificity) ?? shown;
+			// Coercion can have side effects even for properties that do not retain a projection (e.g. IsEnabled).
+			if (property.CoerceValue is { } coerce)
+			{
+				var projected = coerce(this, request);
+				if (property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true && !IsSameValue(property, projected, shown))
+				{
+					context.Values.SetValue(specificity, projected);
+					context.RecordStyleRequest(specificity, projected, request);
+					return projected;
+				}
+			}
+
+			return shown;
 		}
 
 		/// <summary>
@@ -412,12 +419,28 @@ namespace Microsoft.Maui.Controls
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
-				property.PropertyChanging?.Invoke(this, oldValue, newValue);
-				NotifyPropertyChanging(property);
+				bool reprojectOnRelease = mutation == AnimationMutation.Remove &&
+					property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true;
+				var addedClearFlag = reprojectOnRelease &&
+					(context.Attributes & BindableContextAttributes.IsNotifyingProjectedClear) == 0;
+				if (addedClearFlag)
+					context.Attributes |= BindableContextAttributes.IsNotifyingProjectedClear;
+				try
+				{
+					property.PropertyChanging?.Invoke(this, oldValue, newValue);
+					NotifyPropertyChanging(property);
+				}
+				finally
+				{
+					if (addedClearFlag)
+						context.Attributes &= ~BindableContextAttributes.IsNotifyingProjectedClear;
+				}
 				bool canceled = false;
 
 				if (mutation == AnimationMutation.Remove)
 				{
+					if (reprojectOnRelease)
+						newValue = CoerceRevealedAnimationBase(context);
 					context.Values.Remove(SetterSpecificity.Animation);
 				}
 				else if (ReferenceEquals(context.AnimationOwner, owner))
@@ -441,7 +464,8 @@ namespace Microsoft.Maui.Controls
 				}
 
 				// A superseded projection never changed the value; only publish its replacement.
-				OnBindablePropertySet(property, oldValue, newValue, !canceled && !IsSameValue(property, newValue, oldValue), !canceled);
+				bool didChange = !canceled && !IsSameValue(property, newValue, oldValue);
+				OnBindablePropertySet(property, oldValue, newValue, didChange, !canceled && (!reprojectOnRelease || didChange));
 
 				Queue<SetValueArgs> delayQueue = nested ? null : context.DelayedSetters;
 				if (delayQueue != null)

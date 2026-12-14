@@ -545,6 +545,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 			Assert.Equal(4d, slider.Value);
 		}
 
+		[Theory]
+		[InlineData(5, 5)]
+		[InlineData(6, 6)]
+		public void SliderAnimationReleaseProjectsTheStyleRequestOnTheGridChangedByPropertyChanging(double step, double expected)
+		{
+			var slider = new Slider { StepSize = 3, Maximum = 10, Style = SliderValueStyle(4) };
+			var owner = new TestOwner();
+			Assert.Equal(AnimationWriteResult.Written, slider.SetAnimationValue(Slider.ValueProperty, 6d, owner));
+
+			var reportedValues = new List<double>();
+			slider.ValueChanged += (_, e) => reportedValues.Add(e.NewValue);
+			slider.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Slider.Value) && slider.StepSize == 3)
+				{
+					Assert.Equal(6d, slider.Value);
+					slider.StepSize = step;
+				}
+			};
+
+			slider.ClearAnimationValue(Slider.ValueProperty, owner);
+
+			Assert.Equal(expected, slider.Value);
+			if (expected == 6d)
+				Assert.Empty(reportedValues);
+			else
+				Assert.Equal(new[] { expected }, reportedValues);
+			Assert.False(slider.HasAnimationValue(Slider.ValueProperty));
+			slider.StepSize = 2;
+			Assert.Equal(4d, slider.Value);
+		}
+
 		[Fact]
 		public void SliderQueuedAnimationProjectionUsesTheLatestGrid()
 		{
