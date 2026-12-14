@@ -106,6 +106,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		// Once a back-navigation dispatch is in flight, all subsequent calls are blocked
 		// until it completes (success or cancel).
 		bool _sendPopPending;
+		bool _isPushingViewController;
 		readonly NativeElementRegistrationSet _nativeNavigationRegistrations = new NativeElementRegistrationSet();
 		readonly NativeElementRegistrationSet _nativeTabRegistrations = new NativeElementRegistrationSet();
 		int _tabRegistrationGeneration;
@@ -154,6 +155,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		bool DidPopItem(UINavigationBar _, UINavigationItem __)
 		{
 			if (_shellSection?.Stack is null || NavigationBar?.Items is null)
+				return true;
+
+			// UIKit finishes a running pop inside PushViewController. The stacks only differ because
+			// the new page is already in the Shell stack, so this is not a user-initiated back.
+			if (_isPushingViewController)
 				return true;
 
 			// If stacks are in sync, nothing to do
@@ -929,7 +935,17 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 			else
 			{
-				base.PushViewController(viewController, animated);
+				_isPushingViewController = true;
+
+				try
+				{
+					base.PushViewController(viewController, animated);
+				}
+				finally
+				{
+					_isPushingViewController = false;
+				}
+
 				if (moreNavigationController != null)
 					SetMoreNavigationBackAction(viewController);
 			}

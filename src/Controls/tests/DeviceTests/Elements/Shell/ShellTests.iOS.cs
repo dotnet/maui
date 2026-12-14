@@ -424,6 +424,39 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Pushing While a Pop Is Animating Keeps the Pushed and Root Pages")]
+		public async Task PushDuringPopKeepsPushedAndRootPages()
+		{
+			SetupBuilder();
+			var rootPage = new ContentPage() { Content = new Label() { Text = "Root" } };
+			var shell = await CreateShellAsync((shell) =>
+			{
+				shell.Items.Add(rootPage);
+			});
+
+			await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async (handler) =>
+			{
+				var poppedPage = new ContentPage();
+				var pushedPage = new ContentPage();
+				await shell.Navigation.PushAsync(poppedPage).WaitAsync(TimeSpan.FromSeconds(2));
+
+				var popTask = shell.Navigation.PopAsync();
+				await AssertEventually(() => shell.Navigation.NavigationStack.Count == 1);
+				Assert.False(popTask.IsCompleted);
+
+				var pushTask = shell.Navigation.PushAsync(pushedPage);
+				await Task.WhenAll(popTask, pushTask).WaitAsync(TimeSpan.FromSeconds(5));
+				await OnLoadedAsync(pushedPage);
+				await OnUnloadedAsync(rootPage.Content);
+
+				Assert.Equal(new[] { null, pushedPage }, shell.Navigation.NavigationStack);
+				Assert.NotNull(rootPage.Handler);
+
+				await shell.Navigation.PopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+				await OnLoadedAsync(rootPage.Content);
+			});
+		}
+
 		[Theory]
 		[InlineData(true, true, false, false)]
 		[InlineData(true, false, true, false)]
