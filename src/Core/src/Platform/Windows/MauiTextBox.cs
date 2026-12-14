@@ -366,12 +366,12 @@ namespace Microsoft.Maui.Platform
 				return false;
 
 			var columnCount = grid.ColumnDefinitions.Count;
-			var children = grid.Children;
 			// WinUI's spanning background and placeholder can share a dedicated button column,
 			// but a spanning editor needs the space in every column it occupies.
-			for (int i = 0; i < children.Count; i++)
+			var childCount = VisualTreeHelper.GetChildrenCount(grid);
+			for (int i = 0; i < childCount; i++)
 			{
-				if (children[i] is not FrameworkElement child || child == deleteButton)
+				if (VisualTreeHelper.GetChild(grid, i) is not FrameworkElement child || child == deleteButton)
 					continue;
 
 				var first = Math.Min(Grid.GetColumn(child), columnCount - 1);
