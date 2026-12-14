@@ -4480,6 +4480,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SharedBoundItemsRemovalReconcilesTwoWayIndexWithTemplatedItem()
+		{
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.SelectedItemProperty, new Binding(nameof(ContentView.StyleId), BindingMode.TwoWay,
+				source: RelativeBindingSource.TemplatedParent));
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			var parent = new ContentView { StyleId = "B", ControlTemplate = new ControlTemplate(() => picker) };
+			var previous = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "First" };
+			picker.BindingContext = previous;
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			var observed = ObserveRemovalDuringContextChange(picker, items);
+			var next = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "Second" };
+
+			picker.BindingContext = next;
+
+			Assert.Equal((0, "B"), Assert.Single(observed));
+			Assert.Equal((0, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal("B", parent.StyleId);
+			Assert.Equal(0, next.SelectedIndex);
+			Assert.Equal(1, previous.SelectedIndex);
+		}
+
+		[Fact]
 		public void ExplicitItemsSourceRemovalReconcilesBeforeLaterIndexBinding()
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
