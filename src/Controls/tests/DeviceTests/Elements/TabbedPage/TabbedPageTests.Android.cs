@@ -218,8 +218,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task InitialSidebarRestoresCancelledBottomTabStreamIcon()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task InitialSidebarRestoresCancelledTabStreamIcon(bool bottomTabs)
 		{
 			SetupBuilder();
 			var firstLoadStarted = new TaskCompletionSource<System.Threading.CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -237,7 +239,7 @@ namespace Microsoft.Maui.DeviceTests
 				await release.Task.WaitAsync(token);
 				return GetType().Assembly.GetManifestResourceStream("red-embedded.png");
 			});
-			var page = CreateBasicTabbedPage(bottomTabs: true, pages:
+			var page = CreateBasicTabbedPage(bottomTabs, pages:
 			[
 				new ContentPage { Title = "First", IconImageSource = icon }
 			]);
@@ -257,8 +259,9 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertEventually(() => sidebar.Menu.FindItem(1)?.Icon is not null);
 
 					page.TabBarDisplayMode = TabBarDisplayMode.Default;
-					await AssertEventually(() =>
-						layout.GetFirstChildOfType<BottomNavigationView>()?.Menu.FindItem(0)?.Icon is not null);
+					await AssertEventually(() => bottomTabs
+						? layout.GetFirstChildOfType<BottomNavigationView>()?.Menu.FindItem(0)?.Icon is not null
+						: layout.GetFirstChildOfType<TabLayout>()?.GetTabAt(0)?.Icon is not null);
 				});
 			}
 			finally

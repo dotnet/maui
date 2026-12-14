@@ -517,7 +517,7 @@ internal class TabbedViewManager
                 _tabsVisible = true;
                 SetContentBottomMargin(0);
                 var sidebar = _sidebar ??= new TabbedNavigationSidebar(_context, () => Element, SelectSidebarTab);
-                DeferPendingBottomTabIcons();
+                DeferPendingTabIcons();
                 sidebar.Attach(rootManager.RootView);
                 UpdateSidebarAppearance();
                 if (sidebar.IsAttached && Element?.Owner is { Handler: { } handler } owner)
@@ -1141,21 +1141,37 @@ internal class TabbedViewManager
             });
     }
 
-    void DeferPendingBottomTabIcons()
+    void DeferPendingTabIcons()
     {
-        if (!IsBottomTabPlacement || _bottomNavigationView is not { } bottomTabs || Element is not { } element)
+        if (Element is not { } element)
             return;
 
-        // Loading the same source for the sidebar can cancel the retained menu item's request.
+        // Loading the same source for the sidebar can cancel a retained tab's request.
         var tabs = element.Tabs;
-        var menu = bottomTabs.Menu;
-        for (int i = 0, count = menu.Size(); i < count; i++)
+        if (IsBottomTabPlacement)
         {
-            int index = menu.GetItem(i).ItemId;
-            if (index != BottomNavigationViewUtils.MoreTabId && (uint)index < (uint)tabs.Count &&
-                tabs[index].Icon is ImageSource { IsLoading: true })
-                (_deferredTabIconUpdates ??= new()).Add(index);
+            if (_bottomNavigationView is not { } bottomTabs)
+                return;
+
+            var menu = bottomTabs.Menu;
+            for (int i = 0, count = menu.Size(); i < count; i++)
+            {
+                int index = menu.GetItem(i).ItemId;
+                if (index != BottomNavigationViewUtils.MoreTabId && (uint)index < (uint)tabs.Count)
+                    DeferTabIconIfLoading(tabs[index], index);
+            }
         }
+        else if (_tabLayout is { } topTabs)
+        {
+            for (int i = 0, count = Math.Min(topTabs.TabCount, tabs.Count); i < count; i++)
+                DeferTabIconIfLoading(tabs[i], i);
+        }
+    }
+
+    void DeferTabIconIfLoading(ITab tab, int index)
+    {
+        if (tab.Icon is ImageSource { IsLoading: true })
+            (_deferredTabIconUpdates ??= new()).Add(index);
     }
 
     public virtual void UpdateBarBackgroundColor()
