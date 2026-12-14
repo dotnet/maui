@@ -6709,6 +6709,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task NativeTransitMovesKeepThePublishedLookupPrefix()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const int groupCount = 256;
+				var groups = new ObservableCollection<CountReadGroup>(Enumerable.Range(0, groupCount)
+					.Select(static _ => new CountReadGroup { "first", "second" }));
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+				var carried = groups[0][1];
+				groups[0].RemoveAt(1);
+				groups[^1].Insert(1, carried);
+				foreach (var group in groups)
+					group.CountReads = 0;
+
+				for (int n = 1; n < groupCount; n++)
+				{
+					source.ReconcileNativeGroupMove(n == 1 ? 1 : 2 * (n - 1), 2 * n, 1);
+					if (n < groupCount - 1)
+						Assert.Equal(n - 1, source.NativeRangeLookup.Group);
+				}
+
+				Assert.InRange(groups.Sum(static group => group.CountReads), 1, groupCount * 12);
+				groups.RemoveAt(groupCount - 1);
+				Assert.Equal(("Remove", 2 * groupCount - 3, 3), Assert.Single(notifier.Changes));
+			});
+		}
+
+		[Fact]
 		public async Task SequentialNativeAdapterInsertionsKeepThePublishedLookupPrefix()
 		{
 			SetupBuilder();
