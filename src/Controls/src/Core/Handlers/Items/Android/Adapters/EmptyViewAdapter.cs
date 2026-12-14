@@ -909,7 +909,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool IsPlainLeafGridNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			IsLeafGridNonSizingBinding(property, binding) || IsPresentationProperty(property) ||
-			((property == VisualElement.BackgroundProperty || IsTransformProperty(property)) && HasExplicitSource(binding));
+			((property == VisualElement.BackgroundProperty || IsTransformProperty(property)) && HasExplicitSource(binding)) ||
+			(property == SemanticProperties.HintProperty && binding is Binding
+			{
+				Source: null, Converter: null, StringFormat: null,
+				Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
+			});
 
 		// With only one implicit row and column, there are no gaps for spacing to affect.
 		static bool IsDefinitionlessLeafGridNonSizingBinding(BindableProperty property, BindingBase binding) =>
@@ -1020,7 +1025,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				property == VisualElement.IsEnabledProperty || property == VisualElement.HeightRequestProperty ||
 				property == VisualElement.WidthRequestProperty || IsSemanticTextProperty(property) ||
 				property == SemanticProperties.HeadingLevelProperty ||
-				property == BindableObject.BindingContextProperty) && HasExplicitSource(binding);
+				property == BindableObject.BindingContextProperty) && HasExplicitSource(binding) ||
+			((property == VisualElement.AnchorXProperty || property == VisualElement.AnchorYProperty) &&
+				binding is Binding
+				{
+					Path: ".", Source: double anchor, Converter: null, StringFormat: null,
+					Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
+				} && double.IsFinite(anchor));
 
 		static bool IsNonSizingLeafContentViewBinding(BindableProperty property, BindingBase binding) =>
 			(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||

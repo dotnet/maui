@@ -889,6 +889,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, null, false)]
 		[InlineData(null, nameof(VisualElement.AnchorX), false)]
 		[InlineData(null, nameof(VisualElement.AnchorY), false)]
+		[InlineData(null, nameof(VisualElement.AnchorX), false, typeof(ContentView))]
+		[InlineData(null, nameof(VisualElement.AnchorY), false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.TranslationX), false)]
 		[InlineData(null, nameof(VisualElement.TranslationX), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.TranslationX), false, typeof(HorizontalFooterStack))]
@@ -1232,8 +1234,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task VerticalEmptyViewWaitsForContextBoundFooterHint()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		public async Task VerticalEmptyViewWaitsForContextBoundFooterHintOnlyWhenItCanChangeHeight(bool hintChangesHeight, bool addAutoRow)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -1251,7 +1256,9 @@ namespace Microsoft.Maui.DeviceTests
 				Footer = "footer",
 				FooterTemplate = new DataTemplate(() =>
 				{
-					var footer = new FooterGridWithHintHeight();
+					Grid footer = hintChangesHeight ? new FooterGridWithHintHeight() : new Grid();
+					if (addAutoRow)
+						footer.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
 					footer.SetBinding(SemanticProperties.HintProperty, ".");
 					Assert.Null(SemanticProperties.GetHint(footer));
 					Assert.Equal(-1d, footer.HeightRequest);
@@ -1262,6 +1269,15 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
 			{
 				var recyclerView = handler.PlatformView;
+				if (!hintChangesHeight)
+				{
+					await AssertEventually(() => firstHeight.HasValue &&
+						recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView.Height > 0);
+					double expectedHeight = recyclerView.Context.FromPixels(recyclerView.Height);
+					Assert.InRange(firstHeight.Value, expectedHeight - 1, expectedHeight + 1);
+					return;
+				}
+
 				int footerHeight = (int)recyclerView.Context.ToPixels(48);
 				int emptyHeight = (int)recyclerView.Context.ToPixels(152);
 				await AssertEventually(() =>
