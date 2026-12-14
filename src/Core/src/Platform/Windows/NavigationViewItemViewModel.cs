@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -79,6 +80,11 @@ namespace Microsoft.Maui.Platform
 
 	internal class NavigationViewItemViewModel : INotifyPropertyChanged
 	{
+		[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(NavigationViewItemViewModel))]
+		public NavigationViewItemViewModel()
+		{
+		}
+
 		public event PropertyChangedEventHandler? PropertyChanged;
 
 		object? _content;
