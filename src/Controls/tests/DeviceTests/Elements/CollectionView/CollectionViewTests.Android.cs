@@ -2422,22 +2422,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(16, false, false, false)]
-		[InlineData(17, false, false, false)]
-		[InlineData(16, false, true, false)]
-		[InlineData(16, true, false, false)]
-		[InlineData(17, true, false, false)]
-		[InlineData(17, true, false, true)]
-		[InlineData(17, true, true, true)]
+		[InlineData(16, false, false)]
+		[InlineData(17, false, false)]
+		[InlineData(16, false, true)]
+		[InlineData(16, true, false)]
+		[InlineData(17, true, false)]
+		[InlineData(17, true, true)]
 		public async Task RemovingGroupAfterLargeMixedNativeBatchUsesPublishedCounts(
-			int replacements, bool interleaveGroups, bool unpublishedGroupGrowth, bool replayLargeBatches)
+			int replacements, bool interleaveGroups, bool unpublishedGroupGrowth)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				const string switchName = "Microsoft.Maui.Controls.Android.ReplayLargeNativeGroupBatches";
-				System.AppContext.TryGetSwitch(switchName, out var previousValue);
 				var first = new List<string> { "First" };
 				var second = new List<string> { "Second" };
 				for (int n = 0; n < replacements; n++)
@@ -2455,7 +2452,6 @@ namespace Microsoft.Maui.DeviceTests
 
 				try
 				{
-					System.AppContext.SetSwitch(switchName, replayLargeBatches);
 					for (int n = 1; n <= replacements; n++)
 					{
 						first[n] = $"New first {n}";
@@ -2492,7 +2488,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					groups.RemoveAt(0);
 
-					if (unpublishedGroupGrowth || interleaveGroups && replacements > 16 && !replayLargeBatches)
+					if (unpublishedGroupGrowth)
 					{
 						Assert.Empty(observer.Removals);
 						Assert.Equal(1, observer.ResetCount);
@@ -2506,7 +2502,6 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					System.AppContext.SetSwitch(switchName, previousValue);
 					adapter.UnregisterAdapterDataObserver(observer);
 					recyclerView.SetAdapter(null);
 				}

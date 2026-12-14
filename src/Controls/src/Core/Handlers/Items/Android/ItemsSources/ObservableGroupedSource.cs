@@ -976,7 +976,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return true;
 		}
 
-		static void RecordMixedNativeCountChange(List<(int Position, int Change)> operations, int position, int change)
+		void RecordMixedNativeCountChange(List<(int Position, int Change)> operations, int position, int change)
 		{
 			// An empty list means the replay budget was exceeded. Never validate a partial history.
 			if (operations.Count == 0)
@@ -991,7 +991,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// Contiguous edits have the same effect on every group boundary as one range edit.
 				operations[^1] = (last.Position, (int)combined);
 			}
-			else if (operations.Count >= MaxPendingNativeRangeChanges
+			// Full replay visits each operation per group boundary. Keep the
+			// existing minimum while allowing longer batches over few groups.
+			else if (operations.Count >= Math.Max(MaxPendingNativeRangeChanges, 512 / Math.Max(1, _groups.Count))
 				&& !(AppContext.TryGetSwitch(ReplayLargeNativeGroupBatchesSwitch, out var replayLargeBatches) && replayLargeBatches))
 				operations.Clear();
 			else
