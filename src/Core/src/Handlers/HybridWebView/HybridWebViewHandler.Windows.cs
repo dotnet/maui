@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
 using System.Web;
@@ -16,6 +17,7 @@ namespace Microsoft.Maui.Handlers
 	public partial class HybridWebViewHandler : ViewHandler<IHybridWebView, WebView2>
 	{
 		private readonly HybridWebView2Proxy _proxy = new();
+		private int _connectionVersion;
 
 		protected override WebView2 CreatePlatformView()
 		{
@@ -62,6 +64,7 @@ namespace Microsoft.Maui.Handlers
 
 		void Disconnect(WebView2 platformView)
 		{
+			++_connectionVersion;
 			ResetBinaryInvocation(disconnected: true);
 			platformView.Loaded -= OnWebViewLoaded;
 			_proxy.Disconnect(platformView);
@@ -138,33 +141,39 @@ namespace Microsoft.Maui.Handlers
 			{
 				logger?.LogDebug("Request for {Url} will be handled by .NET MAUI.", url);
 
-				// 2.a. Get a deferral object so that WebView2 knows there's some async stuff going on. We call Complete() at the end of this method.
-				using var deferral = eventArgs.GetDeferral();
-
-				// 2.b. Check if the request is for a local resource
-				var (stream, contentType, statusCode, reason) = await GetResponseStreamAsync(url, eventArgs.Request, logger);
-
-				// 2.c. Create the response header
-				var headers = IsBinaryRequest(uri) || uri.AbsolutePath == "/" + HybridWebViewDotJsPath
-					? $"Cache-Control: no-store{Environment.NewLine}" : "";
-				if (stream?.Size is { } contentLength && contentLength > 0)
+				var connectionVersion = _connectionVersion;
+				var deferral = eventArgs.GetDeferral();
+				try
 				{
-					headers += $"Content-Length: {contentLength}{Environment.NewLine}";
+					var (stream, contentType, statusCode, reason) = await GetResponseStreamAsync(url, eventArgs.Request, logger);
+					if (connectionVersion != _connectionVersion)
+					{
+						stream?.Dispose();
+						return;
+					}
+
+					var headers = IsBinaryRequest(uri) || uri.AbsolutePath == "/" + HybridWebViewDotJsPath
+						? $"Cache-Control: no-store{Environment.NewLine}" : "";
+					if (stream?.Size is { } contentLength && contentLength > 0)
+						headers += $"Content-Length: {contentLength}{Environment.NewLine}";
+					if (contentType is not null)
+						headers += $"Content-Type: {contentType}{Environment.NewLine}";
+
+					eventArgs.Response = sender.Environment!.CreateWebResourceResponse(
+						Content: stream, StatusCode: statusCode, ReasonPhrase: reason, Headers: headers);
 				}
-				if (contentType is not null)
+				finally
 				{
-					headers += $"Content-Type: {contentType}{Environment.NewLine}";
+					try
+					{
+						deferral.Complete();
+					}
+					catch (Exception ex) when (connectionVersion != _connectionVersion &&
+						ex is COMException or InvalidOperationException)
+					{
+						logger?.LogDebug(ex, "The closed WebView2 no longer accepts deferral completion.");
+					}
 				}
-
-				// 2.d. If something was found, return the content
-				eventArgs.Response = sender.Environment!.CreateWebResourceResponse(
-					Content: stream,
-					StatusCode: statusCode,
-					ReasonPhrase: reason,
-					Headers: headers);
-
-				// 2.e. Notify WebView2 that the deferred (async) operation is complete and we set a response.
-				deferral.Complete();
 				return;
 			}
 
