@@ -462,22 +462,24 @@ namespace Microsoft.Maui.Platform
 
 			var defaults = s_contentSemanticsDefaults.GetValue(platformView, static native => new(native));
 			defaults.SetContent(view, semantics.IsHeading);
+			bool stillOwnsView;
 			if (HasSemanticText(semantics) || view is IContentViewAccessibility { HasAccessibleGesture: true })
 			{
 				platformView.AccessibilityLabel = semantics.Description;
 				platformView.AccessibilityHint = semantics.Hint;
-				ApplyContentRole(platformView, view, defaults, explicitRole);
+				stillOwnsView = ApplyContentRole(platformView, view, defaults, explicitRole);
 			}
 			else
 			{
 				// A heading trait alone does not make a container a leaf.
 				defaults.RestoreRoleAndText(platformView, explicitRole);
-				RecheckMatchingAutomationRole(platformView, view, explicitRole, platformView.IsAccessibilityElement);
+				stillOwnsView = RecheckMatchingAutomationRole(platformView, view, explicitRole, platformView.IsAccessibilityElement);
 			}
-			UpdateSemanticsHeading(platformView, semantics.IsHeading || defaults.IsHeading);
+			if (stillOwnsView)
+				UpdateSemanticsHeading(platformView, semantics.IsHeading || defaults.IsHeading);
 		}
 
-		static void ApplyContentRole(UIView platformView, IContentView view, ContentSemanticsDefaults defaults, bool? explicitRole)
+		static bool ApplyContentRole(UIView platformView, IContentView view, ContentSemanticsDefaults defaults, bool? explicitRole)
 		{
 			var settings = view as IContentViewAccessibility;
 			bool groupChildren = explicitRole != true && !defaults.HasSemanticHeading
@@ -490,10 +492,10 @@ namespace Microsoft.Maui.Platform
 			if (platformView.ShouldGroupAccessibilityChildren != groupChildren)
 				platformView.ShouldGroupAccessibilityChildren = groupChildren;
 
-			RecheckMatchingAutomationRole(platformView, view, explicitRole, isElement);
+			return RecheckMatchingAutomationRole(platformView, view, explicitRole, isElement);
 		}
 
-		static void RecheckMatchingAutomationRole(UIView platformView, IContentView view, bool? explicitRole, bool isElement)
+		static bool RecheckMatchingAutomationRole(UIView platformView, IContentView view, bool? explicitRole, bool isElement)
 		{
 			// A matching custom mapping may have assigned the fallback or done nothing.
 			// Replay it only when the framework role actually diverges.
@@ -513,10 +515,15 @@ namespace Microsoft.Maui.Platform
 				{
 					s_recheckingAutomationRole = previousReplay;
 				}
-				if (ReferenceEquals(handler.VirtualView, view) && ReferenceEquals(handler.PlatformView, platformView)
-					&& platformView.IsAccessibilityElement && platformView.ShouldGroupAccessibilityChildren)
+				if (!ReferenceEquals(handler.VirtualView, view) || !ReferenceEquals(handler.PlatformView, platformView)
+					|| !ReferenceEquals(view.Handler, handler) || platformView.Handle == IntPtr.Zero)
+					return false;
+
+				if (platformView.IsAccessibilityElement && platformView.ShouldGroupAccessibilityChildren)
 					platformView.ShouldGroupAccessibilityChildren = false;
 			}
+
+			return true;
 		}
 
 		internal static void RefreshAncestorContentRoles(UIView platformView, bool stopAtInaccessibleAncestor = false)

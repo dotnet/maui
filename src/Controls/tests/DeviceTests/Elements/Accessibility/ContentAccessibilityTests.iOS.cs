@@ -4165,6 +4165,39 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.False(native.IsAccessibilityElement);
 		});
 
+	[Fact]
+	public Task ReplayedAutomationMappingDoesNotClearReplacementHeading() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var first = new ContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(first, "First");
+			var second = new ContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(second, "Second");
+			SemanticProperties.SetHeadingLevel(second, SemanticHeadingLevel.Level1);
+			bool reassign = false;
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
+			mapper.AppendToMapping(AutomationProperties.IsInAccessibleTreeProperty.PropertyName, (handler, view) =>
+			{
+				if (reassign && ReferenceEquals(view, first))
+				{
+					reassign = false;
+					handler.SetVirtualView(second);
+				}
+			});
+			var handler = new ContentViewHandler(mapper);
+			InitializeViewHandler(first, handler, MauiContext);
+			var native = handler.PlatformView;
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False((native.AccessibilityTraits & UIAccessibilityTrait.Header) != 0);
+
+			reassign = true;
+			first.Content = new Button { Text = "Action" };
+
+			Assert.Same(second, ((IViewHandler)handler).VirtualView);
+			Assert.Same(native, handler.PlatformView);
+			Assert.True((native.AccessibilityTraits & UIAccessibilityTrait.Header) != 0);
+		});
+
 	sealed class AutomationReplacingContentViewHandler : ContentViewHandler
 	{
 		public AutomationReplacingContentViewHandler()
