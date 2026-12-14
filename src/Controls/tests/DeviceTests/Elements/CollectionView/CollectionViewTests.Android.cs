@@ -5168,7 +5168,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("AAAB", "AAB", 1, false, 1)]
 		[InlineData("AAA", "AA", 1, false, 0)]
 		[InlineData("AAB", "AA", 0, true, -1)]
-		public async Task AdapterRefreshReplaysOnlyUniqueIndexlessInPlaceRanges(
+		[InlineData("BC", "AA", 0, false, 0)]
+		[InlineData("ABC", "AA", 1, false, -1)]
+		public async Task AdapterRefreshReplaysCompleteIndexlessReplacementRanges(
 			string rows, string range, int start, bool removeRow, int expectedStart)
 		{
 			SetupBuilder();
@@ -5178,7 +5180,7 @@ namespace Microsoft.Maui.DeviceTests
 				var shared = new string('A', 1);
 				var group = new ObservableEnumerableGroup();
 				foreach (var row in rows)
-					group.Add(row == 'A' ? shared : "other");
+					group.Add(row == 'A' ? shared : row == 'B' ? "other" : "another");
 				var replacement = new string[range.Length];
 				for (int n = 0; n < range.Length; n++)
 					replacement[n] = range[n] == 'A' ? shared : "other";

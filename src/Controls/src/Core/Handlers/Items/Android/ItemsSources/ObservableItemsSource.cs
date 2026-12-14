@@ -194,14 +194,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var index = args.NewStartingIndex;
 			if (index < 0)
 			{
+				var inPlace = true;
 				for (int n = 0; n < items.Count; n++)
 				{
 					if (!ReferenceEquals(items[n], args.OldItems[n]))
-						return GetUnambiguousReplacementIndex(items);
+					{
+						inPlace = false;
+						break;
+					}
 				}
 
-				// A single in-place row refresh retains the historical first match.
-				return items.Count == 1 ? _itemsSource.IndexOf(items[0]) : GetInPlaceRangeIndex(items);
+				return inPlace && items.Count == 1
+					? _itemsSource.IndexOf(items[0])
+					: FindReplacementRange(items, inPlace);
 			}
 
 			if (_itemsSource is ICollection collection)
@@ -216,59 +221,48 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return index <= _cachedItemCount - items.Count ? index : -1;
 		}
 
-		int GetUnambiguousReplacementIndex(IList items)
+		int FindReplacementRange(IList items, bool inPlace)
 		{
-			// Don't guess which occurrence changed, or replay a range that a later
-			// edit already removed or split.
-			var first = items[0];
-			var start = -1;
-			var index = 0;
-			foreach (var item in _itemsSource)
-			{
-				if (IsSameItem(item, first))
-				{
-					if (start >= 0)
-						return -1;
-					start = index;
-				}
-				else if (start >= 0 && index - start < items.Count && !IsSameItem(item, items[index - start]))
-					return -1;
-
-				index++;
-			}
-
-			return start >= 0 && index - start >= items.Count ? start : -1;
-		}
-
-		int GetInPlaceRangeIndex(IList items)
-		{
-			// Keep the first complete in-place match. Track overlapping prefixes
-			// without re-enumerating the child source.
-			var prefixes = ArrayPool<int>.Shared.Rent(items.Count);
+			// An in-place refresh keeps the first complete match. For replacements,
+			// a second complete match makes the target ambiguous.
+			int[] rented = null;
+			Span<int> prefixes = items.Count <= 32
+				? stackalloc int[items.Count]
+				: (rented = ArrayPool<int>.Shared.Rent(items.Count));
 			try
 			{
 				prefixes[0] = 0;
 				for (int n = 1; n < items.Count; n++)
 					prefixes[n] = AdvanceRangeMatch(items, prefixes, prefixes[n - 1], items[n]);
 
+				var start = -1;
 				var matched = 0;
 				var index = 0;
 				foreach (var item in _itemsSource)
 				{
 					matched = AdvanceRangeMatch(items, prefixes, matched, item);
 					if (matched == items.Count)
-						return index - matched + 1;
+					{
+						if (start >= 0)
+							return -1;
+
+						start = index - matched + 1;
+						if (inPlace)
+							return start;
+						matched = prefixes[matched - 1];
+					}
 					index++;
 				}
-				return -1;
+				return start;
 			}
 			finally
 			{
-				ArrayPool<int>.Shared.Return(prefixes);
+				if (rented != null)
+					ArrayPool<int>.Shared.Return(rented);
 			}
 		}
 
-		static int AdvanceRangeMatch(IList items, int[] prefixes, int matched, object item)
+		static int AdvanceRangeMatch(IList items, ReadOnlySpan<int> prefixes, int matched, object item)
 		{
 			while (!IsSameItem(item, items[matched]))
 			{
