@@ -81,6 +81,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _collectionChangeVersion;
 		NotifyCollectionChangedEventHandler _collectionChanged;
 		bool _isPointerPressed;
+		bool _reconcileSupersedingScroll;
 		global::Microsoft.UI.Xaml.Input.PointerEventHandler _scrollViewerPointerPressed;
 		global::Microsoft.UI.Xaml.Input.PointerEventHandler _scrollViewerPointerReleased;
 		global::Microsoft.UI.Xaml.Input.PointerEventHandler _scrollViewerPointerWheelChanged;
@@ -169,6 +170,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_isCollectionChangeScrollPending = false;
 			_collectionChangeVersion++;
 			_isPointerPressed = false;
+			_reconcileSupersedingScroll = false;
 		}
 
 		void ResetRecenteringState()
@@ -505,7 +507,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// Requests that leave startup in charge must not invalidate its queued settlement.
 			if (!_initialVerticalLoopScrollPending)
+			{
+				_reconcileSupersedingScroll = false;
 				_centerRequestVersion++;
+			}
 			var loopableCollectionView = _centerLoopedCollectionCurrentItemOverride
 				? _loopableCollectionView
 				: null;
@@ -1646,7 +1651,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_ => false,
 				};
 				if (supersedesStartup)
+				{
 					CancelInitialVerticalLoopScroll();
+					_reconcileSupersedingScroll = true;
+				}
 			}
 
 			_isCollectionChanged = false;
@@ -1680,6 +1688,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_initialVerticalLoopIndex >= 0)
 					OnInitialVerticalLoopScrollSettled(itemsView);
 				return;
+			}
+
+			if (_reconcileSupersedingScroll)
+			{
+				_reconcileSupersedingScroll = false;
+				if (itemsView.ItemsSource is not null && CollectionViewSource is not null
+					&& !ShouldCenterCarouselItem() && TryGetClosestVisibleItem(-1, out var index, out _, out _, out _))
+				{
+					SetPositionFromScroll(index);
+					return;
+				}
 			}
 
 			var centerItemIndexFromScroll = _centerItemIndexFromScroll;
