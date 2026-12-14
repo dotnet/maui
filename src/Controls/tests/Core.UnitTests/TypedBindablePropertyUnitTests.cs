@@ -398,7 +398,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var target = new Target { BindingContext = new Source() };
 			target.Value = 3;
-			target.SetBinding(Target.ValueProperty, new TypedBinding<Source, double>(s => s.Child is { } child ? (child.Number, true) : (0, false), null, null));
+			target.SetBinding(Target.ValueProperty, new TypedBinding<Source, double>(s => (s.Child.Number, true), null, null));
 			Assert.Equal(1.0, target.Value);
 		}
 
@@ -1168,7 +1168,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			target.SetBinding(Target.ValueProperty, new TypedBinding<Source, double>(s =>
 			{
 				calls++;
-				return throws ? (Array.Empty<double>()[0], true) : (0, false);
+				return throws ? (s.Child.Number, true) : (0, false);
 			}, null, null));
 
 			Assert.Equal(1, calls);

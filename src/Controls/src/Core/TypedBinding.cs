@@ -599,8 +599,8 @@ namespace Microsoft.Maui.Controls.Internals
 		}
 
 		// A missing key or index of the path applies the fallback value without a diagnostic, as it does in a reflection
-		// binding. A null object of the path doesn't throw: the generated getters and setters check the objects of the path, so
-		// a NullReferenceException comes from user code and is reported and thrown like any other exception.
+		// binding. A NullReferenceException is only a null object of the path when the handlers of the binding find one;
+		// otherwise it comes from user code and is reported and thrown like any other exception.
 		private protected static bool IsPathException(Exception ex) =>
 			ex is KeyNotFoundException || ex is IndexOutOfRangeException || ex is ArgumentOutOfRangeException;
 
@@ -721,6 +721,9 @@ namespace Microsoft.Maui.Controls.Internals
 		readonly Tuple<Func<TSource, object>, string>[] _handlers;
 		readonly TypedBindingSubscriber<TSource> _subscriber;
 
+		// Created with the handlers constructor without handlers: nothing describes the path that the getter reads.
+		readonly bool _undescribedPath;
+
 		/// <summary>Creates a binding that observes the objects returned by <paramref name="handlers"/>.</summary>
 		/// <param name="getter">Reads the value of the binding path.</param>
 		/// <param name="setter">Writes the value of the binding path, or <see langword="null"/> when the path is read-only.</param>
@@ -728,6 +731,12 @@ namespace Microsoft.Maui.Controls.Internals
 		/// For every observed property, a function that returns the object that owns it, and the name of the property.
 		/// The objects are read in order, and a <see langword="null"/> object ends the path.
 		/// </param>
+		/// <remarks>
+		/// When <paramref name="getter"/> or <paramref name="setter"/> throws a <see cref="NullReferenceException"/> and a
+		/// handler returns <see langword="null"/>, or <paramref name="handlers"/> is <see langword="null"/>, the path has a
+		/// <see langword="null"/> object: the binding applies the fallback value, or doesn't update the source, without
+		/// reporting it. Other exceptions are reported and thrown.
+		/// </remarks>
 		public TypedBinding(Func<TSource, (TProperty value, bool success)> getter, Action<TSource, TProperty> setter, Tuple<Func<TSource, object>, string>[] handlers)
 			: base(handlers?.Length ?? 0, singleListenerSubscriber: false)
 		{
@@ -735,15 +744,24 @@ namespace Microsoft.Maui.Controls.Internals
 			_setter = setter;
 
 			if (handlers == null)
+			{
+				_undescribedPath = true;
 				return;
+			}
 
 			_handlers = new Tuple<Func<TSource, object>, string>[handlers.Length];
 			Array.Copy(handlers, _handlers, handlers.Length);
 		}
 
 		/// <summary>Creates a binding whose observed objects and properties are reported by <paramref name="subscriber"/>.</summary>
-		/// <param name="getter">Reads the value of the binding path.</param>
-		/// <param name="setter">Writes the value of the binding path, or <see langword="null"/> when the path is read-only.</param>
+		/// <param name="getter">
+		/// Reads the value of the binding path. It returns <see langword="false"/> for success when an object of the path is
+		/// <see langword="null"/>: every exception it throws is reported and thrown.
+		/// </param>
+		/// <param name="setter">
+		/// Writes the value of the binding path, or <see langword="null"/> when the path is read-only. It doesn't write when an
+		/// object of the path is <see langword="null"/>: every exception it throws is reported and thrown.
+		/// </param>
 		/// <param name="listenerCount">
 		/// The number of objects in the path that <paramref name="subscriber"/> reads, counting the source, which is the most
 		/// times it calls <see cref="TypedBindingListeners.Listen{T}(T, string)"/>. When it is 1 and the subscriber observes
@@ -768,6 +786,7 @@ namespace Microsoft.Maui.Controls.Internals
 			_setter = other._setter;
 			_handlers = other._handlers;
 			_subscriber = other._subscriber;
+			_undescribedPath = other._undescribedPath;
 		}
 
 		private protected override Type SourceType => typeof(TSource);
@@ -877,7 +896,7 @@ namespace Microsoft.Maui.Controls.Internals
 					{
 						(retval, success) = _getter(source);
 					}
-					catch (Exception ex) when (IsPathException(ex) || ReportException(ex, BindingExpression.GetterExceptionErrorMessage, sourceObject, target, property))
+					catch (Exception ex) when (IsPathException(ex) || IsNullObjectOfPath(ex, source) || ReportException(ex, BindingExpression.GetterExceptionErrorMessage, sourceObject, target, property))
 					{
 						retval = default;
 						success = false;
@@ -921,7 +940,7 @@ namespace Microsoft.Maui.Controls.Internals
 			{
 				(value, success) = _getter(source);
 			}
-			catch (Exception ex) when (IsPathException(ex) || ReportException(ex, BindingExpression.GetterExceptionErrorMessage, sourceObject, target, property))
+			catch (Exception ex) when (IsPathException(ex) || IsNullObjectOfPath(ex, source) || ReportException(ex, BindingExpression.GetterExceptionErrorMessage, sourceObject, target, property))
 			{
 				value = default;
 				success = false;
@@ -977,10 +996,47 @@ namespace Microsoft.Maui.Controls.Internals
 			{
 				_setter(source, sourceValue);
 			}
-			catch (Exception ex) when (IsPathException(ex) || ReportSetterException(ex, sourceObject, target, property))
+			catch (Exception ex) when (IsPathException(ex) || IsNullObjectOfPath(ex, source) || ReportSetterException(ex, sourceObject, target, property))
 			{
-				// A missing key or index of the path, or a path that can't be written, doesn't update the source.
+				// A missing key or index of the path, a null object of the path, or a path that can't be written, doesn't update the source.
 			}
+		}
+
+		// The generated getters and setters check the objects of the path, but hand-written ones, and those of libraries built
+		// with older versions of the generators, which also describe the path with handlers, can dereference a null object
+		// of the path. When a handler returns null, the NullReferenceException comes from the null object of the path, which
+		// applies the fallback value without a diagnostic as it always did. Otherwise user code threw it. A hand-written binding
+		// without handlers doesn't describe its path, so its NullReferenceException is a null object of the path, as before.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		bool IsNullObjectOfPath(Exception ex, TSource source)
+		{
+			if (ex is not NullReferenceException)
+				return false;
+
+			if (_handlers is not { } handlers)
+				return _undescribedPath;
+
+			foreach (var handler in handlers)
+			{
+				if (handler == null)
+					continue;
+
+				object part;
+				try
+				{
+					part = handler.Item1(source);
+				}
+				catch (Exception)
+				{
+					// The handlers read the objects in order, so a handler only throws when user code throws.
+					return false;
+				}
+
+				if (part == null)
+					return true;
+			}
+
+			return false;
 		}
 
 		// A handler is at the position of its index, also when it is null. The walk reaches the position of the first

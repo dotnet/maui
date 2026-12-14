@@ -1015,11 +1015,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var property = BindableProperty.Create("Text", typeof(string), typeof(MockBindable), "foo bar");
 
 			var bindable = new MockBindable();
-			var binding = new TypedBinding<ComplexMockViewModel, string>(cvm => cvm.Model is { } model ? (model.Text, true) : (default, false), (cvm, t) =>
-			{
-				if (cvm.Model is { } model)
-					model.Text = t;
-			}, new[] {
+			var binding = new TypedBinding<ComplexMockViewModel, string>(cvm => (cvm.Model.Text, true), (cvm, t) => cvm.Model.Text = t, new[] {
 				new Tuple<Func<ComplexMockViewModel, object>, string>(cvm=>cvm, "Model"),
 				new Tuple<Func<ComplexMockViewModel, object>, string>(cvm=>cvm.Model, "Text")
 			})
@@ -1047,11 +1043,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 
 			var property = BindableProperty.Create("Text", typeof(string), typeof(MockBindable), "foo bar");
-			var binding = new TypedBinding<ComplexMockViewModel, string>(cvm => cvm.Model is { } model ? (model.Text, true) : (default, false), (cvm, t) =>
-			{
-				if (cvm.Model is { } model)
-					model.Text = t;
-			}, new[] {
+			var binding = new TypedBinding<ComplexMockViewModel, string>(cvm => (cvm.Model.Text, true), (cvm, t) => cvm.Model.Text = t, new[] {
 				new Tuple<Func<ComplexMockViewModel, object>, string>(cvm=>cvm, "Model"),
 				new Tuple<Func<ComplexMockViewModel, object>, string>(cvm=>cvm.Model, "Text")
 			})
@@ -1082,11 +1074,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 
 			var property = BindableProperty.Create("Text", typeof(string), typeof(MockBindable), "foo bar");
-			var binding = new TypedBinding<ComplexMockViewModel, string>(cvm => cvm.Model is { } model ? (model.Text, true) : (default, false), (cvm, t) =>
-			{
-				if (cvm.Model is { } model)
-					model.Text = t;
-			}, new[] {
+			var binding = new TypedBinding<ComplexMockViewModel, string>(cvm => (cvm.Model.Text, true), (cvm, t) => cvm.Model.Text = t, new[] {
 				new Tuple<Func<ComplexMockViewModel, object>, string>(cvm=>cvm, "Model"),
 				new Tuple<Func<ComplexMockViewModel, object>, string>(cvm=>cvm.Model, "Text")
 			})
@@ -1194,12 +1182,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var bindable = new MockBindable { BindingContext = new ComplexMockViewModel() };
 			var binding = new TypedBinding<ComplexMockViewModel, string>(
-			  cmvm => cmvm.Model is { } model ? (model.Text, true) : (default, false),
-			  (cmvm, s) =>
-			  {
-				  if (cmvm.Model is { } model)
-					  model.Text = s;
-			  }, new[] {
+			  cmvm => (cmvm.Model.Text, true),
+			  (cmvm, s) => cmvm.Model.Text = s, new[] {
 					new Tuple<Func<ComplexMockViewModel, object>, string>(cmvm=>cmvm, "Model"),
 					new Tuple<Func<ComplexMockViewModel, object>, string>(cmvm=>cmvm.Model, "Text"),
 				});

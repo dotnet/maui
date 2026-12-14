@@ -86,9 +86,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 								listeners.Listen(value, part.Name2);
 						}
 					};
-					return new TypedBinding<TSource, TProperty>(getter, setter, listenerCount, subscriber);
+					// Like the generated getters, the getter of a subscriber binding checks the objects of the path, so that a
+					// NullReferenceException comes from user code. A part that throws is left to the getter, which only reads
+					// the parts it needs.
+					Func<TSource, (TProperty value, bool success)> checkedGetter = source =>
+						HasNullPart(source) ? (default!, false) : getter(source);
+					Action<TSource, TProperty>? checkedSetter = setter is null ? null : (source, value) =>
+					{
+						if (!HasNullPart(source))
+							setter(source, value);
+					};
+					return new TypedBinding<TSource, TProperty>(checkedGetter, checkedSetter, listenerCount, subscriber);
 				default:
 					throw new ArgumentOutOfRangeException(nameof(shape));
+			}
+
+			bool HasNullPart(TSource source)
+			{
+				foreach (var part in path)
+				{
+					try
+					{
+						if (part.Part(source) is null)
+							return true;
+					}
+					catch (Exception)
+					{
+					}
+				}
+				return false;
 			}
 		}
 
@@ -97,13 +123,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				vm =>
 				{
 					onGet?.Invoke();
-					return (vm.Child is { } __p ? (__p.Name, true) : (default, false));
+					return (vm.Child!.Name, true);
 				},
-				(vm, v) =>
-				{
-					if (vm.Child is { } child)
-						child.Name = v;
-				},
+				(vm, v) => vm.Child!.Name = v,
 				new(vm => vm, nameof(Node.Child)),
 				new(vm => vm.Child, nameof(Node.Name)));
 
@@ -260,7 +282,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				new(node => node, nameof(Node.Child)),
 				new(node => node.Child!, nameof(Node.Name)),
 			};
-			var binding = new TypedBinding<Node, string?>(node => (node.Child is { } __p ? (__p.Name, true) : (default, false)), null, handlers);
+			var binding = new TypedBinding<Node, string?>(node => (node.Child!.Name, true), null, handlers);
 			handlers[1] = new(node => node, nameof(Node.Name));
 			var first = new Node { Child = new Node { Name = "first" } };
 			var second = new Node { Child = new Node { Name = "second" } };
@@ -330,7 +352,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var vm = new Node { Child = first };
 			var replaceOnWalk = false;
 			var binding = Create<Node, string?>(shape,
-				source => (source.Child is { } __p ? (__p.Name, true) : (default, false)),
+				source => (source.Child!.Name, true),
 				null,
 				new(source => source, nameof(Node.Child)),
 				new(source =>
@@ -381,7 +403,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var page = new SelfPage { Vm = first };
 
 			var binding = Create<SelfPage, string?>(shape,
-				p => (p.Vm is { } __p ? (__p.Name, true) : (default, false)),
+				p => (p.Vm!.Name, true),
 				null,
 				new(p => p, nameof(SelfPage.Vm)),
 				new(p => p.Vm, nameof(Node.Name)));
@@ -716,7 +738,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				vm =>
 				{
 					onGet?.Invoke();
-					return (vm.Other is { } __p ? (__p.Name, true) : (default, false));
+					return (vm.Other!.Name, true);
 				},
 				null,
 				new(vm => vm, nameof(Node.Other)),
@@ -811,7 +833,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				source =>
 				{
 					gets++;
-					return (source.Child?.Other is { } __p ? (__p.Name, true) : (default, false));
+					return (source.Child!.Other!.Name, true);
 				},
 				null,
 				new(source => source, nameof(Node.Child)),
@@ -843,7 +865,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				source =>
 				{
 					gets++;
-					return (source.Child?.Other is { } __p ? (__p.Name, true) : (default, false));
+					return (source.Child!.Other!.Name, true);
 				},
 				null,
 				new(source => source, nameof(Node.Child)),
@@ -1646,7 +1668,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					calls++;
 					if (n is null)
 						throw new InvalidOperationException("getter called with null");
-					return (n.Child is { } __p ? (__p.Name, true) : (default, false));
+					return (n.Child!.Name, true);
 				},
 				null,
 				new(n => n ?? throw new InvalidOperationException("walk called with null"), nameof(Node.Child)),
@@ -1688,7 +1710,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				{
 					if (n is null)
 						nullCalls++;
-					return (n is { } __p ? (__p.Name, true) : (default, false));
+					return (n!.Name, true);
 				},
 				null,
 				new PathPart<Node>(n =>
@@ -1751,7 +1773,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var child = new Node { Name = "child" };
 			var vm = new Node { Frame = new Frame { Child = child } };
 			var binding = Create<Node, string?>(shape,
-				n => (n.Frame.Child is { } __p ? (__p.Name, true) : (default, false)),
+				n => (n.Frame.Child!.Name, true),
 				null,
 				new(n => n, nameof(Node.Frame)),
 				new(n => n.Frame, nameof(Frame.Child)),
