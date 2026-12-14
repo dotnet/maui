@@ -4039,7 +4039,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData("A", 0, false)]
 		[InlineData("C", 2, false)]
 		[InlineData("C", 2, true)]
-		public void CollectionEditDuringRebindingKeepsTheNewlySelectedItem(string outgoingItem, int outgoingIndex, bool move)
+		[InlineData("C", 2, false, true)]
+		public void CollectionEditDuringRebindingKeepsTheNewlySelectedItem(string outgoingItem, int outgoingIndex, bool move,
+			bool compositeIndex = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B", "C" };
 			var previous = new PickerSelectionContext(items, outgoingItem, outgoingIndex) { Caption = "First" };
@@ -4047,7 +4049,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
-			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			var indexBinding = new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, compositeIndex
+				? new MultiBinding { Bindings = [indexBinding], Converter = new PickerItemConverter(), Mode = BindingMode.TwoWay }
+				: indexBinding);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.BindingContext = previous;
 			var previousWrites = (previous.ItemWrites, previous.IndexWrites);

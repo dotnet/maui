@@ -1402,7 +1402,7 @@ namespace Microsoft.Maui.Controls
 					_itemsResetWhileApplyingBindingContext || _itemsResetBeforeAbortedBindingContext ||
 					_selectedItemChangedBeforeAbortedBindingContext ||
 					(_selectedItemChangedWhileApplyingBindingContext &&
-					 _indexRequest is not { Binding: not MultiBinding, AppliedImmediately: false, MatchesSelection: true }) ||
+					 _indexRequest is not { AppliedImmediately: false, MatchesSelection: true }) ||
 					_manualIndexAfterBindingRequest || _itemSelectedAfterIndexRequest)
 					return false;
 
