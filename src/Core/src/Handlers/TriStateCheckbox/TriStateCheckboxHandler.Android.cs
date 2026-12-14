@@ -230,7 +230,7 @@ namespace Microsoft.Maui.Handlers
 		void ApplyManagedTint(MauiTriStateCheckBox platformView, Graphics.Color color)
 		{
 			var tint = platformView.ButtonTintList;
-			var mode = platformView.ButtonTintMode;
+			var mode = platformView.GetMaterialButtonTintMode();
 			if (_appliedTint is null || !Equals(tint, _appliedTint))
 				_defaultTint = tint;
 			if (_appliedTint is null || !Equals(mode, PorterDuff.Mode.SrcIn))
@@ -248,7 +248,7 @@ namespace Microsoft.Maui.Handlers
 
 			if (Equals(platformView.ButtonTintList, _appliedTint))
 				platformView.ButtonTintList = _defaultTint;
-			if (Equals(platformView.ButtonTintMode, PorterDuff.Mode.SrcIn))
+			if (Equals(platformView.GetMaterialButtonTintMode(), PorterDuff.Mode.SrcIn))
 				platformView.ButtonTintMode = _defaultTintMode;
 			_appliedTint = null;
 			_defaultTint = null;

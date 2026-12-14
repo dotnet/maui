@@ -1,6 +1,7 @@
 using System;
 using Android.Content;
 using Android.Content.Res;
+using Android.Graphics;
 using Android.Runtime;
 using Google.Android.Material.CheckBox;
 
@@ -51,6 +52,14 @@ namespace Microsoft.Maui.Platform
 		}
 
 		internal event EventHandler? ToggleRequested;
+
+		internal PorterDuff.Mode? GetMaterialButtonTintMode()
+		{
+			// MaterialCheckBox writes ButtonTintMode to AppCompat, not the framework tint slot.
+#pragma warning disable XAOBS001 // Read the same slot as MaterialCheckBox's setter.
+			return SupportButtonTintMode;
+#pragma warning restore XAOBS001
+		}
 
 		/// <inheritdoc/>
 		public override void Toggle()

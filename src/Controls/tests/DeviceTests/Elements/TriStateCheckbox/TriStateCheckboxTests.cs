@@ -962,7 +962,7 @@ namespace Microsoft.Maui.DeviceTests
 					try
 					{
 						Assert.Equal(Color.Blue.ToArgb(), native.ButtonTintList!.DefaultColor);
-						Assert.Equal(PorterDuff.Mode.SrcIn, native.ButtonTintMode);
+						Assert.Equal(PorterDuff.Mode.SrcIn, native.GetMaterialButtonTintMode());
 						if (replaceTintList)
 							native.ButtonTintList = replacementTint;
 						else
@@ -972,7 +972,7 @@ namespace Microsoft.Maui.DeviceTests
 						{
 							checkbox.Color = Graphics.Colors.Yellow;
 							Assert.Equal(Color.Yellow.ToArgb(), native.ButtonTintList!.DefaultColor);
-							Assert.Equal(PorterDuff.Mode.SrcIn, native.ButtonTintMode);
+							Assert.Equal(PorterDuff.Mode.SrcIn, native.GetMaterialButtonTintMode());
 						}
 
 						if (!disconnect)
@@ -996,7 +996,7 @@ namespace Microsoft.Maui.DeviceTests
 				void AssertNativeTint()
 				{
 					Assert.Equal((replaceTintList ? replacementTint : originalTint).DefaultColor, native.ButtonTintList!.DefaultColor);
-					Assert.Equal(replaceTintList ? PorterDuff.Mode.Multiply : PorterDuff.Mode.Screen, native.ButtonTintMode);
+					Assert.Equal(replaceTintList ? PorterDuff.Mode.Multiply : PorterDuff.Mode.Screen, native.GetMaterialButtonTintMode());
 				}
 			});
 
