@@ -3413,12 +3413,84 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
+		public async Task EnablingTapCommandBeforeSourceReceivesEditDoesNotReplayTheChange(bool useItems2, bool withQueuedInsert, bool remove)
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var items = new ObservableGeneratingGroup();
+			var collectionView = new CollectionView { ItemsSource = items };
+			var command = new Command(() => { });
+			items.CollectionChanged += (_, _) =>
+			{
+				if (ApplicationModel.MainThread.IsMainThread && collectionView.ItemTappedCommand is null)
+					collectionView.ItemTappedCommand = command;
+			};
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
+			{
+				var source = useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+#pragma warning restore CS0618
+				using var first = NSIndexPath.FromItemSection(0, 0);
+				using var second = NSIndexPath.FromItemSection(1, 0);
+				using var third = NSIndexPath.FromItemSection(2, 0);
+				if (withQueuedInsert)
+				{
+					var worker = new System.Threading.Thread(() => items.InsertFirst(4));
+					worker.Start();
+					Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+				}
+
+				if (remove)
+					items.RemoveFirst();
+				else
+					items.InsertFirst(2);
+
+				if (withQueuedInsert)
+				{
+					var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					NSRunLoop.Main.BeginInvokeOnMainThread(drained.SetResult);
+					await drained.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				}
+				var expectedCount = remove ? 1 : withQueuedInsert ? 4 : 3;
+				Assert.Equal(expectedCount, source.ItemCount);
+				Assert.Equal(remove ? "Item 1" : "Item 2", source[first].ToString());
+				if (!remove)
+				{
+					Assert.Equal(withQueuedInsert ? "Item 4" : "Item 0", source[second].ToString());
+					Assert.Equal(withQueuedInsert ? "Item 0" : "Item 1", source[third].ToString());
+				}
+
+				items.InsertFirst(3);
+
+				Assert.Equal(expectedCount + 1, source.ItemCount);
+				Assert.Equal("Item 3", source[first].ToString());
+				Assert.Equal(remove ? "Item 1" : "Item 2", source[second].ToString());
+			});
+		}
+
 		sealed class ObservableGeneratingGroup : IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
 		{
 			readonly ObservableCollection<int> _items = new() { 0, 1 };
 
 			public void ReplaceLastItem() => _items[^1]++;
 			public void InsertFirst(int item) => _items.Insert(0, item);
+			public void RemoveFirst() => _items.RemoveAt(0);
 			public void Clear() => _items.Clear();
 
 			public event System.Collections.Specialized.NotifyCollectionChangedEventHandler CollectionChanged
