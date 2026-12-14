@@ -166,6 +166,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (itemTemplate == null)
 				return;
 
+			if (_initialVerticalLoopScrollPending && CollectionViewSource is not null)
+			{
+				var itemsView = ItemsView;
+				if (_initialVerticalLoopReplacementSelection is null)
+				{
+					var item = GetInitialVerticalLoopSelectedItem(itemsView);
+					var position = item is not null ? GetItemPositionInCarousel(item) : -1;
+					if (position < 0)
+						position = itemsView.Position;
+					if (IsValidPosition(position))
+						_initialVerticalLoopReplacementSelection = (position, itemsView.Position, itemsView.CurrentItem);
+				}
+
+				// Don't forward a reset from the outgoing source while WinUI still uses its looping facade.
+				_loopableCollectionView?.CleanUp();
+				RetargetInitialVerticalLoopScroll();
+			}
+
 			base.UpdateItemsSource();
 		}
 
