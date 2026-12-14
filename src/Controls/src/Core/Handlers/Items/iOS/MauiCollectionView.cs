@@ -275,6 +275,9 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 			_layingOutSubviews = false;
 		}
 
+		if (Handle == IntPtr.Zero)
+			return;
+
 		if (_accessibilityContentChanged)
 		{
 			// Wait for UIKit to attach and remove deferred cells and supplementary views.
@@ -282,7 +285,7 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 			Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(this, stopAtInaccessibleAncestor: true);
 		}
 
-		if (_isSwipeEnabled.HasValue)
+		if (Handle != IntPtr.Zero && _isSwipeEnabled.HasValue)
 		{
 			ApplySwipeEnabledToEmbeddedScrollViews(_isSwipeEnabled.Value);
 		}

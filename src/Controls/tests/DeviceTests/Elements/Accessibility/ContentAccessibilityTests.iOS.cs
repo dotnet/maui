@@ -5288,6 +5288,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	sealed class CountingContentViewHandler : ContentViewHandler
 	{
 		public int SemanticsUpdates { get; private set; }
+		public Action? OnSemanticsUpdate { get; set; }
 
 		public CountingContentViewHandler() : base(CreateMapper())
 		{
@@ -5296,8 +5297,55 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		static PropertyMapper<IContentView, IContentViewHandler> CreateMapper()
 		{
 			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
-			mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) => ((CountingContentViewHandler)handler).SemanticsUpdates++);
+			mapper.AppendToMapping(nameof(IView.Semantics), static (handler, _) =>
+			{
+				var countingHandler = (CountingContentViewHandler)handler;
+				countingHandler.SemanticsUpdates++;
+				countingHandler.OnSemanticsUpdate?.Invoke();
+			});
 			return mapper;
+		}
+	}
+
+	[Fact]
+	public Task CollectionLayoutStopsIfAccessibilityMapperDisposesNativeView() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			using var collectionLayout = new UICollectionViewFlowLayout();
+			using var collection = new SwipeLayoutProbe(collectionLayout);
+			collection.SetSwipeEnabled(false);
+			var host = new ContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(host, "Actions");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			handler.PlatformView.AddSubview(collection);
+			handler.OnSemanticsUpdate = () =>
+			{
+				handler.OnSemanticsUpdate = null;
+				collection.RemoveFromSuperview();
+				collection.Dispose();
+			};
+			collection.InvalidateAccessibilityContent();
+
+			collection.LayoutSubviews();
+
+			Assert.Equal(IntPtr.Zero, collection.Handle);
+			Assert.False(collection.AppliedBounceAfterDisposal);
+		});
+
+	sealed class SwipeLayoutProbe(UICollectionViewLayout layout) : Items.MauiCollectionView(CGRect.Empty, layout)
+	{
+		public bool AppliedBounceAfterDisposal { get; private set; }
+
+		public override bool Bounces
+		{
+			get => base.Bounces;
+			set
+			{
+				if (Handle == IntPtr.Zero)
+					AppliedBounceAfterDisposal = true;
+				else
+					base.Bounces = value;
+			}
 		}
 	}
 
