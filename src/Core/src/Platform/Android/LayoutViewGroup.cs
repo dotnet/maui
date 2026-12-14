@@ -30,6 +30,10 @@ namespace Microsoft.Maui.Platform
 
 		public bool InputTransparent { get; set; }
 
+		internal Action<MotionEvent>? ChildTouch { get; set; }
+
+		internal bool TouchReceived { get; set; }
+
 		public LayoutViewGroup(Context context) : base(context)
 		{
 			_context = context;
@@ -237,6 +241,22 @@ namespace Microsoft.Maui.Platform
 			}
 
 			return base.OnTouchEvent(e);
+		}
+
+		public override bool DispatchTouchEvent(MotionEvent? e)
+		{
+			if (e is null || ChildTouch is null)
+			{
+				return base.DispatchTouchEvent(e);
+			}
+
+			TouchReceived = false;
+			var handled = base.DispatchTouchEvent(e);
+			if (!TouchReceived)
+			{
+				ChildTouch?.Invoke(e);
+			}
+			return handled;
 		}
 
 		IVisualTreeElement? IVisualTreeElementProvidable.GetElement()

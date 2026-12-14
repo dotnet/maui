@@ -19,6 +19,68 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Gesture)]
 	public class GestureTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task SwipeOnScrollViewChildRaisesParentSwipeWithoutInterruptingScroll()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<Grid, LayoutHandler>();
+					handlers.AddHandler<ScrollView, ScrollViewHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var scrollView = new ScrollView
+			{
+				WidthRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				Content = new Label { Text = "Scroll content", HeightRequest = 1000 },
+			};
+			var layout = new Grid { WidthRequest = 300, HeightRequest = 300, Children = { scrollView } };
+			var swipeCount = 0;
+			var childSwipeCount = 0;
+			var swipe = new SwipeGestureRecognizer { Direction = SwipeDirection.Up };
+			swipe.Swiped += (_, _) => swipeCount++;
+			layout.GestureRecognizers.Add(swipe);
+			var childSwipe = new SwipeGestureRecognizer { Direction = SwipeDirection.Up };
+			childSwipe.Swiped += (_, _) => childSwipeCount++;
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				var (platformLayout, x, y) = await GetDispatchTarget(layout);
+				var nativeLayout = Assert.IsType<LayoutViewGroup>(platformLayout);
+				Assert.NotNull(nativeLayout.ChildTouch);
+				long downTime = global::Android.OS.SystemClock.UptimeMillis();
+				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, x, y - 350);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, x, y - 350);
+
+				Assert.Equal(1, swipeCount);
+				Assert.True(scrollView.ScrollY > 0);
+
+				scrollView.GestureRecognizers.Add(childSwipe);
+				downTime = global::Android.OS.SystemClock.UptimeMillis();
+				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, x, y - 350);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, x, y - 350);
+				Assert.Equal(2, swipeCount);
+				Assert.Equal(1, childSwipeCount);
+
+				var parentX = platformLayout.Width - 10f;
+				downTime = global::Android.OS.SystemClock.UptimeMillis();
+				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, parentX, y);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, parentX, y - 350);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, parentX, y - 350);
+				Assert.Equal(3, swipeCount);
+				Assert.Equal(1, childSwipeCount);
+
+				layout.GestureRecognizers.Remove(swipe);
+				Assert.Null(nativeLayout.ChildTouch);
+			});
+		}
+
 		[Fact(DisplayName = "Removing The View When A Pan Starts Does Not Throw")]
 		public async Task RemovingViewWhenPanStartsDoesNotThrow()
 		{
