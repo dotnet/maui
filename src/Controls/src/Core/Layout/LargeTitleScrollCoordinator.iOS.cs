@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using UIKit;
 
@@ -29,19 +30,22 @@ sealed class LargeTitleScrollCoordinator
 	public static bool IsEligible(Layout layout, Rect bounds)
 	{
 		if (!OperatingSystem.IsIOSVersionAtLeast(26) || OperatingSystem.IsMacCatalyst() ||
-			layout.Parent is not ContentPage ||
+			layout.Parent is not ContentPage page ||
 			layout is not ISafeAreaView2 { HasExplicitSafeAreaEdges: false } safeArea ||
 			safeArea.GetSafeAreaRegionsForEdge(1) != SafeAreaRegions.Container ||
 			layout.Handler?.PlatformView is not UIView root ||
 			Math.Abs(bounds.Top - root.SafeAreaInsets.Top) > 1)
 			return false;
 
-		var controller = root.FindResponder<UIViewController>();
-		var navigation = controller?.NavigationController;
-		return navigation is Microsoft.Maui.Handlers.INavigationViewHandler &&
-			navigation.TopViewController?.View is { } pageView && root.IsDescendantOfView(pageView) &&
+		Element ancestor = page.RealParent;
+		while (ancestor is not null && ancestor is not NavigationPage)
+			ancestor = ancestor.RealParent;
+
+		return ancestor?.Handler is INavigationViewHandler and IPlatformViewHandler { ViewController: UINavigationController navigation } &&
+			root.FindResponder<UIViewController>()?.NavigationController == navigation &&
+			navigation.TopViewController is { View: { } pageView } top && root.IsDescendantOfView(pageView) &&
 			navigation.NavigationBar is { Hidden: false, Translucent: true, PrefersLargeTitles: true } &&
-			navigation.TopViewController?.NavigationItem.LargeTitleDisplayMode != UINavigationItemLargeTitleDisplayMode.Never;
+			top.NavigationItem.LargeTitleDisplayMode != UINavigationItemLargeTitleDisplayMode.Never;
 	}
 
 	public void Prepare(Layout layout, Rect bounds, IView host)
