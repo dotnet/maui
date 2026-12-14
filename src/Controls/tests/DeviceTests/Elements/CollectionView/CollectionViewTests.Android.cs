@@ -887,6 +887,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		const string ContextBoundFooterDescription = nameof(ContextBoundFooterDescription);
 		const string MemberBoundFooterDescription = nameof(MemberBoundFooterDescription);
+		const string ContextBoundFooterZIndex = nameof(ContextBoundFooterZIndex);
 		const string ContextBoundFooterClassId = nameof(ContextBoundFooterClassId);
 		const string MemberBoundFooterClassId = nameof(MemberBoundFooterClassId);
 		const string ContextBoundFooterOpacity = nameof(ContextBoundFooterOpacity);
@@ -1007,6 +1008,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(FooterStack))]
 		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(FooterStack), true)]
 		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(ContentView))]
+		[InlineData(null, ContextBoundFooterZIndex, false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(FooterContentView))]
@@ -1054,8 +1056,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView), true, false, false, 0, false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(VerticalStackLayout))]
+		[InlineData(null, ContextBoundFooterDescription, false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(VerticalStackLayout), true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(HorizontalStackLayout))]
+		[InlineData(null, ContextBoundFooterDescription, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(HorizontalStackLayout), true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(SemanticProperties.HintProperty), false)]
@@ -1136,6 +1140,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
 				ItemsSource = Array.Empty<string>(),
 				Footer = bindDescendantHeight ? 20d
+					: footerBinding == ContextBoundFooterZIndex ? 1
 					: addPaintOnlyTrigger || footerBinding == ContextBoundFooterOpacity ? 0.5d
 					: footerBinding == ContextBoundFooterInputTransparent ? false
 					: footerBinding == ContextBoundFooterBackgroundColor ? Colors.Red
@@ -1240,6 +1245,8 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(VisualElement.BackgroundProperty, new Binding(".", source: new SolidColorBrush(Colors.Red)));
 					else if (footerBinding == nameof(VisualElement.ZIndex))
 						footer.SetBinding(VisualElement.ZIndexProperty, new Binding(".", source: 1));
+					else if (footerBinding == ContextBoundFooterZIndex)
+						footer.SetBinding(VisualElement.ZIndexProperty, ".");
 					else if (footerBinding == nameof(Element.AutomationId))
 						footer.SetBinding(Element.AutomationIdProperty, new Binding(".", source: "footer"));
 					else if (footerBinding == nameof(Element.ClassId))
@@ -1312,7 +1319,7 @@ namespace Microsoft.Maui.DeviceTests
 				var expectedHeight = recyclerView.Context.FromPixels(recyclerView.Height - footerPixels);
 				Assert.InRange(allocatedHeights[0], expectedHeight - 1, expectedHeight + 1);
 				if (footerBinding is MemberBoundFooterClassId or ContextBoundFooterClassId or ContextBoundFooterOpacity or
-					ContextBoundFooterBackgroundColor or ContextBoundFooterDescription)
+					ContextBoundFooterBackgroundColor or ContextBoundFooterDescription or ContextBoundFooterZIndex)
 				{
 					// The zero-height footer may sit outside the first viewport.
 					var footer = Assert.IsAssignableFrom<View>(collectionView.FooterTemplate.CreateContent());
@@ -1323,6 +1330,8 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal(Colors.Red, footer.BackgroundColor);
 					else if (footerBinding == ContextBoundFooterDescription)
 						Assert.Equal("footer", SemanticProperties.GetDescription(footer));
+					else if (footerBinding == ContextBoundFooterZIndex)
+						Assert.Equal(1, footer.ZIndex);
 					else
 						Assert.Equal(0.5d, footer.Opacity);
 				}
@@ -1334,6 +1343,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(typeof(Grid), true)]
 		[InlineData(typeof(FooterGridWithHintHeight), false)]
 		[InlineData(typeof(ContentView), false)]
+		[InlineData(typeof(VerticalStackLayout), false)]
+		[InlineData(typeof(HorizontalStackLayout), false)]
 		public async Task VerticalEmptyViewWaitsForContextBoundFooterHintOnlyWhenItCanChangeHeight(Type footerType, bool addAutoRow)
 		{
 			SetupBuilder();
@@ -1353,7 +1364,10 @@ namespace Microsoft.Maui.DeviceTests
 				FooterTemplate = new DataTemplate(() =>
 				{
 					View footer = footerType == typeof(FooterGridWithHintHeight) ? new FooterGridWithHintHeight()
-						: footerType == typeof(ContentView) ? new ContentView() : new Grid();
+						: footerType == typeof(ContentView) ? new ContentView()
+						: footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
+						: footerType == typeof(HorizontalStackLayout) ? new HorizontalStackLayout()
+						: new Grid();
 					if (addAutoRow)
 						Assert.IsType<Grid>(footer).RowDefinitions.Add(new RowDefinition(GridLength.Auto));
 					footer.SetBinding(SemanticProperties.HintProperty, ".");

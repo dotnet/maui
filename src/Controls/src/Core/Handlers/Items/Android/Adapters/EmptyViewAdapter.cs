@@ -1008,7 +1008,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			HasExplicitSource(binding);
 
 		static bool IsStockLeafStackNonSizingBinding(BindableProperty property, BindingBase binding) =>
-			((IsPresentationProperty(property) || property == Element.ClassIdProperty) &&
+			((IsPresentationProperty(property) || property == Element.ClassIdProperty ||
+				IsSemanticTextProperty(property)) &&
 				IsPlainContextBinding(binding)) ||
 			IsNonSizingLeafStackBinding(property, binding) ||
 			((property == VisualElement.WidthRequestProperty || property == VisualElement.BackgroundProperty ||
@@ -1057,7 +1058,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool IsStockLeafContentViewNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			((IsPresentationProperty(property) || property == Element.ClassIdProperty ||
-				IsSemanticTextProperty(property)) &&
+				IsSemanticTextProperty(property) || property == VisualElement.ZIndexProperty) &&
 				IsPlainContextBinding(binding)) ||
 			(IsPresentationOrTransformProperty(property) || property == Element.AutomationIdProperty ||
 				property == Element.ClassIdProperty || property == VisualElement.ZIndexProperty ||
