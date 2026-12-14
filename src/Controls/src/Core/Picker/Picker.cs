@@ -1193,7 +1193,7 @@ namespace Microsoft.Maui.Controls
 				{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } };
 		}
 
-		static bool CanRetainAncestorSelectionSlot(BindingBase binding)
+		bool CanRetainAncestorSelectionSlot(BindingBase binding)
 		{
 			if (binding is TypedBindingBase)
 				return true;
@@ -1209,7 +1209,8 @@ namespace Microsoft.Maui.Controls
 
 				if (child is TypedBindingBase && HasTypedAncestorSource(child))
 					hasTypedAncestor = true;
-				else if (!IsImplicitBinding(child) && !HasExplicitSource(child) && !HasSelfSource(child))
+				else if (!IsImplicitBinding(child) && !HasExplicitSource(child) && !HasSelfSource(child) &&
+					!HasAppliedAncestorElementSource(child))
 					return false;
 			}
 			return hasTypedAncestor;
