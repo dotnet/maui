@@ -824,7 +824,7 @@ namespace Microsoft.Maui.Controls
 			if (!silent && (!sameValue || raiseOnEqual))
 			{
 				if (binding != null && !currentlyApplying && (privateAttributes & SetValuePrivateFlags.SkipSourceUpdate) == 0)
-					ApplyBindingFromTarget(binding, (privateAttributes & SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates) != 0);
+					ApplyBindingFromTarget(binding, privateAttributes);
 
 				OnBindablePropertySet(property, original, value, !sameValue, true);
 			}
@@ -843,7 +843,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		private protected void ApplyBindingFromTarget(BindingBase binding, bool skipImplicitMultiBindingSources = false)
+		private protected void ApplyBindingFromTarget(BindingBase binding, SetValuePrivateFlags privateAttributes = SetValuePrivateFlags.Default)
 		{
 			if (_applying)
 				return;
@@ -851,8 +851,8 @@ namespace Microsoft.Maui.Controls
 			_applying = true;
 			try
 			{
-				if (skipImplicitMultiBindingSources && binding is MultiBinding multiBinding)
-					multiBinding.Apply(fromTarget: true, skipImplicitSources: true);
+				if (binding is MultiBinding multiBinding)
+					multiBinding.Apply(fromTarget: true, privateAttributes);
 				else
 					binding.Apply(true);
 			}
@@ -1127,6 +1127,7 @@ namespace Microsoft.Maui.Controls
 			Converted = 1 << 4,
 			SkipSourceUpdate = 1 << 5,
 			SkipImplicitMultiBindingSourceUpdates = 1 << 6,
+			OnlyImplicitMultiBindingSourceUpdates = 1 << 7,
 			Default = None
 		}
 

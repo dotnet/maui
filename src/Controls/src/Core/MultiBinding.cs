@@ -107,9 +107,9 @@ namespace Microsoft.Maui.Controls
 
 		internal static readonly object DoNothing = new object(); // this object instance must be the same as Binding.DoNothing
 
-		internal override void Apply(bool fromTarget) => Apply(fromTarget, skipImplicitSources: false);
+		internal override void Apply(bool fromTarget) => Apply(fromTarget, BindableObject.SetValuePrivateFlags.Default);
 
-		internal void Apply(bool fromTarget, bool skipImplicitSources)
+		internal void Apply(bool fromTarget, BindableObject.SetValuePrivateFlags privateAttributes)
 		{
 			if (_applying)
 				return;
@@ -157,6 +157,8 @@ namespace Microsoft.Maui.Controls
 					if (!(GetTargetValue(targetObject.GetValue(_targetProperty), null) is object[] values)) //converter failed
 						return;
 					bool cacheOutput = IsPickerOutputAncestorIndexBinding(targetObject);
+					var sourceFlags = privateAttributes & (BindableObject.SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates |
+						BindableObject.SetValuePrivateFlags.OnlyImplicitMultiBindingSourceUpdates);
 					for (var i = 0; i < Math.Min(_bpProxies.Length, values.Length); i++)
 					{
 						if (ReferenceEquals(values[i], DoNothing) || ReferenceEquals(values[i], BindableProperty.UnsetValue))
@@ -168,13 +170,20 @@ namespace Microsoft.Maui.Controls
 								SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource,
 								BindableObject.SetValuePrivateFlags.SkipSourceUpdate, SetterSpecificity.ManualValueSetter);
 						}
-						else if (!skipImplicitSources)
+						else if (sourceFlags == BindableObject.SetValuePrivateFlags.Default)
 							_proxyObject.SetValue(_bpProxies[i], values[i]);
-						else if (!Bindings[i].HasOutgoingBindingContextSource(_proxyObject))
+						else if (sourceFlags == BindableObject.SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates
+							? !Bindings[i].HasOutgoingBindingContextSource(_proxyObject)
+							: Bindings[i] is MultiBinding || Bindings[i].HasOutgoingBindingContextSource(_proxyObject))
+						{
+							var setFlags = SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource;
+							// A nested proxy may already cache this value from updating only its independent children.
+							if (sourceFlags == BindableObject.SetValuePrivateFlags.OnlyImplicitMultiBindingSourceUpdates &&
+								Bindings[i] is MultiBinding)
+								setFlags |= SetValueFlags.RaiseOnEqual;
 							_proxyObject.SetValueCore(_bpProxies[i], values[i],
-								SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource,
-								BindableObject.SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates,
-								SetterSpecificity.ManualValueSetter);
+								setFlags, sourceFlags, SetterSpecificity.ManualValueSetter);
+						}
 					}
 				}
 				finally

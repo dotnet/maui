@@ -290,6 +290,7 @@ namespace Microsoft.Maui.Controls
 		bool _itemSelectedAfterIndexRequest;
 		bool _handlerItemsPending;
 		bool _suppressedAncestorMultiBindingItemWrite;
+		(MultiBinding Binding, bool OnlyImplicitSources)? _deferredOutputItemWrite;
 
 		internal bool IsRebindingSelection => IsApplyingBindingContext;
 		IViewHandler _deferredItemsSourceHandler;
@@ -488,6 +489,9 @@ namespace Microsoft.Maui.Controls
 					// An app can select an item before its binding has switched contexts.
 					privateAttributes |= independentWrite ? SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates
 						: SetValuePrivateFlags.SkipSourceUpdate;
+					if (itemBinding is MultiBinding outputItem &&
+						outputItem.GetRealizedMode(property) == BindingMode.OneWayToSource && !Equals(value, SelectedItem))
+						_deferredOutputItemWrite = (outputItem, independentWrite);
 					if (itemBinding is MultiBinding && !Equals(value, SelectedItem) && HasOutgoingTwoWayTypedAncestorItemBinding())
 						_suppressedAncestorMultiBindingItemWrite = true;
 				}
@@ -596,6 +600,19 @@ namespace Microsoft.Maui.Controls
 					return;
 
 				_reattachedItemBinding = binding;
+				if (_deferredOutputItemWrite is { } deferred && binding == deferred.Binding)
+				{
+					_deferredOutputItemWrite = null;
+					// A source setter may have selected an item before the remaining children reattached.
+					if (binding == GetContext(property)?.Bindings.GetValue() && HasReattachedSelectionSources(binding, BindingContext))
+					{
+						var context = BindingContext;
+						ApplyBindingFromTarget(binding, deferred.OnlyImplicitSources
+							? SetValuePrivateFlags.OnlyImplicitMultiBindingSourceUpdates : SetValuePrivateFlags.Default);
+						if (!ReferenceEquals(context, BindingContext) || binding != GetContext(property)?.Bindings.GetValue())
+							return;
+					}
+				}
 				if (SelectedItem is { } item && (CanUseRebuiltItemsForSelectionInOrder || CanSelectReattachedItemFromRebuiltItems))
 				{
 					var index = GetIndexOfItem(item);
@@ -1930,6 +1947,7 @@ namespace Microsoft.Maui.Controls
 			_itemSelectedAfterIndexRequest = false;
 			_reenteredBindingContext = false;
 			_itemBindingApplied = false;
+			_deferredOutputItemWrite = null;
 			_reattachedItemBinding = null;
 			_reattachedIndexBinding = null;
 			_reattachedItemsSourceBinding = null;
