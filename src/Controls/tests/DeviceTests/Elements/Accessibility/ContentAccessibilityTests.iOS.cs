@@ -7426,6 +7426,32 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Fact]
+	public Task ContentAttachmentStopsWhenPostBulkSemanticsDisconnectsHandler() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var host = new ContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(host, "Actions");
+			bool disconnectedAfterBulkMapping = false;
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) =>
+			{
+				if (!handler.IsMappingProperties())
+				{
+					disconnectedAfterBulkMapping = true;
+					handler.DisconnectHandler();
+				}
+			});
+			IElementHandler handler = new ContentViewHandler(mapper);
+			handler.SetMauiContext(MauiContext);
+
+			handler.SetVirtualView(host);
+
+			Assert.True(disconnectedAfterBulkMapping);
+			Assert.Null(handler.VirtualView);
+			Assert.Null(handler.PlatformView);
+		});
+
+	[Fact]
 	public Task GestureChangeUsesFinalSemanticsUpdateOverride() =>
 		InvokeOnMainThreadAsync(() =>
 		{

@@ -59,6 +59,8 @@ namespace Microsoft.Maui.Handlers
 		public override void SetVirtualView(IView view)
 		{
 			base.SetVirtualView(view);
+			if (!ReferenceEquals(((IElementHandler)this).VirtualView, view))
+				return;
 			
 			if (PlatformView is MauiScrollView mauiScrollView)
 				mauiScrollView.View = view;
