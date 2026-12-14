@@ -60,6 +60,39 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task PageWithSafeAreaAndOffCenterAnchorReturnsToOriginalPositionWhenScaleResets()
+		{
+			var page = new ContentPage
+			{
+				Scale = 0.5,
+				AnchorX = 0.25,
+				AnchorY = 0.75
+			};
+
+			await CreateHandlerAndAddToWindow<PageHandler>(page, handler =>
+			{
+				const double verticalInset = 40;
+				var platformView = handler.PlatformView;
+				var parent = Assert.IsAssignableFrom<UIView>(platformView.Superview);
+
+				// Inject insets into native layout without relying on the simulator's safe area.
+				platformView.CellSafeAreaOverride = new SafeAreaPadding(0, 0, verticalInset, verticalInset);
+				platformView.SetNeedsLayout();
+				platformView.LayoutIfNeeded();
+				Assert.Equal((double)platformView.Bounds.Height - 2 * verticalInset, page.Height, tolerance: 0.5);
+
+				page.Scale = 1;
+
+				var rendered = platformView.ConvertRectToView(platformView.Bounds, parent);
+				var expected = parent.Bounds;
+				Assert.Equal((double)expected.X, (double)rendered.X, tolerance: 0.5);
+				Assert.Equal((double)expected.Y, (double)rendered.Y, tolerance: 0.5);
+				Assert.Equal((double)expected.Width, (double)rendered.Width, tolerance: 0.5);
+				Assert.Equal((double)expected.Height, (double)rendered.Height, tolerance: 0.5);
+			});
+		}
+
 		void SetupBuilder()
 		{
 			EnsureHandlerCreated(builder =>
