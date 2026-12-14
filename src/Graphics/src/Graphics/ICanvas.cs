@@ -307,13 +307,14 @@ namespace Microsoft.Maui.Graphics
 		/// </remarks>
 		/// <param name="transform">The replacement affine transform, relative to the canvas' starting transform.</param>
 		/// <exception cref="System.NotSupportedException">The canvas does not support replacing the transform.</exception>
-		public void SetTransform(Matrix3x2 transform);
+		public void SetTransform(Matrix3x2 transform) =>
+			throw new System.NotSupportedException("This canvas does not support replacing the transform.");
 
 		/// <summary>
 		/// Restores the canvas' starting transform without changing its clip or drawing styles.
 		/// </summary>
 		/// <exception cref="System.NotSupportedException">The canvas does not support replacing the transform.</exception>
-		public void ResetTransform();
+		public void ResetTransform() => SetTransform(Matrix3x2.Identity);
 
 		/// <summary>
 		/// Saves the current graphics state.

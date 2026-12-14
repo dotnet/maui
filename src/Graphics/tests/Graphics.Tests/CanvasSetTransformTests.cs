@@ -11,6 +11,13 @@ namespace Microsoft.Maui.Graphics.Tests;
 public class CanvasSetTransformTests
 {
 	[Fact]
+	public void AbsoluteTransformsDoNotRequireExistingCanvasImplementationsToAddMethods()
+	{
+		Assert.False(typeof(ICanvas).GetMethod(nameof(ICanvas.SetTransform)).IsAbstract);
+		Assert.False(typeof(ICanvas).GetMethod(nameof(ICanvas.ResetTransform)).IsAbstract);
+	}
+
+	[Fact]
 	public void ScalingCanvasAppliesTranslationInLogicalUnitsAndKeepsBaseScale()
 	{
 		var (inner, calls) = RecordingCanvas.Create();
