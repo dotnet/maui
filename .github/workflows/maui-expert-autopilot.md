@@ -385,16 +385,16 @@ on:
           if (stage === 'done' || stage === 'stop') { await stopLoop(note, stage === 'done' ? 'waiting-for-maintainer-review' : 'needs-maintainer-decision'); stage = 'none'; }
           else await setPhase({ review: 'reviewing', fix: 'fixing', redispatch: source ? 'fixing' : 'reviewing', tests: 'testing', wait: 'testing' }[stage]);
 
-          // gh-aw pushes plain commits to this repository's PR branches. publish_direct (maintainer token) pushes
-          // fork PR fixes, conflict merges, and fixes on PRs already changing files outside src/ (gh-aw checks the
-          // whole branch). Otherwise the work goes to an autopilot/pr-<n> follow-up PR.
+          // publish_direct (maintainer token) pushes fork fixes, conflict merges, and fixes gh-aw would refuse because
+          // the branch's commits touch files outside src/. Otherwise: gh-aw's push, or an autopilot/pr-<n> follow-up.
           const fork = pr.head.repo?.full_name !== pr.base.repo.full_name;
           const hasPushToken = process.env.HAS_PUSH_TOKEN === 'true';
           const pushable = !fork || (hasPushToken && pr.maintainer_can_modify && !!pr.head.repo &&
             pr.head.ref !== pr.head.repo.default_branch && pr.head.ref !== pr.base.ref);
           const isFork = !pushable || (conflicting && !hasPushToken);
           const outsideSrc = stage === 'fix' && !fork && !conflicting && hasPushToken &&
-            (await github.paginate(github.rest.pulls.listFiles, { ...context.repo, pull_number: number })).some(f => !/^src\//.test(f.filename));
+            ((await github.paginate(github.rest.pulls.listFiles, { ...context.repo, pull_number: number })).some(f => !/^src\//.test(f.filename)) ||
+            (await github.paginate(github.rest.pulls.listCommits, { ...context.repo, pull_number: number })).some(c => c.parents.length > 1));
           const publish = isFork ? 'follow_up_pr' : (fork || conflicting || outsideSrc) ? 'workflow' : 'push_to_pull_request_branch';
           core.setOutput('publish', publish);
           core.setOutput('push_repo', isFork ? pr.base.repo.full_name : pr.head.repo.full_name);
@@ -1511,6 +1511,9 @@ safe-outputs:
     title-prefix: "[autopilot] "
     labels: [agentic-workflows]
     max: 1
+    # A follow-up PR carries the contributor's whole change; UI-test PRs often update hundreds of screenshot
+    # baselines (the default limit of 100 files turned #40922's 294-file follow-up into a review issue).
+    max-patch-files: 1000
     # The patch is diffed against base-branch (the agent job reads pre_activation, safe_outputs reads
     # publication_context), so it follows the PR's lane; a net11 PR diffed against main overflows (ENOBUFS).
     base-branch: "${{ needs.publication_context.outputs.pr_base || needs.pre_activation.outputs.autopilot_pr_base || 'main' }}"
@@ -1739,7 +1742,7 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
    contributor's commits. Remove the two worktrees.
 6. **Publish.** `publish` in the context file says how:
    - `push_to_pull_request_branch`: call `push_to_pull_request_branch` with `branch` set to `work_branch`.
-   - `workflow` (a fork PR whose author allows edits by maintainers, a PR that already changes files outside `src/`,
+   - `workflow` (a fork PR whose author allows edits by maintainers, a PR that already changes files outside `src/` or has merge commits,
      or a conflicts merge): commit on `work_branch`
      and call **neither** `push_to_pull_request_branch` nor `create_pull_request`; after this round the workflow
      checks the commits and pushes them to the PR's branch, keeping their SHAs. Then call `noop` with one line on
@@ -1813,6 +1816,8 @@ Use this for the fix round's own validation and for build or restore failures th
    codes, missing TRX files, and missing SDKs, workloads, packages or framework references do not establish a base
    defect. If environment setup or unavailable evidence prevents attribution, report the concrete blocker with
    `MAUI_AUTOPILOT_INCOMPLETE:` rather than calling it a base defect or silently treating it as a passing test.
+   That applies only when nothing else is left: when the round has items the PR itself causes, fix and publish
+   them first as step 4 says, and name the unattributed build failure in the round's comment.
    Before reporting it, still search open PRs into `base_fix_branch` for the same diagnostic code and file, and
    name any match in the comment so a maintainer can see what the PR is waiting for.
 2. Once the source or dependency configuration at the merge base is proven to cause the error, look for a fix.

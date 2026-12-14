@@ -184,7 +184,8 @@ The items come from:
 
 How the fixes are published:
 
-- **Same-repository PRs:** the round pushes to the PR branch. If the PR already changes files outside `src/`, gh-aw's
+- **Same-repository PRs:** the round pushes to the PR branch. If the PR already changes files outside `src/`, or its history has a merge commit (which
+  can bring them in even when the net diff doesn't), gh-aw's
   push (which checks every file the branch changed since the base) would refuse it, so `publish_direct` pushes the
   round's commits instead, checking only those commits stay under `src/`.
 - **Fork PRs whose author allows edits by maintainers** (and whose branch isn't the fork's default branch): the round
