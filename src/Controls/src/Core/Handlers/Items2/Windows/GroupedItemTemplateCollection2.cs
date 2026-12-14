@@ -1340,8 +1340,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			(outerChange?.Action == NotifyCollectionChangedAction.Reset ||
 			 pendingChanges?.Exists(static change => change.OuterChange?.Action == NotifyCollectionChangedAction.Reset) == true);
 		var reconcilePartialGroupChanges = outerGroups is not null &&
-			(outerChange?.Action == NotifyCollectionChangedAction.Replace ||
-			 pendingChanges?.Exists(static change => change.OuterChange?.Action == NotifyCollectionChangedAction.Replace) == true);
+			(outerChange?.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Replace ||
+			 pendingChanges?.Exists(static change => change.OuterChange?.Action is
+				 NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Replace) == true);
 		UpdateGroupedRows(() =>
 		{
 			_suppressNotifications = true;

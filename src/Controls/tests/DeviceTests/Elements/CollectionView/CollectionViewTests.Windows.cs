@@ -1451,27 +1451,35 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public Task QueuedOuterReplacementDoesNotReplayChildInsertTwice(bool repeated, bool deferred) =>
+		[InlineData(false, false, false, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(true, false, true, false)]
+		[InlineData(true, true, true, false)]
+		[InlineData(true, false, true, true)]
+		[InlineData(true, true, true, true)]
+		public Task QueuedOuterAddOrReplacementDoesNotReplayChildInsertTwice(bool repeated, bool deferred, bool addGroup, bool templated) =>
 			InvokeOnMainThreadAsync(async () =>
 			{
 				var list = new ObservableCollection<string> { "Item 1" };
 				var projected = new ProjectingNotifyingGroup(1);
 				IEnumerable group = deferred ? projected : list;
 				var groups = new ObservableCollection<IEnumerable> { group };
-				if (repeated)
+				if (repeated && !addGroup)
 					groups.Add(group);
 				var owner = new CollectionView { IsGrouped = true };
 				owner.ItemTapped += (_, _) => { };
-				var projection = new GroupedItemTemplateCollection2(groups, null, null, null, owner);
+				var projection = new GroupedItemTemplateCollection2(groups,
+					templated ? new DataTemplate(() => new Label()) : null, null, null, owner);
 				try
 				{
 					var survivingRow = projection[^1];
 					var worker = new System.Threading.Thread(() =>
 					{
-						groups[0] = group;
+						if (addGroup)
+							groups.Add(group);
+						else
+							groups[0] = group;
 						Append(2);
 					});
 					worker.Start();
@@ -1481,20 +1489,23 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(owner.Dispatcher.Dispatch(() => drained.SetResult()));
 					await drained.Task;
 					Assert.Equal(repeated ? new[] { "Item 1", "Item 2", "Item 1", "Item 2" } : ["Item 1", "Item 2"],
-						projection.Select(row => row?.ToString()));
-					if (repeated)
-						Assert.Same(survivingRow, projection[2]);
+						projection.Select(GetRowText));
+					if (repeated && (!templated || deferred))
+						Assert.Same(survivingRow, projection[addGroup ? 0 : 2]);
 
 					Append(3);
 					Assert.Equal(repeated
 						? new[] { "Item 1", "Item 2", "Item 3", "Item 1", "Item 2", "Item 3" }
-						: ["Item 1", "Item 2", "Item 3"], projection.Select(row => row?.ToString()));
+						: ["Item 1", "Item 2", "Item 3"], projection.Select(GetRowText));
 				}
 				finally
 				{
 					projection.CleanUp();
 					GC.KeepAlive(owner);
 				}
+
+				static string? GetRowText(object? row) =>
+					(row is ItemTemplateContext2 context ? context.Item : row)?.ToString();
 
 				void Append(int value)
 				{
