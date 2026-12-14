@@ -2780,12 +2780,13 @@ namespace Microsoft.Maui.DeviceTests
 			var first = new CountingSelectionRow(1, () => { });
 			var equalButUnselected = new CountingSelectionRow(1, () => { });
 			var second = new object();
-			var sibling = new ObservableCollection<object> { new object() };
+			var firstSibling = new ObservableCollection<object> { new object() };
+			var secondSibling = new ObservableCollection<object> { new object() };
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
 				SelectionMode = SelectionMode.Multiple,
-				ItemsSource = new IEnumerable[] { new object[] { first, equalButUnselected, second }, sibling },
+				ItemsSource = new IEnumerable[] { new object[] { first, equalButUnselected, second }, firstSibling, secondSibling },
 				SelectedItems = new ReferenceSelectionList { first, second }
 			};
 			collectionView.ItemTapped += (_, _) => { };
@@ -2801,11 +2802,17 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(collectionView.SelectedItems.Contains(equalButUnselected));
 				Assert.DoesNotContain(platform.SelectedItems, item => ReferenceEquals(equalButUnselected, item));
 
-				sibling.Clear();
+				firstSibling.Clear();
+				AssertSelection();
+				secondSibling.Clear();
+				AssertSelection();
 
-				Assert.Equal(2, platform.SelectedItems.Count());
-				Assert.Contains(platform.SelectedItems, item => ReferenceEquals(first, item));
-				Assert.Contains(platform.SelectedItems, item => ReferenceEquals(second, item));
+				void AssertSelection()
+				{
+					Assert.Equal(2, platform.SelectedItems.Count());
+					Assert.Contains(platform.SelectedItems, item => ReferenceEquals(first, item));
+					Assert.Contains(platform.SelectedItems, item => ReferenceEquals(second, item));
+				}
 			});
 		}
 

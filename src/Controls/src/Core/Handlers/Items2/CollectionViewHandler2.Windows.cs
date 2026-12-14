@@ -48,6 +48,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	bool _selectionDirty;
 	bool _selectionUpdateQueued;
 	bool _platformSelectionUpdateQueued;
+	bool _platformSelectionUpdateFromNative;
 	int _managedSelectionVersion;
 	int _itemTapConnection;
 	ItemActivationOverride _itemInvokedOverride;
@@ -738,6 +739,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 		_selectionUpdateQueued = false;
 		_platformSelectionUpdateQueued = false;
+		_platformSelectionUpdateFromNative = false;
 
 		if (ItemsView is not null)
 		{
@@ -754,6 +756,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			PlatformView is { IsLoaded: true }
 			? ExtractPlatformSelectedItems()
 			: null;
+		var pendingFromNative = _platformSelectionUpdateFromNative;
 
 		if (PlatformView is not null && PlatformView is MauiItemsView mauiItemsView)
 		{
@@ -764,7 +767,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		try
 		{
 			base.UpdateItemsSource();
-			UpdatePlatformSelection(pendingSelection: pendingSelection);
+			UpdatePlatformSelection(pendingSelection: pendingSelection, pendingFromNative: pendingFromNative);
 		}
 		finally
 		{
@@ -783,6 +786,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	void ApplyManagedSelection()
 	{
 		_managedSelectionVersion++;
+		_platformSelectionUpdateFromNative = false;
 		UpdatePlatformSelection();
 	}
 
@@ -795,6 +799,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			!ReferenceEquals(((IElementHandler)this).PlatformView, sender))
 			return;
 
+		_platformSelectionUpdateFromNative = true;
 		QueuePlatformSelectionUpdate(sender);
 	}
 
@@ -807,6 +812,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		if (!sender.DispatcherQueue.TryEnqueue(() =>
 		{
 			_platformSelectionUpdateQueued = false;
+			_platformSelectionUpdateFromNative = false;
 			if (ReferenceEquals(((IElementHandler)this).PlatformView, sender))
 			{
 				UpdateVirtualSelection(sender);
@@ -814,6 +820,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}))
 		{
 			_platformSelectionUpdateQueued = false;
+			_platformSelectionUpdateFromNative = false;
 		}
 	}
 
@@ -833,6 +840,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		var pendingSelection = platformView.IsLoaded && _platformSelectionUpdateQueued
 			? ExtractPlatformSelectedItems()
 			: null;
+		var pendingFromNative = _platformSelectionUpdateFromNative;
 		_ignorePlatformSelectionChange = true;
 		try
 		{
@@ -851,7 +859,8 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			{
 				// A Reset subscriber may have applied a newer managed selection during notification.
 				UpdatePlatformSelection(useSelectionSet: true,
-					pendingSelection: managedSelectionVersion == _managedSelectionVersion ? pendingSelection : null);
+					pendingSelection: managedSelectionVersion == _managedSelectionVersion ? pendingSelection : null,
+					pendingFromNative: pendingFromNative);
 				QueuePlatformSelectionUpdate(platformView);
 			}
 			else
@@ -1067,7 +1076,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	/// <summary>
 	/// Reads the current virtual (MAUI) selection state and updates the platform (WinUI) selection accordingly.
 	/// </summary>
-	void UpdatePlatformSelection(bool useSelectionSet = false, HashSet<object>? pendingSelection = null)
+	void UpdatePlatformSelection(bool useSelectionSet = false, HashSet<object>? pendingSelection = null, bool pendingFromNative = false)
 	{
 		if (((IElementHandler)this).PlatformView is null || ((IElementHandler)this).VirtualView is null)
 		{
@@ -1115,9 +1124,10 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				PlatformView.DeselectAll();
 
 				var selectedItems = ItemsView.SelectedItems;
+				var usesDefaultContains = selectedItems is SelectionList { UsesDefaultContains: true };
 				HashSet<object?>? selection = null;
 				if (pendingSelection is null && useSelectionSet &&
-					selectedItems is SelectionList { UsesDefaultContains: true, Count: > 1 })
+					usesDefaultContains && selectedItems.Count > 1)
 				{
 					selection = new HashSet<object?>(selectedItems.Count);
 					for (var index = 0; index < selectedItems.Count; index++)
@@ -1128,16 +1138,22 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				for (int index = 0; index < itemList.Count; index++)
 				{
 					var nativeItem = itemList[index];
-					if (nativeItem is ItemTemplateContext2 itemPair &&
-						(pendingSelection?.Contains(itemPair.Item!) ?? selection?.Contains(itemPair.Item) ?? selectedItems.Contains(itemPair.Item!)))
-					{
-						PlatformView.Select(index);
-					}
-					else if (pendingSelection?.Contains(nativeItem) ?? selection?.Contains(nativeItem) ?? selectedItems.Contains(nativeItem))
+					if ((nativeItem is ItemTemplateContext2 itemPair && IsSelected(itemPair.Item!)) || IsSelected(nativeItem))
 					{
 						PlatformView.Select(index);
 					}
 				}
+
+				bool IsSelected(object item)
+				{
+					if (pendingSelection is null)
+						return selection?.Contains(item) ?? selectedItems.Contains(item);
+
+					// A queued reset reconciliation can prune the selection, but must not broaden custom membership.
+					return pendingSelection.Contains(item) &&
+						(pendingFromNative || usesDefaultContains || selectedItems.Contains(item));
+				}
+
 				break;
 			case ItemsViewSelectionMode.None:
 			case ItemsViewSelectionMode.Extended:
