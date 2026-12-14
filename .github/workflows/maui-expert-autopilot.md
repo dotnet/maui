@@ -763,7 +763,7 @@ jobs:
             }
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
             const retrying = labels.some(l => l.name === 's/autopilot-retrying');
-            const jobFailed = process.env.AGENT_RESULT === 'failure' || ['failure', 'skipped'].includes(process.env.SAFE_OUTPUTS_RESULT) ||
+            const jobFailed = process.env.AGENT_RESULT === 'failure' || ['failure', 'skipped', 'cancelled'].includes(process.env.SAFE_OUTPUTS_RESULT) ||
               process.env.PUBLISH_DIRECT_RESULT === 'failure';
             // Missing model output or a checkpoint is a failed round, not a clean result.
             let jobs = null;
@@ -1448,6 +1448,9 @@ network:
 
 safe-outputs:
   needs: [publication_context]
+  # Not ubuntu-slim: it ends every job at 15 minutes, and the publishing checkout (full history of this repository)
+  # alone can take that long, so a round's push and thread replies were cancelled before they ran.
+  runs-on: ubuntu-latest
   threat-detection:
     prompt: |
       The trusted publication context for this run is target PR
