@@ -1,4 +1,8 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebView.Maui;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -73,6 +77,44 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests
 		}
 
 		[Fact]
+		public async Task ReassigningAppTypeReplacesOnlyGeneratedRootComponents()
+		{
+			using var services = new ServiceCollection().BuildServiceProvider();
+			var view = new BlazorWebView { AppType = typeof(HostWithBoundary<LiveBoundary>) };
+			var callerRoot = new RootComponent { Selector = "#caller", ComponentType = typeof(LiveBoundary) };
+			view.RootComponents.Add(callerRoot);
+
+			var firstRender = view.GetAppTypeRenderAsync(services);
+			await firstRender.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+			Assert.True(view.TryApplyAppTypeRender(firstRender));
+			AssertRegisteredRoots(typeof(LiveBoundary));
+
+			view.AppType = typeof(HostWithBoundary<ReplacementBoundary>);
+			Assert.Same(callerRoot, Assert.Single(view.RootComponents));
+
+			var secondRender = view.GetAppTypeRenderAsync(services);
+			await secondRender.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+			Assert.True(view.TryApplyAppTypeRender(secondRender));
+			AssertRegisteredRoots(typeof(ReplacementBoundary));
+
+			void AssertRegisteredRoots(Type boundaryType)
+			{
+				Assert.Collection(view.RootComponents.OrderBy(root => root.Selector, StringComparer.Ordinal),
+					root =>
+					{
+						Assert.Equal("#app", root.Selector);
+						Assert.Equal(boundaryType, root.ComponentType);
+					},
+					root => Assert.Same(callerRoot, root),
+					root =>
+					{
+						Assert.Equal(HybridHostPageRenderer.HeadOutletSelector, root.Selector);
+						Assert.Equal(typeof(HeadOutlet), root.ComponentType);
+					});
+			}
+		}
+
+		[Fact]
 		public async Task ObsoleteRenderCannotApplyAfterAppTypeIsReassigned()
 		{
 			var gate = new RenderGate();
@@ -116,5 +158,21 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests
 			Assert.True(view.IsAppTypeRendered);
 			Assert.Equal(3, view.RootComponents.Count);
 		}
+
+		sealed class HostWithBoundary<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TBoundary> : ComponentBase
+			where TBoundary : IComponent
+		{
+			protected override void BuildRenderTree(RenderTreeBuilder builder)
+			{
+				builder.OpenComponent<TBoundary>(0);
+				builder.AddComponentRenderMode(RenderMode.InteractiveAuto);
+				builder.CloseComponent();
+				builder.OpenComponent<HeadOutlet>(1);
+				builder.AddComponentRenderMode(RenderMode.InteractiveAuto);
+				builder.CloseComponent();
+			}
+		}
+
+		sealed class ReplacementBoundary : ComponentBase { }
 	}
 }
