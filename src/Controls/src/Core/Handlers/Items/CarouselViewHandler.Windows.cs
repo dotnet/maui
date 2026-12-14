@@ -1584,8 +1584,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_initialVerticalLoopScrollPending)
 				_initialVerticalLoopScrollSettled = false;
 
-			if (_isPointerPressed && (!_initialVerticalLoopScrollPending || _initialVerticalLoopIndex < 0
-				|| IsReplacingInitialVerticalLoopScroll(e)))
+			if (IsReplacingInitialVerticalLoopScroll(e)
+				|| (_isPointerPressed && (!_initialVerticalLoopScrollPending || _initialVerticalLoopIndex < 0)))
 				OnUserScrollStarting();
 
 			_centerRequestVersion++;
@@ -1631,7 +1631,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (top >= nextOffset + viewport - CenteringTolerance || bottom <= nextOffset + CenteringTolerance)
 				return true;
 
-			if (Math.Abs(currentOffset - nextOffset) <= CenteringTolerance)
+			if (!_isPointerPressed || Math.Abs(currentOffset - nextOffset) <= CenteringTolerance)
 				return false;
 
 			// A drag can take over without moving the target entirely out of view.
