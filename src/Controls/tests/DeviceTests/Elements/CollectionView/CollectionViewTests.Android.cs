@@ -1330,10 +1330,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
-		public async Task VerticalEmptyViewWaitsForContextBoundFooterHintOnlyWhenItCanChangeHeight(bool hintChangesHeight, bool addAutoRow)
+		[InlineData(typeof(Grid), false)]
+		[InlineData(typeof(Grid), true)]
+		[InlineData(typeof(FooterGridWithHintHeight), false)]
+		[InlineData(typeof(ContentView), false)]
+		public async Task VerticalEmptyViewWaitsForContextBoundFooterHintOnlyWhenItCanChangeHeight(Type footerType, bool addAutoRow)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -1351,9 +1352,10 @@ namespace Microsoft.Maui.DeviceTests
 				Footer = "footer",
 				FooterTemplate = new DataTemplate(() =>
 				{
-					Grid footer = hintChangesHeight ? new FooterGridWithHintHeight() : new Grid();
+					View footer = footerType == typeof(FooterGridWithHintHeight) ? new FooterGridWithHintHeight()
+						: footerType == typeof(ContentView) ? new ContentView() : new Grid();
 					if (addAutoRow)
-						footer.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+						Assert.IsType<Grid>(footer).RowDefinitions.Add(new RowDefinition(GridLength.Auto));
 					footer.SetBinding(SemanticProperties.HintProperty, ".");
 					Assert.Null(SemanticProperties.GetHint(footer));
 					Assert.Equal(-1d, footer.HeightRequest);
@@ -1364,7 +1366,7 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
 			{
 				var recyclerView = handler.PlatformView;
-				if (!hintChangesHeight)
+				if (footerType != typeof(FooterGridWithHintHeight))
 				{
 					await AssertEventually(() => firstHeight.HasValue &&
 						recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView.Height > 0);
