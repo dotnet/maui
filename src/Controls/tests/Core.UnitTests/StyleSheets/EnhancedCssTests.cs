@@ -67,6 +67,27 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void TreesBuiltBeforeTheFirstEnhancedStyleSheetAreStyledAndFollowStateChanges()
+		{
+			// Simulate a process that hasn't created an enhanced stylesheet yet: per-element paths skip the cascade.
+			Element.HasEnhancedStyleSheets = false;
+			var label = new Label();
+			var stack = new VerticalStackLayout { IsEnabled = false };
+			stack.Add(label);
+			var page = new ContentPage { Content = stack };
+			Assert.Equal(1, label.Opacity);
+
+			page.Resources.Add(StyleSheet.FromString("label:disabled { opacity: 0.5; }"));
+			Assert.True(Element.HasEnhancedStyleSheets);
+			Assert.Equal(0.5, label.Opacity);
+
+			stack.IsEnabled = true;
+			Assert.Equal(1, label.Opacity);
+			stack.IsEnabled = false;
+			Assert.Equal(0.5, label.Opacity);
+		}
+
+		[Fact]
 		public void ClassChangedDuringCssPropertyCallbackRemovesObsoleteValues()
 		{
 			var label = new Label { StyleClass = ["hot"] };

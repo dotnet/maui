@@ -1885,7 +1885,7 @@ namespace Microsoft.Maui.Controls
 
 		void OnCssStateChanged(BindableProperty property = null)
 		{
-			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+			if (HasEnhancedStyleSheets && RuntimeFeature.IsEnhancedCssEnabled && RuntimeFeature.IsCssEnabled)
 			{
 				// Start the cascade after delayed setters drain, so feedback stays within one replay budget.
 				if (property != null)

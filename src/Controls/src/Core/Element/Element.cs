@@ -871,7 +871,7 @@ namespace Microsoft.Maui.Controls
 		private protected override void OnBindablePropertySetCompleted(BindableProperty property, bool didChange)
 		{
 			UpdateHandlerValue(property.PropertyName, didChange);
-			if (didChange && RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled
+			if (didChange && HasEnhancedStyleSheets && RuntimeFeature.IsEnhancedCssEnabled && RuntimeFeature.IsCssEnabled
 				&& StyleSheets.CssCascade.MayHaveParentValueDependents(this, property))
 			{
 				// Refresh after delayed setters drain so callback writes share one cascade replay budget.

@@ -49,10 +49,16 @@ namespace Microsoft.Maui.Controls
 
 		private protected virtual bool IsInCssState(CssPseudoClass pseudoClass) => false;
 
+		/// <summary>
+		/// Set once the first enhanced CSS stylesheet is created. Until then the enhanced cascade has nothing to apply, so
+		/// per-element paths (property, child and parent changes) skip it without reading the feature switches.
+		/// </summary>
+		internal static bool HasEnhancedStyleSheets { get; set; }
+
 		//on parent set, or on parent stylesheet changed, reapply all
 		internal void ApplyStyleSheets(bool parentChanged = false)
 		{
-			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+			if (HasEnhancedStyleSheets && RuntimeFeature.IsEnhancedCssEnabled && RuntimeFeature.IsCssEnabled)
 			{
 				CssCascade.ApplyInScope(this, parentChanged);
 				return;
@@ -63,7 +69,7 @@ namespace Microsoft.Maui.Controls
 
 		void OnCssChildrenChanged()
 		{
-			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+			if (HasEnhancedStyleSheets && RuntimeFeature.IsEnhancedCssEnabled && RuntimeFeature.IsCssEnabled)
 				CssCascade.OnChildrenChanged(this);
 		}
 

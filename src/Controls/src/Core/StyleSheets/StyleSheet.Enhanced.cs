@@ -14,7 +14,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// <summary>The rules of this stylesheet, in source order, when it was loaded with enhanced CSS (<c>MauiEnhancedCssEnabled</c>).</summary>
 		internal CssRules? Rules { get; private set; }
 
-		void SetEnhancedRules(CssRules rules) => Rules = rules;
+		void SetEnhancedRules(CssRules rules)
+		{
+			Rules = rules;
+			Element.HasEnhancedStyleSheets = true;
+		}
 
 		/// <summary>Whether enhanced CSS is enabled. Used by source-generated code to guard enhanced rule factories.</summary>
 		[EditorBrowsable(EditorBrowsableState.Never)]
