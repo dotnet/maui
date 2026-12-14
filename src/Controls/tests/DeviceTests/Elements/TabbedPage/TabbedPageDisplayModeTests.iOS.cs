@@ -168,9 +168,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task DefaultDisplayModeRestoresCustomizedNativeControllerMode(bool compatibility)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task DefaultDisplayModeRestoresCustomizedNativeControllerMode(bool compatibility, bool openSidebar)
 		{
 			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18))
 				return;
@@ -192,14 +194,26 @@ namespace Microsoft.Maui.DeviceTests
 
 				var controller = Assert.IsAssignableFrom<UITabBarController>(
 					Assert.IsAssignableFrom<IPlatformViewHandler>(page.Handler).ViewController);
-				controller.Mode = UITabBarControllerMode.TabBar;
+				var nativeMode = openSidebar ? UITabBarControllerMode.TabSidebar : UITabBarControllerMode.TabBar;
+				controller.Mode = nativeMode;
+				if (openSidebar)
+				{
+					controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Regular;
+					controller.Sidebar.Hidden = false;
+					Assert.False(controller.Sidebar.Hidden);
+				}
 
 				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
 				Assert.Equal(UITabBarControllerMode.TabSidebar, controller.Mode);
 				page.TabBarDisplayMode = TabBarDisplayMode.Automatic;
 				page.TabBarDisplayMode = TabBarDisplayMode.Default;
 
-				Assert.Equal(UITabBarControllerMode.TabBar, controller.Mode);
+				Assert.Equal(nativeMode, controller.Mode);
+				if (openSidebar)
+				{
+					Assert.Equal(UIUserInterfaceSizeClass.Regular, controller.TraitOverrides.HorizontalSizeClass);
+					Assert.False(controller.Sidebar.Hidden);
+				}
 				return Task.CompletedTask;
 			});
 		}

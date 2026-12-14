@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Platform
 		UIUserInterfaceSizeClass? _originalHorizontalSizeClassOverride;
 		UIUserInterfaceSizeClass? _defaultHorizontalSizeClassOverride;
 		UITabBarControllerMode _defaultMode;
+		bool _defaultSidebarHidden;
 		bool _showSidebar;
 		bool _sidebarWasVisible;
 		bool _hidden;
@@ -51,10 +52,12 @@ namespace Microsoft.Maui.Platform
 					return;
 
 				UsingAdaptiveTabs = false;
-				controller.Sidebar.Hidden = true;
 				controller.Mode = _defaultMode;
 				if (managesHorizontalSizeClass)
 					SetHorizontalSizeClassOverride(controller, _defaultHorizontalSizeClassOverride);
+				_showSidebar = false;
+				_sidebarWasVisible = !_defaultSidebarHidden;
+				controller.Sidebar.Hidden = _hidden || _defaultSidebarHidden;
 			}
 			else
 			{
@@ -64,6 +67,7 @@ namespace Microsoft.Maui.Platform
 				if (!UsingAdaptiveTabs)
 				{
 					_defaultMode = controller.Mode;
+					_defaultSidebarHidden = _hidden ? !_sidebarWasVisible : controller.Sidebar.Hidden;
 					if (managesHorizontalSizeClass)
 					{
 						_defaultHorizontalSizeClassOverride = GetHorizontalSizeClassOverride(controller);
