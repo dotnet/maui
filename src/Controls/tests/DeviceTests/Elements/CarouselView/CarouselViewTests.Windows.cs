@@ -980,7 +980,7 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
 			{
 				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
-				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 2);
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 2, selectedItem: items[2]);
 				Assert.True(redirected);
 				Assert.True(position >= items.Length);
 				Assert.Equal(2, carouselView.Position);
@@ -2825,7 +2825,8 @@ namespace Microsoft.Maui.DeviceTests
 		static async Task<int> WaitForCenteredPositionAsync(
 			CarouselViewHandler handler,
 			WScrollViewer scrollViewer,
-			int logicalPosition)
+			int logicalPosition,
+			object selectedItem = null)
 		{
 			var orientation = handler.VirtualView.ItemsLayout.Orientation;
 			bool isReady = await Wait(
@@ -2833,11 +2834,16 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					handler.PlatformView.UpdateLayout();
 					return GetViewportLength(scrollViewer, orientation) > 0
-						&& GetCenteredPhysicalPosition(handler, scrollViewer, logicalPosition) >= 0;
+						&& GetCenteredPhysicalPosition(handler, scrollViewer, logicalPosition) >= 0
+						&& (selectedItem is null || (handler.VirtualView.Position == logicalPosition
+							&& ReferenceEquals(handler.VirtualView.CurrentItem, selectedItem)));
 				},
 				timeout: 3000);
 
 			var physicalPosition = GetCenteredPhysicalPosition(handler, scrollViewer, logicalPosition);
+			if (isReady)
+				return physicalPosition;
+
 			Assert.True(
 				isReady,
 				$"CarouselView did not finish its layout and centering. " +
@@ -2856,7 +2862,9 @@ namespace Microsoft.Maui.DeviceTests
 			ItemsLayoutOrientation orientation)
 		{
 			var itemsPanel = handler.PlatformView.ItemsPanelRoot as Microsoft.UI.Xaml.Controls.ItemsStackPanel;
-			var containers = Enumerable.Range(0, handler.PlatformView.Items.Count)
+			var first = Math.Max(0, itemsPanel?.FirstVisibleIndex ?? 0);
+			var last = Math.Min(handler.PlatformView.Items.Count - 1, itemsPanel?.LastVisibleIndex ?? -1);
+			var containers = Enumerable.Range(first, Math.Max(0, Math.Min(16, last - first + 1)))
 				.Select(index =>
 				{
 					if (handler.PlatformView.ContainerFromIndex(index) is not WFrameworkElement container)
@@ -2865,7 +2873,7 @@ namespace Microsoft.Maui.DeviceTests
 					return $"{index}:length={GetItemLength(container, orientation)},center={GetCenteredOffset(handler, scrollViewer, index, orientation)}";
 				});
 
-			return $"Items={handler.PlatformView.Items.Count},Source={handler.VirtualView.ItemsSource.Cast<object>().Count()}," +
+			return $"Items={handler.PlatformView.Items.Count},Source={handler.VirtualView.ItemsSource?.Cast<object>().Count() ?? 0}," +
 				$"Visible={itemsPanel?.FirstVisibleIndex}-{itemsPanel?.LastVisibleIndex}," +
 				$"Containers=[{string.Join(";", containers)}]";
 		}
