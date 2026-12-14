@@ -1231,6 +1231,51 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ChangingCurrentItemAgainBeforeLayoutPublishesSelectionAndRetargetsVerticalLoop(bool redirectFirstRequest)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.CurrentItem = items[1];
+			var notifications = new List<string>();
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				notifications.Add($"request {args.Index} at {carouselView.Position}");
+				if (redirectFirstRequest && args.Index == 1)
+					carouselView.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+			};
+			carouselView.PositionChanged += (_, args) => notifications.Add($"position {args.CurrentPosition}");
+			string[] expectedNotifications = redirectFirstRequest
+				? ["request 1 at 0", "request 3 at 0", "request 2 at 0", "position 2"]
+				: ["request 1 at 0", "position 1", "request 2 at 1", "position 2"];
+
+			carouselView.HandlerChanged += (_, _) =>
+			{
+				if (carouselView.Handler is not CarouselViewHandler handler)
+					return;
+
+				Assert.False(handler.PlatformView.IsLoaded);
+				Assert.Equal(redirectFirstRequest ? 0 : 1, carouselView.Position);
+				carouselView.CurrentItem = items[2];
+				Assert.Equal(2, carouselView.Position);
+				handler.UpdateValue(nameof(CarouselView.CurrentItem));
+				Assert.DoesNotContain(handler.PlatformView.GetChildren<WScrollViewer>(), viewer => viewer.VerticalOffset > 0);
+				Assert.Equal(expectedNotifications, notifications);
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var physicalPosition = await WaitForCenteredPositionAsync(handler, scrollViewer, 2, items[2]);
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				Assert.True(physicalPosition >= items.Length);
+				Assert.Equal(expectedNotifications, notifications);
+			});
+		}
+
+		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
 		public async Task VerticalLoopHonorsCurrentItemAfterItemsArriveFollowingFirstLayout(bool selectBeforeSource)

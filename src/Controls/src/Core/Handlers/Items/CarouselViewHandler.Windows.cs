@@ -41,6 +41,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		ItemsViewScrolledEventArgs _initialVerticalLoopScrollEvent;
 		ScrollToRequestEventArgs _initialVerticalLoopScrollRequest;
 		(CollectionViewSource Source, int Position, object Item) _initialVerticalLoopRequestSelection;
+		(object Item, int Index) _lastInitialVerticalLoopRequest;
 		(int Index, int ExpectedPosition, object OriginalItem)? _initialVerticalLoopReplacementSelection;
 		bool _isInternalPositionUpdate;
 		bool _isPositionUpdateFromCollection;
@@ -130,6 +131,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_initialVerticalLoopScrollPending = false;
 			_initialVerticalLoopIndex = -1;
 			_initialVerticalLoopScrollSettled = false;
+			_lastInitialVerticalLoopRequest = default;
 			_initialVerticalLoopReplacementSelection = null;
 			_initialVerticalLoopCenteredRedirect = null;
 			InitialPositionSet = false;
@@ -867,6 +869,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var source = CollectionViewSource;
 			var originalItem = itemsView.CurrentItem;
 			var originalPosition = itemsView.Position;
+			_lastInitialVerticalLoopRequest = (originalItem, position);
 			var previousRequest = _initialVerticalLoopScrollRequest;
 			var previousSelection = _initialVerticalLoopRequestSelection;
 			_initialVerticalLoopScrollRequest = request;
@@ -937,6 +940,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_initialVerticalLoopScrollPending = false;
 			_initialVerticalLoopIndex = -1;
 			_initialVerticalLoopScrollSettled = false;
+			_lastInitialVerticalLoopRequest = default;
 			_initialVerticalLoopReplacementSelection = null;
 			_initialVerticalLoopCenteredRedirect = null;
 			if (ListViewBase is { } list)
@@ -1151,13 +1155,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			var itemsView = ItemsView;
+			var isBeforeInitialVerticalLoopLayout = !InitialPositionSet
+				&& itemsView.Loop && CarouselItemsLayout.Orientation == ItemsLayoutOrientation.Vertical;
 			if (_initialVerticalLoopScrollPending)
 			{
 				RetargetInitialVerticalLoopScroll();
-				return;
+				if (!isBeforeInitialVerticalLoopLayout || _initialVerticalLoopScrollRequest is not null)
+					return;
 			}
 
-			var itemsView = ItemsView;
 			var currentItem = itemsView.CurrentItem;
 			var currentItemPosition = GetItemPositionInCarousel(currentItem);
 
@@ -1171,17 +1178,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if (!InitialPositionSet && itemsView.Loop && CarouselItemsLayout.Orientation == ItemsLayoutOrientation.Vertical)
+			if (isBeforeInitialVerticalLoopLayout)
 			{
 				if (_isCarouselViewReady)
 				{
 					// The first layout had no items; the current source can now start in the middle copy.
 					UpdateInitialPosition();
 				}
-				else if (itemsView.Position != currentItemPosition)
+				else if (_initialVerticalLoopScrollPending || itemsView.Position != currentItemPosition)
 				{
 					// Dispatch the managed request during mapping; first layout owns the native scroll.
-					BeginInitialVerticalLoopScroll(itemsView);
+					if (_initialVerticalLoopScrollPending)
+					{
+						if (ReferenceEquals(_lastInitialVerticalLoopRequest.Item, currentItem)
+							&& _lastInitialVerticalLoopRequest.Index == currentItemPosition)
+							return;
+
+						_initialVerticalLoopCenteredRedirect = null;
+						SendInitialVerticalLoopScrollRequest(itemsView, currentItemPosition);
+					}
+					else
+						BeginInitialVerticalLoopScroll(itemsView);
 					if (IsInitialVerticalLoopSelectionActive(itemsView) && _isCarouselViewReady)
 						UpdateInitialPosition();
 				}
