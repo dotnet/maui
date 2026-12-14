@@ -1197,7 +1197,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_initialVerticalLoopScrollPending)
 			{
 				RetargetInitialVerticalLoopScroll();
-				if (!isBeforeInitialVerticalLoopLayout || _initialVerticalLoopScrollRequest is not null)
+				if (_initialVerticalLoopScrollRequest is not null)
 					return;
 			}
 
@@ -1240,6 +1240,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						UpdateInitialPosition();
 				}
 
+				return;
+			}
+
+			if (_initialVerticalLoopScrollPending)
+			{
+				if (ReferenceEquals(_lastInitialVerticalLoopRequest.Item, currentItem)
+					&& _lastInitialVerticalLoopRequest.Index == currentItemPosition)
+					return;
+
+				_initialVerticalLoopCenteredRedirect = null;
+				_deferredInitialVerticalLoopScroll = null;
+				SendInitialVerticalLoopScrollRequest(itemsView, currentItemPosition);
 				return;
 			}
 

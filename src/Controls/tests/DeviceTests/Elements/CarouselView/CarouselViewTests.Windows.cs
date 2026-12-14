@@ -1662,6 +1662,57 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task CurrentItemChangedFromStartupScrolledPublishesScrollRequest(bool redirect)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.CurrentItem = items[1];
+			ScrollToRequestEventArgs selectionRequest = null;
+			bool pendingAfterRequest = false;
+			double offsetBeforeRequest = 0, offsetAfterRequest = 0;
+			var changedSelection = false;
+			var expectedPosition = redirect ? 3 : 2;
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				if (changedSelection && args.Index == 2)
+				{
+					selectionRequest = args;
+					if (redirect)
+						carouselView.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+				}
+			};
+			carouselView.Scrolled += (_, args) =>
+			{
+				if (changedSelection || args.VerticalOffset <= 0
+					|| carouselView.Handler is not CarouselViewHandler { InitialPositionSet: true } handler
+					|| !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"))
+					return;
+
+				changedSelection = true;
+				var viewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				offsetBeforeRequest = viewer.VerticalOffset;
+				carouselView.CurrentItem = items[2];
+				offsetAfterRequest = viewer.VerticalOffset;
+				pendingAfterRequest = GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending");
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var viewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.True(await WaitForCenteredPositionAsync(handler, viewer, expectedPosition, items[expectedPosition]) >= items.Length);
+				Assert.NotNull(selectionRequest);
+				Assert.Equal(ScrollToPosition.Center, selectionRequest.ScrollToPosition);
+				Assert.False(selectionRequest.IsAnimated);
+				Assert.True(pendingAfterRequest);
+				Assert.Equal(offsetBeforeRequest, offsetAfterRequest);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task LoopedVerticalCarouselHonorsScrollToDuringStartup(bool scrollToEqualItem)
 		{
 			SetupBuilder();
