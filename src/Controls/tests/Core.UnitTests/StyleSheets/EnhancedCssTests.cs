@@ -2291,6 +2291,37 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void MediaQueryBoundsOscillatingThemeCallbacks()
+		{
+			// One initial application plus four replays.
+			const int safetyCutoff = 6;
+			var app = Application.Current;
+			app.UserAppTheme = AppTheme.Light;
+			var label = new Label();
+			CreateWindow("@media (prefers-color-scheme: dark) { label { opacity: 0.5; } }", label);
+			Assert.Equal(1, label.Opacity);
+
+			var changes = 0;
+			void ToggleTheme(object sender, System.ComponentModel.PropertyChangedEventArgs e)
+			{
+				// Stop even on an unbounded build so the assertion fails rather than hanging.
+				if (e.PropertyName == nameof(Label.Opacity) && ++changes < safetyCutoff)
+					app.UserAppTheme = label.Opacity == 0.5 ? AppTheme.Light : AppTheme.Dark;
+			}
+			label.PropertyChanged += ToggleTheme;
+
+			app.UserAppTheme = AppTheme.Dark;
+
+			Assert.InRange(changes, 2, safetyCutoff - 1);
+			label.PropertyChanged -= ToggleTheme;
+			app.UserAppTheme = AppTheme.Dark;
+			app.UserAppTheme = AppTheme.Light;
+			Assert.Equal(1, label.Opacity);
+			app.UserAppTheme = AppTheme.Dark;
+			Assert.Equal(0.5, label.Opacity);
+		}
+
+		[Fact]
 		public void MediaQueryReevaluatesWhenThemeChangesBackDuringTheWindowWalk()
 		{
 			var app = Application.Current;
