@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Platform;
@@ -13,6 +14,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public class ModalNavigationPlatformTests : BaseTestFixture
 	{
+		// Element.Parent is weakly referenced; keep each window's app alive so GC cannot clear it mid-test.
+		static readonly ConditionalWeakTable<Window, Element> s_windowApplications = new();
+
 		sealed class ExceptionRecordingSynchronizationContext : SynchronizationContext
 		{
 			readonly TaskCompletionSource<Exception> _exception = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -51,6 +55,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			var app = Substitute.For<Element, IApplication>();
 			window.Parent = app;
+			s_windowApplications.Add(window, app);
 
 			return window;
 		}
