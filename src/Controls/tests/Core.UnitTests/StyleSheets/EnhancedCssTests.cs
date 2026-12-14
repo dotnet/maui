@@ -1495,6 +1495,38 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(5, opacityChanges);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ProgrammaticAncestorIsEnabledChangeBoundsCssFeedback(bool useDescendantStylesheet)
+		{
+			var label = new Label();
+			var layout = new StackLayout { Children = { new Grid { Children = { label } } } };
+			var scope = useDescendantStylesheet ? (VisualElement)label : layout;
+			scope.Resources.Add(StyleSheet.FromString("label:enabled { opacity: 0.5; } label:disabled { opacity: 0.2; }"));
+			Assert.Equal(0.5, label.Opacity);
+
+			var opacityChanges = 0;
+			void ToggleAncestor(object sender, System.ComponentModel.PropertyChangedEventArgs e)
+			{
+				// Stop past the replay limit so the regression fails without hanging.
+				if (e.PropertyName == nameof(Label.Opacity) && ++opacityChanges < 6)
+					layout.IsEnabled = label.Opacity == 0.2;
+			}
+
+			label.PropertyChanged += ToggleAncestor;
+			layout.IsEnabled = false;
+			Assert.Equal(5, opacityChanges);
+			label.PropertyChanged -= ToggleAncestor;
+
+			layout.IsEnabled = false;
+			Assert.False(label.IsEnabled);
+			Assert.Equal(0.2, label.Opacity);
+			layout.IsEnabled = true;
+			Assert.True(label.IsEnabled);
+			Assert.Equal(0.5, label.Opacity);
+		}
+
 		[Fact]
 		public void PseudoClassValuesUseInitialAndInheritLikeOtherRules()
 		{

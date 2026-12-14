@@ -1898,9 +1898,23 @@ namespace Microsoft.Maui.Controls
 		private protected override void OnPropertySetSettled(BindableProperty property)
 		{
 			if ((property == IsEnabledProperty || property == IsFocusedProperty)
-				&& RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+				&& RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled
+				&& (property != IsEnabledProperty || !DeferCssUntilAncestorIsEnabledSettles()))
 				StyleSheets.CssCascade.OnStateChanged(this);
 			base.OnPropertySetSettled(property);
+		}
+
+		bool DeferCssUntilAncestorIsEnabledSettles()
+		{
+			// Inherited changes can settle on the child before a parent has drained its delayed setters.
+			// Let that ancestor restyle the subtree after its setter finishes.
+			for (var current = Parent; current is VisualElement ancestor; current = ancestor.Parent)
+			{
+				if (ancestor.TryDeferUntilPropertySetSettles(IsEnabledProperty))
+					return true;
+			}
+
+			return false;
 		}
 
 		/// <summary>
