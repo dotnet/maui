@@ -326,19 +326,34 @@ namespace Microsoft.Maui.UnitTests
 		}
 
 		[Theory]
-		[InlineData("GET", true, "https://0.0.0.1", "empty", "HybridWebView/1")]
-		[InlineData("POST", false, "https://0.0.0.1", "empty", "HybridWebView/1")]
-		[InlineData("POST", true, "https://remote.invalid", "empty", "HybridWebView/1")]
-		[InlineData("POST", true, "https://0.0.0.1", "iframe", "HybridWebView/1")]
-		[InlineData("POST", true, "https://0.0.0.1", "empty", "wrong")]
-		public async Task EndpointRejectsUntrustedRequests(string verb, bool trustedDocument, string origin, string destination, string marker)
+		[InlineData("GET", true, null, "empty", "HybridWebView/1", "require a local document and POST")]
+		[InlineData("POST", false, null, "empty", "HybridWebView/1", "require a local document and POST")]
+		[InlineData("POST", true, "https://remote.invalid", "empty", "HybridWebView/1", "origin is not trusted")]
+		[InlineData("POST", true, null, "iframe", "HybridWebView/1", "only accept fetch requests")]
+		[InlineData("POST", true, null, "empty", "wrong", "protocol marker is missing")]
+		public async Task EndpointRejectsUntrustedRequests(string verb, bool trustedDocument, string origin, string destination, string marker, string error)
 		{
+			var invoker = new Invoker();
 			var handler = new TestHandler();
-			var headers = Headers(new string('a', 32), 1, "begin");
-			headers["Origin"] = origin;
+			handler.SetVirtualView(new HybridWebView { BinaryInvoker = invoker });
+			using var script = handler.GetHybridScriptStream();
+			var headers = Headers(handler.BinaryDocumentSession, 1, "begin");
+			headers["X-Maui-Binary-Metadata"] = Uri.EscapeDataString("{\"MethodName\":\"echo\",\"Length\":0}");
+			Assert.Equal(new byte[] { 0 }, await handler.InvokeDotNetBinaryAsync(headers, "POST", true, true));
+			headers["X-Maui-Binary-Operation"] = "invoke";
+			Assert.Equal(new byte[] { 0 }, await handler.InvokeDotNetBinaryAsync(headers, "POST", true, true));
+			Assert.Equal(1, invoker.Calls);
+
+			headers["X-Maui-Binary-Id"] = "2";
+			headers["X-Maui-Binary-Operation"] = "begin";
+			headers["Origin"] = origin ?? headers["Origin"];
 			headers["Sec-Fetch-Dest"] = destination;
 			headers[HybridWebViewHandler.BinaryTokenHeader] = marker;
-			Assert.Equal(1, (await handler.InvokeDotNetBinaryAsync(headers, verb, trustedDocument, true))[0]);
+			var response = await handler.InvokeDotNetBinaryAsync(headers, verb, trustedDocument, true);
+			Assert.Equal(1, response[0]);
+			Assert.Contains(error, Encoding.UTF8.GetString(response, 1, response.Length - 1), StringComparison.Ordinal);
+			Assert.Equal(1, invoker.Calls);
+			handler.ResetBinaryInvocation(true);
 		}
 
 		[Theory]
