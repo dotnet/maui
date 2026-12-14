@@ -7445,6 +7445,55 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Null(handler.PlatformView);
 		});
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task LayoutReattachmentStopsWhenAncestorSemanticsChangesOwnership(bool reassign) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var original = new Grid();
+			var replacement = new Grid { new BoxView() };
+			var reassigned = new Grid { new BoxView() };
+			var host = new ContentView { Content = original };
+			SemanticProperties.SetDescription(host, "Actions");
+			IElementHandler? layoutHandler = null;
+			bool ownershipChangedAfterBulkMapping = false;
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (_, _) =>
+			{
+				if (layoutHandler is { } attached && ReferenceEquals(attached.VirtualView, replacement)
+					&& !attached.IsMappingProperties())
+				{
+					ownershipChangedAfterBulkMapping = true;
+					if (reassign)
+						attached.SetVirtualView(reassigned);
+					else
+						attached.DisconnectHandler();
+				}
+			});
+			InitializeViewHandler(host, new ContentViewHandler(mapper), MauiContext);
+			layoutHandler = Assert.IsType<LayoutHandler>(original.Handler);
+			var native = Assert.IsType<LayoutView>(layoutHandler.PlatformView);
+			Assert.NotNull(native.Superview);
+
+			layoutHandler.SetVirtualView(replacement);
+
+			Assert.True(ownershipChangedAfterBulkMapping);
+			Assert.Null(replacement.Handler);
+			Assert.Null(replacement[0].Handler);
+			if (reassign)
+			{
+				Assert.Same(reassigned, layoutHandler.VirtualView);
+				Assert.Same(reassigned, native.View);
+				Assert.NotNull(reassigned[0].Handler);
+			}
+			else
+			{
+				Assert.Null(layoutHandler.VirtualView);
+				Assert.Null(layoutHandler.PlatformView);
+			}
+		});
+
 	[Fact]
 	public Task GestureChangeUsesFinalSemanticsUpdateOverride() =>
 		InvokeOnMainThreadAsync(() =>
