@@ -145,6 +145,34 @@ public sealed class NativeFeatureTests
 		Assert.Equal(1, picker.Calls);
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task PickerCannotRegisterResultsEnumeratedAfterDocumentRetirement(bool cancel)
+	{
+		using var context = Bind();
+		using var cancellation = new CancellationTokenSource();
+		var picker = new MultiplePicker();
+		using var provider = new FilePickerProvider(picker, context, new HybridFileLimits(selectedFiles: 1));
+		picker.Files = RetiredSelection();
+		if (cancel)
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => provider.PickMultiple(cancellation.Token));
+		else
+			Assert.Equal("invalid_file", (await Assert.ThrowsAsync<CommandException>(() => provider.PickMultiple(cancellation.Token))).Code);
+
+		picker.Files = [new FileResult("next.txt", "text/plain")];
+		var next = await provider.PickMultiple(default);
+		Assert.Equal("next.txt", Assert.Single(next.Files).Name);
+
+		IEnumerable<FileResult> RetiredSelection()
+		{
+			if (cancel)
+				cancellation.Cancel();
+			context.RetireDocument();
+			yield return new FileResult("old.txt", "text/plain");
+		}
+	}
+
 	[Fact]
 	public async Task ReadOnlyPowerAndDisplayUseDirectInterfacesAndNoSubscriptions()
 	{
@@ -338,6 +366,20 @@ public sealed class NativeFeatureTests
 	}
 
 	[Fact]
+	public void DesktopGuestMapsAgainstThePrimaryViewport()
+	{
+		var primary = new HybridWebView();
+		using var layout = new HybridViewLayout(primary);
+		((IView)layout).Arrange(new(0, 0, 500, 450));
+		((IView)primary).Arrange(new(0, 0, 500, 400));
+		layout.Show(new Uri("https://dot.net/maui"), _ => { });
+		var id = layout.Read(true).Id!;
+		layout.Place(new(id, 0, 100, 50, 50, 0, 100, 50, 50, 500, 400, true));
+		var guest = Assert.IsAssignableFrom<AbsoluteLayout>(layout.Children[1]);
+		Assert.Equal(new Microsoft.Maui.Graphics.Rect(0, 100, 50, 50), AbsoluteLayout.GetLayoutBounds(guest));
+	}
+
+	[Fact]
 	public async Task MobileGuestIsExplicitlyUnsupportedWithoutIframeOrModalFallback()
 	{
 		using var context = Bind();
@@ -365,20 +407,6 @@ public sealed class NativeFeatureTests
 		var received = new List<NativeEvent>();
 		hub.NativeEventReceived += received.Add;
 		notifications.Publish("menu.test", new Ack(true), ProtocolJsonContext.Default.Ack);
-	[Fact]
-	public void DesktopGuestMapsAgainstThePrimaryViewport()
-	{
-		var primary = new HybridWebView();
-		using var layout = new HybridViewLayout(primary);
-		((IView)layout).Arrange(new(0, 0, 500, 450));
-		((IView)primary).Arrange(new(0, 0, 500, 400));
-		layout.Show(new Uri("https://dot.net/maui"), _ => { });
-		var id = layout.Read(true).Id!;
-		layout.Place(new(id, 0, 100, 50, 50, 0, 100, 50, 50, 500, 400, true));
-		var guest = Assert.IsAssignableFrom<AbsoluteLayout>(layout.Children[1]);
-		Assert.Equal(new Microsoft.Maui.Graphics.Rect(0, 100, 50, 50), AbsoluteLayout.GetLayoutBounds(guest));
-	}
-
 		Assert.Empty(received);
 		await Call("core.subscribe", "{\"topic\":\"menu.test\"}");
 		notifications.Publish("menu.test", new Ack(true), ProtocolJsonContext.Default.Ack);
@@ -448,6 +476,33 @@ public sealed class NativeFeatureTests
 	}
 
 	[Fact]
+	public async Task GeometryTimerToleratesAnOwningContextDisposedBeforePosting()
+	{
+		using var context = Bind();
+		using var notifications = new NativeNotifications();
+		var clock = new InteractivePolicyTests.ManualTime();
+		var posts = 0;
+		WindowProvider? provider = null;
+		var dispatcher = new NativeDispatcher(action =>
+		{
+			if (++posts == 2)
+			{
+				provider!.Stop();
+				context.Dispose();
+				_ = context.TeardownDispatcher;
+			}
+			return action();
+		});
+		using (provider = new WindowProvider(context, new HybridWindowHost(), new WindowDevice("WinUI", false), dispatcher, notifications, clock))
+		{
+			await provider.StartAsync();
+			((IWindow)context.Window).FrameChanged(new Microsoft.Maui.Graphics.Rect(20, 30, 800, 600));
+			clock.Advance(TimeSpan.FromMilliseconds(16));
+			Assert.Equal(3, posts);
+		}
+	}
+
+	[Fact]
 	public async Task GeometryNotificationDoesNotHoldTheSourceLockWhileEnteringTheHub()
 	{
 		using var context = Bind();
@@ -489,33 +544,6 @@ public sealed class NativeFeatureTests
 		var page = new ContentPage();
 		context.Bind(page, new Window(new NavigationPage(page)), "welcome");
 		var registry = new CommandRegistry();
-	[Fact]
-	public async Task GeometryTimerToleratesAnOwningContextDisposedBeforePosting()
-	{
-		using var context = Bind();
-		using var notifications = new NativeNotifications();
-		var clock = new InteractivePolicyTests.ManualTime();
-		var posts = 0;
-		WindowProvider? provider = null;
-		var dispatcher = new NativeDispatcher(action =>
-		{
-			if (++posts == 2)
-			{
-				provider!.Stop();
-				context.Dispose();
-				_ = context.TeardownDispatcher;
-			}
-			return action();
-		});
-		using (provider = new WindowProvider(context, new HybridWindowHost(), new WindowDevice("WinUI", false), dispatcher, notifications, clock))
-		{
-			await provider.StartAsync();
-			((IWindow)context.Window).FrameChanged(new Microsoft.Maui.Graphics.Rect(20, 30, 800, 600));
-			clock.Advance(TimeSpan.FromMilliseconds(16));
-			Assert.Equal(3, posts);
-		}
-	}
-
 		registry = TestComposition.CreateRegistry(menus);
 		var definitions = new[] { new { id = "navigation", text = "Navigate", kind = "submenu", enabled = true, @checked = false,
 			items = new[] { new { id = "item", text = "JS item", kind = "item", enabled = true, @checked = false,
@@ -757,6 +785,12 @@ public sealed class NativeFeatureTests
 			return Task.FromResult<FileResult?>(null);
 		}
 		public Task<IEnumerable<FileResult>?> PickMultipleAsync(PickOptions? options = null) => throw new NotSupportedException();
+	}
+	sealed class MultiplePicker : IFilePicker
+	{
+		public IEnumerable<FileResult> Files { get; set; } = [];
+		public Task<FileResult?> PickAsync(PickOptions? options = null) => throw new NotSupportedException();
+		public Task<IEnumerable<FileResult>?> PickMultipleAsync(PickOptions? options = null) => Task.FromResult<IEnumerable<FileResult>?>(Files);
 	}
 	sealed class ReadOnlyBattery(double level = 0.42) : IBattery
 	{

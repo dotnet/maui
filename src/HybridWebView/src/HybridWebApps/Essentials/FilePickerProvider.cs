@@ -40,6 +40,7 @@ public sealed class FilePickerProvider : IDisposable
 	readonly Dictionary<string, FileResult> _files = new(StringComparer.Ordinal);
 	readonly Dictionary<string, Reader> _readers = new(StringComparer.Ordinal);
 	bool _disposed;
+	long _documentGeneration;
 	sealed class Reader(string fileId, Stream stream) : IDisposable
 	{
 		internal string FileId { get; } = fileId;
@@ -63,6 +64,7 @@ public sealed class FilePickerProvider : IDisposable
 	internal Task<FileMetadata?> Pick(CancellationToken cancellation, string? pickerTitle = null, Dictionary<string, string[]>? fileTypes = null)
 	{
 		var options = Options(pickerTitle, fileTypes);
+		var generation = DocumentGeneration;
 		// The native API cannot be force-dismissed. InteractAsync retains the OS interaction slot until dismissal,
 		// while request/document cancellation prevents the late selection from becoming a document-owned resource.
 		return _context.InteractAsync(async () =>
@@ -75,7 +77,7 @@ public sealed class FilePickerProvider : IDisposable
 			Console.WriteLine($"HYBRIDWEBAPP_PICKER phase=after-await selected={file is not null} cancellation={cancellation.IsCancellationRequested} disposed={_disposed}");
 #endif
 			cancellation.ThrowIfCancellationRequested();
-			var result = file is null ? null : AddFiles([file]).Single();
+			var result = file is null ? null : AddFiles([file], generation, cancellation).Single();
 #if DEBUG && (IOS || MACCATALYST || ANDROID || WINDOWS)
 			Console.WriteLine($"HYBRIDWEBAPP_PICKER phase=return selected={result is not null} cancellation={cancellation.IsCancellationRequested}");
 #endif
@@ -87,11 +89,12 @@ public sealed class FilePickerProvider : IDisposable
 	internal Task<PickMultipleResult> PickMultiple(CancellationToken cancellation, string? pickerTitle = null, Dictionary<string, string[]>? fileTypes = null)
 	{
 		var options = Options(pickerTitle, fileTypes);
+		var generation = DocumentGeneration;
 		return _context.InteractAsync(async () =>
 		{
 			var files = await _picker.PickMultipleAsync(options);
 			cancellation.ThrowIfCancellationRequested();
-			return new PickMultipleResult(files is null ? [] : AddFiles(files.ToArray()));
+			return new PickMultipleResult(files is null ? [] : AddFiles(files.ToArray(), generation, cancellation));
 		}, cancellation);
 	}
 
@@ -212,11 +215,17 @@ public sealed class FilePickerProvider : IDisposable
 		var eof = read == 0 || (stream.CanSeek && stream.Position >= stream.Length);
 		return (read == buffer.Length ? buffer : buffer.AsSpan(0, read).ToArray(), eof);
 	}
-	FileMetadata[] AddFiles(FileResult[] files)
+	long DocumentGeneration
+	{
+		get { lock (_gate) return _documentGeneration; }
+	}
+
+	FileMetadata[] AddFiles(FileResult[] files, long generation, CancellationToken cancellation)
 	{
 		lock (_gate)
 		{
-			if (_disposed)
+			cancellation.ThrowIfCancellationRequested();
+			if (_disposed || generation != _documentGeneration)
 				throw InvalidFile();
 			if (files.Length > _limits.SelectedFiles - _files.Count)
 				throw new CommandException("resource_limit", "The host's selected-file handle budget was reached. Release unused handles.");
@@ -254,6 +263,7 @@ public sealed class FilePickerProvider : IDisposable
 	{
 		lock (_gate)
 		{
+			_documentGeneration++;
 			foreach (var reader in _readers.Values)
 				reader.Dispose();
 			_readers.Clear();
