@@ -95,15 +95,8 @@ namespace Microsoft.Maui.Devices
 						?? throw new InvalidOperationException("A Mac power-source entry is unavailable.");
 					using var data = Runtime.GetNSObject<NSDictionary>(IOPSGetPowerSourceDescription(snapshot, source.Handle))
 						?? throw new InvalidOperationException("A Mac power-source description is unavailable.");
-					if (Value<NSString>(data, "Type")?.ToString() != "InternalBattery" ||
-						Value<NSNumber>(data, "Is Present")?.BoolValue != true)
-						continue;
-					var current = Value<NSNumber>(data, "Current Capacity");
-					var maximum = Value<NSNumber>(data, "Max Capacity");
-					if (current is null || maximum is null)
-						throw new InvalidOperationException("The Mac internal battery capacity is unavailable.");
-					batteries.Add(new BatteryCapacity(current.DoubleValue, maximum.DoubleValue,
-						Value<NSNumber>(data, "Is Charging")?.BoolValue == true));
+					if (ReadInternalCapacity(data) is { } capacity)
+						batteries.Add(capacity);
 				}
 				using var kind = Runtime.GetNSObject<NSString>(IOPSGetProvidingPowerSourceType(snapshot));
 				var power = kind?.ToString() switch
@@ -118,6 +111,19 @@ namespace Microsoft.Maui.Devices
 			{
 				CFRelease(snapshot);
 			}
+		}
+
+		internal static BatteryCapacity? ReadInternalCapacity(NSDictionary data)
+		{
+			if (Value<NSString>(data, "Type")?.ToString() != "InternalBattery" ||
+				Value<NSNumber>(data, "Is Present")?.BoolValue != true)
+				return null;
+			var current = Value<NSNumber>(data, "Current Capacity");
+			var maximum = Value<NSNumber>(data, "Max Capacity");
+			if (current is null || maximum is null)
+				throw new InvalidOperationException("The Mac internal battery capacity is unavailable.");
+			return new BatteryCapacity(current.DoubleValue, maximum.DoubleValue,
+				Value<NSNumber>(data, "Is Charging")?.BoolValue == true);
 		}
 
 		static T Value<T>(NSDictionary data, string key) where T : NSObject

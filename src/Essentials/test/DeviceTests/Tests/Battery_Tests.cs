@@ -9,6 +9,27 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 	[Category("Battery")]
 	public class Battery_Tests
 	{
+#if MACCATALYST
+		[Theory]
+		[InlineData("InternalBattery", true, 0.58)]
+		[InlineData("InternalBattery", false, -1.0)]
+		[InlineData("UPS", true, -1.0)]
+		public void CatalystPowerSourceDescriptionReadsOnlyPresentInternalCapacity(string type, bool present, double expected)
+		{
+			using var data = new Foundation.NSMutableDictionary
+			{
+				[(Foundation.NSString)"Type"] = new Foundation.NSString(type),
+				[(Foundation.NSString)"Is Present"] = new Foundation.NSNumber(present),
+				[(Foundation.NSString)"Current Capacity"] = new Foundation.NSNumber(58),
+				[(Foundation.NSString)"Max Capacity"] = new Foundation.NSNumber(100),
+			};
+			var capacity = BatteryImplementation.ReadInternalCapacity(data);
+			var snapshot = BatteryCapacitySnapshot.Create(capacity is { } value ? new[] { value } : System.Array.Empty<BatteryCapacity>(),
+				BatteryPowerSource.AC);
+			Assert.Equal(expected, snapshot.ChargeLevel);
+		}
+#endif
+
 		[Fact
 #if WINDOWS
 			(Skip = "Somehow reports -1 on the CI test runner")
