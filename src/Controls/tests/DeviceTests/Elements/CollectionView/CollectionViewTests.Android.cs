@@ -4078,6 +4078,19 @@ namespace Microsoft.Maui.DeviceTests
 				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, newGroups, oldGroups));
 			}
 
+			public void MoveGroups(int from, int to, int count)
+			{
+				var moved = new object[count];
+				for (int n = 0; n < count; n++)
+				{
+					moved[n] = Items[from];
+					Items.RemoveAt(from);
+				}
+				for (int n = 0; n < count; n++)
+					Items.Insert(to + n, moved[n]);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, (IList)moved, to, from));
+			}
+
 			public void RemoveGroups(int index, int count)
 			{
 				var removed = new object[count];
@@ -4870,6 +4883,77 @@ namespace Microsoft.Maui.DeviceTests
 				groups[newIndex].Add("Added");
 				Assert.Equal(("Insert", insertionIndex, 1), Assert.Single(notifier.Changes));
 				Assert.Equal("Added", source.GetItem(insertionIndex));
+			});
+		}
+
+		[Theory]
+		[InlineData(1, 2, 4, 6, false)]
+		[InlineData(2, 1, 1, 2, false)]
+		[InlineData(1, 2, 4, 6, true)]
+		public async Task MovingAnObservableGroupRangeKeepsItsRowsAndChildCallbackOrder(
+			int from, int to, int replacementIndex, int insertionIndex, bool resizeSnapshot)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var snapshot = new Queue<string>(["Suffix"]);
+				var groups = new IndexlessGroupCollection
+				{
+					new ObservableCollection<string> { "Prefix" },
+					new ObservableCollection<string> { "First", "Second" },
+					new ObservableCollection<string> { "Middle" },
+					new ObservableCollection<string> { "Third", "Fourth", "Fifth" },
+					snapshot,
+				};
+				var moved = (ObservableCollection<string>)groups[from];
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var changes = new ChangeObserver();
+				using var insertions = new InsertionObserver();
+				var source = Assert.IsType<ObservableGroupedSource>(adapter.ItemsSource);
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(changes);
+				adapter.RegisterAdapterDataObserver(insertions);
+				try
+				{
+					var observedReplacement = false;
+					moved.CollectionChanged += (_, args) =>
+					{
+						if (args.Action == NotifyCollectionChangedAction.Replace)
+						{
+							Assert.Empty(changes.Changes);
+							observedReplacement = true;
+						}
+					};
+
+					if (resizeSnapshot)
+						snapshot.Enqueue("Snapshot grew");
+					groups.MoveGroups(from, to, 2);
+
+					Assert.Equal(resizeSnapshot ? 1 : 0, changes.ResetCount);
+					if (resizeSnapshot)
+						Assert.Empty(changes.Changes);
+					else
+						Assert.Equal((1, 6), Assert.Single(changes.Changes));
+					Assert.Equal(groups.Cast<IEnumerable<string>>().SelectMany(static group => group),
+						Enumerable.Range(0, source.Count).Select(index => (string)source.GetItem(index)));
+					changes.Changes.Clear();
+
+					moved[0] = "Replaced";
+					Assert.True(observedReplacement);
+					Assert.Equal((replacementIndex, 1), Assert.Single(changes.Changes));
+					Assert.Equal("Replaced", source.GetItem(replacementIndex));
+					moved.Add("Added");
+					Assert.Equal((insertionIndex, 1), Assert.Single(insertions.Insertions));
+					Assert.Equal("Added", source.GetItem(insertionIndex));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(insertions);
+					adapter.UnregisterAdapterDataObserver(changes);
+					recyclerView.SetAdapter(null);
+				}
 			});
 		}
 
