@@ -297,10 +297,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		public async Task SecondaryNavigationAllowsOnlyAnUncancelledPrimarySourceClear(bool cancel, bool replace)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
+		[InlineData(false, true, true)]
+		public async Task SecondaryNavigationAllowsOnlyAnUncancelledPrimarySourceClear(bool cancel, bool replace, bool plain)
 		{
 			await InvokeOnMainThreadAsync(() =>
 			{
@@ -309,25 +312,42 @@ namespace Microsoft.Maui.DeviceTests
 				var handler = CreateHandler(webView);
 				try
 				{
-					using var view = new MauiWebView(handler, handler.MauiContext!.Context!);
+					var context = handler.MauiContext!.Context!;
+					using AWebView view = plain ? new AWebView(context) : new MauiWebView(handler, context);
 					using var client = new MauiWebViewClient(handler);
 					using var requestUrl = AndroidUri.Parse(url)!;
 					using var request = new MainFrameRequest(requestUrl);
 					webView.Source = new Controls.HtmlWebViewSource { Html = "<p>primary</p>" };
 					var replacement = replace ? new Controls.HtmlWebViewSource { Html = "<p>replacement</p>" } : null;
+					var decisions = 0;
+					var results = new List<WebNavigationResult>();
 					webView.Navigating += (_, args) =>
 					{
 						if (args.Url == url)
 						{
+							decisions++;
 							webView.Source = replacement;
 							args.Cancel = cancel;
 						}
+					};
+					webView.Navigated += (_, args) =>
+					{
+						if (args.Url == url)
+							results.Add(args.Result);
 					};
 
 					var version = handler.NavigationVersion;
 					Assert.Equal(cancel || replace, client.ShouldOverrideUrlLoading(view, request));
 					Assert.Same(replacement, webView.Source);
 					Assert.Equal(version + 1, handler.NavigationVersion);
+
+					if (!cancel && !replace)
+					{
+						client.OnPageStarted(view, url, null);
+						client.OnPageFinished(view, url);
+						Assert.Equal(WebNavigationResult.Success, Assert.Single(results));
+					}
+					Assert.Equal(1, decisions);
 				}
 				finally
 				{

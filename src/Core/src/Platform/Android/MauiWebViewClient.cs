@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Runtime.CompilerServices;
 using Android.Graphics;
 using Android.Webkit;
 
@@ -8,7 +9,10 @@ namespace Microsoft.Maui.Platform
 	{
 		WebNavigationResult _navigationResult;
 		WeakReference<WebViewHandler?> _handler;
+		ConditionalWeakTable<WebView, LayoutNavigationApproval>? _layoutNavigationApprovals;
 		string? _lastUrlNavigatedCancel;
+
+		sealed record LayoutNavigationApproval(string Url, int NavigationVersion);
 
 		public MauiWebViewClient(WebViewHandler handler)
 		{
@@ -29,6 +33,7 @@ namespace Microsoft.Maui.Platform
 
 			var virtualView = elementHandler.VirtualView;
 			var navigationVersion = handler.NavigationVersion;
+			var sourceVersion = handler.SourceVersion;
 			if (view is MauiWebView independent && independent.IsIndependentView(handler))
 			{
 				bool isMainFrame = request?.IsForMainFrame == true;
@@ -37,14 +42,13 @@ namespace Microsoft.Maui.Platform
 				if (virtualView is not IWebView webView || string.IsNullOrWhiteSpace(url))
 					return true;
 
-				var sourceVersion = handler.SourceVersion;
 				handler.SyncPlatformCookies(url);
 				if (webView.Navigating(independent.IndependentNavigationEvent, url))
 					return true;
 
 				if (!ReferenceEquals(elementHandler.PlatformView, platformView) ||
 					!ReferenceEquals(elementHandler.VirtualView, virtualView) ||
-					!independent.IsCurrentIndependentNavigation(webView, navigationVersion, sourceVersion) ||
+					!handler.IsCurrentSecondaryNavigation(webView, navigationVersion, sourceVersion) ||
 					!independent.IsIndependentView(handler))
 					return true;
 
@@ -59,6 +63,9 @@ namespace Microsoft.Maui.Platform
 			// IsRedirect needs Android 7 (API 24). Before that, a redirect looks like a link and is not checked.
 			var isMainFrameNavigation = request?.IsForMainFrame == true;
 			var isRedirect = OperatingSystem.IsAndroidVersionAtLeast(24) && request?.IsRedirect == true;
+			if (isMainFrameNavigation && view is not null && !ReferenceEquals(platformView, view))
+				_layoutNavigationApprovals?.Remove(view);
+
 			bool canceled = isMainFrameNavigation && !isRedirect && view is MauiWebView attached
 				? attached.IsPlainNavigationCanceled(url, navigationVersion)
 				: handler.NavigatingCanceled(url);
@@ -68,12 +75,24 @@ namespace Microsoft.Maui.Platform
 			if (view is null || request is null || !request.IsForMainFrame)
 				return false;
 
-			if (!ReferenceEquals(elementHandler.PlatformView, platformView) || !ReferenceEquals(elementHandler.VirtualView, virtualView) ||
-				navigationVersion != handler.NavigationVersion)
+			if (!ReferenceEquals(elementHandler.PlatformView, platformView) || !ReferenceEquals(elementHandler.VirtualView, virtualView))
 				return true;
 
 			if (!ReferenceEquals(platformView, view))
+			{
+				if (virtualView is not IWebView secondaryView ||
+					!handler.IsCurrentSecondaryNavigation(secondaryView, navigationVersion, sourceVersion))
+					return true;
+
+				// The primary layout load invalidated the shared Navigating marker. Preserve
+				// the decision for this secondary view's page-start callback instead.
+				if (navigationVersion != handler.NavigationVersion && url is not null)
+					(_layoutNavigationApprovals ??= new()).AddOrUpdate(view, new(url, handler.NavigationVersion));
 				return false;
+			}
+
+			if (navigationVersion != handler.NavigationVersion)
+				return true;
 
 			if (!isRedirect)
 			{
@@ -124,7 +143,7 @@ namespace Microsoft.Maui.Platform
 					(string.IsNullOrWhiteSpace(url) || virtualView.Navigating(independent.IndependentNavigationEvent, url));
 				if (!ReferenceEquals(elementHandler.PlatformView, attachedView) ||
 					!ReferenceEquals(elementHandler.VirtualView, virtualView) ||
-					!independent.IsCurrentIndependentNavigation(virtualView, version, sourceVersion) ||
+					!handler.IsCurrentSecondaryNavigation(virtualView, version, sourceVersion) ||
 					!independent.IsIndependentView(handler))
 					return;
 
@@ -147,8 +166,12 @@ namespace Microsoft.Maui.Platform
 
 			var navigationVersion = handler.NavigationVersion;
 			var cancel = false;
+			bool approved = view is not null && !ReferenceEquals(attachedView, view) &&
+				_layoutNavigationApprovals?.TryGetValue(view, out var approval) == true &&
+				_layoutNavigationApprovals.Remove(view) && approval.NavigationVersion == navigationVersion &&
+				string.Equals(approval.Url, url, StringComparison.Ordinal);
 
-			if (!GetValidUrl(url).Equals(handler.UrlCanceled, StringComparison.OrdinalIgnoreCase))
+			if (!approved && !GetValidUrl(url).Equals(handler.UrlCanceled, StringComparison.OrdinalIgnoreCase))
 				cancel = NavigatingCanceled(url);
 
 			if (!ReferenceEquals(elementHandler.PlatformView, attachedView) ||
@@ -158,7 +181,8 @@ namespace Microsoft.Maui.Platform
 			if (ReferenceEquals(attachedView, view) && view is MauiWebView mauiWebView && !IsBlankNavigation(url))
 				mauiWebView.EndLayoutPageDeferral();
 
-			handler.UrlCanceled = null;
+			if (!approved)
+				handler.UrlCanceled = null;
 
 			if (cancel)
 			{
@@ -249,6 +273,8 @@ namespace Microsoft.Maui.Platform
 						: request.Url?.ToString() == view?.Url)))
 			{
 				(view as MauiWebView)?.ApproveIndependentNavigation(null);
+				if (view is not null)
+					_layoutNavigationApprovals?.Remove(view);
 				_navigationResult = WebNavigationResult.Failure;
 
 				if (error?.ErrorCode == ClientError.Timeout)
@@ -311,6 +337,7 @@ namespace Microsoft.Maui.Platform
 		internal void Disconnect()
 		{
 			_handler.SetTarget(null);
+			_layoutNavigationApprovals = null;
 		}
 	}
 }

@@ -266,6 +266,13 @@ namespace Microsoft.Maui.Handlers
 
 		internal int BeginNavigation() => ++NavigationVersion;
 
+		internal bool IsCurrentSecondaryNavigation(IWebView view, int navigationVersion, int sourceVersion) =>
+			NavigationVersion == navigationVersion ||
+			// A single Source clear can start a synthetic layout page, not replace the secondary navigation.
+			(view.Source is null && SourceVersion == sourceVersion + 1 &&
+				NavigationVersion == navigationVersion + 1 &&
+				((IElementHandler)this).PlatformView is MauiWebView { IsLoadingForLayout: true });
+
 		internal void ApplyDeferredLayoutPage(IWebView webView) => ProcessSourceWhenReady(this, webView);
 
 		static void ProcessSourceWhenReady(IWebViewHandler handler, IWebView webView)
