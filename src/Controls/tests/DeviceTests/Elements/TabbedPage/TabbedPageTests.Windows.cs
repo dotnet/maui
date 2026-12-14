@@ -876,8 +876,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ReturningToDefaultPreservesLiveTopBackground()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReturningToDefaultPreservesLiveTopBackground(bool replayAtAutomaticBreakpoint)
 		{
 			SetupBuilder();
 			var tabs = CreateBasicTabbedPage();
@@ -885,13 +887,24 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
 			{
 				var nav = GetMauiNavigationView(handler.MauiContext);
+				if (replayAtAutomaticBreakpoint)
+					nav.Width = nav.MinWidth = nav.MaxWidth = 900;
 				await AssertEventually(() => nav.TopNavArea is not null);
+				if (replayAtAutomaticBreakpoint)
+					await AssertEventually(() => nav.ActualWidth == 900);
 				var top = nav.TopNavArea;
 				top.Background = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
 
-				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				tabs.TabBarDisplayMode = replayAtAutomaticBreakpoint ? TabBarDisplayMode.Automatic : TabBarDisplayMode.Sidebar;
+				await AssertEventually(() => nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left);
 				var liveBrush = new WSolidColorBrush(Colors.Pink.ToWindowsColor());
 				top.Background = liveBrush;
+				if (replayAtAutomaticBreakpoint)
+				{
+					nav.Width = nav.MinWidth = nav.MaxWidth = 800;
+					await AssertEventually(() => nav.ActualWidth == 800 && nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top);
+					Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(top.Background).Color);
+				}
 				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
 
 				Assert.Same(liveBrush, nav.TopNavArea.Background);

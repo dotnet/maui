@@ -671,7 +671,9 @@ namespace Microsoft.Maui.Controls
 			var brush = BarBackground;
 			var color = brush is null ? BarBackgroundColor : null;
 			var background = brush ?? color?.AsPaint();
-			var topSnapshot = _topBackgroundBeforeOptIn?.Background;
+			var topSnapshot = _topBackgroundBeforeOptIn is { } prior &&
+				ReferenceEquals(prior.Area, navigationView.TopNavArea) ? prior.Background : null;
+			topSnapshot?.PreserveLiveValue();
 			navigationView.UpdateTopNavAreaBackground(background);
 			// A synchronous native callback can map a newer background on the same view.
 			if (!ReferenceEquals(BarBackground, brush) || (brush is null && !Equals(BarBackgroundColor, color)))

@@ -96,15 +96,20 @@ namespace Microsoft.Maui.Controls.Platform
 				_hasAppliedValue = true;
 			}
 
-			internal void SetOverride(object value)
+			internal void PreserveLiveValue()
 			{
 				var current = target.ReadLocalValue(property);
-				if (!_hasAppliedValue || !ReferenceEquals(_appliedValue, current))
+				var binding = target.GetBindingExpression(property)?.ParentBinding;
+				if (!_hasAppliedValue || !ReferenceEquals(_appliedValue, current) || binding is not null)
 				{
 					_localBackground = current;
-					_backgroundBinding = target.GetBindingExpression(property)?.ParentBinding;
+					_backgroundBinding = binding;
 				}
+			}
 
+			internal void SetOverride(object value)
+			{
+				PreserveLiveValue();
 				// Background changes can synchronously exit Sidebar and restore the snapshot.
 				_appliedValue = value;
 				_hasAppliedValue = true;
