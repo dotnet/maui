@@ -65,7 +65,7 @@ static class CssParser
 						selectorLine = position.Line;
 						selectorColumn = position.Column;
 						selector = reader.ReadUntil('{');
-						if (!IsValidSelector(selector))
+						if (!IsValidSelector(selector, hasOpeningBrace: reader.Peek() == '{'))
 							return FailsAtRuntime($"invalid selector '{selector.Trim()}'.", selectorLine, selectorColumn);
 						break;
 				}
@@ -93,14 +93,15 @@ static class CssParser
 		}
 	}
 
-	static bool IsValidSelector(string selector)
+	static bool IsValidSelector(string selector, bool hasOpeningBrace)
 	{
 		// Comments are already stripped; the selector text must not start a new one when it is read again.
 		if (selector.Contains("/*"))
 			return false;
 		try
 		{
-			using var reader = new CssReader(new StringReader(selector));
+			// A brace can be invalid where EOF is accepted, such as after a trailing '.'.
+			using var reader = new CssReader(new StringReader(hasOpeningBrace ? selector + "{" : selector));
 			Selector.Parse(reader, '{');
 			return true;
 		}

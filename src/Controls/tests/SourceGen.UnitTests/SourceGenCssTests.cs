@@ -307,6 +307,7 @@ label { color: white; }
 	[InlineData("{ color: red; }\n{ color: blue; }", "more than one rule has an empty selector.", 2, 1)]
 	[InlineData("label { color: red; } }", "invalid selector '}'.", 1, 23)]
 	[InlineData("label { color: red; } [disabled] { color: blue; }", "invalid selector '[disabled]'.", 1, 23)]
+	[InlineData("label.{color:red;} label{opacity:0.5;}", "invalid selector 'label.'.", 1, 1)]
 	public void CssRejectedByRuntimeParserIsNotCompiled(string css, string message, int line, int column)
 	{
 		Assert.ThrowsAny<Exception>(() => Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromString(css));
@@ -411,6 +412,7 @@ label { color: white; }
 		"label { font-family: \"Open Sans\"; -maui-placeholder: a\\b; }",
 		"label { color: red; ",
 		"label { color: red; } button",
+		"label { color: red; } button.",
 	};
 
 	[Theory]
