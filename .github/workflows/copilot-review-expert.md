@@ -370,6 +370,9 @@ safe-outputs:
       # v0.86.2 exposes detector-specific model selection through this field.
       model: gpt-6.1-sol
       bare: true
+      # The prompt alone didn't stop it: on #41328 the detector delegated to the built-in security-review
+      # subagent, which answered with its findings table and no THREAT_DETECTION_RESULT line.
+      args: ["--excluded-tools", "task"]
       env:
         COPILOT_PROVIDER_WIRE_API: responses
         COPILOT_GITHUB_TOKEN: ${{ case(needs.pat_pool.outputs.pat_number == '0', secrets.COPILOT_PAT_0, needs.pat_pool.outputs.pat_number == '1', secrets.COPILOT_PAT_1, needs.pat_pool.outputs.pat_number == '2', secrets.COPILOT_PAT_2, needs.pat_pool.outputs.pat_number == '3', secrets.COPILOT_PAT_3, needs.pat_pool.outputs.pat_number == '4', secrets.COPILOT_PAT_4, needs.pat_pool.outputs.pat_number == '5', secrets.COPILOT_PAT_5, needs.pat_pool.outputs.pat_number == '6', secrets.COPILOT_PAT_6, needs.pat_pool.outputs.pat_number == '7', secrets.COPILOT_PAT_7, needs.pat_pool.outputs.pat_number == '8', secrets.COPILOT_PAT_8, needs.pat_pool.outputs.pat_number == '9', secrets.COPILOT_PAT_9, 'NO COPILOT PAT AVAILABLE') }}
@@ -534,7 +537,10 @@ review pipeline or other review/CI skills.
 Read `$RUNNER_TEMP/gh-aw/agent/expert-context/context.json` for the authorized numeric
 PR, pinned head/base/merge-base, trusted `expected_dimensions`, full changed-path
 list, and collection gaps.
-Read the complete `pr.diff` and `files.json` first.
+Read the complete `pr.diff` and `files.json` first. When `pr.diff` is longer than about 8,000 lines, don't read
+it (or `files.json`) whole: your context can't hold it, and a reread after compaction starts the review over.
+List the changed paths from `changed-paths.json`, then read each file's hunks with `rg`/`head`/`tail` by path, and give
+each worker only its paths' hunks to read itself. Start the workers early; don't reread inputs you've already read.
 Review the entire merge-base-to-head PR diff, across all commits and changed
 files, not just the latest commit or changes since an earlier review. The head
 SHA identifies the frozen PR snapshot and inline anchors, not a single-commit

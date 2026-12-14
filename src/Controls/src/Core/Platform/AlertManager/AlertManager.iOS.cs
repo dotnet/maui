@@ -27,8 +27,6 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			const float AlertPadding = 10.0f;
 
-			int _busyCount;
-
 			internal AlertRequestHelper(Window virtualView, UIWindow platformView)
 			{
 				VirtualView = virtualView;
@@ -38,15 +36,6 @@ namespace Microsoft.Maui.Controls.Platform
 			public Window VirtualView { get; }
 
 			public UIWindow PlatformView { get; }
-
-			// TODO: Remove this obsolete method in a future release.
-			public partial void OnPageBusy(Page sender, bool enabled)
-			{
-				_busyCount = Math.Max(0, enabled ? _busyCount + 1 : _busyCount - 1);
-#pragma warning disable CA1416, CA1422 // TODO:  'UIApplication.NetworkActivityIndicatorVisible' is unsupported on: 'ios' 13.0 and later
-				UIApplication.SharedApplication.NetworkActivityIndicatorVisible = _busyCount > 0;
-#pragma warning restore CA1416, CA1422
-			}
 
 			public partial void OnAlertRequested(Page sender, AlertArguments arguments)
 			{
