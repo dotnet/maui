@@ -5244,6 +5244,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	sealed class CountedAccessibilityView : UIView
 	{
 		public int HiddenReads { get; set; }
+		public Action? OnHidden { get; set; }
 
 		public override bool Hidden
 		{
@@ -5252,9 +5253,36 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				HiddenReads++;
 				return base.Hidden;
 			}
-			set => base.Hidden = value;
+			set
+			{
+				base.Hidden = value;
+				if (value)
+					OnHidden?.Invoke();
+			}
 		}
 	}
+
+	[Fact]
+	public Task CustomHiddenSetterCanChangeSiblingAccessibility() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var trigger = new BoxView();
+			var nativeTrigger = CreateHandler<CountedAccessibilityHandler>(trigger).PlatformView;
+			var layout = new Grid { sibling, trigger };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Actions");
+			var handler = CreateHandler<ContentViewHandler>(host);
+			var nativeSibling = Assert.IsType<MauiShapeView>(sibling.Handler!.PlatformView);
+			nativeTrigger.OnHidden = () => nativeSibling.IsAccessibilityElement = true;
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			trigger.IsVisible = false;
+
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+		});
 
 	[Fact]
 	public Task IndependentContentRefreshScopesWithoutSemanticHostsDoNotAllocate() =>

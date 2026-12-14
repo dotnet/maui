@@ -305,6 +305,9 @@ namespace Microsoft.Maui.Handlers
 				// ancestor refresh instead of probing each subtree beneath its already-hidden parent.
 				if (visibilityView is not null
 					&& (!PropertyMapper.IsSameMapping(ViewHandler.DefaultVisibilityMapping, _mapper?.GetProperty(property))
+						|| !Platform.SemanticExtensions.UsesDefaultHiddenSetter(visibilityView)
+						|| (roleHandler.ContainerView is UIKit.UIView wrapper && !ReferenceEquals(wrapper, visibilityView)
+							&& !Platform.SemanticExtensions.UsesDefaultHiddenSetter(wrapper))
 						|| Platform.SemanticExtensions.CanDeferVisibilityProbe(roleHandler, visibilityView)))
 					visibilityView = null;
 				bool wasAccessible = visibilityView is not null
