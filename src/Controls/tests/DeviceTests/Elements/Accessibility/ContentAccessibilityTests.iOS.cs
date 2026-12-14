@@ -7769,7 +7769,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		InvokeOnMainThreadAsync(() =>
 		{
 			InputView original = multiline ? new Editor() : new Entry();
-			InputView replacement = multiline ? new Editor() : new Entry();
+			InputView replacement = multiline ? new Editor { IsVisible = false } : new Entry { IsVisible = false };
 			var host = new ContentView { Content = original };
 			SemanticProperties.SetDescription(host, "Field");
 			IElementHandler? input = null;
@@ -7777,9 +7777,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
 			mapper.AppendToMapping(nameof(IView.Semantics), (_, _) =>
 			{
-				if (input is { } attached && ReferenceEquals(attached.VirtualView, replacement)
-					&& !attached.IsMappingProperties())
+				if (input is { } attached && ReferenceEquals(attached.VirtualView, replacement))
 				{
+					Assert.False(attached.IsMappingProperties());
 					disconnected = true;
 					attached.DisconnectHandler();
 				}

@@ -538,7 +538,8 @@ namespace Microsoft.Maui.Handlers
 
 			((PlatformView?)handler.PlatformView)?.UpdateVisibility(view);
 #if __IOS__ || MACCATALYST
-			if (!Platform.SemanticExtensions.IsMappingContentRole(handler, nameof(IView.Visibility))
+			if (!handler.IsMappingProperties()
+				&& !Platform.SemanticExtensions.IsMappingContentRole(handler, nameof(IView.Visibility))
 				&& handler.PlatformView is PlatformView platformView)
 				Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
 #endif
