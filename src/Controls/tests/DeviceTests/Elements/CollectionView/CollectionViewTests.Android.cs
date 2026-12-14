@@ -5119,6 +5119,67 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(NotifyCollectionChangedAction.Remove, false)]
+		[InlineData(NotifyCollectionChangedAction.Remove, true)]
+		[InlineData(NotifyCollectionChangedAction.Replace, false)]
+		[InlineData(NotifyCollectionChangedAction.Replace, true)]
+		public async Task UpdatingOuterGroupsKeepsApplicationListenersBeforeChildAdapterCallbacks(
+			NotifyCollectionChangedAction action, bool enumerableChild)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var enumerable = new ObservableEnumerableGroup { "Kept" };
+				var list = new ObservableCollection<string> { "Kept" };
+				IEnumerable<string> child = enumerableChild ? enumerable : list;
+				var groups = new ObservableCollection<IEnumerable<string>> { child, new List<string> { "Other" } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var changes = new ChangeObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(changes);
+				var callbackCount = 0;
+				NotifyCollectionChangedEventHandler applicationHandler = (_, _) =>
+				{
+					Assert.Empty(changes.Changes);
+					callbackCount++;
+				};
+				var observableChild = (INotifyCollectionChanged)child;
+				observableChild.CollectionChanged += applicationHandler;
+				try
+				{
+					switch (action)
+					{
+						case NotifyCollectionChangedAction.Remove:
+							groups.RemoveAt(1);
+							break;
+						case NotifyCollectionChangedAction.Replace:
+							groups[1] = new List<string> { "Replacement group" };
+							break;
+					}
+
+					Assert.Equal(0, changes.ResetCount);
+					changes.Changes.Clear();
+					if (enumerableChild)
+						enumerable.Replace(0, "Replacement row");
+					else
+						list[0] = "Replacement row";
+
+					Assert.Equal(1, callbackCount);
+					Assert.Equal((0, 1), Assert.Single(changes.Changes));
+					Assert.Equal("Replacement row", adapter.ItemsSource.GetItem(0));
+				}
+				finally
+				{
+					observableChild.CollectionChanged -= applicationHandler;
+					adapter.UnregisterAdapterDataObserver(changes);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, 1, false)]
 		[InlineData(true, 1, false)]
 		[InlineData(true, 2, false)]

@@ -2240,6 +2240,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_groups.RemoveRange(groupIndex, groupCount);
 			_groupItems.RemoveRange(groupIndex, groupCount);
 			_groupCounts.RemoveRange(groupIndex, groupCount);
+			MoveChildSubscriptionsToEnd();
 
 			var refreshStart = _groups.Count;
 			var refreshEnd = 0;
@@ -2388,6 +2389,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var snapshotEnd = 0;
 			if (RefreshGroupSnapshots(start, groupCount, ref snapshotStart, ref snapshotEnd))
 			{
+				MoveChildSubscriptionsToEnd();
 				return;
 			}
 			refreshStart = Math.Min(refreshStart, snapshotStart);
@@ -2396,13 +2398,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var count = CountItemsInGroups(start, groupCount);
 			if (previousCount != count)
 			{
+				MoveChildSubscriptionsToEnd();
 				_notifier.NotifyDataSetChanged();
 				return;
 			}
 
+			// Equal-size Replace previously rebuilt the child listeners after the callback.
 			if (legacyReplacement && groupCount > 1 && count > 1 && snapshotEnd == 0
 				&& TryNotifyLegacyUnchangedAliases(args, aliasStart, start, count))
+			{
+				MoveChildSubscriptionsToEnd();
 				return;
+			}
 
 			if (count == 1 && groupCount == 1 && aliasStart >= 0 && aliasStart < start && snapshotEnd == 0
 				&& !_hasGroupHeaders && !_hasGroupFooters
@@ -2422,6 +2429,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// when the row is shared or the same text is rendered without a template.
 				// Edits to other live rows still require their own notification.
 				_notifier.NotifyItemChanged(this, GetAbsolutePosition(_groups[aliasStart], 0));
+				MoveChildSubscriptionsToEnd();
 				return;
 			}
 
@@ -2436,6 +2444,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					&& HasAtLeastLiveRows(position + legacyCount);
 				if (!fits && legacyOverlap)
 				{
+					MoveChildSubscriptionsToEnd();
 					_notifier.NotifyDataSetChanged();
 					return;
 				}
@@ -2444,11 +2453,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					&& CountItemsInGroups(refreshStart, refreshEnd - refreshStart) <= legacyCount)
 				{
 					_notifier.NotifyItemRangeChanged(this, position, (int)legacyCount);
+					MoveChildSubscriptionsToEnd();
 					return;
 				}
 			}
 
 			NotifyRefreshedRows(refreshStart, refreshEnd);
+			MoveChildSubscriptionsToEnd();
 		}
 
 		bool TryNotifyLegacyUnchangedAliases(NotifyCollectionChangedEventArgs args, int aliasStart, int start, int count)
