@@ -4688,15 +4688,19 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
-	[Fact]
-	public Task LayoutReplacementOfHiddenButtonsDoesNotRescanAncestor() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task LayoutReplacementOfHiddenWrappedControlsDoesNotRescanAncestor(bool useSwitch) =>
 		InvokeOnMainThreadAsync(() =>
 		{
+			View CreateHiddenControl() => useSwitch ? new Switch { IsVisible = false } : new Button { IsVisible = false, Text = "Hidden" };
+
 			var sentinel = new BoxView();
 			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
 			var layout = new VerticalStackLayout { sentinel };
 			for (int i = 0; i < 16; i++)
-				layout.Add(new Button { Text = "Hidden", IsVisible = false });
+				layout.Add(CreateHiddenControl());
 
 			var host = new ContentView { Content = layout };
 			SemanticProperties.SetDescription(host, "Actions");
@@ -4707,19 +4711,21 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			int updates = handler.SemanticsUpdates;
 			for (int i = 1; i < layout.Count; i++)
 			{
-				var wrapper = Assert.IsType<WrapperView>(Assert.IsType<ButtonHandler>(layout[i].Handler).ContainerView);
+				var childHandler = Assert.IsAssignableFrom<IViewHandler>(layout[i].Handler);
+				var wrapper = Assert.IsType<WrapperView>(childHandler.ContainerView);
 				Assert.True(wrapper.Hidden);
 				Assert.Null(wrapper.Clip);
-				layout[i] = new Button { Text = "Replacement", IsVisible = false };
+				Assert.Same(childHandler.PlatformView, Assert.Single(wrapper.Subviews));
+				layout[i] = CreateHiddenControl();
 			}
 
 			Assert.Equal(updates, handler.SemanticsUpdates);
 			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
-			using var customChild = new UIView();
-			Assert.IsType<ButtonHandler>(layout[1].Handler).PlatformView.AddSubview(customChild);
-			layout[1] = new Button { Text = "Hidden", IsVisible = false };
+			using var customChild = new AccessibilityWindowCallbackView { Hidden = true };
+			Assert.IsAssignableFrom<UIView>(layout[1].Handler!.PlatformView).AddSubview(customChild);
+			layout[1] = CreateHiddenControl();
 			Assert.True(handler.SemanticsUpdates > updates);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 

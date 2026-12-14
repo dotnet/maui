@@ -324,10 +324,12 @@ namespace Microsoft.Maui.Handlers
 					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is SwitchHandler switchHandler && switchHandler.GetType() == typeof(SwitchHandler)
 					&& SwitchHandler.PlatformViewFactory is null && switchHandler.UsesOnlyFrameworkMappings
-					&& switchHandler.PlatformView?.GetType() == typeof(UISwitch)
+					&& switchHandler.PlatformView is { } nativeSwitch
 					&& childPlatformView.GetType() == typeof(WrapperView)
 					&& ReferenceEquals(switchHandler.ContainerView, childPlatformView)
-					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
+					&& childPlatformView.Subviews is [var wrappedSwitch] && ReferenceEquals(wrappedSwitch, nativeSwitch)
+					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+					&& IsSwitchNativeTreeWithoutWindowCallbacks(nativeSwitch, 0))
 				|| (child.Handler is CheckBoxHandler checkBoxHandler && checkBoxHandler.GetType() == typeof(CheckBoxHandler)
 					&& CheckBoxHandler.PlatformViewFactory is null && checkBoxHandler.UsesOnlyFrameworkMappings
 					&& checkBoxHandler.PlatformView?.GetType() == typeof(Platform.MauiCheckBox)
@@ -459,6 +461,9 @@ namespace Microsoft.Maui.Handlers
 				if (wrapped.GetType() == typeof(UIProgressView) && !Platform.SemanticExtensions.IsAccessibleBranch(wrapper))
 					return !wrapped.IsFirstResponder && HasNoCustomWindowCallbacksInSubviews(wrapped, depth + 1);
 
+				if (wrapped is UISwitch nativeSwitch && !Platform.SemanticExtensions.IsAccessibleBranch(wrapper))
+					return IsSwitchNativeTreeWithoutWindowCallbacks(nativeSwitch, depth + 1);
+
 				if (wrapper.Clip is not null)
 					return IsDecorativeNativeTreeWithoutWindowCallbacks(wrapped, depth + 1);
 
@@ -503,6 +508,10 @@ namespace Microsoft.Maui.Handlers
 
 			return true;
 		}
+
+		static bool IsSwitchNativeTreeWithoutWindowCallbacks(UISwitch view, int depth) =>
+			view.GetType() == typeof(UISwitch) && !view.IsFirstResponder
+			&& HasNoCustomWindowCallbacksInSubviews(view, depth);
 
 		static bool HasNoCustomWindowCallbacksInSubviews(PlatformView view, int depth)
 		{
