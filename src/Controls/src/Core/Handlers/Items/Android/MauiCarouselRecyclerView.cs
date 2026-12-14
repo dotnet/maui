@@ -1341,7 +1341,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				// Native selection reporting belongs to the explicit scroll from this point on.
 				_isInternalPositionUpdate = false;
-				ReplayApplicationScroll(scroll, position, pending.Entry);
+				if (rebuiltAdapter)
+				{
+					// Queue edits from the application scroll hooks until the replay target can be tracked.
+					var replay = (Scroll: scroll, Position: position, pending.Entry);
+					adapter.CollectionChangedDispatcher.DeliverSelection(() => ReplayApplicationScroll(replay.Scroll, replay.Position, replay.Entry));
+				}
+				else
+					ReplayApplicationScroll(scroll, position, pending.Entry);
 				// Include collection edits queued by observers of the initial jump.
 				if (IsReplayTargetCurrent(adapter, pending.PositionRequest, pending.ScrollCounter, pending.ItemCounter) &&
 					adapter.CollectionChangedDispatcher.HasPendingChanges)

@@ -2015,6 +2015,59 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task RebuiltLoopingCarouselKeepsExplicitScrollTargetWhenScrollHookRemovesEarlierItem()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, AdapterTrackingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<AdapterTrackingCarouselHandler>(carousel, async handler =>
+			{
+				var recycler = (AdapterTrackingCarouselRecyclerView)handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A") && GetPlatformPosition(handler) >= 0);
+				var originalAdapter = recycler.GetAdapter();
+				var removed = false;
+				recycler.ScrollApplied = args =>
+				{
+					Assert.Equal("D", args.Item);
+					Assert.NotSame(originalAdapter, recycler.GetAdapter());
+					removed = items.Remove("B");
+				};
+
+				Task.Run(() => items.RemoveAt(0)).GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.ScrollTo("D", position: ScrollToPosition.Center, animate: false);
+				Assert.Same(originalAdapter, recycler.GetAdapter());
+				Assert.False(removed);
+
+				await AssertEventually(() =>
+				{
+					var cell = recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f) as ItemContentView;
+					return removed && carousel.Position == 1 && Equals(carousel.CurrentItem, "D") &&
+						GetPlatformPosition(handler) % items.Count == 1 && (cell?.View as Label)?.Text == "D";
+				});
+				Assert.Equal(new[] { "C", "D" }, items);
+			});
+		}
+
 		sealed class ScrollOffsetRecordingLayoutManager(global::Android.Content.Context context, int target)
 			: LinearLayoutManager(context, LinearLayoutManager.Horizontal, false)
 		{
@@ -2049,6 +2102,7 @@ namespace Microsoft.Maui.DeviceTests
 			public int TrackedPlatformScrolls { get; private set; }
 			public int TrackedRequestHooks { get; private set; }
 			public List<(int Index, int Position)> AppliedScrolls { get; } = new();
+			public Action<ScrollToRequestEventArgs> ScrollApplied { get; set; }
 
 			public override void ScrollTo(ScrollToRequestEventArgs args)
 			{
@@ -2062,6 +2116,9 @@ namespace Microsoft.Maui.DeviceTests
 			protected override void OnScrollToApplied(ScrollToRequestEventArgs args, int position)
 			{
 				AppliedScrolls.Add((args.Index, position));
+				var callback = ScrollApplied;
+				ScrollApplied = null;
+				callback?.Invoke(args);
 				if (OffsetAfterNativeScroll)
 					ApplyOffset(args, position);
 			}
