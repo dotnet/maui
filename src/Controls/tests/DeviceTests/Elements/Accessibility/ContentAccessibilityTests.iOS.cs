@@ -1691,6 +1691,43 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Fact]
+	public Task HiddenActivityIndicatorDescriptionChangesDoNotRescanAncestor() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView;
+			var layout = new Grid { sentinel };
+			for (int i = 0; i < 16; i++)
+			{
+				var indicator = new ActivityIndicator { IsVisible = false, BindingContext = "Waiting" };
+				indicator.SetBinding(SemanticProperties.DescriptionProperty, new Binding("."));
+				layout.Add(indicator);
+			}
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Status");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			int updates = handler.SemanticsUpdates;
+			nativeSentinel.HiddenReads = 0;
+
+			for (int i = 1; i < layout.Count; i++)
+			{
+				var indicator = Assert.IsType<ActivityIndicator>(layout[i]);
+				var native = Assert.IsType<ActivityIndicatorHandler>(indicator.Handler).PlatformView;
+				Assert.True(native.Hidden);
+				indicator.BindingContext = "Loading";
+				Assert.Equal("Loading", native.AccessibilityLabel);
+			}
+
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.Equal(0, nativeSentinel.HiddenReads);
+			var visible = Assert.IsType<ActivityIndicator>(layout[1]);
+			visible.IsVisible = true;
+			visible.IsRunning = true;
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Fact]
 	public Task ExcludedActivityIndicatorWithCustomRunningMappingStillRefreshesAncestor() =>
 		InvokeOnMainThreadAsync(() =>
 		{
