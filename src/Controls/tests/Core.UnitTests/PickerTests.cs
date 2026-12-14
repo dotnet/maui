@@ -6116,6 +6116,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, next.ChangedItemWrites);
 		}
 
+		[Fact]
+		public void WritableTypedAncestorItemWithExplicitTwoWayAuxiliaryPreservesObserverOrder()
+		{
+			var previous = new PickerSelectionContext(null, "A");
+			var next = new PickerSelectionContext(null, "B");
+			var auxiliary = new PickerSelectionContext(null, "Auxiliary");
+			var picker = new Picker { Items = { "A", "B" } };
+			var parent = new ContentView { Content = picker, BindingContext = previous };
+			var observed = new List<(int, object)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.SetBinding(Picker.SelectedItemProperty, new MultiBinding
+			{
+				Bindings =
+				[
+					new TypedBinding<PickerSelectionContext, string>(model => (model.SelectedItem, true),
+						(model, item) => model.SelectedItem = item, null)
+					{
+						Mode = BindingMode.TwoWay,
+						Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+					},
+					new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay, source: auxiliary)
+				],
+				Mode = BindingMode.TwoWay,
+				Converter = new PickerItemConverter(skipOtherSources: true)
+			});
+			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+			var previousWrites = previous.ItemWrites;
+			var auxiliaryWrites = auxiliary.ItemWrites;
+
+			parent.BindingContext = next;
+
+			Assert.Equal((0, (object)"A"), Assert.Single(observed));
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(previousWrites, previous.ItemWrites);
+			Assert.Equal(0, next.ChangedItemWrites);
+			Assert.Equal(auxiliaryWrites, auxiliary.ItemWrites);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
