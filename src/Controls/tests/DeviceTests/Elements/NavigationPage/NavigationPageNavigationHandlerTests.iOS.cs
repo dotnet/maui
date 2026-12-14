@@ -172,6 +172,56 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task NativePopInterruptingPushKeepsNextQueuedPush()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var detail = new ContentPage();
+			var next = new ContentPage();
+			var navPage = new NavigationPage(root);
+			var popped = new List<Page>();
+			navPage.Popped += (_, args) => popped.Add(args.Page);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
+				var rootController = navController.TopViewController;
+				var navDelegate = navController.Delegate;
+
+				navController.Delegate = null!;
+				try
+				{
+					Task push = Task.CompletedTask;
+					UIView.PerformWithoutAnimation(() => push = navPage.PushAsync(detail, animated: true));
+					var detailController = navController.ViewControllers[1];
+					navDelegate.WillShowViewController(navController, detailController, true);
+					var queuedPush = navPage.PushAsync(next, animated: false);
+					Assert.False(push.IsCompleted);
+					Assert.False(queuedPush.IsCompleted);
+
+					Assert.Same(detailController, navController.PopViewController(animated: false));
+					navDelegate.DidShowViewController(navController, rootController, false);
+					await push.WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() => navController.ViewControllers.Length == 2);
+					Assert.False(queuedPush.IsCompleted);
+
+					var nextController = navController.ViewControllers[1];
+					navDelegate.DidShowViewController(navController, nextController, false);
+					await queuedPush.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal(new Page[] { root, next }, navPage.Navigation.NavigationStack);
+					Assert.Equal(new[] { rootController, nextController }, navController.ViewControllers);
+					Assert.Same(next, navPage.CurrentPage);
+					Assert.Same(detail, Assert.Single(popped));
+				}
+				finally
+				{
+					navController.Delegate = navDelegate;
+				}
+			});
+		}
+
+		[Fact]
 		public async Task QueuedPushDoesNotRestoreNativelyPoppedPage()
 		{
 			SetupBuilder();

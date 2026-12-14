@@ -494,6 +494,8 @@ namespace Microsoft.Maui.Handlers
 					// completing the push TCS with the wrong (pop) stack.
 					var pendingStack = handler._pendingNavigationStack;
 					handler._pendingNavigationStack = null;
+					bool reconcileInterruptedNavigation = requestedVC != viewController &&
+						ControlsConfiguration?.HasQueuedNavigation?.Invoke(navigationView) == true;
 
 					// UIKit can also run a pop that was queued before this request, after RequestNavigation checked.
 					if (requestedVC == viewController)
@@ -523,8 +525,17 @@ namespace Microsoft.Maui.Handlers
 						}
 					}
 
+					if (reconcileInterruptedNavigation)
+					{
+						// A second stack sync after NavigationFinished could overwrite a queued
+						// request. Retire the interrupted page before releasing that request.
+						handler.NavigationStack = pendingStack;
+						handler.SetAsideNativePops(pendingStack);
+						pendingStack = handler.NavigationStack;
+					}
+
 					completedNativePops = RetireUnsyncedNativePops(handler, navigationController, out hasRestoredViews);
-					if (hasRestoredViews && requestedVC == viewController &&
+					if (hasRestoredViews && (requestedVC == viewController || reconcileInterruptedNavigation) &&
 						navigationController.ViewControllers is { } restoredControllers)
 					{
 						pendingStack = GetStackFromControllers(handler, restoredControllers);
@@ -817,6 +828,11 @@ namespace Microsoft.Maui.Handlers
 		/// Reconciles completed native removals before managed navigation advances its queue.
 		/// </summary>
 		public Action<IStackNavigationView, IReadOnlyList<IView>, IView>? OnNativePopsReconciled { get; init; }
+
+		/// <summary>
+		/// Indicates whether Controls has a speculative stack for requests waiting behind the active request.
+		/// </summary>
+		public Func<IStackNavigationView, bool>? HasQueuedNavigation { get; init; }
 
 		/// <summary>
 		/// Callback invoked when the UINavigationController's ViewDidAppear fires.
