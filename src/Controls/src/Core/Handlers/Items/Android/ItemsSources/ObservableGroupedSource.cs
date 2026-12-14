@@ -64,6 +64,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal int GroupCount => _groups.Count;
 		internal (int Group, int Offset) NativeRangeLookup => _nativeRangeLookup;
+		internal NativeGroupCountIndex NativeChangeGroupEnds => _nativeChangeGroupEnds;
 
 		public bool HasHeader { get; set; }
 		public bool HasFooter { get; set; }
@@ -356,7 +357,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_pendingNativeMove is { } pending)
 			{
-				_nativeChangeGroupEnds = null;
 				_pendingNativeMove = null;
 				var first = FindNextNativeTransfer(pending.Source, pending.FirstDestination, fromPosition, toPosition, out var firstLookup);
 				(int From, int To, bool Complete) second = pending.SecondDestination >= 0
@@ -366,17 +366,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (first.Complete != second.Complete)
 				{
 					var (from, to, _) = first.Complete ? first : second;
-					_groupCounts[pending.Source]--;
-					_groupCounts[first.Complete ? pending.FirstDestination : pending.SecondDestination]++;
-					_groupCounts[from]--;
-					_groupCounts[to]++;
+					AdjustNativeTransferCounts(pending.Source, first.Complete ? pending.FirstDestination : pending.SecondDestination);
+					AdjustNativeTransferCounts(from, to);
 				}
 				else if (pending.SecondDestination < 0 && first.From == pending.FirstDestination)
 				{
 					// The next move has another unambiguous interior transit group.
 					// Advance the published offsets, but keep the batch pending until it balances.
-					_groupCounts[pending.Source]--;
-					_groupCounts[pending.FirstDestination]++;
+					AdjustNativeTransferCounts(pending.Source, pending.FirstDestination);
 					_pendingNativeMove = (first.From, first.To, -1);
 					_nativeRangeLookup = firstLookup;
 				}
@@ -407,10 +404,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Start at or before both endpoints, including any group ending at
 			// the destination. Counts before this cursor are unchanged by the move.
 			_pendingNativeRangeChanges?.Clear();
-			_nativeChangeGroupEnds = null;
 			var firstPosition = Math.Min(fromPosition, toPosition);
 			var header = HasHeader ? 1 : 0;
-			_nativeRangeLookup = FindNativeRangeGroup(_groupCounts, Math.Max(firstPosition, header) - header, _nativeRangeLookup);
+			_nativeRangeLookup = FindNativeChangeGroup(_groupCounts, Math.Max(firstPosition, header) - header,
+				_nativeRangeLookup, ref _nativeChangeGroupEnds);
 			var (fromGroup, toGroup, otherDestination) = FindNativeTransfer(fromPosition, toPosition, _nativeRangeLookup);
 			if (otherDestination == TooManyNativeMoveDestinations)
 			{
@@ -427,10 +424,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_groupCounts[toGroup] == _groups[toGroup].Count)
 					_pendingNativeMove = (fromGroup, toGroup, -1);
 				else
-				{
-					_groupCounts[fromGroup]--;
-					_groupCounts[toGroup]++;
-				}
+					AdjustNativeTransferCounts(fromGroup, toGroup);
 			}
 			else
 			{
@@ -489,10 +483,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 
 			var position = start - header + 1;
-			var previous = _nativeRangeLookup;
-			var (index, relativeOffset) = _nativeChangeGroupEnds == null
-				? FindNativeRangeGroup(_groupCounts, position, previous)
-				: FindNativeChangeGroup(_groupCounts, position, previous, ref _nativeChangeGroupEnds);
+			var (index, relativeOffset) =
+				FindNativeChangeGroup(_groupCounts, position, _nativeRangeLookup, ref _nativeChangeGroupEnds);
 			if (index >= _groups.Count)
 				return false;
 
@@ -504,10 +496,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				|| !CanReconcileNativeCount(group) || group.Count != size)
 				return false;
 
-			// A distant transfer would immediately invalidate the index. Build it
-			// only after confirming that the move preserves the published counts.
-			if (_nativeChangeGroupEnds == null && Math.Abs(index - previous.Group) >= NativeGroupLookupStepLimit)
-				_nativeChangeGroupEnds = new(_groupCounts);
 			_nativeRangeLookup = (index, relativeOffset);
 			return true;
 		}
@@ -551,6 +539,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (publishedEnd != liveEnd || limit > liveEnd)
 				return false;
 
+			_nativeChangeGroupEnds = null;
 			for (int n = 0; n < _groups.Count; n++)
 			{
 				if (CanReconcileNativeCount(_groups[n]))
@@ -559,18 +548,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return true;
 		}
 
+		void AdjustNativeTransferCounts(int from, int to)
+		{
+			ChangePublishedGroupCount(from, -1);
+			ChangePublishedGroupCount(to, 1);
+		}
+
 		(int From, int To, bool Complete) FindNextNativeTransfer(int from, int to, int fromPosition, int toPosition,
 			out (int Group, int Offset) lookup)
 		{
 			// A later move can disambiguate a shared boundary. Trial each pending destination
 			// against the offsets that would have been published by the preceding move.
-			_groupCounts[from]--;
-			_groupCounts[to]++;
+			AdjustNativeTransferCounts(from, to);
 			try
 			{
 				var header = HasHeader ? 1 : 0;
 				var position = Math.Max(Math.Min(fromPosition, toPosition), header) - header;
-				lookup = FindNativeRangeGroup(_groupCounts, position, _nativeRangeLookup);
+				lookup = FindNativeChangeGroup(_groupCounts, position, _nativeRangeLookup, ref _nativeChangeGroupEnds);
 				var (nextFrom, nextTo, other) = FindNativeTransfer(fromPosition, toPosition, lookup);
 				// Every matching destination still needs a row. One move cannot
 				// account for the final sizes if two such destinations remain.
@@ -593,8 +587,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			finally
 			{
-				_groupCounts[from]++;
-				_groupCounts[to]--;
+				AdjustNativeTransferCounts(to, from);
 			}
 		}
 

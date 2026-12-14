@@ -7085,9 +7085,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task SequentialNativeCrossGroupMovesKeepThePublishedLookupPrefix(bool forward)
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		[InlineData(false, true)]
+		public async Task NativeCrossGroupMovesKeepThePublishedLookupPrefix(bool forward, bool alternate)
 		{
 			SetupBuilder();
 
@@ -7105,9 +7107,11 @@ namespace Microsoft.Maui.DeviceTests
 
 				try
 				{
+					ObservableGroupedSource.NativeGroupCountIndex groupEnds = null;
 					for (int n = 0; n < pairCount; n++)
 					{
-						var pair = forward ? n : pairCount - n - 1;
+						var pair = !alternate ? (forward ? n : pairCount - n - 1)
+							: n % 2 == 0 ? n / 2 : pairCount - n / 2 - 1;
 						var firstGroup = 2 * pair;
 						var firstRow = 4 * pair;
 						var from = groups[firstGroup + (forward ? 0 : 1)];
@@ -7117,6 +7121,15 @@ namespace Microsoft.Maui.DeviceTests
 						from.RemoveAt(index);
 						adapter.NotifyItemMoved(firstRow + (forward ? 1 : 2), firstRow + (forward ? 2 : 1));
 						Assert.Equal((firstGroup, firstRow), source.NativeRangeLookup);
+						if (alternate && n == 1)
+							groupEnds = Assert.IsType<ObservableGroupedSource.NativeGroupCountIndex>(source.NativeChangeGroupEnds);
+						else if (alternate && n > 1)
+							Assert.Same(groupEnds, source.NativeChangeGroupEnds);
+						if (groupEnds != null)
+						{
+							Assert.Equal(forward ? (firstGroup + 1, firstRow + 1) : (firstGroup, firstRow),
+								groupEnds.Find(firstRow + (forward ? 2 : 3)));
+						}
 					}
 
 					groups.RemoveAt(0);
