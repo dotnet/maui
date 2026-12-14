@@ -1115,7 +1115,11 @@ namespace Microsoft.Maui.Controls.Handlers
                 return true;
             }
 
-            if (ActiveViewControllers().Length < navigationBar.Items!.Length)
+            // The More bar includes the system list, which isn't part of the section's active stack.
+            var stackCount = ReferenceEquals(navigationController, _navigationController)
+                ? _navManager?.ActiveViewControllers().Length ?? 0
+                : navigationController.ViewControllers?.Length ?? 0;
+            if (stackCount < navigationBar.Items!.Length)
             {
                 return true;
             }
