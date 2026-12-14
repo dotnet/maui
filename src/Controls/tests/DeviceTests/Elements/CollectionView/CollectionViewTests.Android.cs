@@ -986,6 +986,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(ContentView))]
 		[InlineData(null, ContextBoundFooterBackgroundColor, false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
+		[InlineData(null, ContextBoundFooterBackgroundColor, false, typeof(ContentView), true, false, false, 0, false, typeof(VerticalStackLayout))]
+		[InlineData(null, ContextBoundFooterBackgroundColor, false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Background), false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.Background), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(VisualElement.TranslationY), false, typeof(ContentView))]
@@ -1047,6 +1049,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(Grid), true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(Grid), true, false, false, 1)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView))]
+		[InlineData(null, ContextBoundFooterDescription, false, typeof(ContentView))]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(FooterContentView))]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView), true, false, false, 0, false, typeof(VerticalStackLayout))]
@@ -1308,7 +1311,8 @@ namespace Microsoft.Maui.DeviceTests
 					(footerHeight.GetValueOrDefault() == 0 || recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView.Height > 0));
 				var expectedHeight = recyclerView.Context.FromPixels(recyclerView.Height - footerPixels);
 				Assert.InRange(allocatedHeights[0], expectedHeight - 1, expectedHeight + 1);
-				if (footerBinding is MemberBoundFooterClassId or ContextBoundFooterClassId or ContextBoundFooterOpacity or ContextBoundFooterBackgroundColor)
+				if (footerBinding is MemberBoundFooterClassId or ContextBoundFooterClassId or ContextBoundFooterOpacity or
+					ContextBoundFooterBackgroundColor or ContextBoundFooterDescription)
 				{
 					// The zero-height footer may sit outside the first viewport.
 					var footer = Assert.IsAssignableFrom<View>(collectionView.FooterTemplate.CreateContent());
@@ -1317,6 +1321,8 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal("footer", footer.ClassId);
 					else if (footerBinding == ContextBoundFooterBackgroundColor)
 						Assert.Equal(Colors.Red, footer.BackgroundColor);
+					else if (footerBinding == ContextBoundFooterDescription)
+						Assert.Equal("footer", SemanticProperties.GetDescription(footer));
 					else
 						Assert.Equal(0.5d, footer.Opacity);
 				}

@@ -1019,11 +1019,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			IsLiteralAnchorBinding(property, binding);
 
 		static bool IsEmptyStackContentViewNonSizingBinding(BindableProperty property, BindingBase binding) =>
-			(property == VisualElement.OpacityProperty || property == VisualElement.BackgroundColorProperty ||
+			(property == VisualElement.BackgroundColorProperty && IsPlainContextBinding(binding)) ||
+			((property == VisualElement.OpacityProperty || property == VisualElement.BackgroundColorProperty ||
 				property == VisualElement.BackgroundProperty ||
 				IsTransformProperty(property) || property == Element.ClassIdProperty ||
 				property == Element.AutomationIdProperty || IsSemanticTextProperty(property) ||
-				property == SemanticProperties.HeadingLevelProperty) && HasExplicitSource(binding);
+				property == SemanticProperties.HeadingLevelProperty) && HasExplicitSource(binding));
 
 		static bool IsEnabledEmptyStackContentViewNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			IsEmptyStackContentViewNonSizingBinding(property, binding) ||
@@ -1055,7 +1056,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			property == SemanticProperties.DescriptionProperty || property == SemanticProperties.HintProperty;
 
 		static bool IsStockLeafContentViewNonSizingBinding(BindableProperty property, BindingBase binding) =>
-			((IsPresentationProperty(property) || property == Element.ClassIdProperty) &&
+			((IsPresentationProperty(property) || property == Element.ClassIdProperty ||
+				property == SemanticProperties.DescriptionProperty) &&
 				IsPlainContextBinding(binding)) ||
 			(IsPresentationOrTransformProperty(property) || property == Element.AutomationIdProperty ||
 				property == Element.ClassIdProperty || property == VisualElement.ZIndexProperty ||
