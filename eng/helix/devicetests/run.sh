@@ -36,6 +36,18 @@ if [ ! -f "$marker" ]; then
     ln -s "$jdk" "$tree/jdk"
     echo "jdk -> $jdk"
   fi
+  # adb clients of a different version restart the machine's adb server, which drops its emulator
+  # offline mid-deploy. Use the machine's platform-tools wherever the tree's SDK is used.
+  machine_adb="$(command -v adb || true)"
+  for sdk in "${ANDROID_SDK_ROOT:-}" "${ANDROID_HOME:-}" /usr/local/android-sdk; do
+    if [ -z "$machine_adb" ] && [ -n "$sdk" ] && [ -x "$sdk/platform-tools/adb" ]; then machine_adb="$sdk/platform-tools/adb"; fi
+  done
+  if [ -d "$tree/android-sdk/platform-tools" ] && [ -n "$machine_adb" ]; then
+    machine_tools="$(dirname "$(readlink -f "$machine_adb")")"
+    rm -rf "$tree/android-sdk/platform-tools"
+    ln -s "$machine_tools" "$tree/android-sdk/platform-tools"
+    echo "android-sdk/platform-tools -> $machine_tools"
+  fi
   touch "$marker"
 fi
 
