@@ -25,7 +25,7 @@ namespace Microsoft.Maui.TestCases.Tests
 				NavigateToIssue(Issue);
 		}
 
-		protected override string StartupTest => Issue;
+		protected override string? StartupTest => Issue;
 
 		public override void LaunchAppWithTest()
 		{

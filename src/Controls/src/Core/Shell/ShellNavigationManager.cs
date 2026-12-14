@@ -13,6 +13,19 @@ namespace Microsoft.Maui.Controls
 		readonly Shell _shell;
 		ShellNavigatedEventArgs _accumulatedEvent;
 		bool _accumulateNavigatedEvents;
+		(ShellItem Item, ShellSection Section, ShellContent Content, (Page Page, bool Created)[] Pages) _moreTabSelection;
+
+		internal Page PreparedMoreTabCurrentPage =>
+			_moreTabSelection.Pages != null &&
+			ReferenceEquals(_shell.CurrentItem, _moreTabSelection.Item) &&
+			ReferenceEquals(_moreTabSelection.Item.CurrentItem, _moreTabSelection.Section) &&
+			ReferenceEquals(_moreTabSelection.Section.CurrentItem, _moreTabSelection.Content) &&
+			_moreTabSelection.Section.Stack.Count == 1 &&
+			_moreTabSelection.Section.Navigation.ModalStack.Count == 0 &&
+			AllPreparedRoutesAreNonModal(_moreTabSelection.Pages)
+				? _moreTabSelection.Pages[_moreTabSelection.Pages.Length - 1].Page
+				: null;
+
 		public bool AccumulateNavigatedEvents => _accumulateNavigatedEvents;
 		public event EventHandler<ShellNavigatedEventArgs> Navigated;
 		public event EventHandler<ShellNavigatingEventArgs> Navigating;
@@ -206,19 +219,173 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
-			// If we're replacing the whole stack and there are global routes then build the navigation stack before setting the shell section visible
-			if (navigationRequest.Request.GlobalRoutes.Count > 0 &&
-				nextActiveSection != null &&
+			bool deferGlobalRouteUntilMoreTabIsSelected =
+				navigationRequest.Request.GlobalRoutes.Count > 0 &&
+				nextActiveSection != currentShellSection &&
+				_shell.Handler != null &&
+				IsTargetInMoreTab(shellItem, nextActiveSection);
+
+			bool preparesRetainedMoreStack = false;
+			bool preparesRootOnlyMoreRoute = false;
+			(Page Page, bool Created)[] preparedPages = null;
+			if (deferGlobalRouteUntilMoreTabIsSelected &&
+				!isRelativePopping &&
 				navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt)
 			{
+				var modalStack = nextActiveSection.Navigation.ModalStack;
+				var stack = modalStack.Count == 0
+					? nextActiveSection.Stack
+					: BuildFlattenedNavigationStack(nextActiveSection.Stack, modalStack);
+				var routes = navigationRequest.Request.GlobalRoutes;
+				int nonModalCount = nextActiveSection.Stack.Count;
+				// A retained nonmodal prefix only needs to remove suffix pages and dismiss any modals.
+				// Once the first modal is retained, subsequent routes stay on the modal stack.
+				if ((routes.Count < nonModalCount && StackStartsWithGlobalRoutes(stack, routes, routes.Count)) ||
+					(modalStack.Count > 0 && routes.Count >= nonModalCount && StackStartsWithGlobalRoutes(stack, routes, nonModalCount)))
+				{
+					deferGlobalRouteUntilMoreTabIsSelected = false;
+				}
+				else
+				{
+					int modalCount = modalStack.Count;
+					int nextRouteIndex = 0;
+					AdvanceRetainedPrefix();
+					bool trimsNonModalSuffix = modalCount > 0 && nextRouteIndex < nonModalCount - 1;
+					bool firstModalMatches = modalCount > 0 && nextRouteIndex < routes.Count &&
+						Routing.GetRoute(stack[nonModalCount]) == routes[nextRouteIndex];
+					bool retainsModalAfterTrimming = trimsNonModalSuffix && firstModalMatches && CanTrimNonModalSuffix();
+					// A positional nonmodal match can force replacement even when the first modal route matches.
+					bool canProbe = modalCount == 0
+						? CanProbeMoreRoute(stack, routes, nextRouteIndex)
+						: trimsNonModalSuffix || !firstModalMatches;
+					if (!canProbe && modalCount == 0 && nextActiveSection.TryPruneMoreTabStackForRouteExtension(routes))
+					{
+						stack = nextActiveSection.Stack;
+						nonModalCount = stack.Count;
+						nextRouteIndex = 0;
+						AdvanceRetainedPrefix();
+						canProbe = CanProbeMoreRoute(stack, routes, nextRouteIndex);
+					}
+
+					if (nextRouteIndex < routes.Count && canProbe)
+					{
+						var snapshot = nextActiveSection.Stack.ToArray();
+						var services = _shell.FindMauiContext()?.Services;
+						preparedPages = new (Page, bool)[routes.Count];
+						if (modalCount > 0)
+						{
+							// Prune the inactive stack and reconcile its modals before creating a replacement route.
+							await nextActiveSection.PrepareMoreTabModalReplacement(navigationRequest, parameters, services, preparedPages);
+						}
+
+						if (retainsModalAfterTrimming)
+						{
+							// A retained modal's query can change either stack.
+							var currentModals = nextActiveSection.Navigation.ModalStack;
+							deferGlobalRouteUntilMoreTabIsSelected = !TrimmedPrefixStillMatches(nextActiveSection.Stack) ||
+								currentModals.Count == 0 || !ReferenceEquals(currentModals[0], stack[nonModalCount]);
+						}
+						else if (modalCount == 0 || StackStillMatches())
+						{
+							var page = nextActiveSection.CreateGlobalRoutePage(navigationRequest, nextRouteIndex, parameters, services);
+							preparedPages[nextRouteIndex] = (page, true);
+							// Route creation and query callbacks can change the destination stack.
+							bool stackStillMatches = StackStillMatches();
+							bool isModal = ShellSection.IsModal(page);
+							// Only a populated stack can be replaced on its owning controller before selection.
+							preparesRetainedMoreStack = stackStillMatches && modalCount == 0 && !isModal && snapshot.Length > 1;
+							deferGlobalRouteUntilMoreTabIsSelected = !stackStillMatches || (!isModal && !preparesRetainedMoreStack);
+
+							if (stackStillMatches && modalCount == 0 && !isModal && snapshot.Length == 1)
+							{
+								for (int i = 1; i < routes.Count; i++)
+								{
+									page = nextActiveSection.CreateGlobalRoutePage(navigationRequest, i, parameters, services);
+									preparedPages[i] = (page, true);
+									if (ShellSection.IsModal(page) || !StackStillMatches())
+										break;
+								}
+
+								preparesRootOnlyMoreRoute = StackStillMatches() && preparedPages[preparedPages.Length - 1].Created;
+							}
+						}
+
+						bool StackStillMatches()
+						{
+							var currentStack = nextActiveSection.Stack;
+							return nextActiveSection.Navigation.ModalStack.Count == 0 &&
+								StackStartsWithGlobalRoutes(currentStack, routes, nextRouteIndex) &&
+								CanProbeMoreRoute(currentStack, routes, nextRouteIndex) &&
+								(trimsNonModalSuffix ? TrimmedPrefixStillMatches(currentStack) :
+									currentStack.SequenceEqual(snapshot, ShellSection.PageReferenceComparer.Instance));
+						}
+
+						bool TrimmedPrefixStillMatches(IReadOnlyList<Page> currentStack)
+						{
+							if (currentStack.Count != nextRouteIndex + 1)
+								return false;
+
+							for (int i = 0; i < currentStack.Count; i++)
+								if (!ReferenceEquals(currentStack[i], snapshot[i]))
+									return false;
+
+							return true;
+						}
+					}
+
+					void AdvanceRetainedPrefix()
+					{
+						while (nextRouteIndex < routes.Count && nextRouteIndex + 1 < nonModalCount &&
+							Routing.GetRoute(stack[nextRouteIndex + 1]) == routes[nextRouteIndex])
+							nextRouteIndex++;
+					}
+
+					bool CanTrimNonModalSuffix()
+					{
+						// Replacement keeps pages whose routes still match at the same index.
+						for (int i = nextRouteIndex + 1; i < routes.Count && i + 1 < nonModalCount; i++)
+							if (Routing.GetRoute(stack[i + 1]) == routes[i])
+								return false;
+
+						return true;
+					}
+				}
+			}
+
+			// Prebuild replacement stacks before switching sections except when iOS must first select a tab from More.
+			if (navigationRequest.Request.GlobalRoutes.Count > 0 &&
+				nextActiveSection != null &&
+				navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt &&
+				!deferGlobalRouteUntilMoreTabIsSelected)
+			{
+				// Let selection send the prepared page's appearance before publishing CurrentState.
+				using var retainedStackAppearance = preparesRetainedMoreStack ? nextActiveSection.DeferMoreTabPageAppearance() : null;
 				modalStackPreBuilt = true;
 
 				bool? isAnimated = (nextActiveSection != currentShellSection) ? false : animate;
-				await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping);
+				await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping, preparedPages: preparedPages);
 			}
 
 			if (shellItem != null)
 			{
+				bool prepareRetainedRoute = deferGlobalRouteUntilMoreTabIsSelected && !isRelativePopping &&
+					navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt;
+				using var deferAppearance = deferGlobalRouteUntilMoreTabIsSelected
+					? nextActiveSection.DeferMoreTabPageAppearance(prepareRetainedRoute ? navigationRequest : null)
+					: null;
+
+				if (prepareRetainedRoute)
+				{
+					var services = _shell.FindMauiContext()?.Services;
+					preparedPages = nextActiveSection.PrepareRetainedMoreTabRouteQueries(navigationRequest, parameters, services, out bool canPresentModalBeforeSelection, preparedPages);
+					if (canPresentModalBeforeSelection)
+					{
+						await nextActiveSection.GoToAsync(navigationRequest, parameters, services, false, false, preparedPages: preparedPages);
+						modalStackPreBuilt = true;
+						deferGlobalRouteUntilMoreTabIsSelected = false;
+					}
+				}
+
 				ApplyQueryAttributes(shellItem, parameters, navigationRequest.Request.Section == null, false);
 				bool navigatedToNewShellElement = false;
 
@@ -233,19 +400,31 @@ namespace Microsoft.Maui.Controls
 				}
 
 				if (shellSection != null)
-				{
 					ApplyQueryAttributes(shellSection, parameters, navigationRequest.Request.Content == null, false);
-					if (shellItem.CurrentItem != shellSection)
+
+				var previousMoreTabSelection = _moreTabSelection;
+				// Expose the queried page during selection without touching UIKit's shared More stack.
+				_moreTabSelection = preparesRootOnlyMoreRoute
+					? (shellItem, nextActiveSection, shellContent ?? nextActiveSection.CurrentItem, preparedPages)
+					: default;
+
+				try
+				{
+					if (shellSection != null && shellItem.CurrentItem != shellSection)
 					{
 						shellItem.SetValueFromRenderer(ShellItem.CurrentItemProperty, shellSection);
 						navigatedToNewShellElement = true;
 					}
-				}
 
-				if (_shell.CurrentItem != shellItem)
+					if (_shell.CurrentItem != shellItem)
+					{
+						_shell.SetValueFromRenderer(Shell.CurrentItemProperty, shellItem);
+						navigatedToNewShellElement = true;
+					}
+				}
+				finally
 				{
-					_shell.SetValueFromRenderer(Shell.CurrentItemProperty, shellItem);
-					navigatedToNewShellElement = true;
+					_moreTabSelection = previousMoreTabSelection;
 				}
 
 				// Setting the current item isn't an async operation but it triggers an async
@@ -265,7 +444,10 @@ namespace Microsoft.Maui.Controls
 						currentShellSection.Navigation.RemovePage(previousStack[i]);
 				}
 
-				if (!modalStackPreBuilt && currentShellSection?.Navigation.ModalStack.Count > 0)
+				// Deferred replacements reconcile the shared modal stack when building the destination route.
+				if (!modalStackPreBuilt &&
+					!(deferGlobalRouteUntilMoreTabIsSelected && navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt) &&
+					currentShellSection?.Navigation.ModalStack.Count > 0)
 				{
 					// - navigating to new shell element so just pop everything
 					// - or route contains no global route requests
@@ -283,12 +465,30 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 
-				if (navigationRequest.Request.GlobalRoutes.Count > 0 && navigationRequest.StackRequest != ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt)
+				if (navigationRequest.Request.GlobalRoutes.Count > 0 &&
+					(navigationRequest.StackRequest != ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt ||
+					deferGlobalRouteUntilMoreTabIsSelected))
 				{
 					// TODO get rid of this hack and fix so if there's a stack the current page doesn't display
+					bool? isAnimated = deferGlobalRouteUntilMoreTabIsSelected && nextActiveSection != currentShellSection
+						? false
+						: animate;
+					var destinationShellItem = shellItem;
+					var destinationSection = nextActiveSection;
 					await _shell.Dispatcher.DispatchAsync(() =>
 					{
-						return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
+						if (deferGlobalRouteUntilMoreTabIsSelected)
+						{
+							if (!ReferenceEquals(_shell.CurrentItem, destinationShellItem) ||
+								!ReferenceEquals(destinationShellItem.CurrentItem, destinationSection))
+							{
+								return Task.CompletedTask;
+							}
+
+							return destinationSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping, reconcileMoreStack: true, preparedPages: preparedPages);
+						}
+
+						return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping);
 					});
 				}
 				else if (navigationRequest.Request.GlobalRoutes.Count == 0 &&
@@ -318,6 +518,55 @@ namespace Microsoft.Maui.Controls
 			// this can be null in the event that no navigation actually took place!
 			if (_accumulatedEvent != null)
 				HandleNavigated(_accumulatedEvent);
+		}
+
+		static bool IsTargetInMoreTab(ShellItem shellItem, ShellSection shellSection)
+		{
+#if IOS
+			if (shellItem is IShellItemController shellItemController && shellSection != null)
+			{
+				var sections = shellItemController.GetItems();
+				int sectionIndex = sections.IndexOf(shellSection);
+				return sections.Count > 5 && sectionIndex >= 4;
+			}
+#endif
+			return false;
+		}
+
+		static bool AllPreparedRoutesAreNonModal((Page Page, bool Created)[] preparedPages)
+		{
+			// A later route's query can change the presentation mode of an earlier page.
+			for (int i = 0; i < preparedPages.Length; i++)
+				if (ShellSection.IsModal(preparedPages[i].Page))
+					return false;
+
+			return true;
+		}
+
+		internal static bool StackStartsWithGlobalRoutes(IReadOnlyList<Page> stack, List<string> globalRoutes, int routeCount)
+		{
+			if (stack.Count <= routeCount)
+				return false;
+
+			for (int i = 0; i < routeCount; i++)
+				if (Routing.GetRoute(stack[i + 1]) != globalRoutes[i])
+					return false;
+
+			return true;
+		}
+
+		static bool CanProbeMoreRoute(IReadOnlyList<Page> stack, List<string> routes, int firstMissingRoute)
+		{
+			// Let normal replacement prune any intervening pages before creating a new route page.
+			for (int i = firstMissingRoute; i < routes.Count && i + 1 < stack.Count; i++)
+			{
+				int start = i == firstMissingRoute ? i + 1 : i + 2;
+				for (int j = start; j < stack.Count; j++)
+					if (Routing.GetRoute(stack[j]) == routes[i])
+						return false;
+			}
+
+			return true;
 		}
 
 		ActionDisposable _waitingForWindow;
