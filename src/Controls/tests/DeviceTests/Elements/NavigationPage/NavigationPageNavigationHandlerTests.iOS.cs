@@ -231,6 +231,87 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task OldNativeCompletionWaitsForQueuedPushToEnterStack()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler(typeof(Toolbar), typeof(ToolbarHandler));
+				handlers.AddHandler(typeof(NavigationPage), typeof(QueuedPushNavigationHandler));
+			}));
+			var root = new ContentPage();
+			var detail = new ContentPage();
+			var next = new ContentPage();
+			var navPage = new NavigationPage(root);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				await navPage.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(5));
+				var handler = Assert.IsType<QueuedPushNavigationHandler>(navPage.Handler);
+				var navController = Assert.IsAssignableFrom<UINavigationController>(((IPlatformViewHandler)handler).ViewController);
+				var navDelegate = navController.Delegate;
+				var rootController = navController.ViewControllers[0];
+				var detailController = navController.ViewControllers[1];
+
+				navController.Delegate = null!;
+				try
+				{
+					Assert.Same(detailController, navController.PopViewController(animated: false));
+					handler.HoldPush = true;
+					var push = navPage.PushAsync(next, animated: false);
+					var request = navPage.CurrentNavigationTask;
+					Assert.NotNull(request);
+					var nextController = handler.HeldController;
+					Assert.NotNull(nextController);
+					Assert.Same(rootController, Assert.Single(navController.ViewControllers));
+
+					navDelegate.DidShowViewController(navController, rootController, false);
+					Assert.False(push.IsCompleted);
+					Assert.Same(request, navPage.CurrentNavigationTask);
+
+					handler.ReleasePush(nextController);
+					Assert.Same(nextController, navController.TopViewController);
+					navDelegate.WillShowViewController(navController, nextController, false);
+					navDelegate.DidShowViewController(navController, nextController, false);
+					await push.WaitAsync(TimeSpan.FromSeconds(5));
+
+					Assert.Equal(new Page[] { root, next }, navPage.Navigation.NavigationStack);
+					Assert.Equal(new[] { rootController, nextController }, navController.ViewControllers);
+					Assert.Same(next, navPage.CurrentPage);
+				}
+				finally
+				{
+					navController.Delegate = navDelegate;
+				}
+			});
+		}
+
+#nullable enable
+		public class QueuedPushNavigationHandler : NavigationViewHandler
+		{
+			public bool HoldPush { get; set; }
+			public UIViewController? HeldController { get; private set; }
+
+			internal override void PushPlatformViewController(UIViewController controller, bool animated)
+			{
+				if (HoldPush)
+					HeldController = controller;
+				else
+					base.PushPlatformViewController(controller, animated);
+			}
+#nullable restore
+
+			public void ReleasePush(UIViewController controller)
+			{
+				Assert.Same(controller, HeldController);
+				HeldController = null;
+				HoldPush = false;
+				base.PushPlatformViewController(controller, animated: false);
+			}
+		}
+
+		[Fact]
 		public async Task PushCompletionCanPushPageFromOverlappingNativePop()
 		{
 			SetupBuilder();

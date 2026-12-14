@@ -180,7 +180,7 @@ namespace Microsoft.Maui.Handlers
 				var pendingStack = new List<IView>(newStack);
 				_pendingNavigationStack = pendingStack;
 				_requestedViewControllerEnteredStack = false;
-				navManager.PushViewController(vc, animated);
+				PushPlatformViewController(vc, animated);
 				if (_pendingNavigationStack == pendingStack)
 				{
 					_requestedViewControllerEnteredStack |= navManager.ActiveViewControllers().Contains(vc);
@@ -271,6 +271,9 @@ namespace Microsoft.Maui.Handlers
 		}
 
 
+
+		internal virtual void PushPlatformViewController(UIViewController controller, bool animated) =>
+			_navManager!.PushViewController(controller, animated);
 
 		void SetAsideNativePops(IEnumerable<IView> views)
 		{
