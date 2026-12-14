@@ -112,46 +112,46 @@ public static partial class AppHostBuilderExtensions
 			handlersCollection.AddHandler<Entry>(static _ => new EntryHandler());
 		}
 #else
-		handlersCollection.AddHandler<Label>(static _ => new LabelHandler());
-		handlersCollection.AddHandler<Editor>(static _ => new EditorHandler());
-		handlersCollection.AddHandler<Picker>(static _ => new PickerHandler());
-		handlersCollection.AddHandler<RadioButton>(static _ => new RadioButtonHandler());
-		handlersCollection.AddHandler<TimePicker>(static _ => new TimePickerHandler());
-		handlersCollection.AddHandler<Switch>(static _ => new SwitchHandler());
-		handlersCollection.AddHandler<ProgressBar>(static _ => new ProgressBarHandler());
-		handlersCollection.AddHandler<ActivityIndicator>(static _ => new ActivityIndicatorHandler());
-		handlersCollection.AddHandler<Image>(static _ => new ImageHandler());
-		handlersCollection.AddHandler<SearchBar>(static _ => new SearchBarHandler());
-		handlersCollection.AddHandler<Slider>(static _ => new SliderHandler());
-		handlersCollection.AddHandler<DatePicker>(static _ => new DatePickerHandler());
-		handlersCollection.AddHandler<Entry>(static _ => new EntryHandler());
+		handlersCollection.AddFrameworkHandler<Label>(static _ => new LabelHandler());
+		handlersCollection.AddFrameworkHandler<Editor>(static _ => new EditorHandler());
+		handlersCollection.AddFrameworkHandler<Picker>(static _ => new PickerHandler());
+		handlersCollection.AddFrameworkHandler<RadioButton>(static _ => new RadioButtonHandler());
+		handlersCollection.AddFrameworkHandler<TimePicker>(static _ => new TimePickerHandler());
+		handlersCollection.AddFrameworkHandler<Switch>(static _ => new SwitchHandler());
+		handlersCollection.AddFrameworkHandler<ProgressBar>(static _ => new ProgressBarHandler());
+		handlersCollection.AddFrameworkHandler<ActivityIndicator>(static _ => new ActivityIndicatorHandler());
+		handlersCollection.AddFrameworkHandler<Image>(static _ => new ImageHandler());
+		handlersCollection.AddFrameworkHandler<SearchBar>(static _ => new SearchBarHandler());
+		handlersCollection.AddFrameworkHandler<Slider>(static _ => new SliderHandler());
+		handlersCollection.AddFrameworkHandler<DatePicker>(static _ => new DatePickerHandler());
+		handlersCollection.AddFrameworkHandler<Entry>(static _ => new EntryHandler());
 #endif
 		handlersCollection.AddHandler<Application>(static _ => new ApplicationHandler());
-		handlersCollection.AddHandler<BoxView>(static _ => new BoxViewHandler());
-		handlersCollection.AddHandler<Button>(static _ => new ButtonHandler());
-		handlersCollection.AddHandler<CheckBox>(static _ => new CheckBoxHandler());
+		handlersCollection.AddFrameworkHandler<BoxView>(static _ => new BoxViewHandler());
+		handlersCollection.AddFrameworkHandler<Button>(static _ => new ButtonHandler());
+		handlersCollection.AddFrameworkHandler<CheckBox>(static _ => new CheckBoxHandler());
 		handlersCollection.AddHandler<GraphicsView>(static _ => new GraphicsViewHandler());
-		handlersCollection.AddHandler<Layout>(static _ => new LayoutHandler());
-		handlersCollection.AddHandler<ScrollView>(static _ => new ScrollViewHandler());
-		handlersCollection.AddHandler<Stepper>(static _ => new StepperHandler());
+		handlersCollection.AddFrameworkHandler<Layout>(static _ => new LayoutHandler());
+		handlersCollection.AddFrameworkHandler<ScrollView>(static _ => new ScrollViewHandler());
+		handlersCollection.AddFrameworkHandler<Stepper>(static _ => new StepperHandler());
 		handlersCollection.AddHandler<Page>(static _ => new PageHandler());
 		handlersCollection.AddHandler<WebView>(static _ => new WebViewHandler());
 		handlersCollection.AddHandler<HybridWebView>(static _ => new HybridWebViewHandler());
 
-		handlersCollection.AddHandler<Border>(static _ => new BorderHandler());
-		handlersCollection.AddHandler<IContentView>(static _ => new ContentViewHandler());
-		handlersCollection.AddHandler<ContentView>(static _ => new ContentViewHandler());
-		handlersCollection.AddHandler<Shapes.Ellipse>(static _ => new ShapeViewHandler());
-		handlersCollection.AddHandler<Shapes.Line>(static _ => new LineHandler());
-		handlersCollection.AddHandler<Shapes.Path>(static _ => new PathHandler());
-		handlersCollection.AddHandler<Shapes.Polygon>(static _ => new PolygonHandler());
-		handlersCollection.AddHandler<Shapes.Polyline>(static _ => new PolylineHandler());
-		handlersCollection.AddHandler<Shapes.Rectangle>(static _ => new RectangleHandler());
-		handlersCollection.AddHandler<Shapes.RoundRectangle>(static _ => new RoundRectangleHandler());
+		handlersCollection.AddFrameworkHandler<Border>(static _ => new BorderHandler());
+		handlersCollection.AddFrameworkHandler<IContentView>(static _ => new ContentViewHandler());
+		handlersCollection.AddFrameworkHandler<ContentView>(static _ => new ContentViewHandler());
+		handlersCollection.AddFrameworkHandler<Shapes.Ellipse>(static _ => new ShapeViewHandler());
+		handlersCollection.AddFrameworkHandler<Shapes.Line>(static _ => new LineHandler());
+		handlersCollection.AddFrameworkHandler<Shapes.Path>(static _ => new PathHandler());
+		handlersCollection.AddFrameworkHandler<Shapes.Polygon>(static _ => new PolygonHandler());
+		handlersCollection.AddFrameworkHandler<Shapes.Polyline>(static _ => new PolylineHandler());
+		handlersCollection.AddFrameworkHandler<Shapes.Rectangle>(static _ => new RectangleHandler());
+		handlersCollection.AddFrameworkHandler<Shapes.RoundRectangle>(static _ => new RoundRectangleHandler());
 		handlersCollection.AddHandler<Window>(static _ => new WindowHandler());
-		handlersCollection.AddHandler<ImageButton>(static _ => new ImageButtonHandler());
+		handlersCollection.AddFrameworkHandler<ImageButton>(static _ => new ImageButtonHandler());
 		handlersCollection.AddHandler<IndicatorView>(static _ => new IndicatorViewHandler());
-		handlersCollection.AddHandler<RefreshView>(static _ => new RefreshViewHandler());
+		handlersCollection.AddFrameworkHandler<RefreshView>(static _ => new RefreshViewHandler());
 		handlersCollection.AddHandler<SwipeItem>(static _ => new SwipeItemMenuItemHandler());
 		handlersCollection.AddHandler<SwipeView>(static _ => new SwipeViewHandler());
 
@@ -210,7 +210,7 @@ public static partial class AppHostBuilderExtensions
 			services.GetRequiredService<IMauiContext>().Context
 				?? throw new InvalidOperationException("The Android context is required to create a FrameRenderer.")));
 #else
-		handlersCollection.AddHandler<Frame>(static _ => new Handlers.Compatibility.FrameRenderer());
+		handlersCollection.AddFrameworkHandler<Frame>(static _ => new Handlers.Compatibility.FrameRenderer());
 #endif
 #pragma warning restore CS0618 // Type or member is obsolete
 #endif

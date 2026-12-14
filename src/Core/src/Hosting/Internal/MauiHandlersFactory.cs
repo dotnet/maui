@@ -32,6 +32,7 @@ namespace Microsoft.Maui.Hosting.Internal
 			{
 #if IOS || MACCATALYST
 				if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+					&& serviceDescriptor is not MauiHandlersCollectionExtensions.FrameworkHandlerServiceDescriptor
 					&& serviceDescriptor.ImplementationFactory is not null)
 					Platform.SemanticExtensions.NotifyHandlerLifecycleCallback();
 #endif

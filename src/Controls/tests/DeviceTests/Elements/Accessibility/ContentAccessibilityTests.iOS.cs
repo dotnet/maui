@@ -45,33 +45,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	protected override MauiAppBuilder ConfigureBuilder(MauiAppBuilder builder)
 	{
 		// The base fixture overrides the default Window handler with its stub.
-		builder.ConfigureMauiHandlers(static handlers =>
-		{
-			handlers.AddControlsHandlers();
-			// A factory can run app code during insertion. Use type registrations for the stock mutation cases.
-			handlers.AddHandler<ActivityIndicator, ActivityIndicatorHandler>();
-			handlers.AddHandler<Border, BorderHandler>();
-			handlers.AddHandler<BoxView, BoxViewHandler>();
-			handlers.AddHandler<Button, ButtonHandler>();
-			handlers.AddHandler<CheckBox, CheckBoxHandler>();
-			handlers.AddHandler<ContentView, ContentViewHandler>();
-			handlers.AddHandler<DatePicker, DatePickerHandler>();
-			handlers.AddHandler<Entry, EntryHandler>();
-			handlers.AddHandler<Image, ImageHandler>();
-			handlers.AddHandler<ImageButton, ImageButtonHandler>();
-			handlers.AddHandler<Label, LabelHandler>();
-			handlers.AddHandler<Layout, LayoutHandler>();
-			handlers.AddHandler<Picker, PickerHandler>();
-			handlers.AddHandler<ProgressBar, ProgressBarHandler>();
-			handlers.AddHandler<RadioButton, RadioButtonHandler>();
-			handlers.AddHandler<RefreshView, RefreshViewHandler>();
-			handlers.AddHandler<ScrollView, ScrollViewHandler>();
-			handlers.AddHandler<SearchBar, SearchBarHandler>();
-			handlers.AddHandler<Slider, SliderHandler>();
-			handlers.AddHandler<Stepper, StepperHandler>();
-			handlers.AddHandler<Switch, SwitchHandler>();
-			handlers.AddHandler<TimePicker, TimePickerHandler>();
-		});
+		builder.ConfigureMauiHandlers(static handlers => handlers.AddControlsHandlers());
 		builder.ConfigureEffects(static effects => effects.Add<SiblingAccessibilityEffect, SiblingAccessibilityPlatformEffect>());
 		return base.ConfigureBuilder(builder);
 	}

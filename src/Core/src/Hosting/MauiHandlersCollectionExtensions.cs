@@ -66,6 +66,20 @@ namespace Microsoft.Maui.Hosting
 			return handlersCollection;
 		}
 
+		internal static void AddFrameworkHandler<TType>(
+			this IMauiHandlersCollection handlersCollection,
+			Func<IServiceProvider, IElementHandler> handlerImplementationFactory)
+			where TType : IElement
+		{
+			handlersCollection.RegisterHandlerServiceType(typeof(TType));
+			handlersCollection.Add(new FrameworkHandlerServiceDescriptor(typeof(TType), handlerImplementationFactory));
+		}
+
+		internal sealed class FrameworkHandlerServiceDescriptor(Type serviceType, Func<IServiceProvider, IElementHandler> factory)
+			: ServiceDescriptor(serviceType, factory, ServiceLifetime.Transient)
+		{
+		}
+
 		/// <summary>
 		/// Registers a handler with the underlying service container via AddTransient.
 		/// </summary>
