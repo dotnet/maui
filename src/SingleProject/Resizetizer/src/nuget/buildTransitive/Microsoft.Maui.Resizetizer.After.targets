@@ -596,6 +596,8 @@
             <AndroidAsset Include="@(_MauiAssetItemWithMetadata)" />
         </ItemGroup>
         <ItemGroup Condition="'$(_ResizetizerIsiOSApp)' == 'True'">
+            <!-- raw assets must be bundled unchanged, so opt out of the PNG and property list optimizations -->
+            <_MauiAssetItemWithMetadata Optimize="false" Condition="'%(_MauiAssetItemWithMetadata.Optimize)' == ''" />
             <Content Include="@(_MauiAssetItemWithMetadata)" />
         </ItemGroup>
         <ItemGroup Condition="'$(_ResizetizerIsWindowsAppSdk)' == 'True'">
