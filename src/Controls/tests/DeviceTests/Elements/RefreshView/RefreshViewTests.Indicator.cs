@@ -379,6 +379,47 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 
 #if ANDROID
+		[Theory(DisplayName = "Clearing the indicator from Loaded during handler reuse restores the Android spinner")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HandlerReuseClearingIndicatorFromLoadedRestoresSpinner(bool hadIndicator)
+		{
+			SetupIndicatorBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var first = CreateRefreshView(withIndicator: hadIndicator);
+				var second = CreateRefreshView(withIndicator: false);
+				var layout = new Grid { first };
+
+				await AttachAndRun<LayoutHandler>(layout, async _ =>
+				{
+					await AssertIndicatorShownAsync(first, expected: hadIndicator);
+					var handler = (RefreshViewHandler)first.Handler;
+					var platformView = handler.PlatformView;
+					await AssertEventually(() => platformView.IsAttachedToWindow);
+
+					MauiRefreshIndicatorHost loadedHost = null;
+					var indicator = new Label { Text = "Clears on load" };
+					indicator.Loaded += (_, _) =>
+					{
+						loadedHost = platformView.IndicatorHost;
+						second.IndicatorTemplate = null;
+					};
+					second.IndicatorTemplate = new DataTemplate(() => indicator);
+
+					handler.SetVirtualView(second);
+
+					Assert.Same(handler, second.Handler);
+					Assert.Null(second.IndicatorTemplate);
+					Assert.Null(indicator.Handler);
+					Assert.NotNull(loadedHost);
+					Assert.Null(loadedHost.Parent);
+					AssertNativeIndicatorRestored(platformView);
+				});
+			});
+		}
+
 		static object GetIndicatorHost(RefreshView refreshView) =>
 			((MauiSwipeRefreshLayout)refreshView.Handler.PlatformView).IndicatorHost;
 

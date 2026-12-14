@@ -62,16 +62,20 @@ namespace Microsoft.Maui.Platform
 					return;
 				platformView.RemoveFromParent();
 				AddView(platformView);
+				// Loaded can clear or replace the indicator when the overlay is already attached.
+				if (!ReferenceEquals(_indicator, indicator))
+					return;
 			}
 
 			if (!_isAttachedToOverlay && _refreshLayout.Overlay is ViewGroupOverlay overlay)
 			{
+				// Publish attachment before adding the host, which can raise Loaded on its children.
+				_isAttachedToOverlay = true;
 				_circle.Alpha = 0;
-				overlay.Add(this);
 				_refreshLayout.AddOnAttachStateChangeListener(_listener);
 				if (_refreshLayout.IsAttachedToWindow)
 					RegisterPreDraw();
-				_isAttachedToOverlay = true;
+				overlay.Add(this);
 			}
 
 			_refreshLayout.RequestLayout();
