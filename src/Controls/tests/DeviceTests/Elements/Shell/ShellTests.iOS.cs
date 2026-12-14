@@ -1070,9 +1070,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task MoreTabAbsoluteRouteExposesQueriedDestinationAtSelection(bool useShellHandler)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task MoreTabAbsoluteRouteExposesQueriedDestinationAtSelection(bool useShellHandler, bool makeDetailModal)
 		{
 			if (useShellHandler)
 				SetupShellHandlerHierarchy();
@@ -1081,8 +1083,21 @@ namespace Microsoft.Maui.DeviceTests
 
 			const string detailRoute = "attached-more-tab-detail";
 			const string subRoute = "attached-more-tab-sub";
-			Routing.RegisterRoute(detailRoute, typeof(ContentPage));
-			Routing.RegisterRoute(subRoute, typeof(MoreTabQueryPage));
+			MoreTabQueryPage? detail = null;
+			MoreTabQueryPage? sub = null;
+			var detailFactory = new MoreTabQueryPageFactory(() => detail = new MoreTabQueryPage());
+			var subFactory = new MoreTabQueryPageFactory(() => sub = new MoreTabQueryPage());
+			if (makeDetailModal)
+			{
+				subFactory.OnQuery = () => Shell.SetPresentationMode(Assert.IsType<MoreTabQueryPage>(detail), PresentationMode.ModalNotAnimated);
+				Routing.RegisterRoute(detailRoute, detailFactory);
+				Routing.RegisterRoute(subRoute, subFactory);
+			}
+			else
+			{
+				Routing.RegisterRoute(detailRoute, typeof(ContentPage));
+				Routing.RegisterRoute(subRoute, typeof(MoreTabQueryPage));
+			}
 			try
 			{
 				var shell = await CreateShellAsync(AddMoreTabs);
@@ -1096,9 +1111,10 @@ namespace Microsoft.Maui.DeviceTests
 					await OnLoadedAsync(shell.CurrentPage);
 					var tabs = shell.CurrentItem;
 					var destination = tabs.Items[5];
+					var root = (Page)destination.CurrentItem.Content;
 					Assert.Same(tabs.Items[0], tabs.CurrentItem);
 					Assert.Single(destination.Stack);
-					var selections = new List<(Page Page, string? QueryId, IElementHandler? Handler)>();
+					var selections = new List<(Page Page, string? QueryId, IElementHandler? Handler, bool HasPreparedModalRoute)>();
 					tabs.PropertyChanged += OnSelectionChanged;
 					try
 					{
@@ -1107,19 +1123,38 @@ namespace Microsoft.Maui.DeviceTests
 
 						var selected = Assert.Single(selections);
 						var page = Assert.IsType<MoreTabQueryPage>(shell.CurrentPage);
+						Assert.Equal("destination", page.QueryId);
+						Assert.Equal(1, page.QueryCount);
+						var pageHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(page.Handler);
+						if (makeDetailModal)
+						{
+							Assert.True(selected.HasPreparedModalRoute);
+							Assert.Same(root, selected.Page);
+							Assert.Single(destination.Stack);
+							Assert.Same(sub, page);
+							var modal = Assert.IsType<MoreTabQueryPage>(detail);
+							Assert.Equal(new Page[] { modal, page }, shell.Navigation.ModalStack);
+							var modalHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(modal.Handler);
+							await AssertEventually(() =>
+								modalHandler.ViewController.ParentViewController is ControlsModalWrapper { PresentingViewController: not null } &&
+								pageHandler.ViewController.ParentViewController is ControlsModalWrapper { PresentingViewController: not null });
+							return;
+						}
+
 						Assert.Same(page, selected.Page);
 						Assert.Equal("destination", selected.QueryId);
 						Assert.Null(selected.Handler);
-						Assert.Equal(1, page.QueryCount);
 						Assert.Equal(3, destination.Stack.Count);
 						Assert.Same(page, destination.Stack[2]);
 						var tabBar = Assert.IsAssignableFrom<UITabBarController>(context.CurrentShellItemRenderer.ViewController);
-						var pageHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(page.Handler);
 						await AssertEventually(() => tabBar.MoreNavigationController.TopViewController == pageHandler.ViewController);
 					}
 					finally
 					{
+						subFactory.OnQuery = null;
 						tabs.PropertyChanged -= OnSelectionChanged;
+						while (shell.Navigation.ModalStack.Count > 0)
+							await shell.Navigation.PopModalAsync(false).WaitAsync(TimeSpan.FromSeconds(5));
 					}
 
 					void OnSelectionChanged(object? sender, PropertyChangedEventArgs args)
@@ -1127,7 +1162,11 @@ namespace Microsoft.Maui.DeviceTests
 						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == destination)
 						{
 							var page = shell.CurrentPage;
-							selections.Add((page, (page as MoreTabQueryPage)?.QueryId, page.Handler));
+							bool hasPreparedModalRoute = detail is not null && sub is not null &&
+								Shell.GetPresentationMode(detail) == PresentationMode.ModalNotAnimated &&
+								!ShellSection.IsModal(sub) &&
+								destination.Stack.Count == 1 && shell.Navigation.ModalStack.Count == 0;
+							selections.Add((page, (page as MoreTabQueryPage)?.QueryId, page.Handler, hasPreparedModalRoute));
 						}
 					}
 				}
