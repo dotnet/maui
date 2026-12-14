@@ -1042,7 +1042,7 @@ namespace Microsoft.Maui.Controls
 
 				if (specificity != SetterSpecificity.FromHandler)
 				{
-					SetValueBeneathAnimation(context, value, currentlyApplying, attributes, specificity, styleRequest);
+					SetValueBeneathAnimation(context, value, currentlyApplying, attributes, specificity, styleRequest ?? deferredProjection?.Value);
 					return;
 				}
 

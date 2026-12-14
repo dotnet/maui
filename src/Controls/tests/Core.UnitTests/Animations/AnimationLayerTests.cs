@@ -491,6 +491,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 		}
 
 		[Fact]
+		public void SliderStyleQueuedDuringFirstAnimationFrameRetainsRawRequest()
+		{
+			var slider = new Slider(0, 10, 8) { StepSize = 3 };
+			var owner = new TestOwner();
+			slider.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Slider.Value) && slider.Style is null)
+					slider.Style = SliderValueStyle(4);
+			};
+
+			Assert.Equal(AnimationWriteResult.Written, slider.SetAnimationValue(Slider.ValueProperty, 6d, owner));
+			slider.ClearValue(Slider.ValueProperty);
+			Assert.Equal(6d, slider.Value);
+
+			slider.ClearAnimationValue(Slider.ValueProperty, owner);
+			Assert.Equal(3d, slider.Value);
+			slider.StepSize = null;
+			Assert.Equal(4d, slider.Value);
+		}
+
+		[Fact]
 		public void SliderGridReprojectionDoesNotReplaceAnimationHold()
 		{
 			var slider = new Slider { StepSize = 3, Maximum = 10, Style = SliderValueStyle(4) };
