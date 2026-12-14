@@ -4880,6 +4880,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("TimePicker", true)]
 	[InlineData("ActivityIndicator", false)]
 	[InlineData("ActivityIndicator", true)]
+	[InlineData("SearchBar", false)]
+	[InlineData("SearchBar", true)]
 	public Task LayoutReplacementOfHiddenControlsDoesNotRescanAncestor(string control, bool clipped)
 	{
 		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(static handlers =>
@@ -4894,6 +4896,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"DatePicker" => new DatePicker(),
 				"TimePicker" => new TimePicker(),
 				"ActivityIndicator" => new ActivityIndicator { IsRunning = true },
+				"SearchBar" => new SearchBar(),
 				_ => new Entry(),
 			};
 			view.IsVisible = false;

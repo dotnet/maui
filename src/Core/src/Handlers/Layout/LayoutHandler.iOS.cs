@@ -317,7 +317,6 @@ namespace Microsoft.Maui.Handlers
 				|| (child.Handler is SearchBarHandler searchBarHandler && searchBarHandler.GetType() == typeof(SearchBarHandler)
 					&& SearchBarHandler.PlatformViewFactory is null && searchBarHandler.UsesOnlyFrameworkMappings
 					&& searchBarHandler.PlatformView is { } searchBar && searchBar.GetType() == typeof(Platform.MauiSearchBar)
-					&& !searchBar.HasMovedToWindowListeners
 					&& IsDecorativeControlWithoutWindowCallbacks(searchBarHandler, childPlatformView, searchBar, excludedByParent, depth))
 				|| (child.Handler is PickerHandler pickerHandler && pickerHandler.GetType() == typeof(PickerHandler)
 					&& PickerHandler.PlatformViewFactory is null && pickerHandler.UsesOnlyFrameworkMappings
@@ -540,12 +539,13 @@ namespace Microsoft.Maui.Handlers
 		static bool IsControlWithoutWindowCallbacks(PlatformView control, int depth) =>
 			control is not Platform.NoCaretField { HasMovedToWindowListeners: true }
 			&& control is not Platform.MauiActivityIndicator { HasMovedToWindowListeners: true }
+			&& control is not Platform.MauiSearchBar { HasMovedToWindowListeners: true }
 			&& !control.IsFirstResponder && HasNoCustomWindowCallbacksInSubviews(control, depth);
 
 		static bool IsDecorativeControlCandidateType(Type type) =>
 			type == typeof(UIProgressView) || type == typeof(UISlider)
 			|| type == typeof(Platform.MauiPicker) || type == typeof(NativeDatePicker) || type == typeof(NativeTimePicker)
-			|| type == typeof(Platform.MauiActivityIndicator);
+			|| type == typeof(Platform.MauiActivityIndicator) || type == typeof(Platform.MauiSearchBar);
 
 		static bool HasNoCustomWindowCallbacksInSubviews(PlatformView view, int depth, PlatformView? checkedChild = null)
 		{
