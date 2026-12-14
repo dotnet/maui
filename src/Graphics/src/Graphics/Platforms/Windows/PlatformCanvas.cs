@@ -70,29 +70,35 @@ namespace Microsoft.Maui.Graphics.Platform
 			get => _session;
 			set
 			{
-				if (_session == value)
+				if (_session != value)
 				{
-					return;
-				}
-
-				try
-				{
-					if (_blendRenderer is not null)
+					try
 					{
-						try
+						if (_blendRenderer is not null)
 						{
-							CurrentState?.SuspendClipLayers();
-						}
-						finally
-						{
-							_blendRenderer.Dispose();
+							try
+							{
+								CurrentState?.SuspendClipLayers();
+							}
+							finally
+							{
+								_blendRenderer.Dispose();
+							}
 						}
 					}
+					finally
+					{
+						_blendRenderer = null;
+						_session = value;
+					}
 				}
-				finally
+
+				if (value is not null)
 				{
-					_blendRenderer = null;
-					_session = value;
+					var matrix = value.Transform;
+					CurrentState.SetMatrix(matrix, matrix.GetLengthScale());
+					CurrentState.Transform = matrix;
+					CaptureBaseTransform();
 				}
 			}
 		}
