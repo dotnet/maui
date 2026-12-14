@@ -175,10 +175,29 @@ function Get-ExpertContext {
 }
 
 function Get-ExpertFeedback {
+    # Keep what the review and the publication checks read. Full API objects repeat dozens of URLs per comment,
+    # and each diff_hunk repeats the file from its hunk start, so a long-running PR's feedback outgrew the bound.
+    $project = {
+        param($Item)
+        $entry = [ordered]@{
+            user = [ordered]@{ id = $Item.user.id; login = $Item.user.login; type = $Item.user.type }
+        }
+        foreach ($field in @('id', 'body', 'state', 'author_association', 'commit_id', 'original_commit_id',
+            'path', 'line', 'original_line', 'start_line', 'original_start_line', 'side', 'start_side',
+            'diff_hunk', 'in_reply_to_id', 'pull_request_review_id', 'created_at', 'updated_at', 'submitted_at')) {
+            if ($Item.ContainsKey($field)) { $entry[$field] = $Item[$field] }
+        }
+        # The hunk ends at the commented line; its last lines are the context that matters.
+        if ($entry.diff_hunk) {
+            $lines = ([string]$entry.diff_hunk) -split "`n"
+            if ($lines.Count -gt 20) { $entry.diff_hunk = ($lines[0], '...') + $lines[-19..-1] -join "`n" }
+        }
+        $entry
+    }
     return @{
-        reviews = Get-ExpertPages "repos/$Repository/pulls/$PRNumber/reviews"
-        inline = Get-ExpertPages "repos/$Repository/pulls/$PRNumber/comments"
-        comments = Get-ExpertPages "repos/$Repository/issues/$PRNumber/comments"
+        reviews = @(foreach ($item in (Get-ExpertPages "repos/$Repository/pulls/$PRNumber/reviews")) { & $project $item })
+        inline = @(foreach ($item in (Get-ExpertPages "repos/$Repository/pulls/$PRNumber/comments")) { & $project $item })
+        comments = @(foreach ($item in (Get-ExpertPages "repos/$Repository/issues/$PRNumber/comments")) { & $project $item })
     }
 }
 
