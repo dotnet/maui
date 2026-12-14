@@ -22,7 +22,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		WeakEventProxyFinalizer _weakEventProxyFinalizer;
 		bool _disposed;
 		volatile List<object> _deferredItems;
-		int _reloadedForTapPolicy;
 		int _snapshotVersion;
 		int _queuedDeferredChanges;
 
@@ -69,7 +68,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!ObservableGroupedSource.IsSameGroup(_itemsSource, group))
 				return false;
 
-			InvalidateQueuedChanges();
+			// This snapshot includes changes already made by an earlier event subscriber.
+			RefreshChangeSubscription();
 			return true;
 		}
 
@@ -144,17 +144,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var snapshotVersion = Volatile.Read(ref _snapshotVersion);
-			var reloadedForTapPolicy = Volatile.Read(ref _reloadedForTapPolicy) != 0 &&
-				Interlocked.Exchange(ref _reloadedForTapPolicy, 0) != 0;
-			var postChangeCount = reloadedForTapPolicy &&
-				args.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove
-				? LiveItemsCount()
-				: -1;
-			// Count cannot distinguish an already-applied move from a new move. Capture the
-			// order at notification time and reload rather than moving rows a second time.
-			var tapPolicyMove = reloadedForTapPolicy && args.Action == NotifyCollectionChangedAction.Move
-				? new DeferredItemsSnapshot.CapturedChange(null, MaterializeItems())
-				: default;
 			var onMainThread = ApplicationModel.MainThread.IsMainThread;
 			var deferred = _itemsSource is not IList;
 			if (!onMainThread || Volatile.Read(ref _queuedDeferredChanges) != 0)
@@ -164,8 +153,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var dispatched = false;
 				try
 				{
-					var captured = tapPolicyMove.Replacement is not null ? tapPolicyMove :
-						deferred && (_deferredItems is not null ||
+					var captured = deferred && (_deferredItems is not null ||
 						(_groupedSource?.TryGetTarget(out var grouped) == true && grouped.MaterializesDeferredGroups))
 						? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
 						: default;
@@ -174,7 +162,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					{
 						try
 						{
-							CollectionChanged(args, snapshotVersion, captured, postChangeCount);
+							CollectionChanged(args, snapshotVersion, captured);
 						}
 						finally
 						{
@@ -192,12 +180,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else
 			{
-				CollectionChanged(args, snapshotVersion, tapPolicyMove, postChangeCount);
+				CollectionChanged(args, snapshotVersion);
 			}
 		}
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args, int snapshotVersion,
-			DeferredItemsSnapshot.CapturedChange captured = default, int postChangeCount = -1)
+			DeferredItemsSnapshot.CapturedChange captured = default)
 		{
 			if (_disposed || snapshotVersion != _snapshotVersion || !_collectionViewController.TryGetTarget(out var controller))
 				return;
@@ -210,10 +198,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (snapshotVersion != _snapshotVersion)
 				return;
 
-			// The reload can happen inside an earlier subscriber to this very change.
-			if (Count == postChangeCount)
-				return;
-
 			if (_deferredItems is not null && !DeferredItemsSnapshot.TryUpdate(_deferredItems, _itemsSource, args, captured))
 			{
 				_deferredItems = captured.Replacement ?? MaterializeItems();
@@ -221,11 +205,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			var capturedMoveCount = args.Action == NotifyCollectionChangedAction.Move ? captured.Replacement?.Count : null;
-			if ((_itemsSource is not IList && _groupedSource?.TryGetTarget(out var groupedSource) == true &&
-				groupedSource.DeferredGroupNeedsReload(_section, _itemsSource, args, captured)) || capturedMoveCount.HasValue)
+			if (_itemsSource is not IList && _groupedSource?.TryGetTarget(out var groupedSource) == true &&
+				groupedSource.DeferredGroupNeedsReload(_section, _itemsSource, args, captured))
 			{
-				Reload(capturedMoveCount);
+				Reload();
 				return;
 			}
 
@@ -251,14 +234,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		void Reload(int? appliedCount = null)
+		void Reload()
 		{
 			if (!_collectionViewController.TryGetTarget(out var controller))
 				return;
 
 			var args = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset);
 
-			Count = appliedCount ?? ItemsCount();
+			Count = ItemsCount();
 
 			OnCollectionViewUpdating(args);
 
@@ -426,24 +409,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_itemsSource is IList || _grouped || (_deferredItems is not null) == enabled)
 				return false;
 
-			// The reload includes pending changes, including a notification still in an earlier
-			// subscriber. Detach its proxy so that notification cannot reach the new snapshot.
-			InvalidateQueuedChanges();
-			WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, _collectionChangedProxy);
-			_collectionChangedProxy.Unsubscribe();
 			_deferredItems = enabled ? MaterializeItems() : null;
-			Count = ItemsCount();
-			_collectionChangedProxy = new((INotifyCollectionChanged)_itemsSource, _collectionChangedHandler);
-			WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, _collectionChangedProxy);
+			ReconcileCountForReload();
 			return true;
 		}
 
 		internal void ReconcileCountForReload()
 		{
 			if (_itemsSource is not IList)
-				Volatile.Write(ref _reloadedForTapPolicy, 1);
-			InvalidateQueuedChanges();
+				RefreshChangeSubscription();
+			else
+				InvalidateQueuedChanges();
 			Count = ItemsCount();
+		}
+
+		void RefreshChangeSubscription()
+		{
+			// The reload already includes pending edits, even if the notification is still
+			// in an earlier subscriber. Only the new proxy can update the new snapshot.
+			InvalidateQueuedChanges();
+			WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, _collectionChangedProxy);
+			_collectionChangedProxy.Unsubscribe();
+			_collectionChangedProxy = new((INotifyCollectionChanged)_itemsSource, _collectionChangedHandler);
+			WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, _collectionChangedProxy);
 		}
 
 		void InvalidateQueuedChanges() => Interlocked.Increment(ref _snapshotVersion);

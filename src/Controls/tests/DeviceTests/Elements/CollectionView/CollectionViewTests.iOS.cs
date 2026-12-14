@@ -3485,11 +3485,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		public async Task FirstMoveAfterTapOptInKeepsProjectedSelection(bool useItems2, bool moveSelectedRow)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		public async Task FirstMoveAfterTapOptInKeepsProjectedSelection(bool useItems2, bool grouped, bool moveSelectedRow)
 		{
 #pragma warning disable CS0618 // This test intentionally covers the legacy handler.
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
@@ -3504,7 +3508,8 @@ namespace Microsoft.Maui.DeviceTests
 			items.InsertFirst(2);
 			var view = new CollectionView
 			{
-				ItemsSource = items,
+				IsGrouped = grouped,
+				ItemsSource = grouped ? new[] { items } : items,
 				SelectionMode = SelectionMode.Multiple,
 				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" })
 			};
