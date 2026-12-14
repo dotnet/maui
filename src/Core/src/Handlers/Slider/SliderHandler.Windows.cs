@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Handlers
 		PointerEventHandler? _pointerReleasedHandler;
 		bool _updatingStepValue;
 		bool _wasStepped;
-		bool _hasMappedContinuousBounds;
+		double? _mappedContinuousStepFrequency;
 		double? _continuousStepFrequency;
 
 		protected override Slider CreatePlatformView()
@@ -60,7 +60,7 @@ namespace Microsoft.Maui.Handlers
 
 			_thumbSize = null;
 			_wasStepped = false;
-			_hasMappedContinuousBounds = false;
+			_mappedContinuousStepFrequency = null;
 			_continuousStepFrequency = null;
 		}
 
@@ -142,15 +142,21 @@ namespace Microsoft.Maui.Handlers
 				actual._updatingStepValue = true;
 				try
 				{
-					// Before the first continuous bounds mapping, the native frequency is not MAUI's continuous default.
-					if (refreshValue && stepped && actual._hasMappedContinuousBounds)
-						actual._continuousStepFrequency ??= platform.StepFrequency;
+					if (refreshValue && stepped && actual._mappedContinuousStepFrequency is double mappedFrequency)
+					{
+						if (platform.StepFrequency != mappedFrequency)
+							actual._continuousStepFrequency ??= platform.StepFrequency;
+						actual._mappedContinuousStepFrequency = null;
+					}
 					update(platform, slider);
 					if (refreshValue)
 					{
-						actual._hasMappedContinuousBounds = !stepped;
-						if (!stepped && actual._continuousStepFrequency is double continuousFrequency)
-							platform.StepFrequency = continuousFrequency;
+						if (!stepped)
+						{
+							actual._mappedContinuousStepFrequency = platform.StepFrequency;
+							if (actual._continuousStepFrequency is double continuousFrequency)
+								platform.StepFrequency = continuousFrequency;
+						}
 						actual.UpdateValue(nameof(ISlider.Value));
 					}
 				}
@@ -164,7 +170,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				update(platform, slider);
 				if (refreshValue && handler is SliderHandler continuous)
-					continuous._hasMappedContinuousBounds = true;
+					continuous._mappedContinuousStepFrequency = platform.StepFrequency;
 			}
 		}
 

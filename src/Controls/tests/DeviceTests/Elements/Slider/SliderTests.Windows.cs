@@ -233,6 +233,27 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(null, 0.001)]
+		[InlineData(0.25, 0.25)]
+		public Task ClearingWindowsStepSizeAfterRangeChangeUsesCurrentDefaultOrCustomFrequency(double? customFrequency, double expectedFrequency)
+		{
+			var slider = new Slider(0, 1000, 0);
+			return CreateHandlerAndAddToWindow<SliderHandler>(slider, handler =>
+			{
+				var native = handler.PlatformView;
+				Assert.Equal(1d, native.StepFrequency);
+				if (customFrequency is double frequency)
+					native.StepFrequency = frequency;
+
+				slider.StepSize = 10;
+				slider.Maximum = 1;
+				slider.StepSize = null;
+
+				Assert.Equal(expectedFrequency, native.StepFrequency);
+			});
+		}
+
 		[Fact]
 		public Task SteppedWindowsSliderSynchronizesNativeInputAndBinding()
 		{
