@@ -2341,11 +2341,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData("CompositeIndex", BindingMode.TwoWay)]
 		[InlineData("CompositeItems")]
 		[InlineData("AncestorContextItems")]
+		[InlineData("SharedImplicitItems", BindingMode.TwoWay)]
 		public void ItemBindingUpdatesIndexBeforeTitleWithIndependentBindingSources(string sourceKind, BindingMode itemMode = BindingMode.OneWay)
 		{
 			var picker = new SelfSelectionPicker();
 			var owner = new PickerOptionsHost { Content = picker };
 			owner.BindingContext = owner.Items;
+			bool useSharedImplicitItems = sourceKind == "SharedImplicitItems";
+			if (useSharedImplicitItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), itemMode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			var indexBinding = new Binding(nameof(PickerOptionsHost.Index), BindingMode.TwoWay,
@@ -2365,12 +2369,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					Converter = new PickerItemConverter(),
 					Mode = BindingMode.OneWay
 				});
-			else
+			else if (!useSharedImplicitItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(".", BindingMode.OneWay,
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext,
 						typeof(ObservableCollection<string>))));
-			var previous = new PickerSelectionContext(null, "A") { Caption = "First" };
-			var next = new PickerSelectionContext(null, "B") { Caption = "Second" };
+			var items = useSharedImplicitItems ? owner.Items : null;
+			var previous = new PickerSelectionContext(items, "A") { Caption = "First" };
+			var next = new PickerSelectionContext(items, "B") { Caption = "Second" };
 			picker.BindingContext = previous;
 			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 			var previousWrites = previous.ItemWrites;
