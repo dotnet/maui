@@ -433,6 +433,10 @@ namespace Microsoft.Maui.Handlers
 					&& !view.IsFirstResponder && !Platform.SemanticExtensions.IsAccessibleBranch(view)
 					&& HasNoCustomWindowCallbacksInSubviews(view, depth);
 
+			if (type == typeof(UIProgressView))
+				return !view.IsFirstResponder && !Platform.SemanticExtensions.IsAccessibleBranch(view)
+					&& HasNoCustomWindowCallbacksInSubviews(view, depth);
+
 			if (type == typeof(Platform.MauiImageView))
 				return ((Platform.MauiImageView)view).IsStockImageWithoutWindowActions && view.Subviews.Length == 0;
 
@@ -445,14 +449,18 @@ namespace Microsoft.Maui.Handlers
 				if (wrappedSubviews.Length != 1)
 					return false;
 
+				var wrapped = wrappedSubviews[0];
+				if (wrapped.GetType() == typeof(UIProgressView) && !Platform.SemanticExtensions.IsAccessibleBranch(wrapper))
+					return !wrapped.IsFirstResponder && HasNoCustomWindowCallbacksInSubviews(wrapped, depth + 1);
+
 				if (wrapper.Clip is not null)
-					return IsDecorativeNativeTreeWithoutWindowCallbacks(wrappedSubviews[0], depth + 1);
+					return IsDecorativeNativeTreeWithoutWindowCallbacks(wrapped, depth + 1);
 
 				// ButtonHandler needs a wrapper even when it has no clip.
 				return !Platform.SemanticExtensions.IsAccessibleBranch(wrapper)
-					&& (wrappedSubviews[0] is UIButton button && IsButtonNativeTreeWithoutWindowCallbacks(button)
-						|| wrappedSubviews[0].GetType() == typeof(Platform.MauiImageView)
-							&& IsDecorativeNativeTreeWithoutWindowCallbacks(wrappedSubviews[0], depth + 1));
+					&& (wrapped is UIButton button && IsButtonNativeTreeWithoutWindowCallbacks(button)
+						|| wrapped.GetType() == typeof(Platform.MauiImageView)
+							&& IsDecorativeNativeTreeWithoutWindowCallbacks(wrapped, depth + 1));
 			}
 
 			if ((type != typeof(Platform.ContentView) && type != typeof(LayoutView))
