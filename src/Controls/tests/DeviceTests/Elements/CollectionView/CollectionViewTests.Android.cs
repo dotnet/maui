@@ -2357,6 +2357,29 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task ReplacingDeferredGroupItemTranslatesPositionOnce()
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var preceding = new ProjectingNotifyingGroup();
+				var edited = new ProjectingNotifyingGroup();
+				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { preceding, edited } };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(view, notifier) { HasHeader = true };
+				var invalidated = new List<(int Position, int Count)>();
+				source.ItemsInvalidating += (position, count) => invalidated.Add((position, count));
+				var previousEnumerations = preceding.Enumerations;
+
+				edited.ReplaceLastItem();
+
+				Assert.Equal(1, preceding.Enumerations - previousEnumerations);
+				Assert.Equal((4, 1), Assert.Single(invalidated));
+				Assert.Equal(4, notifier.ChangedPosition);
+			});
+		}
+
 		sealed class ProjectingNotifyingGroup : System.Collections.IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
 		{
 			readonly ObservableCollection<int> _items = new() { 0, 1 };
@@ -4293,6 +4316,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public int InsertCount;
 			public int RemoveCount;
+			public int? ChangedPosition;
 
 			public void NotifyDataSetChanged()
 			{
@@ -4300,6 +4324,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			public void NotifyItemChanged(IItemsViewSource source, int startIndex)
 			{
+				ChangedPosition = startIndex;
 			}
 
 			public void NotifyItemInserted(IItemsViewSource source, int startIndex)

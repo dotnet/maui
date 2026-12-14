@@ -309,6 +309,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (newCount == args.OldItems.Count)
 			{
+				if (HasDeferredItems && _notifier is ObservableGroupedSource grouped)
+				{
+					ItemsInvalidating?.Invoke(startIndex, newCount);
+					grouped.NotifyChildItemsReplaced(this, startIndex, newCount);
+					return;
+				}
+
 				InvalidateItems(startIndex, newCount);
 				// We are replacing one set of items with a set of equal size; we can do a simple item or range 
 				// notification to the adapter

@@ -60,6 +60,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void OnChildDeferredChangesDrained(ObservableItemsSource source) => DeferredChangesDrained?.Invoke(source);
 
+		internal void NotifyChildItemsReplaced(ObservableItemsSource source, int start, int count)
+		{
+			_groupOffsets.Invalidate();
+			var position = GetAbsolutePosition(source, start);
+			ItemsInvalidating?.Invoke(position, count);
+			if (count == 1)
+				_notifier.NotifyItemChanged(this, position);
+			else
+				_notifier.NotifyItemRangeChanged(this, position, count);
+		}
+
 		public bool HasHeader { get; set; }
 		public bool HasFooter { get; set; }
 		public bool ObserveChanges { get; set; } = true;
