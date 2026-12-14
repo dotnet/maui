@@ -112,13 +112,23 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task NativePopCompletesInterruptedPush()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativePopCompletesInterruptedPush(bool popFromPushCompletion)
 		{
 			SetupBuilder();
 			var root = new ContentPage();
 			var detail = new ContentPage();
 			var navPage = new NavigationPage(root);
+			Task<Page> pop = null;
+			var popCount = 0;
+			navPage.Pushed += (_, _) =>
+			{
+				if (popFromPushCompletion)
+					pop = navPage.PopAsync(animated: false);
+			};
+			navPage.Popped += (_, _) => popCount++;
 
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
 			{
@@ -142,6 +152,13 @@ namespace Microsoft.Maui.DeviceTests
 					navDelegate.DidShowViewController(navController, rootController, false);
 					await push.WaitAsync(TimeSpan.FromSeconds(5));
 
+					if (popFromPushCompletion)
+					{
+						Assert.NotNull(pop);
+						Assert.Same(detail, await pop.WaitAsync(TimeSpan.FromSeconds(5)));
+					}
+
+					Assert.Equal(1, popCount);
 					Assert.Same(root, Assert.Single(navPage.Navigation.NavigationStack));
 					Assert.Same(root, navPage.CurrentPage);
 					Assert.Same(rootController, Assert.Single(navController.ViewControllers));
