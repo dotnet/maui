@@ -2259,10 +2259,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false, false, false, true, false, false, BindingMode.TwoWay)]
 		[InlineData(false, true, false, false, false, false, false, false, BindingMode.TwoWay)]
 		[InlineData(false, false, false, false, false, false, false, true, BindingMode.TwoWay)]
+		[InlineData(false, false, false, false, true, false, false, false, BindingMode.TwoWay)]
+		[InlineData(false, false, false, false, false, false, false, false, BindingMode.TwoWay, BindingMode.TwoWay, true)]
 		public void ItemBindingUpdatesIndependentIndexSourceBeforeLaterTitleBinding(bool bindItems, bool useAncestor = false,
 			bool useSelf = false, bool bindSelfItems = false, bool useTemplatedParent = false, bool bindAncestorItems = false,
 			bool bindTemplatedItems = false, bool bindCompositeItems = false, BindingMode itemMode = BindingMode.OneWay,
-			BindingMode indexMode = BindingMode.TwoWay)
+			BindingMode indexMode = BindingMode.TwoWay, bool useAncestorContext = false)
 		{
 			var picker = new SelfSelectionPicker();
 			var source = new PickerOptionsHost { Index = 0 };
@@ -2270,6 +2272,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				source.ControlTemplate = new ControlTemplate(() => picker);
 			else if (!bindTemplatedItems)
 				source.Content = picker;
+			var ancestorContext = new PickerSelectionContext(null, null, 0);
+			if (useAncestorContext)
+				source.BindingContext = ancestorContext;
 			if (bindSelfItems)
 			{
 				picker.Options = new ObservableCollection<string> { "A", "B" };
@@ -2278,8 +2283,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), itemMode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
-			picker.SetBinding(Picker.SelectedIndexProperty,
-				new Binding(nameof(PickerOptionsHost.Index), indexMode, source: useAncestor
+			picker.SetBinding(Picker.SelectedIndexProperty, useAncestorContext
+				? new Binding(nameof(PickerSelectionContext.SelectedIndex), indexMode,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext)))
+				: new Binding(nameof(PickerOptionsHost.Index), indexMode, source: useAncestor
 					? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))
 					: useSelf ? RelativeBindingSource.Self : useTemplatedParent ? RelativeBindingSource.TemplatedParent : source));
 			if (bindItems)
@@ -2312,7 +2319,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var outgoingWrites = previous.ItemWrites;
 
 			var observed = new List<(string Notification, int Index, int SourceIndex)>();
-			int GetSourceIndex() => useSelf ? picker.Index : source.Index;
+			int GetSourceIndex() => useAncestorContext ? ancestorContext.SelectedIndex : useSelf ? picker.Index : source.Index;
 			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, GetSourceIndex()));
 			picker.PropertyChanged += (_, args) =>
 			{
