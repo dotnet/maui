@@ -1008,7 +1008,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			HasExplicitSource(binding);
 
 		static bool IsStockLeafStackNonSizingBinding(BindableProperty property, BindingBase binding) =>
-			(property == VisualElement.OpacityProperty && IsPlainContextBinding(binding)) ||
+			((property == VisualElement.OpacityProperty || property == VisualElement.InputTransparentProperty) &&
+				IsPlainContextBinding(binding)) ||
 			IsNonSizingLeafStackBinding(property, binding) ||
 			((property == VisualElement.WidthRequestProperty || property == VisualElement.BackgroundProperty ||
 				property == Element.ClassIdProperty ||

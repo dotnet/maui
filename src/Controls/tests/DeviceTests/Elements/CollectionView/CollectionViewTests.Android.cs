@@ -943,6 +943,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(FooterContentView), false, false, true)]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false)]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(VerticalStackLayout))]
+		[InlineData(null, ContextBoundFooterInputTransparent, false, typeof(VerticalStackLayout))]
+		[InlineData(null, ContextBoundFooterInputTransparent, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(FooterGrid))]
 		[InlineData(null, ContextBoundFooterInputTransparent, false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(ContentView))]
