@@ -2380,6 +2380,47 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(1)]
+		[InlineData(2)]
+		public Task RemovingIndexedDeferredGroupItemsTranslatesPositionOnce(int count)
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var preceding = new ProjectingNotifyingGroup();
+				var edited = new RangeNotifyingEnumerable();
+				var view = new CollectionView { IsGrouped = true, ItemsSource = new System.Collections.IEnumerable[] { preceding, edited } };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(view, notifier) { HasHeader = true };
+				var invalidated = new List<(int Position, int Count)>();
+				source.ItemsInvalidating += (position, invalidatedCount) => invalidated.Add((position, invalidatedCount));
+				var previousEnumerations = preceding.Enumerations;
+
+				edited.RemoveRange(0, count);
+
+				Assert.Equal(1, preceding.Enumerations - previousEnumerations);
+				Assert.Equal((3, count), Assert.Single(invalidated));
+				Assert.Equal((3, count), notifier.RemovedPositionAndCount);
+			});
+		}
+
+		sealed class RangeNotifyingEnumerable : System.Collections.IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
+		{
+			readonly List<int> _items = [0, 1];
+
+			public event System.Collections.Specialized.NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public void RemoveRange(int index, int count)
+			{
+				var removed = _items.GetRange(index, count);
+				_items.RemoveRange(index, count);
+				CollectionChanged?.Invoke(this, new(System.Collections.Specialized.NotifyCollectionChangedAction.Remove, removed, index));
+			}
+
+			public System.Collections.IEnumerator GetEnumerator() => _items.GetEnumerator();
+		}
+
 		sealed class ProjectingNotifyingGroup : System.Collections.IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
 		{
 			readonly ObservableCollection<int> _items = new() { 0, 1 };
@@ -4317,6 +4358,7 @@ namespace Microsoft.Maui.DeviceTests
 			public int InsertCount;
 			public int RemoveCount;
 			public int? ChangedPosition;
+			public (int Position, int Count)? RemovedPositionAndCount;
 
 			public void NotifyDataSetChanged()
 			{
@@ -4346,10 +4388,12 @@ namespace Microsoft.Maui.DeviceTests
 
 			public void NotifyItemRangeRemoved(IItemsViewSource source, int startIndex, int count)
 			{
+				RemovedPositionAndCount = (startIndex, count);
 			}
 
 			public void NotifyItemRemoved(IItemsViewSource source, int startIndex)
 			{
+				RemovedPositionAndCount = (startIndex, 1);
 				RemoveCount += 1;
 			}
 		}

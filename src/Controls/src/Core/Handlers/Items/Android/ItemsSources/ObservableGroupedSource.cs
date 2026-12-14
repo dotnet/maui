@@ -60,15 +60,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void OnChildDeferredChangesDrained(ObservableItemsSource source) => DeferredChangesDrained?.Invoke(source);
 
+		internal void NotifyChildItemsRemoved(ObservableItemsSource source, int start, int count)
+		{
+			var position = InvalidateChildItems(source, start, count);
+			if (count == 1)
+				_notifier.NotifyItemRemoved(this, position);
+			else
+				_notifier.NotifyItemRangeRemoved(this, position, count);
+		}
+
 		internal void NotifyChildItemsReplaced(ObservableItemsSource source, int start, int count)
 		{
-			_groupOffsets.Invalidate();
-			var position = GetAbsolutePosition(source, start);
-			ItemsInvalidating?.Invoke(position, count);
+			var position = InvalidateChildItems(source, start, count);
 			if (count == 1)
 				_notifier.NotifyItemChanged(this, position);
 			else
 				_notifier.NotifyItemRangeChanged(this, position, count);
+		}
+
+		int InvalidateChildItems(ObservableItemsSource source, int start, int count)
+		{
+			_groupOffsets.Invalidate();
+			var position = GetAbsolutePosition(source, start);
+			ItemsInvalidating?.Invoke(position, count);
+			return position;
 		}
 
 		public bool HasHeader { get; set; }

@@ -290,6 +290,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// If we have a start index, we can be more clever about removing the item(s) (and get the nifty animations)
 			var count = args.OldItems.Count;
+			if (HasDeferredItems && _notifier is ObservableGroupedSource grouped)
+			{
+				ItemsInvalidating?.Invoke(startIndex, count);
+				grouped.NotifyChildItemsRemoved(this, startIndex, count);
+				return;
+			}
+
 			InvalidateItems(startIndex, count);
 
 			if (count == 1)
