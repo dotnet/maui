@@ -1519,6 +1519,72 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(false, false, true)]
+		[InlineData(false, false, false, true)]
+		public Task MainThreadGroupRemovalOvertakesOnlyIndependentBackgroundMove(bool removalFirst, bool duringLayout,
+			bool shiftAfterMove = false, bool repeatedSibling = false)
+		{
+			var moving = new ObservableCollection<object> { "a", "b", "c" };
+			var removing = new ObservableCollection<object> { "d", "e" };
+			var groups = repeatedSibling ? new[] { moving, moving, removing } :
+				removalFirst ? new[] { removing, moving } : new[] { moving, removing };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, shiftAfterMove || repeatedSibling ? 3 : 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						moving.Move(0, 1);
+						if (shiftAfterMove)
+							moving.Add("f");
+					}).GetAwaiter().GetResult();
+					if (duringLayout)
+					{
+						var manager = new ReentrantLayoutManager(recycler.Context, () => removing.RemoveAt(1));
+						recycler.SetLayoutManager(manager);
+						Layout(recycler);
+						Assert.True(manager.Invoked);
+					}
+					else
+						removing.RemoveAt(1);
+
+					var removal = removalFirst ? "remove:1:1|d,a,b,c" : "remove:4:1|a,b,c,d";
+					var deferred = duringLayout || shiftAfterMove || repeatedSibling;
+					Assert.Equal(repeatedSibling ? 8 : deferred ? 5 : 4, adapter.ItemCount);
+					Assert.Equal(repeatedSibling ? 7 : deferred ? 4 : -1, adapter.GetPositionForItem("e"));
+					Assert.Equal(deferred ? Array.Empty<string>() : new[] { removal }, observer.Events);
+
+					await DispatchBarrier(view);
+					Assert.Equal(repeatedSibling
+						? new[] { "move:0:1:1|b,a,c,a,b,c,d,e", "move:3:4:1|b,a,c,b,a,c,d,e", "remove:7:1|b,a,c,b,a,c,d" }
+						: shiftAfterMove ? new[] { "move:0:1:1|b,a,c,d,e", "insert:3:1|b,a,c,f,d,e", "remove:5:1|b,a,c,f,d" }
+						: duringLayout ? new[] { "move:0:1:1|b,a,c,d,e", "remove:4:1|b,a,c,d" }
+						: new[] { removal, removalFirst ? "move:1:2:1|d,b,a,c" : "move:0:1:1|b,a,c,d" },
+						observer.Events);
+					Assert.Equal(groups.Sum(group => group.Count), adapter.ItemCount);
+					Assert.Equal(groups.SelectMany(group => group).Cast<string>(), Items(adapter.ItemsSource));
+					Assert.Equal(-1, adapter.GetPositionForItem("e"));
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(1, true)]
 		[InlineData(2, false)]
 		[InlineData(3, false)]

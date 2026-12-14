@@ -87,7 +87,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			internal bool CanAppendRootGroups(ObservableGroupedSource grouped, IList added)
 			{
-				if (!HasOnlyUniqueChildReplacements(grouped))
+				if (!HasOnlyUniqueNonShiftingChildChanges(grouped, allowMoves: false))
 					return false;
 
 				// A second occurrence of a pending child would start with live, not staged, items.
@@ -99,9 +99,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return true;
 			}
 
-			bool HasOnlyUniqueChildReplacements(ObservableGroupedSource grouped)
+			bool HasOnlyUniqueNonShiftingChildChanges(ObservableGroupedSource grouped, bool allowMoves)
 			{
-				if (_unsupported != 0 || _shiftCount != 0 || HasMoves)
+				if (_unsupported != 0 || _shiftCount != 0 || (!allowMoves && HasMoves))
 					return false;
 
 				VerifyGroups(grouped);
@@ -136,7 +136,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			internal bool HasOnlyOtherChildReplacements(ObservableGroupedSource grouped, MarshalingObservableCollection snapshot) =>
-				!_children.ContainsKey(snapshot) && HasOnlyUniqueChildReplacements(grouped);
+				!_children.ContainsKey(snapshot) && HasOnlyUniqueNonShiftingChildChanges(grouped, allowMoves: false);
+
+			internal bool HasOnlyOtherChildMovesAndReplacements(ObservableGroupedSource grouped, MarshalingObservableCollection snapshot) =>
+				HasMoves && !_children.ContainsKey(snapshot) && HasOnlyUniqueNonShiftingChildChanges(grouped, allowMoves: true);
 
 			internal bool OnlyUnrelatedGroups(ObservableGroupedSource grouped, int lastEndpointGroup,
 				MarshalingObservableCollection? endpoint, int endpointIndex, int moveBoundary)
@@ -1418,13 +1421,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			 CanRemoveAheadOfBackgroundMoves(snapshot, change.OldStartingIndex) ||
 			 CanRemoveAheadOfOtherChildReplacements(snapshot));
 
-		bool CanRemoveAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index) =>
-			// The caller excludes grouped roots and repeated groups; the backlog must target this same child.
-			_collectionView is { AnchorMode: ScrollAnchorMode.None,
-				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } && snapshot.OriginalCollection is IList &&
-			_pendingMainThreadChangeCount == 0 && _pending.Count == _pendingChangeCount &&
-			// A removal shifts every following index, not just the indices in its own range.
-			_indexedSuffixCount != _pending.Count && GetIndexedBacklog().HasOnlyMovesAndReplacementsBefore(snapshot, index);
+		bool CanRemoveAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index)
+		{
+			if (_collectionView is not
+				{
+					AnchorMode: ScrollAnchorMode.None,
+					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset
+				} view || snapshot.OriginalCollection is not IList ||
+				_pendingMainThreadChangeCount != 0 || _pending.Count != _pendingChangeCount || _indexedSuffixCount == _pending.Count)
+				return false;
+
+			var backlog = GetIndexedBacklog();
+			if (backlog.HasOnlyMovesAndReplacementsBefore(snapshot, index))
+				return true;
+
+			return view.IsGrouped && GroupedSource is { } grouped && backlog.HasOnlyOtherChildMovesAndReplacements(grouped, snapshot);
+		}
 
 		bool CanRemoveAheadOfOtherChildReplacements(MarshalingObservableCollection snapshot)
 		{
