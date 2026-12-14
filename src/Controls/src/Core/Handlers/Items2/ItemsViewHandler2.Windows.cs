@@ -444,7 +444,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		_preserveViewportOnSourceUpdate = true;
 		try
 		{
-			UpdateItemsSource();
+			UpdateValue(nameof(Controls.ItemsView.ItemsSource));
 		}
 		finally
 		{

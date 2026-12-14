@@ -11,6 +11,7 @@ using Microsoft.Maui.Controls.Handlers.Items2;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -2042,6 +2043,38 @@ namespace Microsoft.Maui.DeviceTests
 				collectionView.ItemTapped -= OnTap;
 				Assert.Same(rows, handler.PlatformView.ItemsSource);
 				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
+		public Task UntemplatedGroupedTapObserverChangesRunItemsSourceMapping()
+		{
+			var mappedSources = new List<object?>();
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				var mapper = new PropertyMapper<CollectionView, CollectionViewHandler2>(CollectionViewHandler2.Mapper);
+				mapper.AppendToMapping(nameof(ItemsView.ItemsSource), (handler, _) =>
+					mappedSources.Add(handler.PlatformView.ItemsSource));
+				handlers.AddHandler<CollectionView>(_ => new CollectionViewHandler2(mapper));
+			}));
+
+			var collectionView = new CollectionView { IsGrouped = true, ItemsSource = new[] { new[] { "A" } } };
+			void OnTap(object? sender, ItemTappedEventArgs args) { }
+
+			return CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				var original = handler.PlatformView.ItemsSource;
+				mappedSources.Clear();
+
+				collectionView.ItemTapped += OnTap;
+				Assert.NotSame(original, handler.PlatformView.ItemsSource);
+				Assert.Same(handler.PlatformView.ItemsSource, Assert.Single(mappedSources));
+
+				collectionView.ItemTapped -= OnTap;
+				Assert.Equal(2, mappedSources.Count);
+				Assert.NotSame(mappedSources[0], mappedSources[1]);
+				Assert.Same(handler.PlatformView.ItemsSource, mappedSources[1]);
 			});
 		}
 
