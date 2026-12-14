@@ -6342,6 +6342,31 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(hasAccessibleChild, handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
+	[Theory]
+	[InlineData(true, 0)]
+	[InlineData(false, 1)]
+	public Task IndexedTraversalStopsWhenProviderDisposesItsWrapper(bool disposeDuringCount, int expectedReads) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var host = new ContentView();
+			SemanticProperties.SetDescription(host, "Chart");
+			using var nativeHost = new UIView();
+			using var provider = new IndexedAccessibilityContainer("IndexedBeyondBudget");
+			// The superview retains the native object so the test never calls a deallocated receiver.
+			nativeHost.AddSubview(provider);
+			if (disposeDuringCount)
+				provider.OnIndexedCount = provider.Dispose;
+			else
+				provider.OnIndexedEntry = provider.Dispose;
+
+			Microsoft.Maui.Platform.SemanticExtensions.UpdateSemantics(nativeHost, (IView)host);
+
+			Assert.Equal(IntPtr.Zero, provider.Handle);
+			Assert.Equal(expectedReads, provider.IndexedEntryReads);
+			Assert.False(nativeHost.IsAccessibilityElement);
+			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
 	[Fact]
 	public Task ContentRoleVisitsIndexedProviderOnceWhenItReferencesItself() =>
 		InvokeOnMainThreadAsync(() =>
@@ -6595,6 +6620,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 		public int CycleEntryReads { get; set; }
 		public int IndexedEntryReads { get; set; }
+		public Action? OnIndexedCount { get; set; }
+		public Action? OnIndexedEntry { get; set; }
 
 		public IndexedAccessibilityContainer(string mode)
 		{
@@ -6620,9 +6647,15 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		}
 
 		[Foundation.Export("accessibilityElementCount")]
-		public nint GetIndexedAccessibilityCount() =>
-			_dependsOnOpacity && Alpha <= 0.5 ? 0 : _invalidCount ? nint.MaxValue
-			: _budgetTestCount != 0 ? _budgetTestCount : _laterEntry is not null ? 2 : _entry is null ? 0 : 1;
+		public nint GetIndexedAccessibilityCount()
+		{
+			var callback = OnIndexedCount;
+			OnIndexedCount = null;
+			var count = _dependsOnOpacity && Alpha <= 0.5 ? 0 : _invalidCount ? nint.MaxValue
+				: _budgetTestCount != 0 ? _budgetTestCount : _laterEntry is not null ? 2 : _entry is null ? 0 : 1;
+			callback?.Invoke();
+			return count;
+		}
 
 		[Foundation.Export("accessibilityElementAtIndex:")]
 		public Foundation.NSObject? GetIndexedAccessibilityElement(nint index)
@@ -6630,6 +6663,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			if (_budgetTestCount != 0)
 			{
 				IndexedEntryReads++;
+				var callback = OnIndexedEntry;
+				OnIndexedEntry = null;
+				callback?.Invoke();
 				return index == _budgetTestCount - 1 ? _laterEntry ?? _entry : _entry;
 			}
 

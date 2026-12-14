@@ -518,8 +518,21 @@ namespace Microsoft.Maui.Platform
 		{
 			var settings = view as IContentViewAccessibility;
 			bool groupChildren = explicitRole != true && !defaults.HasSemanticHeading
-				&& !defaults.IsAccessibilityElement && !defaults.IsHeading && settings?.HasAccessibleGesture != true
-				&& HasAccessibleSubview(platformView);
+				&& !defaults.IsAccessibilityElement && !defaults.IsHeading && settings?.HasAccessibleGesture != true;
+			if (groupChildren)
+			{
+				var handler = view.Handler;
+				var mappedVirtualView = handler?.VirtualView;
+				var mappedPlatformView = handler?.PlatformView;
+				groupChildren = HasAccessibleSubview(platformView);
+				// Native accessibility providers may change or tear down the host during the scan.
+				if (platformView.Handle == IntPtr.Zero || !ReferenceEquals(handler, view.Handler)
+					|| !ReferenceEquals(mappedVirtualView, handler?.VirtualView)
+					|| !ReferenceEquals(mappedPlatformView, handler?.PlatformView)
+					|| !s_contentSemanticsDefaults.TryGetValue(platformView, out var current) || !ReferenceEquals(defaults, current)
+					|| !defaults.TryGetContent(out var owner) || !ReferenceEquals(view, owner))
+					return false;
+			}
 
 			var isElement = explicitRole ?? !groupChildren;
 			if (platformView.IsAccessibilityElement != isElement)
@@ -563,7 +576,8 @@ namespace Microsoft.Maui.Platform
 
 		internal static void RefreshAncestorContentRoles(UIView platformView, bool stopAtInaccessibleAncestor = false)
 		{
-			if (!RuntimeFeature.IsAccessibilityContentHierarchyEnabled || ReferenceEquals(s_mappingExplicitRole, platformView)
+			if (platformView.Handle == IntPtr.Zero
+				|| !RuntimeFeature.IsAccessibilityContentHierarchyEnabled || ReferenceEquals(s_mappingExplicitRole, platformView)
 				|| ReferenceEquals(s_recheckingAutomationRole, platformView)
 				|| (s_contentSemanticsDefaults.TryGetValue(platformView, out var current) && current.IsRefreshingMapper))
 				return;
@@ -1005,6 +1019,15 @@ namespace Microsoft.Maui.Platform
 			return false;
 		}
 
+		internal static bool HasCustomAccessibilityProvider(UIView view)
+		{
+			var type = GetObjectClass(view.Handle);
+			GC.KeepAlive(view);
+			return GetMethodImplementation(type, s_isAccessibilityElementSelector.Handle) != s_defaultViewIsAccessibilityElement
+				|| GetMethodImplementation(type, s_accessibilityElementsSelector.Handle) != s_defaultViewAccessibilityElements
+				|| GetExplicitAccessibilityElements(view) is not null || HasIndexedAccessibilityProvider(view);
+		}
+
 		static bool HasAccessibleSubview(UIView platformView)
 		{
 			var scan = new AccessibilityScan();
@@ -1021,15 +1044,6 @@ namespace Microsoft.Maui.Platform
 				return HasAccessibleElement(platformView, elements, depth, ref scan);
 			if (TryGetAccessibleIndexedChildren(platformView, depth, out bool hasAccessibleChild, ref scan))
 				return hasAccessibleChild;
-
-		internal static bool HasCustomAccessibilityProvider(UIView view)
-		{
-			var type = GetObjectClass(view.Handle);
-			GC.KeepAlive(view);
-			return GetMethodImplementation(type, s_isAccessibilityElementSelector.Handle) != s_defaultViewIsAccessibilityElement
-				|| GetMethodImplementation(type, s_accessibilityElementsSelector.Handle) != s_defaultViewAccessibilityElements
-				|| GetExplicitAccessibilityElements(view) is not null || HasIndexedAccessibilityProvider(view);
-		}
 
 			// The typed Subviews getter marshals every child, even when the first one qualifies.
 			if (platformView.ValueForKey(s_subviewsKey) is NSArray subviews)
@@ -1195,11 +1209,21 @@ namespace Microsoft.Maui.Platform
 		static bool TryGetAccessibleIndexedChildren(NSObject container, int depth, out bool hasAccessibleChild, ref AccessibilityScan scan)
 		{
 			hasAccessibleChild = false;
+			if (container.Handle == IntPtr.Zero)
+				return true;
 			if (!HasIndexedAccessibilityProvider(container))
 				return false;
 
 			var handle = container.Handle;
+			if (handle == IntPtr.Zero)
+				return true;
 			nint count = SendAccessibilityElementCount(handle, s_accessibilityElementCountSelector.Handle);
+			if (container.Handle != handle)
+			{
+				// Disposal of the managed wrapper does not prove that UIKit released the provider.
+				scan.IsInconclusive = true;
+				return true;
+			}
 			if (count <= 0 || count == nint.MaxValue)
 			{
 				GC.KeepAlive(container);
@@ -1217,8 +1241,21 @@ namespace Microsoft.Maui.Platform
 			{
 				for (nint i = 0; i < count && scan.TryReadIndexedEntry(); i++)
 				{
-					var entry = Runtime.GetNSObject(SendAccessibilityElementAtIndex(handle, s_accessibilityElementAtIndexSelector.Handle, i));
-					if (IsAccessibleEntry(entry, depth, ref scan))
+					var entryHandle = SendAccessibilityElementAtIndex(handle, s_accessibilityElementAtIndexSelector.Handle, i);
+					if (container.Handle != handle)
+					{
+						scan.IsInconclusive = true;
+						break;
+					}
+
+					bool isAccessible = IsAccessibleEntry(Runtime.GetNSObject(entryHandle), depth, ref scan);
+					if (container.Handle != handle)
+					{
+						scan.IsInconclusive = true;
+						break;
+					}
+
+					if (isAccessible)
 					{
 						hasAccessibleChild = true;
 						break;
