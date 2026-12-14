@@ -46,6 +46,7 @@ namespace Microsoft.Maui.Controls
 		bool _isRecoercingContinuous;
 		bool _skipNextValueRequest;
 		bool _hasStepped;
+		bool _stepSizeResetPending;
 		bool _skipNextStepSnap;
 		bool _canReuseNativeStop;
 
@@ -86,6 +87,32 @@ namespace Microsoft.Maui.Controls
 
 		// Resetting StepSize can leave a restored value over a previously snapped setter.
 		bool PreservesStepProjection => _hasStepped || StepSize.HasValue;
+
+		private protected override void UpdateHandlerValue(string property, bool valueChanged)
+		{
+			if (valueChanged && property == nameof(StepSize) && _hasStepped && StepSize is null)
+			{
+				// Only the property notification carries a reset; a custom bulk mapper can enumerate StepSize at any time.
+				_stepSizeResetPending = true;
+				try
+				{
+					base.UpdateHandlerValue(property, valueChanged);
+				}
+				finally
+				{
+					_stepSizeResetPending = false;
+				}
+			}
+			else
+				base.UpdateHandlerValue(property, valueChanged);
+		}
+
+		bool ISteppedSlider.ConsumeStepSizeReset()
+		{
+			bool pending = _stepSizeResetPending;
+			_stepSizeResetPending = false;
+			return pending;
+		}
 
 		double CoerceSliderValue(double value, SetterSpecificity? specificity)
 		{

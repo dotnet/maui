@@ -130,7 +130,7 @@ namespace Microsoft.Maui.Handlers
 			using (HandlerInstrumentation.Start("UpdateProperties", this, view))
 #endif
 			{
-				ApplyMapper(VirtualView);
+				_mapper.UpdateProperties(this, VirtualView);
 			}
 
 			_handlerState = ElementHandlerState.Connected;
@@ -141,36 +141,7 @@ namespace Microsoft.Maui.Handlers
 			if (VirtualView == null)
 				return;
 
-			if (IsApplyingMapper)
-			{
-				IsApplyingMapper = false;
-				try
-				{
-					_mapper?.UpdateProperty(this, VirtualView, property);
-				}
-				finally
-				{
-					IsApplyingMapper = true;
-				}
-			}
-			else
-				_mapper?.UpdateProperty(this, VirtualView, property);
-		}
-
-		internal bool IsApplyingMapper { get; private set; }
-
-		void ApplyMapper(IElement view)
-		{
-			bool wasApplying = IsApplyingMapper;
-			IsApplyingMapper = true;
-			try
-			{
-				_mapper.UpdateProperties(this, view);
-			}
-			finally
-			{
-				IsApplyingMapper = wasApplying;
-			}
+			_mapper?.UpdateProperty(this, VirtualView, property);
 		}
 
 		public virtual void Invoke(string command, object? args)

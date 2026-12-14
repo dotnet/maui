@@ -59,24 +59,12 @@ namespace Microsoft.Maui.Handlers
 	{
 		internal static void MapRangeAndValue(IElementHandler handler, ISlider slider)
 		{
-			if (IsContinuousStepSizeBulkMapping(handler, slider))
+			if (slider is not ISteppedSlider stepped || (stepped.StepSize is null && !stepped.ConsumeStepSizeReset()))
 				return;
 
 			handler.UpdateValue(nameof(ISlider.Minimum));
 			handler.UpdateValue(nameof(ISlider.Maximum));
 			handler.UpdateValue(nameof(ISlider.Value));
-		}
-
-		internal static bool IsContinuousStepSizeBulkMapping(IElementHandler handler, ISlider slider)
-		{
-			if (slider is ISteppedSlider { StepSize: not null })
-				return false;
-
-			var pass = PropertyMapperPassScope.Current;
-			// A custom UpdateProperties implementation can enumerate the keys without creating a pass.
-			return pass is not null && ReferenceEquals(pass.Handler, handler)
-				? pass.IsMappingKey(handler, nameof(ISteppedSlider.StepSize))
-				: handler is ElementHandler { IsApplyingMapper: true };
 		}
 	}
 }

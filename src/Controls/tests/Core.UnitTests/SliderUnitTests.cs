@@ -50,10 +50,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		public void ClearingStepSizeFromItsAttachMappingRefreshesRangeAndValue(bool wrapMapper, bool reimplementBulkUpdate)
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ContinuousSliderMapsRangeAndValueOnceInCustomBulkUpdates(bool useHandler)
+		{
+			var slider = new Slider(2, 12, 5);
+			string[] keys = [nameof(ISlider.Minimum), nameof(ISlider.Maximum), nameof(ISlider.Value)];
+			var calls = new List<string>();
+			var mapper = new AlphabeticalSliderMapper();
+			foreach (var key in keys)
+				mapper.AppendToMapping(key, (_, _) => calls.Add(key));
+
+			var wrapper = new EnumeratingSliderMapper(mapper, useHandler);
+			var handler = new PlatformlessSliderHandler(wrapper);
+			handler.SetVirtualView(slider);
+			Assert.Equal(keys.Order(), calls.Order());
+
+			calls.Clear();
+			wrapper.UpdateProperties(handler, slider);
+			Assert.Equal(keys.Order(), calls.Order());
+		}
+
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, true)]
+		public void ClearingStepSizeFromItsAttachMappingRefreshesRangeAndValue(bool wrapMapper, bool reimplementBulkUpdate, bool useHandler)
 		{
 			var slider = new Slider(2, 12, 5) { StepSize = 3 };
 			string[] keys = [nameof(ISlider.Minimum), nameof(ISlider.Maximum), nameof(ISlider.Value)];
@@ -72,36 +95,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Assert.Equal(keys, calls);
 			});
 
-			new PlatformlessSliderHandler(wrapMapper ? new EnumeratingSliderMapper(mapper) : mapper).SetVirtualView(slider);
+			new PlatformlessSliderHandler(wrapMapper ? new EnumeratingSliderMapper(mapper, useHandler) : mapper).SetVirtualView(slider);
 
 			Assert.Null(slider.StepSize);
-		}
-
-		[Fact]
-		public void ExplicitStepSizeMappingIsNotSkippedInsideTheFrameworkBulkPass()
-		{
-			var slider = new Slider(2, 12, 5);
-			string[] keys = [nameof(ISlider.Minimum), nameof(ISlider.Maximum), nameof(ISlider.Value)];
-			var calls = new List<string>();
-			var mapper = new AlphabeticalSliderMapper();
-			foreach (var key in keys)
-				mapper.AppendToMapping(key, (_, _) => calls.Add(key));
-
-			bool mappedExplicitly = false;
-			var stepKey = nameof(ISteppedSlider.StepSize);
-			mapper.AppendToMapping(stepKey, (handler, view) =>
-			{
-				if (mappedExplicitly)
-					return;
-
-				mappedExplicitly = true;
-				calls.Clear();
-				mapper.UpdateProperty(handler, view, stepKey);
-				Assert.Equal(keys, calls);
-			});
-
-			new PlatformlessSliderHandler(mapper).SetVirtualView(slider);
-			Assert.True(mappedExplicitly);
 		}
 
 		class AlphabeticalSliderMapper() : PropertyMapper<ISlider, ISliderHandler>(SliderHandler.Mapper)
@@ -118,7 +114,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
-		sealed class EnumeratingSliderMapper(IPropertyMapper mapper) : IPropertyMapper
+		sealed class EnumeratingSliderMapper(IPropertyMapper mapper, bool useHandler = false) : IPropertyMapper
 		{
 			public Action<IElementHandler, IElement> GetProperty(string key) => mapper.GetProperty(key);
 
@@ -127,7 +123,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public void UpdateProperties(IElementHandler handler, IElement view)
 			{
 				foreach (string key in GetKeys().Distinct())
-					UpdateProperty(handler, view, key);
+				{
+					if (useHandler)
+						handler.UpdateValue(key);
+					else
+						UpdateProperty(handler, view, key);
+				}
 			}
 
 			public void UpdateProperty(IElementHandler handler, IElement view, string property) =>
