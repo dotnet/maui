@@ -1399,8 +1399,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task GroupedFirstMoveKeepsAnUnmovedProjectedSelection()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task GroupedFirstMoveKeepsProjectedSelection(bool moveSelectedRow)
 		{
 			SetupBuilder();
 			return InvokeOnMainThreadAsync(() =>
@@ -1422,17 +1424,48 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(holder.ItemView.PerformClick());
 				Assert.Same(selected, Assert.Single(view.SelectedItems));
 
-				group.Move(1, 2);
+				group.Move(moveSelectedRow ? 0 : 1, 2);
 
 				var adapter = platform.GetAdapter();
 				var source = Assert.IsAssignableFrom<IItemsViewAdapter>(adapter).ItemsSource;
+				var selectedPosition = moveSelectedRow ? 2 : 0;
+				Assert.Equal(moveSelectedRow ? "Item 1" : "Item 0", source.GetItem(0).ToString());
 				Assert.Equal("Item 2", source.GetItem(1).ToString());
-				Assert.Equal("Item 1", source.GetItem(2).ToString());
-				adapter.OnBindViewHolder(holder, 0);
-				Assert.Same(selected, holder.View.BindingContext);
-				Assert.True(holder.IsSelected);
-				Assert.True(holder.ItemView.PerformClick());
+				Assert.Equal(moveSelectedRow ? "Item 0" : "Item 1", source.GetItem(2).ToString());
+				Assert.Same(selected, source.GetItem(selectedPosition));
+				LayoutAndGetViewHolder(platform);
+				var rebound = Assert.IsType<TemplatedItemViewHolder>(platform.FindViewHolderForAdapterPosition(selectedPosition));
+				adapter.OnBindViewHolder(rebound, selectedPosition);
+				Assert.Same(selected, rebound.View.BindingContext);
+				Assert.True(rebound.IsSelected);
+				Assert.True(rebound.ItemView.PerformClick());
 				Assert.Empty(view.SelectedItems);
+			});
+		}
+
+		[Fact]
+		public Task GroupedSnapshotFirstReadInsideMoveDoesNotReplayIt()
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var group = new ProjectingNotifyingGroup();
+				group.Append(2);
+				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
+				ObservableGroupedSource source = null;
+				group.CollectionChanged += (_, _) =>
+				{
+					view.ItemTapped += (_, _) => { };
+					Assert.Equal("Item 1", source.GetItem(0).ToString());
+				};
+				using var grouped = new ObservableGroupedSource(view, new MockCollectionChangedNotifier());
+				source = grouped;
+
+				group.Move(0, 2);
+
+				Assert.Equal("Item 1", grouped.GetItem(0).ToString());
+				Assert.Equal("Item 2", grouped.GetItem(1).ToString());
+				Assert.Equal("Item 0", grouped.GetItem(2).ToString());
 			});
 		}
 

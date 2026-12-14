@@ -13,14 +13,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly bool _disposeItemsSource;
 		readonly BindableObject _container;
 		readonly ICollectionChangedNotifier _notifier;
-		readonly WeakNotifyCollectionChangedProxy _proxy = new();
-		readonly NotifyCollectionChangedEventHandler _collectionChanged;
+		ChangeSubscription _subscription;
 		bool _disposed;
 		volatile List<object> _deferredItems;
-		int _newDeferredSnapshot;
 		int _queuedDeferredChanges;
 
-		~ObservableItemsSource() => _proxy.Unsubscribe();
+		~ObservableItemsSource() => _subscription?.Detach(_itemsSource);
 
 		public ObservableItemsSource(IEnumerable itemSource, BindableObject container, ICollectionChangedNotifier notifier, bool disposeItemsSource = false)
 		{
@@ -28,8 +26,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_disposeItemsSource = disposeItemsSource;
 			_container = container;
 			_notifier = notifier;
-			_collectionChanged = CollectionChanged;
-			_proxy.Subscribe((INotifyCollectionChanged)itemSource, _collectionChanged);
+			_subscription = new(this);
+			_subscription.Attach(itemSource);
 		}
 
 
@@ -66,7 +64,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal void ReleaseDeferredItems()
 		{
 			_deferredItems = null;
-			Volatile.Write(ref _newDeferredSnapshot, 0);
 		}
 
 		public void Dispose()
@@ -135,7 +132,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (disposing)
 			{
-				_proxy.Unsubscribe();
+				_subscription.Detach(_itemsSource);
 				ItemsInvalidating = null;
 				DeferredChangesDrained = null;
 				DeferredSnapshotNeedsSeeding = null;
@@ -160,9 +157,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return position + (HasHeader ? 1 : 0);
 		}
 
-		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
+		void CollectionChanged(ChangeSubscription subscription, NotifyCollectionChangedEventArgs args)
 		{
-			if (!ObserveChanges)
+			if (_disposed || !ObserveChanges)
 			{
 				return;
 			}
@@ -176,7 +173,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var dispatched = false;
 				try
 				{
-					var overlappingSnapshot = CaptureOverlappingSnapshot(args);
+					var overlappingSnapshot = CaptureOverlappingSnapshot(subscription, args);
 					var captured = overlappingSnapshot is null && _deferredItems is not null
 						? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
 						: default;
@@ -208,14 +205,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else
 			{
-				CollectionChanged(args, overlappingSnapshot: CaptureOverlappingSnapshot(args));
+				CollectionChanged(args, overlappingSnapshot: CaptureOverlappingSnapshot(subscription, args));
 			}
 		}
 
-		List<object> CaptureOverlappingSnapshot(NotifyCollectionChangedEventArgs args)
+		List<object> CaptureOverlappingSnapshot(ChangeSubscription subscription, NotifyCollectionChangedEventArgs args)
 		{
-			if (Volatile.Read(ref _newDeferredSnapshot) == 0 ||
-				Interlocked.Exchange(ref _newDeferredSnapshot, 0) == 0 ||
+			if (ReferenceEquals(subscription, Volatile.Read(ref _subscription)) ||
 				args.Action is not (NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Move) ||
 				_deferredItems is not { } snapshot)
 				return null;
@@ -434,8 +430,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return null;
 
 			_deferredItems = MaterializeItems();
-			Volatile.Write(ref _newDeferredSnapshot, 1);
+			// A notification already invoking an earlier subscriber still reaches the old
+			// subscription. Future notifications belong to the snapshot's new subscription.
+			var subscription = new ChangeSubscription(this);
+			var previous = Interlocked.Exchange(ref _subscription, subscription);
+			previous.Detach(_itemsSource);
+			subscription.Attach(_itemsSource);
 			return _deferredItems;
+		}
+
+		sealed class ChangeSubscription(ObservableItemsSource owner)
+		{
+			readonly WeakReference<ObservableItemsSource> _owner = new(owner);
+
+			internal void Attach(IEnumerable source) => ((INotifyCollectionChanged)source).CollectionChanged += OnCollectionChanged;
+
+			internal void Detach(IEnumerable source) => ((INotifyCollectionChanged)source).CollectionChanged -= OnCollectionChanged;
+
+			void OnCollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
+			{
+				if (_owner.TryGetTarget(out var source))
+					source.CollectionChanged(this, args);
+			}
 		}
 
 		List<object> MaterializeItems()
