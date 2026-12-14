@@ -781,6 +781,64 @@ namespace Microsoft.Maui.DeviceTests
 			}, MauiContext);
 		});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task StockFlyoutItemPreservesNativeSelectionOverride(bool useBinding) => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["ShellFlyoutBaseShellItemTemplate"];
+			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var content = Assert.IsType<Controls.Platform.ShellFlyoutItemView>(item.Content);
+			var property = Controls.Platform.ShellFlyoutItemView.IsSelectedProperty;
+			var source = new UI.Xaml.Controls.Border { IsHitTestVisible = false };
+			var host = new UI.Xaml.Controls.Grid { Children = { item } };
+
+			await host.AttachAndRun(async () =>
+			{
+				item.IsSelected = true;
+				await AssertEventually(() => content.IsSelected);
+				content.IsSelected = false;
+				await AssertEventually(() => !item.IsSelected);
+				item.IsSelected = true;
+				await AssertEventually(() => content.IsSelected);
+
+				content.ClearValue(property);
+				if (useBinding)
+				{
+					content.SetBinding(property, new UI.Xaml.Data.Binding
+					{
+						Source = source,
+						Path = new UI.Xaml.PropertyPath(nameof(source.IsHitTestVisible)),
+						Mode = UI.Xaml.Data.BindingMode.OneWay,
+					});
+				}
+				else
+				{
+					content.IsSelected = false;
+				}
+
+				item.IsSelected = false;
+				item.IsSelected = true;
+				Assert.False(content.IsSelected);
+
+				host.Children.Clear();
+				await AssertEventually(() => !item.IsLoaded);
+				host.Children.Add(item);
+				await AssertEventually(() => item.IsLoaded);
+				Assert.True(item.IsSelected);
+				Assert.False(content.IsSelected);
+				if (useBinding)
+				{
+					Assert.Same(source, content.GetBindingExpression(property)?.ParentBinding.Source);
+					item.IsSelected = false;
+					source.IsHitTestVisible = true;
+					await AssertEventually(() => content.IsSelected);
+					Assert.False(item.IsSelected);
+				}
+			}, MauiContext);
+		});
+
 		[Fact]
 		public Task TabBadgeTracksWorkerThreadUpdates() =>
 			RunShellTabBarTests(_ => { }, async shell =>

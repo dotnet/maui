@@ -6,6 +6,7 @@ using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
 using WAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
 using WVisibility = Microsoft.UI.Xaml.Visibility;
 
@@ -16,6 +17,7 @@ namespace Microsoft.Maui.Controls.Platform
 	{
 		NavigationViewItemViewModel _viewModel;
 		ShellFlyoutItemView _flyoutItemView;
+		ShellFlyoutSelectionSource _flyoutSelectionSource;
 		TemplateValueSource _templateBackground, _templateContent, _templateAccessibilityView, _templateIsEnabled;
 		TemplateValueSource _templateMenuItemsSource, _templateAutomationId, _templateIcon;
 		TemplateValueSource _templateBadgeBackground, _templateBadgeForeground;
@@ -27,7 +29,8 @@ namespace Microsoft.Maui.Controls.Platform
 		bool _refreshItemPending;
 		bool _refreshAfterUnload;
 		bool IsDefaultTabItem => Tag is "MauiTabNavigationItem";
-		bool UsesFrameworkTemplate => IsDefaultTabItem || Tag is "MauiFlyoutNavigationItem";
+		bool IsDefaultFlyoutItem => Tag is "MauiFlyoutNavigationItem";
+		bool UsesFrameworkTemplate => IsDefaultTabItem || IsDefaultFlyoutItem;
 
 		public ShellNavigationViewItem()
 		{
@@ -48,9 +51,23 @@ namespace Microsoft.Maui.Controls.Platform
 			_trackingItem = UsesFrameworkTemplate || _flyoutItemView != null;
 			if (_flyoutItemView != null)
 			{
+				var property = ShellFlyoutItemView.IsSelectedProperty;
+				if (IsDefaultFlyoutItem && _flyoutSelectionSource is null &&
+					_flyoutItemView.GetBindingExpression(property) is null &&
+					_flyoutItemView.ReadLocalValue(property) == DependencyProperty.UnsetValue)
+				{
+					_flyoutSelectionSource = new() { Value = IsSelected };
+					_flyoutItemView.SetBinding(property, new Binding
+					{
+						Source = _flyoutSelectionSource,
+						Path = new PropertyPath(nameof(ShellFlyoutSelectionSource.Value)),
+						Mode = BindingMode.TwoWay,
+					});
+				}
+
 				_flyoutSelectionToken = _flyoutItemView.RegisterPropertyChangedCallback(
-					ShellFlyoutItemView.IsSelectedProperty, OnFlyoutIsSelectedChanged);
-				_flyoutItemView.IsSelected = IsSelected;
+					property, OnFlyoutIsSelectedChanged);
+				UpdateFlyoutSelection(_flyoutItemView);
 			}
 
 			if (UsesFrameworkTemplate)
@@ -256,20 +273,30 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnIsSelectedChanged(DependencyObject sender, DependencyProperty property)
 		{
-			if (_updatingItem)
-				return;
+			if (!_updatingItem && _trackingItem && Content is ShellFlyoutItemView flyoutItemView)
+				UpdateFlyoutSelection(flyoutItemView);
+		}
 
-			if (Content is ShellFlyoutItemView flyoutItemView)
-			{
-				if (_trackingItem)
-					flyoutItemView.IsSelected = IsSelected;
-			}
+		bool OwnsFlyoutSelection(ShellFlyoutItemView flyoutItemView) =>
+			_flyoutSelectionSource != null &&
+			ReferenceEquals(flyoutItemView.GetBindingExpression(ShellFlyoutItemView.IsSelectedProperty)?.ParentBinding.Source,
+				_flyoutSelectionSource);
+
+		void UpdateFlyoutSelection(ShellFlyoutItemView flyoutItemView)
+		{
+			if (!IsDefaultFlyoutItem)
+				flyoutItemView.IsSelected = IsSelected;
+			else if (OwnsFlyoutSelection(flyoutItemView))
+				_flyoutSelectionSource.Value = IsSelected;
 		}
 
 		void OnFlyoutIsSelectedChanged(DependencyObject sender, DependencyProperty property)
 		{
-			if (_flyoutItemView != null && IsSelected != _flyoutItemView.IsSelected)
-				IsSelected = _flyoutItemView.IsSelected;
+			if (sender is ShellFlyoutItemView flyoutItemView && ReferenceEquals(Content, flyoutItemView) &&
+				(!IsDefaultFlyoutItem || OwnsFlyoutSelection(flyoutItemView)) && IsSelected != flyoutItemView.IsSelected)
+			{
+				IsSelected = flyoutItemView.IsSelected;
+			}
 		}
 
 		protected override AutomationPeer OnCreateAutomationPeer()
@@ -278,6 +305,28 @@ namespace Microsoft.Maui.Controls.Platform
 				? new ShellNavigationViewItemAutomationPeer(this)
 				: base.OnCreateAutomationPeer();
 		}
+	}
+
+	[WinRT.GeneratedBindableCustomProperty]
+	internal sealed partial class ShellFlyoutSelectionSource : INotifyPropertyChanged
+	{
+		static readonly PropertyChangedEventArgs s_valueChanged = new(nameof(Value));
+		bool _value;
+
+		public bool Value
+		{
+			get => _value;
+			set
+			{
+				if (_value == value)
+					return;
+
+				_value = value;
+				PropertyChanged?.Invoke(this, s_valueChanged);
+			}
+		}
+
+		public event PropertyChangedEventHandler PropertyChanged;
 	}
 
 	public partial class ShellNavigationViewItemAutomationPeer : NavigationViewItemAutomationPeer
