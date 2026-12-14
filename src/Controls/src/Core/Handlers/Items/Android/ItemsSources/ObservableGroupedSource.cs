@@ -905,9 +905,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 				else
 				{
-					// For an identified move, only the moved references can have ambiguous identities.
+					// Even if the old move index is ambiguous, other references retain their relative order.
 					HashSet<object> movedGroups = null;
-					if (oldMoveIndex >= 0)
+					if (moved is { Count: > 0 })
 					{
 						movedGroups = new(ReferenceEqualityComparer.Instance);
 						for (int n = 0; n < moved.Count; n++)

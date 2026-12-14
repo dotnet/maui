@@ -5419,9 +5419,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, true, true, true, 0)]
 		[InlineData(false, true, false, false, 160, true)]
 		[InlineData(false, false, false, false, 160, true)]
+		[InlineData(false, false, false, false, 160, true, true)]
 		public Task QueuedGroupedIndexScrollRetainsIdentifiableNonObservableGroupAcrossAmbiguousRootChange(
 			bool repeated, bool insert, bool materialized, bool duplicateTarget, int expectedPosition,
-			bool repeatUnrelatedTarget = false)
+			bool repeatUnrelatedTarget = false, bool repeatMovedGroup = false)
 		{
 			var rows = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
 			IEnumerable<string> first = materialized ? rows.Where(_ => true) : rows;
@@ -5433,7 +5434,11 @@ namespace Microsoft.Maui.DeviceTests
 			if (repeated)
 				groups.Add(first);
 			if (repeatUnrelatedTarget && !insert)
+			{
+				if (repeatMovedGroup)
+					groups.Add(second);
 				groups.Add(new List<string> { "third" });
+			}
 			else if (insert && !duplicateTarget)
 				groups.Add(second);
 
@@ -5450,7 +5455,7 @@ namespace Microsoft.Maui.DeviceTests
 				var moveUnrelatedGroup = repeatUnrelatedTarget && !insert;
 				var firstOccurrence = moveUnrelatedGroup ? source.GetGroupItemsViewSource(0) : null;
 				var movedGroup = moveUnrelatedGroup ? source.GetGroupItemsViewSource(2) : null;
-				var stationaryGroup = moveUnrelatedGroup ? source.GetGroupItemsViewSource(3) : null;
+				var stationaryGroup = moveUnrelatedGroup ? source.GetGroupItemsViewSource(repeatMovedGroup ? 4 : 3) : null;
 				var initialCount = adapter.ItemCount;
 				var insertions = 0;
 				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, recordItems: false,
@@ -5463,7 +5468,7 @@ namespace Microsoft.Maui.DeviceTests
 						else if (insert)
 							groups.InsertWithoutIndex(targetGroup + 1, second);
 						else if (moveUnrelatedGroup)
-							groups.MoveWithoutOldIndex(2, 3);
+							groups.MoveWithoutOldIndex(2, repeatMovedGroup ? 4 : 3);
 						else
 						{
 							if (materialized)
@@ -5493,8 +5498,11 @@ namespace Microsoft.Maui.DeviceTests
 					if (moveUnrelatedGroup)
 					{
 						Assert.Same(firstOccurrence, source.GetGroupItemsViewSource(0));
-						Assert.Same(stationaryGroup, source.GetGroupItemsViewSource(2));
-						Assert.Same(movedGroup, source.GetGroupItemsViewSource(3));
+						Assert.Same(stationaryGroup, source.GetGroupItemsViewSource(repeatMovedGroup ? 3 : 2));
+						if (repeatMovedGroup)
+							Assert.Equal(-1, source.IndexOfGroupSource(movedGroup));
+						else
+							Assert.Same(movedGroup, source.GetGroupItemsViewSource(3));
 					}
 					if (materialized && !insert)
 						Assert.Equal("refreshed", currentGroup.GetItem(0));
