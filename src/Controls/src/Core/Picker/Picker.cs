@@ -1131,7 +1131,7 @@ namespace Microsoft.Maui.Controls
 
 				if (child is TypedBindingBase && HasTypedAncestorSource(child))
 					hasTypedAncestor = true;
-				else if (!IsImplicitBinding(child))
+				else if (!IsImplicitBinding(child) && !HasExplicitSource(child))
 					return false;
 			}
 			return hasTypedAncestor;
