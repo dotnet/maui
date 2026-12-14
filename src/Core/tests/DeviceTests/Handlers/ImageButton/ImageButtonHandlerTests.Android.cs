@@ -60,6 +60,32 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "ImageButton stroke is drawn without surfacing ColorStateLists")]
+		public async Task ImageButtonStrokeIsDrawnWithoutSurfacingColorStateLists()
+		{
+			var imageButton = new ImageButtonStub
+			{
+				Background = new SolidPaint(Colors.Blue),
+				StrokeColor = Colors.Blue,
+				StrokeThickness = 10,
+				Height = 100,
+				Width = 100,
+			};
+
+			ImageButtonHandler handler = null;
+			var colorStateLists = await InvokeOnMainThreadAsync(() => SurfacedPeers.CreatedBy<global::Android.Content.Res.ColorStateList>(() =>
+			{
+				handler = CreateHandler(imageButton);
+				imageButton.StrokeColor = Colors.Red;
+				handler.UpdateValue(nameof(IButtonStroke.StrokeColor));
+				handler.UpdateValue(nameof(IImageButton.Padding));
+			}));
+
+			// Only the ripple color of the new background
+			Assert.True(colorStateLists.Count <= 1, $"Expected at most one ColorStateList, but found {colorStateLists.Count}");
+			await InvokeOnMainThreadAsync(() => handler.PlatformView.AssertContainsColor(Colors.Red, MauiContext));
+		}
+
 		[Fact(DisplayName = "ImageButton applies Material 3 theme when enabled")]
 		public Task ImageButtonAppliesMaterial3ThemeWhenEnabled()
 		{
