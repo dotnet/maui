@@ -7712,6 +7712,34 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task MixedNativeReplacementBatchesReuseThePublishedPrefix()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const int groupCount = 128;
+				var groups = new ObservableCollection<List<string>>(Enumerable.Range(0, groupCount)
+					.Select(static _ => new List<string> { "First", "Last" }));
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+				for (int n = 0; n < groupCount; n++)
+				{
+					groups[n].RemoveAt(1);
+					groups[n].Add("Replacement");
+					source.ReconcileNativeGroupCount(2 * n + 1, -1);
+					source.ReconcileNativeGroupCount(2 * n + 1, 1);
+
+					Assert.Equal((n, 2 * n), source.NativeRangeLookup);
+				}
+
+				Assert.Null(source.NativeChangeGroupEnds);
+				groups.RemoveAt(groupCount - 1);
+				Assert.Equal(("Remove", 2 * (groupCount - 1), 2), Assert.Single(notifier.Changes));
+			});
+		}
+
 		sealed class CountReadGroup : Collection<string>, IList
 		{
 			public int CountReads { get; set; }

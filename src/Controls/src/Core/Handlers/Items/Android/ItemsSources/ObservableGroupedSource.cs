@@ -845,7 +845,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					&& (!previous.RequiresFullReplay && TryReconcileMixedNativeGroupCount(start, end, total)
 						|| operations != null && TryReconcileMixedNativeGroupCounts(operations, total)))
 				{
-					_nativeRangeLookup = default;
 					_unreconciledNativeCountChange = null;
 					_nativeGroupCountsUncertain = false;
 					return;
@@ -994,9 +993,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool TryReconcileMixedNativeGroupCount(int firstPosition, long requiredEnd, long netChange)
 		{
-			var offset = HasHeader ? 1 : 0;
+			var header = HasHeader ? 1 : 0;
+			// A single-group fix cannot change the published prefix before this lookup.
+			var (first, relativeOffset) = _nativeRangeLookup =
+				FindNativeChangeGroup(_groupCounts, Math.Max(firstPosition, header) - header,
+					_nativeRangeLookup, ref _nativeChangeGroupEnds);
+			var offset = relativeOffset + header;
 			var match = -1;
-			for (int n = 0; n < _groups.Count && offset <= firstPosition; n++)
+			for (int n = first; n < _groups.Count && offset <= firstPosition; n++)
 			{
 				var group = _groups[n];
 				var start = offset + (group.HasHeader ? 1 : 0);
@@ -1090,6 +1094,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (CanReconcileNativeCount(_groups[n]))
 					_groupCounts[n] = _groups[n].Count;
 			}
+			_nativeRangeLookup = default;
 			_nativeChangeGroupEnds = null;
 			return true;
 		}
@@ -1466,7 +1471,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// direction disagrees with the live size. Don't count decorations as rows.
 			if (!_hasGroupHeaders && !_hasGroupFooters)
 			{
-				_nativeGroupCountsUncertain = position <= offset + CountItemsInGroups(0, _groups.Count) + Math.Min(change, 0);
+				var requiredEnd = (long)position - Math.Min(change, 0);
+				_nativeGroupCountsUncertain = requiredEnd <= int.MaxValue
+					&& FindNativeChangeGroup(_groupCounts, (int)requiredEnd - offset,
+						_nativeRangeLookup, ref _nativeChangeGroupEnds).Group < _groups.Count;
 				return;
 			}
 
