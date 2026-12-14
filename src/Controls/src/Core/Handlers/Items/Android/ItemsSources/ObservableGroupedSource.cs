@@ -119,7 +119,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal bool HasOnlyGroupOccurrencesAfter(MarshalingObservableCollection snapshot, int index) =>
-			GetGroupSnapshots().TryGetValue(snapshot.OriginalCollection, out var group) && group.Index > index;
+			GetFirstGroupOccurrenceIndex(snapshot) > index;
+
+		internal int GetFirstGroupOccurrenceIndex(MarshalingObservableCollection snapshot) =>
+			GetGroupSnapshots().TryGetValue(snapshot.OriginalCollection, out var group) ? group.Index : -1;
 
 		internal MarshalingObservableCollection GetUniqueSnapshotForGroup(IEnumerable source) =>
 			GetGroupSnapshots().TryGetValue(source, out var group) && !group.Repeated ? group.Snapshot : null;

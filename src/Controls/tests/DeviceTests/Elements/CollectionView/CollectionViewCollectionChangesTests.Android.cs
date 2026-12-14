@@ -2652,6 +2652,44 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public void ForegroundReplacementsReusePendingSiblingShiftBounds()
+		{
+			const int groupCount = 64;
+			var groups = Enumerable.Range(0, groupCount).Select(i => new ObservableCollection<int> { i }).ToArray();
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var dispatcher = new QueuedDispatcher { IsDispatchRequired = true };
+			using var collectionDispatcher = new ItemsViewCollectionChangedDispatcher(dispatcher, view);
+			using var groupedSource = new ObservableGroupedSource(view, null, collectionDispatcher);
+			var changeDispatcher = (MarshalingObservableCollection.ICollectionChangeDispatcher)collectionDispatcher;
+			var shift = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, -1, 1);
+			var replacement = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, -2, 1, 0);
+			var delivered = 0;
+
+			MarshalingObservableCollection Snapshot(int index) =>
+				((ObservableItemsSource)groupedSource.GetGroupItemsViewSource(index)).Snapshot;
+
+			for (int i = 2; i < groupCount; i++)
+				changeDispatcher.DispatchChange(static () => { }, false, shift, Snapshot(i));
+			dispatcher.IsDispatchRequired = false;
+			var target = Snapshot(1);
+			for (int i = 0; i < groupCount; i++)
+				changeDispatcher.DispatchChange(() => delivered++, true, replacement, target);
+			Assert.Equal(groupCount, delivered);
+			Assert.Equal(1, collectionDispatcher.PendingGroupShiftBoundsBuildCount);
+
+			dispatcher.IsDispatchRequired = true;
+			changeDispatcher.DispatchChange(static () => { }, false, shift, Snapshot(0));
+			dispatcher.IsDispatchRequired = false;
+			changeDispatcher.DispatchChange(() => delivered++, true, replacement, target);
+			Assert.Equal(groupCount, delivered);
+			dispatcher.RunAllPending();
+			Assert.Equal(groupCount + 1, delivered);
+		}
+
+		[Fact]
 		public void CompletedChildBacklogsAreReleasedWhileGroupChangesKeepArriving()
 		{
 			const int deliveryCount = 128;

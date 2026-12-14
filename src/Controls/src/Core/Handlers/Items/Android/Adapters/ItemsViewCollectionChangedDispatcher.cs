@@ -71,9 +71,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			int _shiftCount;
 			int _moveCount;
 			bool _groupMembershipChanged;
+			(ChildBacklog? First, int FirstIndex, int NextIndex, int NonUniqueIndex)? _groupShiftBounds;
 			(IEnumerable? Source, int Start, int End, bool CanReplace) _repeatedReplacement;
 
 			internal bool HasMoves => _moveCount != 0;
+			internal int GroupShiftBoundsBuildCount { get; private set; }
 			internal int RepeatedReplacementScanCount { get; private set; }
 			internal int UnverifiedChildCount => _unverified.Count;
 			internal bool HasOnlyMovesAndReplacements(MarshalingObservableCollection snapshot) =>
@@ -124,7 +126,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
-			internal void InvalidateGroupMembership() => _groupMembershipChanged = true;
+			internal void InvalidateGroupMembership()
+			{
+				_groupMembershipChanged = true;
+				_groupShiftBounds = null;
+			}
 
 			internal bool HasOnlyOtherChildReplacements(ObservableGroupedSource grouped, MarshalingObservableCollection snapshot) =>
 				!_children.ContainsKey(snapshot) && HasOnlyUniqueChildReplacements(grouped);
@@ -168,8 +174,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					_children.Add(snapshot!, child = new ChildBacklog(snapshot!));
 					_unverified.Add(child);
+					_groupShiftBounds = null;
 				}
+				var hadShift = child.ShiftCount != 0;
 				child.Update(change!, add: true);
+				if (!hadShift && child.ShiftCount != 0)
+					_groupShiftBounds = null;
 				if (change!.Action == NotifyCollectionChangedAction.Move)
 					_moveCount++;
 				else if (change.Action != NotifyCollectionChangedAction.Replace)
@@ -185,7 +195,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 				}
 				var child = _children[snapshot!];
+				var hadShift = child.ShiftCount != 0;
 				child.Update(change!, add: false);
+				if (hadShift && child.ShiftCount == 0)
+					_groupShiftBounds = null;
 				if (change!.Action == NotifyCollectionChangedAction.Move)
 					_moveCount--;
 				else if (change.Action != NotifyCollectionChangedAction.Replace)
@@ -195,7 +208,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_children.Remove(snapshot!);
 					_unverified.Remove(child);
 					if (child.IsNonUnique)
+					{
 						_nonUnique--;
+						_groupShiftBounds = null;
+					}
 				}
 			}
 
@@ -217,22 +233,51 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					if (groupIndex < 0)
 						return false;
-					foreach (var other in _children.Values)
-						if (!ReferenceEquals(other, child) && other.ShiftCount != 0 &&
-							!grouped.HasOnlyGroupOccurrencesAfter(other.Snapshot, groupIndex))
-							return false;
+					var bounds = GetGroupShiftBounds(grouped);
+					if ((ReferenceEquals(child, bounds.First) ? bounds.NextIndex : bounds.FirstIndex) <= groupIndex)
+						return false;
 				}
 				if ((child is null || _children.Count > 1) && _nonUnique != 0)
 				{
 					if (groupIndex < 0 || _shiftCount == 0)
 						return false;
-					foreach (var other in _children.Values)
-						if (other.IsNonUnique && !grouped.HasOnlyGroupOccurrencesAfter(other.Snapshot, groupIndex))
-							return false;
+					if (GetGroupShiftBounds(grouped).NonUniqueIndex <= groupIndex)
+						return false;
 				}
 				if (child is null)
 					return grouped.IsUniqueGroupSnapshot(snapshot);
 				return child.CanOvertake(start, end) && (!replaceAcrossMoves || !child.OverlapsMove(start, end));
+			}
+
+			(ChildBacklog? First, int FirstIndex, int NextIndex, int NonUniqueIndex) GetGroupShiftBounds(ObservableGroupedSource grouped)
+			{
+				if (_groupShiftBounds is { } bounds)
+					return bounds;
+
+				GroupShiftBoundsBuildCount++;
+				bounds = (null, int.MaxValue, int.MaxValue, int.MaxValue);
+				foreach (var child in _children.Values)
+				{
+					if (child.ShiftCount == 0 && !child.IsNonUnique)
+						continue;
+
+					var index = grouped.GetFirstGroupOccurrenceIndex(child.Snapshot);
+					if (child.IsNonUnique)
+						bounds.NonUniqueIndex = Math.Min(bounds.NonUniqueIndex, index);
+					if (child.ShiftCount == 0)
+						continue;
+
+					if (index < bounds.FirstIndex)
+					{
+						bounds.NextIndex = bounds.FirstIndex;
+						bounds.FirstIndex = index;
+						bounds.First = child;
+					}
+					else
+						bounds.NextIndex = Math.Min(bounds.NextIndex, index);
+				}
+				_groupShiftBounds = bounds;
+				return bounds;
 			}
 
 			internal bool CanReplaceInRepeatedGroup(MarshalingObservableCollection snapshot, int start, int end)
@@ -457,6 +502,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				lock (_pending)
 					return _indexedBacklog?.ShiftRecordCount ?? 0;
+			}
+		}
+
+		internal int PendingGroupShiftBoundsBuildCount
+		{
+			get
+			{
+				lock (_pending)
+					return _indexedBacklog?.GroupShiftBoundsBuildCount ?? 0;
 			}
 		}
 
