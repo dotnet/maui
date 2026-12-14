@@ -76,10 +76,15 @@ namespace Microsoft.Maui.DeviceTests
 				var original = new SearchBar { Text = "original" };
 				var replacement = new SearchBar { Text = replaceAttachment ? "outgoing" : "replacement" };
 				bool superseded = false;
+				bool deferTextMapping = false;
 				var previousMapper = SearchBarHandler2.Mapper;
 				var mapper = new PropertyMapper<ISearchBar, SearchBarHandler2>(previousMapper)
 				{
-					[nameof(ISearchBar.Text)] = (handler, view) => SearchBar.MapText(handler, Assert.IsType<SearchBar>(view)),
+					[nameof(ISearchBar.Text)] = (handler, view) =>
+					{
+						if (!deferTextMapping)
+							SearchBar.MapText(handler, Assert.IsType<SearchBar>(view));
+					},
 				};
 				SearchBarHandler2 handler;
 				try
@@ -98,12 +103,26 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					Assert.False(original.IsFocused);
-					original.Text = "outgoing";
+					if (!replaceAttachment && restoreOutgoingText)
+					{
+						// Let each native edit reach the virtual view before the next edit. Mapping
+						// inside the initial setter would queue the first edit and hide it from the second.
+						deferTextMapping = true;
+						original.Text = "outgoing";
+						deferTextMapping = false;
+						Assert.Equal("original", editor.Text);
+						handler.UpdateValue(nameof(ISearchBar.Text));
+					}
+					else
+					{
+						original.Text = "outgoing";
+					}
 
 					Assert.True(superseded);
 					Assert.Same(original, handler.VirtualView);
 					Assert.Same(editor, handler.QueryEditor);
 					Assert.Equal(restoreOutgoingText ? "outgoing" : "replacement", editor.Text);
+					Assert.Equal(editor.Text, original.Text);
 					Assert.Equal(1, editor.SelectionStart);
 					Assert.Equal(3, editor.SelectionEnd);
 				}
@@ -130,7 +149,10 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						editable.Replace(0, editable.Length(), replacement.Text);
 						if (restoreOutgoingText)
+						{
+							Assert.Equal(replacement.Text, original.Text);
 							editable.Replace(0, editable.Length(), "outgoing");
+						}
 					}
 					editor.SetSelection(1, 3);
 				}
