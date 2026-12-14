@@ -767,6 +767,63 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NonAnimatedCenteredVerticalLoopPublishesStartupPositionAfterNativeViewChanged(bool disableLoop)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(null, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.CurrentItem = items[1];
+			var notifications = new List<string>();
+			carouselView.PositionChanged += (_, args) => notifications.Add($"position {args.CurrentPosition}");
+			carouselView.HandlerChanged += (_, _) =>
+			{
+				if (carouselView.Handler is not CarouselViewHandler handler)
+					return;
+
+				var list = handler.PlatformView;
+				list.Loaded += OnLoaded;
+				carouselView.ItemsSource = items;
+
+				void OnLoaded(object sender, Microsoft.UI.Xaml.RoutedEventArgs args)
+				{
+					list.Loaded -= OnLoaded;
+					var scrollViewer = list.GetChildren<WScrollViewer>().Single();
+					scrollViewer.ViewChanged += OnViewChanged;
+
+					void OnViewChanged(object nativeSender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs nativeArgs)
+					{
+						if (nativeArgs.IsIntermediate || GetCenteredPhysicalPosition(handler, scrollViewer, 1) < items.Length)
+							return;
+
+						scrollViewer.ViewChanged -= OnViewChanged;
+						notifications.Add($"native {carouselView.Position}");
+						if (disableLoop)
+							carouselView.Loop = false;
+					}
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				if (disableLoop)
+				{
+					Assert.True(await Wait(() => !carouselView.Loop && !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+					Assert.Equal(["native 0"], notifications);
+					return;
+				}
+
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, 1, items[1]);
+				Assert.True(position >= items.Length);
+				Assert.InRange(GetItemContainer(handler, position).ActualHeight, scrollViewer.ViewportHeight - 1, scrollViewer.ViewportHeight + 1);
+				Assert.Equal(["native 0", "position 1"], notifications);
+			});
+		}
+
 		[Fact]
 		public async Task VerticalLoopStartupScrollsToSelectedItemWhenRequestDisablesLoop()
 		{
