@@ -36,7 +36,7 @@ namespace Microsoft.Maui.Handlers
 			PropertyMapper.GetWeakMappingReference(Mapper, nameof(IActivityIndicator.IsRunning));
 
 		private protected override bool IsDefaultActivityIndicatorRunningMapping(UIKit.UIView view) =>
-			GetType() == typeof(ActivityIndicatorHandler) && view.GetType() == typeof(PlatformView)
+			GetType() == typeof(ActivityIndicatorHandler) && !UsedPlatformViewFactory && view.GetType() == typeof(PlatformView)
 				&& PropertyMapper.IsSameMapping(DefaultIsRunningMapping, _mapper.GetProperty(nameof(IActivityIndicator.IsRunning)));
 #endif
 

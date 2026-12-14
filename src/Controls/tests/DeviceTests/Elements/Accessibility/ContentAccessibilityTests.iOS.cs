@@ -1667,8 +1667,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
-	[Fact]
-	public Task HiddenActivityIndicatorDescriptionChangesDoNotRescanAncestor() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task HiddenActivityIndicatorUpdatesDoNotRescanAncestor(bool updateRunning) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var sentinel = new BoxView();
@@ -1676,8 +1678,18 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var layout = new Grid { sentinel };
 			for (int i = 0; i < 16; i++)
 			{
-				var indicator = new ActivityIndicator { IsVisible = false, BindingContext = "Waiting" };
-				indicator.SetBinding(SemanticProperties.DescriptionProperty, new Binding("."));
+				var indicator = new ActivityIndicator { IsVisible = false };
+				if (updateRunning)
+				{
+					SemanticProperties.SetDescription(indicator, "Loading");
+					indicator.BindingContext = false;
+					indicator.SetBinding(ActivityIndicator.IsRunningProperty, new Binding("."));
+				}
+				else
+				{
+					indicator.BindingContext = "Waiting";
+					indicator.SetBinding(SemanticProperties.DescriptionProperty, new Binding("."));
+				}
 				layout.Add(indicator);
 			}
 			var host = new ContentView { Content = layout };
@@ -1692,7 +1704,19 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				var indicator = Assert.IsType<ActivityIndicator>(layout[i]);
 				var native = Assert.IsType<ActivityIndicatorHandler>(indicator.Handler).PlatformView;
 				Assert.True(native.Hidden);
-				indicator.BindingContext = "Loading";
+				if (updateRunning)
+				{
+					Assert.False(native.AccessibilityElementsHidden);
+					indicator.BindingContext = true;
+					Assert.True(indicator.IsRunning);
+					Assert.True(native.Hidden);
+					Assert.False(native.IsAnimating);
+					indicator.BindingContext = false;
+					Assert.False(indicator.IsRunning);
+					Assert.True(native.Hidden);
+				}
+				else
+					indicator.BindingContext = "Loading";
 				Assert.Equal("Loading", native.AccessibilityLabel);
 			}
 

@@ -235,10 +235,10 @@ namespace Microsoft.Maui.Handlers
 			bool runningChanged = property == nameof(IActivityIndicator.IsRunning) && VirtualView is IActivityIndicator;
 			if (runningChanged && RuntimeFeature.IsAccessibilityContentHierarchyEnabled
 				&& PlatformView is UIKit.UIView indicator && IsDefaultActivityIndicatorRunningMapping(indicator)
-				&& indicator.AccessibilityElementsHidden)
+				&& (indicator.AccessibilityElementsHidden || indicator.Hidden))
 			{
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
-				if (!ReferenceEquals(indicator, PlatformView) || !indicator.AccessibilityElementsHidden
+				if (!ReferenceEquals(indicator, PlatformView) || (!indicator.AccessibilityElementsHidden && !indicator.Hidden)
 					|| Platform.SemanticExtensions.HasCustomContentRoleProvider(indicator.Superview))
 					RefreshAncestorContentRoles();
 				return;
