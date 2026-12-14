@@ -5367,6 +5367,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, true, false, 0)]
 		[InlineData(false, true, true, true, 0)]
 		[InlineData(false, true, false, false, 160, true)]
+		[InlineData(false, false, false, false, 160, true)]
 		public Task QueuedGroupedIndexScrollRetainsIdentifiableNonObservableGroupAcrossAmbiguousRootChange(
 			bool repeated, bool insert, bool materialized, bool duplicateTarget, int expectedPosition,
 			bool repeatUnrelatedTarget = false)
@@ -5380,7 +5381,9 @@ namespace Microsoft.Maui.DeviceTests
 				groups.Insert(targetGroup, first);
 			if (repeated)
 				groups.Add(first);
-			if (insert && !duplicateTarget)
+			if (repeatUnrelatedTarget && !insert)
+				groups.Add(new List<string> { "third" });
+			else if (insert && !duplicateTarget)
 				groups.Add(second);
 
 			var view = CreateCollectionView(groups);
@@ -5393,6 +5396,10 @@ namespace Microsoft.Maui.DeviceTests
 				var recycler = handler.PlatformView;
 				var source = (ObservableGroupedSource)adapter.ItemsSource;
 				var originalGroup = source.GetGroupItemsViewSource(targetGroup);
+				var moveUnrelatedGroup = repeatUnrelatedTarget && !insert;
+				var firstOccurrence = moveUnrelatedGroup ? source.GetGroupItemsViewSource(0) : null;
+				var movedGroup = moveUnrelatedGroup ? source.GetGroupItemsViewSource(2) : null;
+				var stationaryGroup = moveUnrelatedGroup ? source.GetGroupItemsViewSource(3) : null;
 				var initialCount = adapter.ItemCount;
 				var insertions = 0;
 				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, recordItems: false,
@@ -5404,6 +5411,8 @@ namespace Microsoft.Maui.DeviceTests
 							groups.InsertWithoutIndex(0, first);
 						else if (insert)
 							groups.InsertWithoutIndex(targetGroup + 1, second);
+						else if (moveUnrelatedGroup)
+							groups.MoveWithoutOldIndex(2, 3);
 						else
 						{
 							if (materialized)
@@ -5430,6 +5439,12 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal(-1, source.IndexOfGroupSource(originalGroup));
 					else
 						Assert.Same(originalGroup, currentGroup);
+					if (moveUnrelatedGroup)
+					{
+						Assert.Same(firstOccurrence, source.GetGroupItemsViewSource(0));
+						Assert.Same(stationaryGroup, source.GetGroupItemsViewSource(2));
+						Assert.Same(movedGroup, source.GetGroupItemsViewSource(3));
+					}
 					if (materialized && !insert)
 						Assert.Equal("refreshed", currentGroup.GetItem(0));
 					Layout(recycler);

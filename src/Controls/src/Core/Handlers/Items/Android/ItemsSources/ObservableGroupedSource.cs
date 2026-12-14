@@ -905,15 +905,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 				else
 				{
-					// Without the old index, a repeated reference doesn't identify a specific occurrence.
+					// For an identified move, only the moved references can have ambiguous identities.
+					HashSet<object> movedGroups = null;
+					if (oldMoveIndex >= 0)
+					{
+						movedGroups = new(ReferenceEqualityComparer.Instance);
+						for (int n = 0; n < moved.Count; n++)
+							movedGroups.Add(moved[n]);
+					}
+
 					var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
 					for (int n = 0; n < _groups.Count; n++)
-						if (_groups[n] is ListSource list && !seen.Add(list.OriginalSource))
+						if (_groups[n] is ListSource list && (movedGroups is null || movedGroups.Contains(list.OriginalSource)) &&
+							!seen.Add(list.OriginalSource))
 							(excludedGroups ??= new(ReferenceEqualityComparer.Instance)).Add(list.OriginalSource);
-					seen.Clear();
-					for (int n = 0; n < _groupSource.Count; n++)
-						if (_groupSource[n] is IEnumerable and not INotifyCollectionChanged && !seen.Add(_groupSource[n]))
-							(excludedGroups ??= new(ReferenceEqualityComparer.Instance)).Add(_groupSource[n]);
+					if (movedGroups is null)
+					{
+						seen.Clear();
+						for (int n = 0; n < _groupSource.Count; n++)
+							if (_groupSource[n] is IEnumerable and not INotifyCollectionChanged && !seen.Add(_groupSource[n]))
+								(excludedGroups ??= new(ReferenceEqualityComparer.Instance)).Add(_groupSource[n]);
+					}
 				}
 			}
 			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: preserveNonObservableGroups,
