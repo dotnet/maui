@@ -904,10 +904,15 @@ namespace Microsoft.Maui.Controls
 				if (delayQueue == null)
 					context.DelayedSetters = delayQueue = new Queue<SetValueArgs>();
 
-				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, coerceOnReplay, styleRequest)
+				var pending = new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, coerceOnReplay, styleRequest)
 				{
 					IsValueProjection = isValueProjection
-				});
+				};
+				// The first animation frame owns the value during PropertyChanging, before its slot is stored.
+				if (isValueProjection && (context.AnimationOwner is not null || context.Rare.PendingValueProjection is not null))
+					context.EnqueueValueProjection(pending);
+				else
+					delayQueue.Enqueue(pending);
 			}
 			else
 			{
@@ -989,7 +994,6 @@ namespace Microsoft.Maui.Controls
 			{
 				if (isValueProjection)
 				{
-					// The first frame can become visible before its queued grid change runs.
 					if (context.AnimationOwner is { } owner && !IsSameValue(property, value, original))
 						RaiseAnimationChange(context, original, value, AnimationMutation.Store, owner);
 					return;
@@ -1996,7 +2000,7 @@ namespace Microsoft.Maui.Controls
 			{
 				public SetterSpecificityList<BindingBase> Bindings;
 				public Queue<SetValueArgs> DelayedSetters;
-				public SetValueArgs PendingAnimationProjection;
+				public SetValueArgs PendingValueProjection;
 				public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
 				public int AnimationVersion;
 				public SetterSpecificityList<object> Overflow;
@@ -2053,9 +2057,18 @@ namespace Microsoft.Maui.Controls
 					else if (_rare is { } rare)
 					{
 						rare.DelayedSetters = null;
-						rare.PendingAnimationProjection = null;
+						rare.PendingValueProjection = null;
 					}
 				}
+			}
+
+			public void EnqueueValueProjection(SetValueArgs pending)
+			{
+				var rare = Rare;
+				if (rare.PendingValueProjection is { } previous)
+					previous.IsCanceled = true;
+				(rare.DelayedSetters ??= new Queue<SetValueArgs>()).Enqueue(pending);
+				rare.PendingValueProjection = pending;
 			}
 
 			// The run holding SetterSpecificity.Animation on this property, if any. One owner, enforced here.

@@ -571,6 +571,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 			Assert.Equal(4d, slider.Value);
 		}
 
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, true)]
+		public void SliderProjectionDoesNotPublishAValueSupersededDuringPropertyChanging(bool stepChangesBeforeFirstFrame, bool maximumChangesDuringReplay)
+		{
+			var slider = new Slider { StepSize = 3, Maximum = 10, Style = SliderValueStyle(4) };
+			var owner = new TestOwner();
+			var reportedValues = new List<double>();
+			slider.ValueChanged += (_, e) =>
+			{
+				reportedValues.Add(e.NewValue);
+				if (!stepChangesBeforeFirstFrame && reportedValues.Count == 1)
+					slider.StepSize = 4;
+			};
+			slider.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName != nameof(Slider.Value) || slider.Maximum == 7)
+					return;
+
+				if (stepChangesBeforeFirstFrame && reportedValues.Count == 0)
+				{
+					slider.StepSize = 4;
+					if (!maximumChangesDuringReplay)
+						slider.Maximum = 7;
+				}
+				else if (maximumChangesDuringReplay && slider.StepSize == 4)
+					slider.Maximum = 7;
+			};
+
+			Assert.Equal(AnimationWriteResult.Written, slider.SetAnimationValue(Slider.ValueProperty, 6d, owner));
+
+			Assert.Equal(new[] { 6d, 7d }, reportedValues);
+			Assert.Equal(7d, slider.Value);
+			Assert.Same(owner, slider.GetAnimationOwner(Slider.ValueProperty));
+			slider.ClearAnimationValue(Slider.ValueProperty, owner);
+			Assert.Equal(new[] { 6d, 7d, 4d }, reportedValues);
+		}
+
 		[Fact]
 		public void SliderGridReprojectionIsDiscardedIfTheHoldEndsBeforeReplay()
 		{

@@ -99,21 +99,19 @@ namespace Microsoft.Maui.Controls
 
 			var pending = new SetValueArgs(property, context, value, _applying, SetValueFlags.None,
 				SetterSpecificity.Animation, coerceOnReplay: false, styleRequest: null, animationOwner: owner);
-			var rare = context.Rare;
-			// A later grid change supersedes the queued animation projection, not ordinary writes.
-			if (rare.PendingAnimationProjection is { } previous)
-				previous.IsCanceled = true;
-			(rare.DelayedSetters ??= new Queue<SetValueArgs>()).Enqueue(pending);
-			rare.PendingAnimationProjection = pending;
+			context.EnqueueValueProjection(pending);
 		}
 
-		void ApplyAnimationProjection(SetValueArgs setter)
+		bool TryApplyAnimationProjection(SetValueArgs setter, IAnimationHoldOwner owner)
 		{
 			var context = setter.Context;
 			var shown = context.Values.GetSpecificityAndValue();
-			if (ReferenceEquals(context.AnimationOwner, setter.AnimationOwner) && shown.Key.IsAnimation &&
-				!IsSameValue(setter.Property, shown.Value, setter.Value))
-				RaiseAnimationChange(context, shown.Value, setter.Value, AnimationMutation.Store, setter.AnimationOwner);
+			if (!ReferenceEquals(context.AnimationOwner, owner) || !shown.Key.IsAnimation)
+				return false;
+
+			if (!IsSameValue(setter.Property, shown.Value, setter.Value))
+				RaiseAnimationChange(context, shown.Value, setter.Value, AnimationMutation.Store, owner, setter);
+			return true;
 		}
 
 		/// <summary>
@@ -404,7 +402,7 @@ namespace Microsoft.Maui.Controls
 		// set while its handlers run, so writes they make are queued and applied afterwards, as for any write, and the
 		// queue stays attached while it drains so writes queued by the drain itself are applied too. The mark is
 		// cleared even when a handler throws, so the property stays usable (the stock path leaves it set).
-		void RaiseAnimationChange(BindablePropertyContext context, object oldValue, object newValue, AnimationMutation mutation, IAnimationHoldOwner owner)
+		void RaiseAnimationChange(BindablePropertyContext context, object oldValue, object newValue, AnimationMutation mutation, IAnimationHoldOwner owner, SetValueArgs projection = null)
 		{
 			var property = context.Property;
 
@@ -416,6 +414,7 @@ namespace Microsoft.Maui.Controls
 			{
 				property.PropertyChanging?.Invoke(this, oldValue, newValue);
 				NotifyPropertyChanging(property);
+				bool canceled = false;
 
 				if (mutation == AnimationMutation.Remove)
 				{
@@ -423,7 +422,9 @@ namespace Microsoft.Maui.Controls
 				}
 				else if (ReferenceEquals(context.AnimationOwner, owner))
 				{
-					StoreAnimationValue(context, newValue);
+					canceled = projection?.IsCanceled == true;
+					if (!canceled)
+						StoreAnimationValue(context, newValue);
 				}
 				else
 				{
@@ -439,8 +440,8 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 
-				// Always raised, so PropertyChanging is never left without its PropertyChanged.
-				OnBindablePropertySet(property, oldValue, newValue, !IsSameValue(property, newValue, oldValue), true);
+				// A superseded projection never changed the value; only publish its replacement.
+				OnBindablePropertySet(property, oldValue, newValue, !canceled && !IsSameValue(property, newValue, oldValue), !canceled);
 
 				Queue<SetValueArgs> delayQueue = nested ? null : context.DelayedSetters;
 				if (delayQueue != null)

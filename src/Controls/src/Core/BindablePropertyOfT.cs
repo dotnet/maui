@@ -473,11 +473,16 @@ namespace Microsoft.Maui.Controls
 				SetValueArgs s = delayQueue.Dequeue();
 				if (s != null && !s.IsCanceled)
 				{
-					if (s.AnimationOwner is not null)
+					if (s.AnimationOwner is { } owner)
 					{
-						ApplyAnimationProjection(s);
+						TryApplyAnimationProjection(s, owner);
 						continue;
 					}
+
+					// A grid change queued before the first frame was stored can now project onto that frame.
+					if (s.IsValueProjection && s.Context.AnimationOwner is { } currentOwner &&
+						TryApplyAnimationProjection(s, currentOwner))
+						continue;
 
 					object value = s.CoerceOnReplay ? s.Property.CoerceValueForSet(this, s.Value, s.Specificity) : s.Value;
 					SetValueActual(s.Property, s.Context, value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent,
