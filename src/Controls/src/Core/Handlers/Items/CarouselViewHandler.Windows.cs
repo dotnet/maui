@@ -411,7 +411,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				CancelInitialVerticalLoopScroll();
 			}
 
-			_centerRequestVersion++;
+			// Requests that leave startup in charge must not invalidate its queued settlement.
+			if (!_initialVerticalLoopScrollPending)
+				_centerRequestVersion++;
 			var loopableCollectionView = _centerLoopedCollectionCurrentItemOverride
 				? _loopableCollectionView
 				: null;
