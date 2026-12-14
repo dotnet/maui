@@ -1538,6 +1538,92 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task MoreTabAbsoluteRouteReplacesMatchingNonModalSuffixWithModalBeforeSelection(bool useShellHandler)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			const string prefixRoute = "more-modal-middle-prefix";
+			const string obsoleteRoute = "more-modal-middle-obsolete";
+			const string editRoute = "more-modal-middle-edit";
+			const string continuationRoute = "more-modal-middle-continuation";
+			Routing.RegisterRoute(prefixRoute, typeof(ContentPage));
+			Routing.RegisterRoute(obsoleteRoute, typeof(ContentPage));
+			Routing.RegisterRoute(editRoute, typeof(MoreTabModalPage));
+			Routing.RegisterRoute(continuationRoute, typeof(MoreTabQueryPage));
+			try
+			{
+				var shell = await CreateShellAsync(AddMoreTabs);
+				if (useShellHandler)
+					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, handler => VerifyAsync(handler));
+				else
+					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, handler => VerifyAsync(handler));
+
+				async Task VerifyAsync(IShellContext context)
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					await shell.GoToAsync("//MoreTabs/Tab6", false).WaitAsync(TimeSpan.FromSeconds(5));
+					await shell.GoToAsync(prefixRoute, false).WaitAsync(TimeSpan.FromSeconds(5));
+					var prefix = shell.CurrentPage;
+					await shell.GoToAsync(obsoleteRoute, false).WaitAsync(TimeSpan.FromSeconds(5));
+					await shell.Navigation.PushAsync(new ContentPage(), false).WaitAsync(TimeSpan.FromSeconds(5));
+					await shell.GoToAsync(continuationRoute, false).WaitAsync(TimeSpan.FromSeconds(5));
+					var oldContinuation = shell.CurrentPage;
+					var oldController = ((IPlatformViewHandler)oldContinuation.Handler).ViewController;
+					var tabs = shell.CurrentItem;
+					var moreTab = tabs.CurrentItem;
+					var tabBar = Assert.IsAssignableFrom<UITabBarController>(context.CurrentShellItemRenderer.ViewController);
+					var more = tabBar.MoreNavigationController;
+					await AssertEventually(() => more.TopViewController == oldController && more.GetTransitionCoordinator() is null);
+					await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() => tabBar.SelectedIndex == 0 && tabBar.GetTransitionCoordinator() is null);
+
+					var selections = new List<(Page Current, Page[] Modals, Page[] NonModals)>();
+					tabs.PropertyChanged += OnSelection;
+					try
+					{
+						await shell.GoToAsync($"//MoreTabs/Tab6/{prefixRoute}/{editRoute}/{continuationRoute}?{editRoute}.id=edit&id=new", false)
+							.WaitAsync(TimeSpan.FromSeconds(5));
+
+						var (current, modals, nonModals) = Assert.Single(selections);
+						Assert.Same(shell.CurrentPage, current);
+						Assert.NotSame(oldContinuation, current);
+						Assert.Equal("new", Assert.IsType<MoreTabQueryPage>(current).QueryId);
+						Assert.Collection(modals,
+							edit => Assert.Equal("edit", Assert.IsType<MoreTabModalPage>(edit).QueryId),
+							continuation => Assert.Same(current, continuation));
+						Assert.Same(prefix, Assert.Single(nonModals));
+						Assert.All(modals, page =>
+							Assert.DoesNotContain(((IPlatformViewHandler)page.Handler).ViewController, more.ViewControllers));
+					}
+					finally
+					{
+						tabs.PropertyChanged -= OnSelection;
+						while (shell.Navigation.ModalStack.Count > 0)
+							await shell.Navigation.PopModalAsync(false).WaitAsync(TimeSpan.FromSeconds(5));
+					}
+
+					void OnSelection(object? sender, PropertyChangedEventArgs args)
+					{
+						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
+							selections.Add((shell.CurrentPage, moreTab.Navigation.ModalStack.ToArray(), moreTab.Stack.Skip(1).ToArray()));
+					}
+				}
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(continuationRoute);
+				Routing.UnRegisterRoute(editRoute);
+				Routing.UnRegisterRoute(obsoleteRoute);
+				Routing.UnRegisterRoute(prefixRoute);
+			}
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]

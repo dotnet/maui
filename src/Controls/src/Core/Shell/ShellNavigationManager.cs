@@ -375,7 +375,16 @@ namespace Microsoft.Maui.Controls
 					: null;
 
 				if (prepareRetainedRoute)
-					preparedPages = nextActiveSection.PrepareRetainedMoreTabRouteQueries(navigationRequest, parameters, _shell.FindMauiContext()?.Services, preparedPages);
+				{
+					var services = _shell.FindMauiContext()?.Services;
+					preparedPages = nextActiveSection.PrepareRetainedMoreTabRouteQueries(navigationRequest, parameters, services, out bool canPresentModalBeforeSelection, preparedPages);
+					if (canPresentModalBeforeSelection)
+					{
+						await nextActiveSection.GoToAsync(navigationRequest, parameters, services, false, false, preparedPages: preparedPages);
+						modalStackPreBuilt = true;
+						deferGlobalRouteUntilMoreTabIsSelected = false;
+					}
+				}
 
 				ApplyQueryAttributes(shellItem, parameters, navigationRequest.Request.Section == null, false);
 				bool navigatedToNewShellElement = false;

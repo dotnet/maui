@@ -57,7 +57,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var request = ShellUriHandler.GetNavigationRequest(shell, CreateUri($"//tabs/destination/root/{firstRoute}/{secondRoute}"));
 			var query = new ShellRouteParameters { [$"{firstRoute}.id"] = "first", ["id"] = "second" };
 
-			destination.PrepareRetainedMoreTabRouteQueries(request, query, null);
+			destination.PrepareRetainedMoreTabRouteQueries(request, query, null, out _);
 
 			Assert.NotNull(mutation);
 			await mutation;
@@ -213,8 +213,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
-		[Fact]
-		public async Task RetainedMoreTabNewPageQuerySeesPrunedMiddlePages()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task RetainedMoreTabNewPageQuerySeesPrunedMiddlePages(bool makeModal, bool selectInQuery)
 		{
 			const string retainedRoute = "more-query-pruned-retained";
 			const string replacementRoute = "more-query-pruned-replacement";
@@ -238,15 +241,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				await destination.Navigation.PushAsync(middle, false);
 				await destination.Navigation.PushAsync(retained, false);
 				var observed = new List<Page[]>();
-				replacement.OnQuery = () => observed.Add(destination.Stack.Skip(1).ToArray());
+				replacement.OnQuery = () =>
+				{
+					observed.Add(destination.Stack.Skip(1).ToArray());
+					if (makeModal)
+						Shell.SetPresentationMode(replacement, PresentationMode.ModalNotAnimated);
+					if (selectInQuery)
+						tabs.CurrentItem = destination;
+				};
 				var request = ShellUriHandler.GetNavigationRequest(
 					shell, CreateUri($"//tabs/destination/root/{replacementRoute}/{retainedRoute}"));
 				var query = new ShellRouteParameters { [$"{replacementRoute}.id"] = "new" };
 
-				destination.PrepareRetainedMoreTabRouteQueries(request, query, null);
+				var prepared = destination.PrepareRetainedMoreTabRouteQueries(request, query, null, out bool canPresentModalBeforeSelection);
 
 				Assert.Equal(new Page[] { first, retained }, Assert.Single(observed));
-				Assert.Equal(new Page[] { replacement, retained }, destination.Stack.Skip(1));
+				Assert.Equal(selectInQuery, destination.IsVisibleSection);
+				Assert.Equal(makeModal && !selectInQuery, canPresentModalBeforeSelection);
+				Assert.Same(replacement, prepared[0].Page);
+				Assert.Equal(new Page[] { makeModal ? first : replacement, retained }, destination.Stack.Skip(1));
 			}
 			finally
 			{
@@ -288,7 +301,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				var request = ShellUriHandler.GetNavigationRequest(shell, CreateUri($"//tabs/destination/root/{prefixRoute}/{topRoute}"));
 				var query = new ShellRouteParameters { [$"{prefixRoute}.id"] = "new" };
 
-				var prepared = destination.PrepareRetainedMoreTabRouteQueries(request, query, null);
+				var prepared = destination.PrepareRetainedMoreTabRouteQueries(request, query, null, out _);
 				Assert.Equal(extendStack ? 0 : 1, observedStacks.Count);
 				await destination.GoToAsync(request, query, null, false, false, reconcileMoreStack: true, preparedPages: prepared);
 
@@ -352,7 +365,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				};
 
 				var request = ShellUriHandler.GetNavigationRequest(shell, CreateUri($"//tabs/destination/root/{firstRoute}/{secondRoute}/{retainedRoute}"));
-				destination.PrepareRetainedMoreTabRouteQueries(request, new ShellRouteParameters { ["id"] = "new" }, null);
+				destination.PrepareRetainedMoreTabRouteQueries(request, new ShellRouteParameters { ["id"] = "new" }, null, out _);
 
 				Assert.Equal(removeAnchor ? new[] { secondRoute } : new[] { secondRoute, firstRoute }, insertedRoutes);
 				Assert.Equal(removeAnchor ? 0 : 1, queries);

@@ -612,8 +612,9 @@ namespace Microsoft.Maui.Controls
 			return true;
 		}
 
-		internal (Page Page, bool Created)[] PrepareRetainedMoreTabRouteQueries(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, (Page Page, bool Created)[] prepared = null)
+		internal (Page Page, bool Created)[] PrepareRetainedMoreTabRouteQueries(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, out bool canPresentModalBeforeSelection, (Page Page, bool Created)[] prepared = null)
 		{
+			canPresentModalBeforeSelection = false;
 			var routes = request.Request.GlobalRoutes;
 			var resolved = request.Request.ResolvedGlobalRoutes;
 			var sourceStack = _navStack;
@@ -670,8 +671,20 @@ namespace Microsoft.Maui.Controls
 						? prepared[i].Page
 						: GetOrCreateFromRoute(routes[i], resolved?.Count > i ? resolved[i] : null, queryData, services, false, false);
 					(prepared ??= new (Page, bool)[routes.Count])[i] = (page, true);
-					if (IsModal(page) || SourceStackChanged())
+					if (SourceStackChanged() || Navigation.ModalStack.Count != 0)
 						break;
+
+					if (IsModal(page))
+					{
+						// No nonmodal pages need adding if the routes before the modal already
+						// exist on the real stack. The rest of the route stays modal.
+						canPresentModalBeforeSelection =
+							!IsVisibleSection &&
+							sourceStack.SequenceEqual(stack, PageReferenceComparer.Instance) &&
+							ShellNavigationManager.StackStartsWithGlobalRoutes(sourceStack, routes, i) &&
+							Routing.GetRoute(sourceStack[navIndex]) != routes[i];
+						break;
+					}
 
 					stack.Insert(navIndex, page);
 				}
