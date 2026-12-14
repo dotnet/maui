@@ -10,5 +10,8 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		public string Id { get; set; }
 		public string[] NameAndBases { get; set; }
 		public IStyleSelectable Parent { get; set; }
+		public bool IsCssRoot => Parent == null;
+		public HashSet<CssPseudoClass> States { get; } = new HashSet<CssPseudoClass>();
+		public bool IsInState(CssPseudoClass pseudoClass) => States.Contains(pseudoClass);
 	}
 }
