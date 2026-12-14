@@ -517,6 +517,7 @@ internal class TabbedViewManager
                 _tabsVisible = true;
                 SetContentBottomMargin(0);
                 var sidebar = _sidebar ??= new TabbedNavigationSidebar(_context, () => Element, SelectSidebarTab);
+                DeferPendingBottomTabIcons();
                 sidebar.Attach(rootManager.RootView);
                 UpdateSidebarAppearance();
                 if (sidebar.IsAttached && Element?.Owner is { Handler: { } handler } owner)
@@ -1138,6 +1139,23 @@ internal class TabbedViewManager
             {
                 SetTabIconImageSource(tabItem, tab, result?.Value);
             });
+    }
+
+    void DeferPendingBottomTabIcons()
+    {
+        if (!IsBottomTabPlacement || _bottomNavigationView is not { } bottomTabs || Element is not { } element)
+            return;
+
+        // Loading the same source for the sidebar can cancel the retained menu item's request.
+        var tabs = element.Tabs;
+        var menu = bottomTabs.Menu;
+        for (int i = 0, count = menu.Size(); i < count; i++)
+        {
+            int index = menu.GetItem(i).ItemId;
+            if (index != BottomNavigationViewUtils.MoreTabId && (uint)index < (uint)tabs.Count &&
+                tabs[index].Icon is ImageSource { IsLoading: true })
+                (_deferredTabIconUpdates ??= new()).Add(index);
+        }
     }
 
     public virtual void UpdateBarBackgroundColor()
