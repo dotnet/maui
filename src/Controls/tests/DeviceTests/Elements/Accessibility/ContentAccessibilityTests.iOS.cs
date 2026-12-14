@@ -5084,6 +5084,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Theory]
+	[InlineData(false, "ScrollView")]
+	[InlineData(true, "ScrollView")]
+	[InlineData(false, "Grid")]
+	[InlineData(true, "Grid")]
 	[InlineData(false, "Shape")]
 	[InlineData(true, "Shape")]
 	[InlineData(false, "ContentView")]
@@ -5114,6 +5118,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		var sibling = new BoxView();
 		View decoration = control switch
 		{
+			"ScrollView" => new ScrollView { IsVisible = false, Content = new BoxView() },
+			"Grid" => new Grid { IsVisible = false },
 			"ContentView" => new ContentView(),
 			"Button" => new Button { IsVisible = false, Text = "Hidden" },
 			"ImageButton" => new ImageButton { IsVisible = false },

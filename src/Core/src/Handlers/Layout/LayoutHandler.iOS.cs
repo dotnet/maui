@@ -157,9 +157,14 @@ namespace Microsoft.Maui.Handlers
 				&& (ReferenceEquals(scrollView, childPlatformView)
 					|| (childPlatformView.GetType() == typeof(WrapperView)
 						&& ReferenceEquals(scrollHandler.ContainerView, childPlatformView)
-						&& ReferenceEquals(scrollView.Superview, childPlatformView)))
+						&& childPlatformView.Subviews is [var wrappedScrollView] && ReferenceEquals(scrollView, wrappedScrollView)))
 				&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
-				return IsStockDecorativeContent(scrollContent.PresentedContent, scrollView, depth, ref pending);
+			{
+				var content = scrollContent.PresentedContent;
+				return IsStockDecorativeContent(content, scrollView, depth, ref pending)
+					&& HasNoCustomWindowCallbacksInSubviews(scrollView, depth,
+						content is not null ? GetNativeRoot(content) : null);
+			}
 
 			if (child is IRefreshView refreshContent
 				&& child.Handler is RefreshViewHandler refreshHandler && refreshHandler.GetType() == typeof(RefreshViewHandler)
@@ -179,15 +184,32 @@ namespace Microsoft.Maui.Handlers
 				&& (ReferenceEquals(nativeLayout, childPlatformView)
 					|| (childPlatformView.GetType() == typeof(WrapperView)
 						&& ReferenceEquals(layoutHandler.ContainerView, childPlatformView)
-						&& ReferenceEquals(nativeLayout.Superview, childPlatformView))))
+						&& childPlatformView.Subviews is [var wrappedLayout] && ReferenceEquals(nativeLayout, wrappedLayout))))
 			{
+				var subviews = nativeLayout.Subviews;
+				int count = layout.Count;
+				if (subviews.Length != count)
+					return false;
+
 				bool excludesChildren = excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)
 					|| (!ReferenceEquals(nativeLayout, childPlatformView) && !Platform.SemanticExtensions.IsAccessibleBranch(nativeLayout));
-				for (int i = 0, count = layout.Count; i < count; i++)
+				HashSet<PlatformView>? unmatched = null;
+				for (int i = 0; i < count; i++)
 				{
 					var item = layout[i];
 					if (GetNativeRoot(item) is not { } nativeItem
-						|| !ReferenceEquals(nativeItem.Superview, nativeLayout)
+						|| !ReferenceEquals(nativeItem.Superview, nativeLayout))
+						return false;
+
+					// When native order differs (for example due to ZIndex), still match each root only once.
+					if (unmatched is null && !ReferenceEquals(subviews[i], nativeItem))
+					{
+						unmatched = new(ReferenceEqualityComparer.Instance);
+						for (int j = i; j < count; j++)
+							unmatched.Add(subviews[j]);
+					}
+
+					if ((unmatched is not null && !unmatched.Remove(nativeItem))
 						|| !IsStockDecorativeCandidate(item, nativeItem, excludesChildren, depth + 1, ref pending))
 						return false;
 				}
@@ -510,7 +532,7 @@ namespace Microsoft.Maui.Handlers
 			control is not Platform.NoCaretField { HasMovedToWindowListeners: true }
 			&& !control.IsFirstResponder && HasNoCustomWindowCallbacksInSubviews(control, depth);
 
-		static bool HasNoCustomWindowCallbacksInSubviews(PlatformView view, int depth)
+		static bool HasNoCustomWindowCallbacksInSubviews(PlatformView view, int depth, PlatformView? checkedChild = null)
 		{
 			if (depth == MaxDecorativeProbeDepth)
 				return false;
@@ -518,6 +540,9 @@ namespace Microsoft.Maui.Handlers
 			// Text inputs can have UIKit-owned descendants and a MAUI placeholder label.
 			foreach (var child in view.Subviews)
 			{
+				if (ReferenceEquals(child, checkedChild))
+					continue;
+
 				if (child.IsFirstResponder
 					|| !(view is Platform.MauiTextView editor && child is Platform.MauiLabel label && editor.IsPlaceholderLabel(label)
 						? !label.HasMovedToWindowListeners : Platform.SemanticExtensions.UsesDefaultWindowMoveCallbacks(child))
