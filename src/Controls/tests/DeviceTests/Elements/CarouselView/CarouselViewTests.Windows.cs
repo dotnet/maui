@@ -1077,6 +1077,56 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NonCenteredAttachmentScrollUsesSizedVerticalLoopSource(bool byItem)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.PeekAreaInsets = new Thickness(0, 20);
+			carouselView.IsScrollAnimated = false;
+			carouselView.CurrentItem = items[1];
+			var redirected = false;
+			carouselView.ScrollToRequested += (_, _) =>
+			{
+				if (redirected)
+					return;
+
+				redirected = true;
+				if (byItem)
+					carouselView.ScrollTo(items[3], position: ScrollToPosition.Start, animate: false);
+				else
+					carouselView.ScrollTo(3, position: ScrollToPosition.Start, animate: false);
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				Assert.True(redirected);
+				var viewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.True(await Wait(() =>
+				{
+					handler.PlatformView.UpdateLayout();
+					if (carouselView.Position != 3 || !ReferenceEquals(carouselView.CurrentItem, items[3])
+						|| handler.PlatformView.ItemsPanelRoot is not Microsoft.UI.Xaml.Controls.ItemsStackPanel panel
+						|| viewer.Content is not WUIElement content)
+						return false;
+
+					for (int index = panel.FirstVisibleIndex; index <= panel.LastVisibleIndex; index++)
+					{
+						if (index >= items.Length && index % items.Length == 3
+							&& handler.PlatformView.ContainerFromIndex(index) is WFrameworkElement container
+							&& viewer.ViewportHeight - container.ActualHeight > 2
+							&& Math.Abs(container.TransformToVisual(content).TransformPoint(new WPoint()).Y - viewer.VerticalOffset) <= 1)
+							return true;
+					}
+
+					return false;
+				}), "The requested middle-copy item did not align to the start of the viewport.");
+			});
+		}
+
 		[Fact]
 		public async Task DisconnectFromScrollToRequestedDuringVerticalLoopStartupDoesNotCrash()
 		{
