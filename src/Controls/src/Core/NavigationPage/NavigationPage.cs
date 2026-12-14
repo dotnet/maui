@@ -608,6 +608,14 @@ namespace Microsoft.Maui.Controls
 		}
 
 #if IOS || MACCATALYST
+		HashSet<Page> _pagesAddedDuringNavigation;
+
+		void TrackQueuedPageAddition(Page page)
+		{
+			if (_currentNavigationCompletionSource is not null && Handler is NavigationViewHandler)
+				(_pagesAddedDuringNavigation ??= new()).Add(page);
+		}
+
 		void ReconcileNativePopsInQueuedNavigation(IReadOnlyList<IView> poppedPages, Page nativeRoot)
 		{
 			// NavigationFinished preserves the speculative stack while requests are queued.
@@ -618,6 +626,10 @@ namespace Microsoft.Maui.Controls
 			for (int i = 0; i < poppedPages.Count; i++)
 			{
 				var poppedPage = (Page)poppedPages[i];
+				// This page may have been removed and re-added since the active request took its snapshot.
+				if (_pagesAddedDuringNavigation?.Contains(poppedPage) == true)
+					continue;
+
 				if (InternalChildren.Count == 1 && InternalChildren[0] == poppedPage)
 					InternalChildren.Insert(0, nativeRoot);
 
@@ -814,6 +826,9 @@ namespace Microsoft.Maui.Controls
 			}
 			finally
 			{
+#if IOS || MACCATALYST
+				_pagesAddedDuringNavigation = null;
+#endif
 				if (Interlocked.Decrement(ref _waitingCount) == 0)
 				{
 					_allPendingNavigationCompletionSource.SetResult(new object());
@@ -943,6 +958,9 @@ namespace Microsoft.Maui.Controls
 					{
 						Owner.NavigationType = NavigationType.Insert;
 						int index = Owner.InternalChildren.IndexOf(before);
+#if IOS || MACCATALYST
+						Owner.TrackQueuedPageAddition(page);
+#endif
 						Owner.InternalChildren.Insert(index, page);
 
 						if (index == 0)
@@ -1049,6 +1067,9 @@ namespace Microsoft.Maui.Controls
 						// Move the SendNavigating here so that it's fired prior to the stack being modified
 						// This ensures consistent event ordering across all platforms (iOS, Catalyst, Android, Windows)
 						Owner.SendNavigating(navigationType, previousPage, root);
+#if IOS || MACCATALYST
+						Owner.TrackQueuedPageAddition(root);
+#endif
 						Owner.PushPage(root);
 					},
 					() =>

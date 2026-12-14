@@ -280,6 +280,69 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task PushDuringNativeBackKeepsSamePagePushQueuedBeforeCompletion()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var detail = new ContentPage();
+			var next = new ContentPage();
+			var navPage = new NavigationPage(root);
+			var popped = new List<Page>();
+			navPage.Popped += (_, args) => popped.Add(args.Page);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				await navPage.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(5));
+				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
+				var navDelegate = navController.Delegate;
+				var rootController = navController.ViewControllers[0];
+				var oldDetailController = navController.ViewControllers[1];
+
+				navController.Delegate = null!;
+				try
+				{
+					Assert.Same(oldDetailController, navController.PopViewController(animated: false));
+					Assert.Same(rootController, Assert.Single(navController.ViewControllers));
+					var push = navPage.PushAsync(next, animated: false);
+					var nextController = navController.TopViewController;
+					Assert.Equal(new[] { rootController, nextController }, navController.ViewControllers);
+					Assert.NotSame(oldDetailController, nextController);
+					var popToRoot = navPage.PopToRootAsync(animated: false);
+					Assert.Same(root, Assert.Single(navPage.Navigation.NavigationStack));
+					var repush = navPage.PushAsync(detail, animated: false);
+					Assert.Equal(new Page[] { root, detail }, navPage.Navigation.NavigationStack);
+					Assert.False(push.IsCompleted);
+					Assert.False(popToRoot.IsCompleted);
+					Assert.False(repush.IsCompleted);
+
+					navDelegate.DidShowViewController(navController, nextController, false);
+					await push.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal(new Page[] { root, detail }, navPage.Navigation.NavigationStack);
+					await AssertEventually(() => navController.ViewControllers.Length == 2 &&
+						navController.TopViewController != nextController);
+
+					var newDetailController = navController.TopViewController;
+					Assert.Equal(new[] { rootController, newDetailController }, navController.ViewControllers);
+					Assert.NotSame(oldDetailController, newDetailController);
+					Assert.False(repush.IsCompleted);
+					navDelegate.DidShowViewController(navController, newDetailController, false);
+
+					await popToRoot.WaitAsync(TimeSpan.FromSeconds(5));
+					await repush.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal(new Page[] { root, detail }, navPage.Navigation.NavigationStack);
+					Assert.Equal(new[] { rootController, newDetailController }, navController.ViewControllers);
+					Assert.Same(detail, navPage.CurrentPage);
+					Assert.Same(detail, Assert.Single(popped));
+				}
+				finally
+				{
+					navController.Delegate = navDelegate;
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
