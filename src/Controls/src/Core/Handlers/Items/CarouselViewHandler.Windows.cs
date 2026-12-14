@@ -1169,6 +1169,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void UpdateCurrentItem()
 		{
+			if (_lastInitialVerticalLoopRequest.Item is not null
+				&& ((IElementHandler)this).VirtualView is CarouselView { CurrentItem: null })
+				_lastInitialVerticalLoopRequest = default;
+
 			if (_initialVerticalLoopReplacementSelection is { } selection
 				&& !ReferenceEquals(ItemsView?.CurrentItem, selection.OriginalItem))
 				_initialVerticalLoopReplacementSelection = null;
