@@ -48,19 +48,21 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 			List<UIMenuElement> sections = null;
 			int start = 0;
 
-			for (int i = 0; i < items.Count; i++)
+			for (int itemIndex = 0; itemIndex < items.Count; itemIndex++)
 			{
-				var (item, action) = items[i];
-				actions[i] = action;
+				var (item, action) = items[itemIndex];
+				actions[itemIndex] = action;
 				if (groups.StartsNewGroup(item.Group))
 				{
-					(sections ??= []).Add(CreateSection(actions[start..i]));
-					start = i;
+					(sections ??= []).Add(CreateSection(actions[start..itemIndex]));
+					start = itemIndex;
 				}
 			}
 
 			if (sections is not null)
+			{
 				sections.Add(CreateSection(actions[start..]));
+			}
 
 			return UIMenu.Create(string.Empty, null, UIMenuIdentifier.Edit,
 				UIMenuOptions.DisplayInline, sections?.ToArray() ?? actions);

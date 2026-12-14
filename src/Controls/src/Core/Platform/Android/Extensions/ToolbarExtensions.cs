@@ -568,22 +568,26 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var groups = new ToolbarItemGroupTracker();
 			int groupId = 0;
-			int i = 0;
+			int menuItemIndex = 0;
 			foreach (var item in currentToolbarItems)
 			{
 				bool isSecondary = item.Order == ToolbarItemOrder.Secondary;
 				if (isSecondary && groups.StartsNewGroup(item.Group))
+				{
 					groupId++;
+				}
 
 				int itemGroupId = isSecondary ? groupId : 0;
 				// Group IDs cannot be changed in place. Recreate the suffix to keep native insertion order.
-				if (i < previousMenuItems.Count && previousMenuItems[i].GroupId != itemGroupId)
-					RemoveMenuItemsFrom(i);
+				if (menuItemIndex < previousMenuItems.Count && previousMenuItems[menuItemIndex].GroupId != itemGroupId)
+				{
+					RemoveMenuItemsFrom(menuItemIndex);
+				}
 
 				UpdateMenuItem(
 					toolbar,
 					item,
-					i,
+					menuItemIndex,
 					mauiContext,
 					tintColor,
 					toolbarItemChanged,
@@ -592,22 +596,24 @@ namespace Microsoft.Maui.Controls.Platform
 					updateMenuItemIcon,
 					nativeElementRegistrations,
 					itemGroupId);
-				i++;
+				menuItemIndex++;
 			}
 
-			RemoveMenuItemsFrom(i);
+			RemoveMenuItemsFrom(menuItemIndex);
 
 			if (menu is not null && (hadGroups || groupId != 0))
+			{
 				MenuCompat.SetGroupDividerEnabled(menu, groupId != 0);
+			}
 
 			previousToolBarItems.Clear();
 			previousToolBarItems.AddRange(currentToolbarItems);
 
 			void RemoveMenuItemsFrom(int index)
 			{
-				for (int j = previousMenuItems.Count - 1; j >= index; j--)
+				for (int previousMenuItemIndex = previousMenuItems.Count - 1; previousMenuItemIndex >= index; previousMenuItemIndex--)
 				{
-					var menuItem = previousMenuItems[j];
+					var menuItem = previousMenuItems[previousMenuItemIndex];
 					var itemId = menuItem.ItemId;
 					nativeElementRegistrations?.Unregister(menuItem);
 					if (menu is not null)
@@ -617,7 +623,7 @@ namespace Microsoft.Maui.Controls.Platform
 					menu?.RemoveItem(itemId);
 					_menuItemToolbarItemMap.TryRemove(itemId, out _);
 					menuItem.Dispose();
-					previousMenuItems.RemoveAt(j);
+					previousMenuItems.RemoveAt(previousMenuItemIndex);
 				}
 			}
 		}

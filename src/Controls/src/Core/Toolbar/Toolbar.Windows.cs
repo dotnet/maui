@@ -73,7 +73,9 @@ namespace Microsoft.Maui.Controls
 				else
 				{
 					if (groups.StartsNewGroup(item.Group))
+					{
 						commandBar.SecondaryCommands.Add(new AppBarSeparator());
+					}
 
 					commandBar.SecondaryCommands.Add(button);
 				}
