@@ -794,12 +794,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					when element.GetType() == typeof(ContentView) &&
 						(child.GetType() == typeof(VerticalStackLayout) || child.GetType() == typeof(HorizontalStackLayout)) &&
 						!HasStatesOrTriggers(contentView) && !HasStatesOrTriggers(child) =>
-					element.HasBindingsOtherThan(static (property, binding) =>
-						(property == VisualElement.OpacityProperty || property == VisualElement.BackgroundProperty ||
-							IsTransformProperty(property) || property == Element.ClassIdProperty ||
-							property == Element.AutomationIdProperty || IsSemanticTextProperty(property) ||
-							property == SemanticProperties.HeadingLevelProperty) &&
-						HasExplicitSource(binding)),
+					element.HasBindingsOtherThan(!inheritsDisabled && contentView.IsEnabled
+						? static (property, binding) => IsEmptyStackContentViewNonSizingBinding(property, binding) ||
+							(property == VisualElement.IsEnabledProperty &&
+								binding is Binding
+								{
+									Path: ".", Source: true, Converter: null, StringFormat: null,
+									Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
+								})
+						: IsEmptyStackContentViewNonSizingBinding),
 				// A subclass can react to inheriting a disabled state when attached.
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: -1 } contentView
 					when !HasStatesOrTriggers(contentView) =>
@@ -808,7 +811,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						: static (property, binding) => IsNonSizingLeafContentViewBinding(property, binding) ||
 							((property == Element.ClassIdProperty || property == VisualElement.IsEnabledProperty ||
 								property == VisualElement.BackgroundProperty || IsTransformProperty(property) ||
-								property == SemanticProperties.DescriptionProperty) &&
+								IsSemanticTextProperty(property)) &&
 								HasExplicitSource(binding))),
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: 0 } contentView
 					when !HasStatesOrTriggers(contentView) =>
@@ -950,7 +953,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			((property == VisualElement.WidthRequestProperty || property == VisualElement.BackgroundProperty ||
 				property == Element.ClassIdProperty ||
 				IsSemanticTextProperty(property) || property == SemanticProperties.HeadingLevelProperty ||
-				IsTransformProperty(property)) && HasExplicitSource(binding));
+				property == BindableObject.BindingContextProperty || IsTransformProperty(property)) &&
+				HasExplicitSource(binding));
+
+		static bool IsEmptyStackContentViewNonSizingBinding(BindableProperty property, BindingBase binding) =>
+			(property == VisualElement.OpacityProperty || property == VisualElement.BackgroundProperty ||
+				IsTransformProperty(property) || property == Element.ClassIdProperty ||
+				property == Element.AutomationIdProperty || IsSemanticTextProperty(property) ||
+				property == SemanticProperties.HeadingLevelProperty) && HasExplicitSource(binding);
 
 		static bool IsPlainContainerNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			IsExplicitSourceContainerPresentationBinding(property, binding) ||
