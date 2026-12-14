@@ -541,6 +541,15 @@ Map each changed file against this table to determine which dimensions to activa
 | `src/Core/src/Platform/iOS/**` | Safe Area, Performance-Critical Path, Memory Leak, iOS/MacCatalyst Platform | ios+maccatalyst |
 | `src/Core/src/Platform/Windows/**` | Native Defaults Preservation, Async and Threading, Windows Platform | windows |
 
+### Maps
+
+| Path Pattern | Dimensions | Platform |
+|---|---|---|
+| `src/Core/maps/src/Handlers/**` | Handler Mapper and Property Patterns, Public API Surface, Architectural Layer | all |
+| `src/Core/maps/src/**/*.Android.cs`, `src/Core/maps/src/Platform/Android/**` | Memory Leak Prevention, Async and Threading, Image Handling, Android Platform | android |
+| `src/Core/maps/src/**/*.iOS.cs`, `src/Core/maps/src/Platform/iOS/**` | Memory Leak Prevention, Async and Threading, Image Handling, iOS/MacCatalyst Platform | ios+maccatalyst |
+| `src/Core/maps/src/**/*.Windows.cs`, `src/Core/maps/src/Platform/Windows/**` | Native Defaults Preservation, Async and Threading, Image Handling, Windows Platform | windows |
+
 ### CollectionView
 
 | Path Pattern | Dimensions | Platform |
