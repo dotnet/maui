@@ -3797,21 +3797,28 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		}
 	}
 
-	[Fact]
-	public Task ExcludedCompatibilityLabelOpacityDoesNotRefreshAttachedAncestor() =>
+	[Theory]
+	[InlineData("Excluded")]
+	[InlineData("HiddenLabel")]
+	[InlineData("HiddenRenderer")]
+	public Task ExcludedCompatibilityLabelOpacityDoesNotRefreshAttachedAncestor(string exclusion) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var child = new BoxView();
-			AutomationProperties.SetExcludedWithChildren(child, true);
+			if (exclusion == "Excluded")
+				AutomationProperties.SetExcludedWithChildren(child, true);
 			var renderer = CreateHandler<StockLabelRenderer>(child);
+			var native = Assert.IsType<UILabel>(((IElementHandler)renderer).PlatformView);
+			UIView excludedView = exclusion == "HiddenRenderer" ? renderer : native;
+			if (exclusion != "Excluded")
+				excludedView.Hidden = true;
 			var layout = new Grid { child };
 			for (int i = 0; i < 32; i++)
 				layout.Add(new BoxView());
 			var host = new ContentView { Content = layout };
 			SemanticProperties.SetDescription(host, "Actions");
 			var parent = CreateHandler<CountingContentViewHandler>(host);
-			var native = Assert.IsType<UILabel>(((IElementHandler)renderer).PlatformView);
-			Assert.True(native.AccessibilityElementsHidden);
+			Assert.True(exclusion == "Excluded" ? native.AccessibilityElementsHidden : excludedView.Hidden);
 			Assert.Same(renderer, native.Superview);
 			Assert.True(parent.PlatformView.IsAccessibilityElement);
 
@@ -3824,9 +3831,15 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			renderer.ElementPropertyChanged += (_, e) =>
 			{
 				if (e.PropertyName == nameof(IView.Opacity))
-					native.AccessibilityElementsHidden = false;
+				{
+					if (exclusion == "Excluded")
+						native.AccessibilityElementsHidden = false;
+					else
+						excludedView.Hidden = false;
+				}
 			};
 			child.Opacity = 0.25;
+			Assert.True(parent.SemanticsUpdates > updates);
 			Assert.False(parent.PlatformView.IsAccessibilityElement);
 		});
 

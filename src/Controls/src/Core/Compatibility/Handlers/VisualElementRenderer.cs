@@ -437,7 +437,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					&& Handle != IntPtr.Zero
 					&& _mapper is PropertyMapper { HasOnlyFrameworkMappings: true }
 					&& ((IElementHandler)this).PlatformView is UIKit.UILabel label && label.GetType() == typeof(UIKit.UILabel)
-					&& label.AccessibilityElementsHidden && ReferenceEquals(label.Superview, this)
+					&& IsExcludedNativeLabelBranch(label)
 					&& element is IView labelView && (float)labelView.Opacity > 0 && Alpha > 0
 					&& ContentSemantics.UsesDefaultAlphaSetter(this)
 					&& GetFrameworkPropertyChangedCallbacks() is { UsesFrameworkCallback: true, UsesFrameworkNativeWidget: true })
@@ -490,8 +490,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				if (((IElementHandler)this).PlatformView is not PlatformView platformView || platformView.Handle == IntPtr.Zero)
 					return;
 
-				if (ReferenceEquals(excludedOpacityLabel, platformView) && platformView.AccessibilityElementsHidden
-					&& ReferenceEquals(platformView.Superview, this) && Alpha > 0
+				if (ReferenceEquals(excludedOpacityLabel, platformView) && IsExcludedNativeLabelBranch(platformView) && Alpha > 0
 					&& !ContentSemantics.HasCustomContentRoleProvider(this))
 					return;
 
