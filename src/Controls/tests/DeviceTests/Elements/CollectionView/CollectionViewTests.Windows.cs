@@ -3050,9 +3050,10 @@ namespace Microsoft.Maui.DeviceTests
 			var first = new CountingSelectionRow(1, () => { });
 			var equalButUnselected = new CountingSelectionRow(1, () => { });
 			var second = new object();
+			var pending = new object();
 			var firstSibling = new ObservableCollection<object> { new object() };
 			var secondSibling = new ObservableCollection<object> { new object() };
-			var items = new[] { first, equalButUnselected, second };
+			var items = new[] { first, equalButUnselected, second, pending };
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
@@ -3072,7 +3073,7 @@ namespace Microsoft.Maui.DeviceTests
 					Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => drained.SetResult()));
 				await drained.Task;
 				Assert.False(collectionView.SelectedItems.Contains(equalButUnselected));
-				AssertSelection();
+				AssertSelection(includePending: false);
 
 				if (queueNativeSelection)
 				{
@@ -3080,9 +3081,7 @@ namespace Microsoft.Maui.DeviceTests
 					platform.SelectionChanged += OnNativeSelectionChanged;
 					try
 					{
-						platform.DeselectAll();
-						platform.Select(0);
-						platform.Select(2);
+						platform.Select(3);
 						await AssertEventually(() => resetFromNativeSelection);
 					}
 					finally
@@ -3090,32 +3089,37 @@ namespace Microsoft.Maui.DeviceTests
 						platform.SelectionChanged -= OnNativeSelectionChanged;
 					}
 
+					await AssertEventually(() => collectionView.SelectedItems.Contains(pending));
+					AssertSelection(includePending: true);
+
 					void OnNativeSelectionChanged(UI.Xaml.Controls.ItemsView sender, UI.Xaml.Controls.ItemsViewSelectionChangedEventArgs args)
 					{
-						if (sender.SelectedItems.Count() != 2)
+						if (sender.SelectedItems.Count() != 3)
 							return;
 
 						sender.SelectionChanged -= OnNativeSelectionChanged;
-						AssertSelection();
-						Assert.Equal(2, collectionView.SelectedItems.Count);
+						AssertSelection(includePending: true);
+						Assert.False(collectionView.SelectedItems.Contains(pending));
 						firstSibling.Clear();
-						AssertSelection();
+						AssertSelection(includePending: true);
 						resetFromNativeSelection = true;
 					}
 				}
 				else
 				{
 					firstSibling.Clear();
-					AssertSelection();
+					AssertSelection(includePending: false);
 				}
 				secondSibling.Clear();
-				AssertSelection();
+				AssertSelection(includePending: queueNativeSelection);
 
-				void AssertSelection()
+				void AssertSelection(bool includePending)
 				{
-					Assert.Equal(2, platform.SelectedItems.Count());
+					Assert.Equal(includePending ? 3 : 2, platform.SelectedItems.Count());
 					Assert.Contains(platform.SelectedItems, item => ReferenceEquals(first, Unwrap(item)));
 					Assert.Contains(platform.SelectedItems, item => ReferenceEquals(second, Unwrap(item)));
+					if (includePending)
+						Assert.Contains(platform.SelectedItems, item => ReferenceEquals(pending, Unwrap(item)));
 				}
 
 				static object? Unwrap(object? row) => row is ItemTemplateContext2 context ? context.Item : row;
