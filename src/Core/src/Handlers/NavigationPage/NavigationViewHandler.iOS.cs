@@ -31,6 +31,9 @@ namespace Microsoft.Maui.Handlers
 		// When null, DidShowViewController was triggered by a native pop (back button/swipe).
 		List<IView>? _pendingNavigationStack;
 
+		// Before filtering out native pops, the request identifies which removals MAUI owns.
+		IReadOnlyList<IView>? _pendingNavigationRequestedStack;
+
 		// UIKit queues a push while another transition is running. Until the requested view controller
 		// has been in the UIKit stack, its absence doesn't mean that the user popped it.
 		bool _requestedViewControllerEnteredStack;
@@ -74,6 +77,7 @@ namespace Microsoft.Maui.Handlers
 			_viewControllerMap.Clear();
 			NavigationStack = new List<IView>();
 			_pendingNavigationStack = null;
+			_pendingNavigationRequestedStack = null;
 			_unsyncedNativePops.Clear();
 			_navigationAfterNativePop = null;
 
@@ -177,8 +181,7 @@ namespace Microsoft.Maui.Handlers
 				// NavigationFinished once the push animation finishes.
 				var topView = newStack[newStack.Count - 1];
 				var vc = GetOrCreateViewController(topView);
-				var pendingStack = new List<IView>(newStack);
-				_pendingNavigationStack = pendingStack;
+				var pendingStack = SetPendingNavigationStack(newStack, args.NavigationStack);
 				_requestedViewControllerEnteredStack = false;
 				PushPlatformViewController(vc, animated);
 				if (_pendingNavigationStack == pendingStack)
@@ -207,7 +210,7 @@ namespace Microsoft.Maui.Handlers
 					{
 						// Pop to root
 						var rootVC = GetOrCreateViewController(newStack[0]);
-						_pendingNavigationStack = new List<IView>(newStack);
+						SetPendingNavigationStack(newStack, args.NavigationStack);
 						_requestedViewControllerEnteredStack = true;
 						navManager.PopToRootViewController(rootVC, animated);
 
@@ -215,7 +218,7 @@ namespace Microsoft.Maui.Handlers
 					}
 					else
 					{
-						_pendingNavigationStack = new List<IView>(newStack);
+						SetPendingNavigationStack(newStack, args.NavigationStack);
 						_requestedViewControllerEnteredStack = true;
 						navManager.PopViewController(animated);
 
@@ -274,6 +277,13 @@ namespace Microsoft.Maui.Handlers
 
 		internal virtual void PushPlatformViewController(UIViewController controller, bool animated) =>
 			_navManager!.PushViewController(controller, animated);
+
+		List<IView> SetPendingNavigationStack(IReadOnlyList<IView> stack, IReadOnlyList<IView> requestedStack)
+		{
+			var pendingStack = new List<IView>(stack);
+			_pendingNavigationRequestedStack = stack == requestedStack ? pendingStack : new List<IView>(requestedStack);
+			return _pendingNavigationStack = pendingStack;
+		}
 
 		void SetAsideNativePops(IEnumerable<IView> views)
 		{
@@ -472,6 +482,7 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				IView[]? completedNativePops;
+				IReadOnlyList<IView>? requestedStack = null;
 				bool hasRestoredViews;
 				if (handler._navigationAfterNativePop is { } deferredRequest)
 				{
@@ -497,7 +508,9 @@ namespace Microsoft.Maui.Handlers
 					// the pop's ContinueWith fires after the second push has begun, incorrectly
 					// completing the push TCS with the wrong (pop) stack.
 					IReadOnlyList<IView> pendingStack = handler._pendingNavigationStack;
+					requestedStack = handler._pendingNavigationRequestedStack;
 					handler._pendingNavigationStack = null;
+					handler._pendingNavigationRequestedStack = null;
 					bool reconcileInterruptedNavigation = requestedVC != viewController &&
 						ControlsConfiguration?.HasQueuedNavigation?.Invoke(navigationView) == true;
 
@@ -581,7 +594,7 @@ namespace Microsoft.Maui.Handlers
 					SyncNativeStackToMaui(handler);
 				}
 
-				NotifyNativePops(handler, navigationView, completedNativePops);
+				NotifyNativePops(handler, navigationView, completedNativePops, requestedStack);
 			}
 
 			static void ReplayDeferredNavigation(NavigationViewHandler handler, UINavigationController navigationController,

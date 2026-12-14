@@ -705,6 +705,59 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task PopToRootDuringNativeBackReportsDepartureOnce()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var middle = new ContentPage();
+			var detail = new ContentPage();
+			var navPage = new NavigationPage(root);
+			var departures = new List<NavigationType>();
+			var popped = new List<Page>();
+			var poppedToRoot = new List<PoppedToRootEventArgs>();
+			detail.NavigatedFrom += (_, args) => departures.Add(args.NavigationType);
+			navPage.Popped += (_, args) => popped.Add(args.Page);
+			navPage.PoppedToRoot += (_, args) => poppedToRoot.Add(Assert.IsType<PoppedToRootEventArgs>(args));
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				await navPage.PushAsync(middle).WaitAsync(TimeSpan.FromSeconds(5));
+				await navPage.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(5));
+				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
+				var controllers = navController.ViewControllers;
+				var navDelegate = navController.Delegate;
+
+				navController.Delegate = null!;
+				try
+				{
+					Assert.Same(controllers[2], navController.PopViewController(animated: false));
+					Assert.Same(detail, navPage.CurrentPage);
+					var popToRoot = navPage.PopToRootAsync(animated: false);
+					Assert.False(popToRoot.IsCompleted);
+					Assert.Same(controllers[0], Assert.Single(navController.ViewControllers));
+
+					// The native Back's DidShow must not complete the managed pop to root.
+					navDelegate.DidShowViewController(navController, controllers[1], false);
+					Assert.False(popToRoot.IsCompleted);
+					navDelegate.DidShowViewController(navController, controllers[0], false);
+					await popToRoot.WaitAsync(TimeSpan.FromSeconds(5));
+
+					Assert.Equal(new[] { NavigationType.PopToRoot }, departures);
+					Assert.Empty(popped);
+					var completed = Assert.Single(poppedToRoot);
+					Assert.Same(root, completed.Page);
+					Assert.Equal(new Page[] { middle, detail }, completed.PoppedPages);
+					Assert.Same(root, Assert.Single(navPage.Navigation.NavigationStack));
+				}
+				finally
+				{
+					navController.Delegate = navDelegate;
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ManagedPopKeepsSamePagePushQueuedBeforeNativeCompletion()
 		{
 			SetupBuilder();
