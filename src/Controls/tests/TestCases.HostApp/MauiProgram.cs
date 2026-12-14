@@ -86,6 +86,8 @@ namespace Maui.Controls.Sample
 #endif
 #if IOS && !MACCATALYST
 				handlers.AddHandler(typeof(Issue41103Handler), typeof(Microsoft.Maui.Controls.Handlers.ShellHandler));
+				handlers.AddHandler(typeof(Issue41103HandlerTabBar), typeof(Microsoft.Maui.Controls.Handlers.ShellItemHandler));
+				handlers.AddHandler(typeof(Issue41103HandlerTab), typeof(Microsoft.Maui.Controls.Handlers.ShellSectionHandler));
 				handlers.AddHandler(typeof(Issue41103HandlerContent), typeof(Microsoft.Maui.Controls.Handlers.ShellContentHandler));
 #endif
 #if IOS || MACCATALYST || ANDROID || WINDOWS

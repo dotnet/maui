@@ -14,6 +14,8 @@ public class Issue41103Handler : Issue41103Shell
 }
 
 sealed class Issue41103HandlerContent : ShellContent;
+sealed class Issue41103HandlerTabBar : TabBar;
+sealed class Issue41103HandlerTab : Tab;
 #endif
 
 public abstract class Issue41103Shell : Shell
@@ -28,13 +30,23 @@ public abstract class Issue41103Shell : Shell
 		Routing.RegisterRoute(SubRoute, typeof(Issue41103SubPage));
 		Routing.RegisterRoute(ThirdRoute, typeof(Issue41103ThirdPage));
 
-		var tabs = new TabBar { Route = "issue41103-tabs" };
+		TabBar tabs;
+#if IOS && !MACCATALYST
+		tabs = useShellHandler ? new Issue41103HandlerTabBar() : new TabBar();
+#else
+		tabs = new TabBar();
+#endif
+		tabs.Route = "issue41103-tabs";
 		for (int i = 1; i <= 7; i++)
 		{
-			ShellContent content = new ShellContent();
+			Tab tab;
+			ShellContent content;
 #if IOS && !MACCATALYST
-			if (useShellHandler)
-				content = new Issue41103HandlerContent();
+			tab = useShellHandler ? new Issue41103HandlerTab() : new Tab();
+			content = useShellHandler ? new Issue41103HandlerContent() : new ShellContent();
+#else
+			tab = new Tab();
+			content = new ShellContent();
 #endif
 			content.Content = i switch
 			{
@@ -42,7 +54,10 @@ public abstract class Issue41103Shell : Shell
 				6 => new Issue41103Tab6Page(),
 				_ => new ContentPage(),
 			};
-			tabs.Items.Add(new Tab { Route = $"tab{i}", Title = $"tab{i}", Items = { content } });
+			tab.Route = $"tab{i}";
+			tab.Title = $"tab{i}";
+			tab.Items.Add(content);
+			tabs.Items.Add(tab);
 		}
 		Items.Add(tabs);
 	}
