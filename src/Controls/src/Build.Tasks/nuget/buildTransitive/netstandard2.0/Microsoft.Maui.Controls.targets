@@ -248,14 +248,14 @@
 	</PropertyGroup>
 
 	<!-- Generate MIBC profile listing all InitializeComponent* methods for PGO.
-	     Scans all assemblies in PublishReadyToRunExclude for InitializeComponent* methods,
+	     Scans excluded publish assemblies for InitializeComponent* methods,
 	     generates a single MIBC profile, then moves only the assemblies that contributed
 	     methods from the exclude list to partial R2R compilation.
 	     Enabled by setting MauiEmitPartialR2RXamlProfile=true.
 	     Runs after R2R assembly selection. -->
 	<Target Name="_MauiGenerateMibcProfile"
 		AfterTargets="_SelectR2RAssemblies"
-		Condition=" '$(MauiEmitPartialR2RXamlProfile)' == 'true' AND ('$(TargetPlatformIdentifier)' == 'ios' OR '$(TargetPlatformIdentifier)' == 'maccatalyst' OR '$(TargetPlatformIdentifier)' == 'tvos') AND '$(Configuration)' != 'Release' AND '$(DesignTimeBuild)' != 'True' AND '@(MauiXaml)' != '' "
+		Condition=" '$(MauiEmitPartialR2RXamlProfile)' == 'true' AND ('$(TargetPlatformIdentifier)' == 'ios' OR '$(TargetPlatformIdentifier)' == 'maccatalyst' OR '$(TargetPlatformIdentifier)' == 'tvos') AND '$(Configuration)' != 'Release' AND '$(DesignTimeBuild)' != 'True' AND '@(MauiXaml)' != '' AND '@(_ResolvedAssembliesToPublish)' != '' "
 		DependsOnTargets="_MauiWriteMibcInputList;_MauiRunMibcProfileGenerator">
 
 		<!-- Read the list of assemblies that had InitializeComponent* methods -->
@@ -267,17 +267,29 @@
 			<PublishReadyToRunPgoFiles Include="$(_MauiMibcProfilePath)" />
 			<FileWrites Include="$(_MauiMibcProfilePath);$(_MauiMibcMatchedListPath);$(_MibcInputListPath)" />
 			<!-- Only promote assemblies that contributed methods to the MIBC profile -->
-			<PublishReadyToRunPartialAssemblies Include="@(_MibcMatchedAssemblies)" />
-			<PublishReadyToRunCompositeExclusions Include="@(_MibcMatchedAssemblies)" />
-			<PublishReadyToRunExclude Remove="@(_MibcMatchedAssemblies)" />
+			<_MibcMatchedAssemblyNames Include="@(_MibcMatchedAssemblies->'%(Filename)%(Extension)')" />
+			<PublishReadyToRunPartialAssemblies Include="@(_MibcMatchedAssemblyNames)" />
+			<PublishReadyToRunCompositeExclusions Include="@(_MibcMatchedAssemblyNames)" />
+			<PublishReadyToRunExclude Remove="@(_MibcMatchedAssemblyNames)" />
 		</ItemGroup>
+		<PropertyGroup>
+			<!-- The Apple SDK's shortcut only hashes non-user assemblies. Let MSBuild check the actual R2R inputs. -->
+			<_R2RInputHashChanged>true</_R2RInputHashChanged>
+		</PropertyGroup>
 	</Target>
 
 	<!-- Write the response file only when the assembly list changes.
 	     WriteOnlyWhenDifferent preserves the timestamp on no-change,
 	     allowing _MauiRunMibcProfileGenerator to skip via Inputs/Outputs. -->
 	<Target Name="_MauiWriteMibcInputList">
-		<WriteLinesToFile File="$(_MibcInputListPath)" Lines="@(PublishReadyToRunExclude)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+		<ItemGroup>
+			<_MibcExcludedNames Include="@(PublishReadyToRunExclude)" MibcFileName="%(PublishReadyToRunExclude.Identity)" />
+			<_MibcInputs Include="@(_ResolvedAssembliesToPublish->'%(FullPath)')" />
+			<_MibcNonExcluded Include="@(_MibcInputs)" MibcFileName="%(_MibcInputs.Filename)%(_MibcInputs.Extension)" />
+			<_MibcNonExcluded Remove="@(_MibcExcludedNames)" MatchOnMetadata="MibcFileName" MatchOnMetadataOptions="CaseInsensitive" />
+			<_MibcInputs Remove="@(_MibcNonExcluded)" />
+		</ItemGroup>
+		<WriteLinesToFile File="$(_MibcInputListPath)" Lines="@(_MibcInputs)" Overwrite="true" WriteOnlyWhenDifferent="true" />
 	</Target>
 
 	<!-- Run the MIBC generator when the input list or any input assembly is newer than the output.
@@ -285,7 +297,7 @@
 	     check requires both files to be present and up-to-date before skipping the generator;
 	     the parent target reads the sidecar to drive PublishReadyToRunPartialAssemblies. -->
 	<Target Name="_MauiRunMibcProfileGenerator"
-		Inputs="$(_MibcInputListPath);@(PublishReadyToRunExclude)"
+		Inputs="$(_MibcInputListPath);@(_MibcInputs)"
 		Outputs="$(_MauiMibcProfilePath);$(_MauiMibcMatchedListPath)">
 		<Exec Command="&quot;$(_MibcDotNetHostPath)&quot; exec &quot;$(_MibcProfileGeneratorPath)&quot; &quot;$(_MauiMibcProfilePath)&quot; @&quot;$(_MibcInputListPath)&quot;" />
 	</Target>
