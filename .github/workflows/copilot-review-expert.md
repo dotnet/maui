@@ -534,7 +534,10 @@ review pipeline or other review/CI skills.
 Read `$RUNNER_TEMP/gh-aw/agent/expert-context/context.json` for the authorized numeric
 PR, pinned head/base/merge-base, trusted `expected_dimensions`, full changed-path
 list, and collection gaps.
-Read the complete `pr.diff` and `files.json` first.
+Read the complete `pr.diff` and `files.json` first. When `pr.diff` is longer than about 8,000 lines, don't read
+it (or `files.json`) whole: your context can't hold it, and a reread after compaction starts the review over.
+List the changed paths from `changed-paths.json`, then read each file's hunks with `rg`/`head`/`tail` by path, and give
+each worker only its paths' hunks to read itself. Start the workers early; don't reread inputs you've already read.
 Review the entire merge-base-to-head PR diff, across all commits and changed
 files, not just the latest commit or changes since an earlier review. The head
 SHA identifies the frozen PR snapshot and inline anchors, not a single-commit
