@@ -502,13 +502,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			bool negativePeek = verticalPeek < 0;
 			bool needsSingletonReplacement = negativePeek ||
 				(verticalPeek > 0 && current?.Loop == true && ItemsSource is not { ItemCount: 1 });
-			// Negative peek can leave page zero away from the origin. Keep its early reset
-			// limited to singleton-to-singleton replacement. With nonnegative peek,
-			// the old count does not matter when every new native page represents the same item.
+			// Negative peek can leave page zero away from the origin. For a looping
+			// replacement singleton, every new native page represents the same item regardless of the old count.
 			bool preserveScrollOrder = InitialPositionSet && !IsHorizontal &&
 				current is { ItemsLayout: LinearItemsLayout } &&
 				(negativePeek
-					? ItemsSource is { ItemCount: 1 } && CollectionView.Window is not null
+					? CollectionView.Window is not null && (current.Loop || ItemsSource is { ItemCount: 1 })
 					: verticalPeek >= 0) &&
 				!_orientationChangePending && !_isRotating && !_isResizing && _positionBeforeBoundsChange < 0 &&
 				_gotoPosition < 0 && _scrollToTarget < 0 && _scrollDebounce is null && !IsScrollInteractionActive();

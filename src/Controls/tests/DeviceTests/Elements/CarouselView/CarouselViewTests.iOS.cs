@@ -623,14 +623,17 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task NegativePeekVerticalSourceReplacementResetsOffsetEarlyOnlyForSingleton(bool loop, bool replaceWithMultipleItems)
+		[InlineData(false, false, 1)]
+		[InlineData(false, true, 1)]
+		[InlineData(true, false, 1)]
+		[InlineData(true, true, 1)]
+		[InlineData(true, false, 2)]
+		[InlineData(true, true, 2)]
+		public async Task NegativePeekVerticalSourceReplacementResetsOffsetEarlyOnlyForSingleton(
+			bool loop, bool replaceWithMultipleItems, int originalCount)
 		{
 			SetupCarouselViewHandler2();
-			var items = new[] { "First" };
+			var items = new[] { "First", "Second" }[..originalCount];
 			var replacement = replaceWithMultipleItems ? new[] { "New First", "New Second" } : new[] { "New First" };
 			var carousel = new CarouselView
 			{
@@ -679,8 +682,19 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Same(items[0], item);
 					Assert.Equal(0, position);
 				}
-				await AssertEventually(() => carousel.Position == 0 && ReferenceEquals(carousel.CurrentItem, replacement[0]) &&
-					Math.Abs((double)(collectionView.ContentOffset.Y - centeredOffset)) <= 1);
+				await AssertEventually(() => carousel.Position == 0 && ReferenceEquals(carousel.CurrentItem, replacement[0]));
+				if (loop)
+				{
+					var realPage = controller.GetScrollToIndexPath(0);
+					await AssertEventually(() => collectionView.CellForItem(realPage) is { Hidden: false } cell &&
+						cell.Bounds.Height > 0 &&
+						Math.Abs((double)(cell.ConvertRectToView(cell.Bounds, collectionView).GetMidY() -
+							collectionView.Bounds.GetMidY())) <= 1);
+				}
+				else
+				{
+					await AssertEventually(() => Math.Abs((double)(collectionView.ContentOffset.Y - centeredOffset)) <= 1);
+				}
 			});
 		}
 
