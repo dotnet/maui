@@ -49,8 +49,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _positionUpdateFromScroll = -1;
 		bool _hasCurrentItemUpdateFromScroll;
 		object _currentItemUpdateFromScroll;
-		bool _hasCurrentItemUpdateFromCollection;
-		object _currentItemUpdateFromCollection;
+		bool _hasInternalCurrentItemUpdate;
+		object _internalCurrentItemUpdate;
 		object _collectionCurrentItemOverride;
 		global::Windows.Foundation.Collections.IObservableVector<object> _collectionCurrentItemOverrideItems;
 		int _collectionCurrentItemOverridePosition = -1;
@@ -141,8 +141,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_isPositionUpdateFromCollection = false;
 			_hasCurrentItemUpdateFromScroll = false;
 			_currentItemUpdateFromScroll = null;
-			_hasCurrentItemUpdateFromCollection = false;
-			_currentItemUpdateFromCollection = null;
+			_hasInternalCurrentItemUpdate = false;
+			_internalCurrentItemUpdate = null;
 			ClearCollectionCurrentItemOverride();
 			DisposeCollectionCurrentItemOverrideRetryTimer();
 			_collectionItemsSource = null;
@@ -685,21 +685,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var item = itemTemplateContext.Item;
 			var isPositionUpdateFromScroll = _positionUpdateFromScroll == carouselPosition;
-			var isCurrentItemUpdateFromCollection = _isInternalPositionUpdate;
+			// A handler-assigned item retargets the active request without dispatching another one.
+			var isInternalCurrentItemUpdate = _isInternalPositionUpdate || _initialVerticalLoopScrollRequest is not null;
 			var hadCurrentItemUpdateFromScroll = _hasCurrentItemUpdateFromScroll;
 			var previousCurrentItemUpdateFromScroll = _currentItemUpdateFromScroll;
-			var hadCurrentItemUpdateFromCollection = _hasCurrentItemUpdateFromCollection;
-			var previousCurrentItemUpdateFromCollection = _currentItemUpdateFromCollection;
+			var hadInternalCurrentItemUpdate = _hasInternalCurrentItemUpdate;
+			var previousInternalCurrentItemUpdate = _internalCurrentItemUpdate;
 			if (isPositionUpdateFromScroll)
 			{
 				_hasCurrentItemUpdateFromScroll = true;
 				_currentItemUpdateFromScroll = item;
 			}
 
-			if (isCurrentItemUpdateFromCollection)
+			if (isInternalCurrentItemUpdate)
 			{
-				_hasCurrentItemUpdateFromCollection = true;
-				_currentItemUpdateFromCollection = item;
+				_hasInternalCurrentItemUpdate = true;
+				_internalCurrentItemUpdate = item;
 			}
 
 			try
@@ -714,10 +715,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_currentItemUpdateFromScroll = previousCurrentItemUpdateFromScroll;
 				}
 
-				if (isCurrentItemUpdateFromCollection)
+				if (isInternalCurrentItemUpdate)
 				{
-					_hasCurrentItemUpdateFromCollection = hadCurrentItemUpdateFromCollection;
-					_currentItemUpdateFromCollection = previousCurrentItemUpdateFromCollection;
+					_hasInternalCurrentItemUpdate = hadInternalCurrentItemUpdate;
+					_internalCurrentItemUpdate = previousInternalCurrentItemUpdate;
 				}
 			}
 		}
@@ -1193,8 +1194,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if (_hasCurrentItemUpdateFromCollection
-				&& ReferenceEquals(_currentItemUpdateFromCollection, ItemsView.CurrentItem))
+			if (_hasInternalCurrentItemUpdate
+				&& ReferenceEquals(_internalCurrentItemUpdate, ItemsView.CurrentItem))
 			{
 				return;
 			}
@@ -1208,11 +1209,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var isBeforeInitialVerticalLoopLayout = !InitialPositionSet
 				&& itemsView.Loop && CarouselItemsLayout.Orientation == ItemsLayoutOrientation.Vertical;
 			if (_initialVerticalLoopScrollPending)
-			{
 				RetargetInitialVerticalLoopScroll();
-				if (_initialVerticalLoopScrollRequest is not null)
-					return;
-			}
 
 			var currentItem = itemsView.CurrentItem;
 			var currentItemPosition = GetItemPositionInCarousel(currentItem);
@@ -1229,7 +1226,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (isBeforeInitialVerticalLoopLayout)
 			{
-				if (_isCarouselViewReady)
+				if (_isCarouselViewReady && _initialVerticalLoopScrollRequest is null)
 				{
 					// The first layout had no items; the current source can now start in the middle copy.
 					UpdateInitialPosition();

@@ -736,9 +736,12 @@ namespace Microsoft.Maui.DeviceTests
 			carouselView.ItemsSource = null;
 			carouselView.CurrentItem = items[1];
 			var notifications = new List<string>();
-			carouselView.ScrollToRequested += (_, _) =>
+			carouselView.ScrollToRequested += (_, args) =>
 			{
-				notifications.Add($"early request at {carouselView.Position}");
+				notifications.Add($"early request {args.Index} at {carouselView.Position}");
+				if (args.Index != 1)
+					return;
+
 				if (replaceSource)
 				{
 					carouselView.ItemsSource = selectedItems;
@@ -754,7 +757,7 @@ namespace Microsoft.Maui.DeviceTests
 				if (carouselView.Handler is CarouselViewHandler)
 				{
 					carouselView.ItemsSource = items;
-					carouselView.ScrollToRequested += (_, _) => notifications.Add($"late request at {carouselView.Position}");
+					carouselView.ScrollToRequested += (_, args) => notifications.Add($"late request {args.Index} at {carouselView.Position}");
 				}
 			};
 
@@ -764,7 +767,11 @@ namespace Microsoft.Maui.DeviceTests
 				var physicalPosition = await WaitForCenteredPositionAsync(handler, scrollViewer, expectedPosition);
 				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
 				Assert.True(disableLoop ? physicalPosition == expectedPosition : physicalPosition >= items.Length);
-				Assert.Equal(["early request at 0", $"position {expectedPosition}", $"late request at {expectedPosition}"], notifications);
+				string[] expectedNotifications = expectedPosition == 1
+					? ["early request 1 at 0", "position 1", "late request 1 at 1"]
+					: ["early request 1 at 0", $"early request {expectedPosition} at 0", $"position {expectedPosition}",
+						$"late request {expectedPosition} at {expectedPosition}", $"late request 1 at {expectedPosition}"];
+				Assert.Equal(expectedNotifications, notifications);
 				Assert.Equal(expectedPosition, carouselView.Position);
 				Assert.Same(selectedItems[expectedPosition], carouselView.CurrentItem);
 			});
@@ -1236,8 +1243,10 @@ namespace Microsoft.Maui.DeviceTests
 			else
 				carouselView.Position = 1;
 			bool redirected = false;
+			int requestCount = 0;
 			carouselView.ScrollToRequested += (_, args) =>
 			{
+				requestCount++;
 				if (redirected || args.Index != 1)
 					return;
 
@@ -1245,7 +1254,11 @@ namespace Microsoft.Maui.DeviceTests
 				if (redirectByScrollTo)
 					carouselView.ScrollTo(2, position: ScrollToPosition.Center, animate: false);
 				else
+				{
+					var countBeforePositionChange = requestCount;
 					carouselView.Position = 2;
+					Assert.Equal(countBeforePositionChange, requestCount);
+				}
 			};
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
@@ -1256,6 +1269,60 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(position >= items.Length);
 				Assert.Equal(2, carouselView.Position);
 				Assert.Same(items[2], carouselView.CurrentItem);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ChangingCurrentItemInsideInitialScrollRequestPublishesNestedRequest(bool animate)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = animate;
+			carouselView.CurrentItem = items[1];
+			var notifications = new List<string>();
+			var redirected = false;
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				Assert.Equal(ScrollToMode.Position, args.Mode);
+				Assert.Equal(ScrollToPosition.Center, args.ScrollToPosition);
+				Assert.Equal(animate, args.IsAnimated);
+				notifications.Add($"first request {args.Index} at {carouselView.Position}");
+				if (!redirected && args.Index == 1)
+				{
+					redirected = true;
+					carouselView.CurrentItem = items[2];
+					notifications.Add($"setter returned at {carouselView.Position}");
+				}
+			};
+			carouselView.ScrollToRequested += (_, args) =>
+				notifications.Add($"second request {args.Index} at {carouselView.Position}");
+			carouselView.PositionChanged += (_, args) => notifications.Add($"position {args.CurrentPosition}");
+
+			var checkedBeforeLayout = false;
+			carouselView.HandlerChanged += (_, _) =>
+			{
+				if (carouselView.Handler is CarouselViewHandler handler)
+				{
+					string[] expected = animate
+						? ["first request 1 at 0", "first request 2 at 0", "second request 2 at 0",
+							"position 2", "setter returned at 2", "second request 1 at 2"]
+						: ["first request 1 at 0", "first request 2 at 0", "second request 2 at 0",
+							"setter returned at 0", "second request 1 at 0"];
+					Assert.Equal(expected, notifications);
+					Assert.False(handler.InitialPositionSet);
+					Assert.DoesNotContain(handler.PlatformView.GetChildren<WScrollViewer>(), viewer => viewer.VerticalOffset > 0);
+					checkedBeforeLayout = true;
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				Assert.True(checkedBeforeLayout);
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.True(await WaitForCenteredPositionAsync(handler, scrollViewer, 2, items[2]) >= items.Length);
 			});
 		}
 
