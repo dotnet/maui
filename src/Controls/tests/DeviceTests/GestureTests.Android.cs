@@ -134,6 +134,61 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task ReplacingParentSwipeRecognizerRequiresNewTouchSequence(bool addAfterAttach, bool removeAndAdd)
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<Grid, LayoutHandler>();
+					handlers.AddHandler<ScrollView, ScrollViewHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var scrollView = new ScrollView { Content = new Label { Text = "Touch target", HeightRequest = 1000 } };
+			var layout = new Grid { WidthRequest = 300, HeightRequest = 300, Children = { scrollView } };
+			var initial = new SwipeGestureRecognizer { Direction = SwipeDirection.Up, Threshold = 10 };
+			if (!addAfterAttach)
+				layout.GestureRecognizers.Add(initial);
+
+			var replacement = new SwipeGestureRecognizer { Direction = SwipeDirection.Up, Threshold = 10 };
+			var swipeCount = 0;
+			replacement.Swiped += (_, _) => swipeCount++;
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				var (platformLayout, x, y) = await GetDispatchTarget(layout);
+				if (addAfterAttach)
+					layout.GestureRecognizers.Add(initial);
+
+				long downTime = global::Android.OS.SystemClock.UptimeMillis();
+				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, x, y - 100);
+				if (removeAndAdd)
+				{
+					layout.GestureRecognizers.Remove(initial);
+					layout.GestureRecognizers.Add(replacement);
+				}
+				else
+				{
+					layout.GestureRecognizers[0] = replacement;
+				}
+				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, x, y - 100);
+				Assert.Equal(0, swipeCount);
+
+				downTime += 100;
+				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, x, y - 100);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, x, y - 100);
+				Assert.Equal(1, swipeCount);
+			});
+		}
+
 		[Fact(DisplayName = "Removing The View When A Pan Starts Does Not Throw")]
 		public async Task RemovingViewWhenPanStartsDoesNotThrow()
 		{

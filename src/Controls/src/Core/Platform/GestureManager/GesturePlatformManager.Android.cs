@@ -197,6 +197,7 @@ namespace Microsoft.Maui.Controls.Platform
 			if (platformView == null)
 				return;
 
+			_childSwipeStart = null;
 			bool shouldAddTouchEvent = false;
 
 			// This change is probably not 100 percent correct.
