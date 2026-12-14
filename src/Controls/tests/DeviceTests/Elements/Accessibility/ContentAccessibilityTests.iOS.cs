@@ -8067,13 +8067,17 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task TextInputReattachmentStopsWhenAncestorSemanticsDisconnectsHandler(bool multiline) =>
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public Task TextInputReattachmentStopsWhenAncestorSemanticsDisconnectsHandler(bool multiline, bool excludeWithChildren) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			InputView original = multiline ? new Editor() : new Entry();
 			InputView replacement = multiline ? new Editor { IsVisible = false } : new Entry { IsVisible = false };
+			if (excludeWithChildren)
+				AutomationProperties.SetExcludedWithChildren(replacement, true);
 			var host = new ContentView { Content = original };
 			SemanticProperties.SetDescription(host, "Field");
 			IElementHandler? input = null;
@@ -8084,6 +8088,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				if (input is { } attached && ReferenceEquals(attached.VirtualView, replacement))
 				{
 					Assert.False(attached.IsMappingProperties());
+					if (excludeWithChildren)
+						Assert.True(Assert.IsAssignableFrom<UIView>(attached.PlatformView).AccessibilityElementsHidden);
 					disconnected = true;
 					attached.DisconnectHandler();
 				}
