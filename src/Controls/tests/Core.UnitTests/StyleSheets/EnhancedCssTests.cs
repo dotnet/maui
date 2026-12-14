@@ -777,6 +777,36 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		[InlineData(2)]
+		public void ExplicitInheritRefreshDoesNotSkipSiblingAfterChildRemoval(int earlierSiblings)
+		{
+			var trigger = new Label();
+			var remaining = new Label();
+			var layout = new StackLayout { BackgroundColor = Colors.Red };
+			for (var i = 0; i < earlierSiblings; i++)
+				layout.Children.Add(new Label());
+			layout.Children.Add(trigger);
+			layout.Children.Add(remaining);
+			CreatePage("label { background-color: inherit; }", layout);
+			Assert.Equal(Colors.Red, remaining.BackgroundColor);
+			trigger.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.BackgroundColor) && trigger.BackgroundColor == Colors.Blue)
+				{
+					for (var i = 0; i < Math.Max(1, earlierSiblings); i++)
+						layout.Children.RemoveAt(0);
+				}
+			};
+
+			layout.BackgroundColor = Colors.Blue;
+
+			Assert.Equal(earlierSiblings == 0 ? 1 : 2, layout.Children.Count);
+			Assert.Equal(Colors.Blue, remaining.BackgroundColor);
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public void ExplicitInheritReplaysParentChangeDuringFirstApplication(bool addsLaterSheet)

@@ -291,7 +291,15 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					if (s_walking)
 						QueueCallbackReplay(child, WalkKind.ParentValueRefresh, ref s_parentValueReplays);
 					else
+					{
 						Apply(child, state.AppliedSheets);
+						if (i >= children.Count || !ReferenceEquals(children[i], child))
+						{
+							// A callback shifted the live list. Let the subtree walk reconcile it with bounded replays.
+							ApplyInScope(parent, parentChanged: false);
+							return;
+						}
+					}
 				}
 			}
 			if (!hasDependencies)
