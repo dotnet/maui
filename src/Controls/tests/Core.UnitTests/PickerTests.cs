@@ -6547,12 +6547,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false, false, true, true, true)]
 		[InlineData(true, false, false, true, true, false, true)]
 		[InlineData(true, false, false, true, true, false, false, true)]
+		[InlineData(true, false, false, true, true, false, false, false, true)]
 		public void DualTypedAncestorSelectionsRetainContextNotificationOrderWithImplicitItems(bool replaceItems, bool bindItemsLast = false,
 			bool equivalentReplacement = false, bool retainSelectedSlot = true, bool useCompositeItem = false,
-			bool useImplicitAuxiliary = false, bool useAncestorAuxiliary = false, bool useExplicitAuxiliary = false)
+			bool useImplicitAuxiliary = false, bool useAncestorAuxiliary = false, bool useExplicitAuxiliary = false,
+			bool useSelfAuxiliary = false)
 		{
 			IList<string> items = equivalentReplacement ? new[] { "A", "B" } : new ObservableCollection<string> { "A", "B" };
-			var picker = new Picker();
+			var picker = new Picker { Title = "Stable" };
 			var previous = new PickerCaptionContext(items, "A", 0, "Outgoing");
 			var parent = new ContentView
 			{
@@ -6584,7 +6586,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 						}
 						: useExplicitAuxiliary
 							? new Binding(nameof(PickerCaptionContext.AuxiliaryCaption), BindingMode.OneWay, source: previous)
-							: null;
+							: useSelfAuxiliary ? new Binding(nameof(Picker.Title), BindingMode.OneWay, source: RelativeBindingSource.Self)
+								: null;
 				itemBinding = new MultiBinding
 				{
 					Bindings = auxiliary is null ? [itemBinding] : [itemBinding, auxiliary],
@@ -6616,6 +6619,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(incomingItem, picker.SelectedItem);
 			if (useImplicitAuxiliary || useAncestorAuxiliary)
 				Assert.Contains("Incoming", observedCaptions);
+			if (useSelfAuxiliary)
+				Assert.Contains("Stable", observedCaptions);
 			if (useImplicitAuxiliary)
 			{
 				observedCaptions.Clear();
