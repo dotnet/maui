@@ -240,8 +240,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				var legacyCount = (long)legacyOffset + count;
 				var legacyEnd = start + legacyCount;
-				var publishedCount = (long)CountItemsInGroups(0, _groups.Count) + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
-				if (legacyCount <= int.MaxValue && legacyEnd <= publishedCount && HasAtLeastLiveRows(legacyEnd))
+				if (legacyCount <= int.MaxValue
+					&& HasAtLeastPublishedRows(_groupCounts, legacyEnd, HasHeader, HasFooter)
+					&& HasAtLeastLiveRows(legacyEnd))
 					count = (int)legacyCount;
 			}
 
@@ -2552,6 +2553,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					count -= group.Count;
 				}
 			}
+
+			return count <= 0;
+		}
+
+		internal static bool HasAtLeastPublishedRows(IReadOnlyList<int> groupCounts, long count, bool hasHeader, bool hasFooter)
+		{
+			count -= (hasHeader ? 1 : 0) + (hasFooter ? 1 : 0);
+			for (int n = 0; n < groupCounts.Count && count > 0; n++)
+				count -= groupCounts[n];
 
 			return count <= 0;
 		}

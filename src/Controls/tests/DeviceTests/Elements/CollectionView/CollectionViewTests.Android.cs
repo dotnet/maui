@@ -8228,6 +8228,19 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public void RepeatedLegacyReplacementRangesDoNotScanUntouchedPublishedSuffix()
+		{
+			const int replacements = 128;
+			var counts = new IndexReadCountingGroupCounts(
+				Enumerable.Repeat(2, 10_000).Prepend(1).ToArray());
+
+			for (int n = 0; n < replacements; n++)
+				Assert.True(ObservableGroupedSource.HasAtLeastPublishedRows(counts, 4, false, false));
+
+			Assert.InRange(counts.IndexReads, 1, replacements * 3);
+		}
+
 		[Theory]
 		[InlineData(0)]
 		[InlineData(198)]
