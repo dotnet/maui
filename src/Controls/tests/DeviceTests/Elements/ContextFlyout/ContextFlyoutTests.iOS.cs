@@ -356,6 +356,114 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact(DisplayName = "Destructive items use the destructive style and follow IsDestructive and IsEnabled")]
+		public async Task DestructiveItemsUseDestructiveAttribute()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var state = new DestructiveState();
+				var delete = new MenuFlyoutItem { Text = "Delete", IsDestructive = true };
+				var disabledDelete = new MenuFlyoutItem { Text = "Disabled delete", IsDestructive = true, IsEnabled = false };
+				var bound = new MenuFlyoutItem { Text = "Bound" };
+				bound.SetBinding(MenuItem.IsDestructiveProperty, new Binding(nameof(DestructiveState.IsDestructive), source: state));
+				var flyout = new MenuFlyout { new MenuFlyoutItem { Text = "Copy" }, delete, disabledDelete, bound };
+				var label = new Label { Text = "Target" };
+				FlyoutBase.SetContextFlyout(label, flyout);
+				var handler = CreateHandler<LabelHandler>(label);
+				var interaction = GetInteraction(handler.PlatformView)!;
+
+				var menu = Assert.IsType<UIMenu>(interaction.CreateMenu());
+				Assert.Equal((UIMenuElementAttributes)0, FindAction(menu, "Copy").Attributes);
+				Assert.Equal(UIMenuElementAttributes.Destructive, FindAction(menu, "Delete").Attributes);
+				Assert.Equal(UIMenuElementAttributes.Destructive | UIMenuElementAttributes.Disabled, FindAction(menu, "Disabled delete").Attributes);
+				Assert.Equal((UIMenuElementAttributes)0, FindAction(menu, "Bound").Attributes);
+
+				// The actions of a menu that is already built follow property changes
+				var boundAction = Assert.IsType<UIAction>(bound.Handler!.PlatformView);
+				state.IsDestructive = true;
+				Assert.Equal(UIMenuElementAttributes.Destructive, boundAction.Attributes);
+
+				var deleteAction = Assert.IsType<UIAction>(delete.Handler!.PlatformView);
+				delete.IsEnabled = false;
+				Assert.Equal(UIMenuElementAttributes.Destructive | UIMenuElementAttributes.Disabled, deleteAction.Attributes);
+				delete.IsDestructive = false;
+				Assert.Equal(UIMenuElementAttributes.Disabled, deleteAction.Attributes);
+				delete.IsEnabled = true;
+				Assert.Equal((UIMenuElementAttributes)0, deleteAction.Attributes);
+
+				// Changing IsDestructive keeps attributes set by other mappings
+				boundAction.Attributes |= UIMenuElementAttributes.KeepsMenuPresented;
+				state.IsDestructive = false;
+				Assert.Equal(UIMenuElementAttributes.KeepsMenuPresented, boundAction.Attributes);
+
+				// A rebuilt menu has the current state
+				disabledDelete.IsEnabled = true;
+				menu = Assert.IsType<UIMenu>(interaction.CreateMenu());
+				Assert.Equal((UIMenuElementAttributes)0, FindAction(menu, "Delete").Attributes);
+				Assert.Equal(UIMenuElementAttributes.Destructive, FindAction(menu, "Disabled delete").Attributes);
+				Assert.Equal((UIMenuElementAttributes)0, FindAction(menu, "Bound").Attributes);
+
+				// The interaction only references the handler weakly
+				GC.KeepAlive(label);
+			});
+		}
+
+		[Fact(DisplayName = "Menu bar items validated by the system keep their destructive style")]
+		public async Task MenuBarCommandsKeepDestructiveAttribute()
+		{
+			try
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					var item = new MenuFlyoutItem { Text = "Delete", IsDestructive = true };
+					var handler = CreateHandler<MenuFlyoutItemHandler>(item);
+					var handlerCommand = Assert.IsAssignableFrom<UICommand>(handler.PlatformView);
+					Assert.Equal(UIMenuElementAttributes.Destructive, handlerCommand.Attributes);
+
+					// The menu bar validates a separate command that only shares the PropertyList index
+					var validated = UICommand.Create(item.Text, null,
+						new ObjCRuntime.Selector(KeyboardAcceleratorExtensions.MenuItemSelectedSelector), handlerCommand.PropertyList);
+					var appDelegate = (MauiUIApplicationDelegate.Current as MauiUIApplicationDelegate) ?? new MenuTestApplicationDelegate();
+
+					appDelegate.ValidateCommand(validated);
+					Assert.Equal(UIMenuElementAttributes.Destructive, validated.Attributes);
+
+					item.IsEnabled = false;
+					appDelegate.ValidateCommand(validated);
+					Assert.Equal(UIMenuElementAttributes.Destructive | UIMenuElementAttributes.Disabled, validated.Attributes);
+					Assert.Equal(UIMenuElementAttributes.Destructive | UIMenuElementAttributes.Disabled, handlerCommand.Attributes);
+
+					item.IsDestructive = false;
+					appDelegate.ValidateCommand(validated);
+					Assert.Equal(UIMenuElementAttributes.Disabled, validated.Attributes);
+					Assert.Equal(UIMenuElementAttributes.Disabled, handlerCommand.Attributes);
+				});
+			}
+			finally
+			{
+				MenuFlyoutItemHandler.Reset();
+			}
+		}
+
+		sealed class DestructiveState : BindableObject
+		{
+			public static readonly BindableProperty IsDestructiveProperty =
+				BindableProperty.Create(nameof(IsDestructive), typeof(bool), typeof(DestructiveState), false);
+
+			public bool IsDestructive
+			{
+				get => (bool)GetValue(IsDestructiveProperty);
+				set => SetValue(IsDestructiveProperty, value);
+			}
+		}
+
+		sealed class MenuTestApplicationDelegate : MauiUIApplicationDelegate
+		{
+			protected override MauiApp CreateMauiApp() => throw new NotImplementedException();
+		}
+
 		// The text input itself, or a text input inside a layout with the flyout
 		public static TheoryData<string, bool> TextInputs => new()
 		{

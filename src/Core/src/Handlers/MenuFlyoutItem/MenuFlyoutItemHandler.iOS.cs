@@ -90,6 +90,11 @@ namespace Microsoft.Maui.Handlers
 				handler.PlatformView?.UpdateIsEnabled(view);
 		}
 
+		internal static void MapIsDestructive(IMenuFlyoutItemHandler handler, IMenuFlyoutItem view)
+		{
+			handler.PlatformView?.UpdateIsDestructive(view);
+		}
+
 		static bool IsInPrimaryOnlyMenu(IMenuFlyoutItem item)
 		{
 			for (var parent = item.Parent; parent is not null; parent = parent.Parent)
