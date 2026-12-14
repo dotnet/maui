@@ -3822,7 +3822,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(3, true, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.Start)]
 		[InlineData(3, false, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.Start)]
 		[InlineData(1, false, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.End)]
-		[InlineData(3, false, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.Start, true)]
+		[InlineData(3, true, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.Start, true)]
+		[InlineData(3, false, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.Start, true)]
 		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundMove(int backgroundFrom, bool inline, bool grouped,
 			bool repeated = false, bool duringLayout = false,
 			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset, bool synchronousMove = false,
@@ -3878,6 +3879,7 @@ namespace Microsoft.Maui.DeviceTests
 					else
 						Assert.Equal((inline, duringLayout) switch
 						{
+							(true, _) when backgroundReplacement => new[] { "move:0:1:1|b,a,c,d,e", "move:3:4:1|b,a,c,e,d", "change:2:1|b,a,x,e,d" },
 							(true, _) => new[] { "move:0:1:1|b,a,c,d,e", "move:3:4:1|b,a,c,e,d" },
 							_ when backgroundReplacement => new[] { "move:3:4:1|a,b,c,e,d", "change:2:1|a,b,x,e,d", "move:0:1:1|b,a,x,e,d" },
 							_ when backgroundFrom == 3 => new[] { "move:3:4:1|a,b,c,e,d", "move:0:1:1|b,a,c,e,d" },
