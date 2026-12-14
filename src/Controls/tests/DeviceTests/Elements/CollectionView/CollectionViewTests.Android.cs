@@ -6479,6 +6479,53 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task SequentialNativeCrossGroupMovesKeepThePublishedLookupPrefix(bool forward)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const int pairCount = 256;
+				var groups = new ObservableCollection<List<string>>(Enumerable.Range(0, pairCount * 2)
+					.Select(static _ => new List<string> { "first", "second" }));
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				var source = Assert.IsType<ObservableGroupedSource>(adapter.ItemsSource);
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					for (int n = 0; n < pairCount; n++)
+					{
+						var pair = forward ? n : pairCount - n - 1;
+						var firstGroup = 2 * pair;
+						var firstRow = 4 * pair;
+						var from = groups[firstGroup + (forward ? 0 : 1)];
+						var to = groups[firstGroup + (forward ? 1 : 0)];
+						var index = forward ? 1 : 0;
+						to.Insert(1, from[index]);
+						from.RemoveAt(index);
+						adapter.NotifyItemMoved(firstRow + (forward ? 1 : 2), firstRow + (forward ? 2 : 1));
+						Assert.Equal((firstGroup, firstRow), source.NativeRangeLookup);
+					}
+
+					groups.RemoveAt(0);
+					Assert.Equal((0, forward ? 1 : 3), Assert.Single(observer.Removals));
+					Assert.Equal(0, observer.ResetCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		sealed class CountReadGroup : Collection<string>, IList
 		{
 			public int CountReads { get; set; }

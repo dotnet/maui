@@ -348,10 +348,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			_nativeRangeLookup = default;
-			var (fromGroup, toGroup, otherDestination) = FindNativeTransfer(fromPosition, toPosition);
+			// Start at or before both endpoints, including any group ending at
+			// the destination. Counts before this cursor are unchanged by the move.
+			var firstPosition = Math.Min(fromPosition, toPosition);
+			var header = HasHeader ? 1 : 0;
+			_nativeRangeLookup = FindNativeRangeGroup(_groupCounts, Math.Max(firstPosition, header) - header, _nativeRangeLookup);
+			var (fromGroup, toGroup, otherDestination) = FindNativeTransfer(fromPosition, toPosition, _nativeRangeLookup);
 			if (otherDestination == TooManyNativeMoveDestinations)
 			{
+				_nativeRangeLookup = default;
 				_nativeGroupCountsUncertain = !TryUseLegacyNativeMoveCounts(fromPosition, toPosition);
 			}
 			else if (otherDestination >= 0)
@@ -478,11 +483,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		(int From, int To, int OtherDestination) FindNativeTransfer(int fromPosition, int toPosition)
+		(int From, int To, int OtherDestination) FindNativeTransfer(int fromPosition, int toPosition,
+			(int Group, int Offset) start = default)
 		{
-			var offset = HasHeader ? 1 : 0;
+			var startOffset = start.Offset + (HasHeader ? 1 : 0);
+			var offset = startOffset;
 			var fromGroup = -1;
-			for (int n = 0; n < _groups.Count; n++)
+			for (int n = start.Group; n < _groups.Count; n++)
 			{
 				var group = _groups[n];
 				var end = offset + _groupCounts[n];
@@ -501,10 +508,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return (-1, -1, -1);
 
 			// A move's destination is an insertion index after removing the old row.
-			offset = HasHeader ? 1 : 0;
+			offset = startOffset;
 			var toGroup = -1;
 			var otherDestination = -1;
-			for (int n = 0; n < _groups.Count; n++)
+			for (int n = start.Group; n < _groups.Count; n++)
 			{
 				var group = _groups[n];
 				var end = offset + _groupCounts[n] - (n == fromGroup ? 1 : 0);
