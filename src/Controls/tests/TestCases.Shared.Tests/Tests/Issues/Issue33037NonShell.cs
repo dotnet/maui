@@ -25,18 +25,21 @@ public class Issue33037NonShell : _IssuesUITest
 		{
 			var expanded = GetTitle(expanded: true);
 			var list = App.WaitForElement("Scroller").GetRect();
+			Assert.That(list.Y, Is.LessThan(expanded.Y));
 			Assert.That(App.WaitForElement("Item 0").GetRect().Y, Is.InRange(expanded.Bottom - 2, expanded.Bottom + 50));
 
-			App.ScrollDown("Scroller", ScrollStrategy.Gesture, swipePercentage: 0.3, withInertia: false);
-			Assert.That(GetTitle().Height, Is.LessThan(30));
+			var x = list.CenterX();
+			var y = expanded.Bottom + 50;
+			App.DragCoordinates(x, y + (list.Bottom - y) / 3, x, y);
+			GetTitle(expanded: false);
 			AssertStableList(list);
 
 			for (var i = 0; i < 3; i++)
 			{
-				App.ScrollUp("Scroller", ScrollStrategy.Gesture, swipePercentage: 0.05, withInertia: false);
+				App.DragCoordinates(x, y, x, y + 40);
 				AssertValidTitle(expanded);
 				AssertStableList(list);
-				App.ScrollDown("Scroller", ScrollStrategy.Gesture, swipePercentage: 0.05, withInertia: false);
+				App.DragCoordinates(x, y + 40, x, y);
 				AssertValidTitle(expanded);
 				AssertStableList(list);
 			}
@@ -287,11 +290,12 @@ public class Issue33037NonShell : _IssuesUITest
 			$"Malformed title geometry near the collapse threshold: {title}");
 	}
 
-	System.Drawing.Rectangle GetTitle(bool expanded = false, string title = Title)
+	System.Drawing.Rectangle GetTitle(bool? expanded = null, string title = Title)
 	{
 		var element = App.WaitForElement(
 			() => App.FindElements(title).OrderBy(e => e.GetRect().Height)
-				.FirstOrDefault(e => expanded ? e.GetRect().Height is > 30 and < 50 : e.GetRect().Height < 50),
+				.FirstOrDefault(e => e.GetRect().Height is > 0 and < 50 &&
+					(expanded is null || (expanded.Value ? e.GetRect().Height > 30 : e.GetRect().Height < 30))),
 			"The navigation title must remain visible in the expected state.");
 		return element.GetRect();
 	}
