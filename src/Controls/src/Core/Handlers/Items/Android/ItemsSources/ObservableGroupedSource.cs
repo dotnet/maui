@@ -527,31 +527,45 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			offset = startOffset;
 			var toGroup = -1;
 			var otherDestination = -1;
+			var boundaryDestination = -1;
+			var otherBoundaryDestination = -1;
 			for (int n = start.Group; n < _groups.Count; n++)
 			{
 				var group = _groups[n];
 				var end = offset + _groupCounts[n] - (n == fromGroup ? 1 : 0);
-				if (n != fromGroup && toPosition >= offset + (group.HasHeader ? 1 : 0)
-					&& toPosition <= end - (group.HasFooter ? 1 : 0)
-					&& CanReconcileNativeCount(group)
-					&& (group.Count > _groupCounts[n]
-						// An interior insertion is unambiguous even if a later move
-						// takes a row back out of this group.
-						|| group.Count == _groupCounts[n] && toPosition > offset && toPosition < end))
+				var firstRow = offset + (group.HasHeader ? 1 : 0);
+				var afterLastRow = end - (group.HasFooter ? 1 : 0);
+				if (n != fromGroup && toPosition >= firstRow && toPosition <= afterLastRow && CanReconcileNativeCount(group))
 				{
-					if (toGroup < 0)
-						toGroup = n;
-					else if (otherDestination < 0)
-						otherDestination = n;
-					else
-						return (fromGroup, toGroup, TooManyNativeMoveDestinations);
+					var liveCount = group.Count;
+					if (liveCount > _groupCounts[n]
+						|| liveCount == _groupCounts[n] && toPosition > offset && toPosition < end)
+					{
+						if (toGroup < 0)
+							toGroup = n;
+						else if (otherDestination < 0)
+							otherDestination = n;
+						else
+							return (fromGroup, toGroup, TooManyNativeMoveDestinations);
+					}
+					else if (liveCount == _groupCounts[n] && afterLastRow > firstRow)
+					{
+						// At an undecorated boundary, a nonempty group can receive
+						// a row and send one on in the next move. Only trial these
+						// destinations if no stronger candidate fits this move.
+						if (boundaryDestination < 0)
+							boundaryDestination = n;
+						else
+							otherBoundaryDestination = n;
+					}
 				}
 				if (end > toPosition)
 					break;
 				offset = end;
 			}
 
-			return (fromGroup, toGroup, otherDestination);
+			return toGroup >= 0 ? (fromGroup, toGroup, otherDestination)
+				: (fromGroup, boundaryDestination, otherBoundaryDestination);
 		}
 
 		internal void UpdateGroupCounts()

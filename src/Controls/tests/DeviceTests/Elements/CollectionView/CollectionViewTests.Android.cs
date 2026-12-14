@@ -5860,6 +5860,55 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task RemovingGroupAfterNativeMoveToUndecoratedBoundary(bool transitBatch, bool completeBatch)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "A0", "A1" };
+				var transit = new List<string> { "B0", "B1" };
+				var separator = new List<string> { "C0" };
+				var last = new List<string> { "D0" };
+				var groups = new ObservableCollection<List<string>> { first, transit, separator, last };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					transit.Add(first[1]);
+					first.RemoveAt(1);
+					if (transitBatch)
+					{
+						last.Add(transit[0]);
+						transit.RemoveAt(0);
+					}
+
+					adapter.NotifyItemMoved(1, 3);
+					if (transitBatch && completeBatch)
+						adapter.NotifyItemMoved(1, 5);
+					groups.RemoveAt(0);
+
+					if (completeBatch)
+						Assert.Equal((0, 1), Assert.Single(observer.Removals));
+					else
+						Assert.Empty(observer.Removals);
+					Assert.Equal(completeBatch ? 0 : 1, observer.ResetCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
 		public async Task NativeMovePreservesUnfinishedStructuralBatchOnlyBeforeItsRows(bool moveBeforeBatch)
