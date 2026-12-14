@@ -1975,6 +1975,8 @@ namespace Microsoft.Maui.DeviceTests
 					Application.Current = app;
 					if (!wasMaterial3Enabled)
 					{
+						// Keep the temporary theme from seeding the process-wide action bar height cache.
+						_ = activity.GetActionBarHeight();
 						AppContext.SetSwitch(Material3Switch, true);
 						activity.SetTheme(Resource.Style.Maui_Material3_Theme_NoActionBar);
 					}
@@ -2029,6 +2031,9 @@ namespace Microsoft.Maui.DeviceTests
 						activity.Theme.SetTo(previousActivityTheme);
 					}
 				}
+
+				if (!wasMaterial3Enabled)
+					Assert.Equal((int)activity.GetThemeAttributePixels(Resource.Attribute.actionBarSize), activity.GetActionBarHeight());
 			});
 	}
 
