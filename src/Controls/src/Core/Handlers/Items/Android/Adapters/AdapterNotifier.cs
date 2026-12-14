@@ -57,17 +57,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return true;
 		}
 
-		public void NotifyItemRangeChanged(IItemsViewSource source, int start, int end)
-		{
-			PublishRangeChange(start, end, singleItem: false);
-		}
+		public void NotifyItemRangeChanged(IItemsViewSource source, int start, int end) =>
+			NotifyItemRangeChanged(start, end, reconcileGroupBoundaries: false);
 
-		void PublishRangeChange(int start, int count, bool singleItem)
+		internal void NotifyItemRangeChanged(int start, int count, bool reconcileGroupBoundaries) =>
+			PublishRangeChange(start, count, singleItem: false, reconcileGroupBoundaries);
+
+		void PublishRangeChange(int start, int count, bool singleItem, bool reconcileGroupBoundaries = false)
 		{
 			if (IsValidAdapter())
 			{
 				var previousChange = _pendingRangeChange;
-				_pendingRangeChange = (start, count);
+				_pendingRangeChange = reconcileGroupBoundaries ? null : (start, count);
 				try
 				{
 					if (singleItem)

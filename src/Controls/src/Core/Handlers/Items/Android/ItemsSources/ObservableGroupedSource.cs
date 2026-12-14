@@ -222,10 +222,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void NotifyItemRangeChanged(IItemsViewSource group, int localStartIndex, int localEndIndex)
 		{
-			if (!TryGetPublishedPosition(group, ref localStartIndex))
+			var start = localStartIndex;
+			if (!TryGetPublishedPosition(group, ref start))
 				return;
-			localEndIndex = GetAbsolutePosition(group, localEndIndex);
-			_notifier.NotifyItemRangeChanged(this, localStartIndex, localEndIndex);
+
+			NotifyChildRangeChanged(group, localStartIndex, start, start - localStartIndex + localEndIndex);
 		}
 
 		internal void NotifyRefreshedItemRangeChanged(IItemsViewSource group, int localStartIndex, int count,
@@ -247,7 +248,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					count = (int)legacyCount;
 			}
 
-			_notifier.NotifyItemRangeChanged(this, start, count);
+			NotifyChildRangeChanged(group, localStartIndex, start, count);
+		}
+
+		void NotifyChildRangeChanged(IItemsViewSource group, int localStart, int start, int count)
+		{
+			// A historical range can extend beyond this child. Its suffix is
+			// as visible to RecyclerView as an external range change.
+			if (_notifier is AdapterNotifier notifier && (long)localStart + count > _groupCounts[_groups.IndexOf(group)])
+				notifier.NotifyItemRangeChanged(start, count, reconcileGroupBoundaries: true);
+			else
+				_notifier.NotifyItemRangeChanged(this, start, count);
 		}
 
 		internal bool ContainsPublishedItemRange(IItemsViewSource group, int start, int count)

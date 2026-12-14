@@ -2966,6 +2966,47 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task OversizedManagedChildChangePublishesCoveredGroupRedistribution()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var child = new ObservableEnumerableGroup { "M1", "M2" };
+				var source = new List<string> { "A", "B" };
+				var destination = new List<string> { "C" };
+				var groups = new ObservableCollection<IEnumerable<string>>
+				{
+					new[] { "P1", "P2", "P3" }, child, source, destination
+				};
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var changes = new ChangeObserver();
+				using var removals = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(changes);
+				adapter.RegisterAdapterDataObserver(removals);
+				try
+				{
+					destination.Add(source[1]);
+					source.RemoveAt(1);
+					child.ReplaceRange(0, "X", "Y");
+					Assert.Equal((3, 5), Assert.Single(changes.Changes));
+					groups.RemoveAt(2);
+					Assert.Equal((5, 1), Assert.Single(removals.Removals));
+					Assert.Equal(7, adapter.ItemCount);
+					Assert.Equal(0, changes.ResetCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(removals);
+					adapter.UnregisterAdapterDataObserver(changes);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
