@@ -12,9 +12,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class SliderUnitTests : BaseTestFixture
 	{
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void ContinuousSliderMapsRangeAndValueOnceOnAttach(bool sortKeys)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void ContinuousSliderMapsRangeAndValueOnceOnAttach(bool sortKeys, bool wrapMapper)
 		{
 			var slider = new Slider(2, 12, 5);
 			string[] keys = [nameof(ISlider.Minimum), nameof(ISlider.Maximum), nameof(ISlider.Value)];
@@ -25,7 +26,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			foreach (var key in keys)
 				mapper.AppendToMapping(key, (_, _) => calls.Add(key));
 
-			var handler = new PlatformlessSliderHandler(mapper);
+			var handler = new PlatformlessSliderHandler(wrapMapper ? new EnumeratingSliderMapper(mapper) : mapper);
 			handler.SetVirtualView(slider);
 
 			Assert.Equal(keys.Order(), calls.Order());
@@ -44,8 +45,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(keys.Order(), calls.Order());
 		}
 
-		[Fact]
-		public void ClearingStepSizeFromItsAttachMappingRefreshesRangeAndValue()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClearingStepSizeFromItsAttachMappingRefreshesRangeAndValue(bool wrapMapper)
 		{
 			var slider = new Slider(2, 12, 5) { StepSize = 3 };
 			string[] keys = [nameof(ISlider.Minimum), nameof(ISlider.Maximum), nameof(ISlider.Value)];
@@ -64,7 +67,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Assert.Equal(keys, calls);
 			});
 
-			new PlatformlessSliderHandler(mapper).SetVirtualView(slider);
+			new PlatformlessSliderHandler(wrapMapper ? new EnumeratingSliderMapper(mapper) : mapper).SetVirtualView(slider);
 
 			Assert.Null(slider.StepSize);
 		}
@@ -72,6 +75,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		sealed class AlphabeticalSliderMapper() : PropertyMapper<ISlider, ISliderHandler>(SliderHandler.Mapper)
 		{
 			public override IEnumerable<string> GetKeys() => base.GetKeys().Order(StringComparer.Ordinal);
+		}
+
+		sealed class EnumeratingSliderMapper(IPropertyMapper mapper) : IPropertyMapper
+		{
+			public Action<IElementHandler, IElement> GetProperty(string key) => mapper.GetProperty(key);
+
+			public IEnumerable<string> GetKeys() => mapper.GetKeys();
+
+			public void UpdateProperties(IElementHandler handler, IElement view)
+			{
+				foreach (string key in GetKeys().Distinct())
+					UpdateProperty(handler, view, key);
+			}
+
+			public void UpdateProperty(IElementHandler handler, IElement view, string property) =>
+				mapper.UpdateProperty(handler, view, property);
 		}
 
 		sealed class PlatformlessSliderHandler(IPropertyMapper mapper) : SliderHandler(mapper)

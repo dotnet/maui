@@ -69,9 +69,10 @@ namespace Microsoft.Maui.Handlers
 
 		internal static bool IsContinuousStepSizeBulkMapping(IElementHandler handler, ISlider slider)
 		{
-			// During the StepSize turn, the bulk pass owns continuous range and value mapping regardless of key order.
+			// External mappers can enumerate the framework keys without creating a key-level pass.
 			return slider is not ISteppedSlider { StepSize: not null } &&
-				PropertyMapperPassScope.Current?.IsMappingKey(handler, nameof(ISteppedSlider.StepSize)) == true;
+				(PropertyMapperPassScope.Current?.IsMappingKey(handler, nameof(ISteppedSlider.StepSize)) == true ||
+				 handler is ElementHandler { IsApplyingCustomMapper: true });
 		}
 	}
 }
