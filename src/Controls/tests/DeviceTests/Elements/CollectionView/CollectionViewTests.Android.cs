@@ -3232,9 +3232,9 @@ namespace Microsoft.Maui.DeviceTests
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var handler = CreateHandler<ClickPolicyCollectionViewHandler>(collectionView);
-				var viewHolder = LayoutAndGetViewHolder(handler.PlatformView);
+				var viewHolder = Assert.IsAssignableFrom<SelectableViewHolder>(LayoutAndGetViewHolder(handler.PlatformView));
 				var holderClicks = 0;
-				Assert.IsAssignableFrom<SelectableViewHolder>(viewHolder).Clicked += (_, _) => holderClicks++;
+				viewHolder.Clicked += (_, _) => holderClicks++;
 
 				handler.PlatformView.GetAdapter().OnBindViewHolder(viewHolder, 0);
 				if (!enabled)
@@ -3246,15 +3246,28 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(enabled ? 1 : 0, holderClicks);
 				Assert.Null(collectionView.SelectedItem);
 
+				var taps = new List<ItemTappedEventArgs>();
+				void OnTap(object sender, ItemTappedEventArgs args) => taps.Add(args);
+				collectionView.ItemTapped += OnTap;
+				Assert.Equal(enabled, viewHolder.ItemView.HasOnClickListeners);
+				Assert.Equal(enabled, viewHolder.ItemView.Clickable);
+				handler.PlatformView.GetAdapter().OnBindViewHolder(viewHolder, 0);
+
+				Assert.Equal(enabled, viewHolder.ItemView.HasOnClickListeners);
+				Assert.Equal(enabled, viewHolder.ItemView.Clickable);
+				Assert.Equal(enabled, viewHolder.ItemView.PerformClick());
+				Assert.Equal(enabled ? 2 : 0, holderClicks);
+				Assert.Null(collectionView.SelectedItem);
+				Assert.Empty(collectionView.SelectedItems);
+				Assert.False(viewHolder.IsSelected);
 				if (enabled)
-				{
-					void OnTap(object sender, ItemTappedEventArgs args) { }
-					collectionView.ItemTapped += OnTap;
-					Assert.True(viewHolder.ItemView.PerformClick());
-					collectionView.ItemTapped -= OnTap;
-					Assert.True(viewHolder.ItemView.PerformClick());
-					Assert.Equal(3, holderClicks);
-				}
+					Assert.Equal("Item 1", Assert.Single(taps).Item);
+				else
+					Assert.Empty(taps);
+
+				collectionView.ItemTapped -= OnTap;
+				Assert.Equal(enabled, viewHolder.ItemView.PerformClick());
+				Assert.Equal(enabled ? 3 : 0, holderClicks);
 			});
 		}
 
