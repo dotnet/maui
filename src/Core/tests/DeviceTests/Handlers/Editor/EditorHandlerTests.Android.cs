@@ -14,6 +14,30 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EditorHandlerTests
 	{
+		[Theory(DisplayName = "Default Text Color Follows IsEnabled")]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task DefaultTextColorFollowsIsEnabled(bool initiallyEnabled)
+		{
+			var changing = new EditorStub { Text = "Test", IsEnabled = initiallyEnabled };
+			var expected = new EditorStub { Text = "Test", IsEnabled = !initiallyEnabled };
+
+			var changingHandler = await CreateHandlerAsync(changing);
+			var expectedHandler = await CreateHandlerAsync(expected);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var initialColor = GetNativeEditor(changingHandler).CurrentTextColor;
+				var expectedColor = GetNativeEditor(expectedHandler).CurrentTextColor;
+				Assert.NotEqual(initialColor, expectedColor);
+
+				changing.IsEnabled = !initiallyEnabled;
+				changingHandler.UpdateValue(nameof(IView.IsEnabled));
+
+				Assert.Equal(expectedColor, GetNativeEditor(changingHandler).CurrentTextColor);
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
