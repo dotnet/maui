@@ -19,10 +19,12 @@
   </PropertyGroup>
 
   <Target Name="CreateHelixDeviceTestWorkItems" BeforeTargets="Build">
-    <Error Condition="'$(HelixDeviceTestPayload)' == '' or !Exists('$(HelixDeviceTestPayload)/correlation/maui.tar.gz')"
+    <Error Condition="'$(HelixDeviceTestPayload)' == '' or (!Exists('$(HelixDeviceTestPayload)/correlation/maui.tar.gz') and !Exists('$(HelixDeviceTestPayload)/maui-tree.zip'))"
            Text="HelixDeviceTestPayload must point at a directory staged by eng/helix/devicetests/New-HelixDeviceTestPayload.ps1." />
     <ItemGroup>
       <HelixCorrelationPayload Include="$(HelixDeviceTestPayload)/correlation" />
+      <!-- Android's build tree exceeds the 2 GB in-memory zip limit of directory payloads; an archive file is streamed. -->
+      <HelixCorrelationPayload Include="$(HelixDeviceTestPayload)/maui-tree.zip" Condition="Exists('$(HelixDeviceTestPayload)/maui-tree.zip')" AsArchive="true" />
       <_HelixDeviceTestWorkItem Include="$([System.IO.Directory]::GetDirectories('$(HelixDeviceTestPayload)/workitems'))" />
       <HelixWorkItem Include="%(_HelixDeviceTestWorkItem.Filename)%(_HelixDeviceTestWorkItem.Extension)">
         <PayloadDirectory>%(_HelixDeviceTestWorkItem.FullPath)</PayloadDirectory>

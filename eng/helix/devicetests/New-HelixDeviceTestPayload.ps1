@@ -156,6 +156,16 @@ if ($Mode -eq 'FullTree') {
     & gzip -f $archive
     Set-Content -LiteralPath (Join-Path $correlation 'root.txt') -Value $RepoRoot -NoNewline
     Write-Host "Android build tree: $([math]::Round((Get-Item "$archive.gz").Length / 1MB)) MB from $RepoRoot"
+    # The Helix SDK zips a payload directory in memory, which fails above 2 GB. Wrap the tree in a
+    # store-only zip that it uploads as a file and Helix extracts next to the correlation directory.
+    $tree = Join-Path $OutputDirectory 'tree'
+    $treeArchive = Join-Path $OutputDirectory 'maui-tree.zip'
+    Remove-Item -LiteralPath $tree, $treeArchive -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Path $tree | Out-Null
+    Move-Item -LiteralPath "$archive.gz" -Destination $tree
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::CreateFromDirectory($tree, $treeArchive, [IO.Compression.CompressionLevel]::NoCompression, $false)
+    Remove-Item -LiteralPath $tree -Recurse -Force
     Save-Pwsh
     return
 }
