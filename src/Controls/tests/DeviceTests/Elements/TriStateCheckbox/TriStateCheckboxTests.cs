@@ -570,9 +570,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task BackgroundCancellationDoesNotModifyDisconnectedPeer(bool reconnect)
+		[InlineData("disconnect")]
+		[InlineData("reconnect")]
+		[InlineData("clear")]
+		public Task BackgroundCancellationDoesNotOverwriteReentrantChange(string action)
 		{
 			RegisterDelayedBackgroundService();
 			return InvokeOnMainThreadAsync(async () =>
@@ -597,14 +598,23 @@ namespace Microsoft.Maui.DeviceTests
 				var delayed = new DelayedBackgroundSource();
 				try
 				{
+					var managed = Assert.IsType<ColorDrawable>(native.Background);
+					Assert.NotSame(original, managed);
+					Assert.Equal(Color.Blue.ToArgb(), managed.Color.ToArgb());
 					checkbox.Background = new ImageBrush(delayed);
+					Assert.Same(managed, native.Background);
 					Assert.NotNull(delayed.LoadToken);
 					using var registration = delayed.LoadToken.Value.Register(() =>
 					{
-						handler.DisconnectHandler();
-						if (reconnect)
+						if (action == "clear")
 						{
-							handler.SetVirtualView(new TriStateCheckbox());
+							checkbox.ClearValue(VisualElement.BackgroundProperty);
+						}
+						else
+						{
+							handler.DisconnectHandler();
+							if (action == "reconnect")
+								handler.SetVirtualView(new TriStateCheckbox());
 						}
 					});
 
@@ -612,7 +622,14 @@ namespace Microsoft.Maui.DeviceTests
 
 					Assert.True(delayed.LoadToken.Value.IsCancellationRequested);
 					Assert.Same(original, native.Background);
-					if (reconnect)
+					if (action == "clear")
+					{
+						Assert.False(checkbox.IsSet(VisualElement.BackgroundProperty));
+						Assert.Same(Brush.Default, checkbox.Background);
+						Assert.Same(checkbox, handler.VirtualView);
+						Assert.Same(native, handler.PlatformView);
+					}
+					else if (action == "reconnect")
 					{
 						Assert.NotNull(handler.PlatformView);
 						Assert.NotSame(native, handler.PlatformView);
@@ -625,7 +642,8 @@ namespace Microsoft.Maui.DeviceTests
 				finally
 				{
 					handler.DisconnectHandler();
-					await delayed.CompleteAndWaitForDisposalAsync(obsolete);
+					if (delayed.LoadToken.HasValue)
+						await delayed.CompleteAndWaitForDisposalAsync(obsolete);
 				}
 			});
 		}
