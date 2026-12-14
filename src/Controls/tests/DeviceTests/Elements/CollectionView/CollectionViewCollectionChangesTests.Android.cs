@@ -5381,7 +5381,7 @@ namespace Microsoft.Maui.DeviceTests
 						var jumps = manager.JumpCount;
 						Task.Run(() => other[0] = "replacement").GetAwaiter().GetResult();
 						other.Add("appended");
-						view.ScrollToGroup(retainedGroupIndex, animate: false);
+						view.ScrollToGroup(retainedGroupIndex + 1, animate: false);
 
 						await DispatchBarrier(view);
 						Assert.Equal(-1, source.IndexOfGroupSource(removed));
