@@ -18,16 +18,21 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests
 			return StaticWebAssetsManifest.Parse(stream);
 		}
 
-		[Fact]
-		public void RenderedHostPageIsServedFromMemory()
+		[Theory]
+		[InlineData("wwwroot/index.html")]
+		[InlineData("wwwroot/INDEX.HTML")]
+		public void RenderedHostPageIsServedFromMemory(string requestedPath)
 		{
-			var provider = new BlazorWebViewFileProvider(new FakeFileProvider(), "wwwroot/index.html", "<html>hi</html>", manifest: null);
+			const string html = "<html>hi</html>";
+			var provider = new BlazorWebViewFileProvider(new FakeFileProvider(), "wwwroot/index.html", html, manifest: null);
 
-			var fileInfo = provider.GetFileInfo("wwwroot/index.html");
+			var fileInfo = provider.GetFileInfo(requestedPath);
 
 			Assert.True(fileInfo.Exists);
-			using var reader = new StreamReader(fileInfo.CreateReadStream());
-			Assert.Equal("<html>hi</html>", reader.ReadToEnd());
+			using var stream = fileInfo.CreateReadStream();
+			using var contents = new MemoryStream();
+			stream.CopyTo(contents);
+			Assert.Equal(Encoding.UTF8.GetBytes(html), contents.ToArray());
 		}
 
 		[Fact]
