@@ -458,7 +458,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				bool wasAccessibleLeaf = canSkipSemanticsRefresh && ContentSemantics.IsAccessibleLeaf(this, previousView!);
 				bool wasExcludedLabel = canSkipSemanticsRefresh && _mapper is PropertyMapper { HasOnlyFrameworkMappings: true }
 					&& previousView is UIKit.UILabel && previousView.GetType() == typeof(UIKit.UILabel)
-					&& previousView.AccessibilityElementsHidden && ReferenceEquals(previousView.Superview, this);
+					&& IsExcludedNativeLabelBranch(previousView);
 				bool exclusionChanged = property == AutomationProperties.ExcludedWithChildrenProperty.PropertyName;
 				bool contentChanged = property == nameof(IContentView.Content) && element is IContentView;
 				bool affectsRole = enabled && (contentChanged || exclusionChanged || isSemantics || isOpacity || isVisibility || isAutomationRole);
@@ -498,7 +498,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				if (contentChanged || exclusionChanged || isVisibility || isAutomationRole || isOpacity
 					|| (isSemantics && (!ReferenceEquals(previousView, platformView)
 						|| !((wasAccessibleLeaf && ContentSemantics.IsAccessibleLeaf(this, platformView))
-							|| (wasExcludedLabel && platformView.AccessibilityElementsHidden && ReferenceEquals(platformView.Superview, this)))
+							|| (wasExcludedLabel && IsExcludedNativeLabelBranch(platformView)))
 						|| ContentSemantics.HasCustomContentRoleProvider(platformView.Superview))))
 				{
 					ContentSemantics.RefreshAncestorContentRoles(platformView);
@@ -508,6 +508,10 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		}
 
 #if IOS || MACCATALYST
+		bool IsExcludedNativeLabelBranch(PlatformView label) =>
+			ReferenceEquals(label.Superview, this)
+			&& (!ContentSemantics.IsAccessibleBranch(label) || !ContentSemantics.IsAccessibleBranch(this));
+
 		void UpdateRendererAutomationRole(IElement element, string property, PlatformView platformView)
 		{
 			var previousRenderer = s_rendererMappingAutomationRole;

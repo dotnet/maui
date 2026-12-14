@@ -3854,6 +3854,38 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(parent.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public Task HiddenOrTransparentCompatibilityLabelDescriptionDoesNotRefreshAncestor(bool excludeWrapper, bool transparent) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new BoxView();
+			SemanticProperties.SetDescription(child, "Initial action");
+			var renderer = CreateHandler<StockLabelRenderer>(child);
+			var native = Assert.IsType<UILabel>(((IElementHandler)renderer).PlatformView);
+			UIView excludedView = excludeWrapper ? renderer : native;
+			if (transparent)
+				excludedView.Alpha = 0;
+			else
+				excludedView.Hidden = true;
+
+			var host = new ContentView { Content = new Grid { child } };
+			SemanticProperties.SetDescription(host, "Actions");
+			var parent = CreateHandler<CountingContentViewHandler>(host);
+			Assert.Same(renderer, native.Superview);
+			Assert.True(transparent ? excludedView.Alpha == 0 : excludedView.Hidden);
+			Assert.True(parent.PlatformView.IsAccessibilityElement);
+
+			int updates = parent.SemanticsUpdates;
+			SemanticProperties.SetDescription(child, "Updated action");
+			Assert.Equal("Updated action", native.AccessibilityLabel);
+			Assert.Equal(updates, parent.SemanticsUpdates);
+			Assert.True(parent.PlatformView.IsAccessibilityElement);
+		});
+
 	class StockLabelRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.ViewRenderer<BoxView, UILabel>
 	{
 		protected override void OnElementChanged(ElementChangedEventArgs<BoxView> e)
