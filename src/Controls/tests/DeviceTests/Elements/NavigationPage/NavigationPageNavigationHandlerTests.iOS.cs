@@ -35,6 +35,14 @@ namespace Microsoft.Maui.DeviceTests
 			var root = new ContentPage();
 			var detail = new ContentPage();
 			var navPage = new NavigationPage(root);
+			var navigationCount = 0;
+			var popCount = 0;
+			detail.NavigatedFrom += (_, _) => navigationCount++;
+			navPage.Popped += (_, args) =>
+			{
+				Assert.Same(detail, args.Page);
+				popCount++;
+			};
 
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
 			{
@@ -62,6 +70,8 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.NotNull(rootHandler);
 					Assert.Same(rootHandler, root.Handler);
 					Assert.Null(detail.Parent);
+					Assert.Equal(1, navigationCount);
+					Assert.Equal(1, popCount);
 				}
 				finally
 				{
@@ -163,6 +173,76 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Same(newController, navController.TopViewController);
 					Assert.Same(handler, detail.Handler);
 					Assert.True(detail.HasNavigatedTo);
+					Assert.Equal(1, popCount);
+				}
+				finally
+				{
+					navController.Delegate = navDelegate;
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ManagedPopCompletionCanPushPageFromOverlappingNativePop(bool cancelNativePop)
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var detail = new ContentPage();
+			var navPage = new NavigationPage(root);
+			Task repush = null;
+			var popCount = 0;
+			navPage.Popped += (_, args) =>
+			{
+				if (++popCount == 1 && args.Page == detail)
+					repush = navPage.PushAsync(detail, animated: false);
+			};
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				await navPage.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(5));
+				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
+				var rootController = navController.ViewControllers[0];
+				var originalController = navController.ViewControllers[1];
+				var navDelegate = navController.Delegate;
+
+				navController.Delegate = null!;
+				try
+				{
+					Assert.Same(originalController, navController.PopViewController(animated: false));
+					Assert.Same(detail, navPage.CurrentPage);
+					var pop = navPage.PopAsync(animated: false);
+					Assert.False(pop.IsCompleted);
+
+					if (cancelNativePop)
+					{
+						navController.SetViewControllers(new[] { rootController, originalController }, false);
+						await AssertEventually(() => navController.TopViewController == originalController);
+					}
+
+					// An old callback cannot complete the pop; if UIKit restored detail,
+					// this callback instead starts the still-requested managed pop.
+					navDelegate.DidShowViewController(navController, originalController, false);
+					Assert.False(pop.IsCompleted);
+					Assert.Same(rootController, Assert.Single(navController.ViewControllers));
+
+					// Complete the pop, then the push started by the managed Popped event.
+					navDelegate.DidShowViewController(navController, rootController, false);
+					Assert.Same(detail, await pop.WaitAsync(TimeSpan.FromSeconds(5)));
+					Assert.NotNull(repush);
+					Assert.Equal(2, navController.ViewControllers.Length);
+					var newController = navController.ViewControllers[1];
+					Assert.NotSame(originalController, newController);
+					Assert.NotEqual(IntPtr.Zero, newController.Handle);
+
+					navDelegate.DidShowViewController(navController, newController, false);
+					await repush.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal(new Page[] { root, detail }, navPage.Navigation.NavigationStack);
+					Assert.Equal(new[] { rootController, newController }, navController.ViewControllers);
+					Assert.Same(detail, navPage.CurrentPage);
+					Assert.NotNull(detail.Handler);
 					Assert.Equal(1, popCount);
 				}
 				finally

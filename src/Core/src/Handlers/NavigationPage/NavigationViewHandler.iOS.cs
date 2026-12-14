@@ -39,6 +39,8 @@ namespace Microsoft.Maui.Handlers
 		// was synced. OnNavigationComplete cleans them up once UIKit has finished animating them.
 		readonly List<IView> _unsyncedNativePops = new();
 
+		NavigationRequest? _navigationAfterNativePop;
+
 		/// <summary>
 		/// The managed UINavigationController, exposed for Controls-layer appearance helpers.
 		/// </summary>
@@ -73,6 +75,7 @@ namespace Microsoft.Maui.Handlers
 			NavigationStack = new List<IView>();
 			_pendingNavigationStack = null;
 			_unsyncedNativePops.Clear();
+			_navigationAfterNativePop = null;
 
 			base.OnDisconnectHandler(platformView);
 		}
@@ -107,6 +110,14 @@ namespace Microsoft.Maui.Handlers
 					// The native pop won the race. Keep the remaining UIKit stack instead
 					// of removing its last page, and finish the managed request below.
 					newStack = oldStack;
+				}
+
+				if (newStack[newStack.Count - 1] == oldStack[oldStack.Count - 1])
+				{
+					// This request would complete inline, letting callbacks reuse a
+					// popped page before UIKit has finished with its old controller.
+					_navigationAfterNativePop = args;
+					return;
 				}
 			}
 
@@ -455,6 +466,42 @@ namespace Microsoft.Maui.Handlers
 
 				IView[]? completedNativePops;
 				bool hasRestoredViews;
+				if (handler._navigationAfterNativePop is { } deferredRequest)
+				{
+					if (navigationController.TopViewController != viewController)
+					{
+						return;
+					}
+
+					handler._navigationAfterNativePop = null;
+					handler.SetAsideNativePops(handler.NavigationStack);
+					completedNativePops = RetireUnsyncedNativePops(handler, navigationController, out hasRestoredViews);
+					if (hasRestoredViews && navigationController.ViewControllers is { } restoredControllers)
+					{
+						handler.NavigationStack = GetStackFromControllers(handler, restoredControllers);
+					}
+
+					var requestedStack = deferredRequest.NavigationStack;
+					var remainingStack = requestedStack;
+					if (completedNativePops is not null)
+					{
+						var filteredStack = new List<IView>(requestedStack.Count);
+						for (int index = 0; index < requestedStack.Count; index++)
+						{
+							var view = requestedStack[index];
+							if (!completedNativePops.Contains(view))
+								filteredStack.Add(view);
+						}
+
+						remainingStack = filteredStack.Count == 0 ? handler.NavigationStack : filteredStack;
+					}
+
+					handler.RequestNavigation(new NavigationRequest(remainingStack, deferredRequest.Animated));
+					// A managed removal reports its own navigation events.
+					NotifyNativePops(handler, navigationView, completedNativePops, requestedStack);
+					return;
+				}
+
 				if (handler._pendingNavigationStack is not null)
 				{
 					// The callback can belong to a native pop that was still animating when MAUI
@@ -523,7 +570,7 @@ namespace Microsoft.Maui.Handlers
 					return;
 				}
 
-				if (handler._pendingNavigationStack is null &&
+				if (handler._pendingNavigationStack is null && handler._navigationAfterNativePop is null &&
 					(hasRestoredViews || (navigationController.ViewControllers?.Length ?? 0) < handler.NavigationStack.Count))
 				{
 					// No pending MAUI navigation — UIKit stack shrank due to a native pop
@@ -532,11 +579,18 @@ namespace Microsoft.Maui.Handlers
 					SyncNativeStackToMaui(handler);
 				}
 
+				NotifyNativePops(handler, navigationView, completedNativePops);
+			}
+
+			static void NotifyNativePops(NavigationViewHandler handler, IStackNavigationView navigationView, IView[]? completedNativePops, IReadOnlyList<IView>? requestedStack = null)
+			{
 				if (completedNativePops is not null && ControlsConfiguration?.OnNativePopCompleted is { } onPopCompleted)
 				{
 					for (int index = completedNativePops.Length - 1; index >= 0 && ((IElementHandler)handler).VirtualView == navigationView; index--)
 					{
-						onPopCompleted(navigationView, completedNativePops[index]);
+						var view = completedNativePops[index];
+						if (requestedStack is null || requestedStack.Contains(view))
+							onPopCompleted(navigationView, view);
 					}
 				}
 			}
