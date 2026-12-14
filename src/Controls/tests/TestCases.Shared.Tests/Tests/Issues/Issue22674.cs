@@ -14,12 +14,15 @@ public class Issue22674 : _IssuesUITest
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 4)]
 	public void RemoveItemWhenSelectionChanged()
 	{
-		var rect = App.WaitForElement("TestCollectionView").GetRect();
+		App.WaitForElement("TestCollectionView");
 
-		// Tap the first item repeatedly. Absolute screen coordinates near the top-left corner
-		// land in the Android status bar and can leave the notification shade open for later tests.
+		// Tap the centre of an item instead of a CollectionView-relative offset: on edge-to-edge
+		// Android the CollectionView starts at screen Y=0, so its top edge lies under the status bar
+		// and taps there open the notification shade, breaking all later tests in the shard.
+		// Each removal shifts the next item into the same spot, so repeated taps keep deleting items.
+		var rect = App.WaitForElement("C").GetRect();
 		var x = rect.X + rect.Width / 2;
-		var y = rect.Y + 10;
+		var y = rect.Y + rect.Height / 2;
 
 		for (int i = 0; i < 5; i++)
 		{
