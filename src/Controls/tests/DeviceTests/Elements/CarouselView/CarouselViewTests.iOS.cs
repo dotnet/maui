@@ -4043,6 +4043,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ScrollToPosition.Center, true, true, ItemsLayoutOrientation.Horizontal, true, true)]
 		[InlineData(ScrollToPosition.Center, true, false, ItemsLayoutOrientation.Horizontal, true)]
 		[InlineData(ScrollToPosition.Center, false, false, ItemsLayoutOrientation.Horizontal, true)]
+		[InlineData(ScrollToPosition.MakeVisible, true, false, ItemsLayoutOrientation.Horizontal, true)]
+		[InlineData(ScrollToPosition.MakeVisible, true, false, ItemsLayoutOrientation.Horizontal, true, true)]
 		[InlineData(ScrollToPosition.Center, true, false, ItemsLayoutOrientation.Horizontal, false)]
 		[InlineData(ScrollToPosition.Center, true, false, ItemsLayoutOrientation.Horizontal, false, true)]
 		[InlineData(ScrollToPosition.Center, false, false, ItemsLayoutOrientation.Horizontal, true, true)]

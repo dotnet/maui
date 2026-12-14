@@ -1784,7 +1784,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				(supersedesSourceResetDebounce || (!IsCapturingSourceResetScroll && target == _positionDebounceCurrentItem));
 			if (IsHorizontal)
 			{
-				canCompleteAtDestination = IsHorizontalCenterAlignment(alignment) &&
+				canCompleteAtDestination = IsHorizontalSettledAlignment(alignment) &&
 					(canCompleteAtDestination || IsNotifyingSourceReset || supersedesSourceResetDebounce);
 			}
 
@@ -1807,7 +1807,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				(!_scrollToIsSourceReset || IsCapturingSourceResetScroll) &&
 				_scrollDebounce is null && _gotoPosition < 0 && !_isRotating && !_isResizing &&
 				ItemsView is CarouselView carousel && carousel.Position == _scrollToOrigin &&
-				(!IsHorizontal || IsHorizontalCenterAlignment(alignment)) &&
+				(!IsHorizontal || IsHorizontalSettledAlignment(alignment)) &&
 				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment))
 			{
 				if (_scrollToIsSourceReset)
@@ -1823,9 +1823,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
-		// ScrollTo uses the outer collection's vertical direction for an orthogonal section.
-		bool IsHorizontalCenterAlignment(UICollectionViewScrollPosition alignment) =>
-			alignment == UICollectionViewScrollPosition.CenteredHorizontally ||
+		// MakeVisible can leave the centered page in place without an arrival callback.
+		// Non-looping ScrollTo uses the outer collection's vertical direction for an orthogonal section.
+		bool IsHorizontalSettledAlignment(UICollectionViewScrollPosition alignment) =>
+			alignment is UICollectionViewScrollPosition.None or UICollectionViewScrollPosition.CenteredHorizontally ||
 			(UsesOrthogonalSectionScrolling && alignment == UICollectionViewScrollPosition.CenteredVertically);
 
 		internal bool PrepareLoopScrollTo(ScrollToRequestEventArgs args, int target, UICollectionViewScrollPosition alignment)
@@ -1853,7 +1854,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				// Position request but the requested page is already at its destination.
 				bool alreadyAtDestination = canSupersedePositionDebounce &&
 					(!IsCapturingSourceResetScroll || (IsNotifyingSourceReset && hasSourceResetPositionDebounce)) &&
-					target != carousel.Position && (!IsHorizontal || IsHorizontalCenterAlignment(alignment)) &&
+					target != carousel.Position && (!IsHorizontal || IsHorizontalSettledAlignment(alignment)) &&
 					!IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment);
 				if (args.IsAnimated || alreadyAtDestination)
 				{
