@@ -160,6 +160,24 @@ public class PlatformInterop {
     }
 
     /**
+     * Sets the text color of a TextView or, when hasColor is false, restores the themed text colors
+     * that it had the first time this was called, without exposing the ColorStateList to .NET.
+     */
+    public static void setTextColor(@NonNull android.widget.TextView textView, boolean hasColor, @ColorInt int color) {
+        Object defaultColors = textView.getTag(microsoft.maui.R.id.maui_default_text_colors_tag);
+        if (!(defaultColors instanceof ColorStateList)) {
+            defaultColors = textView.getTextColors();
+            textView.setTag(microsoft.maui.R.id.maui_default_text_colors_tag, defaultColors);
+        }
+
+        if (hasColor) {
+            textView.setTextColor(color);
+        } else if (defaultColors != null) {
+            textView.setTextColor((ColorStateList) defaultColors);
+        }
+    }
+
+    /**
      * Gets the width of the widest line of a TextView's wrapped text, without exposing the text
      * Layout to .NET, so that the view can be narrowed to its text. Returns 0 when it shouldn't be
      * narrowed: when the text isn't laid out, has a single line or is ellipsized, or when a line's

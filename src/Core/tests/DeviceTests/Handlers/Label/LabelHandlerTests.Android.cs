@@ -305,6 +305,31 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task NullTextColorRestoresThemedColorsWithoutSurfacingThem()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var label = new LabelStub { Text = "Text" };
+				var handler = CreateHandler(label);
+				var platformView = handler.PlatformView;
+				var themedColor = platformView.CurrentTextColor;
+
+				var colorStateLists = SurfacedPeers.CreatedBy<global::Android.Content.Res.ColorStateList>(() =>
+				{
+					label.TextColor = Colors.Red;
+					handler.UpdateValue(nameof(ITextStyle.TextColor));
+					Assert.Equal(Colors.Red.ToPlatform().ToArgb(), platformView.CurrentTextColor);
+
+					label.TextColor = null;
+					handler.UpdateValue(nameof(ITextStyle.TextColor));
+				});
+
+				Assert.Empty(colorStateLists);
+				Assert.Equal(themedColor, platformView.CurrentTextColor);
+			});
+		}
+
 		[Fact(DisplayName = "LineHeight Spaces All Lines Evenly")]
 		public async Task LineHeightSpacesAllLinesEvenly()
 		{
