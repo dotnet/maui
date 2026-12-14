@@ -176,11 +176,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 			base.ViewDidAppear(animated);
 
-			// UIKit can keep the landscape bar metrics when rotation happens under a full-screen cover.
-			if (_coveredSize is { } coveredSize && coveredSize != View.Bounds.Size &&
-				OperatingSystem.IsIOSVersionAtLeast(26) && !OperatingSystem.IsMacCatalyst() &&
-				NavigationBar is { Hidden: false, PrefersLargeTitles: true } navigationBar)
-				navigationBar.SizeToFit();
+			this.RefreshLargeTitleBarAfterCoveredResize(_coveredSize);
 			_coveredSize = null;
 
 			View.SetNeedsLayout();
