@@ -4996,11 +4996,16 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(0, 0)]
 		[InlineData(2, 62)]
-		public Task IndexlessRootReplacementPreservesOnlyTheUntouchedObservableOccurrence(int targetGroup, int expectedPosition)
+		[InlineData(0, 0, true)]
+		[InlineData(2, 66, true)]
+		public Task IndexlessRootReplacementPreservesOnlyTheUntouchedObservableOccurrence(int targetGroup, int expectedPosition,
+			bool mixedRoot = false)
 		{
 			var rows = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
 			var other = new ObservableCollection<string> { "other" };
-			var groups = new RangeObservableCollection<IEnumerable<string>> { rows, other, rows };
+			var groups = new RangeObservableCollection<object> { rows, other, rows };
+			if (mixedRoot)
+				groups.Add("scalar");
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
 			view.AnchorMode = ScrollAnchorMode.None;
@@ -5026,8 +5031,16 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					recycler.SetAdapter(adapter);
 					Layout(recycler);
-					Task.Run(() => groups.Add(new[] { "background" })).GetAwaiter().GetResult();
-					groups.Add(new[] { "appended" });
+					if (mixedRoot)
+					{
+						Task.Run(() => other.Add("background")).GetAwaiter().GetResult();
+						other.Add("appended");
+					}
+					else
+					{
+						Task.Run(() => groups.Add(new[] { "background" })).GetAwaiter().GetResult();
+						groups.Add(new[] { "appended" });
+					}
 					view.ScrollTo(60, targetGroup, ScrollToPosition.Start, animate: false);
 					await DispatchBarrier(view);
 					Assert.Equal(2, insertions);

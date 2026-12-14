@@ -813,12 +813,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			bool unstagedRoot = false)
 		{
 			if (logicalChange is { Action: NotifyCollectionChangedAction.Replace } &&
-				FindUniqueIndexlessReplacement(logicalChange) is var replacedIndex && replacedIndex >= 0)
-			{
-				ReplaceGroups(replacedIndex, logicalChange.OldItems.Count, replacedIndex, logicalChange.NewItems, prepared);
-				RefreshMaterializedGroups(replacedIndex, replacedIndex + logicalChange.NewItems.Count);
+				TryReconcileIndexlessReplacement(logicalChange, prepared))
 				return;
-			}
 
 			// The root snapshot has already changed. Match child snapshots by reference,
 			// keeping one per occurrence so repeated groups still notify each position.
@@ -922,32 +918,58 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			DisposeUnusedGroupSnapshots(snapshots);
 		}
 
-		int FindUniqueIndexlessReplacement(NotifyCollectionChangedEventArgs change)
+		bool TryReconcileIndexlessReplacement(NotifyCollectionChangedEventArgs change,
+			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
 		{
-			if (_hasNonGroupItems || ContainsNonGroupItems(change.NewItems) ||
-				GetGroupReferences() is not { } before)
-				return -1;
+			if (GetGroupReferences() is not { } before)
+				return false;
 
-			var index = MarshalingObservableCollection.FindReplacementIndex(before, _groupSource, change);
+			IList after = _groupSource;
+			if (_hasNonGroupItems || ContainsNonGroupItems(change.NewItems) ||
+				ContainsNonGroupItems(change.OldItems) || ContainsNonGroupItems(_groupSource))
+			{
+				// Infer a unique splice in adapter group coordinates, ignoring scalars.
+				var oldGroups = FilterGroups(change.OldItems);
+				var newGroups = FilterGroups(change.NewItems);
+				if (oldGroups.Count == 0 && newGroups.Count == 0)
+					return false;
+				after = FilterGroups(_groupSource);
+				change = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, newGroups, oldGroups);
+			}
+
+			var index = MarshalingObservableCollection.FindReplacementIndex(before, after, change);
 			if (index < 0)
-				return -1;
+				return false;
 
 			// The range finder accepts equality for boxed values; group occurrences require reference identity.
 			var removed = change.OldItems;
 			var added = change.NewItems;
 			for (int n = 0; n < before.Length; n++)
 			{
-				var expected = n < index ? _groupSource[n] :
-					n < index + removed.Count ? removed[n - index] : _groupSource[n + added.Count - removed.Count];
+				var expected = n < index ? after[n] :
+					n < index + removed.Count ? removed[n - index] : after[n + added.Count - removed.Count];
 				if (!ReferenceEquals(before[n], expected))
-					return -1;
+					return false;
 			}
 			for (int n = 0; n < added.Count; n++)
 			{
-				if (!ReferenceEquals(_groupSource[index + n], added[n]))
-					return -1;
+				if (!ReferenceEquals(after[index + n], added[n]))
+					return false;
 			}
-			return index;
+
+			ReplaceGroups(index, removed.Count, index, added, prepared);
+			_hasNonGroupItems = _groupSource.Count != _groups.Count;
+			RefreshMaterializedGroups(index, index + added.Count);
+			return true;
+
+			static List<IEnumerable> FilterGroups(IList items)
+			{
+				var groups = new List<IEnumerable>();
+				for (int n = 0; n < items.Count; n++)
+					if (items[n] is IEnumerable group and not string)
+						groups.Add(group);
+				return groups;
+			}
 		}
 
 		object[] GetGroupReferences()
