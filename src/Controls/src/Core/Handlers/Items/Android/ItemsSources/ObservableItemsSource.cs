@@ -208,9 +208,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 				}
 
-				return inPlace && items.Count == 1
+				index = inPlace && items.Count == 1
 					? _itemsSource.IndexOf(items[0])
 					: FindReplacementRange(items, inPlace);
+				return IsPublishedItemRange(index, items.Count) ? index : -1;
 			}
 
 			if (_itemsSource is ICollection collection)
@@ -249,7 +250,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					{
 						if (start >= 0)
 							return AppContext.TryGetSwitch(LegacyIndexlessItemReplaceSwitch, out var legacy) && legacy
-								&& IsPublishedReplacementRange(start, items.Count)
 								? start : -1;
 
 						start = index - matched + 1;
@@ -268,10 +268,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		bool IsPublishedReplacementRange(int start, int count) =>
-			_notifier is ObservableGroupedSource grouped
+		bool IsPublishedItemRange(int start, int count) =>
+			start >= 0 && (_notifier is ObservableGroupedSource grouped
 				? grouped.ContainsPublishedItemRange(this, start, count)
-				: _cachedCountVersion == Volatile.Read(ref _countVersion) && start <= _cachedItemCount - count;
+				: _cachedCountVersion == Volatile.Read(ref _countVersion) && start <= _cachedItemCount - count);
 
 		static int AdvanceRangeMatch(IList items, ReadOnlySpan<int> prefixes, int matched, object item)
 		{

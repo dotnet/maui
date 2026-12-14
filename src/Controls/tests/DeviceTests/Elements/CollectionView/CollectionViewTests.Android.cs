@@ -5287,14 +5287,18 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task AdapterRefreshRejectsLegacyIndexlessReplacementOutsidePublishedRows()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AdapterRefreshRejectsIndexlessReplacementOutsidePublishedRows(bool duplicate)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
 				var group = new ObservableEnumerableGroup { "A" };
+				if (!duplicate)
+					group.Add("D");
 				var collectionView = new CollectionView
 				{
 					IsGrouped = true,
@@ -5312,21 +5316,22 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					System.AppContext.SetSwitch(legacySwitch, true);
-					RunWhileUiQueueIsBlocked(() => group.ReplaceWithoutIndex(0, "B"));
+					RunWhileUiQueueIsBlocked(() => group.ReplaceWithoutIndex(0, duplicate ? ["B"] : ["B", "C"]));
 					adapter.NotifyDataSetChanged();
 					RunWhileUiQueueIsBlocked(() =>
 					{
-						group.Replace(0, "X");
+						group.Replace(duplicate ? 0 : 1, "X");
 						group.Add("B");
-						group.Add("B");
+						group.Add(duplicate ? "B" : "C");
 					});
 					Assert.Empty(changes.Changes);
 					Assert.Empty(insertions.Insertions);
 
 					await collectionView.Dispatcher.DispatchAsync(() =>
 					{
-						Assert.Equal((0, 1), Assert.Single(changes.Changes));
-						Assert.Equal(new[] { (1, 1), (2, 1) }, insertions.Insertions);
+						var published = duplicate ? 1 : 2;
+						Assert.Equal((published - 1, 1), Assert.Single(changes.Changes));
+						Assert.Equal(new[] { (published, 1), (published + 1, 1) }, insertions.Insertions);
 						Assert.Equal(1, changes.ResetCount);
 					}).WaitAsync(System.TimeSpan.FromSeconds(5));
 				}
