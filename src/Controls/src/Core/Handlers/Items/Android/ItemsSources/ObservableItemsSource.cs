@@ -9,6 +9,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	internal class ObservableItemsSource : IItemsViewSource, IObservableItemsViewSource
 	{
+		// Opt in to the first matching range if a queued indexless replacement is
+		// still ambiguous after an adapter refresh.
+		const string LegacyIndexlessItemReplaceSwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessItemReplace";
+
 		readonly IEnumerable _itemsSource;
 		readonly bool _disposeItemsSource;
 		readonly BindableObject _container;
@@ -223,8 +227,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		int FindReplacementRange(IList items, bool inPlace)
 		{
-			// An in-place refresh keeps the first complete match. For replacements,
-			// a second complete match makes the target ambiguous.
+			// An in-place refresh keeps the first complete match. A replacement
+			// with multiple matches is ambiguous without the old row positions.
 			int[] rented = null;
 			Span<int> prefixes = items.Count <= 32
 				? stackalloc int[items.Count]
@@ -244,7 +248,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (matched == items.Count)
 					{
 						if (start >= 0)
-							return -1;
+							return _cachedCountVersion == Volatile.Read(ref _countVersion)
+								&& start <= _cachedItemCount - items.Count
+								&& AppContext.TryGetSwitch(LegacyIndexlessItemReplaceSwitch, out var legacy) && legacy
+								? start : -1;
 
 						start = index - matched + 1;
 						if (inPlace)

@@ -5164,14 +5164,17 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData("AA", "AA", 0, false, 0)]
-		[InlineData("AAAB", "AAB", 1, false, 1)]
-		[InlineData("AAA", "AA", 1, false, 0)]
-		[InlineData("AAB", "AA", 0, true, -1)]
-		[InlineData("BC", "AA", 0, false, 0)]
-		[InlineData("ABC", "AA", 1, false, -1)]
+		[InlineData("AA", "AA", 0, false, 0, false)]
+		[InlineData("AAAB", "AAB", 1, false, 1, false)]
+		[InlineData("AAA", "AA", 1, false, 0, false)]
+		[InlineData("AAB", "AA", 0, true, -1, false)]
+		[InlineData("BC", "AA", 0, false, 0, false)]
+		[InlineData("ABC", "AA", 1, false, -1, false)]
+		[InlineData("BA", "A", 0, false, -1, false)]
+		[InlineData("BA", "A", 0, false, 0, true)]
+		[InlineData("AAB", "AA", 0, true, -1, true)]
 		public async Task AdapterRefreshReplaysCompleteIndexlessReplacementRanges(
-			string rows, string range, int start, bool removeRow, int expectedStart)
+			string rows, string range, int start, bool removeRow, int expectedStart, bool legacy)
 		{
 			SetupBuilder();
 
@@ -5191,8 +5194,11 @@ namespace Microsoft.Maui.DeviceTests
 				using var observer = new ChangeObserver();
 				recyclerView.SetAdapter(adapter);
 				adapter.RegisterAdapterDataObserver(observer);
+				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessItemReplace";
+				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
 				try
 				{
+					System.AppContext.SetSwitch(legacySwitch, legacy);
 					RunWhileUiQueueIsBlocked(() =>
 					{
 						group.ReplaceWithoutIndex(start, replacement);
@@ -5214,6 +5220,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
+					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
 					adapter.UnregisterAdapterDataObserver(observer);
 					recyclerView.SetAdapter(null);
 				}
