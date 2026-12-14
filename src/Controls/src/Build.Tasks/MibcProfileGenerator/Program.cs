@@ -455,6 +455,7 @@ static class MibcProfileGenerator
 			using var fs = new FileStream(outputPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
 			using var zip = new ZipArchive(fs, ZipArchiveMode.Create);
 			var entry = zip.CreateEntry(Path.GetFileName(outputPath) + ".dll", CompressionLevel.Optimal);
+			entry.LastWriteTime = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
 			using var entryStream = entry.Open();
 			peBlob.WriteContentTo(entryStream);
 		}
