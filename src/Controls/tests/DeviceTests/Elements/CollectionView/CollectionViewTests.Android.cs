@@ -955,6 +955,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(ContentView))]
+		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Background), false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.Background), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(VisualElement.TranslationY), false, typeof(ContentView))]
@@ -1003,6 +1004,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(ContentView))]
+		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(FooterContentView))]
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(Grid), true)]
@@ -1053,6 +1055,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(View.Margin), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(View.Margin), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(View.Margin), false, typeof(ContentView))]
+		[InlineData(null, nameof(View.Margin), false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
 		[InlineData(0, null, false)]
 		[InlineData(0, null, true)]
 		[InlineData(48, null, false)]
@@ -1138,7 +1141,10 @@ namespace Microsoft.Maui.DeviceTests
 					else if (footerBinding == nameof(VisualElement.IsEnabled))
 						footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(".", source: true));
 					else if (footerBinding == nameof(VisualElement.BackgroundColor))
+					{
 						footer.SetBinding(VisualElement.BackgroundColorProperty, new Binding(".", source: Colors.Red));
+						Assert.Equal(Colors.Red, footer.BackgroundColor);
+					}
 					else if (footerBinding == nameof(VisualElement.Background))
 						footer.SetBinding(VisualElement.BackgroundProperty, new Binding(".", source: new SolidColorBrush(Colors.Red)));
 					else if (footerBinding == nameof(VisualElement.ZIndex))
@@ -1201,7 +1207,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(typeof(VerticalStackLayout))]
 		[InlineData(typeof(HorizontalStackLayout))]
 		[InlineData(typeof(ContentView))]
-		public async Task VerticalEmptyViewWaitsForContextBoundFooterMargin(Type footerType)
+		[InlineData(typeof(ContentView), true)]
+		public async Task VerticalEmptyViewWaitsForContextBoundFooterMargin(Type footerType, bool wrapEmptyStack = false)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -1221,7 +1228,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					View footer = footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
 						: footerType == typeof(HorizontalStackLayout) ? new HorizontalStackLayout()
-						: footerType == typeof(ContentView) ? new ContentView()
+						: footerType == typeof(ContentView) ? new ContentView { Content = wrapEmptyStack ? new HorizontalStackLayout() : null }
 						: new Grid();
 					footer.SetBinding(View.MarginProperty, new Binding(".") { FallbackValue = new Thickness(0) });
 					Assert.True(footer.Margin.IsEmpty);
