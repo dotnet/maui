@@ -63,6 +63,11 @@ namespace Microsoft.Maui.Controls
 	/// existing item run synchronously, preserving an existing <c>ScrollTo</c> override's post-scroll effects.
 	/// Other edits can still wait behind queued changes. Until delivery, adapter lookups reflect the previous
 	/// snapshot, and adapter notifications can arrive in a different order than before.
+	/// Posted background changes can be delivered in batches, so an application dispatcher callback posted between
+	/// two changes may observe both changes already applied. Set
+	/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidItemsViewPreserveBackgroundDispatchOrderEnabled", true)</c>
+	/// before attaching the handler to preserve separate background delivery turns outside native layout.
+	/// Changes still wait while RecyclerView is computing a layout.
 	/// A scroll called directly on the Android platform view may be deferred. Custom platform views should move
 	/// effects that must run after the native scroll from their <c>ScrollTo</c> override to <c>OnScrollToApplied</c>;
 	/// by default, the original <c>ScrollTo</c> override is not called again when a direct request is replayed.

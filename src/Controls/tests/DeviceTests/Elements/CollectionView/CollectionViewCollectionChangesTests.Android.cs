@@ -2553,6 +2553,97 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, true, 3)]
+		[InlineData(true, true, 2)]
+		[InlineData(true, false, 3)]
+		[InlineData(true, true, 1, true)]
+		public async Task BackgroundAppendsCanPreserveApplicationDispatchOrder(
+			bool preserveOrder, bool dispatchBetween, int expectedCount, bool duringLayout = false)
+		{
+			var items = new ObservableCollection<string> { "A" };
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var uiWork = new Queue<Action>();
+			var scheduler = new CollectionChangeTestDispatcher(action =>
+			{
+				uiWork.Enqueue(action);
+				return true;
+			});
+			const string switchName = ItemsViewCollectionChangedDispatcher.PreserveBackgroundDispatchOrderSwitch;
+			AppContext.TryGetSwitch(switchName, out var previous);
+			ItemsViewCollectionChangedDispatcher dispatcher;
+			try
+			{
+				AppContext.SetSwitch(switchName, preserveOrder);
+				dispatcher = new ItemsViewCollectionChangedDispatcher(scheduler, view);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+			using (dispatcher)
+			{
+				var snapshot = new MarshalingObservableCollection.OwnedSnapshot(items, dispatcher);
+				var counts = new List<int>();
+				snapshot.CollectionChanged += (_, _) => counts.Add(snapshot.Count);
+				var callbackCount = -1;
+				items.Add("B");
+				if (dispatchBetween)
+					scheduler.Dispatch(() => callbackCount = snapshot.Count);
+				items.Add("C");
+				if (!dispatchBetween)
+					scheduler.Dispatch(() => callbackCount = snapshot.Count);
+
+				scheduler.IsDispatchRequired = false;
+				void DrainPostedWork()
+				{
+					while (uiWork.TryDequeue(out var run))
+						run();
+				}
+
+				if (duringLayout)
+				{
+					await WithRecyclerView(CreateCollectionView(new[] { "layout anchor" }), (handler, _) =>
+					{
+						var recycler = handler.PlatformView;
+						dispatcher.Attach(recycler);
+						var previousManager = recycler.GetLayoutManager();
+						using var manager = new ReentrantLayoutManager(recycler.Context, () =>
+						{
+							Assert.True(recycler.IsComputingLayout);
+							// Run only the originally posted work, not the retry it schedules.
+							for (int remaining = uiWork.Count; remaining > 0; remaining--)
+								uiWork.Dequeue()();
+							Assert.Empty(counts);
+							Assert.Single(uiWork);
+						});
+						try
+						{
+							recycler.SetLayoutManager(manager);
+							Layout(recycler);
+							Assert.True(manager.Invoked);
+							DrainPostedWork();
+						}
+						finally
+						{
+							recycler.SetLayoutManager(previousManager);
+						}
+						return Task.CompletedTask;
+					});
+				}
+				else
+					DrainPostedWork();
+
+				snapshot.Dispose();
+				Assert.Equal(expectedCount, callbackCount);
+				Assert.Equal(new[] { 2, 3 }, counts);
+				Assert.Equal(items, snapshot.Cast<string>());
+				Assert.False(dispatcher.HasScheduledDrain);
+			}
+		}
+
+		[Theory]
 		[InlineData(false, 0)]
 		[InlineData(true, 1)]
 		public void DisjointReplacementBetweenDrainBatchesReusesMoveCoverage(bool insideBounds, int expectedBuilds)

@@ -11,13 +11,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		internal const string SynchronousAppendSwitch = "Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousAppendEnabled";
 		internal const string SynchronousMoveSwitch = "Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousMoveEnabled";
+		internal const string PreserveBackgroundDispatchOrderSwitch = "Microsoft.Maui.RuntimeFeature.IsAndroidItemsViewPreserveBackgroundDispatchOrderEnabled";
 
 		readonly IDispatcher _dispatcher;
 		readonly Action _drain;
+		readonly Queue<BackgroundDispatch>? _backgroundDispatches;
+		bool _layoutRetryPosted;
 		const int MaxDrainBatchSize = 64;
 		readonly CollectionView? _collectionView;
 		readonly CarouselView? _carouselView;
 		enum PendingKind { FollowUp, Selection, BackgroundChange, MainThreadChange, ReentrantReplacement }
+
+		sealed class BackgroundDispatch
+		{
+			internal bool Ready;
+		}
 
 		readonly Queue<(Action Action, PendingKind Kind, NotifyCollectionChangedEventArgs? Change, MarshalingObservableCollection? Snapshot)> _pending = new();
 		MarshalingObservableCollection? _indexedSuffixSnapshot;
@@ -55,9 +63,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public ItemsViewCollectionChangedDispatcher(IDispatcher dispatcher, ItemsView? itemsView = null)
 		{
 			_dispatcher = dispatcher;
-			_drain = Drain;
+			_drain = () =>
+			{
+				_layoutRetryPosted = false;
+				Drain();
+			};
 			_collectionView = itemsView as CollectionView;
 			_carouselView = itemsView as CarouselView;
+			if (AppContext.TryGetSwitch(PreserveBackgroundDispatchOrderSwitch, out var preserveOrder) && preserveOrder)
+				_backgroundDispatches = new();
 		}
 
 		// Summarize unordered shifts and mixed-group edits once per backlog instead of
@@ -1091,6 +1105,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool DispatchChange(Action action, bool preservesIndices, NotifyCollectionChangedEventArgs? change, MarshalingObservableCollection? snapshot)
 		{
 			bool deliverInline;
+			BackgroundDispatch? backgroundDispatch = null;
 			Action? reorderRemoval = null;
 			lock (_pending)
 			{
@@ -1166,7 +1181,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						}
 					}
 					Enqueue(action, kind, change, snapshot);
-					if (_scheduled)
+					if (kind == PendingKind.BackgroundChange && _backgroundDispatches is not null)
+						_backgroundDispatches.Enqueue(backgroundDispatch = new());
+					else if (_scheduled)
 						return true;
 
 					_scheduled = true;
@@ -1205,7 +1222,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			try
 			{
-				ScheduleDrain();
+				if (backgroundDispatch is null)
+					ScheduleDrain();
+				else if (!_dispatcher.Dispatch(() =>
+				{
+					lock (_pending)
+						backgroundDispatch.Ready = true;
+					if (!_layoutRetryPosted || _recyclerView?.IsComputingLayout != true)
+						Drain();
+				}))
+					throw new InvalidOperationException("Unable to dispatch CollectionView collection changes.");
 				return true;
 			}
 			catch
@@ -1698,10 +1724,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							_scheduled = false;
 							return;
 						}
+						// A later background edit must wait for its own dispatcher turn.
+						var backgroundDispatch = _backgroundDispatches is not null && _pending.Peek().Kind == PendingKind.BackgroundChange
+							? _backgroundDispatches.Peek() : null;
+						if (backgroundDispatch is { Ready: false })
+							return;
 						if (_recyclerView?.IsComputingLayout == true)
+						{
+							if (_layoutRetryPosted)
+								return;
+							_layoutRetryPosted = true;
 							break;
+						}
 
 						pending = _pending.Dequeue();
+						if (backgroundDispatch is not null)
+							_backgroundDispatches!.Dequeue();
 						_indexedBacklog?.Dequeue(pending.Snapshot, pending.Change);
 						if (_pending.Count == 0)
 							_indexedBacklog = null;
@@ -1781,6 +1819,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				_disposed = true;
 				_pending.Clear();
+				_backgroundDispatches?.Clear();
 				_indexedBacklog = null;
 				ClearIndexedSuffix();
 				_indexScroll = null;
