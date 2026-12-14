@@ -104,10 +104,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 								CollectionChangedDispatcher.TryBeginCrossGroupReorderAhead(fromSnapshot, fromItemIndex, toSnapshot, toItemIndex),
 							(ListSource, ListSource) =>
 								CollectionChangedDispatcher.TryBeginPlainGroupReorderAhead(fromList, fromGroupIndex, toList, toGroupIndex),
-							(ListSource, ObservableItemsSource { Snapshot: { } toSnapshot }) =>
-								CollectionChangedDispatcher.TryBeginMixedGroupReorderAhead(fromList, fromGroupIndex, toSnapshot, fromItemIndex, toItemIndex, fromPlain: true),
-							(ObservableItemsSource { Snapshot: { } fromSnapshot }, ListSource) =>
-								CollectionChangedDispatcher.TryBeginMixedGroupReorderAhead(toList, toGroupIndex, fromSnapshot, fromItemIndex, toItemIndex, fromPlain: false),
+							(ListSource plain, ObservableItemsSource { Snapshot: { } toSnapshot }) =>
+								CollectionChangedDispatcher.TryBeginMixedGroupReorderAhead(plain, fromList, fromGroupIndex, toSnapshot, fromItemIndex, toItemIndex, fromPlain: true),
+							(ObservableItemsSource { Snapshot: { } fromSnapshot }, ListSource plain) =>
+								CollectionChangedDispatcher.TryBeginMixedGroupReorderAhead(plain, toList, toGroupIndex, fromSnapshot, fromItemIndex, toItemIndex, fromPlain: false),
 							_ => false,
 						};
 						if (!canReorder)
@@ -123,6 +123,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					SetObserveChanges(toItemsSource, false);
 					fromList.RemoveAt(fromItemIndex);
 					toList.Insert(toItemIndex, fromItem);
+					if (reorderAhead)
+						CollectionChangedDispatcher.StagePlainReorderUntilReset();
 					// Change observation is off, so the grouped source can't see that the group sizes changed.
 					if (itemsSource is ObservableGroupedSource groupedSource)
 					{

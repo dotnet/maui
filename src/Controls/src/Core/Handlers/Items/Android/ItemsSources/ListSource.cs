@@ -48,6 +48,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Materialize(OriginalSource);
 		}
 
+		internal void StageBeforeReorder(int index, object item, bool removed)
+		{
+			var previous = new List<object>(_itemsSource.Count + (removed ? 1 : -1));
+			for (int i = 0; i < _itemsSource.Count; i++)
+				if (removed || i != index)
+					previous.Add(_itemsSource[i]);
+			if (removed)
+				previous.Insert(index, item);
+			_itemsSource = previous;
+		}
+
+		internal void ResumeLiveItems() => _itemsSource = (IList)OriginalSource;
+
 		public int Count => _itemsSource.Count + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
 
 		internal bool WrapsList(object list) => ReferenceEquals(_itemsSource, list);

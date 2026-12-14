@@ -1393,6 +1393,61 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public Task GroupedMixedReorderResetKeepsBothEndpointsStaged(bool fromPlain)
+		{
+			var observable = new ReorderResetCollection(resetOnRemove: !fromPlain);
+			observable.Add(fromPlain ? "c" : "a");
+			observable.Add(fromPlain ? "d" : "b");
+			var plain = fromPlain ? new List<string> { "a", "b" } : new List<string> { "c", "d" };
+			var other = new ObservableCollection<string> { "e", "f" };
+			var groups = fromPlain ? new IList<string>[] { plain, observable, other } : [observable, plain, other];
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = view.CanReorderItems = view.CanMixGroups = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				const int changes = 65;
+				var recycler = handler.PlatformView;
+				var betweenBatches = new TaskCompletionSource<(int Delivered, int Count, string[] Rows)>(
+					TaskCreationOptions.RunContinuationsAsynchronously);
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, changes + 1, onFirstChange: recording =>
+					Assert.True(view.Dispatcher.Dispatch(() => betweenBatches.TrySetResult(
+						(recording.Events.Count, adapter.ItemCount, Items(adapter.ItemsSource))))));
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						for (int i = 0; i < changes; i++)
+							other[0] = $"x{i}";
+					}).GetAwaiter().GetResult();
+					observable.ResetOnStructuralChange = true;
+					Assert.False(adapter.OnItemMove(0, 2));
+					Assert.Equal(new[] { "a", "b", "c", "d", "e", "f" }, Items(adapter.ItemsSource));
+					Assert.Equal(new[] { "b", "c", "a", "d", "x64", "f" }, groups.SelectMany(group => group));
+					Assert.Empty(observer.Events);
+
+					var intermediate = await betweenBatches.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal(64, intermediate.Delivered);
+					Assert.Equal(6, intermediate.Count);
+					Assert.Equal(new[] { "a", "b", "c", "d", "x63", "f" }, intermediate.Rows);
+					await DispatchBarrier(view);
+					Assert.Equal(Enumerable.Range(0, changes).Select(i => $"change:4:1|a,b,c,d,x{i},f")
+						.Append("reset|b,c,a,d,x64,f"), observer.Events);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(-1, true)]
 		[InlineData(1, true)]
 		[InlineData(2, false)]

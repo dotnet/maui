@@ -47,6 +47,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		(MarshalingObservableCollection? FromSnapshot, MarshalingObservableCollection? ToSnapshot,
 			object? Item, int From, int To, int Delivered)? _reorderAhead;
 		(Action Action, NotifyCollectionChangedEventArgs Change, MarshalingObservableCollection Snapshot)? _reorderRemoval;
+		ListSource? _mixedReorderPlainSource;
+		bool _mixedReorderHasQueuedReset;
 		volatile bool _disposed;
 		internal event Action? Disposed;
 
@@ -600,7 +602,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		internal bool TryBeginMixedGroupReorderAhead(IList plain, int plainGroupIndex, MarshalingObservableCollection observable,
+		internal bool TryBeginMixedGroupReorderAhead(ListSource plainSource, IList plain, int plainGroupIndex, MarshalingObservableCollection observable,
 			int from, int to, bool fromPlain)
 		{
 			if (!CanAttemptReorderAhead || GroupedSource is not { } grouped || plain is INotifyCollectionChanged ||
@@ -621,6 +623,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_reorderAhead = fromPlain
 					? (null, observable, item, from, to, Delivered: 1)
 					: (observable, null, item, from, to, Delivered: 0);
+				_mixedReorderPlainSource = plainSource;
 				return true;
 			}
 		}
@@ -649,6 +652,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal bool ReorderAheadUpdatedSnapshots => _reorderingPlainGroup || _reorderAhead is
 			{ Delivered: 2 } or { Delivered: 1, ToSnapshot: null };
 
+		internal void StagePlainReorderUntilReset()
+		{
+			if (_mixedReorderHasQueuedReset && _mixedReorderPlainSource is { } plain && _reorderAhead is { } reorder)
+			{
+				var fromPlain = reorder.FromSnapshot is null;
+				plain.StageBeforeReorder(fromPlain ? reorder.From : reorder.To, reorder.Item, removed: fromPlain);
+				Disposed += plain.ResumeLiveItems;
+			}
+		}
+
 		internal void EndReorderAhead()
 		{
 			try
@@ -666,6 +679,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_reorderAhead = null;
 				_reorderingPlainGroup = false;
+				_mixedReorderPlainSource = null;
+				_mixedReorderHasQueuedReset = false;
 			}
 		}
 
@@ -1029,6 +1044,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						_pendingMainThreadChangeCount++;
 						Enqueue(removal.Action, kind, removal.Change, removal.Snapshot);
 						_reorderRemoval = null;
+					}
+					if (!_mixedReorderHasQueuedReset && _mixedReorderPlainSource is { } plain &&
+						change?.Action == NotifyCollectionChangedAction.Reset &&
+						ReferenceEquals(snapshot, reorder.FromSnapshot ?? reorder.ToSnapshot))
+					{
+						// Publish both endpoints together when the queued Reset refreshes the adapter.
+						var reset = action;
+						action = () =>
+						{
+							Disposed -= plain.ResumeLiveItems;
+							plain.ResumeLiveItems();
+							reset();
+						};
+						_mixedReorderHasQueuedReset = true;
 					}
 					deliverInline = false;
 				}
