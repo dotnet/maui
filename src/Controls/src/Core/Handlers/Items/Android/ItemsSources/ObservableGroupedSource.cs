@@ -39,7 +39,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		(int Group, int Offset) _nativeRangeLookup;
 		bool _nativeGroupCountsUncertain;
 		bool _checkNativeMoveCounts;
-		(int Start, long End, long Change, bool Mixed, List<(int Position, int Change)> Operations)? _unreconciledNativeCountChange;
+		(int Start, long End, long Change, bool Mixed, bool InterleavedChange, List<(int Position, int Change)> Operations)? _unreconciledNativeCountChange;
 		bool _pendingSnapshotRefresh;
 		bool _disposed;
 
@@ -621,7 +621,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_pendingNativeInsertion = null;
 				_nativeGroupCountsUncertain = true;
-				_unreconciledNativeCountChange = (insertion.Position, insertion.Position, insertion.Count, false, null);
+				_unreconciledNativeCountChange = (insertion.Position, insertion.Position, insertion.Count, false, false, null);
 			}
 
 			if (_unreconciledNativeCountChange is { } previous)
@@ -636,7 +636,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				operations ??= new() { (previous.Start, (int)previous.Change) };
 				RecordMixedNativeCountChange(operations, position, change);
 				if (mixed && operations is not { Count: 0 }
-					&& (TryReconcileMixedNativeGroupCount(start, end, total)
+					&& (!previous.InterleavedChange && TryReconcileMixedNativeGroupCount(start, end, total)
 						|| operations != null && TryReconcileMixedNativeGroupCounts(operations, total)))
 				{
 					_nativeRangeLookup = default;
@@ -647,7 +647,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				if (_nativeGroupCountsUncertain)
 				{
-					_unreconciledNativeCountChange = (start, end, total, mixed, operations);
+					_unreconciledNativeCountChange = (start, end, total, mixed, previous.InterleavedChange, operations);
 					return;
 				}
 
@@ -672,7 +672,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					MarkUnreconciledNativeRange(position, change);
 					if (_nativeGroupCountsUncertain)
-						_unreconciledNativeCountChange = (position, (long)position - change, change, false, null);
+						_unreconciledNativeCountChange = (position, (long)position - change, change, false, false, null);
 				}
 				return;
 			}
@@ -731,7 +731,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!TryReconcileNativeGroupInsertion(position, change))
 			{
 				MarkUnreconciledNativeRange(position, change);
-				_unreconciledNativeCountChange = (position, position, change, false, null);
+				_unreconciledNativeCountChange = (position, position, change, false, false, null);
 			}
 		}
 
@@ -923,8 +923,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_unreconciledNativeCountChange is { } pendingCount && (long)position + count > pendingCount.Start)
 			{
 				// At or after the pending structural edit, cached offsets may not match the notification.
+				// Keep the structural history, but require it to explain all live boundaries.
 				_nativeGroupCountsUncertain = true;
-				_unreconciledNativeCountChange = null;
+				pendingCount.InterleavedChange = true;
+				_unreconciledNativeCountChange = pendingCount;
 			}
 			_pendingNativeGrowth = null;
 			if (_nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
@@ -1537,7 +1539,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (previousEnd <= batch.Start && start >= (HasHeader ? 1 : 0) && start <= int.MaxValue
 				&& TryShiftNativeCountChanges(batch.Operations, change))
 			{
-				_unreconciledNativeCountChange = ((int)start, batch.End + change, batch.Change, batch.Mixed, batch.Operations);
+				_unreconciledNativeCountChange = ((int)start, batch.End + change, batch.Change, batch.Mixed, batch.InterleavedChange, batch.Operations);
 				return true;
 			}
 

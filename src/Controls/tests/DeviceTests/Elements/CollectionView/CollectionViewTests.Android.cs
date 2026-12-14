@@ -2159,6 +2159,62 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task RemovingGroupAfterInterleavedNativeContentChangeRequiresCompleteStructuralBatch(bool decorated, bool unpublishedGrowth)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "a", "b" };
+				var second = new List<string> { "c" };
+				var groups = new ObservableCollection<List<string>> { first, second };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				if (decorated)
+				{
+					collectionView.GroupHeaderTemplate = new DataTemplate(() => new Label());
+					collectionView.GroupFooterTemplate = new DataTemplate(() => new Label());
+				}
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					first.RemoveAt(1);
+					first.AddRange(["x", "y"]);
+					second[0] = "C";
+					if (unpublishedGrowth)
+						second.Add("unpublished");
+					var editPosition = decorated ? 2 : 1;
+					adapter.NotifyItemRemoved(editPosition);
+					adapter.NotifyItemChanged(decorated ? 4 : 1);
+					adapter.NotifyItemRangeInserted(editPosition, 2);
+					observer.Removals.Clear();
+
+					groups.RemoveAt(0);
+					var decorationCount = decorated ? 2 : 0;
+					if (unpublishedGrowth)
+						Assert.Empty(observer.Removals);
+					else
+						Assert.Equal((0, 3 + decorationCount), Assert.Single(observer.Removals));
+					Assert.Equal(unpublishedGrowth ? 1 : 0, observer.ResetCount);
+					Assert.Equal((unpublishedGrowth ? 2 : 1) + decorationCount, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(16, false, false, false)]
 		[InlineData(17, false, false, false)]
 		[InlineData(16, false, true, false)]
