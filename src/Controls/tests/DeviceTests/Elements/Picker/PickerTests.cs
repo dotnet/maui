@@ -779,6 +779,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, false, BindingMode.OneWay, false, RelativeBindingSourceMode.Self)]
 		[InlineData(true, false, false, BindingMode.OneWay, false, RelativeBindingSourceMode.FindAncestor)]
 		[InlineData(true, false, false, BindingMode.OneWay, false, RelativeBindingSourceMode.TemplatedParent)]
+		[InlineData(true, true, false, BindingMode.OneWay, false, RelativeBindingSourceMode.Self)]
+		[InlineData(true, true, false, BindingMode.OneWay, false, RelativeBindingSourceMode.FindAncestor)]
+		[InlineData(true, true, false, BindingMode.OneWay, false, RelativeBindingSourceMode.TemplatedParent)]
 #endif
 		public async Task PrependedItemsSourceMappingRefreshesPendingItemsForStableWritableSelection(bool bindItem,
 			bool outputOnlyItem = false, bool explicitInputIndex = false, BindingMode explicitIndexMode = BindingMode.OneWay,

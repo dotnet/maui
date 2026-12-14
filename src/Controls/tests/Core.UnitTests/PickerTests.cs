@@ -7229,14 +7229,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, BindingMode.OneWay)]
 		[InlineData(true, BindingMode.OneTime)]
 		[InlineData(false, BindingMode.OneWay, true)]
-		public void PendingItemsRefreshBeforePrependedItemsSourceCallback(bool explicitIndex, BindingMode indexMode, bool outputOnlyItem = false)
+		[InlineData(false, BindingMode.OneWay, true, true)]
+		public void PendingItemsRefreshBeforePrependedItemsSourceCallback(bool explicitIndex, BindingMode indexMode,
+			bool outputOnlyItem = false, bool selfIndex = false)
 		{
-			var picker = new Picker();
+			Picker picker = selfIndex ? new SelfSelectionPicker { Index = 0 } : new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem),
 				outputOnlyItem ? BindingMode.OneWayToSource : BindingMode.TwoWay);
-			picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(PickerSelectionContext.SelectedIndex),
-				indexMode, source: explicitIndex ? new PickerSelectionContext(null, selectedIndex: 0) : null));
+			picker.SetBinding(Picker.SelectedIndexProperty, selfIndex
+				? new Binding(nameof(SelfSelectionPicker.Index), indexMode, source: RelativeBindingSource.Self)
+				: new Binding(nameof(PickerSelectionContext.SelectedIndex),
+					indexMode, source: explicitIndex ? new PickerSelectionContext(null, selectedIndex: 0) : null));
 			picker.BindingContext = new PickerSelectionContext(["A"], "A", 0);
 
 			int snapshot = 0;
