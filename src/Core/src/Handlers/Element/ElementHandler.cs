@@ -234,9 +234,7 @@ namespace Microsoft.Maui.Handlers
 
 			bool runningChanged = property == nameof(IActivityIndicator.IsRunning) && VirtualView is IActivityIndicator;
 			if (runningChanged && RuntimeFeature.IsAccessibilityContentHierarchyEnabled
-				&& GetType() == typeof(ActivityIndicatorHandler) && PlatformView is Platform.MauiActivityIndicator indicator
-				&& indicator.GetType() == typeof(Platform.MauiActivityIndicator)
-				&& PropertyMapper.IsSameMapping(ActivityIndicatorHandler.DefaultIsRunningMapping, _mapper?.GetProperty(property))
+				&& PlatformView is UIKit.UIView indicator && IsDefaultActivityIndicatorRunningMapping(indicator)
 				&& indicator.AccessibilityElementsHidden)
 			{
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
@@ -333,6 +331,8 @@ namespace Microsoft.Maui.Handlers
 
 #if __IOS__ || MACCATALYST
 		internal bool UsesOnlyFrameworkMappings => _mapper is PropertyMapper { HasOnlyFrameworkMappings: true };
+
+		private protected virtual bool IsDefaultActivityIndicatorRunningMapping(UIKit.UIView view) => false;
 
 #if IOS
 		private protected virtual bool IsDefaultControlOpacityMapping(UIKit.UIView view, Action<IElementHandler, IElement>? mapping) => false;
