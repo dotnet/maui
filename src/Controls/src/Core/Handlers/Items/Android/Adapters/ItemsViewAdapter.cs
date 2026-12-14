@@ -84,6 +84,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							_allowCleanupAfterDetachedObserverRemoval = true;
 							_synchronousGroupDetachment = !AppContext.TryGetSwitch(
 								"Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterDetachment", out var synchronous) || synchronous;
+							ReadNoReentrantGroupDetachmentSwitch();
 						}
 						grouped.UpdateGroupCounts();
 					}
@@ -132,12 +133,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_synchronousSubclassDetachment = AppContext.TryGetSwitch(
 					"Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterSubclassDetachment", out var synchronousSubclass)
 					&& synchronousSubclass;
-				_assumeNoReentrantGroupDetachment = AppContext.TryGetSwitch(
-					"Microsoft.Maui.Controls.Android.AssumeNoReentrantGroupedAdapterDetachment", out var assumeNoReentrancy)
-					&& assumeNoReentrancy;
+				ReadNoReentrantGroupDetachmentSwitch();
 				groupedSource.UpdateGroupCounts();
 				PrioritizeGroupCountObserver();
 			}
+		}
+
+		void ReadNoReentrantGroupDetachmentSwitch()
+		{
+			_assumeNoReentrantGroupDetachment = AppContext.TryGetSwitch(
+				"Microsoft.Maui.Controls.Android.AssumeNoReentrantGroupedAdapterDetachment", out var assumeNoReentrancy)
+				&& assumeNoReentrancy;
 		}
 
 		void PrioritizeGroupCountObserver()

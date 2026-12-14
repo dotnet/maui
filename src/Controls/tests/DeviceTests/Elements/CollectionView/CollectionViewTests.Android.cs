@@ -3328,6 +3328,41 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task GroupedAdapterHonorsNoReentrySwitchBeforeFirstAttachment()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string switchName = "Microsoft.Maui.Controls.Android.AssumeNoReentrantGroupedAdapterDetachment";
+				System.AppContext.TryGetSwitch(switchName, out var previousValue);
+				try
+				{
+					System.AppContext.SetSwitch(switchName, true);
+					var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { new List<string> { "item" } } };
+					using var adapter = new StableIdGroupedAdapter(view);
+					using var observer = new ChangeObserver();
+					adapter.RegisterAdapterDataObserver(observer);
+					try
+					{
+						adapter.NotifyItemChanged(0);
+						Assert.Equal((0, 1), Assert.Single(observer.Changes));
+					}
+					finally
+					{
+						adapter.UnregisterAdapterDataObserver(observer);
+					}
+					adapter.HasStableIds = false;
+					Assert.False(adapter.HasStableIds);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(switchName, previousValue);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false, false)]
 		[InlineData(true, false, false)]
