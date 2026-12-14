@@ -97,10 +97,14 @@ namespace Microsoft.Maui.Controls
 			if (!ReferenceEquals(context.AnimationOwner, owner))
 				return;
 
-			context.DelayedSetters ??= new Queue<SetValueArgs>();
-			context.DelayedSetters.Enqueue(new SetValueArgs(
-				property, context, value, _applying, SetValueFlags.None, SetterSpecificity.Animation,
-				coerceOnReplay: false, styleRequest: null, animationOwner: owner));
+			var pending = new SetValueArgs(property, context, value, _applying, SetValueFlags.None,
+				SetterSpecificity.Animation, coerceOnReplay: false, styleRequest: null, animationOwner: owner);
+			var rare = context.Rare;
+			// A later grid change supersedes the queued animation projection, not ordinary writes.
+			if (rare.PendingAnimationProjection is { } previous)
+				previous.IsCanceled = true;
+			(rare.DelayedSetters ??= new Queue<SetValueArgs>()).Enqueue(pending);
+			rare.PendingAnimationProjection = pending;
 		}
 
 		void ApplyAnimationProjection(SetValueArgs setter)

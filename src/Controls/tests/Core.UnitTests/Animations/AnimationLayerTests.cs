@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Animations;
 using Microsoft.Maui.Graphics;
@@ -541,6 +542,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 			Assert.Equal(8d, slider.Value);
 			Assert.Null(owner.LostReason);
 			slider.ClearAnimationValue(Slider.ValueProperty, owner);
+			Assert.Equal(4d, slider.Value);
+		}
+
+		[Fact]
+		public void SliderQueuedAnimationProjectionUsesTheLatestGrid()
+		{
+			var slider = new Slider { StepSize = 3, Maximum = 10, Style = SliderValueStyle(4) };
+			var owner = new TestOwner();
+			var reportedValues = new List<double>();
+			slider.ValueChanged += (_, e) =>
+			{
+				reportedValues.Add(e.NewValue);
+				if (reportedValues.Count == 1)
+				{
+					slider.StepSize = 4;
+					slider.Maximum = 7;
+				}
+			};
+
+			Assert.Equal(AnimationWriteResult.Written, slider.SetAnimationValue(Slider.ValueProperty, 6d, owner));
+
+			Assert.Equal(new[] { 6d, 7d }, reportedValues);
+			Assert.Equal(7d, slider.Value);
+			Assert.Same(owner, slider.GetAnimationOwner(Slider.ValueProperty));
+			slider.ClearAnimationValue(Slider.ValueProperty, owner);
+			Assert.Equal(new[] { 6d, 7d, 4d }, reportedValues);
 			Assert.Equal(4d, slider.Value);
 		}
 

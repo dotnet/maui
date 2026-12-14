@@ -1996,6 +1996,7 @@ namespace Microsoft.Maui.Controls
 			{
 				public SetterSpecificityList<BindingBase> Bindings;
 				public Queue<SetValueArgs> DelayedSetters;
+				public SetValueArgs PendingAnimationProjection;
 				public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
 				public int AnimationVersion;
 				public SetterSpecificityList<object> Overflow;
@@ -2050,7 +2051,10 @@ namespace Microsoft.Maui.Controls
 					if (value is not null)
 						Rare.DelayedSetters = value;
 					else if (_rare is { } rare)
+					{
 						rare.DelayedSetters = null;
+						rare.PendingAnimationProjection = null;
+					}
 				}
 			}
 
