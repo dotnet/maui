@@ -5130,6 +5130,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, true)]
 		[InlineData(false, false, false)]
 		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
 		public void SharedItemsRemovalReconcilesTwoWayIndexWithIndependentItem(bool bindSelf, bool leaveExtraItem, bool bindItems = true)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
@@ -5139,13 +5140,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var explicitItem = new PickerSelectionContext(null, "B");
 			if (bindItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
-			else
+			else if (!bindSelf)
 				picker.ItemsSource = items;
 			picker.SetBinding(Picker.SelectedItemProperty, bindSelf
 				? new Binding(nameof(SelfSelectionPicker.Choice), BindingMode.TwoWay, source: RelativeBindingSource.Self)
 				: new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay, source: explicitItem));
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			if (!bindItems && bindSelf)
+				picker.ItemsSource = items;
 			var previous = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "First" };
 			picker.BindingContext = previous;
 			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));

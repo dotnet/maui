@@ -856,6 +856,9 @@ namespace Microsoft.Maui.Controls
 			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.Self } } or
 			TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.Self } };
 
+		bool HasAppliedSelfSource(BindingBase binding) =>
+			HasSelfSource(binding) && binding.HasAppliedSource(binding.RelativeSourceTargetOverride ?? this);
+
 		static bool HasTemplatedParentSource(BindingBase binding) => binding is
 			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.TemplatedParent } } or
 			TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.TemplatedParent } };
@@ -874,8 +877,7 @@ namespace Microsoft.Maui.Controls
 		bool HasOnlyAppliedIndependentSources(BindingBase binding)
 		{
 			if (binding is not MultiBinding multi)
-				return HasAppliedExplicitSource(binding) ||
-					(HasSelfSource(binding) && binding.HasAppliedSource(binding.RelativeSourceTargetOverride ?? this)) ||
+				return HasAppliedExplicitSource(binding) || HasAppliedSelfSource(binding) ||
 					HasAppliedAncestorElementSource(binding) || HasAppliedTemplatedParentSource(binding) ||
 					HasIndependentAncestorContextSource(binding);
 
@@ -1499,12 +1501,13 @@ namespace Microsoft.Maui.Controls
 				var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
 				bool reattachedInputOnlyItem = _itemBindingApplied && !_hasPendingSelectedIndex &&
 					itemBinding == _reattachedItemBinding && IsInputOnlySelectionBinding(SelectedItemProperty);
-				bool appliedExplicitItemWithDirectItems = ItemsSource is not null && itemsBinding is null &&
+				bool appliedIndependentItemWithDirectItems = ItemsSource is not null && itemsBinding is null &&
 					!_itemsSourceChangedSinceBindingsCompleted && IsImplicitBinding(indexBinding) &&
 					CanReconcileWithReattachedIndex(indexBinding) &&
 					indexBinding.HasAppliedSource(BindingContext) &&
 					itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
-					HasAppliedExplicitSource(itemBinding);
+					(HasAppliedExplicitSource(itemBinding) ||
+					 (indexMode == BindingMode.TwoWay && HasAppliedSelfSource(itemBinding)));
 				bool appliedIndependentItem = !_hasPendingSelectedIndex &&
 					indexMode is BindingMode.OneWay or BindingMode.OneTime or BindingMode.TwoWay &&
 					itemsBinding == _reattachedItemsSourceBinding && IsImplicitBinding(itemsBinding) &&
@@ -1512,10 +1515,8 @@ namespace Microsoft.Maui.Controls
 					itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
 					(HasAppliedExplicitSource(itemBinding) ||
 					 (indexMode == BindingMode.TwoWay &&
-					  (HasAppliedTemplatedParentSource(itemBinding) ||
-					   (HasSelfSource(itemBinding) &&
-					    itemBinding.HasAppliedSource(itemBinding.RelativeSourceTargetOverride ?? this)))));
-				appliedIndependentItem |= appliedExplicitItemWithDirectItems;
+					  (HasAppliedTemplatedParentSource(itemBinding) || HasAppliedSelfSource(itemBinding))));
+				appliedIndependentItem |= appliedIndependentItemWithDirectItems;
 				bool reattachedOutputItem = !_hasPendingSelectedIndex && itemBinding == _reattachedItemBinding &&
 					itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.OneWayToSource &&
 					(HasAppliedExplicitSource(itemBinding) ||
@@ -1532,7 +1533,7 @@ namespace Microsoft.Maui.Controls
 					  (appliedIndependentItem || (reattachedOutputItem && HasAppliedExplicitSource(itemBinding)) ||
 					   HasReattachedSelectionSources(itemBinding, BindingContext, allowIndependentMultiBinding: true)))) &&
 					(_indexRequest is not { } request || (request.Binding == indexBinding &&
-					 (request.AppliedImmediately ? appliedExplicitItemWithDirectItems :
+					 (request.AppliedImmediately ? appliedIndependentItemWithDirectItems :
 					  request.Index == SelectedIndex ||
 					  (_selectedItemChangedWhileApplyingBindingContext && request.MatchesSelection)))) &&
 					((_itemBindingApplied && CanReconcileWithReattachedItem) || reattachedInputOnlyItem ||
