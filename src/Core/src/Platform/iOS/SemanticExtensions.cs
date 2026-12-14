@@ -127,9 +127,13 @@ namespace Microsoft.Maui.Platform
 			{
 				if (_target is not null)
 				{
+					var role = s_contentRoleWrite;
 					s_contentRoleWriteTarget = _previousTarget;
 					s_contentRoleWrite = _previousRole;
 					s_bulkContentRoleWriteHandler = _previousBulkHandler;
+					// The enclosing mapper pass may not be tracking Content writes here.
+					if (role is { } value && ReferenceEquals(_target, _previousTarget))
+						RecordContentRoleWrite(_target, value);
 				}
 			}
 		}

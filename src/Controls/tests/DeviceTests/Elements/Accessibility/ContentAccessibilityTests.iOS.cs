@@ -7914,6 +7914,54 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(!explicitOverride, handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
+	[Theory]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	[InlineData(false, false)]
+	public Task NestedContentMappingPreservesLastRoleWrite(bool finalRole, bool sameTarget) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			bool nested = false;
+			ContentView? other = null;
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
+			mapper.AppendToMapping(nameof(IContentView.Content), (handler, view) =>
+			{
+				if (view.Content is not BoxView)
+					return;
+
+				if (nested)
+				{
+					handler.PlatformView.IsAccessibilityElement = finalRole;
+					return;
+				}
+
+				handler.PlatformView.IsAccessibilityElement = !finalRole;
+				nested = true;
+				if (other is null)
+					handler.UpdateValue(nameof(IContentView.Content));
+				else
+					other.Content = new BoxView();
+				nested = false;
+			});
+			if (!sameTarget)
+			{
+				other = new ContentView { Content = new Button { Text = "Other" } };
+				SemanticProperties.SetDescription(other, "Other actions");
+				InitializeViewHandler(other, new ContentViewHandler(mapper), MauiContext);
+			}
+			var host = new ContentView { Content = new Button { Text = "Before" } };
+			SemanticProperties.SetDescription(host, "Actions");
+			var handler = new ContentViewHandler(mapper);
+			InitializeViewHandler(host, handler, MauiContext);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			host.Content = new BoxView();
+
+			Assert.Equal(sameTarget ? finalRole : !finalRole, handler.PlatformView.IsAccessibilityElement);
+			if (other is not null)
+				Assert.Equal(finalRole, Assert.IsType<ContentViewHandler>(other.Handler).PlatformView.IsAccessibilityElement);
+		});
+
 	[Fact]
 	public Task ContentAttachmentStopsWhenPostBulkSemanticsDisconnectsHandler() =>
 		InvokeOnMainThreadAsync(() =>
