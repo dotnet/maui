@@ -531,6 +531,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			this.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(ShellItem), _displayMode);
 			_hasUsedAdaptiveTabs |= _displayMode.UsingAdaptiveTabs;
+			if (_displayMode.UsingAdaptiveTabs)
+				ApplyAdaptiveTabItemsEnabledState();
 			ReconcileMoreNavigationStack();
 			UpdateTabBarHidden();
 		}
@@ -645,6 +647,16 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				var shellSection = (ShellSection)sender;
 				var renderer = RendererForShellContent(shellSection);
+				if (renderer is null)
+					return;
+
+				if (_displayMode.UsingAdaptiveTabs)
+				{
+					if (renderer.ViewController.TabBarItem is { } tabBarItem)
+						UpdateTabBarItemEnabled(tabBarItem, shellSection.IsEnabled);
+					return;
+				}
+
 				var index = ViewControllers.ToList().IndexOf(renderer.ViewController);
 				if (TabBar.Items is not null && index >= 0 && index < TabBar.Items.Length)
 					UpdateTabBarItemEnabled(TabBar.Items[index], shellSection.IsEnabled);
@@ -691,6 +703,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void SetTabItemsEnabledState()
 		{
+			if (_displayMode.UsingAdaptiveTabs)
+				ApplyAdaptiveTabItemsEnabledState();
+
 			if (TabBar?.Items is null)
 			{
 				return;
@@ -709,6 +724,16 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					TabBar.Items[tabIndex].Enabled = items[tabIndex].IsEnabled;
 					UpdateTabBarItemBadge(TabBar.Items[tabIndex], items[tabIndex]);
 				}
+			}
+		}
+
+		void ApplyAdaptiveTabItemsEnabledState()
+		{
+			// TabBar.Items omits overflow sections and includes UIKit's More item.
+			foreach (var (controller, renderer) in _sectionRenderers)
+			{
+				if (controller.TabBarItem is { } item && item.Enabled != renderer.ShellSection.IsEnabled)
+					UpdateTabBarItemEnabled(item, renderer.ShellSection.IsEnabled);
 			}
 		}
 

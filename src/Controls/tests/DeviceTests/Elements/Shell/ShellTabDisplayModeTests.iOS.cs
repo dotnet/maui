@@ -52,6 +52,42 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task CompatibilitySidebarSynchronizesDisabledOverflowTab()
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
+				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
+				return;
+
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell =>
+			{
+				var tabs = new TabBar();
+				for (int i = 0; i < 7; i++)
+					tabs.Items.Add(new Tab { Title = $"Tab {i}", Items = { new ShellContent { Content = new ContentPage() } } });
+				shell.Items.Add(tabs);
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(shell.CurrentPage);
+				var controller = Assert.IsAssignableFrom<ShellItemRenderer>(GetTabControllerBackingView(shell).NextResponder);
+				var overflow = shell.CurrentItem.Items[6];
+				Assert.True(controller.ViewControllers[6].TabBarItem.Enabled);
+				Assert.True(controller.TabBar.Items.Length < controller.ViewControllers.Length);
+				overflow.IsEnabled = false;
+
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Regular;
+				await AssertEventually(() => controller.TraitCollection.HorizontalSizeClass == UIUserInterfaceSizeClass.Regular);
+				Assert.Equal(UITabBarControllerMode.TabSidebar, controller.Mode);
+				Assert.False(controller.ViewControllers[6].TabBarItem.Enabled);
+
+				overflow.IsEnabled = true;
+				Assert.True(controller.ViewControllers[6].TabBarItem.Enabled);
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
