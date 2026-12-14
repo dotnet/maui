@@ -95,14 +95,23 @@ parameters:
   default:
   - name: coreclr
     useCoreClr: true
-# Opt-in: also run the Apple device tests on Helix with `dotnet test` (no XHarness) to keep Helix
+# Opt-in: also run the device tests on Helix with `dotnet test` (no XHarness) to keep Helix
 # available as extra capacity and to compare cost. Public project only. See eng/helix/devicetests/README.md.
 - name: runOnHelix
   type: boolean
   default: false
-- name: helixQueue
+- name: helixPlatforms
+  type: object
+  default: [ ios, catalyst, android, windows ]
+- name: appleHelixQueue
   type: string
-  default: osx.26.arm64.open
+  default: osx.27.arm64.open
+- name: androidHelixQueue
+  type: string
+  default: ubuntu.2204.amd64.android.33.open
+- name: windowsHelixQueue
+  type: string
+  default: windows.11.amd64.client.open
 # Set to false with runOnHelix for a Helix-only run.
 - name: runDirectDeviceTests
   type: boolean
@@ -115,8 +124,13 @@ stages:
       - template: /eng/pipelines/arcade/stage-device-tests-helix.yml@self
         parameters:
           applePool: ${{ parameters.applePoolsPublic[0].pool }}
+          androidPool: ${{ parameters.androidPoolPublic }}
+          windowsPool: ${{ parameters.windowsPoolPublic }}
           submitPool: ${{ parameters.androidPoolPublic }}
-          helixQueue: ${{ parameters.helixQueue }}
+          platforms: ${{ parameters.helixPlatforms }}
+          appleHelixQueue: ${{ parameters.appleHelixQueue }}
+          androidHelixQueue: ${{ parameters.androidHelixQueue }}
+          windowsHelixQueue: ${{ parameters.windowsHelixQueue }}
           TargetFrameworkVersion: ${{ targetFrameworkVersion.tfm }}
   - ${{ if eq(parameters.runDirectDeviceTests, true) }}:
     - template: /eng/pipelines/arcade/stage-device-tests.yml@self

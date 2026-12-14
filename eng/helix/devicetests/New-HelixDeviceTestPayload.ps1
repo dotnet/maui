@@ -1,11 +1,12 @@
 [CmdletBinding()]
 param(
-    # Correlation: the shared, pruned repository tree. WorkItem: one built app and its arguments.
+    # Correlation: the shared, pruned repository tree. WorkItem: one test project run and its arguments.
+    # FullTree: Android's complete build tree (see README).
     [Parameter(Mandatory)]
-    [ValidateSet('Correlation', 'WorkItem')]
+    [ValidateSet('Correlation', 'WorkItem', 'FullTree')]
     [string] $Mode,
     [Parameter(Mandatory)]
-    [ValidateSet('ios', 'catalyst')]
+    [ValidateSet('android', 'ios', 'catalyst', 'windows')]
     [string] $Platform,
     [Parameter(Mandatory)]
     [string] $OutputDirectory,
@@ -17,6 +18,12 @@ param(
     [string] $TargetFramework = 'net12.0',
     [string] $ApiVersion = 'latest',
     [string] $XcodeVersion = '',
+    # Passed through to Invoke-HelixDeviceTest.ps1; see its parameters for the encoding.
+    [string] $BuildProperties = '',
+    [string] $TestArguments = '',
+    # Store the app once in the correlation payload instead of in the work item (several work
+    # items running the same app, such as the Windows Controls category shards).
+    [switch] $SharedApp,
     [string] $PwshVersion = '7.5.4',
     [string] $RepoRoot = ''
 )
@@ -24,19 +31,51 @@ param(
 # Stages the Helix payload for the opt-in `dotnet test` on Helix device-test lane.
 # `dotnet test --no-build --device` evaluates the test project, so the shared payload is a pruned
 # repository tree: tracked MSBuild/script files, the repository SDK with only this platform's
-# workload pack and the MSBuild SDKs from global.json. Each work item carries one built app.
-# tar archives keep the executable bits that Helix's zip payloads would lose.
-# See eng/helix/devicetests/README.md.
+# workload packs and the MSBuild SDKs from global.json. Apple and Windows work items carry one
+# built app. Android needs its whole build tree (FullTree). tar archives keep the executable bits
+# that Helix's zip payloads would lose. See eng/helix/devicetests/README.md.
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
 if (!$RepoRoot) { $RepoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..')) }
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
+$correlation = Join-Path $OutputDirectory 'correlation'
+New-Item -ItemType Directory -Force -Path $correlation | Out-Null
+
+function Get-Tfm {
+    switch ($Platform) {
+        'ios' { "$TargetFramework-ios" }
+        'catalyst' { "$TargetFramework-maccatalyst" }
+        'android' { "$TargetFramework-android" }
+        'windows' { "$TargetFramework-windows10.0.19041.0" }
+    }
+}
 
 function Get-OutputPath([string] $ProjectPath) {
-    $tfm = if ($Platform -eq 'ios') { "$TargetFramework-ios" } else { "$TargetFramework-maccatalyst" }
-    return "artifacts/bin/$([IO.Path]::GetFileNameWithoutExtension($ProjectPath))/$Configuration/$tfm/$RuntimeIdentifier"
+    return "artifacts/bin/$([IO.Path]::GetFileNameWithoutExtension($ProjectPath))/$Configuration/$(Get-Tfm)/$RuntimeIdentifier"
+}
+
+function Save-Pwsh {
+    if (!$PwshVersion) { return }
+    $architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+    $file, $asset = switch ($Platform) {
+        'windows' { 'pwsh.zip', "PowerShell-$PwshVersion-win-x64.zip" }
+        'android' { 'pwsh.tar.gz', "powershell-$PwshVersion-linux-x64.tar.gz" }
+        default { 'pwsh.tar.gz', "powershell-$PwshVersion-osx-$architecture.tar.gz" }
+    }
+    Invoke-WebRequest -Uri "https://github.com/PowerShell/PowerShell/releases/download/v$PwshVersion/$asset" `
+        -OutFile (Join-Path $correlation $file) -MaximumRetryCount 3 -RetryIntervalSec 5
+}
+
+function Get-PackFilter {
+    # Workload packs each platform's `dotnet test --device` needs; other platforms' packs are dropped.
+    switch ($Platform) {
+        'ios' { '^Microsoft\.iOS\.Sdk\.' + [regex]::Escape($TargetFramework) }
+        'catalyst' { '^Microsoft\.MacCatalyst\.Sdk\.' + [regex]::Escape($TargetFramework) }
+        'windows' { '^Microsoft\.(NETCore|WindowsDesktop|AspNetCore)\.App\.Ref$' }
+        'android' { '^Microsoft\.(Android\.|NETCore\.App\.Ref$|AspNetCore\.App\.Ref$|NET\.Runtime\.Mono(Targets|AOTCompiler))' }
+    }
 }
 
 if ($Mode -eq 'WorkItem') {
@@ -44,55 +83,97 @@ if ($Mode -eq 'WorkItem') {
         if (!(Get-Variable $required -ValueOnly)) { throw "-$required is required for a work item." }
     }
     if ($Name -notmatch '^[A-Za-z0-9._-]+$') { throw "Invalid work item name '$Name'." }
-    $outputPath = Get-OutputPath $Project
-    $apps = @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot $outputPath) -Filter '*.app' -Directory -ErrorAction SilentlyContinue)
-    if ($apps.Count -ne 1) { throw "Expected one built app in $outputPath, found $($apps.Count)." }
-
     $item = Join-Path $OutputDirectory "workitems/$Name"
     if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $item | Out-Null
-    & tar -czf (Join-Path $item 'app.tar.gz') -C $RepoRoot "$outputPath/$($apps[0].Name)"
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'run.sh') -Destination $item
     $arguments = @(
         '-Platform', $Platform,
         '-Project', $Project,
         '-ApplicationId', $ApplicationId,
         '-RuntimeIdentifier', $RuntimeIdentifier,
-        '-OutputPath', $outputPath,
         '-ApiVersion', $ApiVersion,
         '-Configuration', $Configuration,
         '-TargetFramework', $TargetFramework
     )
+    if ($Platform -ne 'android') {
+        # Apple and Windows work items restore their built app into the shared tree.
+        $outputPath = Get-OutputPath $Project
+        $source = Join-Path $RepoRoot $outputPath
+        $built = if ($Platform -eq 'windows') {
+            @(Get-ChildItem -LiteralPath $source -Filter '*.exe' -File -ErrorAction SilentlyContinue)
+        } else {
+            @(Get-ChildItem -LiteralPath $source -Filter '*.app' -Directory -ErrorAction SilentlyContinue)
+        }
+        if ($built.Count -lt 1) { throw "No built app in $outputPath." }
+        $archive = if ($SharedApp) {
+            New-Item -ItemType Directory -Force -Path (Join-Path $correlation 'apps') | Out-Null
+            Join-Path $correlation "apps/$([IO.Path]::GetFileNameWithoutExtension($Project)).tar.gz"
+        } else {
+            Join-Path $item 'app.tar.gz'
+        }
+        if (!(Test-Path -LiteralPath $archive)) {
+            $content = if ($Platform -eq 'windows') { $outputPath } else { "$outputPath/$($built[0].Name)" }
+            & tar -czf $archive -C $RepoRoot $content
+        }
+        $arguments += @('-OutputPath', $outputPath)
+    }
     if ($XcodeVersion) { $arguments += @('-XcodeVersion', $XcodeVersion) }
+    if ($BuildProperties) { $arguments += @('-BuildProperties', $BuildProperties) }
+    if ($TestArguments) { $arguments += @('-TestArguments', $TestArguments) }
     if ($arguments | Where-Object { $_ -match '\s' }) { throw "Work item arguments cannot contain whitespace: $($arguments -join ' ')" }
     Set-Content -LiteralPath (Join-Path $item 'workitem.args') -Value ($arguments -join ' ')
-    Write-Host "Work item ${Name}: $([math]::Round((Get-Item (Join-Path $item 'app.tar.gz')).Length / 1MB)) MB"
+    $entry = if ($Platform -eq 'windows') { 'run.cmd' } else { 'run.sh' }
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $entry) -Destination $item
+    Write-Host "Work item ${Name}: $($arguments -join ' ')"
     return
 }
 
-$correlation = Join-Path $OutputDirectory 'correlation'
-if (Test-Path -LiteralPath $correlation) { Remove-Item -LiteralPath $correlation -Recurse -Force }
-New-Item -ItemType Directory -Force -Path $correlation | Out-Null
-$files = [Collections.Generic.List[string]]::new()
+$packFilter = Get-PackFilter
+$dotnet = Join-Path $RepoRoot '.dotnet'
+$packs = @(Get-ChildItem -LiteralPath (Join-Path $dotnet 'packs') -Directory | Where-Object { $_.Name -match $packFilter })
+if ($Platform -in @('ios', 'catalyst') -and !$packs.Count) { throw "No workload pack matching '$packFilter' in $dotnet/packs." }
+Get-ChildItem -LiteralPath $correlation -Filter 'maui.tar*' -File | Remove-Item -Force
+Get-ChildItem -LiteralPath $correlation -Filter 'pwsh.*' -File | Remove-Item -Force
+$list = Join-Path $OutputDirectory 'files.txt'
+$archive = Join-Path $correlation 'maui.tar'
 
+if ($Mode -eq 'FullTree') {
+    # Android: `dotnet test --device` runs the incremental packaging, signing and fast-deployment
+    # targets (xUnit v3 needs the test assembly on disk, so the APK cannot embed it). Ship the whole
+    # build tree at its build-time absolute path so those targets find everything up to date.
+    $exclude = @(
+        '.git', '.dotnet/packs', 'artifacts/log', 'artifacts/tmp',
+        'src/Controls/tests/TestCases.*', 'src/Controls/samples', 'src/Templates', 'docs', 'Assets'
+    )
+    $tarArguments = @('-cf', $archive, '-C', $RepoRoot)
+    foreach ($pattern in $exclude) { $tarArguments += "--exclude=./$pattern" }
+    & tar @tarArguments .
+    $packList = @($packs | ForEach-Object { ".dotnet/packs/$($_.Name)" })
+    if ($packList.Count) {
+        [IO.File]::WriteAllLines($list, $packList)
+        & tar -rf $archive -C $RepoRoot -T $list
+    }
+    & gzip -f $archive
+    Set-Content -LiteralPath (Join-Path $correlation 'root.txt') -Value $RepoRoot -NoNewline
+    Write-Host "Android build tree: $([math]::Round((Get-Item "$archive.gz").Length / 1MB)) MB from $RepoRoot"
+    Save-Pwsh
+    return
+}
+
+$files = [Collections.Generic.List[string]]::new()
 # Tracked files that project evaluation and the device scripts read.
 Push-Location $RepoRoot
 try {
-    $pattern = '(\.(props|targets|csproj|proj|projitems|shproj|json|config|ps1|psm1|sh|xml|plist|entitlements)$|(^|/)global\.json$|(^|/)NuGet\.config$)'
+    $pattern = '(\.(props|targets|csproj|proj|projitems|shproj|json|config|ps1|psm1|sh|cmd|xml|plist|entitlements)$|(^|/)global\.json$|(^|/)NuGet\.config$)'
     & git ls-files | Where-Object { $_ -match $pattern } | ForEach-Object { $files.Add($_) }
 }
 finally { Pop-Location }
 
 # The repository SDK without other platforms' workload packs.
-$dotnet = Join-Path $RepoRoot '.dotnet'
 foreach ($entry in Get-ChildItem -LiteralPath $dotnet -Force) {
     if ($entry.Name -in @('packs', 'templates', 'library-packs')) { continue }
     $files.Add(".dotnet/$($entry.Name)")
 }
-$packPrefix = if ($Platform -eq 'ios') { 'Microsoft.iOS.Sdk.' } else { 'Microsoft.MacCatalyst.Sdk.' }
-$packs = @(Get-ChildItem -LiteralPath (Join-Path $dotnet 'packs') -Directory |
-    Where-Object { $_.Name.StartsWith("$packPrefix$TargetFramework", [StringComparison]::OrdinalIgnoreCase) })
-if (!$packs.Count) { throw "No $packPrefix$TargetFramework* workload pack in $dotnet/packs." }
 $packs | ForEach-Object { $files.Add(".dotnet/packs/$($_.Name)") }
 
 # MSBuild SDKs from global.json, in a repository-local NuGet cache.
@@ -108,21 +189,15 @@ foreach ($sdk in $sdks.PSObject.Properties) {
         continue
     }
     New-Item -ItemType Directory -Force -Path (Join-Path $staging ".packages/$($sdk.Name.ToLowerInvariant())") | Out-Null
-    Copy-Item -LiteralPath $source -Destination (Join-Path $staging ".packages/$relative") -Recurse
+    Copy-Item -LiteralPath $source -Destination (Join-Path $staging ".packages/$relative") -Recurse -Force
 }
 
-$list = Join-Path $OutputDirectory 'files.txt'
 [IO.File]::WriteAllLines($list, $files)
-$archive = Join-Path $correlation 'maui.tar'
 & tar -cf $archive -C $RepoRoot -T $list
 if (Test-Path -LiteralPath (Join-Path $staging '.packages')) {
     & tar -rf $archive -C $staging '.packages'
 }
-& gzip -f $archive
+& tar -czf "$archive.gz" "@$archive"
+Remove-Item -LiteralPath $archive
 Write-Host "Shared payload: $([math]::Round((Get-Item "$archive.gz").Length / 1MB)) MB ($($files.Count) entries)"
-
-if ($PwshVersion) {
-    $architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
-    $url = "https://github.com/PowerShell/PowerShell/releases/download/v$PwshVersion/powershell-$PwshVersion-osx-$architecture.tar.gz"
-    Invoke-WebRequest -Uri $url -OutFile (Join-Path $correlation 'pwsh.tar.gz') -MaximumRetryCount 3 -RetryIntervalSec 5
-}
+Save-Pwsh

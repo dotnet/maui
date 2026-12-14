@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('android', 'ios', 'catalyst')]
+    [ValidateSet('android', 'ios', 'catalyst', 'windows')]
     [string] $Platform,
     [Parameter(Mandatory)]
     [string] $Project,
@@ -10,10 +10,13 @@ param(
     [Parameter(Mandatory)]
     [string] $RuntimeIdentifier,
     # Repository-relative app output directory that AppArchive restores into the shared tree.
-    [Parameter(Mandatory)]
-    [string] $OutputPath,
-    [Parameter(Mandatory)]
-    [string] $AppArchive,
+    # Empty when the payload already contains the build output (Android).
+    [string] $OutputPath = '',
+    [string] $AppArchive = '',
+    # ';'-separated `Name=Value` MSBuild properties the apps were built with, and extra MTP
+    # arguments with '+' instead of '--' (`pwsh -File` would bind a leading '-' as a parameter).
+    [string] $BuildProperties = '',
+    [string] $TestArguments = '',
     [string] $ApiVersion = 'latest',
     [string] $Configuration = 'Release',
     [string] $TargetFramework = 'net12.0',
@@ -70,8 +73,12 @@ function Write-MachineInventory {
     }
     if ($Platform -eq 'android') {
         $inventory.kvm = Test-Path '/dev/kvm'
-        $inventory.adbDevices = @((& adb devices 2>$null) | Select-Object -Skip 1 | Where-Object { $_ })
+        $inventory.adbDevices = @((& (Get-Adb) devices 2>$null) | Select-Object -Skip 1 | Where-Object { $_ })
         $inventory.java = "$(& java -version 2>&1 | Select-Object -First 1)"
+    }
+    if ($IsWindows) {
+        $inventory.userInteractive = [Environment]::UserInteractive
+        $inventory.windows = "$((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)"
     }
     $inventory | ConvertTo-Json -Depth 4 | Tee-Object -FilePath (Join-Path $ResultsDirectory 'machine.json') | Write-Host
 }
@@ -100,17 +107,33 @@ function Select-Xcode {
     return @('-p:ValidateXcodeVersion=false')
 }
 
+function Get-Adb {
+    $shipped = Join-Path $RepoRoot 'android-sdk/platform-tools/adb'
+    if (Test-Path -LiteralPath $shipped) { return $shipped }
+    return 'adb'
+}
+
 function Restore-App {
+    if (!$OutputPath) { return }
+    if (!$AppArchive -or !(Test-Path -LiteralPath $AppArchive)) {
+        # Apps shared by several work items (Windows category shards) live in the correlation payload.
+        $AppArchive = Join-Path $env:HELIX_CORRELATION_PAYLOAD "apps/$([IO.Path]::GetFileNameWithoutExtension($Project)).tar.gz"
+    }
+    if (!(Test-Path -LiteralPath $AppArchive)) { throw "No app archive for $Project." }
     # Work items of one job share the extracted tree; replace whatever app a previous item left.
     $destination = [IO.Path]::GetFullPath((Join-Path $RepoRoot $OutputPath))
-    if (!$destination.StartsWith((Join-Path $RepoRoot 'artifacts/bin'), [StringComparison]::Ordinal)) {
+    if (!$destination.StartsWith([IO.Path]::GetFullPath((Join-Path $RepoRoot 'artifacts/bin')), [StringComparison]::OrdinalIgnoreCase)) {
         throw "The app output path '$OutputPath' must be inside artifacts/bin."
     }
     if (Test-Path -LiteralPath $destination) { Remove-Item -LiteralPath $destination -Recurse -Force }
     & tar -xzf $AppArchive -C $RepoRoot
     if ($LASTEXITCODE -ne 0) { throw "Could not extract $AppArchive (exit $LASTEXITCODE)." }
-    $apps = @(Get-ChildItem -LiteralPath $destination -Filter '*.app' -Directory -ErrorAction SilentlyContinue)
-    if ($apps.Count -ne 1) { throw "Expected one app in $OutputPath after extraction, found $($apps.Count)." }
+    $apps = if ($Platform -eq 'windows') {
+        @(Get-ChildItem -LiteralPath $destination -Filter '*.exe' -File -ErrorAction SilentlyContinue)
+    } else {
+        @(Get-ChildItem -LiteralPath $destination -Filter '*.app' -Directory -ErrorAction SilentlyContinue)
+    }
+    if ($apps.Count -lt 1) { throw "Expected the built app in $OutputPath after extraction." }
 }
 
 function Invoke-WithTimeout([string] $File, [string[]] $Arguments, [int] $Minutes, [string] $Name) {
@@ -128,7 +151,16 @@ function Invoke-WithTimeout([string] $File, [string[]] $Arguments, [int] $Minute
     Write-Host "ERROR: $Name did not finish within $Minutes minutes; collecting diagnostics."
     $diagnostics = Join-Path $ResultsDirectory "hang-$Name"
     New-Item -ItemType Directory -Force -Path $diagnostics | Out-Null
-    & ps -axo pid,ppid,etime,stat,command *> (Join-Path $diagnostics 'processes.txt')
+    if ($IsWindows) {
+        Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, CreationDate, CommandLine |
+            Format-Table -AutoSize | Out-String -Width 400 | Set-Content -LiteralPath (Join-Path $diagnostics 'processes.txt')
+    }
+    else {
+        & ps -axo pid,ppid,etime,stat,command *> (Join-Path $diagnostics 'processes.txt')
+    }
+    if ($Platform -eq 'android') {
+        & (Get-Adb) logcat -d *> (Join-Path $diagnostics 'logcat.txt')
+    }
     if ($IsMacOS) {
         & log show --last 15m --style compact --predicate 'process CONTAINS "Tests" OR process CONTAINS "DeviceTests" OR process CONTAINS "simctl" OR process CONTAINS "CoreSimulator" OR subsystem CONTAINS "com.microsoft.maui"' *> (Join-Path $diagnostics 'unified.log')
         & xcrun simctl list devices *> (Join-Path $diagnostics 'simulators.txt')
@@ -164,8 +196,31 @@ function Initialize-DotNet {
     return $dotnet
 }
 
+function Get-BootedAndroidDevice {
+    # Helix Android queues boot one emulator per machine before the work item starts.
+    $adb = Get-Adb
+    $devices = @((& $adb devices 2>$null) | Where-Object { $_ -match '^(\S+)\s+device$' } | ForEach-Object { ($_ -split '\s+')[0] })
+    if ($devices.Count -ne 1) { return $null }
+    $deadline = [DateTime]::UtcNow.AddMinutes(5)
+    while ([DateTime]::UtcNow -lt $deadline -and "$(& $adb -s $devices[0] shell getprop sys.boot_completed 2>$null)".Trim() -ne '1') {
+        Start-Sleep -Seconds 5
+    }
+    & $adb -s $devices[0] shell input keyevent 82 2>$null
+    Write-Host "Using the machine's booted Android device $($devices[0]) (API $("$(& $adb -s $devices[0] shell getprop ro.build.version.sdk)".Trim()), $("$(& $adb -s $devices[0] shell getprop ro.product.cpu.abi)".Trim()))."
+    return $devices[0]
+}
+
 function Start-Device {
     Write-Section "Provision $Platform device"
+    if ($Platform -eq 'android' -and $env:HELIX_WORKITEM_ROOT) {
+        $booted = Get-BootedAndroidDevice
+        if ($booted) { return $booted }
+    }
+    if ($IsWindows) {
+        $null = & (Join-Path $scripts 'Start-TestDevice.ps1') -Platform $Platform -ApiVersion $ApiVersion -ResultsDirectory $ResultsDirectory `
+            -DeviceDirectory (Join-Path ([IO.Path]::GetTempPath()) "maui-helix-devices-$([guid]::NewGuid().ToString('N'))")
+        return $null
+    }
     $arguments = @{
         Platform = $Platform
         ApiVersion = $ApiVersion
@@ -213,7 +268,7 @@ try {
         'test', '--project', (Join-Path $RepoRoot $Project), '--no-build',
         '--configuration', $Configuration,
         "-p:RuntimeIdentifier=$RuntimeIdentifier"
-    ) + $xcodeArguments
+    ) + $xcodeArguments + @($BuildProperties.Split(';', [StringSplitOptions]::RemoveEmptyEntries) | ForEach-Object { "-p:$_" })
     switch ($Platform) {
         'android' {
             $arguments += @('--framework', "$TargetFramework-android", '--device', $device,
@@ -232,7 +287,12 @@ try {
                 # LaunchServices (`open -n -W`) starts the app in that session; MTP arguments pass via --args.
                 '-p:RunWithOpen=true', '-p:OpenNewInstance=true', '-p:OpenWaitForExit=true')
         }
+        'windows' {
+            $arguments += @('--framework', "$TargetFramework-windows10.0.19041.0",
+                '--report-trx', '--results-directory', $ResultsDirectory)
+        }
     }
+    $arguments += @($TestArguments.Split(';', [StringSplitOptions]::RemoveEmptyEntries) | ForEach-Object { $_ -replace '^\+', '--' })
 
     Write-Section 'dotnet test'
     Write-Host "> dotnet $($arguments -join ' ')"
@@ -240,6 +300,13 @@ try {
     $exitCode = Invoke-WithTimeout -File $dotnet -Arguments $arguments -Minutes $TestTimeoutMinutes -Name 'dotnet-test'
     $timings.testEnd = [DateTime]::UtcNow.ToString('O')
     Write-Host "dotnet test exit code: $exitCode"
+    $noMatchingTests = $exitCode -eq 8 -and $TestArguments
+    if ($noMatchingTests) {
+        # MTP exit code 8: the category filter selected no tests on this platform.
+        Write-Host 'No tests matched the filter on this platform.'
+        Get-ChildItem -LiteralPath $ResultsDirectory -Filter '*.trx' -Recurse -File | Remove-Item -Force
+        $exitCode = 0
+    }
 
     if ($Platform -eq 'ios') {
         $container = "$(& xcrun simctl get_app_container $device $ApplicationId data 2>$null)".Trim()
@@ -255,8 +322,10 @@ try {
         Copy-Item -LiteralPath $catalystResults -Destination (Join-Path $ResultsDirectory 'native') -Recurse
     }
 
-    Write-Section 'Verify results'
-    & (Join-Path $RepoRoot 'eng/scripts/Assert-TestResults.ps1') -ResultsDirectory $ResultsDirectory
+    if (!$noMatchingTests) {
+        Write-Section 'Verify results'
+        & (Join-Path $RepoRoot 'eng/scripts/Assert-TestResults.ps1') -ResultsDirectory $ResultsDirectory
+    }
 }
 catch {
     Write-Host "ERROR: $($_.Exception.Message)"

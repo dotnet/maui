@@ -14,6 +14,7 @@
     <EnableAzurePipelinesReporter Condition="'$(SYSTEM_ACCESSTOKEN)' != ''">true</EnableAzurePipelinesReporter>
     <FailOnWorkItemFailure>true</FailOnWorkItemFailure>
     <HelixDeviceTestWorkItemTimeout Condition="'$(HelixDeviceTestWorkItemTimeout)' == ''">01:30:00</HelixDeviceTestWorkItemTimeout>
+    <HelixDeviceTestCommand Condition="'$(HelixDeviceTestCommand)' == ''">bash ./run.sh</HelixDeviceTestCommand>
   </PropertyGroup>
 
   <Target Name="CreateHelixDeviceTestWorkItems" BeforeTargets="Build">
@@ -24,7 +25,7 @@
       <_HelixDeviceTestWorkItem Include="$([System.IO.Directory]::GetDirectories('$(HelixDeviceTestPayload)/workitems'))" />
       <HelixWorkItem Include="%(_HelixDeviceTestWorkItem.Filename)%(_HelixDeviceTestWorkItem.Extension)">
         <PayloadDirectory>%(_HelixDeviceTestWorkItem.FullPath)</PayloadDirectory>
-        <Command>bash ./run.sh</Command>
+        <Command>$(HelixDeviceTestCommand)</Command>
         <Timeout>$(HelixDeviceTestWorkItemTimeout)</Timeout>
       </HelixWorkItem>
     </ItemGroup>

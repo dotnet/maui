@@ -7,16 +7,30 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 payload="${HELIX_CORRELATION_PAYLOAD:?HELIX_CORRELATION_PAYLOAD is not set}"
 tree="$payload/maui"
+# Android payloads are a complete build tree that must keep the absolute path it was built at,
+# so the incremental build behind `dotnet test --device` finds its outputs up to date.
+if [ -f "$payload/root.txt" ]; then
+  tree="$(cat "$payload/root.txt")"
+fi
+marker="$tree/.extracted-${HELIX_CORRELATION_ID:-local}"
 
 # Work items of one job run one at a time per machine and share the extracted tree.
-if [ ! -f "$tree/.extracted" ]; then
+if [ ! -f "$marker" ]; then
   rm -rf "$tree"
   mkdir -p "$tree"
-  echo "Extracting $(du -h "$payload/maui.tar.gz" | cut -f1) payload..."
+  echo "Extracting $(du -h "$payload/maui.tar.gz" | cut -f1) payload into $tree..."
   start=$(date +%s)
   tar -xzf "$payload/maui.tar.gz" -C "$tree"
   echo "Extracted in $(( $(date +%s) - start ))s"
-  touch "$tree/.extracted"
+  if [ -f "$tree/jdk-major.txt" ]; then
+    major="$(cat "$tree/jdk-major.txt")"
+    jdk="$(ls -d /usr/lib/jvm/java-"$major"-openjdk-* 2>/dev/null | head -1 || true)"
+    if [ -z "$jdk" ]; then echo "JDK $major is not installed on this machine" >&2; exit 1; fi
+    rm -f "$tree/jdk"
+    ln -s "$jdk" "$tree/jdk"
+    echo "jdk -> $jdk"
+  fi
+  touch "$marker"
 fi
 
 pwsh_bin="$(command -v pwsh || true)"
@@ -34,4 +48,6 @@ if [ "${#arguments[@]}" -eq 0 ]; then
   echo "No arguments in $here/workitem.args" >&2
   exit 1
 fi
-exec "$pwsh_bin" -NoProfile -NonInteractive -File "$tree/eng/helix/devicetests/Invoke-HelixDeviceTest.ps1" -RepoRoot "$tree" -AppArchive "$here/app.tar.gz" "${arguments[@]}"
+app=()
+if [ -f "$here/app.tar.gz" ]; then app=(-AppArchive "$here/app.tar.gz"); fi
+exec "$pwsh_bin" -NoProfile -NonInteractive -File "$tree/eng/helix/devicetests/Invoke-HelixDeviceTest.ps1" -RepoRoot "$tree" ${app[@]+"${app[@]}"} "${arguments[@]}"
