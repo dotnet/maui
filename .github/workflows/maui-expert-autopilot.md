@@ -559,8 +559,8 @@ jobs:
           git init -q repo && cd repo
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git fetch -q --no-tags --filter=blob:none origin "+refs/heads/${BASE_REF}:refs/autopilot/base"
-          git fetch -q --no-tags --filter=blob:none origin "+refs/pull/${PR_NUMBER}/head:refs/autopilot/pr" ||
-            git fetch -q --no-tags --filter=blob:none origin "+${PR_HEAD}:refs/autopilot/pr"
+          git fetch -q --no-tags --filter=blob:none origin "+${PR_HEAD}:refs/autopilot/pr" ||
+            git fetch -q --no-tags --filter=blob:none origin "+refs/pull/${PR_NUMBER}/head:refs/autopilot/pr"
           git cat-file -e "${PR_HEAD}^{commit}"
           git fetch -q "${DIR}/publish.bundle" "refs/autopilot/new:refs/autopilot/new"
           NEW="$(git rev-parse refs/autopilot/new)"
@@ -774,7 +774,7 @@ jobs:
             }
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
             const retrying = labels.some(l => l.name === 's/autopilot-retrying');
-            const jobFailed = process.env.AGENT_RESULT === 'failure' || ['failure', 'skipped'].includes(process.env.SAFE_OUTPUTS_RESULT) ||
+            const jobFailed = process.env.AGENT_RESULT === 'failure' || ['failure', 'skipped', 'cancelled'].includes(process.env.SAFE_OUTPUTS_RESULT) ||
               process.env.PUBLISH_DIRECT_RESULT === 'failure';
             // Missing model output or a checkpoint is a failed round, not a clean result.
             let jobs = null;
@@ -1036,12 +1036,12 @@ steps:
       cp -R .github/instructions "${TRUSTED}/instructions"
 
       git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
-      # GitHub sometimes has no refs/pull/<n>/head for a PR; fall back to the head commit this round was decided for.
-      git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-${PR_NUMBER}" ||
-        git fetch --no-tags origin "+${PR_HEAD}:refs/remotes/origin/pr-${PR_NUMBER}"
-      # publish_direct pushes on top of the head this round was decided for; a newer head gets its own round.
-      if [ "${PUBLISH}" = "workflow" ] && [ "$(git rev-parse "refs/remotes/origin/pr-${PR_NUMBER}")" != "${PR_HEAD}" ]; then
-        echo "::error::The PR head moved from ${PR_HEAD} since this round started."; exit 1
+      # Fetch the exact head this round was decided for. refs/pull/<n>/head can lag the branch by many minutes (or be
+      # missing) after a push, which made the round see an older head. publish_direct re-checks the live head.
+      git fetch --no-tags origin "+${PR_HEAD}:refs/remotes/origin/pr-${PR_NUMBER}" ||
+        git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-${PR_NUMBER}"
+      if [ "$(git rev-parse "refs/remotes/origin/pr-${PR_NUMBER}")" != "${PR_HEAD}" ]; then
+        echo "::error::Could not fetch the PR head ${PR_HEAD} this round was decided for."; exit 1
       fi
       echo "base_sha=$(git rev-parse "refs/remotes/origin/${BASE_REF}")" >> "${GITHUB_OUTPUT}"
       # Where a fix for a build break already on the base goes: main, or net11 for .NET 11 servicing bases.
@@ -1473,6 +1473,9 @@ network:
 
 safe-outputs:
   needs: [publication_context]
+  # Not ubuntu-slim: it ends every job at 15 minutes, and the publishing checkout (full history of this repository)
+  # alone can take that long, so a round's push and thread replies were cancelled before they ran.
+  runs-on: ubuntu-latest
   threat-detection:
     prompt: |
       The trusted publication context for this run is target PR
