@@ -2971,6 +2971,72 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RemovingGroupAfterNativeRefreshThroughForwardingSourceUsesPublishedCount(bool attach)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First" };
+				var groups = new ObservableCollection<List<string>> { first, new() { "Survivor" } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new ForwardingGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				if (attach)
+					recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					first.Add("Added before refresh");
+					adapter.NotifyDataSetChanged();
+					Assert.Equal(3, adapter.ItemCount);
+
+					groups.RemoveAt(0);
+					Assert.Equal((0, 2), Assert.Single(observer.Removals));
+					Assert.Equal(1, observer.ResetCount);
+					Assert.Equal(1, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					if (attach)
+						recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		sealed class ForwardingGroupedAdapter(GroupableItemsView view) : GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>(view)
+		{
+			protected override IGroupableItemsViewSource CreateItemsSource()
+			{
+				var source = base.CreateItemsSource();
+				// A temporary factory result must not replace the source used by the wrapper.
+				base.CreateItemsSource().Dispose();
+				return new ForwardingGroupedSource(source);
+			}
+		}
+
+		sealed class ForwardingGroupedSource(IGroupableItemsViewSource inner) : IGroupableItemsViewSource
+		{
+			public int Count => inner.Count;
+			public bool HasHeader { get => inner.HasHeader; set => inner.HasHeader = value; }
+			public bool HasFooter { get => inner.HasFooter; set => inner.HasFooter = value; }
+			public int GetPosition(object item) => inner.GetPosition(item);
+			public object GetItem(int position) => inner.GetItem(position);
+			public bool IsHeader(int position) => inner.IsHeader(position);
+			public bool IsFooter(int position) => inner.IsFooter(position);
+			public (int group, int index) GetGroupAndIndex(int position) => inner.GetGroupAndIndex(position);
+			public object GetGroup(int groupIndex) => inner.GetGroup(groupIndex);
+			public IItemsViewSource GetGroupItemsViewSource(int groupIndex) => inner.GetGroupItemsViewSource(groupIndex);
+			public bool IsGroupHeader(int position) => inner.IsGroupHeader(position);
+			public bool IsGroupFooter(int position) => inner.IsGroupFooter(position);
+			public void Dispose() => inner.Dispose();
+		}
+
 		class StableIdGroupedAdapter : GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>
 		{
 			public StableIdGroupedAdapter(GroupableItemsView itemsView) : base(itemsView)

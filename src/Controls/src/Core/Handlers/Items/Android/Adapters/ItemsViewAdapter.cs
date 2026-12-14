@@ -21,6 +21,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		protected readonly TItemsView ItemsView;
 		readonly Func<View, Context, ItemContentView> _createItemContentView;
+		ObservableGroupedSource _createdGroupedSource;
+		TItemsViewSource _groupedSourceWrapper;
+		bool _creatingItemsSource;
 		GroupCountObserver _groupCountObserver;
 		List<GroupCountObserver> _retiredGroupCountObservers;
 		int _attachedRecyclerViews;
@@ -49,7 +52,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ItemsView.PropertyChanged += ItemsViewPropertyChanged;
 
 			_createItemContentView = createItemContentView;
-			ItemsSource = CreateItemsSource();
+			_creatingItemsSource = true;
+			try
+			{
+				ItemsSource = CreateItemsSource();
+			}
+			finally
+			{
+				_creatingItemsSource = false;
+			}
+
+			if (_createdGroupedSource is { IsDisposed: false } && ItemsSource is not ObservableGroupedSource)
+				_groupedSourceWrapper = ItemsSource;
+			else
+				_createdGroupedSource = null;
 
 			if (_createItemContentView == null)
 			{
@@ -62,10 +78,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return (TItemsViewSource)ItemsSourceFactory.Create(ItemsView, this);
 		}
 
+		private protected void RecordCreatedGroupedSource(IGroupableItemsViewSource source)
+		{
+			// The initial override may wrap the built-in source or dispose it in favor of its own.
+			if (_creatingItemsSource && _createdGroupedSource is not { IsDisposed: false })
+				_createdGroupedSource = source as ObservableGroupedSource;
+		}
+
+		ObservableGroupedSource GroupedSource => ItemsSource is ObservableGroupedSource grouped ? grouped
+			: _createdGroupedSource is { IsDisposed: false } created && ReferenceEquals(ItemsSource, _groupedSourceWrapper)
+				? created : null;
+
 		public override void RegisterAdapterDataObserver(RecyclerView.AdapterDataObserver observer)
 		{
 			base.RegisterAdapterDataObserver(observer);
-			if (ItemsSource is ObservableGroupedSource grouped)
+			if (GroupedSource is { } grouped)
 			{
 				var wasObserved = _otherAdapterObservers is { Count: > 0 };
 				(_otherAdapterObservers ??= new()).Add(observer);
@@ -125,7 +152,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			base.OnAttachedToRecyclerView(recyclerView);
 
-			if (ItemsSource is ObservableGroupedSource groupedSource && _attachedRecyclerViews++ == 0)
+			if (GroupedSource is { } groupedSource && _attachedRecyclerViews++ == 0)
 			{
 				_hasAttachedToRecyclerView = true;
 				_allowCleanupAfterDetachedObserverRemoval = false;
@@ -321,6 +348,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (disposing)
 				{
 					ItemsSource?.Dispose();
+					_createdGroupedSource = null;
+					_groupedSourceWrapper = default;
 					ItemsView.PropertyChanged -= ItemsViewPropertyChanged;
 
 					if (_groupCountObserver is { } observer)
@@ -388,7 +417,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ObservableGroupedSource ActiveSource => !_adapter._disposed
 				&& (_adapter._attachedRecyclerViews != 0 || _adapter._otherAdapterObservers is { Count: > 0 })
 				&& ReferenceEquals(_adapter._groupCountObserver, this)
-				&& _adapter.ItemsSource is ObservableGroupedSource source ? source : null;
+				? _adapter.GroupedSource : null;
 
 			public bool IsDispatching => _dispatchDepth != 0;
 

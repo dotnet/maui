@@ -63,6 +63,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal int GroupCount => _groups.Count;
+		internal bool IsDisposed => _disposed;
 		internal (int Group, int Offset) NativeRangeLookup => _nativeRangeLookup;
 		internal NativeGroupCountIndex NativeChangeGroupEnds => _nativeChangeGroupEnds;
 
