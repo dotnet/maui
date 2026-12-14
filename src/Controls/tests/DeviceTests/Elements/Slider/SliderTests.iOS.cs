@@ -40,6 +40,38 @@ namespace Microsoft.Maui.DeviceTests
                 Assert.Equal(10d, replacement.Value);
             });
 
+		[Fact]
+		public Task DisabledSteppedSliderIgnoresAccessibilityAdjustments() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var source = new Slider(0, 10, 3);
+				var slider = new Slider(0, 10, 3) { StepSize = 3, IsEnabled = false };
+				slider.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), mode: BindingMode.TwoWay, source: source));
+				var native = CreateHandler<SliderHandler>(slider).PlatformView;
+				native.Enabled = true;
+				var changes = 0;
+				slider.ValueChanged += (_, _) => changes++;
+
+				native.AccessibilityIncrement();
+				AssertSelection(3, 0.3f, 0);
+				native.AccessibilityDecrement();
+				AssertSelection(3, 0.3f, 0);
+
+				slider.IsEnabled = true;
+				native.AccessibilityIncrement();
+				AssertSelection(6, 0.6f, 1);
+				native.AccessibilityDecrement();
+				AssertSelection(3, 0.3f, 2);
+
+				void AssertSelection(double expected, float position, int expectedChanges)
+				{
+					Assert.Equal(expected, slider.Value);
+					Assert.Equal(expected, source.Value);
+					Assert.Equal(position, native.Value, 5);
+					Assert.Equal(expectedChanges, changes);
+				}
+			});
+
         [Fact]
         public Task NativeValueCorrectionRunsCustomValueMappingOnce() =>
             InvokeOnMainThreadAsync(() =>

@@ -157,13 +157,13 @@ namespace Microsoft.Maui.Handlers
 
 			public override void AccessibilityIncrement()
 			{
-				if (!SliderSteps.TryMove(Proxy?.VirtualView, 1))
+				if (!HandleAdjustment(1))
 					base.AccessibilityIncrement();
 			}
 
 			public override void AccessibilityDecrement()
 			{
-				if (!SliderSteps.TryMove(Proxy?.VirtualView, -1))
+				if (!HandleAdjustment(-1))
 					base.AccessibilityDecrement();
 			}
 
@@ -180,11 +180,19 @@ namespace Microsoft.Maui.Handlers
 						UIKeyboardHidUsage.KeyboardDownArrow => -1,
 						_ => 0
 					};
-					if (direction != 0 && SliderSteps.TryMove(Proxy?.VirtualView, direction))
+					if (direction != 0 && HandleAdjustment(direction))
 						return;
 				}
 
 				ForwardPressesBegan(presses, evt);
+			}
+
+			bool HandleAdjustment(int direction)
+			{
+				var slider = Proxy?.VirtualView;
+				return slider is { IsEnabled: false }
+					? SliderSteps.TryCreate(slider, out _)
+					: SliderSteps.TryMove(slider, direction);
 			}
 
 			internal virtual (UIKeyboardHidUsage Code, UIKeyModifierFlags Modifiers)? ReadKeyboardPress(NSSet<UIPress> presses)
