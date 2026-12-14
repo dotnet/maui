@@ -808,6 +808,43 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CurrentItemReplaySurvivesOlderReplacementCallbacksBetweenDrainBatches()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var layout = new ScrollRecordingLayoutManager(recycler.Context);
+				recycler.SetLayoutManager(layout);
+				var adapter = recycler.GetAdapter();
+				Task.Run(() =>
+				{
+					for (int i = 0; i < 65; i++)
+						items[1] = i.ToString();
+				}).GetAwaiter().GetResult();
+				items.Add("D");
+				Assert.Equal(3, adapter.ItemCount);
+				carousel.CurrentItem = "D";
+
+				await AssertEventually(() => adapter.ItemCount == 4 && carousel.Position == 3 &&
+					Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == 3);
+				Assert.Contains(3, layout.Targets);
+			});
+		}
+
+		[Fact]
 		public async Task PositionRedirectOverridesQueuedCurrentItemReplay()
 		{
 			SetupBuilder();

@@ -571,7 +571,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 							// Do not let this deferred collection update override a ScrollTo or
 							// CurrentItem request made after the collection notification.
-							if (!scrollRequested && !currentItemUpdated)
+							var itemReplayPending = HasPendingCurrentItemRequest();
+							if (!scrollRequested && !currentItemUpdated && !itemReplayPending)
 							{
 								SetCurrentItem(carouselPosition);
 								UpdatePosition(carouselPosition);
@@ -584,7 +585,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 									ScrollToPosition(carouselPosition);
 								}
 							}
-							else if (!scrollRequested && currentItemUpdated)
+							else if (!scrollRequested && currentItemUpdated && !itemReplayPending)
 							{
 								var updatedCurrentItemPosition =
 									ItemsViewAdapter.ItemsSource.GetPosition(Carousel.CurrentItem);
@@ -834,7 +835,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 						if (_scrollToCounter == savedScrollToCounter)
 						{
-							if (_currentItemUpdateCounter != savedCurrentItemUpdateCounter)
+							var itemReplayPending = HasPendingCurrentItemRequest();
+							if (!itemReplayPending && _currentItemUpdateCounter != savedCurrentItemUpdateCounter)
 							{
 								var currentItemPosition = observableItemsSource.GetPosition(Carousel.CurrentItem);
 								if (currentItemPosition >= 0)
@@ -843,7 +845,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 									ScrollToItemPosition(currentItemPosition, shouldAnimate: false);
 								}
 							}
-							else
+							else if (!itemReplayPending)
 							{
 								// Position and the virtual scroll offset are unchanged, so we
 								// only refresh CurrentItem to the new value at the same position.
@@ -897,7 +899,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					// callback was delivered then don't override it.
 					if (_scrollToCounter == savedScrollToCounter)
 					{
-						if (_currentItemUpdateCounter != savedCurrentItemUpdateCounter)
+						var itemReplayPending = HasPendingCurrentItemRequest();
+						if (!itemReplayPending && _currentItemUpdateCounter != savedCurrentItemUpdateCounter)
 						{
 							var currentItemPosition = observableItemsSource.GetPosition(Carousel.CurrentItem);
 							if (currentItemPosition >= 0)
@@ -906,7 +909,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 								ScrollToItemPosition(currentItemPosition, shouldAnimate: false);
 							}
 						}
-						else
+						else if (!itemReplayPending)
 						{
 							// Replace preserves the current position — no scroll needed.
 							// A preceding append can have moved KeepLastItemInView to the new end by now.
@@ -1309,6 +1312,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_positionRequest == pending.PositionRequest && _applicationScrollCounter == pending.ScrollCounter &&
 			_currentItemUpdateCounter == pending.ItemCounter &&
 			(pending.Scroll != null || Equals(Carousel.CurrentItem, pending.Item));
+
+		bool HasPendingCurrentItemRequest() =>
+			_pendingItemRequest is { Scroll: null } && HasPendingItemRequest();
 
 		void ReplayPendingItemRequest(bool rebuiltAdapter, int rebuiltScrollIndex = -1)
 		{
