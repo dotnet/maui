@@ -4406,6 +4406,28 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Fact]
+	public Task StockLayoutLosingItsLastHintRestoresAncestorLeafRole() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var grid = new Grid();
+			SemanticProperties.SetHint(grid, "Child");
+			var host = new ContentView { Content = grid };
+			SemanticProperties.SetDescription(host, "Parent");
+			var handler = CreateHandler<ContentViewHandler>(host);
+			var gridHandler = Assert.IsType<LayoutHandler>(grid.Handler);
+			Assert.True(gridHandler.UsesOnlyFrameworkMappings);
+			Assert.True(gridHandler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			grid.ClearValue(SemanticProperties.HintProperty);
+
+			Assert.False(gridHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
 	sealed class ExcludedButtonHandler : ButtonHandler
 	{
 		public ExcludedButtonHandler() : base(CreateMapper())
