@@ -775,15 +775,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						IsPresentationProperty(property) && HasExplicitSource(binding)),
 				ContentView { Content: null, ControlTemplate: null } contentView
 					when element.GetType() == typeof(ContentView) && !HasStatesOrTriggers(contentView) =>
-					element.HasBindingsOtherThan(static (property, binding) =>
-						(property == Element.AutomationIdProperty || property == Element.ClassIdProperty ||
-							property == VisualElement.ZIndexProperty ||
-							property == VisualElement.IsEnabledProperty || property == VisualElement.HeightRequestProperty ||
-							property == VisualElement.WidthRequestProperty ||
-							property == SemanticProperties.DescriptionProperty || property == SemanticProperties.HintProperty ||
-							property == SemanticProperties.HeadingLevelProperty ||
-							IsPresentationOrTransformProperty(property)) &&
-						HasExplicitSource(binding)),
+					element.HasBindingsOtherThan(contentView.GetIsBound(View.MarginProperty) && contentView.Margin.IsEmpty
+						? static (property, binding) => IsStockLeafContentViewNonSizingBinding(property, binding) ||
+							IsLiteralZeroMarginBinding(property, binding)
+						: IsStockLeafContentViewNonSizingBinding),
 				// InputTransparent and IsEnabled can cascade; keep their exemptions limited to plain children.
 				ContentView { Content: Grid { Count: 0 } child, ControlTemplate: null } contentView
 					when element.GetType() == typeof(ContentView) && child.GetType() == typeof(Grid) &&
@@ -810,7 +805,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					element.HasBindingsOtherThan(inheritsDisabled
 						? IsNonSizingLeafContentViewBinding
 						: static (property, binding) => IsNonSizingLeafContentViewBinding(property, binding) ||
-							((property == VisualElement.IsEnabledProperty ||
+							((property == Element.ClassIdProperty || property == VisualElement.IsEnabledProperty ||
 								property == VisualElement.BackgroundProperty || IsTransformProperty(property)) &&
 								HasExplicitSource(binding))),
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: 0 } contentView
@@ -965,6 +960,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool IsSemanticTextProperty(BindableProperty property) =>
 			property == SemanticProperties.DescriptionProperty || property == SemanticProperties.HintProperty;
+
+		static bool IsStockLeafContentViewNonSizingBinding(BindableProperty property, BindingBase binding) =>
+			(IsPresentationOrTransformProperty(property) || property == Element.AutomationIdProperty ||
+				property == Element.ClassIdProperty || property == VisualElement.ZIndexProperty ||
+				property == VisualElement.IsEnabledProperty || property == VisualElement.HeightRequestProperty ||
+				property == VisualElement.WidthRequestProperty || IsSemanticTextProperty(property) ||
+				property == SemanticProperties.HeadingLevelProperty) && HasExplicitSource(binding);
 
 		static bool IsNonSizingLeafContentViewBinding(BindableProperty property, BindingBase binding) =>
 			(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
