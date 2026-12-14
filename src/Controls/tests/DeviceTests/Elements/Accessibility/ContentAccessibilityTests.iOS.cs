@@ -6342,6 +6342,28 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(hasAccessibleChild, handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
+	[Fact]
+	public Task ContentRoleUsesNewerAutomationValueFromIndexedProvider() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var host = new ContentView { AutomationId = "Indexed" };
+			SemanticProperties.SetDescription(host, "Chart");
+			var handler = CreateHandler<NativeAccessibilityContainerHandler>(host);
+			var native = Assert.IsType<IndexedAccessibilityContainer>(handler.PlatformView);
+			Assert.True(native.ShouldGroupAccessibilityChildren);
+
+			native.OnIndexedCount = () => AutomationProperties.SetIsInAccessibleTree(host, true);
+			handler.UpdateValue(nameof(IView.Semantics));
+
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(native.ShouldGroupAccessibilityChildren);
+
+			// An explicit leaf already decides the role; no provider callback is needed.
+			native.OnIndexedCount = () => Assert.Fail("Explicit leaf role should bypass the indexed provider.");
+			handler.UpdateValue(nameof(IView.Semantics));
+			native.OnIndexedCount = null;
+		});
+
 	[Theory]
 	[InlineData(true, 0)]
 	[InlineData(false, 1)]

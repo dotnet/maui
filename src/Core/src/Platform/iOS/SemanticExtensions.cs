@@ -532,6 +532,9 @@ namespace Microsoft.Maui.Platform
 					|| !s_contentSemanticsDefaults.TryGetValue(platformView, out var current) || !ReferenceEquals(defaults, current)
 					|| !defaults.TryGetContent(out var owner) || !ReferenceEquals(view, owner))
 					return false;
+
+				explicitRole = GetExplicitContentRole(platformView, view);
+				groupChildren &= explicitRole != true && !defaults.HasSemanticHeading && settings?.HasAccessibleGesture != true;
 			}
 
 			var isElement = explicitRole ?? !groupChildren;
