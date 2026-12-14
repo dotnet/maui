@@ -481,8 +481,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task HeldPushPoppedAfterWillShowCompletesAtRoot()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HeldPushPoppedAfterWillShowCompletesAtRoot(bool withEarlierNativePop)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -491,20 +493,46 @@ namespace Microsoft.Maui.DeviceTests
 				handlers.AddHandler(typeof(NavigationPage), typeof(QueuedPushNavigationHandler));
 			}));
 			var root = new ContentPage();
+			var detail = new ContentPage();
 			var next = new ContentPage();
 			var navPage = new NavigationPage(root);
+			var popped = new List<Page>();
+			navPage.Popped += (_, args) =>
+			{
+				Assert.Same(root, navPage.CurrentPage);
+				popped.Add(args.Page);
+			};
 
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
 			{
 				await OnNavigatedToAsync(root);
+				if (withEarlierNativePop)
+					await navPage.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(5));
+
 				var handler = Assert.IsType<QueuedPushNavigationHandler>(navPage.Handler);
 				var navController = Assert.IsAssignableFrom<UINavigationController>(((IPlatformViewHandler)handler).ViewController);
 				var navDelegate = navController.Delegate;
-				var rootController = Assert.Single(navController.ViewControllers);
+				var rootController = navController.ViewControllers[0];
 
 				navController.Delegate = null!;
 				try
 				{
+					if (withEarlierNativePop)
+					{
+						var detailController = navController.TopViewController;
+						Assert.Same(detailController, navController.PopViewController(animated: false));
+						Assert.Same(rootController, Assert.Single(navController.ViewControllers));
+					}
+
+					bool pushed = false;
+					navPage.Pushed += (_, args) =>
+					{
+						Assert.Same(next, args.Page);
+						Assert.Same(next, navPage.CurrentPage);
+						Assert.Empty(popped);
+						pushed = true;
+					};
+
 					handler.HoldPush = true;
 					var push = navPage.PushAsync(next, animated: false);
 					var nextController = handler.HeldController;
@@ -517,11 +545,14 @@ namespace Microsoft.Maui.DeviceTests
 					navDelegate.WillShowViewController(navController, nextController, false);
 					Assert.Same(nextController, navController.PopViewController(animated: false));
 					Assert.Same(rootController, Assert.Single(navController.ViewControllers));
+					Assert.Empty(popped);
 
 					// UIKit never delivers DidShow for the interrupted push.
 					navDelegate.DidShowViewController(navController, rootController, false);
 					await push.WaitAsync(TimeSpan.FromSeconds(5));
 
+					Assert.True(pushed);
+					Assert.Equal(withEarlierNativePop ? new Page[] { detail, next } : new Page[] { next }, popped);
 					Assert.Same(root, Assert.Single(navPage.Navigation.NavigationStack));
 					Assert.Same(root, navPage.CurrentPage);
 					Assert.Same(rootController, Assert.Single(navController.ViewControllers));

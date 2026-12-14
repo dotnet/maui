@@ -584,6 +584,7 @@ namespace Microsoft.Maui.Handlers
 					ReplayDeferredNavigation(handler, navigationController, navigationView, reentrantRequest);
 				}
 
+				IReadOnlyList<IView>? newlyCompletedNativePops = null;
 				if (handler._pendingNavigationStack is null && handler._navigationAfterNativePop is null &&
 					((IElementHandler)handler).VirtualView == navigationView &&
 					(hasRestoredViews || (navigationController.ViewControllers?.Length ?? 0) < handler.NavigationStack.Count))
@@ -591,10 +592,12 @@ namespace Microsoft.Maui.Handlers
 					// No pending MAUI navigation — UIKit stack shrank due to a native pop
 					// (back button, swipe gesture, long-press history menu). The pop can also have
 					// interrupted the MAUI navigation that was completed above.
-					SyncNativeStackToMaui(handler);
+					newlyCompletedNativePops = SyncNativeStackToMaui(handler, navigationView);
 				}
 
+				// Report earlier pops first. Only the earlier batch was reconciled against the managed request.
 				NotifyNativePops(handler, navigationView, completedNativePops, requestedStack);
+				NotifyNativePops(handler, navigationView, newlyCompletedNativePops, requestedStack: null);
 			}
 
 			static void ReplayDeferredNavigation(NavigationViewHandler handler, UINavigationController navigationController,
@@ -646,11 +649,11 @@ namespace Microsoft.Maui.Handlers
 				NotifyNativePops(handler, navigationView, completedNativePops, requestedStack);
 			}
 
-			static void NotifyNativePops(NavigationViewHandler handler, IStackNavigationView navigationView, IView[]? completedNativePops, IReadOnlyList<IView>? requestedStack = null)
+			static void NotifyNativePops(NavigationViewHandler handler, IStackNavigationView navigationView, IReadOnlyList<IView>? completedNativePops, IReadOnlyList<IView>? requestedStack)
 			{
 				if (completedNativePops is not null && ControlsConfiguration?.OnNativePopCompleted is { } onPopCompleted)
 				{
-					for (int index = completedNativePops.Length - 1; index >= 0 && ((IElementHandler)handler).VirtualView == navigationView; index--)
+					for (int index = completedNativePops.Count - 1; index >= 0 && ((IElementHandler)handler).VirtualView == navigationView; index--)
 					{
 						var view = completedNativePops[index];
 						if (requestedStack is null || requestedStack.Contains(view))
@@ -746,10 +749,10 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			/// <summary>
-			/// Rebuilds the MAUI NavigationStack from the UIKit VC stack and notifies NavigationFinished.
+			/// Rebuilds the MAUI NavigationStack from the UIKit VC stack and returns the popped pages in stack order.
 			/// Used after native back button pops and interactive pop gestures.
 			/// </summary>
-			static void SyncNativeStackToMaui(NavigationViewHandler handler)
+			static List<IView>? SyncNativeStackToMaui(NavigationViewHandler handler, IStackNavigationView navigationView)
 			{
 				var navController = handler._navManager?.NavigationController;
 				if (navController?.ViewControllers is UIViewController[] vcs)
@@ -777,22 +780,11 @@ namespace Microsoft.Maui.Handlers
 					}
 
 					handler.NavigationStack = newStack;
-					handler.NavigationView.NavigationFinished(newStack);
-
-					// After NavigationFinished has updated CurrentPage, fire lifecycle events
-					// for each popped page. Handles multi-page native pops (e.g., long-press
-					// back button menu selecting an intermediate page).
-					// Iterate in reverse (top→bottom) so the first callback is for the page
-					// that was actually on top before the pop — ensures NavigatedTo receives
-					// the correct PreviousPage. Matches renderer behavior.
-					if (poppedPages.Count > 0 && ControlsConfiguration?.OnNativePopCompleted is { } onPopCompleted)
-					{
-						for (int index = poppedPages.Count - 1; index >= 0; index--)
-						{
-							onPopCompleted(handler.NavigationView, poppedPages[index]);
-						}
-					}
+					navigationView.NavigationFinished(newStack);
+					return poppedPages;
 				}
+
+				return null;
 			}
 
 			static List<IView> GetStackFromControllers(NavigationViewHandler handler, UIViewController[] controllers)
