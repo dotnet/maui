@@ -25,6 +25,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		protected CollectionViewSource CollectionViewSource;
 		ScrollViewer _scrollViewer;
+		EventHandler<ScrollViewerViewChangedEventArgs> _scrollViewerViewChanged;
+		int _scrollViewerSubscriptionVersion;
 		FrameworkElement _emptyView;
 		WASDKScrollBarVisibility? _defaultHorizontalScrollVisibility;
 		WASDKScrollBarVisibility? _defaultVerticalScrollVisibility;
@@ -63,8 +65,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			if (_scrollViewer is not null)
 			{
-				_scrollViewer.ViewChanged -= ScrollViewChanged;
+				_scrollViewerSubscriptionVersion++;
+				_scrollViewer.ViewChanged -= _scrollViewerViewChanged;
 				_scrollViewer = null;
+				_scrollViewerViewChanged = null;
 			}
 			CleanUpCollectionViewSource(platformView, disconnecting: true);
 			_formsEmptyView?.Handler?.DisconnectHandler();
@@ -556,17 +560,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_scrollViewer != null)
 			{
-				_scrollViewer.ViewChanged -= ScrollViewChanged;
+				_scrollViewer.ViewChanged -= _scrollViewerViewChanged;
 			}
 
 			_scrollViewer = scrollViewer;
-			_scrollViewer.ViewChanged += ScrollViewChanged;
-		}
-
-		void ScrollViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
-		{
-			if (_scrollViewer is { } scrollViewer && ReferenceEquals(sender, scrollViewer))
-				HandleScroll(scrollViewer);
+			// Bind the callback to its subscription rather than to WinRT's sender wrapper.
+			var subscriptionVersion = ++_scrollViewerSubscriptionVersion;
+			_scrollViewerViewChanged = (_, _) =>
+			{
+				if (subscriptionVersion == _scrollViewerSubscriptionVersion)
+					HandleScroll(scrollViewer);
+			};
+			_scrollViewer.ViewChanged += _scrollViewerViewChanged;
 		}
 
 		internal void HandleScroll(ScrollViewer scrollViewer)

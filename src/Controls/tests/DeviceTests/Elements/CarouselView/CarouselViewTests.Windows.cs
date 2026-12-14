@@ -1176,6 +1176,33 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task MappingCurrentItemDoesNotScrollVerticalLoopBeforeLayout()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.CurrentItem = items[1];
+			var requests = 0;
+			carouselView.ScrollToRequested += (_, _) => requests++;
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CarouselViewHandler>(carouselView);
+				try
+				{
+					Assert.False(handler.InitialPositionSet);
+					Assert.Equal(0, requests);
+					Assert.Equal(0, carouselView.Position);
+					Assert.Same(items[1], carouselView.CurrentItem);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(120, false, true)]
 		[InlineData(-120, true, true)]
