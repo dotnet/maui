@@ -3941,15 +3941,20 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task MainThreadGroupedMoveOvertakesReplacementInAnotherGroup()
+		[Theory]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, false, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, true, true)]
+		public Task MainThreadGroupedMoveOvertakesReplacementInAnotherGroup(ItemsUpdatingScrollMode mode, bool synchronous, bool inline)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c" };
 			var other = new ObservableCollection<object> { "d" };
 			var view = CreateCollectionView(new[] { other, items });
 			view.IsGrouped = true;
 			view.AnchorMode = ScrollAnchorMode.None;
-			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			view.ItemsUpdatingScrollMode = mode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
@@ -3959,11 +3964,23 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Layout(recycler);
 					Task.Run(() => other[0] = "x").GetAwaiter().GetResult();
-					items.Move(0, 1);
-					Assert.Equal(2, adapter.GetPositionForItem("a"));
-					Assert.Equal(new[] { "move:1:2:1|d,b,a,c" }, observer.Events);
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousMoveSwitch;
+					AppContext.TryGetSwitch(switchName, out var previous);
+					AppContext.SetSwitch(switchName, synchronous);
+					try
+					{
+						items.Move(0, 1);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, previous);
+					}
+					Assert.Equal(inline ? 2 : 1, adapter.GetPositionForItem("a"));
+					Assert.Equal(inline ? new[] { "move:1:2:1|d,b,a,c" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
-					Assert.Equal(new[] { "move:1:2:1|d,b,a,c", "change:0:1|x,b,a,c" }, observer.Events);
+					Assert.Equal(inline
+						? new[] { "move:1:2:1|d,b,a,c", "change:0:1|x,b,a,c" }
+						: new[] { "change:0:1|x,a,b,c", "move:1:2:1|x,b,a,c" }, observer.Events);
 					Assert.False(observer.NotifiedDuringLayout);
 				}
 				finally
