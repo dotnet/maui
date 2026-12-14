@@ -34,13 +34,13 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		CGSize _previousSize;
 		bool _isDisposed;
 
-		[ThreadStatic]
-		static FrameRenderer s_mappingContent;
-		[ThreadStatic]
-		static (IContentView View, IView Content, bool IsElement, bool GroupsChildren)? s_mappedContentRole;
-
 		internal readonly struct ContentMappingScope : IDisposable
 		{
+			[ThreadStatic]
+			internal static FrameRenderer MappingRenderer;
+			[ThreadStatic]
+			internal static (IContentView View, IView Content, bool IsElement, bool GroupsChildren)? MappedRole;
+
 			readonly FrameRenderer _renderer;
 			readonly FrameRenderer _previousRenderer;
 			readonly (IContentView View, IView Content, bool IsElement, bool GroupsChildren)? _previousRole;
@@ -50,14 +50,14 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			internal ContentMappingScope(IElementHandler handler, bool trackRoleWrites = false, bool bulk = false)
 			{
 				_renderer = RuntimeFeature.IsAccessibilityContentHierarchyEnabled ? handler as FrameRenderer : null;
-				_previousRenderer = s_mappingContent;
-				_previousRole = s_mappedContentRole;
+				_previousRenderer = MappingRenderer;
+				_previousRole = MappedRole;
 				_roleWrite = new(trackRoleWrites ? _renderer?._actualView : null, bulk ? handler : null);
 				_bulk = bulk;
 				if (_renderer is not null)
 				{
-					s_mappingContent = _renderer;
-					s_mappedContentRole = null;
+					MappingRenderer = _renderer;
+					MappedRole = null;
 				}
 			}
 
@@ -66,7 +66,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				if (_renderer is null || _renderer._isDisposed || _renderer._actualView is not { } native)
 					return false;
 
-				if (s_mappedContentRole is not { } role
+				if (MappedRole is not { } role
 					|| !ReferenceEquals(_renderer.Element, role.View)
 					|| !ReferenceEquals(role.View.PresentedContent, role.Content))
 				{
@@ -87,7 +87,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					return true;
 				}
 
-				s_mappedContentRole = null;
+				MappedRole = null;
 				bool isElement = native.IsAccessibilityElement;
 				bool groupsChildren = native.ShouldGroupAccessibilityChildren;
 				bool? mappedRole = _roleWrite.Role;
@@ -114,8 +114,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				_roleWrite.Dispose();
 				if (_renderer is not null)
 				{
-					s_mappingContent = _previousRenderer;
-					s_mappedContentRole = _previousRole;
+					MappingRenderer = _previousRenderer;
+					MappedRole = _previousRole;
 				}
 			}
 		}
@@ -181,7 +181,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (content != null && MauiContext != null)
 				_actualView.AddSubview(content.ToPlatform(MauiContext));
 
-			bool captureRole = ReferenceEquals(s_mappingContent, this)
+			bool captureRole = ReferenceEquals(ContentMappingScope.MappingRenderer, this)
 				&& _mapper is not PropertyMapper { HasOnlyFrameworkMappings: true };
 			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
 				&& (captureRole || ContentSemantics.IsMappingContentRole(this, nameof(IContentView.Content))))
@@ -192,7 +192,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					&& view is IContentView owner && ReferenceEquals(Element, owner)
 					&& ReferenceEquals(owner.PresentedContent, content))
 				{
-					s_mappedContentRole = (owner, owner.PresentedContent, native.IsAccessibilityElement, native.ShouldGroupAccessibilityChildren);
+					ContentMappingScope.MappedRole = (owner, owner.PresentedContent, native.IsAccessibilityElement, native.ShouldGroupAccessibilityChildren);
 					ContentSemantics.ResetContentRoleWrite(native);
 				}
 			}
