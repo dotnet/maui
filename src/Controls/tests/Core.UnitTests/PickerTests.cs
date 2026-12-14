@@ -2786,8 +2786,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(null, true, true)]
 		[InlineData("B", false, true, BindingMode.OneWayToSource)]
 		[InlineData(null, false, true, BindingMode.OneWayToSource)]
-		public void EqualNullBoundSelectionDoesNotSelectItemAddedAfterCollectionReset(string replacement, bool selectReplacement = false,
-			bool inline = false, BindingMode itemMode = BindingMode.TwoWay)
+		[InlineData("B", false, true, BindingMode.TwoWay, true)]
+		[InlineData(null, false, true, BindingMode.TwoWay, true)]
+		[InlineData(null, true, true, BindingMode.TwoWay, true)]
+		[InlineData("B", false, true, BindingMode.OneWayToSource, true)]
+		public void EqualNullBoundSelectionDoesNotSelectItemAddedAfterCollectionIsEmptied(string replacement, bool selectReplacement = false,
+			bool inline = false, BindingMode itemMode = BindingMode.TwoWay, bool removeLast = false)
 		{
 			var items = new ObservableCollection<string> { null };
 			var previous = new PickerSelectionContext(inline ? null : items) { Caption = "First" };
@@ -2804,11 +2808,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SelectedIndex = 0;
 			Assert.Equal((0, (object)null), (picker.SelectedIndex, picker.SelectedItem));
 			var previousWrites = previous.ItemWrites;
+			var previousChangedWrites = previous.ChangedItemWrites;
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title) && picker.Title == "Second")
 				{
-					editableItems.Clear();
+					if (removeLast)
+						editableItems.RemoveAt(0);
+					else
+						editableItems.Clear();
 					editableItems.Add(replacement);
 					if (selectReplacement)
 						picker.SelectedIndex = 0;
@@ -2823,6 +2831,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(next.SelectedItem);
 			Assert.Equal(0, itemMode == BindingMode.OneWayToSource ? next.ChangedItemWrites : next.ItemWrites);
 			Assert.Equal(previousWrites, previous.ItemWrites);
+			Assert.Equal(previousChangedWrites, previous.ChangedItemWrites);
 		}
 
 		[Fact]
