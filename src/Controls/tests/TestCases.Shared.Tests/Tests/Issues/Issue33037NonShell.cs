@@ -89,6 +89,7 @@ public class Issue33037NonShell : _IssuesUITest
 	[TestCase("Multiple")]
 	[TestCase("Opaque")]
 	[TestCase("Margin")]
+	[TestCase("MaximumHeight")]
 	[Category(UITestCategories.Navigation)]
 	public void IneligibleLayoutsKeepTheirExistingSafeArea(string scenario)
 	{
@@ -101,6 +102,12 @@ public class Issue33037NonShell : _IssuesUITest
 			Assert.That(list.Y, Is.GreaterThanOrEqualTo(expanded.Bottom - 2));
 			if (scenario == "Header")
 				Assert.That(list.Y, Is.GreaterThanOrEqualTo(App.WaitForElement("Header").GetRect().Bottom - 2));
+			if (scenario == "MaximumHeight")
+			{
+				Assert.That(list.Height, Is.EqualTo(240).Within(2));
+				var cellCenter = App.WaitForElement("CellCenter").GetRect().CenterY();
+				Assert.That(list.CenterY(), Is.EqualTo(cellCenter).Within(2));
+			}
 			App.ScrollDown("Scroller", ScrollStrategy.Gesture, swipePercentage: 0.3, withInertia: false);
 			var after = GetTitle();
 			Assert.That(after.Height, Is.EqualTo(expanded.Height).Within(2));

@@ -52,7 +52,8 @@ namespace Microsoft.Maui.Controls
 				count++;
 				host = view;
 				if (view is View control && (control.Margin.Top != 0 ||
-					control.VerticalOptions.Alignment != LayoutAlignment.Fill || control.HeightRequest >= 0))
+					control.VerticalOptions.Alignment != LayoutAlignment.Fill || control.HeightRequest >= 0 ||
+					!double.IsPositiveInfinity(view.MaximumHeight)))
 					count += 2;
 			}
 			else if (view is Layout layout)

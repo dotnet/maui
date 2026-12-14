@@ -25,7 +25,7 @@ class Issue33037MenuPage : ContentPage
 		var grid = new Grid { Padding = 16, RowSpacing = 8, ColumnSpacing = 8 };
 		grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-		string[] scenarios = ["Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer"];
+		string[] scenarios = ["Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight"];
 		for (var i = 0; i < scenarios.Length; i++)
 		{
 			if (i % 2 == 0)
@@ -86,6 +86,22 @@ class Issue33037ListPage : ContentPage
 			ZIndex = 1
 		};
 		close.Clicked += async (_, _) => await Navigation.PopModalAsync();
+
+		if (scenario == "MaximumHeight")
+		{
+			scroller.MaximumHeightRequest = 240;
+			var grid = new Grid
+			{
+				ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
+				RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) }
+			};
+			grid.Add(scroller);
+			grid.Add(new Label { Text = "Center", AutomationId = "CellCenter", VerticalOptions = LayoutOptions.Center }, 1, 0);
+			grid.Add(close, 0, 1);
+			Grid.SetColumnSpan(close, 2);
+			Content = grid;
+			return;
+		}
 
 		var content = new AbsoluteLayout();
 		AbsoluteLayout.SetLayoutFlags(scroller, AbsoluteLayoutFlags.All);
