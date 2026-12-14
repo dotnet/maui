@@ -5058,6 +5058,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task AmbiguousIndexlessRootReplacementRejectsQueuedScrollToRepeatedOccurrence()
+		{
+			var rows = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var groups = new RangeObservableCollection<IEnumerable<string>> { rows, rows };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = (ObservableGroupedSource)adapter.ItemsSource;
+				var retainedSnapshot = source.GetGroupItemsViewSource(1);
+				var insertions = 0;
+				using var observer = new RecordingObserver(recycler, source, 2, recordItems: false,
+					onInsert: _ =>
+					{
+						if (++insertions == 2)
+							groups.ReplaceWithoutIndex(0, rows, rows);
+					});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() => groups.Add(new[] { "background" })).GetAwaiter().GetResult();
+					groups.Add(new[] { "appended" });
+					view.ScrollTo(60, 1, ScrollToPosition.Start, animate: false);
+					await DispatchBarrier(view);
+					Assert.Equal(2, insertions);
+					Assert.Equal(302, adapter.ItemCount);
+					Assert.Same(retainedSnapshot, source.GetGroupItemsViewSource(1));
+					Layout(recycler);
+					Assert.Equal(0, Assert.IsAssignableFrom<LinearLayoutManager>(
+						recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

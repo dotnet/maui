@@ -870,6 +870,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						excludedGroups.Add(group);
 					foreach (var group in logicalChange.NewItems)
 						excludedGroups.Add(group);
+					// Reuse snapshots for queued child edits, not as evidence of occurrence identity.
+					foreach (var group in _groups)
+						if (group is ObservableItemsSource child && excludedGroups.Contains(child.SourceCollection))
+							child.GroupOccurrenceVersion++;
 				}
 				// Without the old index, a repeated reference doesn't identify a specific occurrence.
 				var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
