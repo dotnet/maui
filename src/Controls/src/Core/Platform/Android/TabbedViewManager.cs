@@ -77,7 +77,7 @@ internal class TabbedViewManager
     ColorStateList _currentBarTextColorStateList;
     bool _tabItemStyleLoaded;
     TabLayoutMediator _tabLayoutMediator;
-    IDisposable _pendingFragment;
+    IDisposable _pendingTabAttachment;
     TabbedNavigationSidebar _sidebar;
     (ITabbedViewSource Element, Color Color)? _sidebarBackgroundColorReplay;
     ITabbedViewSource _sidebarForegroundReplay;
@@ -435,8 +435,8 @@ internal class TabbedViewManager
     {
         _tabsVisible = false;
         _sidebar?.Detach();
-        _pendingFragment?.Dispose();
-        _pendingFragment = null;
+        _pendingTabAttachment?.Dispose();
+        _pendingTabAttachment = null;
 
         if (_tabLayoutFragment is not null)
         {
@@ -454,16 +454,15 @@ internal class TabbedViewManager
 
                 if (_context?.Context is Context c)
                 {
-                    _pendingFragment =
-                        fragmentManager
-                            .RunOrWaitForResume(c, fm =>
-                            {
-                                fm
-                                    .BeginTransaction()
-                                    .Remove(fragment)
-                                    .SetReorderingAllowed(true)
-                                    .Commit();
-                            });
+                    // This fragment has been retired even if the next layout uses a different container.
+                    fragmentManager.RunOrWaitForResume(c, fm =>
+                    {
+                        fm
+                            .BeginTransaction()
+                            .Remove(fragment)
+                            .SetReorderingAllowed(true)
+                            .Commit();
+                    });
                 }
             }
 
@@ -570,8 +569,8 @@ internal class TabbedViewManager
         }
 
         _sidebar?.Detach();
-        _pendingFragment?.Dispose();
-        _pendingFragment = null;
+        _pendingTabAttachment?.Dispose();
+        _pendingTabAttachment = null;
 
         if (_bottomMenuNeedsRefresh && Element is { } bottomElement)
         {
@@ -627,7 +626,7 @@ internal class TabbedViewManager
 
         if (_context?.Context is Context c)
         {
-            _pendingFragment =
+            _pendingTabAttachment =
                 rootManager
                     .FragmentManager
                     .RunOrWaitForResume(c, fm =>

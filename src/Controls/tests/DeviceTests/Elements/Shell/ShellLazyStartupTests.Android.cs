@@ -247,6 +247,53 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ShowingSidebarBeforeFragmentResumeRemovesOldBottomBar(bool hideAgain)
+		{
+			SetupBuilder();
+			var (shell, tabs, _) = await InvokeOnMainThreadAsync(() => CreateShell(2, 1));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await WaitForFragments(tabs);
+				var handler = Assert.IsType<ShellItemHandler>(tabs.Handler);
+				var bottomBar = handler.BottomNavigationView!;
+				await AssertEventually(() => bottomBar.Parent is not null);
+				var fragments = handler.MauiContext!.GetNavigationRootManager().FragmentManager;
+				var bottomFragment = fragments.FindFragmentById(Resource.Id.navigationlayout_bottomtabs);
+				Assert.NotNull(bottomFragment);
+				Assert.Same(bottomBar, bottomFragment.View);
+				var host = bottomFragment.ParentFragment;
+				Assert.NotNull(host);
+				var parentManager = host.ParentFragmentManager;
+				parentManager.BeginTransaction().SetMaxLifecycle(host, Lifecycle.State.Started!).CommitNow();
+				try
+				{
+					parentManager.SaveFragmentInstanceState(host);
+					Assert.True(fragments.IsStateSaved);
+					Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+					Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
+					Shell.SetTabBarIsVisible(shell.CurrentPage, true);
+					Assert.True(handler._tabbedViewManager!.IsSidebarVisible);
+					if (hideAgain)
+					{
+						Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+						Assert.False(handler._tabbedViewManager!.IsSidebarVisible);
+					}
+					Assert.NotNull(bottomBar.Parent);
+				}
+				finally
+				{
+					parentManager.BeginTransaction().SetMaxLifecycle(host, Lifecycle.State.Resumed!).CommitNow();
+				}
+
+				await AssertEventually(() => bottomBar.Parent is null);
+				Assert.Equal(!hideAgain, handler._tabbedViewManager!.IsSidebarVisible);
+			});
+		}
+
 		sealed class SidebarCustomizationHandler : ShellItemHandler
 		{
 			internal const string Description = "Custom Shell sidebar";
