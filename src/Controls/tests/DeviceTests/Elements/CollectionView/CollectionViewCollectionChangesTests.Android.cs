@@ -2894,6 +2894,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		[InlineData(true, false, true, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		[InlineData(true, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
+		[InlineData(false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
+		[InlineData(true, false, false, ItemsUpdatingScrollMode.KeepLastItemInView, ScrollAnchorMode.Start)]
 		public Task GroupedAppendCompatibilitySwitchOvertakesOnlySiblingReplacements(bool synchronous, bool siblingInsert, bool repeatedSibling,
 			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode anchorMode = ScrollAnchorMode.None)
 		{
@@ -2932,7 +2934,8 @@ namespace Microsoft.Maui.DeviceTests
 						AppContext.SetSwitch(switchName, originalValue);
 					}
 
-					var inline = synchronous && !siblingInsert && !repeatedSibling && anchorMode == ScrollAnchorMode.None;
+					var inline = synchronous && !siblingInsert && !repeatedSibling &&
+						(anchorMode == ScrollAnchorMode.None || scrollMode == ItemsUpdatingScrollMode.KeepScrollOffset);
 					Assert.Equal(inline || repeatedSibling ? 5 : 4, adapter.ItemCount);
 					Assert.Equal(inline ? 3 : -1, adapter.GetPositionForItem("e"));
 					Assert.Equal(inline ? new[] { "insert:3:1|a,b,c,e,d" } : Array.Empty<string>(), observer.Events);

@@ -35,7 +35,8 @@ namespace Microsoft.Maui.Controls
 	/// to a tail append from an adapter observer during a background insertion notification. Register the observer
 	/// before attaching the adapter so RecyclerView receives the original insertion before the nested notification.
 	/// An append to a uniquely occurring group can also precede indexed background replacements in other
-	/// uniquely occurring groups when no other changes are pending.
+	/// uniquely occurring groups when no other changes are pending. With
+	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, this also applies with a start or end anchor enabled.
 	/// In all three scroll modes with this anchor mode, the switch also lets an append of new list groups to the root precede indexed
 	/// background replacements in one or more uniquely occurring child groups, provided the append does not repeat
 	/// any of those groups.
