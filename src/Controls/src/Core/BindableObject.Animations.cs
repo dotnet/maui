@@ -60,13 +60,11 @@ namespace Microsoft.Maui.Controls
 
 			var previousOwner = context.AnimationOwner;
 			context.AnimationOwner = owner;
-			if (property.KeepHandlerValueOnShadowedWrite is not null)
-				context.Rare.AnimationRequest = request;
 
 			if (IsSameValue(property, value, top.Value))
-				StoreAnimationValue(context, value);
+				StoreAnimationValue(context, value, request);
 			else
-				RaiseAnimationChange(context, top.Value, value, AnimationMutation.Store, owner);
+				RaiseAnimationChange(context, top.Value, value, AnimationMutation.Store, owner, request: request);
 
 			// Either way, a previous owner has lost the property.
 			if (previousOwner is not null && !ReferenceEquals(previousOwner, owner))
@@ -119,10 +117,9 @@ namespace Microsoft.Maui.Controls
 			if (!ReferenceEquals(context.AnimationOwner, owner) || !shown.Key.IsAnimation)
 				return false;
 
-			// A grid change queued before the first frame was stored must use the frame's raw
-			// request if the animation landed, but can still project the base if it did not.
-			var value = setter.AnimationOwner is null && context.AnimationRequest is { } request
-				? setter.Property.CoerceValueForSet(this, request, SetterSpecificity.Animation)
+			// The frame stored after the grid change was queued may have a different raw request.
+			var value = context.AnimationRequest is { } request
+				? CoerceAnimationFrame(setter.Property, request)
 				: setter.Value;
 			if (!IsSameValue(setter.Property, shown.Value, value))
 				RaiseAnimationChange(context, shown.Value, value, AnimationMutation.Store, owner, setter);
@@ -401,7 +398,7 @@ namespace Microsoft.Maui.Controls
 			Remove,
 		}
 
-		static void StoreAnimationValue(BindablePropertyContext context, object value)
+		static void StoreAnimationValue(BindablePropertyContext context, object value, object frameRequest)
 		{
 			var values = context.Values;
 			if (context.HasValueProjection && values.GetSpecificity().IsHandler)
@@ -417,6 +414,8 @@ namespace Microsoft.Maui.Controls
 				context.RecordStyleRequest(baseSpecificity, projected, request);
 			}
 			values.SetValue(SetterSpecificity.Animation, value);
+			if (context.Property.KeepHandlerValueOnShadowedWrite is not null)
+				context.Rare.AnimationRequest = frameRequest;
 		}
 
 		// Raises a change made by the animation layer. The store is mutated between PropertyChanging and
@@ -424,7 +423,7 @@ namespace Microsoft.Maui.Controls
 		// set while its handlers run, so writes they make are queued and applied afterwards, as for any write, and the
 		// queue stays attached while it drains so writes queued by the drain itself are applied too. The mark is
 		// cleared even when a handler throws, so the property stays usable (the stock path leaves it set).
-		void RaiseAnimationChange(BindablePropertyContext context, object oldValue, object newValue, AnimationMutation mutation, IAnimationHoldOwner owner, SetValueArgs projection = null)
+		void RaiseAnimationChange(BindablePropertyContext context, object oldValue, object newValue, AnimationMutation mutation, IAnimationHoldOwner owner, SetValueArgs projection = null, object request = null)
 		{
 			var property = context.Property;
 			bool notifyAfterSet = false;
@@ -463,7 +462,7 @@ namespace Microsoft.Maui.Controls
 				{
 					canceled = projection?.IsCanceled == true;
 					if (!canceled)
-						StoreAnimationValue(context, newValue);
+						StoreAnimationValue(context, newValue, projection is null ? request : context.AnimationRequest);
 				}
 				else
 				{

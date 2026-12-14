@@ -597,6 +597,64 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 		}
 
 		[Fact]
+		public void SliderGridChangeReprojectsRetainedFrameBeforeReplacementWrites()
+		{
+			var slider = new Slider { StepSize = 3, Maximum = 10, Style = SliderValueStyle(4) };
+			var first = HoldValue(6d).Begin(slider);
+			Advance(50);
+			Assert.Equal(6d, slider.Value);
+
+			var replacement = HoldValue(9d).Begin(slider);
+			replacement.Pause();
+			Assert.Equal(AnimationResult.Replaced, first.Completion.Result);
+			Assert.Equal(6d, slider.Value);
+
+			slider.StepSize = 4;
+			Assert.Equal(8d, slider.Value);
+
+			replacement.Resume();
+			Advance(20);
+			slider.StepSize = 3;
+			Assert.Equal(9d, slider.Value);
+
+			replacement.Stop();
+			Assert.Equal(3d, slider.Value);
+
+			static Storyboard HoldValue(double value) => Storyboard.Create()
+				.WithDuration(Ms(100))
+				.WithFillMode(AnimationFillMode.None)
+				.AddTrack<double>(Slider.ValueProperty, track => track.At(0, value).At(1, value))
+				.Build();
+		}
+
+		[Fact]
+		public void SliderClaimDuringPropertyChangingRetainsTheStoredFrameRequest()
+		{
+			var slider = new Slider { StepSize = 3, Maximum = 10, Style = SliderValueStyle(4) };
+			var first = new TestOwner();
+			var replacement = new TestOwner();
+			Assert.Equal(AnimationWriteResult.Written, slider.SetAnimationValue(Slider.ValueProperty, 6d, first));
+
+			void ClaimDuringChange(object sender, PropertyChangingEventArgs args)
+			{
+				if (args.PropertyName == nameof(Slider.Value))
+					Assert.True(slider.ClaimAnimation(Slider.ValueProperty, replacement));
+			}
+
+			slider.PropertyChanging += ClaimDuringChange;
+			Assert.Equal(AnimationWriteResult.Lost, slider.SetAnimationValue(Slider.ValueProperty, 9d, first));
+			slider.PropertyChanging -= ClaimDuringChange;
+
+			Assert.Equal(6d, slider.Value);
+			slider.StepSize = 4;
+			Assert.Equal(8d, slider.Value);
+			slider.StepSize = 3;
+			Assert.Equal(6d, slider.Value);
+			slider.ClearAnimationValue(Slider.ValueProperty, replacement);
+			Assert.Equal(3d, slider.Value);
+		}
+
+		[Fact]
 		public void SliderGridReprojectionFromValueChangedIsQueuedBehindTheFrame()
 		{
 			var slider = new Slider { StepSize = 3, Maximum = 10, Style = SliderValueStyle(4) };

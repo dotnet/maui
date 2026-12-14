@@ -2139,12 +2139,7 @@ namespace Microsoft.Maui.Controls
 				set
 				{
 					if (value is not null)
-					{
-						var rare = Rare;
-						if (!ReferenceEquals(rare.AnimationOwner, value))
-							rare.AnimationRequest = null;
-						rare.AnimationOwner = value;
-					}
+						Rare.AnimationOwner = value;
 					else if (_rare is { } rare)
 					{
 						rare.AnimationOwner = null;
@@ -2153,6 +2148,7 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
+			// Belongs to the stored frame, which can outlive an ownership handoff.
 			public object AnimationRequest => _rare?.AnimationRequest;
 
 			// Incremented by every write to the animation slot (the typed path hands those to the object pipeline), so a
