@@ -16,6 +16,7 @@ public class Issue33037NonShell : _IssuesUITest
 	[TestCase("Reporter")]
 	[TestCase("Nested")]
 	[TestCase("Table")]
+	[TestCase("FullHeightWrappers")]
 	[Category(UITestCategories.Navigation)]
 	public void LargeTitleCollapsesAndRestoresWithoutMovingTheList(string scenario)
 	{
@@ -93,6 +94,7 @@ public class Issue33037NonShell : _IssuesUITest
 	[TestCase("Margin")]
 	[TestCase("MaximumHeight")]
 	[TestCase("MaximumWrapperHeight")]
+	[TestCase("SplitWrapper")]
 	[Category(UITestCategories.Navigation)]
 	public void IneligibleLayoutsKeepTheirExistingSafeArea(string scenario)
 	{
@@ -111,6 +113,11 @@ public class Issue33037NonShell : _IssuesUITest
 				Assert.That(list.Height, Is.EqualTo(240).Within(2));
 				var cellCenter = App.WaitForElement("CellCenter").GetRect().CenterY();
 				Assert.That(list.CenterY(), Is.EqualTo(cellCenter).Within(2));
+			}
+			if (scenario == "SplitWrapper")
+			{
+				var footer = App.WaitForElement("CloseScenario").GetRect();
+				Assert.That(list.Bottom, Is.EqualTo((list.Y + footer.Y) / 2.0).Within(2));
 			}
 			if (scenario == "Multiple")
 			{

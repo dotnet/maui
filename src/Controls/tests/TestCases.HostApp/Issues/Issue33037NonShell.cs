@@ -25,7 +25,7 @@ class Issue33037MenuPage : ContentPage
 		var grid = new Grid { Padding = 16, RowSpacing = 8, ColumnSpacing = 8 };
 		grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-		string[] scenarios = ["Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility"];
+		string[] scenarios = ["Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility", "SplitWrapper", "FullHeightWrappers"];
 		for (var i = 0; i < scenarios.Length; i++)
 		{
 			if (i % 2 == 0)
@@ -77,7 +77,7 @@ class Issue33037ListPage : ContentPage
 		}
 		else
 		{
-			scroller = CreateList(scenario == "Nested" ? 60 : 19);
+			scroller = CreateList(scenario is "Nested" or "FullHeightWrappers" ? 60 : 19);
 		}
 		scroller.AutomationId = "Scroller";
 		if (scenario == "Margin")
@@ -94,6 +94,33 @@ class Issue33037ListPage : ContentPage
 			ZIndex = 1
 		};
 		close.Clicked += async (_, _) => await Navigation.PopModalAsync();
+
+		if (scenario is "SplitWrapper" or "FullHeightWrappers")
+		{
+			var fullHeight = scenario == "FullHeightWrappers";
+			var wrapper = new Grid
+			{
+				RowSpacing = 0,
+				RowDefinitions = { new RowDefinition(fullHeight ? GridLength.Auto : GridLength.Star), new RowDefinition(GridLength.Star) },
+				Children = { scroller }
+			};
+			View branch = wrapper;
+			if (fullHeight)
+			{
+				Grid.SetRowSpan(scroller, 2);
+				wrapper.WidthRequest = 300;
+				branch = new StackLayout { Orientation = StackOrientation.Horizontal, Children = { wrapper } };
+			}
+			var grid = new Grid
+			{
+				RowSpacing = 0,
+				RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) },
+				Children = { branch }
+			};
+			grid.Add(close, 0, 1);
+			Content = grid;
+			return;
+		}
 
 		if (scenario is "MaximumHeight" or "MaximumWrapperHeight")
 		{
