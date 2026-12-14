@@ -4726,18 +4726,25 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false, false)]
-	[InlineData(false, true)]
-	[InlineData(true, false)]
-	[InlineData(true, true)]
-	public Task LayoutReplacementOfHiddenTextInputsDoesNotRescanAncestor(bool editor, bool clipped)
+	[InlineData("Entry", false)]
+	[InlineData("Entry", true)]
+	[InlineData("Editor", false)]
+	[InlineData("Editor", true)]
+	[InlineData("Picker", false)]
+	[InlineData("Picker", true)]
+	public Task LayoutReplacementOfHiddenTextInputsDoesNotRescanAncestor(string control, bool clipped)
 	{
 		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(static handlers =>
 			handlers.AddHandler<ContentView, CountingContentViewHandler>()));
 
-		InputView CreateHiddenInput()
+		View CreateHiddenInput()
 		{
-			InputView input = editor ? new Editor { Placeholder = "Hidden" } : new Entry();
+			View input = control switch
+			{
+				"Editor" => new Editor { Placeholder = "Hidden" },
+				"Picker" => new Picker(),
+				_ => new Entry(),
+			};
 			input.IsVisible = false;
 			if (clipped)
 				input.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
@@ -4782,7 +4789,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				lifecycle.MovedToWindow -= listener;
 			}
 
-			if (editor)
+			if (control == "Editor")
 			{
 				updates = handler.SemanticsUpdates;
 				var currentEditor = Assert.IsType<MauiTextView>(layout[1].Handler!.PlatformView);
@@ -5093,6 +5100,15 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(false, "SearchBarChild")]
 	[InlineData(false, "Image")]
 	[InlineData(true, "Image")]
+	[InlineData(false, "Picker")]
+	[InlineData(true, "Picker")]
+	[InlineData(false, "PickerListener")]
+	[InlineData(true, "PickerListener")]
+	[InlineData(false, "DatePicker")]
+	[InlineData(false, "TimePicker")]
+	[InlineData(false, "ProgressBar")]
+	[InlineData(false, "ActivityIndicator")]
+	[InlineData(false, "ActivityIndicatorListener")]
 	public async Task RemovingDecorationWithNativeWindowCallbackRefreshesSiblingRole(bool attachToWrapper, string control)
 	{
 		var sibling = new BoxView();
@@ -5107,6 +5123,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			"Stepper" => new Stepper { IsVisible = false },
 			"SearchBar" or "SearchBarChild" => new SearchBar { IsVisible = false },
 			"Image" => new Image { IsVisible = false },
+			"Picker" or "PickerListener" => new Picker { IsVisible = false },
+			"DatePicker" => new DatePicker { IsVisible = false },
+			"TimePicker" => new TimePicker { IsVisible = false },
+			"ProgressBar" => new ProgressBar { IsVisible = false },
+			"ActivityIndicator" or "ActivityIndicatorListener" => new ActivityIndicator { IsVisible = false, IsRunning = true },
 			_ => new BoxView(),
 		};
 		if (attachToWrapper)
@@ -5126,10 +5147,17 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				Hidden = true,
 				OnDetach = () => nativeSibling.IsAccessibilityElement = true,
 			};
-			var lifecycle = control == "SearchBar" ? (IUIViewLifeCycleEvents)Assert.IsType<MauiSearchBar>(nativeDecoration) : null;
+			UIView? lifecycleView = control switch
+			{
+				"SearchBar" => Assert.IsType<MauiSearchBar>(nativeDecoration),
+				"PickerListener" => Assert.IsType<MauiPicker>(decorationHandler.PlatformView),
+				"ActivityIndicatorListener" => Assert.IsType<MauiActivityIndicator>(decorationHandler.PlatformView),
+				_ => null,
+			};
+			var lifecycle = lifecycleView is null ? null : Assert.IsAssignableFrom<IUIViewLifeCycleEvents>(lifecycleView);
 			void OnMovedToWindow(object? sender, EventArgs args)
 			{
-				if (nativeDecoration.Window is null)
+				if (lifecycleView?.Window is null)
 					nativeSibling.IsAccessibilityElement = true;
 			}
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
@@ -5143,7 +5171,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 			else
 			{
-				Assert.NotNull(nativeDecoration.Window);
+				Assert.NotNull(lifecycleView?.Window);
 				lifecycle.MovedToWindow += OnMovedToWindow;
 			}
 			try

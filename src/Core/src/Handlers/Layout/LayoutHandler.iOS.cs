@@ -290,27 +290,15 @@ namespace Microsoft.Maui.Handlers
 				|| (child.Handler is PickerHandler pickerHandler && pickerHandler.GetType() == typeof(PickerHandler)
 					&& PickerHandler.PlatformViewFactory is null && pickerHandler.UsesOnlyFrameworkMappings
 					&& pickerHandler.PlatformView is { } picker && picker.GetType() == typeof(Platform.MauiPicker)
-					&& (ReferenceEquals(picker, childPlatformView)
-						|| (childPlatformView.GetType() == typeof(WrapperView)
-							&& ReferenceEquals(pickerHandler.ContainerView, childPlatformView)
-							&& ReferenceEquals(picker.Superview, childPlatformView)))
-					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
+					&& IsDecorativeControlWithoutWindowCallbacks(pickerHandler, childPlatformView, picker, excludedByParent, depth))
 				|| (child.Handler is DatePickerHandler datePickerHandler && datePickerHandler.GetType() == typeof(DatePickerHandler)
 					&& DatePickerHandler.PlatformViewFactory is null && datePickerHandler.UsesOnlyFrameworkMappings
 					&& datePickerHandler.PlatformView is { } datePicker && datePicker.GetType() == typeof(NativeDatePicker)
-					&& (ReferenceEquals(datePicker, childPlatformView)
-						|| (childPlatformView.GetType() == typeof(WrapperView)
-							&& ReferenceEquals(datePickerHandler.ContainerView, childPlatformView)
-							&& ReferenceEquals(datePicker.Superview, childPlatformView)))
-					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
+					&& IsDecorativeControlWithoutWindowCallbacks(datePickerHandler, childPlatformView, datePicker, excludedByParent, depth))
 				|| (child.Handler is TimePickerHandler timePickerHandler && timePickerHandler.GetType() == typeof(TimePickerHandler)
 					&& TimePickerHandler.PlatformViewFactory is null && timePickerHandler.UsesOnlyFrameworkMappings
 					&& timePickerHandler.PlatformView is { } timePicker && timePicker.GetType() == typeof(NativeTimePicker)
-					&& (ReferenceEquals(timePicker, childPlatformView)
-						|| (childPlatformView.GetType() == typeof(WrapperView)
-							&& ReferenceEquals(timePickerHandler.ContainerView, childPlatformView)
-							&& ReferenceEquals(timePicker.Superview, childPlatformView)))
-					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
+					&& IsDecorativeControlWithoutWindowCallbacks(timePickerHandler, childPlatformView, timePicker, excludedByParent, depth))
 				|| (child.Handler is EditorHandler editorHandler && editorHandler.GetType() == typeof(EditorHandler)
 					&& EditorHandler.PlatformViewFactory is null && editorHandler.UsesOnlyFrameworkMappings
 					&& editorHandler.PlatformView is { HasMovedToWindowListeners: false } editor
@@ -336,17 +324,14 @@ namespace Microsoft.Maui.Handlers
 				|| (child.Handler is ProgressBarHandler progressHandler && progressHandler.GetType() == typeof(ProgressBarHandler)
 					&& ProgressBarHandler.PlatformViewFactory is null && progressHandler.UsesOnlyFrameworkMappings
 					&& progressHandler.PlatformView is { } progressView && progressView.GetType() == typeof(UIProgressView)
-					&& (ReferenceEquals(progressView, childPlatformView)
-						|| (childPlatformView.GetType() == typeof(WrapperView)
-							&& ReferenceEquals(progressHandler.ContainerView, childPlatformView)
-							&& ReferenceEquals(progressView.Superview, childPlatformView)))
-					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
+					&& IsDecorativeControlWithoutWindowCallbacks(progressHandler, childPlatformView, progressView, excludedByParent, depth))
 				|| (child.Handler is ActivityIndicatorHandler activityIndicatorHandler
 					&& activityIndicatorHandler.GetType() == typeof(ActivityIndicatorHandler)
 					&& ActivityIndicatorHandler.PlatformViewFactory is null
 					&& activityIndicatorHandler.UsesOnlyFrameworkMappings
 					&& activityIndicatorHandler.PlatformView is { HasMovedToWindowListeners: false } indicator
 					&& indicator.GetType() == typeof(Platform.MauiActivityIndicator)
+					&& !indicator.IsFirstResponder && HasNoCustomWindowCallbacksInSubviews(indicator, depth)
 					&& (ReferenceEquals(indicator, childPlatformView)
 						|| (childPlatformView.GetType() == typeof(WrapperView)
 							&& ReferenceEquals(activityIndicatorHandler.ContainerView, childPlatformView)
@@ -430,9 +415,8 @@ namespace Microsoft.Maui.Handlers
 					&& !view.IsFirstResponder && !Platform.SemanticExtensions.IsAccessibleBranch(view)
 					&& HasNoCustomWindowCallbacksInSubviews(view, depth);
 
-			if (type == typeof(UIProgressView) || type == typeof(UISlider))
-				return !view.IsFirstResponder && !Platform.SemanticExtensions.IsAccessibleBranch(view)
-					&& HasNoCustomWindowCallbacksInSubviews(view, depth);
+			if (type == typeof(UIProgressView) || type == typeof(UISlider) || type == typeof(Platform.MauiPicker))
+				return !Platform.SemanticExtensions.IsAccessibleBranch(view) && IsControlWithoutWindowCallbacks(view, depth);
 
 			if (view is Platform.MauiCheckBox checkBox)
 				return !Platform.SemanticExtensions.IsAccessibleBranch(view) && IsCheckBoxNativeTreeWithoutWindowCallbacks(checkBox, depth);
@@ -450,9 +434,10 @@ namespace Microsoft.Maui.Handlers
 					return false;
 
 				var wrapped = wrappedSubviews[0];
-				if ((wrapped.GetType() == typeof(UIProgressView) || wrapped.GetType() == typeof(UISlider))
+				if ((wrapped.GetType() == typeof(UIProgressView) || wrapped.GetType() == typeof(UISlider)
+						|| wrapped.GetType() == typeof(Platform.MauiPicker))
 					&& !Platform.SemanticExtensions.IsAccessibleBranch(wrapper))
-					return !wrapped.IsFirstResponder && HasNoCustomWindowCallbacksInSubviews(wrapped, depth + 1);
+					return IsControlWithoutWindowCallbacks(wrapped, depth + 1);
 
 				if (wrapped is UISwitch nativeSwitch && !Platform.SemanticExtensions.IsAccessibleBranch(wrapper))
 					return IsSwitchNativeTreeWithoutWindowCallbacks(nativeSwitch, depth + 1);
@@ -519,6 +504,10 @@ namespace Microsoft.Maui.Handlers
 			&& (ReferenceEquals(root, control)
 				|| (root.GetType() == typeof(WrapperView) && ReferenceEquals(handler.ContainerView, root)
 					&& root.Subviews is [var wrapped] && ReferenceEquals(wrapped, control)))
+			&& IsControlWithoutWindowCallbacks(control, depth);
+
+		static bool IsControlWithoutWindowCallbacks(PlatformView control, int depth) =>
+			control is not Platform.NoCaretField { HasMovedToWindowListeners: true }
 			&& !control.IsFirstResponder && HasNoCustomWindowCallbacksInSubviews(control, depth);
 
 		static bool HasNoCustomWindowCallbacksInSubviews(PlatformView view, int depth)
