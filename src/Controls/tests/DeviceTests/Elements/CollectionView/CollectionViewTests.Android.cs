@@ -1010,6 +1010,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(FooterStack), true)]
 		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(ContentView))]
 		[InlineData(null, ContextBoundFooterZIndex, false, typeof(ContentView))]
+		[InlineData(null, ContextBoundFooterZIndex, false, typeof(VerticalStackLayout))]
+		[InlineData(null, ContextBoundFooterZIndex, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(FooterContentView))]
