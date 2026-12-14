@@ -2258,6 +2258,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, true, false, false, false, false, false, BindingMode.TwoWay)]
 		[InlineData(false, false, false, false, false, true, false, false, BindingMode.TwoWay)]
 		[InlineData(false, true, false, false, false, false, false, false, BindingMode.TwoWay)]
+		[InlineData(false, false, false, false, false, false, false, true, BindingMode.TwoWay)]
 		public void ItemBindingUpdatesIndependentIndexSourceBeforeLaterTitleBinding(bool bindItems, bool useAncestor = false,
 			bool useSelf = false, bool bindSelfItems = false, bool useTemplatedParent = false, bool bindAncestorItems = false,
 			bool bindTemplatedItems = false, bool bindCompositeItems = false, BindingMode itemMode = BindingMode.OneWay,
@@ -2269,13 +2270,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				source.ControlTemplate = new ControlTemplate(() => picker);
 			else if (!bindTemplatedItems)
 				source.Content = picker;
-			if (bindCompositeItems)
-				picker.SetBinding(Picker.ItemsSourceProperty, new MultiBinding
-				{
-					Bindings = [new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay, source: source)],
-					Mode = BindingMode.OneWay,
-					Converter = new PickerItemConverter()
-				});
 			if (bindSelfItems)
 			{
 				picker.Options = new ObservableCollection<string> { "A", "B" };
@@ -2300,7 +2294,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					source: RelativeBindingSource.TemplatedParent));
 				source.ControlTemplate = new ControlTemplate(() => picker);
 			}
-			else if (!bindSelfItems && !bindCompositeItems)
+			else if (bindCompositeItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new MultiBinding
+				{
+					Bindings = [new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay, source: source)],
+					Mode = BindingMode.OneWay,
+					Converter = new PickerItemConverter()
+				});
+			else if (!bindSelfItems)
 			{
 				picker.Items.Add("A");
 				picker.Items.Add("B");
