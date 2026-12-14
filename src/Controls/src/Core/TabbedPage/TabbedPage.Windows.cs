@@ -590,6 +590,8 @@ namespace Microsoft.Maui.Controls
 			{
 				// Observe app writes during the covered page's mapping, not writes by the active page before pop.
 				var before = observeIndicator ? ReadLocalSelectionIndicator(area) : null;
+				var indicatorColorBefore = (before as WSolidColorBrush)?.Color;
+				var indicatorOpacityBefore = (before as WBrush)?.Opacity;
 				var backgroundBefore = backgroundMapping ? area.ReadLocalValue(StackPanel.BackgroundProperty) : null;
 				var bindingBefore = backgroundMapping ? area.GetBindingExpression(StackPanel.BackgroundProperty)?.ParentBinding : null;
 				var colorBefore = backgroundMapping ? (area.Background as WSolidColorBrush)?.Color : null;
@@ -599,9 +601,12 @@ namespace Microsoft.Maui.Controls
 					if (observeIndicator && _pendingTabAppearanceMappings?.Contains(nameof(SelectedTabColor)) == true)
 					{
 						var after = ReadLocalSelectionIndicator(area);
-						if (!ReferenceEquals(before, after))
+						if (!ReferenceEquals(before, after) || indicatorColorBefore != (after as WSolidColorBrush)?.Color ||
+							indicatorOpacityBefore != (after as WBrush)?.Opacity)
 							_pendingSelectionIndicator = (area, after);
-						else if (property == nameof(SelectedTabColor))
+						// A later mapping may reassign the same native brush.
+						else if (property == nameof(SelectedTabColor) && _pendingSelectionIndicator is { } previous &&
+							(!ReferenceEquals(previous.Area, area) || !ReferenceEquals(previous.Value, after)))
 							_pendingSelectionIndicator = null;
 					}
 

@@ -1374,11 +1374,24 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		public enum CoveredIndicatorOverride
+		{
+			None,
+			SelectedColorMapper,
+			TextColorMapper,
+			ReuseBrush,
+			MutateBrushColor,
+			MutateBrushOpacity
+		}
+
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task CoveredTabbedPageDoesNotChangeVisibleSidebarSelectionColor(bool customizeIndicator, bool customizeAgain)
+		[InlineData(CoveredIndicatorOverride.None)]
+		[InlineData(CoveredIndicatorOverride.SelectedColorMapper)]
+		[InlineData(CoveredIndicatorOverride.TextColorMapper)]
+		[InlineData(CoveredIndicatorOverride.ReuseBrush)]
+		[InlineData(CoveredIndicatorOverride.MutateBrushColor)]
+		[InlineData(CoveredIndicatorOverride.MutateBrushOpacity)]
+		public async Task CoveredTabbedPageDoesNotChangeVisibleSidebarSelectionColor(CoveredIndicatorOverride indicatorOverride)
 		{
 			const string key = "NavigationViewSelectionIndicatorForeground";
 			var covered = CreateBasicTabbedPage();
@@ -1386,7 +1399,14 @@ namespace Microsoft.Maui.DeviceTests
 			int coveredTextUpdates = 0;
 			bool coveredBySidebar = false;
 			bool itemsSawReplayedColor = false;
-			var expectedIndicator = customizeAgain ? Colors.Green : customizeIndicator ? Colors.Red : Colors.Purple;
+			WSolidColorBrush? customBrush = null;
+			var expectedIndicator = indicatorOverride switch
+			{
+				CoveredIndicatorOverride.None => Colors.Purple,
+				CoveredIndicatorOverride.TextColorMapper => Colors.Green,
+				_ => Colors.Red
+			};
+			int expectedColorUpdates = indicatorOverride == CoveredIndicatorOverride.ReuseBrush ? 2 : 1;
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				handlers.AddHandler<TabbedPage>(_ =>
@@ -1397,9 +1417,16 @@ namespace Microsoft.Maui.DeviceTests
 						if (ReferenceEquals(view, covered))
 						{
 							coveredColorUpdates++;
-							if (coveredBySidebar && customizeIndicator)
+							if (!coveredBySidebar || indicatorOverride == CoveredIndicatorOverride.None)
+								return;
+
+							if (indicatorOverride == CoveredIndicatorOverride.MutateBrushColor)
+								customBrush!.Color = Colors.Red.ToWindowsColor();
+							else if (indicatorOverride == CoveredIndicatorOverride.MutateBrushOpacity)
+								customBrush!.Opacity = 0.5;
+							else
 								GetMauiNavigationView(handler.MauiContext).TopNavArea.Resources[key] =
-									new WSolidColorBrush(Colors.Red.ToWindowsColor());
+									customBrush ??= new WSolidColorBrush(Colors.Red.ToWindowsColor());
 						}
 					});
 					mapper.AppendToMapping(nameof(TabbedPage.BarTextColor), (handler, view) =>
@@ -1407,7 +1434,7 @@ namespace Microsoft.Maui.DeviceTests
 						if (ReferenceEquals(view, covered))
 						{
 							coveredTextUpdates++;
-							if (coveredBySidebar && customizeAgain)
+							if (coveredBySidebar && indicatorOverride == CoveredIndicatorOverride.TextColorMapper)
 								GetMauiNavigationView(handler.MauiContext).TopNavArea.Resources[key] =
 									new WSolidColorBrush(Colors.Green.ToWindowsColor());
 						}
@@ -1442,14 +1469,21 @@ namespace Microsoft.Maui.DeviceTests
 				coveredBySidebar = true;
 				var items = nav.MenuItemsSource;
 				covered.Children.Add(new ContentPage { Title = "Hidden tab" });
+				if (indicatorOverride is CoveredIndicatorOverride.MutateBrushColor or CoveredIndicatorOverride.MutateBrushOpacity)
+				{
+					var initialColor = indicatorOverride == CoveredIndicatorOverride.MutateBrushColor ? Colors.Brown : Colors.Red;
+					nav.TopNavArea.Resources[key] = customBrush = new WSolidColorBrush(initialColor.ToWindowsColor());
+				}
 				covered.SelectedTabColor = Colors.Purple;
+				if (indicatorOverride == CoveredIndicatorOverride.ReuseBrush)
+					covered.SelectedTabColor = Colors.Green;
 				covered.BarTextColor = Colors.Black;
 
 				Assert.Same(items, nav.MenuItemsSource);
 				Assert.Same(selected, nav.SelectedItem);
 				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(pane.Resources[key]).Color);
 				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(icon.Foreground).Color);
-				Assert.Equal(1, coveredColorUpdates);
+				Assert.Equal(expectedColorUpdates, coveredColorUpdates);
 
 				visible.SelectedTabColor = Colors.Blue;
 				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(pane.Resources[key]).Color);
@@ -1458,8 +1492,13 @@ namespace Microsoft.Maui.DeviceTests
 				await navigation.PopAsync(false);
 
 				Assert.True(itemsSawReplayedColor);
-				Assert.Equal(expectedIndicator.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[key]).Color);
-				Assert.Equal(1, coveredColorUpdates);
+				var restoredIndicator = Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[key]);
+				Assert.Equal(expectedIndicator.ToWindowsColor(), restoredIndicator.Color);
+				if (indicatorOverride is CoveredIndicatorOverride.ReuseBrush or CoveredIndicatorOverride.MutateBrushColor or CoveredIndicatorOverride.MutateBrushOpacity)
+					Assert.Same(customBrush, restoredIndicator);
+				if (indicatorOverride == CoveredIndicatorOverride.MutateBrushOpacity)
+					Assert.Equal(0.5, restoredIndicator.Opacity);
+				Assert.Equal(expectedColorUpdates, coveredColorUpdates);
 				Assert.Equal(1, coveredTextUpdates);
 			});
 		}
