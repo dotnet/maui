@@ -1309,6 +1309,32 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(UI.Xaml.Controls.ItemsViewSelectionMode.Single)]
+		[InlineData(UI.Xaml.Controls.ItemsViewSelectionMode.Multiple)]
+		public async Task CollectionView2PreservesNativeSelectionModeLiteral(UI.Xaml.Controls.ItemsViewSelectionMode nativeMode)
+		{
+			CollectionView2MemoryTests.SetupHandlers(this);
+			var collectionView = new CollectionView { SelectionMode = SelectionMode.Single };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				var native = handler.PlatformView;
+				var property = UI.Xaml.Controls.ItemsView.SelectionModeProperty;
+				native.ClearValue(property);
+				native.SelectionMode = nativeMode;
+				Assert.Equal(SelectionMode.Single, collectionView.SelectionMode);
+
+				collectionView.ClearValue(SelectableItemsView.SelectionModeProperty);
+				Assert.Equal(SelectionMode.None, collectionView.SelectionMode);
+				Assert.Equal(nativeMode, native.SelectionMode);
+
+				((IElementHandler)handler).DisconnectHandler();
+				Assert.NotEqual(DependencyProperty.UnsetValue, native.ReadLocalValue(property));
+				Assert.Equal(nativeMode, native.SelectionMode);
+			});
+		}
+
+		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
 		public async Task GroupedReorderRetainsContextAndSelection(bool enableReflectiveMove)
