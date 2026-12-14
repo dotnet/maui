@@ -682,6 +682,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							property == VisualElement.BackgroundProperty || IsTransformProperty(property)) &&
 							HasExplicitSource(binding) ||
 						IsExplicitSourceLeafGridBinding(property, binding) ||
+						(property == SemanticProperties.HintProperty && binding is Binding
+						{
+							Path: ".", Source: string, Converter: null, StringFormat: null,
+							Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
+						}) ||
 						(property == VisualElement.WidthRequestProperty && HasExplicitSource(binding))),
 				Grid { Count: 0 } => element.HasBindingsOtherThan(hasStatesOrTriggers
 					? IsExplicitSourceLeafGridBinding
@@ -730,7 +735,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					HasOnlyEmptyGridChildren(container) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						IsPlainContainerNonSizingBinding(property, binding) ||
-						(IsSemanticTextProperty(property) && HasExplicitSource(binding))),
+						((IsSemanticTextProperty(property) || property == SemanticProperties.HeadingLevelProperty) &&
+							HasExplicitSource(binding))),
 				// For stacks, exclude child grids with rows that could size themselves through bindings.
 				Layout { Count: 1 } container when !hasStatesOrTriggers &&
 					container[0] is Grid { Count: 0 } child && child.GetType() == typeof(Grid) && !HasStatesOrTriggers(child) &&
@@ -980,7 +986,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		static bool IsEnabledEmptyStackContentViewNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			IsEmptyStackContentViewNonSizingBinding(property, binding) ||
 			IsLiteralWidthRequestBinding(property, binding) ||
-			(property == BindableObject.BindingContextProperty && HasExplicitSource(binding)) ||
+			((property == BindableObject.BindingContextProperty || property == VisualElement.ZIndexProperty) &&
+				HasExplicitSource(binding)) ||
 			(property == VisualElement.IsEnabledProperty &&
 				binding is Binding
 				{
