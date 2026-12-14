@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Xunit;
 using Binding = Microsoft.UI.Xaml.Data.Binding;
+using IBindableCustomPropertyImplementation = Microsoft.UI.Xaml.Data.IBindableCustomPropertyImplementation;
 using WImage = Microsoft.UI.Xaml.Controls.Image;
 using WImageSource = Microsoft.UI.Xaml.Media.ImageSource;
 
