@@ -208,11 +208,13 @@ namespace Microsoft.Maui.Handlers
 				&& (ReferenceEquals(nativeHost, childPlatformView)
 					|| (childPlatformView.GetType() == typeof(WrapperView)
 						&& ReferenceEquals(contentHandler.ContainerView, childPlatformView)
-						&& ReferenceEquals(nativeHost.Superview, childPlatformView))))
+						&& ReferenceEquals(nativeHost.Superview, childPlatformView)
+						&& childPlatformView.Subviews.Length == 1)))
 			{
 				var content = contentView.PresentedContent;
-				return content is null
-					|| (GetNativeRoot(content) is { } nativeContent
+				var subviews = nativeHost.Subviews;
+				return content is null ? subviews.Length == 0
+					: (subviews.Length == 1 && GetNativeRoot(content) is { } nativeContent
 						&& ReferenceEquals(nativeContent.Superview, nativeHost)
 						&& IsStockDecorativeCandidate(content, nativeContent,
 							excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)

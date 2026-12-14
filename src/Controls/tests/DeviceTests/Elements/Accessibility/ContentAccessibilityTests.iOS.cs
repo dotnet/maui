@@ -4801,12 +4801,14 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public async Task RemovingDecorationWithNativeWindowCallbackRefreshesSiblingRole(bool attachToWrapper)
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public async Task RemovingDecorationWithNativeWindowCallbackRefreshesSiblingRole(bool attachToWrapper, bool useContentHost)
 	{
 		var sibling = new BoxView();
-		var decoration = new BoxView();
+		View decoration = useContentHost ? new ContentView() : new BoxView();
 		if (attachToWrapper)
 			decoration.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
 		var layout = new Grid { sibling, decoration };
@@ -4816,9 +4818,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		await CreateHandlerAndAddToWindow<ContentViewHandler>(host, handler =>
 		{
 			var nativeSibling = Assert.IsType<MauiShapeView>(sibling.Handler!.PlatformView);
-			var decorationHandler = Assert.IsType<BoxViewHandler>(decoration.Handler);
+			var decorationHandler = Assert.IsAssignableFrom<IViewHandler>(decoration.Handler);
 			UIView nativeDecoration = attachToWrapper ? Assert.IsType<WrapperView>(decorationHandler.ContainerView)
-				: Assert.IsType<MauiShapeView>(decorationHandler.PlatformView);
+				: Assert.IsAssignableFrom<UIView>(decorationHandler.PlatformView);
 			using var child = new AccessibilityWindowCallbackView
 			{
 				Hidden = true,
