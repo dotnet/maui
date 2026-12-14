@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// Ambiguous queued indexless replacements are suppressed after a refresh
 		// by default. Opt in to the first match if it fits within published rows.
 		const string LegacyIndexlessItemReplaceSwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessItemReplace";
+		const string LegacyQueuedItemMoveSwitch = "Microsoft.Maui.Controls.Android.UseLegacyQueuedItemMove";
 
 		readonly IEnumerable _itemsSource;
 		readonly bool _disposeItemsSource;
@@ -157,7 +158,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var replacementIndex = args.NewStartingIndex;
 			// Replaying Reset only republishes the current state; unlike queued
 			// structural edits, it never applies a stale position or count delta.
-			if (afterRefresh && args.Action != NotifyCollectionChangedAction.Reset)
+			if (afterRefresh && args.Action == NotifyCollectionChangedAction.Move)
+			{
+				// A refresh already published the new order. Only apps that need
+				// legacy callbacks should replay in-bounds moves against that order.
+				if (!AppContext.TryGetSwitch(LegacyQueuedItemMoveSwitch, out var legacy) || !legacy
+					|| args.NewItems is not { Count: 1 }
+					|| !IsPublishedItemRange(args.OldStartingIndex, 1)
+					|| !IsPublishedItemRange(args.NewStartingIndex, 1))
+					return;
+			}
+			else if (afterRefresh && args.Action != NotifyCollectionChangedAction.Reset)
 			{
 				replacementIndex = GetReplacementIndexAfterRefresh(args);
 				if (replacementIndex < 0)

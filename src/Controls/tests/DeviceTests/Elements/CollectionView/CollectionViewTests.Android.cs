@@ -1697,6 +1697,17 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		sealed class MoveObserver : RecyclerView.AdapterDataObserver
+		{
+			public List<(int From, int To, int Count)> Moves { get; } = new();
+			public int ResetCount { get; private set; }
+
+			public override void OnChanged() => ResetCount++;
+
+			public override void OnItemRangeMoved(int fromPosition, int toPosition, int itemCount) =>
+				Moves.Add((fromPosition, toPosition, itemCount));
+		}
+
 		class ChangeObserver : RecyclerView.AdapterDataObserver
 		{
 			public int ResetCount;
@@ -5070,6 +5081,8 @@ namespace Microsoft.Maui.DeviceTests
 
 			public void RemoveAt(int index) => _items.RemoveAt(index);
 
+			public void Move(int from, int to) => _items.Move(from, to);
+
 			public void Replace(int index, string item) => _items[index] = item;
 
 			public void ReplaceWithoutIndex(int index, params string[] items) => _items.ReplaceRange(index, items, indexed: false);
@@ -5340,6 +5353,54 @@ namespace Microsoft.Maui.DeviceTests
 					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
 					adapter.UnregisterAdapterDataObserver(insertions);
 					adapter.UnregisterAdapterDataObserver(changes);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AdapterRefreshReplaysQueuedMovesOnlyWithLegacySwitch(bool legacy)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ObservableEnumerableGroup { "A", "B" };
+				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(view);
+				using var observer = new MoveObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				const string switchName = "Microsoft.Maui.Controls.Android.UseLegacyQueuedItemMove";
+				System.AppContext.TryGetSwitch(switchName, out var previousValue);
+				try
+				{
+					System.AppContext.SetSwitch(switchName, legacy);
+					RunWhileUiQueueIsBlocked(() =>
+					{
+						group.Move(0, 1);
+						group.Move(1, 0);
+					});
+					adapter.NotifyDataSetChanged();
+					Assert.Equal(1, observer.ResetCount);
+					Assert.Empty(observer.Moves);
+
+					await view.Dispatcher.DispatchAsync(() =>
+					{
+						Assert.Equal(1, observer.ResetCount);
+						if (legacy)
+							Assert.Equal(new[] { (0, 1, 1), (1, 0, 1) }, observer.Moves);
+						else
+							Assert.Empty(observer.Moves);
+					}).WaitAsync(System.TimeSpan.FromSeconds(5));
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(switchName, previousValue);
+					adapter.UnregisterAdapterDataObserver(observer);
 					recyclerView.SetAdapter(null);
 				}
 			});
