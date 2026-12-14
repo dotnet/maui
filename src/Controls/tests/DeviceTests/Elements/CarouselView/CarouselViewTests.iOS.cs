@@ -1848,9 +1848,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task OrthogonalInteractionCancelsAnimatedHorizontalSourceReset(bool usePublicScroll)
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		[InlineData(true, false)]
+		public async Task OrthogonalInteractionCancelsAnimatedHorizontalScroll(bool usePublicScroll, bool replaceSource)
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -1864,7 +1865,7 @@ namespace Microsoft.Maui.DeviceTests
 			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
 			var carousel = new CarouselView
 			{
-				Loop = false,
+				Loop = !replaceSource,
 				WidthRequest = 300,
 				HeightRequest = 200,
 				ItemsSource = items,
@@ -1876,23 +1877,31 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var controller = Assert.IsType<ReplayTrackingCarouselViewController>(handler.Controller);
 				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]));
-				carousel.CurrentItemChanged += (_, e) =>
+				if (replaceSource)
 				{
-					if (e.CurrentItem is null)
+					carousel.CurrentItemChanged += (_, e) =>
 					{
-						if (usePublicScroll)
-							carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: true);
-						else
-							carousel.CurrentItem = replacement[3];
-					}
-				};
+						if (e.CurrentItem is null)
+						{
+							if (usePublicScroll)
+								carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: true);
+							else
+								carousel.CurrentItem = replacement[3];
+						}
+					};
+					carousel.ItemsSource = replacement;
+				}
+				else
+				{
+					carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: true);
+				}
 
-				carousel.ItemsSource = replacement;
 				if (usePublicScroll)
 					Assert.True(controller.HasPendingAnimatedScrollTo);
 				else
 					Assert.Contains((3, UICollectionViewScrollPosition.CenteredHorizontally, true), controller.SelectionScrolls);
-				controller.SetPosition(1);
+				if (replaceSource)
+					controller.SetPosition(1);
 				Assert.Equal(0, carousel.Position);
 				if (!usePublicScroll)
 					Assert.Same(replacement[3], carousel.CurrentItem);
@@ -1930,7 +1939,7 @@ namespace Microsoft.Maui.DeviceTests
 
 						Assert.Empty(controller.ReplayedAlignments);
 						Assert.Equal(0, carousel.Position);
-						Assert.Same(replacement[0], carousel.CurrentItem);
+						Assert.Same((replaceSource ? replacement : items)[0], carousel.CurrentItem);
 					}
 					else
 					{

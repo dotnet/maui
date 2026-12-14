@@ -996,13 +996,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		internal void SectionScrolled(INSCollectionLayoutVisibleItem[] visibleItems, CGPoint offset, CGSize containerSize)
 			=> (Delegator as CarouselViewDelegator2)?.SectionScrolled(visibleItems, offset, containerSize);
 
-		internal void CancelAnimatedHorizontalSourceResetOnInteraction()
+		internal void CancelAnimatedHorizontalScrollOnInteraction()
 		{
 			// UIKit does not send DraggingStarted for the embedded paging scroller.
 			// Check before the page settles, when the scroller still reports interaction.
 			bool hasSelectionReset = _gotoPosition >= 0 && _gotoPositionIsHorizontalSourceReset;
-			bool hasPublicReset = _scrollToTarget >= 0 && _scrollToIsSourceReset;
-			if (!_isUpdating && (hasSelectionReset || hasPublicReset) &&
+			bool hasPublicScroll = _scrollToTarget >= 0;
+			if (!_isUpdating && (hasSelectionReset || hasPublicScroll) &&
 				!_isInternalCollectionUpdate && !_isResettingSourceOffset && IsScrollInteractionActive())
 			{
 				if (hasSelectionReset)
@@ -1010,9 +1010,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					CancelAnimatedSourceResetScroll();
 				}
 
-				if (hasPublicReset)
+				if (hasPublicScroll)
 				{
 					ClearScrollToRange();
+					CancelBoundsChangeRestoration(preserveRotationRequest: true);
 				}
 			}
 		}
