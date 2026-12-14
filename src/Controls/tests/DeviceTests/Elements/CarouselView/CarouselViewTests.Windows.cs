@@ -1637,6 +1637,55 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		public async Task LoopedVerticalCarouselStillCentersAfterNoOpWheelDuringStartup(bool isHorizontal, bool isSwipeEnabled)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.PeekAreaInsets = new Thickness(0, 20);
+			carouselView.IsSwipeEnabled = isSwipeEnabled;
+			(int Index, bool ScrollDisabled, bool StartupPending)? wheelResult = null;
+			// The base ViewChanged listener raises Scrolled before the carousel settles startup.
+			carouselView.Scrolled += (_, _) =>
+			{
+				if (wheelResult.HasValue || carouselView.Handler is not CarouselViewHandler handler
+					|| !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")
+					|| GetPrivateField<bool>(handler, "_initialVerticalLoopScrollSettled")
+					|| handler.PlatformView.GetChildren<WScrollViewer>().FirstOrDefault() is not { } scrollViewer)
+					return;
+
+				var index = GetPrivateField<int>(handler, "_initialVerticalLoopIndex");
+				var offset = scrollViewer.VerticalOffset;
+				if (index < items.Length || offset <= 0 || offset >= scrollViewer.ScrollableHeight)
+					return;
+
+				var scrollDisabled = scrollViewer.VerticalScrollMode == Microsoft.UI.Xaml.Controls.ScrollMode.Disabled;
+				InvokeWheelListener(handler, -120, isHorizontal);
+				wheelResult = (index, scrollDisabled, GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"));
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.True(await Wait(() =>
+				{
+					handler.PlatformView.UpdateLayout();
+					return wheelResult.HasValue;
+				}, timeout: 3000), "Wheel input must reach an issued, unsettled loop target with room to scroll.");
+				var (index, scrollDisabled, startupPending) = wheelResult.Value;
+				Assert.Equal(!isSwipeEnabled, scrollDisabled);
+				Assert.True(startupPending, "No-op wheel input must leave startup pending.");
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+
+				var centeredIndex = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 0, selectedItem: items[0]);
+				Assert.Equal(index, centeredIndex);
+				Assert.True(scrollViewer.ViewportHeight - GetItemContainer(handler, centeredIndex).ActualHeight > 2);
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task LoopedVerticalCarouselTracksUserScrollThatSupersedesIssuedStartup(bool wheelInput)
