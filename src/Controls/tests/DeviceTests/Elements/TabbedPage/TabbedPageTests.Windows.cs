@@ -86,27 +86,36 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task DefaultTabsKeepAppMappingOrderAndCallbacksAfterContentPagePop(bool customizeItemsSource)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task DefaultTabsKeepAppMappingOrderAndCallbacksAfterPop(bool coverWithTabs, bool customizeItemsSource)
 		{
+			const string key = "NavigationViewSelectionIndicatorForeground";
 			var updatedColors = new List<string>();
 			bool customizeWhileCovered = false;
 			bool customizeOnReturn = false;
+			bool appSawFrameworkColor = false;
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				handlers.AddHandler<TabbedPage>(_ =>
 				{
 					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
 					mapper.AppendToMapping(nameof(TabbedPage.BarTextColor), (_, _) => updatedColors.Add(nameof(TabbedPage.BarTextColor)));
-					mapper.AppendToMapping(nameof(TabbedPage.SelectedTabColor), (_, _) => updatedColors.Add(nameof(TabbedPage.SelectedTabColor)));
-					mapper.AppendToMapping(nameof(TabbedPage.UnselectedTabColor), (_, _) => updatedColors.Add(nameof(TabbedPage.UnselectedTabColor)));
-					mapper.AppendToMapping(nameof(TabbedPage.BarBackgroundColor), (handler, _) =>
+					mapper.AppendToMapping(nameof(TabbedPage.SelectedTabColor), (handler, _) =>
 					{
-						updatedColors.Add(nameof(TabbedPage.BarBackgroundColor));
+						updatedColors.Add(nameof(TabbedPage.SelectedTabColor));
 						if (customizeWhileCovered)
-							GetMauiNavigationView(handler.MauiContext).UpdateTopNavigationViewItemSelectedColor(new SolidPaint(Colors.Purple));
+						{
+							var nav = GetMauiNavigationView(handler.MauiContext);
+							appSawFrameworkColor = nav.TopNavArea.Resources.TryGetValue(key, out var value) &&
+								value is WSolidColorBrush brush && brush.Color == Colors.Orange.ToWindowsColor();
+							nav.UpdateTopNavigationViewItemSelectedColor(new SolidPaint(Colors.Purple));
+						}
 					});
+					mapper.AppendToMapping(nameof(TabbedPage.UnselectedTabColor), (_, _) => updatedColors.Add(nameof(TabbedPage.UnselectedTabColor)));
+					mapper.AppendToMapping(nameof(TabbedPage.BarBackgroundColor), (_, _) => updatedColors.Add(nameof(TabbedPage.BarBackgroundColor)));
 					mapper.AppendToMapping(nameof(TabbedPage.ItemsSource), (handler, _) =>
 					{
 						if (customizeItemsSource && customizeOnReturn)
@@ -120,17 +129,17 @@ namespace Microsoft.Maui.DeviceTests
 			var navigation = new NavigationPage(tabs);
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
 			{
-				const string key = "NavigationViewSelectionIndicatorForeground";
 				var nav = GetMauiNavigationView(handler.MauiContext);
 				await AssertEventually(() => nav.TopNavArea?.Resources.ContainsKey(key) == true);
 				Assert.Equal(Colors.Blue.ToWindowsColor(), ReadIndicator().Color);
 
-				await navigation.PushAsync(new ContentPage(), false);
+				await navigation.PushAsync(coverWithTabs ? CreateBasicTabbedPage() : new ContentPage(), false);
 				updatedColors.Clear();
 				customizeWhileCovered = true;
 				tabs.UnselectedTabColor = Colors.Green;
 				tabs.SelectedTabColor = Colors.Orange;
-				Assert.Equal(Colors.Orange.ToWindowsColor(), ReadIndicator().Color);
+				Assert.True(appSawFrameworkColor);
+				Assert.Equal(Colors.Purple.ToWindowsColor(), ReadIndicator().Color);
 				tabs.BarBackgroundColor = Colors.White;
 				tabs.BarTextColor = Colors.Black;
 				string[] expectedUpdates = [nameof(TabbedPage.UnselectedTabColor), nameof(TabbedPage.SelectedTabColor), nameof(TabbedPage.BarBackgroundColor), nameof(TabbedPage.BarTextColor)];

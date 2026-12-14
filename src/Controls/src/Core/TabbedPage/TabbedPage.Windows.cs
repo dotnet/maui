@@ -826,11 +826,11 @@ namespace Microsoft.Maui.Controls
 
 		MauiNavigationView? GetTabAppearanceNavigationView()
 		{
-			// A regular page covering Default tabs does not own the tab appearance.
-			// Keep the framework write synchronous so app mappings can customize it.
+			// Keep legacy writes synchronous so app mappings still run after the
+			// framework write, including when another Default TabbedPage covers this one.
 			if (_hasDisappeared && TabBarDisplayMode == TabBarDisplayMode.Default &&
 				_pendingTabAppearanceMappings is null && _navigationView is { } navigationView &&
-				!s_tabOwners.TryGetValue(navigationView, out _))
+				(!s_tabOwners.TryGetValue(navigationView, out var owner) || owner.TabBarDisplayMode == TabBarDisplayMode.Default))
 				return navigationView;
 
 			return GetActiveTabNavigationView();
