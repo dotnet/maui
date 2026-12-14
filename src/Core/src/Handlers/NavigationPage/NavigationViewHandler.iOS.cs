@@ -593,7 +593,20 @@ namespace Microsoft.Maui.Handlers
 					}
 
 					remainingStack = filteredStack.Count == 0 ? handler.NavigationStack : filteredStack;
-					ControlsConfiguration?.OnNativePopsReconciled?.Invoke(navigationView, completedNativePops, handler.NavigationStack[0]);
+					if (ControlsConfiguration?.OnNativePopsReconciled is { } reconcileNativePops)
+					{
+						// A page already absent from the managed request was removed by
+						// Controls. If it is back in Controls' stack, a newer request added it.
+						List<IView>? nativeOnlyPops = null;
+						foreach (var view in completedNativePops)
+						{
+							if (requestedStack.Contains(view))
+								(nativeOnlyPops ??= new()).Add(view);
+						}
+
+						if (nativeOnlyPops is not null)
+							reconcileNativePops(navigationView, nativeOnlyPops, handler.NavigationStack[0]);
+					}
 				}
 
 				if (((IElementHandler)handler).VirtualView != navigationView)

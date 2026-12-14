@@ -443,6 +443,56 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ManagedPopKeepsSamePagePushQueuedBeforeNativeCompletion()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var detail = new ContentPage();
+			var navPage = new NavigationPage(root);
+			var popped = new List<Page>();
+			navPage.Popped += (_, args) => popped.Add(args.Page);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				await navPage.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(5));
+				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
+				var rootController = navController.ViewControllers[0];
+				var oldDetailController = navController.ViewControllers[1];
+				var navDelegate = navController.Delegate;
+
+				navController.Delegate = null!;
+				try
+				{
+					Assert.Same(oldDetailController, navController.PopViewController(animated: false));
+					var pop = navPage.PopAsync(animated: false);
+					var repush = navPage.PushAsync(detail, animated: false);
+					Assert.False(pop.IsCompleted);
+					Assert.False(repush.IsCompleted);
+					Assert.Same(detail, navPage.Navigation.NavigationStack[1]);
+
+					navDelegate.DidShowViewController(navController, rootController, false);
+					Assert.Same(detail, await pop.WaitAsync(TimeSpan.FromSeconds(5)));
+					await AssertEventually(() => navController.ViewControllers.Length == 2);
+					Assert.False(repush.IsCompleted);
+
+					var detailController = navController.ViewControllers[1];
+					Assert.NotSame(oldDetailController, detailController);
+					navDelegate.DidShowViewController(navController, detailController, false);
+					await repush.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal(new Page[] { root, detail }, navPage.Navigation.NavigationStack);
+					Assert.Equal(new[] { rootController, detailController }, navController.ViewControllers);
+					Assert.Same(detail, navPage.CurrentPage);
+					Assert.Same(detail, Assert.Single(popped));
+				}
+				finally
+				{
+					navController.Delegate = navDelegate;
+				}
+			});
+		}
+
+		[Fact]
 		public async Task CancelledNativePopKeepsRestoredControllerDuringPush()
 		{
 			SetupBuilder();
