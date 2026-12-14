@@ -67,10 +67,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (ItemsSource is ObservableGroupedSource)
 			{
 				(_otherAdapterObservers ??= new()).Add(observer);
-				if (!_disposed && _attachedRecyclerViews != 0)
+				if (!_disposed && (_attachedRecyclerViews != 0 || _allowCleanupAfterDetachedObserverRemoval && _synchronousGroupDetachment))
 					PrioritizeGroupCountObserver();
-				else
-					_allowCleanupAfterDetachedObserverRemoval = false;
 			}
 		}
 
