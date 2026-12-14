@@ -175,11 +175,13 @@ namespace Microsoft.Maui.DeviceTests
 			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18))
 				return;
 
-			SetupBuilder(builder =>
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				if (compatibility)
-					builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<TabbedPage, TabbedRenderer>());
-			});
+					handlers.AddHandler<TabbedPage, TabbedRenderer>();
+				else
+					handlers.AddHandler<TabbedPage, TabbedViewHandler>();
+			}));
 			var page = CreateBasicTabbedPage();
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(page), _ =>
 			{
