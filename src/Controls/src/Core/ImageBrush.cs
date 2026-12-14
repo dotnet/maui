@@ -25,6 +25,9 @@ namespace Microsoft.Maui.Controls
 			set => SetValue((BindableProperty<ImageSource?>)ImageSourceProperty, value);
 		}
 
+		private protected override bool IsCachedPaintValid(Microsoft.Maui.Graphics.Paint paint) =>
+			paint is ImageSourcePaint imageSourcePaint && ReferenceEquals(imageSourcePaint.ImageSource, ImageSource);
+
 		public override bool Equals(object? obj) =>
 			obj is ImageBrush dest && ImageSource == dest.ImageSource;
 
