@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
@@ -10,6 +11,53 @@ using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
+	[CollectionDefinition(RefreshViewAppContextSwitchCollection.Name, DisableParallelization = true)]
+	public class RefreshViewAppContextSwitchCollection
+	{
+		public const string Name = "RefreshView AppContext switch";
+	}
+
+	[Category(TestCategory.RefreshView)]
+	[Collection(RefreshViewAppContextSwitchCollection.Name)]
+	public class RefreshViewAppContextSwitchTests : ControlsHandlerTestBase
+	{
+		[Fact]
+		public async Task LegacyControlReusePreservesCachedNativeControlAfterContentChanges()
+		{
+			const string switchName = "Microsoft.Maui.Platform.iOS.UseLegacyRefreshControlReuse";
+			var previous = AppContext.TryGetSwitch(switchName, out var enabled) && enabled;
+
+			try
+			{
+				AppContext.SetSwitch(switchName, true);
+				await InvokeOnMainThreadAsync(async () =>
+				{
+					var refreshView = new RefreshView { Content = new ScrollView { Content = new Label { Text = "First" } } };
+					await AttachAndRun<LayoutHandler>(new Grid { refreshView }, async _ =>
+					{
+						var platformView = (MauiRefreshView)refreshView.Handler.PlatformView;
+						var firstScrollView = (UIScrollView)refreshView.Content.Handler.PlatformView;
+						var cachedControl = platformView.RefreshControl;
+						await AssertEventually(() => cachedControl.Superview == firstScrollView);
+
+						refreshView.Content = new ScrollView { Content = new Label { Text = "Second" } };
+						var secondScrollView = (UIScrollView)refreshView.Content.Handler.PlatformView;
+						await AssertEventually(() => platformView.RefreshControl.Superview == secondScrollView);
+
+						using var title = new Foundation.NSAttributedString("Updated after replacing content");
+						cachedControl.AttributedTitle = title;
+						Assert.Same(cachedControl, platformView.RefreshControl);
+						Assert.True(platformView.RefreshControl.AttributedTitle?.IsEqual(title) == true);
+					});
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+	}
+
 	public partial class RefreshViewTests
 	{
 		[Theory(DisplayName = "Changing Content to another scroll view keeps pull-to-refresh working")]

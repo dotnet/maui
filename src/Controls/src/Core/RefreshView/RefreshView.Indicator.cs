@@ -14,7 +14,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>
 		/// Gets or sets the template used to create a custom pull-to-refresh indicator that replaces the platform spinner.
-		/// The default is <see langword="null"/>, which keeps the platform spinner unchanged.
+		/// The default is <see langword="null"/>, which uses the platform spinner.
 		/// </summary>
 		/// <remarks>
 		/// The <see cref="BindableObject.BindingContext"/> of the created view is a <see cref="RefreshIndicatorContext"/>
@@ -28,6 +28,9 @@ namespace Microsoft.Maui.Controls
 		/// The indicator is decorative: it does not receive input and is hidden from accessibility services.
 		/// <see cref="RefreshColor"/> does not apply to custom indicators.
 		/// Supported on Android, iOS, Mac Catalyst and Windows. On other platforms the template is still created but never displayed.
+		/// On iOS and Mac Catalyst, changing the content to another scroll view may replace the native refresh control
+		/// even when this property is <see langword="null"/>. For migration and the compatibility switch,
+		/// see <c>MauiRefreshView.RefreshControl</c>.
 		/// On iOS and Mac Catalyst, <see cref="RefreshIndicatorState.Armed"/> and <see cref="RefreshIndicatorState.Completing"/> are not reported (the state returns to <see cref="RefreshIndicatorState.Idle"/> when refreshing ends), and <see cref="RefreshIndicatorContext.Progress"/> is estimated from the pull distance because the platform does not expose its refresh threshold or when it will start refreshing.
 		/// On Windows, <see cref="RefreshIndicatorContext.Progress"/> is coarse because the platform only reports its pull state: it is 0.5 while pulling and 1 once releasing will start a refresh.
 		/// <see cref="RefreshIndicatorState.Completing"/> is not reported on Windows, and the indicator moves with the pull but is not rotated, scaled or faded by the platform.

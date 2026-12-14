@@ -12,6 +12,9 @@ namespace Microsoft.Maui.Platform
 {
 	public class MauiRefreshView : MauiView
 	{
+		const string UseLegacyRefreshControlReuseSwitch = "Microsoft.Maui.Platform.iOS.UseLegacyRefreshControlReuse";
+
+		readonly bool _useLegacyRefreshControlReuse;
 		bool _isRefreshing;
 		bool _isEnabled = true;
 		bool _isRefreshEnabled = true;
@@ -29,10 +32,16 @@ namespace Microsoft.Maui.Platform
 
 		/// <summary>Gets the native control currently used to handle pull-to-refresh.</summary>
 		/// <remarks>
-		/// Moving to another scroll view may replace this control, even without a custom indicator.
-		/// Subscriptions made directly to an old control do not transfer. Custom handlers can override
+		/// <b>Breaking change:</b> On iOS and Mac Catalyst, swapping the content for another scroll view may replace this
+		/// control by default, even without a custom indicator, so UIKit can initiate a refresh on the new scroll view.
+		/// Subscriptions and changes made to a cached control after replacement do not reach the new control.
+		/// Custom handlers can override
 		/// <see cref="Handlers.RefreshViewHandler.OnRefreshControlReplaced(UIRefreshControl, UIRefreshControl)"/>
 		/// to move subscriptions and reapply customizations.
+		/// To keep the same native control, call
+		/// <c>System.AppContext.SetSwitch("Microsoft.Maui.Platform.iOS.UseLegacyRefreshControlReuse", true)</c>
+		/// at app startup. The setting is read when each native <see cref="MauiRefreshView"/> is created.
+		/// With this compatibility switch, UIKit may not initiate a refresh after a content swap.
 		/// </remarks>
 		public UIRefreshControl RefreshControl => _refreshControl;
 
@@ -86,6 +95,7 @@ namespace Microsoft.Maui.Platform
 
 		public MauiRefreshView()
 		{
+			_useLegacyRefreshControlReuse = AppContext.TryGetSwitch(UseLegacyRefreshControlReuseSwitch, out var enabled) && enabled;
 			_refreshControl = new IndicatorRefreshControl();
 			_refreshControlParent = this;
 		}
@@ -260,14 +270,15 @@ namespace Microsoft.Maui.Platform
 
 				// A UIRefreshControl that was attached to another scroll view no longer starts refreshing, and
 				// inserting one as a subview after the view is in a navigation controller doesn't work either.
-				var replaced = AttachedToOtherScrollView(scrollView);
+				var replaced = !_useLegacyRefreshControlReuse && AttachedToOtherScrollView(scrollView);
 				if (replaced)
 				{
 					ReplaceRefreshControl();
 					_attachViaRefreshControlProperty = true;
 				}
 
-				_attachedScrollView = new WeakReference<UIScrollView>(scrollView);
+				if (!_useLegacyRefreshControlReuse)
+					_attachedScrollView = new WeakReference<UIScrollView>(scrollView);
 
 				if (_attachViaRefreshControlProperty || CanUseRefreshControlProperty())
 					scrollView.RefreshControl = _refreshControl;
@@ -294,7 +305,8 @@ namespace Microsoft.Maui.Platform
 
 			if (view is WKWebView webView)
 			{
-				_attachedScrollView = new WeakReference<UIScrollView>(webView.ScrollView);
+				if (!_useLegacyRefreshControlReuse)
+					_attachedScrollView = new WeakReference<UIScrollView>(webView.ScrollView);
 				webView.ScrollView.InsertSubview(_refreshControl, index);
 				return true;
 			}
