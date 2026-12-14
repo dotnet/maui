@@ -2634,6 +2634,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_notifier.NotifyItemRangeChanged(this, GetAbsolutePosition(_groups[start], 0), CountItemsInGroups(start, end - start));
 			}
+
+			// Move used to rebuild tracking after the callback, putting child
+			// listeners behind existing application listeners.
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				if (_groups[n] is ObservableItemsSource observable)
+					observable.MoveCollectionChangedSubscriptionToEnd();
+			}
 		}
 
 		bool GroupOrderMatchesSource(int oldStart, int newStart, int count)

@@ -160,6 +160,9 @@ namespace Microsoft.Maui.Controls
 			OnCollectionChanged(args);
 		}
 
+		internal void MoveCollectionChangedSubscriptionToEnd() =>
+			_proxy.Subscribe((INotifyCollectionChanged)_internalCollection, _internalCollectionChanged);
+
 		internal void Dispose()
 		{
 			_proxy.Unsubscribe();

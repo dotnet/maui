@@ -41,6 +41,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal event NotifyCollectionChangedEventHandler CollectionItemsSourceChanged;
 
+		internal void MoveCollectionChangedSubscriptionToEnd()
+		{
+			if (_disposeItemsSource && _itemsSource is MarshalingObservableCollection marshaled)
+				marshaled.MoveCollectionChangedSubscriptionToEnd();
+			else
+				_proxy.Subscribe((INotifyCollectionChanged)_itemsSource, _collectionChanged);
+		}
+
 		public int Count => ItemsCount() + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
 
 		public bool HasHeader { get; set; }
