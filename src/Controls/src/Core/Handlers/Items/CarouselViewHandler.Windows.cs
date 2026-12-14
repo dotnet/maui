@@ -78,6 +78,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		global::Microsoft.UI.Xaml.Input.PointerEventHandler _scrollViewerPointerPressed;
 		global::Microsoft.UI.Xaml.Input.PointerEventHandler _scrollViewerPointerReleased;
 		global::Microsoft.UI.Xaml.Input.PointerEventHandler _scrollViewerPointerWheelChanged;
+		EventHandler<ScrollViewerViewChangingEventArgs> _scrollViewerViewChanging;
+		EventHandler<ScrollViewerViewChangedEventArgs> _scrollViewerViewChanged;
+		SizeChangedEventHandler _scrollViewerSizeChanged;
+		int _scrollViewerSubscriptionVersion;
 		readonly WeakNotifyCollectionChangedProxy _proxy = new();
 
 		~CarouselViewHandler()
@@ -206,12 +210,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_scrollViewer = scrollViewer;
 			UpdateLoopViewportClip(_loopableCollectionView?.IsLoopingEnabled == true);
-			_scrollViewer.ViewChanging += OnScrollViewChanging;
-			_scrollViewer.ViewChanged += OnScrollViewChanged;
-			_scrollViewer.SizeChanged += OnScrollViewSizeChanged;
-			_scrollViewerPointerPressed ??= OnScrollViewerPointerPressed;
-			_scrollViewerPointerReleased ??= OnScrollViewerPointerReleased;
-			_scrollViewerPointerWheelChanged ??= OnScrollViewerPointerWheelChanged;
+			// WinRT's sender wrapper need not be the same object as the subscribed viewer.
+			var subscriptionVersion = ++_scrollViewerSubscriptionVersion;
+			_scrollViewerViewChanging = (_, e) =>
+			{
+				if (subscriptionVersion == _scrollViewerSubscriptionVersion)
+					OnScrollViewChanging(scrollViewer, e);
+			};
+			_scrollViewerViewChanged = (_, e) =>
+			{
+				if (subscriptionVersion == _scrollViewerSubscriptionVersion)
+					OnScrollViewChanged(scrollViewer, e);
+			};
+			_scrollViewerSizeChanged = (_, e) =>
+			{
+				if (subscriptionVersion == _scrollViewerSubscriptionVersion)
+					OnScrollViewSizeChanged(scrollViewer, e);
+			};
+			_scrollViewerPointerPressed = (_, e) =>
+			{
+				if (subscriptionVersion == _scrollViewerSubscriptionVersion)
+					OnScrollViewerPointerPressed(scrollViewer, e);
+			};
+			_scrollViewerPointerReleased = (_, e) =>
+			{
+				if (subscriptionVersion == _scrollViewerSubscriptionVersion)
+					OnScrollViewerPointerReleased(scrollViewer, e);
+			};
+			_scrollViewerPointerWheelChanged = (_, e) =>
+			{
+				if (subscriptionVersion == _scrollViewerSubscriptionVersion)
+					OnScrollViewerPointerWheelChanged(scrollViewer, e);
+			};
+			_scrollViewer.ViewChanging += _scrollViewerViewChanging;
+			_scrollViewer.ViewChanged += _scrollViewerViewChanged;
+			_scrollViewer.SizeChanged += _scrollViewerSizeChanged;
 			_scrollViewer.AddHandler(UIElement.PointerPressedEvent, _scrollViewerPointerPressed, true);
 			_scrollViewer.AddHandler(UIElement.PointerReleasedEvent, _scrollViewerPointerReleased, true);
 			_scrollViewer.AddHandler(UIElement.PointerCanceledEvent, _scrollViewerPointerReleased, true);
@@ -233,14 +266,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_scrollViewer is null)
 				return;
 
-			_scrollViewer.ViewChanging -= OnScrollViewChanging;
-			_scrollViewer.ViewChanged -= OnScrollViewChanged;
-			_scrollViewer.SizeChanged -= OnScrollViewSizeChanged;
+			_scrollViewerSubscriptionVersion++;
+			_scrollViewer.ViewChanging -= _scrollViewerViewChanging;
+			_scrollViewer.ViewChanged -= _scrollViewerViewChanged;
+			_scrollViewer.SizeChanged -= _scrollViewerSizeChanged;
 			_scrollViewer.RemoveHandler(UIElement.PointerPressedEvent, _scrollViewerPointerPressed);
 			_scrollViewer.RemoveHandler(UIElement.PointerReleasedEvent, _scrollViewerPointerReleased);
 			_scrollViewer.RemoveHandler(UIElement.PointerCanceledEvent, _scrollViewerPointerReleased);
 			_scrollViewer.RemoveHandler(UIElement.PointerCaptureLostEvent, _scrollViewerPointerReleased);
 			_scrollViewer.RemoveHandler(UIElement.PointerWheelChangedEvent, _scrollViewerPointerWheelChanged);
+			_scrollViewerViewChanging = null;
+			_scrollViewerViewChanged = null;
+			_scrollViewerSizeChanged = null;
+			_scrollViewerPointerPressed = null;
+			_scrollViewerPointerReleased = null;
+			_scrollViewerPointerWheelChanged = null;
 			UpdateLoopViewportClip(false);
 			_scrollViewer = null;
 		}
@@ -372,6 +412,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public static void MapCurrentItem(CarouselViewHandler handler, CarouselView carouselView)
 		{
+			// The initial mapper can run before sizing, when a native scroll would
+			// compete with startup and publish Position before the control is laid out.
+			if (!handler.InitialPositionSet && !handler._initialVerticalLoopScrollPending
+				&& carouselView.Loop && carouselView.ItemsLayout.Orientation == ItemsLayoutOrientation.Vertical)
+				return;
+
 			handler.UpdateCurrentItem();
 		}
 
@@ -781,7 +827,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		bool IsInitialVerticalLoopSelectionActive(CarouselView itemsView) =>
-			_initialVerticalLoopScrollPending && ReferenceEquals(((IElementHandler)this).VirtualView, itemsView);
+			_initialVerticalLoopScrollPending && ReferenceEquals(((IElementHandler)this).VirtualView, itemsView)
+				&& ((IElementHandler)this).PlatformView is ListViewBase;
 
 		object GetInitialVerticalLoopSelectedItem(CarouselView itemsView)
 		{
@@ -935,7 +982,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Keep the middle-copy lookup active for vertical loops so subsequent
 			// WinUI layout anchoring cannot move the current item back to the first copy.
 			_loopableCollectionView.CenterMode = true;
-			var target = ListViewBase.Items[position];
+			var target = GetItemAtPosition(position);
 			_initialVerticalLoopIndex = _loopableCollectionView.IndexOf(target);
 			if (!ItemsView.IsScrolling && _scrollViewer.VerticalOffset > 0
 				&& _initialVerticalLoopIndex >= panel.FirstVisibleIndex
@@ -1025,20 +1072,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (deferCompletion && !itemOverridden && !positionOverridden)
 				return;
 
-			// Startup already reconciled the latest collection against its middle copy.
-			_isCollectionChanged = false;
-			CancelInitialVerticalLoopScroll();
-			if (itemOverridden)
+			if (itemOverridden || positionOverridden)
 			{
-				UpdateCurrentItem();
+				// An override still needs the middle-copy layout path; ordinary
+				// programmatic scrolling may start while the initial jump is settling.
+				if (!itemOverridden)
+					UpdatePosition();
+				if (IsInitialVerticalLoopSelectionActive(itemsView))
+					RetargetInitialVerticalLoopScroll();
 				return;
 			}
 
-			if (positionOverridden)
-			{
-				UpdatePosition();
-				return;
-			}
+			// Startup already reconciled the latest collection against its middle copy.
+			_isCollectionChanged = false;
+			CancelInitialVerticalLoopScroll();
 
 			QueueCenterCarouselItem(
 				position,
@@ -1366,7 +1413,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			itemsView.SetIsDragging(true);
-			if (ReferenceEquals(sender, _scrollViewer))
+			if (ReferenceEquals(sender, _scrollViewer) && ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
 				itemsView.IsScrolling = true;
 		}
 
@@ -1429,10 +1476,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!_isRecentering)
 			{
 				itemsView.SetIsDragging(e.IsIntermediate);
-				if (!ReferenceEquals(sender, _scrollViewer))
+				if (!ReferenceEquals(sender, _scrollViewer) || !ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
 					return;
 				itemsView.IsScrolling = e.IsIntermediate;
-				if (!ReferenceEquals(sender, _scrollViewer))
+				if (!ReferenceEquals(sender, _scrollViewer) || !ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
 					return;
 			}
 
@@ -2098,8 +2145,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void OnScrollViewSizeChanged(object sender, SizeChangedEventArgs e)
 		{
+			if (!ReferenceEquals(sender, _scrollViewer)
+				|| ((IElementHandler)this).PlatformView is not ListViewBase list)
+				return;
+
 			//If there's a scroll viewer, it's enough to resize based on its size changed event, so we can avoid two event handlers doing the same
-			ListViewBase.SizeChanged -= OnListViewSizeChanged;
+			list.SizeChanged -= OnListViewSizeChanged;
 			Resize(e.NewSize);
 		}
 
