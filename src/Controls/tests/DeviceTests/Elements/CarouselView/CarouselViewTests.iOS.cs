@@ -2125,7 +2125,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(false, true)]
-		public async Task NonanimatedCurrentItemScrollsImmediatelyDuringWidthOnlyResize(bool startAligned, bool loop)
+		[InlineData(false, true, 8)]
+		public async Task NonanimatedCurrentItemScrollsImmediatelyDuringWidthOnlyResize(
+			bool startAligned, bool loop, int itemSpacing = 0)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
@@ -2138,7 +2140,11 @@ namespace Microsoft.Maui.DeviceTests
 				HeightRequest = 200,
 				HorizontalOptions = LayoutOptions.Center,
 				VerticalOptions = LayoutOptions.Center,
-				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
+				{
+					SnapPointsType = SnapPointsType.None,
+					ItemSpacing = itemSpacing
+				},
 				PeekAreaInsets = new Thickness(0, startAligned ? 20 : 0),
 				ItemsSource = items,
 				IsScrollAnimated = false,
