@@ -845,17 +845,22 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		public async Task CurrentItemReplayAcrossYoungerDrainBatches(bool removeSelection, bool supersedeSelection)
+		[InlineData(false, false, false, false)]
+		[InlineData(false, true, false, false)]
+		[InlineData(false, false, true, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(true, false, true, false)]
+		[InlineData(true, false, false, true)]
+		public async Task SelectionReplayAcrossYoungerDrainBatches(bool selectByPosition, bool removeSelection, bool supersedeSelection,
+			bool shiftDuplicateSelection)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				handlers.AddHandler<CarouselView, InsertionObservingCarouselHandler>();
 				handlers.AddHandler<Label, LabelHandler>();
 			}));
-			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var items = new ObservableCollection<string> { "A", "B", shiftDuplicateSelection ? "D" : "C" };
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
@@ -876,6 +881,8 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					if (removeSelection)
 						items.RemoveAt(3);
+					if (shiftDuplicateSelection)
+						items.Insert(0, "prefix");
 					for (int i = 0; i < 65; i++)
 						items.Add($"tail{i}");
 					if (supersedeSelection)
@@ -888,11 +895,15 @@ namespace Microsoft.Maui.DeviceTests
 				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
 				items.Add("D");
 				Assert.Equal(3, adapter.ItemCount);
-				carousel.CurrentItem = "D";
+				if (selectByPosition)
+					carousel.Position = 3;
+				else
+					carousel.CurrentItem = "D";
 
-				var expectedPosition = removeSelection ? 0 : supersedeSelection ? 1 : 3;
+				var expectedPosition = removeSelection ? 0 : supersedeSelection ? 1 : shiftDuplicateSelection ? 4 : 3;
 				var expectedItem = removeSelection ? "A" : supersedeSelection ? "replacement" : "D";
-				await AssertEventually(() => adapter.ItemCount == (removeSelection ? 68 : 69) &&
+				var expectedCount = shiftDuplicateSelection ? 70 : removeSelection ? 68 : 69;
+				await AssertEventually(() => adapter.ItemCount == expectedCount &&
 					carousel.Position == expectedPosition && Equals(carousel.CurrentItem, expectedItem) &&
 					GetPlatformPosition(handler) == expectedPosition);
 				if (supersedeSelection)

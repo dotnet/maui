@@ -1469,7 +1469,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void KeepReplayTarget(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter, int originalIndex,
 			int positionRequest, int scrollCounter, int itemCounter, ScrollToRequestEventArgs scroll = null, bool animate = false,
-			bool centerLoop = false, ScrollEntry entry = ScrollEntry.ItemsView, PendingItemRequest selection = null)
+			bool centerLoop = false, ScrollEntry entry = ScrollEntry.ItemsView, PendingItemRequest selection = null,
+			bool protectPosition = false)
 		{
 			var source = adapter.ItemsSource;
 			if (source is not ObservableItemsSource { Snapshot: { } snapshot } ||
@@ -1480,6 +1481,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var originalCount = source.Count;
 			if (adapter.CollectionChangedDispatcher.TryDispatchMappedIndexAfterPendingChanges(originalIndex, item, snapshot, Complete))
 			{
+				if (protectPosition && IsReplayTargetCurrent(adapter, positionRequest, scrollCounter, itemCounter) &&
+					Carousel.Position == originalIndex && Equals(Carousel.CurrentItem, item))
+					selection = new PendingItemRequest(item, null, positionRequest, scrollCounter, itemCounter, entry);
+
 				// Collection callbacks between drain batches must not supersede this selection.
 				if (selection is not null)
 				{
@@ -1651,8 +1656,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						({ Loop: false, ItemsUpdatingScrollMode: not ItemsUpdatingScrollMode.KeepLastItemInView } or
 						 { Loop: true, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView }) &&
 					adapter.CollectionChangedDispatcher.HasPendingChanges)
+					// Loop rebuilds recover pending item requests by value, not by their selected occurrence.
 					KeepReplayTarget(adapter, position, request, pending.ScrollCounter, pending.ItemCounter, animate: animate,
-						centerLoop: Carousel.Loop);
+						centerLoop: Carousel.Loop, protectPosition: !Carousel.Loop);
 			}
 		}
 
