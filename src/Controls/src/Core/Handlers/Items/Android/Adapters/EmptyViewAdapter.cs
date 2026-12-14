@@ -662,11 +662,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					element.HasBindingsOtherThan(HasNoGridDefinitions(grid)
 						? IsDefinitionlessLeafGridNonSizingBinding
 						: HasOnlyUnboundAutoRows(grid)
-							? static (property, binding) => IsPlainLeafGridNonSizingBinding(property, binding) ||
-								IsContextBoundClassId(property, binding, allowMemberPath: true) ||
-								((property == VisualElement.WidthRequestProperty || property == Element.ClassIdProperty ||
-									IsSemanticTextProperty(property) || property == SemanticProperties.HeadingLevelProperty) &&
-									HasExplicitSource(binding))
+							? grid.RowDefinitions.Count == 1 && !grid.RowDefinitions[0].GetIsBound(RowDefinition.HeightProperty)
+								? static (property, binding) => IsAutoRowLeafGridNonSizingBinding(property, binding) ||
+									(property == Grid.RowSpacingProperty && IsLiteralGridSpacingBinding(binding))
+								: IsAutoRowLeafGridNonSizingBinding
 							: IsPlainLeafGridNonSizingBinding),
 				Grid { Count: 0 } grid when element.GetType() == typeof(Grid) =>
 					element.HasBindingsOtherThan(HasPotentialSizingTrigger(grid)
@@ -922,6 +921,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
 			});
 
+		static bool IsAutoRowLeafGridNonSizingBinding(BindableProperty property, BindingBase binding) =>
+			IsPlainLeafGridNonSizingBinding(property, binding) ||
+			IsContextBoundClassId(property, binding) ||
+			((property == VisualElement.WidthRequestProperty || property == Element.ClassIdProperty ||
+				IsSemanticTextProperty(property) || property == SemanticProperties.HeadingLevelProperty) &&
+				HasExplicitSource(binding));
+
 		// With only one implicit row and column, there are no gaps for spacing to affect.
 		static bool IsDefinitionlessLeafGridNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			IsPlainLeafGridNonSizingBinding(property, binding) ||
@@ -944,18 +950,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
 				}) ||
 			((property == Grid.RowSpacingProperty || property == Grid.ColumnSpacingProperty) &&
-				binding is Binding
-				{
-					Path: ".", Source: double, Converter: null, StringFormat: null,
-					Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
-				});
+				IsLiteralGridSpacingBinding(binding));
 
-		static bool IsContextBoundClassId(BindableProperty property, BindingBase binding, bool allowMemberPath = false) =>
+		static bool IsLiteralGridSpacingBinding(BindingBase binding) => binding is Binding
+		{
+			Path: ".", Source: double, Converter: null, StringFormat: null,
+			Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
+		};
+
+		static bool IsContextBoundClassId(BindableProperty property, BindingBase binding) =>
 			property == Element.ClassIdProperty && binding is Binding
 			{
 				Source: null, Converter: null, StringFormat: null,
 				Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
-			} classIdBinding && (allowMemberPath || classIdBinding.Path == ".");
+			};
 
 		static bool IsExplicitSourceLeafGridBinding(BindableProperty property, BindingBase binding) =>
 			(IsPresentationProperty(property) || property == VisualElement.HeightRequestProperty ||

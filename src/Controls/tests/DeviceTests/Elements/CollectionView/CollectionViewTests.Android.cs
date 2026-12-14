@@ -1082,6 +1082,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(Element.ClassId), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(Element.ClassId), false, typeof(HorizontalFooterStack))]
 		[InlineData(null, nameof(Grid.RowSpacing), false)]
+		[InlineData(null, nameof(Grid.RowSpacing), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(Grid.ColumnSpacing), false)]
 		[InlineData(null, nameof(VisualElement.FlowDirection), false)]
 		[InlineData(null, RightToLeftFooterFlowDirection, false)]
