@@ -1400,6 +1400,43 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task GroupedFirstMoveKeepsAnUnmovedProjectedSelection()
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var group = new ProjectingNotifyingGroup();
+				group.Append(2);
+				var view = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new[] { group },
+					SelectionMode = SelectionMode.Multiple,
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" })
+				};
+				view.ItemTapped += (_, _) => { };
+
+				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var selected = holder.View.BindingContext;
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Same(selected, Assert.Single(view.SelectedItems));
+
+				group.Move(1, 2);
+
+				var adapter = platform.GetAdapter();
+				var source = Assert.IsAssignableFrom<IItemsViewAdapter>(adapter).ItemsSource;
+				Assert.Equal("Item 2", source.GetItem(1).ToString());
+				Assert.Equal("Item 1", source.GetItem(2).ToString());
+				adapter.OnBindViewHolder(holder, 0);
+				Assert.Same(selected, holder.View.BindingContext);
+				Assert.True(holder.IsSelected);
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Empty(view.SelectedItems);
+			});
+		}
+
+		[Fact]
 		public async Task TapOptInDoesNotReplayQueuedRemovalIntoNewSnapshot()
 		{
 			SetupBuilder();

@@ -8,6 +8,30 @@ internal static class DeferredItemsSnapshot
 {
 	internal readonly record struct CapturedChange(object[]? Inserted, List<object>? Replacement);
 
+	internal static List<object> CaptureOverlappingMove(List<object>? snapshot, IEnumerable source, NotifyCollectionChangedEventArgs change)
+	{
+		var replacement = new List<object>();
+		foreach (var item in source)
+			replacement.Add(item);
+
+		if (snapshot is not null && snapshot.Count == replacement.Count && change.OldItems is { Count: > 0 } moved &&
+			change.NewItems?.Count == moved.Count && change.OldStartingIndex >= 0 && change.NewStartingIndex >= 0)
+		{
+			var start = System.Math.Min(change.OldStartingIndex, change.NewStartingIndex);
+			var end = System.Math.Max(change.OldStartingIndex, change.NewStartingIndex);
+			if (end <= snapshot.Count - moved.Count)
+			{
+				// Neither possible snapshot order changes the positions outside the moved span.
+				for (var i = 0; i < start; i++)
+					replacement[i] = snapshot[i];
+				for (var i = end + moved.Count; i < snapshot.Count; i++)
+					replacement[i] = snapshot[i];
+			}
+		}
+
+		return replacement;
+	}
+
 	internal static CapturedChange CaptureChange(IEnumerable source, NotifyCollectionChangedEventArgs change)
 	{
 		// Read projected rows while the collection still reflects this notification.

@@ -223,9 +223,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (args.Action != NotifyCollectionChangedAction.Move && snapshot.Count != LiveItemsCount())
 				return null;
 
-			// A move does not change the count, so rebuild from the notification's order rather
-			// than replay it into a new snapshot that may have already seen it.
-			return MaterializeItems();
+			return args.Action == NotifyCollectionChangedAction.Move
+				? DeferredItemsSnapshot.CaptureOverlappingMove(snapshot, _itemsSource, args)
+				: MaterializeItems();
 		}
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args, DeferredItemsSnapshot.CapturedChange captured = default,
