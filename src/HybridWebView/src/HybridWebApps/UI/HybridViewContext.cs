@@ -66,7 +66,7 @@ public sealed class HybridViewContext : IDisposable
 	internal HybridViewLayout Layout => _layout ?? throw new CommandException("configuration_required", "Bind a native host layout first.");
 
 
-	internal void ShowRemote(Uri address, Action stateChanged)
+	internal void ShowRemote(Uri address, Action<RemoteState> stateChanged)
 	{
 		_ = Page;
 		Interlocked.Increment(ref _remoteGeneration);

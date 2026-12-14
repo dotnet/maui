@@ -113,6 +113,11 @@ public sealed class EnumPluginTests
 		Assert.NotEmpty(info.Result.Value.GetProperty("error").GetString()!);
 		Assert.Equal(JsonValueKind.Null, info.Result.Value.GetProperty("navigationResult").ValueKind);
 		Assert.Equal(info.Result.Value.GetRawText(), events.Last().GetRawText());
+		var id = info.Result.Value.GetProperty("id").GetString();
+		var closed = await Call(hub, session, "remote.control", JsonSerializer.Serialize(new { id, action = "close" }));
+		Assert.Equal(JsonValueKind.Null, closed.Result!.Value.GetProperty("id").ValueKind);
+		Assert.Equal(id, events.Last().GetProperty("id").GetString());
+		Assert.Equal("closed", events.Last().GetProperty("status").GetString());
 	}
 
 	sealed class Desktop : Microsoft.Maui.Devices.IDeviceInfo

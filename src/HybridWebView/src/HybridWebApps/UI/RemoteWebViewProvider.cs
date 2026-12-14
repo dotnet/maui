@@ -41,7 +41,7 @@ public sealed class RemoteWebViewProvider(HybridViewContext context, IDeviceInfo
 	{
 		var uri = RemoteWebAddress.Validate(url);
 		RequireDesktop();
-		context.ShowRemote(uri, () => notifications.Publish("remote.changed", State(), RemoteWebViewJsonContext.Wire.RemoteState));
+		context.ShowRemote(uri, state => notifications.Publish("remote.changed", state, RemoteWebViewJsonContext.Wire.RemoteState));
 		return State();
 	}
 	[HybridAction("remote.bounds", MainThread = true)]
@@ -81,7 +81,7 @@ public sealed class HybridViewLayout : AbsoluteLayout, IDisposable
 {
 	AbsoluteLayout? _clip;
 	WebView? _web;
-	Action? _changed;
+	Action<RemoteState>? _changed;
 	string? _id;
 	string? _url;
 	BrowserStatus _status = BrowserStatus.Closed;
@@ -104,7 +104,7 @@ public sealed class HybridViewLayout : AbsoluteLayout, IDisposable
 		_clip?.IsVisible = false;
 	}
 
-	internal void Show(Uri address, Action changed)
+	internal void Show(Uri address, Action<RemoteState> changed)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
 		Close();
@@ -210,7 +210,7 @@ public sealed class HybridViewLayout : AbsoluteLayout, IDisposable
 		try
 		{ _url = RemoteWebAddress.Validate(e.Url).AbsoluteUri; _status = BrowserStatus.Loading; }
 		catch (CommandException) { e.Cancel = true; _status = BrowserStatus.Blocked; _error = "Only public HTTPS navigation is allowed."; }
-		_changed?.Invoke();
+		_changed?.Invoke(Read(supported: true));
 	}
 	void Navigated(object? sender, WebNavigatedEventArgs e)
 	{
@@ -220,7 +220,7 @@ public sealed class HybridViewLayout : AbsoluteLayout, IDisposable
 			_status = e.Result == WebNavigationResult.Success ? BrowserStatus.Loaded : BrowserStatus.Failed;
 			_error = null;
 		}
-		_changed?.Invoke();
+		_changed?.Invoke(Read(supported: true));
 	}
 
 	internal void Close()
@@ -237,13 +237,15 @@ public sealed class HybridViewLayout : AbsoluteLayout, IDisposable
 		_web = null;
 		_id = null;
 		_url = null;
+		var retiredId = _id;
 		_status = BrowserStatus.Closed;
 		_error = null;
 		_navigationResult = null;
-		_changed?.Invoke();
+		var changed = _changed;
 		_changed = null;
 	}
 
+		changed?.Invoke(Read(supported: true) with { Id = retiredId });
 	/// <summary>Disconnects the guest and detaches resize notifications.</summary>
 	public void Dispose()
 	{
