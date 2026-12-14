@@ -6,7 +6,6 @@ using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Data;
 using WAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
 using WVisibility = Microsoft.UI.Xaml.Visibility;
 
@@ -57,11 +56,11 @@ namespace Microsoft.Maui.Controls.Platform
 					_flyoutItemView.ReadLocalValue(property) == DependencyProperty.UnsetValue)
 				{
 					_flyoutSelectionSource = new() { Value = IsSelected };
-					_flyoutItemView.SetBinding(property, new Binding
+					_flyoutItemView.SetBinding(property, new Microsoft.UI.Xaml.Data.Binding
 					{
 						Source = _flyoutSelectionSource,
 						Path = new PropertyPath(nameof(ShellFlyoutSelectionSource.Value)),
-						Mode = BindingMode.TwoWay,
+						Mode = Microsoft.UI.Xaml.Data.BindingMode.TwoWay,
 					});
 				}
 
