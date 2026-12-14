@@ -709,7 +709,7 @@ namespace Microsoft.Maui.Controls
 			SetValueCore(propertyKey.BindableProperty, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetValuePrivateFlags.Default, SetterSpecificity.ManualValueSetter);
 		}
 
-		internal void SetValue(BindableProperty property, object value, SetterSpecificity specificity)
+		internal void SetValue(BindableProperty property, object value, SetterSpecificity specificity, SetValuePrivateFlags privateAttributes = SetValuePrivateFlags.Default)
 		{
 			if (property == null)
 				throw new ArgumentNullException(nameof(property));
@@ -720,7 +720,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			SetValueCore(property, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetValuePrivateFlags.Default, specificity);
+			SetValueCore(property, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, privateAttributes, specificity);
 		}
 
 		internal void SetValue(BindablePropertyKey propertyKey, object value, SetterSpecificity specificity)
@@ -784,11 +784,8 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			if (property.ValidateValue != null && !property.ValidateValue(this, value))
-			{
-				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Value is an invalid value for {property.PropertyName}");
+			if ((privateAttributes & SetValuePrivateFlags.Validated) == 0 && !ValidateValue(property, value))
 				return;
-			}
 
 			if (property.CoerceValue != null)
 				value = property.CoerceValue(this, value);
@@ -801,6 +798,16 @@ namespace Microsoft.Maui.Controls
 				SetTypedValue(property, (TypedBindablePropertyContext)context, value, attributes, privateAttributes, specificity);
 			else
 				SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity);
+		}
+
+		internal bool ValidateValue(BindableProperty property, object value)
+		{
+			if (property.ValidateValue != null && !property.ValidateValue(this, value))
+			{
+				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Value is an invalid value for {property.PropertyName}");
+				return false;
+			}
+			return true;
 		}
 
 		// Out of line so the untyped object path keeps its inlining.
@@ -825,6 +832,7 @@ namespace Microsoft.Maui.Controls
 		void SetSameTypedValue(BindableProperty property, BindablePropertyContext context)
 		{
 			bool currentlyApplying = _applying;
+			bool notifyAfterSet;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
@@ -840,8 +848,10 @@ namespace Microsoft.Maui.Controls
 			{
 				_applying = currentlyApplying;
 				context.DelayedSetters = null;
-				context.Attributes &= ~BindableContextAttributes.IsBeingSet;
+				notifyAfterSet = EndPropertySet(context);
 			}
+			if (notifyAfterSet)
+				OnPropertySetSettled(property);
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -876,8 +886,37 @@ namespace Microsoft.Maui.Controls
 					context.DelayedSetters = null;
 				}
 
-				context.Attributes &= ~BindableContextAttributes.IsBeingSet;
+				if (EndPropertySet(context))
+					OnPropertySetSettled(property);
 			}
+		}
+
+		private protected void NotifyWhenPropertySetSettles(BindableProperty property)
+		{
+			if (!TryDeferUntilPropertySetSettles(property))
+				OnPropertySetSettled(property);
+		}
+
+		private protected bool TryDeferUntilPropertySetSettles(BindableProperty property)
+		{
+			if (GetContext(property) is { } context && (context.Attributes & BindableContextAttributes.IsBeingSet) != 0)
+			{
+				context.Attributes |= BindableContextAttributes.NotifyWhenSetSettles;
+				return true;
+			}
+
+			return false;
+		}
+
+		static bool EndPropertySet(BindablePropertyContext context)
+		{
+			var attributes = context.Attributes;
+			context.Attributes = attributes & ~(BindableContextAttributes.IsBeingSet | BindableContextAttributes.NotifyWhenSetSettles);
+			return (attributes & BindableContextAttributes.NotifyWhenSetSettles) != 0;
+		}
+
+		private protected virtual void OnPropertySetSettled(BindableProperty property)
+		{
 		}
 
 		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false)
@@ -1776,6 +1815,15 @@ namespace Microsoft.Maui.Controls
 			public object GetBoxedClearedValue(SetterSpecificity specificity)
 				=> Count == 0 || specificity == TopSpecificity ? GetBoxedClearedValue() : GetBoxedValue();
 
+			public object GetValueBelow(SetterSpecificity upper, SetterSpecificity excluded)
+			{
+				if (Count >= 1 && TopSpecificity < upper && TopSpecificity != excluded)
+					return GetBoxedValue();
+				if (Count >= 2 && SecondSpecificity < upper && SecondSpecificity != excluded)
+					return GetBoxedSlot(1);
+				return Count >= 3 ? Rare.Overflow.GetValueBelow(upper, excluded) : null;
+			}
+
 			public object GetBoxedValue(SetterSpecificity specificity)
 			{
 				if (Count >= 1 && TopSpecificity == specificity)
@@ -1861,6 +1909,7 @@ namespace Microsoft.Maui.Controls
 			// The default slot holds the property's DefaultValue as a placeholder: DefaultValueCreator hasn't run yet
 			// (see BindableProperty.DefersDefaultValueCreation).
 			IsDefaultValueDeferred = 1 << 6,
+			NotifyWhenSetSettles = 1 << 7,
 		}
 
 		internal abstract class BindablePropertyContext
@@ -2035,6 +2084,8 @@ namespace Microsoft.Maui.Controls
 				public object GetValue(SetterSpecificity specificity) => _context.IsTyped ? Typed.GetBoxedValue(specificity) : _context.ObjectValues.GetValue(specificity);
 				public object GetClearedValue() => _context.IsTyped ? Typed.GetBoxedClearedValue() : _context.ObjectValues.GetClearedValue();
 				public object GetClearedValue(SetterSpecificity specificity) => _context.IsTyped ? Typed.GetBoxedClearedValue(specificity) : _context.ObjectValues.GetClearedValue(specificity);
+				public object GetValueBelow(SetterSpecificity upper, SetterSpecificity excluded)
+					=> _context.IsTyped ? Typed.GetValueBelow(upper, excluded) : _context.ObjectValues.GetValueBelow(upper, excluded);
 				public KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue()
 					=> _context.IsTyped ? new KeyValuePair<SetterSpecificity, object>(Typed.GetSpecificity(), Typed.GetBoxedValue()) : _context.ObjectValues.GetSpecificityAndValue();
 
@@ -2090,6 +2141,7 @@ namespace Microsoft.Maui.Controls
 			Silent = 1 << 1,
 			FromStyle = 1 << 3,
 			Converted = 1 << 4,
+			Validated = 1 << 5,
 			Default = None
 		}
 

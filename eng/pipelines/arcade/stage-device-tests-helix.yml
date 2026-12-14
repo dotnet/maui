@@ -1,0 +1,366 @@
+# Opt-in lane: runs the device tests on Helix machines with `dotnet test --device` (no XHarness).
+# Test apps are built on the Azure DevOps pools; Helix runs them. Apple and Windows ship a pruned
+# repository tree plus the built apps, and a cheap Linux agent submits the work items and waits, so
+# the Apple/Windows pools are not held while tests run. Android needs its whole build tree (see
+# README) and submits from its own Linux build job. Off by default; the direct lanes in
+# stage-device-tests.yml are unchanged. See eng/helix/devicetests/README.md.
+parameters:
+  applePool: {}
+  androidPool: {}
+  windowsPool: {}
+  submitPool: {}
+  TargetFrameworkVersion: net12.0
+  BuildConfiguration: Release
+  platforms: [ ios, catalyst, android, windows ]
+  appleHelixQueue: osx.27.arm64.open
+  androidHelixQueue: ubuntu.2204.amd64.android.33.open
+  windowsHelixQueue: windows.11.amd64.client.open
+  projects:
+  - name: controls
+    path: src/Controls/tests/DeviceTests/Controls.DeviceTests.csproj
+    applicationId: com.microsoft.maui.controls.devicetests
+  - name: core
+    path: src/Core/tests/DeviceTests/Core.DeviceTests.csproj
+    applicationId: com.microsoft.maui.core.devicetests
+  - name: graphics
+    path: src/Graphics/tests/DeviceTests/Graphics.DeviceTests.csproj
+    applicationId: com.microsoft.maui.graphics.devicetests
+  - name: essentials
+    path: src/Essentials/test/DeviceTests/Essentials.DeviceTests.csproj
+    applicationId: com.microsoft.maui.essentials.devicetests
+  - name: blazorwebview
+    path: src/BlazorWebView/tests/DeviceTests/MauiBlazorWebView.DeviceTests.csproj
+    applicationId: com.microsoft.maui.mauiblazorwebview.devicetests
+
+stages:
+- stage: DeviceTestsHelix_${{ replace(parameters.TargetFrameworkVersion, '.', '') }}
+  displayName: ${{ parameters.TargetFrameworkVersion }} device tests on Helix (dotnet test, opt-in)
+  dependsOn: []
+  variables:
+  - name: HelixPayloadDirectory
+    value: $(Build.ArtifactStagingDirectory)/helix-payload
+  jobs:
+  - ${{ each platform in parameters.platforms }}:
+
+    # Apple: build on the Apple pool, publish a small payload, submit from Linux.
+    - ${{ if or(eq(platform, 'ios'), eq(platform, 'catalyst')) }}:
+      - job: helix_build_${{ platform }}
+        displayName: Build ${{ platform }} test apps for Helix
+        pool: ${{ parameters.applePool }}
+        timeoutInMinutes: 150
+        cancelTimeoutInMinutes: 15
+        variables:
+        - name: HelixRuntimeIdentifier
+          ${{ if eq(platform, 'ios') }}:
+            value: iossimulator-arm64
+          ${{ else }}:
+            value: maccatalyst-arm64
+        steps:
+        - checkout: self
+          clean: true
+          persistCredentials: false
+
+        - template: /eng/pipelines/common/provision.yml@self
+          parameters:
+            skipSimulatorSetup: true
+            skipJdk: true
+            skipAndroidCommonSdks: true
+            skipAndroidPlatformApis: true
+            onlyAndroidPlatformDefaultApis: true
+            skipAndroidEmulatorImages: true
+            skipAndroidCreateAvds: true
+            skipInternalFeeds: true
+
+        - script: dotnet cake --target=dotnet-buildtasks --configuration="${{ parameters.BuildConfiguration }}"
+          displayName: Provision SDK and build BuildTasks
+          env:
+            DOTNET_TOKEN: $(dotnetbuilds-internal-container-read-token)
+            PRIVATE_BUILD: $(PrivateBuild)
+
+        - pwsh: |
+            $version = "$(xcodebuild -version | Select-Object -First 1)" -replace '^Xcode\s+', ''
+            Write-Host "Apps are built with Xcode $version; Helix work items select the same version."
+            Write-Host "##vso[task.setvariable variable=HelixXcodeVersion]$version"
+          displayName: Record the build Xcode version
+
+        - ${{ each project in parameters.projects }}:
+          - ${{ each shard in split(iif(and(eq(platform, 'ios'), eq(project.name, 'controls')), 'CollectionView;Shell;HybridWebView;General', 'All'), ';') }}:
+            - template: /eng/pipelines/common/run-dotnet-preview.yml@self
+              parameters:
+                displayName: Build ${{ project.name }} ${{ shard }}
+                command: build
+                project: '"$(Build.SourcesDirectory)/${{ project.path }}"'
+                arguments: >-
+                  --configuration ${{ parameters.BuildConfiguration }}
+                  --framework ${{ parameters.TargetFrameworkVersion }}-${{ iif(eq(platform, 'ios'), 'ios', 'maccatalyst') }}
+                  -p:RuntimeIdentifier=$(HelixRuntimeIdentifier)
+                  -p:CodesignRequireProvisioningProfile=false
+                  ${{ iif(eq(shard, 'General'), '-p:MauiTestFilter="SkipCategories=CollectionView%2CShell%2CHybridWebView"', '') }}
+                  ${{ iif(and(ne(shard, 'All'), ne(shard, 'General')), format('-p:MauiTestFilter=Category={0}', shard), '') }}
+                  ${{ iif(eq(platform, 'catalyst'), '-p:MauiTestResultsDirectory=/tmp/maui-helix-results', '') }}
+                  -bl:"$(Build.ArtifactStagingDirectory)/logs/${{ project.name }}-${{ shard }}.binlog"
+                continueOnError: false
+
+            - pwsh: >-
+                ./eng/helix/devicetests/New-HelixDeviceTestPayload.ps1 -Mode WorkItem -Platform ${{ platform }}
+                -OutputDirectory "$(HelixPayloadDirectory)" -Name ${{ project.name }}-${{ shard }}
+                -Project ${{ project.path }} -ApplicationId ${{ project.applicationId }}
+                -RuntimeIdentifier $(HelixRuntimeIdentifier) -Configuration ${{ parameters.BuildConfiguration }}
+                -TargetFramework ${{ parameters.TargetFrameworkVersion }} -XcodeVersion "$(HelixXcodeVersion)"
+              displayName: Stage ${{ project.name }} ${{ shard }} work item
+
+        - pwsh: >-
+            ./eng/helix/devicetests/New-HelixDeviceTestPayload.ps1 -Mode Correlation -Platform ${{ platform }}
+            -OutputDirectory "$(HelixPayloadDirectory)" -TargetFramework ${{ parameters.TargetFrameworkVersion }}
+          displayName: Stage shared Helix payload
+
+        - publish: $(HelixPayloadDirectory)
+          artifact: helix_payload_${{ platform }}
+          displayName: Publish Helix payload
+
+        - publish: $(Build.ArtifactStagingDirectory)/logs
+          artifact: helix_build_logs_${{ platform }}_$(System.JobAttempt)
+          displayName: Publish build logs
+          condition: always()
+
+    # Windows: unpackaged apps built on the Windows pool; Controls runs one work item per category,
+    # like the direct lane's one test host per category.
+    - ${{ if eq(platform, 'windows') }}:
+      - job: helix_build_windows
+        displayName: Build windows test apps for Helix
+        pool: ${{ parameters.windowsPool }}
+        timeoutInMinutes: 150
+        cancelTimeoutInMinutes: 15
+        variables:
+        - name: HelixWindowsProperties
+          value: RuntimeIdentifierOverride=win-x64;IsRidAgnostic=false;SelfContained=true;WindowsPackageType=None;_MauiDeviceTestUnpackaged=true;ExtraDefineConstants=UNPACKAGED
+        steps:
+        - checkout: self
+          clean: true
+          persistCredentials: false
+
+        - template: /eng/pipelines/common/provision.yml@self
+          parameters:
+            skipXcode: true
+            skipSimulatorSetup: true
+            skipJdk: true
+            skipAndroidCommonSdks: true
+            skipAndroidPlatformApis: true
+            onlyAndroidPlatformDefaultApis: true
+            skipAndroidEmulatorImages: true
+            skipAndroidCreateAvds: true
+            skipInternalFeeds: true
+
+        - script: dotnet cake --target=dotnet-buildtasks --configuration="${{ parameters.BuildConfiguration }}"
+          displayName: Provision SDK and build BuildTasks
+          env:
+            DOTNET_TOKEN: $(dotnetbuilds-internal-container-read-token)
+            PRIVATE_BUILD: $(PrivateBuild)
+
+        - ${{ each project in parameters.projects }}:
+          - template: /eng/pipelines/common/run-dotnet-preview.yml@self
+            parameters:
+              displayName: Build ${{ project.name }}
+              command: build
+              project: '"$(Build.SourcesDirectory)/${{ project.path }}"'
+              arguments: >-
+                --configuration ${{ parameters.BuildConfiguration }}
+                --framework ${{ parameters.TargetFrameworkVersion }}-windows10.0.19041.0
+                -p:RuntimeIdentifier=win-x64
+                -p:RuntimeIdentifierOverride=win-x64
+                -p:IsRidAgnostic=false
+                -p:SelfContained=true
+                -p:WindowsPackageType=None
+                -p:_MauiDeviceTestUnpackaged=true
+                -p:ExtraDefineConstants=UNPACKAGED
+                -bl:"$(Build.ArtifactStagingDirectory)/logs/${{ project.name }}.binlog"
+              continueOnError: false
+
+          - pwsh: |
+              $common = @{
+                  Mode = 'WorkItem'; Platform = 'windows'; OutputDirectory = '$(HelixPayloadDirectory)'
+                  Project = '${{ project.path }}'; ApplicationId = '${{ project.applicationId }}'
+                  RuntimeIdentifier = 'win-x64'; Configuration = '${{ parameters.BuildConfiguration }}'
+                  TargetFramework = '${{ parameters.TargetFrameworkVersion }}'; BuildProperties = '$(HelixWindowsProperties)'
+                  SharedApp = $true
+              }
+              if ('${{ project.name }}' -ne 'controls') {
+                  ./eng/helix/devicetests/New-HelixDeviceTestPayload.ps1 @common -Name '${{ project.name }}-All'
+                  return
+              }
+              $categories = @(Select-String -LiteralPath 'src/Controls/tests/DeviceTests/TestCategory.cs' -Pattern 'public const string \w+\s*=\s*(?:"([^"]+)"|nameof\((\w+)\))' |
+                  ForEach-Object { $g = $_.Matches[0].Groups; if ($g[1].Success) { $g[1].Value } else { $g[2].Value } } | Sort-Object -Unique)
+              if ($categories.Count -lt 10) { throw "Expected the Controls test categories, found $($categories.Count)." }
+              foreach ($category in $categories) {
+                  ./eng/helix/devicetests/New-HelixDeviceTestPayload.ps1 @common -Name "controls-$category" -TestArguments "+filter-trait;Category=$category"
+              }
+              $exclude = ($categories | ForEach-Object { "+filter-not-trait;Category=$_" }) -join ';'
+              ./eng/helix/devicetests/New-HelixDeviceTestPayload.ps1 @common -Name 'controls-Uncategorized' -TestArguments $exclude
+            displayName: Stage ${{ project.name }} work items
+
+        - pwsh: >-
+            ./eng/helix/devicetests/New-HelixDeviceTestPayload.ps1 -Mode Correlation -Platform windows
+            -OutputDirectory "$(HelixPayloadDirectory)" -TargetFramework ${{ parameters.TargetFrameworkVersion }}
+          displayName: Stage shared Helix payload
+
+        - publish: $(HelixPayloadDirectory)
+          artifact: helix_payload_windows
+          displayName: Publish Helix payload
+
+        - publish: $(Build.ArtifactStagingDirectory)/logs
+          artifact: helix_build_logs_windows_$(System.JobAttempt)
+          displayName: Publish build logs
+          condition: always()
+
+    - ${{ if ne(platform, 'android') }}:
+      - job: helix_run_${{ platform }}
+        displayName: Run ${{ platform }} device tests on Helix
+        dependsOn: helix_build_${{ platform }}
+        pool: ${{ parameters.submitPool }}
+        timeoutInMinutes: 180
+        cancelTimeoutInMinutes: 15
+        variables:
+        - name: _BuildConfig
+          value: ${{ parameters.BuildConfiguration }}
+        steps:
+        - checkout: self
+          fetchDepth: 1
+          clean: true
+          persistCredentials: false
+
+        - download: current
+          artifact: helix_payload_${{ platform }}
+          displayName: Download Helix payload
+
+        - template: /eng/common/templates/steps/send-to-helix.yml@self
+          parameters:
+            HelixProjectPath: eng/helix_devicetests.proj
+            HelixProjectArguments: >-
+              /p:HelixDeviceTestPayload=$(Pipeline.Workspace)/helix_payload_${{ platform }}
+              /p:TestRunNamePrefix=HelixDeviceTests_${{ platform }}_
+            # Passed as an environment variable; HelixProjectArguments is expanded unquoted into the script.
+            HelixTargetQueues: ${{ iif(eq(platform, 'windows'), parameters.windowsHelixQueue, parameters.appleHelixQueue) }}
+            HelixConfiguration: $(_BuildConfig)
+            Creator: maui
+            DisplayNamePrefix: Run ${{ platform }} device tests on Helix
+
+    # Android: build the whole tree at a fixed path on Linux and submit from the same job (the tree
+    # is several GB, so it is not copied through a pipeline artifact first).
+    - ${{ if eq(platform, 'android') }}:
+      - job: helix_android
+        displayName: Build android test apps and run them on Helix
+        pool: ${{ parameters.androidPool }}
+        timeoutInMinutes: 240
+        cancelTimeoutInMinutes: 15
+        variables:
+        - name: _BuildConfig
+          value: ${{ parameters.BuildConfiguration }}
+        - name: HelixTree
+          value: /tmp/maui-helix
+        - name: HelixAndroidProperties
+          value: UseMonoRuntime=false;_DisableCheckForUnsupportedMonoMobileRuntime=true;AndroidSdkDirectory=/tmp/maui-helix/android-sdk;JavaSdkDirectory=/tmp/maui-helix/jdk
+        steps:
+        - checkout: self
+          clean: true
+          persistCredentials: false
+
+        - template: /eng/pipelines/common/provision.yml@self
+          parameters:
+            skipXcode: true
+            skipSimulatorSetup: true
+            skipJdk: false
+            skipAndroidCommonSdks: false
+            skipAndroidPlatformApis: false
+            onlyAndroidPlatformDefaultApis: true
+            skipAndroidEmulatorImages: true
+            skipAndroidCreateAvds: true
+            skipInternalFeeds: true
+
+        - bash: |
+            set -euo pipefail
+            rm -rf "$(HelixTree)"
+            mkdir -p "$(HelixTree)/android-sdk"
+            tar -C "$(Build.SourcesDirectory)" --exclude=./.git -cf - . | tar -C "$(HelixTree)" -xf -
+            # The Android SDK and JDK are referenced by absolute path from the build outputs, so build
+            # against paths inside the tree. Helix machines have their own JDK of the same major version,
+            # linked in by run.sh; the SDK subset is shipped.
+            sdk="${ANDROID_SDK_ROOT:?}"
+            # Only what building and deploying API 37 needs: the SDK's default build-tools (37.0.0, or the
+            # newest installed), the android-37 platform, platform-tools (adb) and the licenses.
+            for part in platform-tools licenses; do
+              cp -a "$sdk/$part" "$(HelixTree)/android-sdk/$part"
+            done
+            tools="$(ls "$sdk/build-tools" | grep -x '37.0.0' || ls "$sdk/build-tools" | sort -V | tail -1)"
+            mkdir -p "$(HelixTree)/android-sdk/build-tools" "$(HelixTree)/android-sdk/platforms"
+            cp -a "$sdk/build-tools/$tools" "$(HelixTree)/android-sdk/build-tools/"
+            for platform in "$sdk"/platforms/android-37*; do cp -a "$platform" "$(HelixTree)/android-sdk/platforms/"; done
+            ls "$(HelixTree)/android-sdk/build-tools" "$(HelixTree)/android-sdk/platforms"
+            jdk="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")}"
+            ln -s "$jdk" "$(HelixTree)/jdk"
+            "$jdk/bin/java" -version 2>&1 | head -1 | sed -E 's/.*version "([0-9]+).*/\1/' > "$(HelixTree)/jdk-major.txt"
+            echo "JDK $(cat "$(HelixTree)/jdk-major.txt") at $jdk"; du -sh "$(HelixTree)/android-sdk"
+            # Provisioning set these as pipeline variables, which a step's env: cannot override. Gradle
+            # rejects differing ANDROID_HOME/ANDROID_SDK_ROOT values, and the Helix machine needs the
+            # restored packages inside the tree, so point every later step at the tree.
+            echo "##vso[task.setvariable variable=ANDROID_SDK_ROOT]$(HelixTree)/android-sdk"
+            echo "##vso[task.setvariable variable=ANDROID_HOME]$(HelixTree)/android-sdk"
+            echo "##vso[task.setvariable variable=JAVA_HOME]$(HelixTree)/jdk"
+            mkdir -p "$(HelixTree)/.packages"
+            echo "##vso[task.setvariable variable=NUGET_PACKAGES]$(HelixTree)/.packages"
+          displayName: Create the fixed-path build tree
+
+        - script: dotnet cake --target=dotnet-buildtasks --configuration="${{ parameters.BuildConfiguration }}"
+          displayName: Provision SDK and build BuildTasks
+          workingDirectory: $(HelixTree)
+          env:
+            DOTNET_TOKEN: $(dotnetbuilds-internal-container-read-token)
+            PRIVATE_BUILD: $(PrivateBuild)
+
+        - ${{ each project in parameters.projects }}:
+          - template: /eng/pipelines/common/run-dotnet-preview.yml@self
+            parameters:
+              mauiSourcePath: $(HelixTree)
+              displayName: Build ${{ project.name }}
+              command: build
+              project: '"$(HelixTree)/${{ project.path }}"'
+              arguments: >-
+                --configuration ${{ parameters.BuildConfiguration }}
+                --framework ${{ parameters.TargetFrameworkVersion }}-android
+                -p:RuntimeIdentifier=android-x64
+                -p:UseMonoRuntime=false
+                -p:_DisableCheckForUnsupportedMonoMobileRuntime=true
+                -p:AndroidSdkDirectory=$(HelixTree)/android-sdk
+                -p:JavaSdkDirectory=$(HelixTree)/jdk
+                -bl:"$(Build.ArtifactStagingDirectory)/logs/${{ project.name }}.binlog"
+              continueOnError: false
+              envVariables:
+                NUGET_PACKAGES: $(HelixTree)/.packages
+
+          - pwsh: >-
+              $(HelixTree)/eng/helix/devicetests/New-HelixDeviceTestPayload.ps1 -RepoRoot $(HelixTree) -Mode WorkItem -Platform android
+              -OutputDirectory "$(HelixPayloadDirectory)" -Name ${{ project.name }}-All
+              -Project ${{ project.path }} -ApplicationId ${{ project.applicationId }}
+              -RuntimeIdentifier android-x64 -Configuration ${{ parameters.BuildConfiguration }}
+              -TargetFramework ${{ parameters.TargetFrameworkVersion }} -BuildProperties "$(HelixAndroidProperties)"
+            displayName: Stage ${{ project.name }} work item
+
+        - pwsh: >-
+            $(HelixTree)/eng/helix/devicetests/New-HelixDeviceTestPayload.ps1 -RepoRoot $(HelixTree) -Mode FullTree -Platform android
+            -OutputDirectory "$(HelixPayloadDirectory)" -TargetFramework ${{ parameters.TargetFrameworkVersion }}
+          displayName: Stage the Android build tree
+
+        - publish: $(Build.ArtifactStagingDirectory)/logs
+          artifact: helix_build_logs_android_$(System.JobAttempt)
+          displayName: Publish build logs
+          condition: always()
+
+        - template: /eng/common/templates/steps/send-to-helix.yml@self
+          parameters:
+            HelixProjectPath: eng/helix_devicetests.proj
+            HelixProjectArguments: >-
+              /p:HelixDeviceTestPayload=$(HelixPayloadDirectory)
+              /p:TestRunNamePrefix=HelixDeviceTests_android_
+            HelixTargetQueues: ${{ parameters.androidHelixQueue }}
+            HelixConfiguration: $(_BuildConfig)
+            Creator: maui
+            DisplayNamePrefix: Run android device tests on Helix
