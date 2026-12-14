@@ -890,6 +890,7 @@ namespace Microsoft.Maui.DeviceTests
 		const string ContextBoundFooterClassId = nameof(ContextBoundFooterClassId);
 		const string MemberBoundFooterClassId = nameof(MemberBoundFooterClassId);
 		const string ContextBoundFooterOpacity = nameof(ContextBoundFooterOpacity);
+		const string ContextBoundFooterInputTransparent = nameof(ContextBoundFooterInputTransparent);
 		const string LiteralTrueFooterVisibility = nameof(LiteralTrueFooterVisibility);
 		const string RightToLeftFooterFlowDirection = nameof(RightToLeftFooterFlowDirection);
 
@@ -942,6 +943,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.InputTransparent), false)]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(FooterGrid))]
+		[InlineData(null, ContextBoundFooterInputTransparent, false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
@@ -1122,6 +1124,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsSource = Array.Empty<string>(),
 				Footer = bindDescendantHeight ? 20d
 					: addPaintOnlyTrigger || footerBinding == ContextBoundFooterOpacity ? 0.5d
+					: footerBinding == ContextBoundFooterInputTransparent ? false
 					: footerBinding is ContextBoundFooterDescription or ContextBoundFooterClassId or LiteralTrueFooterVisibility ||
 						(footerBinding == nameof(SemanticProperties.DescriptionProperty) && footerType == typeof(FooterGrid)) ? "footer"
 					: footerBinding == MemberBoundFooterClassId ? classIdFooter
@@ -1194,6 +1197,11 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
 					else if (footerBinding == ContextBoundFooterOpacity)
 						footer.SetBinding(VisualElement.OpacityProperty, ".");
+					else if (footerBinding == ContextBoundFooterInputTransparent)
+					{
+						footer.SetBinding(VisualElement.InputTransparentProperty, ".");
+						Assert.True(footer.GetIsBound(VisualElement.InputTransparentProperty));
+					}
 					else if (footerBinding == nameof(VisualElement.InputTransparent))
 					{
 						bool inputTransparent = addEmptyChild && emptyChildType is null;

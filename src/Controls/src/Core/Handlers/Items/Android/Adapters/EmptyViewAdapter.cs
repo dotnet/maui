@@ -1053,7 +1053,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			property == SemanticProperties.DescriptionProperty || property == SemanticProperties.HintProperty;
 
 		static bool IsStockLeafContentViewNonSizingBinding(BindableProperty property, BindingBase binding) =>
-			((property == VisualElement.OpacityProperty || property == Element.ClassIdProperty) &&
+			((property == VisualElement.OpacityProperty || property == VisualElement.InputTransparentProperty ||
+				property == Element.ClassIdProperty) &&
 				IsPlainContextBinding(binding)) ||
 			(IsPresentationOrTransformProperty(property) || property == Element.AutomationIdProperty ||
 				property == Element.ClassIdProperty || property == VisualElement.ZIndexProperty ||
