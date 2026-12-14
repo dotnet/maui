@@ -280,8 +280,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task OldNativeCompletionWaitsForQueuedPushToEnterStack()
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task OldNativeCompletionWaitsForQueuedPushToEnterStack(bool popBeforeRequest)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -293,6 +295,8 @@ namespace Microsoft.Maui.DeviceTests
 			var detail = new ContentPage();
 			var next = new ContentPage();
 			var navPage = new NavigationPage(root);
+			var popped = new List<Page>();
+			navPage.Popped += (_, args) => popped.Add(args.Page);
 
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
 			{
@@ -307,18 +311,36 @@ namespace Microsoft.Maui.DeviceTests
 				navController.Delegate = null!;
 				try
 				{
-					Assert.Same(detailController, navController.PopViewController(animated: false));
+					if (popBeforeRequest)
+						Assert.Same(detailController, navController.PopViewController(animated: false));
 					handler.HoldPush = true;
 					var push = navPage.PushAsync(next, animated: false);
 					var request = navPage.CurrentNavigationTask;
 					Assert.NotNull(request);
 					var nextController = handler.HeldController;
 					Assert.NotNull(nextController);
+
+					if (!popBeforeRequest)
+					{
+						// No controller was missing when RequestNavigation inspected UIKit.
+						Assert.Equal(new[] { rootController, detailController }, navController.ViewControllers);
+						Assert.Same(detailController, navController.PopViewController(animated: false));
+					}
+
 					Assert.Same(rootController, Assert.Single(navController.ViewControllers));
 
 					navDelegate.DidShowViewController(navController, rootController, false);
 					Assert.False(push.IsCompleted);
 					Assert.Same(request, navPage.CurrentNavigationTask);
+
+					bool pushed = false;
+					navPage.Pushed += (_, args) =>
+					{
+						Assert.Same(next, args.Page);
+						Assert.Equal(new Page[] { root, next }, navPage.Navigation.NavigationStack);
+						Assert.Equal(new[] { rootController, nextController }, navController.ViewControllers);
+						pushed = true;
+					};
 
 					handler.ReleasePush(nextController);
 					Assert.Same(nextController, navController.TopViewController);
@@ -326,8 +348,8 @@ namespace Microsoft.Maui.DeviceTests
 					navDelegate.DidShowViewController(navController, nextController, false);
 					await push.WaitAsync(TimeSpan.FromSeconds(5));
 
-					Assert.Equal(new Page[] { root, next }, navPage.Navigation.NavigationStack);
-					Assert.Equal(new[] { rootController, nextController }, navController.ViewControllers);
+					Assert.True(pushed);
+					Assert.Same(detail, Assert.Single(popped));
 					Assert.Same(next, navPage.CurrentPage);
 				}
 				finally
