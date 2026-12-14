@@ -5737,9 +5737,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(0, 3)]
-		[InlineData(2, 2)]
-		public async Task AdapterRefreshPreservesInBoundsLegacyIndexedReplacementRange(int start, int expectedCount)
+		[InlineData(true, 0, 3)]
+		[InlineData(true, 2, 2)]
+		[InlineData(false, 0, 3)]
+		[InlineData(false, 1, 3)]
+		[InlineData(false, 2, 2)]
+		public async Task AdapterRefreshPreservesInBoundsLegacyReplacementRange(bool indexed, int start, int expectedCount)
 		{
 			SetupBuilder();
 
@@ -5758,7 +5761,13 @@ namespace Microsoft.Maui.DeviceTests
 				adapter.RegisterAdapterDataObserver(changes);
 				try
 				{
-					RunWhileUiQueueIsBlocked(() => group.ReplaceRange(start, "Replacement 1", "Replacement 2"));
+					RunWhileUiQueueIsBlocked(() =>
+					{
+						if (indexed)
+							group.ReplaceRange(start, "Replacement 1", "Replacement 2");
+						else
+							group.ReplaceWithoutIndex(start, "Replacement 1", "Replacement 2");
+					});
 					adapter.NotifyDataSetChanged();
 					Assert.Equal(1, changes.ResetCount);
 					Assert.Empty(changes.Changes);

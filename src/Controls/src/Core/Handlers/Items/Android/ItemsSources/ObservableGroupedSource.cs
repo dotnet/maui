@@ -228,14 +228,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal void NotifyRefreshedItemRangeChanged(IItemsViewSource group, int localStartIndex, int count,
-			bool preserveLegacyMoveRange = false, bool preserveLegacyReplaceRange = false)
+			bool preserveLegacyMoveRange = false)
 		{
 			var start = localStartIndex;
 			if (!TryGetPublishedPosition(group, ref start))
 				return;
 
 			// Grouped notifications used to translate the count as if it were a position.
-			var legacyOffset = preserveLegacyMoveRange ? start : preserveLegacyReplaceRange ? start - localStartIndex : 0;
+			var legacyOffset = preserveLegacyMoveRange ? start : start - localStartIndex;
 			if (legacyOffset > 0)
 			{
 				var legacyCount = (long)legacyOffset + count;

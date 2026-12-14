@@ -381,8 +381,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 				else if (afterRefresh && _notifier is ObservableGroupedSource grouped)
 				{
-					grouped.NotifyRefreshedItemRangeChanged(this, startIndex, newCount,
-						preserveLegacyReplaceRange: args.NewStartingIndex >= 0);
+					grouped.NotifyRefreshedItemRangeChanged(this, startIndex, newCount);
 				}
 				else
 				{
