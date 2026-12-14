@@ -67,6 +67,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			base.RegisterAdapterDataObserver(observer);
 			if (ItemsSource is ObservableGroupedSource grouped)
 			{
+				var wasObserved = _otherAdapterObservers is { Count: > 0 };
 				(_otherAdapterObservers ??= new()).Add(observer);
 				if (_disposed)
 					return;
@@ -77,9 +78,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (observer.GetType().DeclaringType == typeof(RecyclerView))
 						return;
 
-					if (_groupCountObserver == null)
+					if (_groupCountObserver == null || !wasObserved)
 					{
-						if (!_hasAttachedToRecyclerView)
+						if (_groupCountObserver == null && !_hasAttachedToRecyclerView)
 						{
 							_allowCleanupAfterDetachedObserverRemoval = true;
 							_synchronousGroupDetachment = !AppContext.TryGetSwitch(

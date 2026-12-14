@@ -3463,6 +3463,37 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class CustomDetachmentRecyclerView(global::Android.Content.Context context) : RecyclerView(context);
 
+		[Fact]
+		public async Task FirstObserverAfterDeferredDetachmentUsesCurrentGroupCounts()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "A" };
+				var groups = new ObservableCollection<List<string>> { first, new() { "B" } };
+				using var recyclerView = new CustomDetachmentRecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				recyclerView.SetAdapter(null);
+				first.Add("X");
+				adapter.NotifyItemInserted(1);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					groups.RemoveAt(0);
+					Assert.Equal((0, 2), Assert.Single(observer.Removals));
+					Assert.Equal(0, observer.ResetCount);
+					Assert.Equal(1, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false, false, false, true)]
 		[InlineData(false, false, true, false, true)]
