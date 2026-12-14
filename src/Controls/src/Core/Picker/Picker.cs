@@ -776,6 +776,18 @@ namespace Microsoft.Maui.Controls
 			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestor } } or
 			TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestor } };
 
+		bool HasAppliedAncestorElementSource(BindingBase binding)
+		{
+			var source = binding switch
+			{
+				Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestor } relative } => relative,
+				TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestor } relative } => relative,
+				_ => null,
+			};
+			return source?.ResolveAncestorSource(binding.RelativeSourceTargetOverride ?? this) is { } ancestor &&
+				binding.HasAppliedSource(ancestor);
+		}
+
 		static bool HasSelfSource(BindingBase binding) => binding is
 			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.Self } } or
 			TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.Self } };
@@ -810,7 +822,7 @@ namespace Microsoft.Maui.Controls
 			GetContext(SelectedItemProperty)?.Bindings.GetValue()?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
 			(IsInputOnlySelectionBinding(SelectedIndexProperty) ||
 			 ((GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not { } itemsBinding ||
-			   ((HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding)) &&
+			   ((HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) || HasAppliedAncestorElementSource(itemsBinding)) &&
 			    !_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedBeforeAbortedBindingContext)) &&
 			  GetContext(SelectedIndexProperty)?.Bindings.GetValue() is { } indexBinding &&
 			  indexBinding.GetRealizedMode(SelectedIndexProperty) is BindingMode.TwoWay or BindingMode.OneWayToSource &&

@@ -536,7 +536,7 @@ namespace Microsoft.Maui.Controls.Internals
 				return false;
 
 			_weakSource.TryGetTarget(out var currentSource);
-			return !ReferenceEquals(currentSource, relativeSource.ResolveAncestorBindingContext(relativeTarget));
+			return !ReferenceEquals(currentSource, relativeSource.ResolveAncestorSource(relativeTarget));
 		}
 
 		void OnElementBindingContextChanged(object sender, EventArgs e)

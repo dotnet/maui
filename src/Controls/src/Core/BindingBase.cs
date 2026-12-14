@@ -122,7 +122,7 @@ namespace Microsoft.Maui.Controls
 			null => true,
 			RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } relativeSource =>
 				(RelativeSourceTargetOverride ?? target) is not { } relativeTarget ||
-				!HasAppliedSource(relativeSource.ResolveAncestorBindingContext(relativeTarget)),
+				!HasAppliedSource(relativeSource.ResolveAncestorSource(relativeTarget)),
 			_ => false
 		};
 

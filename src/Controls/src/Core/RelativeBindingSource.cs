@@ -176,14 +176,14 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		internal object? ResolveAncestorBindingContext(Element target)
+		internal object? ResolveAncestorSource(Element target)
 		{
 			int level = 0;
 			object? lastMatchingContext = null;
 			for (var ancestor = target.RealParent; ancestor is not (null or Application); ancestor = ancestor.RealParent)
 			{
 				if (ElementFitsAncestorTypeAndLevel(ancestor, ref level, ref lastMatchingContext))
-					return lastMatchingContext;
+					return Mode == RelativeBindingSourceMode.FindAncestor ? ancestor : lastMatchingContext;
 			}
 
 			return null;
