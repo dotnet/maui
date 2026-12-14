@@ -1231,6 +1231,41 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ReplacingSelectedItemAtSameIndexBeforeLayoutPublishesOneNewScrollRequest()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var replacements = CreateItems();
+			const int selectedIndex = 1;
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.CurrentItem = items[selectedIndex];
+			var requests = new List<(int Index, object Item)>();
+			carouselView.ScrollToRequested += (_, args) => requests.Add((args.Index, carouselView.CurrentItem));
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CarouselViewHandler>(carouselView);
+				try
+				{
+					Assert.Equal((selectedIndex, items[selectedIndex]), Assert.Single(requests));
+					Assert.False(handler.InitialPositionSet);
+
+					carouselView.ItemsSource = replacements;
+					carouselView.CurrentItem = replacements[selectedIndex];
+					Assert.Equal([(selectedIndex, items[selectedIndex]), (selectedIndex, replacements[selectedIndex])], requests);
+
+					handler.UpdateValue(nameof(CarouselView.CurrentItem));
+					Assert.Equal(2, requests.Count);
+					Assert.False(handler.InitialPositionSet);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
