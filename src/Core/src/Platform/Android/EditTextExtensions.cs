@@ -62,11 +62,8 @@ namespace Microsoft.Maui.Platform
 
 					if (cs is not null)
 					{
-						int[] DisabledState = [-global::Android.Resource.Attribute.StateEnabled];
-						int[] EnabledState = [global::Android.Resource.Attribute.StateEnabled];
-						var state = editText.Enabled ? EnabledState : DisabledState;
-						var color = new global::Android.Graphics.Color(cs.GetColorForState(state, Colors.Black.ToPlatform()));
-						editText.SetTextColor(color);
+						// Keep the whole list, so the color follows later changes to IsEnabled
+						editText.SetTextColor(cs);
 					}
 				}
 			}
