@@ -228,7 +228,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 				}
 
-				index = inPlace && items.Count == 1
+				// Single-row changes do not move holders; keep the historical
+				// first match even when the refreshed source contains duplicates.
+				index = items.Count == 1
 					? _itemsSource.IndexOf(items[0])
 					: FindReplacementRange(items, inPlace);
 				return IsPublishedItemRange(index, items.Count) ? index : -1;

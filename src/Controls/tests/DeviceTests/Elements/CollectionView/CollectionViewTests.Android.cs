@@ -5930,10 +5930,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("AAB", "AA", 0, true, -1, false, false)]
 		[InlineData("BC", "AA", 0, false, 0, false, false)]
 		[InlineData("ABC", "AA", 1, false, -1, false, false)]
-		[InlineData("BA", "A", 0, false, -1, false, false)]
+		[InlineData("BA", "A", 0, false, 0, false, false)]
 		[InlineData("BA", "A", 0, false, 0, true, false)]
 		[InlineData("AAB", "AA", 0, true, -1, true, false)]
-		[InlineData("BA", "A", 0, false, -1, false, true)]
+		[InlineData("BA", "A", 0, false, 0, false, true)]
 		[InlineData("BA", "A", 0, false, 0, true, true)]
 		public async Task AdapterRefreshReplaysCompleteIndexlessReplacementRanges(
 			string rows, string range, int start, bool removeRow, int expectedStart, bool legacy, bool appendAfterRefresh)
