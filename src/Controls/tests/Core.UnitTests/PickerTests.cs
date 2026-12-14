@@ -2350,13 +2350,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData("CompositeItems")]
 		[InlineData("AncestorContextItems")]
 		[InlineData("SharedImplicitItems", BindingMode.TwoWay)]
-		public void ItemBindingUpdatesIndexBeforeTitleWithIndependentBindingSources(string sourceKind, BindingMode itemMode = BindingMode.OneWay)
+		[InlineData("SharedImplicitItems", BindingMode.TwoWay, true)]
+		[InlineData("SharedImplicitItems", BindingMode.TwoWay, true, true)]
+		public void ItemBindingUpdatesIndexBeforeTitleWithIndependentBindingSources(string sourceKind, BindingMode itemMode = BindingMode.OneWay,
+			bool bindItemsLast = false, bool reorderItems = false)
 		{
 			var picker = new SelfSelectionPicker();
 			var owner = new PickerOptionsHost { Content = picker };
 			owner.BindingContext = owner.Items;
 			bool useSharedImplicitItems = sourceKind == "SharedImplicitItems";
-			if (useSharedImplicitItems)
+			if (useSharedImplicitItems && !bindItemsLast)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), itemMode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
@@ -2377,13 +2380,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					Converter = new PickerItemConverter(),
 					Mode = BindingMode.OneWay
 				});
+			else if (useSharedImplicitItems && bindItemsLast)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			else if (!useSharedImplicitItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(".", BindingMode.OneWay,
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext,
 						typeof(ObservableCollection<string>))));
 			var items = useSharedImplicitItems ? owner.Items : null;
 			var previous = new PickerSelectionContext(items, "A") { Caption = "First" };
-			var next = new PickerSelectionContext(items, "B") { Caption = "Second" };
+			var next = new PickerSelectionContext(reorderItems ? new[] { "B", "A" } : items, "B") { Caption = "Second" };
 			picker.BindingContext = previous;
 			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 			var previousWrites = previous.ItemWrites;
@@ -2398,7 +2403,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.BindingContext = next;
 
 			Assert.Equal((1, (object)"B", 1), atTitle);
-			Assert.Equal((1, (object)"B", 1), (picker.SelectedIndex, picker.SelectedItem, SourceIndex()));
+			int finalIndex = reorderItems ? 0 : 1;
+			Assert.Equal((finalIndex, (object)"B", finalIndex), (picker.SelectedIndex, picker.SelectedItem, SourceIndex()));
 			Assert.Equal(previousWrites, previous.ItemWrites);
 			Assert.Equal("B", next.SelectedItem);
 			Assert.Equal(0, next.ChangedItemWrites);

@@ -889,13 +889,18 @@ namespace Microsoft.Maui.Controls
 			 ((GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not { } itemsBinding ||
 			   ((HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) || HasAppliedAncestorElementSource(itemsBinding) ||
 			     HasAppliedTemplatedParentSource(itemsBinding) ||
-			      (itemsBinding == _reattachedItemsSourceBinding && IsImplicitBinding(itemsBinding) &&
-			       itemsBinding.HasAppliedSource(BindingContext)) ||
+			      CanApplyItemBeforeImplicitItemsSource(itemsBinding, index) ||
 			     (itemsBinding is MultiBinding && HasOnlyAppliedIndependentSources(itemsBinding))) &&
 			    !_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedBeforeAbortedBindingContext)) &&
 			  GetContext(SelectedIndexProperty)?.Bindings.GetValue() is { } indexBinding &&
 			  indexBinding.GetRealizedMode(SelectedIndexProperty) is BindingMode.TwoWay or BindingMode.OneWayToSource &&
 			  HasOnlyAppliedIndependentSources(indexBinding)));
+
+		bool CanApplyItemBeforeImplicitItemsSource(BindingBase itemsBinding, int index) =>
+			IsImplicitBinding(itemsBinding) &&
+			((itemsBinding == _reattachedItemsSourceBinding && itemsBinding.HasAppliedSource(BindingContext)) ||
+			 // The item already resolves in the current list and the index source cannot be outgoing.
+			 (Handler is null && index >= 0 && IsImplicitBinding(GetContext(SelectedItemProperty)?.Bindings.GetValue())));
 
 		bool CanApplyItemBeforeIndependentIndex =>
 			_itemBindingApplied && _indexRequest is null && !_itemsChangedWhileApplyingBindingContext &&
