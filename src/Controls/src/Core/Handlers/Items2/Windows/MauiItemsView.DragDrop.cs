@@ -584,7 +584,6 @@ internal partial class MauiItemsView
 			return;
 		}
 
-		// NativeAOT can invoke Move when the collection's reflection metadata was preserved.
 		if (RuntimeFeature.IsWindowsCollectionViewReflectiveMoveEnabled
 			&& TryInvokeMove(list, oldIndex, newIndex))
 		{

@@ -161,7 +161,7 @@ namespace Microsoft.Maui
 				: IsWindowsCollectionView2HandlerEnabledByDefault;
 
 #if NET9_0_OR_GREATER
-		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionViewReflectiveMoveEnabled)}")]
+		// With no FeatureSwitchDefinition, the linker disables this guard in trimmed apps.
 		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
 #endif
 		internal static bool IsWindowsCollectionViewReflectiveMoveEnabled =>
