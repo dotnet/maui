@@ -2017,14 +2017,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				currentItemIndex.Row != _positionDebounceCurrentItem && currentItemIndex.Row != _lastSyncedPosition;
 			bool sourceReset = IsCapturingSourceResetScroll || confirmsPendingResetPosition;
 			bool animate = carousel.AnimateCurrentItemChanges;
-			if (!animate && !sourceReset && !IsHorizontal &&
-				(!carousel.Loop || carousel.ItemsLayout is LinearItemsLayout) &&
-				_isResizing && !_isRotating && !_pagingAxisChanged &&
-				!_orientationChangePending && !_rotationRequestPendingAfterInteraction && !_applyingBoundsRestoration &&
-				_boundsSelectionAnimation == BoundsSelectionAnimation.None && !_deferredForcedBoundsScroll &&
-				_gotoPosition < 0 && _scrollToTarget < 0 && _scrollDebounce is null &&
-				_positionBeforeBoundsChange == carousel.Position && carousel.Position == _lastSyncedPosition &&
-				currentItemIndex.Row != carousel.Position && !IsScrollInteractionActive())
+			if (!animate && !sourceReset &&
+				CanScrollSelectionDuringWidthOnlyResize(carousel, carousel.Position, currentItemIndex.Row))
 			{
 				// Vertical peek changes page height, not its dependence on width. Let the
 				// explicit selection scroll immediately and raise its native callbacks.
@@ -2036,6 +2030,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			UpdateVisualStates();
 		}
+
+		bool CanScrollSelectionDuringWidthOnlyResize(CarouselView carousel, int settledPosition, int requestedPosition) =>
+			!IsHorizontal && (!carousel.Loop || carousel.ItemsLayout is LinearItemsLayout) &&
+			_isResizing && !_isRotating && !_pagingAxisChanged &&
+			!_orientationChangePending && !_rotationRequestPendingAfterInteraction && !_applyingBoundsRestoration &&
+			_boundsSelectionAnimation == BoundsSelectionAnimation.None && !_deferredForcedBoundsScroll &&
+			_gotoPosition < 0 && _scrollToTarget < 0 && _scrollDebounce is null &&
+			_positionBeforeBoundsChange == settledPosition && settledPosition == _lastSyncedPosition &&
+			requestedPosition != settledPosition && !IsScrollInteractionActive();
 
 		internal async void UpdateFromPosition()
 		{
@@ -2130,7 +2133,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 			}
 
-			if (_positionBeforeBoundsChange >= 0 && (_isRotating || _isResizing) &&
+			if (!debouncesPosition && sourceResetOrigin < 0 && !carousel.AnimatePositionChanges &&
+				carouselPosition >= 0 && carouselPosition < ItemsSource.ItemCount &&
+				CanScrollSelectionDuringWidthOnlyResize(carousel, currentItemPosition, carouselPosition))
+			{
+				// The requested Position can scroll immediately without restoring the previous page.
+				CancelBoundsChangeRestoration();
+			}
+			else if (_positionBeforeBoundsChange >= 0 && (_isRotating || _isResizing) &&
 				carouselPosition >= 0 && carouselPosition < ItemsSource.ItemCount)
 			{
 				// Restoration can run before the debounced scroll and overwrite the requested Position.

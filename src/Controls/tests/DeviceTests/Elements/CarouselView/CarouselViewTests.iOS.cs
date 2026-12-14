@@ -2131,8 +2131,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, true, 8)]
 		[InlineData(false, true, 0, 20, -20)]
 		[InlineData(false, true, 0, 20, 20)]
-		public async Task NonanimatedCurrentItemScrollsImmediatelyDuringWidthOnlyResize(
-			bool startAligned, bool loop, int itemSpacing = 0, int topPeek = 0, int bottomPeek = 0)
+		[InlineData(false, false, 0, 0, 0, true)]
+		public async Task NonanimatedSelectionTimingDuringWidthOnlyResize(
+			bool startAligned, bool loop, int itemSpacing = 0, int topPeek = 0, int bottomPeek = 0,
+			bool usePosition = false)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
@@ -2182,14 +2184,31 @@ namespace Microsoft.Maui.DeviceTests
 				bool notifiedBeforeLayout = false;
 				carousel.Scrolled += (_, _) =>
 				{
-					notifiedBeforeLayout |= ReferenceEquals(carousel.CurrentItem, items[3]) &&
+					notifiedBeforeLayout |= (usePosition ? carousel.Position == 3 : ReferenceEquals(carousel.CurrentItem, items[3])) &&
 						collectionView.ContentOffset.Y > origin;
 				};
 
-				carousel.CurrentItem = items[3];
+				if (usePosition && !OperatingSystem.IsIOSVersionAtLeast(26))
+				{
+					carousel.Position = items.Length;
+					Assert.Equal(startPosition, controller.PositionBeforeBoundsChange);
+				}
 
-				Assert.True(collectionView.ContentOffset.Y > origin);
-				Assert.True(notifiedBeforeLayout);
+				if (usePosition)
+					carousel.Position = 3;
+				else
+					carousel.CurrentItem = items[3];
+
+				if (usePosition && OperatingSystem.IsIOSVersionAtLeast(26))
+				{
+					Assert.Equal(origin, collectionView.ContentOffset.Y);
+					Assert.False(notifiedBeforeLayout);
+				}
+				else
+				{
+					Assert.True(collectionView.ContentOffset.Y > origin);
+					Assert.True(notifiedBeforeLayout);
+				}
 				collectionView.LayoutIfNeeded();
 				controller.ViewDidLayoutSubviews();
 				using var target = controller.GetScrollToIndexPath(3);
