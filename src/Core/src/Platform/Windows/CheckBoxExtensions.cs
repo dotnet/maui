@@ -130,8 +130,14 @@ namespace Microsoft.Maui.Platform
 				{
 					if (!TryGetLocal(key, out var value))
 						_originals.Remove(key);
-					else if (AppliedBrush is null || !ReferenceEquals(value, AppliedBrush))
-						_originals[key] = value!;
+					else
+					{
+						if (AppliedBrush is null || !ReferenceEquals(value, AppliedBrush))
+							_originals[key] = value!;
+
+						// WinUI can reject inserting a duplicate local key through the indexer.
+						Resources.Remove(key);
+					}
 
 					Resources[key] = brush;
 				}
@@ -146,10 +152,9 @@ namespace Microsoft.Maui.Platform
 					if (!TryGetLocal(key, out var value) || !ReferenceEquals(value, AppliedBrush))
 						continue;
 
+					Resources.Remove(key);
 					if (_originals.TryGetValue(key, out var original))
 						Resources[key] = original;
-					else
-						Resources.Remove(key);
 				}
 			}
 

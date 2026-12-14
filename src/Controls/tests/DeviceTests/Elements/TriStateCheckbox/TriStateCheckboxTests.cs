@@ -1180,7 +1180,7 @@ namespace Microsoft.Maui.DeviceTests
 					checkbox.ClearValue(TriStateCheckbox.ColorProperty);
 					Assert.Same(original, native.Foreground);
 					Assert.Same(original, native.Resources[fill]);
-					Assert.False(native.Resources.ContainsKey(addedFill));
+					Assert.DoesNotContain(native.Resources, entry => addedFill.Equals(entry.Key));
 				}
 				finally
 				{
@@ -1574,7 +1574,8 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						Assert.Null(native.GetBindingExpression(property));
 						Assert.NotSame(original, native.Resources[fill]);
-						Assert.True(native.Resources.ContainsKey(disabledFill));
+						Assert.Contains(native.Resources, entry => disabledFill.Equals(entry.Key));
+						native.Resources.Remove(pressedFill);
 						native.Resources[pressedFill] = replacement;
 						if (replaceForeground)
 							native.Foreground = replacement;
@@ -1591,7 +1592,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Same(original, native.Resources[fill]);
 				Assert.Same(replacement, native.Resources[pressedFill]);
-				Assert.False(native.Resources.ContainsKey(disabledFill));
+				Assert.DoesNotContain(native.Resources, entry => disabledFill.Equals(entry.Key));
 				if (replaceForeground)
 				{
 					Assert.Null(native.GetBindingExpression(property));
@@ -1635,7 +1636,14 @@ namespace Microsoft.Maui.DeviceTests
 					checkbox.Color = null;
 					Assert.DoesNotContain(native.Resources, entry => fill.Equals(entry.Key));
 					Assert.Same(original, native.Resources[fill]);
+					merged.Remove(fill);
 					merged[fill] = replacement;
+					Assert.Same(replacement, native.Resources[fill]);
+					checkbox.Color = Graphics.Colors.Blue;
+					checkbox.Color = Graphics.Colors.Yellow;
+					Assert.NotSame(replacement, native.Resources[fill]);
+					checkbox.Color = null;
+					Assert.DoesNotContain(native.Resources, entry => fill.Equals(entry.Key));
 					Assert.Same(replacement, native.Resources[fill]);
 				}
 				finally
@@ -1675,7 +1683,8 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Same(original, native.Resources[fill]);
 					checkbox.Color = Graphics.Colors.Blue;
 					Assert.NotSame(original, native.Resources[fill]);
-					Assert.True(native.Resources.ContainsKey(pressedFill));
+					Assert.Contains(native.Resources, entry => pressedFill.Equals(entry.Key));
+					native.Resources.Remove(pressedFill);
 					native.Resources[pressedFill] = replacement;
 					if (retint)
 					{
@@ -1685,7 +1694,7 @@ namespace Microsoft.Maui.DeviceTests
 					checkbox.Color = null;
 					Assert.Same(original, native.Resources[fill]);
 					Assert.Same(replacement, native.Resources[pressedFill]);
-					Assert.False(native.Resources.ContainsKey(disabledFill));
+					Assert.DoesNotContain(native.Resources, entry => disabledFill.Equals(entry.Key));
 				}
 				finally
 				{
@@ -1721,20 +1730,20 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					Assert.Same(native.Foreground, originalResources[fill]);
-					Assert.True(originalResources.ContainsKey(pressedFill));
+					Assert.Contains(originalResources, entry => pressedFill.Equals(entry.Key));
 
 					native.Resources = replacementResources;
 					checkbox.Color = Graphics.Colors.Yellow;
 
 					Assert.Same(originalFill, originalResources[fill]);
-					Assert.False(originalResources.ContainsKey(pressedFill));
+					Assert.DoesNotContain(originalResources, entry => pressedFill.Equals(entry.Key));
 					Assert.Equal(Microsoft.UI.Colors.Yellow, Assert.IsType<NativeSolidColorBrush>(replacementResources[fill]).Color);
 					Assert.Same(replacementResources[fill], replacementResources[pressedFill]);
 
 					checkbox.Color = null;
 
 					Assert.Same(replacementFill, replacementResources[fill]);
-					Assert.False(replacementResources.ContainsKey(pressedFill));
+					Assert.DoesNotContain(replacementResources, entry => pressedFill.Equals(entry.Key));
 				}
 				finally
 				{
