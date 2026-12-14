@@ -1036,6 +1036,7 @@ namespace Microsoft.Maui.Controls
 					(itemsSourceBinding is null ||
 					 (IsImplicitBinding(itemsSourceBinding) && !_handlerItemsPending) ||
 					 (!_handlerItemsPending && (HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding) ||
+					  HasAppliedAncestorElementSource(itemsSourceBinding) ||
 					  IsIndependentItemsSourceMultiBinding(itemsSourceBinding))) ||
 					 CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
 						allowStableItemsMappingCustomization: HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding) ||
