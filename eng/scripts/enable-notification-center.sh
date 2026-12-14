@@ -13,6 +13,14 @@ if [ -z "$currentUser" ] || [ "$currentUser" = "loginwindow" ]; then
 fi
 
 uid=$(id -u "$currentUser")
+
+# Restore the on-demand Tips daemon stopped by disable-notification-center.sh.
+tipsPlist="/System/Library/LaunchAgents/com.apple.tipsd.plist"
+run_as_console_user "$currentUser" "$uid" launchctl enable "gui/$uid/com.apple.tipsd" >/dev/null 2>&1 || true
+if [ -r "$tipsPlist" ]; then
+  run_as_console_user "$currentUser" "$uid" launchctl bootstrap "gui/$uid" "$tipsPlist" >/dev/null 2>&1 || true
+fi
+
 servicePlist="/System/Library/LaunchAgents/com.apple.notificationcenterui.plist"
 serviceDomain="gui/$uid"
 
