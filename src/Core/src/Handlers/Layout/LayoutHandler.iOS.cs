@@ -328,11 +328,9 @@ namespace Microsoft.Maui.Handlers
 					&& IsSwitchNativeTreeWithoutWindowCallbacks(nativeSwitch, 0))
 				|| (child.Handler is CheckBoxHandler checkBoxHandler && checkBoxHandler.GetType() == typeof(CheckBoxHandler)
 					&& CheckBoxHandler.PlatformViewFactory is null && checkBoxHandler.UsesOnlyFrameworkMappings
-					&& checkBoxHandler.PlatformView?.GetType() == typeof(Platform.MauiCheckBox)
-					&& (ReferenceEquals(checkBoxHandler.PlatformView, childPlatformView)
-						|| (childPlatformView.GetType() == typeof(WrapperView)
-							&& ReferenceEquals(checkBoxHandler.ContainerView, childPlatformView)))
-					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
+					&& checkBoxHandler.PlatformView is { HasMovedToWindowListeners: false } checkBox
+					&& checkBox.GetType() == typeof(Platform.MauiCheckBox)
+					&& IsDecorativeControlWithoutWindowCallbacks(checkBoxHandler, childPlatformView, checkBox, excludedByParent, depth))
 				|| (child.Handler is SliderHandler sliderHandler && sliderHandler.GetType() == typeof(SliderHandler)
 					&& SliderHandler.PlatformViewFactory is null && sliderHandler.UsesOnlyFrameworkMappings
 					&& sliderHandler.PlatformView is { } slider && slider.GetType() == typeof(UISlider)
@@ -438,6 +436,9 @@ namespace Microsoft.Maui.Handlers
 				return !view.IsFirstResponder && !Platform.SemanticExtensions.IsAccessibleBranch(view)
 					&& HasNoCustomWindowCallbacksInSubviews(view, depth);
 
+			if (view is Platform.MauiCheckBox checkBox)
+				return !Platform.SemanticExtensions.IsAccessibleBranch(view) && IsCheckBoxNativeTreeWithoutWindowCallbacks(checkBox, depth);
+
 			if (type == typeof(Platform.MauiImageView))
 				return ((Platform.MauiImageView)view).IsStockImageWithoutWindowActions && view.Subviews.Length == 0;
 
@@ -457,6 +458,9 @@ namespace Microsoft.Maui.Handlers
 
 				if (wrapped is UISwitch nativeSwitch && !Platform.SemanticExtensions.IsAccessibleBranch(wrapper))
 					return IsSwitchNativeTreeWithoutWindowCallbacks(nativeSwitch, depth + 1);
+
+				if (wrapped is Platform.MauiCheckBox wrappedCheckBox && !Platform.SemanticExtensions.IsAccessibleBranch(wrapper))
+					return IsCheckBoxNativeTreeWithoutWindowCallbacks(wrappedCheckBox, depth + 1);
 
 				if (wrapper.Clip is not null)
 					return IsDecorativeNativeTreeWithoutWindowCallbacks(wrapped, depth + 1);
@@ -506,6 +510,10 @@ namespace Microsoft.Maui.Handlers
 		static bool IsSwitchNativeTreeWithoutWindowCallbacks(UISwitch view, int depth) =>
 			view.GetType() == typeof(UISwitch) && !view.IsFirstResponder
 			&& HasNoCustomWindowCallbacksInSubviews(view, depth);
+
+		static bool IsCheckBoxNativeTreeWithoutWindowCallbacks(Platform.MauiCheckBox view, int depth) =>
+			view.GetType() == typeof(Platform.MauiCheckBox) && !view.HasMovedToWindowListeners
+			&& !view.IsFirstResponder && HasNoCustomWindowCallbacksInSubviews(view, depth);
 
 		static bool IsDecorativeControlWithoutWindowCallbacks(IViewHandler handler, PlatformView root, PlatformView control,
 			bool excludedByParent, int depth) =>

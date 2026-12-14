@@ -2622,6 +2622,53 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task LayoutReplacementOfHiddenCheckBoxesDoesNotRescanAncestor(bool clipped) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			CheckBox CreateHiddenCheckBox() => new()
+			{
+				IsVisible = false,
+				Clip = clipped ? new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) } : null,
+			};
+
+			var layout = new VerticalStackLayout();
+			for (int i = 0; i < 16; i++)
+				layout.Add(CreateHiddenCheckBox());
+
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Options");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			int updates = handler.SemanticsUpdates;
+			for (int i = 0; i < layout.Count; i++)
+				layout[i] = CreateHiddenCheckBox();
+
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			var nativeCheckBox = Assert.IsType<MauiCheckBox>(layout[0].Handler!.PlatformView);
+			var lifecycle = (IUIViewLifeCycleEvents)nativeCheckBox;
+			EventHandler listener = static (_, _) => { };
+			lifecycle.MovedToWindow += listener;
+			try
+			{
+				layout[0] = CreateHiddenCheckBox();
+				Assert.True(handler.SemanticsUpdates > updates);
+			}
+			finally
+			{
+				lifecycle.MovedToWindow -= listener;
+			}
+
+			updates = handler.SemanticsUpdates;
+			nativeCheckBox = Assert.IsType<MauiCheckBox>(layout[0].Handler!.PlatformView);
+			using var customChild = new AccessibilityWindowCallbackView { Hidden = true };
+			nativeCheckBox.AddSubview(customChild);
+			layout[0] = CreateHiddenCheckBox();
+			Assert.True(handler.SemanticsUpdates > updates);
+		});
+
+	[Theory]
 	[InlineData(false, false, false)]
 	[InlineData(true, false, false)]
 	[InlineData(true, true, false)]
