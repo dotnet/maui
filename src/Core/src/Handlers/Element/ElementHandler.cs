@@ -438,14 +438,7 @@ namespace Microsoft.Maui.Handlers
 				or nameof(ILayoutHandler.Insert) or nameof(ILayoutHandler.Update) or nameof(ILayoutHandler.Clear))
 			{
 				using var refresh = Platform.SemanticExtensions.BeginContentRoleRefresh();
-				bool handlesRoleRefresh = GetType() == typeof(LayoutHandler) && command switch
-				{
-					nameof(ILayoutHandler.Add) => ReferenceEquals(_commandMapper?.GetCommand(command), LayoutHandler.DefaultAddCommand),
-					nameof(ILayoutHandler.Insert) => ReferenceEquals(_commandMapper?.GetCommand(command), LayoutHandler.DefaultInsertCommand),
-					nameof(ILayoutHandler.Remove) => ReferenceEquals(_commandMapper?.GetCommand(command), LayoutHandler.DefaultRemoveCommand),
-					nameof(ILayoutHandler.Update) => ReferenceEquals(_commandMapper?.GetCommand(command), LayoutHandler.DefaultUpdateCommand),
-					_ => false,
-				};
+				bool handlesRoleRefresh = CommandRefreshesContentRoles(command);
 				_commandMapper?.Invoke(this, VirtualView, command, args);
 				if (!handlesRoleRefresh)
 					RefreshAncestorContentRoles();
@@ -454,6 +447,10 @@ namespace Microsoft.Maui.Handlers
 #endif
 			_commandMapper?.Invoke(this, VirtualView, command, args);
 		}
+
+#if __IOS__ || MACCATALYST
+		private protected virtual bool CommandRefreshesContentRoles(string command) => false;
+#endif
 
 		private protected abstract object OnCreatePlatformElement();
 
