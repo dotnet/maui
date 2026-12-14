@@ -1773,9 +1773,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(ItemsLayoutOrientation.Horizontal)]
-		[InlineData(ItemsLayoutOrientation.Vertical)]
-		public async Task CurrentItemAtRetainedPositionSupersedesAnimatedSourceReset(ItemsLayoutOrientation orientation)
+		[InlineData(ItemsLayoutOrientation.Horizontal, false)]
+		[InlineData(ItemsLayoutOrientation.Vertical, false)]
+		[InlineData(ItemsLayoutOrientation.Horizontal, true)]
+		[InlineData(ItemsLayoutOrientation.Vertical, true)]
+		public async Task CurrentItemAtRetainedPositionSupersedesAnimatedSourceReset(
+			ItemsLayoutOrientation orientation, bool useScrollTo)
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -1821,18 +1824,34 @@ namespace Microsoft.Maui.DeviceTests
 					if (!redirected && e.CurrentItem is null)
 					{
 						redirected = true;
-						carousel.CurrentItem = replacement[3];
+						if (useScrollTo)
+						{
+							carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: true);
+						}
+						else
+						{
+							carousel.CurrentItem = replacement[3];
+						}
 					}
 				};
 
 				carousel.ItemsSource = replacement;
-				Assert.Contains((3, alignment, true), controller.SelectionScrolls);
 				Assert.Equal(4, carousel.Position);
-				Assert.Same(replacement[3], carousel.CurrentItem);
+				if (useScrollTo)
+				{
+					Assert.True(controller.HasPendingAnimatedScrollTo);
+					Assert.Null(carousel.CurrentItem);
+				}
+				else
+				{
+					Assert.Contains((3, alignment, true), controller.SelectionScrolls);
+					Assert.Same(replacement[3], carousel.CurrentItem);
+				}
 				controller.SelectionScrolls.Clear();
 
 				carousel.CurrentItem = replacement[4];
 
+				Assert.False(controller.HasPendingAnimatedScrollTo);
 				var selection = Assert.Single(controller.SelectionScrolls);
 				Assert.Equal(4, selection.Item);
 				Assert.Equal(alignment, selection.Alignment);

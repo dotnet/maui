@@ -2013,9 +2013,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			ClearSourceResetScrollTarget();
 			// Returning to Position must still replace the native animation moving away from it.
-			bool returnsToSourceResetOrigin = _gotoPosition >= 0 &&
-				(_gotoPositionIsSourceReset || _gotoPositionIsHorizontalSourceReset) &&
-				_gotoPosition != currentItemIndex.Row && currentItemIndex.Row == carousel.Position;
+			bool returnsToSourceResetOrigin = currentItemIndex.Row == carousel.Position &&
+				((_gotoPosition >= 0 && (_gotoPositionIsSourceReset || _gotoPositionIsHorizontalSourceReset) &&
+					_gotoPosition != currentItemIndex.Row) ||
+					(_scrollToIsSourceReset && _scrollToTarget != currentItemIndex.Row));
 			bool confirmsPendingResetPosition = _sourceResetDebounceOrigin >= 0 && currentItemIndex.Row == carousel.Position;
 			if (_sourceResetDebounceOrigin >= 0)
 			{
