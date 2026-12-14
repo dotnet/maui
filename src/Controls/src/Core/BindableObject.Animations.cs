@@ -152,7 +152,7 @@ namespace Microsoft.Maui.Controls
 				{
 					// Rule 14: for its own writes the engine leaves the property usable when a handler throws (the stock
 					// path would leave it marked as being set, queueing every later write).
-					context.Attributes &= ~BindableContextAttributes.IsBeingSet;
+					EndPropertySet(context);
 					context.DelayedSetters = null;
 					throw;
 				}
@@ -329,6 +329,7 @@ namespace Microsoft.Maui.Controls
 		void RaiseAnimationChange(BindablePropertyContext context, object oldValue, object newValue, AnimationMutation mutation, IAnimationHoldOwner owner)
 		{
 			var property = context.Property;
+			bool notifyAfterSet = false;
 
 			// Nested inside the property's own write (a commit refused under rule 13 releases its hold here): that write
 			// stays marked as being set and drains the queue itself.
@@ -387,8 +388,10 @@ namespace Microsoft.Maui.Controls
 			finally
 			{
 				if (!nested)
-					context.Attributes &= ~BindableContextAttributes.IsBeingSet;
+					notifyAfterSet = EndPropertySet(context);
 			}
+			if (notifyAfterSet)
+				OnPropertySetSettled(property);
 		}
 	}
 }
