@@ -1040,34 +1040,31 @@ namespace Microsoft.Maui.Controls
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
 			GetContext(SelectedItemProperty)?.Bindings.GetValue() is { } item &&
 			IsImplicitBinding(item) && item.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
-			CanKeepTypedAncestorItemsSourceNotificationOrder;
+			CanKeepTypedAncestorItemsSourceNotificationOrder(retainsLocalIndex: false);
 
 		bool CanDeferAncestorItemsForLocalIndex(BindingBase index) =>
 			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
 			IsImplicitBinding(index) && index.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay &&
 			!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 			HasUnchangedSelectionForItemsReload() &&
-			CanKeepTypedAncestorItemsSourceNotificationOrder;
+			CanKeepTypedAncestorItemsSourceNotificationOrder(retainsLocalIndex: true);
 
-		bool CanKeepTypedAncestorItemsSourceNotificationOrder
+		bool CanKeepTypedAncestorItemsSourceNotificationOrder(bool retainsLocalIndex)
 		{
-			get
-			{
-				if (Handler is null)
-					return true;
+			if (Handler is null)
+				return true;
 
+			// With a retained local index, the stock items reload doesn't need its index mapping.
 #if ANDROID
-				// The stock Android items mapper refreshes text without writing the index.
-				bool requireDefaultIndexMapping = GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null;
+			bool requireDefaultIndexMapping = retainsLocalIndex && Handler is not PickerHandler;
 #else
-				const bool requireDefaultIndexMapping = true;
+			bool requireDefaultIndexMapping = !retainsLocalIndex || Handler is not PickerHandler;
 #endif
-				return !_handlerItemsPending && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is TypedBindingBase
-					{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } items &&
-					items.GetRealizedMode(ItemsSourceProperty) == BindingMode.OneWay &&
-					CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: !requireDefaultIndexMapping,
-						requireDefaultIndexMapping: requireDefaultIndexMapping);
-			}
+			return !_handlerItemsPending && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is TypedBindingBase
+				{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } items &&
+				items.GetRealizedMode(ItemsSourceProperty) == BindingMode.OneWay &&
+				CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: !requireDefaultIndexMapping,
+					requireDefaultIndexMapping: requireDefaultIndexMapping);
 		}
 
 		bool HasMixedTypedAncestorSelectionWithFixedItems

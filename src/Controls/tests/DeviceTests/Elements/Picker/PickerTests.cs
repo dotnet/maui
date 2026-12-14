@@ -864,8 +864,10 @@ namespace Microsoft.Maui.DeviceTests
 			}));
 		}
 
-		[Fact]
-		public async Task MaterialPickerRetainsAncestorItemsSourceOrderWithCustomIndexMapping()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task MaterialPickerRetainsAncestorItemsSourceOrderWithCustomIndexMapping(bool bindIndex)
 		{
 			var previous = new PendingItemsContext(["A", "B"], 0);
 			var next = new PendingItemsContext(["A", "C"], 0);
@@ -879,7 +881,10 @@ namespace Microsoft.Maui.DeviceTests
 				Mode = BindingMode.OneWay,
 				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PendingItemsContext))
 			});
-			picker.SetBinding(Picker.SelectedItemProperty, nameof(PendingItemsContext.Item), BindingMode.TwoWay);
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PendingItemsContext.Index), BindingMode.TwoWay);
+			else
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PendingItemsContext.Item), BindingMode.TwoWay);
 
 			await AttachAndRun<PickerHandler2>(picker, handler => InvokeOnMainThreadAsync(() =>
 			{
@@ -899,7 +904,7 @@ namespace Microsoft.Maui.DeviceTests
 					handler._mapper = originalMapper;
 				}
 
-				Assert.Same(previous.Items, Assert.Single(observed));
+				Assert.Same(bindIndex ? next.Items : previous.Items, Assert.Single(observed));
 				Assert.Same(next.Items, picker.ItemsSource);
 				Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 				Assert.Equal(0, indexMappingCalls);
@@ -974,6 +979,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true)]
 		[InlineData(false, true)]
 		[InlineData(false, false, true)]
+		[InlineData(false, true, true)]
 		[InlineData(true, false, true)]
 		public async Task TypedAncestorItemsSourceRetainsNotificationOrderWithStockHandler(bool changesSelection,
 			bool customizeIndexMapping = false, bool bindIndex = false)
@@ -1019,11 +1025,13 @@ namespace Microsoft.Maui.DeviceTests
 
 				var snapshot = Assert.Single(observed);
 #if ANDROID
-				Assert.Same(changesSelection ? next.Items : previous.Items, snapshot.Items);
 				if (customizeIndexMapping)
 					Assert.Equal(0, snapshot.IndexMappingCalls);
+				Assert.Same(changesSelection ? next.Items : previous.Items, snapshot.Items);
 #else
-				Assert.Same(changesSelection || customizeIndexMapping ? next.Items : previous.Items, snapshot.Items);
+				if (customizeIndexMapping && bindIndex)
+					Assert.Equal(0, snapshot.IndexMappingCalls);
+				Assert.Same(changesSelection || (customizeIndexMapping && !bindIndex) ? next.Items : previous.Items, snapshot.Items);
 #endif
 				Assert.Same(next.Items, picker.ItemsSource);
 				Assert.Equal(changesSelection ? "C" : "A", picker.SelectedItem);
