@@ -393,6 +393,26 @@ public class XamlGenerator : IIncrementalGenerator
 			GenerateCssCodeBehind(cssItem, sourceProductionContext);
 		});
 
+		// Register the compiled CSS pipeline
+		var canRegisterCompiledCss = initContext.CompilationProvider.Select(static (compilation, _) =>
+		{
+			var supportsEnhanced = Css.CssCodeGenerator.CanEmitCompiledEnhancedCss(compilation);
+			return (Css.CssCodeGenerator.CanRegisterCompiledCss(compilation),
+				supportsEnhanced && Css.CssCodeGenerator.CanRegisterCompiledCss(compilation, enhanced: true), supportsEnhanced);
+		});
+		initContext.RegisterSourceOutput(cssProjectItemProvider.Combine(canRegisterCompiledCss), static (sourceProductionContext, input) =>
+		{
+			var (cssItem, (canRegister, canRegisterEnhanced, supportsEnhanced)) = input;
+			if (cssItem == null || !canRegister)
+				return;
+
+			// A runtime with enhanced grammar but no registration guard can still read the embedded CSS.
+			if (cssItem.EnhancedCss && supportsEnhanced && !canRegisterEnhanced)
+				return;
+
+			GenerateCompiledCss(cssItem, canRegisterEnhanced, sourceProductionContext);
+		});
+
 
 		// This could have been in the template, but having it here ensure it's never removed
 		initContext.RegisterPostInitializationOutput(static context =>
@@ -842,10 +862,46 @@ $"""
 
 		if (projItem.ManifestResourceName != null && projItem.TargetPath != null)
 		{
-			sb.AppendLine($"[assembly: global::Microsoft.Maui.Controls.Xaml.XamlResourceId(\"{projItem.ManifestResourceName}\", \"{projItem.TargetPath.Replace('\\', '/')}\", null)]");
+			sb.AppendLine($"[assembly: global::Microsoft.Maui.Controls.Xaml.XamlResourceId({Css.CssCodeGenerator.Literal(projItem.ManifestResourceName)}, {Css.CssCodeGenerator.Literal(projItem.TargetPath.Replace('\\', '/'))}, null)]");
 		}
 
 		sourceProductionContext.AddSource(hintName, SourceText.From(sb.ToString(), Encoding.UTF8));
+	}
+
+	static void GenerateCompiledCss(ProjectItem projItem, bool canRegisterEnhanced, SourceProductionContext sourceProductionContext)
+	{
+		var cssText = projItem.AdditionalText.GetText(sourceProductionContext.CancellationToken)?.ToString();
+		if (cssText == null || projItem.TargetPath == null)
+			return;
+
+		var filePath = projItem.RelativePath ?? projItem.AdditionalText.Path;
+		void Report(IReadOnlyList<Css.CssDiagnostic> diagnostics)
+		{
+			foreach (var diagnostic in diagnostics)
+			{
+				var position = new LinePosition(Math.Max(0, diagnostic.Line - 1), Math.Max(0, diagnostic.Column - 1));
+				var location = Location.Create(filePath, new TextSpan(0, 0), new LinePositionSpan(position, position));
+				sourceProductionContext.ReportDiagnostic(Diagnostic.Create(Css.CssDiagnostics.GetDescriptor(diagnostic.Kind), location, diagnostic.Message));
+			}
+		}
+
+		var hintName = $"{(string.IsNullOrEmpty(Path.GetDirectoryName(projItem.TargetPath)) ? "" : Path.GetDirectoryName(projItem.TargetPath) + Path.DirectorySeparatorChar)}{Path.GetFileNameWithoutExtension(projItem.TargetPath)}.css.compiled.sg.cs".Replace(Path.DirectorySeparatorChar, '_');
+		if (projItem.EnhancedCss && canRegisterEnhanced)
+		{
+			var enhanced = Css.CssParser.ParseEnhanced(cssText, sourceProductionContext.CancellationToken);
+			Report(enhanced.Diagnostics);
+			sourceProductionContext.AddSource(hintName, SourceText.From(Css.CssCodeGenerator.GenerateEnhanced(enhanced.Sheet, projItem.TargetPath), Encoding.UTF8));
+			return;
+		}
+
+		var result = Css.CssParser.Parse(cssText);
+		Report(Css.CssParser.WithEnhancedCssHint(result.Diagnostics, cssText, sourceProductionContext.CancellationToken));
+
+		// When the runtime parser rejects the stylesheet, keep parsing (and failing) at runtime.
+		if (result.Rules == null)
+			return;
+
+		sourceProductionContext.AddSource(hintName, SourceText.From(Css.CssCodeGenerator.Generate(result.Rules, projItem.TargetPath), Encoding.UTF8));
 	}
 
 	static void ApplyTransforms(XmlNode node, string? targetFramework, XmlNamespaceManager nsmgr)

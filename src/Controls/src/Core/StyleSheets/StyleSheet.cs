@@ -1,7 +1,9 @@
 #nullable disable
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -14,13 +16,70 @@ namespace Microsoft.Maui.Controls.StyleSheets
 	/// <summary>
 	/// Represents a CSS-like stylesheet for styling visual elements.
 	/// </summary>
-	public sealed class StyleSheet : IStyle
+	public sealed partial class StyleSheet : IStyle
 	{
+		static readonly ConditionalWeakTable<Assembly, ConcurrentDictionary<string, CompiledSheet>> s_compiledRules = new();
+
+		// Enhanced: whether the rules were read with the enhanced CSS grammar (MauiEnhancedCssEnabled).
+		sealed record CompiledSheet(Func<CompiledCssRule[]> Rules, string[] Imports, bool Enhanced);
+
 		StyleSheet()
 		{
 		}
 
 		internal IDictionary<Selector, Style> Styles { get; set; } = new Dictionary<Selector, Style>();
+
+		/// <summary>Whether CSS is enabled. Used by source-generated code to guard rule factories.</summary>
+		[EditorBrowsable(EditorBrowsableState.Never)]
+		[FeatureSwitchDefinition("Microsoft.Maui.RuntimeFeature.IsCssEnabled")]
+		public static bool IsCompiledCssEnabled => RuntimeFeature.IsCssEnabled;
+
+		/// <summary>
+		/// Registers the pre-parsed rules of a CSS resource. Used by source-generated code; not intended to be called directly.
+		/// </summary>
+		/// <param name="assembly">The assembly containing the resource.</param>
+		/// <param name="resourcePath">The path of the resource in the assembly.</param>
+		/// <param name="rules">Returns the rules, in source order, that <see cref="FromResource(string, Assembly, XamlLineInfo)"/> would parse from the resource.</param>
+		[EditorBrowsable(EditorBrowsableState.Never)]
+		public static void RegisterCompiled(Assembly assembly, string resourcePath, Func<CompiledCssRule[]> rules)
+		{
+			ArgumentNullException.ThrowIfNull(resourcePath);
+			var compiled = new CompiledSheet(rules ?? throw new ArgumentNullException(nameof(rules)), null, Enhanced: false);
+			s_compiledRules.GetValue(assembly, static _ => new(StringComparer.Ordinal))[resourcePath] = compiled;
+		}
+
+		/// <summary>
+		/// Creates a <see cref="StyleSheet"/> from pre-parsed rules. Used by source-generated code; not intended to be called directly.
+		/// </summary>
+		/// <param name="rules">The rules, in source order, as <see cref="FromString(string)"/> would parse them.</param>
+		[EditorBrowsable(EditorBrowsableState.Never)]
+		public static StyleSheet CreateCompiled(CompiledCssRule[] rules)
+		{
+			if (rules == null)
+				throw new ArgumentNullException(nameof(rules));
+			var sheet = new StyleSheet();
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+				sheet.SetEnhancedRules(FromCompiledRules(rules));
+			else
+				Populate(sheet, rules);
+			return sheet;
+		}
+
+		// Builds the same Selector and Style objects, in the same order, as Parse does from the CSS text.
+		static void Populate(StyleSheet sheet, CompiledCssRule[] rules)
+		{
+			foreach (var rule in rules)
+			{
+				Selector selector;
+				using (var reader = new CssReader(new StringReader(rule.Selector)))
+					selector = Selector.Parse(reader, '{');
+				sheet.Styles.Add(selector, Style.FromDeclarations(rule.Declarations));
+			}
+		}
+
+		static CompiledSheet FindCompiled(Assembly assembly, string resourcePath)
+			=> assembly != null && resourcePath != null && s_compiledRules.TryGetValue(assembly, out var resources)
+				&& resources.TryGetValue(resourcePath, out var compiled) ? compiled : null;
 
 		// Retained for compatibility with existing compiled XAML.
 		/// <summary>Creates a <see cref="StyleSheet"/> from an embedded resource.</summary>
@@ -36,7 +95,20 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		public static StyleSheet FromResource(string resourcePath, Assembly assembly, XamlLineInfo lineInfo)
 		{
 			var styleSheet = new StyleSheet();
-			var resString = GetResource(resourcePath, assembly, styleSheet, lineInfo);
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+			{
+				styleSheet.SetEnhancedRules(LoadEnhancedResource(resourcePath, assembly, lineInfo, styleSheet));
+				return styleSheet;
+			}
+
+			var resString = GetResourceOverride(resourcePath, assembly, styleSheet);
+			if (resString == null && FindCompiled(assembly, resourcePath) is { Enhanced: false } compiled)
+			{
+				Populate(styleSheet, compiled.Rules());
+				return styleSheet;
+			}
+
+			resString ??= GetEmbeddedResource(resourcePath, assembly, lineInfo);
 			using (var textReader = new StringReader(resString))
 			using (var cssReader = new CssReader(textReader))
 				Parse(styleSheet, cssReader);
@@ -60,6 +132,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				throw new ArgumentNullException(nameof(reader));
 
 			var sheet = new StyleSheet();
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+			{
+				sheet.SetEnhancedRules(FromText(reader.ReadToEnd()));
+				return sheet;
+			}
 			using (var cssReader = new CssReader(reader))
 				Parse(sheet, cssReader);
 			return sheet;
@@ -107,6 +184,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		{
 			if (!(bindable is Element styleable))
 				return;
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled && Rules != null)
+			{
+				CssCascade.Apply(styleable, new List<StyleSheet> { this });
+				return;
+			}
 			Apply(styleable);
 		}
 
@@ -127,7 +209,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		void IStyle.UnApply(BindableObject bindable) => throw new NotImplementedException();
 
-		private static string GetResource(string resourcePath, Assembly assembly, object target, XamlLineInfo lineInfo)
+		// Hot Reload can provide updated CSS for a resource; it takes precedence over compiled rules.
+		static string GetResourceOverride(string resourcePath, Assembly assembly, object target)
 		{
 			var resourceLoadingResponse = Maui.Controls.Internals.ResourceLoader.ResourceProvider2?.Invoke(new Maui.Controls.Internals.ResourceLoader.ResourceLoadingQuery
 			{
@@ -136,10 +219,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				Instance = target
 			});
 
-			var alternateResource = resourceLoadingResponse?.ResourceContent;
-			if (alternateResource != null)
-				return alternateResource;
+			return resourceLoadingResponse?.ResourceContent;
+		}
 
+		static string GetEmbeddedResource(string resourcePath, Assembly assembly, XamlLineInfo lineInfo)
+		{
 			var resourceId = XamlResourceIdAttribute.GetResourceIdForPath(assembly, resourcePath);
 			if (resourceId == null)
 				throw new XamlParseException($"Resource '{resourcePath}' not found.", lineInfo);
