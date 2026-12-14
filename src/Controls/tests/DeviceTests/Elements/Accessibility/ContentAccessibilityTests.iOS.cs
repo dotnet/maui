@@ -1882,18 +1882,35 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task ExcludedBorderDescriptionRefreshesAncestorOnlyForCustomMapping(bool customMapping) =>
+	[InlineData("Excluded", false, false)]
+	[InlineData("Excluded", true, false)]
+	[InlineData("Hidden", false, false)]
+	[InlineData("Hidden", true, false)]
+	[InlineData("Hidden", false, true)]
+	[InlineData("Hidden", true, true)]
+	[InlineData("Transparent", false, false)]
+	[InlineData("Transparent", true, false)]
+	[InlineData("Transparent", false, true)]
+	[InlineData("Transparent", true, true)]
+	public Task ExcludedBorderDescriptionRefreshesAncestorOnlyForCustomMapping(string exclusion, bool customMapping, bool clipped) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var grid = new Grid();
 			var borders = new Border[8];
 			for (int i = 0; i < borders.Length; i++)
 			{
-				var border = borders[i] = new Border { Content = new Button { Text = "Action" } };
-				AutomationProperties.SetExcludedWithChildren(border, true);
-				SemanticProperties.SetDescription(border, "Initial group");
+				var border = borders[i] = new Border
+				{
+					Content = new Button { Text = "Action" },
+					IsVisible = exclusion != "Hidden",
+					Opacity = exclusion == "Transparent" ? 0 : 1,
+				};
+				if (clipped)
+					border.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
+				if (exclusion == "Excluded")
+					AutomationProperties.SetExcludedWithChildren(border, true);
+				border.SetBinding(SemanticProperties.DescriptionProperty, new Binding("."));
+				border.BindingContext = "Initial group";
 				if (i == 0 && customMapping)
 				{
 					var mapper = new PropertyMapper<IBorderView, IBorderHandler>(BorderHandler.Mapper);
@@ -1910,14 +1927,26 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			int updates = parent.SemanticsUpdates;
 			foreach (var border in borders)
 			{
-				SemanticProperties.SetDescription(border, "Updated group");
-				var native = Assert.IsType<BorderHandler>(border.Handler).PlatformView;
-				Assert.True(native.AccessibilityElementsHidden);
-				Assert.Equal("Updated group", native.AccessibilityLabel);
+				border.BindingContext = "Updated group";
+				var handler = Assert.IsType<BorderHandler>(border.Handler);
+				var nativeBranch = clipped ? Assert.IsType<WrapperView>(handler.ContainerView) : (UIView)handler.PlatformView;
+				Assert.False(Platform.SemanticExtensions.IsAccessibleBranch(nativeBranch));
+				Assert.Equal("Updated group", handler.PlatformView.AccessibilityLabel);
 			}
 			Assert.Equal(updates + (customMapping ? 1 : 0), parent.SemanticsUpdates);
 
-			AutomationProperties.SetExcludedWithChildren(borders[0], false);
+			switch (exclusion)
+			{
+				case "Excluded":
+					AutomationProperties.SetExcludedWithChildren(borders[0], false);
+					break;
+				case "Hidden":
+					borders[0].IsVisible = true;
+					break;
+				case "Transparent":
+					borders[0].Opacity = 1;
+					break;
+			}
 			Assert.False(parent.PlatformView.IsAccessibilityElement);
 			Assert.True(parent.PlatformView.ShouldGroupAccessibilityChildren);
 		});

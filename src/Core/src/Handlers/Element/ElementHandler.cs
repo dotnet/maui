@@ -384,8 +384,7 @@ namespace Microsoft.Maui.Handlers
 			(IsStockLabel(view) || (this is ButtonHandler { UsedPlatformViewFactory: false }
 				&& GetType() == typeof(ButtonHandler) && view.GetType() == typeof(UIKit.UIButton))
 				|| (this is BorderHandler { UsedPlatformViewFactory: false }
-					&& GetType() == typeof(BorderHandler) && view.GetType() == typeof(Platform.ContentView)
-					&& view.AccessibilityElementsHidden)
+					&& GetType() == typeof(BorderHandler) && view.GetType() == typeof(Platform.ContentView))
 				|| (this is ImageButtonHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(ImageButtonHandler) && view.GetType() == typeof(UIKit.UIButton))
 				|| (this is StepperHandler { UsedPlatformViewFactory: false }
