@@ -123,8 +123,16 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		// The URL as it is requested: absolute, without the fragment, which is not sent.
-		internal static string? NormalizeUrl(string? url) =>
-			Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.GetLeftPart(UriPartial.Query) : url;
+		internal static string? NormalizeUrl(string? url)
+		{
+			if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+				return url;
+
+			if (uri.HostNameType == UriHostNameType.Dns && !string.Equals(uri.Host, uri.IdnHost, StringComparison.Ordinal))
+				uri = new UriBuilder(uri) { Host = uri.IdnHost }.Uri;
+
+			return uri.GetLeftPart(UriPartial.Query);
+		}
 
 		/// <summary>
 		/// A top-level navigation is starting (Windows). The first non-redirected navigation to the URL of the pending

@@ -476,6 +476,20 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			Assert.NotNull(state.GetPendingHeaders("https://a.example.com/page"));
 		}
 
+		[Fact]
+		public void WindowsNavigationWithPunycodeHostKeepsHeadersForReload()
+		{
+			const string source = "https://b\u00fccher.example:8443/catalog?q=1#section";
+			const string nativeUrl = "https://xn--bcher-kva.example:8443/catalog?q=1";
+			var state = new WebViewRequestHeaders();
+			var headers = Headers();
+			state.BeginWindowsRequest(source, headers);
+			state.OnNavigationStarting(7, nativeUrl, isRedirected: false, canceled: false);
+			state.OnWindowsContentLoading(7, nativeUrl);
+
+			Assert.Same(headers, state.GetReloadHeaders(nativeUrl));
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
