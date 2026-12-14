@@ -256,12 +256,14 @@ namespace Microsoft.Maui.Handlers
 					&& ImageHandler.PlatformViewFactory is null && imageHandler.UsesOnlyFrameworkMappings
 					&& imageHandler.PlatformView is Platform.MauiImageView { HasMovedToWindowListeners: false } image
 					&& image.GetType() == typeof(Platform.MauiImageView)
+					&& !image.IsFirstResponder && HasNoCustomWindowCallbacksInSubviews(image, depth)
 					&& (ReferenceEquals(image, childPlatformView)
 						? excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(image)
 							|| (child is Platform.IContentViewAccessibility { IsInAccessibleTree: false }
 								&& !image.IsAccessibilityElement && image.Subviews.Length == 0)
 						: childPlatformView.GetType() == typeof(WrapperView)
 							&& ReferenceEquals(imageHandler.ContainerView, childPlatformView)
+							&& childPlatformView.Subviews is [var wrappedImage] && ReferenceEquals(wrappedImage, image)
 							&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))))
 				|| (child.Handler is LabelHandler labelHandler && labelHandler.GetType() == typeof(LabelHandler)
 					&& LabelHandler.PlatformViewFactory is null && labelHandler.UsesOnlyFrameworkMappings
@@ -283,12 +285,8 @@ namespace Microsoft.Maui.Handlers
 				|| (child.Handler is SearchBarHandler searchBarHandler && searchBarHandler.GetType() == typeof(SearchBarHandler)
 					&& SearchBarHandler.PlatformViewFactory is null && searchBarHandler.UsesOnlyFrameworkMappings
 					&& searchBarHandler.PlatformView is { } searchBar && searchBar.GetType() == typeof(Platform.MauiSearchBar)
-					&& (ReferenceEquals(searchBar, childPlatformView)
-						|| (childPlatformView.GetType() == typeof(WrapperView)
-							&& ReferenceEquals(searchBarHandler.ContainerView, childPlatformView)
-							&& ReferenceEquals(searchBar.Superview, childPlatformView)))
 					&& !searchBar.HasMovedToWindowListeners
-					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
+					&& IsDecorativeControlWithoutWindowCallbacks(searchBarHandler, childPlatformView, searchBar, excludedByParent, depth))
 				|| (child.Handler is PickerHandler pickerHandler && pickerHandler.GetType() == typeof(PickerHandler)
 					&& PickerHandler.PlatformViewFactory is null && pickerHandler.UsesOnlyFrameworkMappings
 					&& pickerHandler.PlatformView is { } picker && picker.GetType() == typeof(Platform.MauiPicker)

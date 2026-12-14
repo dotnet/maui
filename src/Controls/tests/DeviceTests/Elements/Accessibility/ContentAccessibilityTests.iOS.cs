@@ -5055,6 +5055,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(true, "Editor")]
 	[InlineData(false, "Stepper")]
 	[InlineData(false, "SearchBar")]
+	[InlineData(false, "SearchBarChild")]
+	[InlineData(false, "Image")]
+	[InlineData(true, "Image")]
 	public async Task RemovingDecorationWithNativeWindowCallbackRefreshesSiblingRole(bool attachToWrapper, string control)
 	{
 		var sibling = new BoxView();
@@ -5067,7 +5070,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			"Entry" => new Entry { IsVisible = false },
 			"Editor" => new Editor { IsVisible = false },
 			"Stepper" => new Stepper { IsVisible = false },
-			"SearchBar" => new SearchBar { IsVisible = false },
+			"SearchBar" or "SearchBarChild" => new SearchBar { IsVisible = false },
+			"Image" => new Image { IsVisible = false },
 			_ => new BoxView(),
 		};
 		if (attachToWrapper)
@@ -5087,7 +5091,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				Hidden = true,
 				OnDetach = () => nativeSibling.IsAccessibilityElement = true,
 			};
-			var lifecycle = nativeDecoration is MauiSearchBar searchBar ? (IUIViewLifeCycleEvents)searchBar : null;
+			var lifecycle = control == "SearchBar" ? (IUIViewLifeCycleEvents)Assert.IsType<MauiSearchBar>(nativeDecoration) : null;
 			void OnMovedToWindow(object? sender, EventArgs args)
 			{
 				if (nativeDecoration.Window is null)
@@ -5097,7 +5101,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			if (lifecycle is null)
 			{
-				nativeDecoration.AddSubview(child);
+				var callbackParent = control == "Image"
+					? Assert.IsAssignableFrom<UIView>(decorationHandler.PlatformView) : nativeDecoration;
+				callbackParent.AddSubview(child);
 				Assert.NotNull(child.Window);
 			}
 			else
