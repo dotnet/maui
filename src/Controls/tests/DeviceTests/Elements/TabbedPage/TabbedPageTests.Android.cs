@@ -332,9 +332,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task BottomTabBackgroundSurvivesSidebarReplayUntilManagedColorChanges(bool changeColor)
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		public async Task NativeTabBackgroundSurvivesSidebarReplayUntilManagedColorChanges(bool bottomPlacement, bool changeColor)
 		{
 			int sidebarColorMappings = 0;
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
@@ -354,27 +356,40 @@ namespace Microsoft.Maui.DeviceTests
 					return new TabbedViewHandler(mapper);
 				});
 			}));
-			var page = CreateBasicTabbedPage(bottomTabs: true);
+			var page = CreateBasicTabbedPage(bottomTabs: bottomPlacement);
 			page.BarBackgroundColor = Colors.Blue;
 
 			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
 			{
 				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
 				var bottomTabs = page.TabbedPageManager.BottomNavigationView;
-				await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>() == bottomTabs);
-				bottomTabs.SetBackgroundColor(Colors.Purple.ToPlatform());
+				var topTabs = page.TabbedPageManager.TabLayout;
+				await AssertEventually(() => bottomPlacement
+					? layout.GetFirstChildOfType<BottomNavigationView>() == bottomTabs
+					: layout.GetFirstChildOfType<TabLayout>() == topTabs);
+				if (bottomPlacement)
+					bottomTabs.SetBackgroundColor(Colors.Purple.ToPlatform());
+				else
+					topTabs.BackgroundTintList = global::Android.Content.Res.ColorStateList.ValueOf(Colors.Purple.ToPlatform());
 
 				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
 				var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
 				Assert.True(sidebarColorMappings > 0);
 				var expectedSidebarColor = changeColor ? Colors.Green : Colors.Blue;
 				Assert.Equal(expectedSidebarColor.ToPlatform(), Assert.IsType<ColorDrawable>(sidebar.Background).Color);
-				await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>() is null);
+				await AssertEventually(() => bottomPlacement
+					? layout.GetFirstChildOfType<BottomNavigationView>() is null
+					: layout.GetFirstChildOfType<TabLayout>() is null);
 
 				page.TabBarDisplayMode = TabBarDisplayMode.Default;
-				await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>() == bottomTabs);
-				var expectedBottomColor = changeColor ? Colors.Green : Colors.Purple;
-				Assert.Equal(expectedBottomColor.ToPlatform(), Assert.IsType<ColorDrawable>(bottomTabs.Background).Color);
+				await AssertEventually(() => bottomPlacement
+					? layout.GetFirstChildOfType<BottomNavigationView>() == bottomTabs
+					: layout.GetFirstChildOfType<TabLayout>() == topTabs);
+				var expectedNativeColor = changeColor ? Colors.Green : Colors.Purple;
+				if (bottomPlacement)
+					Assert.Equal(expectedNativeColor.ToPlatform(), Assert.IsType<ColorDrawable>(bottomTabs.Background).Color);
+				else
+					Assert.Equal(expectedNativeColor.ToPlatform().ToArgb(), topTabs.BackgroundTintList.DefaultColor);
 			});
 		}
 
