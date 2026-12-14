@@ -6986,9 +6986,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task SequentialNativeWithinGroupMovesDeferUnrelatedCountChecks(bool unpublishedChange)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task SequentialNativeWithinGroupMovesDeferUnrelatedCountChecks(bool unpublishedChange, bool alternate)
 		{
 			SetupBuilder();
 
@@ -7005,8 +7007,9 @@ namespace Microsoft.Maui.DeviceTests
 				if (unpublishedChange)
 					groups[^1].Add("unpublished");
 
-				for (int n = 0; n < groupCount - 1; n++)
+				for (int i = 0; i < groupCount - 1; i++)
 				{
+					var n = !alternate ? i : i % 2 == 0 ? i / 2 : groupCount - 2 - i / 2;
 					var group = groups[n];
 					(group[0], group[1]) = (group[1], group[0]);
 					source.ReconcileNativeGroupMove(2 * n, 2 * n + 1, 1);

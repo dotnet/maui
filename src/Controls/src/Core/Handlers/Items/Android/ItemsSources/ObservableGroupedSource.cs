@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		const int TooManyNativeMoveDestinations = -2;
 		const int MaxPendingNativeRangeChanges = 64;
+		const int NativeGroupLookupStepLimit = 32;
 
 		// In undecorated ambiguous moves, trust live group ownership before it can
 		// be verified from the callbacks. Apps must publish the whole native move
@@ -278,7 +279,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ReconcileNativeGroupMove(int fromPosition, int toPosition, int count)
 		{
-			_nativeChangeGroupEnds = null;
 			if (fromPosition != toPosition)
 				_pendingInsertionBetweenChanges = null;
 			if (fromPosition != toPosition && DiscardOverflowNativeRanges())
@@ -347,6 +347,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_pendingNativeMove is { } pending)
 			{
+				_nativeChangeGroupEnds = null;
 				_pendingNativeMove = null;
 				var first = FindNextNativeTransfer(pending.Source, pending.FirstDestination, fromPosition, toPosition, out var firstLookup);
 				(int From, int To, bool Complete) second = pending.SecondDestination >= 0
@@ -386,6 +387,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// Start at or before both endpoints, including any group ending at
 			// the destination. Counts before this cursor are unchanged by the move.
+			_nativeChangeGroupEnds = null;
 			var firstPosition = Math.Min(fromPosition, toPosition);
 			var header = HasHeader ? 1 : 0;
 			_nativeRangeLookup = FindNativeRangeGroup(_groupCounts, Math.Max(firstPosition, header) - header, _nativeRangeLookup);
@@ -466,7 +468,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (start < header || start - header == int.MaxValue)
 				return false;
 
-			var (index, relativeOffset) = FindNativeRangeGroup(_groupCounts, start - header + 1, _nativeRangeLookup);
+			var position = start - header + 1;
+			var previous = _nativeRangeLookup;
+			var (index, relativeOffset) = _nativeChangeGroupEnds == null
+				? FindNativeRangeGroup(_groupCounts, position, previous)
+				: FindNativeChangeGroup(_groupCounts, position, previous, ref _nativeChangeGroupEnds);
 			if (index >= _groups.Count)
 				return false;
 
@@ -478,6 +484,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				|| !CanReconcileNativeCount(group) || group.Count != size)
 				return false;
 
+			// A distant transfer would immediately invalidate the index. Build it
+			// only after confirming that the move preserves the published counts.
+			if (_nativeChangeGroupEnds == null && Math.Abs(index - previous.Group) >= NativeGroupLookupStepLimit)
+				_nativeChangeGroupEnds = BuildNativeGroupEnds(_groupCounts);
 			_nativeRangeLookup = (index, relativeOffset);
 			return true;
 		}
@@ -1234,15 +1244,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (groupEnds == null)
 			{
-				var found = FindNativeRangeGroup(groupCounts, position, previous, 32);
+				var found = FindNativeRangeGroup(groupCounts, position, previous, NativeGroupLookupStepLimit);
 				if (found.Group >= 0)
 					return found;
 
 				// Index distant lookups while keeping nearby changes allocation-free.
-				groupEnds = new long[groupCounts.Count];
-				long end = 0;
-				for (int n = 0; n < groupEnds.Length; n++)
-					groupEnds[n] = end += groupCounts[n];
+				groupEnds = BuildNativeGroupEnds(groupCounts);
 			}
 
 			// Include the earliest of several equal (empty) group ends.
@@ -1257,6 +1264,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					high = mid;
 			}
 			return (low, low == 0 ? 0 : (int)groupEnds[low - 1]);
+		}
+
+		static long[] BuildNativeGroupEnds(IReadOnlyList<int> groupCounts)
+		{
+			var groupEnds = new long[groupCounts.Count];
+			long end = 0;
+			for (int n = 0; n < groupEnds.Length; n++)
+				groupEnds[n] = end += groupCounts[n];
+			return groupEnds;
 		}
 
 		internal static (int Group, int Offset) FindNativeRangeGroup(IReadOnlyList<int> groupCounts,
