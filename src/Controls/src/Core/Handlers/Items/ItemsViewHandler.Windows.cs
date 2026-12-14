@@ -57,6 +57,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected override void DisconnectHandler(ListViewBase platformView)
 		{
 			VirtualView.ScrollToRequested -= ScrollToRequested;
+			if (platformView.Items is { } items)
+			{
+				items.VectorChanged -= OnItemsVectorChanged;
+			}
 			if (_scrollViewer is not null)
 			{
 				_scrollViewer.ViewChanged -= ScrollViewChanged;
@@ -142,13 +146,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void OnItemsVectorChanged(global::Windows.Foundation.Collections.IObservableVector<object> sender, global::Windows.Foundation.Collections.IVectorChangedEventArgs @event)
 		{
-			// Use the nullable IViewHandler.VirtualView (not the typed property) for the null
-			// check. The typed VirtualView throws InvalidOperationException if base.VirtualView
-			// is null, which can happen if the handler was disconnected before this event fires.
-			if (((IViewHandler)this).VirtualView is null || ListViewBase is null)
+			// The platform view is cleared before the virtual view when disconnecting.
+			if (((IElementHandler)this).PlatformView is not ListViewBase platformView ||
+				((IElementHandler)this).VirtualView is not TItemsView itemsView)
 				return;
 
-			var mode = VirtualView.ItemsUpdatingScrollMode;
+			var mode = itemsView.ItemsUpdatingScrollMode;
 
 			if (mode != ItemsUpdatingScrollMode.KeepItemsInView && mode != ItemsUpdatingScrollMode.KeepLastItemInView)
 			{
@@ -168,7 +171,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// covers the grouped case. For a CarouselView at a non-zero Position, scrolling to
 			// the first item would override the intended initial position and trigger cascading
 			// PositionChanged / CurrentItemChanged events (https://github.com/dotnet/maui/issues/29529).
-			if (isReset && (ItemsView is not CarouselView carouselView || carouselView.Position != 0))
+			if (isReset && (itemsView is not CarouselView carouselView || carouselView.Position != 0))
 			{
 				return;
 			}
@@ -179,7 +182,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (shouldDefer)
 			{
-				var dispatcherQueue = PlatformView?.DispatcherQueue;
+				var dispatcherQueue = platformView.DispatcherQueue;
 
 				if (dispatcherQueue is null)
 				{
@@ -197,7 +200,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void ScrollIntoViewIfNeeded()
 		{
 			// Handler may have been disconnected before deferred execution runs
-			if (((IViewHandler)this).VirtualView is null || ListViewBase is null)
+			if (((IElementHandler)this).PlatformView is not ListViewBase platformView ||
+				((IElementHandler)this).VirtualView is not TItemsView itemsView)
 				return;
 
 			var view = CollectionViewSource?.View;
@@ -211,17 +215,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Re-read the mode here (rather than capturing it from the caller) so the
 			// deferred path picks up the latest value if it changed between enqueue and
 			// drain, and so this helper has no implicit dependency on caller state.
-			var mode = VirtualView.ItemsUpdatingScrollMode;
+			var mode = itemsView.ItemsUpdatingScrollMode;
 
 			if (mode == ItemsUpdatingScrollMode.KeepItemsInView)
 			{
 				// Keeps the first item visible when items are inserted
-				ListViewBase.ScrollIntoView(view[0]);
+				platformView.ScrollIntoView(view[0]);
 			}
 			else if (mode == ItemsUpdatingScrollMode.KeepLastItemInView)
 			{
 				// Keeps the last item visible when items are appended
-				ListViewBase.ScrollIntoView(view[itemsCount - 1], ScrollIntoViewAlignment.Leading);
+				platformView.ScrollIntoView(view[itemsCount - 1], ScrollIntoViewAlignment.Leading);
 			}
 		}
 
