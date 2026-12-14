@@ -483,6 +483,8 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 			var unmatched = IOPath.Combine(tempDirectory, "Unmatched.dll");
 			File.Copy(typeof(MSBuildTests).Assembly.Location, matching);
 			File.Copy(typeof(object).Assembly.Location, unmatched);
+			// Give both matching inputs the same methods so only the R2R exclusion distinguishes them.
+			File.Copy(matching, IOPath.Combine(tempDirectory, "FullR2R.dll"));
 			var targetsPath = IOPath.Combine(tempDirectory, "Microsoft.Maui.Controls.targets");
 			File.Copy(AssemblyInfoTests.GetFilePathFromRoot(
 				"src/Controls/src/Build.Tasks/nuget/buildTransitive/netstandard2.0/Microsoft.Maui.Controls.targets"), targetsPath);
@@ -507,6 +509,7 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 				    <MauiXaml Include="MainPage.xaml" />
 				    <ResolvedFileToPublish Include="Matching.dll" NuGetPackageId="Fixture" />
 				    <ResolvedFileToPublish Include="Unmatched.dll" />
+				    <ResolvedFileToPublish Include="FullR2R.dll" NuGetPackageId="Fixture" />
 				    <PublishReadyToRunExclude Include="NotPublished.dll;matching.DLL" />
 				  </ItemGroup>
 				  <Target Name="_SelectR2RAssemblies" BeforeTargets="ResolveReadyToRunCompilers"
@@ -546,8 +549,9 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 
 			void AssertPromoted(string log)
 			{
-				Assert.Contains("Partial=Matching.dll", log, StringComparison.Ordinal);
-				Assert.Contains("CompositeExclusions=Matching.dll", log, StringComparison.Ordinal);
+				var lines = log.Split(Environment.NewLine, StringSplitOptions.TrimEntries);
+				Assert.Equal("Partial=Matching.dll", Assert.Single(lines, line => line.StartsWith("Partial=", StringComparison.Ordinal)));
+				Assert.Equal("CompositeExclusions=Matching.dll", Assert.Single(lines, line => line.StartsWith("CompositeExclusions=", StringComparison.Ordinal)));
 				Assert.Contains("Excluded=NotPublished.dll;Unmatched.dll", log, StringComparison.Ordinal);
 				Assert.Contains("Profile=Test.mibc", log, StringComparison.Ordinal);
 				Assert.Contains("HashChanged=true", log, StringComparison.Ordinal);
