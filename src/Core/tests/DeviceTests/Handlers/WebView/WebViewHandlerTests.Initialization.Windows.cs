@@ -195,6 +195,29 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task StandaloneMauiWebViewSetsHostlessCustomSchemeWithoutVirtualView()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = new WebViewHandler();
+				var platformView = new MauiWebView(handler);
+				try
+				{
+					var uri = new Uri("maui-test:page");
+					Assert.Null(((IElementHandler)handler).VirtualView);
+					await platformView.LoadUrlAsync(uri.AbsoluteUri, null);
+
+					// WebView2 resolves registered schemes; verify MAUI hands it the requested URI.
+					Assert.Equal(uri, platformView.Source);
+				}
+				finally
+				{
+					platformView.Close();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task SecondNativeManagedMauiWebViewSetsHostedCustomSchemeWithCookieContainer()
 		{
 			await InvokeOnMainThreadAsync(async () =>

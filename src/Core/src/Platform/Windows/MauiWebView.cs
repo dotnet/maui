@@ -146,9 +146,8 @@ namespace Microsoft.Maui.Platform
 						uri = new Uri(LocalScheme + url, UriKind.RelativeOrAbsolute);
 				}
 
-				bool allowStandaloneNavigation = view is null && headerSnapshot is null &&
-					isHostless && (uri.IsFile || uri.Scheme == "data" ||
-						string.Equals(uri.GetLeftPart(UriPartial.Query), "about:blank", StringComparison.OrdinalIgnoreCase));
+				// WebView2 also accepts hostless schemes registered by the app.
+				bool allowStandaloneNavigation = view is null && headerSnapshot is null && isHostless;
 
 				if (handler is not null && headerSnapshot is not null && !IsUriWithLocalScheme(uri))
 				{
