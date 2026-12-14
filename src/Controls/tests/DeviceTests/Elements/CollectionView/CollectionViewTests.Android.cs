@@ -1990,14 +1990,17 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true, false, false)]
-		[InlineData(false, false, false)]
-		[InlineData(true, true, false)]
-		[InlineData(true, false, true)]
-		[InlineData(false, false, true)]
-		[InlineData(true, true, true)]
+		[InlineData(true, false, false, null)]
+		[InlineData(false, false, false, null)]
+		[InlineData(true, true, false, null)]
+		[InlineData(true, false, true, null)]
+		[InlineData(false, false, true, null)]
+		[InlineData(true, true, true, null)]
+		[InlineData(true, false, false, "change")]
+		[InlineData(false, false, false, "change")]
+		[InlineData(true, false, false, "move")]
 		public async Task RemovingGroupsAfterThreeNativeInsertionsUsesOnlyFullyPublishedCounts(
-			bool publishThird, bool growLast, bool descending)
+			bool publishThird, bool growLast, bool descending, string interleavedCallback)
 		{
 			SetupBuilder();
 
@@ -2023,11 +2026,18 @@ namespace Microsoft.Maui.DeviceTests
 						groups[3].Add("Unpublished");
 					adapter.NotifyItemInserted(descending ? 2 : 1);
 					adapter.NotifyItemInserted(descending ? 1 : 3);
+					if (interleavedCallback == "change")
+						adapter.NotifyItemChanged(0);
+					else if (interleavedCallback == "move")
+					{
+						first.Reverse();
+						adapter.NotifyItemMoved(1, 0);
+					}
 					if (publishThird)
 						adapter.NotifyItemInserted(descending ? 0 : 5);
 
 					groups.RemoveAt(0);
-					if (publishThird && !growLast)
+					if (publishThird && !growLast && interleavedCallback != "move")
 					{
 						Assert.Equal((0, 2), Assert.Single(observer.Removals));
 						Assert.Equal(0, observer.ResetCount);

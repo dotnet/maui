@@ -935,7 +935,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				pendingCount.InterleavedChange = true;
 				_unreconciledNativeCountChange = pendingCount;
 			}
-			_pendingNativeGrowth = null;
+			// A content-only callback before the first insertion doesn't alter
+			// the coordinates or ownership of the inserted rows.
+			if (_pendingNativeGrowth is { } growth && (long)position + count > growth[0].Start)
+				_pendingNativeGrowth = null;
 			if (_nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
 				return;
 
