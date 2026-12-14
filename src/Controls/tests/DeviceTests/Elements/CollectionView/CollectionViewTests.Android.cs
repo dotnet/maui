@@ -886,6 +886,8 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		const string ContextBoundFooterDescription = nameof(ContextBoundFooterDescription);
+		const string ContextBoundFooterClassId = nameof(ContextBoundFooterClassId);
+		const string LiteralTrueFooterVisibility = nameof(LiteralTrueFooterVisibility);
 
 		[Theory]
 		[InlineData(null, null, false)]
@@ -949,6 +951,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(FooterContentView))]
 		[InlineData(null, nameof(VisualElement.IsVisible), false)]
+		[InlineData(null, LiteralTrueFooterVisibility, false)]
 		[InlineData(null, nameof(VisualElement.IsVisible), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false)]
 		[InlineData(null, nameof(VisualElement.Background), false)]
@@ -1022,6 +1025,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(FooterContentView))]
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false)]
+		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(FooterGrid))]
 		[InlineData(null, ContextBoundFooterDescription, false)]
 		[InlineData(null, ContextBoundFooterDescription, false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(Grid), true)]
@@ -1057,6 +1061,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(HorizontalStackLayout), true)]
 		[InlineData(null, nameof(Element.ClassId), false)]
+		[InlineData(null, ContextBoundFooterClassId, false)]
 		[InlineData(null, nameof(Element.ClassId), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(Element.ClassId), false, typeof(Grid), true)]
 		[InlineData(null, nameof(Element.ClassId), false, typeof(Grid), true, false, false, 0, true)]
@@ -1103,7 +1108,8 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsSource = Array.Empty<string>(),
 				Footer = bindDescendantHeight ? 20d
 					: addPaintOnlyTrigger ? 0.5d
-					: footerBinding == ContextBoundFooterDescription ? "footer"
+					: footerBinding is ContextBoundFooterDescription or ContextBoundFooterClassId or LiteralTrueFooterVisibility ||
+						(footerBinding == nameof(SemanticProperties.DescriptionProperty) && footerType == typeof(FooterGrid)) ? "footer"
 					: null,
 				FooterTemplate = new DataTemplate(() =>
 				{
@@ -1182,6 +1188,8 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(".", source: true));
 					else if (footerBinding == nameof(VisualElement.IsVisible))
 						footer.SetBinding(VisualElement.IsVisibleProperty, new Binding(".", source: false));
+					else if (footerBinding == LiteralTrueFooterVisibility)
+						footer.SetBinding(VisualElement.IsVisibleProperty, new Binding(".", source: true));
 					else if (footerBinding == nameof(VisualElement.BackgroundColor))
 					{
 						footer.SetBinding(VisualElement.BackgroundColorProperty, new Binding(".", source: Colors.Red));
@@ -1195,6 +1203,8 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(Element.AutomationIdProperty, new Binding(".", source: "footer"));
 					else if (footerBinding == nameof(Element.ClassId))
 						footer.SetBinding(Element.ClassIdProperty, new Binding(".", source: "footer"));
+					else if (footerBinding == ContextBoundFooterClassId)
+						footer.SetBinding(Element.ClassIdProperty, ".");
 					else if (footerBinding == nameof(VisualElement.HeightRequest))
 						footer.SetBinding(VisualElement.HeightRequestProperty, new Binding(".", source: 0d));
 					else if (footerBinding == nameof(VisualElement.WidthRequest))

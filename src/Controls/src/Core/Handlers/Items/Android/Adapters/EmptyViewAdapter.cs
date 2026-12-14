@@ -682,7 +682,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							property == VisualElement.BackgroundProperty || IsTransformProperty(property)) &&
 							HasExplicitSource(binding) ||
 						IsExplicitSourceLeafGridBinding(property, binding) ||
-						(property == SemanticProperties.HintProperty && binding is Binding
+						(IsSemanticTextProperty(property) && binding is Binding
 						{
 							Path: ".", Source: string, Converter: null, StringFormat: null,
 							Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
@@ -917,7 +917,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}) ||
 			(property == VisualElement.IsVisibleProperty && binding is Binding
 			{
-				Path: ".", Source: false, Converter: null, StringFormat: null,
+				Path: ".", Source: bool, Converter: null, StringFormat: null,
 				Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
 			}) ||
 			(property == SemanticProperties.DescriptionProperty && binding is Binding
@@ -934,6 +934,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				property == Element.ClassIdProperty || property == VisualElement.AnchorXProperty ||
 				property == VisualElement.AnchorYProperty) &&
 				HasExplicitSource(binding)) ||
+			(property == Element.ClassIdProperty && binding is Binding
+			{
+				Path: ".", Source: null, Converter: null, StringFormat: null,
+				Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
+			}) ||
 			(property == VisualElement.FlowDirectionProperty &&
 				binding is Binding
 				{
