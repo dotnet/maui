@@ -4918,6 +4918,8 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			readonly RangeObservableCollection _items = new();
 
+			public int Enumerations { get; private set; }
+
 			public event NotifyCollectionChangedEventHandler CollectionChanged
 			{
 				add => _items.CollectionChanged += value;
@@ -4936,7 +4938,11 @@ namespace Microsoft.Maui.DeviceTests
 
 			public void Refresh() => _items.Refresh();
 
-			public IEnumerator<string> GetEnumerator() => _items.GetEnumerator();
+			public IEnumerator<string> GetEnumerator()
+			{
+				Enumerations++;
+				return _items.GetEnumerator();
+			}
 
 			IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
@@ -5062,6 +5068,52 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					adapter.UnregisterAdapterDataObserver(removals);
 					adapter.UnregisterAdapterDataObserver(changes);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AdapterRefreshReplaysQueuedIndexedReplacementsWithoutReenumeratingForEachRow(bool shrinkAfterRefresh)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				const int rowCount = 128;
+				var group = new ObservableEnumerableGroup();
+				for (int n = 0; n < rowCount; n++)
+					group.Add("old");
+				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(view);
+				using var observer = new ChangeObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					RunWhileUiQueueIsBlocked(() =>
+					{
+						for (int n = 0; n < rowCount; n++)
+							group.Replace(n, "new");
+					});
+					adapter.NotifyDataSetChanged();
+					if (shrinkAfterRefresh)
+						group.RemoveAt(rowCount - 1);
+					var enumerationsAfterRefresh = group.Enumerations;
+
+					await view.Dispatcher.DispatchAsync(() =>
+					{
+						Assert.Equal(shrinkAfterRefresh ? rowCount - 1 : rowCount, observer.Changes.Count);
+						Assert.Equal(enumerationsAfterRefresh + (shrinkAfterRefresh ? 1 : 0), group.Enumerations);
+						Assert.Equal(1, observer.ResetCount);
+					}).WaitAsync(System.TimeSpan.FromSeconds(5));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
 					recyclerView.SetAdapter(null);
 				}
 			});

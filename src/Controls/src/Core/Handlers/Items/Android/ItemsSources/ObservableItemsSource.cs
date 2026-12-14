@@ -15,6 +15,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly WeakNotifyCollectionChangedProxy _proxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChanged;
 		int _changeEpoch;
+		int _countVersion;
+		int _cachedCountVersion = -1;
+		int _cachedItemCount;
 		bool _disposed;
 
 		~ObservableItemsSource() => _proxy.Unsubscribe();
@@ -133,6 +136,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var epoch = Volatile.Read(ref _changeEpoch);
+			if ((args.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Reset
+				|| args.Action == NotifyCollectionChangedAction.Replace && args.NewItems?.Count != args.OldItems?.Count)
+				&& _itemsSource is not ICollection)
+				Interlocked.Increment(ref _countVersion);
 			_container.Dispatcher.DispatchIfRequired(() => CollectionChanged(args, epoch));
 		}
 
@@ -192,11 +199,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					? _itemsSource.IndexOf(items[0])
 					: GetUnambiguousReplacementIndex(items);
 			}
-			if (index > int.MaxValue - items.Count)
-				return -1;
 
-			var end = index + items.Count;
-			return CountItemsUpTo(end) == end ? index : -1;
+			if (_itemsSource is ICollection collection)
+				return index <= collection.Count - items.Count ? index : -1;
+
+			var version = Volatile.Read(ref _countVersion);
+			if (_cachedCountVersion != version)
+			{
+				_cachedItemCount = ItemsCount();
+				_cachedCountVersion = version;
+			}
+			return index <= _cachedItemCount - items.Count ? index : -1;
 		}
 
 		int GetUnambiguousReplacementIndex(IList items)
@@ -351,7 +364,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return count;
 		}
 
-		internal void InvalidatePendingChanges() => Interlocked.Increment(ref _changeEpoch);
+		internal int RefreshCount()
+		{
+			_cachedCountVersion = Volatile.Read(ref _countVersion);
+			Interlocked.Increment(ref _changeEpoch);
+			_cachedItemCount = ItemsCount();
+			return _cachedItemCount + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
+		}
 
 		internal int ItemsCount()
 		{
