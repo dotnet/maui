@@ -49,8 +49,7 @@ namespace Microsoft.Maui.Controls
 			if (property.ValidateValue != null && !property.ValidateValue(this, value))
 				throw new ArgumentException($"Value is an invalid value for {property.PropertyName}", nameof(value));
 			var request = value;
-			if (property.CoerceValue != null)
-				value = property.CoerceValue(this, value);
+			value = CoerceAnimationFrame(property, value);
 
 			if ((context.Attributes & BindableContextAttributes.IsBeingSet) != 0)
 				return AnimationWriteResult.Refused;
@@ -95,14 +94,22 @@ namespace Microsoft.Maui.Controls
 				throw new ArgumentException($"Cannot convert {value} to type '{property.ReturnType}'", nameof(value));
 			if (property.ValidateValue != null && !property.ValidateValue(this, value))
 				throw new ArgumentException($"Value is an invalid value for {property.PropertyName}", nameof(value));
-			if (property.CoerceValue != null)
-				value = property.CoerceValue(this, value);
+			value = CoerceAnimationFrame(property, value);
 			if (!ReferenceEquals(context.AnimationOwner, owner))
 				return;
 
 			var pending = new SetValueArgs(property, context, value, _applying, SetValueFlags.None,
 				SetterSpecificity.Animation, coerceOnReplay: false, styleRequest: null, animationOwner: owner);
 			context.EnqueueValueProjection(pending);
+		}
+
+		object CoerceAnimationFrame(BindableProperty property, object value)
+		{
+			// A frame must not replace the underlying setter's request, even before its slot is stored.
+			if (property.CoerceValueForSet is { } coerceForSet)
+				return coerceForSet(this, value, SetterSpecificity.Animation);
+
+			return property.CoerceValue is { } coerce ? coerce(this, value) : value;
 		}
 
 		bool TryApplyAnimationProjection(SetValueArgs setter, IAnimationHoldOwner owner)

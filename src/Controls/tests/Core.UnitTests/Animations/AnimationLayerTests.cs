@@ -542,6 +542,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 		}
 
 		[Fact]
+		public void SliderCanceledFirstFrameReprojectsUnderlyingStyleRequest()
+		{
+			var slider = new Slider { StepSize = 3, Maximum = 10, Style = SliderValueStyle(3.5) };
+			var owner = new TestOwner();
+			bool changedGrid = false;
+			slider.PropertyChanging += (_, e) =>
+			{
+				if (changedGrid || e.PropertyName != nameof(Slider.Value))
+					return;
+
+				changedGrid = true;
+				slider.StepSize = 4;
+				slider.ClearAnimationValue(Slider.ValueProperty, owner);
+			};
+
+			Assert.Equal(3d, slider.Value);
+			Assert.Equal(AnimationWriteResult.Lost, slider.SetAnimationValue(Slider.ValueProperty, 6d, owner));
+			Assert.Equal(4d, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(3.5d, slider.Value);
+		}
+
+		[Fact]
 		public void SliderGridReprojectionDoesNotReplaceAnimationHold()
 		{
 			var slider = new Slider { StepSize = 3, Maximum = 10, Style = SliderValueStyle(4) };
