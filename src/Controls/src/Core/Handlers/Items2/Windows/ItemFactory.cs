@@ -7,6 +7,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WAccessibilityView = Microsoft.UI.Xaml.Automation.Peers.AccessibilityView;
 using WAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
+using WBinding = Microsoft.UI.Xaml.Data.Binding;
+using WGrid = Microsoft.UI.Xaml.Controls.Grid;
 
 namespace Microsoft.Maui.Controls.Handlers.Items2;
 /// <summary>
@@ -466,14 +468,51 @@ internal partial class ElementWrapper : ContentControl
 
 			var platformView = VirtualView.ToPlatform(_context);
 			_defaultAccessibilityView = WAutomationProperties.GetAccessibilityView(platformView);
-			Content = platformView;
+			Content = CreateViewHost(VirtualView, platformView);
 			UpdateAccessibilityView();
 		}
 	}
 
+	internal static FrameworkElement CreateViewHost(IView view, FrameworkElement platformView, bool isSupplementary = false, FrameworkElement? previousHost = null)
+	{
+		if (view is ICrossPlatformLayout ||
+			view.Handler is not IViewHandler handler ||
+			!ReferenceEquals(handler.ContainerView ?? handler.PlatformView, platformView))
+		{
+			return platformView;
+		}
+
+		// Parent may not be available until the supplementary host enters the visual tree.
+		if (previousHost is ItemContentPanel previousPanel && ReferenceEquals(previousPanel.Child, platformView))
+		{
+			return previousPanel;
+		}
+
+		if (platformView.Parent is ItemContentPanel existingHost)
+		{
+			return existingHost;
+		}
+
+		var host = new ItemContentPanel(platformView);
+		if (isSupplementary && handler.PlatformView is FrameworkElement nativeView)
+		{
+			// A collapsed supplementary view must not leave the host's margin behind.
+			host.SetBinding(VisibilityProperty, new WBinding
+			{
+				Source = nativeView,
+				Path = new PropertyPath(nameof(FrameworkElement.Visibility)),
+			});
+		}
+
+		return host;
+	}
+
 	internal void UpdateAccessibilityView()
 	{
-		if (Content is not FrameworkElement platformView || VirtualView is not Element element)
+		var platformView = Content is ItemContentPanel contentPanel
+			? contentPanel.Child
+			: Content as FrameworkElement;
+		if (platformView is null || VirtualView is not Element element)
 		{
 			return;
 		}
@@ -485,6 +524,26 @@ internal partial class ElementWrapper : ContentControl
 				: _defaultAccessibilityView;
 
 		platformView.SetAutomationPropertiesAccessibilityView(element, accessibilityView);
+		if (Content is ItemContentPanel && platformView is WrapperView { Child: FrameworkElement child })
+		{
+			child.SetAutomationPropertiesAccessibilityView(element, accessibilityView);
+		}
+	}
+
+	// Use native layout so margins and alignment on the host are not applied again to its child.
+	sealed partial class ItemContentPanel : WGrid
+	{
+		readonly UIElementCollection _children;
+
+		internal ItemContentPanel(FrameworkElement platformView)
+		{
+#pragma warning disable RS0030 // Cache the Children collection for this WinUI Grid.
+			_children = Children;
+#pragma warning restore RS0030 // Do not use banned APIs
+			_children.Add(platformView);
+		}
+
+		internal FrameworkElement? Child => _children.Count > 0 ? _children[0] as FrameworkElement : null;
 	}
 
 	void OnLoadedCreatePlatformView(object sender, RoutedEventArgs e)

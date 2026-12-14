@@ -23,6 +23,143 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Theory]
+		[InlineData("Background")]
+		[InlineData("Remove")]
+		[InlineData("Selected")]
+		[InlineData("Shadow")]
+		[InlineData("Clip")]
+		[InlineData("Image")]
+		[InlineData("Header")]
+		[InlineData("Footer")]
+		[InlineData("Empty")]
+		public async Task CollectionView2RetainsNonLayoutRootWhenContainerChanges(string scenario)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				handlers.AddHandler<Image, ImageHandler>();
+			}));
+
+			var label = new Label { Text = "Item", HeightRequest = 50 };
+			View root = label;
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 300,
+				WidthRequest = 300,
+				ItemsSource = new[] { "item" }
+			};
+
+			if (scenario == "Remove")
+				label.BackgroundColor = Colors.Red;
+			else if (scenario == "Selected")
+			{
+				var group = new Controls.VisualStateGroup { Name = "CommonStates" };
+				group.States.Add(new Controls.VisualState { Name = "Normal" });
+				var selected = new Controls.VisualState { Name = "Selected" };
+				selected.Setters.Add(new Controls.Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Red });
+				group.States.Add(selected);
+				Controls.VisualStateManager.SetVisualStateGroups(label, new VisualStateGroupList { group });
+				collectionView.SelectionMode = SelectionMode.Single;
+			}
+			else if (scenario == "Image")
+				root = new Image { HeightRequest = 50, WidthRequest = 50 };
+
+			switch (scenario)
+			{
+				case "Header":
+					collectionView.Header = root;
+					break;
+				case "Footer":
+					collectionView.Footer = root;
+					break;
+				case "Empty":
+					collectionView.ItemsSource = Array.Empty<string>();
+					collectionView.EmptyView = root;
+					break;
+				default:
+					collectionView.ItemTemplate = new Controls.DataTemplate(() => root);
+					break;
+			}
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => root.Handler?.PlatformView is FrameworkElement { IsLoaded: true });
+				var viewHandler = Assert.IsAssignableFrom<IViewHandler>(root.Handler);
+				var native = Assert.IsAssignableFrom<FrameworkElement>(viewHandler.PlatformView);
+				Assert.Equal(scenario == "Remove", viewHandler.ContainerView != null);
+
+				bool IsAttached()
+				{
+					if (!native.IsLoaded)
+						return false;
+					for (DependencyObject parent = native; parent != null; parent = UI.Xaml.Media.VisualTreeHelper.GetParent(parent))
+					{
+						if (ReferenceEquals(parent, handler.PlatformView))
+							return true;
+					}
+					return false;
+				}
+
+				Assert.True(IsAttached());
+				var templateProperty = scenario switch
+				{
+					"Header" => nameof(StructuredItemsView.HeaderTemplate),
+					"Footer" => nameof(StructuredItemsView.FooterTemplate),
+					"Empty" => nameof(ItemsView.EmptyViewTemplate),
+					_ => null
+				};
+				if (templateProperty is not null)
+				{
+					handler.UpdateValue(templateProperty);
+					await AssertEventually(() => viewHandler.ContainerView == null && IsAttached());
+				}
+
+				switch (scenario)
+				{
+					case "Remove":
+						label.BackgroundColor = null;
+						break;
+					case "Selected":
+						collectionView.SelectedItem = "item";
+						break;
+					case "Shadow":
+						label.Shadow = new Shadow { Brush = Brush.Black, Offset = new Point(2, 2), Radius = 4, Opacity = 1 };
+						break;
+					case "Clip":
+						label.Clip = new Controls.Shapes.RectangleGeometry { Rect = new Rect(0, 0, 20, 20) };
+						break;
+					case "Image":
+						((Image)root).Aspect = Aspect.AspectFill;
+						break;
+					default:
+						label.BackgroundColor = Colors.Red;
+						break;
+				}
+
+				await AssertEventually(() => (viewHandler.ContainerView != null) == (scenario != "Remove") && IsAttached());
+
+				if (templateProperty is not null)
+				{
+					handler.UpdateValue(templateProperty);
+					await AssertEventually(() => viewHandler.ContainerView != null && IsAttached());
+					label.BackgroundColor = null;
+					await AssertEventually(() => viewHandler.ContainerView == null && IsAttached());
+					handler.UpdateValue(templateProperty);
+					await AssertEventually(() => viewHandler.ContainerView == null && IsAttached());
+				}
+
+				if (scenario == "Background")
+				{
+					label.BackgroundColor = null;
+					await AssertEventually(() => viewHandler.ContainerView == null && IsAttached());
+					label.BackgroundColor = Colors.Red;
+					await AssertEventually(() => viewHandler.ContainerView != null && IsAttached());
+				}
+			});
+		}
+
 		[Fact]
 		public async Task LegacyHorizontalListKeepsItemWidthWhenRealized()
 		{
