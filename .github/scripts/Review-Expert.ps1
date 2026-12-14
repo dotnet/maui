@@ -861,6 +861,7 @@ function Invoke-ExpertPrepare {
         $breakingLocations = [Collections.Generic.List[object]]::new()
         $breakingWithheld = @($unplaced | Where-Object { $_ -cmatch $breakingPattern }).Count
         $inline = [Collections.Generic.List[object]]::new()
+        $repeated = [Collections.Generic.List[object]]::new()
         foreach ($finding in $findings) {
             $expectedBody = Get-ExpertPublicationBody $finding.body
             $isBreaking = $finding.body -cmatch $breakingPattern
@@ -871,6 +872,7 @@ function Invoke-ExpertPrepare {
             })
             if ($alreadyPosted.Count) {
                 if ($isBreaking) { $breakingLocations.Add($finding) }
+                $repeated.Add(@{ path = $finding.path; line = $finding.line; id = ($alreadyPosted | Select-Object -First 1).id })
                 continue
             }
             if ($lineMap.ContainsKey($finding.path) -and $lineMap[$finding.path].Contains($finding.line)) {
@@ -936,7 +938,11 @@ function Invoke-ExpertPrepare {
         }
         if ($inline.Count) { $body += "`n`nSee inline comments for details." }
         if ($findingCount -gt $inline.Count + $unplaced.Count) {
-            $body += "`n`nPreviously reported findings were not duplicated."
+            # Name them, so a fix round (or a reader) knows which threads this count includes.
+            $body += "`n`nStill reported, in earlier threads (not duplicated):"
+            foreach ($r in $repeated) {
+                $body += "`n- [``$($r.path):$($r.line)``]($env:GITHUB_SERVER_URL/$Repository/pull/$PRNumber#discussion_r$($r.id))"
+            }
         }
         if ($unplaced.Count) {
             # Listed here so the author and MAUI Autopilot's fix round can act on them; the body is sanitized below.
