@@ -265,9 +265,17 @@ namespace Microsoft.Maui.DeviceTests
 				var native = (View)nativeSearchView ?? nativeMaterialLayout;
 				var editor = Assert.IsAssignableFrom<EditText>(nativeMaterialLayout?.EditText ??
 					nativeSearchView?.FindViewById<EditText>(Resource.Id.search_src_text));
-				await native.AttachAndRun(async () =>
+				editor.FocusableInTouchMode = true;
+				using var layout = new LinearLayout(MauiContext.Context) { Orientation = Orientation.Vertical };
+				using var focusTarget = new Button(MauiContext.Context) { FocusableInTouchMode = true };
+				layout.AddView(focusTarget);
+				layout.AddView(native);
+				await layout.AttachAndRun(async () =>
 				{
-					Assert.True(editor.RequestFocus());
+					Assert.False(searchBar.IsFocused);
+					Assert.True(focusTarget.RequestFocus(), "The initial native focus target could not take focus.");
+					await AssertEventually(() => focusTarget.HasFocus && !editor.HasFocus);
+					Assert.True(editor.RequestFocus(), "The factory query editor could not take native focus.");
 					await AssertEventually(() => editor.HasFocus);
 					Assert.False(searchBar.IsFocused);
 
@@ -288,10 +296,17 @@ namespace Microsoft.Maui.DeviceTests
 						SearchBarHandler2.PlatformViewFactory = previousMaterial3Factory;
 					}
 
-					Assert.Same(native, handler.PlatformView);
-					Assert.True(editor.HasFocus);
-					Assert.True(searchBar.IsFocused);
-					Assert.True(IsClearButtonVisible(handler));
+					try
+					{
+						Assert.Same(native, handler.PlatformView);
+						Assert.True(editor.HasFocus, "Handler initialization cleared native editor focus.");
+						Assert.True(searchBar.IsFocused, "The SearchBar did not acquire the editor's existing focus.");
+						Assert.True(IsClearButtonVisible(handler), "The focused, populated SearchBar did not show its clear button.");
+					}
+					finally
+					{
+						((IElementHandler)handler).DisconnectHandler();
+					}
 				});
 			});
 
@@ -574,6 +589,7 @@ namespace Microsoft.Maui.DeviceTests
 				native.SetIconifiedByDefault(false);
 				var reference = DisconnectAfterUnattachedFocus(native);
 				await AssertionExtensions.WaitForGC(reference);
+				Assert.False(native.IsAttachedToWindow);
 				Assert.False(reference.IsAlive);
 				GC.KeepAlive(native);
 			});
@@ -586,10 +602,16 @@ namespace Microsoft.Maui.DeviceTests
 			try
 			{
 				var editor = Assert.IsAssignableFrom<EditText>(native.FindViewById(Resource.Id.search_src_text));
+				editor.FocusableInTouchMode = true;
+				var width = View.MeasureSpec.MakeMeasureSpec(320, MeasureSpecMode.Exactly);
+				var height = View.MeasureSpec.MakeMeasureSpec(64, MeasureSpecMode.Exactly);
+				native.Measure(width, height);
+				native.Layout(0, 0, native.MeasuredWidth, native.MeasuredHeight);
 				Assert.False(native.IsAttachedToWindow);
 				Assert.False(searchBar.IsFocused);
-				Assert.True(editor.RequestFocus());
-				Assert.True(searchBar.IsFocused);
+				Assert.True(editor.RequestFocus(), "The detached factory query editor could not take native focus.");
+				Assert.True(editor.HasFocus, "The detached factory query editor did not receive native focus.");
+				Assert.True(searchBar.IsFocused, "The handler did not observe the detached editor's focus change.");
 				return new WeakReference(searchBar);
 			}
 			finally
