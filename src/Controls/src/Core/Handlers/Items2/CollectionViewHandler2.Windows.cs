@@ -290,33 +290,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 		ItemTappedEventArgs CreateGroupedTap(GroupedItemTemplateCollection2.GroupEntry group, int projectedIndex)
 		{
-			var source = itemsView.ItemsSource;
-			var projection = GroupedRows;
-			var itemIndex = GetGroupedItemIndex(source, projection, group, item, projectedIndex, index,
-				out var matchedGroup, out var groupAtSourceIndex, out var groupCount);
-			// Even a notifying deferred enumerable can materialize new group objects every time it is read.
-			// A stable replacement at the same slot is not the displayed group.
-			if (!matchedGroup && source is not null and not IList && groupAtSourceIndex is not null &&
-				projection is not null && groupCount == projection.GroupCount &&
-				groupAtSourceIndex.GetType() == group.Group.GetType() &&
-				!projection.HasDisplayedGroup(groupAtSourceIndex) &&
-				RematerializesGroup(source, group.SourceIndex, groupAtSourceIndex, projection))
-			{
-				itemIndex = index + group.ItemIndexAdjustment;
-			}
-
-			static bool RematerializesGroup(IEnumerable source, int sourceIndex, object firstRead, GroupedItemTemplateCollection2 projection)
-			{
-				// If another read cannot establish rematerialization at this slot, the displayed row's source index is unknown.
-				foreach (var candidate in source)
-				{
-					if (sourceIndex-- == 0)
-						return IsRegeneratedGroup(projection, firstRead, candidate);
-				}
-
-				return false;
-			}
-
+			var itemIndex = GetGroupedItemIndex(itemsView.ItemsSource, GroupedRows, group, item, projectedIndex, index);
 			return new(group.Group, item, itemIndex);
 		}
 	}
@@ -339,16 +313,16 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	}
 
 	static int GetGroupedItemIndex(IEnumerable? groups, GroupedItemTemplateCollection2? projection,
-		GroupedItemTemplateCollection2.GroupEntry group, object? item, int snapshotIndex, int rowIndex,
-		out bool matchedGroup, out object? groupAtSourceIndex, out int groupCount)
+		GroupedItemTemplateCollection2.GroupEntry group, object? item, int snapshotIndex, int rowIndex)
 	{
-		matchedGroup = false;
-		groupAtSourceIndex = null;
-		groupCount = 0;
 		if (groups is null)
 			return -1;
 
+		object? groupAtSourceIndex = null;
+		var groupCount = 0;
 		var offset = 0;
+		var offsetAtSourceIndex = 0;
+		var uncountedBeforeSourceIndex = 0;
 		List<(IEnumerable Items, int SourceIndex, int DisplayedCount)>? uncountedGroups = null;
 		var sourceIndex = -1;
 		var occurrence = group.Occurrence;
@@ -358,12 +332,16 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			if (candidate is not IEnumerable items || candidate is string)
 				continue;
 
-			if (sourceIndex == group.SourceIndex)
-				groupAtSourceIndex = candidate;
-
 			// Match ListView's flattened index, including one header row per group.
 			offset++;
 			var groupIndex = groupCount++;
+			if (sourceIndex == group.SourceIndex)
+			{
+				groupAtSourceIndex = candidate;
+				offsetAtSourceIndex = offset;
+				uncountedBeforeSourceIndex = uncountedGroups?.Count ?? 0;
+			}
+
 			// Value-type groups are boxed again when the source is enumerated.
 			if (!GroupedItemTemplateCollection2.IsSameGroup(group.Group, candidate) || occurrence-- > 0)
 			{
@@ -376,9 +354,8 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				continue;
 			}
 
-			matchedGroup = true;
 			if (uncountedGroups is not null)
-				offset += CountUnmatchedGroups(groups, projection, uncountedGroups);
+				offset += CountUnmatchedGroups(groups, projection, uncountedGroups, uncountedGroups.Count);
 
 			// Non-countable groups have already been materialized for display.
 			if (items is not ICollection collection)
@@ -454,7 +431,31 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				? offset + snapshotIndex : firstMatch;
 		}
 
+		// A deferred source can materialize a new group at the displayed slot on every read.
+		// Use the displayed index within that group, but the live offset of the slot.
+		if (groups is not IList && projection is not null && groupCount == projection.GroupCount &&
+			groupAtSourceIndex is not null && groupAtSourceIndex.GetType() == group.Group.GetType() &&
+			!projection.HasDisplayedGroup(groupAtSourceIndex) &&
+			RematerializesGroup(groups, group.SourceIndex, groupAtSourceIndex, projection))
+		{
+			if (uncountedBeforeSourceIndex > 0 && uncountedGroups is not null)
+				offsetAtSourceIndex += CountUnmatchedGroups(groups, projection, uncountedGroups, uncountedBeforeSourceIndex);
+
+			return offsetAtSourceIndex + snapshotIndex;
+		}
+
 		return -1;
+
+		static bool RematerializesGroup(IEnumerable source, int sourceIndex, object firstRead, GroupedItemTemplateCollection2 projection)
+		{
+			foreach (var candidate in source)
+			{
+				if (sourceIndex-- == 0)
+					return IsRegeneratedGroup(projection, firstRead, candidate);
+			}
+
+			return false;
+		}
 
 		// Don't mistake an equal replacement object for the row that was tapped.
 		static bool IsSameItem(object? current, object? item, bool isValueType) =>
@@ -483,15 +484,16 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		!GroupedItemTemplateCollection2.IsSameGroup(firstRead, candidate) && !projection.HasDisplayedGroup(candidate);
 
 	static int CountUnmatchedGroups(IEnumerable groups, GroupedItemTemplateCollection2? projection,
-		List<(IEnumerable Items, int SourceIndex, int DisplayedCount)> unmatched)
+		List<(IEnumerable Items, int SourceIndex, int DisplayedCount)> unmatched, int length)
 	{
 		IEnumerator? repeatedRead = null;
 		var sourceIndex = -1;
 		var count = 0;
 		try
 		{
-			foreach (var (items, index, displayedCount) in unmatched)
+			for (var i = 0; i < length; i++)
 			{
+				var (items, index, displayedCount) = unmatched[i];
 				if (displayedCount >= 0 && projection is not null)
 				{
 					// Prefer a displayed count only when a second read confirms the group is regenerated,

@@ -75,14 +75,13 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		return false;
 	}
 
-	internal sealed class GroupEntry(object group, int occurrence, int itemIndexAdjustment, int sourceIndex)
+	internal sealed class GroupEntry(object group, int occurrence, int sourceIndex)
 	{
 		static readonly object NullItem = new();
 		(int Occurrence, int CountOrFirstIndex)[]? _itemOccurrences;
 
 		public object Group { get; } = group;
 		public int Occurrence { get; } = occurrence;
-		public int ItemIndexAdjustment { get; } = itemIndexAdjustment;
 		public int SourceIndex { get; } = sourceIndex;
 		public int ItemCount { get; set; }
 
@@ -600,10 +599,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				referenceOccurrences[group] = occurrence + 1;
 			}
 
-			// Logical tap indices include every group header and exclude group footers.
-			var adjustment = (_groupHeaderTemplate is null ? groupIndex + 1 : 0) -
-				(_groupFooterTemplate is null ? 0 : groupIndex);
-			var groupEntry = new GroupEntry(group, occurrence, adjustment, sourceIndex);
+			var groupEntry = new GroupEntry(group, occurrence, sourceIndex);
 			_groupEntries.Add(groupEntry);
 
 			if (itemsList is not ICollection)

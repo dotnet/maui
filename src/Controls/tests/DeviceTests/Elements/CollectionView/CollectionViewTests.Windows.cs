@@ -3122,6 +3122,60 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task RegeneratedGroupTapCountsLivePrecedingItems(bool templated, bool includeDeferredNeighbors)
+		{
+			SetupBuilderCollectionView2();
+			var preceding = new List<string> { "A" };
+			var groups = new List<Func<IEnumerable>> { () => preceding, () => new[] { "B" } };
+			var deferredReads = 0;
+			if (includeDeferredNeighbors)
+			{
+				groups.Insert(0, () => Enumerable.Range(0, 1).Select(value => { deferredReads++; return value; }));
+				groups.Add(() => Enumerable.Range(0, 1).Select(value => { deferredReads++; return value; }));
+			}
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups.Select(create => create()),
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				preceding.Add("X");
+				var rowIndex = includeDeferredNeighbors ? 2 : 1;
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				object displayedGroup;
+				if (templated)
+				{
+					var row = Assert.IsType<ItemTemplateContext2>(rows[rowIndex]);
+					Assert.Equal("B", row.Item);
+					displayedGroup = row.GroupEntry!.Group;
+				}
+				else
+				{
+					Assert.Equal("B", rows[rowIndex]);
+					Assert.True(handler.GroupedRows!.TryGetUntemplatedGroupRow(rowIndex, out var group, out _));
+					displayedGroup = group!.Group;
+				}
+
+				var readsBeforeTap = deferredReads;
+				handler.ReportItemTapped(rowIndex);
+				await AssertEventually(() => taps.Count == 1);
+				var tap = Assert.Single(taps);
+				Assert.Same(displayedGroup, tap.Group);
+				Assert.Equal("B", tap.Item);
+				Assert.Equal(includeDeferredNeighbors ? 6 : 4, tap.ItemIndex);
+				Assert.Equal(readsBeforeTap, deferredReads);
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task DeferredInnerGroupTapUsesItsMaterializedRowAndIndex(bool templated)
