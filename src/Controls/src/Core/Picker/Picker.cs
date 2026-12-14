@@ -1001,6 +1001,7 @@ namespace Microsoft.Maui.Controls
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
 					GetTwoWayTypedAncestorItemBinding(out _) is not null &&
 					(((itemsSourceBinding is null || IsContextIndependentItemsSource(itemsSourceBinding) ||
+					   HasAppliedTemplatedParentSource(itemsSourceBinding) ||
 					   (itemsSourceBinding is MultiBinding && independentItems && Handler is ElementHandler)) && !_handlerItemsPending) ||
 					 CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
 						 allowStableItemsMappingCustomization: independentItems,

@@ -6942,8 +6942,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, true)]
 		[InlineData(false, false, true)]
 		[InlineData(true, false, true)]
+		[InlineData(false, false, false, true)]
 		public void TypedWritableAncestorSelectionRetainsNotificationOrderWithIndependentItems(bool ancestorContextItems,
-			bool bindIndex = false, bool twoWritableItems = false)
+			bool bindIndex = false, bool twoWritableItems = false, bool attachIndependentHandler = false)
 		{
 			var picker = new Picker();
 			var previous = new PickerSelectionContext(null, "A", 0);
@@ -6962,6 +6963,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				source: ancestorContextItems
 					? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(ItemsTemplateHost))
 					: RelativeBindingSource.TemplatedParent));
+			if (attachIndependentHandler)
+				new IndependentPickerHandler(new PropertyMapper<IPicker, IViewHandler>()).SetVirtualView(picker);
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext));
