@@ -2414,19 +2414,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			var allowEqualText = _groupableItemsView.ItemTemplate == null;
 			if (count == 1 && groupCount == 1 && aliasStart >= 0 && aliasStart < start && snapshotEnd == 0
 				&& !_hasGroupHeaders && !_hasGroupFooters
 				&& _groups[aliasStart] is ListSource && _groups[start] is ListSource
 				&& _groupCounts[aliasStart] == 1
-				&& (_groupItems[aliasStart] is IList && _groupItems[start] is IList
-					|| previousSnapshot != null && _groupItems[aliasStart] is not IList && _groupItems[start] is not IList
-						&& ReferenceEquals(previousSnapshotRow, _groups[start].GetItem(0))
-						&& ReferenceEquals(previousSnapshotRow, _groups[aliasStart].GetItem(0)))
 				&& AppContext.TryGetSwitch(LegacyIndexlessGroupRefreshSwitch, out var legacy) && legacy
 				&& _groupSource.IndexOf(args.NewItems[0]) == start
 				&& _groupSource.IndexOf(args.OldItems[0]) == aliasStart
-				&& RowsMatchForLegacyAlias(_groups[aliasStart].GetItem(0), _groups[start].GetItem(0),
-					_groupableItemsView.ItemTemplate == null))
+				&& (_groupItems[aliasStart] is IList && _groupItems[start] is IList
+					|| previousSnapshot != null && _groupItems[aliasStart] is not IList && _groupItems[start] is not IList
+						&& RowsMatchForLegacyAlias(previousSnapshotRow, _groups[start].GetItem(0),
+							allowEqualText && previousSnapshotRow is ValueType)
+						&& RowsMatchForLegacyAlias(previousSnapshotRow, _groups[aliasStart].GetItem(0),
+							allowEqualText && previousSnapshotRow is ValueType))
+				&& RowsMatchForLegacyAlias(_groups[aliasStart].GetItem(0), _groups[start].GetItem(0), allowEqualText))
 			{
 				// The opt-in reports only the first alias, even across intervening groups,
 				// when the row is shared or the same text is rendered without a template.

@@ -4644,12 +4644,18 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(1, false, false, 1)]
-		[InlineData(2, false, false, 2)]
-		[InlineData(1, true, false, 2)]
-		[InlineData(1, false, true, 2)]
+		[InlineData(1, false, false, false, true, false, 1)]
+		[InlineData(2, false, false, false, true, false, 2)]
+		[InlineData(1, true, false, false, true, false, 2)]
+		[InlineData(1, false, true, false, true, false, 2)]
+		[InlineData(1, false, false, true, true, false, 1)]
+		[InlineData(2, false, false, true, true, false, 2)]
+		[InlineData(1, true, false, true, true, false, 2)]
+		[InlineData(1, false, true, true, true, false, 2)]
+		[InlineData(1, false, false, true, false, false, 2)]
+		[InlineData(1, false, false, true, true, true, 0)]
 		public async Task LegacyIndexlessReplacementOfValueTypeAliasRequiresAnUnchangedUntemplatedRow(
-			int replacement, bool templated, bool differentDecimalScale, int changedRows)
+			int replacement, bool templated, bool differentDecimalScale, bool snapshot, bool legacy, bool strict, int changedRows)
 		{
 			SetupBuilder();
 
@@ -4659,8 +4665,8 @@ namespace Microsoft.Maui.DeviceTests
 				const string strictSwitch = "Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh";
 				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
 				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
-				IList shared = differentDecimalScale ? new List<decimal> { 1.0m } : new List<int> { 1 };
-				IList replacementGroup = differentDecimalScale ? new List<decimal> { 1.00m } : new List<int> { replacement };
+				IEnumerable shared = differentDecimalScale ? CreateGroup(1.0m, snapshot) : CreateGroup(1, snapshot);
+				IEnumerable replacementGroup = differentDecimalScale ? CreateGroup(1.00m, snapshot) : CreateGroup(replacement, snapshot);
 				var groups = new IndexlessGroupCollection { shared, shared };
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(new CollectionView
@@ -4674,11 +4680,15 @@ namespace Microsoft.Maui.DeviceTests
 				adapter.RegisterAdapterDataObserver(observer);
 				try
 				{
-					System.AppContext.SetSwitch(legacySwitch, true);
-					System.AppContext.SetSwitch(strictSwitch, false);
+					System.AppContext.SetSwitch(legacySwitch, legacy);
+					System.AppContext.SetSwitch(strictSwitch, strict);
 					groups.ReplaceWithoutIndex(1, replacementGroup);
-					Assert.Equal((0, changedRows), Assert.Single(observer.Changes));
-					Assert.Equal(0, observer.ResetCount);
+					if (strict)
+						Assert.Empty(observer.Changes);
+					else
+						Assert.Equal((0, changedRows), Assert.Single(observer.Changes));
+					Assert.Equal(strict ? 1 : 0, observer.ResetCount);
+					Assert.Equal(2, adapter.ItemCount);
 				}
 				finally
 				{
@@ -4688,6 +4698,9 @@ namespace Microsoft.Maui.DeviceTests
 					recyclerView.SetAdapter(null);
 				}
 			});
+
+			static IEnumerable CreateGroup<T>(T row, bool snapshot) =>
+				snapshot ? new Queue<T>([row]) : new List<T> { row };
 		}
 
 		sealed class AliasRow(string text)
