@@ -167,6 +167,41 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DefaultDisplayModeRestoresCustomizedNativeControllerMode(bool compatibility)
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18))
+				return;
+
+			SetupBuilder(builder =>
+			{
+				if (compatibility)
+					builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<TabbedPage, TabbedRenderer>());
+			});
+			var page = CreateBasicTabbedPage();
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(page), _ =>
+			{
+				if (compatibility)
+					Assert.IsType<TabbedRenderer>(page.Handler);
+				else
+					Assert.IsType<TabbedViewHandler>(page.Handler);
+
+				var controller = Assert.IsAssignableFrom<UITabBarController>(
+					Assert.IsAssignableFrom<IPlatformViewHandler>(page.Handler).ViewController);
+				controller.Mode = UITabBarControllerMode.TabBar;
+
+				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				Assert.Equal(UITabBarControllerMode.TabSidebar, controller.Mode);
+				page.TabBarDisplayMode = TabBarDisplayMode.Automatic;
+				page.TabBarDisplayMode = TabBarDisplayMode.Default;
+
+				Assert.Equal(UITabBarControllerMode.TabBar, controller.Mode);
+				return Task.CompletedTask;
+			});
+		}
+
 		[Fact]
 		public async Task TabDisplayModeRuntimeChangesPreserveControllersAndRestoreLegacyTraits()
 		{

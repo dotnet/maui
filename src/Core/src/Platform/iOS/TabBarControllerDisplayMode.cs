@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Platform
 		bool _initialized;
 		UIUserInterfaceSizeClass? _originalHorizontalSizeClassOverride;
 		UIUserInterfaceSizeClass? _defaultHorizontalSizeClassOverride;
-		UITabBarControllerMode _legacyMode;
+		UITabBarControllerMode _defaultMode;
 		bool _showSidebar;
 		bool _sidebarWasVisible;
 		bool _hidden;
@@ -28,8 +28,6 @@ namespace Microsoft.Maui.Platform
 			{
 				_originalHorizontalSizeClassOverride = GetHorizontalSizeClassOverride(controller);
 				controller.DisableiOS18ToolbarTabs();
-				// The legacy workaround also sets the controller mode on Mac Catalyst.
-				_legacyMode = controller.Mode;
 			}
 		}
 
@@ -54,7 +52,7 @@ namespace Microsoft.Maui.Platform
 
 				UsingAdaptiveTabs = false;
 				controller.Sidebar.Hidden = true;
-				controller.Mode = _legacyMode;
+				controller.Mode = _defaultMode;
 				if (managesHorizontalSizeClass)
 					SetHorizontalSizeClassOverride(controller, _defaultHorizontalSizeClassOverride);
 			}
@@ -63,10 +61,14 @@ namespace Microsoft.Maui.Platform
 				if (UsingAdaptiveTabs && controller.Mode == mode.Value && _showSidebar == showSidebar)
 					return;
 
-				if (!UsingAdaptiveTabs && managesHorizontalSizeClass)
+				if (!UsingAdaptiveTabs)
 				{
-					_defaultHorizontalSizeClassOverride = GetHorizontalSizeClassOverride(controller);
-					SetHorizontalSizeClassOverride(controller, _originalHorizontalSizeClassOverride);
+					_defaultMode = controller.Mode;
+					if (managesHorizontalSizeClass)
+					{
+						_defaultHorizontalSizeClassOverride = GetHorizontalSizeClassOverride(controller);
+						SetHorizontalSizeClassOverride(controller, _originalHorizontalSizeClassOverride);
+					}
 				}
 
 				UsingAdaptiveTabs = true;
