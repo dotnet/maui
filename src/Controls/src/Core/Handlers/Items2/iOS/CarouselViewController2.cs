@@ -528,6 +528,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					(!IsHorizontal && CollectionView.ContentOffset.Y != 0) ||
 					(InitialPositionSet && IsScrollInteractionActive()) ||
 					(IsHorizontal ? current.PeekAreaInsets.HorizontalThickness : verticalPeek) != 0);
+			var previousCurrentItem = current?.CurrentItem;
 			UnsubscribeCollectionItemsSourceChanged(ItemsSource);
 			_isUpdating = true;
 			// Pending targets belong to the old source, but an undelivered rotation request does not.
@@ -573,6 +574,44 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (InitialPositionSet && ItemsView is CarouselView carousel)
 			{
 				var resetSource = ItemsSource;
+				var reloadTarget = _gotoPosition;
+				if (!IsHorizontal && _scrollDebounce is null && reloadTarget >= 0 &&
+					carousel.CurrentItem is { } reloadItem && !ReferenceEquals(previousCurrentItem, reloadItem) &&
+					IsCurrentSourceResetTarget(carousel, resetSource, reloadTarget))
+				{
+					// Scrolled can assign CurrentItem during the base offset reset, when native
+					// arrivals are suppressed. Keep the explicit selection rather than resetting it.
+					_isUpdating = false;
+					if (!_gotoPositionIsAnimated)
+					{
+						CollectionView.LayoutIfNeeded();
+					}
+
+					if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, resetSource) ||
+						_gotoPosition != reloadTarget || _scrollDebounce is not null ||
+						!ReferenceEquals(carousel.CurrentItem, reloadItem) ||
+						!IsCurrentSourceResetTarget(carousel, resetSource, reloadTarget))
+					{
+						return;
+					}
+
+					if (IsAtNativeScrollDestination(reloadTarget))
+					{
+						CompleteScrollRedirect(reloadTarget);
+					}
+					else if (_gotoPositionIsAnimated)
+					{
+						_gotoPositionIsSourceReset = true;
+						_lastSyncedPosition = carousel.Position;
+					}
+					else
+					{
+						_gotoPosition = -1;
+						ScrollToPosition(reloadTarget, carousel.Position, false, forceScroll: true, sourceReset: true);
+					}
+					return;
+				}
+
 				var scrollTarget = NotifyReset(CarouselView.CurrentItemProperty, null);
 				// The null notification can synchronously start a scroll into the replacement source.
 				// Leave that request (or a selection already committed by UIKit) in control.

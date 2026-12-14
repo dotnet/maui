@@ -537,10 +537,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, 20, 20, false, false, SnapPointsType.MandatorySingle)]
 		[InlineData(0, 20, 20, false, false, SnapPointsType.Mandatory, SnapPointsAlignment.Start)]
 		[InlineData(0, 20, 20, false, false, SnapPointsType.Mandatory, SnapPointsAlignment.End)]
+		[InlineData(0, 0, 0, false, false, SnapPointsType.None, SnapPointsAlignment.Center, 1, false, true)]
 		public async Task FullPageVerticalReplacementPreservesOffsetAndSelectionResetOrder(
 			int itemSpacing, int topPeek, int bottomPeek, bool loop, bool replaceWithMultipleItems,
 			SnapPointsType snapPointsType = SnapPointsType.None, SnapPointsAlignment snapPointsAlignment = SnapPointsAlignment.Center,
-			int oldLoopItemCount = 1, bool orientationHint = false)
+			int oldLoopItemCount = 1, bool orientationHint = false, bool redirectToCurrentItem = false)
 		{
 			SetupCarouselViewHandler2();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
@@ -586,6 +587,10 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						events.Add("Scrolled");
 						selectionAtOffsetReset = (carousel.CurrentItem, carousel.Position);
+						if (redirectToCurrentItem && ReferenceEquals(carousel.CurrentItem, items[initialPosition]))
+						{
+							carousel.CurrentItem = replacement[3];
+						}
 					}
 				};
 				carousel.CurrentItemChanged += (_, args) =>
@@ -612,6 +617,23 @@ namespace Microsoft.Maui.DeviceTests
 				if (orientationHint)
 				{
 					Assert.Equal(boundsSize, controller.CollectionView.Bounds.Size);
+				}
+
+				if (redirectToCurrentItem)
+				{
+					Assert.Equal(new[] { "Scrolled" }, events);
+					var (item, position) = selectionAtOffsetReset.GetValueOrDefault();
+					Assert.Same(items[initialPosition], item);
+					Assert.Equal(initialPosition, position);
+					var collectionView = controller.CollectionView;
+					var target = controller.GetScrollToIndexPath(3);
+					await AssertEventually(() => carousel.Position == 3 && ReferenceEquals(carousel.CurrentItem, replacement[3]) &&
+						collectionView.CellForItem(target) is { Hidden: false } cell &&
+						Math.Abs((double)(cell.ConvertRectToView(cell.Bounds, collectionView).GetMidY() -
+							collectionView.Bounds.GetMidY())) <= 1);
+					carousel.CurrentItem = replacement[1];
+					await AssertEventually(() => carousel.Position == 1 && ReferenceEquals(carousel.CurrentItem, replacement[1]));
+					return;
 				}
 
 				if (replaceWithMultipleItems)
