@@ -492,7 +492,7 @@ namespace Microsoft.Maui.Handlers
 					// on the main thread. This avoids the ContinueWith double-fire issue where
 					// the pop's ContinueWith fires after the second push has begun, incorrectly
 					// completing the push TCS with the wrong (pop) stack.
-					var pendingStack = handler._pendingNavigationStack;
+					IReadOnlyList<IView> pendingStack = handler._pendingNavigationStack;
 					handler._pendingNavigationStack = null;
 					bool reconcileInterruptedNavigation = requestedVC != viewController &&
 						ControlsConfiguration?.HasQueuedNavigation?.Invoke(navigationView) == true;
