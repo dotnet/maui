@@ -898,6 +898,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: preserveNonObservableGroups,
 				excludedGroups, includeMaterializedGroups: preserveNonObservableGroups, includeLiveObservables: preserveNonObservableGroups);
+			if (!unstagedRoot && (logicalChange is null || logicalChange.Action == NotifyCollectionChangedAction.Reset))
+				InvalidateAmbiguousResetOccurrences(snapshots);
 			if (logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 })
 			{
 				// Reuse existing subscriptions, but don't reinterpret a captured scroll as another occurrence.
@@ -931,6 +933,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_groupOffsets.Invalidate();
 			_hasNonGroupItems = _groupSource.Count != _groups.Count;
 			DisposeUnusedGroupSnapshots(snapshots);
+		}
+
+		void InvalidateAmbiguousResetOccurrences(Dictionary<IEnumerable, Queue<IItemsViewSource>> snapshots)
+		{
+			// A Reset carries no occurrence mapping. Retain the subscriptions, not a pending scroll's identity.
+			var seen = new HashSet<IEnumerable>(ReferenceEqualityComparer.Instance);
+			var repeated = new HashSet<IEnumerable>(ReferenceEqualityComparer.Instance);
+			for (int n = 0; n < _groupSource.Count; n++)
+				if (_groupSource[n] is IEnumerable group && snapshots.ContainsKey(group) && !seen.Add(group))
+					repeated.Add(group);
+			foreach (var (group, occurrences) in snapshots)
+				if (occurrences.Count > 1 || repeated.Contains(group))
+					foreach (var occurrence in occurrences)
+						if (occurrence is ObservableItemsSource child)
+							child.GroupOccurrenceVersion++;
 		}
 
 		bool TryReconcileIndexlessReplacement(NotifyCollectionChangedEventArgs change,

@@ -4789,13 +4789,17 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, 1)]
 		[InlineData(false, 2)]
 		[InlineData(true, 1)]
-		public Task QueuedGroupedIndexScrollRetainsOnlyIdentifiableObservableOccurrence(bool ambiguous, int removedCount)
+		[InlineData(true, 1, 0)]
+		[InlineData(false, 1, 1)]
+		public Task QueuedGroupedIndexScrollRetainsOnlyIdentifiableObservableOccurrence(bool ambiguous, int removedCount, int resetRemoveIndex = -1)
 		{
 			var repeated = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
 			var groups = new RangeObservableCollection<IEnumerable<string>> { repeated };
-			if (!ambiguous)
+			if (!ambiguous || resetRemoveIndex >= 0)
 				groups.Add(new[] { "middle" });
-			groups.Add(repeated);
+			var uniqueOnReset = resetRemoveIndex == 1;
+			if (!uniqueOnReset)
+				groups.Add(repeated);
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
 			view.AnchorMode = ScrollAnchorMode.None;
@@ -4805,8 +4809,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var recycler = handler.PlatformView;
 				var source = (ObservableGroupedSource)adapter.ItemsSource;
-				var targetIndex = ambiguous ? 0 : 2;
-				var survivingIndex = ambiguous ? 0 : 2 - removedCount;
+				var targetIndex = ambiguous || uniqueOnReset ? 0 : 2;
+				var survivingIndex = uniqueOnReset || (ambiguous && resetRemoveIndex < 0) ? 0 : 2 - removedCount;
 				var target = source.GetGroupItemsViewSource(targetIndex);
 				var initialCount = source.Count;
 				var insertions = 0;
@@ -4815,7 +4819,9 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						if (++insertions == 2)
 						{
-							if (removedCount == 1)
+							if (resetRemoveIndex >= 0)
+								groups.RemoveWithReset(resetRemoveIndex);
+							else if (removedCount == 1)
 								groups.RemoveWithoutIndex(0);
 							else
 								groups.RemoveRangeWithoutIndex(0, removedCount);
@@ -4833,7 +4839,7 @@ namespace Microsoft.Maui.DeviceTests
 					view.ScrollTo(60, targetIndex, ScrollToPosition.Start, animate: false);
 
 					await DispatchBarrier(view);
-					var resetCount = initialCount + 2 - 100 - (removedCount - 1);
+					var resetCount = initialCount + 2 - (uniqueOnReset ? 1 : 100 + removedCount - 1);
 					Assert.Equal(new[] { $"insert:{initialCount}:1|count={initialCount + 1}",
 						$"insert:{initialCount + 1}:1|count={initialCount + 2}", $"reset|count={resetCount}",
 						$"insert:{100 + survivingIndex}:1|count={resetCount + 1}" }, observer.Events);
@@ -6660,6 +6666,13 @@ namespace Microsoft.Maui.DeviceTests
 				var item = Items[index];
 				Items.RemoveAt(index);
 				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, item));
+			}
+
+			public void RemoveWithReset(int index)
+			{
+				CheckReentrancy();
+				Items.RemoveAt(index);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 			}
 
 			public void ReplaceWithoutIndex(int index, params T[] replacements)
