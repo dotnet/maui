@@ -425,6 +425,54 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task PrependedBackgroundMappingDoesNotCancelReplacementImage()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureImageSources(services =>
+				services.AddService<IDelayedBackgroundImageSource>(_ => new DelayedBackgroundImageService())));
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var source = new DelayedBackgroundImageSource();
+				var replacement = new TriStateCheckbox { Background = new ImageBrush(source) };
+				var armed = false;
+				var mapper = new PropertyMapper<ITriStateCheckbox, ITriStateCheckboxHandler>(TriStateCheckboxHandler.Mapper);
+				mapper.PrependToMapping(nameof(ITriStateCheckbox.Background), (handler, _) =>
+				{
+					if (armed)
+					{
+						armed = false;
+						handler.DisconnectHandler();
+						handler.SetVirtualView(replacement);
+					}
+				});
+				var handler = new TriStateCheckboxHandler(mapper);
+				InitializeViewHandler(new TriStateCheckbox(), handler);
+				try
+				{
+					armed = true;
+					handler.UpdateValue(nameof(ITriStateCheckbox.Background));
+
+					Assert.Same(replacement, ((IElementHandler)handler).VirtualView);
+					using var renderer = new UIGraphicsImageRenderer(new CGSize(1, 1));
+					using var image = renderer.CreateImage(context =>
+					{
+						UIColor.Green.SetFill();
+						context.CGContext.FillRect(new CGRect(0, 0, 1, 1));
+					});
+					using var result = await source.CompleteAsync(image);
+					var layer = Assert.Single(handler.PlatformView.Layer.Sublayers!, layer =>
+						layer.Name == Microsoft.Maui.Platform.ViewExtensions.BackgroundLayerName);
+					Assert.True(result.WasRead);
+					Assert.NotNull(layer.Contents);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+					await source.Cancel();
+				}
+			});
+		}
+
+		[Fact]
 		public Task CancellingImageSourceDoesNotReplaceOwnedAppleBackground()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureImageSources(services =>

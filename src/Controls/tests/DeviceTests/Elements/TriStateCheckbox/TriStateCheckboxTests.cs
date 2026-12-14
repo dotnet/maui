@@ -177,6 +177,52 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Fact]
+		public Task PrependedBackgroundMappingDoesNotCancelReplacementImage()
+		{
+			RegisterDelayedBackgroundService();
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var source = new DelayedBackgroundSource();
+				var replacement = new TriStateCheckbox { Background = new ImageBrush(source) };
+				var armed = false;
+				var mapper = new PropertyMapper<ITriStateCheckbox, ITriStateCheckboxHandler>(TriStateCheckboxHandler.Mapper);
+				mapper.PrependToMapping(nameof(ITriStateCheckbox.Background), (handler, _) =>
+				{
+					if (armed)
+					{
+						armed = false;
+						handler.DisconnectHandler();
+						handler.SetVirtualView(replacement);
+					}
+				});
+				var handler = new TriStateCheckboxHandler(mapper);
+				InitializeViewHandler(new TriStateCheckbox(), handler);
+				try
+				{
+					armed = true;
+					handler.UpdateValue(nameof(ITriStateCheckbox.Background));
+
+					Assert.Same(replacement, ((IElementHandler)handler).VirtualView);
+					Assert.NotNull(source.LoadToken);
+					Assert.False(source.LoadToken.Value.IsCancellationRequested);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+					if (source.LoadToken.HasValue)
+					{
+#if ANDROID
+						using var image = new ColorDrawable(Color.Green);
+#elif WINDOWS
+						var image = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+#endif
+						await source.CompleteAndWaitForDisposalAsync(image);
+					}
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData("clear")]
 		[InlineData("replace")]

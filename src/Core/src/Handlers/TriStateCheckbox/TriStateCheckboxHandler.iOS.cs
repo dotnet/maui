@@ -48,17 +48,19 @@ namespace Microsoft.Maui.Handlers
 
 		static void MapOwnedBackground(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)
 		{
-			if (((IElementHandler)handler).PlatformView is not MauiCheckBox platformView)
+			var elementHandler = (IElementHandler)handler;
+			if (elementHandler.PlatformView is not MauiCheckBox platformView)
 				return;
 			if (handler is not TriStateCheckboxHandler triState)
 			{
 				ViewHandler.MapBackground(handler, checkbox);
 				return;
 			}
+			if (!ReferenceEquals(elementHandler.VirtualView, checkbox))
+				return;
 
 			var request = ++triState._backgroundRequest;
 			triState.CancelBackgroundLoad();
-			var elementHandler = (IElementHandler)handler;
 			if (request != triState._backgroundRequest ||
 				!ReferenceEquals(elementHandler.VirtualView, checkbox) ||
 				!ReferenceEquals(elementHandler.PlatformView, platformView))
