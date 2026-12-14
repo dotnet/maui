@@ -931,6 +931,13 @@ namespace Microsoft.Maui.Controls
 			if (args.NavigationType == NavigationType.Pop ||
 				args.NavigationType == NavigationType.PopToRoot)
 			{
+				// The root page of a ShellContent is never popped and isn't listed in ShellSection.Stack.
+				// It gets here when a pop completes after another page was pushed on top of it.
+				if (Parent is ShellContent)
+				{
+					return;
+				}
+
 #if IOS
 				// Don't dispose Handlers too early on iOS!
 				// iOS aggressively cleans up page Handlers during navigation, but if the page
