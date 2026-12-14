@@ -1,4 +1,4 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
 using UITest.Core;
@@ -93,7 +93,7 @@ namespace UITest.Appium
 				throw new ArgumentException("Invalid Query");
 			}
 
-			var queryBy = GetQueryBy(argSplit[0], argSplit[1]);
+			var queryBy = GetQueryBy(appiumApp, argSplit[0], argSplit[1]);
 			var foundElement = appiumApp.Driver.FindElements(queryBy).FirstOrDefault();
 
 			if (foundElement == null)
@@ -103,7 +103,7 @@ namespace UITest.Appium
 
 			for (int i = 1; i < querySplit.Length; i++)
 			{
-				foundElement = FindElement(foundElement, querySplit[i]);
+				foundElement = FindElement(appiumApp, foundElement, querySplit[i]);
 			}
 
 			return new AppiumDriverElement(foundElement, appiumApp);
@@ -121,13 +121,13 @@ namespace UITest.Appium
 				throw new ArgumentException("Invalid Query");
 			}
 
-			var queryBy = GetQueryBy(argSplit[0], argSplit[1]);
+			var queryBy = GetQueryBy(appiumApp, argSplit[0], argSplit[1]);
 			var foundElements = appiumApp.Driver.FindElements(queryBy);
 
 			// TODO: What is the expected way to handle multiple queries when multiple elements are returned?
 			//for(int i = 1; i < querySplit.Length; i++)
 			//{
-			//    foundElement = FindElement(foundElement, querySplit[i]);
+			//    foundElement = FindElement(appiumApp, foundElement, querySplit[i]);
 			//}
 
 			return foundElements.Select(e => new AppiumDriverElement(e, appiumApp)).ToList();
@@ -141,11 +141,11 @@ namespace UITest.Appium
 			AppiumElement appiumElement = element;
 			string queryStr = querySplit[0];
 			string[] argSplit = queryStr.Split('=');
-			var queryBy = GetQueryBy(argSplit[0], argSplit[1]);
+			var queryBy = GetQueryBy(appiumApp, argSplit[0], argSplit[1]);
 			var foundElements = element.FindElements(queryBy);
 			//for (int i = 0; i < querySplit.Length; i++)
 			//{
-			//    appiumElement = FindElement(appiumElement, querySplit[i]);
+			//    appiumElement = FindElement(appiumApp, appiumElement, querySplit[i]);
 			//}
 
 			return foundElements.Select(e => new AppiumDriverElement((AppiumElement)e, appiumApp)).ToList();
@@ -158,13 +158,13 @@ namespace UITest.Appium
 			AppiumElement appiumElement = element;
 			for (int i = 0; i < querySplit.Length; i++)
 			{
-				appiumElement = FindElement(appiumElement, querySplit[i]);
+				appiumElement = FindElement(appiumApp, appiumElement, querySplit[i]);
 			}
 
 			return new AppiumDriverElement(appiumElement, appiumApp);
 		}
 
-		private static IReadOnlyCollection<AppiumElement> FindElements(AppiumElement element, string query)
+		private static IReadOnlyCollection<AppiumElement> FindElements(AppiumApp appiumApp, AppiumElement element, string query)
 		{
 			var argSplit = query.Split('=');
 			if (argSplit.Length != 2)
@@ -172,11 +172,11 @@ namespace UITest.Appium
 				throw new ArgumentException("Invalid Query");
 			}
 
-			var queryBy = GetQueryBy(argSplit[0], argSplit[1]);
+			var queryBy = GetQueryBy(appiumApp, argSplit[0], argSplit[1]);
 			return element.FindElements(queryBy).Select(e => (AppiumElement)e).ToList();
 		}
 
-		private static AppiumElement FindElement(AppiumElement element, string query)
+		private static AppiumElement FindElement(AppiumApp appiumApp, AppiumElement element, string query)
 		{
 			var argSplit = query.Split('=');
 			if (argSplit.Length != 2)
@@ -184,13 +184,24 @@ namespace UITest.Appium
 				throw new ArgumentException("Invalid Query");
 			}
 
-			var queryBy = GetQueryBy(argSplit[0], argSplit[1]);
+			var queryBy = GetQueryBy(appiumApp, argSplit[0], argSplit[1]);
 			return (AppiumElement)element.FindElement(queryBy);
 		}
 
-		private static By GetQueryBy(string token, string value)
+		private static By GetQueryBy(AppiumApp appiumApp, string token, string value)
 		{
-			return token.ToLowerInvariant() switch
+			token = token.ToLowerInvariant();
+			if (appiumApp is AppiumCatalystApp && value.Length > 128
+				&& token is IdToken or NameToken or AccessibilityToken)
+			{
+				// WebDriverAgent rejects longer strings with its identifier lookup.
+				var text = value.Replace("\\", "\\\\", StringComparison.Ordinal)
+					.Replace("'", "\\'", StringComparison.Ordinal);
+				return new ByIosNSPredicate(
+					$"identifier == '{text}' OR label == '{text}' OR title == '{text}' OR value == '{text}' OR placeholderValue == '{text}'");
+			}
+
+			return token switch
 			{
 				ClassToken => MobileBy.ClassName(value),
 				NameToken => MobileBy.Name(value),

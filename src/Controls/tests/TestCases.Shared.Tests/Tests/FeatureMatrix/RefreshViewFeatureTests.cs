@@ -25,7 +25,7 @@ public class RefreshViewFeatureTests : _GalleryUITest
 		Assert.That(App.FindElement("RefreshStatusLabel").GetText(), Is.EqualTo("None"));
 	}
 
-#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_WINDOWS // In Appium PullToRefresh is not supported on Catalyst and Windows
+#if TEST_FAILS_ON_WINDOWS
 
 	[Test, Order(2)]
 	[Category(UITestCategories.RefreshView)]
@@ -35,9 +35,12 @@ public class RefreshViewFeatureTests : _GalleryUITest
 		App.WaitForElement("ScrollViewContentButton");
 		App.Tap("ScrollViewContentButton");
 		App.WaitForElement("RefreshView");
-		App.ScrollUp("RefreshView");
-		Assert.That(App.FindElement("RefreshStatusLabel").GetText(), Is.Not.EqualTo("None"));
+		App.ScrollUp("RefreshView", ScrollStrategy.Gesture);
+		Assert.That(App.WaitForTextToBePresentInElement("RefreshStatusLabel", "Refresh completed"), Is.True);
 	}
+#endif
+
+#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_WINDOWS // Remaining pull-to-refresh scenarios need platform validation.
 
 	[Test, Order(3)]
 	[Category(UITestCategories.RefreshView)]
