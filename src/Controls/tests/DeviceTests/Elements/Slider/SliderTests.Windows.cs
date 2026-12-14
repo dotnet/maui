@@ -185,6 +185,22 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task ClearingInitiallySteppedWindowsSliderUsesContinuousFrequency()
+		{
+			var slider = new Slider { StepSize = 0.25, Value = 0.5 };
+			return CreateHandlerAndAddToWindow<SliderHandler>(slider, handler =>
+			{
+				var native = handler.PlatformView;
+				Assert.Equal(0.25, native.StepFrequency);
+
+				slider.StepSize = null;
+				Assert.Equal(0.001, native.StepFrequency);
+				native.Value = 0.375;
+				Assert.Equal(0.375, slider.Value);
+			});
+		}
+
+		[Fact]
 		public Task SteppedWindowsSliderSynchronizesNativeInputAndBinding()
 		{
 			var source = new Slider(0, 10, 3);

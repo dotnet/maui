@@ -15,6 +15,7 @@ namespace Microsoft.Maui.Handlers
 		PointerEventHandler? _pointerReleasedHandler;
 		bool _updatingStepValue;
 		bool _wasStepped;
+		bool _hasMappedContinuousBounds;
 		double? _continuousStepFrequency;
 
 		protected override Slider CreatePlatformView()
@@ -59,6 +60,7 @@ namespace Microsoft.Maui.Handlers
 
 			_thumbSize = null;
 			_wasStepped = false;
+			_hasMappedContinuousBounds = false;
 			_continuousStepFrequency = null;
 		}
 
@@ -140,11 +142,13 @@ namespace Microsoft.Maui.Handlers
 				actual._updatingStepValue = true;
 				try
 				{
-					if (refreshValue && stepped)
+					// Before the first continuous bounds mapping, the native frequency is not MAUI's continuous default.
+					if (refreshValue && stepped && actual._hasMappedContinuousBounds)
 						actual._continuousStepFrequency ??= platform.StepFrequency;
 					update(platform, slider);
 					if (refreshValue)
 					{
+						actual._hasMappedContinuousBounds = !stepped;
 						if (!stepped && actual._continuousStepFrequency is double continuousFrequency)
 							platform.StepFrequency = continuousFrequency;
 						actual.UpdateValue(nameof(ISlider.Value));
@@ -159,6 +163,8 @@ namespace Microsoft.Maui.Handlers
 			else
 			{
 				update(platform, slider);
+				if (refreshValue && handler is SliderHandler continuous)
+					continuous._hasMappedContinuousBounds = true;
 			}
 		}
 
