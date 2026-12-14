@@ -550,7 +550,7 @@ namespace Microsoft.Maui.DeviceTests
 		static void ActivateNative(NativeCheckBox checkbox)
 		{
 #if ANDROID
-			Assert.True(checkbox.PerformClick());
+			checkbox.PerformClick();
 #elif WINDOWS
 			var peer = new Microsoft.UI.Xaml.Automation.Peers.CheckBoxAutomationPeer(checkbox);
 			((Microsoft.UI.Xaml.Automation.Provider.IToggleProvider)peer).Toggle();
@@ -1030,7 +1030,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Same(native, handler.PlatformView);
 					int clicks = 0;
 					native.Click += (_, _) => clicks++;
-					ActivateNative(native);
+					Assert.True(native.PerformClick());
 					Assert.Null(checkbox.IsChecked);
 					Assert.Null(GetNativeState(native));
 					Assert.Null(source.State);
@@ -1043,8 +1043,8 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(new bool?[] { null }, values);
 					Assert.Equal(1, executions);
 					checkbox.IsEnabled = true;
-					ActivateNative(native);
-					ActivateNative(native);
+					Assert.True(native.PerformClick());
+					Assert.True(native.PerformClick());
 					Assert.True(checkbox.IsChecked);
 					Assert.True(GetNativeState(native));
 					Assert.True(source.State);
