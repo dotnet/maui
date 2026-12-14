@@ -95,8 +95,13 @@ namespace Microsoft.Maui.Handlers
 
 		public static partial void MapForeground(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)
 		{
-			if (((IElementHandler)handler).PlatformView is CheckBox platformView)
-				platformView.UpdateTriStateCheckBoxForeground(checkbox.Foreground);
+			var elementHandler = (IElementHandler)handler;
+			if (!ReferenceEquals(elementHandler.VirtualView, checkbox) ||
+				elementHandler.PlatformView is not CheckBox platformView)
+			{
+				return;
+			}
+			platformView.UpdateTriStateCheckBoxForeground(checkbox.Foreground);
 		}
 
 		static void MapOwnedBackground(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)

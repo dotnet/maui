@@ -80,6 +80,42 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task PrependedForegroundMappingDoesNotOverwriteReconnectedReplacement() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var original = new TriStateCheckbox { Color = Colors.Red };
+				var replacement = new TriStateCheckbox { Color = Colors.Green };
+				var armed = false;
+				var mapper = new PropertyMapper<ITriStateCheckbox, ITriStateCheckboxHandler>(TriStateCheckboxHandler.Mapper);
+				mapper.PrependToMapping(nameof(ITriStateCheckbox.Foreground), (handler, _) =>
+				{
+					if (armed)
+					{
+						armed = false;
+						handler.DisconnectHandler();
+						handler.SetVirtualView(replacement);
+					}
+				});
+				var handler = new TriStateCheckboxHandler(mapper);
+				InitializeViewHandler(original, handler);
+				try
+				{
+					var originalPeer = handler.PlatformView;
+					armed = true;
+					handler.UpdateValue(nameof(ITriStateCheckbox.Foreground));
+
+					Assert.False(armed);
+					Assert.Same(replacement, ((IElementHandler)handler).VirtualView);
+					Assert.NotSame(originalPeer, handler.PlatformView);
+					Assert.Equal(Colors.Green, handler.PlatformView.CheckBoxTintColor);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		[Fact]
 		public Task FactoryViewActivationCyclesStateAndWritesBackBinding() =>
 			InvokeOnMainThreadAsync(() =>
 			{

@@ -206,8 +206,12 @@ namespace Microsoft.Maui.Handlers
 
 		public static partial void MapForeground(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)
 		{
-			if (((IElementHandler)handler).PlatformView is not MauiCheckBox platformView)
+			var elementHandler = (IElementHandler)handler;
+			if (!ReferenceEquals(elementHandler.VirtualView, checkbox) ||
+				elementHandler.PlatformView is not MauiCheckBox platformView)
+			{
 				return;
+			}
 
 			var foreground = checkbox.Foreground;
 			if (foreground is SolidPaint solid)
