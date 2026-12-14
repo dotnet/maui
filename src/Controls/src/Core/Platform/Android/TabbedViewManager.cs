@@ -79,6 +79,7 @@ internal class TabbedViewManager
     TabLayoutMediator _tabLayoutMediator;
     IDisposable _pendingFragment;
     TabbedNavigationSidebar _sidebar;
+    (ITabbedViewSource Element, Color Color)? _sidebarBackgroundColorReplay;
     HashSet<int> _deferredTabIconUpdates;
     bool _bottomMenuNeedsRefresh;
     AView _navigationLayout;
@@ -522,7 +523,7 @@ internal class TabbedViewManager
                 {
                     if (owner is TabbedPage && handler.PlatformView is not null)
                     {
-                        ReplayAppearance(nameof(TabbedPage.BarBackgroundColor));
+                        ReplayAppearance(nameof(TabbedPage.BarBackgroundColor), preserveBottomBackground: IsBottomTabPlacement);
                         ReplayAppearance(nameof(TabbedPage.BarBackground));
                         ReplayAppearance(nameof(TabbedPage.BarTextColor));
                         ReplayAppearance(nameof(TabbedPage.SelectedTabColor));
@@ -532,11 +533,29 @@ internal class TabbedViewManager
                     if (replayDisplayModeMapping && handler.PlatformView is not null)
                         ReplayAppearance(nameof(TabbedPage.TabBarDisplayMode));
 
-                    void ReplayAppearance(string property)
+                    void ReplayAppearance(string property, bool preserveBottomBackground = false)
                     {
                         if (ReferenceEquals(sidebar, _sidebar) && sidebar.IsAttached &&
-                            ReferenceEquals(handler, owner.Handler))
-                            handler.UpdateValue(property);
+                            ReferenceEquals(handler, owner.Handler) && Element is { } element)
+                        {
+                            if (!preserveBottomBackground)
+                            {
+                                handler.UpdateValue(property);
+                                return;
+                            }
+
+                            // Replay app mappings for the new sidebar without repainting the retained bottom bar.
+                            var previousReplay = _sidebarBackgroundColorReplay;
+                            _sidebarBackgroundColorReplay = (element, element.BarBackgroundColor);
+                            try
+                            {
+                                handler.UpdateValue(property);
+                            }
+                            finally
+                            {
+                                _sidebarBackgroundColorReplay = previousReplay;
+                            }
+                        }
                     }
                 }
             }
@@ -1123,6 +1142,13 @@ internal class TabbedViewManager
 
     public virtual void UpdateBarBackgroundColor()
     {
+        bool preserveBottomBackground = false;
+        if (_sidebarBackgroundColorReplay is { } replay && ReferenceEquals(replay.Element, Element))
+        {
+            _sidebarBackgroundColorReplay = null;
+            preserveBottomBackground = IsSidebarVisible && Equals(replay.Color, Element.BarBackgroundColor);
+        }
+
         if (Element.BarBackground is Brush)
         {
             return;
@@ -1130,7 +1156,7 @@ internal class TabbedViewManager
 
         if (IsBottomTabPlacement)
         {
-            if (_bottomNavigationView is not null)
+            if (!preserveBottomBackground && _bottomNavigationView is not null)
             {
                 if (Element.BarBackgroundColor is null)
                 {
