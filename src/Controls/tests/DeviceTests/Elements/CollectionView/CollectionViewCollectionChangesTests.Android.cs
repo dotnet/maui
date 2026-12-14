@@ -2811,7 +2811,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public void ForegroundReplacementsReusePendingSiblingShiftBounds()
 		{
-			const int groupCount = 64;
+			const int groupCount = 256;
 			var groups = Enumerable.Range(0, groupCount).Select(i => new ObservableCollection<int> { i }).ToArray();
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
@@ -2828,7 +2828,7 @@ namespace Microsoft.Maui.DeviceTests
 			MarshalingObservableCollection Snapshot(int index) =>
 				((ObservableItemsSource)groupedSource.GetGroupItemsViewSource(index)).Snapshot;
 
-			for (int i = 2; i < groupCount; i++)
+			for (int i = groupCount - 1; i >= 2; i--)
 				changeDispatcher.DispatchChange(static () => { }, false, shift, Snapshot(i));
 			dispatcher.IsDispatchRequired = false;
 			var target = Snapshot(1);
@@ -2837,13 +2837,18 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(groupCount, delivered);
 			Assert.Equal(1, collectionDispatcher.PendingGroupShiftBoundsBuildCount);
 
+			dispatcher.RunPending();
+			changeDispatcher.DispatchChange(() => delivered++, true, replacement, target);
+			Assert.Equal(groupCount + 1, delivered);
+			Assert.Equal(1, collectionDispatcher.PendingGroupShiftBoundsBuildCount);
+
 			dispatcher.IsDispatchRequired = true;
 			changeDispatcher.DispatchChange(static () => { }, false, shift, Snapshot(0));
 			dispatcher.IsDispatchRequired = false;
 			changeDispatcher.DispatchChange(() => delivered++, true, replacement, target);
-			Assert.Equal(groupCount, delivered);
-			dispatcher.RunAllPending();
 			Assert.Equal(groupCount + 1, delivered);
+			dispatcher.RunAllPending();
+			Assert.Equal(groupCount + 2, delivered);
 		}
 
 		[Fact]

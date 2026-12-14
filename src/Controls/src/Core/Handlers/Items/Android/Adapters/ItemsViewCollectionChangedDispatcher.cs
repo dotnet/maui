@@ -85,7 +85,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			int _shiftCount;
 			int _moveCount;
 			bool _groupMembershipChanged;
-			(ChildBacklog? First, int FirstIndex, int NextIndex, int NonUniqueIndex)? _groupShiftBounds;
+			(ChildBacklog? First, int FirstIndex, ChildBacklog? Next, int NextIndex, ChildBacklog? NonUnique, int NonUniqueIndex)? _groupShiftBounds;
 			(IEnumerable? Source, int Start, int End, bool CanReplace) _repeatedReplacement;
 
 			internal bool HasMoves => _moveCount != 0;
@@ -217,7 +217,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var child = _children[snapshot!];
 				var hadShift = child.ShiftCount != 0;
 				child.Update(change!, add: false);
-				if (hadShift && child.ShiftCount == 0)
+				if (hadShift && child.ShiftCount == 0 && _groupShiftBounds is { } bounds &&
+					(ReferenceEquals(child, bounds.First) || ReferenceEquals(child, bounds.Next)))
 					_groupShiftBounds = null;
 				if (change!.Action == NotifyCollectionChangedAction.Move)
 					_moveCount--;
@@ -230,7 +231,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (child.IsNonUnique)
 					{
 						_nonUnique--;
-						_groupShiftBounds = null;
+						if (_groupShiftBounds is { } nonUniqueBounds && ReferenceEquals(child, nonUniqueBounds.NonUnique))
+							_groupShiftBounds = null;
 					}
 				}
 			}
@@ -269,32 +271,40 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return child.CanOvertake(start, end) && (!replaceAcrossMoves || !child.OverlapsMove(start, end));
 			}
 
-			(ChildBacklog? First, int FirstIndex, int NextIndex, int NonUniqueIndex) GetGroupShiftBounds(ObservableGroupedSource grouped)
+			(ChildBacklog? First, int FirstIndex, ChildBacklog? Next, int NextIndex, ChildBacklog? NonUnique, int NonUniqueIndex)
+				GetGroupShiftBounds(ObservableGroupedSource grouped)
 			{
 				if (_groupShiftBounds is { } bounds)
 					return bounds;
 
 				GroupShiftBoundsBuildCount++;
-				bounds = (null, int.MaxValue, int.MaxValue, int.MaxValue);
+				bounds = (null, int.MaxValue, null, int.MaxValue, null, int.MaxValue);
 				foreach (var child in _children.Values)
 				{
 					if (child.ShiftCount == 0 && !child.IsNonUnique)
 						continue;
 
 					var index = grouped.GetFirstGroupOccurrenceIndex(child.Snapshot);
-					if (child.IsNonUnique)
-						bounds.NonUniqueIndex = Math.Min(bounds.NonUniqueIndex, index);
+					if (child.IsNonUnique && index < bounds.NonUniqueIndex)
+					{
+						bounds.NonUnique = child;
+						bounds.NonUniqueIndex = index;
+					}
 					if (child.ShiftCount == 0)
 						continue;
 
 					if (index < bounds.FirstIndex)
 					{
+						bounds.Next = bounds.First;
 						bounds.NextIndex = bounds.FirstIndex;
 						bounds.FirstIndex = index;
 						bounds.First = child;
 					}
-					else
-						bounds.NextIndex = Math.Min(bounds.NextIndex, index);
+					else if (index < bounds.NextIndex)
+					{
+						bounds.Next = child;
+						bounds.NextIndex = index;
+					}
 				}
 				_groupShiftBounds = bounds;
 				return bounds;
