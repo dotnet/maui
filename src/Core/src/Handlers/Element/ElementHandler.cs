@@ -68,6 +68,7 @@ namespace Microsoft.Maui.Handlers
 
 			bool setupPlatformView = oldVirtualView == null;
 
+			PropertyMapperPassScope.InvalidatePasses(this);
 			VirtualView = view;
 			if (PlatformView is null)
 			{
@@ -141,6 +142,10 @@ namespace Microsoft.Maui.Handlers
 			{
 				_mapper.UpdateProperties(this, VirtualView);
 			}
+
+			// A mapper can synchronously disconnect or attach another view.
+			if (!ReferenceEquals(VirtualView, view) || !_handlerState.HasFlag(ElementHandlerState.MappingProperties))
+				return;
 
 			_handlerState = ElementHandlerState.Connected;
 #if __IOS__ || MACCATALYST
@@ -555,6 +560,7 @@ namespace Microsoft.Maui.Handlers
 
 		void IElementHandler.DisconnectHandler()
 		{
+			PropertyMapperPassScope.InvalidatePasses(this);
 			if (PlatformView != null && VirtualView != null)
 			{
 				var traversal = ViewExtensions.GetDisconnectTraversal(this, VirtualView);

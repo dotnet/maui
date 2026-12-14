@@ -153,6 +153,48 @@ namespace Microsoft.Maui.UnitTests
 			Assert.Equal(insertedProperties, updatedProperties);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void UpdatePropertiesStopsMappingWhenHandlerChangesOwner(bool reconnect)
+		{
+			var original = new Button();
+			var replacement = new Button();
+			var mapped = new List<IView>();
+			var mapper = new PropertyMapper<IView, IViewHandler>
+			{
+				["ChangeOwner"] = (handler, view) =>
+				{
+					if (ReferenceEquals(view, original))
+					{
+						if (reconnect)
+							handler.SetVirtualView(replacement);
+						else
+							handler.DisconnectHandler();
+					}
+				},
+				["RecordOwner"] = (_, view) => mapped.Add(view),
+			};
+			IViewHandler handler = new HandlerStub(mapper);
+
+			handler.SetVirtualView(original);
+
+			Assert.Null(original.Handler);
+			Assert.Null(PropertyMapperPassScope.Current);
+			if (reconnect)
+			{
+				Assert.Same(replacement, handler.VirtualView);
+				Assert.Same(replacement, Assert.Single(mapped));
+			}
+			else
+			{
+				Assert.Empty(mapped);
+				Assert.Null(handler.VirtualView);
+				Assert.Null(handler.PlatformView);
+				Assert.Equal(ElementHandlerState.Disconnected, ((IElementHandlerStateExhibitor)handler).State);
+			}
+		}
+
 		// Regression test for PropertyMapperPassScope, the bulk-pass tracking used by VisualElement's
 		// BackgroundColor/BackgroundImageSource/SemanticProperties mapper redirects to distinguish a
 		// genuine step of *this* bulk UpdateProperties pass from an unrelated single-key UpdateProperty

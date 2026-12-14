@@ -236,7 +236,7 @@ namespace Microsoft.Maui
 #if HANDLER_INSTRUMENTATION
 				if (!HandlerInstrumentation.HasListeners)
 				{
-					for (int i = 0; i < mappers.Count; i++)
+					for (int i = 0; i < mappers.Count && !pass.IsInvalidated; i++)
 					{
 						pass.CurrentKeyIndex = i;
 						mappers[i](viewHandler, virtualView);
@@ -245,7 +245,7 @@ namespace Microsoft.Maui
 					return;
 				}
 
-				for (int i = 0; i < mappers.Count; i++)
+				for (int i = 0; i < mappers.Count && !pass.IsInvalidated; i++)
 				{
 					pass.CurrentKeyIndex = i;
 					using (HandlerInstrumentation.StartWhenListening("MapProperty", viewHandler, virtualView, keys[i]))
@@ -254,7 +254,7 @@ namespace Microsoft.Maui
 					}
 				}
 #else
-				for (int i = 0; i < mappers.Count; i++)
+				for (int i = 0; i < mappers.Count && !pass.IsInvalidated; i++)
 				{
 					pass.CurrentKeyIndex = i;
 					mappers[i](viewHandler, virtualView);
@@ -423,6 +423,7 @@ namespace Microsoft.Maui
 			pass.Handler = handler;
 			pass.Keys = keys;
 			pass.CurrentKeyIndex = -1;
+			pass.IsInvalidated = false;
 
 			t_depth = depth + 1;
 
@@ -441,6 +442,17 @@ namespace Microsoft.Maui
 			pass.CurrentKeyIndex = -1;
 
 			t_depth = pass.Depth;
+		}
+
+		internal static void InvalidatePasses(IElementHandler handler)
+		{
+			// A callback in a nested pass can change an ancestor handler's attachment.
+			for (int i = t_depth - 1; i >= 0; i--)
+			{
+				var pass = t_passes![i];
+				if (ReferenceEquals(pass.Handler, handler))
+					pass.IsInvalidated = true;
+			}
 		}
 
 		/// <summary>
@@ -532,6 +544,8 @@ namespace Microsoft.Maui
 
 		/// <summary>The index in <see cref="Keys"/> of the key currently being mapped, or -1 if none.</summary>
 		public int CurrentKeyIndex;
+
+		public bool IsInvalidated;
 	}
 
 	public interface IPropertyMapper
