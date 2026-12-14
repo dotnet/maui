@@ -2836,11 +2836,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(1, 3, false)]
-		[InlineData(2, 4, false)]
-		[InlineData(0, 1, false)]
-		[InlineData(0, 1, true)]
-		public async Task RemovingGroupAfterNativeAdapterNotificationsUsesPublishedCount(int inserted, int publishedCount, bool decorated)
+		[InlineData(1, 3, false, true)]
+		[InlineData(2, 4, false, true)]
+		[InlineData(0, 1, false, true)]
+		[InlineData(0, 1, true, true)]
+		[InlineData(1, 3, false, false)]
+		public async Task RemovingGroupAfterNativeAdapterNotificationsUsesPublishedCount(int inserted, int publishedCount, bool decorated, bool attach)
 		{
 			SetupBuilder();
 
@@ -2863,7 +2864,8 @@ namespace Microsoft.Maui.DeviceTests
 
 				try
 				{
-					recyclerView.SetAdapter(adapter);
+					if (attach)
+						recyclerView.SetAdapter(adapter);
 					if (inserted > 0)
 					{
 						var position = first.Count;
@@ -3231,9 +3233,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task GroupedAdapterCanChangeStableIdsAfterRegisteringAnObserverWhileDetached(bool notify)
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		public async Task GroupedAdapterCanChangeStableIdsAfterRegisteringAnObserverWhileDetached(bool notify, bool attachFirst)
 		{
 			SetupBuilder();
 
@@ -3244,11 +3248,15 @@ namespace Microsoft.Maui.DeviceTests
 				using var adapter = new StableIdGroupedAdapter(view);
 				using var attachedObserver = new ChangeObserver();
 				using var detachedObserver = new InsertionObserver();
-				recyclerView.SetAdapter(adapter);
-				adapter.RegisterAdapterDataObserver(attachedObserver);
-				recyclerView.SetAdapter(null);
+				if (attachFirst)
+				{
+					recyclerView.SetAdapter(adapter);
+					adapter.RegisterAdapterDataObserver(attachedObserver);
+					recyclerView.SetAdapter(null);
+				}
 				adapter.RegisterAdapterDataObserver(detachedObserver);
-				adapter.UnregisterAdapterDataObserver(attachedObserver);
+				if (attachFirst)
+					adapter.UnregisterAdapterDataObserver(attachedObserver);
 				if (notify)
 				{
 					detachedObserver.AfterInsertion = () => adapter.UnregisterAdapterDataObserver(detachedObserver);

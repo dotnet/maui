@@ -24,6 +24,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		GroupCountObserver _groupCountObserver;
 		List<GroupCountObserver> _retiredGroupCountObservers;
 		int _attachedRecyclerViews;
+		bool _hasAttachedToRecyclerView;
 		HashSet<RecyclerView.AdapterDataObserver> _otherAdapterObservers;
 		bool _otherObserverRemoved;
 		bool _synchronousGroupDetachment;
@@ -64,11 +65,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public override void RegisterAdapterDataObserver(RecyclerView.AdapterDataObserver observer)
 		{
 			base.RegisterAdapterDataObserver(observer);
-			if (ItemsSource is ObservableGroupedSource)
+			if (ItemsSource is ObservableGroupedSource grouped)
 			{
 				(_otherAdapterObservers ??= new()).Add(observer);
-				if (!_disposed && (_attachedRecyclerViews != 0 || _allowCleanupAfterDetachedObserverRemoval && _synchronousGroupDetachment))
-					PrioritizeGroupCountObserver();
+				if (_disposed)
+					return;
+
+				if (_attachedRecyclerViews == 0)
+				{
+					// RecyclerView registers its own observer just before OnAttachedToRecyclerView.
+					if (observer.GetType().DeclaringType == typeof(RecyclerView))
+						return;
+
+					if (_groupCountObserver == null)
+					{
+						if (!_hasAttachedToRecyclerView)
+						{
+							_allowCleanupAfterDetachedObserverRemoval = true;
+							_synchronousGroupDetachment = !AppContext.TryGetSwitch(
+								"Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterDetachment", out var synchronous) || synchronous;
+						}
+						grouped.UpdateGroupCounts();
+					}
+				}
+
+				PrioritizeGroupCountObserver();
 			}
 		}
 
@@ -93,6 +114,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// A self-removing observer can still be in the current AndroidX traversal.
 				ItemsView.Dispatcher.Dispatch(() => _otherObserverRemoved = false);
 			}
+
+			if (!_disposed && _attachedRecyclerViews == 0 && _otherAdapterObservers.Count == 0 && _groupCountObserver != null)
+				ItemsView.Dispatcher.Dispatch(StopObservingDetachedGroupCounts);
 		}
 
 		public override void OnAttachedToRecyclerView(RecyclerView recyclerView)
@@ -101,6 +125,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (ItemsSource is ObservableGroupedSource groupedSource && _attachedRecyclerViews++ == 0)
 			{
+				_hasAttachedToRecyclerView = true;
 				_allowCleanupAfterDetachedObserverRemoval = false;
 				_synchronousGroupDetachment = !AppContext.TryGetSwitch(
 					"Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterDetachment", out var synchronous) || synchronous;
@@ -163,7 +188,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void StopObservingDetachedGroupCounts()
 		{
-			if (_attachedRecyclerViews == 0)
+			if (_attachedRecyclerViews == 0 && _otherAdapterObservers is not { Count: > 0 })
 				StopObservingGroupCounts();
 		}
 
@@ -353,7 +378,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			public GroupCountObserver(ItemsViewAdapter<TItemsView, TItemsViewSource> adapter) => _adapter = adapter;
 
-			ObservableGroupedSource ActiveSource => !_adapter._disposed && _adapter._attachedRecyclerViews != 0
+			ObservableGroupedSource ActiveSource => !_adapter._disposed
+				&& (_adapter._attachedRecyclerViews != 0 || _adapter._otherAdapterObservers is { Count: > 0 })
 				&& ReferenceEquals(_adapter._groupCountObserver, this)
 				&& _adapter.ItemsSource is ObservableGroupedSource source ? source : null;
 
