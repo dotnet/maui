@@ -7713,6 +7713,55 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(0)]
+		[InlineData(128)]
+		public async Task ManagedChildCountChangesKeepTheNativeLookupIndex(int managedGroupIndex)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const int groupCount = 256;
+				var managedGroup = new ObservableCollection<string> { "First", "Last" };
+				var groups = Enumerable.Range(0, groupCount)
+					.Select(static _ => (IList<string>)new List<string> { "First", "Last" })
+					.ToList();
+				groups[managedGroupIndex] = managedGroup;
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				var source = Assert.IsType<ObservableGroupedSource>(adapter.ItemsSource);
+				recyclerView.SetAdapter(adapter);
+				try
+				{
+					const int lastGroupOffset = 2 * (groupCount - 1);
+					groups[^1][1] = "Changed";
+					adapter.NotifyItemChanged(lastGroupOffset + 1);
+					var index = Assert.IsType<ObservableGroupedSource.NativeGroupCountIndex>(source.NativeChangeGroupEnds);
+					Assert.Equal((groupCount - 1, lastGroupOffset), source.NativeRangeLookup);
+
+					for (int n = 0; n < 8; n++)
+					{
+						if (n % 2 == 0)
+							managedGroup.Add("Inserted");
+						else
+							managedGroup.RemoveAt(2);
+
+						var expectedOffset = lastGroupOffset + managedGroup.Count - 2;
+						groups[^1][1] = n.ToString();
+						adapter.NotifyItemChanged(expectedOffset + 1);
+
+						Assert.Same(index, source.NativeChangeGroupEnds);
+						Assert.Equal((groupCount - 1, expectedOffset), source.NativeRangeLookup);
+					}
+				}
+				finally
+				{
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Fact]
 		public void BackwardNativeChangeLookupKeepsFirstGroupEndingAtBoundary()
 		{

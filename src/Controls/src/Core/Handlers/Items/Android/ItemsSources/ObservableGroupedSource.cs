@@ -1761,7 +1761,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void AdjustGroupCount(IItemsViewSource group, int change)
 		{
-			_nativeChangeGroupEnds = null;
 			_pendingInsertionBetweenChanges = null;
 			_pendingNativeGrowth = null;
 			_nativeRangeLookup = default;
@@ -1780,7 +1779,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						_pendingNativeInsertion = null;
 				}
 
-				_groupCounts[groupIndex] += change;
+				ChangePublishedGroupCount(groupIndex, change);
+			}
+			else
+			{
+				_nativeChangeGroupEnds = null;
 			}
 		}
 
