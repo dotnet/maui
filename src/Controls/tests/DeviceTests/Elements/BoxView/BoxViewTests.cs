@@ -83,9 +83,10 @@ namespace Microsoft.Maui.DeviceTests
 			try
 			{
 				AppContext.SetSwitch(switchName, true);
-				var darkRed = Color.FromRgb(128, 0, 0);
-				await ValidateLayering(new BoxView { Color = translucentRed }, darkRed);
-				await ValidateLayering(new BoxView { Fill = new SolidColorBrush(translucentRed) }, darkRed);
+				// Without a container, the Windows BoxView does not draw a background behind the fill.
+				var legacyExpectedColor = OperatingSystem.IsWindows() ? pink : Color.FromRgb(128, 0, 0);
+				await ValidateLayering(new BoxView { Color = translucentRed }, legacyExpectedColor);
+				await ValidateLayering(new BoxView { Fill = new SolidColorBrush(translucentRed) }, legacyExpectedColor);
 			}
 			finally
 			{
