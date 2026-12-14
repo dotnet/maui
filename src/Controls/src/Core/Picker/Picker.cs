@@ -967,17 +967,21 @@ namespace Microsoft.Maui.Controls
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
 			GetContext(SelectedItemProperty)?.Bindings.GetValue() is { } item &&
 			IsImplicitBinding(item) && item.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
-			(Handler is null ||
-			 (!_handlerItemsPending && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is TypedBindingBase
-			  { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } items &&
-			  items.GetRealizedMode(ItemsSourceProperty) == BindingMode.OneWay &&
-			  CanReconcileEquivalentItemsInOrder(requireDefaultIndexMapping: true)));
+			CanKeepTypedAncestorItemsSourceNotificationOrder;
 
 		bool CanDeferAncestorItemsForLocalIndex(BindingBase index) =>
-			Handler is null && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
 			IsImplicitBinding(index) && index.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay &&
 			!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
-			HasUnchangedSelectionForItemsReload();
+			HasUnchangedSelectionForItemsReload() &&
+			CanKeepTypedAncestorItemsSourceNotificationOrder;
+
+		bool CanKeepTypedAncestorItemsSourceNotificationOrder =>
+			Handler is null ||
+			(!_handlerItemsPending && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is TypedBindingBase
+			 { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } items &&
+			 items.GetRealizedMode(ItemsSourceProperty) == BindingMode.OneWay &&
+			 CanReconcileEquivalentItemsInOrder(requireDefaultIndexMapping: true));
 
 		bool HasMixedTypedAncestorSelectionWithFixedItems
 		{

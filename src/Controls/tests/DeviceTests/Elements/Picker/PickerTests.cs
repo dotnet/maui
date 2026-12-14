@@ -930,7 +930,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false)]
 		[InlineData(true)]
 		[InlineData(false, true)]
-		public async Task TypedAncestorItemsSourceRetainsNotificationOrderWithStockHandler(bool changesSelection, bool customizeIndexMapping = false)
+		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
+		public async Task TypedAncestorItemsSourceRetainsNotificationOrderWithStockHandler(bool changesSelection,
+			bool customizeIndexMapping = false, bool bindIndex = false)
 		{
 			var previous = new PendingItemsContext(["A", "B"], 0);
 			var next = new PendingItemsContext(["A", "C"], changesSelection ? 1 : 0);
@@ -944,7 +947,10 @@ namespace Microsoft.Maui.DeviceTests
 				Mode = BindingMode.OneWay,
 				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PendingItemsContext))
 			});
-			picker.SetBinding(Picker.SelectedItemProperty, nameof(PendingItemsContext.Item), BindingMode.TwoWay);
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PendingItemsContext.Index), BindingMode.TwoWay);
+			else
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PendingItemsContext.Item), BindingMode.TwoWay);
 
 			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
 			{
