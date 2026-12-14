@@ -253,8 +253,14 @@ namespace Microsoft.Maui.Handlers
 			if (child is IContentView legacyContent
 				&& child.Handler is Platform.IStockDecorativeAccessibilityHandler stockAccessibilityHandler
 				&& stockAccessibilityHandler.GetStockAccessibilityContentHost(childPlatformView) is { } legacyHost
+				&& legacyHost is not Platform.MauiView { HasMovedToWindowListeners: true }
 				&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
-				return IsStockDecorativeContent(legacyContent.PresentedContent, legacyHost, depth, ref pending);
+			{
+				var content = legacyContent.PresentedContent;
+				return IsStockDecorativeContent(content, legacyHost, depth, ref pending)
+					&& HasNoCustomWindowCallbacksInSubviews(legacyHost, depth,
+						content is not null ? GetNativeRoot(content) : null);
+			}
 
 			return IsStockShape(child, childPlatformView)
 				|| (childPlatformView.GetType() == typeof(WrapperView)

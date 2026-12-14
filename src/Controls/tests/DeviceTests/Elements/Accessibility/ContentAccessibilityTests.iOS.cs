@@ -5223,6 +5223,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+#pragma warning disable CS0618 // Frame and its renderer are obsolete but supported for compatibility.
 	[Theory]
 	[InlineData(false, "ScrollView")]
 	[InlineData(true, "ScrollView")]
@@ -5254,6 +5255,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(false, "ProgressBar")]
 	[InlineData(false, "ActivityIndicator")]
 	[InlineData(false, "ActivityIndicatorListener")]
+	[InlineData(false, "Frame")]
+	[InlineData(false, "FrameChild")]
 	public async Task RemovingDecorationWithNativeWindowCallbackRefreshesSiblingRole(bool attachToWrapper, string control)
 	{
 		var sibling = new BoxView();
@@ -5276,6 +5279,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			"TimePicker" => new TimePicker { IsVisible = false },
 			"ProgressBar" => new ProgressBar { IsVisible = false },
 			"ActivityIndicator" or "ActivityIndicatorListener" => new ActivityIndicator { IsVisible = false, IsRunning = true },
+			"Frame" or "FrameChild" => new Frame { IsVisible = false, Content = new BoxView() },
 			_ => new BoxView(),
 		};
 		if (attachToWrapper)
@@ -5300,6 +5304,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"SearchBar" => Assert.IsType<MauiSearchBar>(nativeDecoration),
 				"PickerListener" => Assert.IsType<MauiPicker>(decorationHandler.PlatformView),
 				"ActivityIndicatorListener" => Assert.IsType<MauiActivityIndicator>(decorationHandler.PlatformView),
+				"Frame" => Assert.IsType<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(decorationHandler).NativeFrameView,
 				_ => null,
 			};
 			var lifecycle = lifecycleView is null ? null : Assert.IsAssignableFrom<IUIViewLifeCycleEvents>(lifecycleView);
@@ -5312,8 +5317,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			if (lifecycle is null)
 			{
-				var callbackParent = control == "Image"
-					? Assert.IsAssignableFrom<UIView>(decorationHandler.PlatformView) : nativeDecoration;
+				var callbackParent = control switch
+				{
+					"Image" => Assert.IsAssignableFrom<UIView>(decorationHandler.PlatformView),
+					"FrameChild" => Assert.IsType<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(decorationHandler).NativeFrameView,
+					_ => nativeDecoration,
+				};
 				callbackParent.AddSubview(child);
 				Assert.NotNull(child.Window);
 			}
@@ -5337,6 +5346,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 	}
+#pragma warning restore CS0618
 
 	[Theory]
 	[InlineData(false)]
