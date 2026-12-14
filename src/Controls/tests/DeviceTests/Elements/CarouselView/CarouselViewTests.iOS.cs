@@ -521,6 +521,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, 0, 0, true, true)]
 		[InlineData(0, 0, 0, true, false, SnapPointsType.None, SnapPointsAlignment.Center, 2)]
 		[InlineData(0, 0, 0, true, true, SnapPointsType.None, SnapPointsAlignment.Center, 2)]
+		[InlineData(8, 0, 0, true, false, SnapPointsType.None, SnapPointsAlignment.Center, 2)]
+		[InlineData(8, 0, 0, true, true, SnapPointsType.None, SnapPointsAlignment.Center, 2)]
 		[InlineData(0, 20, 20, true, false)]
 		[InlineData(0, 20, 20, true, true)]
 		[InlineData(0, 20, 20, false, false)]
