@@ -1931,6 +1931,41 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public Task HiddenStockContentViewDescriptionDoesNotRescanAncestor(bool clipped) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var grid = new Grid();
+			for (int i = 0; i < 8; i++)
+			{
+				var child = new ContentView { Content = new Button { Text = "Action" }, IsVisible = false };
+				if (clipped)
+					child.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
+				child.SetBinding(SemanticProperties.DescriptionProperty, new Binding("."));
+				child.BindingContext = "Initial group";
+				grid.Add(child);
+			}
+
+			var host = new ContentView { Content = grid };
+			SemanticProperties.SetDescription(host, "Items");
+			var parent = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(parent.PlatformView.IsAccessibilityElement);
+			int updates = parent.SemanticsUpdates;
+			for (int i = 0; i < grid.Count; i++)
+			{
+				var child = Assert.IsType<ContentView>(grid[i]);
+				child.BindingContext = "Updated group";
+				Assert.Equal("Updated group", Assert.IsType<ContentViewHandler>(child.Handler).PlatformView.AccessibilityLabel);
+			}
+			Assert.Equal(updates, parent.SemanticsUpdates);
+
+			Assert.IsType<ContentView>(grid[0]).IsVisible = true;
+			Assert.False(parent.PlatformView.IsAccessibilityElement);
+			Assert.True(parent.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public Task HiddenStockImageDescriptionDoesNotRescanAncestor(bool wrapped) =>
 		InvokeOnMainThreadAsync(() =>
 		{
