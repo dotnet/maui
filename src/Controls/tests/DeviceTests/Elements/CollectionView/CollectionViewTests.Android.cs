@@ -7447,8 +7447,10 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Fact]
-		public async Task IndependentNativeTransitPairsOnlyReadAffectedGroupCounts()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task IndependentNativeTransitPairsOnlyReadAffectedGroupCounts(bool ambiguous)
 		{
 			SetupBuilder();
 
@@ -7456,7 +7458,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				const int triples = 128;
 				var groups = new ObservableCollection<CountReadGroup>(Enumerable.Range(0, triples * 3)
-					.Select(static _ => new CountReadGroup { "first", "second" }));
+					.Select(n => !ambiguous ? new CountReadGroup { "first", "second" }
+						: n % 3 == 0 ? new CountReadGroup { "first", "second", "third" } : new CountReadGroup { "first" }));
 				var notifier = new MockCollectionChangedNotifier();
 				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
 				foreach (var group in groups)
@@ -7465,10 +7468,22 @@ namespace Microsoft.Maui.DeviceTests
 				for (int n = 0; n < triples; n++)
 				{
 					var first = groups[3 * n];
-					groups[3 * n + 2].Insert(1, first[1]);
-					first.RemoveAt(1);
-					source.ReconcileNativeGroupMove(6 * n + 1, 6 * n + 2, 1);
-					source.ReconcileNativeGroupMove(6 * n + 2, 6 * n + 4, 1);
+					if (ambiguous)
+					{
+						groups[3 * n + 1].Add(first[1]);
+						groups[3 * n + 2].Insert(0, first[2]);
+						first.RemoveAt(2);
+						first.RemoveAt(1);
+						source.ReconcileNativeGroupMove(5 * n + 1, 5 * n + 3, 1);
+						source.ReconcileNativeGroupMove(5 * n + 1, 5 * n + 3, 1);
+					}
+					else
+					{
+						groups[3 * n + 2].Insert(1, first[1]);
+						first.RemoveAt(1);
+						source.ReconcileNativeGroupMove(6 * n + 1, 6 * n + 2, 1);
+						source.ReconcileNativeGroupMove(6 * n + 2, 6 * n + 4, 1);
+					}
 				}
 
 				Assert.InRange(groups.Sum(static group => group.CountReads), 1, triples * 24);
