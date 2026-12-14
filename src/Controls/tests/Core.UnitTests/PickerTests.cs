@@ -7173,15 +7173,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void PendingItemsRefreshBeforePrependedItemsSourceCallback(bool explicitIndex)
+		[InlineData(false, BindingMode.OneWay)]
+		[InlineData(true, BindingMode.OneWay)]
+		[InlineData(true, BindingMode.OneTime)]
+		public void PendingItemsRefreshBeforePrependedItemsSourceCallback(bool explicitIndex, BindingMode indexMode)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
 			picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(PickerSelectionContext.SelectedIndex),
-				BindingMode.OneWay, source: explicitIndex ? new PickerSelectionContext(null, selectedIndex: 0) : null));
+				indexMode, source: explicitIndex ? new PickerSelectionContext(null, selectedIndex: 0) : null));
 			picker.BindingContext = new PickerSelectionContext(["A"], "A", 0);
 
 			int snapshot = 0;

@@ -1207,7 +1207,7 @@ namespace Microsoft.Maui.Controls
 			(GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not { } index ||
 			 (index.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay && HasAppliedExplicitSource(index)) ||
 			 (binding.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay && (IsImplicitBinding(index) || HasExplicitSource(index)) &&
-			  index.GetRealizedMode(SelectedIndexProperty) == BindingMode.OneWay) ||
+			  index.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime) ||
 			 (binding.GetRealizedMode(SelectedItemProperty) == BindingMode.OneWayToSource &&
 			  HasExplicitSource(index) && IsInputOnlySelectionBinding(SelectedIndexProperty))) &&
 			HasUnchangedSelectionForItemsReload();
