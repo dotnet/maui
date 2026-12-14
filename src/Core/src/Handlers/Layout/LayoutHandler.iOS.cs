@@ -533,7 +533,7 @@ namespace Microsoft.Maui.Handlers
 
 		static bool IsDecorativeControlCandidateType(Type type) =>
 			type == typeof(UIProgressView) || type == typeof(UISlider)
-			|| type == typeof(Platform.MauiPicker) || type == typeof(NativeDatePicker);
+			|| type == typeof(Platform.MauiPicker) || type == typeof(NativeDatePicker) || type == typeof(NativeTimePicker);
 
 		static bool HasNoCustomWindowCallbacksInSubviews(PlatformView view, int depth, PlatformView? checkedChild = null)
 		{

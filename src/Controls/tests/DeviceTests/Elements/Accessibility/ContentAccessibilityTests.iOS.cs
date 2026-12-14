@@ -4852,6 +4852,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Picker", true)]
 	[InlineData("DatePicker", false)]
 	[InlineData("DatePicker", true)]
+	[InlineData("TimePicker", false)]
+	[InlineData("TimePicker", true)]
 	public Task LayoutReplacementOfHiddenTextInputsDoesNotRescanAncestor(string control, bool clipped)
 	{
 		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(static handlers =>
@@ -4864,6 +4866,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"Editor" => new Editor { Placeholder = "Hidden" },
 				"Picker" => new Picker(),
 				"DatePicker" => new DatePicker(),
+				"TimePicker" => new TimePicker(),
 				_ => new Entry(),
 			};
 			input.IsVisible = false;
@@ -4899,7 +4902,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			EventHandler listener = static (_, _) => { };
 #if MACCATALYST
-			if (control != "DatePicker") // Catalyst uses a UIKit UIDatePicker without the MAUI lifecycle event.
+			if (control is not ("DatePicker" or "TimePicker")) // Catalyst uses UIDatePicker without the MAUI lifecycle event.
 #endif
 			{
 				var lifecycle = Assert.IsAssignableFrom<IUIViewLifeCycleEvents>(layout[1].Handler!.PlatformView);
