@@ -743,6 +743,66 @@ namespace Microsoft.Maui.DeviceTests
 			AssertSourceOffsetRepairRedirectCentersReplacementItem(ScrollToMode.Position, loop: false,
 				animate: true, supersedingPosition: 2);
 
+		[Fact]
+		public async Task SettledAnimatedScrollToSupersedesPositionDuringSourceOffsetRepair()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+			{
+				return;
+			}
+
+			SetupCarouselViewHandler2();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			var indicator = new IndicatorView();
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				Position = 2,
+				WidthRequest = 200,
+				HeightRequest = 300,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				PeekAreaInsets = new Thickness(0, 20, 0, 20),
+				ItemsSource = items,
+				IndicatorView = indicator,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await WaitForInitialPosition(controller);
+				Assert.Same(items[2], carousel.CurrentItem);
+				var collectionView = controller.CollectionView;
+				Assert.True(collectionView.ContentOffset.Y > 1);
+				bool redirected = false;
+				carousel.Scrolled += (_, _) =>
+				{
+					if (!redirected && carousel.CurrentItem is null && carousel.Position == 0 &&
+						Math.Abs((double)collectionView.ContentOffset.Y) <= 1)
+					{
+						redirected = true;
+						carousel.Position = 3;
+						Assert.Equal(3, carousel.Position);
+						carousel.ScrollTo(0, position: ScrollToPosition.Center, animate: true);
+					}
+				};
+
+				// Keep the positive-peek reset on the late repair path.
+				NSNotificationCenter.DefaultCenter.PostNotificationName(
+					UIDevice.OrientationDidChangeNotification, UIDevice.CurrentDevice);
+				carousel.ItemsSource = replacement;
+
+				Assert.True(redirected);
+				Assert.Equal(0, carousel.Position);
+				Assert.Equal(0, indicator.Position);
+				Assert.Same(replacement[0], carousel.CurrentItem);
+				Assert.False(controller.HasPendingAnimatedScrollTo);
+			});
+		}
+
 		async Task AssertSourceOffsetRepairRedirectCentersReplacementItem(
 			ScrollToMode? scrollToMode, bool useCurrentItem = false, bool loop = true, int target = 3,
 			bool useNegativePeek = false, int? firstCurrentItem = null, bool equalItems = false, bool animate = false,

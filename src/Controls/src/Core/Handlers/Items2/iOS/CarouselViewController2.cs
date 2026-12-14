@@ -1773,8 +1773,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// A pending Position write can disagree with the settled page. UIKit may skip callbacks
 			// when the explicit request scrolls back to that same native destination.
 			bool canCompleteAtDestination = supersedesPositionDebounce &&
-				(!IsCapturingSourceResetScroll || (IsNotifyingSourceReset && supersedesSourceResetDebounce)) &&
-				(supersedesSourceResetDebounce || target == _positionDebounceCurrentItem);
+				(supersedesSourceResetDebounce || (!IsCapturingSourceResetScroll && target == _positionDebounceCurrentItem));
 			if (IsHorizontal)
 			{
 				canCompleteAtDestination = IsHorizontalCenterAlignment(alignment) &&
@@ -1797,7 +1796,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		internal void CompleteScrollToAtCurrentDestination(int target, UICollectionViewScrollPosition alignment)
 		{
 			if (_scrollToTarget == target && _scrollToAlignment == alignment &&
-				(!_scrollToIsSourceReset || IsNotifyingSourceReset) &&
+				(!_scrollToIsSourceReset || IsCapturingSourceResetScroll) &&
 				_scrollDebounce is null && _gotoPosition < 0 && !_isRotating && !_isResizing &&
 				ItemsView is CarouselView carousel && carousel.Position == _scrollToOrigin &&
 				(!IsHorizontal || IsHorizontalCenterAlignment(alignment)) &&
@@ -1805,7 +1804,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				if (_scrollToIsSourceReset)
 				{
-					// Complete after the reset notification unwinds, unless a newer request replaces this one.
+					// Complete after the reset notification or offset repair unwinds.
 					ClearScrollToRange();
 					RecordSourceResetScrollTarget(target);
 				}
