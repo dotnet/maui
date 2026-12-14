@@ -1566,9 +1566,10 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(120, false, true)]
+		[InlineData(-120, false, true)]
 		[InlineData(-120, true, true)]
 		[InlineData(-120, false, false)]
-		public async Task LoopedVerticalCarouselStillStartsAfterWheelThatCannotMoveIt(int delta, bool isHorizontal, bool isSwipeEnabled)
+		public async Task LoopedVerticalCarouselStillStartsAfterWheelBeforeTheInitialJump(int delta, bool isHorizontal, bool isSwipeEnabled)
 		{
 			SetupBuilder();
 			var items = CreateItems();
