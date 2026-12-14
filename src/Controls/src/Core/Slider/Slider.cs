@@ -135,7 +135,8 @@ namespace Microsoft.Maui.Controls
 			_canReuseNativeStop = false;
 			bool stepped = StepSize.HasValue;
 			_hasStepped |= stepped;
-			if (GetContext(ValueProperty) is { } context &&
+			var context = GetContext(ValueProperty);
+			if (context is not null &&
 				(context.Attributes & BindableContextAttributes.IsNotifyingProjectedClear) != 0)
 				return;
 
@@ -145,10 +146,12 @@ namespace Microsoft.Maui.Controls
 			try
 			{
 				double requested = _userSetValue ? _requestedValue : Value.Clamp(Minimum, Maximum);
-				if (stepChanged || stepped)
-					SetValueTyped((BindableProperty<double>)ValueProperty, requested, SetValueFlags.None, SetterSpecificity.FromHandler);
-				else
+				if (continuousRangeUpdate)
 					Value = requested;
+				else if (context?.AnimationOwner is { } owner && context.Values.GetSpecificity().IsAnimation)
+					ReprojectAnimationValue(ValueProperty, requested, owner);
+				else
+					SetValueTyped((BindableProperty<double>)ValueProperty, requested, SetValueFlags.None, SetterSpecificity.FromHandler);
 			}
 			finally
 			{

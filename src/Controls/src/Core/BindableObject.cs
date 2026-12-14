@@ -2211,9 +2211,10 @@ namespace Microsoft.Maui.Controls
 			public readonly SetterSpecificity Specificity;
 			public readonly bool CoerceOnReplay;
 			public readonly object StyleRequest;
+			public readonly Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
 			public bool IsCanceled;
 
-			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool coerceOnReplay, object styleRequest)
+			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool coerceOnReplay, object styleRequest, Microsoft.Maui.Controls.Animations.IAnimationHoldOwner animationOwner = null)
 			{
 				Property = property;
 				Context = context;
@@ -2223,6 +2224,7 @@ namespace Microsoft.Maui.Controls
 				Specificity = specificity;
 				CoerceOnReplay = coerceOnReplay;
 				StyleRequest = styleRequest;
+				AnimationOwner = animationOwner;
 			}
 		}
 	}

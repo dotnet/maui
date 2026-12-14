@@ -416,6 +416,103 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 			Assert.Equal(5d, slider.Value);
 		}
 
+		[Fact]
+		public void SliderGridReprojectionDoesNotReplaceAnimationHold()
+		{
+			var slider = new Slider { StepSize = 3, Maximum = 10, Style = SliderValueStyle(4) };
+			var player = Storyboard.Create()
+				.WithDuration(Ms(100))
+				.WithFillMode(AnimationFillMode.None)
+				.AddTrack<double>(Slider.ValueProperty, track => track.At(0, 6d).At(1, 6d))
+				.Build()
+				.Begin(slider);
+
+			Advance(50);
+			Assert.Equal(6d, slider.Value);
+			slider.StepSize = 4;
+
+			Assert.Equal(8d, slider.Value);
+			Assert.False(player.Completion.IsCompleted);
+
+			slider.StepSize = null;
+			Assert.Equal(6d, slider.Value);
+			slider.StepSize = 4;
+			Assert.Equal(8d, slider.Value);
+
+			Advance(60);
+
+			Assert.Equal(AnimationResult.Completed, player.Completion.Result);
+			Assert.Equal(4d, slider.Value);
+			slider.StepSize = null;
+			Assert.Equal(4d, slider.Value);
+		}
+
+		[Fact]
+		public void SliderGridReprojectionFromValueChangedIsQueuedBehindTheFrame()
+		{
+			var slider = new Slider { StepSize = 3, Maximum = 10, Style = SliderValueStyle(4) };
+			var owner = new TestOwner();
+			var changedGrid = false;
+			slider.ValueChanged += (_, e) =>
+			{
+				if (!changedGrid && e.NewValue == 6)
+				{
+					changedGrid = true;
+					slider.StepSize = 4;
+				}
+			};
+
+			Assert.Equal(AnimationWriteResult.Written, slider.SetAnimationValue(Slider.ValueProperty, 6d, owner));
+
+			Assert.True(changedGrid);
+			Assert.Equal(8d, slider.Value);
+			Assert.Null(owner.LostReason);
+			slider.ClearAnimationValue(Slider.ValueProperty, owner);
+			Assert.Equal(4d, slider.Value);
+		}
+
+		[Fact]
+		public void SliderGridReprojectionIsDiscardedIfTheHoldEndsBeforeReplay()
+		{
+			var slider = new Slider { StepSize = 3, Maximum = 10, Style = SliderValueStyle(4) };
+			var owner = new TestOwner();
+			slider.ValueChanged += (_, e) =>
+			{
+				if (e.NewValue == 6)
+				{
+					slider.StepSize = 4;
+					slider.ClearAnimationValue(Slider.ValueProperty, owner);
+				}
+			};
+
+			Assert.Equal(AnimationWriteResult.Lost, slider.SetAnimationValue(Slider.ValueProperty, 6d, owner));
+
+			Assert.Equal(4d, slider.Value);
+			Assert.False(slider.HasAnimationValue(Slider.ValueProperty));
+			Assert.Null(slider.GetAnimationOwner(Slider.ValueProperty));
+		}
+
+		[Fact]
+		public void SliderGridReprojectionDoesNotRestoreAHoldReleasedDuringReplay()
+		{
+			var slider = new Slider { StepSize = 3, Maximum = 10, Style = SliderValueStyle(4) };
+			var owner = new TestOwner();
+			slider.ValueChanged += (_, e) =>
+			{
+				if (e.NewValue == 6)
+					slider.StepSize = 4;
+			};
+			slider.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Slider.Value) && slider.StepSize == 4 && slider.HasAnimationValue(Slider.ValueProperty))
+					slider.ClearAnimationValue(Slider.ValueProperty, owner);
+			};
+
+			Assert.Equal(AnimationWriteResult.Lost, slider.SetAnimationValue(Slider.ValueProperty, 6d, owner));
+			Assert.Equal(4d, slider.Value);
+			Assert.False(slider.HasAnimationValue(Slider.ValueProperty));
+		}
+
 		static Style SliderValueStyle(double value) => new(typeof(Slider))
 		{
 			Setters = { new Setter { Property = Slider.ValueProperty, Value = value } }

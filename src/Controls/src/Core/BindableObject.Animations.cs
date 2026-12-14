@@ -74,6 +74,44 @@ namespace Microsoft.Maui.Controls
 			return ReferenceEquals(context.AnimationOwner, owner) ? AnimationWriteResult.Written : AnimationWriteResult.Lost;
 		}
 
+		// Reprojects an already-owned frame after a related property changes the presentation grid. Ordinary animation
+		// writes still refuse to run inside notifications, but this owner-checked write is replayed after the current
+		// notification unless the hold was released or replaced meanwhile.
+		internal void ReprojectAnimationValue(BindableProperty property, object value, IAnimationHoldOwner owner)
+		{
+			var context = GetContextForUpdate(property);
+			if (context is null || !ReferenceEquals(context.AnimationOwner, owner))
+				return;
+			if ((context.Attributes & BindableContextAttributes.IsBeingSet) == 0)
+			{
+				SetAnimationValue(property, value, owner);
+				return;
+			}
+
+			if (!property.TryConvert(ref value))
+				throw new ArgumentException($"Cannot convert {value} to type '{property.ReturnType}'", nameof(value));
+			if (property.ValidateValue != null && !property.ValidateValue(this, value))
+				throw new ArgumentException($"Value is an invalid value for {property.PropertyName}", nameof(value));
+			if (property.CoerceValue != null)
+				value = property.CoerceValue(this, value);
+			if (!ReferenceEquals(context.AnimationOwner, owner))
+				return;
+
+			context.DelayedSetters ??= new Queue<SetValueArgs>();
+			context.DelayedSetters.Enqueue(new SetValueArgs(
+				property, context, value, _applying, SetValueFlags.None, SetterSpecificity.Animation,
+				coerceOnReplay: false, styleRequest: null, animationOwner: owner));
+		}
+
+		void ApplyAnimationProjection(SetValueArgs setter)
+		{
+			var context = setter.Context;
+			var shown = context.Values.GetSpecificityAndValue();
+			if (ReferenceEquals(context.AnimationOwner, setter.AnimationOwner) && shown.Key.IsAnimation &&
+				!IsSameValue(setter.Property, shown.Value, setter.Value))
+				RaiseAnimationChange(context, shown.Value, setter.Value, AnimationMutation.Store, setter.AnimationOwner);
+		}
+
 		/// <summary>
 		/// Withdraws the animated value. The highest remaining value shows, with one change notification if it
 		/// differs from the animated one.

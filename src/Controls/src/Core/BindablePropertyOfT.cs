@@ -470,6 +470,12 @@ namespace Microsoft.Maui.Controls
 				SetValueArgs s = delayQueue.Dequeue();
 				if (s != null && !s.IsCanceled)
 				{
+					if (s.AnimationOwner is not null)
+					{
+						ApplyAnimationProjection(s);
+						continue;
+					}
+
 					object value = s.CoerceOnReplay ? s.Property.CoerceValueForSet(this, s.Value, s.Specificity) : s.Value;
 					SetValueActual(s.Property, s.Context, value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent,
 						deferredProjection: s.CoerceOnReplay ? s : null, styleRequest: s.StyleRequest);
