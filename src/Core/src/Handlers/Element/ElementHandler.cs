@@ -385,6 +385,8 @@ namespace Microsoft.Maui.Handlers
 				&& GetType() == typeof(ButtonHandler) && view.GetType() == typeof(UIKit.UIButton))
 				|| (this is BorderHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(BorderHandler) && view.GetType() == typeof(Platform.ContentView))
+				|| (this is RadioButtonHandler { UsedPlatformViewFactory: false }
+					&& GetType() == typeof(RadioButtonHandler) && view.GetType() == typeof(Platform.SemanticSwitchContentView))
 				|| (this is ImageButtonHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(ImageButtonHandler) && view.GetType() == typeof(UIKit.UIButton))
 				|| (this is StepperHandler { UsedPlatformViewFactory: false }

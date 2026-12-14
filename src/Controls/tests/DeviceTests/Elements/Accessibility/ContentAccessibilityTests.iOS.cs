@@ -2091,6 +2091,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("ClippedProgressBar")]
 	[InlineData("ImageButton")]
 	[InlineData("Stepper")]
+	[InlineData("RadioButton")]
+	[InlineData("ClippedRadioButton")]
 	public Task HiddenStockControlDescriptionsDoNotRescanAncestor(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -2107,11 +2109,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"ProgressBar" or "ClippedProgressBar" => new ProgressBar { Progress = 0.5 },
 					"ImageButton" => new ImageButton(),
 					"Stepper" => new Stepper(),
+					"RadioButton" or "ClippedRadioButton" => new RadioButton { Content = "Action" },
 					_ => new CheckBox(),
 				};
 				children[i] = child;
 				child.IsVisible = false;
-				if (control == "ClippedProgressBar")
+				if (control is "ClippedProgressBar" or "ClippedRadioButton")
 					child.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) };
 				child.SetBinding(SemanticProperties.DescriptionProperty, new Binding("."));
 				child.BindingContext = "Initial action";
@@ -2135,9 +2138,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"ProgressBar" or "ClippedProgressBar" => Assert.IsType<UIProgressView>(Assert.IsType<ProgressBarHandler>(handler).PlatformView),
 					"ImageButton" => Assert.IsType<UIButton>(handler.PlatformView),
 					"Stepper" => Assert.IsType<UIStepper>(handler.PlatformView),
+					"RadioButton" or "ClippedRadioButton" => Assert.IsType<SemanticSwitchContentView>(Assert.IsType<RadioButtonHandler>(handler).PlatformView),
 					_ => Assert.IsType<MauiCheckBox>(handler.PlatformView),
 				};
-				if (control == "ClippedProgressBar")
+				if (control is "ClippedProgressBar" or "ClippedRadioButton")
 					Assert.True(Assert.IsType<WrapperView>(handler.ContainerView).Hidden);
 				Assert.True(Assert.IsAssignableFrom<UIView>(handler.ContainerView ?? native).Hidden || native.Hidden);
 				Assert.Equal("Initial action", native.AccessibilityLabel);
