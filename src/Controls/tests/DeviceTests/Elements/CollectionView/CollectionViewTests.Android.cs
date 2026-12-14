@@ -3748,9 +3748,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task DetachedGroupedAdapterCanOptIntoSynchronousDisposal(bool notify)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task DetachedGroupedAdapterDisposesSynchronouslyWithoutPossibleTraversal(bool notify, bool assumeNoReentrancy)
 		{
 			SetupBuilder();
 
@@ -3769,7 +3770,7 @@ namespace Microsoft.Maui.DeviceTests
 				adapter.RegisterAdapterDataObserver(observer);
 				try
 				{
-					System.AppContext.SetSwitch(switchName, true);
+					System.AppContext.SetSwitch(switchName, assumeNoReentrancy);
 					if (notify)
 					{
 						adapter.NotifyItemChanged(0);

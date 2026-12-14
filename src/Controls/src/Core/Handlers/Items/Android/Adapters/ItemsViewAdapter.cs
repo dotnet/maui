@@ -228,7 +228,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void MarkGroupNotificationPending()
 		{
-			if (_synchronousGroupDetachment && !_groupNotificationPending)
+			if (!_groupNotificationPending)
 			{
 				_groupNotificationPending = true;
 				ItemsView.Dispatcher.Dispatch(() => _groupNotificationPending = false);
@@ -355,12 +355,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (_groupCountObserver is { } observer)
 					{
 						// App observers can still be in AndroidX's reverse traversal after
-						// detachment. By default the Java peer stays valid until the next
-						// dispatcher turn. Apps that dispose detached adapters only outside
-						// observer callbacks can opt into the previous synchronous lifetime.
+						// detachment. Defer only when a recent notification or observer
+						// removal might still be on the stack, unless the app opts out.
 						var synchronous = _attachedRecyclerViews == 0 && !observer.IsDispatching
-							&& AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.AssumeNoReentrantDetachedGroupedAdapterDisposal",
-								out var enabled) && enabled;
+							&& (!_groupNotificationPending && !_otherObserverRemoved
+							|| AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.AssumeNoReentrantDetachedGroupedAdapterDisposal",
+								out var enabled) && enabled);
 						if (synchronous)
 							StopObservingGroupCounts();
 						else if (ItemsView.Dispatcher.Dispatch(FinishDisposingGroupCounts))
