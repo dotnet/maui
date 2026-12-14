@@ -219,11 +219,13 @@ How the fixes are published:
   `AUTOPILOT_PUSH_TOKEN`. The loop then runs again on the new head and posts an Updated comment. This happens at most
   twice per `/review autopilot`, so a busy base doesn't keep restarting the review. Fork PRs are updated only when
   maintainers can modify them.
-- **Merge conflicts:** the round merges the base into the PR branch, the agent resolves the conflicts under `src/`
+- **Merge conflicts:** the round merges the base into the PR branch, the agent resolves the conflicts
   (`PublicAPI.Unshipped.txt` entries are combined automatically), and `publish_direct` pushes the merge commit to the PR,
   same-repository or fork. A merge brings in the base's workflow changes, which `GITHUB_TOKEN` can't push.
-  Conflicts outside `src/` (for example in `.github/`) are left for the author: the round publishes nothing and says
-  which files still conflict.
+  Conflicts outside `src/` (solution files, docs, build files) are resolved the same way. Files the round may not author
+  (`global.json`, `NuGet.Config`, `.github/`, `eng/common/`, `eng/Version.Details.xml` and the other protected files)
+  take the base's version, and `publish_direct` rejects the merge unless they match the base exactly and every other
+  file changed outside `src/` was one Git reported as conflicting.
 - **Any other fork PR**, or any PR when `AUTOPILOT_PUSH_TOKEN` is missing: the round opens an `[autopilot]` follow-up PR. That PR
   carries the contributor's changes, squashed into one commit with the same net change and a `Co-authored-by` trailer
   for each of their commit authors (publication re-creates commits under the push token's identity, and the patch may

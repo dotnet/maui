@@ -15,6 +15,9 @@ record ProjectItem(AdditionalText AdditionalText, AnalyzerConfigOptions Options)
 
 	public bool EnableHotReload => !Options.IsFalse("build_property.MauiEnableHotReload");
 
+	/// <summary>Whether the app uses enhanced CSS (<c>MauiEnhancedCssEnabled</c>), so stylesheets are compiled with its grammar.</summary>
+	public bool EnhancedCss => Options.IsTrue("build_property.MauiEnhancedCssEnabled");
+
 	/// <summary>
 	/// Infers DataTemplate item types from ItemsSource. Set
 	/// <c>MauiXamlInferDataTemplateDataType=false</c> to retain inherited template annotations.

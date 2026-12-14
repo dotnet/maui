@@ -57,6 +57,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ToolbarItemVisibilitySharesTypedAndObjectStorage()
+		{
+			var item = new ToolbarItem();
+			var property = ToolbarItem.IsVisibleProperty;
+			Assert.IsType<BindableProperty<bool>>(property);
+
+			item.SetValue(property, false);
+			Assert.False(item.IsVisible);
+
+			item.IsVisible = true;
+			Assert.True(Assert.IsType<bool>(item.GetValue(property)));
+		}
+
+		[Fact]
 		public void LinearItemsLayoutRoundTripsSpacingAndSnapPoints()
 		{
 			var layout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)

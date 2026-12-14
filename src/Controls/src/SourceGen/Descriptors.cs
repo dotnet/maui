@@ -317,6 +317,23 @@ namespace Microsoft.Maui.Controls.SourceGen
 			defaultSeverity: DiagnosticSeverity.Info,
 			isEnabledByDefault: true);
 
+		//CSS parsing
+		public static DiagnosticDescriptor CssFailsAtRuntime = new DiagnosticDescriptor(
+			id: "MAUIG1050",
+			title: "Stylesheet fails to load",
+			messageFormat: "This stylesheet throws when it is loaded at runtime: {0}",
+			category: "CssParsing",
+			defaultSeverity: DiagnosticSeverity.Warning,
+			isEnabledByDefault: true);
+
+		public static DiagnosticDescriptor CssIgnored = new DiagnosticDescriptor(
+			id: "MAUIG1051",
+			title: "Stylesheet content is ignored",
+			messageFormat: "Part of this stylesheet is ignored at runtime: {0}",
+			category: "CssParsing",
+			defaultSeverity: DiagnosticSeverity.Info,
+			isEnabledByDefault: true);
+
 		public static DiagnosticDescriptor AsyncLambdaNotSupported = new DiagnosticDescriptor(
 			id: "MAUIX2013",
 			title: "Async lambda event handlers are not supported",
