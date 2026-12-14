@@ -5000,6 +5000,61 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(0, 1, false)]
+		[InlineData(2, 0, true)]
+		public async Task AddingAnOuterGroupKeepsApplicationListenersBeforeChildAdapterCallbacks(
+			int groupIndex, int childPosition, bool replaceDuringInsertion)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var child = new ObservableCollection<string> { "First" };
+				var groups = new ObservableCollection<ObservableCollection<string>> { child, new() { "Second" } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var changes = new ChangeObserver();
+				using var insertions = new InsertionObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(changes);
+				adapter.RegisterAdapterDataObserver(insertions);
+				try
+				{
+					var source = Assert.IsType<ObservableGroupedSource>(adapter.ItemsSource);
+					var childSource = source.GetGroupItemsViewSource(0);
+					Assert.Equal(2, adapter.ItemCount);
+					var observed = false;
+					child.CollectionChanged += (_, _) =>
+					{
+						Assert.Empty(changes.Changes);
+						observed = true;
+					};
+
+					if (replaceDuringInsertion)
+						insertions.AfterInsertion = () => child[0] = "Replaced";
+
+					groups.Insert(groupIndex, new ObservableCollection<string> { "Added" });
+					Assert.Equal((groupIndex, 1), Assert.Single(insertions.Insertions));
+					Assert.Equal(0, changes.ResetCount);
+					if (!replaceDuringInsertion)
+						child[0] = "Replaced";
+
+					Assert.True(observed);
+					Assert.Equal(3, adapter.ItemCount);
+					Assert.Equal((childPosition, 1), Assert.Single(changes.Changes));
+					Assert.Same(childSource, source.GetGroupItemsViewSource(childPosition));
+					Assert.Equal("Replaced", source.GetItem(childPosition));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(insertions);
+					adapter.UnregisterAdapterDataObserver(changes);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(0, false)]
 		[InlineData(1, true)]
 		[InlineData(2, false)]

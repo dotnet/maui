@@ -2049,6 +2049,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Preserve the reported counts of groups whose own changes have not been notified yet.
 			InsertGroups(groupIndex, args.NewItems);
 
+			// Add used to rebuild tracking before notifying the adapter. Reattach in group order
+			// so existing application listeners still run first, including for shared children.
+			MoveChildSubscriptionsToEnd();
+
 			var refreshStart = _groups.Count;
 			var refreshEnd = 0;
 			if (RefreshGroupSnapshots(groupIndex, groupCount, ref refreshStart, ref refreshEnd))
@@ -2695,6 +2699,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// Move used to rebuild tracking after the callback, putting child
 			// listeners behind existing application listeners.
+			MoveChildSubscriptionsToEnd();
+		}
+
+		void MoveChildSubscriptionsToEnd()
+		{
 			for (int n = 0; n < _groups.Count; n++)
 			{
 				if (_groups[n] is ObservableItemsSource observable)
