@@ -1419,7 +1419,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			 CanRemoveAheadOfOtherChildReplacements(snapshot));
 
 		bool CanRemoveAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index) =>
-			_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
+			// The caller excludes grouped roots and repeated groups; the backlog must target this same child.
+			_collectionView is { AnchorMode: ScrollAnchorMode.None,
 				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } && snapshot.OriginalCollection is IList &&
 			_pendingMainThreadChangeCount == 0 && _pending.Count == _pendingChangeCount &&
 			// A removal shifts every following index, not just the indices in its own range.

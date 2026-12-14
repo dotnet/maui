@@ -4079,11 +4079,14 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(2, 3, 0, false, false)]
 		[InlineData(0, 1, 4, true, false)]
 		[InlineData(0, 1, 4, false, false, true)]
+		[InlineData(0, 1, 4, false, true, false, true)]
+		[InlineData(0, 1, 1, false, false, false, true)]
 		public Task MainThreadRemovalOvertakesOnlyEarlierBackgroundMove(int from, int to, int removeAt, bool duringLayout, bool inline,
-			bool appendAfterMove = false)
+			bool appendAfterMove = false, bool grouped = false)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c", "d", "e" };
-			var view = CreateCollectionView(items);
+			var view = CreateCollectionView(grouped ? new[] { items } : items);
+			view.IsGrouped = grouped;
 			view.AnchorMode = ScrollAnchorMode.None;
 			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
 			return WithRecyclerView(view, async (handler, adapter) =>
