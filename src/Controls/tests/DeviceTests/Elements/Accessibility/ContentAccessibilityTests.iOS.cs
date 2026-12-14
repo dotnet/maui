@@ -5223,6 +5223,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[Theory]
 	[InlineData(false, "ScrollView")]
 	[InlineData(true, "ScrollView")]
+	[InlineData(false, "RefreshView")]
 	[InlineData(false, "Grid")]
 	[InlineData(true, "Grid")]
 	[InlineData(false, "Shape")]
@@ -5256,6 +5257,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		View decoration = control switch
 		{
 			"ScrollView" => new ScrollView { IsVisible = false, Content = new BoxView() },
+			"RefreshView" => new RefreshView { IsVisible = false, Content = new BoxView() },
 			"Grid" => new Grid { IsVisible = false },
 			"ContentView" => new ContentView(),
 			"Button" => new Button { IsVisible = false, Text = "Hidden" },

@@ -172,8 +172,12 @@ namespace Microsoft.Maui.Handlers
 				&& refreshHandler.PlatformView is { HasMovedToWindowListeners: false } refreshView
 				&& refreshView.GetType() == typeof(Platform.MauiRefreshView) && ReferenceEquals(refreshView, childPlatformView)
 				&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
-				return IsStockDecorativeContent((child as IContentView)?.PresentedContent ?? refreshContent.Content,
-					refreshView, depth, ref pending);
+			{
+				var content = (child as IContentView)?.PresentedContent ?? refreshContent.Content;
+				return IsStockDecorativeContent(content, refreshView, depth, ref pending)
+					&& HasNoCustomWindowCallbacksInSubviews(refreshView, depth,
+						content is not null ? GetNativeRoot(content) : null);
+			}
 
 			if (child is ILayout layout
 				&& child.Handler is LayoutHandler layoutHandler && layoutHandler.GetType() == typeof(LayoutHandler)
