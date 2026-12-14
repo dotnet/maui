@@ -204,8 +204,11 @@ static class MibcProfileGenerator
 				if (!matchedNames.Contains(methodName))
 					continue;
 
-				// Read the raw signature blob
 				var sigBlob = mdReader.GetBlobBytes(methodDef.Signature);
+				// Ignore user overloads. Only copy the generated void instance signature,
+				// which contains no tokens referring to the source assembly's metadata.
+				if (sigBlob is not [0x20, 0x00, (byte)SignatureTypeCode.Void])
+					continue;
 
 				results.Add(new DiscoveredMethod(
 					asmName,
