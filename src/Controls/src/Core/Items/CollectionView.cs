@@ -20,7 +20,8 @@ namespace Microsoft.Maui.Controls
 	/// enumerable switch is set. A source event subscriber registered before the handler can see the previous group
 	/// through the adapter until the handler receives and applies the change.
 	/// Set <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewLiveGroupedRootLookupEnabled", true)</c>
-	/// before attaching the handler to restore live adapter <c>GetGroup</c> and group header/footer item reads for observable <c>IList</c> roots
+	/// before attaching the handler to restore live adapter <c>GetGroup</c>, group header/footer item reads and
+	/// immediate <c>ScrollToGroup</c> target lookup for observable <c>IList</c> roots
 	/// on the UI thread outside native layout when no changes or selections are pending. With this switch, mutate
 	/// the root only on the UI thread. Other adapter reads and notifications still use the staged membership.
 	///

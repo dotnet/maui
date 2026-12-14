@@ -231,19 +231,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal object GetStagedGroup(int groupIndex) => _groupSource[groupIndex];
 
-		int GetTrackedHeaderIndex(int index)
+		int GetTrackedHeaderIndex(IList root, int index)
 		{
-			if (!_hasGroupHeaders || (uint)index >= (uint)_groupSource.Count ||
-				_groupSource[index] is not IEnumerable or string)
+			if (!_hasGroupHeaders || (uint)index >= (uint)root.Count ||
+				root[index] is not IEnumerable or string)
 				return -1;
 
-			if (_disposeGroupSource && !_hasNonGroupItems)
+			if (ReferenceEquals(root, _groupSource) && _disposeGroupSource && !_hasNonGroupItems)
 				return (uint)index < (uint)_groups.Count ? index : -1;
 
 			int trackedIndex = 0;
 			for (int i = 0; i < index; i++)
 			{
-				if (_groupSource[i] is IEnumerable and not string)
+				if (root[i] is IEnumerable and not string)
 					trackedIndex++;
 			}
 
@@ -251,10 +251,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal IItemsViewSource GetGroupHeaderOccurrence(int index) =>
-			GetTrackedHeaderIndex(index) is var trackedIndex && trackedIndex >= 0 ? _groups[trackedIndex] : null;
+			GetTrackedHeaderIndex(_groupSource, index) is var trackedIndex && trackedIndex >= 0 ? _groups[trackedIndex] : null;
 
-		internal int GetGroupHeaderPosition(int? groupIndex, object group) =>
-			GetGroupHeaderPositionForIndex(GetTrackedHeaderIndex(groupIndex ?? _groupSource.IndexOf(group)));
+		internal int GetGroupHeaderPosition(int? groupIndex, object group, bool allowLiveLookup = false)
+		{
+			if (allowLiveLookup && GetGroupLookupSource() is var liveRoot && !ReferenceEquals(liveRoot, _groupSource))
+			{
+				var liveIndex = groupIndex ?? liveRoot.IndexOf(group);
+				var trackedIndex = GetTrackedHeaderIndex(liveRoot, liveIndex);
+				// Offsets are still staged; don't use a live ordinal if group membership changed across scalar slots.
+				return trackedIndex == GetTrackedHeaderIndex(_groupSource, liveIndex)
+					? GetGroupHeaderPositionForIndex(trackedIndex)
+					: -1;
+			}
+			return GetGroupHeaderPositionForIndex(GetTrackedHeaderIndex(_groupSource, groupIndex ?? _groupSource.IndexOf(group)));
+		}
 
 		internal int GetGroupHeaderPosition(IItemsViewSource occurrence) =>
 			occurrence is not null ? GetGroupHeaderPositionForIndex(_groups.IndexOf(occurrence)) : -1;

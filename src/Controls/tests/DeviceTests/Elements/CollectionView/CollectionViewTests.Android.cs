@@ -276,6 +276,63 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ScrollToGroupCanUseLiveLookupInAnEarlierRootSubscriber()
+		{
+			SetupBuilder();
+			var first = new ObservableCollection<string>(Enumerable.Repeat("first", 100));
+			var second = new ObservableCollection<string>(Enumerable.Repeat("second", 100));
+			var replacement = new ObservableCollection<string>(Enumerable.Repeat("replacement", 100));
+			var groups = new ObservableCollection<ObservableCollection<string>> { first, second };
+			var view = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				AnchorMode = ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 60 }),
+				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 60 })
+			};
+			groups.CollectionChanged += (_, _) => view.ScrollToGroup(replacement, animate: false);
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				const string switchName = ObservableGroupedSource.LiveGroupedRootLookupSwitch;
+				AppContext.TryGetSwitch(switchName, out var previous);
+				RecyclerView recycler;
+				AppContext.SetSwitch(switchName, true);
+				try
+				{
+					recycler = Assert.IsAssignableFrom<RecyclerView>(view.ToPlatform(MauiContext));
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, previous);
+				}
+
+				using var host = new LinearLayout(recycler.Context);
+				var viewport = (int)recycler.Context.ToPixels(240);
+				host.AddView(recycler, viewport, viewport);
+				try
+				{
+					await host.AttachAndRun(async () =>
+					{
+						var layout = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
+						await AssertEventually(() => recycler.IsLaidOut && layout.FindViewByPosition(0) is not null);
+						view.ScrollToGroup(second, animate: false);
+						await AssertEventually(() => layout.FindFirstVisibleItemPosition() == 101);
+						groups[0] = replacement;
+						await AssertEventually(() => layout.FindFirstVisibleItemPosition() == 0);
+					});
+				}
+				finally
+				{
+					host.RemoveAllViews();
+					view.Handler?.DisconnectHandler();
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]

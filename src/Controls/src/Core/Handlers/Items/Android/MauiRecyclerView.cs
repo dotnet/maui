@@ -992,7 +992,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		bool ScrollToGroupHeader(ObservableGroupedSource source, int? groupIndex, object group, bool animate, long requestId) =>
-			ScrollToGroupHeader(source.GetGroupHeaderPosition(groupIndex, group), animate, requestId);
+			ScrollToGroupHeader(source.GetGroupHeaderPosition(groupIndex, group, allowLiveLookup: true), animate, requestId);
 
 		bool ScrollToGroupHeader(int position, bool animate, long requestId)
 		{
