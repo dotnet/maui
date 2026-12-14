@@ -411,13 +411,11 @@ Candidate and inflight lanes must keep `StabilizePackageVersion` set to `false`
 in `eng/Versions.props`; only `release/*-srN` branches are stabilized, at cut. A
 stabilized lane builds stable nightlies (for example `11.0.30`), which Arcade
 publishes only to isolated `darc-pub-dotnet-maui-<sha>` feeds, so no
-`ci.inflight` nightly reaches the dogfood feed. The **Release lane versioning**
-workflow (`eng/scripts/Sync-ReleaseLaneVersioning.ps1`) checks the active
-candidate and inflight lanes before each nightly and after lane merges. When a
-lane is stabilized it opens a repair PR from
-`automation/lane-versioning/<lane>`, and closes that PR if the lane is fixed
-another way. It never approves or merges, and it fails instead of repairing when
-`Versions.props` differs from the canonical lane configuration in any other way.
+`ci.inflight` nightly reaches the dogfood feed. This usually leaks in through a
+fix branched from a release branch and then retargeted to a lane. The **Release
+lane versioning** check (`.github/workflows/release-lane-versioning.yml`) runs on
+PRs into `candidate/**` and `inflight/**`, including retargets, and fails when
+the merge would change `StabilizePackageVersion` to `true`.
 
 Before switching `nightlyMode` to `versioned` or `candidate`, deploy the schedule/selection,
 signing, and branding changes to the mirrored legacy and active versioned
