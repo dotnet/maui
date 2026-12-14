@@ -892,6 +892,62 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task VerticalLoopStartupPreservesCenteredRedirectWhenRequestReplacesSource(bool animate, bool overrideSelection)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var replacement = CreateItems();
+			var expectedPosition = overrideSelection ? 3 : 2;
+			var carouselView = CreateCarouselView(animate ? null : items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = animate;
+			carouselView.CurrentItem = items[1];
+			var sourceReplaced = false;
+
+			if (animate)
+			{
+				// Register after the handler so it publishes the initial animated position first.
+				carouselView.HandlerChanged += (_, _) =>
+				{
+					if (carouselView.Handler is CarouselViewHandler)
+					{
+						carouselView.ScrollToRequested += RedirectStartupScroll;
+						carouselView.ItemsSource = items;
+					}
+				};
+			}
+			else
+			{
+				carouselView.ScrollToRequested += RedirectStartupScroll;
+			}
+
+			void RedirectStartupScroll(object sender, ScrollToRequestEventArgs args)
+			{
+				if (sourceReplaced || args.Mode != ScrollToMode.Position || args.Index != 1
+					|| args.ScrollToPosition != ScrollToPosition.Center || args.IsAnimated != animate)
+					return;
+
+				Assert.Equal(animate ? 1 : 0, carouselView.Position);
+				sourceReplaced = true;
+				carouselView.ScrollTo(2, position: ScrollToPosition.Center, animate: false);
+				carouselView.ItemsSource = replacement;
+				if (overrideSelection)
+					carouselView.CurrentItem = replacement[expectedPosition];
+			}
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, expectedPosition, replacement[expectedPosition]);
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				Assert.True(sourceReplaced);
+				Assert.True(position >= replacement.Length);
+			});
+		}
+
 		[Fact]
 		public async Task VerticalLoopStartupClampsPositionWhenRequestReplacesSourceWithFewerItems()
 		{
