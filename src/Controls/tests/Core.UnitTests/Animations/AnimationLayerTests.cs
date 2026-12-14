@@ -764,6 +764,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 		}
 
 		[Fact]
+		public void SliderForwardFillOverDefaultRetainsRawEndpoint()
+		{
+			var slider = new Slider { StepSize = 3, Maximum = 10 };
+			var player = Storyboard.Create()
+				.WithDuration(Ms(100))
+				.WithFillMode(AnimationFillMode.Forward)
+				.AddTrack<double>(Slider.ValueProperty, track => track.At(0, 6d).At(1, 8d))
+				.Build()
+				.Begin(slider);
+
+			Advance(50);
+			Assert.True(slider.HasAnimationValue(Slider.ValueProperty));
+			Assert.Equal(6d, slider.Value);
+			Advance(60);
+			Assert.Equal(AnimationResult.Completed, player.Completion.Result);
+			Assert.False(slider.HasAnimationValue(Slider.ValueProperty));
+			Assert.Equal(SetterSpecificity.DefaultValue, slider.GetContext(Slider.ValueProperty).Values.GetSpecificity());
+			Assert.Equal(9d, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(8d, slider.Value);
+		}
+
+		[Fact]
 		public void AnimatedValuesCountAsSetForPresentationConsumers()
 		{
 			var label = new Label();

@@ -224,7 +224,9 @@ namespace Microsoft.Maui.Controls
 				value = property.CoerceValue(this, value);
 
 			context.Values.SetValue(baseSpecificity, value);
-			if (RetainsStyleRequest(property, baseSpecificity))
+			if (baseSpecificity == SetterSpecificity.DefaultValue
+				? property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true
+				: RetainsStyleRequest(property, baseSpecificity))
 				context.RecordStyleRequest(baseSpecificity, value, request);
 			ClearAnimationValue(property, owner);
 		}
