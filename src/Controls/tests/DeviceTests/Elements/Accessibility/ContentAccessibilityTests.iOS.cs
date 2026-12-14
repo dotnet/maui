@@ -6673,6 +6673,33 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 		});
 
+	[Fact]
+	public Task FrameWithSemanticsOnlyAppendMapsSemanticsOncePerContentChange() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var original = Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper;
+			var mapper = new PropertyMapper<Frame, Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(original);
+			int updates = 0;
+			mapper.AppendToMapping(nameof(IView.Semantics), (_, _) => updates++);
+			Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = mapper;
+			try
+			{
+				var frame = new Frame { Content = new Button { Text = "Before" } };
+				SemanticProperties.SetDescription(frame, "Actions");
+				var renderer = CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame);
+				updates = 0;
+
+				frame.Content = new Button { Text = "After" };
+
+				Assert.Equal(1, updates);
+				Assert.True(renderer.NativeFrameView.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = original;
+			}
+		});
+
 	[Theory]
 	[InlineData(false, false)]
 	[InlineData(true, false)]

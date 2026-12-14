@@ -26,6 +26,12 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				[Microsoft.Maui.Controls.Frame.ContentProperty.PropertyName] = (h, _) => h.UpdateContent(),
 			}.TrackFrameworkMappings();
 
+		static readonly WeakReference<Action<IElementHandler, IElement>> DefaultContentMapping =
+			PropertyMapper.GetWeakMappingReference(Mapper, nameof(IContentView.Content));
+
+		bool HasCustomContentMapping =>
+			!PropertyMapper.IsSameMapping(DefaultContentMapping, _mapper.GetProperty(nameof(IContentView.Content)));
+
 		public static CommandMapper<Frame, FrameRenderer> CommandMapper
 			= new CommandMapper<Frame, FrameRenderer>(VisualElementRendererCommandMapper);
 
@@ -72,7 +78,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				{
 					// A replacement mapper can skip UpdateContent, but its explicit host role still wins.
 					if (updatedOwner is null || !ReferenceEquals(_renderer.Element, updatedOwner)
-						|| _renderer._mapper is PropertyMapper { HasOnlyFrameworkMappings: true })
+						|| !_renderer.HasCustomContentMapping)
 						return false;
 
 					var content = updatedOwner.PresentedContent;
@@ -182,7 +188,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				_actualView.AddSubview(content.ToPlatform(MauiContext));
 
 			bool captureRole = ReferenceEquals(ContentMappingScope.MappingRenderer, this)
-				&& _mapper is not PropertyMapper { HasOnlyFrameworkMappings: true };
+				&& HasCustomContentMapping;
 			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
 				&& (captureRole || ContentSemantics.IsMappingContentRole(this, nameof(IContentView.Content))))
 			{
