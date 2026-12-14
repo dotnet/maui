@@ -101,6 +101,7 @@ public class Issue33037NonShell : _IssuesUITest
 		{
 			var expanded = GetTitle(expanded: true);
 			var list = App.WaitForElement("Scroller").GetRect();
+			var second = scenario == "Multiple" ? App.WaitForElement("SecondScroller").GetRect() : default;
 			var gap = list.Y - GetNavigationBar(expanded).Bottom;
 			Assert.That(list.Y, Is.GreaterThanOrEqualTo(expanded.Bottom - 2));
 			if (scenario == "Header")
@@ -111,11 +112,22 @@ public class Issue33037NonShell : _IssuesUITest
 				var cellCenter = App.WaitForElement("CellCenter").GetRect().CenterY();
 				Assert.That(list.CenterY(), Is.EqualTo(cellCenter).Within(2));
 			}
+			if (scenario == "Multiple")
+			{
+				Assert.That(second.Y, Is.GreaterThanOrEqualTo(expanded.Bottom - 2));
+				Assert.That(second.Y, Is.EqualTo(list.Y).Within(2));
+			}
 			App.ScrollDown("Scroller", ScrollStrategy.Gesture, swipePercentage: 0.3, withInertia: false);
 			var after = GetTitle();
 			Assert.That(after.Height, Is.EqualTo(expanded.Height).Within(2));
 			Assert.That(App.WaitForElement("Scroller").GetRect().Y - GetNavigationBar(after).Bottom,
 				Is.EqualTo(gap).Within(2));
+			if (scenario == "Multiple")
+			{
+				var secondAfter = App.WaitForElement("SecondScroller").GetRect();
+				Assert.That(secondAfter.Y, Is.EqualTo(second.Y).Within(2));
+				Assert.That(secondAfter.Height, Is.EqualTo(second.Height).Within(2));
+			}
 		}
 		finally
 		{

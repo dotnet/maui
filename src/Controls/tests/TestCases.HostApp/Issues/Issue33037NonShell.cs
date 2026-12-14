@@ -112,6 +112,23 @@ class Issue33037ListPage : ContentPage
 			return;
 		}
 
+		if (scenario == "Multiple")
+		{
+			var second = CreateList(19);
+			second.AutomationId = "SecondScroller";
+			var grid = new Grid
+			{
+				ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star) },
+				RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) }
+			};
+			grid.Add(scroller);
+			grid.Add(second, 1, 0);
+			grid.Add(close, 0, 1);
+			Grid.SetColumnSpan(close, 2);
+			Content = grid;
+			return;
+		}
+
 		var content = new AbsoluteLayout();
 		AbsoluteLayout.SetLayoutFlags(scroller, AbsoluteLayoutFlags.All);
 		AbsoluteLayout.SetLayoutBounds(scroller, new Rect(0, 0, 1, 1));
@@ -137,14 +154,14 @@ class Issue33037ListPage : ContentPage
 			grid.Add(footer, 0, 1);
 			Content = grid;
 		}
-		else if (scenario is "Header" or "Multiple")
+		else if (scenario == "Header")
 		{
 			content.Remove(close);
 			var grid = new Grid
 			{
-				RowDefinitions = { new RowDefinition(scenario == "Header" ? GridLength.Auto : GridLength.Star), new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) }
+				RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) }
 			};
-			grid.Add(scenario == "Header" ? new Label { Text = "Fixed header", HeightRequest = 60, AutomationId = "Header" } : CreateList(19));
+			grid.Add(new Label { Text = "Fixed header", HeightRequest = 60, AutomationId = "Header" });
 			grid.Add(content, 0, 1);
 			grid.Add(close, 0, 2);
 			Content = grid;
