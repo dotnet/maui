@@ -1233,11 +1233,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!shifted || publishedEnd != liveEnd)
 				return;
 
-			_nativeChangeGroupEnds = null;
 			for (int n = first; n < last; n++)
 			{
 				if (CanReconcileNativeCount(_groups[n]))
-					_groupCounts[n] = _groups[n].Count;
+					SetPublishedGroupCount(n, _groups[n].Count);
 			}
 		}
 

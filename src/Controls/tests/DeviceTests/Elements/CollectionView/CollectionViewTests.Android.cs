@@ -7888,6 +7888,35 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task DistantNativeRangeRedistributionsKeepTheUpdatedGroupIndex()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const int pairCount = 128;
+				var groups = Enumerable.Range(0, pairCount * 2)
+					.Select(static _ => new List<string> { "First", "Last" }).ToList();
+				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups },
+					new MockCollectionChangedNotifier());
+				source.ReconcileNativeGroupChange(4 * pairCount - 1, 1);
+				var index = Assert.IsType<ObservableGroupedSource.NativeGroupCountIndex>(source.NativeChangeGroupEnds);
+
+				for (int n = 0; n < pairCount; n++)
+				{
+					var pair = n % 2 == 0 ? n / 2 : pairCount - 1 - n / 2;
+					var firstGroup = 2 * pair;
+					groups[firstGroup + 1].Add(groups[firstGroup][1]);
+					groups[firstGroup].RemoveAt(1);
+					source.ReconcileNativeGroupChange(4 * pair + 1, 3);
+
+					Assert.Same(index, source.NativeChangeGroupEnds);
+					Assert.Equal((firstGroup + 1, 4 * pair + 1), index.Find(4 * pair + 2));
+				}
+			});
+		}
+
+		[Fact]
 		public void BackwardNativeChangeLookupKeepsFirstGroupEndingAtBoundary()
 		{
 			int[] counts = [2, 0, 0, 3, 1];
