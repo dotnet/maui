@@ -214,6 +214,30 @@ namespace Microsoft.Maui.Platform
 			internal void DeferContent(UIView platformView) =>
 				(_deferredContent ??= new()).Add(platformView);
 
+			internal void RegisterContentHost(UIView platformView)
+			{
+				if (_visited?.Contains(platformView) != true)
+					return;
+
+				var hosts = _hosts ??= new();
+				if (hosts.Contains(platformView))
+					return;
+
+				// Descendants already visited won't collect this new host. Insert it after its
+				// queued ancestors so the reverse-order flush still refreshes descendants first.
+				for (var ancestor = platformView.Superview; ancestor is not null; ancestor = ancestor.Superview)
+				{
+					int index = hosts.IndexOf(ancestor);
+					if (index >= 0)
+					{
+						hosts.Insert(index + 1, platformView);
+						return;
+					}
+				}
+
+				hosts.Insert(0, platformView);
+			}
+
 			internal void Collect(UIView? ancestor)
 			{
 				int firstHost = _hosts?.Count ?? 0;
@@ -463,7 +487,11 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
-			var defaults = s_contentSemanticsDefaults.GetValue(platformView, static native => new(native));
+			var defaults = s_contentSemanticsDefaults.GetValue(platformView, static native =>
+			{
+				s_contentRoleRefreshBatch?.RegisterContentHost(native);
+				return new(native);
+			});
 			defaults.SetContent(view, semantics.IsHeading);
 			bool stillOwnsView;
 			if (HasSemanticText(semantics) || view is IContentViewAccessibility { HasAccessibleGesture: true })

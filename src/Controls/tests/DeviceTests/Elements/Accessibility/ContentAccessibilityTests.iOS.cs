@@ -3455,6 +3455,17 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				Items.Add(value);
 			OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, values, index));
 		}
+
+		public void ReplaceRange(int[] values)
+		{
+			var previous = new int[values.Length];
+			for (int i = 0; i < values.Length; i++)
+			{
+				previous[i] = Items[i];
+				Items[i] = values[i];
+			}
+			OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, values, previous, 0));
+		}
 	}
 
 	[Fact]
@@ -5316,6 +5327,42 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			if (Window is null)
 				OnDetach?.Invoke();
 		}
+	}
+
+	[Fact]
+	public Task NewlyDescribedHostRefreshesAtEndOfExistingBatch() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var layout = new Grid();
+			var inner = new ContentView { Content = layout };
+			var outer = new ContentView { Content = inner };
+			SemanticProperties.SetDescription(outer, "Outer");
+
+			var initialAction = new DataTemplate(() => new Button { Text = "First action" });
+			var decoration = new DataTemplate(() => new BoxView());
+			var finalAction = new DataTemplate(() =>
+			{
+				SemanticProperties.SetDescription(inner, "Inner");
+				Assert.True(Assert.IsType<ContentViewHandler>(inner.Handler).PlatformView.IsAccessibilityElement);
+				return new Button { Text = "Second action" };
+			});
+			BindableLayout.SetItemTemplateSelector(layout, new AccessibilityBatchTemplateSelector(initialAction, decoration, finalAction));
+			var items = new RangeObservableCollection { 0, 1 };
+			BindableLayout.SetItemsSource(layout, items);
+			var outerHandler = CreateHandler<ContentViewHandler>(outer);
+			var innerNative = Assert.IsType<ContentViewHandler>(inner.Handler).PlatformView;
+
+			items.ReplaceRange(new[] { 1, 2 });
+
+			Assert.False(innerNative.IsAccessibilityElement);
+			Assert.True(innerNative.ShouldGroupAccessibilityChildren);
+			Assert.False(outerHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(outerHandler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class AccessibilityBatchTemplateSelector(params DataTemplate[] templates) : DataTemplateSelector
+	{
+		protected override DataTemplate OnSelectTemplate(object item, BindableObject container) => templates[(int)item];
 	}
 
 	[Fact]
