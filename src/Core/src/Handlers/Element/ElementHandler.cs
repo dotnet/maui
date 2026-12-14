@@ -419,6 +419,10 @@ namespace Microsoft.Maui.Handlers
 					&& GetType() == typeof(BorderHandler) && view.GetType() == typeof(Platform.ContentView))
 				|| (this is ContentViewHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(ContentViewHandler) && view.GetType() == typeof(Platform.ContentView))
+				|| (this is RefreshViewHandler { UsedPlatformViewFactory: false }
+					&& GetType() == typeof(RefreshViewHandler) && view.GetType() == typeof(Platform.MauiRefreshView))
+				|| (this is ScrollViewHandler { UsedPlatformViewFactory: false }
+					&& GetType() == typeof(ScrollViewHandler) && view.GetType() == typeof(Platform.MauiScrollView))
 				|| (this is RadioButtonHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(RadioButtonHandler) && view.GetType() == typeof(Platform.SemanticSwitchContentView))
 				|| (this is ImageButtonHandler { UsedPlatformViewFactory: false }

@@ -2105,10 +2105,14 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Stepper")]
 	[InlineData("RadioButton")]
 	[InlineData("ClippedRadioButton")]
+	[InlineData("RefreshView")]
+	[InlineData("ScrollView")]
 	public Task HiddenStockControlDescriptionsDoNotRescanAncestor(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
-			var grid = new Grid();
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
+			var grid = new Grid { sentinel };
 			var children = new View[8];
 			for (int i = 0; i < children.Length; i++)
 			{
@@ -2122,6 +2126,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"ImageButton" => new ImageButton(),
 					"Stepper" => new Stepper(),
 					"RadioButton" or "ClippedRadioButton" => new RadioButton { Content = "Action" },
+					"RefreshView" => new RefreshView { Content = new Button { Text = "Action" } },
+					"ScrollView" => new ScrollView { Content = new Button { Text = "Action" } },
 					_ => new CheckBox(),
 				};
 				children[i] = child;
@@ -2138,6 +2144,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var parent = CreateHandler<CountingContentViewHandler>(host);
 			Assert.True(parent.PlatformView.IsAccessibilityElement);
 			int updates = parent.SemanticsUpdates;
+			nativeSentinel.HiddenReads = 0;
 			foreach (var child in children)
 			{
 				var handler = Assert.IsAssignableFrom<IViewHandler>(child.Handler);
@@ -2151,6 +2158,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"ImageButton" => Assert.IsType<UIButton>(handler.PlatformView),
 					"Stepper" => Assert.IsType<UIStepper>(handler.PlatformView),
 					"RadioButton" or "ClippedRadioButton" => Assert.IsType<SemanticSwitchContentView>(Assert.IsType<RadioButtonHandler>(handler).PlatformView),
+					"RefreshView" => Assert.IsType<MauiRefreshView>(Assert.IsType<RefreshViewHandler>(handler).PlatformView),
+					"ScrollView" => Assert.IsType<MauiScrollView>(Assert.IsType<ScrollViewHandler>(handler).PlatformView),
 					_ => Assert.IsType<MauiCheckBox>(handler.PlatformView),
 				};
 				if (control is "ClippedProgressBar" or "ClippedRadioButton")
@@ -2160,6 +2169,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				child.BindingContext = "Updated action";
 				Assert.Equal("Updated action", native.AccessibilityLabel);
 			}
+			Assert.Equal(0, nativeSentinel.HiddenReads);
 			Assert.Equal(updates, parent.SemanticsUpdates);
 
 #if MACCATALYST
@@ -2172,6 +2182,49 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			children[0].IsVisible = true;
 			Assert.False(parent.PlatformView.IsAccessibilityElement);
 			Assert.True(parent.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task HiddenContentHostWithCustomSemanticsStillRefreshesAncestor(bool scrollView) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView!;
+			var layout = new Grid { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<ContentViewHandler>(host);
+			VisualElement child;
+			IViewHandler childHandler;
+			bool exposeSibling = false;
+			if (scrollView)
+			{
+				child = new ScrollView { IsVisible = false };
+				var mapper = new PropertyMapper<IScrollView, IScrollViewHandler>(ScrollViewHandler.Mapper).TrackFrameworkMappings();
+				mapper.AppendToMapping(nameof(IView.Semantics), (_, _) => nativeSibling.IsAccessibilityElement = exposeSibling);
+				childHandler = new ScrollViewHandler(mapper);
+			}
+			else
+			{
+				child = new RefreshView { IsVisible = false };
+				var mapper = new PropertyMapper<IRefreshView, IRefreshViewHandler>(RefreshViewHandler.Mapper).TrackFrameworkMappings();
+				mapper.AppendToMapping(nameof(IView.Semantics), (_, _) => nativeSibling.IsAccessibilityElement = exposeSibling);
+				childHandler = new RefreshViewHandler(mapper);
+			}
+
+			childHandler.SetMauiContext(handler.MauiContext!);
+			child.Handler = childHandler;
+			layout.Add(child);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			exposeSibling = true;
+
+			SemanticProperties.SetDescription(child, "An updated description");
+
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
 	[Theory]
