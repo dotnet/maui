@@ -1545,6 +1545,32 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(1, label.Opacity);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RemovingChildDuringCssCallbackDoesNotSkipSibling(bool removeEarlierSibling)
+		{
+			var removed = new Label();
+			var trigger = removeEarlierSibling ? new Label() : removed;
+			var remaining = new Label();
+			var layout = new StackLayout { Children = { removed } };
+			if (removeEarlierSibling)
+				layout.Children.Add(trigger);
+			layout.Children.Add(remaining);
+			var page = new ContentPage { Content = layout };
+			trigger.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Opacity) && trigger.Opacity == 0.5)
+					layout.Children.Remove(removed);
+			};
+
+			page.Resources.Add(StyleSheet.FromString("label { opacity: 0.5; color: red; }"));
+
+			Assert.Null(removed.Parent);
+			Assert.Equal(0.5, remaining.Opacity);
+			Assert.Equal(Colors.Red, remaining.TextColor);
+		}
+
 		[Fact]
 		public void FirstChildBoundsOscillatingChildListCallbacks()
 		{

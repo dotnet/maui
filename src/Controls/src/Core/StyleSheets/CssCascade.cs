@@ -62,6 +62,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		static Dictionary<Element, (int Count, bool Pending)>? s_childrenReplays;
 
 		[ThreadStatic]
+		static HashSet<Element>? s_interruptedChildWalks;
+
+		[ThreadStatic]
 		static Dictionary<Element, (int Count, bool Pending)>? s_reparentReplays;
 
 		[ThreadStatic]
@@ -120,7 +123,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					{
 						if (s_childrenReplays is { } childrenReplays)
 							childrenReplays[next.Element] = (childrenReplays[next.Element].Count, false);
-						RestyleSiblingScopes(next.Element, null);
+						if (s_interruptedChildWalks?.Remove(next.Element) == true)
+							ApplySubtree(next.Element, next.Element.GetStyleSheetsInScope(cascadeOrder: true));
+						else
+							RestyleSiblingScopes(next.Element, null);
 					}
 					else if (next.Kind == WalkKind.Reparent)
 					{
@@ -171,6 +177,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				s_thicknessReplays = null;
 				s_parentValueReplays = null;
 				s_childrenReplays = null;
+				s_interruptedChildWalks = null;
 				s_reparentReplays = null;
 				s_resourceScopeReplays = null;
 				s_windowReplays = null;
@@ -490,6 +497,12 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					childSheets.AddRange(ownSheets);
 				}
 				descendantsUseState |= Walk(childElement, childSheets, state, child is Window window ? StartWindowWalk(window) : context);
+				if (i >= children.Count || !ReferenceEquals(children[i], child))
+				{
+					// A callback shifted the live list. Replay even when no sibling selector is in scope.
+					(s_interruptedChildWalks ??= new(ReferenceEqualityComparer.Instance)).Add(element);
+					QueueCallbackReplay(element, WalkKind.Children, ref s_childrenReplays);
+				}
 			}
 
 			// Recompute on a subtree walk so a removed stylesheet or child cannot permanently enable restyling.
