@@ -30,15 +30,23 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 
 #if WINDOWS
 		[Fact]
-		public void PackageIdentityCheck_DoesNotThrowFirstChanceExceptions()
+		public void PackagingModel_FirstRead_IsCorrectAndDoesNotThrowFirstChanceExceptions()
 		{
+#if UNPACKAGED
+			const AppPackagingModel expected = AppPackagingModel.Unpackaged;
+#else
+			const AppPackagingModel expected = AppPackagingModel.Packaged;
+#endif
 			var threadId = Environment.CurrentManagedThreadId;
 			Exception exception = null;
+			AppPackagingModel actual;
 			AppDomain.CurrentDomain.FirstChanceException += OnFirstChanceException;
 			try
 			{
-				// The cached result may already have been initialized at app startup.
-				AppInfoUtils.HasPackageIdentity();
+				// App startup has usually evaluated the cached check already, so discard it
+				// and observe the first evaluation through the public API.
+				AppInfoUtils.ResetIsPackagedAppCache();
+				actual = AppInfo.PackagingModel;
 			}
 			finally
 			{
@@ -46,6 +54,7 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			}
 
 			Assert.Null(exception);
+			Assert.Equal(expected, actual);
 
 			void OnFirstChanceException(object sender, FirstChanceExceptionEventArgs args)
 			{
