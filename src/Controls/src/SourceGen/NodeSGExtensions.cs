@@ -444,10 +444,8 @@ static class NodeSGExtensions
 
 	public static string ValueForLanguagePrimitive(string valueString, ITypeSymbol toType, SourceGenContext context, IXmlLineInfo lineInfo)
 	{
-#pragma warning disable RS0030 // Do not use banned APIs
 		void reportDiagnostic()
-			=> context.ReportDiagnostic(Diagnostic.Create(Descriptors.ConversionFailed, LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, lineInfo, valueString), valueString, toType.ToDisplayString()));
-#pragma warning restore RS0030 // Do not use banned APIs
+			=> context.ReportConversionFailed(lineInfo, valueString, toType, Descriptors.ConversionFailed);
 
 		if (toType.NullableAnnotation == NullableAnnotation.Annotated
 			&& toType.SpecialType == SpecialType.None
