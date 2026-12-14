@@ -1884,9 +1884,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task MoreTabAbsoluteRouteQueriesAlignedPrefixAfterMiddleRemoval(bool useShellHandler)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task MoreTabAbsoluteRouteQueriesAlignedPrefixAfterMiddleRemoval(bool useShellHandler, bool selectInQuery)
 		{
 			if (useShellHandler)
 				SetupShellHandlerHierarchy();
@@ -1898,7 +1900,7 @@ namespace Microsoft.Maui.DeviceTests
 			const string lastRoute = "more-tab-aligned-last";
 			Routing.RegisterRoute(firstRoute, typeof(MoreTabQueryPage));
 			Routing.RegisterRoute(removedRoute, typeof(ContentPage));
-			Routing.RegisterRoute(lastRoute, typeof(ContentPage));
+			Routing.RegisterRoute(lastRoute, typeof(MoreTabQueryPage));
 			try
 			{
 				var shell = await CreateShellAsync(AddMoreTabs);
@@ -1915,7 +1917,7 @@ namespace Microsoft.Maui.DeviceTests
 					var first = Assert.IsType<MoreTabQueryPage>(shell.CurrentPage);
 					await shell.GoToAsync(removedRoute, false).WaitAsync(TimeSpan.FromSeconds(5));
 					await shell.GoToAsync(lastRoute, false).WaitAsync(TimeSpan.FromSeconds(5));
-					var last = shell.CurrentPage;
+					var last = Assert.IsType<MoreTabQueryPage>(shell.CurrentPage);
 					var lastController = ((IPlatformViewHandler)last.Handler).ViewController;
 					var moreTab = shell.CurrentItem.CurrentItem;
 					var tabBar = Assert.IsAssignableFrom<UITabBarController>(context.CurrentShellItemRenderer.ViewController);
@@ -1925,18 +1927,47 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertEventually(() => tabBar.SelectedIndex == 0);
 
 					var observedStacks = new List<Page[]>();
+					int appearances = 0;
+					int? appearancesAtSelectionState = null;
+					bool selectedInQuery = false;
+					last.Appearing += OnLastAppearing;
+					shell.PropertyChanged += OnShellPropertyChanged;
 					first.Queried = () => observedStacks.Add(moreTab.Navigation.NavigationStack.Skip(1).ToArray());
+					if (selectInQuery)
+					{
+						last.Queried = () =>
+						{
+							Assert.NotSame(moreTab, shell.CurrentItem.CurrentItem);
+							shell.CurrentItem.CurrentItem = moreTab;
+							selectedInQuery = true;
+						};
+					}
+
 					try
 					{
-						await shell.GoToAsync($"//MoreTabs/Tab6/{firstRoute}/{lastRoute}?{firstRoute}.id=new", false)
+						await shell.GoToAsync($"//MoreTabs/Tab6/{firstRoute}/{lastRoute}?{firstRoute}.id=new&id=destination", false)
 							.WaitAsync(TimeSpan.FromSeconds(5));
 						Assert.Equal(new Page[] { first, last }, Assert.Single(observedStacks));
 						Assert.Same(last, shell.CurrentPage);
+						Assert.Equal(selectInQuery, selectedInQuery);
 						await AssertEventually(() => more.TopViewController == lastController && lastController.View.Window is not null);
+						Assert.Equal(1, appearancesAtSelectionState);
+						Assert.Equal(1, appearances);
 					}
 					finally
 					{
+						last.Queried = null;
 						first.Queried = null;
+						shell.PropertyChanged -= OnShellPropertyChanged;
+						last.Appearing -= OnLastAppearing;
+					}
+
+					void OnLastAppearing(object? sender, EventArgs args) => appearances++;
+
+					void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs args)
+					{
+						if (args.PropertyName == nameof(Shell.CurrentState) && shell.CurrentItem.CurrentItem == moreTab)
+							appearancesAtSelectionState ??= appearances;
 					}
 				}
 			}
@@ -2064,9 +2095,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task MoreTabAbsoluteRouteRetainsLastPageWhenReplacingEarlierPage(bool useShellHandler)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task MoreTabAbsoluteRouteRetainsLastPageWhenReplacingEarlierPage(bool useShellHandler, bool pruneMiddle)
 		{
 			if (useShellHandler)
 				SetupShellHandlerHierarchy();
@@ -2074,10 +2107,12 @@ namespace Microsoft.Maui.DeviceTests
 				SetupBuilder();
 
 			const string detail = "more-tab-original-detail";
+			const string middle = "more-tab-pruned-middle";
 			const string replacement = "more-tab-replacement-detail";
 			const string sub = "more-tab-retained-sub";
 			const string tab = "//MoreTabs/Tab6";
 			Routing.RegisterRoute(detail, typeof(MoreTabQueryPage));
+			Routing.RegisterRoute(middle, typeof(ContentPage));
 			Routing.RegisterRoute(replacement, typeof(ContentPage));
 			Routing.RegisterRoute(sub, typeof(MoreTabAppearancePage));
 			try
@@ -2099,6 +2134,8 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertEventually(() => more.TopViewController == rootController && more.GetTransitionCoordinator() is null);
 					var root = shell.CurrentPage;
 					await shell.GoToAsync($"{detail}?id=old-detail", false).WaitAsync(TimeSpan.FromSeconds(5));
+					if (pruneMiddle)
+						await shell.GoToAsync(middle, false).WaitAsync(TimeSpan.FromSeconds(5));
 					await shell.GoToAsync($"{sub}?id=old", false).WaitAsync(TimeSpan.FromSeconds(5));
 					var original = Assert.IsType<MoreTabAppearancePage>(shell.CurrentPage);
 					var originalController = ((IPlatformViewHandler)original.Handler).ViewController;
@@ -2107,6 +2144,7 @@ namespace Microsoft.Maui.DeviceTests
 					var moreTab = tabs.CurrentItem;
 					var discarded = Assert.IsType<MoreTabQueryPage>(moreTab.Stack[1]);
 					await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() => tabBar.SelectedIndex == 0 && tabBar.GetTransitionCoordinator() is null);
 					Assert.Equal("old", original.QueryId);
 					Assert.Equal("old-detail", discarded.QueryId);
 					int previousQueryCount = original.QueryCount;
@@ -2185,6 +2223,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				Routing.UnRegisterRoute(sub);
 				Routing.UnRegisterRoute(replacement);
+				Routing.UnRegisterRoute(middle);
 				Routing.UnRegisterRoute(detail);
 			}
 		}

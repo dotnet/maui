@@ -1252,29 +1252,42 @@ namespace Microsoft.Maui.Controls
 		}
 
 		int _rootPageAppearanceDeferrals;
-		List<Page> _deferredStackPageAppearances;
+		List<(Page Page, ShellNavigationRequest Request)> _deferredStackPageAppearances;
 
 		internal bool IsRootPageAppearanceDeferred => _rootPageAppearanceDeferrals > 0;
 
-		internal bool IsStackPageAppearanceDeferred(Page page) => IndexOfDeferredStackPage(page) >= 0;
-
-		int IndexOfDeferredStackPage(Page page)
+		internal bool IsStackPageAppearanceDeferred(Page page)
 		{
 			var pages = _deferredStackPageAppearances;
 			if (pages != null)
 			{
 				for (int i = 0; i < pages.Count; i++)
-					if (ReferenceEquals(pages[i], page))
-						return i;
+					if (ReferenceEquals(pages[i].Page, page) && !CanAppearOnSelection(page, pages[i].Request))
+						return true;
 			}
-			return -1;
+			return false;
 		}
 
-		internal IDisposable DeferMoreTabPageAppearance()
+		bool CanAppearOnSelection(Page page, ShellNavigationRequest request)
+		{
+			// A middle edit can finish the destination stack before selection, including
+			// when a query callback selects the tab. Check the live stack at appearance.
+			if (request == null || !IsVisibleSection ||
+				!ReferenceEquals(page, _navStack[_navStack.Count - 1]) ||
+				(request.Request.Content != null && !ReferenceEquals(CurrentItem, request.Request.Content)) ||
+				Navigation.ModalStack.Count != 0)
+				return false;
+
+			var routes = request.Request.GlobalRoutes;
+			return _navStack.Count == routes.Count + 1 &&
+				ShellNavigationManager.StackStartsWithGlobalRoutes(_navStack, routes, routes.Count);
+		}
+
+		internal IDisposable DeferMoreTabPageAppearance(ShellNavigationRequest request = null)
 		{
 			var previousStackPage = _navStack.Count > 1 ? _navStack[_navStack.Count - 1] : null;
 			if (previousStackPage != null)
-				(_deferredStackPageAppearances ??= new()).Add(previousStackPage);
+				(_deferredStackPageAppearances ??= new()).Add((previousStackPage, request));
 
 			_rootPageAppearanceDeferrals++;
 			return new ActionDisposable(() =>
@@ -1282,7 +1295,15 @@ namespace Microsoft.Maui.Controls
 				_rootPageAppearanceDeferrals--;
 				if (previousStackPage != null)
 				{
-					_deferredStackPageAppearances.RemoveAt(IndexOfDeferredStackPage(previousStackPage));
+					var pages = _deferredStackPageAppearances;
+					for (int i = 0; i < pages.Count; i++)
+					{
+						if (ReferenceEquals(pages[i].Page, previousStackPage) && ReferenceEquals(pages[i].Request, request))
+						{
+							pages.RemoveAt(i);
+							break;
+						}
+					}
 					if (_deferredStackPageAppearances.Count == 0)
 						_deferredStackPageAppearances = null;
 				}

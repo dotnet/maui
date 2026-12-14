@@ -341,12 +341,13 @@ namespace Microsoft.Maui.Controls
 
 			if (shellItem != null)
 			{
+				bool prepareRetainedRoute = deferGlobalRouteUntilMoreTabIsSelected && !isRelativePopping &&
+					navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt;
 				using var deferAppearance = deferGlobalRouteUntilMoreTabIsSelected
-					? nextActiveSection.DeferMoreTabPageAppearance()
+					? nextActiveSection.DeferMoreTabPageAppearance(prepareRetainedRoute ? navigationRequest : null)
 					: null;
 
-				if (deferGlobalRouteUntilMoreTabIsSelected && !isRelativePopping &&
-					navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt)
+				if (prepareRetainedRoute)
 					preparedPages = nextActiveSection.PrepareRetainedMoreTabRouteQueries(navigationRequest, parameters, _shell.FindMauiContext()?.Services, preparedPages);
 
 				ApplyQueryAttributes(shellItem, parameters, navigationRequest.Request.Section == null, false);
@@ -484,7 +485,7 @@ namespace Microsoft.Maui.Controls
 			return false;
 		}
 
-		static bool StackStartsWithGlobalRoutes(IReadOnlyList<Page> stack, List<string> globalRoutes, int routeCount)
+		internal static bool StackStartsWithGlobalRoutes(IReadOnlyList<Page> stack, List<string> globalRoutes, int routeCount)
 		{
 			if (stack.Count <= routeCount)
 				return false;
