@@ -1833,7 +1833,12 @@ Use this for the fix round's own validation and for build or restore failures th
    Body: the note block required by the trusted `copilot-instructions.md`, the error, the blocked PR, and the
    command that failed before the fix and passed afterward. Never add `eng/Versions.props` changes to a
    contributor's branch or to an `autopilot/pr-<pr_number>` follow-up PR.
-4. Stop without pushing to the contributor's PR or replying to or resolving threads. Call `add_comment` once
+4. If this round also has items the PR itself causes (findings, threads, or failures judged `related`), don't
+   defer them: fix, commit and publish them as usual, answer their threads, and mention the base break in the
+   round's comment with its fix link. Don't call `noop`; the loop continues on the new head, and once only the
+   base break is left, the next round stops for it as below. A failure that couldn't run because of the break
+   isn't an item. Otherwise:
+   Stop without pushing to the contributor's PR or replying to or resolving threads. Call `add_comment` once
    with the `**MAUI Autopilot** · round <round>` line, the causal diagnostic, the command or CI link proving it
    at `merge_base`, and the existing fix link (or what still needs a maintainer fix). If you requested a new
    fix PR in this round, the workflow looks it up after publication and links it in the final status; do not
