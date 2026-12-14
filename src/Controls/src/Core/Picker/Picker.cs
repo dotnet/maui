@@ -1117,16 +1117,37 @@ namespace Microsoft.Maui.Controls
 			{
 				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
-				var ancestorIndex = indexBinding is MultiBinding { Bindings.Count: 1 } multi ? multi.Bindings[0] : indexBinding;
 				return (itemsBinding is null || IsContextIndependentItemsSource(itemsBinding) ||
 					 IsIndependentItemsSourceMultiBinding(itemsBinding) ||
 					 HasIndependentAncestorContextSource(itemsBinding) ||
 					 HasTemplatedParentSource(itemsBinding) ||
 					 IsImplicitBinding(itemsBinding)) &&
 					indexBinding?.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime &&
-					ancestorIndex is TypedBindingBase && HasTypedAncestorSource(ancestorIndex) &&
+					HasTypedAncestorIndexWithIndependentInputs(indexBinding) &&
 					AsTwoWayTypedAncestorBinding(GetContext(SelectedItemProperty)?.Bindings.GetValue(), SelectedItemProperty) is not null;
 			}
+		}
+
+		bool HasTypedAncestorIndexWithIndependentInputs(BindingBase binding)
+		{
+			if (binding is not MultiBinding multi)
+				return binding is TypedBindingBase && HasTypedAncestorSource(binding);
+
+			bool hasTypedAncestor = false;
+			for (var i = 0; i < multi.Bindings.Count; i++)
+			{
+				var child = multi.Bindings[i];
+				if (child is TypedBindingBase && HasTypedAncestorSource(child))
+				{
+					if (hasTypedAncestor)
+						return false;
+					hasTypedAncestor = true;
+				}
+				else if (child.Mode is not (BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime) ||
+					!HasOnlyAppliedIndependentSources(child))
+					return false;
+			}
+			return hasTypedAncestor;
 		}
 
 		internal bool IsOutputAncestorIndexBinding(BindingBase binding, bool requireStandalone) =>

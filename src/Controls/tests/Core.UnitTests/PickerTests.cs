@@ -6148,6 +6148,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false, false, false, BindingMode.OneWay, true)]
 		[InlineData(false, false, false, false, true, BindingMode.OneWay, false, true)]
 		[InlineData(false, false, false, false, false, BindingMode.OneWay, false, false, true)]
+		[InlineData(false, false, false, false, false, BindingMode.OneWay, false, false, true, false, false, false, true)]
+		[InlineData(true, false, false, false, false, BindingMode.OneWay, false, false, true, false, false, false, true)]
 		[InlineData(false, false, false, false, false, BindingMode.OneWay, false, false, false, true)]
 		[InlineData(false, false, false, false, false, BindingMode.OneWay, false, false, false, false, true)]
 		[InlineData(true, false, false, false, false, BindingMode.OneWay, false, false, false, false, true)]
@@ -6155,7 +6157,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public void MixedTypedAncestorSelectionPreservesObserverOrderWithFixedItems(bool indexFirst, bool assignItemsSource,
 			bool bindExplicitItems = false, bool bindSelfItems = false, bool bindImplicitItems = false,
 			BindingMode indexMode = BindingMode.OneWay, bool bindTemplatedItems = false, bool bindItemsLast = false,
-			bool compositeIndex = false, bool bindAncestorItems = false, bool bindCompositeItems = false, bool bindAncestorContextItems = false)
+			bool compositeIndex = false, bool bindAncestorItems = false, bool bindCompositeItems = false, bool bindAncestorContextItems = false,
+			bool indexAuxiliary = false)
 		{
 			string[] sharedItems = ["A", "B"];
 			var previous = new PickerSelectionContext(sharedItems, "A", selectedIndex: 0);
@@ -6218,7 +6221,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				var index = new TypedBinding<PickerSelectionContext, int>(
 					model => (model.SelectedIndex, true), null, null) { Mode = indexMode, Source = source };
 				picker.SetBinding(Picker.SelectedIndexProperty, compositeIndex
-					? new MultiBinding { Bindings = [index], Mode = indexMode, Converter = new PickerItemConverter() }
+					? new MultiBinding
+					{
+						Bindings = indexAuxiliary ? [index, new Binding(".", BindingMode.OneWay, source: sharedItems)] : [index],
+						Mode = indexMode,
+						Converter = new PickerItemConverter()
+					}
 					: index);
 			}
 			if (indexFirst)
