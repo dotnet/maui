@@ -1200,7 +1200,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				Assert.Equal(1, args.Index);
 				Assert.Equal(ScrollToPosition.Center, args.ScrollToPosition);
-				Assert.True(args.IsAnimated);
+				Assert.Equal(animate, args.IsAnimated);
 				notifications.Add($"request at {carouselView.Position}");
 			};
 			carouselView.PositionChanged += (_, args) =>
@@ -1217,7 +1217,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Assert.False(handler.InitialPositionSet);
 					string[] expectedNotifications = redirect ? ["request at 0", "position 1", "position 2"]
-						: animate ? ["request at 0", "position 1"] : [];
+						: animate ? ["request at 0", "position 1"] : ["request at 0"];
 					Assert.Equal(expectedNotifications, notifications);
 					Assert.DoesNotContain(handler.PlatformView.GetChildren<WScrollViewer>(), viewer => viewer.VerticalOffset > 0);
 					Assert.Equal(redirect ? 2 : animate ? 1 : 0, carouselView.Position);

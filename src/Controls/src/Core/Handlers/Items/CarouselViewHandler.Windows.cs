@@ -1178,7 +1178,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					// The first layout had no items; the current source can now start in the middle copy.
 					UpdateInitialPosition();
 				}
-				else if (itemsView.AnimateCurrentItemChanges && itemsView.Position != currentItemPosition)
+				else if (itemsView.Position != currentItemPosition)
 				{
 					// Dispatch the managed request during mapping; first layout owns the native scroll.
 					BeginInitialVerticalLoopScroll(itemsView);
