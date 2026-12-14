@@ -22,6 +22,8 @@ on:
   reaction: none
   status-comment: false
   permissions:
+    # Reads an earlier attempt's finished dimension results (Get-ExpertCarriedResults).
+    actions: read
     contents: read
     pull-requests: read
   workflow_dispatch:
@@ -502,6 +504,9 @@ steps:
       $result = "CustomAgentLogsTmp/PRState/$env:PR_NUMBER/PRAgent"
       if (Test-Path -LiteralPath $result) { throw 'Expert results must start in a fresh directory.' }
       New-Item -ItemType Directory -Path "$result/dimensions" | Out-Null
+      # Finished results from an earlier attempt on the same code; the publisher validates them like any other.
+      $resumed = "$env:RUNNER_TEMP/gh-aw/agent/expert-context/resumed"
+      if (Test-Path -LiteralPath $resumed) { Copy-Item -Path "$resumed/*.json" -Destination "$result/dimensions/" }
 
 post-steps:
   - name: Retain required expert findings, coverage, and independent worker results
@@ -573,7 +578,11 @@ PR, not a number from PR text. Required final files:
   when the full source assessment validates no findings.
 - `review-state.json`: the separate hosted completion record below.
 - `dimensions/{id}.json`: one independently written result for every routed
-  dimension, containing exactly `dimension` (integer), `complete` (boolean),
+  dimension. When `context.json` lists `resumed_dimensions`, an earlier attempt on
+  the same code already finished those; their files are already in place. Don't
+  run workers for them or rewrite them, but give each of their findings a
+  disposition and keep the retained ones in `inline-findings.json` like any other
+  worker's. Every result contains exactly `dimension` (integer), `complete` (boolean),
   and `findings` (the canonical array). The key is `complete`, not `completed`.
 
 Give every worker this exact result contract, substituting its assigned ID:

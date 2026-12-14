@@ -305,6 +305,28 @@ dotnet build
 
 ---
 
+## Android text alignment with RTL support disabled
+
+This procedure covers migrated apps that declare `android:supportsRtl="false"`
+([#17014](https://github.com/dotnet/maui/issues/17014)).
+
+1. In a local checkout, temporarily set `android:supportsRtl="false"` on the
+   `application` element of both Android device-test manifests:
+   - [Controls.DeviceTests](../DeviceTests/Platforms/Android/AndroidManifest.xml)
+   - [Core.DeviceTests](../../../Core/tests/DeviceTests/Platforms/Android/AndroidManifest.xml)
+2. Rebuild both Android device-test apps and install the rebuilt packages on an
+   emulator or device. Restart the apps so they read the updated manifest.
+3. Run `HorizontalTextAlignedWhenRtlIsFalse` and
+   `VerticalTextAlignedWhenRtlIsFalse` in the following test classes:
+   - Controls.DeviceTests: `LabelTests`
+   - Core.DeviceTests: `EntryTextInputTests`, `EditorTextInputTests`, and
+     `SearchBarTextInputTests`
+4. Verify all eight cases pass. The horizontal cases check for centered text
+   without start or end alignment, and the vertical cases check for centered
+   text without top or bottom alignment. The cases return early in a build
+   where RTL support is still enabled.
+5. Restore both manifests to their original values.
+
 ## Filing Bugs
 
 Please file ALL bugs here: https://github.com/dotnet/maui/issues. Make sure to tag any regressions with the i/regression label.
