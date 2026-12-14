@@ -673,6 +673,8 @@ namespace Microsoft.Maui.DeviceTests
 				carouselView.IsScrollAnimated = false;
 
 			Assert.Equal(animate || overrideAnimation, carouselView.IsScrollAnimated);
+			int scrollRequests = 0;
+			carouselView.ScrollToRequested += (_, _) => scrollRequests++;
 			bool? positionChangedDuringInitialization = null;
 			int selectionNotifications = 0;
 			carouselView.PositionChanged += (_, args) =>
@@ -709,6 +711,7 @@ namespace Microsoft.Maui.DeviceTests
 						&& !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending");
 				}));
 				Assert.Equal(animate, positionChangedDuringInitialization);
+				Assert.Equal(1, scrollRequests);
 				Assert.Equal(1, selectionNotifications);
 				Assert.Equal(1, carouselView.PositionAtInitialScroll);
 				if (animate)
@@ -833,13 +836,15 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task VerticalLoopStartupScrollsToSelectedItemWhenRequestDisablesLoop()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task VerticalLoopStartupScrollsToSelectedItemWhenRequestDisablesLoop(bool animate)
 		{
 			SetupBuilder();
 			var items = CreateItems();
 			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
-			carouselView.IsScrollAnimated = false;
+			carouselView.IsScrollAnimated = animate;
 			carouselView.CurrentItem = items[1];
 			var requests = 0;
 			carouselView.ScrollToRequested += (_, _) =>
@@ -1140,12 +1145,15 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task AnimatedVerticalLoopStartupHonorsCenteredRedirectBeforeHandler()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AnimatedVerticalLoopStartupHonorsCenteredRedirectBeforeHandler(bool sourceAvailableAtAttachment)
 		{
 			SetupBuilder();
 			var items = CreateItems();
-			var carouselView = CreateCarouselView(null, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			var carouselView = CreateCarouselView(sourceAvailableAtAttachment ? items : null,
+				SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
 			carouselView.IsScrollAnimated = true;
 			carouselView.CurrentItem = items[1];
 			int? positionAtRequest = null;
@@ -1160,7 +1168,7 @@ namespace Microsoft.Maui.DeviceTests
 			};
 			carouselView.HandlerChanged += (_, _) =>
 			{
-				if (carouselView.Handler is CarouselViewHandler)
+				if (!sourceAvailableAtAttachment && carouselView.Handler is CarouselViewHandler)
 					carouselView.ItemsSource = items;
 			};
 
@@ -1180,19 +1188,24 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false)]
 		[InlineData(false, false)]
 		[InlineData(true, true)]
-		public async Task MappingCurrentItemPublishesPositionWithoutScrollingBeforeLayout(bool animate, bool redirect)
+		public async Task MappingCurrentItemPublishesRequestBeforePositionWithoutScrollingBeforeLayout(bool animate, bool redirect)
 		{
 			SetupBuilder();
 			var items = CreateItems();
 			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
 			carouselView.IsScrollAnimated = animate;
 			carouselView.CurrentItem = items[1];
-			var requests = 0;
-			carouselView.ScrollToRequested += (_, _) => requests++;
-			var positions = new List<int>();
+			var notifications = new List<string>();
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				Assert.Equal(1, args.Index);
+				Assert.Equal(ScrollToPosition.Center, args.ScrollToPosition);
+				Assert.True(args.IsAnimated);
+				notifications.Add($"request at {carouselView.Position}");
+			};
 			carouselView.PositionChanged += (_, args) =>
 			{
-				positions.Add(args.CurrentPosition);
+				notifications.Add($"position {args.CurrentPosition}");
 				if (redirect && args.CurrentPosition == 1)
 					carouselView.Position = 2;
 			};
@@ -1203,9 +1216,10 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					Assert.False(handler.InitialPositionSet);
-					Assert.Equal(0, requests);
-					int[] expectedPositions = redirect ? [1, 2] : animate ? [1] : [];
-					Assert.Equal(expectedPositions, positions);
+					string[] expectedNotifications = redirect ? ["request at 0", "position 1", "position 2"]
+						: animate ? ["request at 0", "position 1"] : [];
+					Assert.Equal(expectedNotifications, notifications);
+					Assert.DoesNotContain(handler.PlatformView.GetChildren<WScrollViewer>(), viewer => viewer.VerticalOffset > 0);
 					Assert.Equal(redirect ? 2 : animate ? 1 : 0, carouselView.Position);
 					Assert.Same(items[redirect ? 2 : 1], carouselView.CurrentItem);
 				}
