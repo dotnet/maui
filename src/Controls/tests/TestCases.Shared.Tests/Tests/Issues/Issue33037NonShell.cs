@@ -142,6 +142,23 @@ public class Issue33037NonShell : _IssuesUITest
 		}
 	}
 
+	[Test]
+	[Category(UITestCategories.Navigation)]
+	public void NonScrollViewListHandlerKeepsItsSafeArea()
+	{
+		Open("CustomList", waitForScroller: false);
+		try
+		{
+			var expanded = GetTitle(expanded: true);
+			var container = App.WaitForElement("Scroller").GetRect();
+			Assert.That(container.Y, Is.GreaterThanOrEqualTo(expanded.Bottom - 2));
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
 	[TestCase("Never")]
 	[TestCase("Hidden")]
 	[Category(UITestCategories.Navigation)]

@@ -1,6 +1,7 @@
 using LargeTitleDisplayMode = Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific.LargeTitleDisplayMode;
 using Microsoft.Maui.Layouts;
 #if IOS
+using Microsoft.Maui.Handlers;
 using UIKit;
 #endif
 using NavigationPage = Microsoft.Maui.Controls.NavigationPage;
@@ -25,7 +26,7 @@ class Issue33037MenuPage : ContentPage
 		var grid = new Grid { Padding = 16, RowSpacing = 8, ColumnSpacing = 8 };
 		grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-		string[] scenarios = ["Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility", "SplitWrapper", "FullHeightWrappers"];
+		string[] scenarios = ["Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility", "SplitWrapper", "FullHeightWrappers", "CustomList"];
 		for (var i = 0; i < scenarios.Length; i++)
 		{
 			if (i % 2 == 0)
@@ -78,6 +79,10 @@ class Issue33037ListPage : ContentPage
 		else
 		{
 			scroller = CreateList(scenario is "Nested" or "FullHeightWrappers" ? 60 : 19);
+#if IOS
+			if (scenario == "CustomList")
+				scroller = new Issue33037CustomList();
+#endif
 		}
 		scroller.AutomationId = "Scroller";
 		if (scenario == "Margin")
@@ -267,6 +272,21 @@ class Issue33037ListPage : ContentPage
 		};
 	}
 }
+#if IOS
+sealed class Issue33037CustomList : ListView
+{
+}
+
+sealed class Issue33037CustomListHandler() : ViewHandler<Issue33037CustomList, UIView>(ViewMapper)
+{
+	protected override UIView CreatePlatformView() => new()
+	{
+		IsAccessibilityElement = true,
+		AccessibilityLabel = "Custom list container",
+		BackgroundColor = UIColor.SystemGray
+	};
+}
+#endif
 #pragma warning restore CS0618
 
 #if IOS

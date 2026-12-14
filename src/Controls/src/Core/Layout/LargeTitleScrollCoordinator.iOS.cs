@@ -64,7 +64,8 @@ sealed class LargeTitleScrollCoordinator
 	{
 		if (!_arranging || child != _topChild ||
 			Math.Abs(bounds.Top - _safeBounds.Top) > 1 ||
-			bounds.Height < _safeBounds.Height / 2 || bounds.Height > _safeBounds.Height + 1)
+			bounds.Height < _safeBounds.Height / 2 || bounds.Height > _safeBounds.Height + 1 ||
+			_host?.Handler?.PlatformView is not UIScrollView)
 			return;
 
 		bounds = new Rect(bounds.X, 0, bounds.Width, bounds.Height + _safeBounds.Top);
