@@ -7341,13 +7341,45 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
+	[Theory]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	public Task ContentSemanticsPreservesNativeLeafAndHeadingDefaults(bool nativeLeaf, bool nativeHeading) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var view = new ContentView { Content = new Button { Text = "Child action" } };
+			var handler = new NativeSemanticDefaultsContentViewHandler
+			{
+				NativeLeaf = nativeLeaf,
+				NativeHeading = nativeHeading,
+			};
+			InitializeViewHandler(view, handler, MauiContext);
+			var native = handler.PlatformView;
+			Assert.Equal(nativeLeaf, native.IsAccessibilityElement);
+			Assert.Equal(nativeHeading, (native.AccessibilityTraits & UIAccessibilityTrait.Header) != 0);
+			Assert.True(Assert.IsAssignableFrom<UIView>(view.Content!.Handler?.PlatformView).IsAccessibilityElement);
+
+			SemanticProperties.SetDescription(view, "Semantic description");
+
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(native.ShouldGroupAccessibilityChildren);
+			Assert.Equal(nativeHeading, (native.AccessibilityTraits & UIAccessibilityTrait.Header) != 0);
+		});
+
 	sealed class NativeSemanticDefaultsContentViewHandler : ContentViewHandler
 	{
+		public bool NativeLeaf { get; init; }
+		public bool NativeHeading { get; init; }
+
 		protected override Microsoft.Maui.Platform.ContentView CreatePlatformView()
 		{
 			var native = base.CreatePlatformView();
 			native.AccessibilityLabel = "Native label";
 			native.AccessibilityHint = "Native hint";
+			if (NativeLeaf)
+				native.IsAccessibilityElement = true;
+			if (NativeHeading)
+				native.AccessibilityTraits |= UIAccessibilityTrait.Header;
 			return native;
 		}
 	}
