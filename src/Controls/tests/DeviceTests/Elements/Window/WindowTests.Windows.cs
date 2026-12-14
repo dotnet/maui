@@ -27,7 +27,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(MF_SYSMENU, true)]
 		[InlineData(MF_SYSMENU | MF_POPUP, false)]
-		public Task UnmatchedAltShortcutSuppressesOnlySystemMenuFallbackBeep(int menuFlags, bool shouldClose)
+		public Task MenuCharClosesOnlySystemMenuFallback(int menuFlags, bool shouldClose)
 		{
 			return InvokeOnMainThreadAsync(() =>
 			{
@@ -37,14 +37,11 @@ namespace Microsoft.Maui.DeviceTests
 					var hwnd = window.WindowHandle;
 					Assert.NotEqual(IntPtr.Zero, hwnd);
 
-					IntPtr result;
-					unsafe
-					{
-						// SAFETY: The window is live on this thread and owns the system menu handle.
-						var menu = GetSystemMenu(hwnd, false);
-						Assert.NotEqual(IntPtr.Zero, menu);
-						result = SendMessageW(hwnd, WM_MENUCHAR, new IntPtr((menuFlags << 16) | 'S'), menu);
-					}
+					var menu = GetSystemMenu(hwnd, false);
+					Assert.NotEqual(IntPtr.Zero, menu);
+
+					// Exercise the message handler, not keyboard routing, HTML access keys, or audio output.
+					var result = SendMessageW(hwnd, WM_MENUCHAR, new IntPtr((menuFlags << 16) | 'S'), menu);
 
 					var action = (result.ToInt64() >> 16) & 0xFFFF;
 					Assert.Equal(shouldClose, action == MNC_CLOSE);
@@ -58,11 +55,11 @@ namespace Microsoft.Maui.DeviceTests
 
 		/// <safety>The window handle must identify the live window on the calling UI thread.</safety>
 		[DllImport("user32.dll", ExactSpelling = true)]
-		static unsafe extern IntPtr GetSystemMenu(IntPtr hwnd, [MarshalAs(UnmanagedType.Bool)] bool revert);
+		static extern IntPtr GetSystemMenu(IntPtr hwnd, [MarshalAs(UnmanagedType.Bool)] bool revert);
 
 		/// <safety>Only sends WM_MENUCHAR to a live window with its valid menu handle and a packed character and menu type.</safety>
 		[DllImport("user32.dll", ExactSpelling = true)]
-		static unsafe extern IntPtr SendMessageW(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+		static extern IntPtr SendMessageW(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
 
 		[Theory]
 		[InlineData(false)]
