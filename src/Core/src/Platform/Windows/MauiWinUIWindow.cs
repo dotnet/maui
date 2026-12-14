@@ -184,7 +184,7 @@ namespace Microsoft.Maui
 					var rootManager = Window?.Handler?.MauiContext?.GetNavigationRootManager();
 					if (rootManager is not null)
 					{
-						rootManager?.SetTitleBarVisibility(hasTitleBar);
+						rootManager.SetTitleBarVisibility(hasTitleBar && this.GetAppWindow()?.TitleBar.ExtendsContentIntoTitleBar == true);
 					}
 				}
 			}
