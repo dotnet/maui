@@ -605,8 +605,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_pendingNativeGrowth is { } growth)
 			{
+				// Each replay walks the ranges and the group prefix. Bound the total
+				// work across a fragmented burst unless the app opts in.
 				if (change <= 0 || !TryAddNativeGrowthRange(growth, position, change))
 					_pendingNativeGrowth = null;
+				else if (growth.Count > MaxPendingNativeRangeChanges
+					&& !(AppContext.TryGetSwitch(ReplayLargeNativeGroupBatchesSwitch, out var replayLargeGrowth) && replayLargeGrowth))
+				{
+					_pendingNativeGrowth = null;
+					_nativeGroupCountsUncertain = true;
+				}
 				else if (TryReconcileCompleteNativeGrowth(CollectionsMarshal.AsSpan(growth)))
 				{
 					_pendingNativeGrowth = null;

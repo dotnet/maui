@@ -2058,6 +2058,47 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, 512)]
+		[InlineData(true, 65)]
+		public async Task LargeSplitNativeGrowthUsesTheReplayCompatibilitySwitch(bool replay, int groupCount)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string switchName = "Microsoft.Maui.Controls.Android.ReplayLargeNativeGroupBatches";
+				System.AppContext.TryGetSwitch(switchName, out var previousValue);
+				var groups = new ObservableCollection<CountReadGroup>(
+					Enumerable.Range(0, groupCount).Select(static _ => new CountReadGroup { "Original" }));
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+				try
+				{
+					System.AppContext.SetSwitch(switchName, replay);
+					foreach (var group in groups)
+					{
+						group.Add("Inserted");
+						group.CountReads = 0;
+					}
+					for (int n = 0; n < groupCount; n++)
+						source.ReconcileNativeGroupCount(2 * n + 1, 1);
+
+					if (!replay)
+						Assert.InRange(groups.Sum(static group => group.CountReads), 1, 4096);
+
+					groups.RemoveAt(0);
+
+					Assert.Equal(replay ? ("Remove", 0, 2) : ("Reset", -1, 0), Assert.Single(notifier.Changes));
+					Assert.Equal(2 * (groupCount - 1), source.Count);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(switchName, previousValue);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task RemovingGroupAfterMixedOrderNativeInsertionsUsesOnlyFullyPublishedCounts(bool growLast)
