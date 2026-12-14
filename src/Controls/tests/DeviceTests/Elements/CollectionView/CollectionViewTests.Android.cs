@@ -4727,13 +4727,14 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false, false, "Reset", 0)]
-		[InlineData(true, false, false, false, "Change", 4)]
-		[InlineData(true, false, true, false, "Change", 6)]
-		[InlineData(true, true, false, false, "Reset", 0)]
-		[InlineData(true, false, false, true, "Change", 12)]
+		[InlineData(false, false, false, false, "Reset", 0, false)]
+		[InlineData(true, false, false, false, "Change", 4, false)]
+		[InlineData(true, false, true, false, "Change", 6, false)]
+		[InlineData(true, true, false, false, "Reset", 0, false)]
+		[InlineData(true, false, false, true, "Change", 12, false)]
+		[InlineData(true, false, true, false, "Change", 6, true)]
 		public async Task LegacyIndexlessReplacementKeepsTheCallbackOnlyForUnchangedSeparatedAliases(
-			bool legacy, bool strict, bool changedRow, bool hasGroupHeader, string action, int changeCount)
+			bool legacy, bool strict, bool changedRow, bool hasGroupHeader, string action, int changeCount, bool hasItemTemplate)
 		{
 			SetupBuilder();
 
@@ -4753,6 +4754,7 @@ namespace Microsoft.Maui.DeviceTests
 					IsGrouped = true,
 					ItemsSource = groups,
 					GroupHeaderTemplate = hasGroupHeader ? new DataTemplate(() => new Label()) : null,
+					ItemTemplate = hasItemTemplate ? new DataTemplate(() => new Label()) : null,
 				}, notifier);
 				try
 				{
@@ -4783,6 +4785,70 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
 					System.AppContext.SetSwitch(strictSwitch, previousStrict);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task LegacyIndexlessReplacementKeepsTheCallbackForTemplatedSeparatedAliases()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
+				const string strictSwitch = "Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh";
+				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
+				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
+				var first = new List<string> { "A" };
+				var second = new List<string> { "B" };
+				var middleFirst = new List<string> { "M" };
+				var middleSecond = new List<string> { "N" };
+				var groups = new IndexlessGroupCollection { first, second, middleFirst, middleSecond, first, second };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					ItemTemplate = new DataTemplate(static () =>
+					{
+						var label = new Label { HeightRequest = 20 };
+						label.SetBinding(Label.TextProperty, ".");
+						return label;
+					})
+				};
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var recyclerView = handler.PlatformView;
+				var adapter = recyclerView.GetAdapter();
+				using var changes = new ChangeObserver();
+				LayoutAndGetViewHolder(recyclerView);
+				adapter.RegisterAdapterDataObserver(changes);
+				try
+				{
+					System.AppContext.SetSwitch(legacySwitch, true);
+					System.AppContext.SetSwitch(strictSwitch, false);
+					groups.ReplaceRangeWithoutIndex(4, new object[] { first, second },
+						new object[] { new List<string>(first), new List<string>(second) });
+
+					Assert.Equal((0, 4), Assert.Single(changes.Changes));
+					Assert.Equal(0, changes.ResetCount);
+					Assert.Equal(6, adapter.ItemCount);
+
+					LayoutAndGetViewHolder(recyclerView);
+					var expected = new[] { first[0], second[0], middleFirst[0], middleSecond[0], first[0], second[0] };
+					for (int n = 0; n < expected.Length; n++)
+					{
+						var holder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(n));
+						var label = Assert.IsType<Label>(holder.View);
+						Assert.Same(expected[n], label.BindingContext);
+						Assert.Equal(expected[n], label.Text);
+					}
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
+					System.AppContext.SetSwitch(strictSwitch, previousStrict);
+					adapter.UnregisterAdapterDataObserver(changes);
+					((IElementHandler)handler).DisconnectHandler();
 				}
 			});
 		}

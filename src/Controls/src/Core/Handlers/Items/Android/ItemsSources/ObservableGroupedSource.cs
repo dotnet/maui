@@ -2465,7 +2465,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool TryNotifyLegacyUnchangedAliases(NotifyCollectionChangedEventArgs args, int aliasStart, int start, int count)
 		{
 			var groupCount = args.NewItems.Count;
-			if (_hasGroupHeaders || _hasGroupFooters || _groupableItemsView.ItemTemplate != null
+			if (_hasGroupHeaders || _hasGroupFooters
 				|| aliasStart > start - groupCount
 				|| _groupSource.IndexOf(args.OldItems[0]) != aliasStart || _groupSource.IndexOf(args.NewItems[0]) != start)
 				return false;
