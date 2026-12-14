@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -7,6 +8,8 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.WebView.Maui;
+using Microsoft.Extensions.Logging;
+using Microsoft.Maui.Storage;
 using Xunit;
 
 namespace Microsoft.Maui.MauiBlazorWebView.UnitTests
@@ -240,20 +243,92 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests
 		}
 
 		[Fact]
-		public async Task TryLoadAsync_WhenAppPackageUnavailable_ReturnsNullAndDoesNotThrow()
+		public async Task TryLoadFromPackageAsync_WhenManifestIsAbsent_ReturnsNullWithoutWarning()
 		{
-			// In the unit-test context the platform FileSystem app-package APIs are unavailable and throw,
-			// which the broadened catch must swallow so loading an optional manifest never propagates.
-			StaticWebAssetsManifest.ResetCacheForTests();
-			try
+			var logger = new RecordingLogger();
+			var package = new AppPackage(null);
+
+			var manifest = await StaticWebAssetsManifest.TryLoadFromPackageAsync(package, logger);
+
+			Assert.Null(manifest);
+			Assert.False(package.OpenCalled);
+			Assert.Empty(logger.Entries);
+		}
+
+		[Fact]
+		public async Task TryLoadFromPackageAsync_WhenManifestIsMalformed_ReturnsNullWithWarning()
+		{
+			using var stream = new MemoryStream(Encoding.UTF8.GetBytes("{ not valid json"));
+			var logger = new RecordingLogger();
+
+			var manifest = await StaticWebAssetsManifest.TryLoadFromPackageAsync(new AppPackage(stream), logger);
+
+			Assert.Null(manifest);
+			var entry = Assert.Single(logger.Entries);
+			Assert.Equal(LogLevel.Warning, entry.Level);
+			Assert.IsAssignableFrom<JsonException>(entry.Exception);
+			Assert.Contains(StaticWebAssetsManifest.ManifestPackagePath, entry.Message, StringComparison.Ordinal);
+			Assert.Contains("asset fingerprinting is disabled", entry.Message, StringComparison.Ordinal);
+		}
+
+		[Fact]
+		public async Task TryLoadFromPackageAsync_WhenPackageCheckFails_ReturnsNullWithWarning()
+		{
+			var failure = new IOException("package unavailable");
+			var logger = new RecordingLogger();
+
+			var manifest = await StaticWebAssetsManifest.TryLoadFromPackageAsync(
+				new AppPackage(null, failure),
+				logger);
+
+			Assert.Null(manifest);
+			var entry = Assert.Single(logger.Entries);
+			Assert.Equal(LogLevel.Warning, entry.Level);
+			Assert.Same(failure, entry.Exception);
+		}
+
+		private sealed class AppPackage(Stream? manifest, Exception? existsFailure = null) : IFileSystem
+		{
+			public bool OpenCalled { get; private set; }
+
+			public string CacheDirectory => throw new NotSupportedException();
+			public string AppDataDirectory => throw new NotSupportedException();
+
+			public Task<bool> AppPackageFileExistsAsync(string filename)
 			{
-				var manifest = await StaticWebAssetsManifest.TryLoadAsync();
-				Assert.Null(manifest);
+				Assert.Equal(StaticWebAssetsManifest.ManifestPackagePath, filename);
+				if (existsFailure is not null)
+				{
+					throw existsFailure;
+				}
+
+				return Task.FromResult(manifest is not null);
 			}
-			finally
+
+			public Task<Stream> OpenAppPackageFileAsync(string filename)
 			{
-				StaticWebAssetsManifest.ResetCacheForTests();
+				Assert.Equal(StaticWebAssetsManifest.ManifestPackagePath, filename);
+				OpenCalled = true;
+				Assert.NotNull(manifest);
+				return Task.FromResult(manifest);
 			}
+		}
+
+		private sealed class RecordingLogger : ILogger
+		{
+			public List<(LogLevel Level, Exception? Exception, string Message)> Entries { get; } = new();
+
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+			public bool IsEnabled(LogLevel logLevel) => true;
+
+			public void Log<TState>(
+				LogLevel logLevel,
+				EventId eventId,
+				TState state,
+				Exception? exception,
+				Func<TState, Exception?, string> formatter) =>
+				Entries.Add((logLevel, exception, formatter(state, exception)));
 		}
 	}
 }

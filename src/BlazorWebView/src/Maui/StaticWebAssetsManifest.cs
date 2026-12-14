@@ -67,17 +67,29 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				return s_cached;
 			}
 
-			StaticWebAssetsManifest? manifest = null;
+			var manifest = await TryLoadFromPackageAsync(FileSystem.Current, logger).ConfigureAwait(false);
+			return Publish(manifest);
+		}
+
+		internal static async Task<StaticWebAssetsManifest?> TryLoadFromPackageAsync(IFileSystem fileSystem, ILogger? logger)
+		{
 			try
 			{
-				manifest = await LoadAsync().ConfigureAwait(false);
+				if (!await fileSystem.AppPackageFileExistsAsync(ManifestPackagePath).ConfigureAwait(false))
+				{
+					return null;
+				}
+
+				using var stream = await fileSystem.OpenAppPackageFileAsync(ManifestPackagePath).ConfigureAwait(false);
+				return Parse(stream);
 			}
 			catch (Exception ex)
 			{
-				LogLoadFailure(logger, ex);
+				// Loading an optional fingerprinting manifest must not take down the WebView. Log package
+				// read or parsing failures so resulting asset 404s are diagnosable.
+				logger?.LogWarning(ex, "Failed to load the Blazor static web assets manifest '{ManifestPath}'; asset fingerprinting is disabled.", ManifestPackagePath);
+				return null;
 			}
-
-			return Publish(manifest);
 		}
 
 		private static StaticWebAssetsManifest? Publish(StaticWebAssetsManifest? manifest)
@@ -87,33 +99,6 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			s_cached = manifest;
 			s_cacheLoaded = true;
 			return manifest;
-		}
-
-		private static void LogLoadFailure(ILogger? logger, Exception ex)
-		{
-			// A missing manifest returns null from LoadAsync without throwing, so this only fires for a
-			// present-but-unreadable manifest. Loading an OPTIONAL fingerprinting manifest must never be
-			// able to take down the WebView, so any failure is swallowed (fingerprinting stays off) and
-			// logged so the resulting asset 404s are diagnosable rather than silent.
-			logger?.LogWarning(ex, "Failed to load the Blazor static web assets manifest '{ManifestPath}'; asset fingerprinting is disabled.", ManifestPackagePath);
-		}
-
-		private static async Task<StaticWebAssetsManifest?> LoadAsync()
-		{
-			if (!await FileSystem.AppPackageFileExistsAsync(ManifestPackagePath).ConfigureAwait(false))
-			{
-				return null;
-			}
-
-			using var stream = await FileSystem.OpenAppPackageFileAsync(ManifestPackagePath).ConfigureAwait(false);
-			return Parse(stream);
-		}
-
-		// Test hook: clears the process-wide cache so a subsequent TryLoad re-reads the app package.
-		internal static void ResetCacheForTests()
-		{
-			s_cacheLoaded = false;
-			s_cached = null;
 		}
 
 		internal static StaticWebAssetsManifest Parse(Stream stream)
