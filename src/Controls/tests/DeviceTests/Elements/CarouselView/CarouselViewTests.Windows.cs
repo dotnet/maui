@@ -2026,12 +2026,21 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task LoopedVerticalCarouselHonorsCurrentItemChangedOverrideDuringStartup()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LoopedVerticalCarouselHonorsCurrentItemChangedOverrideDuringStartup(bool animate)
 		{
 			SetupBuilder();
 			var items = CreateItems();
 			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = animate;
+			var requests = new List<(int Index, object CurrentItem)>();
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				Assert.Equal(animate, args.IsAnimated);
+				requests.Add((args.Index, carouselView.CurrentItem));
+			};
 			bool redirected = false;
 			carouselView.CurrentItemChanged += (_, args) =>
 			{
@@ -2048,6 +2057,10 @@ namespace Microsoft.Maui.DeviceTests
 				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 2);
 				Assert.True(position >= items.Length);
 				Assert.True(redirected);
+				if (animate)
+					Assert.Equal([(2, items[2])], requests);
+				else
+					Assert.Equal([(0, items[0]), (2, items[2])], requests);
 				Assert.Equal(2, carouselView.Position);
 				Assert.Same(items[2], carouselView.CurrentItem);
 			});
