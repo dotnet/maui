@@ -475,6 +475,33 @@ public sealed class NativeFeatureTests
 		var page = new ContentPage();
 		context.Bind(page, new Window(new NavigationPage(page)), "welcome");
 		var registry = new CommandRegistry();
+	[Fact]
+	public async Task GeometryTimerToleratesAnOwningContextDisposedBeforePosting()
+	{
+		using var context = Bind();
+		using var notifications = new NativeNotifications();
+		var clock = new InteractivePolicyTests.ManualTime();
+		var posts = 0;
+		WindowProvider? provider = null;
+		var dispatcher = new NativeDispatcher(action =>
+		{
+			if (++posts == 2)
+			{
+				provider!.Stop();
+				context.Dispose();
+				_ = context.TeardownDispatcher;
+			}
+			return action();
+		});
+		using (provider = new WindowProvider(context, new HybridWindowHost(), new WindowDevice("WinUI", false), dispatcher, notifications, clock))
+		{
+			await provider.StartAsync();
+			((IWindow)context.Window).FrameChanged(new Microsoft.Maui.Graphics.Rect(20, 30, 800, 600));
+			clock.Advance(TimeSpan.FromMilliseconds(16));
+			Assert.Equal(3, posts);
+		}
+	}
+
 		registry = TestComposition.CreateRegistry(menus);
 		var definitions = new[] { new { id = "navigation", text = "Navigate", kind = "submenu", enabled = true, @checked = false,
 			items = new[] { new { id = "item", text = "JS item", kind = "item", enabled = true, @checked = false,

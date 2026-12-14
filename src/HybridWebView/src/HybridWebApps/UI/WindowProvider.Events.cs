@@ -57,33 +57,47 @@ public sealed partial class WindowProvider
 	}
 	void Flush(long epoch)
 	{
-		_ = dispatcher.PostAsync(() =>
+		lock (_gate)
 		{
-			WindowGeometryChanged? changed = null;
-			lock (_gate)
-			{
-				if (!_active || epoch != _epoch || _window is null)
-					return;
-				_timer?.Dispose();
-				_timer = null;
-				var width = _window.Width;
-				var height = _window.Height;
-				var x = _window.X;
-				var y = _window.Y;
-				WindowEventSize? size = double.IsFinite(width) && double.IsFinite(height) && (width != _width || height != _height) ? new(width, height) : null;
-				WindowEventPosition? position = PositionSupported && double.IsFinite(x) && double.IsFinite(y) && (x != _x || y != _y) ? new(x, y) : null;
-				_width = width;
-				_height = height;
-				_x = x;
-				_y = y;
-				if (size is not null || position is not null)
-					changed = new WindowGeometryChanged(context.Id, size, position);
-			}
-			if (changed is not null)
-				// Recheck generation under the hub gate without reacquiring the provider gate.
-				notifications.PublishCurrent("window.geometryChanged", changed, WindowEventsJsonContext.Default.WindowGeometryChanged,
-					() => Volatile.Read(ref _active) && Interlocked.Read(ref _epoch) == epoch);
-		});
+			if (!_active || epoch != _epoch)
+				return;
+		}
+		try
+		{
+			_ = dispatcher.PostAsync(() => PublishGeometry(epoch));
+		}
+		catch (CommandException ex) when (ex.Code == "context_unavailable")
+		{
+			// The owning context can be disposed between the epoch check and the post.
+		}
+	}
+
+	void PublishGeometry(long epoch)
+	{
+		WindowGeometryChanged? changed = null;
+		lock (_gate)
+		{
+			if (!_active || epoch != _epoch || _window is null)
+				return;
+			_timer?.Dispose();
+			_timer = null;
+			var width = _window.Width;
+			var height = _window.Height;
+			var x = _window.X;
+			var y = _window.Y;
+			WindowEventSize? size = double.IsFinite(width) && double.IsFinite(height) && (width != _width || height != _height) ? new(width, height) : null;
+			WindowEventPosition? position = PositionSupported && double.IsFinite(x) && double.IsFinite(y) && (x != _x || y != _y) ? new(x, y) : null;
+			_width = width;
+			_height = height;
+			_x = x;
+			_y = y;
+			if (size is not null || position is not null)
+				changed = new WindowGeometryChanged(context.Id, size, position);
+		}
+		if (changed is not null)
+			// Recheck generation under the hub gate without reacquiring the provider gate.
+			notifications.PublishCurrent("window.geometryChanged", changed, WindowEventsJsonContext.Default.WindowGeometryChanged,
+				() => Volatile.Read(ref _active) && Interlocked.Read(ref _epoch) == epoch);
 	}
 	[HybridEvent("window.geometryChanged", HybridEventLifecycle.Stop)]
 	internal void Stop()

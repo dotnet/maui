@@ -21,7 +21,7 @@ public sealed class HybridViewContext : IDisposable
 	/// <summary>Gets the unique identity of this view's native window, not its document or process.</summary>
 	public string Id { get; private set; } = Guid.NewGuid().ToString("D");
 	internal string Lease { get; } = Guid.NewGuid().ToString("D");
-	internal Microsoft.Maui.Dispatching.IDispatcher TeardownDispatcher => !_disposed && _window is not null ? _window.Dispatcher :
+	internal Microsoft.Maui.Dispatching.IDispatcher TeardownDispatcher => !_disposed && _window is { } window ? window.Dispatcher :
 		throw new CommandException("context_unavailable", "The owning dispatcher is unavailable.");
 
 	/// <summary>Gets the host-validated initial bundled location for frontend bootstrap.</summary>
