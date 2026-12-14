@@ -64,7 +64,7 @@ namespace Microsoft.Maui.Controls
 	/// <c>IList</c> group. In an ungrouped <c>IList</c> or a uniquely occurring <c>IList</c> group
 	/// with <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
 	/// a move normally also waits behind queued trailing removals. The switch restores immediate delivery when
-	/// those removals do not shift the moved range. This also applies to an ungrouped <c>IList</c>
+	/// those removals do not shift the moved range. This also applies to an ungrouped <c>IList</c> or a uniquely occurring <c>IList</c> group
 	/// with <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>.
 	/// In <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, an automatic scroll may then run against the
 	/// intermediate order before the pending moves are applied.
