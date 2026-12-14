@@ -167,13 +167,16 @@ namespace Microsoft.Maui.DeviceTests
 			var groups = new ObservableCollection<ObservableCollection<string>> { first };
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
+			view.GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 20 });
 			IGroupableItemsViewSource source = null;
 			object seenGroup = null;
+			object seenHeader = null;
 			object seenRow = null;
 			groups.CollectionChanged += (_, _) =>
 			{
 				seenGroup = source.GetGroup(0);
-				seenRow = source.GetItem(0);
+				seenHeader = source.GetItem(0);
+				seenRow = source.GetItem(1);
 			};
 
 			const string switchName = ObservableGroupedSource.LiveGroupedRootLookupSwitch;
@@ -197,10 +200,12 @@ namespace Microsoft.Maui.DeviceTests
 						groups[0] = replacement;
 
 					Assert.Same(enabled && !duringLayout ? replacement : first, seenGroup);
+					Assert.Same(enabled && !duringLayout ? replacement : first, seenHeader);
 					Assert.Equal("a", seenRow);
 					await DispatchBarrier(view);
 					Assert.Same(replacement, source.GetGroup(0));
-					Assert.Equal("b", source.GetItem(0));
+					Assert.Same(replacement, source.GetItem(0));
+					Assert.Equal("b", source.GetItem(1));
 				});
 			}
 			finally

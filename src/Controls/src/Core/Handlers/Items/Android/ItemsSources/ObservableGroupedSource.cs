@@ -216,20 +216,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (IsGroupFooter(position) || IsGroupHeader(position))
 			{
-				// This is looping to find the group/index twice, need to make it less inefficient
-				return _groupSource[group];
+				var source = GetGroupLookupSource();
+				return group < source.Count ? source[group] : _groupSource[group];
 			}
 
 			return _groups[group].GetItem(inGroup);
 		}
 
-		public object GetGroup(int groupIndex)
-		{
-			var source = _liveGroupSource is not null &&
-				_dispatcher is ItemsViewCollectionChangedDispatcher { CanReadLiveGroupedRoot: true }
-				? _liveGroupSource : _groupSource;
-			return source[groupIndex];
-		}
+		public object GetGroup(int groupIndex) => GetGroupLookupSource()[groupIndex];
+
+		IList GetGroupLookupSource() => _liveGroupSource is not null &&
+			_dispatcher is ItemsViewCollectionChangedDispatcher { CanReadLiveGroupedRoot: true }
+			? _liveGroupSource : _groupSource;
 
 		internal object GetStagedGroup(int groupIndex) => _groupSource[groupIndex];
 
