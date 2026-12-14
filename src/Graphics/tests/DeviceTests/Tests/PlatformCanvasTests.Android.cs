@@ -69,30 +69,51 @@ public class PlatformCanvasTests
 	}
 
 	[Fact]
-	public void SettingAndResettingTransformKeepsTheBaseTranslationAndScale()
+	public void SettingAndResettingTransformPreservesClipStylesAndSavedTransform()
 	{
-		using var bitmap = Bitmap.CreateBitmap(20, 10, Bitmap.Config.Argb8888);
+		using var bitmap = Bitmap.CreateBitmap(30, 24, Bitmap.Config.Argb8888);
 		using var androidCanvas = new Canvas(bitmap);
 		androidCanvas.Translate(2, 1);
-		using var platformCanvas = new PlatformCanvas { Canvas = androidCanvas };
+		using var platformCanvas = new StateExposingCanvas { Canvas = androidCanvas };
 		var canvas = new ScalingCanvas(platformCanvas);
 		canvas.Scale(2, 2);
 		platformCanvas.CaptureBaseTransform();
 		canvas.CaptureBaseTransform();
 
-		canvas.Translate(4, 0);
-		canvas.SetTransform(Matrix3x2.CreateTranslation(3, 1));
+		canvas.ClipRectangle(0, 0, 9, 10);
 		canvas.FillColor = Colors.Red;
-		canvas.FillRectangle(0, 0, 1, 1);
+		canvas.StrokeColor = Colors.Blue;
+		canvas.StrokeSize = 2;
+		canvas.FontSize = 12;
 
+		canvas.Translate(5, 0);
+		canvas.Scale(2, 2);
+		canvas.SaveState();
+		canvas.SetTransform(Matrix3x2.CreateTranslation(3, 1));
+		canvas.FillRectangle(0, 0, 10, 1);
+		Assert.Equal(4f, platformCanvas.State.StrokePaintWithAlpha.StrokeWidth);
+		Assert.Equal(24f, platformCanvas.State.FontPaint.TextSize);
+
+		canvas.Scale(2, 2);
 		canvas.ResetTransform();
-		canvas.FillColor = Colors.Blue;
-		canvas.FillRectangle(0, 0, 1, 1);
+		canvas.FillRectangle(0, 3, 10, 1);
+		canvas.DrawLine(2, 8, 6, 8);
+		Assert.Equal(24f, platformCanvas.State.FontPaint.TextSize);
+
+		Assert.True(canvas.RestoreState());
+		Assert.Equal(8f, platformCanvas.State.StrokePaintWithAlpha.StrokeWidth);
+		Assert.Equal(48f, platformCanvas.State.FontPaint.TextSize);
+		canvas.FillRectangle(0, 3, 1, 1);
 
 		Assert.Equal(Red, bitmap.GetPixel(9, 4));
-		Assert.Equal(Blue, bitmap.GetPixel(3, 2));
-		Assert.Equal(Transparent, bitmap.GetPixel(0, 0));
-		Assert.Equal(Transparent, bitmap.GetPixel(16, 3));
+		Assert.Equal(Transparent, bitmap.GetPixel(7, 4));
+		Assert.Equal(Transparent, bitmap.GetPixel(20, 4));
+		Assert.Equal(Red, bitmap.GetPixel(3, 8));
+		Assert.Equal(Transparent, bitmap.GetPixel(20, 8));
+		Assert.Equal(Blue, bitmap.GetPixel(10, 16));
+		Assert.Equal(Transparent, bitmap.GetPixel(10, 14));
+		Assert.Equal(Red, bitmap.GetPixel(13, 14));
+		Assert.Equal(Transparent, bitmap.GetPixel(3, 14));
 	}
 
 	[Fact]
