@@ -1760,6 +1760,34 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Fact]
+	public Task ActivityIndicatorRunningStateUsesFinalHandlerVisibility() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var indicator = new ActivityIndicator { IsRunning = true };
+			SemanticProperties.SetDescription(indicator, "Loading");
+			var indicatorHandler = CreateHandler<VisibleStoppedIndicatorHandler>(indicator);
+			var host = new ContentView { Content = indicator };
+			SemanticProperties.SetDescription(host, "Status");
+			var handler = CreateHandler<ContentViewHandler>(host);
+
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			indicator.IsRunning = false;
+			Assert.False(indicatorHandler.PlatformView.Hidden);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class VisibleStoppedIndicatorHandler : ActivityIndicatorHandler
+	{
+		public override void UpdateValue(string property)
+		{
+			base.UpdateValue(property);
+			if (property == nameof(IActivityIndicator.IsRunning))
+				PlatformView.Hidden = false;
+		}
+	}
+
+	[Fact]
 	public Task BindableLayoutAccessibilityExcludedActivityIndicatorsDoNotRescanAncestor() =>
 		InvokeOnMainThreadAsync(() =>
 		{
