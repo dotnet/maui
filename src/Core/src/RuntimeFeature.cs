@@ -160,13 +160,16 @@ namespace Microsoft.Maui
 				? isEnabled
 				: IsWindowsCollectionView2HandlerEnabledByDefault;
 
-#if NET9_0_OR_GREATER
-		// With no FeatureSwitchDefinition, the linker disables this guard in trimmed apps.
-		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
-#endif
 		internal static bool IsWindowsCollectionViewReflectiveMoveEnabled =>
 			!AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionViewReflectiveMoveEnabled)}", out bool isEnabled)
 				|| isEnabled;
+
+#if NET9_0_OR_GREATER
+		// Trimming disables arbitrary Move lookups, not the known ObservableCollection<T> method.
+		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
+#endif
+		internal static bool IsWindowsCollectionViewUnrestrictedReflectiveMoveEnabled =>
+			IsWindowsCollectionViewReflectiveMoveEnabled;
 
 		// Adapters allow groups without WinRT projection metadata to render, but
 		// change the native group objects exposed to application templates.

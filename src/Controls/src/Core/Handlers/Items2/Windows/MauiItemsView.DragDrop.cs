@@ -1,8 +1,10 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Reflection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
@@ -578,14 +580,16 @@ internal partial class MauiItemsView
 	void ReorderWithinGroup(IList list, int oldIndex, int newIndex)
 	{
 		// Fast path: no reflection needed for the common MAUI binding source type.
-		if (list is System.Collections.ObjectModel.ObservableCollection<object> oc)
+		if (list is ObservableCollection<object> oc)
 		{
 			oc.Move(oldIndex, newIndex);
 			return;
 		}
 
-		if (RuntimeFeature.IsWindowsCollectionViewReflectiveMoveEnabled
-			&& TryInvokeMove(list, oldIndex, newIndex))
+		if ((RuntimeFeature.IsWindowsCollectionViewUnrestrictedReflectiveMoveEnabled
+			&& TryInvokeMove(list, oldIndex, newIndex)) ||
+			(RuntimeFeature.IsWindowsCollectionViewReflectiveMoveEnabled
+			&& TryMoveObservableCollection(list, oldIndex, newIndex)))
 		{
 			return;
 		}
@@ -599,6 +603,23 @@ internal partial class MauiItemsView
 		var item = list[oldIndex];
 		list.RemoveAt(oldIndex);
 		list.Insert(Math.Clamp(newIndex, 0, list.Count), item);
+	}
+
+	static bool TryMoveObservableCollection(IList list, int oldIndex, int newIndex)
+	{
+		for (var type = list.GetType(); type is not null; type = type.BaseType)
+		{
+			if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ObservableCollection<>))
+			{
+				// Root the known method on the generic definition, then resolve it on the closed base type.
+				var definition = typeof(ObservableCollection<>).GetMethod(nameof(ObservableCollection<object>.Move), [typeof(int), typeof(int)])!;
+				var move = (MethodInfo)type.GetMemberWithSameMetadataDefinitionAs(definition);
+				move.Invoke(list, [oldIndex, newIndex]);
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	[RequiresUnreferencedCode("The public Move method on the runtime collection type may be trimmed.")]
