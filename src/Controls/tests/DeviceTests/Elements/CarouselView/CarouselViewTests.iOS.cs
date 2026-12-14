@@ -519,6 +519,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(8, 20, -20, false, false)]
 		[InlineData(0, 0, 0, true, false)]
 		[InlineData(0, 0, 0, true, true)]
+		[InlineData(0, 0, 0, true, false, SnapPointsType.None, SnapPointsAlignment.Center, 2)]
+		[InlineData(0, 0, 0, true, true, SnapPointsType.None, SnapPointsAlignment.Center, 2)]
 		[InlineData(0, 20, 20, true, false)]
 		[InlineData(0, 20, 20, true, true)]
 		[InlineData(0, 20, 20, false, false)]
@@ -528,10 +530,13 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, 20, 20, false, false, SnapPointsType.Mandatory, SnapPointsAlignment.End)]
 		public async Task FullPageVerticalReplacementPreservesOffsetAndSelectionResetOrder(
 			int itemSpacing, int topPeek, int bottomPeek, bool loop, bool replaceWithMultipleItems,
-			SnapPointsType snapPointsType = SnapPointsType.None, SnapPointsAlignment snapPointsAlignment = SnapPointsAlignment.Center)
+			SnapPointsType snapPointsType = SnapPointsType.None, SnapPointsAlignment snapPointsAlignment = SnapPointsAlignment.Center,
+			int oldLoopItemCount = 1)
 		{
 			SetupCarouselViewHandler2();
-			var items = loop ? new[] { "First" } : new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			if (loop)
+				items = items[..oldLoopItemCount];
 			var replacement = loop && !replaceWithMultipleItems
 				? new[] { "New First" }
 				: new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };

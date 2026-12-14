@@ -500,14 +500,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var sourceVersion = ++_sourceReplacementVersion;
 			var verticalPeek = current?.PeekAreaInsets.VerticalThickness ?? 0;
 			bool negativePeek = verticalPeek < 0;
-			// Negative peek can leave page zero away from the origin. Reset early only when
-			// both sources have one item, then let the usual offset repair recenter it.
-			// Snap settings affect gesture targets, not this programmatic reset.
+			// Negative peek can leave page zero away from the origin. Keep its early reset
+			// limited to singleton-to-singleton replacement. For a full-page looping layout,
+			// the old count does not matter when every new native page represents the same item.
 			bool preserveScrollOrder = InitialPositionSet && !IsHorizontal &&
-				current is { ItemsLayout: LinearItemsLayout } &&
+				current is { ItemsLayout: LinearItemsLayout layout } &&
 				(negativePeek
 					? ItemsSource is { ItemCount: 1 } && CollectionView.Window is not null
-					: verticalPeek >= 0 && (!current.Loop || ItemsSource is { ItemCount: 1 })) &&
+					: verticalPeek >= 0 && (!current.Loop || ItemsSource is { ItemCount: 1 } ||
+						(layout.ItemSpacing == 0 && current.PeekAreaInsets.Top == 0 && current.PeekAreaInsets.Bottom == 0))) &&
 				!_orientationChangePending && !_isRotating && !_isResizing && _positionBeforeBoundsChange < 0 &&
 				_gotoPosition < 0 && _scrollToTarget < 0 && _scrollDebounce is null && !IsScrollInteractionActive();
 			// Only peek along the paging axis changes the first page's native offset.
