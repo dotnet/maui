@@ -431,6 +431,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ReconcileCountForReload()
 		{
+			if (_itemsSource is not IList)
+				_reloadedForTapPolicy = true;
 			InvalidateQueuedChanges();
 			Count = ItemsCount();
 		}

@@ -3484,6 +3484,63 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TapOptInBeforeSourceReceivesGroupedInsertKeepsProjectedRows(bool useItems2)
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var items = new ObservableGeneratingGroup();
+			items.InsertFirst(2);
+			var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { items } };
+			UICollectionView nativeView = null;
+			items.CollectionChanged += (_, _) =>
+			{
+				if (view.ItemTappedCommand is null)
+				{
+					view.ItemTappedCommand = new Command(() => { });
+					nativeView.LayoutIfNeeded();
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(view, handler =>
+			{
+				var controller = useItems2
+					? (UICollectionViewController)((CollectionViewHandler2)handler).Controller
+					: ((CollectionViewHandler)handler).Controller;
+				var source = useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+				nativeView = controller.CollectionView;
+
+				items.InsertFirst(3);
+				AssertRows(["Item 3", "Item 2", "Item 0", "Item 1"]);
+				items.InsertFirst(4);
+				AssertRows(["Item 4", "Item 3", "Item 2", "Item 0", "Item 1"]);
+				return Task.CompletedTask;
+
+				void AssertRows(string[] expected)
+				{
+					Assert.Equal(expected.Length, source.ItemCountInGroup(0));
+					Assert.Equal((nint)expected.Length, nativeView.NumberOfItemsInSection(0));
+					for (int i = 0; i < expected.Length; i++)
+					{
+						using var path = NSIndexPath.FromItemSection(i, 0);
+						Assert.Equal(expected[i], source[path].ToString());
+					}
+				}
+			});
+#pragma warning restore CS0618
+		}
+
 		sealed class ObservableGeneratingGroup : IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
 		{
 			readonly ObservableCollection<int> _items = new() { 0, 1 };
