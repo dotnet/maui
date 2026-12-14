@@ -5211,6 +5211,8 @@ namespace Microsoft.Maui.DeviceTests
 
 			public void Move(int from, int to) => _items.Move(from, to);
 
+			public void MoveRange(int from, int to, int count) => _items.MoveRange(from, to, count);
+
 			public void Replace(int index, string item) => _items[index] = item;
 
 			public void ReplaceWithoutIndex(int index, params string[] items) => _items.ReplaceRange(index, items, indexed: false);
@@ -5229,6 +5231,19 @@ namespace Microsoft.Maui.DeviceTests
 
 			sealed class RangeObservableCollection : ObservableCollection<string>
 			{
+				public void MoveRange(int from, int to, int count)
+				{
+					var moved = new List<string>(count);
+					for (int n = 0; n < count; n++)
+					{
+						moved.Add(Items[from]);
+						Items.RemoveAt(from);
+					}
+					for (int n = 0; n < count; n++)
+						Items.Insert(to + n, moved[n]);
+					OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, (IList)moved, to, from));
+				}
+
 				public void Refresh() => OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 
 				public void ReplaceRange(int index, string[] items, bool indexed = true)
@@ -5487,21 +5502,31 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task AdapterRefreshReplaysQueuedMovesOnlyWithLegacySwitch(bool legacy)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task AdapterRefreshReplaysQueuedMovesOnlyWithLegacySwitch(bool legacy, bool moveRange)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
 				var group = new ObservableEnumerableGroup { "A", "B" };
-				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
+				if (moveRange)
+				{
+					group.Add("C");
+					group.Add("D");
+				}
+				var groups = new IEnumerable<string>[] { new[] { "prefix" }, group };
+				var view = new CollectionView { IsGrouped = true, ItemsSource = groups };
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(view);
 				using var observer = new MoveObserver();
+				using var changes = new ChangeObserver();
 				recyclerView.SetAdapter(adapter);
 				adapter.RegisterAdapterDataObserver(observer);
+				adapter.RegisterAdapterDataObserver(changes);
 				const string switchName = "Microsoft.Maui.Controls.Android.UseLegacyQueuedItemMove";
 				System.AppContext.TryGetSwitch(switchName, out var previousValue);
 				try
@@ -5509,8 +5534,16 @@ namespace Microsoft.Maui.DeviceTests
 					System.AppContext.SetSwitch(switchName, legacy);
 					RunWhileUiQueueIsBlocked(() =>
 					{
-						group.Move(0, 1);
-						group.Move(1, 0);
+						if (moveRange)
+						{
+							group.MoveRange(0, 2, 2);
+							group.MoveRange(2, 0, 2);
+						}
+						else
+						{
+							group.Move(0, 1);
+							group.Move(1, 0);
+						}
 					});
 					adapter.NotifyDataSetChanged();
 					Assert.Equal(1, observer.ResetCount);
@@ -5519,10 +5552,58 @@ namespace Microsoft.Maui.DeviceTests
 					await view.Dispatcher.DispatchAsync(() =>
 					{
 						Assert.Equal(1, observer.ResetCount);
-						if (legacy)
-							Assert.Equal(new[] { (0, 1, 1), (1, 0, 1) }, observer.Moves);
+						if (legacy && !moveRange)
+							Assert.Equal(new[] { (1, 2, 1), (2, 1, 1) }, observer.Moves);
 						else
 							Assert.Empty(observer.Moves);
+						if (legacy && moveRange)
+							Assert.Equal(new[] { (1, 4), (1, 4) }, changes.Changes);
+						else
+							Assert.Empty(changes.Changes);
+					}).WaitAsync(System.TimeSpan.FromSeconds(5));
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(switchName, previousValue);
+					adapter.UnregisterAdapterDataObserver(changes);
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(0, 2)]
+		[InlineData(2, 0)]
+		public async Task AdapterRefreshDoesNotReplayQueuedMovesOutsidePublishedRows(int from, int to)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				const string switchName = "Microsoft.Maui.Controls.Android.UseLegacyQueuedItemMove";
+				System.AppContext.TryGetSwitch(switchName, out var previousValue);
+				var group = new ObservableEnumerableGroup { "A", "B", "C" };
+				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(view);
+				using var observer = new MoveObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					System.AppContext.SetSwitch(switchName, true);
+					RunWhileUiQueueIsBlocked(() =>
+					{
+						group.Move(from, to);
+						group.RemoveAt(to);
+					});
+					adapter.NotifyDataSetChanged();
+					await view.Dispatcher.DispatchAsync(() =>
+					{
+						Assert.Empty(observer.Moves);
+						Assert.Equal(1, observer.ResetCount);
+						Assert.Equal(2, adapter.ItemCount);
 					}).WaitAsync(System.TimeSpan.FromSeconds(5));
 				}
 				finally

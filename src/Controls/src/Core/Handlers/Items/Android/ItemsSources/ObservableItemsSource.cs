@@ -163,9 +163,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// A refresh already published the new order. Only apps that need
 				// legacy callbacks should replay in-bounds moves against that order.
 				if (!AppContext.TryGetSwitch(LegacyQueuedItemMoveSwitch, out var legacy) || !legacy
-					|| args.NewItems is not { Count: 1 }
-					|| !IsPublishedItemRange(args.OldStartingIndex, 1)
-					|| !IsPublishedItemRange(args.NewStartingIndex, 1))
+					|| args.NewItems is not { Count: > 0 } moved
+					|| !IsPublishedItemRange(args.OldStartingIndex, moved.Count)
+					|| !IsPublishedItemRange(args.NewStartingIndex, moved.Count))
 					return;
 			}
 			else if (afterRefresh && args.Action != NotifyCollectionChangedAction.Reset)
@@ -187,7 +187,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Replace(args, replacementIndex, afterRefresh);
 					break;
 				case NotifyCollectionChangedAction.Move:
-					Move(args);
+					Move(args, afterRefresh);
 					break;
 				case NotifyCollectionChangedAction.Reset:
 					_notifier.NotifyDataSetChanged();
@@ -289,7 +289,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int GetReplacementIndex(NotifyCollectionChangedEventArgs args) =>
 			args.NewStartingIndex >= 0 ? args.NewStartingIndex : _itemsSource.IndexOf(args.NewItems[0]);
 
-		void Move(NotifyCollectionChangedEventArgs args)
+		void Move(NotifyCollectionChangedEventArgs args, bool afterRefresh)
 		{
 			var count = args.NewItems.Count;
 
@@ -301,8 +301,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var start = AdjustPositionForHeader(Math.Min(args.OldStartingIndex, args.NewStartingIndex));
-			var end = AdjustPositionForHeader(Math.Max(args.OldStartingIndex, args.NewStartingIndex) + count);
-			_notifier.NotifyItemRangeChanged(this, start, end);
+			var end = Math.Max(args.OldStartingIndex, args.NewStartingIndex) + count;
+			if (afterRefresh)
+			{
+				var rangeCount = end - Math.Min(args.OldStartingIndex, args.NewStartingIndex);
+				if (_notifier is ObservableGroupedSource grouped)
+					grouped.NotifyRefreshedItemRangeChanged(this, start, rangeCount);
+				else
+					_notifier.NotifyItemRangeChanged(this, start, rangeCount);
+			}
+			else
+			{
+				_notifier.NotifyItemRangeChanged(this, start, AdjustPositionForHeader(end));
+			}
 		}
 
 		void Add(NotifyCollectionChangedEventArgs args)
