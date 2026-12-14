@@ -1595,7 +1595,8 @@ namespace Microsoft.Maui.DeviceTests
 				if (carouselView.Handler is not CarouselViewHandler handler || !handler.InitialPositionSet
 					|| !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")
 					|| GetPrivateField<int>(handler, "_initialVerticalLoopIndex") != -1
-					|| list is null || list.GetChildren<WScrollViewer>().FirstOrDefault() is not { } scrollViewer)
+					|| GetPrivateField<Microsoft.UI.Xaml.Input.PointerEventHandler>(handler, "_scrollViewerPointerWheelChanged") is null
+					|| list is null || GetPrivateField<WScrollViewer>(handler, "_scrollViewer") is not { } scrollViewer)
 					return;
 
 				list.LayoutUpdated -= SimulateBoundaryWheel;
