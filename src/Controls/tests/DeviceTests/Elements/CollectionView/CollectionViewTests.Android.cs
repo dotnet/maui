@@ -2001,6 +2001,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, false, "interior change")]
 		[InlineData(true, true, false, "interior change")]
 		[InlineData(true, false, false, "move")]
+		[InlineData(true, true, false, "move")]
+		[InlineData(false, false, false, "move")]
 		public async Task RemovingGroupsAfterThreeNativeInsertionsUsesOnlyFullyPublishedCounts(
 			bool publishThird, bool growLast, bool descending, string interleavedCallback)
 		{
@@ -2041,7 +2043,7 @@ namespace Microsoft.Maui.DeviceTests
 						adapter.NotifyItemInserted(descending ? 0 : 5);
 
 					groups.RemoveAt(0);
-					if (publishThird && !growLast && interleavedCallback != "move")
+					if (publishThird && !growLast)
 					{
 						Assert.Equal((0, 2), Assert.Single(observer.Removals));
 						Assert.Equal(0, observer.ResetCount);

@@ -292,15 +292,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (index < ranges.Count && ranges[index].End == start)
 						index++;
 					if (index < ranges.Count && ranges[index].Start <= end)
-						RebaseNativeRangesForMove(ranges, fromPosition, toPosition);
+					{
+						_pendingNativeRangeChanges = RebaseNativeRangesForMove(ranges, fromPosition, toPosition);
+						if (_pendingNativeRangeChanges == null)
+						{
+							_nativeGroupCountsUncertain = true;
+						}
+					}
 				}
 				return;
 			}
 
 			_pendingNativeRangeChanges?.Clear();
-			if (_pendingNativeGrowth != null)
+			if (_pendingNativeGrowth is { } growth)
+			{
+				if (count == 1 && TryRebaseGrowthForInGroupMove(growth, fromPosition, toPosition))
+					return;
+
 				_nativeGroupCountsUncertain = true;
-			_pendingNativeGrowth = null;
+				_pendingNativeGrowth = null;
+			}
 			// A move before the edit or within an unchanged suffix group does not
 			// reorder any rows that the pending structural replay depends on.
 			if (_unreconciledNativeCountChange is { } countChange
@@ -395,6 +406,48 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_checkNativeMoveCounts = true;
 				CheckDeferredNativeMoveCounts();
 			}
+		}
+
+		bool TryRebaseGrowthForInGroupMove(List<(int Start, long End)> growth, int from, int to)
+		{
+			var start = Math.Min(from, to);
+			var end = Math.Max(from, to);
+			long offset = HasHeader ? 1 : 0;
+			if (start < offset)
+				return false;
+
+			var rangeIndex = 0;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				var group = _groups[n];
+				var liveCount = CanReconcileNativeCount(group) ? group.Count : _groupCounts[n];
+				var groupEnd = offset + liveCount;
+				long inserted = 0;
+				for (; rangeIndex < growth.Count && growth[rangeIndex].Start < groupEnd; rangeIndex++)
+				{
+					var range = growth[rangeIndex];
+					inserted += Math.Max(0, Math.Min(groupEnd, range.End) - Math.Max(offset, range.Start));
+					if (range.End > groupEnd)
+						break;
+				}
+
+				// Live offsets are usable only through groups whose growth was published.
+				if (liveCount - _groupCounts[n] != inserted)
+					return false;
+				if (start < groupEnd)
+				{
+					if (end >= groupEnd)
+						return false;
+
+					var limit = AppContext.TryGetSwitch(ReplayLargeNativeGroupBatchesSwitch, out var replayLargeGrowth) && replayLargeGrowth
+						? int.MaxValue : MaxPendingNativeRangeChanges;
+					_pendingNativeGrowth = RebaseNativeRangesForMove(growth, from, to, limit);
+					return _pendingNativeGrowth != null;
+				}
+				offset = groupEnd;
+			}
+
+			return false;
 		}
 
 		bool IsCountNeutralNativeMove(int fromPosition, int toPosition, long minimumGroupStart = -1)
@@ -1187,38 +1240,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return (group, offset);
 		}
 
-		void RebaseNativeRangesForMove(List<(int Start, long End)> ranges, int from, int to)
+		static List<(int Start, long End)> RebaseNativeRangesForMove(List<(int Start, long End)> ranges, int from, int to,
+			int limit = MaxPendingNativeRangeChanges)
 		{
 			var start = Math.Min(from, to);
 			var end = (long)Math.Max(from, to) + 1;
-			var rebased = new List<(int Start, long End)>(ranges.Count);
-			Copy(0, start, 0);
+			var rebased = new List<(int Start, long End)>(Math.Min(ranges.Count, limit));
+			if (!Copy(0, start, 0))
+				return null;
 			if (from < to)
 			{
-				Copy(start + 1L, end, -1);
-				Copy(start, start + 1L, to - from);
+				if (!Copy(start + 1L, end, -1) || !Copy(start, start + 1L, to - from))
+					return null;
 			}
 			else
 			{
-				Copy(end - 1, end, to - from);
-				Copy(start, end - 1, 1);
+				if (!Copy(end - 1, end, to - from) || !Copy(start, end - 1, 1))
+					return null;
 			}
-			Copy(end, long.MaxValue, 0);
+			return Copy(end, long.MaxValue, 0) ? rebased : null;
 
-			if (rebased.Count > MaxPendingNativeRangeChanges)
-			{
-				ranges.Clear();
-				_nativeGroupCountsUncertain = true;
-			}
-			else
-			{
-				_pendingNativeRangeChanges = rebased;
-			}
-
-			void Copy(long lower, long upper, int shift)
+			bool Copy(long lower, long upper, int shift)
 			{
 				if (lower >= upper || lower > int.MaxValue)
-					return;
+					return true;
 
 				for (var index = FindFirstTouchingNativeRange(ranges, (int)lower);
 					index < ranges.Count && ranges[index].Start < upper; index++)
@@ -1231,9 +1276,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 					if (rebased.Count > 0 && rebased[^1].End >= left + shift)
 						rebased[^1] = (rebased[^1].Start, right + shift);
+					else if (rebased.Count == limit)
+						return false;
 					else
 						rebased.Add(((int)(left + shift), right + shift));
 				}
+				return true;
 			}
 		}
 
