@@ -4051,6 +4051,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.BindingContext = previous;
 			var previousWrites = (previous.ItemWrites, previous.IndexWrites);
+			var observed = new List<(int Index, string Item)>();
+			items.CollectionChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.Items[picker.SelectedIndex]));
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title))
@@ -4064,6 +4066,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			picker.BindingContext = next;
 
+			Assert.Equal((0, "B"), Assert.Single(observed));
 			Assert.Equal((0, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 			Assert.Equal((0, "B"), (next.SelectedIndex, next.SelectedItem));
 			Assert.Equal((outgoingIndex, outgoingItem), (previous.SelectedIndex, previous.SelectedItem));

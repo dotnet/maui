@@ -1313,24 +1313,30 @@ namespace Microsoft.Maui.Controls
 			bool completeRequest = canReconcileReattachedSelection && _indexRequest is not null;
 			var requestVersion = _indexRequestVersion;
 			var bindingContext = completeRequest ? BindingContext : null;
+			var previousIndex = SelectedIndex;
 			ReconcileSelectionWithInlineItems();
 			if (completeRequest)
-				FinishOrderedCollectionReconciliation(requestVersion, bindingContext);
+				FinishOrderedCollectionReconciliation(requestVersion, bindingContext, previousIndex);
 			Handler?.UpdateValue(nameof(IPicker.Items));
 		}
 
-		void FinishOrderedCollectionReconciliation(int requestVersion, object bindingContext)
+		void FinishOrderedCollectionReconciliation(int requestVersion, object bindingContext, int previousIndex)
 		{
 			if (requestVersion == _indexRequestVersion && _indexRequest is { } request &&
 				!_manualIndexAfterBindingRequest && !_itemSelectedAfterIndexRequest && ReferenceEquals(bindingContext, BindingContext) &&
 				GetContext(SelectedIndexProperty) is { } indexContext && request.Binding == indexContext.Bindings.GetValue())
 			{
+				bool twoWay = request.Binding.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay;
 				// Only a TwoWay source was updated to the reconciled index.
 				if (request.Specificity != SetterSpecificity.FromHandler &&
 					indexContext.Values.GetSpecificity() == SetterSpecificity.FromHandler)
 					indexContext.Values.SetValue(request.Specificity,
-						request.Binding.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay ? SelectedIndex : request.Index);
+						twoWay ? SelectedIndex : request.Index);
 				_indexRequest = null;
+				// Reconciliation can leave the effective index unchanged without writing it to the incoming source.
+				if (_selectedItemChangedWhileApplyingBindingContext && request.MatchesSelection && twoWay &&
+					previousIndex == SelectedIndex && request.Index != previousIndex)
+					ApplyBindingFromTarget(request.Binding);
 			}
 		}
 
@@ -1359,7 +1365,9 @@ namespace Microsoft.Maui.Controls
 			{
 				if (!IsApplyingBindingContext || _itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext ||
 					_itemsResetWhileApplyingBindingContext || _itemsResetBeforeAbortedBindingContext ||
-					_selectedItemChangedWhileApplyingBindingContext || _selectedItemChangedBeforeAbortedBindingContext ||
+					_selectedItemChangedBeforeAbortedBindingContext ||
+					(_selectedItemChangedWhileApplyingBindingContext &&
+					 _indexRequest is not { Binding: not MultiBinding, AppliedImmediately: false, MatchesSelection: true }) ||
 					_manualIndexAfterBindingRequest || _itemSelectedAfterIndexRequest)
 					return false;
 
@@ -1391,7 +1399,9 @@ namespace Microsoft.Maui.Controls
 					  ((reattachedOutputItem && HasAppliedExplicitSource(itemBinding)) ||
 					   HasReattachedSelectionSources(itemBinding, BindingContext, allowIndependentMultiBinding: true)))) &&
 					(_indexRequest is null || (_indexRequest is { AppliedImmediately: false } request &&
-					 request.Binding == indexBinding && request.Index == SelectedIndex)) &&
+					 request.Binding == indexBinding &&
+					 (request.Index == SelectedIndex ||
+					  (_selectedItemChangedWhileApplyingBindingContext && request.MatchesSelection)))) &&
 					((_itemBindingApplied && CanReconcileWithReattachedItem) || reattachedInputOnlyItem || reattachedOutputItem);
 			}
 		}
@@ -1635,6 +1645,7 @@ namespace Microsoft.Maui.Controls
 			bool completeRequest = _indexRequest is not null && CanReconcileReattachedSelectionOnItemsSource;
 			var requestVersion = _indexRequestVersion;
 			var bindingContext = completeRequest ? BindingContext : null;
+			var previousIndex = SelectedIndex;
 			if (IsApplyingBindingContext)
 				_handlerItemsPending = true;
 
@@ -1652,7 +1663,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			if (completeRequest && !_itemsChangedWhileApplyingBindingContext)
-				FinishOrderedCollectionReconciliation(requestVersion, bindingContext);
+				FinishOrderedCollectionReconciliation(requestVersion, bindingContext, previousIndex);
 
 			if ((!IsApplyingBindingContext || _handlerItemsPending) &&
 				(!ShouldDeferItemsForBindingContext || CanReconcileIndependentCollectionInOrder))
