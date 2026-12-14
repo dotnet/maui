@@ -5185,6 +5185,8 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(NotifyCollectionChangedAction.Add, true)]
+		[InlineData(NotifyCollectionChangedAction.Move, true)]
 		[InlineData(NotifyCollectionChangedAction.Remove, false)]
 		[InlineData(NotifyCollectionChangedAction.Remove, true)]
 		[InlineData(NotifyCollectionChangedAction.Replace, false)]
@@ -5217,6 +5219,12 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					switch (action)
 					{
+						case NotifyCollectionChangedAction.Add:
+							groups.Add(new List<string> { "Added" });
+							break;
+						case NotifyCollectionChangedAction.Move:
+							groups.Move(0, 1);
+							break;
 						case NotifyCollectionChangedAction.Remove:
 							groups.RemoveAt(1);
 							break;
@@ -5233,8 +5241,9 @@ namespace Microsoft.Maui.DeviceTests
 						list[0] = "Replacement row";
 
 					Assert.Equal(1, callbackCount);
-					Assert.Equal((0, 1), Assert.Single(changes.Changes));
-					Assert.Equal("Replacement row", adapter.ItemsSource.GetItem(0));
+					var childPosition = action == NotifyCollectionChangedAction.Move ? 1 : 0;
+					Assert.Equal((childPosition, 1), Assert.Single(changes.Changes));
+					Assert.Equal("Replacement row", adapter.ItemsSource.GetItem(childPosition));
 				}
 				finally
 				{
