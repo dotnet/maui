@@ -7595,22 +7595,40 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void OutputIndexMultiBindingReplaysSelectionAfterContextReattaches(bool includeIndependentOutput)
+		[InlineData(false, true)]
+		[InlineData(false, true, true)]
+		public void OutputIndexMultiBindingReplaysSelectionAfterContextReattaches(bool includeIndependentOutput, bool useAncestor = false,
+			bool nested = false)
 		{
 			var previous = new PickerSelectionContext(null) { Caption = "Previous" };
 			var next = new PickerSelectionContext(null) { Caption = "Next" };
 			var independent = new OutputSelection();
-			var picker = new Picker { BindingContext = previous };
+			var picker = new Picker();
+			var parent = useAncestor ? new ContentView { Content = picker, BindingContext = previous } : null;
+			if (!useAncestor)
+				picker.BindingContext = previous;
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
-			var child = new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWayToSource);
-			picker.SetBinding(Picker.SelectedIndexProperty, new MultiBinding
+			int? indexAtContextChange = null;
+			picker.BindingContextChanged += (_, _) => indexAtContextChange = next.SelectedIndex;
+			BindingBase child = useAncestor
+				? new TypedBinding<PickerSelectionContext, int>(model => (model.SelectedIndex, true),
+					(model, index) => model.SelectedIndex = index, null)
+				{
+					Mode = BindingMode.OneWayToSource,
+					Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+				}
+				: new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWayToSource);
+			var output = new MultiBinding
 			{
 				Mode = BindingMode.OneWayToSource,
 				Bindings = includeIndependentOutput
 					? [child, new Binding(nameof(OutputSelection.Item), BindingMode.OneWayToSource, source: independent)]
 					: [child],
 				Converter = includeIndependentOutput ? new IndependentOutputConverter() : new PickerItemConverter()
-			});
+			};
+			picker.SetBinding(Picker.SelectedIndexProperty, nested
+				? new MultiBinding { Mode = BindingMode.OneWayToSource, Bindings = [output], Converter = new PickerItemConverter() }
+				: output);
 			picker.Items.Add("A");
 			picker.Items.Add("B");
 			picker.SelectedIndex = 1;
@@ -7622,12 +7640,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					picker.SelectedIndex = 0;
 			};
 
-			picker.BindingContext = next;
+			if (useAncestor)
+				parent.BindingContext = next;
+			else
+				picker.BindingContext = next;
 
 			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 			Assert.Equal(0, next.SelectedIndex);
 			Assert.Equal(1, previous.SelectedIndex);
 			Assert.Equal(outgoingWrites, previous.IndexWrites);
+			if (useAncestor)
+				Assert.Equal(-1, indexAtContextChange);
 			if (includeIndependentOutput)
 			{
 				Assert.StartsWith("0:", independent.Item, StringComparison.Ordinal);

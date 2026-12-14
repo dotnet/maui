@@ -722,6 +722,10 @@ namespace Microsoft.Maui.Controls
 				binding is MultiBinding outputIndex &&
 				outputIndex.GetRealizedMode(SelectedIndexProperty) == BindingMode.OneWayToSource)
 			{
+				// Standalone ancestor output bindings can cache the converted index without writing to the old owner.
+				if (outputIndex == GetStandaloneOutputAncestorIndexBinding())
+					return SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates;
+
 				_deferredOutputIndexWrite = (outputIndex, independentWrite,
 					independentWrite ? GetOutgoingOutputAncestors(outputIndex, null) : null);
 			}
