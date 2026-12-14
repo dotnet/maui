@@ -254,9 +254,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var start = AdjustPositionForHeader(Math.Min(args.OldStartingIndex, args.NewStartingIndex));
-			var end = AdjustPositionForHeader(Math.Max(args.OldStartingIndex, args.NewStartingIndex) + count);
-			InvalidateItems(start, end - start);
-			_notifier.NotifyItemRangeChanged(this, start, end);
+			var affectedCount = Math.Abs(args.OldStartingIndex - args.NewStartingIndex) + count;
+			ItemsInvalidating?.Invoke(start, affectedCount);
+			if (HasDeferredItems && _notifier is ObservableGroupedSource grouped)
+				grouped.NotifyChildItemsChanged(this, start, affectedCount);
+			else
+				_notifier.NotifyItemRangeChanged(this, start, affectedCount);
 		}
 
 		void Add(NotifyCollectionChangedEventArgs args)
@@ -297,7 +300,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			InvalidateItems(startIndex, count);
+			ItemsInvalidating?.Invoke(startIndex, count);
 
 			if (count == 1)
 			{
@@ -319,11 +322,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (HasDeferredItems && _notifier is ObservableGroupedSource grouped)
 				{
 					ItemsInvalidating?.Invoke(startIndex, newCount);
-					grouped.NotifyChildItemsReplaced(this, startIndex, newCount);
+					grouped.NotifyChildItemsChanged(this, startIndex, newCount);
 					return;
 				}
 
-				InvalidateItems(startIndex, newCount);
+				ItemsInvalidating?.Invoke(startIndex, newCount);
 				// We are replacing one set of items with a set of equal size; we can do a simple item or range 
 				// notification to the adapter
 				if (newCount == 1)
@@ -365,13 +368,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				(enumerator as IDisposable)?.Dispose();
 			}
 			return count;
-		}
-
-		void InvalidateItems(int start, int count)
-		{
-			ItemsInvalidating?.Invoke(start, count);
-			if (HasDeferredItems && _notifier is ObservableGroupedSource grouped)
-				grouped.OnChildItemsInvalidating(this, start, count);
 		}
 
 		internal object ElementAt(int index)

@@ -2406,6 +2406,33 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MovingIndexedDeferredGroupItemsTranslatesPositionOnce(bool observeTaps)
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var preceding = new ProjectingNotifyingGroup();
+				var edited = new RangeMovingEnumerable();
+				var view = new CollectionView { IsGrouped = true, ItemsSource = new System.Collections.IEnumerable[] { preceding, edited } };
+				if (observeTaps)
+					view.ItemTapped += (_, _) => { };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(view, notifier) { HasHeader = true };
+				var invalidated = new List<(int Position, int Count)>();
+				source.ItemsInvalidating += (position, count) => invalidated.Add((position, count));
+				var previousEnumerations = preceding.Enumerations;
+
+				edited.MoveFirstTwoToEnd();
+
+				Assert.Equal(1, preceding.Enumerations - previousEnumerations);
+				Assert.Equal((3, 3), Assert.Single(invalidated));
+				Assert.Equal((3, 3), notifier.ChangedRange);
+			});
+		}
+
 		sealed class RangeNotifyingEnumerable : System.Collections.IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
 		{
 			readonly List<int> _items = [0, 1];
@@ -4712,6 +4739,7 @@ namespace Microsoft.Maui.DeviceTests
 			public int InsertCount;
 			public int RemoveCount;
 			public int? ChangedPosition;
+			public (int Position, int Count)? ChangedRange;
 			public (int Position, int Count)? RemovedPositionAndCount;
 
 			public void NotifyDataSetChanged()
@@ -4732,8 +4760,9 @@ namespace Microsoft.Maui.DeviceTests
 			{
 			}
 
-			public void NotifyItemRangeChanged(IItemsViewSource source, int start, int end)
+			public void NotifyItemRangeChanged(IItemsViewSource source, int start, int count)
 			{
+				ChangedRange = (start, count);
 			}
 
 			public void NotifyItemRangeInserted(IItemsViewSource source, int startIndex, int count)

@@ -49,15 +49,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			Volatile.Read(ref _queuedOuterChanges) != 0 ||
 			_groups.Exists(static source => source is ObservableItemsSource { HasQueuedDeferredChanges: true });
 
-		internal void OnChildItemsInvalidating(ObservableItemsSource source, int start, int count)
-		{
-			if (ItemsInvalidating is { } invalidate)
-			{
-				_groupOffsets.Invalidate();
-				invalidate(GetAbsolutePosition(source, start), count);
-			}
-		}
-
 		internal void OnChildDeferredChangesDrained(ObservableItemsSource source) => DeferredChangesDrained?.Invoke(source);
 
 		internal void NotifyChildItemsRemoved(ObservableItemsSource source, int start, int count)
@@ -69,7 +60,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_notifier.NotifyItemRangeRemoved(this, position, count);
 		}
 
-		internal void NotifyChildItemsReplaced(ObservableItemsSource source, int start, int count)
+		internal void NotifyChildItemsChanged(ObservableItemsSource source, int start, int count)
 		{
 			var position = InvalidateChildItems(source, start, count);
 			if (count == 1)
@@ -302,12 +293,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_notifier.NotifyItemMoved(this, localFromIndex, localToIndex);
 		}
 
-		public void NotifyItemRangeChanged(IItemsViewSource group, int localStartIndex, int localEndIndex)
+		public void NotifyItemRangeChanged(IItemsViewSource group, int localStartIndex, int count)
 		{
 			_groupOffsets.Invalidate();
 			localStartIndex = GetAbsolutePosition(group, localStartIndex);
-			localEndIndex = GetAbsolutePosition(group, localEndIndex);
-			_notifier.NotifyItemRangeChanged(this, localStartIndex, localEndIndex);
+			_notifier.NotifyItemRangeChanged(this, localStartIndex, count);
 		}
 
 		public void NotifyItemRangeInserted(IItemsViewSource group, int localIndex, int count)
