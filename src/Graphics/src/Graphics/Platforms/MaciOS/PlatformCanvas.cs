@@ -1120,14 +1120,6 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (ctFont != null && ctFont.Handle != IntPtr.Zero)
 				attributes.Font = ctFont;
 
-			if (verticalAlignment == VerticalAlignment.Center)
-			{
-				iy += -(float)(ctFont.DescentMetric / 2);
-			}
-			else if (verticalAlignment == VerticalAlignment.Bottom)
-			{
-				iy += -(float)(ctFont.DescentMetric);
-			}
 
 			// Set the horizontal alignment
 			var paragraphSettings = new CTParagraphStyleSettings();
