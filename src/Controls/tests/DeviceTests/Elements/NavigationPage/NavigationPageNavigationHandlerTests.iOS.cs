@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.DeviceTests.Stubs;
@@ -60,6 +61,47 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.NotNull(rootHandler);
 					Assert.Same(rootHandler, root.Handler);
 					Assert.Null(detail.Parent);
+				}
+				finally
+				{
+					navController.Delegate = navDelegate;
+				}
+			});
+		}
+
+		[Fact]
+		public async Task NativePopCompletesInterruptedPush()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var detail = new ContentPage();
+			var navPage = new NavigationPage(root);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
+				var rootController = navController.TopViewController;
+				var navDelegate = navController.Delegate;
+
+				navController.Delegate = null!;
+				try
+				{
+					Task push = Task.CompletedTask;
+					UIView.PerformWithoutAnimation(() => push = navPage.PushAsync(detail, animated: true));
+					Assert.False(push.IsCompleted);
+					Assert.Equal(2, navController.ViewControllers.Length);
+					var detailController = navController.ViewControllers[1];
+					navDelegate.WillShowViewController(navController, detailController, true);
+
+					// Only the reveal of root completes; UIKit never delivers DidShow for detail.
+					Assert.Same(detailController, navController.PopViewController(animated: false));
+					navDelegate.DidShowViewController(navController, rootController, false);
+					await push.WaitAsync(TimeSpan.FromSeconds(5));
+
+					Assert.Same(root, Assert.Single(navPage.Navigation.NavigationStack));
+					Assert.Same(root, navPage.CurrentPage);
+					Assert.Same(rootController, Assert.Single(navController.ViewControllers));
 				}
 				finally
 				{
