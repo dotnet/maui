@@ -792,7 +792,8 @@ namespace Microsoft.Maui.Controls
 			GetContext(SelectedItemProperty)?.Bindings.GetValue()?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
 			(IsInputOnlySelectionBinding(SelectedIndexProperty) ||
 			 ((GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not { } itemsBinding ||
-			   (HasExplicitSource(itemsBinding) && !_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedBeforeAbortedBindingContext)) &&
+			   ((HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding)) &&
+			    !_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedBeforeAbortedBindingContext)) &&
 			  GetContext(SelectedIndexProperty)?.Bindings.GetValue() is { } indexBinding &&
 			  indexBinding.GetRealizedMode(SelectedIndexProperty) is BindingMode.TwoWay or BindingMode.OneWayToSource &&
 			  HasAppliedExplicitSource(indexBinding)));
