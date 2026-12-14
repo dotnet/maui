@@ -52,10 +52,11 @@ namespace Microsoft.Maui.DeviceTests
 				var (platformLayout, x, y) = await GetDispatchTarget(layout);
 				var nativeLayout = Assert.IsType<LayoutViewGroup>(platformLayout);
 				Assert.NotNull(nativeLayout.ChildTouch);
+				var endY = y - platformLayout.Context.ToPixels(125);
 				long downTime = global::Android.OS.SystemClock.UptimeMillis();
 				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
-				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, x, y - 350);
-				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, x, y - 350);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, x, endY);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, x, endY);
 
 				Assert.Equal(1, swipeCount);
 				Assert.True(scrollView.ScrollY > 0);
@@ -63,16 +64,16 @@ namespace Microsoft.Maui.DeviceTests
 				scrollView.GestureRecognizers.Add(childSwipe);
 				downTime = global::Android.OS.SystemClock.UptimeMillis();
 				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
-				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, x, y - 350);
-				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, x, y - 350);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, x, endY);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, x, endY);
 				Assert.Equal(2, swipeCount);
 				Assert.Equal(1, childSwipeCount);
 
 				var parentX = platformLayout.Width - 10f;
 				downTime = global::Android.OS.SystemClock.UptimeMillis();
 				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, parentX, y);
-				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, parentX, y - 350);
-				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, parentX, y - 350);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, parentX, endY);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, parentX, endY);
 				Assert.Equal(3, swipeCount);
 				Assert.Equal(1, childSwipeCount);
 
@@ -106,8 +107,9 @@ namespace Microsoft.Maui.DeviceTests
 				var (platformLayout, x, y) = await GetDispatchTarget(layout);
 				var childTouch = Assert.IsType<LayoutViewGroup>(platformLayout).ChildTouch;
 				Assert.NotNull(childTouch);
-				x -= 250;
-				var secondX = x + 400;
+				var halfDistance = platformLayout.Context.ToPixels(65);
+				var secondX = x + halfDistance;
+				x -= halfDistance;
 				var downTime = global::Android.OS.SystemClock.UptimeMillis();
 
 				using (var down = MotionEvent.Obtain(downTime, downTime, MotionEventActions.Down, x, y, 0))
@@ -163,12 +165,13 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
 			{
 				var (platformLayout, x, y) = await GetDispatchTarget(layout);
+				var endY = y - platformLayout.Context.ToPixels(50);
 				if (addAfterAttach)
 					layout.GestureRecognizers.Add(initial);
 
 				long downTime = global::Android.OS.SystemClock.UptimeMillis();
 				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
-				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, x, y - 100);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, x, endY);
 				if (removeAndAdd)
 				{
 					layout.GestureRecognizers.Remove(initial);
@@ -178,13 +181,13 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					layout.GestureRecognizers[0] = replacement;
 				}
-				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, x, y - 100);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, x, endY);
 				Assert.Equal(0, swipeCount);
 
 				downTime += 100;
 				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
-				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, x, y - 100);
-				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, x, y - 100);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, x, endY);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, x, endY);
 				Assert.Equal(1, swipeCount);
 			});
 		}
