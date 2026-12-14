@@ -54,8 +54,11 @@ namespace Microsoft.Maui.Platform
 		const int MaxAccessibleSubviewDepth = 32;
 		const int MaxCustomAccessibilityVisits = 512;
 		const int MaxIndexedAccessibilityReads = 4096;
+		const int MaxRetainedContentRoleHosts = 32;
 		[ThreadStatic]
 		static ContentRoleRefreshBatch? s_contentRoleRefreshBatch;
+		[ThreadStatic]
+		static List<UIView>? s_outerContentRoleHosts;
 		[ThreadStatic]
 		static bool s_collectContentRoleRefreshes;
 		[ThreadStatic]
@@ -555,12 +558,45 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
-			// Run the effective mapper inside-out, including app appends, before visiting the next host.
-			for (var ancestor = platformView.Superview; ancestor is not null; ancestor = ancestor.Superview)
+			// Capture the original hosts before a mapper can detach or reparent a native view.
+			UIView? firstHost = null;
+			UIView? secondHost = null;
+			var outerHosts = s_outerContentRoleHosts;
+			int start = outerHosts?.Count ?? 0;
+			try
 			{
-				// Refresh hosts below the exclusion so their roles are current when the subtree is re-included.
-				if ((stopAtInaccessibleAncestor && !IsAccessibleBranch(ancestor)) || !RefreshContentHost(ancestor))
+				for (var ancestor = platformView.Superview; ancestor is not null; ancestor = ancestor.Superview)
+				{
+					if (stopAtInaccessibleAncestor && !IsAccessibleBranch(ancestor))
+						break;
+					if (!s_contentSemanticsDefaults.TryGetValue(ancestor, out _))
+						continue;
+
+					if (firstHost is null)
+						firstHost = ancestor;
+					else if (secondHost is null)
+						secondHost = ancestor;
+					else
+						(outerHosts ??= s_outerContentRoleHosts ??= new()).Add(ancestor);
+				}
+
+				if (firstHost is null || !RefreshContentHost(firstHost)
+					|| secondHost is null || !RefreshContentHost(secondHost) || outerHosts is null)
 					return;
+
+				for (int i = start, end = outerHosts.Count; i < end; i++)
+					if (!RefreshContentHost(outerHosts[i]))
+						break;
+			}
+			finally
+			{
+				// Reentrant refreshes use and release their own suffix of the scratch list.
+				if (outerHosts is not null && outerHosts.Count > start)
+				{
+					outerHosts.RemoveRange(start, outerHosts.Count - start);
+					if (start == 0 && outerHosts.Capacity > MaxRetainedContentRoleHosts)
+						s_outerContentRoleHosts = null;
+				}
 			}
 		}
 
@@ -584,7 +620,8 @@ namespace Microsoft.Maui.Platform
 
 		static bool RefreshContentHost(UIView ancestor)
 		{
-			if (s_contentSemanticsDefaults.TryGetValue(ancestor, out var saved)
+			if (ancestor.Handle != IntPtr.Zero
+					&& s_contentSemanticsDefaults.TryGetValue(ancestor, out var saved)
 					&& saved.TryGetContent(out var view)
 					&& view.Handler is IViewHandler handler
 					&& ReferenceEquals(handler.PlatformView, ancestor)

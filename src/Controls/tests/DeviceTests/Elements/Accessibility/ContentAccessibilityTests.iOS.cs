@@ -5196,6 +5196,47 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task OpacityRefreshesOriginalOuterHostWhenInnerMapperDetaches(bool detachIntermediateHost) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var button = new Button { Text = "Action" };
+			var inner = new ContentView { Content = button };
+			var middle = detachIntermediateHost ? new ContentView { Content = inner } : null;
+			var outer = new ContentView { Content = middle ?? inner };
+			SemanticProperties.SetDescription(inner, "Inner");
+			if (middle is not null)
+				SemanticProperties.SetDescription(middle, "Middle");
+			SemanticProperties.SetDescription(outer, "Outer");
+
+			bool detach = false;
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) =>
+			{
+				if (detach)
+				{
+					Assert.IsAssignableFrom<UIView>(((IElementHandler)handler).PlatformView).RemoveFromSuperview();
+					(middle?.Handler?.PlatformView as UIView)?.RemoveFromSuperview();
+				}
+			});
+			var innerHandler = new ContentViewHandler(mapper);
+			InitializeViewHandler(inner, innerHandler, MauiContext);
+			var outerNative = CreateHandler<ContentViewHandler>(outer).PlatformView;
+			UIView? intermediate = middle is not null ? Assert.IsAssignableFrom<UIView>(middle.Handler?.PlatformView) : null;
+			Assert.Same(intermediate ?? outerNative, innerHandler.PlatformView.Superview);
+			Assert.False(outerNative.IsAccessibilityElement);
+
+			detach = true;
+			button.Opacity = 0;
+
+			Assert.Null(innerHandler.PlatformView.Superview);
+			Assert.Null(intermediate?.Superview);
+			Assert.True(outerNative.IsAccessibilityElement);
+			Assert.False(outerNative.ShouldGroupAccessibilityChildren);
+		});
+
 	sealed class AccessibilityWindowCallbackView : UIView
 	{
 		public Action? OnDetach { get; init; }
