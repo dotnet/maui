@@ -5164,17 +5164,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData("AA", "AA", 0, false, 0, false)]
-		[InlineData("AAAB", "AAB", 1, false, 1, false)]
-		[InlineData("AAA", "AA", 1, false, 0, false)]
-		[InlineData("AAB", "AA", 0, true, -1, false)]
-		[InlineData("BC", "AA", 0, false, 0, false)]
-		[InlineData("ABC", "AA", 1, false, -1, false)]
-		[InlineData("BA", "A", 0, false, -1, false)]
-		[InlineData("BA", "A", 0, false, 0, true)]
-		[InlineData("AAB", "AA", 0, true, -1, true)]
+		[InlineData("AA", "AA", 0, false, 0, false, false)]
+		[InlineData("AAAB", "AAB", 1, false, 1, false, false)]
+		[InlineData("AAA", "AA", 1, false, 0, false, false)]
+		[InlineData("AAB", "AA", 0, true, -1, false, false)]
+		[InlineData("BC", "AA", 0, false, 0, false, false)]
+		[InlineData("ABC", "AA", 1, false, -1, false, false)]
+		[InlineData("BA", "A", 0, false, -1, false, false)]
+		[InlineData("BA", "A", 0, false, 0, true, false)]
+		[InlineData("AAB", "AA", 0, true, -1, true, false)]
+		[InlineData("BA", "A", 0, false, -1, false, true)]
+		[InlineData("BA", "A", 0, false, 0, true, true)]
 		public async Task AdapterRefreshReplaysCompleteIndexlessReplacementRanges(
-			string rows, string range, int start, bool removeRow, int expectedStart, bool legacy)
+			string rows, string range, int start, bool removeRow, int expectedStart, bool legacy, bool appendAfterRefresh)
 		{
 			SetupBuilder();
 
@@ -5192,8 +5194,10 @@ namespace Microsoft.Maui.DeviceTests
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(collectionView);
 				using var observer = new ChangeObserver();
+				using var insertions = new InsertionObserver();
 				recyclerView.SetAdapter(adapter);
 				adapter.RegisterAdapterDataObserver(observer);
+				adapter.RegisterAdapterDataObserver(insertions);
 				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessItemReplace";
 				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
 				try
@@ -5206,6 +5210,11 @@ namespace Microsoft.Maui.DeviceTests
 							group.RemoveAt(start);
 					});
 					adapter.NotifyDataSetChanged();
+					if (appendAfterRefresh)
+					{
+						group.Add("appended");
+						Assert.Equal((rows.Length, 1), Assert.Single(insertions.Insertions));
+					}
 					Assert.Equal(1, observer.ResetCount);
 					Assert.Empty(observer.Changes);
 
@@ -5221,6 +5230,7 @@ namespace Microsoft.Maui.DeviceTests
 				finally
 				{
 					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
+					adapter.UnregisterAdapterDataObserver(insertions);
 					adapter.UnregisterAdapterDataObserver(observer);
 					recyclerView.SetAdapter(null);
 				}

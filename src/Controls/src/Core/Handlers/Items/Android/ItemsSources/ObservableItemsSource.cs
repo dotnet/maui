@@ -9,8 +9,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	internal class ObservableItemsSource : IItemsViewSource, IObservableItemsViewSource
 	{
-		// Opt in to the first matching range if a queued indexless replacement is
-		// still ambiguous after an adapter refresh.
+		// Ambiguous queued indexless replacements are suppressed after a refresh
+		// by default. Opt in to the first match if it fits within published rows.
 		const string LegacyIndexlessItemReplaceSwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessItemReplace";
 
 		readonly IEnumerable _itemsSource;
@@ -248,9 +248,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (matched == items.Count)
 					{
 						if (start >= 0)
-							return _cachedCountVersion == Volatile.Read(ref _countVersion)
-								&& start <= _cachedItemCount - items.Count
-								&& AppContext.TryGetSwitch(LegacyIndexlessItemReplaceSwitch, out var legacy) && legacy
+							return AppContext.TryGetSwitch(LegacyIndexlessItemReplaceSwitch, out var legacy) && legacy
+								&& IsPublishedReplacementRange(start, items.Count)
 								? start : -1;
 
 						start = index - matched + 1;
@@ -268,6 +267,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					ArrayPool<int>.Shared.Return(rented);
 			}
 		}
+
+		bool IsPublishedReplacementRange(int start, int count) =>
+			_notifier is ObservableGroupedSource grouped
+				? grouped.ContainsPublishedItemRange(this, start, count)
+				: _cachedCountVersion == Volatile.Read(ref _countVersion) && start <= _cachedItemCount - count;
 
 		static int AdvanceRangeMatch(IList items, ReadOnlySpan<int> prefixes, int matched, object item)
 		{

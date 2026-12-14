@@ -234,6 +234,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_notifier.NotifyItemRangeChanged(this, localStartIndex, count);
 		}
 
+		internal bool ContainsPublishedItemRange(IItemsViewSource group, int start, int count)
+		{
+			var index = _groups.IndexOf(group);
+			return index >= 0
+				&& start <= _groupCounts[index] - (group.HasHeader ? 1 : 0) - (group.HasFooter ? 1 : 0) - count;
+		}
+
 		public void NotifyItemRangeInserted(IItemsViewSource group, int localIndex, int count)
 		{
 			if (!TryGetPublishedPosition(group, ref localIndex))
