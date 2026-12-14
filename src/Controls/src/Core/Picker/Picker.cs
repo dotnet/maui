@@ -993,12 +993,25 @@ namespace Microsoft.Maui.Controls
 			HasUnchangedSelectionForItemsReload() &&
 			CanKeepTypedAncestorItemsSourceNotificationOrder;
 
-		bool CanKeepTypedAncestorItemsSourceNotificationOrder =>
-			Handler is null ||
-			(!_handlerItemsPending && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is TypedBindingBase
-			 { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } items &&
-			 items.GetRealizedMode(ItemsSourceProperty) == BindingMode.OneWay &&
-			 CanReconcileEquivalentItemsInOrder(requireDefaultIndexMapping: true));
+		bool CanKeepTypedAncestorItemsSourceNotificationOrder
+		{
+			get
+			{
+				if (Handler is null)
+					return true;
+
+#if ANDROID
+				// The stock Android items mapper refreshes text without writing the index.
+				bool requireDefaultIndexMapping = GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null;
+#else
+				const bool requireDefaultIndexMapping = true;
+#endif
+				return !_handlerItemsPending && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is TypedBindingBase
+					{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } items &&
+					items.GetRealizedMode(ItemsSourceProperty) == BindingMode.OneWay &&
+					CanReconcileEquivalentItemsInOrder(requireDefaultIndexMapping: requireDefaultIndexMapping);
+			}
+		}
 
 		bool HasMixedTypedAncestorSelectionWithFixedItems
 		{

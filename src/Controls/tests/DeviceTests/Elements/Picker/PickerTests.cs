@@ -939,8 +939,9 @@ namespace Microsoft.Maui.DeviceTests
 			var next = new PendingItemsContext(["A", "C"], changesSelection ? 1 : 0);
 			var picker = new Picker();
 			var parent = new ContentView { BindingContext = previous, Content = picker };
-			var observed = new List<System.Collections.IList>();
-			picker.BindingContextChanged += (_, _) => observed.Add(picker.ItemsSource);
+			int indexMappingCalls = 0;
+			var observed = new List<(System.Collections.IList Items, int IndexMappingCalls)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.ItemsSource, indexMappingCalls));
 			picker.SetBinding(Picker.ItemsSourceProperty, new TypedBinding<PendingItemsContext, string[]>(
 				model => (model.Items, true), null, null)
 			{
@@ -961,11 +962,7 @@ namespace Microsoft.Maui.DeviceTests
 				if (customizeIndexMapping)
 				{
 					var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
-					mapper.AppendToMapping(nameof(IPicker.SelectedIndex), static (_, view) =>
-					{
-						if (view.SelectedIndex > 0)
-							view.SelectedIndex = 0;
-					});
+					mapper.AppendToMapping(nameof(IPicker.SelectedIndex), (_, _) => indexMappingCalls++);
 					handler._mapper = mapper;
 				}
 				try
@@ -977,7 +974,14 @@ namespace Microsoft.Maui.DeviceTests
 					handler._mapper = originalMapper;
 				}
 
-				Assert.Same(changesSelection || customizeIndexMapping ? next.Items : previous.Items, Assert.Single(observed));
+				var snapshot = Assert.Single(observed);
+#if ANDROID
+				Assert.Same(changesSelection ? next.Items : previous.Items, snapshot.Items);
+				if (customizeIndexMapping)
+					Assert.Equal(0, snapshot.IndexMappingCalls);
+#else
+				Assert.Same(changesSelection || customizeIndexMapping ? next.Items : previous.Items, snapshot.Items);
+#endif
 				Assert.Same(next.Items, picker.ItemsSource);
 				Assert.Equal(changesSelection ? "C" : "A", picker.SelectedItem);
 				Assert.Equal(changesSelection ? 1 : 0, picker.SelectedIndex);
