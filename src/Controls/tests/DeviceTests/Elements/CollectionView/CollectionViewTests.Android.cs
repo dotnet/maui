@@ -927,6 +927,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(ContentView), true)]
+		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false)]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(Grid), true)]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(VerticalStackLayout))]
@@ -1004,6 +1005,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(ContentView))]
+		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(ContentView), true, false, false, 0, false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(FooterContentView))]
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false)]
@@ -1026,6 +1028,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(SemanticProperties.HintProperty), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false)]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(ContentView))]
+		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(FooterContentView))]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(ContentView), true, false, false, 0, false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(VerticalStackLayout))]
@@ -1051,6 +1054,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(BindableObject.BindingContext), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(BindableObject.BindingContext), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(BindableObject.BindingContext), false, typeof(ContentView))]
+		[InlineData(null, nameof(BindableObject.BindingContext), false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(View.Margin), false)]
 		[InlineData(null, nameof(View.Margin), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(View.Margin), false, typeof(HorizontalStackLayout))]
@@ -1137,7 +1141,12 @@ namespace Microsoft.Maui.DeviceTests
 					else if (footerBinding == nameof(VisualElement.Opacity))
 						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
 					else if (footerBinding == nameof(VisualElement.InputTransparent))
-						footer.SetBinding(VisualElement.InputTransparentProperty, new Binding(".", source: addEmptyChild));
+					{
+						bool inputTransparent = addEmptyChild && emptyChildType is null;
+						footer.SetBinding(VisualElement.InputTransparentProperty, new Binding(".", source: inputTransparent));
+						Assert.True(footer.GetIsBound(VisualElement.InputTransparentProperty));
+						Assert.Equal(inputTransparent, footer.InputTransparent);
+					}
 					else if (footerBinding == nameof(VisualElement.IsEnabled))
 						footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(".", source: true));
 					else if (footerBinding == nameof(VisualElement.BackgroundColor))

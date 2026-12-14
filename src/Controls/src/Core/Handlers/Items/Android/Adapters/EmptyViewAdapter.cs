@@ -809,7 +809,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							IsLiteralWidthRequestBinding(property, binding) ||
 							((property == Element.ClassIdProperty || property == VisualElement.IsEnabledProperty ||
 								property == VisualElement.BackgroundProperty || IsTransformProperty(property) ||
-								IsSemanticTextProperty(property)) &&
+								IsSemanticTextProperty(property) || property == SemanticProperties.HeadingLevelProperty) &&
 								HasExplicitSource(binding))),
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: 0 } contentView
 					when !HasStatesOrTriggers(contentView) =>
@@ -971,10 +971,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool IsEnabledEmptyStackContentViewNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			IsEmptyStackContentViewNonSizingBinding(property, binding) ||
+			IsLiteralWidthRequestBinding(property, binding) ||
+			(property == BindableObject.BindingContextProperty && HasExplicitSource(binding)) ||
 			(property == VisualElement.IsEnabledProperty &&
 				binding is Binding
 				{
 					Path: ".", Source: true, Converter: null, StringFormat: null,
+					Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
+				}) ||
+			(property == VisualElement.InputTransparentProperty &&
+				binding is Binding
+				{
+					Path: ".", Source: false, Converter: null, StringFormat: null,
 					Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
 				});
 
