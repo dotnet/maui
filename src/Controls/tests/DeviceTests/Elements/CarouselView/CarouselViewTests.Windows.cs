@@ -617,7 +617,7 @@ namespace Microsoft.Maui.DeviceTests
 					handler.PlatformView.UpdateLayout();
 					initialPhysicalPosition = GetCenteredPhysicalPosition(handler, scrollViewer, logicalPosition: 0);
 					return initialPhysicalPosition > 0
-						&& (!invalidRequest.HasValue || !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"));
+						&& !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending");
 				}, timeout: 10000);
 				var loopSource = GetPrivateField<object>(handler, "_loopableCollectionView");
 				Assert.True(loopReady, $"The initial item must have preceding loop items. " +

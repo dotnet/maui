@@ -1076,22 +1076,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				|| CollectionViewSource is null || _collectionItemsSource is not null
 				|| _loopableCollectionView?.RealCount is not > 0
 				|| _scrollViewer?.ViewportHeight is not > 0
-				|| ListViewBase?.ItemsPanelRoot is not ItemsStackPanel panel
+				|| ListViewBase?.IsLoaded != true
+				|| ListViewBase.ItemsPanelRoot is not ItemsStackPanel panel
 				|| panel.FirstVisibleIndex < 0
 				|| ListViewBase.ContainerFromIndex(panel.FirstVisibleIndex) is not FrameworkElement { ActualHeight: > 0 })
 				return;
 
 			if (_deferredInitialVerticalLoopScroll is { } request)
 			{
-				if (!ListViewBase.IsLoaded)
-					return;
-
 				_deferredInitialVerticalLoopScroll = null;
 				if (IsValidStartupScrollRequest(request))
 				{
-					// Animation looks up the target again after awaiting native view changes.
-					if (request.IsAnimated)
-						_loopableCollectionView.CenterMode = true;
+					_loopableCollectionView.CenterMode = true;
 					ScrollTo(request).FireAndForget(this);
 					return;
 				}

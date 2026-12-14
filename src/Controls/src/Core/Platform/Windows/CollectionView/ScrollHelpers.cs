@@ -236,7 +236,10 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			if ((scrollToPosition == ScrollToPosition.Center || scrollToPosition == ScrollToPosition.End)
+			var directlyAlignVisibleStart = scrollToPosition == ScrollToPosition.Start
+				&& IsVertical(scrollViewer)
+				&& list.ItemsSource is LoopableCollectionView { IsLoopingEnabled: true };
+			if ((directlyAlignVisibleStart || scrollToPosition == ScrollToPosition.Center || scrollToPosition == ScrollToPosition.End)
 				&& list.ContainerFromItem(targetItem) is UIElement targetContainer
 				&& targetContainer.RenderSize.Width > 0
 				&& targetContainer.RenderSize.Height > 0)
@@ -255,9 +258,12 @@ namespace Microsoft.Maui.Controls.Platform
 					else
 						point.X += position.X;
 
-					var offset = scrollToPosition == ScrollToPosition.Center
-						? AdjustToCenter(point, targetContainer.RenderSize, scrollViewer)
-						: AdjustToEnd(point, targetContainer.RenderSize, scrollViewer);
+					var offset = scrollToPosition switch
+					{
+						ScrollToPosition.Center => AdjustToCenter(point, targetContainer.RenderSize, scrollViewer),
+						ScrollToPosition.End => AdjustToEnd(point, targetContainer.RenderSize, scrollViewer),
+						_ => point
+					};
 					await JumpToOffsetAsync(scrollViewer, offset.X, offset.Y);
 					return;
 				}
