@@ -853,8 +853,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 				}
 
-				if (_nativeGroupCountsUncertain)
+				if (_nativeGroupCountsUncertain || mixed && (_hasGroupHeaders || _hasGroupFooters))
 				{
+					// Later callbacks may finish the batch. Until then, its positions
+					// cannot be interpreted against the old decoration boundaries.
+					_nativeGroupCountsUncertain = true;
 					_unreconciledNativeCountChange = (start, end, total, mixed, previous.RequiresFullReplay, operations);
 					return;
 				}

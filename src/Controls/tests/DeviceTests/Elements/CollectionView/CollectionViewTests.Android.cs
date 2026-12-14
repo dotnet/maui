@@ -2573,6 +2573,61 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task RemovingDecoratedGroupAfterSplitNativeRemovalsUsesPublishedCount(bool completeBatch)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "a" };
+				var groups = new ObservableCollection<IEnumerable<string>> { first, new List<string> { "b" } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = new DataTemplate(() => new Label()),
+					GroupFooterTemplate = new DataTemplate(() => new Label()),
+				});
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					first.AddRange(["x", "y", "z"]);
+					first.RemoveRange(2, 2);
+					adapter.NotifyItemRangeInserted(2, 3);
+					adapter.NotifyItemRemoved(3);
+					if (completeBatch)
+						adapter.NotifyItemRemoved(3);
+					observer.Removals.Clear();
+
+					groups.RemoveAt(0);
+
+					if (completeBatch)
+					{
+						Assert.Equal((0, 4), Assert.Single(observer.Removals));
+						Assert.Equal(0, observer.ResetCount);
+					}
+					else
+					{
+						Assert.Empty(observer.Removals);
+						Assert.Equal(1, observer.ResetCount);
+					}
+					Assert.Equal(3, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData("managed insert")]
 		[InlineData("native insert")]
 		[InlineData("native change")]
