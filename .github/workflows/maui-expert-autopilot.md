@@ -872,13 +872,18 @@ jobs:
               const bots = ['github-actions', 'github-actions[bot]', 'copilot-pull-request-reviewer', 'MauiBot', 'maui-bot'];
               const isAutopilot = c => ['github-actions', 'github-actions[bot]'].includes(c.author?.login) && /MAUI Autopilot/.test(c.body || '');
               const answered = c => isAutopilot(c) && (c.createdAt || '') >= (process.env.LOOP_START || '');
-              return repository.pullRequest.reviewThreads.nodes.filter(t => {
+              const nodes = repository.pullRequest.reviewThreads.nodes;
+              const { data: run } = await github.rest.actions.getWorkflowRun({ ...context.repo, run_id: context.runId });
+              // This round answered threads: a PR with more than a round's 100 replies continues in the next round.
+              progressed = nodes.some(t => t.comments.nodes.slice(1).some(c => answered(c) && c.createdAt >= run.run_started_at));
+              return nodes.filter(t => {
                 const first = t.comments.nodes[0];
                 if (t.isResolved || !first || isAutopilot(first)) return false;
                 return (bots.includes(first.author?.login) || ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(first.authorAssociation)) &&
                   !t.comments.nodes.slice(1).some(answered);
               }).length;
             };
+            let progressed = false;
             let target = number;
             const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
             // A fork PR's fix goes to a follow-up PR; any other PR's fix moves its head.
@@ -893,7 +898,7 @@ jobs:
               // Nothing published, but if the round answered every open thread, the loop moves on (to tests or done).
               // Not after a conflicts or tests round: the PR still conflicts, or the same failed test run is still on the
               // same head, so the next round would be the same round again.
-              if (pr.state === 'open' && !failed && !['conflicts', 'tests'].includes(process.env.SOURCE) && !(await unansweredThreads())) {
+              if (pr.state === 'open' && !failed && !['conflicts', 'tests'].includes(process.env.SOURCE) && (!(await unansweredThreads()) || progressed)) {
                 await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
                   ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } });
                 return core.info(`#${number}: every thread is answered; the loop continues.`);
@@ -1619,6 +1624,9 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
      - wrong, or a question or design decision only a maintainer or the author can make: answer `❌ Not changed`
        with why, and leave it open.
      The same suggestion often appears in several threads from different reviews; handle each thread.
+     A round can post at most 100 replies and resolve at most 100 threads. When more threads need an answer, take
+     the first 100 by `threads.json` order and leave the rest for the next round, which the loop starts on its own
+     while open threads remain. Never stop as incomplete because of the count.
    Skip items that would change the approach the author chose. If a finding is wrong, don't fix it;
    explain why in your comment. Read the full PR diff with `git diff <merge_base>..HEAD`.
 2. **Two models, two independent candidates.** Write the item list to `/tmp/gh-aw/autopilot/items.md`.
