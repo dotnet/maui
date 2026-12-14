@@ -664,8 +664,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						: HasOnlyUnboundAutoRows(grid)
 							? static (property, binding) => IsPlainLeafGridNonSizingBinding(property, binding) ||
 								((property == VisualElement.WidthRequestProperty || property == Element.ClassIdProperty ||
-									property == SemanticProperties.DescriptionProperty ||
-									property == SemanticProperties.HintProperty) && HasExplicitSource(binding))
+									IsSemanticTextProperty(property) || property == SemanticProperties.HeadingLevelProperty) &&
+									HasExplicitSource(binding))
 							: IsPlainLeafGridNonSizingBinding),
 				Grid { Count: 0 } grid when element.GetType() == typeof(Grid) =>
 					element.HasBindingsOtherThan(HasPotentialSizingTrigger(grid)
@@ -728,7 +728,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				StackBase { Count: > 0, IsEnabled: true } container when !hasStatesOrTriggers && !inheritsDisabled &&
 					(container.GetType() == typeof(VerticalStackLayout) || container.GetType() == typeof(HorizontalStackLayout)) &&
 					HasOnlyEmptyGridChildren(container) =>
-					element.HasBindingsOtherThan(IsPlainContainerNonSizingBinding),
+					element.HasBindingsOtherThan(static (property, binding) =>
+						IsPlainContainerNonSizingBinding(property, binding) ||
+						(property == SemanticProperties.DescriptionProperty && HasExplicitSource(binding))),
 				// For stacks, exclude child grids with rows that could size themselves through bindings.
 				Layout { Count: 1 } container when !hasStatesOrTriggers &&
 					container[0] is Grid { Count: 0 } child && child.GetType() == typeof(Grid) && !HasStatesOrTriggers(child) &&
@@ -909,6 +911,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				property == SemanticProperties.HeadingLevelProperty || property == BindableObject.BindingContextProperty ||
 				property == Element.ClassIdProperty) &&
 				HasExplicitSource(binding)) ||
+			(property == VisualElement.FlowDirectionProperty &&
+				binding is Binding
+				{
+					Path: ".", Source: FlowDirection.LeftToRight, Converter: null, StringFormat: null,
+					Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
+				}) ||
 			((property == Grid.RowSpacingProperty || property == Grid.ColumnSpacingProperty) &&
 				binding is Binding
 				{

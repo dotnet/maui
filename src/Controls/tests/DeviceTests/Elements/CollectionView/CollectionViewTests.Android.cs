@@ -1016,7 +1016,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView), true, false, false, 0, false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(VerticalStackLayout), true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(HorizontalStackLayout))]
+		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(HorizontalStackLayout), true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(SemanticProperties.HintProperty), false)]
 		[InlineData(null, nameof(SemanticProperties.HintProperty), false, typeof(Grid), false, false, false, 0, true)]
@@ -1027,6 +1029,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(SemanticProperties.HintProperty), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(SemanticProperties.HintProperty), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false)]
+		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(ContentView))]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(FooterContentView))]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(ContentView), true)]
@@ -1049,6 +1052,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(Element.ClassId), false, typeof(HorizontalFooterStack))]
 		[InlineData(null, nameof(Grid.RowSpacing), false)]
 		[InlineData(null, nameof(Grid.ColumnSpacing), false)]
+		[InlineData(null, nameof(VisualElement.FlowDirection), false)]
 		[InlineData(null, nameof(RowDefinition.HeightProperty), false)]
 		[InlineData(null, nameof(BindableObject.BindingContext), false)]
 		[InlineData(null, nameof(BindableObject.BindingContext), false, typeof(VerticalStackLayout))]
@@ -1179,6 +1183,11 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(Grid.RowSpacingProperty, new Binding(".", source: 6d));
 					else if (footerBinding == nameof(Grid.ColumnSpacing))
 						footer.SetBinding(Grid.ColumnSpacingProperty, new Binding(".", source: 6d));
+					else if (footerBinding == nameof(VisualElement.FlowDirection))
+					{
+						footer.SetBinding(VisualElement.FlowDirectionProperty, new Binding(".", source: FlowDirection.LeftToRight));
+						Assert.Equal(FlowDirection.LeftToRight, footer.FlowDirection);
+					}
 					else if (footerBinding == nameof(RowDefinition.HeightProperty))
 					{
 						var row = new RowDefinition();
