@@ -297,7 +297,7 @@
 	     check requires both files to be present and up-to-date before skipping the generator;
 	     the parent target reads the sidecar to drive PublishReadyToRunPartialAssemblies. -->
 	<Target Name="_MauiRunMibcProfileGenerator"
-		Inputs="$(_MibcInputListPath);@(_MibcInputs)"
+		Inputs="$(_MibcInputListPath);$(_MibcProfileGeneratorPath);@(_MibcInputs)"
 		Outputs="$(_MauiMibcProfilePath);$(_MauiMibcMatchedListPath)">
 		<PropertyGroup>
 			<_MibcCommand Condition="'$(OS)' == 'Windows_NT'">"%_MAUI_MIBC_HOST%" exec "%_MAUI_MIBC_TOOL%" "%_MAUI_MIBC_OUTPUT%" "@%_MAUI_MIBC_INPUT%"</_MibcCommand>
