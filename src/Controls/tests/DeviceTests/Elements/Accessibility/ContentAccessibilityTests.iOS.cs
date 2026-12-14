@@ -5749,7 +5749,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[Theory]
 	[InlineData(DecorationWrapper.None, false)]
 	[InlineData(DecorationWrapper.Border, false)]
+	[InlineData(DecorationWrapper.Border, true)]
 	[InlineData(DecorationWrapper.ContentView, false)]
+	[InlineData(DecorationWrapper.ContentView, true)]
 	[InlineData(DecorationWrapper.Grid, false)]
 	[InlineData(DecorationWrapper.Grid, true)]
 	public Task ExclusionChangesOnStockDecorativeSiblingsDoNotRescanParent(DecorationWrapper wrapper, bool clippedShape) =>
@@ -5774,6 +5776,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			{
 				var child = Assert.IsAssignableFrom<View>(layout[i]);
 				var native = Assert.IsAssignableFrom<UIView>(child.Handler!.PlatformView);
+				if (clippedShape && child is IContentView host)
+					Assert.IsType<WrapperView>(Assert.IsAssignableFrom<IViewHandler>(host.PresentedContent?.Handler).ContainerView);
 				AutomationProperties.SetExcludedWithChildren(child, true);
 				Assert.True(native.AccessibilityElementsHidden);
 				AutomationProperties.SetExcludedWithChildren(child, false);

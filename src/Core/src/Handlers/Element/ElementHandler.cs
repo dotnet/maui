@@ -377,15 +377,7 @@ namespace Microsoft.Maui.Handlers
 				for (int i = 0; i < layout.Count; i++)
 				{
 					if (layout[i].Handler is not ShapeViewHandler childHandler
-						|| childHandler.PlatformView is not { } shape || !IsDecorativeStockShape(childHandler, shape))
-						return false;
-
-					var root = childHandler.ContainerView as UIKit.UIView ?? shape;
-					if (!ReferenceEquals(root.Superview, native)
-						|| (!ReferenceEquals(root, shape)
-							&& (root.GetType() != typeof(Platform.WrapperView) || root.IsAccessibilityElement
-								|| root.Subviews is not [var wrapped] || !ReferenceEquals(wrapped, shape)))
-						|| Platform.SemanticExtensions.HasCustomContentRoleProvider(shape))
+						|| !IsDecorativeStockShapeChild(childHandler, native))
 						return false;
 				}
 
@@ -398,13 +390,24 @@ namespace Microsoft.Maui.Handlers
 				|| VirtualView is not IContentView content || content.Semantics is not null
 				|| content is Platform.IContentViewAccessibility { HasAccessibleGesture: true }
 					or Platform.IContentViewAccessibility { IsInAccessibleTree: true }
-				|| content.PresentedContent is not { Handler: ShapeViewHandler
-					{ IsStockShapeHandler: true, UsedPlatformViewFactory: false, UsesOnlyFrameworkMappings: true } child }
-				|| child.PlatformView is not Platform.MauiShapeView shape || shape.GetType() != typeof(Platform.MauiShapeView)
-				|| shape.IsAccessibilityElement || shape.Subviews.Length != 0 || !ReferenceEquals(shape.Superview, native))
+				|| content.PresentedContent is not { Handler: ShapeViewHandler child })
 				return false;
 
-			return native.Subviews.Length == 1 && !Platform.SemanticExtensions.HasCustomContentRoleProvider(shape);
+			return IsDecorativeStockShapeChild(child, native, requireOnlyChild: true);
+		}
+
+		static bool IsDecorativeStockShapeChild(ShapeViewHandler handler, UIKit.UIView parent, bool requireOnlyChild = false)
+		{
+			if (handler.PlatformView is not { } shape || !IsDecorativeStockShape(handler, shape))
+				return false;
+
+			var root = handler.ContainerView as UIKit.UIView ?? shape;
+			return ReferenceEquals(root.Superview, parent)
+				&& (ReferenceEquals(root, shape)
+					|| (root.GetType() == typeof(Platform.WrapperView) && !root.IsAccessibilityElement
+						&& root.Subviews is [var wrapped] && ReferenceEquals(wrapped, shape)))
+				&& (!requireOnlyChild || parent.Subviews.Length == 1)
+				&& !Platform.SemanticExtensions.HasCustomContentRoleProvider(shape);
 		}
 
 		static bool IsDecorativeStockShape(IElementHandler handler, UIKit.UIView native) =>
