@@ -272,6 +272,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_selectedSet.Clear();
 			int? selectedDeferredPosition = null;
+			HashSet<object> boundItemSelection = null;
 
 			switch (selectableItemsView.SelectionMode)
 			{
@@ -301,6 +302,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 
 					_selectedSet.UnionWith(selectedItems);
+					if (ReferenceEquals(selectableItemsView, ItemsView))
+						boundItemSelection = _selectedSet;
 					break;
 
 				default:
@@ -315,7 +318,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					var position = holder.BindingAdapterPosition;
 					bool shouldBeSelected = selectedDeferredPosition is int selectedPosition
 						? IsDeferredPositionSelected(position, selectedPosition, holder, selectableItemsView.SelectedItem)
-						: _selectedSet.Contains(GetItem(holder, position));
+						: _selectedSet.Contains(GetItem(holder, position, boundItemSelection));
 
 					if (holder.IsSelected != shouldBeSelected)
 					{
@@ -473,10 +476,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// the holder that is still bound to the exact selected instance should be marked.
 			(selectedPosition < 0 && HasUngroupedDeferredItems && holder.HasBoundItem && ReferenceEquals(holder.BoundItem, selectedItem));
 
-		bool IsBoundItemSelected(object item) => ItemsView.SelectionMode switch
+		bool IsBoundItemSelected(object item, HashSet<object> selectedSet = null) => ItemsView.SelectionMode switch
 		{
 			SelectionMode.Single => ItemsView.SelectedItem is { } selectedItem && ItemsEqual(item, selectedItem),
-			SelectionMode.Multiple => ItemsView.SelectedItems?.Contains(item) == true,
+			SelectionMode.Multiple => ItemsView.SelectedItems is { } selectedItems &&
+				(selectedSet is not null && selectedItems is SelectionList { UsesDefaultContains: true }
+					? selectedSet.Contains(item)
+					: selectedItems.Contains(item)),
 			_ => false
 		};
 
@@ -514,15 +520,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		object GetItem(SelectableViewHolder holder, int position) =>
-			TryGetBoundItem(holder, position, out var item) ? item : ItemsSource.GetItem(position);
+		object GetItem(SelectableViewHolder holder, int position, HashSet<object> selectedSet = null) =>
+			TryGetBoundItem(holder, position, out var item, selectedSet) ? item : ItemsSource.GetItem(position);
 
-		bool TryGetBoundItem(SelectableViewHolder holder, int position, out object item)
+		bool TryGetBoundItem(SelectableViewHolder holder, int position, out object item, HashSet<object> selectedSet = null)
 		{
 			// Keep the legacy lookup until opt-in. A projected selection must still be toggleable
 			// after the last observer is removed.
 			if (holder is { HasBoundItem: true } &&
-				(ItemsView.IsItemTapEnabled || (_hasUsedDeferredTapIdentity && IsBoundItemSelected(holder.BoundItem))) &&
+				(ItemsView.IsItemTapEnabled || (_hasUsedDeferredTapIdentity && IsBoundItemSelected(holder.BoundItem, selectedSet))) &&
 				HasDeferredItems(position))
 			{
 				_hasUsedDeferredTapIdentity = true;

@@ -2676,7 +2676,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class ComparisonCountingItem(System.Action compare)
+		sealed class ComparisonCountingItem(System.Action compare, int? hashCode = null)
 		{
 			public override bool Equals(object obj)
 			{
@@ -2684,7 +2684,7 @@ namespace Microsoft.Maui.DeviceTests
 				return ReferenceEquals(this, obj);
 			}
 
-			public override int GetHashCode() => RuntimeHelpers.GetHashCode(this);
+			public override int GetHashCode() => hashCode ?? RuntimeHelpers.GetHashCode(this);
 		}
 
 		[Fact]
@@ -2866,6 +2866,53 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task SelectionChangesAfterTapOptOutDoNotScanOffscreenSelectionsForEachHolder()
+		{
+			SetupBuilder();
+			const int firstOffscreenPosition = 32;
+			int comparisons = 0;
+			var offscreenItems = Enumerable.Range(0, 128)
+				.Select(i => new ComparisonCountingItem(() => comparisons++, i)).ToArray();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new ProjectingNotifyingItemsSource(trailingItems:
+					Enumerable.Range(1, firstOffscreenPosition - 1).Select(_ => new object()).Concat(offscreenItems)),
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40, Text = "Row" }),
+				SelectionMode = SelectionMode.Multiple
+			};
+			void OnTap(object sender, ItemTappedEventArgs args) { }
+			collectionView.ItemTapped += OnTap;
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				Assert.True(holder.HasBoundItem);
+				Assert.True(platform.ChildCount > 1);
+				Assert.Null(platform.FindViewHolderForAdapterPosition(firstOffscreenPosition));
+				var displayed = holder.View.BindingContext;
+				collectionView.UpdateSelectedItems(offscreenItems[..^1]);
+				collectionView.ItemTapped -= OnTap;
+
+				var adapter = Assert.IsAssignableFrom<IItemsViewAdapter>(platform.GetAdapter());
+				var source = Assert.IsType<UngroupedItemsSource>(adapter.ItemsSource).DeferredItemsSource;
+				Assert.NotNull(source);
+				source.ReleaseDeferredItems();
+				Assert.NotSame(displayed, source.GetItem(0));
+
+				comparisons = 0;
+				collectionView.SelectedItems.Add(offscreenItems[^1]);
+				Assert.InRange(comparisons, 0, platform.ChildCount * 2);
+				Assert.False(holder.IsSelected);
+
+				collectionView.SelectedItems.Add(displayed);
+				Assert.True(holder.IsSelected);
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Equal(offscreenItems.Length, collectionView.SelectedItems.Count);
+			});
+		}
+
+		[Fact]
 		public async Task BoundNullItemIsNotSelectedWithoutASingleSelection()
 		{
 			SetupBuilder();
@@ -2942,13 +2989,18 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		sealed class ProjectingNotifyingItemsSource(bool yieldNull = false) : System.Collections.IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
+		sealed class ProjectingNotifyingItemsSource(bool yieldNull = false, IEnumerable<object> trailingItems = null) : System.Collections.IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
 		{
 			public event System.Collections.Specialized.NotifyCollectionChangedEventHandler CollectionChanged;
 
 			public System.Collections.IEnumerator GetEnumerator()
 			{
 				yield return yieldNull ? null : new object();
+				if (trailingItems is not null)
+				{
+					foreach (var item in trailingItems)
+						yield return item;
+				}
 			}
 
 			public void NotifyReset() =>
