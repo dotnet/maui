@@ -3069,9 +3069,11 @@ namespace Microsoft.Maui.DeviceTests
 			public bool HandlePopWithoutBase { get; set; }
 			public bool HandlePushWithoutBase { get; set; }
 			public Task PopRequested => _popRequested.Task;
+#nullable enable annotations
 			public Task<bool>? HeldPopToRootTransition { get; set; }
 			public TaskCompletionSource<Task>? HeldPopToRootRequest { get; set; }
 			public UINavigationController? HeldPopToRootNavigationController { get; private set; }
+#nullable restore annotations
 			public int PopToRootCalls { get; private set; }
 			public int PopCalls { get; private set; }
 
