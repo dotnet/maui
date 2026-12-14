@@ -1,4 +1,7 @@
 using System;
+#if WINDOWS
+using System.Runtime.ExceptionServices;
+#endif
 using System.Threading.Tasks;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Devices;
@@ -24,6 +27,33 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			throw new PlatformNotSupportedException();
 #endif
 		}
+
+#if WINDOWS
+		[Fact]
+		public void PackageIdentityCheck_DoesNotThrowFirstChanceExceptions()
+		{
+			var threadId = Environment.CurrentManagedThreadId;
+			Exception exception = null;
+			AppDomain.CurrentDomain.FirstChanceException += OnFirstChanceException;
+			try
+			{
+				// The cached result may already have been initialized at app startup.
+				AppInfoUtils.HasPackageIdentity();
+			}
+			finally
+			{
+				AppDomain.CurrentDomain.FirstChanceException -= OnFirstChanceException;
+			}
+
+			Assert.Null(exception);
+
+			void OnFirstChanceException(object sender, FirstChanceExceptionEventArgs args)
+			{
+				if (Environment.CurrentManagedThreadId == threadId)
+					exception ??= args.Exception;
+			}
+		}
+#endif
 
 		[Fact]
 		public Task App_Theme_Is_Correct() => Utils.OnMainThread(() =>
