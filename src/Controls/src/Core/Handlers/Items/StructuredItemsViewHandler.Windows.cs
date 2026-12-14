@@ -2,9 +2,11 @@
 using System;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Platform;
+using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WASDKApp = Microsoft.UI.Xaml.Application;
+using WBorder = Microsoft.UI.Xaml.Controls.Border;
 using WListView = Microsoft.UI.Xaml.Controls.ListView;
 using WScrollMode = Microsoft.UI.Xaml.Controls.ScrollMode;
 using WSetter = Microsoft.UI.Xaml.Setter;
@@ -104,6 +106,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override void UpdateItemsLayout()
 		{
+			if (RequiresNewListViewBase())
+			{
+				ReplaceListViewBase();
+				return;
+			}
+
 			var layoutChanged = UpdateItemsLayoutSubscription();
 
 			if (layoutChanged && ListViewBase is FormsGridView gridView && Layout is GridItemsLayout gridLayout)
@@ -112,6 +120,73 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			base.UpdateItemsLayout();
+		}
+
+		// The native control type depends on the layout kind (and orientation for linear layouts), so it can't be updated in place.
+		bool RequiresNewListViewBase() =>
+			(ListViewBase, Layout) switch
+			{
+				(FormsGridView, LinearItemsLayout) => true,
+				(FormsListView, GridItemsLayout) => true,
+				(FormsListView listView, LinearItemsLayout linearLayout) =>
+					IsHorizontalListView(listView) != (linearLayout.Orientation == ItemsLayoutOrientation.Horizontal),
+				_ => false
+			};
+
+		static bool IsHorizontalListView(ListViewBase listView) =>
+			ReferenceEquals(listView.ItemsPanel, WASDKApp.Current.Resources["HorizontalListItemsPanel"]);
+
+		void ReplaceListViewBase()
+		{
+			var oldListViewBase = PlatformView;
+
+			OnDisconnectHandler(oldListViewBase);
+
+			// Release content that is reassigned to the new control; a UIElement can have only one parent.
+			oldListViewBase.ItemsSource = null;
+			oldListViewBase.Header = null;
+			oldListViewBase.Footer = null;
+			(oldListViewBase as IEmptyView)?.SetEmptyView(null, null);
+			_currentHeader?.DisconnectHandlers();
+			_currentFooter?.DisconnectHandlers();
+
+			var newListViewBase = CreatePlatformView();
+			PlatformView = newListViewBase;
+			OnConnectHandler(newListViewBase);
+
+			if (ContainerView is WrapperView)
+			{
+				ReconnectContainer();
+			}
+			else
+			{
+				ReplaceInParent(oldListViewBase, newListViewBase);
+			}
+
+			_mapper.UpdateProperties(this, VirtualView);
+		}
+
+		static void ReplaceInParent(FrameworkElement oldView, FrameworkElement newView)
+		{
+			switch (oldView.Parent)
+			{
+				case Panel panel:
+#pragma warning disable RS0030 // Do not use banned APIs; Panel.Children is banned for performance reasons. MauiPanel might not be used everywhere though.
+					var children = panel is MauiPanel mauiPanel ? mauiPanel.CachedChildren : panel.Children;
+#pragma warning restore RS0030 // Do not use banned APIs
+					var index = children.IndexOf(oldView);
+					if (index >= 0)
+					{
+						children[index] = newView;
+					}
+					break;
+				case ContentControl contentControl:
+					contentControl.Content = newView;
+					break;
+				case WBorder border:
+					border.Child = newView;
+					break;
+			}
 		}
 
 		protected override ListViewBase SelectListViewBase()

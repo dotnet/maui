@@ -1766,6 +1766,109 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Legacy CollectionView Replaces Platform View When Layout Kind Changes")]
+		public async Task LegacyLayoutKindChangeReplacesPlatformView()
+		{
+			SetupBuilder();
+
+			var items = Enumerable.Range(0, 8).Select(i => $"Item {i}").ToArray();
+			var header = new Label { Text = "Header" };
+			var footer = new Label { Text = "Footer" };
+			var collectionView = new CollectionView
+			{
+				ItemsSource = items,
+				Header = header,
+				Footer = footer,
+				SelectionMode = Controls.SelectionMode.Single,
+				SelectedItem = items[1],
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemTemplate = new Controls.DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = 40 };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+			var layout = new Grid { WidthRequest = 400, HeightRequest = 400, Children = { collectionView } };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async layoutHandler =>
+			{
+				var handler = (CollectionViewHandler)collectionView.Handler;
+				var verticalList = Assert.IsType<FormsListView>(handler.PlatformView);
+				await AssertEventually(() => verticalList.IsLoaded && verticalList.ItemsPanelRoot is UI.Xaml.Controls.ItemsStackPanel);
+
+				collectionView.ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical);
+
+				var gridView = Assert.IsType<FormsGridView>(handler.PlatformView);
+				Assert.Same(layoutHandler.PlatformView, gridView.Parent);
+				Assert.Null(verticalList.Parent);
+				Assert.Null(verticalList.Header);
+				Assert.Null(verticalList.Footer);
+				await AssertEventually(() =>
+					gridView.ItemsPanelRoot is UI.Xaml.Controls.ItemsWrapGrid { MaximumRowsOrColumns: 2 } &&
+					gridView.ContainerFromIndex(1) is UI.Xaml.Controls.GridViewItem { ActualWidth: > 0 });
+
+				var first = Assert.IsType<UI.Xaml.Controls.GridViewItem>(gridView.ContainerFromIndex(0));
+				var second = Assert.IsType<UI.Xaml.Controls.GridViewItem>(gridView.ContainerFromIndex(1));
+				var firstPosition = first.TransformToVisual(gridView).TransformPoint(new global::Windows.Foundation.Point());
+				var secondPosition = second.TransformToVisual(gridView).TransformPoint(new global::Windows.Foundation.Point());
+				Assert.Equal(firstPosition.Y, secondPosition.Y, 1);
+				Assert.True(secondPosition.X > firstPosition.X);
+				Assert.Same(header, gridView.Header);
+				Assert.Same(footer, gridView.Footer);
+				await AssertEventually(() => ((FrameworkElement)header.Handler.PlatformView).IsLoaded);
+				Assert.Same(items[1], collectionView.SelectedItem);
+				Assert.Single(gridView.SelectedItems);
+
+				collectionView.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal);
+
+				var horizontalList = Assert.IsType<FormsListView>(handler.PlatformView);
+				Assert.Same(layoutHandler.PlatformView, horizontalList.Parent);
+				Assert.Null(gridView.Parent);
+				await AssertEventually(() =>
+					horizontalList.ItemsPanelRoot is UI.Xaml.Controls.ItemsStackPanel { Orientation: UI.Xaml.Controls.Orientation.Horizontal });
+
+				collectionView.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical);
+
+				var finalList = Assert.IsType<FormsListView>(handler.PlatformView);
+				Assert.NotSame(horizontalList, finalList);
+				Assert.Same(layoutHandler.PlatformView, finalList.Parent);
+				await AssertEventually(() =>
+					finalList.ItemsPanelRoot is UI.Xaml.Controls.ItemsStackPanel { Orientation: UI.Xaml.Controls.Orientation.Vertical });
+				Assert.Same(header, finalList.Header);
+				Assert.Single(finalList.SelectedItems);
+			});
+		}
+
+		[Fact(DisplayName = "Legacy CollectionView Keeps EmptyView When Layout Kind Changes")]
+		public async Task LegacyLayoutKindChangeKeepsEmptyView()
+		{
+			SetupBuilder();
+
+			var emptyView = new Label { Text = "No items" };
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new ObservableCollection<string>(),
+				EmptyView = emptyView,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
+			};
+			var layout = new Grid { WidthRequest = 400, HeightRequest = 400, Children = { collectionView } };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async layoutHandler =>
+			{
+				var handler = (CollectionViewHandler)collectionView.Handler;
+				await AssertEventually(() => ((FrameworkElement)emptyView.Handler.PlatformView).IsLoaded);
+
+				collectionView.ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical);
+
+				var gridView = Assert.IsType<FormsGridView>(handler.PlatformView);
+				Assert.Equal(UI.Xaml.Visibility.Visible, gridView.EmptyViewVisibility);
+				await AssertEventually(() =>
+					emptyView.Handler?.PlatformView is FrameworkElement { IsLoaded: true } platformEmptyView &&
+					platformEmptyView.ActualWidth > 0);
+			});
+		}
+
 		[Theory]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true)]
