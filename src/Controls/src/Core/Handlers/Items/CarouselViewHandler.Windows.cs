@@ -1584,7 +1584,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_initialVerticalLoopScrollPending)
 				_initialVerticalLoopScrollSettled = false;
 
-			if (_isPointerPressed)
+			if (_isPointerPressed && (!_initialVerticalLoopScrollPending || _initialVerticalLoopIndex < 0
+				|| IsReplacingInitialVerticalLoopScroll(e)))
 				OnUserScrollStarting();
 
 			_centerRequestVersion++;
@@ -1608,6 +1609,42 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			itemsView.SetIsDragging(true);
 			if (ReferenceEquals(sender, _scrollViewer) && ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
 				itemsView.IsScrolling = true;
+		}
+
+		bool IsReplacingInitialVerticalLoopScroll(ScrollViewerViewChangingEventArgs args)
+		{
+			// A held pointer is not evidence that WinUI's own startup jump was interrupted.
+			// Once the target is in view, a native scroll can displace it even without input.
+			if (!_initialVerticalLoopScrollPending || _initialVerticalLoopIndex < 0
+				|| _scrollViewer.Content is not UIElement content
+				|| ListViewBase.ContainerFromIndex(_initialVerticalLoopIndex) is not FrameworkElement { ActualHeight: > 0 } container)
+				return false;
+
+			var top = container.TransformToVisual(content).TransformPoint(new Point()).Y;
+			var bottom = top + container.ActualHeight;
+			var viewport = _scrollViewer.ViewportHeight;
+			var currentOffset = _scrollViewer.VerticalOffset;
+			var nextOffset = args.FinalView.VerticalOffset;
+			if (top >= currentOffset + viewport || bottom <= currentOffset)
+				return false;
+
+			if (top >= nextOffset + viewport - CenteringTolerance || bottom <= nextOffset + CenteringTolerance)
+				return true;
+
+			if (Math.Abs(currentOffset - nextOffset) <= CenteringTolerance)
+				return false;
+
+			// A drag can take over without moving the target entirely out of view.
+			var snappedOffset = CarouselItemsLayout.SnapPointsType == SnapPointsType.None
+				? top
+				: CarouselItemsLayout.SnapPointsAlignment switch
+				{
+					SnapPointsAlignment.Center => top - (viewport - container.ActualHeight) / 2,
+					SnapPointsAlignment.End => bottom - viewport,
+					_ => top,
+				};
+			return Math.Abs(top - nextOffset) > CenteringTolerance
+				&& Math.Abs(snappedOffset - nextOffset) > CenteringTolerance;
 		}
 
 		void OnScrollViewerPointerPressed(object sender, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args) =>
