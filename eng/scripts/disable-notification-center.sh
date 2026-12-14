@@ -13,6 +13,27 @@ if [ -z "$currentUser" ] || [ "$currentUser" = "loginwindow" ]; then
 fi
 
 uid=$(id -u "$currentUser")
+
+# The Tips daemon posts persistent alerts during the run (for example "Learn how
+# to take a screenshot" once tests start capturing the screen). They are drawn
+# over full-screen Catalyst windows and break snapshots, and closing them through
+# System Events hangs on agents without UI scripting consent. Keep the on-demand
+# daemon from running instead. Terminate rather than suspend it, because
+# screenshot clients may message it.
+tipsTarget="gui/$uid/com.apple.tipsd"
+run_as_console_user "$currentUser" "$uid" launchctl disable "$tipsTarget" >/dev/null 2>&1 || true
+run_as_console_user "$currentUser" "$uid" launchctl bootout "$tipsTarget" >/dev/null 2>&1 || true
+for pid in $(/usr/bin/pgrep -u "$uid" -x tipsd 2>/dev/null); do
+  run_as_console_user "$currentUser" "$uid" kill "$pid" >/dev/null 2>&1 || true
+done
+sleep 2
+tipsPids=$(/usr/bin/pgrep -u "$uid" -x tipsd 2>/dev/null)
+if [ -z "$tipsPids" ]; then
+  echo "Tips daemon stopped for '$currentUser' (verified)."
+else
+  echo "##vso[task.logissue type=warning]Could not verify that the Tips daemon stopped for '$currentUser' (PIDs: $(echo $tipsPids)); Tips alerts may obstruct Catalyst UI tests."
+fi
+
 servicePlist="/System/Library/LaunchAgents/com.apple.notificationcenterui.plist"
 serviceDomain="gui/$uid"
 
