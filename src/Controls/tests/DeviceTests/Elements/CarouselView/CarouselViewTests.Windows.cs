@@ -1943,18 +1943,27 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true, false)]
-		[InlineData(false, false)]
-		[InlineData(true, true)]
-		[InlineData(false, true)]
-		public async Task LoopedVerticalCarouselHonorsPositionChangedOverrideDuringStartup(bool redirectByItem, bool animatedWithoutSnapPoints)
+		[InlineData(true, false, SnapPointsType.MandatorySingle)]
+		[InlineData(false, false, SnapPointsType.MandatorySingle)]
+		[InlineData(true, true, SnapPointsType.None)]
+		[InlineData(false, true, SnapPointsType.None)]
+		[InlineData(true, true, SnapPointsType.MandatorySingle)]
+		public async Task LoopedVerticalCarouselHonorsPositionChangedOverrideDuringStartup(bool redirectByItem, bool animate, SnapPointsType snapPointsType)
 		{
 			SetupBuilder();
 			var items = CreateItems();
-			var carouselView = CreateCarouselView(items, animatedWithoutSnapPoints ? SnapPointsType.None : SnapPointsType.MandatorySingle,
-				loop: true, ItemsLayoutOrientation.Vertical);
-			carouselView.IsScrollAnimated = animatedWithoutSnapPoints;
+			var carouselView = CreateCarouselView(items, snapPointsType, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = animate;
 			carouselView.CurrentItem = items[1];
+			var requests = new List<int>();
+			if (redirectByItem && animate)
+			{
+				carouselView.HandlerChanged += (_, _) =>
+				{
+					if (carouselView.Handler is CarouselViewHandler)
+						carouselView.ScrollToRequested += (_, args) => requests.Add(args.Index);
+				};
+			}
 			bool redirected = false;
 			carouselView.PositionChanged += (_, args) =>
 			{
@@ -1974,6 +1983,8 @@ namespace Microsoft.Maui.DeviceTests
 				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 2);
 				Assert.True(position >= items.Length);
 				Assert.True(redirected);
+				if (redirectByItem && animate)
+					Assert.Equal(2, Assert.Single(requests));
 				Assert.Equal(2, carouselView.Position);
 				Assert.Same(items[2], carouselView.CurrentItem);
 			});
