@@ -4726,6 +4726,48 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, false, true)]
+		[InlineData(true, true, false)]
+		public async Task LegacyIndexlessReplacementKeepsTheCallbackOnlyForUnchangedSeparatedAliases(bool legacy, bool strict, bool changedRow)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
+				const string strictSwitch = "Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh";
+				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
+				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
+				var first = new List<object> { new object() };
+				var second = new List<object> { new object() };
+				var replacement = changedRow ? new object() : second[0];
+				var groups = new IndexlessGroupCollection { first, second, new List<string> { "M" }, new List<string> { "N" }, first, second };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+				try
+				{
+					System.AppContext.SetSwitch(legacySwitch, legacy);
+					System.AppContext.SetSwitch(strictSwitch, strict);
+					groups.ReplaceRangeWithoutIndex(4, new object[] { first, second },
+						new object[] { new List<object>(first), new List<object> { replacement } });
+
+					Assert.Equal(legacy && !strict ? ("Change", 0, changedRow ? 6 : 4) : ("Reset", -1, 0),
+						Assert.Single(notifier.Changes));
+					Assert.Equal(6, source.Count);
+					Assert.Same(first[0], source.GetItem(4));
+					Assert.Same(replacement, source.GetItem(5));
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
+					System.AppContext.SetSwitch(strictSwitch, previousStrict);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task RemovingGroupRangeUsesPublishedCountsAndKeepsSurvivorTracked()
 		{

@@ -2378,6 +2378,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			if (legacyReplacement && groupCount > 1 && count > 1 && snapshotEnd == 0
+				&& TryNotifyLegacyUnchangedAliases(args, aliasStart, start, count))
+				return;
+
 			if (count == 1 && groupCount == 1 && aliasStart >= 0 && aliasStart < start && snapshotEnd == 0
 				&& !_hasGroupHeaders && !_hasGroupFooters
 				&& _groups[aliasStart] is ListSource && _groups[start] is ListSource
@@ -2423,6 +2427,42 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			NotifyRefreshedRows(refreshStart, refreshEnd);
+		}
+
+		bool TryNotifyLegacyUnchangedAliases(NotifyCollectionChangedEventArgs args, int aliasStart, int start, int count)
+		{
+			var groupCount = args.NewItems.Count;
+			if (_hasGroupHeaders || _hasGroupFooters || _groupableItemsView.ItemTemplate != null
+				|| aliasStart > start - groupCount
+				|| _groupSource.IndexOf(args.OldItems[0]) != aliasStart || _groupSource.IndexOf(args.NewItems[0]) != start)
+				return false;
+
+			// The old callback may omit replaced rows. Preserve it only when those
+			// rows still display the same objects as the first, untouched aliases.
+			for (int n = 0; n < groupCount; n++)
+			{
+				if (!SameGroup(_groupItems[aliasStart + n], args.OldItems[n])
+					|| _groupItems[aliasStart + n] is not IList oldRows || _groups[aliasStart + n] is not ListSource
+					|| _groupItems[start + n] is not IList newRows || _groups[start + n] is not ListSource
+					|| oldRows.Count != newRows.Count)
+					return false;
+
+				for (int row = 0; row < oldRows.Count; row++)
+				{
+					if (!ReferenceEquals(oldRows[row], newRows[row]))
+						return false;
+				}
+			}
+
+			var position = GetAbsolutePosition(_groups[aliasStart], 0);
+			var legacyCount = 2L * count;
+			if (legacyCount > int.MaxValue
+				|| legacyCount > (long)CountItemsInGroups(aliasStart, _groups.Count - aliasStart) + (HasFooter ? 1 : 0)
+				|| !HasAtLeastLiveRows(position + legacyCount))
+				return false;
+
+			_notifier.NotifyItemRangeChanged(this, position, (int)legacyCount);
+			return true;
 		}
 
 		static bool RowsMatchForLegacyAlias(object alias, object replacement, bool allowEqualText) =>
