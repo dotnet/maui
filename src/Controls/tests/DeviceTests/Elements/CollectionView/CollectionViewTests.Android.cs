@@ -1266,6 +1266,55 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task TapOptInBeforeSourceReceivesEditDoesNotReplayTheChange(bool remove)
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var items = new ProjectingNotifyingGroup();
+				var view = new CollectionView
+				{
+					ItemsSource = items,
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" })
+				};
+				items.CollectionChanged += (_, _) =>
+				{
+					if (!view.IsItemTapEnabled)
+						view.ItemTapped += (_, _) => { };
+				};
+
+				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				LayoutAndGetViewHolder(platform);
+				var holder = Assert.IsType<TemplatedItemViewHolder>(platform.FindViewHolderForAdapterPosition(remove ? 1 : 0));
+				var displayed = holder.View.BindingContext;
+				var adapter = Assert.IsAssignableFrom<IItemsViewAdapter>(platform.GetAdapter());
+
+				if (remove)
+				{
+					items.RemoveFirst();
+					Assert.Equal(1, adapter.ItemsSource.Count);
+					Assert.Same(displayed, adapter.ItemsSource.GetItem(0));
+				}
+				else
+				{
+					items.InsertFirst(2);
+					Assert.Equal(3, adapter.ItemsSource.Count);
+					Assert.Equal("Item 2", adapter.ItemsSource.GetItem(0).ToString());
+					Assert.Same(displayed, adapter.ItemsSource.GetItem(1));
+					Assert.Equal("Item 1", adapter.ItemsSource.GetItem(2).ToString());
+				}
+
+				items.InsertFirst(3);
+
+				Assert.Equal(remove ? 2 : 4, adapter.ItemsSource.Count);
+				Assert.Equal("Item 3", adapter.ItemsSource.GetItem(0).ToString());
+				Assert.Same(displayed, adapter.ItemsSource.GetItem(remove ? 1 : 2));
+			});
+		}
+
 		[Fact]
 		public async Task TapOptInDoesNotReplayQueuedRemovalIntoNewSnapshot()
 		{

@@ -32,6 +32,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				source.ItemsInvalidating += ItemsInvalidating;
 				source.DeferredChangesDrained += SeedDeferredSnapshotAfterDrain;
+				source.DeferredSnapshotNeedsSeeding += ReseedUngroupedSnapshot;
 			}
 			else if (ItemsSource is ObservableGroupedSource grouped)
 			{
@@ -46,12 +47,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				SeedDeferredSnapshot(source);
 		}
 
+		void ReseedUngroupedSnapshot()
+		{
+			// The source already has the applied rows; only the surviving holder identities need seeding.
+			if (UngroupedDeferredSource is { } source)
+				SeedDisplayedItems(source);
+		}
+
 		void SeedDeferredSnapshot(ObservableItemsSource source)
 		{
 			_seedDeferredSnapshotAfterDrain = source.HasQueuedDeferredChanges;
 			if (_seedDeferredSnapshotAfterDrain)
 				return;
 
+			SeedDisplayedItems(source);
+		}
+
+		void SeedDisplayedItems(ObservableItemsSource source)
+		{
 			for (int i = 0; i < _currentViewHolders.Count; i++)
 			{
 				var holder = _currentViewHolders[i];

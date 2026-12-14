@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly NotifyCollectionChangedEventHandler _collectionChanged;
 		bool _disposed;
 		volatile List<object> _deferredItems;
+		int _newUngroupedSnapshot;
 		int _queuedDeferredChanges;
 
 		~ObservableItemsSource() => _proxy.Unsubscribe();
@@ -35,6 +36,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal event NotifyCollectionChangedEventHandler CollectionItemsSourceChanged;
 		internal event Action<int, int> ItemsInvalidating;
 		internal event Action DeferredChangesDrained;
+		internal event Action DeferredSnapshotNeedsSeeding;
 
 		public int Count => ItemsCount() + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
 
@@ -61,7 +63,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				snapshot[index] = item;
 		}
 
-		internal void ReleaseDeferredItems() => _deferredItems = null;
+		internal void ReleaseDeferredItems()
+		{
+			_deferredItems = null;
+			Volatile.Write(ref _newUngroupedSnapshot, 0);
+		}
 
 		public void Dispose()
 		{
@@ -132,6 +138,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_proxy.Unsubscribe();
 				ItemsInvalidating = null;
 				DeferredChangesDrained = null;
+				DeferredSnapshotNeedsSeeding = null;
 
 				if (_disposeItemsSource)
 				{
@@ -169,14 +176,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var dispatched = false;
 				try
 				{
-					var captured = _deferredItems is not null
+					var overlappingSnapshot = CaptureOverlappingSnapshot(args);
+					var captured = overlappingSnapshot is null && _deferredItems is not null
 						? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
 						: default;
 					dispatched = dispatcher.Dispatch(() =>
 					{
 						try
 						{
-							CollectionChanged(args, captured);
+							CollectionChanged(args, captured, overlappingSnapshot);
 						}
 						finally
 						{
@@ -200,11 +208,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else
 			{
-				CollectionChanged(args);
+				CollectionChanged(args, overlappingSnapshot: CaptureOverlappingSnapshot(args));
 			}
 		}
 
-		void CollectionChanged(NotifyCollectionChangedEventArgs args, DeferredItemsSnapshot.CapturedChange captured = default)
+		List<object> CaptureOverlappingSnapshot(NotifyCollectionChangedEventArgs args)
+		{
+			if (Volatile.Read(ref _newUngroupedSnapshot) == 0 ||
+				Interlocked.Exchange(ref _newUngroupedSnapshot, 0) == 0 ||
+				args.Action is not (NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove) ||
+				_deferredItems is not { } snapshot || snapshot.Count != LiveItemsCount())
+				return null;
+
+			// Opt-in saw the changed enumerable but seeded holders at their old adapter positions.
+			return MaterializeItems();
+		}
+
+		void CollectionChanged(NotifyCollectionChangedEventArgs args, DeferredItemsSnapshot.CapturedChange captured = default,
+			List<object> overlappingSnapshot = null)
 		{
 			if (_disposed)
 				return;
@@ -217,7 +238,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if (_deferredItems is not null && !DeferredItemsSnapshot.TryUpdate(_deferredItems, _itemsSource, args, captured))
+			if (overlappingSnapshot is not null)
+				_deferredItems = _deferredItems is not null || ShouldMaterializeItems ? overlappingSnapshot : null;
+			else if (_deferredItems is not null && !DeferredItemsSnapshot.TryUpdate(_deferredItems, _itemsSource, args, captured))
 				_deferredItems = null;
 			switch (args.Action)
 			{
@@ -239,6 +262,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				default:
 					throw new ArgumentOutOfRangeException();
 			}
+			if (overlappingSnapshot is not null && _deferredItems is not null)
+				DeferredSnapshotNeedsSeeding?.Invoke();
 			CollectionItemsSourceChanged?.Invoke(this, args);
 		}
 
@@ -352,6 +377,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_deferredItems is { } snapshot)
 				return snapshot.Count;
 
+			return LiveItemsCount();
+		}
+
+		int LiveItemsCount()
+		{
 			if (_itemsSource is ICollection collection)
 				return collection.Count;
 
@@ -399,10 +429,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (HasQueuedDeferredChanges)
 				return null;
 
+			_deferredItems = MaterializeItems();
+			if (_notifier is not ObservableGroupedSource)
+				Volatile.Write(ref _newUngroupedSnapshot, 1);
+			return _deferredItems;
+		}
+
+		List<object> MaterializeItems()
+		{
 			var snapshot = new List<object>();
 			foreach (var item in _itemsSource)
 				snapshot.Add(item);
-			return _deferredItems = snapshot;
+			return snapshot;
 		}
 	}
 }
