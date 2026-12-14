@@ -1269,28 +1269,49 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task CoveredTabbedPageDoesNotChangeVisibleSidebarSelectionColor()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task CoveredTabbedPageDoesNotChangeVisibleSidebarSelectionColor(bool customizeIndicator, bool customizeAgain)
 		{
 			const string key = "NavigationViewSelectionIndicatorForeground";
 			var covered = CreateBasicTabbedPage();
 			int coveredColorUpdates = 0;
+			int coveredTextUpdates = 0;
+			bool coveredBySidebar = false;
 			bool itemsSawReplayedColor = false;
+			var expectedIndicator = customizeAgain ? Colors.Green : customizeIndicator ? Colors.Red : Colors.Purple;
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				handlers.AddHandler<TabbedPage>(_ =>
 				{
 					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
-					mapper.AppendToMapping(nameof(TabbedPage.SelectedTabColor), (_, view) =>
+					mapper.AppendToMapping(nameof(TabbedPage.SelectedTabColor), (handler, view) =>
 					{
 						if (ReferenceEquals(view, covered))
+						{
 							coveredColorUpdates++;
+							if (coveredBySidebar && customizeIndicator)
+								GetMauiNavigationView(handler.MauiContext).TopNavArea.Resources[key] =
+									new WSolidColorBrush(Colors.Red.ToWindowsColor());
+						}
+					});
+					mapper.AppendToMapping(nameof(TabbedPage.BarTextColor), (handler, view) =>
+					{
+						if (ReferenceEquals(view, covered))
+						{
+							coveredTextUpdates++;
+							if (coveredBySidebar && customizeAgain)
+								GetMauiNavigationView(handler.MauiContext).TopNavArea.Resources[key] =
+									new WSolidColorBrush(Colors.Green.ToWindowsColor());
+						}
 					});
 					mapper.AppendToMapping(nameof(TabbedPage.ItemsSource), (handler, view) =>
 					{
 						if (ReferenceEquals(view, covered) &&
 							GetMauiNavigationView(handler.MauiContext).TopNavArea?.Resources.TryGetValue(key, out var value) == true &&
-							value is WSolidColorBrush brush && brush.Color == Colors.Purple.ToWindowsColor())
+							value is WSolidColorBrush brush && brush.Color == expectedIndicator.ToWindowsColor())
 							itemsSawReplayedColor = true;
 					});
 					return new TabbedViewHandler(mapper);
@@ -1312,10 +1333,12 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(icon.Foreground).Color);
 				Assert.NotNull(covered.Handler);
 
-				coveredColorUpdates = 0;
+				coveredColorUpdates = coveredTextUpdates = 0;
+				coveredBySidebar = true;
 				var items = nav.MenuItemsSource;
 				covered.Children.Add(new ContentPage { Title = "Hidden tab" });
 				covered.SelectedTabColor = Colors.Purple;
+				covered.BarTextColor = Colors.Black;
 
 				Assert.Same(items, nav.MenuItemsSource);
 				Assert.Same(selected, nav.SelectedItem);
@@ -1323,11 +1346,16 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(icon.Foreground).Color);
 				Assert.Equal(1, coveredColorUpdates);
 
+				visible.SelectedTabColor = Colors.Blue;
+				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(pane.Resources[key]).Color);
+
+				coveredBySidebar = false;
 				await navigation.PopAsync(false);
 
 				Assert.True(itemsSawReplayedColor);
-				Assert.Equal(Colors.Purple.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[key]).Color);
+				Assert.Equal(expectedIndicator.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[key]).Color);
 				Assert.Equal(1, coveredColorUpdates);
+				Assert.Equal(1, coveredTextUpdates);
 			});
 		}
 

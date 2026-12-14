@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Controls
 {
 	public partial class TabbedPage
 	{
+		const string SelectionIndicatorForegroundKey = "NavigationViewSelectionIndicatorForeground";
 		static readonly ConditionalWeakTable<MauiNavigationView, TabbedPage> s_tabOwners = new();
 
 		MauiNavigationView? _navigationView;
@@ -30,6 +31,7 @@ namespace Microsoft.Maui.Controls
 		bool _skipReplayedBarBackgroundColor;
 		string? _replayedTabColor;
 		List<string>? _pendingTabAppearanceMappings;
+		(StackPanel Area, object? Value)? _pendingSelectionIndicator;
 		(NavigationViewPaneDisplayMode Mode, bool ToggleVisible, bool IsOpen)? _paneBeforeOptIn;
 		TabBarDisplayModeExtensions.SidebarAppearanceSnapshot? _sidebarAppearanceBeforeOptIn;
 		(StackPanel Area, TabBarDisplayModeExtensions.BackgroundSnapshot Background, Brush? Paint, Color? Color)? _topBackgroundBeforeOptIn;
@@ -204,6 +206,7 @@ namespace Microsoft.Maui.Controls
 			_topForegroundBeforeOptIn = null;
 			_iconForegroundsBeforeOptIn = null;
 			_pendingTabAppearanceMappings = null;
+			_pendingSelectionIndicator = null;
 		}
 
 		void OnTabbedPageAppearing(object? sender, EventArgs e)
@@ -239,6 +242,7 @@ namespace Microsoft.Maui.Controls
 				else
 				{
 					_pendingTabAppearanceMappings = null;
+					_pendingSelectionIndicator = null;
 				}
 
 				// Re-sync this page's children before restoring selection on the shared view.
@@ -566,6 +570,43 @@ namespace Microsoft.Maui.Controls
 			return true;
 		}
 
+		private protected override void UpdateHandlerValue(string property, bool valueChanged)
+		{
+			if (valueChanged && _hasDisappeared && TabBarDisplayMode == TabBarDisplayMode.Default &&
+				(property == nameof(SelectedTabColor) ||
+					(property is nameof(BarTextColor) or nameof(UnselectedTabColor) or nameof(BarBackground) or nameof(BarBackgroundColor) &&
+						_pendingTabAppearanceMappings?.Contains(nameof(SelectedTabColor)) == true)) &&
+				GetTabAppearanceNavigationView() is null &&
+				_navigationView?.TopNavArea is { } area && Handler is { } handler)
+			{
+				// Observe app writes during the covered page's mapping, not writes by the active page before pop.
+				var before = ReadLocalSelectionIndicator(area);
+				base.UpdateHandlerValue(property, valueChanged);
+				if (_hasDisappeared && ReferenceEquals(Handler, handler) && ReferenceEquals(_navigationView?.TopNavArea, area) &&
+					_pendingTabAppearanceMappings?.Contains(nameof(SelectedTabColor)) == true)
+				{
+					var after = ReadLocalSelectionIndicator(area);
+					if (!ReferenceEquals(before, after))
+						_pendingSelectionIndicator = (area, after);
+					else if (property == nameof(SelectedTabColor))
+						_pendingSelectionIndicator = null;
+				}
+				return;
+			}
+
+			base.UpdateHandlerValue(property, valueChanged);
+		}
+
+		static object? ReadLocalSelectionIndicator(StackPanel area)
+		{
+			foreach (var entry in area.Resources)
+			{
+				if (Equals(entry.Key, SelectionIndicatorForegroundKey))
+					return entry.Value;
+			}
+			return DependencyProperty.UnsetValue;
+		}
+
 		bool DeferTabAppearanceMapping(string property)
 		{
 			if (!_hasDisappeared || GetTabAppearanceNavigationView() is not null)
@@ -587,6 +628,7 @@ namespace Microsoft.Maui.Controls
 				if (pending.Count == 0 || TabBarDisplayMode != TabBarDisplayMode.Default)
 				{
 					_pendingTabAppearanceMappings = null;
+					_pendingSelectionIndicator = null;
 					return;
 				}
 
@@ -603,7 +645,20 @@ namespace Microsoft.Maui.Controls
 						UpdateBarTextColor();
 						break;
 					case nameof(SelectedTabColor):
+						var indicator = _pendingSelectionIndicator;
+						_pendingSelectionIndicator = null;
 						UpdateSelectedTabColor();
+						// Keep the app's original native override without calling its mapper again.
+						if (indicator is { } custom && ReferenceEquals(custom.Area, navigationView.TopNavArea) &&
+							ReferenceEquals(Handler, handler) && GetActiveTabNavigationView() == navigationView &&
+							TabBarDisplayMode == TabBarDisplayMode.Default)
+						{
+							if (ReferenceEquals(custom.Value, DependencyProperty.UnsetValue))
+								custom.Area.Resources.Remove(SelectionIndicatorForegroundKey);
+							else
+								custom.Area.Resources[SelectionIndicatorForegroundKey] = custom.Value;
+							custom.Area.RefreshThemeResources();
+						}
 						break;
 					case nameof(UnselectedTabColor):
 						UpdateUnselectedTabColor();
