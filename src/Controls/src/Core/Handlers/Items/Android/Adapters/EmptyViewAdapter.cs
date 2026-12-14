@@ -670,7 +670,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Grid { Count: 0 } grid when element.GetType() == typeof(Grid) =>
 					element.HasBindingsOtherThan(HasPotentialSizingTrigger(grid)
 						? static (property, binding) =>
-							((property != VisualElement.ZIndexProperty || HasExplicitSource(binding)) &&
+							(((property != VisualElement.ZIndexProperty && property != Element.AutomationIdProperty) ||
+								HasExplicitSource(binding)) &&
 								IsLeafGridNonSizingBinding(property, binding)) ||
 							(IsPresentationProperty(property) && HasExplicitSource(binding))
 						: static (property, binding) => IsLeafGridNonSizingBinding(property, binding) ||
@@ -1084,7 +1085,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				// With multiple triggers, setters can affect another trigger's condition.
 				if (!inheritedIsEnabledOnly && triggers.Count == 1 && trigger is Trigger singleTrigger &&
-					!IsPresentationProperty(singleTrigger.Property) && singleTrigger.Property != VisualElement.ZIndexProperty)
+					!IsPresentationProperty(singleTrigger.Property) && singleTrigger.Property != VisualElement.ZIndexProperty &&
+					singleTrigger.Property != Element.AutomationIdProperty)
 					continue;
 
 				if (trigger.EnterActions.Count > 0 || trigger.ExitActions.Count > 0)
