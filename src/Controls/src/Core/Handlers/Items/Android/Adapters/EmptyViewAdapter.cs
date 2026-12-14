@@ -690,7 +690,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						IsExplicitSourceLeafGridBinding(property, binding)),
 				StackBase { Count: 0 } stack when !hasStatesOrTriggers &&
 					(element.GetType() == typeof(VerticalStackLayout) || element.GetType() == typeof(HorizontalStackLayout)) =>
-					element.HasBindingsOtherThan(stack is VerticalStackLayout && stack.GetIsBound(View.MarginProperty) && stack.Margin.IsEmpty
+					element.HasBindingsOtherThan(stack.GetIsBound(View.MarginProperty) && stack.Margin.IsEmpty
 						? static (property, binding) => IsStockLeafStackNonSizingBinding(property, binding) ||
 							IsLiteralZeroMarginBinding(property, binding)
 						: IsStockLeafStackNonSizingBinding),
