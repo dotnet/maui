@@ -511,7 +511,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				(verticalPeek > 0 && current?.Loop == true && ItemsSource is not { ItemCount: 1 });
 			// Negative peek can leave page zero away from the origin. For a looping
 			// replacement singleton, every new native page represents the same item regardless of the old count.
-			// A pending orientation hint does not disable this for a settled singleton loop with unchanged bounds.
+			// A hint alone does not change paging geometry for a settled non-loop or singleton loop.
 			bool preserveScrollOrder = InitialPositionSet && !IsHorizontal &&
 				current is { ItemsLayout: LinearItemsLayout } &&
 				(negativePeek
@@ -519,8 +519,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					: verticalPeek >= 0) &&
 				!_isRotating && !_isResizing && _positionBeforeBoundsChange < 0 &&
 				_gotoPosition < 0 && _scrollToTarget < 0 && _scrollDebounce is null && !IsScrollInteractionActive() &&
-				(!_orientationChangePending || (current.Loop && verticalPeek >= 0 && ItemsSource is { ItemCount: 1 } &&
-					_lastBoundsSize != CGSize.Empty && CollectionView.Bounds.Size == _lastBoundsSize));
+				(!_orientationChangePending ||
+					(_lastBoundsSize != CGSize.Empty && CollectionView.Bounds.Size == _lastBoundsSize &&
+						(!current.Loop || (verticalPeek >= 0 && ItemsSource is { ItemCount: 1 }))));
 			// Only peek along the paging axis changes the first page's native offset.
 			bool resetNativeOffset = current is not null &&
 				(current.Position != 0 ||

@@ -537,6 +537,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, 20, 20, false, false, SnapPointsType.MandatorySingle)]
 		[InlineData(0, 20, 20, false, false, SnapPointsType.Mandatory, SnapPointsAlignment.Start)]
 		[InlineData(0, 20, 20, false, false, SnapPointsType.Mandatory, SnapPointsAlignment.End)]
+		[InlineData(0, 0, 0, false, false, SnapPointsType.None, SnapPointsAlignment.Center, 1, true)]
 		[InlineData(0, 0, 0, false, false, SnapPointsType.None, SnapPointsAlignment.Center, 1, false, true)]
 		public async Task FullPageVerticalReplacementPreservesOffsetAndSelectionResetOrder(
 			int itemSpacing, int topPeek, int bottomPeek, bool loop, bool replaceWithMultipleItems,
@@ -668,8 +669,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true, 1)]
 		[InlineData(true, false, 2)]
 		[InlineData(true, true, 2)]
+		[InlineData(false, false, 1, true)]
 		public async Task NegativePeekVerticalSourceReplacementResetsOffsetEarlyOnlyForSingleton(
-			bool loop, bool replaceWithMultipleItems, int originalCount)
+			bool loop, bool replaceWithMultipleItems, int originalCount, bool orientationHint = false)
 		{
 			SetupCarouselViewHandler2();
 			var items = new[] { "First", "Second" }[..originalCount];
@@ -708,6 +710,11 @@ namespace Microsoft.Maui.DeviceTests
 				};
 				carousel.CurrentItemChanged += (_, args) => selectionReset |= args.CurrentItem is null;
 
+				if (orientationHint)
+				{
+					NSNotificationCenter.DefaultCenter.PostNotificationName(
+						UIDevice.OrientationDidChangeNotification, UIDevice.CurrentDevice);
+				}
 				carousel.ItemsSource = replacement;
 
 				Assert.True(selectionReset);
