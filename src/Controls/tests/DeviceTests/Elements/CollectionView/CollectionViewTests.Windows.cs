@@ -1450,6 +1450,61 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task QueuedOuterReplacementDoesNotReplayChildInsertTwice(bool repeated, bool deferred) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var list = new ObservableCollection<string> { "Item 1" };
+				var projected = new ProjectingNotifyingGroup(1);
+				IEnumerable group = deferred ? projected : list;
+				var groups = new ObservableCollection<IEnumerable> { group };
+				if (repeated)
+					groups.Add(group);
+				var owner = new CollectionView { IsGrouped = true };
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(groups, null, null, null, owner);
+				try
+				{
+					var survivingRow = projection[^1];
+					var worker = new System.Threading.Thread(() =>
+					{
+						groups[0] = group;
+						Append(2);
+					});
+					worker.Start();
+					Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+
+					var drained = new TaskCompletionSource();
+					Assert.True(owner.Dispatcher.Dispatch(() => drained.SetResult()));
+					await drained.Task;
+					Assert.Equal(repeated ? new[] { "Item 1", "Item 2", "Item 1", "Item 2" } : ["Item 1", "Item 2"],
+						projection.Select(row => row?.ToString()));
+					if (repeated)
+						Assert.Same(survivingRow, projection[2]);
+
+					Append(3);
+					Assert.Equal(repeated
+						? new[] { "Item 1", "Item 2", "Item 3", "Item 1", "Item 2", "Item 3" }
+						: ["Item 1", "Item 2", "Item 3"], projection.Select(row => row?.ToString()));
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+
+				void Append(int value)
+				{
+					if (deferred)
+						projected.AddRange(value - 1, [value]);
+					else
+						list.Add($"Item {value}");
+				}
+			});
+
 		[Fact]
 		public async Task QueuedOuterResetKeepsChangesMadeBeforeChildSubscription()
 		{

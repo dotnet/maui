@@ -31,7 +31,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	Dictionary<object, GroupEntry>? _materializedReferenceGroups;
 	Dictionary<object, GroupEntry>? _materializedValueGroups;
 	HashSet<object>? _changedDeferredGroups;
-	Dictionary<object, (int Count, int Version)>? _queuedDeferredChanges;
+	Dictionary<object, (int Count, int Version, long LastChange)>? _queuedDeferredChanges;
+	long _nextGroupChange;
+	long _lastReconciledGroupChange;
 	int[]? _inactiveSourcePositions;
 	volatile bool _outerSnapshotChanged;
 	int _queuedOuterChanges;
@@ -84,6 +86,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		public int Occurrence { get; } = occurrence;
 		public int SourceIndex { get; } = sourceIndex;
 		public int ItemCount { get; set; }
+		internal long LastIncludedChange { get; set; }
 
 		internal (int Occurrence, int Count) GetItemOccurrence(IList<object?> rows, int firstRow, int index)
 		{
@@ -294,7 +297,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				if (canUpdateProjectedRows || deferredChangePending || outerChangePending ||
 					(group is IList && _itemTemplate is null && ShouldPreserveDeferredRows()))
 				{
-					var version = UpdateQueuedDeferredChanges(group, 1);
+					var (version, changeId) = UpdateQueuedDeferredChanges(group, 1);
 					var dispatched = false;
 					try
 					{
@@ -310,7 +313,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 							{
 								if (IsCurrentGroupChange(group, version))
 									OnGroupItemsChanged(group, e, rowsCaptured: true,
-										replacement: captured.Replacement, updateProjectedRows: true);
+										replacement: captured.Replacement, updateProjectedRows: true, changeId: changeId);
 							}
 							finally
 							{
@@ -329,20 +332,21 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			}
 		};
 
-	int UpdateQueuedDeferredChanges(object group, int delta, bool onlyWhileActive = false)
+	(int Version, long ChangeId) UpdateQueuedDeferredChanges(object group, int delta, bool onlyWhileActive = false)
 	{
 		lock (_groupsProxy)
 		{
 			if (onlyWhileActive && _isCleanedUp)
-				return 0;
+				return default;
 
 			var changes = _queuedDeferredChanges ??= new(ReferenceEqualityComparer.Instance);
 			changes.TryGetValue(group, out var pending);
+			var lastChange = delta > 0 ? ++_nextGroupChange : pending.LastChange;
 			if (pending.Count + delta > 0)
-				changes[group] = (pending.Count + delta, pending.Version);
+				changes[group] = (pending.Count + delta, pending.Version, lastChange);
 			else
 				changes.Remove(group);
-			return pending.Version;
+			return (pending.Version, lastChange);
 		}
 	}
 
@@ -357,8 +361,14 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		lock (_groupsProxy)
 		{
 			if (_queuedDeferredChanges?.TryGetValue(group, out var pending) == true)
-				_queuedDeferredChanges[group] = (pending.Count, pending.Version + 1);
+				_queuedDeferredChanges[group] = (pending.Count, pending.Version + 1, pending.LastChange);
 		}
+	}
+
+	long GetLastQueuedGroupChange(object group)
+	{
+		lock (_groupsProxy)
+			return _queuedDeferredChanges?.TryGetValue(group, out var pending) == true ? pending.LastChange : 0;
 	}
 
 	void UnsubscribeFromAllGroups()
@@ -383,7 +393,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			yield return entry.Group;
 	}
 
-	Dictionary<int, (object Group, object?[] Items)>? CaptureDeferredRows(
+	Dictionary<int, (GroupEntry Entry, object?[] Items)>? CaptureDeferredRows(
 		NotifyCollectionChangedEventArgs? change, object? changedGroup,
 		List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? pendingChanges)
 	{
@@ -398,7 +408,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		var selectedItem = selection?.SelectedItem;
 		var selectedItems = selection is { SelectionMode: SelectionMode.Multiple }
 			? new HashSet<object>(selection.SelectedItems) : null;
-		Dictionary<int, (object Group, object?[] Items)>? snapshots = null;
+		Dictionary<int, (GroupEntry Entry, object?[] Items)>? snapshots = null;
 		var rowIndex = 0;
 		foreach (var entry in _groupEntries)
 		{
@@ -432,7 +442,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 					for (var i = 0; i < snapshot.Length; i++)
 						snapshot[i] = Items[rowIndex + i];
 
-					(snapshots ??= new()).Add(newPosition, (entry.Group, snapshot));
+					(snapshots ??= new()).Add(newPosition, (entry, snapshot));
 				}
 			}
 
@@ -508,9 +518,10 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		container is SelectableItemsView { IsItemTapEnabled: true };
 
 	Dictionary<object, int> RebuildFlatList(GroupedItemTemplateCollection2? previousUntemplatedRows = null,
-		Dictionary<int, (object Group, object?[] Items)>? previousDeferredRows = null,
+		Dictionary<int, (GroupEntry Entry, object?[] Items)>? previousDeferredRows = null,
 		bool reuseOuterSnapshot = false, List<object?>? outerGroups = null,
-		Dictionary<object, List<object>>? replacementGroupRows = null, bool reconcileQueuedGroupChanges = false)
+		Dictionary<object, List<object>>? replacementGroupRows = null, bool reconcileQueuedGroupChanges = false,
+		bool reconcilePartialGroupChanges = false)
 	{
 		var displayedGroups = reuseOuterSnapshot ? _groupEntries :
 			previousUntemplatedRows?.CanReuseOuterSnapshot(_itemsSource) == true
@@ -550,13 +561,15 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				sourceIndex = displayedGroups[groupIndex].SourceIndex;
 			var group = candidate;
 			object?[]? retainedRows = null;
+			long retainedChange = 0;
 			if (previousDeferredRows is not null && previousDeferredRows.TryGetValue(sourceIndex, out var snapshot) &&
-				IsSameGroup(snapshot.Group, candidate))
+				IsSameGroup(snapshot.Entry.Group, candidate))
 			{
 				retainedRows = snapshot.Items;
+				retainedChange = snapshot.Entry.LastIncludedChange;
 				// A retained snapshot can still have notifications queued against its original box.
 				if (candidate is ValueType and INotifyCollectionChanged)
-					group = snapshot.Group;
+					group = snapshot.Entry.Group;
 			}
 
 			GroupEntry? previousGroup = null;
@@ -620,6 +633,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			// replace displayed rows; refresh notifying groups on opt-in only if their snapshot is no longer current.
 			if (retainedRows is not null)
 			{
+				groupEntry.LastIncludedChange = retainedChange;
 				groupEntry.ItemCount = retainedRows.Length;
 				foreach (var row in retainedRows)
 				{
@@ -646,6 +660,12 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				{
 					// The live read includes child edits whose dispatcher callbacks haven't run yet.
 					InvalidateQueuedGroupChanges(group);
+				}
+				else if (reconcilePartialGroupChanges && group is INotifyCollectionChanged)
+				{
+					// Other occurrences can still have retained rows that need these callbacks.
+					groupEntry.LastIncludedChange = GetLastQueuedGroupChange(group);
+					_lastReconciledGroupChange = Math.Max(_lastReconciledGroupChange, groupEntry.LastIncludedChange);
 				}
 				foreach (var item in rows)
 				{
@@ -702,8 +722,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		return index == current.Count ? current : null;
 	}
 
-	Dictionary<int, (object Group, object?[] Items)> RemapDeferredRows(
-		Dictionary<int, (object Group, object?[] Items)> deferredRows, List<object?> outerGroups)
+	Dictionary<int, (GroupEntry Entry, object?[] Items)> RemapDeferredRows(
+		Dictionary<int, (GroupEntry Entry, object?[] Items)> deferredRows, List<object?> outerGroups)
 	{
 		var positions = new Dictionary<object, Queue<int>>(ItemIdentityComparer.Instance);
 		for (var i = 0; i < outerGroups.Count; i++)
@@ -717,7 +737,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		}
 
 		// Track occurrences even for groups whose rows were not retained.
-		var remapped = new Dictionary<int, (object Group, object?[] Items)>(deferredRows.Count);
+		var remapped = new Dictionary<int, (GroupEntry Entry, object?[] Items)>(deferredRows.Count);
 		foreach (var entry in _groupEntries)
 		{
 			if (positions.TryGetValue(entry.Group, out var groupPositions) && groupPositions.TryDequeue(out var position) &&
@@ -818,10 +838,25 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	}
 
 	void OnGroupItemsChanged(object group, NotifyCollectionChangedEventArgs e, bool rowsCaptured = false,
-		List<object>? replacement = null, bool updateProjectedRows = false)
+		List<object>? replacement = null, bool updateProjectedRows = false, long changeId = 0)
 	{
 		if (!_groupSubscriptions.TryGetValue(group, out var subscription))
 			return;
+
+		if (changeId != 0 && changeId <= _lastReconciledGroupChange)
+		{
+			var hasUnappliedOccurrence = false;
+			foreach (var entry in _groupEntries)
+			{
+				if (ReferenceEquals(entry.Group, group) && changeId > entry.LastIncludedChange)
+				{
+					hasUnappliedOccurrence = true;
+					break;
+				}
+			}
+			if (!hasUnappliedOccurrence)
+				return;
+		}
 
 		if (_updatingGroupItems || replacement is not null ||
 			(!CanApplyGroupItemsChange(e, updateProjectedRows, group) && !TryResolveTemplatedAppend(group, ref e) &&
@@ -839,7 +874,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		Dictionary<object, List<object>>? replacementGroupRows;
 		try
 		{
-			if (group is not IList && (!CanApplyDeferredGroupChange(group, e) ||
+			if (group is not IList && (!CanApplyDeferredGroupChange(group, e, changeId) ||
 				(!rowsCaptured && !TryCaptureProjectedRows((IEnumerable)group, ref e))))
 				Reset(changedGroup: group);
 			else if (IsUnequalReplacement(e))
@@ -848,7 +883,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 					try
 					{
 						_suppressNotifications = true;
-						ApplyGroupItemsChange(group, subscription.Occurrences, e);
+						ApplyGroupItemsChange(group, subscription.Occurrences, e, changeId);
 					}
 					finally
 					{
@@ -857,10 +892,10 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 					OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 				}, restoreTemplatedSelection: updateProjectedRows);
 			else if (e.Action == NotifyCollectionChangedAction.Move)
-				UpdateGroupedRows(() => ApplyGroupItemsChange(group, subscription.Occurrences, e),
+				UpdateGroupedRows(() => ApplyGroupItemsChange(group, subscription.Occurrences, e, changeId),
 					restoreTemplatedSelection: group is not IList && updateProjectedRows);
 			else
-				ApplyGroupItemsChange(group, subscription.Occurrences, e);
+				ApplyGroupItemsChange(group, subscription.Occurrences, e, changeId);
 		}
 		finally
 		{
@@ -1031,12 +1066,12 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		((group is not ICollection && _itemTemplate is null) || ShouldPreserveDeferredRows() ||
 		 (_itemTemplate is not null && _hasObservedTaps));
 
-	bool CanApplyDeferredGroupChange(object group, NotifyCollectionChangedEventArgs change)
+	bool CanApplyDeferredGroupChange(object group, NotifyCollectionChangedEventArgs change, long changeId)
 	{
 		var oldCount = change.OldItems?.Count ?? 0;
 		foreach (var entry in _groupEntries)
 		{
-			if (!ReferenceEquals(entry.Group, group))
+			if (!ReferenceEquals(entry.Group, group) || (changeId != 0 && changeId <= entry.LastIncludedChange))
 				continue;
 
 			var survivorCount = entry.ItemCount - oldCount;
@@ -1080,7 +1115,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		_ => false
 	};
 
-	void ApplyGroupItemsChange(object group, int remainingOccurrences, NotifyCollectionChangedEventArgs e)
+	void ApplyGroupItemsChange(object group, int remainingOccurrences, NotifyCollectionChangedEventArgs e, long changeId)
 	{
 		int flatIndex = 0;
 
@@ -1089,7 +1124,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			if (_groupHeaderTemplate is not null)
 				flatIndex++;
 
-			if (ReferenceEquals(entry.Group, group))
+			if (ReferenceEquals(entry.Group, group) && (changeId == 0 || changeId > entry.LastIncludedChange))
 			{
 				switch (e.Action)
 				{
@@ -1304,6 +1339,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		var reconcileQueuedGroupChanges = outerGroups is not null &&
 			(outerChange?.Action == NotifyCollectionChangedAction.Reset ||
 			 pendingChanges?.Exists(static change => change.OuterChange?.Action == NotifyCollectionChangedAction.Reset) == true);
+		var reconcilePartialGroupChanges = outerGroups is not null &&
+			(outerChange?.Action == NotifyCollectionChangedAction.Replace ||
+			 pendingChanges?.Exists(static change => change.OuterChange?.Action == NotifyCollectionChangedAction.Replace) == true);
 		UpdateGroupedRows(() =>
 		{
 			_suppressNotifications = true;
@@ -1326,7 +1364,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			var currentGroups = RebuildFlatList(previousDeferredRows: deferredRows,
 				reuseOuterSnapshot: reuseOuterSnapshot,
 				outerGroups: outerGroups, replacementGroupRows: replacementGroupRows,
-				reconcileQueuedGroupChanges: reconcileQueuedGroupChanges);
+				reconcileQueuedGroupChanges: reconcileQueuedGroupChanges, reconcilePartialGroupChanges: reconcilePartialGroupChanges);
 			_suppressNotifications = false;
 
 			UpdateGroupSubscriptions(currentGroups);
