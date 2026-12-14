@@ -507,6 +507,14 @@ internal partial class ElementWrapper : ContentControl
 		return host;
 	}
 
+	internal static void ReleaseViewHost(FrameworkElement? host)
+	{
+		if (host is ItemContentPanel panel)
+		{
+			panel.ReleaseChild();
+		}
+	}
+
 	internal void UpdateAccessibilityView()
 	{
 		var platformView = Content is ItemContentPanel contentPanel
@@ -544,6 +552,12 @@ internal partial class ElementWrapper : ContentControl
 		}
 
 		internal FrameworkElement? Child => _children.Count > 0 ? _children[0] as FrameworkElement : null;
+
+		internal void ReleaseChild()
+		{
+			_children.Clear();
+			ClearValue(VisibilityProperty);
+		}
 	}
 
 	void OnLoadedCreatePlatformView(object sender, RoutedEventArgs e)

@@ -148,6 +148,17 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertEventually(() => viewHandler.ContainerView == null && IsAttached());
 					handler.UpdateValue(templateProperty);
 					await AssertEventually(() => viewHandler.ContainerView == null && IsAttached());
+
+					var contentProperty = scenario switch
+					{
+						"Header" => StructuredItemsView.HeaderProperty,
+						"Footer" => StructuredItemsView.FooterProperty,
+						_ => ItemsView.EmptyViewProperty
+					};
+					collectionView.ClearValue(contentProperty);
+					await AssertEventually(() => UI.Xaml.Media.VisualTreeHelper.GetParent(native) is null);
+					collectionView.SetValue(contentProperty, root);
+					await AssertEventually(IsAttached);
 				}
 
 				if (scenario == "Background")

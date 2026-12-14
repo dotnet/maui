@@ -182,34 +182,32 @@ internal partial class MauiItemsView : UI.Xaml.Controls.ItemsView, IEmptyView
 	/// <summary>Sets the empty view content and its MAUI view counterpart.</summary>
 	public void SetEmptyView(FrameworkElement? emptyView, View? mauiEmptyView)
 	{
-		_emptyView = emptyView;
 		_mauiEmptyView = mauiEmptyView;
-
-		if (_emptyViewContentControl is not null)
-		{
-			_emptyViewContentControl.Content = emptyView;
-		}
+		SetSupplementaryContent(ref _emptyView, _emptyViewContentControl, emptyView);
 	}
 
 	/// <summary>Sets the header content.</summary>
-	internal void SetHeader(FrameworkElement? header)
-	{
-		_header = header;
-
-		if (_headerContentControl is not null)
-		{
-			_headerContentControl.Content = header;
-		}
-	}
+	internal void SetHeader(FrameworkElement? header) =>
+		SetSupplementaryContent(ref _header, _headerContentControl, header);
 
 	/// <summary>Sets the footer content.</summary>
-	internal void SetFooter(FrameworkElement? footer)
-	{
-		_footer = footer;
+	internal void SetFooter(FrameworkElement? footer) =>
+		SetSupplementaryContent(ref _footer, _footerContentControl, footer);
 
-		if (_footerContentControl is not null)
+	static void SetSupplementaryContent(ref FrameworkElement? current, ContentControl? contentControl, FrameworkElement? next)
+	{
+		var previous = current;
+		current = next;
+
+		if (contentControl is not null)
 		{
-			_footerContentControl.Content = footer;
+			contentControl.Content = next;
+		}
+
+		if (!ReferenceEquals(previous, next))
+		{
+			// A detached panel still owns its child. Release it so the same view can be hosted again.
+			ElementWrapper.ReleaseViewHost(previous);
 		}
 	}
 
