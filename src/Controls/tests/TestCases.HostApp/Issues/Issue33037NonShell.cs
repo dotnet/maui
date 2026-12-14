@@ -25,7 +25,7 @@ class Issue33037MenuPage : ContentPage
 		var grid = new Grid { Padding = 16, RowSpacing = 8, ColumnSpacing = 8 };
 		grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-		string[] scenarios = ["Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList"];
+		string[] scenarios = ["Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility"];
 		for (var i = 0; i < scenarios.Length; i++)
 		{
 			if (i % 2 == 0)
@@ -35,7 +35,15 @@ class Issue33037MenuPage : ContentPage
 			var button = new Button { Text = scenario, AutomationId = scenario };
 			button.Clicked += async (_, _) =>
 			{
-				var navigation = new NavigationPage(new Issue33037ListPage(scenario)) { BarBackgroundColor = Colors.Transparent };
+				var page = new Issue33037ListPage(scenario == "NestedCompatibility" ? "Nested" : scenario);
+#if IOS
+				var navigation = scenario == "NestedCompatibility"
+					? new Issue33037CompatibilityNavigationPage(page)
+					: new NavigationPage(page);
+#else
+				var navigation = new NavigationPage(page);
+#endif
+				navigation.BarBackgroundColor = Colors.Transparent;
 				Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific.NavigationPage.SetPrefersLargeTitles(navigation, true);
 				if (scenario == "Opaque")
 					Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific.NavigationPage.SetIsNavigationBarTranslucent(navigation, false);
@@ -218,6 +226,10 @@ class Issue33037ListPage : ContentPage
 #pragma warning restore CS0618
 
 #if IOS
+sealed class Issue33037CompatibilityNavigationPage(Page root) : NavigationPage(root)
+{
+}
+
 sealed class Issue33037CoverController : UIViewController
 {
 	UIButton _dismiss;

@@ -70,6 +70,8 @@ namespace Maui.Controls.Sample
 #endif
 #if IOS
 				handlers.AddHandler(typeof(Issue30147CustomScrollView), typeof(Issue30147CustomScrollViewHandler));
+				handlers.AddHandler(typeof(Issue33037CompatibilityNavigationPage),
+					typeof(Microsoft.Maui.Controls.Handlers.Compatibility.NavigationRenderer));
 #endif
 #if IOS || MACCATALYST || ANDROID || WINDOWS
 				handlers.AddHandler(typeof(Issue34310NativeHostView), typeof(Issue34310NativeHostViewHandler));

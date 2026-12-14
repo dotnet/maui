@@ -48,12 +48,14 @@ public class Issue33037NonShell : _IssuesUITest
 		}
 	}
 
-	[TestCase(false)]
-	[TestCase(true)]
+	[TestCase("Nested", false)]
+	[TestCase("Nested", true)]
+	[TestCase("NestedCompatibility", false)]
+	[TestCase("NestedCompatibility", true)]
 	[Category(UITestCategories.Navigation)]
-	public void LargeTitleSurvivesRotationUnderAFullScreenCover(bool collapse)
+	public void LargeTitleSurvivesRotationUnderAFullScreenCover(string scenario, bool collapse)
 	{
-		Open("Nested");
+		Open(scenario);
 		try
 		{
 			var expanded = GetTitle(expanded: true);
