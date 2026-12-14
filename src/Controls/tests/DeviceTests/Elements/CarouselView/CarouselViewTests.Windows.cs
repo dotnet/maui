@@ -1185,20 +1185,21 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true, false)]
-		[InlineData(false, false)]
-		[InlineData(true, true)]
-		public async Task MappingCurrentItemPublishesRequestBeforePositionWithoutScrollingBeforeLayout(bool animate, bool redirect)
+		[InlineData(0, false, false)]
+		[InlineData(1, true, false)]
+		[InlineData(1, false, false)]
+		[InlineData(1, true, true)]
+		public async Task MappingCurrentItemPublishesRequestBeforePositionWithoutScrollingBeforeLayout(int selectedIndex, bool animate, bool redirect)
 		{
 			SetupBuilder();
 			var items = CreateItems();
 			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
 			carouselView.IsScrollAnimated = animate;
-			carouselView.CurrentItem = items[1];
+			carouselView.CurrentItem = items[selectedIndex];
 			var notifications = new List<string>();
 			carouselView.ScrollToRequested += (_, args) =>
 			{
-				Assert.Equal(1, args.Index);
+				Assert.Equal(selectedIndex, args.Index);
 				Assert.Equal(ScrollToPosition.Center, args.ScrollToPosition);
 				Assert.Equal(animate, args.IsAnimated);
 				notifications.Add($"request at {carouselView.Position}");
@@ -1206,7 +1207,7 @@ namespace Microsoft.Maui.DeviceTests
 			carouselView.PositionChanged += (_, args) =>
 			{
 				notifications.Add($"position {args.CurrentPosition}");
-				if (redirect && args.CurrentPosition == 1)
+				if (redirect && args.CurrentPosition == selectedIndex)
 					carouselView.Position = 2;
 			};
 
@@ -1217,11 +1218,11 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Assert.False(handler.InitialPositionSet);
 					string[] expectedNotifications = redirect ? ["request at 0", "position 1", "position 2"]
-						: animate ? ["request at 0", "position 1"] : ["request at 0"];
+						: animate && selectedIndex != 0 ? ["request at 0", $"position {selectedIndex}"] : ["request at 0"];
 					Assert.Equal(expectedNotifications, notifications);
 					Assert.DoesNotContain(handler.PlatformView.GetChildren<WScrollViewer>(), viewer => viewer.VerticalOffset > 0);
-					Assert.Equal(redirect ? 2 : animate ? 1 : 0, carouselView.Position);
-					Assert.Same(items[redirect ? 2 : 1], carouselView.CurrentItem);
+					Assert.Equal(redirect ? 2 : animate ? selectedIndex : 0, carouselView.Position);
+					Assert.Same(items[redirect ? 2 : selectedIndex], carouselView.CurrentItem);
 				}
 				finally
 				{
