@@ -930,7 +930,7 @@ namespace Microsoft.Maui.DeviceTests
 					handler._mapper = originalMapper;
 				}
 
-				Assert.Same(bindIndex ? next.Items : previous.Items, Assert.Single(observed));
+				Assert.Same(previous.Items, Assert.Single(observed));
 				Assert.Same(next.Items, picker.ItemsSource);
 				Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 				Assert.Equal(0, indexMappingCalls);
@@ -1007,8 +1007,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, true)]
 		[InlineData(false, true, true)]
 		[InlineData(true, false, true)]
+#if WINDOWS
+		[InlineData(false, true, false, true)]
+#endif
 		public async Task TypedAncestorItemsSourceRetainsNotificationOrderWithStockHandler(bool changesSelection,
-			bool customizeIndexMapping = false, bool bindIndex = false)
+			bool customizeIndexMapping = false, bool bindIndex = false, bool mapperChangesSelection = false)
 		{
 			var previous = new PendingItemsContext(["A", "B"], 0);
 			var next = new PendingItemsContext(["A", "C"], changesSelection ? 1 : 0);
@@ -1037,7 +1040,12 @@ namespace Microsoft.Maui.DeviceTests
 				if (customizeIndexMapping)
 				{
 					var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
-					mapper.AppendToMapping(nameof(IPicker.SelectedIndex), (_, _) => indexMappingCalls++);
+					mapper.AppendToMapping(nameof(IPicker.SelectedIndex), (_, view) =>
+					{
+						indexMappingCalls++;
+						if (mapperChangesSelection && view.SelectedIndex == 0)
+							view.SelectedIndex = 1;
+					});
 					handler._mapper = mapper;
 				}
 				try
@@ -1050,21 +1058,16 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				var snapshot = Assert.Single(observed);
-#if ANDROID
 				if (customizeIndexMapping)
 					Assert.Equal(0, snapshot.IndexMappingCalls);
 				Assert.Same(changesSelection ? next.Items : previous.Items, snapshot.Items);
-#else
-				if (customizeIndexMapping && bindIndex)
-					Assert.Equal(0, snapshot.IndexMappingCalls);
-				Assert.Same(changesSelection || (customizeIndexMapping && !bindIndex) ? next.Items : previous.Items, snapshot.Items);
-#endif
 				Assert.Same(next.Items, picker.ItemsSource);
-				Assert.Equal(changesSelection ? "C" : "A", picker.SelectedItem);
-				Assert.Equal(changesSelection ? 1 : 0, picker.SelectedIndex);
+				var finalIndex = changesSelection || mapperChangesSelection ? 1 : 0;
+				Assert.Equal(next.Items[finalIndex], picker.SelectedItem);
+				Assert.Equal(finalIndex, picker.SelectedIndex);
 				Assert.Equal(previousWrites, previous.IndexWrites);
 				Assert.Equal("A", previous.Item);
-				Assert.Equal(changesSelection ? "C" : "A", next.Item);
+				Assert.Equal(next.Items[finalIndex], next.Item);
 #if WINDOWS
 				Assert.Equal(picker.SelectedIndex, handler.PlatformView.SelectedIndex);
 #else

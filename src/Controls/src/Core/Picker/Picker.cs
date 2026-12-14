@@ -1040,31 +1040,26 @@ namespace Microsoft.Maui.Controls
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
 			GetContext(SelectedItemProperty)?.Bindings.GetValue() is { } item &&
 			IsImplicitBinding(item) && item.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
-			CanKeepTypedAncestorItemsSourceNotificationOrder(retainsLocalIndex: false);
+			CanKeepTypedAncestorItemsSourceNotificationOrder();
 
 		bool CanDeferAncestorItemsForLocalIndex(BindingBase index) =>
 			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
 			IsImplicitBinding(index) && index.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay &&
 			!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 			HasUnchangedSelectionForItemsReload() &&
-			CanKeepTypedAncestorItemsSourceNotificationOrder(retainsLocalIndex: true);
+			CanKeepTypedAncestorItemsSourceNotificationOrder();
 
-		bool CanKeepTypedAncestorItemsSourceNotificationOrder(bool retainsLocalIndex)
+		bool CanKeepTypedAncestorItemsSourceNotificationOrder()
 		{
 			if (Handler is null)
 				return true;
 
-			// With a retained local index, the stock items reload doesn't need its index mapping.
-#if ANDROID
-			bool requireDefaultIndexMapping = retainsLocalIndex && Handler is not PickerHandler;
-#else
-			bool requireDefaultIndexMapping = !retainsLocalIndex || Handler is not PickerHandler;
-#endif
+			// Keep the stock reload after the context notification. A customized index mapper,
+			// including the one Windows calls from its reload, then sees the reattached bindings.
 			return !_handlerItemsPending && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is TypedBindingBase
 				{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } items &&
 				items.GetRealizedMode(ItemsSourceProperty) == BindingMode.OneWay &&
-				CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: !requireDefaultIndexMapping,
-					requireDefaultIndexMapping: requireDefaultIndexMapping);
+				CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true);
 		}
 
 		bool HasMixedTypedAncestorSelectionWithFixedItems
@@ -1548,8 +1543,7 @@ namespace Microsoft.Maui.Controls
 			HasExplicitSource(binding) || HasSelfSource(binding) || HasAncestorElementSource(binding);
 
 		bool CanReconcileEquivalentItemsInOrder(bool inputOnlySelection = false, bool skipIndexMappingCheck = false,
-			bool allowStableItemsMappingCustomization = false, bool allowStableItemsSourceMappingCustomization = false,
-			bool requireDefaultIndexMapping = false)
+			bool allowStableItemsMappingCustomization = false, bool allowStableItemsSourceMappingCustomization = false)
 		{
 			var handler = Handler;
 #if ANDROID || IOS || MACCATALYST || WINDOWS
@@ -1584,10 +1578,11 @@ namespace Microsoft.Maui.Controls
 				return false;
 
 #if WINDOWS
-			requireDefaultIndexMapping |= !skipIndexMappingCheck;
-#endif
-			return !requireDefaultIndexMapping ||
+			return skipIndexMappingCheck ||
 				ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping);
+#else
+			return true;
+#endif
 #else
 			return handler is null;
 #endif
