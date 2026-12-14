@@ -2243,11 +2243,12 @@ namespace Microsoft.Maui.Controls
 				: null;
 			// An equal incoming null doesn't raise SelectedItemChanged. Do not retain an old null slot
 			// if it no longer exists or contains a different item and no index request selects it.
-			bool clearReplacedNullItem = (itemsReset || resetClearedNullSelection) &&
-				itemBindingApplied && request is null && SelectedItem is null && SelectedIndex >= 0 &&
-				itemBinding is not null && itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource &&
-				(resetClearedNullSelection || (ItemsSource is { } currentItems &&
-				 (SelectedIndex >= currentItems.Count || currentItems[SelectedIndex] is not null)));
+			bool clearReplacedNullItem = request is null && SelectedItem is null && SelectedIndex >= 0 && itemBinding is not null &&
+				(itemBinding.GetRealizedMode(SelectedItemProperty) == BindingMode.OneWayToSource
+					? resetClearedNullSelection
+					: itemBindingApplied && (resetClearedNullSelection ||
+					  (itemsReset && ItemsSource is { } currentItems &&
+					   (SelectedIndex >= currentItems.Count || currentItems[SelectedIndex] is not null))));
 			bool useLaterIndex = !reconcileItemAfterDeferredIndex &&
 				(indexRequestedAfterItemChange || (itemsChanged && indexRequestedAfterItemBinding)) &&
 				(Items.Count > 0 || keepPendingIndex);
