@@ -730,7 +730,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					HasOnlyEmptyGridChildren(container) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						IsPlainContainerNonSizingBinding(property, binding) ||
-						(property == SemanticProperties.DescriptionProperty && HasExplicitSource(binding))),
+						(IsSemanticTextProperty(property) && HasExplicitSource(binding))),
 				// For stacks, exclude child grids with rows that could size themselves through bindings.
 				Layout { Count: 1 } container when !hasStatesOrTriggers &&
 					container[0] is Grid { Count: 0 } child && child.GetType() == typeof(Grid) && !HasStatesOrTriggers(child) &&
