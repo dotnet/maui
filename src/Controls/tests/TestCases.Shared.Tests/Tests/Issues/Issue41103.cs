@@ -31,6 +31,9 @@ public abstract class Issue41103Tests : _IssuesUITest
 
 	protected override bool ResetAfterEachTest => true;
 
+	// NavigateToGallery skips the home-page readiness check when direct launch is enabled.
+	protected override string? StartupTest => null;
+
 	protected override void TryToResetTestState() =>
 		App.NavigateToGallery(Issue, "AbsoluteRouteToMoreTabButton");
 
