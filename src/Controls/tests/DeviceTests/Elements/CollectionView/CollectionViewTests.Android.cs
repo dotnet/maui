@@ -2315,19 +2315,25 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task RemovingGroupAfterMixedNativeChangesDoesNotUseStalePrefixCounts(bool transfer, bool unpublishedGrowth)
+		[InlineData(0, false)]
+		[InlineData(0, true)]
+		[InlineData(1, false)]
+		[InlineData(1, true)]
+		[InlineData(2, false)]
+		[InlineData(2, true)]
+		public async Task RemovingGroupAfterMixedNativeChangesDoesNotUseStalePrefixCounts(int transfers, bool unpublishedGrowth)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var first = new List<string> { "m0", "m1" };
+				if (transfers == 2)
+					first.Add("m2");
 				var middle = new List<string> { "n" };
 				var last = new List<string> { "a", "b" };
+				var removalPosition = first.Count + middle.Count + 1;
+				var destination = first.Count + middle.Count - 1;
 				var groups = new ObservableCollection<List<string>> { first, middle, last };
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
@@ -2340,26 +2346,29 @@ namespace Microsoft.Maui.DeviceTests
 					last.AddRange(["x", "y"]);
 					if (unpublishedGrowth)
 						last.Add("unpublished");
-					if (transfer)
+					for (int i = 0; i < transfers; i++)
 					{
 						middle.Add(first[1]);
 						first.RemoveAt(1);
 					}
-					else
+					if (transfers == 0)
 						first.Reverse();
 
-					adapter.NotifyItemRemoved(4);
-					adapter.NotifyItemMoved(transfer ? 1 : 0, transfer ? 2 : 1);
-					adapter.NotifyItemRangeInserted(4, 2);
+					adapter.NotifyItemRemoved(removalPosition);
+					if (transfers == 0)
+						adapter.NotifyItemMoved(0, 1);
+					for (int i = 0; i < transfers; i++)
+						adapter.NotifyItemMoved(1, destination);
+					adapter.NotifyItemRangeInserted(removalPosition, 2);
 					observer.Removals.Clear();
 
 					groups.RemoveAt(0);
 					if (unpublishedGrowth)
 						Assert.Empty(observer.Removals);
 					else
-						Assert.Equal((0, transfer ? 1 : 2), Assert.Single(observer.Removals));
+						Assert.Equal((0, transfers == 0 ? 2 : 1), Assert.Single(observer.Removals));
 					Assert.Equal(unpublishedGrowth ? 1 : 0, observer.ResetCount);
-					Assert.Equal(4 + (transfer ? 1 : 0) + (unpublishedGrowth ? 1 : 0), adapter.ItemCount);
+					Assert.Equal(4 + transfers + (unpublishedGrowth ? 1 : 0), adapter.ItemCount);
 				}
 				finally
 				{

@@ -526,10 +526,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_nativeRangeLookup, ref _nativeChangeGroupEnds);
 			var (fromGroup, toGroup, otherDestination) = FindNativeTransfer(fromPosition, toPosition, lookup, batchStart);
 			if (toGroup < 0 || otherDestination != -1
-				|| _groups[fromGroup].Count != _groupCounts[fromGroup] - 1
-				|| _groups[toGroup].Count != (long)_groupCounts[toGroup] + 1)
+				|| _groups[toGroup].Count <= _groupCounts[toGroup])
 				return false;
 
+			// Apply just this move; the final replay verifies that subsequent notifications
+			// account for any remaining differences between published and live boundaries.
 			AdjustNativeTransferCounts(fromGroup, toGroup);
 			return true;
 		}
