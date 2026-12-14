@@ -1597,7 +1597,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void OnUserScrollStarting(int? verticalWheelDelta = null)
 		{
-			if (InitialPositionSet && _initialVerticalLoopScrollPending && CollectionViewSource is not null)
+			// Until a middle-copy target is issued, native input can leave the viewport in the first copy.
+			if (InitialPositionSet && _initialVerticalLoopScrollPending && _initialVerticalLoopIndex >= 0 && CollectionViewSource is not null)
 			{
 				// A wheel gesture at the physical boundary may not produce a replacement scroll.
 				var supersedesStartup = verticalWheelDelta switch
