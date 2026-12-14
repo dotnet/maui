@@ -891,6 +891,7 @@ namespace Microsoft.Maui.DeviceTests
 		const string MemberBoundFooterClassId = nameof(MemberBoundFooterClassId);
 		const string ContextBoundFooterOpacity = nameof(ContextBoundFooterOpacity);
 		const string ContextBoundFooterInputTransparent = nameof(ContextBoundFooterInputTransparent);
+		const string ContextBoundFooterBackgroundColor = nameof(ContextBoundFooterBackgroundColor);
 		const string LiteralTrueFooterVisibility = nameof(LiteralTrueFooterVisibility);
 		const string RightToLeftFooterFlowDirection = nameof(RightToLeftFooterFlowDirection);
 
@@ -980,6 +981,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.Scale), false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(VerticalStackLayout))]
+		[InlineData(null, ContextBoundFooterBackgroundColor, false, typeof(VerticalStackLayout))]
+		[InlineData(null, ContextBoundFooterBackgroundColor, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Background), false, typeof(ContentView))]
@@ -1086,6 +1089,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(Element.ClassId), false, typeof(FooterContentView))]
 		[InlineData(null, nameof(Element.ClassId), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(Element.ClassId), false, typeof(ContentView), true, false, false, 0, false, typeof(VerticalStackLayout))]
+		[InlineData(null, ContextBoundFooterClassId, false, typeof(VerticalStackLayout))]
+		[InlineData(null, ContextBoundFooterClassId, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(Element.ClassId), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(Element.ClassId), false, typeof(FooterStack))]
 		[InlineData(null, nameof(Element.ClassId), false, typeof(HorizontalStackLayout))]
@@ -1129,6 +1134,7 @@ namespace Microsoft.Maui.DeviceTests
 				Footer = bindDescendantHeight ? 20d
 					: addPaintOnlyTrigger || footerBinding == ContextBoundFooterOpacity ? 0.5d
 					: footerBinding == ContextBoundFooterInputTransparent ? false
+					: footerBinding == ContextBoundFooterBackgroundColor ? Colors.Red
 					: footerBinding is ContextBoundFooterDescription or ContextBoundFooterClassId or LiteralTrueFooterVisibility ||
 						(footerBinding == nameof(SemanticProperties.DescriptionProperty) && footerType == typeof(FooterGrid)) ? "footer"
 					: footerBinding == MemberBoundFooterClassId ? classIdFooter
@@ -1224,6 +1230,8 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(VisualElement.BackgroundColorProperty, new Binding(".", source: Colors.Red));
 						Assert.Equal(Colors.Red, footer.BackgroundColor);
 					}
+					else if (footerBinding == ContextBoundFooterBackgroundColor)
+						footer.SetBinding(VisualElement.BackgroundColorProperty, ".");
 					else if (footerBinding == nameof(VisualElement.Background))
 						footer.SetBinding(VisualElement.BackgroundProperty, new Binding(".", source: new SolidColorBrush(Colors.Red)));
 					else if (footerBinding == nameof(VisualElement.ZIndex))
@@ -1299,13 +1307,15 @@ namespace Microsoft.Maui.DeviceTests
 					(footerHeight.GetValueOrDefault() == 0 || recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView.Height > 0));
 				var expectedHeight = recyclerView.Context.FromPixels(recyclerView.Height - footerPixels);
 				Assert.InRange(allocatedHeights[0], expectedHeight - 1, expectedHeight + 1);
-				if (footerBinding is MemberBoundFooterClassId or ContextBoundFooterOpacity)
+				if (footerBinding is MemberBoundFooterClassId or ContextBoundFooterClassId or ContextBoundFooterOpacity or ContextBoundFooterBackgroundColor)
 				{
 					// The zero-height footer may sit outside the first viewport.
 					var footer = Assert.IsAssignableFrom<View>(collectionView.FooterTemplate.CreateContent());
 					footer.BindingContext = collectionView.Footer;
-					if (footerBinding == MemberBoundFooterClassId)
+					if (footerBinding is ContextBoundFooterClassId or MemberBoundFooterClassId)
 						Assert.Equal("footer", footer.ClassId);
+					else if (footerBinding == ContextBoundFooterBackgroundColor)
+						Assert.Equal(Colors.Red, footer.BackgroundColor);
 					else
 						Assert.Equal(0.5d, footer.Opacity);
 				}
