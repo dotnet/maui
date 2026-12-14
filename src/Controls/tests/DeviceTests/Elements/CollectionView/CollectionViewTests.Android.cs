@@ -885,10 +885,16 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		const string ContextBoundFooterDescription = nameof(ContextBoundFooterDescription);
+
 		[Theory]
 		[InlineData(null, null, false)]
 		[InlineData(null, nameof(VisualElement.AnchorX), false)]
 		[InlineData(null, nameof(VisualElement.AnchorY), false)]
+		[InlineData(null, nameof(VisualElement.AnchorX), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(VisualElement.AnchorY), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(VisualElement.AnchorX), false, typeof(HorizontalStackLayout))]
+		[InlineData(null, nameof(VisualElement.AnchorY), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.AnchorX), false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.AnchorY), false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.TranslationX), false)]
@@ -942,6 +948,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(FooterContentView))]
+		[InlineData(null, nameof(VisualElement.IsVisible), false)]
+		[InlineData(null, nameof(VisualElement.IsVisible), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false)]
 		[InlineData(null, nameof(VisualElement.Background), false)]
 		[InlineData(null, nameof(VisualElement.Background), false, typeof(Grid), true)]
@@ -1014,6 +1022,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(FooterContentView))]
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false)]
+		[InlineData(null, ContextBoundFooterDescription, false)]
+		[InlineData(null, ContextBoundFooterDescription, false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(Grid), true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(Grid), true, false, false, 1)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView))]
@@ -1091,7 +1101,10 @@ namespace Microsoft.Maui.DeviceTests
 				VerticalOptions = LayoutOptions.Start,
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
 				ItemsSource = Array.Empty<string>(),
-				Footer = bindDescendantHeight ? 20d : addPaintOnlyTrigger ? 0.5d : null,
+				Footer = bindDescendantHeight ? 20d
+					: addPaintOnlyTrigger ? 0.5d
+					: footerBinding == ContextBoundFooterDescription ? "footer"
+					: null,
 				FooterTemplate = new DataTemplate(() =>
 				{
 					View footer = footerType == typeof(ContentView) ? new ContentView()
@@ -1167,6 +1180,8 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else if (footerBinding == nameof(VisualElement.IsEnabled))
 						footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(".", source: true));
+					else if (footerBinding == nameof(VisualElement.IsVisible))
+						footer.SetBinding(VisualElement.IsVisibleProperty, new Binding(".", source: false));
 					else if (footerBinding == nameof(VisualElement.BackgroundColor))
 					{
 						footer.SetBinding(VisualElement.BackgroundColorProperty, new Binding(".", source: Colors.Red));
@@ -1189,6 +1204,8 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else if (footerBinding == nameof(SemanticProperties.DescriptionProperty))
 						footer.SetBinding(SemanticProperties.DescriptionProperty, new Binding(".", source: "footer"));
+					else if (footerBinding == ContextBoundFooterDescription)
+						footer.SetBinding(SemanticProperties.DescriptionProperty, ".");
 					else if (footerBinding == nameof(SemanticProperties.HintProperty))
 						footer.SetBinding(SemanticProperties.HintProperty, new Binding(".", source: "footer"));
 					else if (footerBinding == nameof(SemanticProperties.HeadingLevelProperty))

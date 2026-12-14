@@ -914,6 +914,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				Source: null, Converter: null, StringFormat: null,
 				Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
+			}) ||
+			(property == VisualElement.IsVisibleProperty && binding is Binding
+			{
+				Path: ".", Source: false, Converter: null, StringFormat: null,
+				Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
+			}) ||
+			(property == SemanticProperties.DescriptionProperty && binding is Binding
+			{
+				Path: ".", Source: null, Converter: null, StringFormat: null,
+				Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
 			});
 
 		// With only one implicit row and column, there are no gaps for spacing to affect.
@@ -981,7 +991,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				property == Element.ClassIdProperty ||
 				IsSemanticTextProperty(property) || property == SemanticProperties.HeadingLevelProperty ||
 				property == BindableObject.BindingContextProperty || IsTransformProperty(property)) &&
-				HasExplicitSource(binding));
+				HasExplicitSource(binding)) ||
+			IsLiteralAnchorBinding(property, binding);
 
 		static bool IsEmptyStackContentViewNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			(property == VisualElement.OpacityProperty || property == VisualElement.BackgroundColorProperty ||
@@ -1026,12 +1037,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				property == VisualElement.WidthRequestProperty || IsSemanticTextProperty(property) ||
 				property == SemanticProperties.HeadingLevelProperty ||
 				property == BindableObject.BindingContextProperty) && HasExplicitSource(binding) ||
-			((property == VisualElement.AnchorXProperty || property == VisualElement.AnchorYProperty) &&
-				binding is Binding
-				{
-					Path: ".", Source: double anchor, Converter: null, StringFormat: null,
-					Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
-				} && double.IsFinite(anchor));
+			IsLiteralAnchorBinding(property, binding);
+
+		static bool IsLiteralAnchorBinding(BindableProperty property, BindingBase binding) =>
+			(property == VisualElement.AnchorXProperty || property == VisualElement.AnchorYProperty) &&
+			binding is Binding
+			{
+				Path: ".", Source: double anchor, Converter: null, StringFormat: null,
+				Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
+			} && double.IsFinite(anchor);
 
 		static bool IsNonSizingLeafContentViewBinding(BindableProperty property, BindingBase binding) =>
 			(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
