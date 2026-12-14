@@ -155,6 +155,14 @@ class Issue33037ListPage : ContentPage
 			};
 			grid.Add(scroller);
 			grid.Add(second, 1, 0);
+			grid.Add(new Label
+			{
+				Text = "Safe row",
+				AutomationId = "SafeRowTop",
+				HorizontalOptions = LayoutOptions.End,
+				VerticalOptions = LayoutOptions.Start,
+				InputTransparent = true
+			}, 1, 0);
 			grid.Add(close, 0, 1);
 			Grid.SetColumnSpan(close, 2);
 			Content = grid;

@@ -106,42 +106,47 @@ public class Issue33037NonShell : _IssuesUITest
 		{
 			var expanded = GetTitle(expanded: true);
 			var list = App.WaitForElement("Scroller").GetRect();
-			var second = scenario == "Multiple" ? App.WaitForElement("SecondScroller").GetRect() : default;
 			var gap = list.Y - GetNavigationBar(expanded).Bottom;
 			Assert.That(list.Y, Is.GreaterThanOrEqualTo(expanded.Bottom - 2));
 			if (scenario == "Header")
 				Assert.That(list.Y, Is.GreaterThanOrEqualTo(App.WaitForElement("Header").GetRect().Bottom - 2));
-			if (scenario is "MaximumHeight" or "MaximumWrapperHeight")
-			{
-				Assert.That(list.Height, Is.EqualTo(240).Within(2));
-				var cellCenter = App.WaitForElement("CellCenter").GetRect().CenterY();
-				Assert.That(list.CenterY(), Is.EqualTo(cellCenter).Within(2));
-			}
+			AssertUnadjustedGridCell(scenario, list);
 			if (scenario == "SplitWrapper")
 			{
 				var footer = App.WaitForElement("CloseScenario").GetRect();
 				Assert.That(list.Bottom, Is.EqualTo((list.Y + footer.Y) / 2.0).Within(2));
 			}
-			if (scenario == "Multiple")
-			{
-				Assert.That(second.Y, Is.GreaterThanOrEqualTo(expanded.Bottom - 2));
-				Assert.That(second.Y, Is.EqualTo(list.Y).Within(2));
-			}
 			App.ScrollDown("Scroller", ScrollStrategy.Gesture, swipePercentage: 0.3, withInertia: false);
 			var after = GetTitle();
 			Assert.That(after.Height, Is.EqualTo(expanded.Height).Within(2));
-			Assert.That(App.WaitForElement("Scroller").GetRect().Y - GetNavigationBar(after).Bottom,
-				Is.EqualTo(gap).Within(2));
-			if (scenario == "Multiple")
-			{
-				var secondAfter = App.WaitForElement("SecondScroller").GetRect();
-				Assert.That(secondAfter.Y, Is.EqualTo(second.Y).Within(2));
-				Assert.That(secondAfter.Height, Is.EqualTo(second.Height).Within(2));
-			}
+			var listAfter = App.WaitForElement("Scroller").GetRect();
+			Assert.That(listAfter.Y, Is.GreaterThanOrEqualTo(after.Bottom - 2));
+			if (scenario is not ("Multiple" or "MaximumHeight" or "MaximumWrapperHeight"))
+				Assert.That(listAfter.Y - GetNavigationBar(after).Bottom, Is.EqualTo(gap).Within(2));
+			AssertUnadjustedGridCell(scenario, listAfter);
 		}
 		finally
 		{
 			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
+	void AssertUnadjustedGridCell(string scenario, System.Drawing.Rectangle list)
+	{
+		// UIKit can resize the safe grid row while scrolling, so compare with a sibling in that row.
+		if (scenario == "Multiple")
+		{
+			var second = App.WaitForElement("SecondScroller").GetRect();
+			var rowTop = App.WaitForElement("SafeRowTop").GetRect().Y;
+			Assert.That(list.Y, Is.EqualTo(rowTop).Within(2));
+			Assert.That(second.Y, Is.EqualTo(rowTop).Within(2));
+			Assert.That(second.Height, Is.EqualTo(list.Height).Within(2));
+		}
+		else if (scenario is "MaximumHeight" or "MaximumWrapperHeight")
+		{
+			Assert.That(list.Height, Is.EqualTo(240).Within(2));
+			var cellCenter = App.WaitForElement("CellCenter").GetRect().CenterY();
+			Assert.That(list.CenterY(), Is.EqualTo(cellCenter).Within(2));
 		}
 	}
 
