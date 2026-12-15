@@ -3866,21 +3866,28 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Fact]
-		public async Task DetachedGroupedAdapterCanChangeStableIdsAfterObserverRemovesItselfOnChange()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DetachedGroupedAdapterCanChangeStableIdsAfterObserverRemovesItselfOnChange(bool removeFirstObserver)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { new List<string> { "item" } } };
 				using var adapter = new StableIdGroupedAdapter(view);
+				using var firstObserver = removeFirstObserver ? new ChangeObserver() : null;
 				using var observer = new ChangeObserver();
 				observer.AfterChange = () =>
 				{
 					adapter.UnregisterAdapterDataObserver(observer);
 					adapter.HasStableIds = false;
 				};
+				if (firstObserver != null)
+					adapter.RegisterAdapterDataObserver(firstObserver);
 				adapter.RegisterAdapterDataObserver(observer);
+				if (firstObserver != null)
+					adapter.UnregisterAdapterDataObserver(firstObserver);
 
 				adapter.NotifyItemChanged(0);
 
