@@ -151,17 +151,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var epoch = Volatile.Read(ref _changeEpoch);
-			var changesCount = (args.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Reset
-				|| args.Action == NotifyCollectionChangedAction.Replace && args.NewItems?.Count != args.OldItems?.Count)
-				&& _itemsSource is not ICollection;
-			if (changesCount)
-			{
+			var changesCount = args.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Reset
+				|| args.Action == NotifyCollectionChangedAction.Replace && args.NewItems?.Count != args.OldItems?.Count;
+			if (changesCount && _itemsSource is not ICollection)
 				Interlocked.Increment(ref _countVersion);
+
+			var trackPendingCountChange = changesCount && CountRequiresEnumeration && _notifier is ObservableGroupedSource;
+			if (trackPendingCountChange)
 				Interlocked.Increment(ref _pendingCountChanges);
-			}
 			_container.Dispatcher.DispatchIfRequired(() =>
 			{
-				if (changesCount)
+				if (trackPendingCountChange)
 					Interlocked.Decrement(ref _pendingCountChanges);
 				CollectionChanged(args, epoch);
 			});

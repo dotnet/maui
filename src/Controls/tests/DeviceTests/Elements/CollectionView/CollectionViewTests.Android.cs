@@ -5981,16 +5981,18 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		public async Task AdapterRefreshFromEarlierChildListenerOnlyAbsorbsCountChanges(bool replaceFirst, bool queuedRemoval)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, true, true)]
+		public async Task AdapterRefreshFromEarlierChildListenerOnlyAbsorbsCountChanges(bool replaceFirst, bool queuedRemoval, bool hasCount)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var child = new ObservableEnumerableGroup { "First" };
+				ObservableEnumerableGroup child = hasCount ? new ObservableCountedGroup() : new();
+				child.Add("First");
 				if (queuedRemoval)
 					child.Add("Removed on worker");
 				var groups = new ObservableCollection<IEnumerable<string>> { child, new List<string> { "Survivor" } };
@@ -6100,10 +6102,23 @@ namespace Microsoft.Maui.DeviceTests
 			mutations.GetAwaiter().GetResult();
 		}
 
-		sealed class ObservableEnumerableGroup : IEnumerable<string>, INotifyCollectionChanged
+		sealed class ObservableCountedGroup : ObservableEnumerableGroup, ICollection
+		{
+			int ICollection.Count => ItemsCount;
+			bool ICollection.IsSynchronized => false;
+			object ICollection.SyncRoot => this;
+			void ICollection.CopyTo(System.Array array, int index)
+			{
+				foreach (var item in this)
+					array.SetValue(item, index++);
+			}
+		}
+
+		class ObservableEnumerableGroup : IEnumerable<string>, INotifyCollectionChanged
 		{
 			readonly RangeObservableCollection _items = new();
 
+			protected int ItemsCount => _items.Count;
 			public int Enumerations { get; private set; }
 
 			public event NotifyCollectionChangedEventHandler CollectionChanged
