@@ -10,6 +10,7 @@
         <Label x:Name="IndexedLabel" Text="{= Items[0].Value}" />
         <Label x:Name="CompoundLabel" Text="{= Child.Count + 1}" />
         <Label x:Name="OrderedLabel" Text="{= Items[0].Value + Child.Value}" />
+        <Label x:Name="ExtensionLabel" Text="{= Child.Caption()}" />
         <Label x:Name="ConditionalLabel" Text="{= Child?.Child.Value}" />
         <Label x:Name="MethodReceiverLabel" Text="{= ReadItem().Value}" />
         <Entry x:Name="ExpressionEntry" Text="{Child.Value}" />

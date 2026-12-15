@@ -2145,6 +2145,11 @@ static class SetPropertyHelpers
 			if (UnwrapBindBackGetter(original) is IdentifierNameSyntax)
 				return false;
 
+			if (original.Parent is MemberAccessExpressionSyntax member && member.Parent is InvocationExpressionSyntax invocation
+				&& invocation.Expression == member
+				&& model?.GetSymbolInfo(invocation).Symbol is not IMethodSymbol { IsStatic: false, MethodKind: MethodKind.Ordinary or MethodKind.DelegateInvoke })
+				return false; // A reduced extension call passes the receiver as an argument.
+
 			if (model?.GetTypeInfo(original).Type is { TypeKind: not TypeKind.Error } receiverType)
 				return receiverType is { IsReferenceType: true, TypeKind: not TypeKind.Dynamic }
 					&& IsSourceRead(original);

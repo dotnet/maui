@@ -16,6 +16,8 @@ public class Maui22078ViewModel
 
 	public int Count => ThrowFromGetter ? throw new NullReferenceException("boom") : 1;
 
+	public string Caption(int count) => $"value {count}";
+
 	public string Value
 	{
 		get => ThrowFromGetter ? throw new NullReferenceException("boom") : _value;
