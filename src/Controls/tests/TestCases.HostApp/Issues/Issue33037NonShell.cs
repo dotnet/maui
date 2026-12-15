@@ -29,7 +29,7 @@ class Issue33037MenuPage : ContentPage
 		string[] scenarios = [
 			"Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility", "SplitWrapper", "FullHeightWrappers", "CustomList", "Refresh", "UnownedRefresh",
 #if IOS
-			"AppScrollHost", "InsetScrollHost", "AppRegisteredList", "RemoveDuringInset",
+			"AppScrollHost", "InsetScrollHost", "AppRegisteredList", "RemoveDuringInset", "NestedDynamic",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -131,6 +131,18 @@ class Issue33037ListPage : ContentPage
 		if (scenario == "UnownedRefresh" && scroller is ListView unownedList)
 		{
 			Content = CreateUnownedRefreshLayout(unownedList, close);
+			return;
+		}
+
+		if (scenario == "NestedDynamic")
+		{
+			var wrapper = new Grid { Children = { scroller } };
+			var root = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
+			var toggle = new Button { Text = "Use explicit safe area", AutomationId = "ToggleSafeArea" };
+			toggle.Clicked += (_, _) => wrapper.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
+			root.Add(wrapper);
+			root.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, toggle } }, 0, 1);
+			Content = root;
 			return;
 		}
 #endif
@@ -303,11 +315,7 @@ class Issue33037ListPage : ContentPage
 			if (scenario == "Dynamic")
 			{
 				var toggle = new Button { Text = "Use explicit safe area", AutomationId = "ToggleSafeArea" };
-				toggle.Clicked += (_, _) =>
-				{
-					content.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
-					toggle.Text = "Explicit safe area";
-				};
+				toggle.Clicked += (_, _) => content.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
 				AbsoluteLayout.SetLayoutFlags(toggle, AbsoluteLayoutFlags.PositionProportional);
 				AbsoluteLayout.SetLayoutBounds(toggle, new Rect(0.5, 0.85, 260, 44));
 				content.Add(toggle);

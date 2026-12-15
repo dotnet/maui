@@ -26,9 +26,19 @@ namespace Microsoft.Maui.Controls
 		private protected override void UpdateHandlerValue(string property, bool valueChanged)
 		{
 			// Explicitly setting the default safe area still opts out of large-title delegation.
-			if (!valueChanged && property == nameof(SafeAreaEdges) &&
-				_largeTitleScrollCoordinator?.HasRegistration == true && IsSetExplicitly(SafeAreaEdgesProperty))
-				valueChanged = true;
+			if (!valueChanged && property == nameof(SafeAreaEdges) && IsSetExplicitly(SafeAreaEdgesProperty))
+			{
+				var root = this;
+				while (root.RealParent is Layout parent)
+					root = parent;
+
+				if (root._largeTitleScrollCoordinator?.IncludesRegisteredLayout(this) == true)
+				{
+					valueChanged = true;
+					if (root != this && root.Handler?.PlatformView is UIView rootView)
+						rootView.SetNeedsLayout();
+				}
+			}
 
 			base.UpdateHandlerValue(property, valueChanged);
 		}

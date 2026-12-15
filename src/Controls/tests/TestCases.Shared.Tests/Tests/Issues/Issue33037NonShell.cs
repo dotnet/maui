@@ -196,18 +196,20 @@ public class Issue33037NonShell : _IssuesUITest
 		}
 	}
 
-	[Test]
+	[TestCase("Dynamic")]
+	[TestCase("NestedDynamic")]
 	[Category(UITestCategories.Navigation)]
-	public void ExplicitSafeAreaTakesOwnershipAfterDelegation()
+	public void ExplicitSafeAreaTakesOwnershipAfterDelegation(string scenario)
 	{
-		Open("Dynamic");
+		Open(scenario, scrollMenu: scenario == "NestedDynamic");
 		try
 		{
 			var expanded = GetTitle(expanded: true);
 			Assert.That(App.WaitForElement("Scroller").GetRect().Y, Is.LessThanOrEqualTo(2));
 			App.WaitForElement("ToggleSafeArea").Click();
-			App.WaitForElement("Explicit safe area");
-			Assert.That(App.WaitForElement("Scroller").GetRect().Y, Is.GreaterThanOrEqualTo(expanded.Bottom - 2));
+			App.WaitForElement(
+				() => App.FindElements("Scroller").FirstOrDefault(e => e.GetRect().Y >= expanded.Bottom - 2),
+				"Setting the default safe area explicitly must move the list below the large title.");
 			Assert.That(App.WaitForElement("Item 0").GetRect().Y, Is.GreaterThanOrEqualTo(expanded.Bottom - 2));
 		}
 		finally
