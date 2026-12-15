@@ -3937,8 +3937,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task OnlyDataRowsExposeInvokeInTemplatedGroups()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task OnlyDataRowsExposeInvokeInTemplatedGroups(bool configureNativeAccessibility)
 		{
 			SetupBuilderCollectionView2();
 			var template = new DataTemplate(() =>
@@ -3970,6 +3972,14 @@ namespace Microsoft.Maui.DeviceTests
 				var header = Assert.IsType<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(0));
 				var item = Assert.IsType<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(1));
 				var footer = Assert.IsType<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(2));
+				var accessibilityProperty = UI.Xaml.Automation.AutomationProperties.AccessibilityViewProperty;
+				UI.Xaml.Data.Binding? footerBinding = null;
+				if (configureNativeAccessibility)
+				{
+					header.SetValue(accessibilityProperty, AccessibilityView.Control);
+					footerBinding = new UI.Xaml.Data.Binding { Source = AccessibilityView.Control };
+					footer.SetBinding(accessibilityProperty, footerBinding);
+				}
 				var itemPeer = GetPeer(item);
 				AssertExposed(header);
 				AssertExposed(footer);
@@ -3980,6 +3990,11 @@ namespace Microsoft.Maui.DeviceTests
 				AssertContentExposed(footer);
 
 				collectionView.ItemTappedCommand = null;
+				if (footerBinding is not null)
+				{
+					Assert.Equal(AccessibilityView.Control, header.ReadLocalValue(accessibilityProperty));
+					Assert.Same(footerBinding, footer.GetBindingExpression(accessibilityProperty)?.ParentBinding);
+				}
 				AssertExposed(header);
 				AssertExposed(footer);
 			});

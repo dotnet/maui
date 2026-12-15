@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
@@ -352,6 +353,7 @@ internal partial class ElementWrapper : ContentControl
 	FrameworkElement? _observedContent;
 	Microsoft.UI.Xaml.Media.RectangleGeometry? _uniformSizeClip;
 	WAccessibilityView? _defaultAccessibilityView;
+	ItemActivationOverride _supplementaryAccessibilityOverride;
 	bool _isSupplementaryContentExposed;
 	bool _semanticsRefreshAttached;
 
@@ -457,10 +459,8 @@ internal partial class ElementWrapper : ContentControl
 		_isSupplementaryContentExposed = exposeContent;
 		// WinUI advertises Invoke on the native container. Expose the supplementary content
 		// instead of the container in the accessibility tree, leaving its children operable.
-		if (exposeContent)
-			WAutomationProperties.SetAccessibilityView(container, WAccessibilityView.Raw);
-		else
-			container.ClearValue(WAutomationProperties.AccessibilityViewProperty);
+		_supplementaryAccessibilityOverride.Update(container,
+			WAutomationProperties.AccessibilityViewProperty, exposeContent, WAccessibilityView.Raw);
 
 		UpdateAccessibilityView();
 	}
