@@ -1406,15 +1406,17 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, 1, false, false, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(0, 1, true, true, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(1, 2, true, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(1, 2, false, false, ItemsUpdatingScrollMode.KeepItemsInView, 0)]
+		[InlineData(1, 2, true, true, ItemsUpdatingScrollMode.KeepItemsInView, 0)]
 		[InlineData(0, 1, false, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		[InlineData(0, 1, true, true, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		[InlineData(3, 4, true, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		public async Task NonloopingTailAppendSwitchOvertakesMoveDisjointFromSelection(int from, int to, bool synchronous, bool inline,
-			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset)
+			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset, int selectedPosition = 2)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<object> { "A", "B", "C", "D", "E" };
-			var startPosition = scrollMode == ItemsUpdatingScrollMode.KeepLastItemInView ? items.Count - 1 : 2;
+			var startPosition = scrollMode == ItemsUpdatingScrollMode.KeepLastItemInView ? items.Count - 1 : selectedPosition;
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
@@ -1459,7 +1461,7 @@ namespace Microsoft.Maui.DeviceTests
 					for (var i = 0; i < items.Count; i++)
 						Assert.Equal(i, adapter.GetPositionForItem(items[i]));
 					if (to < startPosition || scrollMode == ItemsUpdatingScrollMode.KeepLastItemInView ||
-						(scrollMode == ItemsUpdatingScrollMode.KeepScrollOffset && Math.Min(from, to) > startPosition))
+						Math.Min(from, to) > startPosition)
 					{
 						var expectedPosition = scrollMode switch
 						{
