@@ -184,6 +184,7 @@ namespace Microsoft.Maui.UnitTests.Dispatching
 				var dispatcher = Dispatcher.GetForCurrentThread();
 
 				var ticks = 0;
+				var repeated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
 				var timer = dispatcher.CreateTimer();
 
@@ -194,18 +195,25 @@ namespace Microsoft.Maui.UnitTests.Dispatching
 
 				timer.Tick += (_, _) =>
 				{
-					ticks++;
+					// A second tick proves the timer repeated.
+					if (Interlocked.Increment(ref ticks) == 2)
+						repeated.TrySetResult();
 				};
 
-				timer.Start();
+				try
+				{
+					timer.Start();
 
-				Assert.True(timer.IsRunning);
+					Assert.True(timer.IsRunning);
 
-				// Give it time to repeat at least once
-				await Task.Delay(TimeSpan.FromSeconds(1));
+					await repeated.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				}
+				finally
+				{
+					timer.Stop();
+				}
 
-				// If it's repeating, ticks will be greater than 1
-				Assert.True(ticks > 1);
+				Assert.True(Volatile.Read(ref ticks) > 1);
 			});
 
 		[Fact]

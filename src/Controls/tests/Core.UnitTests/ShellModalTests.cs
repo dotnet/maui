@@ -483,15 +483,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			TestShell shell = new TestShell();
 			shell.Items.Add(CreateShellItem());
 
-			shell.Navigating += async (_, args) =>
+			ShellNavigatingEventArgs navigatingArgs = null;
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, args) =>
 			{
-				var deferral = args.GetDeferral();
-				await Task.Delay(10);
-				args.Cancel();
-				deferral.Complete();
+				if (deferral is not null)
+					return;
+
+				navigatingArgs = args;
+				deferral = args.GetDeferral();
 			};
 
-			await shell.GoToAsync("ModalTestPage");
+			var navigation = shell.GoToAsync("ModalTestPage");
+
+			// The navigation is parked on the deferral; cancel it before completing the deferral.
+			Assert.NotNull(deferral);
+			Assert.False(navigation.IsCompleted);
+			Assert.Empty(shell.Navigation.ModalStack);
+
+			navigatingArgs.Cancel();
+			deferral.Complete();
+			await navigation.WaitAsync(TimeSpan.FromSeconds(10));
 			Assert.Empty(shell.Navigation.ModalStack);
 		}
 
@@ -501,15 +513,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			TestShell shell = new TestShell();
 
 			shell.Items.Add(CreateShellItem());
-			shell.Navigating += async (_, args) =>
+			ShellNavigatingEventArgs navigatingArgs = null;
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, args) =>
 			{
-				var deferral = args.GetDeferral();
-				await Task.Delay(10);
-				args.Cancel();
-				deferral.Complete();
+				if (deferral is not null)
+					return;
+
+				navigatingArgs = args;
+				deferral = args.GetDeferral();
 			};
 
-			await shell.CurrentPage.Navigation.PushModalAsync(new ContentPage());
+			var navigation = shell.CurrentPage.Navigation.PushModalAsync(new ContentPage());
+
+			// The navigation is parked on the deferral; cancel it before completing the deferral.
+			Assert.NotNull(deferral);
+			Assert.False(navigation.IsCompleted);
+			Assert.Empty(shell.Navigation.ModalStack);
+
+			navigatingArgs.Cancel();
+			deferral.Complete();
+			await navigation.WaitAsync(TimeSpan.FromSeconds(10));
 			Assert.Empty(shell.Navigation.ModalStack);
 		}
 
