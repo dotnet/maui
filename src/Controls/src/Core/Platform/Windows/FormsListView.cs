@@ -6,6 +6,9 @@ using Microsoft.UI.Xaml.Controls;
 using UwpApp = Microsoft.UI.Xaml.Application;
 using UwpControlTemplate = Microsoft.UI.Xaml.Controls.ControlTemplate;
 using UwpScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility;
+using WRect = global::Windows.Foundation.Rect;
+using WSize = global::Windows.Foundation.Size;
+using WThickness = Microsoft.UI.Xaml.Thickness;
 using WVisibility = Microsoft.UI.Xaml.Visibility;
 
 namespace Microsoft.Maui.Controls.Platform
@@ -14,9 +17,7 @@ namespace Microsoft.Maui.Controls.Platform
 	{
 		ContentControl _emptyViewContentControl;
 		ScrollViewer _scrollViewer;
-		FrameworkElement _emptyView;
-		View _formsEmptyView;
-		readonly Microsoft.UI.Xaml.Controls.Border _emptyViewInset = new();
+		readonly EmptyViewLayout _emptyViewLayout = new();
 
 		public FormsListView()
 		{
@@ -54,13 +55,11 @@ namespace Microsoft.Maui.Controls.Platform
 
 		public void SetEmptyView(FrameworkElement emptyView, View formsEmptyView)
 		{
-			_emptyView = emptyView;
-			_formsEmptyView = formsEmptyView;
-			_emptyViewInset.Child = emptyView;
+			_emptyViewLayout.SetContent(emptyView, formsEmptyView);
 
 			if (_emptyViewContentControl != null)
 			{
-				_emptyViewContentControl.Content = _emptyViewInset;
+				_emptyViewContentControl.Content = _emptyViewLayout;
 				UpdateEmptyViewVisibility(EmptyViewVisibility);
 			}
 		}
@@ -78,25 +77,24 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_scrollViewer = GetTemplateChild("ScrollViewer") as ScrollViewer;
 
-			if (_emptyView != null && _emptyViewContentControl != null)
+			if (_emptyViewLayout.HasContent && _emptyViewContentControl != null)
 			{
-				_emptyViewContentControl.Content = _emptyViewInset;
+				_emptyViewContentControl.Content = _emptyViewLayout;
 				UpdateEmptyViewVisibility(EmptyViewVisibility);
 			}
 		}
 
-		protected override global::Windows.Foundation.Size ArrangeOverride(global::Windows.Foundation.Size finalSize)
+		protected override WSize ArrangeOverride(WSize finalSize)
 		{
-			ArrangeEmptyView(this, _scrollViewer, _emptyViewContentControl, _emptyViewInset, _formsEmptyView, finalSize);
+			UpdateEmptyViewInset(this, _scrollViewer, _emptyViewContentControl, _emptyViewLayout);
 
 			return base.ArrangeOverride(finalSize);
 		}
 
-		// The inset goes on a MAUI-owned wrapper so the template's host Margin (possibly bound) is never overwritten.
-		internal static void ArrangeEmptyView(ListViewBase listView, ScrollViewer scrollViewer, ContentControl emptyViewContentControl,
-			FrameworkElement emptyViewInset, View formsEmptyView, global::Windows.Foundation.Size finalSize)
+		internal static void UpdateEmptyViewInset(ListViewBase listView, ScrollViewer scrollViewer, ContentControl emptyViewContentControl,
+			EmptyViewLayout emptyViewLayout)
 		{
-			var inset = new Microsoft.UI.Xaml.Thickness();
+			var inset = new WThickness();
 			bool horizontal = ScrollViewer.GetVerticalScrollMode(listView) == Microsoft.UI.Xaml.Controls.ScrollMode.Disabled;
 
 			if (emptyViewContentControl is not null
@@ -120,21 +118,8 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 
-			if (emptyViewInset.Margin != inset)
-			{
-				emptyViewInset.Margin = inset;
-			}
-
-			var baseMargin = emptyViewContentControl?.Margin ?? new Microsoft.UI.Xaml.Thickness();
-			var margin = new Microsoft.UI.Xaml.Thickness(
-				baseMargin.Left + inset.Left,
-				baseMargin.Top + inset.Top,
-				baseMargin.Right + inset.Right,
-				baseMargin.Bottom + inset.Bottom);
-
-			formsEmptyView?.Arrange(new Rect(0, 0,
-				Math.Max(0, finalSize.Width - margin.Left - margin.Right),
-				Math.Max(0, finalSize.Height - margin.Top - margin.Bottom)));
+			// Keep the inset separate from the template host, whose Margin may be bound.
+			emptyViewLayout.SetInset(inset);
 		}
 
 		// EmptyView is an overlay outside the ItemsPresenter. Reserve its native header/footer extents,
@@ -191,11 +176,80 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				// When the empty view is visible, disable hit testing for the ScrollViewer.
 				// This ensures that interactions are directed to the empty view instead of the ScrollViewer.
-				// In the template, the empty view is placed below the ScrollViewer in the visual tree.
 				_scrollViewer.IsHitTestVisible = visibility != WVisibility.Visible;
 			}
 
 			_emptyViewContentControl.Visibility = visibility;
+		}
+
+		internal sealed partial class EmptyViewLayout : MauiPanel
+		{
+			FrameworkElement _content;
+			View _formsContent;
+			WThickness _inset;
+
+			internal bool HasContent => _content != null;
+
+			internal void SetContent(FrameworkElement content, View formsContent)
+			{
+				_formsContent = formsContent;
+				if (_content != content)
+				{
+					CachedChildren.Clear();
+					_content = content;
+					if (content != null)
+						CachedChildren.Add(content);
+				}
+			}
+
+			internal void SetInset(WThickness inset)
+			{
+				if (_inset != inset)
+				{
+					_inset = inset;
+					InvalidateMeasure();
+				}
+			}
+
+			protected override WSize MeasureOverride(WSize availableSize)
+			{
+				if (_content is null)
+					return default;
+
+				// Measure without the inset so it cannot obscure how much space the content needs.
+				_content.Measure(availableSize);
+				var desired = _content.DesiredSize;
+				return new WSize(
+					Math.Min(availableSize.Width, desired.Width + _inset.Left + _inset.Right),
+					Math.Min(availableSize.Height, desired.Height + _inset.Top + _inset.Bottom));
+			}
+
+			protected override WSize ArrangeOverride(WSize finalSize)
+			{
+				if (_content is not null)
+				{
+					var desired = _content.DesiredSize;
+					var (x, width) = GetContentSlot(finalSize.Width, desired.Width, _inset.Left, _inset.Right);
+					var (y, height) = GetContentSlot(finalSize.Height, desired.Height, _inset.Top, _inset.Bottom);
+
+					_formsContent?.Arrange(new Rect(0, 0, width, height));
+					_content.Arrange(new WRect(x, y, width, height));
+				}
+
+				return finalSize;
+			}
+
+			static (double Start, double Extent) GetContentSlot(double available, double desired, double leading, double trailing)
+			{
+				// A non-scrolling overlay must leave room for its content, even when decorations do not fit.
+				double budget = Math.Max(0, available - desired);
+				if (desired == 0 && leading + trailing >= available)
+					budget = 0;
+
+				leading = Math.Min(leading, budget);
+				trailing = Math.Min(trailing, budget - leading);
+				return (leading, available - leading - trailing);
+			}
 		}
 	}
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.ObjectModel;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items;
@@ -155,6 +156,100 @@ namespace Microsoft.Maui.DeviceTests
 				await Check(0, 0, "items cleared");
 				collection.ItemsSource = null;
 				await Check(0, 0, "null source restored");
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false, 300, 0)]
+		[InlineData(true, true, 155, 0)]
+		[InlineData(false, false, 50, 300)]
+		[InlineData(false, false, 100, 100)]
+		public async Task EmptyViewRemainsVisibleWhenHeaderAndFooterExceedAvailableSpace(
+			bool grid, bool horizontal, double headerExtent, double footerExtent)
+		{
+			SetupBuilder();
+			const double roomyExtent = 480;
+			const double viewportExtent = 160;
+			var empty = new Label
+			{
+				Text = "No items found",
+				Padding = 6,
+				BackgroundColor = Microsoft.Maui.Graphics.Colors.Red,
+			};
+			var collection = MarginTestCollection(grid, horizontal, empty);
+			void SetViewport(double extent)
+			{
+				if (horizontal)
+					collection.WidthRequest = extent;
+				else
+					collection.HeightRequest = extent;
+			}
+
+			SetViewport(viewportExtent);
+			static View CreateDecoration(bool horizontal, double extent) => new Controls.Grid
+			{
+				WidthRequest = horizontal ? extent : -1,
+				HeightRequest = horizontal ? -1 : extent,
+				BackgroundColor = Microsoft.Maui.Graphics.Colors.Blue,
+			};
+
+			collection.Header = CreateDecoration(horizontal, headerExtent);
+			if (footerExtent > 0)
+				collection.Footer = CreateDecoration(horizontal, footerExtent);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				var list = handler.PlatformView;
+				WRect bounds = default;
+				double Start() => horizontal ? bounds.X : bounds.Y;
+				double Extent() => horizontal ? bounds.Width : bounds.Height;
+				double Viewport() => horizontal ? list.ActualWidth : list.ActualHeight;
+				bool ReadBounds()
+				{
+					if (empty.Handler?.PlatformView is not FrameworkElement { IsLoaded: true } native)
+						return false;
+
+					bounds = MarginTestBounds(native, list);
+					return true;
+				}
+
+				async Task CheckShortViewport(double? expectedExtent = null)
+				{
+					bool fits = await Wait(() =>
+					{
+						if (!ReadBounds() || Math.Abs(Viewport() - viewportExtent) > 1)
+							return false;
+
+						var content = (FrameworkElement)(empty.Handler.ContainerView ?? empty.Handler.PlatformView);
+						var slot = Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetLayoutSlot(content);
+						double available = horizontal ? slot.Width : slot.Height;
+						return Start() >= 0 && Extent() > 0 && Start() + Extent() <= Viewport() + 1
+							&& available >= Extent() - 1
+							&& (expectedExtent is null || Math.Abs(Extent() - expectedExtent.Value) <= 1);
+					}, timeout: 2500);
+					Assert.True(fits, $"Expected EmptyView to fit with extent {expectedExtent}; bounds: {bounds}, viewport: {Viewport()}.");
+
+					var bitmap = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+					await bitmap.RenderAsync(list);
+					var pixels = (await bitmap.GetPixelsAsync()).ToArray();
+					// Sample inside the label's padding to check it isn't painted over by a decoration.
+					int x = (int)((bounds.X + 3) * bitmap.PixelWidth / list.ActualWidth);
+					int y = (int)((bounds.Y + 3) * bitmap.PixelHeight / list.ActualHeight);
+					int offset = (y * bitmap.PixelWidth + x) * 4;
+					var color = global::Windows.UI.Color.FromArgb(pixels[offset + 3], pixels[offset + 2], pixels[offset + 1], pixels[offset]);
+					Assert.Equal(global::Microsoft.UI.Colors.Red, color);
+				}
+
+				await CheckShortViewport();
+				double initialExtent = Extent();
+				SetViewport(roomyExtent);
+				await AssertEventually(() => ReadBounds() && Math.Abs(Viewport() - roomyExtent) <= 1
+					&& Math.Abs(Start() - headerExtent) <= 1 && Extent() > 0);
+				double emptyExtent = Extent();
+				Assert.InRange(initialExtent, emptyExtent - 1, emptyExtent + 1);
+
+				SetViewport(viewportExtent);
+				await CheckShortViewport(emptyExtent);
 			});
 		}
 

@@ -16,10 +16,8 @@ namespace Microsoft.Maui.Controls.Platform
 		ItemsWrapGrid _wrapGrid;
 		ContentControl _emptyViewContentControl;
 		ScrollViewer _scrollViewer;
-		FrameworkElement _emptyView;
-		View _formsEmptyView;
 		Orientation _orientation;
-		readonly Microsoft.UI.Xaml.Controls.Border _emptyViewInset = new();
+		readonly FormsListView.EmptyViewLayout _emptyViewLayout = new();
 
 		public FormsGridView()
 		{
@@ -147,13 +145,11 @@ namespace Microsoft.Maui.Controls.Platform
 
 		public void SetEmptyView(FrameworkElement emptyView, View formsEmptyView)
 		{
-			_emptyView = emptyView;
-			_formsEmptyView = formsEmptyView;
-			_emptyViewInset.Child = emptyView;
+			_emptyViewLayout.SetContent(emptyView, formsEmptyView);
 
 			if (_emptyViewContentControl != null)
 			{
-				_emptyViewContentControl.Content = _emptyViewInset;
+				_emptyViewContentControl.Content = _emptyViewLayout;
 				UpdateEmptyViewVisibility(EmptyViewVisibility);
 			}
 		}
@@ -171,16 +167,16 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_scrollViewer = GetTemplateChild("ScrollViewer") as ScrollViewer;
 
-			if (_emptyView != null && _emptyViewContentControl != null)
+			if (_emptyViewLayout.HasContent && _emptyViewContentControl != null)
 			{
-				_emptyViewContentControl.Content = _emptyViewInset;
+				_emptyViewContentControl.Content = _emptyViewLayout;
 				UpdateEmptyViewVisibility(EmptyViewVisibility);
 			}
 		}
 
 		protected override global::Windows.Foundation.Size ArrangeOverride(global::Windows.Foundation.Size finalSize)
 		{
-			FormsListView.ArrangeEmptyView(this, _scrollViewer, _emptyViewContentControl, _emptyViewInset, _formsEmptyView, finalSize);
+			FormsListView.UpdateEmptyViewInset(this, _scrollViewer, _emptyViewContentControl, _emptyViewLayout);
 
 			return base.ArrangeOverride(finalSize);
 		}
