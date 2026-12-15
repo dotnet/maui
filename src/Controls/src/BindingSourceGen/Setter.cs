@@ -102,7 +102,7 @@ public sealed record Setter(
 
 			var valuePart = part is ConditionalAccess conditional ? conditional.Part : part;
 			if (guardDereferences && !isLastPart && valuePart is not Cast
-				&& parts[i + 1] is not (ConditionalAccess or Cast) && Getter.CanBeNull(valuePart))
+				&& parts[i + 1] is not Cast && Getter.DereferencesReceiver(parts[i + 1]) && Getter.CanBeNull(valuePart))
 			{
 				// A copy-back reevaluates its receiver. Check each read instead of sharing a pattern local.
 				if (i < lastCopyBack && argumentGuard is not null)
