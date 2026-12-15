@@ -7,6 +7,8 @@ using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using IMenu = Android.Views.IMenu;
+using IMenuItem = Android.Views.IMenuItem;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -15,22 +17,54 @@ namespace Microsoft.Maui.DeviceTests
 		bool NativeToolbarGroupsMatch(IElementHandler handler, string firstTitle, string secondTitle, bool split)
 		{
 #pragma warning disable XAOBS001 // AppCompat only exposes the divider state on MenuBuilder.
-			if (GetPlatformToolbar(handler)?.Menu is not MenuBuilder menu || menu.Size() != 3)
+			if (GetPlatformToolbar(handler)?.Menu is not MenuBuilder menu ||
+				!TryGetNativeOverflowItems(menu, out var first, out var second))
 				return false;
 #pragma warning restore XAOBS001
 
-			var first = menu.GetItem(0);
-			var second = menu.GetItem(2);
 			return first.TitleFormatted?.ToString() == firstTitle &&
 				second.TitleFormatted?.ToString() == secondTitle &&
 				(first.GroupId != second.GroupId) == split &&
 				menu.GroupDividerEnabled == split;
 		}
 
+		static bool TryGetNativeOverflowItems(IMenu menu, out IMenuItem first, out IMenuItem second)
+		{
+			first = null;
+			second = null;
+			var actionCount = 0;
+			for (var i = 0; i < menu.Size(); i++)
+			{
+#pragma warning disable XAOBS001 // AppCompat exposes the action/overflow distinction on MenuItemImpl.
+				if (menu.GetItem(i) is not MenuItemImpl item)
+					return false;
+
+				if (item.RequiresActionButton())
+				{
+					actionCount++;
+					continue;
+				}
+#pragma warning restore XAOBS001
+
+				if (first is null)
+					first = item;
+				else if (second is null)
+					second = item;
+				else
+					return false;
+			}
+
+			return actionCount == 1 && first is not null && second is not null;
+		}
+
 		object[] GetNativeOverflowIdentity(IElementHandler handler)
 		{
 			var menu = GetPlatformToolbar(handler).Menu;
-			return [menu.GetItem(0).ItemId, menu.GetItem(2).ItemId];
+			var identities = new object[menu.Size()];
+			for (var i = 0; i < menu.Size(); i++)
+				identities[i] = menu.GetItem(i).ItemId;
+
+			return identities;
 		}
 
 		[Theory]

@@ -105,13 +105,13 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task BoundToolbarGroupUpdatesNativeOverflow(bool useShell)
 		{
 			SetupBuilder();
-			var source = new Entry { Text = "share" };
+			var source = new Entry { Text = "edit" };
 			var first = new ToolbarItem { Text = "Edit", Order = ToolbarItemOrder.Secondary, Group = "edit" };
 			var primary = new ToolbarItem { Text = "Primary", Order = ToolbarItemOrder.Primary, Priority = 1, Group = "edit" };
 			var hidden = new ToolbarItem { Text = "Hidden", Order = ToolbarItemOrder.Secondary, Priority = 2, IsVisible = false, Group = "edit" };
 			var second = new ToolbarItem { Text = "Share", Order = ToolbarItemOrder.Secondary, Priority = 3 };
-			second.SetBinding(ToolbarItem.GroupProperty, nameof(Entry.Text));
-			var page = new ContentPage { BindingContext = source, ToolbarItems = { first, primary, hidden, second } };
+			second.SetBinding(ToolbarItem.GroupProperty, static (Entry entry) => entry.Text, source: source);
+			var page = new ContentPage { ToolbarItems = { first, primary, hidden, second } };
 			Page rootPage = useShell
 				? new Shell { CurrentItem = page, FlyoutBehavior = FlyoutBehavior.Disabled }
 				: new NavigationPage(page);
@@ -119,9 +119,15 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(rootPage), async handler =>
 			{
 				await OnLoadedAsync(page);
-				await ExpectGroups(true, "Initial groups did not split the two secondary actions.");
+				Assert.Equal("edit", second.Group);
+				await ExpectGroups(false, "Matching initial groups did not produce a single overflow section.");
+
+				source.Text = "share";
+				Assert.Equal("share", second.Group);
+				await ExpectGroups(true, "Changing the bound group did not split the two secondary actions.");
 
 				source.Text = "edit";
+				Assert.Equal("edit", second.Group);
 				await ExpectGroups(false, "Matching bound groups did not merge the two secondary actions.");
 
 				var mergedOverflow = GetNativeOverflowIdentity(handler);
@@ -137,7 +143,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(mergedOverflow, GetNativeOverflowIdentity(handler));
 
 				source.Text = "share";
-				await ExpectGroups(true, "Restoring the bound group did not split the two secondary actions again.");
+				await ExpectGroups(true, "Changing the bound group did not split the two secondary actions again.");
 
 				Task ExpectGroups(bool split, string message) =>
 					AssertEventually(() => NativeToolbarGroupsMatch(handler, first.Text, second.Text, split), message: message);
