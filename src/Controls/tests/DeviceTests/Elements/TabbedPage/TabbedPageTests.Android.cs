@@ -281,6 +281,63 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task SwitchingToSidebarDuringBottomMenuPopulationKeepsTheNextIconLoad()
+		{
+			SetupBuilder();
+			var first = new ContentPage { Title = "First" };
+			var page = CreateBasicTabbedPage(bottomTabs: true, pages: [first]);
+			bool switchOnLoad = false;
+			first.IconImageSource = ImageSource.FromStream(_ =>
+			{
+				if (switchOnLoad)
+				{
+					switchOnLoad = false;
+					page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				}
+				return Task.FromResult(GetType().Assembly.GetManifestResourceStream("red-embedded.png"));
+			});
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>()?.Menu.FindItem(0)?.Icon is not null);
+				var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				int requests = 0;
+				System.Threading.CancellationToken sidebarToken = default;
+				var next = new ContentPage
+				{
+					Title = "Next",
+					IconImageSource = ImageSource.FromStream(async token =>
+					{
+						if (++requests == 1)
+							sidebarToken = token;
+						await release.Task.WaitAsync(token);
+						return GetType().Assembly.GetManifestResourceStream("red-embedded.png");
+					}),
+				};
+
+				switchOnLoad = true;
+				try
+				{
+					page.Children.Add(next);
+					var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
+					Assert.Equal(1, requests);
+					Assert.False(sidebarToken.IsCancellationRequested);
+					release.TrySetResult();
+					await AssertEventually(() => sidebar.Menu.FindItem(2)?.Icon is not null);
+
+					page.TabBarDisplayMode = TabBarDisplayMode.Default;
+					await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>()?.Menu.FindItem(1)?.Icon is not null);
+					Assert.Equal(2, requests);
+				}
+				finally
+				{
+					release.TrySetResult();
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(true, false)]
 		[InlineData(true, true)]

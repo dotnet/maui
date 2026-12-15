@@ -125,7 +125,8 @@ namespace Microsoft.Maui.Controls.Platform
 			BottomNavigationView bottomView,
 			IMauiContext mauiContext,
 			Action<IReadOnlyList<IMenuItem>> menuItemsUpdated = null,
-			Action<IMenuItem> onIconLoaded = null)
+			Action<IMenuItem> onIconLoaded = null,
+			Func<bool> shouldContinue = null)
 		{
 			maxBottomItems = Math.Min(maxBottomItems, MaxBottomNavigationItems);
 			Context context = mauiContext.Context;
@@ -143,7 +144,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			List<IMenuItem> menuItems = new List<IMenuItem>();
 			List<Task> loadTasks = new List<Task>();
-			for (int i = 0; i < end; i++)
+			for (int i = 0; i < end && IsCurrentMenu(); i++)
 			{
 				var item = items[i];
 				var isCurrent = CreateMenuIconValidator(generation, generationValue, i);
@@ -187,11 +188,20 @@ namespace Microsoft.Maui.Controls.Platform
 					}
 				}
 
+				if (!IsCurrentMenu())
+					break;
+
 				// Setting SelectedItemId invokes item listeners, even during menu synchronization.
 				if (i == currentIndex)
 					menuItem.SetChecked(true);
 
 				menuItems.Add(menuItem);
+			}
+
+			if (!IsCurrentMenu())
+			{
+				await ObserveIconLoads();
+				return;
 			}
 
 			var menuSize = menu.Size();
@@ -228,19 +238,23 @@ namespace Microsoft.Maui.Controls.Platform
 			bottomView.SetShiftMode(false, false);
 			menuItemsUpdated?.Invoke(menuItems);
 
-			if (loadTasks.Count > 0)
+			await ObserveIconLoads();
+
+			bool IsCurrentMenu() => Volatile.Read(ref generation.Value) == generationValue &&
+				shouldContinue?.Invoke() != false;
+
+			async Task ObserveIconLoads()
 			{
+				if (loadTasks.Count == 0)
+					return;
+
 				try
 				{
 					await Task.WhenAll(loadTasks);
 				}
 				catch (Exception ex)
 				{
-					// SetupMenu is async void — an unhandled exception here would crash
-					// the app. SetMenuItemIcon itself no longer swallows exceptions so
-					// its other caller (ShellItemRenderer.UpdateShellSectionIcon, via
-					// FireAndForget) can still observe/log a faulted Task; this catch
-					// only protects SetupMenu's own async-void boundary.
+					// SetupMenu is async void; observe failures even if population was interrupted.
 					System.Diagnostics.Debug.WriteLine($"SetupMenu: one or more icon loads failed: {ex}");
 				}
 			}

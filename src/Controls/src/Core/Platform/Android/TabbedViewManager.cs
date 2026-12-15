@@ -1059,10 +1059,15 @@ internal class TabbedViewManager
             {
                 if (IsCurrentBottomMenu())
                     SetupBottomNavigationViewIconColor(menuItem.ItemId, menuItem);
-            });
+            },
+            shouldContinue: IsCurrentBottomMenu);
 
         if (!IsCurrentBottomMenu())
+        {
+            if (ReferenceEquals(Element, element) && IsSidebarVisible)
+                _bottomMenuNeedsRefresh = true;
             return;
+        }
 
         bottomNavigationView.SetShiftMode(false, false);
 
