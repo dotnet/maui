@@ -22,6 +22,10 @@
         <Label x:Name="DelegateLabel" Text="{= Callback()}" />
         <Label x:Name="ParenthesizedDelegateLabel" Text="{= ((Callback))()}" />
         <Label x:Name="ConditionalDelegateLabel" Text="{= DelegateOwner?.Callback()}" />
+        <Label x:Name="ArgumentDelegateLabel" Text="{= ArgumentCallback(Argument)}" />
+        <Label x:Name="ArgumentIndexerLabel" Text="{= TextItems[IndexArgument]}" />
+        <Label x:Name="MutableIndexedLabel" Text="{= Counts[IndexArgument].Increment()}" />
+        <Label x:Name="ArgumentParamsLabel" Text="{= ArgumentOwner.ReadMany(Argument)}" />
         <Label x:Name="CastLabel" Text="{= ((Maui22078ViewModel)SelectedItem).Value}" />
         <Entry x:Name="ExpressionEntry" Text="{Child.Value}" />
         <Entry x:Name="MethodEntry" Text="{Binding Path='Pick(Child.Value).Value', Mode=TwoWay}" />

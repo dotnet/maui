@@ -17,6 +17,38 @@ public class Maui22078NullPathModel
 
 	public Func<string> Callback { get; set; } = null!;
 
+	public Func<string, string> ArgumentCallback { get; set; } = null!;
+
+	public Maui22078NullPathModel ArgumentOwner => DelegateOwner!;
+
+	public string[] TextItems { get; set; } = null!;
+
+	public Counter[] Counts { get; } = [new()];
+
+	public record struct Counter
+	{
+		public int Value { get; private set; }
+
+		public string Increment() => (++Value).ToString();
+	}
+
+	public InvalidOperationException? ArgumentFailure { get; set; }
+
+	public int ArgumentReads { get; private set; }
+
+	public int IndexArgument
+	{
+		get
+		{
+			ArgumentReads++;
+			return ArgumentFailure is { } failure ? throw failure : 0;
+		}
+	}
+
+	public string Argument => IndexArgument.ToString();
+
+	public string ReadMany(params string[] values) => values[0];
+
 	public Maui22078NullPathModel? DelegateOwner { get; set; }
 
 	public object SelectedItem => Child;
@@ -197,6 +229,41 @@ public partial class Maui22078NullPath : ContentPage
 			source.DelegateOwner = source;
 			var ex = Assert.Throws<NullReferenceException>(() => label.BindingContext = source);
 			Assert.Same(failure, ex);
+		}
+
+		[Theory]
+		[InlineData("delegate")]
+		[InlineData("indexer")]
+		[InlineData("params")]
+		public void ArgumentIsEvaluatedBeforeCheckingForANullReceiver(string binding)
+		{
+			var page = new Maui22078NullPath();
+			var label = binding switch
+			{
+				"delegate" => page.ArgumentDelegateLabel,
+				"indexer" => page.ArgumentIndexerLabel,
+				"params" => page.ArgumentParamsLabel,
+				_ => throw new ArgumentOutOfRangeException(nameof(binding)),
+			};
+			var source = new Maui22078NullPathModel();
+			label.BindingContext = source;
+			Assert.Null(label.Text);
+			Assert.Equal(1, source.ArgumentReads);
+
+			var failure = new InvalidOperationException("argument");
+			source = new Maui22078NullPathModel { ArgumentFailure = failure };
+			Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => label.BindingContext = source));
+		}
+
+		[Fact]
+		public void GuardedArrayAccessPreservesMutableElement()
+		{
+			var label = new Maui22078NullPath().MutableIndexedLabel;
+			var source = new Maui22078NullPathModel();
+			label.BindingContext = source;
+			Assert.Equal("1", label.Text);
+			Assert.Equal(1, source.Counts[0].Value);
+			Assert.Equal(1, source.ArgumentReads);
 		}
 
 		[Theory]

@@ -2025,7 +2025,8 @@ static class SetPropertyHelpers
 	{
 		if (rootType is null || !syntax.DescendantNodesAndSelf().Any(node => node is ConditionalAccessExpressionSyntax
 			or MemberAccessExpressionSyntax { Expression: not IdentifierNameSyntax }
-			or ElementAccessExpressionSyntax { Expression: not IdentifierNameSyntax }
+			or ElementAccessExpressionSyntax
+			or InvocationExpressionSyntax { ArgumentList.Arguments.Count: > 0 }
 			or InvocationExpressionSyntax { Expression: not (SimpleNameSyntax or MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax }) }))
 			return null;
 		var declaration = rootType.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax())
@@ -2064,7 +2065,9 @@ static class SetPropertyHelpers
 		{
 			var rewritten = (MemberAccessExpressionSyntax)base.VisitMemberAccessExpression(node)!;
 			if (node.Parent is InvocationExpressionSyntax { ArgumentList.Arguments.Count: > 0 } invocation
-				&& invocation.Expression == node && TryGetDeferredArgumentType(invocation, out _))
+				&& invocation.Expression == node
+				&& model?.GetSymbolInfo(invocation).Symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary }
+				&& TryGetDeferredArgumentType(invocation, out _))
 				return rewritten;
 			return rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression));
 		}
@@ -2072,6 +2075,17 @@ static class SetPropertyHelpers
 		public override SyntaxNode VisitElementAccessExpression(ElementAccessExpressionSyntax node)
 		{
 			var rewritten = (ElementAccessExpressionSyntax)base.VisitElementAccessExpression(node)!;
+			var arguments = rewritten.ArgumentList.Arguments;
+			if (GetCheckableReceiverType(node.Expression) is not null && IsInActiveConditionalBranch(node.Expression)
+				&& TryGetDeferredArgumentType(node.ArgumentList.Arguments, out var argumentType))
+			{
+				var local = NewReceiverLocal(node);
+				// Capture only the receiver: the element itself can be a variable, such as a mutable struct in an array.
+				var receiver = SyntaxFactory.ParseExpression($"({rewritten.Expression.WithoutTrivia()} is var {local} ? {local}! : default!)")
+					.WithTriviaFrom(rewritten.Expression);
+				return rewritten.WithExpression(receiver)
+					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(arguments, argumentType!, local)));
+			}
 			return rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression));
 		}
 
@@ -2088,10 +2102,7 @@ static class SetPropertyHelpers
 				return base.VisitConditionalAccessExpression(node)!;
 
 			var receiver = Visit(node.Expression)!.WithoutTrivia().ToFullString();
-			var local = $"__mauiBindingReceiver{_nextLocal++}";
-			var expressionRoot = node.Ancestors().TakeWhile(ancestor => ancestor is ExpressionSyntax).LastOrDefault() ?? node;
-			while (expressionRoot.DescendantTokens().Any(token => token.ValueText == local))
-				local += "_";
+			var local = NewReceiverLocal(node);
 			(_conditionalReceivers ??= new()).Add(node, local);
 			var branch = Visit(node.WhenNotNull)!.WithoutTrivia().ToFullString();
 			_conditionalReceivers.Remove(node);
@@ -2154,49 +2165,78 @@ static class SetPropertyHelpers
 
 			var rewritten = (InvocationExpressionSyntax)base.VisitInvocationExpression(node)!;
 			if (node.ArgumentList.Arguments.Count > 0
-				&& node.Expression is MemberAccessExpressionSyntax member
-				&& rewritten.Expression is MemberAccessExpressionSyntax rewrittenMember
-				&& GetCheckableReceiverType(member.Expression) is not null
-				&& IsInActiveConditionalBranch(member.Expression)
 				&& TryGetDeferredArgumentType(node, out var argumentType))
 			{
-				// Capture the receiver first, but defer its null check until the last argument has been evaluated.
-				var local = $"__mauiBindingReceiver{_nextLocal++}";
-				var root = node.Ancestors().TakeWhile(ancestor => ancestor is ExpressionSyntax).LastOrDefault() ?? node;
-				while (root.DescendantTokens().Any(token => token.ValueText == local))
-					local += "_";
-				var arguments = rewritten.ArgumentList.Arguments;
-				var last = arguments.Last();
-				var checkedArgument = guard.CheckAfterArgument(local, $"({argumentType})({last.Expression.WithoutTrivia()})");
-				var call = rewritten.WithExpression(rewrittenMember.WithExpression(SyntaxFactory.ParseExpression(local + "!")))
-					.WithArgumentList(rewritten.ArgumentList.WithArguments(arguments.Replace(last, last.WithExpression(SyntaxFactory.ParseExpression(checkedArgument)))));
-				return SyntaxFactory.ParseExpression($"({rewrittenMember.Expression.WithoutTrivia()} switch {{ var {local} => {call.WithoutTrivia()} }})")
-					.WithTriviaFrom(node);
+				if (CanCheckDelegateReceiver(node) && IsInActiveConditionalBranch(node.Expression))
+					return DeferInvocation(rewritten.Expression, argumentType!, member: null);
+
+				if (node.Expression is MemberAccessExpressionSyntax member
+					&& rewritten.Expression is MemberAccessExpressionSyntax rewrittenMember
+					&& GetCheckableReceiverType(member.Expression) is not null
+					&& IsInActiveConditionalBranch(member.Expression))
+					return DeferInvocation(rewrittenMember.Expression, argumentType!, rewrittenMember);
 			}
 			return CanCheckDelegateReceiver(node)
 				? rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression, nonNullResult: true))
 				: rewritten;
+
+			SyntaxNode DeferInvocation(ExpressionSyntax receiver, string type, MemberAccessExpressionSyntax? member)
+			{
+				var local = NewReceiverLocal(node);
+				var receiverLocal = SyntaxFactory.ParseExpression(local + "!");
+				var call = rewritten.WithExpression(member?.WithExpression(receiverLocal) ?? receiverLocal)
+					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(rewritten.ArgumentList.Arguments, type, local)));
+				return WrapReceiver(node, receiver, local, call);
+			}
 		}
 
 		bool TryGetDeferredArgumentType(InvocationExpressionSyntax node, out string? argumentType)
 		{
 			argumentType = null;
 			if (model?.GetSymbolInfo(node).Symbol is not IMethodSymbol
-				{ MethodKind: MethodKind.Ordinary, IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false } method)
+				{ MethodKind: MethodKind.Ordinary or MethodKind.DelegateInvoke, IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false } method)
 				return false;
-			var last = node.ArgumentList.Arguments.Last();
+
+			var arguments = node.ArgumentList.Arguments;
+			var last = arguments.Last();
 			var parameter = last.NameColon is { } named
 				? method.Parameters.FirstOrDefault(p => p.Name == named.Name.Identifier.ValueText)
-				: method.Parameters.ElementAtOrDefault(node.ArgumentList.Arguments.Count - 1);
-			if (parameter is { RefKind: RefKind.None, IsParams: false }
-				&& parameter.Type is { IsAnonymousType: false, TypeKind: not (TypeKind.Dynamic or TypeKind.Error) }
+				: method.Parameters.ElementAtOrDefault(arguments.Count - 1) ?? method.Parameters.LastOrDefault(p => p.IsParams);
+			return parameter is { RefKind: RefKind.None } && TryGetDeferredArgumentType(arguments, out argumentType);
+		}
+
+		bool TryGetDeferredArgumentType(SeparatedSyntaxList<ArgumentSyntax> arguments, out string? argumentType)
+		{
+			argumentType = null;
+			if (model is not null && arguments.Count > 0 && arguments.Last() is { } last && last.RefKindKeyword.IsKind(SyntaxKind.None)
+				&& model.GetTypeInfo(last.Expression).ConvertedType is { IsAnonymousType: false, TypeKind: not (TypeKind.Dynamic or TypeKind.Error) } type
 				&& model.GetConversion(last.Expression) is { IsUserDefined: false })
 			{
-				argumentType = parameter.Type.ToFQDisplayString();
+				argumentType = type.ToFQDisplayString();
 				return true;
 			}
 			return false;
 		}
+
+		string NewReceiverLocal(ExpressionSyntax node)
+		{
+			var local = $"__mauiBindingReceiver{_nextLocal++}";
+			var root = node.Ancestors().TakeWhile(ancestor => ancestor is ExpressionSyntax).LastOrDefault() ?? node;
+			while (root.DescendantTokens().Any(token => token.ValueText == local))
+				local += "_";
+			return local;
+		}
+
+		SeparatedSyntaxList<ArgumentSyntax> DeferReceiverCheck(SeparatedSyntaxList<ArgumentSyntax> arguments, string argumentType, string local)
+		{
+			var last = arguments.Last();
+			var checkedArgument = guard.CheckAfterArgument(local, $"({argumentType})({last.Expression.WithoutTrivia()})");
+			return arguments.Replace(last, last.WithExpression(SyntaxFactory.ParseExpression(checkedArgument)));
+		}
+
+		static ExpressionSyntax WrapReceiver(ExpressionSyntax original, ExpressionSyntax receiver, string local, ExpressionSyntax access)
+			=> SyntaxFactory.ParseExpression($"({receiver.WithoutTrivia()} switch {{ var {local} => {access.WithoutTrivia()} }})")
+				.WithTriviaFrom(original);
 
 		bool IsInActiveConditionalBranch(ExpressionSyntax original)
 			=> ConditionalOwner(original) is not { } owner || _conditionalReceivers?.ContainsKey(owner) == true;
