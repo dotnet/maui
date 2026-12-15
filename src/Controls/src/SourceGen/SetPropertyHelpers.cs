@@ -2211,7 +2211,8 @@ static class SetPropertyHelpers
 		{
 			MemberAccessExpressionSyntax member => IsSourceRead(member.Expression),
 			ElementAccessExpressionSyntax element => IsSourceRead(element.Expression),
-			InvocationExpressionSyntax invocation => IsSourceRead(invocation.Expression),
+			InvocationExpressionSyntax invocation => IsSourceRead(invocation.Expression)
+				|| invocation.ArgumentList.Arguments.Any(static argument => IsSourceRead(argument.Expression)),
 			ConditionalAccessExpressionSyntax conditional => IsSourceRead(conditional.Expression),
 			CastExpressionSyntax cast => IsSourceRead(cast.Expression),
 			BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AsExpression) => IsSourceRead(binary.Left),

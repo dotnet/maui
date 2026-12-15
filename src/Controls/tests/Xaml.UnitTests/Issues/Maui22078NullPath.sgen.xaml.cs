@@ -38,6 +38,9 @@ public class Maui22078NullPathModel
 
 public static class Maui22078NullPathExtensions
 {
+	public static Maui22078ViewModel Identity(Maui22078ViewModel child)
+		=> child?.ThrowFromGetter == true ? throw new NullReferenceException("static helper") : child!;
+
 	public static string Caption(this Maui22078ViewModel? child) => child?.Value ?? "none";
 
 	public static string Caption(this object? _) => "wrong overload";
@@ -197,12 +200,20 @@ public partial class Maui22078NullPath : ContentPage
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void ConditionalAndMethodReceiversFallBackAndRecover(bool conditional)
+		[InlineData("conditional")]
+		[InlineData("instance")]
+		[InlineData("static")]
+		public void ConditionalAndMethodReceiversFallBackAndRecover(string binding)
 		{
 			var page = new Maui22078NullPath();
-			var label = conditional ? page.ConditionalLabel : page.MethodReceiverLabel;
+			var conditional = binding == "conditional";
+			var label = binding switch
+			{
+				"conditional" => page.ConditionalLabel,
+				"instance" => page.MethodReceiverLabel,
+				"static" => page.StaticMethodReceiverLabel,
+				_ => throw new ArgumentOutOfRangeException(nameof(binding)),
+			};
 			label.BindingContext = new Maui22078NullPathModel { Child = conditional ? new() : null! };
 			Assert.Null(label.Text);
 
@@ -214,7 +225,7 @@ public partial class Maui22078NullPath : ContentPage
 			var failing = new Maui22078ViewModel { ThrowFromGetter = true };
 			var ex = Assert.Throws<NullReferenceException>(() =>
 				label.BindingContext = new Maui22078NullPathModel { Child = conditional ? new() { Child = failing } : failing });
-			Assert.Equal("boom", ex.Message);
+			Assert.Equal(binding == "static" ? "static helper" : "boom", ex.Message);
 		}
 
 		[Theory]
