@@ -818,7 +818,7 @@ steps:
 
       $sdkPath = Join-Path $HOME 'android-sdk'
       Write-Host "No Android SDK with sdkmanager found; installing one at '$sdkPath'."
-      dotnet maui android install --ci --accept-licenses --jdk "$env:JAVA_HOME" --sdk-install-path "$sdkPath" --packages "platform-tools,cmdline-tools;latest"
+      dotnet maui android install --ci --accept-licenses --jdk "$env:JAVA_HOME" --sdk-install-path "$sdkPath" --packages "platform-tools,cmdline-tools;latest,build-tools;37.0.0"
       if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       echo "##vso[task.setvariable variable=ANDROID_SDK_ROOT]$sdkPath"
       echo "##vso[task.setvariable variable=ANDROID_HOME]$sdkPath"
