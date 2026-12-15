@@ -1285,6 +1285,28 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
+	[Fact]
+	public Task EmptyStockContentViewExclusionsDoNotRefreshAncestorAccessibilityRole() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var layout = new VerticalStackLayout();
+			for (int i = 0; i < 32; i++)
+				layout.Add(new ContentView());
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			int updates = handler.SemanticsUpdates;
+
+			foreach (ContentView child in layout)
+				AutomationProperties.SetExcludedWithChildren(child, true);
+			foreach (ContentView child in layout)
+				AutomationProperties.SetExcludedWithChildren(child, false);
+
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
 	[Theory]
 	[InlineData("Button", false)]
 	[InlineData("GridButton", false)]

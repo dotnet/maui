@@ -426,8 +426,13 @@ namespace Microsoft.Maui.Handlers
 					or Platform.IContentViewAccessibility { IsInAccessibleTree: true })
 				return false;
 
-			return native.Subviews.Length == 1 && !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native)
-				&& IsDecorativeStockChild(content.PresentedContent?.Handler, native, depth + 1);
+			if (Platform.SemanticExtensions.HasCustomAccessibilityProvider(native))
+				return false;
+
+			var presented = content.PresentedContent;
+			int subviewCount = native.Subviews.Length;
+			return presented is null ? subviewCount == 0
+				: subviewCount == 1 && IsDecorativeStockChild(presented.Handler, native, depth + 1, ancestorExcluded);
 		}
 
 		internal static bool IsDecorativeStockChild(IElementHandler? child, UIKit.UIView parent, int depth = 0, bool ancestorExcluded = false)
