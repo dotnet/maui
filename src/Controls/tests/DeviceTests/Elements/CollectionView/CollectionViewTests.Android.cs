@@ -9701,10 +9701,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(131, false)]
-		[InlineData(132, false)]
-		[InlineData(132, true)]
-		public async Task FullNativeChangeAfterOverlappingMoveRecoversDiscardedCoverage(int changedRows, bool silentlyGrow)
+		[InlineData(0, 131, false)]
+		[InlineData(0, 132, false)]
+		[InlineData(0, 132, true)]
+		[InlineData(1, 131, false)]
+		[InlineData(2, 130, false)]
+		[InlineData(4, 128, false)]
+		public async Task FullNativeChangeAfterOverlappingMoveRecoversDiscardedCoverage(int start, int changedRows, bool silentlyGrow)
 		{
 			SetupBuilder();
 
@@ -9728,11 +9731,11 @@ namespace Microsoft.Maui.DeviceTests
 					adapter.NotifyItemMoved(2, 3);
 					if (silentlyGrow)
 						second.Add(132);
-					adapter.NotifyItemRangeChanged(0, changedRows);
+					adapter.NotifyItemRangeChanged(start, changedRows);
 
 					groups.RemoveAt(0);
 
-					if (changedRows == 132 && !silentlyGrow)
+					if (start <= 1 && start + changedRows == 132 && !silentlyGrow)
 					{
 						Assert.Equal((0, 1), Assert.Single(observer.Removals));
 						Assert.Equal(0, observer.ResetCount);
