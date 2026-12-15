@@ -113,7 +113,9 @@ namespace Microsoft.Maui.Platform
 
 		public void LoadHtml(string? html, string? baseUrl)
 		{
-			InvalidatePendingLoad();
+			if (html is not null || HasPendingHeaderLoad)
+				InvalidatePendingLoad(replacesNavigation: html is not null);
+
 			if (html != null)
 			{
 				// Use the provided baseUrl, or fall back to the app bundle path so that

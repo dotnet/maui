@@ -65,8 +65,9 @@ namespace Microsoft.Maui.Handlers
 					++webViewHandler.SourceNavigationVersion;
 			}
 
+			// Drop superseded work now; the native delegate advances navigation only when it starts a replacement.
 			if (invalidatesLoad)
-				mauiWebView?.InvalidatePendingLoad(replacesNavigation);
+				mauiWebView?.InvalidatePendingLoad(replacesNavigation: false);
 			IWebViewDelegate? webViewDelegate = handler.PlatformView as IWebViewDelegate;
 
 			handler.PlatformView?.UpdateSource(webView, webViewDelegate);

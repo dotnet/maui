@@ -140,6 +140,34 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ClearingHtmlDuringLinkNavigationDoesNotCancelIt()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path));
+			var startUrl = $"{server.Origin}/start";
+			var nextUrl = $"{server.Origin}/next";
+			var source = new HtmlWebViewSource { BaseUrl = startUrl, Html = $"<a href='{nextUrl}'>Continue</a>" };
+			var webView = new WebView { Source = source, WidthRequest = 100, HeightRequest = 100 };
+			var startLoaded = WaitForNavigatedAsync(webView, startUrl);
+			webView.Navigating += (_, args) =>
+			{
+				if (args.Url == nextUrl)
+					source.Html = null;
+			};
+
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				await startLoaded;
+				var nextLoaded = WaitForNavigatedAsync(webView, nextUrl);
+				await webView.EvaluateJavaScriptAsync("document.querySelector('a').click(); 'clicked';");
+				await nextLoaded;
+				Assert.Null(source.Html);
+				await AssertPageTextAsync(webView, "/next");
+			});
+		}
+
+		[Fact]
 		public async Task CanceledSourceDoesNotSupplyHeadersForAnOrdinaryLinkOrItsReload()
 		{
 			SetupBuilder();
