@@ -42,7 +42,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			// Let UIKit finish any real transition; the test keeps the managed DidShow suspended separately.
 			await Task.Yield();
-			await AssertEventually(() => navigationController.TransitionCoordinator is null, timeout: 5000,
+			await AssertEventually(() => navigationController.GetTransitionCoordinator() is null, timeout: 5000,
 				message: "The previous UIKit navigation transition did not finish.");
 			navigationController.SetViewControllers(controllers, animated: false);
 			await AssertEventually(() => controllers.SequenceEqual(navigationController.ViewControllers, ReferenceEqualityComparer.Instance), timeout: 5000,
