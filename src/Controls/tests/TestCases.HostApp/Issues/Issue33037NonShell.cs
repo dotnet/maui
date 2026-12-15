@@ -938,44 +938,65 @@ class Issue33037ListPage : ContentPage
 		var complete = new Button { AutomationId = "CompleteUnownedRefresh", Text = "Refresh" };
 		complete.Clicked += (_, _) =>
 		{
-			if (list.Handler is not IPlatformViewHandler { ViewController: UITableViewController { RefreshControl: { } refresh } controller })
+			if (list.Handler is not IPlatformViewHandler
+				{
+					ViewController: UITableViewController { ParentViewController: null, RefreshControl: { } refresh } controller,
+					PlatformView: UITableView table
+				} ||
+				Handler is not IPlatformViewHandler { ViewController: { } pageController } ||
+				pageController.NavigationController?.TopViewController is not { } owner)
 			{
-				status.Text = "Native refresh control not available";
+				status.Text = "Expected an unowned native refresh control";
 				return;
 			}
 
-			var table = controller.TableView;
-			table.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
-			table.ContentInset = new UIEdgeInsets(40, 0, 0, 0);
-			// Read the renderer's completion offset before a later UIKit layout can change it.
-			UIView.PerformWithoutAnimation(() =>
+			var previousSafeAreaInsets = controller.AdditionalSafeAreaInsets;
+			pageController.AddChildViewController(controller);
+			controller.DidMoveToParentViewController(pageController);
+			try
 			{
-				refresh.BeginRefreshing();
-				list.BeginRefresh();
-				double? reportedY = null;
-				void RecordScroll(object sender, ScrolledEventArgs args) => reportedY = args.ScrollY;
-
-				list.Scrolled += RecordScroll;
-				table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -7), false);
-				list.Scrolled -= RecordScroll;
-				if (reportedY != -7)
+				controller.AdditionalSafeAreaInsets = new UIEdgeInsets(40, 0, 0, 0);
+				table.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
+				// Read the renderer's completion offset before a later UIKit layout can change it.
+				UIView.PerformWithoutAnimation(() =>
 				{
-					status.Text = "Expected an unadjusted scroll event at -7";
-					return;
-				}
+					refresh.BeginRefreshing();
+					list.BeginRefresh();
+					table.ContentInset = new UIEdgeInsets(40, 0, 0, 0);
+					table.LayoutIfNeeded();
+					double? reportedY = null;
+					void RecordScroll(object sender, ScrolledEventArgs args) => reportedY = args.ScrollY;
 
-				if (table.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always ||
-					table.AdjustedContentInset.Top <= 2 || !list.IsRefreshing || !refresh.Refreshing)
-				{
-					status.Text = "Expected an active refresh with Always and a nonzero top inset";
-					return;
-				}
+					list.Scrolled += RecordScroll;
+					table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -7), false);
+					list.Scrolled -= RecordScroll;
+					if (reportedY != -7)
+					{
+						status.Text = "Expected an unadjusted scroll event at -7";
+						return;
+					}
 
-				list.EndRefresh();
-				status.Text = list.IsRefreshing || refresh.Refreshing
-					? "Refresh did not end"
-					: FormattableString.Invariant($"Refresh offset: {(double)table.ContentOffset.Y:F2}");
-			});
+					if (table.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always ||
+						table.ContentInset.Top != 40 || table.AdjustedContentInset.Top - table.ContentInset.Top <= 2 ||
+						owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table ||
+						!list.IsRefreshing || !refresh.Refreshing)
+					{
+						status.Text = "Expected an active, unregistered refresh with an app inset and a UIKit top inset";
+						return;
+					}
+
+					list.EndRefresh();
+					status.Text = list.IsRefreshing || refresh.Refreshing
+						? "Refresh did not end"
+						: FormattableString.Invariant($"Refresh offset: {(double)table.ContentOffset.Y:F2}");
+				});
+			}
+			finally
+			{
+				controller.AdditionalSafeAreaInsets = previousSafeAreaInsets;
+				controller.WillMoveToParentViewController(null);
+				controller.RemoveFromParentViewController();
+			}
 		};
 
 		var grid = new Grid
