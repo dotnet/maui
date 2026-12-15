@@ -177,6 +177,10 @@ namespace Microsoft.Maui.Platform
 			s_roleMappingProperty = property;
 			try
 			{
+				if (property == nameof(IContentView.Content) && handler.PlatformView is UIView host
+					&& s_contentSemanticsDefaults.TryGetValue(host, out var defaults))
+					defaults.ContentMappingVersion++;
+
 				mapper?.UpdateProperty(handler, view, property);
 			}
 			finally
@@ -524,14 +528,29 @@ namespace Microsoft.Maui.Platform
 				var handler = view.Handler;
 				var mappedVirtualView = handler?.VirtualView;
 				var mappedPlatformView = handler?.PlatformView;
-				groupChildren = HasAccessibleSubview(platformView);
-				// Native accessibility providers may change or tear down the host during the scan.
-				if (platformView.Handle == IntPtr.Zero || !ReferenceEquals(handler, view.Handler)
-					|| !ReferenceEquals(mappedVirtualView, handler?.VirtualView)
-					|| !ReferenceEquals(mappedPlatformView, handler?.PlatformView)
-					|| !s_contentSemanticsDefaults.TryGetValue(platformView, out var current) || !ReferenceEquals(defaults, current)
-					|| !defaults.TryGetContent(out var owner) || !ReferenceEquals(view, owner))
-					return false;
+				int mappingVersion = defaults.MappingVersion;
+				for (int attempt = 0; ; attempt++)
+				{
+					var presentedContent = view.PresentedContent;
+					int contentMappingVersion = defaults.ContentMappingVersion;
+					groupChildren = HasAccessibleSubview(platformView);
+					// Native providers can tear down the host or run a newer Semantics mapping.
+					if (platformView.Handle == IntPtr.Zero || !ReferenceEquals(handler, view.Handler)
+						|| !ReferenceEquals(mappedVirtualView, handler?.VirtualView)
+						|| !ReferenceEquals(mappedPlatformView, handler?.PlatformView)
+						|| !s_contentSemanticsDefaults.TryGetValue(platformView, out var current) || !ReferenceEquals(defaults, current)
+						|| defaults.MappingVersion != mappingVersion)
+						return false;
+
+					if (defaults.ContentMappingVersion == contentMappingVersion
+						&& ReferenceEquals(presentedContent, view.PresentedContent))
+						break;
+
+					// A nested Content mapping may skip replaying Semantics while a replay is active.
+					// In that case, rescan once rather than committing a result from detached content.
+					if (attempt != 0)
+						return false;
+				}
 
 				explicitRole = GetExplicitContentRole(platformView, view);
 				groupChildren &= explicitRole != true && !defaults.HasSemanticHeading && settings?.HasAccessibleGesture != true;
@@ -1329,12 +1348,15 @@ namespace Microsoft.Maui.Platform
 			public bool IsHeading { get; } = (platformView.AccessibilityTraits & UIAccessibilityTrait.Header) != 0;
 
 			public bool HasSemanticHeading { get; private set; }
+			public int MappingVersion { get; private set; }
+			public int ContentMappingVersion { get; set; }
 			public bool IsRefreshingMapper { get; set; }
 			public bool NeedsRoleRefresh { get; set; }
 			public bool? ContentMappedRole { get; set; }
 
 			public void SetContent(IContentView view, bool isHeading)
 			{
+				MappingVersion++;
 				HasSemanticHeading = isHeading;
 				if (_content is null)
 					_content = new(view);

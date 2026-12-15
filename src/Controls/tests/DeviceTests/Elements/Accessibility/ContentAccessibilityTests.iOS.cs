@@ -8544,6 +8544,58 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public Task SemanticsScanDoesNotRestoreRoleOfReplacedContent(bool replay, bool remapNativeOnly) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new ContentView();
+			var host = new ContentView { Content = child };
+			SemanticProperties.SetDescription(host, "Actions");
+			bool clearNativeContent = false;
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
+			mapper.AppendToMapping(nameof(IContentView.Content), (handler, _) =>
+			{
+				if (clearNativeContent)
+					handler.PlatformView.ClearSubviews();
+			});
+			var handler = new ContentViewHandler(mapper);
+			InitializeViewHandler(host, handler, MauiContext);
+			var childNative = Assert.IsType<Microsoft.Maui.Platform.ContentView>(child.Handler!.PlatformView);
+			using var provider = new IndexedAccessibilityContainer("Indexed");
+			childNative.AddSubview(provider);
+			handler.UpdateValue(nameof(IView.Semantics));
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			var replacement = new BoxView();
+			provider.OnIndexedCount = () =>
+			{
+				if (remapNativeOnly)
+				{
+					clearNativeContent = true;
+					handler.UpdateValue(nameof(IContentView.Content));
+				}
+				else
+					host.Content = replacement;
+			};
+			if (replay)
+				Assert.True(Microsoft.Maui.Platform.SemanticExtensions.RefreshContentSemantics(handler));
+			else
+				handler.UpdateValue(nameof(IView.Semantics));
+
+			if (remapNativeOnly)
+			{
+				Assert.Same(child, host.Content);
+				Assert.Empty(handler.PlatformView.Subviews);
+			}
+			else
+				Assert.Same(replacement, host.Content);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
 	[Fact]
 	public Task ClearingContentSemanticsRestoresNativeLabelAndHintAcrossRemaps() =>
 		InvokeOnMainThreadAsync(() =>
