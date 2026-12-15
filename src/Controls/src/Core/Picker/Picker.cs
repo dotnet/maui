@@ -1151,17 +1151,19 @@ namespace Microsoft.Maui.Controls
 				return binding is TypedBindingBase && HasTypedAncestorSource(binding);
 
 			bool hasTypedAncestor = false;
+			bool hasOutputAncestor = false;
 			for (var i = 0; i < multi.Bindings.Count; i++)
 			{
 				var child = multi.Bindings[i];
+				bool inputOnly = child.Mode is BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime;
 				if (child is TypedBindingBase && HasTypedAncestorSource(child))
 				{
-					if (hasTypedAncestor)
+					if (hasTypedAncestor && (hasOutputAncestor || !inputOnly))
 						return false;
 					hasTypedAncestor = true;
+					hasOutputAncestor = !inputOnly;
 				}
-				else if (child.Mode is not (BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime) ||
-					!HasOnlyAppliedIndependentSources(child))
+				else if (!inputOnly || !HasOnlyAppliedIndependentSources(child))
 					return false;
 			}
 			return hasTypedAncestor;
