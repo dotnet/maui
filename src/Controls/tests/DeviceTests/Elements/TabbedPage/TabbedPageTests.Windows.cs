@@ -1725,7 +1725,7 @@ namespace Microsoft.Maui.DeviceTests
 					nav.TopNavArea.Resources[key] = customBrush = new WSolidColorBrush(initialColor.ToWindowsColor());
 				}
 				covered.SelectedTabColor = indicatorOverride == CoveredIndicatorOverride.SkipSecondOverride ? Colors.Orange : Colors.Purple;
-				if (indicatorOverride == CoveredIndicatorOverride.ReuseBrush)
+				if (indicatorOverride is CoveredIndicatorOverride.ReuseBrush or CoveredIndicatorOverride.SkipSecondOverride)
 					covered.SelectedTabColor = Colors.Green;
 				covered.BarTextColor = Colors.Black;
 
