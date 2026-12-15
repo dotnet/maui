@@ -16,6 +16,14 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		public virtual UIViewController? ViewController => null;
 
+		protected override void Dispose(bool disposing)
+		{
+			if (disposing)
+				PropertyMapperPassScope.InvalidatePasses(this);
+
+			base.Dispose(disposing);
+		}
+
 		static partial void ProcessAutoPackage(Maui.IElement element)
 		{
 			if (element?.Handler?.PlatformView is not UIView viewGroup)

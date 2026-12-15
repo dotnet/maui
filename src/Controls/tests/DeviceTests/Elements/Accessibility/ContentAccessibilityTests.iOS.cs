@@ -7535,6 +7535,45 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(renderer.WasFocusStopAfterBase);
 		});
 
+	[Fact]
+	public Task CompatibilityInitialSemanticsStopsMappingWhenProviderDisposesRenderer() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var original = Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper;
+			var mapper = new PropertyMapper<Frame, Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(original);
+			using var provider = new IndexedAccessibilityContainer("Indexed");
+			bool disposedDuringScan = false;
+			bool mappedContent = false;
+			mapper[nameof(IView.Semantics)] = (renderer, frame) =>
+			{
+				renderer.NativeFrameView.AddSubview(provider);
+				provider.OnIndexedCount = () =>
+				{
+					disposedDuringScan = true;
+					renderer.Dispose();
+				};
+				Microsoft.Maui.Platform.SemanticExtensions.UpdateSemantics(renderer.NativeFrameView, (IView)frame);
+			};
+			mapper.PrependToMapping(nameof(Frame.Content), (_, _) => mappedContent = true);
+			Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = mapper;
+			try
+			{
+				var frame = new Frame { Content = new BoxView() };
+				SemanticProperties.SetDescription(frame, "Actions");
+				using var renderer = new Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer();
+				((IElementHandler)renderer).SetMauiContext(MauiContext);
+				frame.Handler = renderer;
+
+				Assert.True(disposedDuringScan);
+				Assert.Equal(IntPtr.Zero, renderer.Handle);
+				Assert.False(mappedContent);
+			}
+			finally
+			{
+				Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = original;
+			}
+		});
+
 	sealed class ExcludeOnContentChangedFrameRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer
 	{
 		public bool WasFocusStopAfterBase { get; private set; }
