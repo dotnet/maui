@@ -528,11 +528,17 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				return false;
 
 			var children = native.Subviews;
-			return children is [] || (children is [var child]
-				&& (child.GetType() == typeof(Microsoft.Maui.Platform.MauiShapeView)
+			if (children is [])
+				return true;
+
+			if (children is not [var child])
+				return false;
+
+			return ((child.GetType() == typeof(Microsoft.Maui.Platform.MauiShapeView)
 					|| child.GetType() == typeof(Microsoft.Maui.Platform.MauiLabel))
 				&& !ContentSemantics.HasCustomAccessibilityProvider(child, checkElementRole: false)
-				&& child.Subviews.Length == 0);
+				&& child.Subviews.Length == 0)
+				|| ElementHandler.IsDecorativeStockChild((Element as IContentView)?.PresentedContent?.Handler, native);
 		}
 
 		void UpdateRendererAutomationRole(IElement element, string property, PlatformView platformView)

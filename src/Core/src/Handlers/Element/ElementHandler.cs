@@ -426,7 +426,7 @@ namespace Microsoft.Maui.Handlers
 				&& IsDecorativeStockChild(content.PresentedContent?.Handler, native, depth + 1);
 		}
 
-		static bool IsDecorativeStockChild(IElementHandler? child, UIKit.UIView parent, int depth)
+		internal static bool IsDecorativeStockChild(IElementHandler? child, UIKit.UIView parent, int depth = 0)
 		{
 			return child is ElementHandler handler && child is IViewHandler viewHandler
 				&& handler.PlatformView is UIKit.UIView native

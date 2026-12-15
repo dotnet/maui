@@ -7198,7 +7198,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var layout = new Grid { sibling };
 			for (int i = 0; i < 16; i++)
 			{
-				var frame = new Frame { IsVisible = false, Content = new BoxView() };
+				var frame = new Frame { IsVisible = false, Content = i % 2 == 0 ? new Grid { new BoxView() } : new BoxView() };
 				SemanticProperties.SetDescription(frame, "Initial");
 				layout.Add(frame);
 			}
