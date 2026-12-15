@@ -943,7 +943,10 @@ namespace Microsoft.Maui.DeviceTests
 				const string description = "Mapped sidebar";
 				var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
 				mapper.AppendToMapping(nameof(TabbedPage.TabBarDisplayMode), (handler, _) =>
-					Assert.IsAssignableFrom<global::Android.Views.View>(handler.PlatformView).ContentDescription = description);
+				{
+					Assert.IsAssignableFrom<global::Android.Views.View>(handler.PlatformView).ContentDescription = description;
+					layout.GetFirstChildOfType<NavigationView>()?.Menu.FindItem(1)?.SetEnabled(false);
+				});
 				var tabHandler = new TabbedViewHandler(mapper);
 				tabHandler.SetMauiContext(context);
 				var tabs = CreateBasicTabbedPage();
@@ -951,8 +954,9 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					tabs.Handler = tabHandler;
-					Assert.NotNull(layout.GetFirstChildOfType<NavigationView>());
+					var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
 					Assert.Equal(description, tabHandler.PlatformView.ContentDescription);
+					await AssertEventually(() => sidebar.Menu.FindItem(1)?.IsEnabled == false);
 				}
 				finally
 				{

@@ -522,7 +522,14 @@ internal class TabbedViewManager
                 SetContentBottomMargin(0);
                 var sidebar = _sidebar ??= new TabbedNavigationSidebar(_context, () => Element, SelectSidebarTab);
                 DeferPendingTabIcons();
-                sidebar.Attach(rootManager.RootView, deferInitialRefresh: Element?.Owner is TabbedPage { Handler.PlatformView: null });
+                var creatingPage = Element?.Owner as TabbedPage;
+                var creatingHandler = creatingPage?.Handler;
+                sidebar.Attach(rootManager.RootView, creatingHandler is { PlatformView: null } ? () =>
+                {
+                    if (ReferenceEquals(sidebar, _sidebar) && ReferenceEquals(creatingPage, Element?.Owner) &&
+                        ReferenceEquals(creatingHandler, creatingPage?.Handler) && creatingHandler.PlatformView is not null)
+                        creatingHandler.UpdateValue(nameof(TabbedPage.TabBarDisplayMode));
+                } : null);
                 UpdateSidebarAppearance();
                 if (sidebar.IsAttached && Element?.Owner is { Handler: { } handler } owner)
                 {

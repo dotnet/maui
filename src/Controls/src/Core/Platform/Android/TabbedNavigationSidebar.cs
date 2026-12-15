@@ -67,7 +67,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 
 	bool _initialRefreshPending;
 
-	internal void Attach(AView root, bool deferInitialRefresh = false)
+	internal void Attach(AView root, Action? initialRefreshCompleted = null)
 	{
 		var content = root.FindViewById(Resource.Id.navigationlayout_content);
 		if (content?.Parent is not CoordinatorLayout parent)
@@ -119,7 +119,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 		parent.AddView(_view);
 		UpdateFlowDirection();
 
-		if (deferInitialRefresh)
+		if (initialRefreshCompleted is not null)
 		{
 			// Stream factories may disconnect the handler. Run them after platform creation returns.
 			var view = _view;
@@ -131,6 +131,8 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 
 				_initialRefreshPending = false;
 				Refresh();
+				if (ReferenceEquals(view, _view) && IsAttached)
+					initialRefreshCompleted();
 			}))
 				return;
 
