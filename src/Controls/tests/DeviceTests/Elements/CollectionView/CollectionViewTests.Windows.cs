@@ -1257,6 +1257,253 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task LegacyHorizontalGridRemeasuresItemWidthsWhenRowHeightChanges()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 400,
+				HeightRequest = 100,
+				ItemsSource = new[] { "Item" },
+				ItemsLayout = new GridItemsLayout(1, ItemsLayoutOrientation.Horizontal),
+				ItemTemplate = new Controls.DataTemplate(() => new HeightDependentGridItem())
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var gridView = Assert.IsType<FormsGridView>(handler.PlatformView);
+				await AssertEventually(() =>
+					gridView.ItemsPanelRoot is UI.Xaml.Controls.ItemsWrapGrid { ItemHeight: > 0, ItemWidth: > 0 } &&
+					gridView.ContainerFromIndex(0) is UI.Xaml.Controls.GridViewItem { ActualWidth: > 0 });
+
+				var panel = Assert.IsType<UI.Xaml.Controls.ItemsWrapGrid>(gridView.ItemsPanelRoot);
+				var initialHeight = panel.ItemHeight;
+				var initialWidth = panel.ItemWidth;
+
+				collectionView.HeightRequest = 200;
+				await AssertEventually(() => panel.ItemHeight > initialHeight + 50 && panel.ItemWidth > initialWidth + 50);
+
+				collectionView.HeightRequest = 100;
+				await AssertEventually(() => Math.Abs(panel.ItemHeight - initialHeight) < 1);
+				await AssertEventually(() => Math.Abs(panel.ItemWidth - initialWidth) < 1);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LegacyHorizontalGridOffscreenWideItemDoesNotMoveVisibleItem(bool includeHeader)
+		{
+			SetupBuilder();
+
+			const int span = 4;
+			const int lastItemIndex = 80;
+			const double headerWidth = 120;
+			var items = Enumerable.Repeat("Item", lastItemIndex)
+				.Append(new string('W', 48)).ToArray();
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 360,
+				HeightRequest = 320,
+				ItemsSource = items,
+				ItemsLayout = new GridItemsLayout(span, ItemsLayoutOrientation.Horizontal),
+				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems,
+				Header = includeHeader ? "Leading header" : null,
+				HeaderTemplate = includeHeader
+					? new Controls.DataTemplate(() => new Label { Text = "Leading header", WidthRequest = headerWidth, HeightRequest = 40 })
+					: null,
+				ItemTemplate = new Controls.DataTemplate(() =>
+				{
+					var label = new Label { LineBreakMode = LineBreakMode.NoWrap };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var gridView = Assert.IsType<FormsGridView>(handler.PlatformView);
+				var scrollViewer = gridView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>();
+				Assert.NotNull(scrollViewer);
+				var wrapGrid = Assert.IsType<UI.Xaml.Controls.ItemsWrapGrid>(gridView.ItemsPanelRoot);
+				await AssertEventually(() => wrapGrid.ItemWidth > 0 && scrollViewer.ViewportWidth > 0 && scrollViewer.ScrollableWidth > 0);
+				Assert.Null(gridView.ContainerFromIndex(lastItemIndex));
+
+				var initialWidth = wrapGrid.ItemWidth;
+				var requestedOffset = Math.Min((includeHeader ? headerWidth : 0) + initialWidth * 2, scrollViewer.ScrollableWidth);
+				scrollViewer.ChangeView(requestedOffset, null, null, true);
+				await AssertEventually(() => scrollViewer.HorizontalOffset > 0 && Math.Abs(scrollViewer.HorizontalOffset - requestedOffset) < 1);
+				gridView.UpdateLayout();
+				Assert.Null(gridView.ContainerFromIndex(lastItemIndex));
+
+				var anchorIndex = -1;
+				var anchorPosition = double.PositiveInfinity;
+				for (var index = 0; index < lastItemIndex; index++)
+				{
+					if (gridView.ContainerFromIndex(index) is not UI.Xaml.Controls.GridViewItem container || container.ActualWidth <= 0)
+					{
+						continue;
+					}
+
+					var x = container.TransformToVisual(scrollViewer).TransformPoint(new global::Windows.Foundation.Point()).X;
+					if (x + container.ActualWidth > 0 && x < scrollViewer.ViewportWidth && x < anchorPosition)
+					{
+						anchorIndex = index;
+						anchorPosition = x;
+					}
+				}
+
+				Assert.True(anchorIndex >= 0);
+				var measuredWidth = 0d;
+				wrapGrid.RegisterPropertyChangedCallback(UI.Xaml.Controls.ItemsWrapGrid.ItemWidthProperty, (_, _) =>
+				{
+					if (measuredWidth <= initialWidth + 1 && wrapGrid.ItemWidth > initialWidth + 1)
+					{
+						measuredWidth = wrapGrid.ItemWidth;
+					}
+				});
+
+				wrapGrid.CacheLength = 100;
+				await AssertEventually(() => measuredWidth > initialWidth + 1, message: "Measuring the off-screen item did not increase the grid item width.");
+				await AssertEventually(() =>
+					gridView.ContainerFromIndex(lastItemIndex) is UI.Xaml.Controls.GridViewItem { ActualWidth: > 0 },
+					message: "The off-screen item container was not realized.");
+
+				var correctionQueueDrained = false;
+				Assert.True(gridView.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => correctionQueueDrained = true));
+				await AssertEventually(() => correctionQueueDrained);
+				gridView.UpdateLayout();
+				await AssertEventually(() =>
+					gridView.ContainerFromIndex(anchorIndex) is UI.Xaml.Controls.GridViewItem anchor &&
+					Math.Abs(anchor.TransformToVisual(scrollViewer)
+						.TransformPoint(new global::Windows.Foundation.Point()).X - anchorPosition) < 1,
+					message: "The visible item moved when the off-screen item widened the grid.");
+			});
+		}
+
+		[Fact]
+		public async Task LegacyHorizontalGridQueuedWidthCorrectionDoesNotOverrideNewScrollRequest()
+		{
+			SetupBuilder();
+
+			const int lastItemIndex = 80;
+			var items = Enumerable.Repeat("Item", lastItemIndex)
+				.Append(new string('W', 48)).ToArray();
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 360,
+				HeightRequest = 320,
+				ItemsSource = items,
+				ItemsLayout = new GridItemsLayout(4, ItemsLayoutOrientation.Horizontal),
+				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems,
+				ItemTemplate = new Controls.DataTemplate(() =>
+				{
+					var label = new Label { LineBreakMode = LineBreakMode.NoWrap };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var gridView = Assert.IsType<FormsGridView>(handler.PlatformView);
+				var scrollViewer = gridView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>();
+				Assert.NotNull(scrollViewer);
+				var wrapGrid = Assert.IsType<UI.Xaml.Controls.ItemsWrapGrid>(gridView.ItemsPanelRoot);
+				await AssertEventually(() => wrapGrid.ItemWidth > 0 && scrollViewer.ViewportWidth > 0 && scrollViewer.ScrollableWidth > 0);
+				Assert.Null(gridView.ContainerFromIndex(lastItemIndex));
+
+				var initialWidth = wrapGrid.ItemWidth;
+				var initialOffset = Math.Min(initialWidth * 2, scrollViewer.ScrollableWidth);
+				scrollViewer.ChangeView(initialOffset, null, null, true);
+				await AssertEventually(() => scrollViewer.HorizontalOffset > 0 && Math.Abs(scrollViewer.HorizontalOffset - initialOffset) < 1);
+				initialOffset = scrollViewer.HorizontalOffset;
+
+				var requestedOffset = initialOffset / 2;
+				var measuredWidth = 0d;
+				var newScrollRequestQueued = false;
+				var newScrollRequestApplied = false;
+				var lowPriorityDrainQueued = false;
+				var lowPriorityWorkDrained = false;
+				wrapGrid.RegisterPropertyChangedCallback(UI.Xaml.Controls.ItemsWrapGrid.ItemWidthProperty, (_, _) =>
+				{
+					if (measuredWidth > initialWidth + 1 || wrapGrid.ItemWidth <= initialWidth + 1)
+					{
+						return;
+					}
+
+					measuredWidth = wrapGrid.ItemWidth;
+					newScrollRequestQueued = gridView.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
+					{
+						scrollViewer.ChangeView(requestedOffset, null, null, true);
+						newScrollRequestApplied = true;
+						lowPriorityDrainQueued = gridView.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => lowPriorityWorkDrained = true);
+					});
+				});
+
+				wrapGrid.CacheLength = 100;
+				await AssertEventually(() => measuredWidth > initialWidth + 1, message: "Measuring the off-screen item did not widen the grid.");
+				await AssertEventually(() =>
+					gridView.ContainerFromIndex(lastItemIndex) is UI.Xaml.Controls.GridViewItem { ActualWidth: > 0 },
+					message: "The off-screen item container was not realized.");
+				await AssertEventually(() => newScrollRequestQueued && newScrollRequestApplied && lowPriorityDrainQueued && lowPriorityWorkDrained);
+				await AssertEventually(() => Math.Abs(scrollViewer.HorizontalOffset - requestedOffset) < 1,
+					message: "The queued width correction overrode a newer scroll request.");
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LegacyVerticalGridPreservesColumnWidthWhenSourceOrTemplateChanges(bool replaceTemplate)
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 400,
+				HeightRequest = 200,
+				ItemsSource = new[] { "A", "B" },
+				ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical)
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var gridView = Assert.IsType<FormsGridView>(handler.PlatformView);
+				await AssertEventually(() =>
+					gridView.ItemsPanelRoot is UI.Xaml.Controls.ItemsWrapGrid { ItemWidth: > 0 });
+
+				var panel = Assert.IsType<UI.Xaml.Controls.ItemsWrapGrid>(gridView.ItemsPanelRoot);
+				var columnWidth = panel.ItemWidth;
+
+				if (replaceTemplate)
+				{
+					collectionView.ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "Updated" });
+				}
+				else
+				{
+					collectionView.ItemsSource = new[] { "C", "D" };
+				}
+
+				await AssertEventually(() =>
+					gridView.ItemsPanelRoot is UI.Xaml.Controls.ItemsWrapGrid currentPanel &&
+					Math.Abs(currentPanel.ItemWidth - columnWidth) < 1);
+			});
+		}
+
+		sealed class HeightDependentGridItem : Grid, ICrossPlatformLayout
+		{
+			public new Size CrossPlatformMeasure(double widthConstraint, double heightConstraint)
+			{
+				var side = double.IsFinite(heightConstraint) ? heightConstraint : 40;
+				return new Size(side, side);
+			}
+
+			public new Size CrossPlatformArrange(Rect bounds) => base.CrossPlatformArrange(bounds);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -1763,6 +2010,102 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(UI.Xaml.Controls.ScrollBarVisibility.Disabled, UI.Xaml.Controls.ScrollViewer.GetHorizontalScrollBarVisibility(gridView));
 				Assert.Same(items[0], collectionView.SelectedItem);
 				Assert.Single(gridView.SelectedItems);
+			});
+		}
+
+		[Fact]
+		public async Task LegacyHorizontalGridMeasuresItemsToPreventTextClipping()
+		{
+			SetupBuilder();
+
+			var items = new[] { "A", "Capuchin Monkey" };
+			var itemsLayout = new GridItemsLayout(1, ItemsLayoutOrientation.Horizontal);
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 400,
+				HeightRequest = 300,
+				ItemsSource = items,
+				ItemsLayout = itemsLayout,
+				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var gridView = Assert.IsType<FormsGridView>(handler.PlatformView);
+				await AssertEventually(() => gridView.IsLoaded &&
+					gridView.ContainerFromIndex(1) is UI.Xaml.Controls.GridViewItem { ActualHeight: > 0 });
+
+				var first = Assert.IsType<UI.Xaml.Controls.GridViewItem>(gridView.ContainerFromIndex(0));
+				var longerItem = Assert.IsType<UI.Xaml.Controls.GridViewItem>(gridView.ContainerFromIndex(1));
+				var scrollViewer = gridView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>();
+				Assert.NotNull(scrollViewer);
+				var text = longerItem.GetFirstDescendant<UI.Xaml.Controls.TextBlock>();
+				Assert.NotNull(text);
+
+				var widthProbe = new UI.Xaml.Controls.TextBlock
+				{
+					Text = items[1],
+					FontFamily = text.FontFamily,
+					FontSize = text.FontSize,
+					FontWeight = text.FontWeight,
+					FontStyle = text.FontStyle
+				};
+				widthProbe.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+				var requiredWidth = widthProbe.DesiredSize.Width;
+
+				await AssertEventually(() =>
+				{
+					return first.ActualWidth >= requiredWidth - 1 &&
+						longerItem.ActualWidth >= requiredWidth - 1 &&
+						first.ActualWidth < scrollViewer.ViewportWidth - 1;
+				});
+			});
+		}
+
+		[Theory]
+		[InlineData(NotifyCollectionChangedAction.Remove)]
+		[InlineData(NotifyCollectionChangedAction.Replace)]
+		[InlineData(NotifyCollectionChangedAction.Reset)]
+		public async Task LegacyHorizontalGridRecalculatesItemWidthAfterCollectionChanges(NotifyCollectionChangedAction change)
+		{
+			SetupBuilder();
+
+			const string shortItem = "A";
+			var items = new ObservableCollection<string> { shortItem, new string('W', 48) };
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 400,
+				HeightRequest = 200,
+				ItemsSource = items,
+				ItemsLayout = new GridItemsLayout(1, ItemsLayoutOrientation.Horizontal),
+				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var gridView = Assert.IsType<FormsGridView>(handler.PlatformView);
+				await AssertEventually(() =>
+					gridView.ContainerFromIndex(1) is UI.Xaml.Controls.GridViewItem { ActualWidth: > 100 });
+
+				var wideWidth = Assert.IsType<UI.Xaml.Controls.GridViewItem>(gridView.ContainerFromIndex(1)).ActualWidth;
+
+				switch (change)
+				{
+					case NotifyCollectionChangedAction.Remove:
+						items.RemoveAt(1);
+						break;
+					case NotifyCollectionChangedAction.Replace:
+						items[1] = shortItem;
+						break;
+					case NotifyCollectionChangedAction.Reset:
+						items.Clear();
+						items.Add(shortItem);
+						break;
+				}
+
+				await AssertEventually(() =>
+					gridView.ContainerFromIndex(0) is UI.Xaml.Controls.GridViewItem { ActualWidth: > 0 } item &&
+					item.ActualWidth < wideWidth - 1);
 			});
 		}
 
