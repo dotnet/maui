@@ -3688,7 +3688,8 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { new List<string> { "item" } } };
+				var group = new List<string> { "item" };
+				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(view);
 				using var attachedObserver = new ChangeObserver();
@@ -3704,11 +3705,23 @@ namespace Microsoft.Maui.DeviceTests
 					adapter.UnregisterAdapterDataObserver(attachedObserver);
 				if (notify)
 				{
-					detachedObserver.AfterInsertion = () => adapter.UnregisterAdapterDataObserver(detachedObserver);
+					detachedObserver.AfterInsertion = () =>
+					{
+						adapter.UnregisterAdapterDataObserver(detachedObserver);
+						Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
+					};
+					group.Insert(0, "new item");
 					adapter.NotifyItemInserted(0);
-					Assert.Single(detachedObserver.Insertions);
-					Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
-					await view.Dispatcher.DispatchAsync(() => adapter.HasStableIds = false);
+					Assert.Equal((0, 1), Assert.Single(detachedObserver.Insertions));
+					if (attachFirst)
+					{
+						Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
+						await view.Dispatcher.DispatchAsync(() => adapter.HasStableIds = false);
+					}
+					else
+					{
+						adapter.HasStableIds = false;
+					}
 				}
 				else
 				{
@@ -3718,6 +3731,37 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.False(adapter.HasStableIds);
 			});
+		}
+
+		[Fact]
+		public async Task DetachedGroupedAdapterCanChangeStableIdsAfterObserverRemovesItselfOnRefresh()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { new List<string> { "item" } } };
+				using var adapter = new StableIdGroupedAdapter(view);
+				using var observer = new SelfUnregisteringRefreshObserver(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				adapter.NotifyDataSetChanged();
+
+				Assert.Equal(1, observer.RefreshCount);
+				adapter.HasStableIds = false;
+				Assert.False(adapter.HasStableIds);
+			});
+		}
+
+		sealed class SelfUnregisteringRefreshObserver(StableIdGroupedAdapter adapter) : RecyclerView.AdapterDataObserver
+		{
+			public int RefreshCount { get; private set; }
+
+			public override void OnChanged()
+			{
+				RefreshCount++;
+				adapter.UnregisterAdapterDataObserver(this);
+				Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
+			}
 		}
 
 		[Fact]

@@ -626,14 +626,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		sealed class GroupNotificationTail(ItemsViewAdapter<TItemsView, TItemsViewSource> adapter) : RecyclerView.AdapterDataObserver
 		{
-			void Complete(bool finishDetachedChange = false)
+			void Complete(bool finishDetachedCleanup = false)
 			{
 				if (adapter._groupNotificationDepth != 0)
 				{
 					adapter._groupNotificationDepth--;
 					adapter._atLastGroupNotificationObserver = adapter._groupNotificationDepth == 0
 						&& adapter._observerBelowGroupNotificationTail != null;
-					if (finishDetachedChange && adapter._groupNotificationDepth == 0
+					if (finishDetachedCleanup && adapter._groupNotificationDepth == 0
 						&& !adapter._atLastGroupNotificationObserver
 						&& !adapter._disposed && adapter._attachedRecyclerViews == 0
 						&& adapter._allowCleanupAfterDetachedObserverRemoval && adapter._synchronousGroupDetachment
@@ -646,12 +646,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
-			public override void OnChanged() => Complete();
-			public override void OnItemRangeInserted(int positionStart, int itemCount) => Complete();
+			public override void OnChanged() => Complete(finishDetachedCleanup: !adapter._hasAttachedToRecyclerView);
+			public override void OnItemRangeInserted(int positionStart, int itemCount) => Complete(finishDetachedCleanup: !adapter._hasAttachedToRecyclerView);
 			public override void OnItemRangeRemoved(int positionStart, int itemCount) => Complete();
 			public override void OnItemRangeMoved(int fromPosition, int toPosition, int itemCount) => Complete();
-			public override void OnItemRangeChanged(int positionStart, int itemCount) => Complete(finishDetachedChange: true);
-			public override void OnItemRangeChanged(int positionStart, int itemCount, Object payload) => Complete(finishDetachedChange: true);
+			public override void OnItemRangeChanged(int positionStart, int itemCount) => Complete(finishDetachedCleanup: true);
+			public override void OnItemRangeChanged(int positionStart, int itemCount, Object payload) => Complete(finishDetachedCleanup: true);
 		}
 
 		sealed class GroupCountObserver : RecyclerView.AdapterDataObserver
