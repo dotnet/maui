@@ -24,6 +24,7 @@ namespace Microsoft.Maui.Controls
 		internal const string GetterExceptionErrorMessage = "Exception thrown from getter: {0}";
 		internal const string SetterExceptionErrorMessage = "Exception thrown from setter: {0}";
 		internal const string ConverterExceptionErrorMessage = "Exception thrown from converter: {0}";
+		internal const string PreserveReflectionBindingExceptionsSwitch = "Microsoft.Maui.Controls.PreserveReflectionBindingExceptions";
 
 		readonly List<BindingExpressionPart> _parts = new List<BindingExpressionPart>();
 
@@ -833,7 +834,8 @@ namespace Microsoft.Maui.Controls
 					{
 						try
 						{
-							value = Invoke(LastGetter, value, Arguments);
+							// Reflection bindings already handled the inner exception for indexer reads.
+							value = Invoke(LastGetter, value, Arguments, unwrapIndexerGetter: true);
 						}
 						catch (Exception ex) when (ex is KeyNotFoundException || ex is IndexOutOfRangeException || ex is ArgumentOutOfRangeException)
 						{
@@ -851,8 +853,11 @@ namespace Microsoft.Maui.Controls
 			}
 
 			// User code throws its own exception rather than a TargetInvocationException, as it does from a compiled binding.
-			object Invoke(MethodInfo method, object source, object[] arguments)
+			object Invoke(MethodInfo method, object source, object[] arguments, bool unwrapIndexerGetter = false)
 			{
+				if (!unwrapIndexerGetter && AppContext.TryGetSwitch(PreserveReflectionBindingExceptionsSwitch, out var preserve) && preserve)
+					return method.Invoke(source, arguments);
+
 				if (!UsesCustomReflection)
 					return method.Invoke(source, BindingFlags.DoNotWrapExceptions, null, arguments, null);
 

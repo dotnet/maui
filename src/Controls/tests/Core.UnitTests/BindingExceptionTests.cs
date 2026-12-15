@@ -200,6 +200,61 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ReflectionBindingExceptionSwitchRestoresInvocationWrapper()
+		{
+			const string switchName = "Microsoft.Maui.Controls.PreserveReflectionBindingExceptions";
+			AppContext.TryGetSwitch(switchName, out var previous);
+			AppContext.SetSwitch(switchName, true);
+			try
+			{
+				var getterFailure = new ArgumentException("read");
+				var setterFailure = new ArgumentException("write");
+				var vm = new ViewModel { GetterException = getterFailure };
+				var bindable = new MockBindable();
+				bindable.SetBinding(TextProperty, CreateValueBinding(Kind.Reflection, BindingMode.TwoWay));
+				Assert.Same(getterFailure, Assert.Throws<TargetInvocationException>(() => bindable.BindingContext = vm).InnerException);
+
+				vm.GetterException = null;
+				vm.SetterException = setterFailure;
+				Assert.Same(setterFailure, Assert.Throws<TargetInvocationException>(() => bindable.SetValue(TextProperty, "changed")).InnerException);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReflectionIndexerDoesNotUnwrapUserInvocationException(bool preserve)
+		{
+			const string switchName = "Microsoft.Maui.Controls.PreserveReflectionBindingExceptions";
+			AppContext.TryGetSwitch(switchName, out var previous);
+			AppContext.SetSwitch(switchName, preserve);
+			try
+			{
+				var bindable = new MockBindable();
+				bindable.SetBinding(TextProperty, new Binding("[0]") { FallbackValue = "fallback" });
+				bindable.BindingContext = new List<string>();
+				Assert.Equal("fallback", bindable.GetValue(TextProperty));
+
+				var failure = new TargetInvocationException(new IndexOutOfRangeException());
+				Assert.Same(failure, Assert.Throws<TargetInvocationException>(
+					() => bindable.BindingContext = new ThrowingIndexer(failure)));
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
+		sealed class ThrowingIndexer(Exception failure)
+		{
+			public string this[int index] => throw failure;
+		}
+
+		[Fact]
 		public void RuntimeMetadataFromReflectableTypePreservesUserInvocationException()
 		{
 			var failure = CreateException(typeof(TargetInvocationException));
