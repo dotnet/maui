@@ -8191,6 +8191,51 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task CompatibilityInitialSemanticsKeepsReentrantFrameAttachment() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var original = Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper;
+			var mapper = new PropertyMapper<Frame, Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(original);
+			var frame = new Frame { Content = new BoxView() };
+			var replacement = new Frame { Content = new BoxView() };
+			SemanticProperties.SetDescription(frame, "Actions");
+			using var provider = new IndexedAccessibilityContainer("Indexed");
+			bool reassigned = false;
+			bool mappedOldContent = false;
+			mapper.PrependToMapping(nameof(Frame.Content), (_, owner) => mappedOldContent |= ReferenceEquals(owner, frame));
+			mapper[nameof(IView.Semantics)] = (renderer, owner) =>
+			{
+				if (ReferenceEquals(owner, frame))
+				{
+					renderer.NativeFrameView.AddSubview(provider);
+					provider.OnIndexedCount = () =>
+					{
+						reassigned = true;
+						((IElementHandler)renderer).SetVirtualView(replacement);
+					};
+				}
+				Microsoft.Maui.Platform.SemanticExtensions.UpdateSemantics(renderer.NativeFrameView, (IView)owner);
+			};
+			Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = mapper;
+			try
+			{
+				using var renderer = new Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer();
+				((IElementHandler)renderer).SetMauiContext(MauiContext);
+				frame.Handler = renderer;
+
+				Assert.True(reassigned);
+				Assert.Null(frame.Handler);
+				Assert.Same(renderer, replacement.Handler);
+				Assert.Same(replacement, ((IElementHandler)renderer).VirtualView);
+				Assert.False(mappedOldContent);
+			}
+			finally
+			{
+				Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = original;
+			}
+		});
+
+	[Fact]
 	public Task FrameContentAttachmentStopsWhenChildSemanticsReplacesContent() =>
 		InvokeOnMainThreadAsync(() =>
 		{
