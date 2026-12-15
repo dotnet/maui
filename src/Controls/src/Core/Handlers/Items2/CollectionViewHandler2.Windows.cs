@@ -1115,8 +1115,9 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	}
 
 	IEqualityComparer<object>? GetGroupedSelectionComparer() =>
-		// A custom selection list can distinguish value-equal reference rows.
-		GroupedRows is not null && ItemsView.SelectedItems is not SelectionList { UsesDefaultContains: true }
+		// Keep legacy value equality without tap opt-in; a custom list can distinguish equal row references.
+		ItemsView.IsItemTapEnabled && GroupedRows is not null &&
+		ItemsView.SelectedItems is not SelectionList { UsesDefaultContains: true }
 			? PendingRowComparer.Instance
 			: null;
 

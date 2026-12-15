@@ -3166,6 +3166,39 @@ namespace Microsoft.Maui.DeviceTests
 			bool ICollection<object>.Contains(object item) => this.Any(selected => ReferenceEquals(selected, item));
 		}
 
+		[Fact]
+		public async Task GroupedNativeSelectionWithoutItemTappedKeepsExistingEqualSelectionInstance()
+		{
+			SetupBuilderCollectionView2();
+			var saved = new CountingSelectionRow(1, () => { });
+			var displayed = new CountingSelectionRow(1, () => { });
+			var next = new CountingSelectionRow(2, () => { });
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new[] { new[] { displayed, next } },
+				ItemTemplate = new DataTemplate(() => new Label()),
+				SelectedItems = new Collection<object> { saved }
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.SelectedItems.Count() == 1);
+				Assert.Same(displayed, Assert.IsType<ItemTemplateContext2>(Assert.Single(platform.SelectedItems)).Item);
+				Assert.Same(saved, Assert.Single(collectionView.SelectedItems));
+
+				SelectionChangedEventArgs? selectionChanged = null;
+				collectionView.SelectionChanged += (_, args) => selectionChanged = args;
+				platform.Select(1);
+
+				await AssertEventually(() => selectionChanged?.CurrentSelection.Count == 2);
+				Assert.Collection(collectionView.SelectedItems, item => Assert.Same(saved, item), item => Assert.Same(next, item));
+				Assert.Collection(selectionChanged!.CurrentSelection, item => Assert.Same(saved, item), item => Assert.Same(next, item));
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
