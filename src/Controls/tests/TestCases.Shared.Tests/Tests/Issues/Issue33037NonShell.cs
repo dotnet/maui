@@ -422,6 +422,23 @@ public class Issue33037NonShell : _IssuesUITest
 		}
 	}
 
+	[Test]
+	[Category(UITestCategories.Navigation)]
+	public void ListRefreshWithoutScrollHostKeepsTheLegacyDragThreshold()
+	{
+		App.SetOrientationPortrait();
+		Open("UnownedRefresh");
+		try
+		{
+			App.WaitForElement("SampleUnownedRefreshDrag").Click();
+			Assert.That(App.WaitForElement("SampleUnownedRefreshDrag").GetText(), Is.EqualTo("Refreshes: 1"));
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
 	void Open(string scenario, bool waitForScroller = true, bool scrollMenu = false)
 	{
 		if (App is not AppiumIOSApp iosApp || !HelperExtensions.IsIOS26OrHigher(iosApp))

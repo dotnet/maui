@@ -1394,11 +1394,15 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					_isDragging = true;
 				}
 
-				if (_isDragging && uiTableViewController._usingLargeTitles &&
-					scrollView.ContentOffset.Y + scrollView.AdjustedContentInset.Top < -10f &&
-					DeviceDisplay.MainDisplayInfo.Orientation.IsPortrait())
+				if (_isDragging && uiTableViewController._usingLargeTitles)
 				{
-					uiTableViewController.ForceRefreshing();
+					var refreshOffset = scrollView.ContentOffset.Y;
+#if IOS
+					if (FormsUITableViewController.IsLargeTitleScrollHost(list, scrollView))
+						refreshOffset += scrollView.AdjustedContentInset.Top;
+#endif
+					if (refreshOffset < -10f && DeviceDisplay.MainDisplayInfo.Orientation.IsPortrait())
+						uiTableViewController.ForceRefreshing();
 				}
 			}
 

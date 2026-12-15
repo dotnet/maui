@@ -534,6 +534,38 @@ class Issue33037ListPage : ContentPage
 	static Grid CreateUnownedRefreshLayout(ListView list, Button close)
 	{
 		list.IsPullToRefreshEnabled = true;
+		var refreshes = 0;
+		list.RefreshCommand = new Command(() => refreshes++);
+		var sample = new Button { AutomationId = "SampleUnownedRefreshDrag", Text = "Sample drag" };
+		sample.Clicked += (_, _) =>
+		{
+			if (list.Handler?.PlatformView is not UITableView { Source: { } source } table)
+			{
+				sample.Text = "Native list unavailable";
+				return;
+			}
+
+			table.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
+			table.ContentInset = new UIEdgeInsets(40, 0, 0, 0);
+			table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -20), false);
+			if (table.ContentOffset.Y >= -10 || table.ContentOffset.Y + table.AdjustedContentInset.Top <= -10)
+			{
+				sample.Text = "Offset did not distinguish thresholds";
+				return;
+			}
+
+			// Exercise the renderer's manual threshold without also triggering UIKit's own refresh gesture.
+			source.DraggingStarted(table);
+			try
+			{
+				source.Scrolled(table);
+			}
+			finally
+			{
+				source.DraggingEnded(table, false);
+			}
+			sample.Text = $"Refreshes: {refreshes}";
+		};
 		var status = new Label { AutomationId = "RefreshOffset", VerticalOptions = LayoutOptions.Center };
 		var complete = new Button { AutomationId = "CompleteUnownedRefresh", Text = "Refresh" };
 		complete.Clicked += (_, _) =>
@@ -585,7 +617,7 @@ class Issue33037ListPage : ContentPage
 			RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) }
 		};
 		grid.Add(list);
-		grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Spacing = 12, Children = { close, complete, status } }, 0, 1);
+		grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Spacing = 12, Children = { close, complete, sample, status } }, 0, 1);
 		return grid;
 	}
 #endif
