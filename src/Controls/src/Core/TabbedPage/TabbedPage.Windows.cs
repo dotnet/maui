@@ -1200,8 +1200,8 @@ namespace Microsoft.Maui.Controls
 		void RestoreSidebarAppearance()
 		{
 			var appearance = _sidebarAppearanceBeforeOptIn;
-			_sidebarAppearanceBeforeOptIn = null;
-			appearance?.Restore();
+			if (appearance?.Restore() == true && ReferenceEquals(_sidebarAppearanceBeforeOptIn, appearance))
+				_sidebarAppearanceBeforeOptIn = null;
 		}
 
 		void RestoreTopBackground(MauiNavigationView navigationView)

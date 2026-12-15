@@ -598,6 +598,48 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReturningToDefaultRestoresSidebarForegroundAfterBackgroundReentry()
+		{
+			const string key = "NavigationViewItemForegroundSelected";
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.BarBackgroundColor = Colors.Blue;
+			tabs.BarTextColor = Colors.Blue;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.PaneContentGrid is not null);
+				var pane = nav.PaneContentGrid;
+				var purple = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				var green = new WSolidColorBrush(Colors.Green.ToWindowsColor());
+				pane.Background = purple;
+				pane.Resources[key] = green;
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				bool reentered = false;
+				long token = pane.RegisterPropertyChangedCallback(UI.Xaml.Controls.Grid.BackgroundProperty, (_, _) =>
+				{
+					if (reentered || !ReferenceEquals(pane.Background, purple))
+						return;
+					reentered = true;
+					tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				});
+				try
+				{
+					tabs.ClearValue(TabbedPage.TabBarDisplayModeProperty);
+					Assert.True(reentered);
+					Assert.Equal(TabBarDisplayMode.Sidebar, tabs.TabBarDisplayMode);
+					tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+					Assert.Same(purple, pane.Background);
+					Assert.Same(green, pane.Resources[key]);
+				}
+				finally
+				{
+					pane.UnregisterPropertyChangedCallback(UI.Xaml.Controls.Grid.BackgroundProperty, token);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task RemovingNonCurrentSidebarTabReleasesPageBindingContextAndTabItem()
 		{
 			SetupBuilder();

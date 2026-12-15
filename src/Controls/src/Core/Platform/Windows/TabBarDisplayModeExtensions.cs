@@ -384,6 +384,7 @@ namespace Microsoft.Maui.Controls.Platform
 			readonly WGrid _pane;
 			readonly BackgroundSnapshot _background;
 			readonly ForegroundSnapshot _foreground;
+			int _revision;
 
 			internal SidebarAppearanceSnapshot(WGrid pane)
 			{
@@ -396,6 +397,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			internal void UpdateBackground(Paint? background)
 			{
+				_revision++;
 				if (background?.ToPlatform() is { } brush)
 				{
 					ControlExtensions.BackgroundImageRequests.Begin(_pane);
@@ -405,13 +407,20 @@ namespace Microsoft.Maui.Controls.Platform
 					RestoreBackground();
 			}
 
-			internal void UpdateForeground(int index, Paint? paint) =>
-				_foreground.SetOverride(index, paint?.ToPlatform());
-
-			internal void Restore()
+			internal void UpdateForeground(int index, Paint? paint)
 			{
+				_revision++;
+				_foreground.SetOverride(index, paint?.ToPlatform());
+			}
+
+			internal bool Restore()
+			{
+				int revision = _revision;
 				RestoreBackground();
+				if (revision != _revision)
+					return false;
 				_foreground.Restore();
+				return revision == _revision;
 			}
 
 			void RestoreBackground()
