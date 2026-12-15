@@ -915,7 +915,9 @@ namespace Microsoft.Maui.Controls
 
 			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 			if (IsInputOnlySelectionBinding(SelectedIndexProperty))
-				return index >= 0 || itemsBinding is null;
+				return index >= 0 || itemsBinding is null ||
+					(selectionCleared && !_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedBeforeAbortedBindingContext &&
+					 HasAppliedExplicitSource(itemsBinding));
 
 			return GetContext(SelectedIndexProperty)?.Bindings.GetValue() is { } indexBinding &&
 				indexBinding.GetRealizedMode(SelectedIndexProperty) is BindingMode.TwoWay or BindingMode.OneWayToSource &&
