@@ -1,6 +1,8 @@
 using System;
+using System.Globalization;
 using System.Threading.Tasks;
 using Android.Views;
+using Android.Views.Accessibility;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
 using Xunit;
@@ -11,6 +13,36 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SliderTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task SliderAccessibilityNodeReportsLogicalValueOnlyWhenStepped(bool material) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				if (!OperatingSystem.IsAndroidVersionAtLeast(30))
+					return;
+
+				var slider = new Slider(2, 12, 5);
+				NativeView native = material ? CreateHandler<SliderHandler2>(slider).PlatformView : CreateHandler<SliderHandler>(slider).PlatformView;
+				string expected = 5d.ToString("G", CultureInfo.CurrentCulture);
+				string continuous = ReadStateDescription();
+				Assert.NotEqual(expected, continuous);
+
+				slider.StepSize = 3;
+				Assert.Equal(expected, ReadStateDescription());
+
+				slider.StepSize = null;
+				Assert.Equal(continuous, ReadStateDescription());
+
+				string ReadStateDescription()
+				{
+					using var node = material
+						? native.AccessibilityNodeProvider?.CreateAccessibilityNodeInfo(0)
+						: native.CreateAccessibilityNodeInfo();
+					return Assert.IsAssignableFrom<AccessibilityNodeInfo>(node).StateDescription;
+				}
+			});
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

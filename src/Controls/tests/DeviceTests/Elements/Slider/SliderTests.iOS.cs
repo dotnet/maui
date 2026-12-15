@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
 using CoreGraphics;
@@ -16,6 +17,22 @@ namespace Microsoft.Maui.DeviceTests
 {
     public partial class SliderTests
     {
+        [Fact]
+        public Task SliderAccessibilityValueReportsLogicalValueOnlyWhenStepped() =>
+            InvokeOnMainThreadAsync(() =>
+            {
+                var slider = new Slider(2, 12, 5);
+                var native = CreateHandler<SliderHandler>(slider).PlatformView;
+                const string nativeValue = "Custom native value";
+                native.AccessibilityValue = nativeValue;
+
+                slider.StepSize = 3;
+                Assert.Equal(5d.ToString("G", CultureInfo.CurrentCulture), native.AccessibilityValue);
+
+                slider.StepSize = null;
+                Assert.Equal(nativeValue, native.AccessibilityValue);
+            });
+
         [Fact]
         public Task AccessibilityIncrementOnlyUpdatesConnectedSlider() =>
             InvokeOnMainThreadAsync(() =>
