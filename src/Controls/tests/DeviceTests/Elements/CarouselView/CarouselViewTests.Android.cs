@@ -1011,8 +1011,10 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Fact]
-		public async Task CurrentItemReplaySurvivesOlderReplacementCallbacksBetweenDrainBatches()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SelectionReplaySurvivesOlderReplacementCallbacksBetweenDrainBatches(bool selectByPosition)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<string> { "A", "B", "C" };
@@ -1030,6 +1032,8 @@ namespace Microsoft.Maui.DeviceTests
 				var recycler = handler.PlatformView;
 				await recycler.WaitForLayoutOrNonZeroSize();
 				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var observedSelections = new List<object>();
+				carousel.CurrentItemChanged += (_, args) => observedSelections.Add(args.CurrentItem);
 				var layout = new ScrollRecordingLayoutManager(recycler.Context);
 				recycler.SetLayoutManager(layout);
 				var adapter = recycler.GetAdapter();
@@ -1040,11 +1044,15 @@ namespace Microsoft.Maui.DeviceTests
 				}).GetAwaiter().GetResult();
 				items.Add("D");
 				Assert.Equal(3, adapter.ItemCount);
-				carousel.CurrentItem = "D";
+				if (selectByPosition)
+					carousel.Position = 3;
+				else
+					carousel.CurrentItem = "D";
 
 				await AssertEventually(() => adapter.ItemCount == 4 && carousel.Position == 3 &&
 					Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == 3);
 				Assert.Contains(3, layout.Targets);
+				Assert.DoesNotContain(null, observedSelections);
 			});
 		}
 
