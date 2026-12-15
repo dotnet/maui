@@ -626,6 +626,37 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task TypedAncestorIndexWithExplicitSelectedItemPreservesNotificationOrderWithStockHandler()
+		{
+			var previous = new AncestorItemContext { Index = 0 };
+			var next = new AncestorItemContext { Index = 1 };
+			var itemOwner = new AncestorItemContext { Choice = "A" };
+			var picker = new Picker { Items = { "A", "B" } };
+			var parent = new ContentView { Content = picker, BindingContext = previous };
+			picker.SetBinding(Picker.SelectedItemProperty,
+				new Binding(nameof(AncestorItemContext.Choice), BindingMode.TwoWay, source: itemOwner));
+
+			await AttachAndRun<PickerHandler>(picker, _ => InvokeOnMainThreadAsync(() =>
+			{
+				var observed = new List<(int Index, object Item, string Choice)>();
+				picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem, itemOwner.Choice));
+				picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<AncestorItemContext, int>(
+					model => (model.Index, true), (model, index) => model.Index = index, null)
+				{
+					Mode = BindingMode.TwoWay,
+					Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorItemContext))
+				});
+
+				parent.BindingContext = next;
+
+				Assert.Equal((0, (object)"A", "A"), Assert.Single(observed));
+				Assert.Equal((1, (object)"B", "B"), (picker.SelectedIndex, picker.SelectedItem, itemOwner.Choice));
+				Assert.Equal(0, previous.Index);
+				Assert.Equal(1, next.Index);
+			}));
+		}
+
 		sealed class NamedOption(int id, string name)
 		{
 			public int Id { get; } = id;

@@ -6723,14 +6723,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			GC.KeepAlive(owner);
 		}
 
-		[Fact]
-		public void TypedAncestorIndexWithExplicitSelectedItemPreservesNotificationOrder()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public void TypedAncestorIndexWithExplicitSelectedItemPreservesNotificationOrder(bool useItemsSource, bool attachHandler)
 		{
 			var previous = new PickerSelectionContext(null, selectedIndex: 0);
 			var next = new PickerSelectionContext(null, selectedIndex: 1);
 			var itemOwner = new PickerSelectionContext(null, "A");
-			var picker = new Picker { Items = { "A", "B" } };
+			var picker = new Picker();
+			if (useItemsSource)
+				picker.ItemsSource = new[] { "A", "B" };
+			else
+			{
+				picker.Items.Add("A");
+				picker.Items.Add("B");
+			}
 			var parent = new ContentView { Content = picker, BindingContext = previous };
+			if (attachHandler)
+				new IndependentPickerHandler(new PropertyMapper<IPicker, IViewHandler>()).SetVirtualView(picker);
 			picker.SetBinding(Picker.SelectedItemProperty,
 				new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay, source: itemOwner));
 			var observed = new List<(int, object, string)>();
