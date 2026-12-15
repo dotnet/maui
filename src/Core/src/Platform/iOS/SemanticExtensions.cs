@@ -1297,6 +1297,21 @@ namespace Microsoft.Maui.Platform
 						break;
 					}
 
+					if (isAccessible || i + 1 < count)
+					{
+						// A nested provider can remove this entry or invalidate the next index.
+						var currentCount = SendAccessibilityElementCount(handle, s_accessibilityElementCountSelector.Handle);
+						if (container.Handle != handle || currentCount == nint.MaxValue || currentCount < 0)
+						{
+							scan.IsInconclusive = true;
+							break;
+						}
+						if (i >= currentCount)
+							break;
+						if (currentCount < count)
+							count = currentCount;
+					}
+
 					if (isAccessible)
 					{
 						hasAccessibleChild = true;

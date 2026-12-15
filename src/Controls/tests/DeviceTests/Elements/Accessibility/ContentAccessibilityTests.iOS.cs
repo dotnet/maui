@@ -7009,6 +7009,54 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task IndexedTraversalStopsWhenNestedProviderShrinksOuterProvider(bool removedEntryIsAccessible) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var host = new ContentView();
+			SemanticProperties.SetDescription(host, "Chart");
+			using var nativeHost = new UIView();
+			using var entries = new NSMutableArray();
+			using var outer = new MutableIndexedAccessibilityHost(entries);
+			using var nested = new IndexedAccessibilityContainer(removedEntryIsAccessible ? "Indexed" : "IndexedEmpty")
+			{
+				IsAccessibilityElement = false,
+			};
+			using var action = new UIButton { IsAccessibilityElement = true };
+			entries.Add(nested);
+			entries.Add(action);
+			nativeHost.AddSubview(outer);
+			nested.OnIndexedCount = entries.RemoveAllObjects;
+
+			Microsoft.Maui.Platform.SemanticExtensions.UpdateSemantics(nativeHost, (IView)host);
+
+			Assert.Equal((nuint)0, entries.Count);
+			Assert.Equal(1, outer.IndexedEntryReads);
+			Assert.True(nativeHost.IsAccessibilityElement);
+			Assert.False(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class MutableIndexedAccessibilityHost : UIView
+	{
+		readonly NSMutableArray _entries;
+
+		public MutableIndexedAccessibilityHost(NSMutableArray entries) => _entries = entries;
+
+		public int IndexedEntryReads { get; private set; }
+
+		[Export("accessibilityElementCount")]
+		public nint GetIndexedAccessibilityCount() => (nint)_entries.Count;
+
+		[Export("accessibilityElementAtIndex:")]
+		public NSObject? GetIndexedAccessibilityElement(nint index)
+		{
+			IndexedEntryReads++;
+			return (nuint)index < _entries.Count ? _entries.GetItem<NSObject>((nuint)index) : null;
+		}
+	}
+
+	[Theory]
 	[InlineData(true, 0)]
 	[InlineData(false, 1)]
 	public Task IndexedTraversalStopsWhenProviderDisposesItsWrapper(bool disposeDuringCount, int expectedReads) =>
