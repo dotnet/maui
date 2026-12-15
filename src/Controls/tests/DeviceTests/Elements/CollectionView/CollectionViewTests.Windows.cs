@@ -3874,14 +3874,14 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task SyntheticItemTapHonorsNativeInvocationPolicy(bool optOutRow)
+		public async Task SyntheticItemTapHonorsNativeInvocationPolicy(bool templated)
 		{
 			SetupBuilderCollectionView2();
 			var collectionView = new CollectionView
 			{
 				SelectionMode = SelectionMode.Single,
 				ItemsSource = new[] { "Row" },
-				ItemTemplate = optOutRow ? new DataTemplate(() => new Label { Text = "Row" }) : null
+				ItemTemplate = templated ? new DataTemplate(() => new Label { Text = "Row" }) : null
 			};
 			var events = new List<object>();
 			var commands = 0;
@@ -3893,17 +3893,15 @@ namespace Microsoft.Maui.DeviceTests
 				var platform = Assert.IsType<MauiItemsView>(handler.PlatformView);
 				await AssertEventually(() => platform.ItemsRepeaterControl?.TryGetElement(0) is UI.Xaml.Controls.ItemContainer);
 				var item = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemContainer>(platform.ItemsRepeaterControl!.TryGetElement(0));
-				var wrapper = optOutRow ? Assert.IsType<ElementWrapper>(item.Child) : null;
-				UIElement source = wrapper is null ? item : wrapper;
+				UIElement source = templated ? Assert.IsType<ElementWrapper>(item.Child) : item;
+				var peer = Assert.IsAssignableFrom<AutomationPeer>(FrameworkElementAutomationPeer.CreatePeerForElement(item));
 				Assert.True(platform.IsItemInvokedEnabled);
+				Assert.IsAssignableFrom<IInvokeProvider>(peer.GetPattern(PatternInterface.Invoke));
 
 				try
 				{
-					if (wrapper is null)
-						SetListInvocation(false);
-					else
-						// Suppress the row's public Invoke pattern without changing the projected data item.
-						wrapper.IsHeaderOrFooter = true;
+					SetListInvocation(false);
+					await AssertEventually(() => peer.GetPattern(PatternInterface.Invoke) is null);
 
 					handler.ReportSyntheticItemTapped(source);
 					await DrainTaps();
@@ -3912,12 +3910,10 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					if (wrapper is null)
-						SetListInvocation(true);
-					else
-						wrapper.IsHeaderOrFooter = false;
+					SetListInvocation(true);
 				}
 
+				await AssertEventually(() => peer.GetPattern(PatternInterface.Invoke) is IInvokeProvider);
 				handler.ReportSyntheticItemTapped(source);
 				await DrainTaps();
 				Assert.Equal("Row", Assert.Single(events));
