@@ -1456,7 +1456,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var canOvertakeAnchoredRemovals = optedIntoAnchoredMoves && _indexScroll is null &&
 				_collectionView is
 				{
-					IsGrouped: false, AnchorMode: ScrollAnchorMode.Start or ScrollAnchorMode.End,
+					IsGrouped: false,
 					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset,
 					Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null
 				} &&
