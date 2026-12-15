@@ -1438,9 +1438,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } view &&
 				HasScrollAnchor(view) && AppContext.TryGetSwitch(SynchronousMoveSwitch, out var anchoredEnabled) && anchoredEnabled;
 			var canOvertakeAnchoredRemovals = optedIntoAnchoredMoves && _indexScroll is null &&
-				_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.Start,
+				_collectionView is
+				{
+					IsGrouped: false, AnchorMode: ScrollAnchorMode.Start or ScrollAnchorMode.End,
 					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset,
-					Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null } &&
+					Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null
+				} &&
 				_orderedRemovalCount != 0 && _orderedAddIndices is not { Count: > 0 };
 			var canOvertakeTrailingRemovals = unanchoredListOffset || canOvertakeAnchoredRemovals ||
 				(optedIntoSynchronousMoves && _indexScroll is null &&

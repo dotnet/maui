@@ -4408,7 +4408,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(2, "b,a,d", false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.Start)]
 		[InlineData(3, null, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.Start)]
 		[InlineData(1, null, false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.Start)]
-		[InlineData(3, null, false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.End)]
+		[InlineData(3, "b,a,c", false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.End)]
+		[InlineData(3, null, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.End)]
+		[InlineData(1, null, false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.End)]
 		[InlineData(3, null, false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.Start, true)]
 		public Task MainThreadMoveOvertakesOnlyTrailingBackgroundRemoval(int removedIndex, string itemsAfterInlineRemoval, bool grouped = false,
 			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset, bool synchronousMove = false,
