@@ -3959,18 +3959,22 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true, false)]
-		[InlineData(false, false)]
-		[InlineData(true, true)]
-		[InlineData(false, true)]
-		public async Task GroupedAdapterCanChangeStableIdsInLastObserverAfterDetaching(bool registerBeforeAttach, bool reattach)
+		[InlineData(true, false, false, true)]
+		[InlineData(false, false, false, true)]
+		[InlineData(true, true, false, true)]
+		[InlineData(false, true, false, true)]
+		[InlineData(true, false, true, true)]
+		[InlineData(false, false, true, true)]
+		[InlineData(true, false, true, false)]
+		public async Task GroupedAdapterCanChangeStableIdsInLastObserverAfterDetaching(
+			bool registerBeforeAttach, bool reattach, bool subclass, bool synchronousSubclassCleanup)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(async () =>
 			{
 				var group = new List<string> { "Initial" };
 				var view = new CollectionView { IsGrouped = true, ItemsSource = new ObservableCollection<List<string>> { group } };
-				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var recyclerView = subclass ? new CustomDetachmentRecyclerView(MauiContext.Context) : new RecyclerView(MauiContext.Context);
 				using var observer = new InsertionObserver();
 				using var adapter = new StableIdGroupedAdapter(view);
 				if (reattach)
@@ -3980,10 +3984,21 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				if (registerBeforeAttach)
 					adapter.RegisterAdapterDataObserver(observer);
-				recyclerView.SetAdapter(adapter);
+				const string subclassSwitch = "Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterSubclassDetachment";
+				var previousSubclassCleanup = !System.AppContext.TryGetSwitch(subclassSwitch, out var synchronous) || synchronous;
+				System.AppContext.SetSwitch(subclassSwitch, synchronousSubclassCleanup);
+				try
+				{
+					recyclerView.SetAdapter(adapter);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(subclassSwitch, previousSubclassCleanup);
+				}
 				if (!registerBeforeAttach)
 					adapter.RegisterAdapterDataObserver(observer);
 				var registered = true;
+				var canChangeStableIds = registerBeforeAttach && (!subclass || synchronousSubclassCleanup);
 				try
 				{
 					await view.Dispatcher.DispatchAsync(() =>
@@ -3993,7 +4008,7 @@ namespace Microsoft.Maui.DeviceTests
 							adapter.UnregisterAdapterDataObserver(observer);
 							registered = false;
 							recyclerView.SetAdapter(null);
-							if (registerBeforeAttach)
+							if (canChangeStableIds)
 								adapter.HasStableIds = false;
 							else
 								Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
@@ -4002,7 +4017,7 @@ namespace Microsoft.Maui.DeviceTests
 						adapter.NotifyItemInserted(1);
 						Assert.Single(observer.Insertions);
 						Assert.Null(recyclerView.GetAdapter());
-						Assert.Equal(!registerBeforeAttach, adapter.HasStableIds);
+						Assert.Equal(!canChangeStableIds, adapter.HasStableIds);
 					});
 				}
 				finally

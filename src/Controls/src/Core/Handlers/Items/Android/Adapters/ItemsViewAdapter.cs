@@ -265,9 +265,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (GroupedSource is { } groupedSource && _attachedRecyclerViews++ == 0)
 			{
-				if (recyclerView.GetType() == typeof(RecyclerView) && !GroupNotificationPending && !_otherObserverRemoved
-					&& _groupNotificationTail != null && _otherAdapterObservers is { Count: 2 })
-					MoveTailAboveFirstAppObserver();
 				_hasAttachedToRecyclerView = true;
 				_allowCleanupAfterDetachedObserverRemoval = false;
 				_synchronousGroupDetachment = !AppContext.TryGetSwitch(
@@ -275,6 +272,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_synchronousSubclassDetachment = !AppContext.TryGetSwitch(
 					"Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterSubclassDetachment", out var synchronousSubclass)
 					|| synchronousSubclass;
+				var allowsSynchronousDetachment = recyclerView.GetType() == typeof(RecyclerView)
+					|| _synchronousGroupDetachment && _synchronousSubclassDetachment;
+				if (allowsSynchronousDetachment
+					&& !GroupNotificationPending && !_otherObserverRemoved
+					&& _groupNotificationTail != null && _otherAdapterObservers is { Count: 2 })
+					MoveTailAboveFirstAppObserver();
 				ReadNoReentrantGroupDetachmentSwitch();
 				groupedSource.UpdateGroupCounts();
 				PrioritizeGroupCountObserver();
@@ -339,12 +342,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// observer might still be handling the notification after unregistering.
 				var plainRecyclerView = recyclerView.GetType() == typeof(RecyclerView);
 				var allowSynchronousSubclassDetachment = _synchronousGroupDetachment && _synchronousSubclassDetachment;
-				var removingLastObserver = plainRecyclerView && _synchronousGroupDetachment
+				var allowsSynchronousDetachment = plainRecyclerView || allowSynchronousSubclassDetachment;
+				var removingLastObserver = allowsSynchronousDetachment && _synchronousGroupDetachment
 					&& _lastGroupNotificationObserverRemoved && _groupNotificationDepth == 0;
 				_allowCleanupAfterDetachedObserverRemoval = plainRecyclerView
 					|| allowSynchronousSubclassDetachment && (!GroupNotificationPending || _assumeNoReentrantGroupDetachment);
 				if (_otherAdapterObservers is not { Count: > 0 } && !_groupCountObserver.IsDispatching
-					&& (plainRecyclerView || allowSynchronousSubclassDetachment)
+					&& allowsSynchronousDetachment
 					&& (!GroupNotificationPending || _assumeNoReentrantGroupDetachment || removingLastObserver)
 					&& (!_otherObserverRemoved
 						|| _synchronousGroupDetachment && !GroupNotificationPending
