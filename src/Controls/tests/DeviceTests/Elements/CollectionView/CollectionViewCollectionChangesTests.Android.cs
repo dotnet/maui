@@ -5790,6 +5790,57 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MixedRootIndexlessReplacementUsesScalarEvidenceToPreserveRepeatedGroupScroll(bool duplicatePrefix)
+		{
+			var rows = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var other = new ObservableCollection<string> { "other" };
+			var groups = new RangeObservableCollection<object> { rows, other, rows, "tail" };
+			if (duplicatePrefix)
+				groups.Insert(2, "prefix");
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = (ObservableGroupedSource)adapter.ItemsSource;
+				var retained = source.GetGroupItemsViewSource(2);
+				var insertions = 0;
+				using var observer = new RecordingObserver(recycler, source, 3, recordItems: false,
+					onInsert: _ =>
+					{
+						if (++insertions == 1)
+							groups.ReplaceWithoutIndex(0, "prefix", rows);
+					});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() => other[0] = "replacement").GetAwaiter().GetResult();
+					other.Add("appended");
+					view.ScrollTo(60, 2, ScrollToPosition.Start, animate: false);
+
+					await DispatchBarrier(view);
+					Assert.Equal(1, insertions);
+					Assert.Same(retained, source.GetGroupItemsViewSource(2));
+					Layout(recycler);
+					Assert.Equal(162, Assert.IsAssignableFrom<LinearLayoutManager>(
+						recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Fact]
 		public Task AmbiguousIndexlessRootReplacementRejectsQueuedScrollToRepeatedOccurrence()
 		{

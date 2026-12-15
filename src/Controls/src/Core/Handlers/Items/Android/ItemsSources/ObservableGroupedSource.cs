@@ -699,7 +699,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				dispatcher.InvalidateGroupedBacklog();
 			var prepared = _deliveringGroupSnapshots;
 			_deliveringGroupSnapshots = null;
-			var logicalChange = (args as MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs)?.OriginalChange;
+			var reset = args as MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs;
+			var logicalChange = reset?.OriginalChange;
+			if (reset is { RootReplacementIndex: >= 0 } &&
+				TryReconcileIndexlessReplacement(logicalChange, prepared, reset.RootReplacementIndex))
+			{
+				_notifier.NotifyDataSetChanged();
+				return;
+			}
+
 			if (_hasNonGroupItems || ContainsNonGroupItems(args.NewItems) || ContainsNonGroupItems(args.OldItems))
 			{
 				// Keep the full-refresh notification, but retain group identity across identifiable root edits.
@@ -996,7 +1004,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		bool TryReconcileIndexlessReplacement(NotifyCollectionChangedEventArgs change,
-			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
+			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, int rootReplacementIndex = -1)
 		{
 			if (GetGroupReferences() is not { } before)
 				return false;
@@ -1005,7 +1013,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_hasNonGroupItems || ContainsNonGroupItems(change.NewItems) ||
 				ContainsNonGroupItems(change.OldItems) || ContainsNonGroupItems(_groupSource))
 			{
-				// Infer a unique splice in adapter group coordinates, ignoring scalars.
+				// Count groups before the proven root splice before discarding scalar evidence.
+				if (rootReplacementIndex >= 0)
+				{
+					var groupIndex = 0;
+					for (var n = 0; n < rootReplacementIndex; n++)
+						if (_groupSource[n] is IEnumerable and not string)
+							groupIndex++;
+					rootReplacementIndex = groupIndex;
+				}
 				var oldGroups = FilterGroups(change.OldItems);
 				var newGroups = FilterGroups(change.NewItems);
 				if (oldGroups.Count == 0 && newGroups.Count == 0)
@@ -1014,7 +1030,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				change = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, newGroups, oldGroups);
 			}
 
-			var index = MarshalingObservableCollection.FindReplacementIndex(before, after, change);
+			var index = rootReplacementIndex >= 0 ? rootReplacementIndex :
+				MarshalingObservableCollection.FindReplacementIndex(before, after, change);
 			if (index < 0)
 				return false;
 
