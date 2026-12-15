@@ -437,7 +437,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					&& Handle != IntPtr.Zero
 					&& _mapper is PropertyMapper { HasOnlyFrameworkMappings: true }
 					&& ((IElementHandler)this).PlatformView is UIKit.UILabel label && label.GetType() == typeof(UIKit.UILabel)
-					&& IsExcludedNativeLabelBranch(label)
+					&& IsExcludedNativeBranch(label)
 					&& element is IView labelView && (float)labelView.Opacity > 0 && Alpha > 0
 					&& ContentSemantics.UsesDefaultAlphaSetter(this)
 					&& GetFrameworkPropertyChangedCallbacks() is { UsesFrameworkCallback: true, UsesFrameworkNativeWidget: true })
@@ -450,15 +450,16 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				bool isVisibility = property is nameof(IView.Visibility) or nameof(VisualElement.IsVisible);
 				bool isAutomationRole = property == AutomationProperties.IsInAccessibleTreeProperty.PropertyName;
 				var previousView = isSemantics && Handle != IntPtr.Zero ? ((IElementHandler)this).PlatformView as PlatformView : null;
-				bool canSkipSemanticsRefresh = previousView is not null && ElementPropertyChanged is null
+				bool hasStockSemanticsMapping = previousView is not null && ElementPropertyChanged is null
 					&& ViewHandler.ViewMapper is PropertyMapper { HasOnlyFrameworkMappings: true }
 					&& _mapper is PropertyMapper
-					&& ReferenceEquals(_mapper.GetProperty(property), ViewHandler.ViewMapper.GetProperty(property))
-					&& GetFrameworkPropertyChangedCallbacks().UsesFrameworkCallback;
+					&& ReferenceEquals(_mapper.GetProperty(property), ViewHandler.ViewMapper.GetProperty(property));
+				bool canSkipSemanticsRefresh = hasStockSemanticsMapping && GetFrameworkPropertyChangedCallbacks().UsesFrameworkCallback;
 				bool wasAccessibleLeaf = canSkipSemanticsRefresh && ContentSemantics.IsAccessibleLeaf(this, previousView!);
 				bool wasExcludedLabel = canSkipSemanticsRefresh && _mapper is PropertyMapper { HasOnlyFrameworkMappings: true }
 					&& previousView is UIKit.UILabel && previousView.GetType() == typeof(UIKit.UILabel)
-					&& IsExcludedNativeLabelBranch(previousView);
+					&& IsExcludedNativeBranch(previousView);
+				bool wasExcludedFrame = hasStockSemanticsMapping && IsExcludedStockFrame(previousView!);
 				bool exclusionChanged = property == AutomationProperties.ExcludedWithChildrenProperty.PropertyName;
 				bool contentChanged = property == nameof(IContentView.Content) && element is IContentView;
 				bool affectsRole = enabled && (contentChanged || exclusionChanged || isSemantics || isOpacity || isVisibility || isAutomationRole);
@@ -490,14 +491,15 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				if (((IElementHandler)this).PlatformView is not PlatformView platformView || platformView.Handle == IntPtr.Zero)
 					return;
 
-				if (ReferenceEquals(excludedOpacityLabel, platformView) && IsExcludedNativeLabelBranch(platformView) && Alpha > 0
+				if (ReferenceEquals(excludedOpacityLabel, platformView) && IsExcludedNativeBranch(platformView) && Alpha > 0
 					&& !ContentSemantics.HasCustomContentRoleProvider(this))
 					return;
 
 				if (contentChanged || exclusionChanged || isVisibility || isAutomationRole || isOpacity
 					|| (isSemantics && (!ReferenceEquals(previousView, platformView)
 						|| !((wasAccessibleLeaf && ContentSemantics.IsAccessibleLeaf(this, platformView))
-							|| (wasExcludedLabel && IsExcludedNativeLabelBranch(platformView)))
+							|| (wasExcludedLabel && IsExcludedNativeBranch(platformView))
+							|| (wasExcludedFrame && IsExcludedStockFrame(platformView)))
 						|| ContentSemantics.HasCustomContentRoleProvider(platformView.Superview))))
 				{
 					ContentSemantics.RefreshAncestorContentRoles(platformView);
@@ -507,9 +509,31 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		}
 
 #if IOS || MACCATALYST
-		bool IsExcludedNativeLabelBranch(PlatformView label) =>
-			ReferenceEquals(label.Superview, this)
-			&& (!ContentSemantics.IsAccessibleBranch(label) || !ContentSemantics.IsAccessibleBranch(this));
+		bool IsExcludedNativeBranch(PlatformView view) =>
+			ReferenceEquals(view.Superview, this)
+			&& (!ContentSemantics.IsAccessibleBranch(view) || !ContentSemantics.IsAccessibleBranch(this));
+
+		bool IsExcludedStockFrame(PlatformView native)
+		{
+			if (this is not Microsoft.Maui.Platform.IStockDecorativeAccessibilityHandler stock
+				|| !ReferenceEquals(stock.GetStockAccessibilityContentHost(this), native)
+				|| !IsExcludedNativeBranch(native))
+				return false;
+
+			// Even a hidden Frame maps its own semantics. Its scan can invoke a custom provider.
+			if (native.AccessibilityElementsHidden)
+				return true;
+
+			if (ContentSemantics.HasCustomAccessibilityProvider(native, checkElementRole: false))
+				return false;
+
+			var children = native.Subviews;
+			return children is [] || (children is [var child]
+				&& (child.GetType() == typeof(Microsoft.Maui.Platform.MauiShapeView)
+					|| child.GetType() == typeof(Microsoft.Maui.Platform.MauiLabel))
+				&& !ContentSemantics.HasCustomAccessibilityProvider(child, checkElementRole: false)
+				&& child.Subviews.Length == 0);
+		}
 
 		void UpdateRendererAutomationRole(IElement element, string property, PlatformView platformView)
 		{

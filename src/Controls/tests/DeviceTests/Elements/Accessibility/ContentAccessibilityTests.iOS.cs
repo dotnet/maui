@@ -7122,6 +7122,76 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 #pragma warning disable CS0618 // Frame and its renderer are obsolete but supported for compatibility.
+	[Theory]
+	[InlineData("RendererCallback")]
+	[InlineData("DescendantProvider")]
+	[InlineData("RootProvider")]
+	public Task ExcludedFrameDescriptionDoesNotRescanAncestorUnlessMappingUsesCustomAccessibility(string customization) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView;
+			var layout = new Grid { sibling };
+			for (int i = 0; i < 16; i++)
+			{
+				var frame = new Frame { IsVisible = false, Content = new BoxView() };
+				SemanticProperties.SetDescription(frame, "Initial");
+				layout.Add(frame);
+			}
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Actions");
+			var parent = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(parent.PlatformView.IsAccessibilityElement);
+
+			int updates = parent.SemanticsUpdates;
+			for (int i = 1; i < layout.Count; i++)
+			{
+				var frame = Assert.IsType<Frame>(layout[i]);
+				SemanticProperties.SetDescription(frame, "Updated");
+				var renderer = Assert.IsType<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame.Handler);
+				Assert.Equal("Updated", renderer.NativeFrameView.AccessibilityLabel);
+			}
+			Assert.Equal(updates, parent.SemanticsUpdates);
+
+			var callbackFrame = Assert.IsType<Frame>(layout[1]);
+			var callbackRenderer = Assert.IsType<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(callbackFrame.Handler);
+			if (customization == "RootProvider")
+			{
+				callbackFrame.IsVisible = true;
+				callbackRenderer.NativeFrameView.AccessibilityElementsHidden = true;
+				parent.UpdateValue(nameof(IView.Semantics));
+				Assert.True(parent.PlatformView.IsAccessibilityElement);
+
+				using var action = new UIAccessibilityElement(callbackRenderer) { IsAccessibilityElement = true };
+				using var elements = Foundation.NSArray.FromNSObjects(action);
+				using var key = new Foundation.NSString("accessibilityElements");
+				callbackRenderer.SetValueForKey(elements, key);
+				updates = parent.SemanticsUpdates;
+				SemanticProperties.SetDescription(callbackFrame, "Provider-backed decoration");
+				Assert.True(parent.SemanticsUpdates > updates);
+				Assert.True(parent.PlatformView.ShouldGroupAccessibilityChildren);
+				return;
+			}
+
+			using var provider = customization == "DescendantProvider" ? new IndexedAccessibilityContainer("Indexed") : null;
+			if (provider is not null)
+			{
+				callbackRenderer.NativeFrameView.AddSubview(provider);
+				provider.OnIndexedCount = () => nativeSibling.IsAccessibilityElement = true;
+			}
+			else
+			{
+				callbackRenderer.ElementPropertyChanged += (_, e) =>
+				{
+					if (e.PropertyName == nameof(IView.Semantics))
+						nativeSibling.IsAccessibilityElement = true;
+				};
+			}
+			SemanticProperties.SetDescription(callbackFrame, "Custom callback");
+			Assert.True(parent.SemanticsUpdates > updates);
+			Assert.False(parent.PlatformView.IsAccessibilityElement);
+		});
+
 	[Fact]
 	public Task PositiveFrameOpacityRefreshesAncestorAccessibilityProvider() =>
 		InvokeOnMainThreadAsync(() =>
