@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    x:Class="Maui.Controls.Sample.Pages.FormSheetPage"
+    BottomSheet.IsEnabled="True">
+    <Grid Padding="24" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" RowSpacing="12">
+        <Label x:Name="TitleLabel" FontSize="20" FontAttributes="Bold" />
+        <Label x:Name="DescriptionLabel" Grid.Row="1" />
+        <Entry x:Name="NameEntry" Grid.Row="2" Placeholder="Name" />
+        <Entry x:Name="EmailEntry" Grid.Row="3" Placeholder="Email" Keyboard="Email" />
+        <Label Grid.Row="4" Text="Favorite fruit" FontAttributes="Bold" />
+        <CollectionView x:Name="FruitList" Grid.Row="5" SelectionMode="Single">
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                    <Label Padding="8,12" Text="{Binding .}" />
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+        <HorizontalStackLayout Grid.Row="6" Spacing="8" HorizontalOptions="End">
+            <Button Text="Cancel" Clicked="OnCancelClicked" />
+            <Button Text="Save" Clicked="OnSaveClicked" />
+        </HorizontalStackLayout>
+    </Grid>
+</ContentPage>

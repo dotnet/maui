@@ -1,0 +1,54 @@
+name: Release lane versioning
+
+# Blocks PRs that would stabilize package versions (StabilizePackageVersion=true) on a
+# candidate or inflight lane. Only release/*-srN branches are stabilized, at cut. A
+# stabilized lane builds stable nightlies that Arcade publishes only to isolated
+# darc-pub-* feeds, so no ci.inflight nightly reaches the dogfood feed. This usually
+# arrives through a fix branched from a release branch and then retargeted.
+
+on:
+  # Runs the trusted default-branch workflow, because lane branches don't carry it.
+  # Only file contents are read through the API; PR code is never checked out or run.
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited]
+    branches:
+      - 'candidate/**'
+      - 'inflight/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-lane-versioning-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: github.repository == 'dotnet/maui'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Keep prerelease package versions on the lane
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          stabilization() {
+            gh api -H 'Accept: application/vnd.github.raw' \
+              "repos/$REPOSITORY/contents/eng/Versions.props?ref=$1" 2>/dev/null |
+              sed -nE 's/.*<StabilizePackageVersion[^>]*>([^<]*)<\/StabilizePackageVersion>.*/\1/p' | head -n 1
+          }
+          base=$(stabilization "$BASE_SHA")
+          # Prefer the merge result; fall back to the head when GitHub has no mergeable ref.
+          result=$(stabilization "refs/pull/$PR_NUMBER/merge" || true)
+          [ -n "$result" ] || result=$(stabilization "$HEAD_SHA")
+          echo "StabilizePackageVersion on $BASE_REF: '$base'; with this PR: '$result'"
+          if [ "$result" = "true" ] && [ "$base" != "true" ]; then
+            echo "::error file=eng/Versions.props::This PR sets StabilizePackageVersion to true on $BASE_REF. Only release/*-srN branches are stabilized, at cut; on candidate and inflight lanes it makes nightlies stable and keeps them out of the dogfood feed. If this branch was created from a release branch, rebase it onto $BASE_REF or drop the release-configuration commits."
+            exit 1
+          fi

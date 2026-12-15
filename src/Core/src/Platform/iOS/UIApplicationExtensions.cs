@@ -1,5 +1,4 @@
 using System;
-using ObjCRuntime;
 using UIKit;
 
 namespace Microsoft.Maui.Platform
@@ -8,40 +7,38 @@ namespace Microsoft.Maui.Platform
 	{
 		internal static UIEdgeInsets GetSafeAreaInsetsForWindow(this UIApplication application)
 		{
-			UIEdgeInsets safeAreaInsets;
-
-			if (!OperatingSystem.IsIOSVersionAtLeast(11))
-				safeAreaInsets = new UIEdgeInsets(UIApplication.SharedApplication.StatusBarFrame.Size.Height, 0, 0, 0);
-#pragma warning disable CA1422 // Validate platform compatibility
-			else if (application.GetKeyWindow() is UIWindow keyWindow)
-				safeAreaInsets = keyWindow.SafeAreaInsets;
-#pragma warning disable CA1416 // TODO: 'UIApplication.Windows' is unsupported on: 'ios' 15.0 and later.
-			else if (application.Windows.Length > 0)
-				safeAreaInsets = application.Windows[0].SafeAreaInsets;
-#pragma warning restore CA1416
-			else
-				safeAreaInsets = UIEdgeInsets.Zero;
-#pragma warning restore CA1422 // Validate platform compatibility
-
-			return safeAreaInsets;
+			var window = application.FindWindow(allowNonKeyWindow: true);
+			return window?.SafeAreaInsets ?? UIEdgeInsets.Zero;
 		}
 
-		public static UIWindow? GetKeyWindow(this UIApplication application)
-		{
-#pragma warning disable CA1416 // TODO: 'UIApplication.Windows' is unsupported on: 'ios' 15.0 and later.
-#pragma warning disable CA1422 // Validate platform compatibility
-			var windows = application.Windows;
-#pragma warning restore CA1422 // Validate platform compatibility
-#pragma warning restore CA1416
+		public static UIWindow? GetKeyWindow(this UIApplication application) =>
+			application.FindWindow(allowNonKeyWindow: false);
 
-			for (int i = 0; i < windows.Length; i++)
+		static UIWindow? FindWindow(this UIApplication application, bool allowNonKeyWindow)
+		{
+			UIWindow? firstWindow = null;
+			bool hasWindowScene = false;
+			using var scenes = application.ConnectedScenes;
+			foreach (var scene in scenes)
 			{
-				var window = windows[i];
-				if (window.IsKeyWindow)
-					return window;
+				if (scene is not UIWindowScene windowScene)
+					continue;
+
+				hasWindowScene = true;
+
+				if (windowScene.KeyWindow is UIWindow keyWindow)
+					return keyWindow;
+
+				if (allowNonKeyWindow && firstWindow is null && windowScene.Windows is { Length: > 0 } windows)
+					firstWindow = windows[0];
 			}
 
-			return null;
+			if (hasWindowScene)
+				return firstWindow;
+
+			// Apps without a scene manifest create their window on the application delegate.
+			var delegateWindow = application.Delegate?.GetWindow();
+			return allowNonKeyWindow || delegateWindow?.IsKeyWindow == true ? delegateWindow : null;
 		}
 
 		public static IWindow? GetWindow(this UIApplication application)
@@ -52,23 +49,15 @@ namespace Microsoft.Maui.Platform
 			if (windows.Count == 1)
 				return windows[0];
 
-			if (OperatingSystem.IsIOSVersionAtLeast(13))
+			using (var scenes = application.ConnectedScenes)
 			{
-				foreach (var windowScene in application.ConnectedScenes)
+				foreach (var scene in scenes)
 				{
-					if (windowScene is UIWindowScene uiWindowScene)
-					{
-						if (uiWindowScene.Windows.Length == 1 && uiWindowScene.Windows[0].GetWindow() is IWindow window)
-						{
-							return window;
-						}
-					}
+					if (scene is UIWindowScene windowScene &&
+						windowScene.Windows is [var platformWindow] &&
+						platformWindow.GetWindow() is IWindow window)
+						return window;
 				}
-			}
-			else
-			{
-				if (application.Windows.Length == 1)
-					return application.Windows[0].GetWindow();
 			}
 
 			return application.GetKeyWindow().GetWindow();
