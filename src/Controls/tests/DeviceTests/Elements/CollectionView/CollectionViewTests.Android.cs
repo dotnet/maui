@@ -2023,44 +2023,45 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public Task TapOnlyRowUpdatesClickabilityWhenBindingChangesIsEnabled(bool initiallyEnabled)
+		public async Task TapOnlyRowUpdatesClickabilityWhenBindingChangesIsEnabled(bool initiallyEnabled)
 		{
 			SetupBuilder();
-			return InvokeOnMainThreadAsync(() =>
+			const string item = "Item";
+			var taps = 0;
+			var collectionView = new CollectionView
 			{
-				const string item = "Item";
-				var taps = 0;
-				var collectionView = new CollectionView
+				ItemsSource = new[] { item },
+				SelectionMode = SelectionMode.None,
+				IsEnabled = initiallyEnabled,
+				ItemTappedCommand = new Command(() => taps++)
+			};
+			collectionView.ItemTemplate = new DataTemplate(() =>
+			{
+				var label = new Label { Text = item };
+				label.BindingContextChanged += (_, _) =>
 				{
-					ItemsSource = new[] { item },
-					SelectionMode = SelectionMode.None,
-					IsEnabled = initiallyEnabled,
-					ItemTappedCommand = new Command(() => taps++)
+					if (Equals(label.BindingContext, item))
+						collectionView.IsEnabled = !initiallyEnabled;
 				};
-				collectionView.ItemTemplate = new DataTemplate(() =>
-				{
-					var label = new Label();
-					label.BindingContextChanged += (_, _) =>
-					{
-						if (Equals(label.BindingContext, item))
-							collectionView.IsEnabled = !initiallyEnabled;
-					};
-					return label;
-				});
+				return label;
+			});
 
-				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
-				var row = LayoutAndGetViewHolder(platform).ItemView;
-
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.FindViewHolderForAdapterPosition(0)?.ItemView.IsAttachedToWindow == true);
+				var row = Assert.IsAssignableFrom<SelectableViewHolder>(platform.FindViewHolderForAdapterPosition(0)).ItemView;
 				var enabledAfterBinding = !initiallyEnabled;
 				Assert.True(collectionView.IsEnabled == enabledAfterBinding, "The binding must change CollectionView.IsEnabled.");
 				Assert.True(row.Clickable == enabledAfterBinding, "The bound native row must honor the new enabled state.");
 				Assert.True(row.HasOnClickListeners == enabledAfterBinding, "The native listener must follow row clickability.");
 				using var nodeInfo = row.CreateAccessibilityNodeInfo();
-				Assert.True(nodeInfo.ActionList.Any(action =>
-					action.Id == AndroidX.Core.View.Accessibility.AccessibilityNodeInfoCompat.ActionClick) == enabledAfterBinding,
-					"Accessibility must expose click only when the row is clickable.");
-
-				Assert.Equal(enabledAfterBinding, row.PerformClick());
+				var action = global::Android.Views.Accessibility.Action.Click;
+				if (enabledAfterBinding)
+					Assert.Contains(nodeInfo.ActionList, candidate => candidate.Id == (int)action);
+				else
+					Assert.DoesNotContain(nodeInfo.ActionList, candidate => candidate.Id == (int)action);
+				Assert.Equal(enabledAfterBinding, row.PerformAccessibilityAction(action, null));
 				Assert.Equal(enabledAfterBinding ? 1 : 0, taps);
 			});
 		}
