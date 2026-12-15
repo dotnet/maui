@@ -1274,6 +1274,63 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task NonloopingKeepLastAppendSwitchWorksBeforeFirstLayout(bool synchronous)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<object> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepLastItemInView,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler<CarouselViewHandler>(carousel);
+				var recycler = Assert.IsType<MauiCarouselRecyclerView>(handler.PlatformView);
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				using var observer = new ReplacementObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Assert.False(recycler.IsAttachedToWindow);
+					Assert.False(recycler.IsInitialized);
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+					AppContext.TryGetSwitch(switchName, out var originalValue);
+					try
+					{
+						AppContext.SetSwitch(switchName, synchronous);
+						Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+						items.Add("D");
+						Assert.Equal(synchronous ? 4 : 3, adapter.ItemCount);
+						Assert.Equal(synchronous ? 3 : -1, adapter.GetPositionForItem("D"));
+						Assert.Equal(synchronous ? new[] { "insert:3:1" } : Array.Empty<string>(), observer.Events);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
+
+					await AssertEventually(() => observer.Events.Count == 2 && !adapter.CollectionChangedDispatcher.HasPendingChanges);
+					Assert.Equal(synchronous ? new[] { "insert:3:1", "change:1:1" } :
+						new[] { "change:1:1", "insert:3:1" }, observer.Events);
+					Assert.Equal(4, adapter.ItemCount);
+					Assert.Equal(1, adapter.GetPositionForItem("replacement"));
+					Assert.Equal(3, adapter.GetPositionForItem("D"));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(0, 1, false, false)]
 		[InlineData(0, 1, true, true)]
 		[InlineData(1, 2, true, false)]
