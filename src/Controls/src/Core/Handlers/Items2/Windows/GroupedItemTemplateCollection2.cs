@@ -908,7 +908,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				UpdateGroupedRows(() => ApplyGroupItemsChange(group, subscription.Occurrences, e, changeId),
 					restoreTemplatedSelection: group is not IList && updateProjectedRows);
 			else
-				ApplyGroupItemsChange(group, subscription.Occurrences, e, changeId);
+				ApplyIndexedGroupItemsChange(group, subscription.Occurrences, e, changeId);
 
 			ApplyPendingIndexedGroupChanges();
 		}
@@ -944,9 +944,27 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				continue;
 
 			if (CanApplyDeferredGroupChange(group, change, changeId))
-				ApplyGroupItemsChange(group, _groupSubscriptions[group].Occurrences, change, changeId);
+				ApplyIndexedGroupItemsChange(group, _groupSubscriptions[group].Occurrences, change, changeId);
 			else
 				Reset(changedGroup: group);
+		}
+	}
+
+	void ApplyIndexedGroupItemsChange(object group, int occurrences, NotifyCollectionChangedEventArgs change, long changeId)
+	{
+		if (_itemTemplate is null && change.Action is NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Replace &&
+			_container.TryGetTarget(out var container) && container is CollectionView
+			{
+				SelectionMode: SelectionMode.Single or SelectionMode.Multiple,
+				Handler: CollectionViewHandler2 { PlatformView.IsLoaded: false } handler
+			})
+		{
+			var edit = (group, occurrences, change, changeId);
+			handler.UpdateGroupedRows(this, () => ApplyGroupItemsChange(edit.group, edit.occurrences, edit.change, edit.changeId));
+		}
+		else
+		{
+			ApplyGroupItemsChange(group, occurrences, change, changeId);
 		}
 	}
 

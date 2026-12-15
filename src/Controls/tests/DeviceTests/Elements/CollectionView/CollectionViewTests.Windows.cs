@@ -3249,6 +3249,41 @@ namespace Microsoft.Maui.DeviceTests
 				: -1;
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task UntemplatedGroupingPrunesIndexedEditBeforeLoading(bool replace)
+		{
+			SetupBuilderCollectionView2();
+			var removed = new object();
+			var retained = new object();
+			var group = new ObservableCollection<object> { removed, retained };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new[] { group }
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
+				Assert.False(handler.PlatformView.IsLoaded);
+				collectionView.UpdateSelectedItems([removed, retained]);
+				var selectionChanges = 0;
+				collectionView.SelectionChanged += (_, _) => selectionChanges++;
+
+				if (replace)
+					group[0] = new object();
+				else
+					group.RemoveAt(0);
+
+				Assert.Same(retained, Assert.Single(collectionView.SelectedItems));
+				Assert.Equal(1, selectionChanges);
+			});
+		}
+
 		[Fact]
 		public async Task UntemplatedGroupingRestoresLoadedSelectionWithoutQuadraticComparisons()
 		{
