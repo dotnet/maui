@@ -338,7 +338,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(DependencyProperty.UnsetValue, button.ReadLocalValue(property));
 				Assert.Equal(DependencyProperty.UnsetValue, button.ReadLocalValue(visibilityProperty));
 
-				handler.SetVirtualView(new SearchBarVisibilityStub { Text = "opt-in", ClearButtonVisibility = ClearButtonVisibility.Never });
+				handler.SetVirtualView(new SearchBarVisibilityStub { Text = legacy.Text, ClearButtonVisibility = ClearButtonVisibility.Never });
 				Assert.False(Assert.IsType<bool>(button.ReadLocalValue(property)));
 				Assert.Equal(NativeVisibility.Collapsed, button.Visibility);
 				handler.SetVirtualView(legacy);
