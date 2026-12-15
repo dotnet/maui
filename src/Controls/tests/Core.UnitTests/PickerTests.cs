@@ -5133,20 +5133,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false)]
 		[InlineData(false, true, false)]
 		[InlineData(true, false, false)]
-		public void SharedItemsRemovalReconcilesTwoWayIndexWithIndependentItem(bool bindSelf, bool leaveExtraItem, bool bindItems = true)
+		[InlineData(false, true, true, true)]
+		[InlineData(false, true, false, true)]
+		public void SharedItemsRemovalReconcilesTwoWayIndexWithIndependentItem(bool bindSelf, bool leaveExtraItem,
+			bool bindItems = true, bool bindAncestor = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			if (leaveExtraItem)
 				items.Add("C");
 			var picker = new SelfSelectionPicker { Choice = "B" };
 			var explicitItem = new PickerSelectionContext(null, "B");
+			var ancestor = bindAncestor ? new ContentView { Content = picker, StyleId = "B" } : null;
 			if (bindItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
 			else if (!bindSelf)
 				picker.ItemsSource = items;
 			picker.SetBinding(Picker.SelectedItemProperty, bindSelf
 				? new Binding(nameof(SelfSelectionPicker.Choice), BindingMode.TwoWay, source: RelativeBindingSource.Self)
-				: new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay, source: explicitItem));
+				: bindAncestor
+					? new Binding(nameof(Element.StyleId), BindingMode.TwoWay,
+						source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentView)))
+					: new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay, source: explicitItem));
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			if (!bindItems && bindSelf)
@@ -5157,7 +5164,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var previousIndexWrites = previous.IndexWrites;
 			var explicitItemWrites = explicitItem.ItemWrites;
 			var observed = ObserveRemovalDuringContextChange(picker, items);
-			if (!bindItems && leaveExtraItem)
+			if (!bindItems && leaveExtraItem && !bindAncestor)
 			{
 				var handler = AttachPickerReloadHandler(picker);
 				var nativeItems = picker.Items.ToArray();
@@ -5174,6 +5181,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, next.SelectedIndex);
 			Assert.Equal(1, previous.SelectedIndex);
 			Assert.Equal("B", bindSelf ? picker.Choice : explicitItem.SelectedItem);
+			if (bindAncestor)
+				Assert.Equal("B", ancestor.StyleId);
 			Assert.Equal(previousIndexWrites, previous.IndexWrites);
 			Assert.Equal(explicitItemWrites, explicitItem.ItemWrites);
 			Assert.Equal(1, next.IndexWrites);
