@@ -827,6 +827,42 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				Assert.Same(Assert.IsAssignableFrom<UIView>(replacement.Handler?.PlatformView), Assert.Single(native.Subviews));
 		});
 
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public Task SwipeHostInitialContentMappingKeepsReentrantContent(bool swipeItem, bool clearContent) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new ReentrantSemanticsContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(child, "Child");
+			var replacement = clearContent ? null : new BoxView();
+			UIView native;
+			if (swipeItem)
+			{
+				var host = new SwipeItemView { Content = child };
+				RegisterPostBulkChildSemantics(() => host.Content = replacement);
+				native = CreateHandler<SwipeItemViewHandler>(host).PlatformView;
+				Assert.Same(replacement, host.Content);
+			}
+			else
+			{
+				var host = new SwipeView { Content = child };
+				RegisterPostBulkChildSemantics(() => host.Content = replacement);
+				native = CreateHandler<SwipeViewHandler>(host).PlatformView;
+				Assert.Same(replacement, host.Content);
+			}
+
+			if (replacement is not null)
+				Assert.Same(Assert.IsAssignableFrom<UIView>(replacement.Handler?.PlatformView), Assert.Single(native.Subviews));
+			else if (swipeItem)
+				Assert.Empty(native.Subviews);
+			else
+				Assert.IsType<UIView>(Assert.Single(native.Subviews));
+			Assert.Null(Assert.IsAssignableFrom<UIView>(child.Handler?.PlatformView).Superview);
+		});
+
 	[Fact]
 	public Task CoreRefreshViewRefreshesAncestorAfterContentAppend() =>
 		InvokeOnMainThreadAsync(() =>

@@ -26,26 +26,34 @@ namespace Microsoft.Maui.Handlers
 			PlatformView.View = VirtualView;
 		}
 
-		void UpdateContent()
+		bool UpdateContent()
 		{
-			_ = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
-			_ = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
-			_ = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
+			var host = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
+			var owner = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
+			var context = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
 
 			// Cleanup the old view when reused
-			PlatformView.ClearSubviews();
+			host.ClearSubviews();
 
-			if (VirtualView.PresentedContent is IView view)
-				PlatformView.AddSubview(view.ToPlatform(MauiContext));
+			if (owner.PresentedContent is IView view)
+			{
+				var contentView = view.ToPlatform(context);
+				if (host.Handle == IntPtr.Zero || !ReferenceEquals(((IElementHandler)this).PlatformView, host)
+					|| !ReferenceEquals(((IElementHandler)this).VirtualView, owner)
+					|| !ReferenceEquals(MauiContext, context)
+					|| !ReferenceEquals(owner.PresentedContent, view))
+					return false;
+
+				host.AddSubview(contentView);
+			}
+
+			return true;
 		}
 
 		public static void MapContent(ISwipeItemViewHandler handler, ISwipeItemView page)
 		{
-			if (handler is SwipeItemViewHandler platformHandler)
-			{
-				platformHandler.UpdateContent();
+			if (handler is SwipeItemViewHandler platformHandler && platformHandler.UpdateContent())
 				Platform.SemanticExtensions.ContentMapped(handler);
-			}
 		}
 
 		public static void MapVisibility(ISwipeItemViewHandler handler, ISwipeItemView view)
