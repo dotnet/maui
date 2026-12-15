@@ -82,7 +82,8 @@ namespace Microsoft.Maui.Handlers
 				if (!StillOwnsLayout(platformView, layout, context) || !ReferenceEquals(layout.Handler, owner))
 					return;
 
-				childView.RemoveFromSuperview();
+				if (childView.Handle != IntPtr.Zero && ReferenceEquals(childView.Superview, platformView))
+					childView.RemoveFromSuperview();
 			}
 
 			if (!StillOwnsLayout(platformView, layout, context) || !ReferenceEquals(layout.Handler, owner))

@@ -9106,6 +9106,38 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Fact]
+	public Task LayoutRemovalDoesNotDetachChildReparentedByIndexedProvider() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new ContentView();
+			var layout = new Grid { child };
+			var destination = new ContentView();
+			var sourceHandler = CreateHandler<LayoutHandler>(layout);
+			var destinationHandler = CreateHandler<ContentViewHandler>(destination);
+			var native = Assert.IsType<Microsoft.Maui.Platform.ContentView>(child.Handler!.PlatformView);
+			using var provider = new IndexedAccessibilityContainer("Indexed");
+			using var key = new NSString("accessibilityElements");
+			using var elements = NSArray.FromNSObjects(provider);
+			native.SetValueForKey(elements, key);
+			try
+			{
+				provider.OnIndexedCount = () => destination.Content = child;
+
+				Assert.True(layout.Remove(child));
+
+				Assert.Same(sourceHandler, layout.Handler);
+				Assert.Empty(sourceHandler.PlatformView.Subviews);
+				Assert.Same(child, ((IContentView)destination).PresentedContent);
+				Assert.Same(destinationHandler.PlatformView, native.Superview);
+			}
+			finally
+			{
+				if (native.Handle != IntPtr.Zero)
+					native.SetValueForKey(null, key);
+			}
+		});
+
+	[Fact]
 	public Task LayoutReplacementDoesNotRemoveChildReattachedByIndexedProvider() =>
 		InvokeOnMainThreadAsync(() =>
 		{
