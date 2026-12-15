@@ -42,7 +42,7 @@ namespace Microsoft.Maui.Controls
 					if (navigationView is NavigationPage navPage && nativeRoot is Page page)
 						navPage.ReconcileNativePopsInQueuedNavigation(poppedPages, page, retainedNativeRoot);
 				},
-				OnNativePopCompleted = (navigationView, poppedPage) =>
+				OnNativePopCompleted = (navigationView, poppedPage, completedDestination) =>
 				{
 					if (navigationView is NavigationPage navPage && poppedPage is Page page)
 					{
@@ -60,14 +60,15 @@ namespace Microsoft.Maui.Controls
 						// Fire NavigatedFrom on the popped page directly, bypassing
 						// SendNavigatedFromHandler's HasNavigatedTo guard which blocks
 						// subsequent pages in a multi-pop scenario.
-						page.SendNavigatedFrom(new NavigatedFromEventArgs(navPage.CurrentPage, NavigationType.Pop));
+						var destination = completedDestination as Page;
+						page.SendNavigatedFrom(new NavigatedFromEventArgs(destination ?? navPage.CurrentPage, NavigationType.Pop));
 
-						// Fire NavigatedTo + Appearing on CurrentPage only if not already done
-						// (avoids duplicate events for multi-pop where this callback fires per page).
-						if (!navPage.CurrentPage.HasNavigatedTo)
+						// A newer navigation may have changed CurrentPage before or during these callbacks.
+						if (destination is not null && destination == navPage.CurrentPage && !destination.HasNavigatedTo)
 						{
-							navPage.FireAppearing(navPage.CurrentPage);
-							navPage.CurrentPage.SendNavigatedTo(new NavigatedToEventArgs(page, NavigationType.Pop));
+							navPage.FireAppearing(destination);
+							if (destination == navPage.CurrentPage)
+								destination.SendNavigatedTo(new NavigatedToEventArgs(page, NavigationType.Pop));
 						}
 
 						navPage.Popped?.Invoke(navPage, new NavigationEventArgs(page));

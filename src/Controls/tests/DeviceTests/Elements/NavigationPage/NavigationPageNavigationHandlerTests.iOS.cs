@@ -737,6 +737,82 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task OverlappingNativePopDoesNotCompleteReentrantPush()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler(typeof(Toolbar), typeof(ToolbarHandler));
+				handlers.AddHandler(typeof(NavigationPage), typeof(QueuedPushNavigationHandler));
+			}));
+			var root = new ContentPage();
+			var detail = new ContentPage();
+			var next = new ContentPage();
+			var other = new ContentPage();
+			var navPage = new NavigationPage(root);
+			var arrivals = new List<NavigationType>();
+			var popDestinations = new List<Page>();
+			var popped = new List<Page>();
+			detail.NavigatedFrom += (_, args) =>
+			{
+				if (args.NavigationType == NavigationType.Pop)
+					popDestinations.Add(args.DestinationPage);
+			};
+			other.NavigatedTo += (_, args) => arrivals.Add(args.NavigationType);
+			navPage.Popped += (_, args) => popped.Add(args.Page);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				await navPage.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(5));
+				var handler = Assert.IsType<QueuedPushNavigationHandler>(navPage.Handler);
+				var navController = (UINavigationController)((IPlatformViewHandler)handler).ViewController;
+				var navDelegate = navController.Delegate;
+				var detailController = navController.TopViewController;
+				Task reentrantPush = null;
+				navPage.Pushed += (_, args) =>
+				{
+					if (args.Page == next)
+					{
+						handler.HoldPush = true;
+						reentrantPush = navPage.PushAsync(other, animated: true);
+					}
+				};
+
+				navController.Delegate = null!;
+				try
+				{
+					Assert.Same(detailController, await SimulateNativePopAsync(navController));
+					var push = navPage.PushAsync(next, animated: false);
+					Assert.False(push.IsCompleted);
+					navDelegate.DidShowViewController(navController, navController.ViewControllers[1], false);
+					await push.WaitAsync(TimeSpan.FromSeconds(5));
+
+					Assert.NotNull(reentrantPush);
+					Assert.False(reentrantPush.IsCompleted);
+					Assert.Same(other, navPage.CurrentPage);
+					Assert.Empty(arrivals);
+					Assert.Same(next, Assert.Single(popDestinations));
+					Assert.Same(detail, Assert.Single(popped));
+
+					var otherController = handler.HeldController;
+					Assert.NotNull(otherController);
+					handler.ReleasePush(otherController);
+					navDelegate.DidShowViewController(navController, otherController, true);
+					await reentrantPush.WaitAsync(TimeSpan.FromSeconds(5));
+
+					Assert.Equal(NavigationType.Push, Assert.Single(arrivals));
+					Assert.Equal(new Page[] { root, next, other }, navPage.Navigation.NavigationStack);
+					Assert.Same(detail, Assert.Single(popped));
+				}
+				finally
+				{
+					navController.Delegate = navDelegate;
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

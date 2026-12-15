@@ -482,6 +482,7 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				IView[]? completedNativePops;
+				IView? completedDestination = null;
 				IReadOnlyList<IView>? requestedStack = null;
 				bool hasRestoredViews;
 				if (handler._navigationAfterNativePop is { } deferredRequest)
@@ -561,7 +562,10 @@ namespace Microsoft.Maui.Handlers
 
 					handler.NavigationStack = pendingStack;
 					if (completedNativePops is not null)
+					{
+						completedDestination = GetViewFromController(handler, viewController);
 						ControlsConfiguration?.OnNativePopsReconciled?.Invoke(navigationView, completedNativePops, pendingStack[0], false);
+					}
 					if (((IElementHandler)handler).VirtualView != navigationView)
 						return;
 					navigationView.NavigationFinished(pendingStack);
@@ -569,6 +573,8 @@ namespace Microsoft.Maui.Handlers
 				else
 				{
 					completedNativePops = RetireUnsyncedNativePops(handler, navigationController, out hasRestoredViews);
+					if (completedNativePops is not null)
+						completedDestination = GetViewFromController(handler, viewController);
 				}
 
 				if (((IElementHandler)handler).VirtualView != navigationView)
@@ -585,6 +591,7 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				IReadOnlyList<IView>? newlyCompletedNativePops = null;
+				IView? newlyCompletedDestination = null;
 				if (handler._pendingNavigationStack is null && handler._navigationAfterNativePop is null &&
 					((IElementHandler)handler).VirtualView == navigationView &&
 					(hasRestoredViews || (navigationController.ViewControllers?.Length ?? 0) < handler.NavigationStack.Count))
@@ -592,12 +599,12 @@ namespace Microsoft.Maui.Handlers
 					// No pending MAUI navigation — UIKit stack shrank due to a native pop
 					// (back button, swipe gesture, long-press history menu). The pop can also have
 					// interrupted the MAUI navigation that was completed above.
-					newlyCompletedNativePops = SyncNativeStackToMaui(handler, navigationView);
+					newlyCompletedNativePops = SyncNativeStackToMaui(handler, navigationView, out newlyCompletedDestination);
 				}
 
 				// Report earlier pops first. Only the earlier batch was reconciled against the managed request.
-				NotifyNativePops(handler, navigationView, completedNativePops, requestedStack);
-				NotifyNativePops(handler, navigationView, newlyCompletedNativePops, requestedStack: null);
+				NotifyNativePops(handler, navigationView, completedNativePops, requestedStack, completedDestination);
+				NotifyNativePops(handler, navigationView, newlyCompletedNativePops, requestedStack: null, newlyCompletedDestination);
 			}
 
 			static void ReplayDeferredNavigation(NavigationViewHandler handler, UINavigationController navigationController,
@@ -613,8 +620,12 @@ namespace Microsoft.Maui.Handlers
 
 				var requestedStack = deferredRequest.NavigationStack;
 				var remainingStack = requestedStack;
+				IView? completedDestination = null;
 				if (completedNativePops is not null)
 				{
+					if (navigationController.TopViewController is { } topController)
+						completedDestination = GetViewFromController(handler, topController);
+
 					var filteredStack = new List<IView>(requestedStack.Count);
 					for (int index = 0; index < requestedStack.Count; index++)
 					{
@@ -646,10 +657,10 @@ namespace Microsoft.Maui.Handlers
 
 				handler.RequestNavigation(new NavigationRequest(remainingStack, deferredRequest.Animated));
 				// A managed removal reports its own navigation events.
-				NotifyNativePops(handler, navigationView, completedNativePops, requestedStack);
+				NotifyNativePops(handler, navigationView, completedNativePops, requestedStack, completedDestination);
 			}
 
-			static void NotifyNativePops(NavigationViewHandler handler, IStackNavigationView navigationView, IReadOnlyList<IView>? completedNativePops, IReadOnlyList<IView>? requestedStack)
+			static void NotifyNativePops(NavigationViewHandler handler, IStackNavigationView navigationView, IReadOnlyList<IView>? completedNativePops, IReadOnlyList<IView>? requestedStack, IView? completedDestination)
 			{
 				if (completedNativePops is not null && ControlsConfiguration?.OnNativePopCompleted is { } onPopCompleted)
 				{
@@ -657,7 +668,7 @@ namespace Microsoft.Maui.Handlers
 					{
 						var view = completedNativePops[index];
 						if (requestedStack is null || requestedStack.Contains(view))
-							onPopCompleted(navigationView, view);
+							onPopCompleted(navigationView, view, completedDestination);
 					}
 				}
 			}
@@ -752,8 +763,9 @@ namespace Microsoft.Maui.Handlers
 			/// Rebuilds the MAUI NavigationStack from the UIKit VC stack and returns the popped pages in stack order.
 			/// Used after native back button pops and interactive pop gestures.
 			/// </summary>
-			static List<IView>? SyncNativeStackToMaui(NavigationViewHandler handler, IStackNavigationView navigationView)
+			static List<IView>? SyncNativeStackToMaui(NavigationViewHandler handler, IStackNavigationView navigationView, out IView? completedDestination)
 			{
+				completedDestination = null;
 				var navController = handler._navManager?.NavigationController;
 				if (navController?.ViewControllers is UIViewController[] vcs)
 				{
@@ -780,6 +792,8 @@ namespace Microsoft.Maui.Handlers
 					}
 
 					handler.NavigationStack = newStack;
+					if (newStack.Count > 0)
+						completedDestination = newStack[^1];
 					navigationView.NavigationFinished(newStack);
 					return poppedPages;
 				}
@@ -792,17 +806,22 @@ namespace Microsoft.Maui.Handlers
 				var stack = new List<IView>(controllers.Length);
 				foreach (var controller in controllers)
 				{
-					foreach (var kvp in handler._viewControllerMap)
-					{
-						if (kvp.Value == controller)
-						{
-							stack.Add(kvp.Key);
-							break;
-						}
-					}
+					if (GetViewFromController(handler, controller) is { } view)
+						stack.Add(view);
 				}
 
 				return stack;
+			}
+
+			static IView? GetViewFromController(NavigationViewHandler handler, UIViewController controller)
+			{
+				foreach (var kvp in handler._viewControllerMap)
+				{
+					if (kvp.Value == controller)
+						return kvp.Key;
+				}
+
+				return null;
 			}
 		}
 	}
@@ -829,10 +848,10 @@ namespace Microsoft.Maui.Handlers
 
 		/// <summary>
 		/// Callback invoked after a UIKit-initiated pop (back button, swipe, long-press history menu)
-		/// has completed and the MAUI stack is synced. Fires page lifecycle events (NavigatedTo/From)
-		/// via SendNavigatedFromHandler.
+		/// has completed. The last argument is the page shown by the completed transition, not a
+		/// page selected by a newer navigation request.
 		/// </summary>
-		public required Action<IStackNavigationView, IView> OnNativePopCompleted { get; init; }
+		public required Action<IStackNavigationView, IView, IView?> OnNativePopCompleted { get; init; }
 
 		/// <summary>
 		/// Reconciles completed native removals before managed navigation advances its queue.
