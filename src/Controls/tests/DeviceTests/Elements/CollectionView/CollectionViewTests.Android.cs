@@ -6303,9 +6303,9 @@ namespace Microsoft.Maui.DeviceTests
 
 					await collectionView.Dispatcher.DispatchAsync(() =>
 					{
-						if (refreshInPlace)
+						if (duplicate)
 							Assert.Equal((1, 1), Assert.Single(changes.Changes));
-						else if (removeReplacedRow || duplicate)
+						else if (removeReplacedRow)
 							Assert.Empty(changes.Changes);
 						else
 							Assert.Equal(((hasPrefix ? 4 : 3) - replaceCount, replaceCount), Assert.Single(changes.Changes));
