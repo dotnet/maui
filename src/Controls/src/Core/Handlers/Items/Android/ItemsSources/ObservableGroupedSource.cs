@@ -18,8 +18,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// be verified from the callbacks. Apps must publish the whole native move
 		// batch before any other collection mutation or adapter notification.
 		const string LegacyAmbiguousGroupMoveCountsSwitch = "Microsoft.Maui.Controls.Android.UseLegacyAmbiguousGroupMoveCounts";
-		// Indexless changes use the replaced group's position by default for distinct
-		// equal groups. Opt in to the historical first match when the row is unchanged.
+		// Opt in to broader matching of indexless group replacements and snapshots.
 		const string LegacyIndexlessGroupRefreshSwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
 		// Opt in to longer synchronous replay rather than resetting on an oversized native batch.
 		const string ReplayLargeNativeGroupBatchesSwitch = "Microsoft.Maui.Controls.Android.ReplayLargeNativeGroupBatches";
@@ -2397,7 +2396,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var equalityAlias = !indexed && groupCount == 1 && previousCount == 1 && start > 0
 				&& !_hasGroupHeaders && !_hasGroupFooters
 				&& _groupItems[start] is IList && _groups[start] is ListSource { Count: 1 }
-				&& AppContext.TryGetSwitch(LegacyIndexlessGroupRefreshSwitch, out var keepLegacyIndex) && keepLegacyIndex
 				? FindLegacyEqualityAlias(start, args.OldItems[0], args.NewItems[0]) : -1;
 			var previousEqualityRow = equalityAlias >= 0 ? _groups[start].GetItem(0) : null;
 			var previousSnapshot = groupCount == 1 && previousCount == 1
@@ -2491,18 +2489,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				&& !_hasGroupHeaders && !_hasGroupFooters
 				&& _groups[aliasStart] is ListSource && _groups[start] is ListSource
 				&& _groupCounts[aliasStart] == 1
-				&& AppContext.TryGetSwitch(LegacyIndexlessGroupRefreshSwitch, out var legacy) && legacy
 				&& _groupSource.IndexOf(args.NewItems[0]) == start
 				&& _groupSource.IndexOf(args.OldItems[0]) == aliasStart
 				&& (_groupItems[aliasStart] is IList && _groupItems[start] is IList
-					|| previousSnapshot != null && _groupItems[aliasStart] is not IList && _groupItems[start] is not IList
+					|| AppContext.TryGetSwitch(LegacyIndexlessGroupRefreshSwitch, out var legacy) && legacy
+						&& previousSnapshot != null && _groupItems[aliasStart] is not IList && _groupItems[start] is not IList
 						&& RowsMatchForLegacyAlias(previousSnapshotRow, _groups[start].GetItem(0),
 							allowEqualText && previousSnapshotRow is ValueType)
 						&& RowsMatchForLegacyAlias(previousSnapshotRow, _groups[aliasStart].GetItem(0),
 							allowEqualText && previousSnapshotRow is ValueType))
 				&& RowsMatchForLegacyAlias(_groups[aliasStart].GetItem(0), _groups[start].GetItem(0), allowEqualText))
 			{
-				// The opt-in reports only the first alias, even across intervening groups,
+				// The historical callback reports only the first alias, even across intervening groups,
 				// when the row is shared or the same text is rendered without a template.
 				// Edits to other live rows still require their own notification.
 				_notifier.NotifyItemChanged(this, GetAbsolutePosition(_groups[aliasStart], 0));
@@ -2731,8 +2729,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (alias > start - oldItems.Count || _groupSource.IndexOf(newItems[0]) != start)
 				return false;
 
-			// The historical range can omit the replacement, so those rows
-			// must still display the very same objects.
+			// The historical range can omit the replacement. Keep the same
+			// binding objects, or the same displayed value for untemplated rows.
+			var allowEqualText = _groupableItemsView.ItemTemplate == null;
 			for (int n = 0; n < oldItems.Count; n++)
 			{
 				if (!SameGroup(_groupItems[alias + n], oldItems[n])
@@ -2744,7 +2743,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				for (int row = 0; row < oldRows.Count; row++)
 				{
-					if (!ReferenceEquals(oldRows[row], newRows[row]))
+					if (!RowsMatchForLegacyAlias(oldRows[row], newRows[row], allowEqualText))
 						return false;
 				}
 			}

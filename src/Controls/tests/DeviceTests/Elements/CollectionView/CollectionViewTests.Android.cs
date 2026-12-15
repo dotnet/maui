@@ -4780,11 +4780,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, "Shared", 2, false, false, false)]
+		[InlineData(false, false, "Shared", 1, false, false, false)]
 		[InlineData(true, false, "Shared", 1, false, false, false)]
 		[InlineData(true, false, "Different", 2, false, false, false)]
 		[InlineData(true, true, "Shared", 0, false, false, false)]
-		[InlineData(false, false, "Shared", 3, true, false, false)]
+		[InlineData(false, false, "Shared", 1, true, false, false)]
 		[InlineData(true, false, "Shared", 1, true, false, false)]
 		[InlineData(true, false, "Different", 3, true, false, false)]
 		[InlineData(true, true, "Shared", 0, true, false, false)]
@@ -4853,11 +4853,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, true, false, 1)]
+		[InlineData(false, false, true, false, 0)]
 		[InlineData(true, false, true, false, 0)]
 		[InlineData(true, false, false, false, 1)]
 		[InlineData(true, true, true, false, -1)]
-		[InlineData(false, false, true, true, 1)]
+		[InlineData(false, false, true, true, 0)]
 		[InlineData(true, false, true, true, 0)]
 		[InlineData(true, false, false, true, 1)]
 		[InlineData(true, true, true, true, -1)]
@@ -5141,6 +5141,27 @@ namespace Microsoft.Maui.DeviceTests
 					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
 					System.AppContext.SetSwitch(strictSwitch, previousStrict);
 				}
+			});
+		}
+
+		[Fact]
+		public async Task IndexlessReplacementOfSeparatedAliasesKeepsUnchangedBoxedValues()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<int> { 1 };
+				var second = new List<int> { 2 };
+				var groups = new IndexlessGroupCollection { first, second, new List<int> { 3 }, new List<int> { 4 }, first, second };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+
+				groups.ReplaceRangeWithoutIndex(4, new object[] { first, second }, new object[] { new List<int> { 1 }, new List<int> { 2 } });
+
+				Assert.Equal(("Change", 0, 4), Assert.Single(notifier.Changes));
+				Assert.Equal(1, source.GetItem(4));
+				Assert.Equal(2, source.GetItem(5));
 			});
 		}
 
