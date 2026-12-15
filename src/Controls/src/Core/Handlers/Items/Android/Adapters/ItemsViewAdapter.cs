@@ -246,7 +246,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if ((_otherAdapterObservers.Count != 0 || observer.GetType().DeclaringType != typeof(RecyclerView))
+			var isRecyclerViewObserver = observer.GetType().DeclaringType == typeof(RecyclerView);
+			// Removing RecyclerView above the tail cannot disturb an app callback in slot zero.
+			if ((!isRecyclerViewObserver || _otherAdapterObservers.Count != 0 && !_atLastGroupNotificationObserver)
 				&& (GroupNotificationPending || _groupNotificationTail == null || !_synchronousGroupDetachment)
 				&& !_otherObserverRemoved)
 			{
@@ -515,11 +517,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 					if (_groupCountObserver is { } observer)
 					{
-						// App observers can still be in AndroidX's reverse traversal after
-						// detachment. Defer only when a recent notification or observer
-						// removal might still be on the stack, unless the app opts out.
+						// The observer below the tail occupies slot zero. Once only that
+						// callback can remain, removing our observers cannot shift another callback.
 						var synchronous = _attachedRecyclerViews == 0 && !observer.IsDispatching
-							&& (!GroupNotificationPending && !_otherObserverRemoved
+							&& (_groupNotificationDepth == 0 && !_otherObserverRemoved
 							|| AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.AssumeNoReentrantDetachedGroupedAdapterDisposal",
 								out var enabled) && enabled);
 						if (synchronous)

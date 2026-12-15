@@ -1712,11 +1712,15 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public int ResetCount;
 			public readonly List<(int Index, int Count)> Changes = new();
+			public System.Action AfterChange { get; set; }
 
 			public override void OnChanged() => ResetCount++;
 
-			public override void OnItemRangeChanged(int positionStart, int itemCount) =>
+			public override void OnItemRangeChanged(int positionStart, int itemCount)
+			{
 				Changes.Add((positionStart, itemCount));
+				AfterChange?.Invoke();
+			}
 		}
 
 		// Forces the RecyclerView to measure and lay itself out at 500×500 dp, then
@@ -4079,44 +4083,62 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task DetachedGroupedAdapterDisposesSynchronouslyWithoutPossibleTraversal(bool notify, bool assumeNoReentrancy)
+		[InlineData(false, false, false, false)]
+		[InlineData(false, true, false, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(true, false, true, false)]
+		[InlineData(true, false, true, true)]
+		public async Task DetachedGroupedAdapterDisposesSynchronouslyWithoutPossibleTraversal(
+			bool notify, bool assumeNoReentrancy, bool registerBeforeAttach, bool disposeInLastCallback)
 		{
 			SetupBuilder();
 
-			await InvokeOnMainThreadAsync(() =>
+			await InvokeOnMainThreadAsync(async () =>
 			{
 				const string switchName = "Microsoft.Maui.Controls.Android.AssumeNoReentrantDetachedGroupedAdapterDisposal";
 				System.AppContext.TryGetSwitch(switchName, out var previousValue);
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var observer = new ChangeObserver();
-				using var adapter = new StableIdGroupedAdapter(new CollectionView
+				var view = new CollectionView
 				{
 					IsGrouped = true,
 					ItemsSource = new ObservableCollection<List<string>> { new() { "Initial" } }
-				});
+				};
+				using var adapter = new StableIdGroupedAdapter(view);
+				if (registerBeforeAttach)
+					adapter.RegisterAdapterDataObserver(observer);
 				recyclerView.SetAdapter(adapter);
-				adapter.RegisterAdapterDataObserver(observer);
+				if (!registerBeforeAttach)
+					adapter.RegisterAdapterDataObserver(observer);
 				try
 				{
-					System.AppContext.SetSwitch(switchName, assumeNoReentrancy);
-					if (notify)
+					await view.Dispatcher.DispatchAsync(() =>
 					{
-						adapter.NotifyItemChanged(0);
-						Assert.Equal((0, 1), Assert.Single(observer.Changes));
-					}
-					recyclerView.SetAdapter(null);
-					adapter.Dispose();
-					Assert.False(adapter.PeerReference.IsValid);
+						System.AppContext.SetSwitch(switchName, assumeNoReentrancy);
+						if (disposeInLastCallback)
+							observer.AfterChange = DetachAndDispose;
+						if (notify)
+						{
+							adapter.NotifyItemChanged(0);
+							Assert.Equal((0, 1), Assert.Single(observer.Changes));
+						}
+						if (!disposeInLastCallback)
+							DetachAndDispose();
+					});
 				}
 				finally
 				{
 					System.AppContext.SetSwitch(switchName, previousValue);
 					if (adapter.PeerReference.IsValid)
 						adapter.UnregisterAdapterDataObserver(observer);
+				}
+
+				void DetachAndDispose()
+				{
+					recyclerView.SetAdapter(null);
+					adapter.Dispose();
+					Assert.False(adapter.PeerReference.IsValid);
 				}
 			});
 		}
