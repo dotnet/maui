@@ -427,6 +427,57 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReenteringSidebarDuringBackgroundRestorationReappliesShellAppearance()
+		{
+			await RunShellTabBarTests(shell =>
+			{
+				Shell.SetTabBarBackgroundColor(shell, Colors.Blue);
+				Shell.SetTabBarForegroundColor(shell, Colors.Orange);
+			}, async shell =>
+			{
+				const string key = "NavigationViewSelectionIndicatorForeground";
+				var item = shell.CurrentItem;
+				var nav = Assert.IsType<MauiNavigationView>(item.Handler.PlatformView);
+				await AssertEventually(() => nav.PaneContentGrid is not null);
+				var pane = nav.PaneContentGrid;
+				var property = UI.Xaml.Controls.Grid.BackgroundProperty;
+				var nativeBackground = new UI.Xaml.Media.SolidColorBrush(Colors.Purple.ToWindowsColor());
+				var nativeIndicator = new UI.Xaml.Media.SolidColorBrush(Colors.Green.ToWindowsColor());
+				var binding = new UI.Xaml.Data.Binding { Source = nativeBackground };
+				pane.SetBinding(property, binding);
+				pane.Resources[key] = nativeIndicator;
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+
+				var reentered = false;
+				var token = pane.RegisterPropertyChangedCallback(property, (_, _) =>
+				{
+					if (reentered || !ReferenceEquals(pane.Background, nativeBackground))
+						return;
+					reentered = true;
+					Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Sidebar);
+				});
+				try
+				{
+					Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Default);
+					Assert.True(reentered);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+					Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(pane.Background).Color);
+					Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(pane.Resources[key]).Color);
+
+					Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Default);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
+					Assert.Same(binding, pane.GetBindingExpression(property)?.ParentBinding);
+					Assert.Same(nativeBackground, pane.Background);
+					Assert.Same(nativeIndicator, pane.Resources[key]);
+				}
+				finally
+				{
+					pane.UnregisterPropertyChangedCallback(property, token);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ReapplyingNavigationViewTemplateReplaysShellSidebarAppearance()
 		{
 			await RunShellTabBarTests(shell =>

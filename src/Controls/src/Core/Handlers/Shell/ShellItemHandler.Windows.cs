@@ -975,7 +975,9 @@ namespace Microsoft.Maui.Controls.Handlers
 					_paneBeforeOptIn = null;
 			}
 
-			if (previousMode != targetMode && _shellAppearanceElement is { } appearance && StillApplyingPinnedMode())
+			if ((previousMode != targetMode ||
+				(targetMode == NavigationViewPaneDisplayMode.Left && (_sidebarBackground is null || _sidebarForeground is null))) &&
+				_shellAppearanceElement is { } appearance && StillApplyingPinnedMode())
 				ApplyAppearance(mauiNavView, appearance, sidebarOnly: true);
 
 			bool StillApplyingPinnedMode() => mauiNavView.PinPaneDisplayModeTo == targetMode && StillApplying();
@@ -991,10 +993,10 @@ namespace Microsoft.Maui.Controls.Handlers
 		void RestoreSidebarAppearance()
 		{
 			var snapshot = _sidebarAppearanceBeforeOptIn;
-			_sidebarAppearanceBeforeOptIn = null;
 			_sidebarForeground = null;
 			_sidebarBackground = null;
-			snapshot?.Restore();
+			if (snapshot?.Restore() == true && ReferenceEquals(_sidebarAppearanceBeforeOptIn, snapshot))
+				_sidebarAppearanceBeforeOptIn = null;
 		}
 
 		void OnTabBarSizeChanged(object sender, SizeChangedEventArgs e)
