@@ -141,7 +141,7 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						await platformView.EnsureCoreWebView2Async();
 						var navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-						platformView.NavigationCompleted += (_, args) => navigated.TrySetResult(args.IsSuccess);
+						platformView.CoreWebView2.NavigationCompleted += (_, args) => navigated.TrySetResult(args.IsSuccess);
 						platformView.LoadUrl("data:text/html,%3Cbody%3Estandalone%20data%3C/body%3E");
 
 						Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
@@ -264,23 +264,16 @@ namespace Microsoft.Maui.DeviceTests
 				var secondView = new MauiWebView(handler);
 				try
 				{
-					if (cookieHost is "second" or "clear")
+					await AttachSecondaryWebView(handler, secondView, cookieHost is "second" or "clear", async () =>
 					{
-						await AttachAndRun(handler.PlatformView, async () =>
+						if (cookieHost == "clear")
 						{
-							await handler.PlatformView.EnsureCoreWebView2Async();
-							if (cookieHost == "clear")
-							{
-								await handler.SyncPlatformCookies(url);
-								var cookies = await handler.PlatformView.CoreWebView2.CookieManager.GetCookiesAsync(url);
-								Assert.Contains(cookies, cookie => cookie.Name == "MauiSecondary");
-								webView.Cookies = new CookieContainer();
-							}
-						});
-					}
+							await handler.SyncPlatformCookies(url);
+							var cookies = await handler.PlatformView.CoreWebView2.CookieManager.GetCookiesAsync(url);
+							Assert.Contains(cookies, cookie => cookie.Name == "MauiSecondary");
+							webView.Cookies = new CookieContainer();
+						}
 
-					await AttachAndRun(secondView, async () =>
-					{
 						await secondView.EnsureCoreWebView2Async();
 						var core = secondView.CoreWebView2;
 						core.AddWebResourceRequestedFilter(url, CoreWebView2WebResourceContext.Document);
@@ -347,18 +340,16 @@ namespace Microsoft.Maui.DeviceTests
 				var secondView = new MauiWebView(handler);
 				try
 				{
-					if (withCookies)
-						await AttachAndRun(handler.PlatformView, async () => await handler.PlatformView.EnsureCoreWebView2Async());
-
-					await AttachAndRun(secondView, async () =>
+					await AttachSecondaryWebView(handler, secondView, withCookies, async () =>
 					{
+						await secondView.EnsureCoreWebView2Async();
 						var navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-						secondView.NavigationCompleted += (_, args) => navigated.TrySetResult(args.IsSuccess);
+						secondView.CoreWebView2.NavigationCompleted += (_, args) => navigated.TrySetResult(args.IsSuccess);
 
 						secondView.LoadUrl(url);
 
 						Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
-						Assert.Equal(absoluteUri, secondView.Source);
+						Assert.Equal(absoluteUri, new Uri(secondView.CoreWebView2.Source));
 						if (withCookies)
 						{
 							var cookies = await handler.PlatformView.CoreWebView2.CookieManager.GetCookiesAsync(absoluteUri.AbsoluteUri);
@@ -371,6 +362,21 @@ namespace Microsoft.Maui.DeviceTests
 					secondView.Close();
 					((IElementHandler)handler).DisconnectHandler();
 				}
+			});
+		}
+
+		Task AttachSecondaryWebView(WebViewHandler handler, MauiWebView secondView, bool attachPrimary, Func<Task> action)
+		{
+			if (!attachPrimary)
+				return AttachAndRun(secondView, action);
+
+			var primary = handler.PlatformView;
+			var host = new Microsoft.UI.Xaml.Controls.Grid { Children = { primary, secondView } };
+			return AttachAndRun(host, async () =>
+			{
+				await primary.EnsureCoreWebView2Async();
+				Assert.NotNull(primary.CoreWebView2);
+				await action();
 			});
 		}
 
