@@ -784,6 +784,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true, false, BindingMode.OneWay, false, RelativeBindingSourceMode.FindAncestor)]
 		[InlineData(true, true, false, BindingMode.OneWay, false, RelativeBindingSourceMode.TemplatedParent)]
 		[InlineData(true, false, false, BindingMode.OneWay, false, null, true)]
+		[InlineData(true, false, false, BindingMode.OneWay, true, null, true)]
 #endif
 		public async Task PrependedItemsSourceMappingRefreshesPendingItemsForStableWritableSelection(bool bindItem,
 			bool outputOnlyItem = false, bool explicitInputIndex = false, BindingMode explicitIndexMode = BindingMode.OneWay,
@@ -809,7 +810,8 @@ namespace Microsoft.Maui.DeviceTests
 			else if (compositeInputIndex)
 				picker.SetBinding(Picker.SelectedIndexProperty, new MultiBinding
 				{
-					Bindings = [new Binding(nameof(PendingItemsContext.Index), BindingMode.OneWay, source: previous)],
+					Bindings = [new Binding(nameof(PendingItemsContext.Index), BindingMode.OneWay,
+						source: implicitInputIndex ? null : previous)],
 					Converter = new FirstValueConverter(),
 					Mode = BindingMode.OneWay
 				});

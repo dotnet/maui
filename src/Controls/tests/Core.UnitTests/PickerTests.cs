@@ -1543,9 +1543,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, true, true, true, BindingMode.TwoWay)]
 		[InlineData(false, false, true, false, true, BindingMode.OneWayToSource)]
 		[InlineData(false, false, true, false, false, BindingMode.OneWay, true)]
+		[InlineData(false, false, true, false, false, BindingMode.OneWay, true, true)]
 		public void IndependentPickerHandlerRefreshesItemsBeforeItemsSourceMapping(
 			bool echoIndex, bool interfaceOnly = false, bool bindStableItem = false, bool outputOnlyItem = false,
-			bool explicitInputIndex = false, BindingMode explicitIndexMode = BindingMode.OneWay, bool compositeInputIndex = false)
+			bool explicitInputIndex = false, BindingMode explicitIndexMode = BindingMode.OneWay, bool compositeInputIndex = false,
+			bool contextRelativeComposite = false)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
@@ -1564,7 +1566,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			else if (compositeInputIndex)
 				picker.SetBinding(Picker.SelectedIndexProperty, new MultiBinding
 				{
-					Bindings = [new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay, source: previous)],
+					Bindings = [new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay,
+						source: contextRelativeComposite ? null : previous)],
 					Converter = new PickerItemConverter(),
 					Mode = BindingMode.OneWay
 				});
