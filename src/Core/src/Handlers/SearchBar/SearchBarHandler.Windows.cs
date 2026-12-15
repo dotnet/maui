@@ -271,7 +271,7 @@ namespace Microsoft.Maui.Handlers
 			var updatePending = valueUnchanged && MauiTextBox.HasPendingSearchDeleteButtonUpdate(platformView);
 			if (state.AppliedValue == showCancelButton && valueUnchanged)
 			{
-				if (updatePending)
+				if (updatePending || (showCancelButton && MauiTextBox.HasSuppressedSearchDeleteButton(platformView)))
 					MauiTextBox.OnIsDeleteButtonEnabledPropertyChanged(platformView);
 				return;
 			}
@@ -308,6 +308,12 @@ namespace Microsoft.Maui.Handlers
 				MauiTextBox.SetIsDeleteButtonEnabled(platformView, enabled);
 			else
 				platformView.ClearValue(property);
+
+			// WinUI can restore an equal attached value without notifying the retained template.
+			if (!s_deleteButtonStates.TryGetValue(platformView, out _) &&
+				MauiTextBox.GetIsDeleteButtonEnabled(platformView) &&
+				MauiTextBox.HasSuppressedSearchDeleteButton(platformView))
+				MauiTextBox.OnIsDeleteButtonEnabledPropertyChanged(platformView);
 		}
 
 		internal static void MapSearchIconColor(ISearchBarHandler handler, ISearchBar searchBar)

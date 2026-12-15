@@ -35,6 +35,15 @@ namespace Microsoft.Maui.Platform
 			public ButtonPropertyState? Visibility;
 		}
 
+		static bool IsUnsetValue(object value)
+		{
+			var unset = DependencyProperty.UnsetValue;
+			// WinUI can project the same IInspectable sentinel as different managed wrappers.
+			return object.Equals(value, unset) ||
+				(value is WinRT.IWinRTObject local && unset is WinRT.IWinRTObject sentinel &&
+					local.NativeObject.ThisPtr == sentinel.NativeObject.ThisPtr);
+		}
+
 		readonly record struct ButtonPropertyState(object LocalValue, Binding? Binding, object AppliedValue, bool AppliedBinding)
 		{
 			public static ButtonPropertyState Capture(Button button, DependencyProperty property, bool preferLocalValue = false)
@@ -52,7 +61,7 @@ namespace Microsoft.Maui.Platform
 					localValue = DependencyProperty.UnsetValue;
 
 				// The untyped WinUI property API can return a projected native box for Visibility.
-				if (property == UIElement.VisibilityProperty && !object.Equals(localValue, DependencyProperty.UnsetValue))
+				if (property == UIElement.VisibilityProperty && !IsUnsetValue(localValue))
 					localValue = localValue switch
 					{
 						UI.Xaml.Visibility visibility => visibility,
@@ -72,7 +81,7 @@ namespace Microsoft.Maui.Platform
 					return Binding is not null && object.Equals(binding.ParentBinding, Binding);
 
 				var localValue = button.ReadLocalValue(property);
-				if (object.Equals(localValue, DependencyProperty.UnsetValue))
+				if (IsUnsetValue(localValue))
 					// A callback can run before WinUI finishes clearing or replacing the binding.
 					return Binding is not null;
 				if (AppliedBinding)
@@ -94,7 +103,7 @@ namespace Microsoft.Maui.Platform
 				var binding = GetSuppressedBinding(button.GetBindingExpression(property)?.ParentBinding) ?? Binding;
 				if (binding is not null)
 					button.SetBinding(property, binding);
-				else if (object.Equals(LocalValue, DependencyProperty.UnsetValue))
+				else if (IsUnsetValue(LocalValue))
 					button.ClearValue(property);
 				else if (LocalValue is UI.Xaml.Visibility visibility)
 					button.Visibility = visibility;
@@ -236,6 +245,11 @@ namespace Microsoft.Maui.Platform
 
 		internal static bool HasPendingSearchDeleteButtonUpdate(AutoSuggestBox searchBox) =>
 			s_templateCaches.TryGetValue(searchBox, out var cache) && cache.HasPendingSearchDeleteButtonUpdate;
+
+		internal static bool HasSuppressedSearchDeleteButton(AutoSuggestBox searchBox) =>
+			s_templateCaches.TryGetValue(searchBox, out var cache) &&
+			(cache.SuppressedDeleteButton?.TryGetTarget(out _) == true ||
+				cache.DeleteButtonColumn?.TryGetTarget(out _) == true);
 
 		static void UpdateDeleteButton(FrameworkElement element, TextBoxTemplateCache? cache = null)
 		{
@@ -391,7 +405,7 @@ namespace Microsoft.Maui.Platform
 
 					// Clearing a binding can synchronously install a new value source.
 					var replacement = ButtonPropertyState.Capture(button, property, preferLocalValue: true);
-					if (!object.Equals(replacement.LocalValue, DependencyProperty.UnsetValue) || replacement.Binding is not null)
+					if (!IsUnsetValue(replacement.LocalValue) || replacement.Binding is not null)
 						snapshot = replacement;
 				}
 			}
