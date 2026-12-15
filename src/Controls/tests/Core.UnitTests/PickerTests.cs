@@ -4185,9 +4185,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void AppliedExplicitItemReconcilesRemovalBeforeCollectionObservers(bool useDirectItems)
+		[InlineData(false, BindingMode.OneWay)]
+		[InlineData(true, BindingMode.OneWay)]
+		[InlineData(true, BindingMode.OneTime)]
+		public void AppliedExplicitItemReconcilesRemovalBeforeCollectionObservers(bool useDirectItems, BindingMode indexMode)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var itemSource = new PickerSelectionContext(null, "B");
@@ -4195,13 +4196,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var next = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "Second" };
 			var picker = new Picker();
 			if (useDirectItems)
-				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
 			else
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			picker.SetBinding(Picker.SelectedItemProperty, new Binding(nameof(PickerSelectionContext.SelectedItem),
 				BindingMode.TwoWay, source: itemSource));
 			if (!useDirectItems)
-				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			if (useDirectItems)
 				picker.ItemsSource = items;

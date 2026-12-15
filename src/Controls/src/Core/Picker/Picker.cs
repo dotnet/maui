@@ -1519,7 +1519,7 @@ namespace Microsoft.Maui.Controls
 				bool appliedIndependentItemWithDirectItems = ItemsSource is not null && itemsBinding is null &&
 					!_itemsSourceChangedSinceBindingsCompleted && IsImplicitBinding(indexBinding) &&
 					(CanReconcileWithReattachedIndex(indexBinding) ||
-					 (indexMode == BindingMode.OneWay && CanReconcileWithAppliedIndex(indexBinding))) &&
+					 (indexMode is BindingMode.OneWay or BindingMode.OneTime && CanReconcileWithAppliedIndex(indexBinding))) &&
 					indexBinding.HasAppliedSource(BindingContext) &&
 					itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
 					(HasAppliedExplicitSource(itemBinding) ||
