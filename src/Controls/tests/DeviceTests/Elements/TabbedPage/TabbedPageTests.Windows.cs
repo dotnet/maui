@@ -1485,9 +1485,12 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task DefaultTabDisplayModePreservesItemsSourcePaneCustomization()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DefaultTabDisplayModePreservesItemsSourcePaneCustomization(bool optOutWhileCovered)
 		{
+			var paneMode = UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact;
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				handlers.AddHandler<TabbedPage>(_ =>
@@ -1497,7 +1500,7 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						if (handler.MauiContext.GetNavigationRootManager().RootView is WindowRootView { NavigationViewControl: { } nav })
 						{
-							nav.PaneDisplayMode = UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact;
+							nav.PaneDisplayMode = paneMode;
 							nav.IsPaneToggleButtonVisible = true;
 							if (nav.PaneContentGrid is { } pane)
 								pane.Resources["NavigationViewSelectionIndicatorForeground"] = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
@@ -1521,12 +1524,19 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(nav.IsPaneToggleButtonVisible);
 
 				await navigation.PushAsync(new ContentPage(), false);
+				if (optOutWhileCovered)
+				{
+					paneMode = UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left;
+					tabs.ClearValue(TabbedPage.TabBarDisplayModeProperty);
+				}
 				await navigation.PopAsync(false);
 
-				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
-				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact, nav.PaneDisplayMode);
+				if (!optOutWhileCovered)
+					tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+				Assert.Equal(paneMode, nav.PaneDisplayMode);
 				Assert.True(nav.IsPaneToggleButtonVisible);
-				Assert.True(nav.IsPaneOpen);
+				if (!optOutWhileCovered)
+					Assert.True(nav.IsPaneOpen);
 				Assert.Equal(Colors.Purple.ToWindowsColor(),
 					Assert.IsType<WSolidColorBrush>(nav.PaneContentGrid.Resources[indicator]).Color);
 				nav.PaneDisplayMode = UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top;
@@ -1535,7 +1545,7 @@ namespace Microsoft.Maui.DeviceTests
 				await navigation.PushAsync(new ContentPage(), false);
 				await navigation.PopAsync(false);
 				Assert.True(nav.IsPaneToggleButtonVisible);
-				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact, nav.PaneDisplayMode);
+				Assert.Equal(paneMode, nav.PaneDisplayMode);
 			});
 		}
 

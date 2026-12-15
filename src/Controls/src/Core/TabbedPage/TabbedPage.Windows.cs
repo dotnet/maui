@@ -232,6 +232,14 @@ namespace Microsoft.Maui.Controls
 					SetLegacyTabPaneMode(navigationView);
 					if (!StillAppearing())
 						return;
+					if (_paneBeforeOptIn is not null)
+					{
+						// Restore the old pane before a new app mapping can customize it.
+						s_tabOwners.AddOrUpdate(navigationView, this);
+						ApplyTabBarDisplayMode(navigationView, handler);
+						if (!ReferenceEquals(Handler, handler) || GetActiveTabNavigationView() != navigationView)
+							return;
+					}
 					if (_pendingTabAppearanceMappings is not null)
 					{
 						// Claim the shared view before replay, but let app ItemsSource mappings
