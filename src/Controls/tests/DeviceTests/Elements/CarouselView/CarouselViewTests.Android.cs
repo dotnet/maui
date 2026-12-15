@@ -1246,6 +1246,68 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(0, 1, false, false)]
+		[InlineData(0, 1, true, true)]
+		[InlineData(1, 2, true, false)]
+		public async Task NonloopingTailAppendSwitchOvertakesMoveBeforeSelection(int from, int to, bool synchronous, bool inline)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<object> { "A", "B", "C", "D", "E" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				Position = 2,
+				CurrentItem = "C",
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => GetPlatformPosition(handler) == 2 && Equals(carousel.CurrentItem, "C"));
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				using var observer = new ReplacementObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+				AppContext.TryGetSwitch(switchName, out var originalValue);
+				try
+				{
+					Task.Run(() => items.Move(from, to)).GetAwaiter().GetResult();
+					try
+					{
+						AppContext.SetSwitch(switchName, synchronous);
+						items.Add("F");
+						Assert.Equal(inline ? 6 : 5, adapter.ItemCount);
+						Assert.Equal(inline ? 5 : -1, adapter.GetPositionForItem("F"));
+						Assert.Equal(inline ? new[] { "insert:5:1" } : Array.Empty<string>(), observer.Events);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
+
+					await AssertEventually(() => observer.Events.Count >= 2);
+					var move = $"move:{from}:{to}:1";
+					Assert.Equal(inline ? new[] { "insert:5:1", move } : new[] { move, "insert:5:1" }, observer.Events);
+					Assert.Equal(items.Count, adapter.ItemCount);
+					for (var i = 0; i < items.Count; i++)
+						Assert.Equal(i, adapter.GetPositionForItem(items[i]));
+					if (to < 2)
+						await AssertEventually(() => carousel.Position == 2 && GetPlatformPosition(handler) == 2 &&
+							Equals(carousel.CurrentItem, "C"));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task NewScrollSupersedesQueuedSelectionCorrection()
 		{

@@ -1352,18 +1352,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			(HasOnlyBackgroundReplacements(snapshot) || CanAppendAheadOfGroupedReplacements(snapshot, change.NewStartingIndex) ||
 			 CanAppendAheadOfBackgroundMoves(snapshot, change.NewStartingIndex));
 
-		bool CanAppendAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index) =>
-			index == snapshot.Count && snapshot.OriginalCollection is IList &&
-			_collectionView is { AnchorMode: ScrollAnchorMode.None,
-				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } &&
-			!snapshot.IsGroupedRoot &&
-			!_deliveringBackgroundChange && !_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null &&
-			_pendingMainThreadChangeCount == 0 && _pending.Count == _pendingChangeCount &&
-			_indexedSuffixCount != _pending.Count &&
-			(GetIndexedBacklog().HasOnlyMovesAndReplacementsBefore(snapshot, index) ||
-			 (_collectionView is { IsGrouped: true } &&
-			  GroupedSource is { } grouped &&
-			  GetIndexedBacklog().HasOnlyOtherChildMovesAndReplacements(grouped, snapshot)));
+		bool CanAppendAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index)
+		{
+			if (index != snapshot.Count || snapshot.OriginalCollection is not IList || snapshot.IsGroupedRoot ||
+				_deliveringBackgroundChange || _deliveringMainThreadChange || IsReorderingAhead || _indexScroll is not null ||
+				_pendingMainThreadChangeCount != 0 || _pending.Count != _pendingChangeCount || _indexedSuffixCount == _pending.Count)
+				return false;
+
+			if (_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset, Position: >= 0 } carousel)
+				return _recyclerView is MauiCarouselRecyclerView { IsInitialized: true } && carousel.Position < index &&
+					_pendingSelectionCount == 0 && GetIndexedBacklog().HasOnlyMovesAndReplacementsBefore(snapshot, carousel.Position);
+
+			if (_collectionView is not
+				{
+					AnchorMode: ScrollAnchorMode.None,
+					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView
+				} &&
+				_collectionView is not
+				{
+					IsGrouped: false, AnchorMode: ScrollAnchorMode.Start,
+					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset,
+					Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null
+				})
+				return false;
+
+			var backlog = GetIndexedBacklog();
+			return backlog.HasOnlyMovesAndReplacementsBefore(snapshot, index) ||
+				(_collectionView is { IsGrouped: true } && GroupedSource is { } grouped &&
+				 backlog.HasOnlyOtherChildMovesAndReplacements(grouped, snapshot));
+		}
 
 		static bool IsSynchronousAppendEnabled() =>
 			AppContext.TryGetSwitch(SynchronousAppendSwitch, out var enabled) && enabled;
