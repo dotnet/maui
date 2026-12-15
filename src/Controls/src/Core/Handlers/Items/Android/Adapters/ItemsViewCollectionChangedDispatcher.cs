@@ -1349,7 +1349,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool CanDeliverInsertionInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) =>
 			// Keep queued notification order by default. Apps that need the old immediate
-			// lookup can opt into overtaking background replacements.
+			// lookup can opt into overtaking background edits that don't affect the insertion index.
 			!_deliveringSelection &&
 			change is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0, NewItems.Count: > 0 } &&
 			(!_deliveringBackgroundChange ||
@@ -1364,7 +1364,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			UsesSynchronousInsertionCompatibilityMode(change.NewStartingIndex == snapshot.Count) &&
 			(_carouselView is not null || _collectionView is { IsGrouped: false } ||
 			 (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true)) &&
-			(HasOnlyBackgroundReplacements(snapshot) || CanAppendAheadOfGroupedReplacements(snapshot, change.NewStartingIndex));
+			(HasOnlyBackgroundReplacements(snapshot) || CanAppendAheadOfGroupedReplacements(snapshot, change.NewStartingIndex) ||
+			 CanAppendAheadOfBackgroundMoves(snapshot, change.NewStartingIndex));
+
+		bool CanAppendAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index) =>
+			index == snapshot.Count && snapshot.OriginalCollection is IList &&
+			_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
+			!_deliveringBackgroundChange && !_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null &&
+			_pendingMainThreadChangeCount == 0 && _pending.Count == _pendingChangeCount &&
+			_indexedSuffixCount != _pending.Count && GetIndexedBacklog().HasOnlyMovesAndReplacementsBefore(snapshot, index);
 
 		static bool IsSynchronousAppendEnabled() =>
 			AppContext.TryGetSwitch(SynchronousAppendSwitch, out var enabled) && enabled;

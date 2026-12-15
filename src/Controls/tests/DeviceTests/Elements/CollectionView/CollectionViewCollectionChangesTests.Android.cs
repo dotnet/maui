@@ -3168,6 +3168,13 @@ namespace Microsoft.Maui.DeviceTests
 			=> VerifySynchronousInsertion(synchronous, grouped, scrollMode, 3, inline: synchronous);
 
 		[Theory]
+		[InlineData(false, 3, false)]
+		[InlineData(true, 3, true)]
+		[InlineData(true, 1, false)]
+		public Task SynchronousAppendSwitchOvertakesBackgroundMoveOnlyAtTail(bool synchronous, int index, bool inline)
+			=> VerifySynchronousInsertion(synchronous, false, ItemsUpdatingScrollMode.KeepScrollOffset, index, inline, pendingMove: true);
+
+		[Theory]
 		[InlineData(false, ScrollAnchorMode.Start)]
 		[InlineData(true, ScrollAnchorMode.Start)]
 		[InlineData(false, ScrollAnchorMode.End)]
@@ -3339,7 +3346,7 @@ namespace Microsoft.Maui.DeviceTests
 			=> VerifySynchronousInsertion(synchronous, true, ItemsUpdatingScrollMode.KeepLastItemInView, index, inline: synchronous && index > 0);
 
 		Task VerifySynchronousInsertion(bool synchronous, bool grouped, ItemsUpdatingScrollMode scrollMode, int index, bool inline,
-			ScrollAnchorMode anchorMode = ScrollAnchorMode.None)
+			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool pendingMove = false)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c" };
 			var view = CreateCollectionView(grouped ? new[] { items } : items);
@@ -3354,7 +3361,13 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					Layout(recycler);
-					Task.Run(() => items[0] = "x").GetAwaiter().GetResult();
+					Task.Run(() =>
+					{
+						if (pendingMove)
+							items.Move(0, 1);
+						else
+							items[0] = "x";
+					}).GetAwaiter().GetResult();
 					Assert.Empty(observer.Events);
 					var switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
 					AppContext.TryGetSwitch(switchName, out var originalValue);
@@ -3367,15 +3380,17 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						AppContext.SetSwitch(switchName, originalValue);
 					}
-					var beforeReplacement = new List<string> { "a", "b", "c" };
-					beforeReplacement.Insert(index, "d");
+					var beforeBackgroundChange = new List<string> { "a", "b", "c" };
+					beforeBackgroundChange.Insert(index, "d");
+					var inlineInsert = $"insert:{index}:1|{string.Join(",", beforeBackgroundChange)}";
 					Assert.Equal(inline ? 4 : 3, adapter.ItemCount);
 					Assert.Equal(inline ? index : -1, adapter.GetPositionForItem("d"));
-					Assert.Equal(inline ? new[] { $"insert:{index}:1|{string.Join(",", beforeReplacement)}" } : Array.Empty<string>(), observer.Events);
+					Assert.Equal(inline ? new[] { inlineInsert } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
 					var final = string.Join(",", items);
-					Assert.Equal(inline ? new[] { $"insert:{index}:1|{string.Join(",", beforeReplacement)}", $"change:0:1|{final}" } :
-						new[] { "change:0:1|x,b,c", $"insert:{index}:1|{final}" }, observer.Events);
+					var (backgroundNotification, afterBackgroundChange) = pendingMove ? ("move:0:1:1", "b,a,c") : ("change:0:1", "x,b,c");
+					Assert.Equal(inline ? new[] { inlineInsert, $"{backgroundNotification}|{final}" } :
+						new[] { $"{backgroundNotification}|{afterBackgroundChange}", $"insert:{index}:1|{final}" }, observer.Events);
 					Layout(recycler);
 					Assert.False(observer.NotifiedDuringLayout);
 				}
