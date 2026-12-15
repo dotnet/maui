@@ -55,7 +55,7 @@ public sealed class MethodArgumentGuard(string source)
 					return $"({receiver} switch {{ {{ }} {local} => {rest}, _ => default({parameterType})! }})";
 				}
 
-				if (guardReceiver && part is not Cast)
+				if (guardReceiver && part is not Cast && Getter.DereferencesReceiver(part))
 					receiver = CheckReceiver(receiver);
 				receiver = Extend(receiver, part);
 				guardReceiver = Getter.CanBeNull(part);

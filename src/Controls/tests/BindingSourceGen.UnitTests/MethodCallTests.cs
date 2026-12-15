@@ -804,6 +804,66 @@ public class MethodCallTests
 	}
 
 	[Theory]
+	[InlineData("p.Child.Caption", "none")]
+	[InlineData("p.Pick(p.Child.Caption).Name", "selected")]
+	public void GeneratedTwoWayBindingAllowsNullExtensionReceiver(string path, string initial)
+	{
+		var values = RunScenario($$"""
+			#nullable enable
+			global using Extensions;
+			using System.ComponentModel;
+			using Microsoft.Maui.Controls;
+			public class Node : INotifyPropertyChanged
+			{
+				public Node? Child { get; set; }
+				public Node? Result { get; set; }
+				public string Name { get; set; } = "selected";
+				public Node Pick(string key) => key == "none" ? Result! : throw new System.ArgumentException(key);
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void RaiseName() => PropertyChanged?.Invoke(this, new(nameof(Name)));
+			}
+			namespace Extensions
+			{
+				public static class NodeExtensions
+				{
+					public static string Fallback = "none";
+					extension(Node? node)
+					{
+						public string Caption
+						{
+							get => node?.Name ?? Fallback;
+							set
+							{
+								if (node is null) Fallback = value;
+								else node.Name = value;
+							}
+						}
+					}
+				}
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var result = new Node();
+					var source = new Node { Result = result };
+					var label = new Label { BindingContext = source };
+					label.SetBinding(Label.TextProperty, static (Node p) => {{path}}, BindingMode.TwoWay);
+					var initial = label.Text;
+					result.Name = "notification";
+					result.RaiseName();
+					var notified = label.Text;
+					label.Text = "edited";
+					return [initial, notified, NodeExtensions.Fallback, result.Name];
+				}
+			}
+			""");
+		Assert.Equal(initial == "none"
+			? ["none", "none", "edited", "notification"]
+			: new string?[] { "selected", "notification", "none", "edited" }, values);
+	}
+
+	[Theory]
 	[InlineData("")]
 	[InlineData("0")]
 	public void GeneratedGetterPropagatesUserExceptionAfterUnwinding(string arguments)
