@@ -7,6 +7,11 @@ namespace Microsoft.Maui.Platform
 {
 	internal static class ImageSourcePartExtensions
 	{
+		[ThreadStatic]
+		static int s_sourceLoadVersion;
+
+		internal static int SourceLoadVersion => s_sourceLoadVersion;
+
 		public static async Task<IImageSourceServiceResult<UIImage>?> UpdateSourceAsync(
 			this IImageSourcePart image,
 			UIView destinationContext,
@@ -15,6 +20,9 @@ namespace Microsoft.Maui.Platform
 			float imageScale = 1.0f,
 			CancellationToken cancellationToken = default)
 		{
+			// Layout conversion can run image-loading callbacks before the new view is attached.
+			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
+				s_sourceLoadVersion++;
 			image.UpdateIsLoading(false);
 
 			var imageSource = image.Source;

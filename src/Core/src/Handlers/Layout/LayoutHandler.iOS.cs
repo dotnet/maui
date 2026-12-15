@@ -115,6 +115,7 @@ namespace Microsoft.Maui.Handlers
 
 			bool useContentHierarchy = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
 			int callbackVersion = useContentHierarchy ? Platform.SemanticExtensions.HandlerLifecycleCallbackVersion : 0;
+			int imageLoadVersion = useContentHierarchy ? ImageSourcePartExtensions.SourceLoadVersion : 0;
 			var childPlatformView = child.ToPlatform(context);
 			// A child conversion can synchronously disconnect or reuse this handler, or remove the
 			// pending child from the layout. Do not resume the insertion against stale ownership.
@@ -142,7 +143,8 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			platformView.InvalidateAncestorsMeasures();
-			if (!canSkipDecorativeInsertion || Platform.SemanticExtensions.ChildCanChangeContentRole(platformView, childPlatformView))
+			if (!canSkipDecorativeInsertion || imageLoadVersion != ImageSourcePartExtensions.SourceLoadVersion
+				|| Platform.SemanticExtensions.ChildCanChangeContentRole(platformView, childPlatformView))
 				Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
 		}
 
@@ -447,6 +449,7 @@ namespace Microsoft.Maui.Handlers
 			var owner = layout.Handler;
 			bool useContentHierarchy = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
 			int callbackVersion = useContentHierarchy ? Platform.SemanticExtensions.HandlerLifecycleCallbackVersion : 0;
+			int imageLoadVersion = useContentHierarchy ? ImageSourcePartExtensions.SourceLoadVersion : 0;
 			bool probeRemoval = useContentHierarchy && GetType() == typeof(LayoutHandler)
 				&& platformView.GetType() == typeof(LayoutView)
 				&& IsReplacementDecoration(existing);
@@ -484,6 +487,7 @@ namespace Microsoft.Maui.Handlers
 			platformView.SetNeedsLayout();
 			platformView.InvalidateAncestorsMeasures();
 			if (!addsDecoration || callbackVersion != Platform.SemanticExtensions.HandlerLifecycleCallbackVersion
+				|| imageLoadVersion != ImageSourcePartExtensions.SourceLoadVersion
 				|| Platform.SemanticExtensions.ChildCanChangeContentRole(platformView, nativeChild))
 				Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
 		}

@@ -3147,6 +3147,43 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 		});
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task HiddenImageMutationRefreshesRoleAfterLoadingCallback(bool replace) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView;
+			var layout = new Grid { sibling, new BoxView() };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+			Assert.True(nativeHost.IsAccessibilityElement);
+
+			var image = new Image { IsVisible = false, Source = "red.png" };
+			image.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Image.IsLoading) && image.IsLoading)
+				{
+					nativeSibling.IsAccessibilityElement = true;
+					image.Source = null;
+				}
+			};
+
+			if (replace)
+				layout[1] = image;
+			else
+				layout.Add(image);
+
+			Assert.Null(image.Source);
+			var imageHandler = Assert.IsType<ImageHandler>(image.Handler);
+			Assert.True(imageHandler.PlatformView.Hidden || ((IViewHandler)imageHandler).ContainerView is UIView { Hidden: true });
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.False(nativeHost.IsAccessibilityElement);
+			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
 	[Fact]
 	public Task HiddenButtonAppendRefreshesRoleAfterCustomPlatformViewFactory() =>
 		InvokeOnMainThreadAsync(() =>
