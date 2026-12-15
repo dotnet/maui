@@ -3138,23 +3138,31 @@ namespace Microsoft.Maui.DeviceTests
 		sealed class ValueSelectionList : List<object> { }
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, true)]
-		public Task UntemplatedGroupingKeepsSelectedKeyAliasBeforeLoading(bool removeSelectedSibling, bool useKeyIndex)
+		[InlineData(false, false, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(true, false, true, false)]
+		[InlineData(true, false, true, true)]
+		public Task UntemplatedGroupingKeepsSelectedKeyAliasBeforeLoading(
+			bool selectSibling, bool useKeyIndex, bool removeAliasRow, bool leaveSiblingKeyDuplicate)
 		{
 			SetupBuilderCollectionView2();
 			var saved = new SelectionKeyRow(1);
 			var displayed = new SelectionKeyRow(1);
 			var removed = new SelectionKeyRow(2);
-			var sibling = new ObservableCollection<object> { removed };
+			var aliasGroup = new ObservableCollection<object> { displayed };
+			var siblingRow = leaveSiblingKeyDuplicate ? new SelectionKeyRow(2) : removed;
+			var sibling = new ObservableCollection<object> { siblingRow };
+			if (leaveSiblingKeyDuplicate)
+				aliasGroup.Add(removed);
 			var selection = new KeySelectionList(useKeyIndex) { saved };
-			if (removeSelectedSibling)
+			if (selectSibling)
 				selection.Add(removed);
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
 				SelectionMode = SelectionMode.Multiple,
-				ItemsSource = new IEnumerable[] { new[] { displayed }, sibling },
+				ItemsSource = new IEnumerable[] { aliasGroup, sibling },
 				SelectedItems = selection
 			};
 			collectionView.ItemTapped += (_, _) => { };
@@ -3166,11 +3174,15 @@ namespace Microsoft.Maui.DeviceTests
 				var selectionChanges = 0;
 				collectionView.SelectionChanged += (_, _) => selectionChanges++;
 
-				sibling.Clear();
+				if (removeAliasRow)
+					aliasGroup.Clear();
+				else
+					sibling.Clear();
 
-				Assert.Same(saved, Assert.Single(selection));
-				Assert.Same(saved, Assert.Single(collectionView.SelectedItems));
-				Assert.Equal(removeSelectedSibling ? 1 : 0, selectionChanges);
+				var expected = removeAliasRow ? siblingRow : saved;
+				Assert.Same(expected, Assert.Single(selection));
+				Assert.Same(expected, Assert.Single(collectionView.SelectedItems));
+				Assert.Equal(selectSibling ? 1 : 0, selectionChanges);
 			});
 		}
 
