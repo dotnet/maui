@@ -1023,7 +1023,8 @@ namespace Microsoft.Maui.Controls
 				if (topSnapshot is not null && navigationView.TopNavArea is { } top)
 				{
 					ControlExtensions.BackgroundImageRequests.Begin(top);
-					topSnapshot.SetOverride(background.IsNullOrEmpty() ? null : background?.ToPlatform());
+					Paint? paint = background;
+					topSnapshot.SetOverride(paint.IsNullOrEmpty() ? null : paint?.ToPlatform());
 				}
 				else
 					navigationView.UpdateTopNavAreaBackground(background);
