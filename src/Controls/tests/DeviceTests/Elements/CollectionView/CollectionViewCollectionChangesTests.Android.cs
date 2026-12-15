@@ -1528,6 +1528,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, false, false, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(false, true, false, false, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(false, false, false, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(false, false, false, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(true, false, false, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(false, true, false, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(false, false, false, true, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		public Task MainThreadGroupRemovalOvertakesOnlyIndependentBackgroundMove(bool removalFirst, bool duringLayout,
 			bool shiftAfterMove = false, bool repeatedSibling = false,
 			ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset)

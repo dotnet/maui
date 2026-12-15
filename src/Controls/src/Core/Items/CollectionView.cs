@@ -110,6 +110,7 @@ namespace Microsoft.Maui.Controls
 	/// <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, a removal from a uniquely occurring <c>IList</c>
 	/// group can also update the adapter count and lookup immediately outside native layout when only indexed
 	/// moves and replacements in other uniquely occurring groups are queued.
+	/// With <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, this also applies to a tail removal within the group.
 	/// The removal notification then precedes those notifications. A pending selection or scroll can still defer it.
 	/// Other removals may wait behind pending changes,
 	/// delaying adapter lookup updates and removal notifications until delivery.

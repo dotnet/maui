@@ -1547,8 +1547,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (backlog.HasOnlyMovesAndReplacementsBefore(snapshot, index))
 				return true;
 
-			return view.IsGrouped && view.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepLastItemInView &&
-				GroupedSource is { } grouped &&
+			return view.IsGrouped && GroupedSource is { } grouped &&
 				backlog.HasOnlyOtherChildMovesAndReplacements(grouped, snapshot);
 		}
 
