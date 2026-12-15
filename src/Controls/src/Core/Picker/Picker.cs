@@ -1955,8 +1955,10 @@ namespace Microsoft.Maui.Controls
 				return false;
 
 			// Keep the mapper callback before the index event when the local index is already reattached.
+			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 			var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
-			return HasExplicitItemsSourceBinding &&
+			return (HasExplicitSource(itemsBinding) ||
+				(!_itemsSourceChangedSinceBindingsCompleted && HasAppliedSelfSource(itemsBinding))) &&
 				GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
 				IsImplicitBinding(indexBinding) && CanReconcileWithAppliedIndex(indexBinding) &&
 				indexBinding.HasAppliedSource(BindingContext);

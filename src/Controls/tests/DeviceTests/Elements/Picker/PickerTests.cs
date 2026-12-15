@@ -472,9 +472,9 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class SelfItemsPicker : Picker
 		{
-			string[] _options;
+			IList<string> _options;
 
-			public string[] Options
+			public IList<string> Options
 			{
 				get => _options;
 				set
@@ -1570,18 +1570,24 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false)]
 		[InlineData(false, true)]
 		[InlineData(false, false, true)]
+		[InlineData(false, false, false, true)]
 #if ANDROID
 		[InlineData(true)]
 		[InlineData(true, true)]
 		[InlineData(true, false, true)]
+		[InlineData(true, false, false, true)]
 #endif
-		public async Task ReattachedLocalIndexPreservesItemsMapperOrder(bool material, bool replace = false, bool reset = false)
+		public async Task ReattachedLocalIndexPreservesItemsMapperOrder(bool material, bool replace = false, bool reset = false,
+			bool useSelfItems = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var previous = new AncestorItemContext { Index = 1, Choice = "First" };
 			var next = new AncestorItemContext { Index = 1, Choice = "Second" };
-			var picker = new Picker { BindingContext = previous };
-			picker.SetBinding(Picker.ItemsSourceProperty, new Binding("Items", BindingMode.OneWay, source: new { Items = items }));
+			var picker = useSelfItems ? new SelfItemsPicker { Options = items } : new Picker();
+			picker.BindingContext = previous;
+			picker.SetBinding(Picker.ItemsSourceProperty, useSelfItems
+				? new Binding(nameof(SelfItemsPicker.Options), BindingMode.OneWay, source: RelativeBindingSource.Self)
+				: new Binding("Items", BindingMode.OneWay, source: new { Items = items }));
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(AncestorItemContext.Index), BindingMode.TwoWay);
 			picker.SetBinding(Picker.TitleProperty, nameof(AncestorItemContext.Choice));
 
