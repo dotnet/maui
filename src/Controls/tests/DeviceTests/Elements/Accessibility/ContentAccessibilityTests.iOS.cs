@@ -6500,13 +6500,22 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
-	[Fact]
-	public Task AutomationRoleChangesOnHiddenStockButtonsDoNotRescanParent() =>
+	[Theory]
+	[InlineData("Button")]
+	[InlineData("Label")]
+	[InlineData("ClippedLabel")]
+	public Task AutomationRoleChangesOnHiddenStockLeavesDoNotRescanParent(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var layout = new Grid();
 			for (int i = 0; i < 16; i++)
-				layout.Add(new Button { Text = "Action", IsVisible = false });
+			{
+				View child = control == "Button" ? new Button { Text = "Action" } : new Label { Text = "Action" };
+				if (control == "ClippedLabel")
+					child.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) };
+				child.IsVisible = false;
+				layout.Add(child);
+			}
 
 			var host = new ContentView { Content = layout };
 			SemanticProperties.SetDescription(host, "Actions");
@@ -6516,18 +6525,27 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			foreach (var child in layout)
 			{
-				var button = Assert.IsType<Button>(child);
-				var native = Assert.IsType<UIButton>(button.Handler!.PlatformView);
-				AutomationProperties.SetIsInAccessibleTree(button, true);
+				var element = Assert.IsAssignableFrom<View>(child);
+				var viewHandler = Assert.IsAssignableFrom<IViewHandler>(element.Handler);
+				var native = control == "Button" ? (UIView)Assert.IsType<UIButton>(viewHandler.PlatformView)
+					: Assert.IsType<MauiLabel>(viewHandler.PlatformView);
+				if (control == "ClippedLabel")
+				{
+					Assert.True(Assert.IsType<WrapperView>(viewHandler.ContainerView).Hidden);
+					native.Hidden = false;
+				}
+				else
+					Assert.True(native.Hidden);
+				AutomationProperties.SetIsInAccessibleTree(element, true);
 				Assert.True(native.IsAccessibilityElement);
-				AutomationProperties.SetIsInAccessibleTree(button, false);
+				AutomationProperties.SetIsInAccessibleTree(element, false);
 				Assert.False(native.IsAccessibilityElement);
 			}
 
 			Assert.Equal(updates, handler.SemanticsUpdates);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
-			var first = Assert.IsType<Button>(layout[0]);
+			var first = Assert.IsAssignableFrom<View>(layout[0]);
 			first.IsVisible = true;
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 			AutomationProperties.SetIsInAccessibleTree(first, true);

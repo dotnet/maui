@@ -327,11 +327,12 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			if (property == nameof(Platform.IContentViewAccessibility.IsInAccessibleTree)
-				&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IViewHandler)
+				&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IViewHandler automationHandler)
 			{
 				var native = PlatformView as UIKit.UIView;
-				bool skipRefresh = UsesOnlyFrameworkMappings && native is not null
-					&& IsStockButton(native) && CanSkipDecorativeRoleRefresh();
+				bool skipRefresh = UsesOnlyFrameworkMappings && native is { Handle: var handle } && handle != IntPtr.Zero
+					&& (IsStockButton(native) || (IsStockLabel(native) && IsHiddenStockLeaf(automationHandler, native)))
+					&& CanSkipDecorativeRoleRefresh();
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
 				if (!skipRefresh || !ReferenceEquals(native, PlatformView))
 					RefreshAncestorContentRoles();
@@ -386,9 +387,9 @@ namespace Microsoft.Maui.Handlers
 				return IsDecorativeStockShape(handler, native)
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native);
 
-			if (handler.IsStockLabel(native)
-				&& (ancestorExcluded || native.Hidden
-					|| (handler is IViewHandler labelHandler && !Platform.SemanticExtensions.IsNonTransparent(labelHandler, native))
+			if (handler.IsStockLabel(native) && handler is IViewHandler labelHandler
+				&& (ancestorExcluded || IsHiddenStockLeaf(labelHandler, native)
+					|| !Platform.SemanticExtensions.IsNonTransparent(labelHandler, native)
 					|| (handler.VirtualView is Platform.IContentViewAccessibility { IsInAccessibleTree: false }
 						&& !native.IsAccessibilityElement)))
 				return native.Subviews.Length == 0
@@ -512,6 +513,10 @@ namespace Microsoft.Maui.Handlers
 					&& root.Subviews is [var wrapped] && ReferenceEquals(wrapped, native)
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(root));
 		}
+
+		static bool IsHiddenStockLeaf(IViewHandler handler, UIKit.UIView native) =>
+			native.Hidden || (handler.ContainerView is Platform.WrapperView wrapper
+				&& wrapper.GetType() == typeof(Platform.WrapperView) && wrapper.Handle != IntPtr.Zero && wrapper.Hidden);
 
 		static bool IsDecorativeStockShape(IElementHandler handler, UIKit.UIView native) =>
 			handler is ShapeViewHandler { IsStockShapeHandler: true, UsedPlatformViewFactory: false, UsesOnlyFrameworkMappings: true }
