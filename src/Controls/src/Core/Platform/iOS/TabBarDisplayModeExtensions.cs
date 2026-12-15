@@ -91,7 +91,14 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var nativeStack = more.ViewControllers;
 			if (more.TopViewController != shown || nativeStack is not { Length: > 0 } ||
-				Array.IndexOf(nativeStack, root) < 0 || Array.IndexOf(nativeStack, popped) >= 0)
+				Array.IndexOf(nativeStack, popped) >= 0)
+				return -1;
+
+			// The first More controller is the system list, not a Shell page.
+			if (nativeStack.Length == 1 && shown == nativeStack[0] && shown != root)
+				return 0;
+
+			if (Array.IndexOf(nativeStack, root) < 0)
 				return -1;
 
 			if (shown == root)

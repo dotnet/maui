@@ -313,15 +313,17 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false)]
-		[InlineData(true, false, false)]
-		[InlineData(false, true, false)]
-		[InlineData(true, true, false)]
-		[InlineData(false, false, true)]
-		[InlineData(true, false, true)]
-		[InlineData(false, true, true)]
-		[InlineData(true, true, true)]
-		public async Task AdaptiveSidebarOverflowSectionKeepsOwnNavigationStack(bool useShellHandlerHierarchy, bool resizeAutomatic, bool returnWithRootOnly)
+		[InlineData(false, false, false, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(false, true, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(false, false, true, false)]
+		[InlineData(true, false, true, false)]
+		[InlineData(false, true, true, false)]
+		[InlineData(true, true, true, false)]
+		[InlineData(false, false, false, true)]
+		[InlineData(true, false, false, true)]
+		public async Task AdaptiveSidebarOverflowSectionKeepsOwnNavigationStack(bool useShellHandlerHierarchy, bool resizeAutomatic, bool returnWithRootOnly, bool popToMoreList)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
 				return;
@@ -371,6 +373,18 @@ namespace Microsoft.Maui.DeviceTests
 				var more = controller.MoreNavigationController;
 				var nativeDetail = Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController;
 				await AssertEventually(() => more.TopViewController == nativeDetail);
+				if (popToMoreList)
+				{
+					var list = more.ViewControllers[0];
+					Assert.NotSame(nativeRoot, list);
+					Assert.Contains(nativeDetail, more.PopToRootViewController(true));
+					await AssertEventually(() => section.Stack.Count == 1);
+					controller.View.SetNeedsLayout();
+					controller.View.LayoutIfNeeded();
+					Assert.Same(list, Assert.Single(more.ViewControllers));
+					return;
+				}
+
 				using var backSender = new UIButton();
 				backSender.SendAction(Assert.IsType<UIAction>(nativeDetail.NavigationItem.BackAction));
 				await AssertEventually(() => shell.CurrentPage == root && section.Stack.Count == 1 &&
