@@ -1402,9 +1402,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task LoopingAppendSwitchControlsImmediatePositionLookup(bool synchronous)
+		[InlineData(false, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(true, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, ItemsUpdatingScrollMode.KeepItemsInView, 1)]
+		public async Task LoopingAppendSwitchControlsImmediatePositionLookup(bool synchronous, ItemsUpdatingScrollMode scrollMode,
+			int initialPosition = 0)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<object> { "A", "B", "C" };
@@ -1412,8 +1416,9 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				ItemsSource = items,
 				Loop = true,
-				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemsUpdatingScrollMode = scrollMode,
 				IsScrollAnimated = false,
+				CurrentItem = items[initialPosition],
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
 
@@ -1421,22 +1426,25 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var recycler = Assert.IsType<MauiCarouselRecyclerView>(handler.PlatformView);
 				await recycler.WaitForLayoutOrNonZeroSize();
-				await AssertEventually(() => recycler.IsInitialized && Equals(carousel.CurrentItem, "A") &&
-					GetPlatformPosition(handler) > 0 && recycler.ScrollState == RecyclerView.ScrollStateIdle);
+				await AssertEventually(() => recycler.IsInitialized && carousel.Position == initialPosition &&
+					Equals(carousel.CurrentItem, items[initialPosition]) && GetPlatformPosition(handler) > 0 &&
+					GetPlatformPosition(handler) % items.Count == initialPosition && recycler.ScrollState == RecyclerView.ScrollStateIdle);
 				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
 				using var observer = new ReplacementObserver();
 				adapter.RegisterAdapterDataObserver(observer);
 				const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
 				AppContext.TryGetSwitch(switchName, out var originalValue);
+				var inline = synchronous && initialPosition == 0;
+				var replacementPosition = initialPosition + 1;
 				try
 				{
-					Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+					Task.Run(() => items[replacementPosition] = "replacement").GetAwaiter().GetResult();
 					try
 					{
 						AppContext.SetSwitch(switchName, synchronous);
 						items.Add("D");
-						Assert.Equal(synchronous ? 3 : -1, adapter.GetPositionForItem("D"));
-						Assert.Equal(synchronous ? new[] { "insert:3:1" } : Array.Empty<string>(), observer.Events);
+						Assert.Equal(inline ? 3 : -1, adapter.GetPositionForItem("D"));
+						Assert.Equal(inline ? new[] { "insert:3:1" } : Array.Empty<string>(), observer.Events);
 					}
 					finally
 					{
@@ -1447,9 +1455,10 @@ namespace Microsoft.Maui.DeviceTests
 						carousel.Position == 0 && Equals(carousel.CurrentItem, "A") &&
 						GetPlatformPosition(handler) > 0 && GetPlatformPosition(handler) % items.Count == 0);
 					var insertion = observer.Events.IndexOf("insert:3:1");
-					var replacement = observer.Events.IndexOf("change:1:1");
+					var replacement = observer.Events.IndexOf($"change:{replacementPosition}:1");
 					Assert.True(insertion >= 0 && replacement >= 0);
-					Assert.Equal(synchronous, insertion < replacement);
+					Assert.Equal(inline, insertion < replacement);
+					Assert.Equal(replacementPosition, adapter.GetPositionForItem("replacement"));
 					Assert.Equal(3, adapter.GetPositionForItem("D"));
 				}
 				finally
