@@ -1593,15 +1593,28 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(focusTarget.Focus(FocusState.Programmatic));
 					await AssertEventually(() => !searchBar.IsFocused && deleteButton.Visibility == NativeVisibility.Collapsed);
 					Assert.True(editor.Focus(FocusState.Programmatic));
-					await AssertEventually(() => searchBar.IsFocused && deleteButton.IsEnabled);
+					await AssertEventually(() => searchBar.IsFocused && deleteButton.IsEnabled &&
+						deleteButton.Visibility == NativeVisibility.Visible);
 					Assert.False(replacement.IsFocused);
 
-					handler.SetVirtualView(replacement);
+					var wasSuppressed = false;
+					var property = MauiTextBox.IsDeleteButtonEnabledProperty;
+					var token = platform.RegisterPropertyChangedCallback(property, (_, _) =>
+						wasSuppressed |= !MauiTextBox.GetIsDeleteButtonEnabled(platform));
+					try
+					{
+						handler.SetVirtualView(replacement);
+					}
+					finally
+					{
+						platform.UnregisterPropertyChangedCallback(property, token);
+					}
 
 					Assert.NotEqual(FocusState.Unfocused, editor.FocusState);
 					Assert.True(replacement.IsFocused);
+					Assert.False(wasSuppressed);
 					Assert.True(deleteButton.IsEnabled);
-					Assert.Equal(NativeVisibility.Visible, deleteButton.Visibility);
+					await AssertEventually(() => deleteButton.Visibility == NativeVisibility.Visible);
 
 					Assert.True(focusTarget.Focus(FocusState.Programmatic));
 					await AssertEventually(() => editor.FocusState == FocusState.Unfocused &&

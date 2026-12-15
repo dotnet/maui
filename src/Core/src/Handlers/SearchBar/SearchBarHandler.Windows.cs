@@ -106,12 +106,14 @@ namespace Microsoft.Maui.Handlers
 				handler.PlatformView is AutoSuggestBox platformView &&
 				(retainedPlatformView is null || ReferenceEquals(retainedPlatformView, platformView)))
 			{
-				var isFocused = platformView.FocusState != FocusState.Unfocused ||
-					((retainedPlatformView is not null || platformView.IsLoaded) &&
-						platformView.GetFirstDescendant<TextBox>() is { FocusState: not FocusState.Unfocused });
-				handler.SynchronizeRetainedFocus(view, platformView, isFocused);
+				handler.SynchronizeRetainedFocus(view, platformView,
+					HasNativeFocus(platformView, retainedPlatformView is not null || platformView.IsLoaded));
 			}
 		}
+
+		static bool HasNativeFocus(AutoSuggestBox platformView, bool checkEditor) =>
+			platformView.FocusState != FocusState.Unfocused ||
+			(checkEditor && platformView.GetFirstDescendant<TextBox>() is { FocusState: not FocusState.Unfocused });
 
 		public static void MapBackground(ISearchBarHandler handler, ISearchBar searchBar)
 		{
@@ -263,7 +265,11 @@ namespace Microsoft.Maui.Handlers
 				}
 			}
 
-			var showCancelButton = visibility is ClearButtonVisibility.WhileEditing && searchBar.IsFocused &&
+			// Bulk mapping runs before the incoming view has synchronized its focus with WinUI.
+			var showCancelButton = visibility is ClearButtonVisibility.WhileEditing &&
+				(PropertyMapperPassScope.Current is { Cancelled: false } pass && ReferenceEquals(pass.Handler, elementHandler)
+					? HasNativeFocus(platformView, checkEditor: true)
+					: searchBar.IsFocused) &&
 				(handler is SearchBarHandler searchBarHandler
 					? searchBarHandler.HasNativeQueryText(platformView)
 					: !string.IsNullOrEmpty(platformView.Text));
