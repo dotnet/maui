@@ -4653,8 +4653,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task AnchoredGroupedTailRemovalWaitsForSiblingMoveWithSwitchEnabled()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task AnchoredGroupedTailRemovalOvertakesSiblingMoveOnlyWithSwitch(bool synchronous)
 		{
 			var sibling = new ObservableCollection<object> { "a", "b", "c" };
 			var items = new ObservableCollection<object> { "d", "e" };
@@ -4675,7 +4677,7 @@ namespace Microsoft.Maui.DeviceTests
 					AppContext.TryGetSwitch(switchName, out var originalValue);
 					try
 					{
-						AppContext.SetSwitch(switchName, true);
+						AppContext.SetSwitch(switchName, synchronous);
 						items.RemoveAt(1);
 					}
 					finally
@@ -4683,13 +4685,16 @@ namespace Microsoft.Maui.DeviceTests
 						AppContext.SetSwitch(switchName, originalValue);
 					}
 
-					Assert.Equal(5, adapter.ItemCount);
-					Assert.Equal(4, adapter.GetPositionForItem("e"));
-					Assert.Empty(observer.Events);
+					Assert.Equal(synchronous ? 4 : 5, adapter.ItemCount);
+					Assert.Equal(synchronous ? -1 : 4, adapter.GetPositionForItem("e"));
+					Assert.Equal(synchronous ? new[] { "remove:4:1|a,b,c,d" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
-					Assert.Equal(new[] { "move:0:1:1|b,a,c,d,e", "remove:4:1|b,a,c,d" }, observer.Events);
+					Assert.Equal(synchronous
+						? new[] { "remove:4:1|a,b,c,d", "move:0:1:1|b,a,c,d" }
+						: new[] { "move:0:1:1|b,a,c,d,e", "remove:4:1|b,a,c,d" }, observer.Events);
 					Assert.Equal(4, adapter.ItemCount);
 					Assert.Equal(-1, adapter.GetPositionForItem("e"));
+					Assert.Equal(new[] { "b", "a", "c", "d" }, Items(adapter.ItemsSource));
 				}
 				finally
 				{
