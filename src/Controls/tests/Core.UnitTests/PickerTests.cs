@@ -5182,18 +5182,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(BindingMode.OneWay, 1)]
 		[InlineData(BindingMode.TwoWay, 0)]
 		[InlineData(BindingMode.TwoWay, 0, true)]
-		public void SharedBoundItemsRemovalPreservesSelectionWithIndependentOutputItem(BindingMode indexMode, int expectedSourceIndex,
-			bool useSelf = false)
+		[InlineData(BindingMode.TwoWay, 0, false, false)]
+		public void SharedItemsRemovalPreservesSelectionWithIndependentOutputItem(BindingMode indexMode, int expectedSourceIndex,
+			bool useSelf = false, bool bindItems = true)
 		{
-			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var items = new ObservableCollection<string> { "A", "B" };
 			var output = new PickerSelectionContext(null);
 			var picker = new SelfSelectionPicker();
-			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			if (bindItems)
+			{
+				items.Add("C");
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			}
 			picker.SetBinding(Picker.SelectedItemProperty, useSelf
 				? new Binding(nameof(SelfSelectionPicker.Choice), BindingMode.OneWayToSource, source: RelativeBindingSource.Self)
 				: new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWayToSource, source: output));
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			if (!bindItems)
+				picker.ItemsSource = items;
 			picker.BindingContext = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "First" };
 			Assert.Equal((1, "B"), (picker.SelectedIndex, useSelf ? picker.Choice : output.SelectedItem));
 			var observed = ObserveRemovalDuringContextChange(picker, items);

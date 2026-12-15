@@ -1530,14 +1530,19 @@ namespace Microsoft.Maui.Controls
 				var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
 				bool reattachedInputOnlyItem = _itemBindingApplied && !_hasPendingSelectedIndex &&
 					itemBinding == _reattachedItemBinding && IsInputOnlySelectionBinding(SelectedItemProperty);
+				bool outputItemReattached = !_hasPendingSelectedIndex && itemBinding == _reattachedItemBinding &&
+					itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.OneWayToSource;
+				bool appliedIndependentOutputItem = outputItemReattached &&
+					(HasAppliedExplicitSource(itemBinding) || HasAppliedSelfSource(itemBinding));
 				bool appliedIndependentItemWithDirectItems = ItemsSource is not null && itemsBinding is null &&
 					!_itemsSourceChangedSinceBindingsCompleted && IsImplicitBinding(indexBinding) &&
 					(CanReconcileWithReattachedIndex(indexBinding) ||
 					 (indexMode is BindingMode.OneWay or BindingMode.OneTime && CanReconcileWithAppliedIndex(indexBinding))) &&
 					indexBinding.HasAppliedSource(BindingContext) &&
-					itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
-					(HasAppliedExplicitSource(itemBinding) || HasAppliedSelfSource(itemBinding) ||
-					 HasAppliedAncestorElementSource(itemBinding) || HasAppliedTemplatedParentSource(itemBinding));
+					(appliedIndependentOutputItem ||
+					 (itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
+					  (HasAppliedExplicitSource(itemBinding) || HasAppliedSelfSource(itemBinding) ||
+					   HasAppliedAncestorElementSource(itemBinding) || HasAppliedTemplatedParentSource(itemBinding))));
 				bool appliedIndependentItem = !_hasPendingSelectedIndex &&
 					indexMode is BindingMode.OneWay or BindingMode.OneTime or BindingMode.TwoWay &&
 					itemsBinding == _reattachedItemsSourceBinding && IsImplicitBinding(itemsBinding) &&
@@ -1548,10 +1553,6 @@ namespace Microsoft.Maui.Controls
 					  (HasAppliedTemplatedParentSource(itemBinding) || HasAppliedSelfSource(itemBinding) ||
 					   HasAppliedAncestorElementSource(itemBinding))));
 				appliedIndependentItem |= appliedIndependentItemWithDirectItems;
-				bool outputItemReattached = !_hasPendingSelectedIndex && itemBinding == _reattachedItemBinding &&
-					itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.OneWayToSource;
-				bool appliedIndependentOutputItem = outputItemReattached &&
-					(HasAppliedExplicitSource(itemBinding) || HasAppliedSelfSource(itemBinding));
 				bool reattachedOutputItem = outputItemReattached &&
 					(appliedIndependentOutputItem ||
 					 HasReattachedSelectionSources(itemBinding, BindingContext, allowIndependentMultiBinding: true));
