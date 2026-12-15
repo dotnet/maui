@@ -315,6 +315,15 @@ public class BindingSourceGenerator : IIncrementalGenerator
 					case ElementAccessExpressionSyntax element when IsSupportedIndex(element):
 						expression = element.Expression;
 						break;
+					case CastExpressionSyntax cast when model.GetTypeInfo(cast.Type, cancellationToken).Type is { IsReferenceType: true } target
+						&& model.ClassifyConversion(cast.Expression, target) is { IsUserDefined: false } conversion
+						&& (conversion.IsReference || conversion.IsIdentity):
+						expression = cast.Expression;
+						break;
+					case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AsExpression)
+						&& model.GetTypeInfo(binary, cancellationToken).Type is { IsReferenceType: true }:
+						expression = binary.Left;
+						break;
 					case ConditionalAccessExpressionSyntax conditional when IsSupportedConditionalBranch(conditional.WhenNotNull):
 						expression = conditional.Expression;
 						break;

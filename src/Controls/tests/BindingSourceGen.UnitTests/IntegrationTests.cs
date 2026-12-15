@@ -987,7 +987,10 @@ public class IntegrationTests
                         }
 
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A?, global::MyNamespace.D?>(
-                            {{AssertExtensions.GuardedGetter("getter(source)", "source!.B.C is {} p0")}}
+                            getter: source => {
+                                if (source!.B.C is not { } receiver0) return (default!, false);
+                                return (receiver0.D, true);
+                            },
                             setter,
                             listenerCount: 3,
                             subscriber: static (global::MyNamespace.A? source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
@@ -1284,7 +1287,12 @@ public class IntegrationTests
                         }
 
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, global::MyNamespace.MyPropertyClass>(
-                            {{AssertExtensions.GuardedGetter("getter(source)", "source.A is {} p0 && (p0 as global::MyNamespace.X) is {} p1 && p1.B is {} p2 && (p2 as global::MyNamespace.Y) is {} p3 && p3.C is {} p4 && (p4 as global::MyNamespace.Z) is {} p5")}}
+                            getter: source => {
+                                if (((global::MyNamespace.X)(source.A)) is not { } receiver0) return (default!, false);
+                                if (((global::MyNamespace.Y)(receiver0.B)) is not { } receiver1) return (default!, false);
+                                if (((global::MyNamespace.Z)(receiver1.C)) is not { } receiver2) return (default!, false);
+                                return (receiver2.D, true);
+                            },
                             setter,
                             listenerCount: 4,
                             subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>

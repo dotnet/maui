@@ -20,11 +20,14 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 		var source = binding.SourceType is { IsValueType: false, IsNullable: true } ? "source!" : "source";
 		var path = binding.Path.ToArray();
 		var getter = From(path, source);
-		// Re-emit only a supported chain on reference receivers, without changing overload resolution or value-type semantics.
+		// Keep value-type receivers inline so accessing a struct field doesn't copy it into a pattern local.
 		if (getter.PatternMatchingExpressions.Length == 0 || !binding.GetterIsParameterMemberChain ||
 			binding.SourceType.IsValueType || binding.SourceType.IsGenericParameter || path.Length < 2 ||
 			path.Any(part => GetResultType(part) is null) ||
-			path.Take(path.Length - 1).Any(part => GetResultType(part) is not { IsValueType: false, IsGenericParameter: false, GlobalName: not "dynamic" }))
+			path.Take(path.Length - 1).Any(part => GetResultType(part) is not { IsGenericParameter: false, GlobalName: not "dynamic" }) ||
+			// Casts can end a conditional access and make a later dereference unconditional again.
+			(path.Any(static part => part is Cast) && path.Any(static part => part is ConditionalAccess)) ||
+			path.Any(HasExtensionArgument))
 			return getter;
 
 		var checks = new List<(string, string, bool)>();
@@ -34,14 +37,17 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 		{
 			var part = path[i];
 			var conditional = part as ConditionalAccess;
-			if (conditional is not null || (i > 0 && part is not MethodCall { Arguments.Length: > 0 }))
+			var checkReceiver = i > 0 && part is not Cast
+				&& CanBeNull(path[i - 1] is ConditionalAccess { Part: var previous } ? previous : path[i - 1]);
+			if (conditional is not null || (checkReceiver && part is not MethodCall { Arguments.Length: > 0 }))
 			{
 				var local = $"receiver{checks.Count}";
 				checks.Add((receiver, local, conditional is not null));
 				receiver = local;
 			}
-			receiver = guard.Extend(receiver, conditional?.Part ?? part,
-				checkCallReceiver: i > 0 && conditional is null && part is MethodCall { Arguments.Length: > 0 });
+			receiver = part is Cast { IsExplicit: true, TargetType: var target }
+				? $"(({target})({receiver}))"
+				: guard.Extend(receiver, conditional?.Part ?? part, checkCallReceiver: checkReceiver && conditional is null);
 		}
 		return getter with { SingleRead = (checks.ToArray(), receiver, guard) };
 
@@ -49,12 +55,22 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 		{
 			MemberAccess { Kind: not null, IsGetterAccessible: true, IsExtension: false } member => member.MemberType,
 			IndexAccess { Index: int or string } index => index.ResultType,
+			Cast { TargetType.IsValueType: false } cast => cast.TargetType,
 			MethodCall method => method.ResultType,
 			ConditionalAccess conditional => conditional.Part is MemberAccess { IsExtension: false } bound
 				? bound.MemberType : GetResultType(conditional.Part),
 			_ => null,
 		};
 	}
+
+	static bool HasExtensionArgument(IPathPart part)
+		=> (part is ConditionalAccess conditional ? conditional.Part : part) is MethodCall { Arguments.Length: > 0 } method
+			&& method.Arguments.Any(UsesExtension);
+
+	static bool UsesExtension(MethodArgument argument)
+		=> argument.Constant is null && argument.Path.Any(part =>
+			(part is ConditionalAccess conditional ? conditional.Part : part) is MemberAccess { IsExtension: true }
+			|| HasExtensionArgument(part));
 
 	public static Getter From(IReadOnlyList<IPathPart> path, string sourceVariableName = "source")
 	{
@@ -150,18 +166,16 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 					return;
 				}
 
-				if (isLastPart)
+				if (part is MethodCall { Arguments.Length: > 0 } method && (isLastPart || HasExtensionArgument(method)))
 				{
-					// The objects that the arguments of a final call dereference are checked before the lambda calls it.
-					if (part is MethodCall { Arguments.Length: > 0 } method)
-					{
-						CaptureCallReceiver(expression, patterns);
-						Read(pathOffset + i);
-						ReadArguments(method, patterns);
-					}
-
+					CaptureCallReceiver(expression, patterns);
+					Read(pathOffset + i);
+					ReadArguments(method, patterns);
 					return;
 				}
+
+				if (isLastPart)
+					return;
 
 				expression = Extend(expression, part, patterns);
 
@@ -235,6 +249,11 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 					arguments[i] = $"({argument.ParameterType})({constant})";
 					continue;
 				}
+
+				// The original delegate resolves extensions in the caller's imports. A later argument
+				// can't establish what happened in an earlier expression that the probe cannot read.
+				if (UsesExtension(argument))
+					break;
 
 				var value = ReadValue(argument.Path.ToArray(), patterns);
 				var local = NewLocal();

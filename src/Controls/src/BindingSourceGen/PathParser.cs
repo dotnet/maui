@@ -607,7 +607,7 @@ public class PathParser
 		}
 		;
 
-		result.Value.Add(new Cast(typeInfo.CreateTypeDescription(_enabledNullable)));
+		result.Value.Add(new Cast(typeInfo.CreateTypeDescription(_enabledNullable)) { IsExplicit = true });
 
 		return Result<List<IPathPart>>.Success(result.Value);
 	}

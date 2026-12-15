@@ -674,6 +674,12 @@ public class MethodCallTests
 	[InlineData("enable", "p.ReadChild().Name", true)]
 	[InlineData("enable", "p.ReadChild(0).Name", false)]
 	[InlineData("enable", "p.ReadChild(0).Name", true)]
+	[InlineData("enable", "((Node)p.BoxedChild).Name", false)]
+	[InlineData("enable", "((Node)p.BoxedChild).Name", true)]
+	[InlineData("enable", "(p.BoxedChild as Node).Name", false)]
+	[InlineData("enable", "(p.BoxedChild as Node).Name", true)]
+	[InlineData("enable", "p.StructHolder.Child.Name", false)]
+	[InlineData("enable", "p.StructHolder.Child.Name", true)]
 	public void GeneratedOneTimeBindingReadsAlternatingReceiversOnce(string nullable, string path, bool swallow)
 	{
 		var values = RunScenario($$"""
@@ -685,11 +691,17 @@ public class MethodCallTests
 				public int Reads;
 				public string Name { get; } = "live";
 				public Node Child => Reads++ % 2 == 0 ? null! : this;
+				public object BoxedChild => Child;
+				public Holder StructHolder => new(this);
 				public Node? Parent => this;
 				public Node ReadChild() => Child;
 				public Node ReadChild(int _) => Child;
 				public Node[] Items => Reads++ % 2 == 0 ? null! : [this];
 				public Node this[int index] => Reads++ % 2 == 0 ? null! : this;
+			}
+			public readonly struct Holder(Node owner)
+			{
+				public Node Child => owner.Child;
 			}
 			public static class Scenario
 			{
@@ -714,6 +726,36 @@ public class MethodCallTests
 			}
 			""");
 		Assert.Equal(["fallback", "live", "2"], values);
+	}
+
+	[Fact]
+	public void GeneratedGetterDoesNotTurnAnInvalidExplicitCastIntoFallback()
+	{
+		var values = RunScenario("""
+			#nullable enable
+			using System;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public object Child { get; } = new object();
+				public string Name => "live";
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var label = new Label { BindingContext = new Node() };
+					try
+					{
+						label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => ((Node)p.Child).Name,
+							BindingMode.OneTime, fallbackValue: "fallback"));
+					}
+					catch (InvalidCastException) { return ["invalid cast"]; }
+					return [label.Text];
+				}
+			}
+			""");
+		Assert.Equal(["invalid cast"], values);
 	}
 
 	[Theory]
@@ -931,19 +973,63 @@ public class MethodCallTests
 	}
 
 	[Theory]
-	[InlineData("")]
-	[InlineData("0")]
-	public void GeneratedGetterPropagatesUserExceptionAfterUnwinding(string arguments)
+	[InlineData("p.Child.Read(p.Child.Caption)", "Child")]
+	[InlineData("p.Child.Read(p.Argument.Name, p.Child.Caption)", "Argument")]
+	public void GeneratedOneTimeBindingKeepsFileLocalExtensionArgumentInTheCaller(string expression, string missing)
 	{
 		var values = RunScenario($$"""
 			#nullable enable
-			using System;
+			using Extensions;
 			using Microsoft.Maui.Controls;
 			public class Node
 			{
 				public Node Child { get; set; } = null!;
-				public Node ReadChild() => Child;
-				public Node ReadChild(int _) => Child;
+				public Node Argument { get; set; } = null!;
+				public string Name { get; } = "live";
+				public string Read(string value) => value;
+				public string Read(string first, string caption) => caption;
+			}
+			namespace Extensions
+			{
+				public static class NodeExtensions
+				{
+					extension(Node node)
+					{
+						public string Caption => node.Name;
+					}
+				}
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var source = new Node { Child = new(), Argument = new() };
+					var label = new Label { BindingContext = source };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => {{expression}},
+						BindingMode.OneTime, fallbackValue: "fallback"));
+					var initial = label.Text;
+					label.BindingContext = null;
+					source.{{missing}} = null!;
+					label.BindingContext = source;
+					return [initial, label.Text];
+				}
+			}
+			""");
+		Assert.Equal(["live", "fallback"], values);
+	}
+
+	[Fact]
+	public void GeneratedGetterPropagatesUserExceptionAfterUnwinding()
+	{
+		var values = RunScenario("""
+			#nullable enable
+			using System;
+			using Microsoft.Maui.Controls;
+			public enum Key { Child }
+			public class Node
+			{
+				public Node Child { get; set; } = null!;
+				public Node this[Key key] => Child;
 				public Func<string> Read { get; set; } = () => "";
 				public string Name => Read();
 			}
@@ -970,7 +1056,7 @@ public class MethodCallTests
 					var label = new Label { BindingContext = source };
 					try
 					{
-						label.SetBinding(Label.TextProperty, static (Node p) => p.ReadChild({{arguments}}).Name,
+						label.SetBinding(Label.TextProperty, static (Node p) => p[Key.Child].Name,
 							BindingMode.OneTime, fallbackValue: "fallback");
 					}
 					catch (NullReferenceException ex) when (ReferenceEquals(failure, ex))
@@ -980,7 +1066,9 @@ public class MethodCallTests
 					return new[] { label.Text };
 				}
 			}
-			""");
+			""", generatedCode => Assert.Contains(
+				"catch (global::System.NullReferenceException) when (!(source[0] is {} p0))",
+				generatedCode, StringComparison.Ordinal));
 		Assert.Equal(["user exception"], values);
 	}
 
@@ -1304,15 +1392,16 @@ public class MethodCallTests
 		Assert.Equal(["setter"], values);
 	}
 
-	static string?[] RunScenario(string source)
+	static string?[] RunScenario(string source, Action<string>? checkGenerated = null)
 	{
 		var compilation = ((CSharpCompilation)SourceGenHelpers.CreateCompilation(source))
 			.WithAssemblyName($"MethodBindingScenario_{Guid.NewGuid():N}")
 			.WithOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable))
 			.AddReferences(MetadataReference.CreateFromFile(typeof(INotifyPropertyChanged).Assembly.Location));
-		var driver = SourceGenHelpers.CreateDriver([new BindingSourceGenerator().AsSourceGenerator()]);
-		driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
+		var driver = SourceGenHelpers.CreateDriver([new BindingSourceGenerator().AsSourceGenerator()])
+			.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
 		Assert.Empty(diagnostics);
+		checkGenerated?.Invoke(string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString())));
 		using var stream = new MemoryStream();
 		var emitted = output.Emit(stream);
 		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));

@@ -108,6 +108,8 @@ public sealed record Cast(TypeDescription TargetType) : IPathPart
 {
 	public string? PropertyName => null;
 
+	internal bool IsExplicit { get; init; }
+
 	public bool Equals(IPathPart other)
 	{
 		return other is Cast cast && TargetType.Equals(cast.TargetType);
