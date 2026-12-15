@@ -128,7 +128,9 @@ public static class BindingCodeWriter
 		// Subscribe inputs before evaluating a method result, so an unavailable result cannot
 		// prevent input changes from triggering a later retry.
 		paths.Add(binding.Path);
-		var groups = paths.Select(path => GetListenerPositions(binding with { Path = path })).ToArray();
+		var guards = paths.Select(_ => new MethodArgumentGuard("source")).ToArray();
+		var groups = paths.Select((path, index) => GetListenerPositions(binding with { Path = path }, guards[index])).ToArray();
+		var usesGuard = new bool[groups.Length];
 		var statements = new List<List<string>>();
 		var prefixLength = 0;
 		var locals = 0;
@@ -152,6 +154,7 @@ public static class BindingCodeWriter
 				{
 					prefixLength = Math.Max(prefixLength, position.PrefixLength);
 				}
+				usesGuard[group] |= position.UsesGuard;
 				if (position.Listen && position.Kind == ValueKind.Value)
 				{
 					groupStatements.Add($"listeners.Listen({position.Expression}, \"{position.PropertyName}\");");
@@ -210,7 +213,7 @@ public static class BindingCodeWriter
 
 		if (groups.Length == 1)
 		{
-			WriteStatements(statements[0]);
+			WriteStatements(statements[0], usesGuard[0]);
 		}
 		else
 		{
@@ -232,7 +235,7 @@ public static class BindingCodeWriter
 				writer.WriteLine($"static void SubscribePath{group}({binding.SourceType} source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners)");
 				writer.WriteLine("{");
 				writer.Indent++;
-				WriteStatements(statements[group]);
+				WriteStatements(statements[group], usesGuard[group]);
 				writer.Indent--;
 				writer.WriteLine("}");
 			}
@@ -242,15 +245,28 @@ public static class BindingCodeWriter
 		writer.Write("}");
 		return prefixLength;
 
-		void WriteStatements(List<string> group)
+		void WriteStatements(List<string> group, bool usesGuard)
 		{
 			if (GetValueKind(binding.SourceType, binding.SourceType.IsValueType, lifted: false) != ValueKind.Value)
 			{
 				writer.WriteLine("if (source is null) return;");
 			}
+			if (usesGuard)
+			{
+				writer.WriteLine(MethodArgumentGuard.Setup);
+				writer.WriteLine("try");
+				writer.WriteLine("{");
+				writer.Indent++;
+			}
 			foreach (var statement in group)
 			{
 				writer.WriteLine(statement);
+			}
+			if (usesGuard)
+			{
+				writer.Indent--;
+				writer.WriteLine("}");
+				writer.WriteLine($"{MethodArgumentGuard.Catch} {{ }}");
 			}
 		}
 
@@ -258,7 +274,7 @@ public static class BindingCodeWriter
 			=> position.Kind == ValueKind.Unknown ? $"(object?)({position.Expression})" : position.Expression;
 	}
 
-	static List<ListenerPosition> GetListenerPositions(BindingInvocationDescription binding)
+	static List<ListenerPosition> GetListenerPositions(BindingInvocationDescription binding, MethodArgumentGuard guard)
 	{
 		var positions = new List<ListenerPosition>();
 		var expression = "source";
@@ -275,17 +291,17 @@ public static class BindingCodeWriter
 			// Make binding react for PropertyChanged events on indexer itself
 			if ((part is ConditionalAccess { Part: var innerPart } ? innerPart : part) is IndexAccess indexAccess)
 			{
-				positions.Add(new ListenerPosition(expression, i, kind, indexAccess.DefaultMemberName, listen));
+				positions.Add(new ListenerPosition(expression, i, kind, indexAccess.DefaultMemberName, listen, guard.HasChecks));
 			}
 
 			// Some parts don't have a property name, so they aren't observed (for example casts)
 			if (part.PropertyName is string propertyName)
 			{
-				positions.Add(new ListenerPosition(expression, i, kind, propertyName, listen));
+				positions.Add(new ListenerPosition(expression, i, kind, propertyName, listen, guard.HasChecks));
 			}
 
 			var nextPart = forceConditionalAccess && part is MemberAccess or IndexAccess or MethodCall ? new ConditionalAccess(part) : part;
-			expression = AccessExpressionBuilder.ExtendExpression(expression, nextPart);
+			expression = guard.Extend(expression, nextPart);
 			forceConditionalAccess = part is Cast;
 			(type, kind, lifted) = GetResult(nextPart, lifted);
 		}
@@ -329,7 +345,7 @@ public static class BindingCodeWriter
 		Unknown,
 	}
 
-	readonly record struct ListenerPosition(string Expression, int PrefixLength, ValueKind Kind, string PropertyName, bool Listen);
+	readonly record struct ListenerPosition(string Expression, int PrefixLength, ValueKind Kind, string PropertyName, bool Listen, bool UsesGuard);
 
 	public sealed class BindingInterceptorCodeBuilder : IDisposable
 	{

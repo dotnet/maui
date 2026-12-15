@@ -434,6 +434,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		[Fact]
+		public void CompiledOneWayBindingDoesNotReportMissingMethodArgumentReceiver()
+		{
+			var target = new MockBindable();
+			target.SetBinding(TextProperty, Binding.Create(static (ViewModel vm) => vm.Pick(vm.RequiredChild.Value).Value,
+				mode: BindingMode.OneWay, fallbackValue: "fallback"));
+			var source = new ViewModel { Value = "live" };
+
+			target.BindingContext = source;
+			Assert.Equal("fallback", target.GetValue(TextProperty));
+			Assert.Empty(_failures);
+
+			source.Child = new ViewModel { Value = "argument" };
+			source.Raise(nameof(ViewModel.RequiredChild));
+			Assert.Equal("live", target.GetValue(TextProperty));
+			Assert.Empty(_failures);
+		}
+
 		[Theory]
 		[InlineData(0)]
 		[InlineData(1)]
@@ -587,6 +605,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					Raise();
 				}
 			}
+
+			public ViewModel Pick(string? _) => this;
+
+			public ViewModel RequiredChild => _child!;
 
 			public void Raise([CallerMemberName] string? propertyName = null) =>
 				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));

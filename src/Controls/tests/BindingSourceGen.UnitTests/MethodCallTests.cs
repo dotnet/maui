@@ -211,7 +211,7 @@ public class MethodCallTests
 		Assert.Contains("\"Child\"", code, StringComparison.Ordinal);
 		Assert.Contains("\"Name\"", code, StringComparison.Ordinal);
 		Assert.Contains("\"Values\"", code, StringComparison.Ordinal);
-		Assert.Contains("(source.Child.Name)", code, StringComparison.Ordinal);
+		Assert.Contains("__MauiCheckArgumentReceiver(source.Child, ref __mauiArgumentUnavailable).Name", code, StringComparison.Ordinal);
 		Assert.Contains("(global::System.DayOfWeek)(1)", code, StringComparison.Ordinal);
 	}
 
