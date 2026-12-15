@@ -444,18 +444,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					if (ShiftCount != 0)
 						return false;
-					// Bounds can retain delivered edits; inspect the live ranges only when needed.
-					if (_moveBounds.End > moveBoundary && _moves is not null)
-					{
-						var maxEnd = 0;
-						foreach (var move in _moves.Keys)
-						{
-							if (move.End > moveBoundary)
-								return false;
-							maxEnd = Math.Max(maxEnd, move.End);
-						}
-						_moveBounds.End = maxEnd;
-					}
+					if (_moves is { Count: > 0 } &&
+						(moveBoundary <= _moveBounds.Start || OverlapsMove(moveBoundary, int.MaxValue)))
+						return false;
 					if (_replacementMaxEnd <= index)
 						return true;
 

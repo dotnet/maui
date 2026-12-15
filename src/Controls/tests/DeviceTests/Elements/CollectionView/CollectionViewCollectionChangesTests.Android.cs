@@ -2743,6 +2743,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public void TailRemovalsReusePendingMoveCoverageAcrossDrainBatches()
+		{
+			const int batchSize = 64;
+			var items = new RangeObservableCollection<int>(Enumerable.Range(0, 8 * batchSize).ToArray());
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var scheduler = new QueuedDispatcher { IsDispatchRequired = true };
+			using var dispatcher = new ItemsViewCollectionChangedDispatcher(scheduler, view);
+			var snapshot = new MarshalingObservableCollection.OwnedSnapshot(items, dispatcher);
+
+			for (int i = items.Count - 2; i >= 0; i -= 2)
+				items.Move(i, i + 1);
+			scheduler.IsDispatchRequired = false;
+
+			for (int batch = 0; batch < 3; batch++)
+			{
+				scheduler.RunPending();
+				items.RemoveRange(items.Count - 2 * batchSize, 2 * batchSize);
+				Assert.Equal(items.Count, snapshot.Count);
+				Assert.Equal(batch == 0 ? 0 : 1, dispatcher.PendingMoveCoverageBuildCount);
+			}
+
+			items.RemoveAt(items.Count - 1);
+			Assert.Equal(items.Count + 1, snapshot.Count);
+			scheduler.RunAllPending();
+			snapshot.Dispose();
+			Assert.Equal(items, snapshot.Cast<int>());
+		}
+
+		[Fact]
 		public void ReplacementInEachDeliveredMoveBatchDoesNotRebuildMoveCoverage()
 		{
 			const int moveCount = 512;
