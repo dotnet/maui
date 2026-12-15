@@ -124,7 +124,7 @@ namespace Microsoft.Maui.Platform
 				// WebView2 accepts custom hostless schemes and a native view can outlive its weak handler.
 				bool ownerCollected = _handler is not null && handler is null;
 				bool allowStandaloneNavigation = view is null && headerSnapshot is null &&
-					(isHostless || (ownerCollected && (isLocal || isHttp)));
+					(isHostless || (ownerCollected && (isLocal || (uri.IsAbsoluteUri && !uri.IsFile))));
 
 				bool OwnsSecondaryLoad() =>
 					!_disconnected && _loadVersion == version &&

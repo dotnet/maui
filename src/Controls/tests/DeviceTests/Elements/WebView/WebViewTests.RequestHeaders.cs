@@ -73,6 +73,26 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task NativeManagedWebViewHandsOffHostedCustomSchemeAfterHandlerCollection()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var (view, handler) = CreateNativeViewWithWeakHandler();
+				try
+				{
+					await AssertionExtensions.WaitForGC(handler);
+					var uri = new Uri("maui-test://bundle/index.html");
+					await view.LoadUrlAsync(uri.AbsoluteUri, null);
+					Assert.Equal(uri, view.Source);
+				}
+				finally
+				{
+					view.Close();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task PlainUrlCanBeLoadedFromCreatePlatformView()
 		{
 			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("constructor load"));
