@@ -7235,15 +7235,15 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false, false, false)]
 		[InlineData(true, false, false)]
-		[InlineData(true, true, false)]
-		[InlineData(true, false, true)]
-		public async Task RemovingGroupAfterNativeMovesToThreeEmptyDestinations(bool legacy, bool unpublishedInsertion, bool unpublishedTransfer)
+		[InlineData(false, true, false)]
+		[InlineData(false, false, true)]
+		public async Task RemovingGroupAfterNativeMovesToThreeEmptyDestinations(bool strict, bool unpublishedInsertion, bool unpublishedTransfer)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyAmbiguousGroupMoveCounts";
+				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseStrictAmbiguousGroupMoveCounts";
 				System.AppContext.TryGetSwitch(legacySwitch, out var previous);
 				var source = new List<string> { "A0", "A1", "A2", "A3" };
 				var groups = new ObservableCollection<List<string>> { source, new(), new(), new(), new() { "E" }, new() { "F" } };
@@ -7254,7 +7254,7 @@ namespace Microsoft.Maui.DeviceTests
 				adapter.RegisterAdapterDataObserver(observer);
 				try
 				{
-					System.AppContext.SetSwitch(legacySwitch, legacy);
+					System.AppContext.SetSwitch(legacySwitch, strict);
 					groups[1].Add(source[3]);
 					groups[2].Add(source[1]);
 					groups[3].Add(source[2]);
@@ -7271,7 +7271,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					groups.RemoveAt(0);
 
-					if (legacy && !unpublishedInsertion && !unpublishedTransfer)
+					if (!strict && !unpublishedInsertion && !unpublishedTransfer)
 					{
 						Assert.Equal((0, 1), Assert.Single(observer.Removals));
 						Assert.Equal(0, observer.ResetCount);

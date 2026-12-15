@@ -14,10 +14,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		const int MaxPendingNativeRangeChanges = 64;
 		const int NativeGroupLookupStepLimit = 32;
 
-		// In undecorated ambiguous moves, trust live group ownership before it can
-		// be verified from the callbacks. Apps must publish the whole native move
-		// batch before any other collection mutation or adapter notification.
-		const string LegacyAmbiguousGroupMoveCountsSwitch = "Microsoft.Maui.Controls.Android.UseLegacyAmbiguousGroupMoveCounts";
+		// Opt out of using live ownership for ambiguous, undecorated move batches
+		// whose changed group boundaries all fall within the notified move.
+		const string StrictAmbiguousGroupMoveCountsSwitch = "Microsoft.Maui.Controls.Android.UseStrictAmbiguousGroupMoveCounts";
 		// Opt in to broader matching of indexless group replacements and snapshots.
 		const string LegacyIndexlessGroupRefreshSwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
 		// Opt in to longer synchronous replay rather than resetting on an oversized native batch.
@@ -593,8 +592,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool TryUseLegacyNativeMoveCounts(int fromPosition, int toPosition)
 		{
 			if (_hasGroupHeaders || _hasGroupFooters
-				|| !AppContext.TryGetSwitch(LegacyAmbiguousGroupMoveCountsSwitch, out var enabled)
-				|| !enabled)
+				|| AppContext.TryGetSwitch(StrictAmbiguousGroupMoveCountsSwitch, out var strict) && strict)
 				return false;
 
 			var start = Math.Min(fromPosition, toPosition);
