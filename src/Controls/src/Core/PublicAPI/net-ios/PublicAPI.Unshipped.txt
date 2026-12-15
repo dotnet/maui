@@ -18,3 +18,4 @@ override Microsoft.Maui.Controls.Handlers.PathHandler.NeedsContainer.get -> bool
 override Microsoft.Maui.Controls.Handlers.PathHandler.PlatformArrange(Microsoft.Maui.Graphics.Rect frame) -> void
 override Microsoft.Maui.Controls.Handlers.Items.MauiCollectionView.SubviewAdded(UIKit.UIView! uiview) -> void
 override Microsoft.Maui.Controls.Handlers.Items.MauiCollectionView.WillRemoveSubview(UIKit.UIView! uiview) -> void
+override Microsoft.Maui.Controls.Handlers.Compatibility.VisualElementRenderer<TElement>.Dispose(bool disposing) -> void
