@@ -907,6 +907,46 @@ public class MethodCallTests
 		Assert.Equal(["fallback", "1", "live", "2"], values);
 	}
 
+	[Theory]
+	[InlineData("class", "p.Format(p.Child.Name)")]
+	[InlineData("struct", "p.Child.Name")]
+	public void GeneratedBindingReadsNestedReceiverOnce(string kind, string getter)
+	{
+		var values = RunScenario($$"""
+			#nullable enable
+			using Microsoft.Maui.Controls;
+			public class Counter
+			{
+				public int Reads;
+				public string Name => "live";
+			}
+			public {{kind}} Model
+			{
+				readonly Counter _counter;
+				public Model(Counter counter) => _counter = counter;
+				public Counter Child => ++_counter.Reads == 1 ? null! : _counter;
+				public string Format(string value) => value;
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var counter = new Counter();
+					object source = new Model(counter);
+					var label = new Label { BindingContext = source };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Model p) => {{getter}},
+						BindingMode.OneTime, fallbackValue: "fallback"));
+					var fallback = label.Text;
+					var firstReads = counter.Reads;
+					label.BindingContext = null;
+					label.BindingContext = source;
+					return [fallback, firstReads.ToString(), label.Text, counter.Reads.ToString()];
+				}
+			}
+			""");
+		Assert.Equal(["fallback", "1", "live", "2"], values);
+	}
+
 	[Fact]
 	public void GeneratedBindingPreservesEscapedStringIndex()
 	{

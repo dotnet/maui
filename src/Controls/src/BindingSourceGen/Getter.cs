@@ -20,9 +20,11 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 		var source = binding.SourceType is { IsValueType: false, IsNullable: true } ? "source!" : "source";
 		var path = binding.Path.ToArray();
 		var getter = From(path, source);
-		// Keep value-type receivers inline so accessing a struct field doesn't copy it into a pattern local.
 		if (getter.PatternMatchingExpressions.Length == 0 || !binding.GetterIsParameterMemberChain ||
-			binding.SourceType.IsValueType || binding.SourceType.IsGenericParameter || path.Length < 2 ||
+			binding.SourceType.IsGenericParameter ||
+			(binding.SourceType.IsValueType && (path.Length != 2
+				|| path[0] is not MemberAccess { MemberType.IsValueType: false } || path[1] is not MemberAccess)) ||
+			(path.Length == 1 && path[0] is not MethodCall { Arguments.Length: > 0 }) ||
 			path.Any(part => GetResultType(part) is null) ||
 			path.Take(path.Length - 1).Any(part => GetResultType(part) is not { IsGenericParameter: false, GlobalName: not "dynamic" }) ||
 			// Casts can end a conditional access and make a later dereference unconditional again.
