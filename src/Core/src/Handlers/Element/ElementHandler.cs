@@ -382,7 +382,9 @@ namespace Microsoft.Maui.Handlers
 				return IsDecorativeStockShape(handler, native)
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native);
 
-			if (ancestorExcluded && handler.IsStockLabel(native))
+			if (handler.IsStockLabel(native)
+				&& (ancestorExcluded || (handler.VirtualView is Platform.IContentViewAccessibility { IsInAccessibleTree: false }
+					&& !native.IsAccessibilityElement)))
 				return native.Subviews.Length == 0
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 

@@ -6114,6 +6114,51 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
+	[Fact]
+	public Task ExclusionChangesOnExplicitlyInaccessibleLabelsDoNotRescanParent() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView;
+			var layout = new Grid { sentinel };
+			for (int i = 0; i < 32; i++)
+			{
+				var label = new Label { Text = "Decorative" };
+				AutomationProperties.SetIsInAccessibleTree(label, false);
+				layout.Add(label);
+			}
+
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			int updates = handler.SemanticsUpdates;
+			nativeSentinel.HiddenReads = 0;
+
+			for (int i = 1; i < layout.Count; i++)
+			{
+				var child = Assert.IsType<Label>(layout[i]);
+				var native = Assert.IsType<MauiLabel>(child.Handler!.PlatformView);
+				Assert.False(native.IsAccessibilityElement);
+				AutomationProperties.SetExcludedWithChildren(child, true);
+				Assert.True(native.AccessibilityElementsHidden);
+				AutomationProperties.SetExcludedWithChildren(child, false);
+				Assert.False(native.AccessibilityElementsHidden);
+				Assert.False(native.IsAccessibilityElement);
+			}
+
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.Equal(0, nativeSentinel.HiddenReads);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var overriddenLabel = Assert.IsType<Label>(layout[1]);
+			var overriddenNative = Assert.IsType<MauiLabel>(overriddenLabel.Handler!.PlatformView);
+			overriddenNative.IsAccessibilityElement = true;
+			AutomationProperties.SetExcludedWithChildren(overriddenLabel, true);
+			AutomationProperties.SetExcludedWithChildren(overriddenLabel, false);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
 	sealed class CountedAccessibilityHandler : ViewHandler<IView, CountedAccessibilityView>
 	{
 		public CountedAccessibilityHandler() : base(ViewMapper)
