@@ -1056,11 +1056,11 @@ namespace Microsoft.Maui.Controls
 					GetStandaloneOutputAncestorIndexBinding() is not null)
 					return false;
 
-				// A standalone index over stable items has no other selection binding to write to.
+				// An index over stable items need not refresh early if no item binding writes to the outgoing context.
 				// Without an ItemsSource binding, there is no automatic reload to check.
 				if (!_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedWhileApplyingBindingContext &&
 					!_itemsChangedBeforeAbortedBindingContext &&
-					GetStandaloneTwoWayTypedAncestorIndexBinding(out _) is not null &&
+					GetTwoWayTypedAncestorIndexBinding(out _) is not null &&
 					(itemsSourceBinding is null ||
 					 (IsImplicitBinding(itemsSourceBinding) && !_handlerItemsPending) ||
 					 (!_handlerItemsPending && (HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding) ||
@@ -1192,12 +1192,15 @@ namespace Microsoft.Maui.Controls
 			return multi.Bindings.Count > 0;
 		}
 
-		TypedBindingBase GetStandaloneTwoWayTypedAncestorIndexBinding(out BindingBase binding)
+		TypedBindingBase GetTwoWayTypedAncestorIndexBinding(out BindingBase binding)
 		{
 			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
+			var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
 			binding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
-			if (GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null ||
-				binding?.GetRealizedMode(SelectedIndexProperty) != BindingMode.TwoWay ||
+			if (binding?.GetRealizedMode(SelectedIndexProperty) != BindingMode.TwoWay ||
+				(itemBinding is not null && !(Handler is null && ItemsSource is null && itemsBinding is null &&
+				 binding is TypedBindingBase && itemBinding.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
+				 HasAppliedExplicitSource(itemBinding))) ||
 				(itemsBinding is not null && !HasOnlyIndependentSources(itemsBinding, this) &&
 				 !IsImplicitBinding(itemsBinding)))
 				return null;
@@ -1206,7 +1209,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		bool HasOutgoingTwoWayTypedAncestorIndexBinding() =>
-			GetStandaloneTwoWayTypedAncestorIndexBinding(out var binding) is not null &&
+			GetTwoWayTypedAncestorIndexBinding(out var binding) is not null &&
 			GetSelectionBindingWrites(binding, SelectedIndexProperty.DefaultBindingMode).ImplicitWrite;
 
 		bool HasIndependentAncestorContextSource(BindingBase binding) =>
@@ -2189,7 +2192,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			if ((itemsChanged || _itemsSourceChangedSinceBindingsCompleted) &&
-				GetStandaloneTwoWayTypedAncestorIndexBinding(out var indexSelection) is { } ancestorIndex &&
+				GetTwoWayTypedAncestorIndexBinding(out var indexSelection) is { } ancestorIndex &&
 				GetSelectionBindingWrites(indexSelection, SelectedIndexProperty.DefaultBindingMode).ImplicitWrite)
 			{
 				var context = GetContext(SelectedIndexProperty);
