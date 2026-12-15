@@ -929,14 +929,29 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 					var survivingRows = new HashSet<object>(PendingRowComparer.Instance);
 					var aliasValues = selectionAliases is { Count: > 0 } ? new HashSet<object>(selectionAliases) : null;
 					HashSet<object>? survivingAliasValues = null;
+					HashSet<object>? survivingKeyAliases = null;
+					HashSet<object>? selectedRows = null;
 					for (var i = 0; i < rows.Count; i++)
 					{
 						var row = rows[i]!;
 						if (selectedItems.Contains(row))
 						{
-							survivingRows.Add(row);
 							if (aliasValues?.Contains(row) == true)
+							{
 								(survivingAliasValues ??= new()).Add(row);
+							}
+							else if (selectionAliases is { Count: > 0 })
+							{
+								// Contains alone identifies the entry only for a singleton.
+								var index = selectedItems.Count == 1 ? 0 : selectedItems.IndexOf(row);
+								if (index >= 0 && selectionAliases.Contains(selectedItems[index]) &&
+									!(selectedRows ??= new(selectedItems, PendingRowComparer.Instance)).Contains(row))
+								{
+									(survivingKeyAliases ??= new(PendingRowComparer.Instance)).Add(selectedItems[index]);
+									continue;
+								}
+							}
+							survivingRows.Add(row);
 						}
 					}
 
@@ -945,7 +960,8 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 					{
 						var item = selectedItems[i];
 						if (survivingRows.Remove(item) ||
-							(selectionAliases?.Contains(item) == true && survivingAliasValues?.Contains(item) == true))
+							(selectionAliases?.Contains(item) == true && survivingAliasValues?.Contains(item) == true) ||
+							survivingKeyAliases?.Contains(item) == true)
 							survivingItems.Add(item);
 					}
 

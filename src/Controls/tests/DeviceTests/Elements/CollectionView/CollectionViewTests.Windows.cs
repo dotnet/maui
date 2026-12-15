@@ -3090,16 +3090,64 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task UntemplatedGroupingKeepsSelectedAliasBeforeLoading(bool removeSelectedSibling)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public Task UntemplatedGroupingKeepsSelectedAliasBeforeLoading(bool removeSelectedSibling, bool multipleEqualSelections)
 		{
 			SetupBuilderCollectionView2();
 			var saved = new CountingSelectionRow(1, () => { });
 			var displayed = new CountingSelectionRow(1, () => { });
 			var removed = new object();
 			var sibling = new ObservableCollection<object> { removed };
-			var selection = new Collection<object> { saved };
+			object[] expected = multipleEqualSelections
+				? [displayed, saved, new CountingSelectionRow(1, () => { })]
+				: [saved];
+			var selection = new Collection<object>(expected.ToList());
+			if (removeSelectedSibling)
+				selection.Add(removed);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new IEnumerable[] { new[] { displayed }, sibling },
+				SelectedItems = selection
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
+				Assert.False(handler.PlatformView.IsLoaded);
+				var selectionChanges = 0;
+				collectionView.SelectionChanged += (_, _) => selectionChanges++;
+
+				sibling.Clear();
+
+				Assert.Equal(expected.Length, selection.Count);
+				Assert.Equal(expected.Length, collectionView.SelectedItems.Count);
+				for (var i = 0; i < expected.Length; i++)
+				{
+					Assert.Same(expected[i], selection[i]);
+					Assert.Same(expected[i], collectionView.SelectedItems[i]);
+				}
+				Assert.Equal(removeSelectedSibling ? 1 : 0, selectionChanges);
+			});
+		}
+
+		sealed class ValueSelectionList : List<object> { }
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		public Task UntemplatedGroupingKeepsSelectedKeyAliasBeforeLoading(bool removeSelectedSibling, bool useKeyIndex)
+		{
+			SetupBuilderCollectionView2();
+			var saved = new SelectionKeyRow(1);
+			var displayed = new SelectionKeyRow(1);
+			var removed = new SelectionKeyRow(2);
+			var sibling = new ObservableCollection<object> { removed };
+			var selection = new KeySelectionList(useKeyIndex) { saved };
 			if (removeSelectedSibling)
 				selection.Add(removed);
 			var collectionView = new CollectionView
@@ -3126,7 +3174,20 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class ValueSelectionList : List<object> { }
+		sealed class SelectionKeyRow(int id)
+		{
+			public int Id { get; } = id;
+		}
+
+		sealed class KeySelectionList(bool useKeyIndex) : List<object>, IList<object>
+		{
+			bool ICollection<object>.Contains(object item) => FindKey(item) >= 0;
+			int IList<object>.IndexOf(object item) => useKeyIndex ? FindKey(item) : IndexOf(item);
+
+			int FindKey(object item) => item is SelectionKeyRow row
+				? FindIndex(entry => entry is SelectionKeyRow selected && selected.Id == row.Id)
+				: -1;
+		}
 
 		[Fact]
 		public async Task UntemplatedGroupingRestoresLoadedSelectionWithoutQuadraticComparisons()
