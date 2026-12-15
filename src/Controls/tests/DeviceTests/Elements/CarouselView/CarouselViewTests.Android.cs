@@ -853,8 +853,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, true, false)]
 		[InlineData(true, false, false, true)]
 		[InlineData(true, false, false, false, true)]
+		[InlineData(false, false, false, false, false, true)]
+		[InlineData(false, false, false, true, false, true)]
+		[InlineData(false, false, false, false, true, true)]
 		public async Task SelectionReplayAcrossYoungerDrainBatches(bool selectByPosition, bool removeSelection, bool supersedeSelection,
-			bool shiftDuplicateSelection, bool loop = false)
+			bool shiftDuplicateSelection, bool loop = false, bool scrollTo = false)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -896,7 +899,9 @@ namespace Microsoft.Maui.DeviceTests
 				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
 				items.Add("D");
 				Assert.Equal(3, adapter.ItemsSource.Count);
-				if (selectByPosition)
+				if (scrollTo)
+					carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+				else if (selectByPosition)
 					carousel.Position = 3;
 				else
 					carousel.CurrentItem = "D";

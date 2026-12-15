@@ -423,7 +423,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var carouselPosition = Carousel.Position;
 			var currentItemPosition = observableItemsSource.GetPosition(Carousel.CurrentItem);
 			// A correction protects an item already replayed, not a selection removed by a younger edit.
-			if (currentItemPosition < 0 && _pendingItemRequest is { CorrectingCurrentItem: true })
+			if (currentItemPosition < 0 && _pendingItemRequest is { Scroll: null, CorrectingReplay: true })
 				_pendingItemRequest = null;
 			var count = observableItemsSource.Count;
 			var savedScrollToCounter = _scrollToCounter;
@@ -574,7 +574,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 							// Do not let this deferred collection update override a ScrollTo or
 							// CurrentItem request made after the collection notification.
-							var itemReplayPending = HasPendingCurrentItemRequest();
+							var itemReplayPending = HasProtectedItemReplay();
 							if (!scrollRequested && !currentItemUpdated && !itemReplayPending)
 							{
 								SetCurrentItem(carouselPosition);
@@ -838,7 +838,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 						if (_scrollToCounter == savedScrollToCounter)
 						{
-							var itemReplayPending = HasPendingCurrentItemRequest();
+							var itemReplayPending = HasProtectedItemReplay();
 							if (!itemReplayPending && _currentItemUpdateCounter != savedCurrentItemUpdateCounter)
 							{
 								var currentItemPosition = observableItemsSource.GetPosition(Carousel.CurrentItem);
@@ -902,7 +902,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					// callback was delivered then don't override it.
 					if (_scrollToCounter == savedScrollToCounter)
 					{
-						var itemReplayPending = HasPendingCurrentItemRequest();
+						var itemReplayPending = HasProtectedItemReplay();
 						if (!itemReplayPending && _currentItemUpdateCounter != savedCurrentItemUpdateCounter)
 						{
 							var currentItemPosition = observableItemsSource.GetPosition(Carousel.CurrentItem);
@@ -1316,8 +1316,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_currentItemUpdateCounter == pending.ItemCounter &&
 			(pending.Scroll != null || Equals(Carousel.CurrentItem, pending.Item));
 
-		bool HasPendingCurrentItemRequest() =>
-			_pendingItemRequest is { Scroll: null } && HasPendingItemRequest();
+		bool HasProtectedItemReplay() =>
+			_pendingItemRequest is ({ Scroll: null } or { CorrectingReplay: true } or { TracksReplayedIndex: true }) &&
+			HasPendingItemRequest();
 
 		void ReplayPendingItemRequest(bool rebuiltAdapter, int rebuiltScrollIndex = -1)
 		{
@@ -1398,7 +1399,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					else if (!Carousel.Loop || scroll.Mode == ScrollToMode.Position)
 						KeepReplayTarget(adapter, scroll.Mode == ScrollToMode.Position ? scroll.Index : position,
 							pending.PositionRequest, pending.ScrollCounter, pending.ItemCounter,
-							scroll, entry: pending.Entry);
+							scroll, entry: pending.Entry, correction: Carousel.Loop ? null : pending);
 				}
 				return;
 			}
@@ -1438,7 +1439,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					IsReplayTargetCurrent(adapter, pending.PositionRequest, pending.ScrollCounter, pending.ItemCounter) &&
 					Equals(Carousel.CurrentItem, pending.Item) && adapter.CollectionChangedDispatcher.HasPendingChanges)
 					KeepReplayTarget(adapter, position, pending.PositionRequest, pending.ScrollCounter, pending.ItemCounter, animate: animate,
-						centerLoop: Carousel.Loop, selection: pending);
+						centerLoop: Carousel.Loop, correction: pending);
 			}
 		}
 
@@ -1469,7 +1470,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void KeepReplayTarget(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter, int originalIndex,
 			int positionRequest, int scrollCounter, int itemCounter, ScrollToRequestEventArgs scroll = null, bool animate = false,
-			bool centerLoop = false, ScrollEntry entry = ScrollEntry.ItemsView, PendingItemRequest selection = null,
+			bool centerLoop = false, ScrollEntry entry = ScrollEntry.ItemsView, PendingItemRequest correction = null,
 			bool protectPosition = false)
 		{
 			var source = adapter.ItemsSource;
@@ -1483,21 +1484,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (protectPosition && IsReplayTargetCurrent(adapter, positionRequest, scrollCounter, itemCounter) &&
 					Carousel.Position == originalIndex && Equals(Carousel.CurrentItem, item))
-					selection = new PendingItemRequest(item, null, positionRequest, scrollCounter, itemCounter, entry);
+					correction = new PendingItemRequest(item, null, positionRequest, scrollCounter, itemCounter, entry);
 
-				// Collection callbacks between drain batches must not supersede this selection.
-				if (selection is not null)
+				// Collection callbacks between drain batches must not supersede this replay.
+				if (correction is not null)
 				{
-					selection.CorrectingCurrentItem = true;
-					_pendingItemRequest = selection;
+					correction.CorrectingReplay = true;
+					_pendingItemRequest = correction;
 				}
 			}
 
 			void Complete(int index)
 			{
-				if (selection is not null)
+				if (correction is not null)
 				{
-					if (!ReferenceEquals(_pendingItemRequest, selection))
+					if (!ReferenceEquals(_pendingItemRequest, correction))
 						return;
 
 					_pendingItemRequest = null;
@@ -1563,12 +1564,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				else
 				{
 					_scrollToCounter++;
+					// Native layout may have reached the target while selection reporting was blocked.
+					if (scroll is not null && correction is not null && Carousel.Position != index &&
+						this.GetCenteredView() is { } centered && GetChildAdapterPosition(centered) == index)
+						UpdatePosition(index);
 				}
 
 				// The correction itself can queue more collection changes via PositionChanged.
 				if (IsReplayTargetCurrent(adapter, positionRequest, scrollCounter, itemCounter) &&
 					adapter.CollectionChangedDispatcher.HasPendingChanges)
-					KeepReplayTarget(adapter, index, positionRequest, scrollCounter, itemCounter, scroll, animate, centerLoop, entry, selection);
+					KeepReplayTarget(adapter, index, positionRequest, scrollCounter, itemCounter, scroll, animate, centerLoop, entry, correction);
 			}
 		}
 
@@ -1600,7 +1605,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			public int ScrollCounter { get; } = scrollCounter;
 			public int ItemCounter { get; } = itemCounter;
 			public ScrollEntry Entry { get; } = entry;
-			public bool CorrectingCurrentItem { get; set; }
+			public bool CorrectingReplay { get; set; }
 			public bool TracksReplayedIndex { get; set; }
 			public object TrackedItem { get; set; }
 			public Action Replay { get; set; }
