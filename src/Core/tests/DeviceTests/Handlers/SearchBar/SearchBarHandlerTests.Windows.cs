@@ -327,7 +327,22 @@ namespace Microsoft.Maui.DeviceTests
 			await AttachAndRun(legacy, async handler =>
 			{
 				await AssertEventually(() => handler.PlatformView.IsLoaded);
-				var button = Assert.IsAssignableFrom<Button>(handler.PlatformView.GetDescendantByName<Button>("DeleteButton"));
+				var editor = Assert.IsAssignableFrom<TextBox>(handler.PlatformView.GetFirstDescendant<TextBox>());
+				// The stock TextBox template controls DeleteButton visibility through its own visual states.
+				editor.Template = (ControlTemplate)XamlReader.Load(
+					"""
+					<ControlTemplate
+						xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+						xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+						TargetType="TextBox">
+						<Grid>
+							<ScrollViewer x:Name="ContentElement" />
+							<Button x:Name="DeleteButton" />
+						</Grid>
+					</ControlTemplate>
+					""");
+				editor.ApplyTemplate();
+				var button = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
 				var property = Control.IsEnabledProperty;
 				var visibilityProperty = UIElement.VisibilityProperty;
 				button.Style = new Microsoft.UI.Xaml.Style(typeof(Button))
@@ -337,12 +352,15 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(button.IsEnabled);
 				Assert.Equal(DependencyProperty.UnsetValue, button.ReadLocalValue(property));
 				Assert.Equal(DependencyProperty.UnsetValue, button.ReadLocalValue(visibilityProperty));
+				Assert.Equal(NativeVisibility.Visible, button.Visibility);
 
 				handler.SetVirtualView(new SearchBarVisibilityStub { Text = legacy.Text, ClearButtonVisibility = ClearButtonVisibility.Never });
+				Assert.Same(button, editor.GetDescendantByName<Button>("DeleteButton"));
 				Assert.False(Assert.IsType<bool>(button.ReadLocalValue(property)));
 				Assert.Equal(NativeVisibility.Collapsed, button.Visibility);
 				handler.SetVirtualView(legacy);
 
+				Assert.Same(button, editor.GetDescendantByName<Button>("DeleteButton"));
 				Assert.Equal(DependencyProperty.UnsetValue, button.ReadLocalValue(property));
 				Assert.False(button.IsEnabled);
 				Assert.Equal(DependencyProperty.UnsetValue, button.ReadLocalValue(visibilityProperty));
