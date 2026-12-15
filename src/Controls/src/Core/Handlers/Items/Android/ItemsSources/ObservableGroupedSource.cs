@@ -2860,8 +2860,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (!SameGroup(_groupItems[alias + n], oldItems[n])
 					|| _groups[alias + n] is not ListSource oldRows
-					|| newItems[n] is not ICollection newRows || newRows is INotifyCollectionChanged
-					|| oldRows.Count != newRows.Count)
+					|| newItems[n] is not IEnumerable newRows || newRows is string or INotifyCollectionChanged
+					|| newRows is ICollection collection && oldRows.Count != collection.Count)
 					return false;
 
 				if (newRows is IList newList && _groupItems[alias + n] is IList)

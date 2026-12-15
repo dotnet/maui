@@ -5335,9 +5335,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task IndexlessReplacementOfSeparatedSnapshotAliasesPreservesUnchangedRows(bool legacy)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, true, true)]
+		public async Task IndexlessReplacementOfSeparatedSnapshotAliasesPreservesOnlyUnchangedRows(bool legacy, bool iterator, bool changed)
 		{
 			SetupBuilder();
 
@@ -5345,8 +5348,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				const string switchName = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
 				System.AppContext.TryGetSwitch(switchName, out var previous);
-				var first = new Queue<string>(["A"]);
-				var second = new Queue<string>(["B"]);
+				var first = CreateGroup("A");
+				var second = CreateGroup("B");
 				var groups = new IndexlessGroupCollection { first, second, new[] { "M" }, new[] { "N" }, first, second };
 				var notifier = new MockCollectionChangedNotifier();
 				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
@@ -5354,14 +5357,23 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					System.AppContext.SetSwitch(switchName, legacy);
 					groups.ReplaceRangeWithoutIndex(4, new object[] { first, second },
-						new object[] { new Queue<string>(first), new Queue<string>(second) });
+						new object[] { CreateGroup("A"), CreateGroup(changed ? "New" : "B") });
 
-					Assert.Equal(("Change", 0, 4), Assert.Single(notifier.Changes));
+					Assert.Equal(changed ? ("Reset", -1, 0) : ("Change", 0, 4), Assert.Single(notifier.Changes));
 					Assert.Equal(6, source.Count);
+					Assert.Equal("A", source.GetItem(4));
+					Assert.Equal(changed ? "New" : "B", source.GetItem(5));
 				}
 				finally
 				{
 					System.AppContext.SetSwitch(switchName, previous);
+				}
+
+				IEnumerable<string> CreateGroup(string row) => iterator ? YieldRow(row) : new Queue<string>([row]);
+
+				static IEnumerable<string> YieldRow(string row)
+				{
+					yield return row;
 				}
 			});
 		}
