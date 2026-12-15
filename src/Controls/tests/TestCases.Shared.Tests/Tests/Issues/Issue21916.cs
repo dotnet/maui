@@ -10,12 +10,14 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		{
 		}
 
-		public override string Issue => "Page and control Unloaded events firing on iOS when navigating to another page"; 
-		
+		public override string Issue => "Page and control Unloaded events firing on iOS when navigating to another page";
+
 		[Test]
 		[ShardedTestCategory(UITestCategories.Shell, shard: 1)]
 		public void Shell_Issue21916()
 		{
+			this.IgnoreOnAndroidShellRenderer("The legacy Android Shell renderer does not update the lifecycle counts for this navigation. See #26050.");
+
 			App.WaitForElement("NavigateToNewPage");
 			App.Click("NavigateToNewPage");
 			App.WaitForElement("NavigateToMainPage");
