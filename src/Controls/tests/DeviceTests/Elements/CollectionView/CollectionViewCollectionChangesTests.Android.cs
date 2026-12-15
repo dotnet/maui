@@ -4553,6 +4553,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, 1, 4, false, true, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
 		[InlineData(0, 1, 4, true, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
 		[InlineData(0, 4, 4, false, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
+		[InlineData(0, 1, 4, false, false, false, true, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
+		[InlineData(0, 1, 4, false, true, false, true, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start, true)]
+		[InlineData(0, 4, 4, false, false, false, true, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start, true)]
+		[InlineData(0, 1, 4, true, false, false, true, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start, true)]
 		[InlineData(0, 1, 4, false, true, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End)]
 		[InlineData(0, 1, 4, true, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End)]
 		[InlineData(0, 4, 4, false, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End)]
@@ -4625,6 +4629,51 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(-1, adapter.GetPositionForItem(removed));
 					Assert.Equal(items, Items(adapter.ItemsSource));
 					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
+		public Task AnchoredGroupedTailRemovalWaitsForSiblingMoveWithSwitchEnabled()
+		{
+			var sibling = new ObservableCollection<object> { "a", "b", "c" };
+			var items = new ObservableCollection<object> { "d", "e" };
+			var view = CreateCollectionView(new[] { sibling, items });
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.Start;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => sibling.Move(0, 1)).GetAwaiter().GetResult();
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousMoveSwitch;
+					AppContext.TryGetSwitch(switchName, out var originalValue);
+					try
+					{
+						AppContext.SetSwitch(switchName, true);
+						items.RemoveAt(1);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
+
+					Assert.Equal(5, adapter.ItemCount);
+					Assert.Equal(4, adapter.GetPositionForItem("e"));
+					Assert.Empty(observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "move:0:1:1|b,a,c,d,e", "remove:4:1|b,a,c,d" }, observer.Events);
+					Assert.Equal(4, adapter.ItemCount);
+					Assert.Equal(-1, adapter.GetPositionForItem("e"));
 				}
 				finally
 				{
