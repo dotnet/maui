@@ -1471,6 +1471,55 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task NonloopingCurrentItemReplaySurvivesYoungerReset() => VerifyNonloopingReplayAcrossReset(false);
+
+		[Fact]
+		public Task NonloopingScrollReplaySurvivesYoungerReset() => VerifyNonloopingReplayAcrossReset(true);
+
+		async Task VerifyNonloopingReplayAcrossReset(bool scrollTo)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, InsertionObservingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+			var items = new LoopingReplayItems { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<InsertionObservingCarouselHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var adapter = recycler.GetAdapter();
+				var jumps = new List<(int Position, int Count)>();
+				recycler.SetLayoutManager(new ScrollRecordingLayoutManager(recycler.Context,
+					position => jumps.Add((position, adapter.ItemCount))));
+				handler.OnNextInsertion = () => items.PrependWithReset("X");
+
+				Task.Run(() => items[1] = "R").GetAwaiter().GetResult();
+				items.Add("D");
+				Assert.Equal(3, adapter.ItemCount);
+				if (scrollTo)
+					carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+				else
+					carousel.CurrentItem = "D";
+
+				await AssertEventually(() => adapter.ItemCount == 5 && carousel.Position == 4 &&
+					Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == 4);
+				Assert.Contains((3, 4), jumps);
+				Assert.Contains((4, 5), jumps);
+			});
+		}
+
+		[Fact]
 		public async Task QueuedLoopingScrollKeepsUnchangedTargetAfterYoungerMove()
 		{
 			SetupBuilder();
@@ -1996,6 +2045,13 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class LoopingReplayItems : ObservableCollection<string>
 		{
+			public void PrependWithReset(string item)
+			{
+				CheckReentrancy();
+				Items.Insert(0, item);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+			}
+
 			public void RemoveWithReset(int index)
 			{
 				CheckReentrancy();
