@@ -18,15 +18,31 @@ public class Issue6127 : _IssuesUITest
 	[Category(UITestCategories.ToolbarItem)]
 	public void Issue6127Test()
 	{
-		//AutomationId for ToolBarIcon is not works in android
-#if ANDROID
-		App.WaitForElement(AppiumQuery.ByXPath("//android.widget.Button[@content-desc='PrimaryToolbarIcon']"));
-#else
-		App.WaitForElement("PrimaryToolbarIcon");
-#endif
+		var device = App.GetTestDevice();
+		WaitForPrimaryToolbarItem(device);
 		App.WaitForMoreButton();
 		App.TapMoreButton();
-		App.WaitForElement("Coffee");
+		WaitForSecondaryToolbarItem(device);
+	}
+
+	void WaitForPrimaryToolbarItem(TestDevice device)
+	{
+		const string message = "The primary item did not appear in the toolbar.";
+		if (device == TestDevice.Android)
+			App.WaitForElement(AppiumQuery.ByXPath("//android.widget.Button[@content-desc='PrimaryToolbarIcon']"), timeoutMessage: message);
+		else if (device == TestDevice.iOS)
+			App.WaitForElement(AppiumQuery.ByXPath("//*[@name='PrimaryToolbarIcon' or @label='PrimaryToolbarIcon' or @identifier='PrimaryToolbarIcon']"), timeoutMessage: message);
+		else
+			App.WaitForElement("PrimaryToolbarIcon", timeoutMessage: message);
+	}
+
+	void WaitForSecondaryToolbarItem(TestDevice device)
+	{
+		const string message = "The Coffee item did not appear in the toolbar overflow.";
+		if (device == TestDevice.iOS)
+			App.WaitForElement(AppiumQuery.ByXPath("//*[@name='Coffee' or @label='Coffee' or @name='SecondaryToolbarIcon' or @identifier='SecondaryToolbarIcon']"), timeoutMessage: message);
+		else
+			App.WaitForElement("Coffee", timeoutMessage: message);
 	}
 }
 #endif
