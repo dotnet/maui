@@ -462,6 +462,7 @@ namespace Microsoft.Maui.Controls
 			var iconForegrounds = _iconForegroundsBeforeOptIn;
 			// A replay must not turn changes since the last mapping into values to undo.
 			_topForegroundBeforeOptIn?.Foreground.PreserveLiveValues();
+			// Replay text (including tab-color fallbacks) once so later mappings don't overwrite app text customizations.
 			UpdateMappedTabColor(nameof(BarTextColor), replayAdaptiveAppearance: true);
 			if (!StillReplayingColors())
 				return;
@@ -1237,7 +1238,8 @@ namespace Microsoft.Maui.Controls
 				else
 					navigationView.UpdateTopNavigationViewItemUnselectedColor(UnselectedTabColor?.AsPaint());
 			}
-			UpdateBarTextColor(updateSelected: false, updateUnselected: BarTextColor is null, replaying: replaying);
+			if (!replaying)
+				UpdateBarTextColor(updateSelected: false, updateUnselected: BarTextColor is null);
 		}
 
 		internal static void MapSelectedTabColor(ITabbedViewHandler handler, TabbedPage view)
@@ -1262,7 +1264,7 @@ namespace Microsoft.Maui.Controls
 				else
 					navigationView.UpdateTopNavigationViewItemSelectedColor(SelectedTabColor?.AsPaint());
 			}
-			UpdateBarTextColor(updateSelected: BarTextColor is null, updateUnselected: false, updateIndicator: true, replaying: replaying);
+			UpdateBarTextColor(updateSelected: !replaying && BarTextColor is null, updateUnselected: false, updateIndicator: true, replaying: replaying);
 		}
 
 		internal static void MapItemsSource(ITabbedViewHandler handler, TabbedPage view)

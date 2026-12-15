@@ -1111,9 +1111,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ReturningToSidebarTabbedPagePreservesAppearanceMappings(bool customizeBackgroundColor)
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		public async Task ReturningToSidebarTabbedPagePreservesAppearanceMappings(bool customizeBackgroundColor, bool setBarTextColor)
 		{
 			int displayModeUpdates = 0;
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
@@ -1141,21 +1142,27 @@ namespace Microsoft.Maui.DeviceTests
 					mapper.AppendToMapping(nameof(TabbedPage.BarTextColor), (handler, _) =>
 					{
 						if (handler.MauiContext.GetNavigationRootManager().RootView is WindowRootView { NavigationViewControl.PaneContentGrid: { } pane })
+						{
 							pane.Resources["NavigationViewItemForegroundSelected"] = new WSolidColorBrush(Colors.Pink.ToWindowsColor());
+							pane.Resources["NavigationViewItemForeground"] = new WSolidColorBrush(Colors.Pink.ToWindowsColor());
+						}
 					});
-					mapper.AppendToMapping(nameof(TabbedPage.UnselectedTabColor), (handler, _) =>
-					{
-						if (handler.MauiContext.GetNavigationRootManager().RootView is WindowRootView { NavigationViewControl.PaneContentGrid: { } pane })
-							pane.Resources["NavigationViewItemForeground"] = new WSolidColorBrush(Colors.Green.ToWindowsColor());
-					});
+					if (setBarTextColor)
+						mapper.AppendToMapping(nameof(TabbedPage.UnselectedTabColor), (handler, _) =>
+						{
+							if (handler.MauiContext.GetNavigationRootManager().RootView is WindowRootView { NavigationViewControl.PaneContentGrid: { } pane })
+								pane.Resources["NavigationViewItemForeground"] = new WSolidColorBrush(Colors.Green.ToWindowsColor());
+						});
 					return new TabbedViewHandler(mapper);
 				});
 			}));
 			var tabs = CreateBasicTabbedPage();
 			tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
 			tabs.BarBackgroundColor = Colors.Blue;
-			tabs.BarTextColor = Colors.Blue;
+			if (setBarTextColor)
+				tabs.BarTextColor = Colors.Blue;
 			tabs.SelectedTabColor = Colors.Orange;
+			tabs.UnselectedTabColor = Colors.Red;
 			var navigation = new NavigationPage(tabs);
 
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
@@ -1176,10 +1183,13 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(expectedBackground, Assert.IsType<WSolidColorBrush>(pane.Background).Color);
 				Assert.Equal(Colors.Purple.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(
 					pane.Resources["NavigationViewSelectionIndicatorForeground"]).Color);
-				Assert.Equal(Colors.Green.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(
+				Assert.Equal((setBarTextColor ? Colors.Green : Colors.Pink).ToWindowsColor(), Assert.IsType<WSolidColorBrush>(
 					pane.Resources["NavigationViewItemForeground"]).Color);
 				Assert.Equal(Colors.Pink.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(
 					pane.Resources["NavigationViewItemForegroundSelected"]).Color);
+				var item = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem);
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(item.SelectedForeground).Color);
+				Assert.Equal(Colors.Red.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(item.UnselectedForeground).Color);
 			});
 		}
 
