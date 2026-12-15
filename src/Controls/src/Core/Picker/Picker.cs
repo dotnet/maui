@@ -1266,7 +1266,8 @@ namespace Microsoft.Maui.Controls
 					  (HasAppliedExplicitSource(child) || HasAppliedSelfSource(child) ||
 					   HasAppliedAncestorElementSource(child) || HasAppliedTemplatedParentSource(child))) ||
 					 (child.GetRealizedMode(property) == BindingMode.OneWayToSource &&
-					  (HasAppliedExplicitSource(child) || HasAppliedSelfSource(child)))))
+					  (HasAppliedExplicitSource(child) || HasAppliedSelfSource(child) ||
+					   HasAppliedAncestorElementSource(child)))))
 					continue;
 				else if (child.Mode is not (BindingMode.OneWay or BindingMode.OneTime) ||
 					(!IsImplicitBinding(child) && !HasExplicitSource(child) && !HasAncestorContextSource(child) && !HasSelfSource(child) &&

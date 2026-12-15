@@ -6292,14 +6292,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void AncestorItemRefreshesAfterContextInitializerWithIndependentOutputAuxiliary(bool useSelf)
+		[InlineData(false, true)]
+		public void AncestorItemRefreshesAfterContextInitializerWithIndependentOutputAuxiliary(bool useSelf, bool useAncestorElement = false)
 		{
 			var previous = new PickerSelectionContext(null, "A");
 			var next = new PickerSelectionContext(null, "B");
 			var auxiliary = new PickerSelectionContext(null, "Auxiliary");
 			var picker = new Picker { Items = { "A", "B", "C" } };
-			var parent = new ContentView { Content = picker, BindingContext = previous };
-			picker.BindingContextChanged += (_, _) => next.SelectedItem = "C";
+			var parent = new ContentView { Content = picker, BindingContext = previous, AutomationId = "Auxiliary" };
+			var observed = new List<(int, object)>();
+			picker.BindingContextChanged += (_, _) =>
+			{
+				observed.Add((picker.SelectedIndex, picker.SelectedItem));
+				next.SelectedItem = "C";
+			};
 			picker.SetBinding(Picker.SelectedItemProperty, new MultiBinding
 			{
 				Bindings =
@@ -6312,6 +6318,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					},
 					useSelf
 						? new Binding(nameof(Picker.Title), BindingMode.OneWayToSource, source: RelativeBindingSource.Self)
+						: useAncestorElement ? new Binding(nameof(Element.AutomationId), BindingMode.OneWayToSource,
+							source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentView)))
 						: new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWayToSource, source: auxiliary)
 				],
 				Mode = BindingMode.TwoWay,
@@ -6322,9 +6330,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			parent.BindingContext = next;
 
+			Assert.Equal((0, (object)"A"), Assert.Single(observed));
 			Assert.Equal((2, (object)"C"), (picker.SelectedIndex, picker.SelectedItem));
 			Assert.Equal(1, next.ChangedItemWrites);
 			Assert.Equal(auxiliaryWrites, auxiliary.ItemWrites);
+			Assert.Equal("Auxiliary", parent.AutomationId);
 		}
 
 		[Theory]
