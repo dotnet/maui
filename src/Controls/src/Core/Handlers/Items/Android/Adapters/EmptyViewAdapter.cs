@@ -957,6 +957,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				HasExplicitSource(binding)) ||
 			IsContextBoundClassId(property, binding) ||
 			((property == VisualElement.RotationProperty || property == VisualElement.RotationXProperty ||
+				property == VisualElement.RotationYProperty ||
 				property == SemanticProperties.HeadingLevelProperty ||
 				property == VisualElement.AnchorXProperty || property == VisualElement.AnchorYProperty) &&
 				IsPlainContextBinding(binding)) ||

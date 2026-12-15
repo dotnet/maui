@@ -898,6 +898,7 @@ namespace Microsoft.Maui.DeviceTests
 		const string ContextBoundFooterAnchorY = nameof(ContextBoundFooterAnchorY);
 		const string ContextBoundFooterRotation = nameof(ContextBoundFooterRotation);
 		const string ContextBoundFooterRotationX = nameof(ContextBoundFooterRotationX);
+		const string ContextBoundFooterRotationY = nameof(ContextBoundFooterRotationY);
 		const string ContextBoundFooterInputTransparent = nameof(ContextBoundFooterInputTransparent);
 		const string ContextBoundFooterBackgroundColor = nameof(ContextBoundFooterBackgroundColor);
 		const string LiteralTrueFooterVisibility = nameof(LiteralTrueFooterVisibility);
@@ -951,6 +952,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, ContextBoundFooterRotation, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, ContextBoundFooterRotation, false, typeof(Grid))]
 		[InlineData(null, ContextBoundFooterRotationX, false, typeof(Grid))]
+		[InlineData(null, ContextBoundFooterRotationY, false, typeof(Grid))]
 		[InlineData(null, ContextBoundFooterTranslationX, false, typeof(VerticalStackLayout))]
 		[InlineData(null, ContextBoundFooterTranslationX, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(VerticalStackLayout), true)]
@@ -1172,7 +1174,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
 				ItemsSource = Array.Empty<string>(),
 				Footer = bindDescendantHeight ? 20d
-					: footerBinding is ContextBoundFooterTranslationX or ContextBoundFooterRotationX ? 0d
+					: footerBinding is ContextBoundFooterTranslationX or ContextBoundFooterRotationX or ContextBoundFooterRotationY ? 0d
 					: footerBinding == ContextBoundFooterZIndex ? 1
 					: footerBinding == ContextBoundFooterHeadingLevel ? SemanticHeadingLevel.Level1
 					: footerBinding == ContextBoundFooterRotation && footerType == typeof(Grid) ? 0d
@@ -1247,10 +1249,11 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(VisualElement.AnchorYProperty, ".");
 					else if (footerBinding == ContextBoundFooterRotation)
 						footer.SetBinding(VisualElement.RotationProperty, ".");
-					else if (footerBinding == ContextBoundFooterRotationX)
+					else if (footerBinding is ContextBoundFooterRotationX or ContextBoundFooterRotationY)
 					{
-						footer.SetBinding(VisualElement.RotationXProperty, ".");
-						Assert.True(footer.GetIsBound(VisualElement.RotationXProperty));
+						var property = footerBinding == ContextBoundFooterRotationX ? VisualElement.RotationXProperty : VisualElement.RotationYProperty;
+						footer.SetBinding(property, ".");
+						Assert.True(footer.GetIsBound(property));
 					}
 					else if (footerBinding == nameof(VisualElement.Rotation))
 						footer.SetBinding(VisualElement.RotationProperty, new Binding(".", source: 0d));
@@ -1382,7 +1385,8 @@ namespace Microsoft.Maui.DeviceTests
 				if (footerBinding is MemberBoundFooterClassId or ContextBoundFooterClassId or ContextBoundFooterOpacity or
 					ContextBoundFooterAutomationId or ContextBoundFooterBackgroundColor or ContextBoundFooterDescription or ContextBoundFooterZIndex or
 					ContextBoundFooterHeadingLevel or ContextBoundFooterTranslationX or
-					ContextBoundFooterAnchorX or ContextBoundFooterAnchorY or ContextBoundFooterRotation or ContextBoundFooterRotationX)
+					ContextBoundFooterAnchorX or ContextBoundFooterAnchorY or ContextBoundFooterRotation or
+					ContextBoundFooterRotationX or ContextBoundFooterRotationY)
 				{
 					// The zero-height footer may sit outside the first viewport.
 					var footer = Assert.IsAssignableFrom<View>(collectionView.FooterTemplate.CreateContent());
@@ -1407,12 +1411,13 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal(0.25d, footer.AnchorY);
 					else if (footerBinding == ContextBoundFooterRotation)
 						Assert.Equal((double)collectionView.Footer, footer.Rotation);
-					else if (footerBinding == ContextBoundFooterRotationX)
+					else if (footerBinding is ContextBoundFooterRotationX or ContextBoundFooterRotationY)
 					{
+						bool rotationX = footerBinding == ContextBoundFooterRotationX;
 						footer.BindingContext = 1d;
-						Assert.Equal(1d, footer.RotationX);
+						Assert.Equal(1d, rotationX ? footer.RotationX : footer.RotationY);
 						footer.BindingContext = collectionView.Footer;
-						Assert.Equal(0d, footer.RotationX);
+						Assert.Equal(0d, rotationX ? footer.RotationX : footer.RotationY);
 					}
 					else
 						Assert.Equal(0.5d, footer.Opacity);
