@@ -343,6 +343,64 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("Exception thrown from setter: boom", _failures[1]);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void LegacyPathProbeRunsAfterUserCodeUnwinds(bool fromTarget)
+		{
+			var failure = new NullReferenceException("boom");
+			var child = new ViewModel { Value = "original" };
+			var root = new ViewModel { Child = child };
+			var bindable = new MockBindable();
+			bindable.SetBinding(TextProperty, CreateUncheckedChildValueBinding(withHandlers: true));
+			bindable.BindingContext = root;
+			child.BeforeValueAccess = () =>
+			{
+				root._child = null;
+				try
+				{
+					throw failure;
+				}
+				finally
+				{
+					root._child = child;
+				}
+			};
+
+			var actual = Assert.Throws<NullReferenceException>(() =>
+			{
+				if (fromTarget)
+					bindable.SetValue(TextProperty, "changed");
+				else
+					child.Raise(nameof(ViewModel.Value));
+			});
+			Assert.Same(failure, actual);
+			Assert.Equal($"Exception thrown from {(fromTarget ? "setter" : "getter")}: boom", Assert.Single(_failures));
+		}
+
+		[Fact]
+		public void DiagnosticFailureDoesNotReplaceAccessorException()
+		{
+			var failure = new InvalidOperationException("accessor");
+			EventHandler<BindingBaseErrorEventArgs> onFailure = (_, _) => throw new InvalidOperationException("diagnostics");
+			BindingDiagnostics.BindingFailed += onFailure;
+			try
+			{
+				var vm = new ViewModel { GetterException = failure };
+				var bindable = new MockBindable();
+				bindable.SetBinding(TextProperty, CreateValueBinding(Kind.CompiledHandlers, BindingMode.TwoWay));
+
+				Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => bindable.BindingContext = vm));
+				vm.GetterException = null;
+				vm.SetterException = failure;
+				Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => bindable.SetValue(TextProperty, "changed")));
+			}
+			finally
+			{
+				BindingDiagnostics.BindingFailed -= onFailure;
+			}
+		}
+
 		sealed class ThrowingConverter : IValueConverter
 		{
 			public Exception? ConvertException { get; set; }
@@ -364,7 +422,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public class ViewModel : INotifyPropertyChanged
 		{
 			string? _value;
-			ViewModel? _child;
+			internal ViewModel? _child;
 
 			public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -372,11 +430,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			public Exception? SetterException { get; set; }
 
+			internal Action? BeforeValueAccess { get; set; }
+
 			public string? Value
 			{
-				get => GetterException is { } ex ? throw ex : _value;
+				get
+				{
+					BeforeValueAccess?.Invoke();
+					return GetterException is { } ex ? throw ex : _value;
+				}
 				set
 				{
+					BeforeValueAccess?.Invoke();
 					if (SetterException is { } ex)
 						throw ex;
 					_value = value;

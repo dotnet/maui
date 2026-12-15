@@ -619,8 +619,7 @@ namespace Microsoft.Maui.Controls.Internals
 		// The source generators emit a setter that throws this exception when the path can't be written.
 		const string ReadOnlySourceMessage = "Cannot set value on the source object.";
 
-		// An exception filter that reports an exception that the setter threw. Only the exception of a path that can't be
-		// written is handled: like a reflection binding to a read-only property, it is reported and not thrown.
+		// Like a reflection binding to a read-only property, a path that can't be written is reported without throwing.
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		private protected bool ReportSetterException(Exception ex, object sourceObject, BindableObject target, BindableProperty property)
 		{
@@ -902,10 +901,17 @@ namespace Microsoft.Maui.Controls.Internals
 					{
 						(retval, success) = _getter(source);
 					}
-					catch (Exception ex) when (HandleGetterException(ex, source, sourceObject, target, property, ref pathException))
+					catch (Exception ex)
 					{
-						retval = default;
-						success = false;
+						try
+						{
+							throw;
+						}
+						catch (Exception) when (HandleGetterException(ex, source, sourceObject, target, property, ref pathException))
+						{
+							retval = default;
+							success = false;
+						}
 					}
 
 					if (success) //if the getter failed, return the FallbackValue
@@ -948,10 +954,17 @@ namespace Microsoft.Maui.Controls.Internals
 			{
 				(value, success) = _getter(source);
 			}
-			catch (Exception ex) when (HandleGetterException(ex, source, sourceObject, target, property, ref pathException))
+			catch (Exception ex)
 			{
-				value = default;
-				success = false;
+				try
+				{
+					throw;
+				}
+				catch (Exception) when (HandleGetterException(ex, source, sourceObject, target, property, ref pathException))
+				{
+					value = default;
+					success = false;
+				}
 			}
 
 			if (!success)
@@ -1004,12 +1017,21 @@ namespace Microsoft.Maui.Controls.Internals
 			{
 				_setter(source, sourceValue);
 			}
-			catch (Exception ex) when (HandleSetterException(ex, source, sourceObject, target, property))
+			catch (Exception ex)
 			{
-				// A missing key or index of the path, a null object of the path, or a path that can't be written, doesn't update the source.
+				try
+				{
+					throw;
+				}
+				catch (Exception) when (HandleSetterException(ex, source, sourceObject, target, property))
+				{
+					// An unavailable path does not update the source.
+				}
 			}
 		}
 
+		// Run filters after the original invocation has unwound, while still preserving the accessor
+		// exception if a diagnostic subscriber fails.
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		bool HandleSetterException(Exception ex, TSource source, object sourceObject, BindableObject target, BindableProperty property)
 		{
