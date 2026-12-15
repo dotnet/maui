@@ -689,6 +689,49 @@ public class MethodCallTests
 		Assert.Equal(["original", "updated"], values);
 	}
 
+	[Theory]
+	[InlineData("")]
+	[InlineData("global ")]
+	public void GeneratedBindingPreservesExtensionPropertyOnNullReceiver(string import)
+	{
+		var values = RunScenario($$"""
+			#nullable enable
+			{{import}}using Extensions;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public Node Parent { get; set; } = null!;
+				public Node? Child { get; set; }
+				public string Name { get; } = "live";
+			}
+			namespace Extensions
+			{
+				public static class NodeExtensions
+				{
+					extension(Node? node)
+					{
+						public string Caption => node?.Name ?? "none";
+					}
+				}
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var source = new Node();
+					var label = new Label { BindingContext = source };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p.Child.Caption,
+						BindingMode.OneTime, fallbackValue: "fallback"));
+					var direct = label.Text;
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p.Parent.Child.Caption,
+						BindingMode.OneTime, fallbackValue: "fallback"));
+					return [direct, label.Text];
+				}
+			}
+			""");
+		Assert.Equal(["none", "fallback"], values);
+	}
+
 	[Fact]
 	public void NullPathProbeRunsAfterTheThrowingGetterUnwinds()
 	{

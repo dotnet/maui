@@ -39,7 +39,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 
 		static TypeDescription? GetResultType(IPathPart part) => part switch
 		{
-			MemberAccess { Kind: not null, IsGetterAccessible: true } member => member.MemberType,
+			MemberAccess { Kind: not null, IsGetterAccessible: true, IsExtension: false } member => member.MemberType,
 			IndexAccess { Index: int or string } index => index.ResultType,
 			_ => null,
 		};
@@ -142,7 +142,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 				expression = Extend(expression, part, patterns);
 
 				// The next part dereferences the value: a null object ends the path, like in a reflection binding.
-				if (path[i + 1] is not ConditionalAccess && CanBeNull(part))
+				if (DereferencesReceiver(path[i + 1]) && CanBeNull(part))
 				{
 					var local = NewLocal();
 					patterns.Add($"{expression} is {{}} {local}");
@@ -170,7 +170,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 				}
 
 				expression = Extend(expression, part, patterns);
-				if (i < path.Count - 1 && path[i + 1] is not ConditionalAccess && CanBeNull(part))
+				if (i < path.Count - 1 && DereferencesReceiver(path[i + 1]) && CanBeNull(part))
 				{
 					var local = NewLocal();
 					patterns.Add($"{expression} is {{}} {local}");
@@ -233,6 +233,8 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 		static string TrimNullForgiving(string expression)
 			=> expression.EndsWith("!", StringComparison.Ordinal) ? expression.Substring(0, expression.Length - 1) : expression;
 	}
+
+	static bool DereferencesReceiver(IPathPart part) => part is not (ConditionalAccess or MemberAccess { IsExtension: true });
 
 	// A nullable value type isn't matched: its members, such as Value and HasValue, are read on the nullable value.
 	internal static bool CanBeNull(IPathPart part) => part switch

@@ -441,7 +441,10 @@ public class PathParser
 			MemberType: memberType,
 			Kind: accessorKind,
 			IsGetterAccessible: isGetterAccessible,
-			IsSetterAccessible: isSetterAccessible);
+			IsSetterAccessible: isSetterAccessible)
+		{
+			IsExtension = symbol.ContainingType.IsExtension,
+		};
 
 		TrackUnsafeMember(symbol, part, memberAccess.Name);
 		result.Value.Add(part);

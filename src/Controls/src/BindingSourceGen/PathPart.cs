@@ -16,6 +16,8 @@ public record MemberAccess(
 {
 	public string PropertyName => MemberName;
 
+	internal bool IsExtension { get; init; }
+
 	/// <summary>
 	/// Indicates whether this member has any inaccessible accessor (getter or setter).
 	/// Used to determine if UnsafeAccessor methods need to be generated.
@@ -53,6 +55,7 @@ public record MemberAccess(
 			return ContainingType == memberAccess.ContainingType
 				&& MemberType == memberAccess.MemberType
 				&& Kind == memberAccess.Kind
+				&& IsExtension == memberAccess.IsExtension
 				&& IsGetterAccessible == memberAccess.IsGetterAccessible
 				&& IsSetterAccessible == memberAccess.IsSetterAccessible;
 		}
