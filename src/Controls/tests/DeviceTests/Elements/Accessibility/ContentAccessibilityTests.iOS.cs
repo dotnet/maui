@@ -5219,8 +5219,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
-	[Fact]
-	public Task HiddenFrameSemanticsWithNestedLabelDoNotRescanAncestor()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task HiddenFrameSemanticsDoNotRescanAncestor(bool buttonContent)
 	{
 		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(static handlers =>
 			handlers.AddHandler<ContentView, CountingContentViewHandler>()));
@@ -5231,7 +5233,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			layout.Add(new Frame
 			{
 				IsVisible = false,
-				Content = new Grid { new Label { Text = "Hidden" } },
+				Content = buttonContent ? new Button { Text = "Hidden" } : new Grid { new Label { Text = "Hidden" } },
 			});
 		}
 		var host = new ContentView { Content = layout };
@@ -7570,6 +7572,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[Theory]
 	[InlineData("RendererCallback")]
 	[InlineData("DescendantProvider")]
+	[InlineData("ButtonWrapperProvider")]
 	[InlineData("RootProvider")]
 	public Task ExcludedFrameDescriptionDoesNotRescanAncestorUnlessMappingUsesCustomAccessibility(string customization) =>
 		InvokeOnMainThreadAsync(() =>
@@ -7579,7 +7582,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var layout = new Grid { sibling };
 			for (int i = 0; i < 16; i++)
 			{
-				var frame = new Frame { IsVisible = false, Content = i % 2 == 0 ? new Grid { new BoxView() } : new BoxView() };
+				var frame = new Frame
+				{
+					IsVisible = false,
+					Content = i == 0 && customization == "ButtonWrapperProvider" ? new Button { Text = "Action" }
+						: i % 2 == 0 ? new Grid { new BoxView() } : new BoxView(),
+				};
 				SemanticProperties.SetDescription(frame, "Initial");
 				layout.Add(frame);
 			}
@@ -7600,6 +7608,28 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			var callbackFrame = Assert.IsType<Frame>(layout[1]);
 			var callbackRenderer = Assert.IsType<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(callbackFrame.Handler);
+			if (customization == "ButtonWrapperProvider")
+			{
+				var button = Assert.IsType<Button>(callbackFrame.Content);
+				var wrapper = Assert.IsType<WrapperView>(Assert.IsAssignableFrom<IViewHandler>(button.Handler).ContainerView);
+				using var wrapperProvider = new IndexedAccessibilityContainer("Indexed");
+				using var elements = NSArray.FromNSObjects(wrapperProvider);
+				using var key = new NSString("accessibilityElements");
+				wrapper.SetValueForKey(elements, key);
+				try
+				{
+					wrapperProvider.OnIndexedCount = () => nativeSibling.IsAccessibilityElement = true;
+					SemanticProperties.SetDescription(callbackFrame, "Provider-backed action");
+					Assert.True(parent.SemanticsUpdates > updates);
+					Assert.False(parent.PlatformView.IsAccessibilityElement);
+				}
+				finally
+				{
+					wrapper.SetValueForKey(null, key);
+				}
+				return;
+			}
+
 			if (customization == "RootProvider")
 			{
 				callbackFrame.IsVisible = true;
