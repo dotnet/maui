@@ -313,6 +313,51 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ColorReplayKeepsNewerBarTextColorFromThemeRefresh()
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.BarTextColor = Colors.Blue;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null && nav.PaneContentGrid is not null &&
+					nav.SelectedItem is NavigationViewItemViewModel);
+				var top = nav.TopNavArea;
+				var item = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem);
+				bool changed = false;
+				long token = top.RegisterPropertyChangedCallback(WFrameworkElement.RequestedThemeProperty, (_, _) =>
+				{
+					if (changed)
+						return;
+					changed = true;
+					tabs.BarTextColor = Colors.Green;
+				});
+				try
+				{
+					tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+					Assert.True(changed);
+					AssertGreen(top.Resources["TopNavigationViewItemForegroundSelected"]);
+					AssertGreen(item.SelectedTitleColor);
+					AssertGreen(item.UnselectedTitleColor);
+					AssertGreen(nav.PaneContentGrid.Resources["NavigationViewItemForegroundSelected"]);
+
+					tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+					AssertGreen(top.Resources["TopNavigationViewItemForegroundSelected"]);
+					AssertGreen(item.SelectedTitleColor);
+					AssertGreen(item.UnselectedTitleColor);
+				}
+				finally
+				{
+					top.UnregisterPropertyChangedCallback(WFrameworkElement.RequestedThemeProperty, token);
+				}
+			});
+
+			static void AssertGreen(object? value) =>
+				Assert.Equal(Colors.Green.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(value).Color);
+		}
+
+		[Fact]
 		public async Task DisappearingTabsDoNotCollapseSidebarClaimedBySelectionCallback()
 		{
 			SetupBuilder();
