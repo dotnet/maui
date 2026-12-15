@@ -92,6 +92,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Menu
 			Assert.Same(updatedContext.Command, menuItem.Command);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ContentViewCanClearContextFlyoutDuringChildRemoval(bool useControlTemplate)
+		{
+			var contentView = new ContentView();
+			var flyout = new MenuFlyout();
+			var oldContent = new Label();
+			var newContent = new Label();
+			FlyoutBase.SetContextFlyout(contentView, flyout);
+			contentView.Content = oldContent;
+
+			contentView.ChildRemoved += (_, args) =>
+			{
+				if (args.Element == oldContent)
+					FlyoutBase.SetContextFlyout(contentView, null);
+			};
+
+			if (useControlTemplate)
+				contentView.ControlTemplate = new ControlTemplate(() => newContent);
+			else
+				contentView.Content = newContent;
+
+			Assert.Null(FlyoutBase.GetContextFlyout(contentView));
+			Assert.Null(flyout.Parent);
+			Assert.Null(oldContent.Parent);
+			Assert.Same(newContent, Assert.Single(contentView.LogicalChildrenInternal));
+		}
+
 		protected override int GetIndex(ContextFlyoutItemHandlerUpdate handlerUpdate)
 			=> handlerUpdate.Index;
 
