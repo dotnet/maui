@@ -220,6 +220,67 @@ namespace Microsoft.Maui.DeviceTests
 			=> VerifyIndexlessCollectionChange(2, "C", 2, "X", items => items.ReplaceRange(2, 1, "X", "Y"));
 
 		[Theory]
+		[InlineData(0, 1, true)]
+		[InlineData(3, 4, false)]
+		[InlineData(0, 1, false, true)]
+		public async Task NonloopingTailRemovalOvertakesOnlyDisjointEarlierBackgroundMoves(int from, int to, bool inline,
+			bool replaceSelected = false)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<object> { "A", "B", "C", "D", "E" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				Position = 2,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => GetPlatformPosition(handler) == 2 && Equals(carousel.CurrentItem, "C"));
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				using var observer = new ReplacementObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Task.Run(() =>
+					{
+						items.Move(from, to);
+						if (replaceSelected)
+							items[2] = "X";
+					}).GetAwaiter().GetResult();
+					var removed = items[4];
+					items.RemoveAt(4);
+
+					const string removal = "remove:4:1";
+					var move = $"move:{from}:{to}:1";
+					Assert.Equal(inline ? 4 : 5, adapter.ItemCount);
+					Assert.Equal(inline ? -1 : to == 4 ? 3 : 4, adapter.GetPositionForItem(removed));
+					Assert.Equal(inline ? new[] { removal } : Array.Empty<string>(), observer.Events);
+
+					await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges);
+					Assert.Equal(inline ? new[] { removal, move } :
+						replaceSelected ? new[] { move, "change:2:1", removal } : new[] { move, removal }, observer.Events);
+					Assert.Equal(items.Count, adapter.ItemCount);
+					Assert.Equal(-1, adapter.GetPositionForItem(removed));
+					for (var i = 0; i < items.Count; i++)
+						Assert.Equal(i, adapter.GetPositionForItem(items[i]));
+					await AssertEventually(() => carousel.Position == 2 && GetPlatformPosition(handler) == 2 &&
+						Equals(carousel.CurrentItem, items[2]));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(false, true)]

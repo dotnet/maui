@@ -1498,31 +1498,36 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			snapshot.OriginalCollection is IList &&
 			_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None };
 
-		bool CanDeliverRemovalInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) =>
-			!_deliveringMainThreadChange && !_deliveringSelection && !IsReorderingAhead &&
-			_indexScroll is null &&
-			change is { Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0, OldItems.Count: > 0 } &&
-			change.OldStartingIndex <= snapshot.Count - change.OldItems!.Count &&
-			(!_deliveringBackgroundChange ||
-			 (_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
-				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
-			  snapshot.OriginalCollection is IList && ReferenceEquals(snapshot, _backgroundReplacementSnapshot) &&
-			  _backgroundReplacementEnd <= change.OldStartingIndex)) &&
-			((_collectionView is { } view &&
-			  ((view.AnchorMode == ScrollAnchorMode.None &&
-				view.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView) ||
-			   (HasScrollAnchor(view) &&
-				(view.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView ||
-				 (view.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView && snapshot.OriginalCollection is IList)))) &&
-			  (!view.IsGrouped || (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true))) ||
-			 (_carouselView is { Position: var position } && position < snapshot.Count - change.OldItems.Count &&
-			  UsesSynchronousCarouselStructuralCompatibility(snapshot,
-				  allowKeepItemsInView: position >= 0 && change.OldStartingIndex > position,
-				  allowKeepLastItemInView: position >= 0 && change.OldStartingIndex > position &&
-					  snapshot.OriginalCollection is IList))) &&
-			((HasOnlyBackgroundReplacements(snapshot) && _replacementMaxEnd <= change.OldStartingIndex) ||
-			 (!_deliveringBackgroundChange && CanRemoveAheadOfBackgroundMoves(snapshot, change.OldStartingIndex, change.OldItems.Count)) ||
-			 CanRemoveAheadOfOtherChildReplacements(snapshot));
+		bool CanDeliverRemovalInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
+		{
+			if (_deliveringMainThreadChange || _deliveringSelection || IsReorderingAhead || _indexScroll is not null ||
+				change is not { Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0 and var index, OldItems.Count: > 0 and var count } ||
+				index > snapshot.Count - count ||
+				(_deliveringBackgroundChange &&
+				 !(_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
+					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
+				   snapshot.OriginalCollection is IList && ReferenceEquals(snapshot, _backgroundReplacementSnapshot) &&
+				   _backgroundReplacementEnd <= index)))
+				return false;
+
+			if (CanRemoveCarouselTailAheadOfBackgroundMoves(snapshot, index, count))
+				return true;
+
+			return ((_collectionView is { } view &&
+				  ((view.AnchorMode == ScrollAnchorMode.None &&
+					view.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView) ||
+				   (HasScrollAnchor(view) &&
+					(view.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView ||
+					 (view.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView && snapshot.OriginalCollection is IList)))) &&
+				  (!view.IsGrouped || (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true))) ||
+				 (_carouselView is { Position: var position } && position < snapshot.Count - count &&
+				  UsesSynchronousCarouselStructuralCompatibility(snapshot,
+					  allowKeepItemsInView: position >= 0 && index > position,
+					  allowKeepLastItemInView: position >= 0 && index > position && snapshot.OriginalCollection is IList))) &&
+				((HasOnlyBackgroundReplacements(snapshot) && _replacementMaxEnd <= index) ||
+				 (!_deliveringBackgroundChange && CanRemoveAheadOfBackgroundMoves(snapshot, index, count)) ||
+				 CanRemoveAheadOfOtherChildReplacements(snapshot));
+		}
 
 		bool CanRemoveAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index, int count)
 		{
@@ -1550,6 +1555,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return view.IsGrouped && GroupedSource is { } grouped &&
 				backlog.HasOnlyOtherChildMovesAndReplacements(grouped, snapshot);
 		}
+
+		bool CanRemoveCarouselTailAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index, int count) =>
+			_pendingSelectionCount == 0 &&
+			_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset, Position: >= 0 } carousel &&
+			_recyclerView is MauiCarouselRecyclerView { IsInitialized: true } && snapshot.OriginalCollection is IList &&
+			index > carousel.Position && index == snapshot.Count - count &&
+			_pendingMainThreadChangeCount == 0 && _pending.Count == _pendingChangeCount && _indexedSuffixCount != _pending.Count &&
+			GetIndexedBacklog().HasOnlyMovesAndReplacementsBefore(snapshot, carousel.Position);
 
 		bool CanRemoveAheadOfOtherChildReplacements(MarshalingObservableCollection snapshot)
 		{
