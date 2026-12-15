@@ -825,15 +825,17 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task Material2TextWritePreservesReplacementSelection(bool useControlsMapper) =>
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public Task Material2QueryWritePreservesReplacementSelection(bool useControlsMapper, bool truncateQuery) =>
 			InvokeOnMainThreadAsync(() =>
 			{
-				const string updatedText = "updated query";
+				const string originalText = "original query";
+				var updatedText = truncateQuery ? "orig" : "updated query";
 				ISearchBar searchBar = useControlsMapper
-					? new Controls.SearchBar { Text = "original query" }
-					: new SearchBarVisibilityStub { Text = "original query" };
+					? new Controls.SearchBar { Text = originalText }
+					: new SearchBarVisibilityStub { Text = originalText };
 				ISearchBar replacement = useControlsMapper
 					? new Controls.SearchBar { Text = updatedText }
 					: new SearchBarVisibilityStub { Text = updatedText };
@@ -862,7 +864,13 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(editor.HasFocus);
 
 				replaceOnMapping = true;
-				searchBar.Text = updatedText;
+				if (truncateQuery)
+				{
+					Assert.IsType<SearchBarVisibilityStub>(searchBar).MaxLength = updatedText.Length;
+					handler.UpdateValue(nameof(ISearchBar.MaxLength));
+				}
+				else
+					searchBar.Text = updatedText;
 
 				Assert.Same(replacement, handler.VirtualView);
 				Assert.Same(editor, handler.QueryEditor);

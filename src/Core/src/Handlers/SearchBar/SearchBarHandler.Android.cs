@@ -209,7 +209,32 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapMaxLength(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			handler.PlatformView?.UpdateMaxLength(searchBar, handler.QueryEditor);
+			if (handler is not SearchBarHandler searchBarHandler)
+			{
+				handler.PlatformView?.UpdateMaxLength(searchBar, handler.QueryEditor);
+				return;
+			}
+
+			IElementHandler elementHandler = handler;
+			if (!ReferenceEquals(elementHandler.VirtualView, searchBar) ||
+				elementHandler.PlatformView is not SearchView platformView)
+				return;
+
+			var query = platformView.Query;
+			bool updatingQuery = searchBarHandler._updatingQuery;
+			searchBarHandler._updatingQuery = true;
+			try
+			{
+				platformView.UpdateMaxLength(searchBar, handler.QueryEditor);
+			}
+			finally
+			{
+				searchBarHandler._updatingQuery = updatingQuery;
+			}
+
+			if (!updatingQuery && ReferenceEquals(elementHandler.VirtualView, searchBar) &&
+				ReferenceEquals(elementHandler.PlatformView, platformView) && platformView.Query != query)
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 		}
 
 		public static void MapIsReadOnly(ISearchBarHandler handler, ISearchBar searchBar)
