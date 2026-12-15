@@ -1550,9 +1550,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ReturningToDefaultRestoresPaneToggleLocalState(bool useBinding)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task ReturningToDefaultRestoresPaneToggleLocalState(bool useBinding, bool replaceBinding)
 		{
 			SetupBuilder();
 			var tabs = CreateBasicTabbedPage();
@@ -1574,10 +1575,24 @@ namespace Microsoft.Maui.DeviceTests
 
 				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
 				Assert.False(nav.IsPaneToggleButtonVisible);
+				if (replaceBinding)
+				{
+					source = new UI.Xaml.Controls.ToggleSwitch();
+					binding = new UI.Xaml.Data.Binding
+					{
+						Source = source,
+						Path = new UI.Xaml.PropertyPath(nameof(source.IsOn)),
+						Mode = UI.Xaml.Data.BindingMode.OneWay,
+					};
+					nav.SetBinding(property, binding);
+					Assert.False(nav.IsPaneToggleButtonVisible);
+				}
 				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
 				if (useBinding)
 				{
 					Assert.Same(binding, nav.GetBindingExpression(property)?.ParentBinding);
+					Assert.Equal(!replaceBinding, nav.IsPaneToggleButtonVisible);
+					source.IsOn = true;
 					Assert.True(nav.IsPaneToggleButtonVisible);
 					source.IsOn = false;
 					Assert.False(nav.IsPaneToggleButtonVisible);

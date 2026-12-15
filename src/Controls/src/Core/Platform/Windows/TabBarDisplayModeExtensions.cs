@@ -188,7 +188,8 @@ namespace Microsoft.Maui.Controls.Platform
 			internal void RestoreToggle()
 			{
 				var property = NavigationView.IsPaneToggleButtonVisibleProperty;
-				if (!_overrodeToggle || Equals(view.ReadLocalValue(property), false))
+				if (!_overrodeToggle || Equals(view.ReadLocalValue(property), false) ||
+					(!view.IsPaneToggleButtonVisible && view.GetBindingExpression(property) is not null))
 					_toggle.Restore(view, property);
 			}
 
