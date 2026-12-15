@@ -1775,6 +1775,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CoveredDefaultEmptyBrushClearsBackgroundBeforeAppMapper()
+		{
+			var covered = CreateBasicTabbedPage();
+			var sidebar = CreateBasicTabbedPage();
+			sidebar.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			sidebar.BarBackgroundColor = Colors.Green;
+			WSolidColorBrush fallback = null;
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.BarBackground), (handler, view) =>
+					{
+						if (ReferenceEquals(view, covered) && covered.BarBackground is SolidColorBrush &&
+							GetMauiNavigationView(handler.MauiContext).TopNavArea is { } top &&
+							ReferenceEquals(top.ReadLocalValue(UI.Xaml.Controls.StackPanel.BackgroundProperty), UI.Xaml.DependencyProperty.UnsetValue))
+							top.Background = fallback ??= new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var navigation = new NavigationPage(covered);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				await navigation.PushAsync(sidebar, false);
+				var active = Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Background);
+				Assert.Equal(Colors.Green.ToWindowsColor(), active.Color);
+
+				covered.BarBackground = new SolidColorBrush();
+				Assert.Same(active, nav.TopNavArea.Background);
+				await navigation.PopAsync(false);
+
+				Assert.Same(Assert.IsType<WSolidColorBrush>(fallback), nav.TopNavArea.Background);
+			});
+		}
+
+		[Fact]
 		public async Task DefaultTabsWithNativeItemsReceiveAppearanceUpdatesAndHideOnPush()
 		{
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>

@@ -903,19 +903,24 @@ namespace Microsoft.Maui.Controls
 							(mappedBrush = fallback as WBrush) is null)
 							return;
 					}
-					else if (paint.IsNullOrEmpty() || (mappedBrush = paint.ToPlatform()) is null)
-						return;
+					else
+						mappedBrush = paint.IsNullOrEmpty() ? null : paint.ToPlatform();
 
 					// Stage the covered page's brush at the framework step, before appended mappings run.
 					backgroundProbe = new(area, StackPanel.BackgroundProperty);
 					probeOwner = owner;
 					probeOwnerBrush = owner._mappedAdaptiveTopBackground;
 					restoreBackground = true;
-					backgroundBefore = mappedBrush;
+					backgroundBefore = (object?)mappedBrush ?? DependencyProperty.UnsetValue;
 					bindingBefore = null;
 					baselineColorBefore = (mappedBrush as WSolidColorBrush)?.Color;
-					baselineOpacityBefore = mappedBrush.Opacity;
+					baselineOpacityBefore = mappedBrush?.Opacity;
 					backgroundProbe.SetOverride(mappedBrush);
+					if (mappedBrush is null)
+					{
+						baselineColorBefore = (area.Background as WSolidColorBrush)?.Color;
+						baselineOpacityBefore = area.Background?.Opacity;
+					}
 				}
 			}
 
