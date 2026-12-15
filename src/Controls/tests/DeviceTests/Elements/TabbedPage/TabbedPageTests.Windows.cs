@@ -976,8 +976,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ReturningToDefaultRestoresNativeItemTitleColors()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReturningToDefaultRestoresNativeItemTitleColors(bool reenterSidebar)
 		{
 			SetupBuilder();
 			var tabs = CreateBasicTabbedPage();
@@ -995,6 +997,31 @@ namespace Microsoft.Maui.DeviceTests
 				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
 				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(item.SelectedTitleColor).Color);
 				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(item.UnselectedTitleColor).Color);
+
+				if (reenterSidebar)
+				{
+					bool reentered = false;
+					void OnTitleChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+					{
+						if (!reentered && args.PropertyName == nameof(NavigationViewItemViewModel.TitleColor) &&
+							ReferenceEquals(item.SelectedTitleColor, selected))
+						{
+							reentered = true;
+							tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+						}
+					}
+					item.PropertyChanged += OnTitleChanged;
+					try
+					{
+						tabs.ClearValue(TabbedPage.TabBarDisplayModeProperty);
+						Assert.True(reentered);
+						Assert.Equal(TabBarDisplayMode.Sidebar, tabs.TabBarDisplayMode);
+					}
+					finally
+					{
+						item.PropertyChanged -= OnTitleChanged;
+					}
+				}
 
 				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
 				Assert.Same(selected, item.SelectedTitleColor);

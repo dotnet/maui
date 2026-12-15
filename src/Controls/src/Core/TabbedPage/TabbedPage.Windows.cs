@@ -314,7 +314,7 @@ namespace Microsoft.Maui.Controls
 				RestoreTopBackground(navigationView);
 				if (HasTabOwner())
 					return;
-				RestoreTopForeground(navigationView);
+				RestoreTopForeground(navigationView, () => !HasTabOwner());
 				if (HasTabOwner())
 					return;
 				navigationView.PinPaneDisplayModeTo = null;
@@ -647,16 +647,22 @@ namespace Microsoft.Maui.Controls
 				_hasAppliedValues = true;
 			}
 
-			internal void Restore(NavigationViewItemViewModel item)
+			internal void Restore(NavigationViewItemViewModel item, Func<bool> stillRestoring)
 			{
 				if (!_hasAppliedValues || !IsFor(item.DataReference))
 					return;
 				if (ReferenceEquals(item.SelectedForeground, _appliedSelected))
 					item.SelectedForeground = _selected;
+				if (!stillRestoring())
+					return;
 				if (ReferenceEquals(item.UnselectedForeground, _appliedUnselected))
 					item.UnselectedForeground = _unselected;
+				if (!stillRestoring())
+					return;
 				if (ReferenceEquals(item.SelectedTitleColor, _appliedSelectedTitle))
 					item.SelectedTitleColor = _selectedTitle;
+				if (!stillRestoring())
+					return;
 				if (ReferenceEquals(item.UnselectedTitleColor, _appliedUnselectedTitle))
 					item.UnselectedTitleColor = _unselectedTitle;
 			}
@@ -1063,7 +1069,7 @@ namespace Microsoft.Maui.Controls
 				RestoreTopBackground(navigationView);
 				if (!StillRestoring())
 					return;
-				RestoreTopForeground(navigationView);
+				RestoreTopForeground(navigationView, StillRestoring);
 				if (!StillRestoring())
 					return;
 				navigationView.PinPaneDisplayModeTo = null;
@@ -1138,24 +1144,31 @@ namespace Microsoft.Maui.Controls
 				navigationView.PaneDisplayMode = NavigationViewPaneDisplayMode.Top;
 		}
 
-		void RestoreTopForeground(MauiNavigationView navigationView)
+		void RestoreTopForeground(MauiNavigationView navigationView, Func<bool> stillRestoring)
 		{
+			var iconForegrounds = _iconForegroundsBeforeOptIn;
 			var snapshot = _topForegroundBeforeOptIn;
 			_topForegroundBeforeOptIn = null;
 			if (snapshot is { } prior && ReferenceEquals(prior.Area, navigationView.TopNavArea))
 				prior.Foreground.Restore();
 
-			var iconForegrounds = _iconForegroundsBeforeOptIn;
-			_iconForegroundsBeforeOptIn = null;
+			if (!StillRestoring())
+				return;
 			if (iconForegrounds is not null && navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
 			{
+				bool OwnsItems() => StillRestoring() && ReferenceEquals(navigationView.MenuItemsSource, items);
 				for (int i = 0; i < items.Count; i++)
 				{
 					var item = items[i];
 					if (iconForegrounds.TryGetValue(item, out var iconForeground))
-						iconForeground.Restore(item);
+						iconForeground.Restore(item, OwnsItems);
+					if (!OwnsItems())
+						return;
 				}
 			}
+			_iconForegroundsBeforeOptIn = null;
+
+			bool StillRestoring() => stillRestoring() && ReferenceEquals(_iconForegroundsBeforeOptIn, iconForegrounds);
 		}
 
 		MauiNavigationView? GetActiveTabNavigationView() =>
