@@ -1271,7 +1271,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool TryQueueCurrentItem(object item)
 		{
 			var adapter = ItemsViewAdapter;
-			if (!_initialized || adapter?.CollectionChangedDispatcher is not { HasPendingChanges: true } dispatcher ||
+			if ((!_initialized && Carousel.Loop) ||
+				adapter?.CollectionChangedDispatcher is not { HasPendingChanges: true } dispatcher ||
 				adapter.ItemsSource is not ObservableItemsSource { OriginalCollection: { } items } ||
 				(!dispatcher.HasPendingMainThreadChanges && adapter.ItemsSource.GetPosition(item) >= 0) ||
 				!ContainsItem(items, item))
