@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Controls.Platform
 		Func<IList<GestureElement>> GetChildElements { get; }
 		Func<View?> GetView { get; }
 
-		public void OnSingleTapUp()
+		public void OnSingleTapUp(MotionEvent? boundedRelease = null)
 		{
 			if (GetView() is not View { Parent: SelectableItemsView { IsEnabled: true, SelectionMode: not SelectionMode.None } } view ||
 				view is ItemsView ||
@@ -28,6 +28,17 @@ namespace Microsoft.Maui.Controls.Platform
 				!HasAnyGestures())
 			{
 				return;
+			}
+
+			if (boundedRelease != null)
+			{
+				float x = boundedRelease.GetX();
+				float y = boundedRelease.GetY();
+				if (handler.PlatformView is not { } platformView ||
+					x < 0 || y < 0 || x >= platformView.Width || y >= platformView.Height)
+				{
+					return;
+				}
 			}
 
 			// A gesture on the template root consumes the touch before the item's native click listener.

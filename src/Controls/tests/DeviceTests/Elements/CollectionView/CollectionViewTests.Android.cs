@@ -162,17 +162,21 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(2, SelectionMode.None, 1)]
 		[InlineData(1, SelectionMode.Multiple, 2)]
 		[InlineData(2, SelectionMode.Multiple, 2)]
-		public async Task TemplateRootTapPreservesSelection(int requiredTaps, SelectionMode selectionMode, int tapCount)
+		[InlineData(1, SelectionMode.Multiple, 2, "DragOut")]
+		[InlineData(2, SelectionMode.Multiple, 2, "DragBack")]
+		[InlineData(2, SelectionMode.Multiple, 2, "ReleaseOutside")]
+		public async Task TemplateRootTapPreservesSelection(int requiredTaps, SelectionMode selectionMode, int tapCount, string secondPress = "")
 		{
 			SetupBuilder();
 
 			var item = new object();
 			int selectionChanges = 0;
 			int taps = 0;
+			var items = secondPress.Length == 0 ? new[] { item } : Enumerable.Range(0, 100).Select(_ => new object()).Prepend(item).ToArray();
 			var collectionView = new CollectionView
 			{
 				SelectionMode = selectionMode,
-				ItemsSource = new[] { item },
+				ItemsSource = items,
 				ItemTemplate = new DataTemplate(() =>
 				{
 					var root = new Grid { HeightRequest = 70 };
@@ -216,28 +220,44 @@ namespace Microsoft.Maui.DeviceTests
 				var holder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(0));
 				float x = holder.ItemView.Left + holder.ItemView.Width / 2f;
 				float y = holder.ItemView.Top + holder.ItemView.Height / 2f;
+				float outsideX = holder.ItemView.Right + 1;
+				if (secondPress.Length != 0)
+				{
+					Assert.True(recyclerView.CanScrollVertically(1));
+					Assert.False(recyclerView.CanScrollHorizontally(1));
+					if (secondPress == "ReleaseOutside")
+						x = holder.ItemView.Right - 1;
+				}
+
 				long downTime = global::Android.OS.SystemClock.UptimeMillis();
 				for (int i = 0; i < tapCount; i++)
 				{
 					long tapTime = downTime + i * 100;
+					bool isSecondPress = i == 1;
+					float releaseX = isSecondPress && secondPress is ("DragOut" or "ReleaseOutside") ? outsideX : x;
 					using var down = MotionEvent.Obtain(tapTime, tapTime, MotionEventActions.Down, x, y, 0);
-					using var up = MotionEvent.Obtain(tapTime, tapTime + 50, MotionEventActions.Up, x, y, 0);
 					recyclerView.DispatchTouchEvent(down);
+					if (isSecondPress && secondPress is ("DragOut" or "DragBack"))
+					{
+						using var move = MotionEvent.Obtain(tapTime, tapTime + 25, MotionEventActions.Move, outsideX, y, 0);
+						recyclerView.DispatchTouchEvent(move);
+					}
+					using var up = MotionEvent.Obtain(tapTime, tapTime + 50, MotionEventActions.Up, releaseX, y, 0);
 					recyclerView.DispatchTouchEvent(up);
 				}
 
-				int expectedChanges = selectionMode == SelectionMode.None ? 0 : tapCount;
+				int expectedChanges = selectionMode == SelectionMode.None ? 0 : secondPress.Length != 0 ? 1 : tapCount;
 				if (selectionMode != SelectionMode.None)
-					await AssertEventually(() => selectionChanges == expectedChanges);
+					await AssertEventually(() => selectionChanges >= expectedChanges);
 
 				Assert.Equal(expectedChanges, selectionChanges);
 				Assert.Equal(requiredTaps == 1 ? tapCount : requiredTaps == 2 && tapCount == 2 ? 1 : 0, taps);
 				Assert.Equal(selectionMode == SelectionMode.Single ? item : null, collectionView.SelectedItem);
-				if (selectionMode == SelectionMode.Multiple && tapCount == 1)
+				if (selectionMode == SelectionMode.Multiple && expectedChanges == 1)
 					Assert.Same(item, Assert.Single(collectionView.SelectedItems));
 				else
 					Assert.Empty(collectionView.SelectedItems);
-				bool isSelected = selectionMode != SelectionMode.None && tapCount == 1;
+				bool isSelected = expectedChanges == 1;
 				Assert.Equal(isSelected, holder.View.IsItemSelected);
 				Assert.Equal(isSelected ? Colors.Green : Colors.Red, holder.View.BackgroundColor);
 			});
