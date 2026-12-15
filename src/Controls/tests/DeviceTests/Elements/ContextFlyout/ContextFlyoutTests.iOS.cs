@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Hosting;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
@@ -367,7 +368,8 @@ namespace Microsoft.Maui.DeviceTests
 				var delete = new MenuFlyoutItem { Text = "Delete", IsDestructive = true };
 				var disabledDelete = new MenuFlyoutItem { Text = "Disabled delete", IsDestructive = true, IsEnabled = false };
 				var bound = new MenuFlyoutItem { Text = "Bound" };
-				bound.SetBinding(MenuItem.IsDestructiveProperty, new Binding(nameof(DestructiveState.IsDestructive), source: state));
+				bound.SetBinding(MenuItem.IsDestructiveProperty, TypedBinding.ForSingleNestingLevel(
+					nameof(DestructiveState.IsDestructive), static (DestructiveState source) => source.IsDestructive, source: state));
 				var flyout = new MenuFlyout { new MenuFlyoutItem { Text = "Copy" }, delete, disabledDelete, bound };
 				var label = new Label { Text = "Target" };
 				FlyoutBase.SetContextFlyout(label, flyout);
