@@ -690,6 +690,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			collection.Dispose();
 		}
 
+		[Theory]
+		[InlineData(9, 1, 0)]
+		[InlineData(1, 9, -1)]
+		public void DeferredIndexlessGroupedRootMoveUsesFullSnapshot(int second, int third, int expectedSourceIndex)
+		{
+			var dispatcher = new DeferredCollectionDispatcher();
+			var source = new RangeCollection { 1, second, third, 2 };
+			var collection = new MarshalingObservableCollection.OwnedSnapshot(source, dispatcher, isGroupedRoot: true);
+			NotifyCollectionChangedEventArgs delivered = null;
+			collection.CollectionChanged += (_, args) => delivered = args;
+
+			source.ChangeWithoutIndex(NotifyCollectionChangedAction.Move);
+			Assert.Null(delivered);
+			dispatcher.Drain();
+
+			var reset = Assert.IsType<MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs>(delivered);
+			Assert.Equal(expectedSourceIndex, reset.RootEditIndex);
+			Assert.Equal(new object[] { second, third, 1, 2 }, collection);
+			collection.Dispose();
+		}
+
 		sealed class DeferredCollectionDispatcher : IDispatcher, MarshalingObservableCollection.ICollectionChangeDispatcher
 		{
 			readonly Queue<Action> _pending = new();

@@ -6145,6 +6145,50 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task MixedRootIndexlessMoveUsesFullRootToPreserveUntouchedRepeatedGroup()
+		{
+			var repeated = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var other = new ObservableCollection<string> { "other" };
+			var groups = new RangeObservableCollection<object> { repeated, "marker", repeated, other };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = (ObservableGroupedSource)adapter.ItemsSource;
+				var moved = source.GetGroupItemsViewSource(0);
+				var retained = source.GetGroupItemsViewSource(1);
+				using var observer = new RecordingObserver(recycler, source, 3, recordItems: false,
+					onFirstInsert: _ => groups.MoveWithoutOldIndex(0, 2));
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() => other[0] = "replacement").GetAwaiter().GetResult();
+					other.Add("appended");
+					view.ScrollTo(60, 1, ScrollToPosition.Start, animate: false);
+
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "change:200:1|count=201", "insert:201:1|count=202", "reset|count=202" }, observer.Events);
+					Assert.Same(retained, source.GetGroupItemsViewSource(0));
+					Assert.Same(moved, source.GetGroupItemsViewSource(1));
+					Layout(recycler);
+					Assert.Equal(60, Assert.IsAssignableFrom<LinearLayoutManager>(
+						recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(NotifyCollectionChangedAction.Add)]
 		[InlineData(NotifyCollectionChangedAction.Remove)]

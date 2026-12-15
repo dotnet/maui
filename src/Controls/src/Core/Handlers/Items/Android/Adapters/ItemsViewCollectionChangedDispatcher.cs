@@ -1084,22 +1084,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		static int MapIndexlessMove(int index, object? item, NotifyCollectionChangedEventArgs move, IList? before, IList after)
 		{
 			var uniqueIndex = FindUniqueIndex(after, item);
-			if (uniqueIndex >= 0 || before is null || move.NewItems is not { Count: > 0 } moved ||
-				before.Count != after.Count || move.NewStartingIndex < 0 || move.NewStartingIndex > after.Count - moved.Count)
+			if (uniqueIndex >= 0 || before is null || move.NewItems is not { Count: > 0 } moved)
 				return uniqueIndex;
 
 			var newStart = move.NewStartingIndex;
-			for (var i = 0; i < moved.Count; i++)
-				if (!SameSnapshotItem(after[newStart + i], moved[i]))
-					return -1;
-
-			// Removing the destination range turns recovery of its old location into insertion inference.
-			var remaining = new List<object?>(after.Count - moved.Count);
-			for (var i = 0; i < after.Count; i++)
-				if (i < newStart || i >= newStart + moved.Count)
-					remaining.Add(after[i]);
-
-			var oldStart = MarshalingObservableCollection.FindInsertionIndex(remaining, before, moved);
+			var oldStart = MarshalingObservableCollection.FindIndexlessMoveSourceIndex(before, after, newStart, moved);
 			if (oldStart < 0)
 				return -1;
 

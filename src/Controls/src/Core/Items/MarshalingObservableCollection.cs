@@ -282,6 +282,8 @@ namespace Microsoft.Maui.Controls
 				{
 					NotifyCollectionChangedAction.Replace => FindReplacementIndex(this, resetArgs.Items, change),
 					NotifyCollectionChangedAction.Remove when change.OldItems is { } removed => FindInsertionIndex(resetArgs.Items, this, removed),
+					NotifyCollectionChangedAction.Move when change.OldStartingIndex < 0 =>
+						FindIndexlessMoveSourceIndex(this, resetArgs.Items, change.NewStartingIndex, change.NewItems),
 					_ => -1,
 				};
 			var indexedChange = change?.Action switch
@@ -298,6 +300,23 @@ namespace Microsoft.Maui.Controls
 			}
 
 			OnCollectionChanged(indexedChange ?? args);
+		}
+
+		internal static int FindIndexlessMoveSourceIndex(IList before, IList after, int destination, IList moved)
+		{
+			if (moved is not { Count: > 0 } || after.Count != before.Count ||
+				destination < 0 || destination > after.Count - moved.Count)
+				return -1;
+
+			for (var i = 0; i < moved.Count; i++)
+				if (!SameItem(after[destination + i], moved[i]))
+					return -1;
+
+			// Remove the known destination, then find where the range fits in the full old root.
+			var stationary = new object[after.Count - moved.Count];
+			for (var i = 0; i < stationary.Length; i++)
+				stationary[i] = after[i < destination ? i : i + moved.Count];
+			return FindInsertionIndex(stationary, before, moved);
 		}
 
 		NotifyCollectionChangedEventArgs RecoverReplace(IList items, NotifyCollectionChangedEventArgs change)

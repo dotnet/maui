@@ -714,7 +714,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				// Keep the full-refresh notification, but retain group identity across identifiable root edits.
 				logicalChange ??= args;
-				if (_groupSource is MarshalingObservableCollection && TryReconcileIndexedMixedRootChange(logicalChange, prepared))
+				if (_groupSource is MarshalingObservableCollection && TryReconcileIndexedMixedRootChange(logicalChange, prepared, rootEditIndex))
 					_notifier.NotifyDataSetChanged();
 				else
 					Reload(prepared: prepared, logicalChange: logicalChange, notifyInsertion: false, rootRemovalIndex: rootRemovalIndex);
@@ -757,11 +757,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		bool TryReconcileIndexedMixedRootChange(NotifyCollectionChangedEventArgs change,
-			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
+			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, int inferredMoveSourceIndex)
 		{
 			if (change is not ({ Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 } or
 				{ Action: NotifyCollectionChangedAction.Replace, NewStartingIndex: >= 0, OldStartingIndex: >= 0 } or
-				{ Action: NotifyCollectionChangedAction.Move, NewStartingIndex: >= 0, OldStartingIndex: >= 0 }))
+				{ Action: NotifyCollectionChangedAction.Move, NewStartingIndex: >= 0 }))
 				return false;
 
 			var newIndex = change.NewStartingIndex;
@@ -769,8 +769,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var incoming = change.NewItems;
 			var removed = change.OldItems;
 			var moving = change.Action == NotifyCollectionChangedAction.Move;
+			if (moving && oldIndex < 0)
+				oldIndex = inferredMoveSourceIndex;
 			if (incoming is not { Count: > 0 } || newIndex > _groupSource.Count - incoming.Count ||
-				oldIndex > _groupSource.Count - incoming.Count || (moving && removed?.Count != incoming.Count))
+				oldIndex < 0 || oldIndex > _groupSource.Count - incoming.Count || (moving && removed?.Count != incoming.Count))
 				return false;
 
 			for (var n = 0; n < incoming.Count; n++)
