@@ -1558,7 +1558,8 @@ namespace Microsoft.Maui.Controls
 					 (indexMode == BindingMode.TwoWay &&
 					  (itemsBinding is null || independentItems ||
 					   (IsImplicitBinding(itemsBinding) && itemsBinding.HasAppliedSource(BindingContext))) &&
-					  HasReattachedSelectionSources(indexBinding, BindingContext, allowIndependentMultiBinding: true) &&
+					  ((_indexRequest is null && HasAppliedExplicitSource(indexBinding)) ||
+					   HasReattachedSelectionSources(indexBinding, BindingContext, allowIndependentMultiBinding: true)) &&
 					  (appliedIndependentItem || appliedIndependentOutputItem ||
 					   HasReattachedSelectionSources(itemBinding, BindingContext, allowIndependentMultiBinding: true)))) &&
 					(_indexRequest is not { } request || (request.Binding == indexBinding &&

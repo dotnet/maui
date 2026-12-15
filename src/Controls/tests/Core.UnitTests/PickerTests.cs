@@ -3850,8 +3850,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, true)]
 		[InlineData(false, false, true)]
 		[InlineData(false, true, true)]
+		[InlineData(true, false, false, true)]
 		public void ExplicitTwoWayIndexReconcilesRemovalBeforeCollectionObservers(bool sharedContextItems, bool useTypedIndex = false,
-			bool selfItems = false)
+			bool selfItems = false, bool bindItem = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var indexSource = new PickerSelectionContext(null, selectedIndex: 1);
@@ -3860,21 +3861,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				? new Binding(nameof(SelfSelectionPicker.Options), BindingMode.OneWay, source: RelativeBindingSource.Self)
 				: new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
 					source: sharedContextItems ? null : new PickerSelectionContext(items)));
+			if (bindItem)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
 			picker.SetBinding(Picker.SelectedIndexProperty, useTypedIndex
 				? new TypedBinding<PickerSelectionContext, int>(model => (model.SelectedIndex, true),
 					(model, index) => model.SelectedIndex = index, null) { Source = indexSource, Mode = BindingMode.TwoWay }
 				: new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay, source: indexSource));
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
-			picker.BindingContext = new PickerSelectionContext(items) { Caption = "First" };
+			var previous = new PickerSelectionContext(items, bindItem ? "B" : null) { Caption = "First" };
+			picker.BindingContext = previous;
 			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 			var observed = ObserveRemovalDuringContextChange(picker, items);
 			var sourceIndexes = new List<int>();
 			items.CollectionChanged += (_, _) => sourceIndexes.Add(indexSource.SelectedIndex);
 
-			picker.BindingContext = new PickerSelectionContext(items) { Caption = "Second" };
+			var next = new PickerSelectionContext(items, bindItem ? "B" : null) { Caption = "Second" };
+			var previousWrites = previous.ItemWrites;
+			picker.BindingContext = next;
 
 			Assert.Equal((0, "B"), Assert.Single(observed));
 			Assert.Equal(0, Assert.Single(sourceIndexes));
+			Assert.Equal(previousWrites, previous.ItemWrites);
+			Assert.Equal(0, next.ChangedItemWrites);
 		}
 
 		[Theory]
