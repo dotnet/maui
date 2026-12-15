@@ -1047,7 +1047,8 @@ tools:
   github:
     toolsets: [pull_requests, repos, issues, actions]
   edit:
-  bash: ["dotnet", "git", "find", "ls", "cat", "grep", "head", "tail", "wc", "jq", "tee", "sed", "awk", "tr", "cut", "sort", "uniq", "xargs", "echo", "date", "mkdir", "test", "env", "basename", "dirname", "bash", "sh", "diff", "cp", "rm", "exit"]
+  # node/npm/npx: PRs that change JavaScript (HybridWebView, the JS SDK) build and test it with npm.
+  bash: ["dotnet", "node", "npm", "npx", "git", "find", "ls", "cat", "grep", "head", "tail", "wc", "jq", "tee", "sed", "awk", "tr", "cut", "sort", "uniq", "xargs", "echo", "date", "mkdir", "test", "env", "basename", "dirname", "bash", "sh", "diff", "cp", "rm", "exit"]
 
 checkout:
   fetch-depth: 0
@@ -1530,6 +1531,7 @@ network:
     - defaults
     - github
     - dotnet
+    - node
     - dev.azure.com
     - pkgs.dev.azure.com
     - "*.blob.core.windows.net"
