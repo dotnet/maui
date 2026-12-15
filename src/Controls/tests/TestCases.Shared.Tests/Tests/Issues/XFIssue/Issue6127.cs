@@ -31,7 +31,7 @@ public class Issue6127 : _IssuesUITest
 		if (device == TestDevice.Android)
 			App.WaitForElement(AppiumQuery.ByXPath("//android.widget.Button[@content-desc='PrimaryToolbarIcon']"), timeoutMessage: message);
 		else if (device == TestDevice.iOS)
-			App.WaitForElement(AppiumQuery.ByXPath("//*[@name='PrimaryToolbarIcon' or @label='PrimaryToolbarIcon' or @identifier='PrimaryToolbarIcon']"), timeoutMessage: message);
+			App.WaitForElement(AppiumQuery.ByXPath("//*[@label='Primary Coffee']"), timeoutMessage: message);
 		else
 			App.WaitForElement("PrimaryToolbarIcon", timeoutMessage: message);
 	}
