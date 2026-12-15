@@ -1171,17 +1171,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_replayingSelectionPosition == carouselPosition)
 				return;
 
-			if (!_initialized)
-			{
-				_carouselViewLoopManager.AddPendingScrollTo(new ScrollToRequestEventArgs(carouselPosition, -1, Microsoft.Maui.Controls.ScrollToPosition.Center, false));
-			}
-
 			var adapter = ItemsViewAdapter;
 			var itemCount = adapter?.ItemsSource.Count ?? 0;
 			_pendingPosition = null;
 			var request = ++_positionRequest;
 
-			if (_initialized && carouselPosition >= 0 &&
+			if ((_initialized || !Carousel.Loop) && carouselPosition >= 0 &&
 				adapter?.CollectionChangedDispatcher is { HasPendingChanges: true } dispatcher &&
 				(carouselPosition >= itemCount || dispatcher.HasPendingMainThreadChanges) &&
 				adapter.ItemsSource is ObservableItemsSource { OriginalCollection: { } items })
@@ -1195,6 +1190,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					throw new IndexOutOfRangeException($"Can't set CarouselView to position {carouselPosition}. The pending ItemsSource does not have an item at that position.");
 				}
+			}
+
+			if (!_initialized)
+			{
+				_carouselViewLoopManager.AddPendingScrollTo(new ScrollToRequestEventArgs(carouselPosition, -1, Microsoft.Maui.Controls.ScrollToPosition.Center, false));
 			}
 
 			if (itemCount == 0)
