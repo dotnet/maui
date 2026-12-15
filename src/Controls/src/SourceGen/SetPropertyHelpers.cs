@@ -1989,7 +1989,7 @@ static class SetPropertyHelpers
 			&& (getterExpression.Contains("?.") || getterExpression.Contains("?["))
 				? $"({expression}) is {{ }} __result ? (__result, true) : (default, false)"
 				: $"({expression}, true)";
-		WriteGuardedExpression(writer, parameter, value, getter: true, guard.HasChecks, rewriter.HasTypeChecks);
+		WriteGuardedExpression(writer, parameter, value, getter: true, guard);
 	}
 
 	static void WriteExpressionBindingSetter(IndentedTextWriter writer, string setterExpression, ITypeSymbol dataType,
@@ -1998,12 +1998,12 @@ static class SetPropertyHelpers
 		var guard = new MethodArgumentGuard("__source");
 		var rewriter = new ExpressionReceiverRewriter(dataType, context, compilation, guard);
 		var expression = rewriter.Visit(SyntaxFactory.ParseExpression(setterExpression))!.ToFullString();
-		WriteGuardedExpression(writer, "(__source, __value)", $"{expression} = __value", getter: false, guard.HasChecks, rewriter.HasTypeChecks);
+		WriteGuardedExpression(writer, "(__source, __value)", $"{expression} = __value", getter: false, guard);
 	}
 
-	static void WriteGuardedExpression(IndentedTextWriter writer, string parameter, string value, bool getter, bool guarded, bool typeGuarded)
+	static void WriteGuardedExpression(IndentedTextWriter writer, string parameter, string value, bool getter, MethodArgumentGuard guard)
 	{
-		if (!guarded && !typeGuarded)
+		if (!guard.HasChecks)
 		{
 			writer.WriteLine($"{parameter} => {value},");
 			return;
@@ -2012,21 +2012,8 @@ static class SetPropertyHelpers
 		writer.WriteLine($"{parameter} =>");
 		writer.WriteLine("{");
 		writer.Indent++;
-		if (guarded)
-			foreach (var line in MethodArgumentGuard.Setup.Split('\n'))
-				writer.WriteLine(line);
-		else
-			writer.WriteLine("bool __mauiArgumentUnavailable = false;");
-		if (typeGuarded)
-		{
-			writer.WriteLine("static global::System.NullReferenceException __MauiMissingTypeReceiver(ref bool unavailable)");
-			writer.WriteLine("{");
-			writer.Indent++;
-			writer.WriteLine("unavailable = true;");
-			writer.WriteLine("return new global::System.NullReferenceException();");
-			writer.Indent--;
-			writer.WriteLine("}");
-		}
+		foreach (var line in guard.GetSetup().Split('\n'))
+			writer.WriteLine(line);
 		writer.WriteLine($"try {{ {(getter ? "return " : "")}{value}; }}");
 		writer.WriteLine($"{MethodArgumentGuard.Catch} {{ {(getter ? "return (default!, false); " : "")}}}");
 		writer.Indent--;
@@ -2073,11 +2060,12 @@ static class SetPropertyHelpers
 		Dictionary<ConditionalAccessExpressionSyntax, string>? _conditionalReceivers;
 		int _nextLocal;
 
-		public bool HasTypeChecks { get; private set; }
-
 		public override SyntaxNode VisitMemberAccessExpression(MemberAccessExpressionSyntax node)
 		{
 			var rewritten = (MemberAccessExpressionSyntax)base.VisitMemberAccessExpression(node)!;
+			if (node.Parent is InvocationExpressionSyntax { ArgumentList.Arguments.Count: > 0 } invocation
+				&& invocation.Expression == node && TryGetDeferredArgumentType(invocation, out _))
+				return rewritten;
 			return rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression));
 		}
 
@@ -2165,10 +2153,53 @@ static class SetPropertyHelpers
 				return node;
 
 			var rewritten = (InvocationExpressionSyntax)base.VisitInvocationExpression(node)!;
+			if (node.ArgumentList.Arguments.Count > 0
+				&& node.Expression is MemberAccessExpressionSyntax member
+				&& rewritten.Expression is MemberAccessExpressionSyntax rewrittenMember
+				&& GetCheckableReceiverType(member.Expression) is not null
+				&& IsInActiveConditionalBranch(member.Expression)
+				&& TryGetDeferredArgumentType(node, out var argumentType))
+			{
+				// Capture the receiver first, but defer its null check until the last argument has been evaluated.
+				var local = $"__mauiBindingReceiver{_nextLocal++}";
+				var root = node.Ancestors().TakeWhile(ancestor => ancestor is ExpressionSyntax).LastOrDefault() ?? node;
+				while (root.DescendantTokens().Any(token => token.ValueText == local))
+					local += "_";
+				var arguments = rewritten.ArgumentList.Arguments;
+				var last = arguments.Last();
+				var checkedArgument = guard.CheckAfterArgument(local, $"({argumentType})({last.Expression.WithoutTrivia()})");
+				var call = rewritten.WithExpression(rewrittenMember.WithExpression(SyntaxFactory.ParseExpression(local + "!")))
+					.WithArgumentList(rewritten.ArgumentList.WithArguments(arguments.Replace(last, last.WithExpression(SyntaxFactory.ParseExpression(checkedArgument)))));
+				return SyntaxFactory.ParseExpression($"({rewrittenMember.Expression.WithoutTrivia()} switch {{ var {local} => {call.WithoutTrivia()} }})")
+					.WithTriviaFrom(node);
+			}
 			return CanCheckDelegateReceiver(node)
 				? rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression, nonNullResult: true))
 				: rewritten;
 		}
+
+		bool TryGetDeferredArgumentType(InvocationExpressionSyntax node, out string? argumentType)
+		{
+			argumentType = null;
+			if (model?.GetSymbolInfo(node).Symbol is not IMethodSymbol
+				{ MethodKind: MethodKind.Ordinary, IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false } method)
+				return false;
+			var last = node.ArgumentList.Arguments.Last();
+			var parameter = last.NameColon is { } named
+				? method.Parameters.FirstOrDefault(p => p.Name == named.Name.Identifier.ValueText)
+				: method.Parameters.ElementAtOrDefault(node.ArgumentList.Arguments.Count - 1);
+			if (parameter is { RefKind: RefKind.None, IsParams: false }
+				&& parameter.Type is { IsAnonymousType: false, TypeKind: not (TypeKind.Dynamic or TypeKind.Error) }
+				&& model.GetConversion(last.Expression) is { IsUserDefined: false })
+			{
+				argumentType = parameter.Type.ToFQDisplayString();
+				return true;
+			}
+			return false;
+		}
+
+		bool IsInActiveConditionalBranch(ExpressionSyntax original)
+			=> ConditionalOwner(original) is not { } owner || _conditionalReceivers?.ContainsKey(owner) == true;
 
 		bool CanCheckDelegateReceiver(InvocationExpressionSyntax node)
 		{
@@ -2188,17 +2219,9 @@ static class SetPropertyHelpers
 
 		ExpressionSyntax CheckReceiver(ExpressionSyntax original, ExpressionSyntax rewritten, bool nonNullResult = false)
 		{
-			if (GetCheckableReceiverType(original) is { } type
-				&& (ConditionalOwner(original) is not { } owner || _conditionalReceivers?.ContainsKey(owner) == true))
+			if (GetCheckableReceiverType(original) is { } type && IsInActiveConditionalBranch(original))
 			{
-				if (IsReflectionType(type))
-				{
-					// Keep the Type value (and any linker annotations) on the original dataflow path.
-					HasTypeChecks = true;
-					return SyntaxFactory.ParseExpression($"({rewritten.WithoutTrivia().ToFullString()} ?? throw __MauiMissingTypeReceiver(ref __mauiArgumentUnavailable))")
-						.WithTriviaFrom(rewritten);
-				}
-				var check = guard.CheckReceiver(rewritten.WithoutTrivia().ToFullString());
+				var check = guard.CheckReceiver(rewritten.WithoutTrivia().ToFullString(), preserveDataflow: IsReflectionType(type));
 				return SyntaxFactory.ParseExpression(nonNullResult ? check + "!" : check).WithTriviaFrom(rewritten);
 			}
 			return rewritten;

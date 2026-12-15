@@ -261,6 +261,37 @@ namespace Test
 		Assert.Equal(["A:en", "B:en", "B:fr", ":fr", ":de", "C:de", "C:de", "C:de"], RunGeneratedScenario(xaml, code));
 	}
 
+	[Fact]
+	public void InstanceCallEvaluatesArgumentsBeforeCheckingNullReceiver()
+	{
+		const string code = """
+			#nullable enable
+			using System;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model
+			{
+				public Model? Child => null;
+				public bool Throw { get; init; }
+				public string Value => Throw ? throw new InvalidOperationException("argument") : "value";
+				public string Format(string value) => value;
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model() };
+					var fallback = ((Label)page.Content).Text;
+					try { page.BindingContext = new Model { Throw = true }; }
+					catch (InvalidOperationException ex) { return [fallback, ex.Message]; }
+					return [fallback, "exception was swallowed"];
+				}
+			}
+			""";
+		Assert.Equal([null, "argument"], RunGeneratedScenario(BindingXaml("{= Child.Format(Value)}"), code));
+	}
+
 	[Theory]
 	[InlineData("a&gt;b", "a>b")]
 	[InlineData("a&lt;b", "a<b")]
