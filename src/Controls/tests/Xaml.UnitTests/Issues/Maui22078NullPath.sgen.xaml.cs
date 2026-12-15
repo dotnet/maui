@@ -22,6 +22,11 @@ public static class Maui22078NullPathExtensions
 	public static string Caption(this Maui22078ViewModel? child) => child?.Value ?? "none";
 
 	public static string Caption(this object? _) => "wrong overload";
+
+	extension(Maui22078ViewModel? child)
+	{
+		public string Summary => child?.Value ?? "none";
+	}
 }
 
 public partial class Maui22078NullPath : ContentPage
@@ -80,10 +85,13 @@ public partial class Maui22078NullPath : ContentPage
 			Assert.Equal("boom", ex.Message);
 		}
 
-		[Fact]
-		public void ExtensionMethodReceivesNull()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ExtensionMemberReceivesNull(bool property)
 		{
-			var label = new Maui22078NullPath().ExtensionLabel;
+			var page = new Maui22078NullPath();
+			var label = property ? page.ExtensionPropertyLabel : page.ExtensionLabel;
 			label.BindingContext = new Maui22078NullPathModel();
 			Assert.Equal("none", label.Text);
 

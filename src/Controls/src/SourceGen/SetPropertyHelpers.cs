@@ -2023,7 +2023,9 @@ static class SetPropertyHelpers
 	static SemanticModel? BindExpressionReceivers(ref ExpressionSyntax syntax, string sourceTypeName, INamedTypeSymbol? rootType,
 		Compilation compilation, List<LocalCapture> captures)
 	{
-		if (rootType is null || !syntax.DescendantNodesAndSelf().Any(node => node is InvocationExpressionSyntax or ConditionalAccessExpressionSyntax))
+		if (rootType is null || !syntax.DescendantNodesAndSelf().Any(node => node is ConditionalAccessExpressionSyntax
+			or MemberAccessExpressionSyntax { Expression: not IdentifierNameSyntax }
+			or ElementAccessExpressionSyntax { Expression: not IdentifierNameSyntax }))
 			return null;
 		var declaration = rootType.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax())
 			.OfType<TypeDeclarationSyntax>().FirstOrDefault(node => compilation.ContainsSyntaxTree(node.SyntaxTree));
@@ -2149,6 +2151,11 @@ static class SetPropertyHelpers
 				&& invocation.Expression == member
 				&& model?.GetSymbolInfo(invocation).Symbol is not IMethodSymbol { IsStatic: false, MethodKind: MethodKind.Ordinary or MethodKind.DelegateInvoke })
 				return false; // A reduced extension call passes the receiver as an argument.
+
+			if (original.Parent is MemberAccessExpressionSyntax propertyAccess
+				&& model?.GetSymbolInfo(propertyAccess).Symbol is IPropertySymbol property
+				&& (GetExtensionBlockReceiver(property.ContainingType) is not null || GetMarkerReceiver(property) is not null))
+				return false;
 
 			if (model?.GetTypeInfo(original).Type is { TypeKind: not TypeKind.Error } receiverType)
 				return receiverType is { IsReferenceType: true, TypeKind: not TypeKind.Dynamic }
