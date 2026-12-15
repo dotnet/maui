@@ -611,7 +611,7 @@ namespace Microsoft.Maui.DeviceTests
 					((IElementHandler)handler).DisconnectHandler();
 				}
 
-				void ReplaceOnFirstAction(object? sender, EventArgs args)
+				void ReplaceOnFirstAction(object sender, EventArgs args)
 				{
 					if (++nativeActions == 1)
 						handler.SetVirtualView(replacement);
