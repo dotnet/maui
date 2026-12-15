@@ -1013,6 +1013,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(ContentView), true, false, false, 0, false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
+		[InlineData(null, ContextBoundFooterOpacity, false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, ContextBoundFooterOpacity, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(HorizontalStackLayout), true)]

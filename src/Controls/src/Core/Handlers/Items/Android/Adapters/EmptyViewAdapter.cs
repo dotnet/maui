@@ -1062,6 +1062,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool IsEnabledEmptyStackContentViewNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			IsEmptyStackContentViewNonSizingBinding(property, binding) ||
+			(property == VisualElement.OpacityProperty && IsPlainContextBinding(binding)) ||
 			IsLiteralWidthRequestBinding(property, binding) ||
 			((property == BindableObject.BindingContextProperty || property == VisualElement.ZIndexProperty) &&
 				HasExplicitSource(binding)) ||
