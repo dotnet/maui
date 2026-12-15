@@ -366,6 +366,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void OneTimeBindingWithEmptyHandlersFallsBackForNullPath()
+		{
+			var bindable = new MockBindable();
+			bindable.SetBinding(TextProperty, new TypedBinding<ViewModel, string?>(
+				static vm => (vm.Child!.Value, true),
+				setter: null!,
+				handlers: Array.Empty<Tuple<Func<ViewModel, object>, string>>())
+			{ Mode = BindingMode.OneTime, FallbackValue = "fallback" });
+
+			bindable.BindingContext = new ViewModel();
+			Assert.Equal("fallback", bindable.GetValue(TextProperty));
+			Assert.Empty(_failures);
+
+			bindable.BindingContext = new ViewModel { Child = new ViewModel { Value = "child" } };
+			Assert.Equal("child", bindable.GetValue(TextProperty));
+		}
+
+		[Fact]
 		public void UncheckedPathRethrowsNullReferenceExceptionOfUserCode()
 		{
 			var child = new ViewModel { GetterException = new NullReferenceException("boom") };

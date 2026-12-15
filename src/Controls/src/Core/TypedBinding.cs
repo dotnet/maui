@@ -740,9 +740,10 @@ namespace Microsoft.Maui.Controls.Internals
 		/// </param>
 		/// <remarks>
 		/// When <paramref name="getter"/> or <paramref name="setter"/> throws a <see cref="NullReferenceException"/> and a
-		/// handler returns <see langword="null"/>, or <paramref name="handlers"/> is <see langword="null"/>, the path has a
-		/// <see langword="null"/> object: the binding applies the fallback value, or doesn't update the source, without
-		/// reporting it. Other exceptions are reported and thrown by default. Set the
+		/// handler returns <see langword="null"/>, the path has a <see langword="null"/> object. When
+		/// <paramref name="handlers"/> is <see langword="null"/> or empty, the path is undescribed and the exception is
+		/// treated as an unavailable path for compatibility. In either case, the binding applies the fallback value, or
+		/// doesn't update the source, without reporting it. Other exceptions are reported and thrown by default. Set the
 		/// <c>Microsoft.Maui.Controls.SwallowCompiledBindingExceptions</c> AppContext switch to restore the previous handling.
 		/// </remarks>
 		public TypedBinding(Func<TSource, (TProperty value, bool success)> getter, Action<TSource, TProperty> setter, Tuple<Func<TSource, object>, string>[] handlers)
@@ -751,7 +752,7 @@ namespace Microsoft.Maui.Controls.Internals
 			_getter = getter ?? throw new ArgumentNullException(nameof(getter));
 			_setter = setter;
 
-			if (handlers == null)
+			if (handlers is null or { Length: 0 })
 			{
 				_undescribedPath = true;
 				return;
