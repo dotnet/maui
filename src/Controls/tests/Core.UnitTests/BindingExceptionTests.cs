@@ -171,6 +171,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("retry", vm.Value);
 		}
 
+		[Fact]
+		public void RuntimeMetadataFromReflectableTypePreservesUserInvocationException()
+		{
+			var failure = CreateException(typeof(TargetInvocationException));
+			var vm = new ReflectableViewModel { GetterException = failure };
+			var bindable = new MockBindable();
+			bindable.SetBinding(TextProperty, CreateValueBinding(Kind.Reflection, BindingMode.TwoWay));
+			Assert.Same(failure, Assert.Throws<TargetInvocationException>(() => bindable.BindingContext = vm));
+
+			vm.GetterException = null;
+			vm.SetterException = failure;
+			Assert.Same(failure, Assert.Throws<TargetInvocationException>(() => bindable.SetValue(TextProperty, "changed")));
+			Assert.Equal(new[] { "Exception thrown from getter: boom", "Exception thrown from setter: boom" }, _failures);
+		}
+
 		// The source generators emit this setter for a path that can't be written. Like a reflection binding to a read-only
 		// property, the binding reports it and doesn't throw.
 		[Fact]
@@ -313,7 +328,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				ConvertBackException is { } ex ? throw ex : value;
 		}
 
-		public sealed class ViewModel : INotifyPropertyChanged
+		sealed class ReflectableViewModel : ViewModel, IReflectableType
+		{
+			public TypeInfo GetTypeInfo() => typeof(ViewModel).GetTypeInfo();
+		}
+
+		public class ViewModel : INotifyPropertyChanged
 		{
 			string? _value;
 			ViewModel? _child;
