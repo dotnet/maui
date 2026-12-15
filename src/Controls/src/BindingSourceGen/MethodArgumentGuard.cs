@@ -118,11 +118,12 @@ public sealed class MethodArgumentGuard(string source)
 			for (; index < parts.Length; index++)
 			{
 				var part = parts[index];
-				if (part is ConditionalAccess { Part: var inner })
+				if (part is ConditionalAccess { Part: var inner, ResultIsDereferenced: var dereferenced })
 				{
 					var local = $"__mauiArg{_nextLocal++}";
 					var rest = Read(Extend(local, inner), index + 1, inner);
-					return $"({receiver} switch {{ {{ }} {local} => {rest}, _ => default({parameterType})! }})";
+					var missing = dereferenced ? ThrowMissingReceiver() : $"default({parameterType})!";
+					return $"({receiver} switch {{ {{ }} {local} => {rest}, _ => {missing} }})";
 				}
 
 				var check = previous is not null && Getter.CanBeNull(previous) && part is not Cast && Getter.DereferencesReceiver(part);
