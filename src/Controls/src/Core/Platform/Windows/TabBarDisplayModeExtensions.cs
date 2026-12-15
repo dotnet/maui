@@ -4,13 +4,18 @@ using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WBinding = Microsoft.UI.Xaml.Data.Binding;
+using WBrush = Microsoft.UI.Xaml.Media.Brush;
+using WColor = Windows.UI.Color;
 using WGrid = Microsoft.UI.Xaml.Controls.Grid;
+using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
 
 namespace Microsoft.Maui.Controls.Platform
 {
 	internal static class TabBarDisplayModeExtensions
 	{
 		const int SidebarIndicatorIndex = 7;
+		internal const int TopSelectedTextStart = 7;
+		internal const int TopIndicatorIndex = 11;
 
 		static readonly string[] s_sidebarForegroundKeys =
 		[
@@ -27,6 +32,45 @@ namespace Microsoft.Maui.Controls.Platform
 			"TopNavigationViewItemForegroundSelectedPointerOver", "TopNavigationViewItemForegroundSelectedPressed",
 			"TopNavigationViewItemForegroundSelectedDisabled", "NavigationViewSelectionIndicatorForeground"
 		];
+
+		internal static (object? Value, WColor? Color, double? Opacity)[] CaptureTopTextResources(FrameworkElement area)
+		{
+			var values = new (object? Value, WColor? Color, double? Opacity)[TopIndicatorIndex];
+			System.Array.Fill(values, (DependencyProperty.UnsetValue, null, null));
+			foreach (var entry in area.Resources)
+			{
+				int index = System.Array.IndexOf(s_topForegroundKeys, entry.Key as string);
+				if (index >= 0 && index < values.Length)
+					values[index] = (entry.Value, (entry.Value as WSolidColorBrush)?.Color, (entry.Value as WBrush)?.Opacity);
+			}
+			return values;
+		}
+
+		internal static Dictionary<string, object?>? GetChangedTopTextResources(FrameworkElement area,
+			(object? Value, WColor? Color, double? Opacity)[] before)
+		{
+			var after = CaptureTopTextResources(area);
+			Dictionary<string, object?>? changes = null;
+			for (int i = 0; i < before.Length; i++)
+			{
+				if (!ReferenceEquals(before[i].Value, after[i].Value) ||
+					before[i].Color != after[i].Color || before[i].Opacity != after[i].Opacity)
+					(changes ??= new())[s_topForegroundKeys[i]] = after[i].Value;
+			}
+			return changes;
+		}
+
+		internal static void RestoreTopTextResources(FrameworkElement area, Dictionary<string, object?> resources)
+		{
+			foreach (var (key, value) in resources)
+			{
+				if (ReferenceEquals(value, DependencyProperty.UnsetValue))
+					area.Resources.Remove(key);
+				else
+					area.Resources[key] = value;
+			}
+			area.RefreshThemeResources();
+		}
 
 		internal static NavigationViewPaneDisplayMode GetTabPaneDisplayMode(TabBarDisplayMode mode, double width, bool visible = true) =>
 			!visible ? NavigationViewPaneDisplayMode.LeftMinimal :

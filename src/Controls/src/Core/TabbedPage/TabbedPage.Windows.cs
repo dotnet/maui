@@ -34,6 +34,7 @@ namespace Microsoft.Maui.Controls
 		string? _replayedTabColor;
 		List<string>? _pendingTabAppearanceMappings;
 		(StackPanel Area, object? Value)? _pendingSelectionIndicator;
+		(StackPanel Area, string Property, Dictionary<string, object?> Resources)? _pendingTabText;
 		(StackPanel Area, string Property, object? Value, WBinding? Binding,
 			TabBarDisplayModeExtensions.BackgroundSnapshot Background)? _pendingTabBackground;
 		(NavigationViewPaneDisplayMode Mode, bool ToggleVisible, bool IsOpen)? _paneBeforeOptIn;
@@ -211,6 +212,7 @@ namespace Microsoft.Maui.Controls
 			_iconForegroundsBeforeOptIn = null;
 			_pendingTabAppearanceMappings = null;
 			_pendingSelectionIndicator = null;
+			_pendingTabText = null;
 			_pendingTabBackground = null;
 		}
 
@@ -248,6 +250,7 @@ namespace Microsoft.Maui.Controls
 				{
 					_pendingTabAppearanceMappings = null;
 					_pendingSelectionIndicator = null;
+					_pendingTabText = null;
 					_pendingTabBackground = null;
 				}
 
@@ -580,15 +583,17 @@ namespace Microsoft.Maui.Controls
 		private protected override void UpdateHandlerValue(string property, bool valueChanged)
 		{
 			bool backgroundMapping = property is nameof(BarBackground) or nameof(BarBackgroundColor);
+			bool textMapping = property is nameof(BarTextColor) or nameof(SelectedTabColor) or nameof(UnselectedTabColor);
 			bool observeIndicator = property == nameof(SelectedTabColor) ||
-				((backgroundMapping || property is nameof(BarTextColor) or nameof(UnselectedTabColor)) &&
+				((backgroundMapping || textMapping) &&
 					_pendingTabAppearanceMappings?.Contains(nameof(SelectedTabColor)) == true);
 			if (valueChanged && _hasDisappeared && TabBarDisplayMode == TabBarDisplayMode.Default &&
-				(backgroundMapping || observeIndicator) &&
+				(backgroundMapping || textMapping) &&
 				GetTabAppearanceNavigationView() is null &&
 				_navigationView?.TopNavArea is { } area && Handler is { } handler)
 			{
 				// Observe app writes during the covered page's mapping, not writes by the active page before pop.
+				var textBefore = textMapping ? TabBarDisplayModeExtensions.CaptureTopTextResources(area) : null;
 				var before = observeIndicator ? ReadLocalSelectionIndicator(area) : null;
 				var indicatorColorBefore = (before as WSolidColorBrush)?.Color;
 				var indicatorOpacityBefore = (before as WBrush)?.Opacity;
@@ -599,6 +604,12 @@ namespace Microsoft.Maui.Controls
 				base.UpdateHandlerValue(property, valueChanged);
 				if (_hasDisappeared && ReferenceEquals(Handler, handler) && ReferenceEquals(_navigationView?.TopNavArea, area))
 				{
+					if (textBefore is not null && _pendingTabAppearanceMappings?.Contains(property) == true)
+					{
+						var changes = TabBarDisplayModeExtensions.GetChangedTopTextResources(area, textBefore);
+						_pendingTabText = changes is not null ? (area, property, changes) : null;
+					}
+
 					if (observeIndicator && _pendingTabAppearanceMappings?.Contains(nameof(SelectedTabColor)) == true)
 					{
 						var after = ReadLocalSelectionIndicator(area);
@@ -663,12 +674,16 @@ namespace Microsoft.Maui.Controls
 				{
 					_pendingTabAppearanceMappings = null;
 					_pendingSelectionIndicator = null;
+					_pendingTabText = null;
 					_pendingTabBackground = null;
 					return;
 				}
 
 				var property = pending[0];
 				pending.RemoveAt(0);
+				var text = _pendingTabText is { } customText && customText.Property == property ? customText : default;
+				if (text.Area is not null)
+					_pendingTabText = null;
 				// The app's mapper already ran for the original property change.
 				switch (property)
 				{
@@ -710,6 +725,10 @@ namespace Microsoft.Maui.Controls
 						UpdateUnselectedTabColor();
 						break;
 				}
+				if (text.Area is not null && ReferenceEquals(text.Area, navigationView.TopNavArea) &&
+					ReferenceEquals(Handler, handler) && GetActiveTabNavigationView() == navigationView &&
+					TabBarDisplayMode == TabBarDisplayMode.Default)
+					TabBarDisplayModeExtensions.RestoreTopTextResources(text.Area, text.Resources);
 			}
 		}
 

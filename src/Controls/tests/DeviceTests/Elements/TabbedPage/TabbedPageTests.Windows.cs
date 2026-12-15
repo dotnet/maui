@@ -1342,6 +1342,69 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task ReturningToCoveredDefaultTabbedPageReplaysBarTextMapperOverride(bool changeOnlyOpacity, bool updateUnselectedColor)
+		{
+			const string key = "TopNavigationViewItemForegroundSelected";
+			var covered = CreateBasicTabbedPage();
+			int mapperUpdates = 0;
+			bool customize = false;
+			WSolidColorBrush? overrideBrush = null;
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.BarTextColor), (handler, view) =>
+					{
+						if (customize && ReferenceEquals(view, covered))
+						{
+							mapperUpdates++;
+							if (changeOnlyOpacity)
+								overrideBrush!.Opacity = 0.5;
+							else
+								GetMauiNavigationView(handler.MauiContext)
+									.UpdateTopNavigationViewItemTextSelectedColor(new SolidPaint(Colors.Purple));
+						}
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var sidebar = CreateBasicTabbedPage();
+			sidebar.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			var navigation = new NavigationPage(covered);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				await navigation.PushAsync(sidebar, false);
+				customize = true;
+				if (changeOnlyOpacity)
+					nav.TopNavArea.Resources[key] = overrideBrush = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+
+				covered.BarTextColor = Colors.Orange;
+				var mappedBrush = Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[key]);
+				Assert.Equal(Colors.Purple.ToWindowsColor(), mappedBrush.Color);
+				Assert.Equal(1, mapperUpdates);
+
+				if (updateUnselectedColor)
+					covered.UnselectedTabColor = Colors.Green;
+				await navigation.PopAsync(false);
+
+				var restoredBrush = Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[key]);
+				if (updateUnselectedColor)
+					Assert.Equal(Colors.Orange.ToWindowsColor(), restoredBrush.Color);
+				else
+					Assert.Same(mappedBrush, restoredBrush);
+				if (changeOnlyOpacity)
+					Assert.Equal(0.5, restoredBrush.Opacity);
+				Assert.Equal(1, mapperUpdates);
+			});
+		}
+
 		[Fact]
 		public async Task ProjectedTabItemsStillReceiveAppearanceUpdatesAndHideOnPush()
 		{
