@@ -877,12 +877,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var moved = logicalChange is { Action: NotifyCollectionChangedAction.Move } ? logicalChange.NewItems : null;
-			var oldMoveIndex = moved is { Count: > 0 } ? FindUniqueIndexlessMove(logicalChange.NewStartingIndex, moved) : -1;
+			var (oldMoveIndex, newMoveIndex, movedGroupCount) = moved is { Count: > 0 }
+				? FindUniqueIndexlessMove(logicalChange.NewStartingIndex, moved) : (-1, -1, 0);
 			if (oldMoveIndex >= 0)
 			{
-				var sources = _groups.GetRange(oldMoveIndex, moved.Count);
-				_groups.RemoveRange(oldMoveIndex, moved.Count);
-				_groups.InsertRange(logicalChange.NewStartingIndex, sources);
+				var sources = _groups.GetRange(oldMoveIndex, movedGroupCount);
+				_groups.RemoveRange(oldMoveIndex, movedGroupCount);
+				_groups.InsertRange(newMoveIndex, sources);
 			}
 
 			// Indexless removal identifies which references could have lost an occurrence. All other
@@ -1140,19 +1141,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return groupIndex == _groups.Count ? (removedIndex, removedGroups) : (-1, 0);
 		}
 
-		int FindUniqueIndexlessMove(int destination, IList moved)
+		(int OldIndex, int NewIndex, int Count) FindUniqueIndexlessMove(int destination, IList moved)
 		{
-			if (_groups.Count != _groupSource.Count || destination < 0 || destination > _groupSource.Count - moved.Count)
-				return -1;
+			if (destination < 0 || destination > _groupSource.Count - moved.Count)
+				return (-1, -1, 0);
 			for (int n = 0; n < moved.Count; n++)
 				if (!ReferenceEquals(_groupSource[destination + n], moved[n]))
-					return -1;
+					return (-1, -1, 0);
 
 			// Removing the destination range leaves the stationary groups in their original order.
-			var remaining = new object[_groupSource.Count - moved.Count];
-			for (int n = 0; n < remaining.Length; n++)
-				remaining[n] = _groupSource[n < destination ? n : n + moved.Count];
-			return FindUniqueIndexlessRemoval(remaining, moved);
+			var movedGroups = FilterGroups(moved);
+			if (movedGroups.Count == 0)
+				return (-1, -1, 0);
+
+			var remaining = new List<IEnumerable>(_groups.Count);
+			for (int n = 0; n < destination; n++)
+				if (_groupSource[n] is IEnumerable group and not string)
+					remaining.Add(group);
+			var newIndex = remaining.Count;
+			for (int n = destination + moved.Count; n < _groupSource.Count; n++)
+				if (_groupSource[n] is IEnumerable group and not string)
+					remaining.Add(group);
+
+			return (FindUniqueIndexlessRemoval(remaining, movedGroups), newIndex, movedGroups.Count);
 		}
 
 		int FindUniqueIndexlessRemoval(IList after, IList removed)

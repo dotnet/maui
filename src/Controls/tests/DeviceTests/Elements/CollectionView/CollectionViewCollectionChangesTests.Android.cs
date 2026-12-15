@@ -6078,15 +6078,16 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true)]
 		[InlineData(true, true)]
 		[InlineData(true, true, true)]
+		[InlineData(false, false, false, true)]
 		public Task MixedRootIndexlessEditPreservesUntouchedRepeatedGroup(bool removeGroup, bool useLeadingScalar = false,
-			bool ambiguousRemoval = false)
+			bool ambiguousRemoval = false, bool moveGroup = false)
 		{
 			var rows = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
-			IEnumerable<string> repeated = removeGroup ? new ObservableCollection<string>(rows) : rows;
+			IEnumerable<string> repeated = removeGroup || moveGroup ? new ObservableCollection<string>(rows) : rows;
 			var other = new ObservableCollection<string> { "other" };
 			var groups = useLeadingScalar ? new RangeObservableCollection<object> { "leading", repeated, ambiguousRemoval ? repeated : "scalar",
 				ambiguousRemoval ? "scalar" : repeated, other } :
-				removeGroup ? new RangeObservableCollection<object> { repeated, other, repeated, "scalar" } :
+				removeGroup || moveGroup ? new RangeObservableCollection<object> { repeated, other, repeated, "scalar" } :
 				new RangeObservableCollection<object> { repeated, repeated, other, "scalar" };
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
@@ -6096,13 +6097,15 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var recycler = handler.PlatformView;
 				var source = (ObservableGroupedSource)adapter.ItemsSource;
-				var targetGroup = removeGroup && !useLeadingScalar ? 2 : 1;
+				var targetGroup = (removeGroup || moveGroup) && !useLeadingScalar ? 2 : 1;
 				var firstGroup = source.GetGroupItemsViewSource(0);
 				var retained = source.GetGroupItemsViewSource(targetGroup);
 				using var observer = new RecordingObserver(recycler, source, 3, recordItems: false,
 					onFirstInsert: _ =>
 					{
-						if (removeGroup)
+						if (moveGroup)
+							groups.MoveWithoutOldIndex(0, 3);
+						else if (removeGroup)
 							groups.RemoveWithoutIndex(useLeadingScalar ? 1 : 0);
 						else
 							groups.ReplaceWithoutIndex(3, "new scalar");
@@ -6118,15 +6121,15 @@ namespace Microsoft.Maui.DeviceTests
 					view.ScrollTo(60, targetGroup, ScrollToPosition.Start, animate: false);
 
 					await DispatchBarrier(view);
-					Assert.Equal(removeGroup && !useLeadingScalar
-						? new[] { "change:100:1|count=201", "insert:101:1|count=202", "reset|count=102" }
+					Assert.Equal((removeGroup || moveGroup) && !useLeadingScalar
+						? new[] { "change:100:1|count=201", "insert:101:1|count=202", $"reset|count={(moveGroup ? 202 : 102)}" }
 						: new[] { "change:200:1|count=201", "insert:201:1|count=202", $"reset|count={(removeGroup ? 102 : 202)}" }, observer.Events);
 					if (!removeGroup)
-						Assert.Same(firstGroup, source.GetGroupItemsViewSource(0));
+						Assert.Same(firstGroup, source.GetGroupItemsViewSource(moveGroup ? 2 : 0));
 					if (!ambiguousRemoval)
 						Assert.Same(retained, source.GetGroupItemsViewSource(useLeadingScalar ? 0 : 1));
 					Layout(recycler);
-					Assert.Equal(ambiguousRemoval ? 0 : useLeadingScalar ? 60 : removeGroup ? 62 : 160, Assert.IsAssignableFrom<LinearLayoutManager>(
+					Assert.Equal(ambiguousRemoval ? 0 : useLeadingScalar ? 60 : removeGroup || moveGroup ? 62 : 160, Assert.IsAssignableFrom<LinearLayoutManager>(
 						recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
 				}
 				finally
