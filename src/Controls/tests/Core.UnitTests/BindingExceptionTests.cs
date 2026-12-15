@@ -365,14 +365,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Empty(_failures);
 		}
 
-		[Fact]
-		public void OneTimeBindingWithEmptyHandlersFallsBackForNullPath()
+		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		public void OneTimeBindingWithNoHandlerEntriesFallsBackForNullPath(int handlerCount)
 		{
 			var bindable = new MockBindable();
 			bindable.SetBinding(TextProperty, new TypedBinding<ViewModel, string?>(
 				static vm => (vm.Child!.Value, true),
 				setter: null!,
-				handlers: Array.Empty<Tuple<Func<ViewModel, object>, string>>())
+				handlers: new Tuple<Func<ViewModel, object>, string>[handlerCount])
 			{ Mode = BindingMode.OneTime, FallbackValue = "fallback" });
 
 			bindable.BindingContext = new ViewModel();

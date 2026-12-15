@@ -741,7 +741,7 @@ namespace Microsoft.Maui.Controls.Internals
 		/// <remarks>
 		/// When <paramref name="getter"/> or <paramref name="setter"/> throws a <see cref="NullReferenceException"/> and a
 		/// handler returns <see langword="null"/>, the path has a <see langword="null"/> object. When
-		/// <paramref name="handlers"/> is <see langword="null"/> or empty, the path is undescribed and the exception is
+		/// <paramref name="handlers"/> contains no non-null entries, the path is undescribed and the exception is
 		/// treated as an unavailable path for compatibility. In either case, the binding applies the fallback value, or
 		/// doesn't update the source, without reporting it. Other exceptions are reported and thrown by default. Set the
 		/// <c>Microsoft.Maui.Controls.SwallowCompiledBindingExceptions</c> AppContext switch to restore the previous handling.
@@ -1104,11 +1104,13 @@ namespace Microsoft.Maui.Controls.Internals
 			if (_handlers is not { } handlers)
 				return _undescribedPath;
 
+			bool described = false;
 			foreach (var handler in handlers)
 			{
 				if (handler == null)
 					continue;
 
+				described = true;
 				object part;
 				try
 				{
@@ -1124,7 +1126,7 @@ namespace Microsoft.Maui.Controls.Internals
 					return true;
 			}
 
-			return false;
+			return !described;
 		}
 
 		// A handler is at the position of its index, also when it is null. The walk reaches the position of the first
