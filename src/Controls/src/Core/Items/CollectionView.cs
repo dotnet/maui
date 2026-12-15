@@ -111,6 +111,8 @@ namespace Microsoft.Maui.Controls
 	/// With <see cref="ScrollAnchorMode.Start"/>, <see cref="ScrollAnchorMode.End"/>, or both,
 	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, and no header or
 	/// footer, a tail removal from an ungrouped <c>IList</c> can precede those same edits.
+	/// With <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, the synchronous move switch enables
+	/// this same anchored tail removal.
 	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> and no anchor, an adapter observer can remove a later
 	/// range from an ungrouped <c>IList</c> during an indexed background replacement if the current and queued replacements
 	/// are all before the removal. Register the observer before attaching the adapter so RecyclerView sees the original notification first.

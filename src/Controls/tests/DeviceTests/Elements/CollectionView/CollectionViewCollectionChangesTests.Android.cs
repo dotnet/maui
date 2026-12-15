@@ -4555,9 +4555,13 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, 4, 4, false, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End)]
 		[InlineData(0, 1, 4, false, true, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start | ScrollAnchorMode.End)]
 		[InlineData(0, 4, 4, false, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start | ScrollAnchorMode.End)]
+		[InlineData(0, 1, 4, false, false, false, false, ItemsUpdatingScrollMode.KeepItemsInView, ScrollAnchorMode.Start)]
+		[InlineData(0, 1, 4, false, true, false, false, ItemsUpdatingScrollMode.KeepItemsInView, ScrollAnchorMode.Start, true)]
+		[InlineData(0, 4, 4, false, false, false, false, ItemsUpdatingScrollMode.KeepItemsInView, ScrollAnchorMode.Start, true)]
+		[InlineData(0, 1, 4, true, false, false, false, ItemsUpdatingScrollMode.KeepItemsInView, ScrollAnchorMode.Start, true)]
 		public Task MainThreadRemovalOvertakesOnlyEarlierBackgroundMove(int from, int to, int removeAt, bool duringLayout, bool inline,
 			bool appendAfterMove = false, bool grouped = false, ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset,
-			ScrollAnchorMode anchor = ScrollAnchorMode.None)
+			ScrollAnchorMode anchor = ScrollAnchorMode.None, bool synchronous = false)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c", "d", "e" };
 			var view = CreateCollectionView(grouped ? new[] { items } : items);
@@ -4581,15 +4585,25 @@ namespace Microsoft.Maui.DeviceTests
 					}).GetAwaiter().GetResult();
 					var afterMove = string.Join(",", items.Take(initialItems.Length));
 					var removed = items[removeAt];
-					if (duringLayout)
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousMoveSwitch;
+					AppContext.TryGetSwitch(switchName, out var originalValue);
+					try
 					{
-						var manager = new ReentrantLayoutManager(recycler.Context, () => items.RemoveAt(removeAt));
-						recycler.SetLayoutManager(manager);
-						Layout(recycler);
-						Assert.True(manager.Invoked);
+						AppContext.SetSwitch(switchName, synchronous);
+						if (duringLayout)
+						{
+							var manager = new ReentrantLayoutManager(recycler.Context, () => items.RemoveAt(removeAt));
+							recycler.SetLayoutManager(manager);
+							Layout(recycler);
+							Assert.True(manager.Invoked);
+						}
+						else
+							items.RemoveAt(removeAt);
 					}
-					else
-						items.RemoveAt(removeAt);
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
 
 					var inlineRemoval = $"remove:{removeAt}:1|{string.Join(",", initialItems.Where((_, index) => index != removeAt))}";
 					Assert.Equal(inline ? 4 : 5, adapter.ItemCount);
