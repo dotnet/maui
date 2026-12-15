@@ -13,6 +13,8 @@ using AndroidX.RecyclerView.Widget;
 using Google.Android.Material.AppBar;
 using Google.Android.Material.Badge;
 using Google.Android.Material.Navigation;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Platform;
 using AColor = Android.Graphics.Color;
@@ -61,7 +63,9 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 
 	internal bool IsAttached => _view?.Parent is not null;
 
-	internal void Attach(AView root)
+	bool _initialRefreshPending;
+
+	internal void Attach(AView root, bool deferInitialRefresh = false)
 	{
 		var content = root.FindViewById(Resource.Id.navigationlayout_content);
 		if (content?.Parent is not CoordinatorLayout parent)
@@ -112,6 +116,28 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 			_flowOwner.PropertyChanged += OnOwnerPropertyChanged;
 		parent.AddView(_view);
 		UpdateFlowDirection();
+
+		if (deferInitialRefresh)
+		{
+			// Stream factories may disconnect the handler. Run them after platform creation returns.
+			var view = _view;
+			_initialRefreshPending = true;
+			if (root.Post(() =>
+			{
+				if (!ReferenceEquals(view, _view))
+					return;
+
+				_initialRefreshPending = false;
+				Refresh();
+			}))
+				return;
+
+			_initialRefreshPending = false;
+			_context.Services.GetService<ILogger<TabbedNavigationSidebar>>()?
+				.LogWarning("Unable to schedule initial sidebar refresh.");
+			return;
+		}
+
 		Refresh();
 	}
 
@@ -149,6 +175,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 
 	internal void Detach()
 	{
+		_initialRefreshPending = false;
 		_generation++;
 		_iconRequests.Clear();
 		ClearBadgeSources();
@@ -232,7 +259,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 	internal void Refresh()
 	{
 		var source = _getSource();
-		if (_view is null || source is null)
+		if (_view is null || source is null || _initialRefreshPending)
 			return;
 
 		int generation = ++_generation;

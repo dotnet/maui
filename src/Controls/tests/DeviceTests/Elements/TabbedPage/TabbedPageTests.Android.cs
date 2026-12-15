@@ -450,6 +450,49 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task InitialSidebarIconLoadingCanDisconnectTabbedPage()
+		{
+			SetupBuilder();
+			await CreateHandlerAndAddToWindow<ContentViewHandler>(new ContentView(), async host =>
+			{
+				var navigationLayout = host.MauiContext.GetNavigationRootManager().RootView
+					.FindViewById<CoordinatorLayout>(Resource.Id.navigation_layout);
+				Assert.NotNull(navigationLayout);
+
+				var first = new ContentPage();
+				var page = CreateBasicTabbedPage(bottomTabs: true, pages: [first]);
+				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				bool handlerHadPlatformView = false;
+				bool disconnected = false;
+				first.IconImageSource = ImageSource.FromStream(_ =>
+				{
+					if (navigationLayout.GetFirstChildOfType<NavigationView>() is not null)
+					{
+						handlerHadPlatformView = page.Handler?.PlatformView is ViewPager2;
+						page.Handler = null;
+						disconnected = true;
+					}
+					return Task.FromResult(GetType().Assembly.GetManifestResourceStream("red-embedded.png"));
+				});
+
+				var handler = new TabbedViewHandler();
+				handler.SetMauiContext(host.MauiContext);
+				try
+				{
+					page.Handler = handler;
+					await AssertEventually(() => disconnected);
+					Assert.True(handlerHadPlatformView);
+					Assert.Null(page.Handler);
+					Assert.Null(navigationLayout.GetFirstChildOfType<NavigationView>());
+				}
+				finally
+				{
+					page.Handler = null;
+				}
+			});
+		}
+
+		[Fact]
 		public async Task SidebarAppearanceReadsTabsOnceWhenRetintingIcons()
 		{
 			SetupBuilder();
