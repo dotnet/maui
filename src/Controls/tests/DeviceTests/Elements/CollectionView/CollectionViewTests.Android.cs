@@ -3923,6 +3923,55 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task GroupedAdapterCanChangeStableIdsInLastObserverAfterDetaching(bool registerBeforeAttach)
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new List<string> { "Initial" };
+				var view = new CollectionView { IsGrouped = true, ItemsSource = new ObservableCollection<List<string>> { group } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var observer = new InsertionObserver();
+				using var adapter = new StableIdGroupedAdapter(view);
+				if (registerBeforeAttach)
+					adapter.RegisterAdapterDataObserver(observer);
+				recyclerView.SetAdapter(adapter);
+				if (!registerBeforeAttach)
+					adapter.RegisterAdapterDataObserver(observer);
+				var registered = true;
+				try
+				{
+					await view.Dispatcher.DispatchAsync(() =>
+					{
+						observer.AfterInsertion = () =>
+						{
+							adapter.UnregisterAdapterDataObserver(observer);
+							registered = false;
+							recyclerView.SetAdapter(null);
+							if (registerBeforeAttach)
+								adapter.HasStableIds = false;
+							else
+								Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
+						};
+						group.Add("Inserted");
+						adapter.NotifyItemInserted(1);
+						Assert.Single(observer.Insertions);
+						Assert.Null(recyclerView.GetAdapter());
+						Assert.Equal(!registerBeforeAttach, adapter.HasStableIds);
+					});
+				}
+				finally
+				{
+					recyclerView.SetAdapter(null);
+					if (registered)
+						adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]

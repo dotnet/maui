@@ -28,6 +28,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _creatingItemsSource;
 		GroupCountObserver _groupCountObserver;
 		GroupNotificationTail _groupNotificationTail;
+		RecyclerView.AdapterDataObserver _appObserverBeforeFirstRecyclerView;
+		RecyclerView.AdapterDataObserver _observerBelowGroupNotificationTail;
+		bool _atLastGroupNotificationObserver;
+		bool _lastGroupNotificationObserverRemoved;
 		List<GroupCountObserver> _retiredGroupCountObservers;
 		int _attachedRecyclerViews;
 		bool _hasAttachedToRecyclerView;
@@ -44,7 +48,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		IItemsViewSource IItemsViewAdapter.ItemsSource => ItemsSource;
 
 		bool _disposed;
-		bool GroupNotificationPending => _groupNotificationDepth != 0;
+		bool GroupNotificationPending => _groupNotificationDepth != 0 || _atLastGroupNotificationObserver;
 		bool _usingItemTemplate = false;
 		DataTemplateSelector _itemTemplateSelector = null;
 
@@ -177,6 +181,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			base.RegisterAdapterDataObserver(observer);
 			if (grouped != null)
 			{
+				_atLastGroupNotificationObserver = false;
+				_lastGroupNotificationObserverRemoved = false;
 				var wasObserved = _otherAdapterObservers is { Count: > 0 };
 				(_otherAdapterObservers ??= new()).Add(observer);
 				if (_disposed)
@@ -186,7 +192,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					// RecyclerView registers its own observer just before OnAttachedToRecyclerView.
 					if (observer.GetType().DeclaringType == typeof(RecyclerView))
+					{
+						if (!_hasAttachedToRecyclerView && _otherAdapterObservers.Count == 2)
+						{
+							foreach (var candidate in _otherAdapterObservers)
+							{
+								if (!ReferenceEquals(candidate, observer))
+									_appObserverBeforeFirstRecyclerView = candidate;
+							}
+						}
 						return;
+					}
 
 					if (_groupCountObserver == null || !wasObserved)
 					{
@@ -210,6 +226,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			base.UnregisterAdapterDataObserver(observer);
 			if (_otherAdapterObservers?.Remove(observer) != true)
 				return;
+
+			if (ReferenceEquals(observer, _appObserverBeforeFirstRecyclerView))
+				_appObserverBeforeFirstRecyclerView = null;
+
+			if (ReferenceEquals(observer, _observerBelowGroupNotificationTail))
+			{
+				_lastGroupNotificationObserverRemoved = _atLastGroupNotificationObserver && _otherAdapterObservers.Count == 1;
+				_observerBelowGroupNotificationTail = null;
+			}
 
 			if (!_disposed && _attachedRecyclerViews == 0 && _allowCleanupAfterDetachedObserverRemoval && _synchronousGroupDetachment
 				&& _otherAdapterObservers.Count == 0 && (!GroupNotificationPending || _assumeNoReentrantGroupDetachment)
@@ -238,6 +263,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (GroupedSource is { } groupedSource && _attachedRecyclerViews++ == 0)
 			{
+				if (!_hasAttachedToRecyclerView && recyclerView.GetType() == typeof(RecyclerView)
+					&& !GroupNotificationPending && _groupNotificationTail != null && _otherAdapterObservers is { Count: 2 })
+					MoveTailAboveFirstAppObserver();
+				_appObserverBeforeFirstRecyclerView = null;
 				_hasAttachedToRecyclerView = true;
 				_allowCleanupAfterDetachedObserverRemoval = false;
 				_synchronousGroupDetachment = !AppContext.TryGetSwitch(
@@ -249,6 +278,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				groupedSource.UpdateGroupCounts();
 				PrioritizeGroupCountObserver();
 			}
+		}
+
+		void MoveTailAboveFirstAppObserver()
+		{
+			RecyclerView.AdapterDataObserver appObserver = null;
+			RecyclerView.AdapterDataObserver recyclerViewObserver = null;
+			foreach (var observer in _otherAdapterObservers)
+			{
+				if (observer.GetType().DeclaringType == typeof(RecyclerView))
+					recyclerViewObserver = observer;
+				else
+					appObserver = observer;
+			}
+
+			if (appObserver == null || !ReferenceEquals(appObserver, _appObserverBeforeFirstRecyclerView)
+				|| recyclerViewObserver == null)
+				return;
+
+			// This marker now runs between RecyclerView and the original
+			// app observer, whose callback occupies slot zero.
+			base.UnregisterAdapterDataObserver(recyclerViewObserver);
+			base.UnregisterAdapterDataObserver(_groupNotificationTail);
+			base.RegisterAdapterDataObserver(_groupNotificationTail);
+			base.RegisterAdapterDataObserver(recyclerViewObserver);
+			_observerBelowGroupNotificationTail = appObserver;
 		}
 
 		void ReadNoReentrantGroupDetachmentSwitch()
@@ -284,14 +338,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// observer might still be handling the notification after unregistering.
 				var plainRecyclerView = recyclerView.GetType() == typeof(RecyclerView);
 				var allowSynchronousSubclassDetachment = _synchronousGroupDetachment && _synchronousSubclassDetachment;
+				var removingLastObserver = plainRecyclerView && _synchronousGroupDetachment
+					&& _lastGroupNotificationObserverRemoved && _groupNotificationDepth == 0;
 				_allowCleanupAfterDetachedObserverRemoval = plainRecyclerView
 					|| allowSynchronousSubclassDetachment && (!GroupNotificationPending || _assumeNoReentrantGroupDetachment);
 				if (_otherAdapterObservers is not { Count: > 0 } && !_groupCountObserver.IsDispatching
 					&& (plainRecyclerView || allowSynchronousSubclassDetachment)
-					&& (!GroupNotificationPending || _assumeNoReentrantGroupDetachment)
+					&& (!GroupNotificationPending || _assumeNoReentrantGroupDetachment || removingLastObserver)
 					&& (!_otherObserverRemoved
 						|| _synchronousGroupDetachment && !GroupNotificationPending
-						|| _assumeNoReentrantGroupDetachment))
+						|| _assumeNoReentrantGroupDetachment || removingLastObserver))
 					StopObservingGroupCounts();
 				else
 					ItemsView.Dispatcher.Dispatch(StopObservingDetachedGroupCounts);
@@ -309,6 +365,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void MarkGroupNotificationPending()
 		{
 			// Keep the dispatcher fallback for a traversal which aborts before its last observer.
+			_atLastGroupNotificationObserver = false;
+			_lastGroupNotificationObserverRemoved = false;
 			_groupNotificationDepth++;
 			if (!_groupNotificationCleanupScheduled)
 				_groupNotificationCleanupScheduled = ItemsView.Dispatcher.Dispatch(ResetGroupNotificationDepth);
@@ -318,10 +376,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_groupNotificationDepth = 0;
 			_groupNotificationCleanupScheduled = false;
+			_atLastGroupNotificationObserver = false;
+			_lastGroupNotificationObserverRemoved = false;
 		}
 
 		void StopObservingGroupCounts()
 		{
+			_appObserverBeforeFirstRecyclerView = null;
+			_observerBelowGroupNotificationTail = null;
+			_atLastGroupNotificationObserver = false;
+			_lastGroupNotificationObserverRemoved = false;
 			if (_groupCountObserver is { } observer)
 			{
 				UnregisterGroupCountObserver(observer);
@@ -503,8 +567,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			void Complete()
 			{
-				if (adapter.GroupNotificationPending)
+				if (adapter._groupNotificationDepth != 0)
+				{
 					adapter._groupNotificationDepth--;
+					adapter._atLastGroupNotificationObserver = adapter._groupNotificationDepth == 0
+						&& adapter._observerBelowGroupNotificationTail != null;
+				}
 			}
 
 			public override void OnChanged() => Complete();
