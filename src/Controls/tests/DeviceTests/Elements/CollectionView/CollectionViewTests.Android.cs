@@ -10,6 +10,7 @@ using AndroidX.Core.View;
 using AndroidX.RecyclerView.Widget;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items;
+using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
@@ -1761,6 +1762,41 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal("Second", source.GetItem(0));
 				Assert.Equal("First", source.GetItem(1));
 				Assert.Same(selected, source.GetItem(2));
+			});
+		}
+
+		[Fact]
+		public async Task QueuedOuterRemovalsKeepAppliedGroupHeadersBetweenUpdates()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var last = new[] { "Last" };
+				var groups = new ObservableCollection<string[]> { new[] { "First" }, new[] { "Middle" }, last };
+				var owner = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = new DataTemplate(() => new Label())
+				};
+				using var source = new ObservableGroupedSource(owner, new MockCollectionChangedNotifier());
+				Task<(int Count, object Header, int Position)> betweenRemovals = null;
+				var worker = new System.Threading.Thread(() =>
+				{
+					groups.RemoveAt(0);
+					betweenRemovals = owner.Dispatcher.DispatchAsync(() =>
+						(source.GroupCount, source.GetItem(2), source.GetGroupHeaderPosition(1, null)));
+					groups.RemoveAt(0);
+				});
+				worker.Start();
+				Assert.True(worker.Join(System.TimeSpan.FromSeconds(10)));
+
+				var (count, header, position) = await betweenRemovals.WaitAsync(System.TimeSpan.FromSeconds(5));
+				Assert.Equal(2, count);
+				Assert.Same(last, header);
+				Assert.Equal(2, position);
+				await AssertEventually(() => source.GroupCount == 1);
+				Assert.Same(last, source.GetItem(0));
 			});
 		}
 

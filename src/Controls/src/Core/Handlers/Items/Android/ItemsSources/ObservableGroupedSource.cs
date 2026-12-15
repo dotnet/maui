@@ -192,7 +192,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				(source.IsFooter(inGroup) || source.IsHeader(inGroup)))
 			{
 				isDeferred = false;
-				return _groupSource[group];
+				return GetGroup(group);
 			}
 
 			isDeferred = source is ObservableItemsSource { HasDeferredItems: true } or ListSource { HasDeferredItems: true };
@@ -201,7 +201,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public object GetGroup(int groupIndex)
 		{
-			return _groupSource[groupIndex];
+			return _displayedGroups[groupIndex].Group;
 		}
 
 		internal void KeepDisplayedItem(int position, object item, HashSet<ObservableItemsSource> eligibleSources = null)
@@ -231,24 +231,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal int GetGroupHeaderPosition(int? groupIndex, object group)
 		{
-			int index = groupIndex ?? _groupSource.IndexOf(group);
-			if (!_hasGroupHeaders || (uint)index >= (uint)_groupSource.Count)
+			if (!_hasGroupHeaders)
 				return -1;
 
 			int position = 0;
-			int trackedIndex = 0;
-			for (int i = 0; i <= index; i++)
+			for (int i = 0; i < _displayedGroups.Count; i++)
 			{
-				if (_groupSource[i] is not IEnumerable or string)
-					continue;
-
-				if (trackedIndex >= _groups.Count)
-					return -1;
-
-				if (i == index)
+				var displayed = _displayedGroups[i];
+				if (groupIndex.HasValue ? displayed.SourceIndex == groupIndex.Value : Equals(displayed.Group, group))
 					return AdjustPositionForHeader(position);
 
-				position += _groups[trackedIndex++].Count;
+				position += _groups[i].Count;
 			}
 
 			return -1;
@@ -275,7 +268,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// A full refresh also invalidates old positions past the new count.
 			ItemsInvalidating?.Invoke(0, int.MaxValue);
 			// A queued outer edit has not updated the displayed group indices yet.
-			if (HasDeferredItems && _dispatchedGroupSource is null && Volatile.Read(ref _queuedOuterChanges) != 0)
+			if (_dispatchedGroupSource is null && Volatile.Read(ref _queuedOuterChanges) != 0)
 				_groupOffsets.Invalidate();
 			else
 				UpdateGroupTracking(childChange: true);
@@ -558,9 +551,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ShiftDisplayedGroupIndices(NotifyCollectionChangedEventArgs change, int resolvedAddIndex = -1)
 		{
-			if (!HasDeferredItems)
-				return;
-
 			for (int i = 0; i < _displayedGroups.Count; i++)
 			{
 				var (group, index) = _displayedGroups[i];
