@@ -2144,6 +2144,8 @@ namespace Microsoft.Maui.Controls
 					{
 						rare.AnimationOwner = null;
 						rare.AnimationRequest = null;
+						if (rare.PendingValueProjection is { AnimationOwner: not null } projection)
+							projection.IsCanceled = true;
 					}
 				}
 			}
@@ -2324,7 +2326,7 @@ namespace Microsoft.Maui.Controls
 			public readonly SetterSpecificity Specificity;
 			public readonly bool CoerceOnReplay;
 			public readonly object StyleRequest;
-			public readonly Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
+			public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
 			public bool IsCanceled;
 			public bool IsValueProjection;
 

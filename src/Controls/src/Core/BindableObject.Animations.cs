@@ -76,7 +76,7 @@ namespace Microsoft.Maui.Controls
 
 		// Reprojects an already-owned frame after a related property changes the presentation grid. Ordinary animation
 		// writes still refuse to run inside notifications, but this owner-checked write is replayed after the current
-		// notification unless the hold was released or replaced meanwhile.
+		// notification unless the held frame was released meanwhile.
 		internal void ReprojectAnimationValue(BindableProperty property, object value, IAnimationHoldOwner owner)
 		{
 			var context = GetContextForUpdate(property);
@@ -122,7 +122,11 @@ namespace Microsoft.Maui.Controls
 				? CoerceAnimationFrame(setter.Property, request)
 				: setter.Value;
 			if (!IsSameValue(setter.Property, shown.Value, value))
+			{
+				// A queued base projection now corrects the first animation frame instead.
+				setter.AnimationOwner = owner;
 				RaiseAnimationChange(context, shown.Value, value, AnimationMutation.Store, owner, setter);
+			}
 			return true;
 		}
 
@@ -260,6 +264,10 @@ namespace Microsoft.Maui.Controls
 				return true;
 
 			context.AnimationOwner = owner;
+			// Claiming retains the frame; any pending correction to it belongs to the new owner.
+			if (context.PendingValueProjection is { AnimationOwner: not null, IsCanceled: false } projection &&
+				ReferenceEquals(projection.AnimationOwner, previousOwner))
+				projection.AnimationOwner = owner;
 			previousOwner?.OnHoldLost(this, property, AnimationHoldLossReason.TakenOver);
 			return true;
 		}
@@ -450,7 +458,7 @@ namespace Microsoft.Maui.Controls
 					if (addedClearFlag)
 						context.Attributes &= ~BindableContextAttributes.IsNotifyingProjectedClear;
 				}
-				bool canceled = false;
+				bool canceled = projection?.IsCanceled == true;
 
 				if (mutation == AnimationMutation.Remove)
 				{
@@ -458,9 +466,8 @@ namespace Microsoft.Maui.Controls
 						newValue = CoerceRevealedAnimationBase(context);
 					context.Values.Remove(SetterSpecificity.Animation);
 				}
-				else if (ReferenceEquals(context.AnimationOwner, owner))
+				else if (ReferenceEquals(context.AnimationOwner, projection?.AnimationOwner ?? owner))
 				{
-					canceled = projection?.IsCanceled == true;
 					if (!canceled)
 						StoreAnimationValue(context, newValue, projection is null ? request : context.AnimationRequest);
 				}
