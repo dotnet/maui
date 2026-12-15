@@ -927,7 +927,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						if (item is IEnumerable and not string and not INotifyCollectionChanged)
 							(excludedGroups ??= new(ReferenceEqualityComparer.Instance)).Add(item);
 				}
-				else
+				else if (oldMoveIndex < 0)
 				{
 					// Even if the old move index is ambiguous, other references retain their relative order.
 					HashSet<object> movedGroups = null;

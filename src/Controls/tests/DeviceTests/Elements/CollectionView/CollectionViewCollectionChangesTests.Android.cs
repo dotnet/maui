@@ -5796,9 +5796,12 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false, 60)]
 		[InlineData(true, 0)]
-		public Task QueuedGroupedIndexScrollRetainsOnlyIdentifiableMovedOccurrence(bool ambiguous, int expectedPosition)
+		[InlineData(false, 60, true)]
+		[InlineData(true, 0, true)]
+		public Task QueuedGroupedIndexScrollRetainsOnlyIdentifiableMovedOccurrence(bool ambiguous, int expectedPosition, bool plain = false)
 		{
-			var repeated = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var rows = Enumerable.Range(0, 100).Select(i => i.ToString());
+			IEnumerable<string> repeated = plain ? rows.ToList() : new ObservableCollection<string>(rows);
 			var groups = new RangeObservableCollection<IEnumerable<string>> { repeated };
 			if (!ambiguous)
 				groups.Add(new[] { "middle" });
