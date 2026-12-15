@@ -503,6 +503,43 @@ public class MethodCallTests
 		Assert.Equal(["5", "2:3", "2:2"], values);
 	}
 
+	[Fact]
+	public void GeneratedStructSetterRepeatsGuardedConditionalArgumentForCopyBack()
+	{
+		var values = RunScenario("""
+			#nullable enable
+			using Microsoft.Maui.Controls;
+			public struct Margin { public double Top { get; set; } }
+			public class Node
+			{
+				public Node? Optional { get; set; }
+				public Node Child { get; set; } = null!;
+				public string Name { get; set; } = "receiver";
+				public Margin Margin { get; set; }
+				public string Calls = "";
+				public Node Pick(string? name)
+				{
+					Calls += name ?? "null";
+					return this;
+				}
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var source = new Node { Optional = new Node { Child = new Node() } };
+					var label = new Label { BindingContext = source };
+					label.SetBinding(Label.RotationProperty, static (Node p) => p.Pick(p.Optional?.Child.Name).Margin.Top,
+						BindingMode.OneWayToSource);
+					source.Calls = "";
+					label.Rotation = 3;
+					return [source.Calls, source.Margin.Top.ToString()];
+				}
+			}
+			""");
+		Assert.Equal(["receiverreceiver", "3"], values);
+	}
+
 	[Theory]
 	[InlineData(false, false)]
 	[InlineData(true, false)]

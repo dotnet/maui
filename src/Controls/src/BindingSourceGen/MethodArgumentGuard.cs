@@ -52,7 +52,7 @@ public sealed class MethodArgumentGuard(string source)
 				{
 					var local = $"__mauiArg{_nextLocal++}";
 					var rest = Read(Extend(local, inner), index + 1, Getter.CanBeNull(inner));
-					return $"({receiver} is {{ }} {local} ? {rest} : default({parameterType})!)";
+					return $"({receiver} switch {{ {{ }} {local} => {rest}, _ => default({parameterType})! }})";
 				}
 
 				if (guardReceiver && part is not Cast)
