@@ -1365,15 +1365,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool CanAppendAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index) =>
 			index == snapshot.Count && snapshot.OriginalCollection is IList &&
-			_collectionView is { AnchorMode: ScrollAnchorMode.None } &&
-			(_collectionView.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView ||
-			 _collectionView is { IsGrouped: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView }) &&
+			_collectionView is { AnchorMode: ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } &&
 			!snapshot.IsGroupedRoot &&
 			!_deliveringBackgroundChange && !_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null &&
 			_pendingMainThreadChangeCount == 0 && _pending.Count == _pendingChangeCount &&
 			_indexedSuffixCount != _pending.Count &&
 			(GetIndexedBacklog().HasOnlyMovesAndReplacementsBefore(snapshot, index) ||
-			 (_collectionView.IsGrouped && GroupedSource is { } grouped &&
+			 (_collectionView is { IsGrouped: true, ItemsUpdatingScrollMode: not ItemsUpdatingScrollMode.KeepLastItemInView } &&
+			  GroupedSource is { } grouped &&
 			  GetIndexedBacklog().HasOnlyOtherChildMovesAndReplacements(grouped, snapshot)));
 
 		static bool IsSynchronousAppendEnabled() =>

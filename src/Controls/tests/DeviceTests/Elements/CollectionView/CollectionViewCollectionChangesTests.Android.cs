@@ -3269,6 +3269,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, 3, false, ItemsUpdatingScrollMode.KeepItemsInView, true)]
 		[InlineData(true, 3, true, ItemsUpdatingScrollMode.KeepItemsInView, true)]
 		[InlineData(true, 1, false, ItemsUpdatingScrollMode.KeepItemsInView, true)]
+		[InlineData(false, 3, false, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
+		[InlineData(true, 3, true, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
+		[InlineData(true, 1, false, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
 		public Task SynchronousAppendSwitchOvertakesBackgroundMoveOnlyAtTail(bool synchronous, int index, bool inline,
 			ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset, bool grouped = false)
 			=> VerifySynchronousInsertion(synchronous, grouped, mode, index, inline, pendingMove: true);
