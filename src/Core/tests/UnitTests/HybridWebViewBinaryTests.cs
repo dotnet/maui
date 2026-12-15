@@ -393,6 +393,30 @@ namespace Microsoft.Maui.UnitTests
 		}
 
 		[Fact]
+		public async Task AndroidResponseStreamDisposalInterruptsReadWithoutCompletingInvocation()
+		{
+			var response = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+			using var stream = new HybridWebViewBinaryResponseStream(response.Task, new CancellationTokenSource(), () => true);
+			var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var read = Task.Run(() =>
+			{
+				started.SetResult();
+				return stream.Read(new byte[1], 0, 1);
+			});
+			await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			try
+			{
+				stream.Dispose();
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.False(response.Task.IsCompleted);
+			}
+			finally
+			{
+				response.TrySetResult(Array.Empty<byte>());
+			}
+		}
+
+		[Fact]
 		public void AndroidResponseStreamDropsLateBytesAndClearsDisposedResponses()
 		{
 			var bytes = new byte[] { 0, 42 };

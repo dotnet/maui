@@ -1,3 +1,4 @@
+#if !NETSTANDARD
 using System;
 using System.IO;
 using System.Threading;
@@ -11,6 +12,7 @@ namespace Microsoft.Maui.Handlers
 		readonly object _gate = new();
 		readonly Task<byte[]> _response;
 		readonly CancellationTokenSource _cancellation;
+		readonly CancellationToken _cancellationToken;
 		readonly Func<bool> _isCurrentDocument;
 		int _position;
 		bool _disposed;
@@ -19,6 +21,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			_response = response;
 			_cancellation = cancellation;
+			_cancellationToken = cancellation.Token;
 			_isCurrentDocument = isCurrentDocument;
 		}
 
@@ -26,7 +29,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (buffer is null || offset < 0 || count < 0 || offset > buffer.Length - count)
 				throw new ArgumentException("Invalid response buffer range.");
-			var bytes = _response.GetAwaiter().GetResult();
+			var bytes = _response.WaitAsync(_cancellationToken).GetAwaiter().GetResult();
 			lock (_gate)
 			{
 				if (_disposed || !_isCurrentDocument())
@@ -34,7 +37,7 @@ namespace Microsoft.Maui.Handlers
 					Array.Clear(bytes, 0, bytes.Length);
 					throw new OperationCanceledException("Binary response belongs to an interrupted document.");
 				}
-				_cancellation.Token.ThrowIfCancellationRequested();
+				_cancellationToken.ThrowIfCancellationRequested();
 				var read = Math.Min(count, bytes.Length - _position);
 				Buffer.BlockCopy(bytes, _position, buffer, offset, read);
 				_position += read;
@@ -76,3 +79,4 @@ namespace Microsoft.Maui.Handlers
 		public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 	}
 }
+#endif
