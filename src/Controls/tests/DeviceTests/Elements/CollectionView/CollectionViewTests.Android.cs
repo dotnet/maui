@@ -1936,6 +1936,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, null)]
 		[InlineData(true, false, null)]
 		[InlineData(true, false, null, true)]
+		[InlineData(true, false, null, false, null, FooterTriggerMode.Setter, false, FooterDisabledState.PaintOnly)]
+		[InlineData(true, false, null, false, null, FooterTriggerMode.Setter, false, FooterDisabledState.PaintOnlyOpacity)]
 		[InlineData(true, false, null, false, null, FooterTriggerMode.Setter, true)]
 		[InlineData(true, false, null, false, null, FooterTriggerMode.Setter, true, FooterDisabledState.PaintOnly)]
 		[InlineData(true, false, null, false, null, FooterTriggerMode.Setter, true, FooterDisabledState.ClearsNormalHeightCap)]
@@ -1968,6 +1970,8 @@ namespace Microsoft.Maui.DeviceTests
 			bool useAutomationId = triggerProperty == nameof(Element.AutomationId);
 			bool useContentViewAutomationId = useAutomationId && footerType == typeof(ContentView);
 			bool normalConstrainsHeight = disabledState == FooterDisabledState.ClearsNormalHeightCap;
+			bool paintOnly = disabledState is FooterDisabledState.PaintOnly or FooterDisabledState.PaintOnlyOpacity;
+			bool bindPaintOnlyIsEnabled = useVisualState && !inheritDisabled && paintOnly;
 			var empty = new Grid();
 			double? firstHeight = null;
 			empty.SizeChanged += (_, _) => firstHeight ??= empty.Height;
@@ -1984,6 +1988,7 @@ namespace Microsoft.Maui.DeviceTests
 				BindingContext = useRelativeSource ? model : null,
 				Footer = useRelativeSource || inheritDisabled ? null
 					: useAutomationId ? "footer"
+					: bindPaintOnlyIsEnabled ? false
 					: useOpacity ? (object)(useExitAction ? 1d : 0.5d)
 					: useZIndex ? (object)1 : model,
 				FooterTemplate = new DataTemplate(() =>
@@ -2026,9 +2031,12 @@ namespace Microsoft.Maui.DeviceTests
 										Name = VisualStateManager.CommonStates.Disabled,
 										Setters =
 										{
-											disabledState == FooterDisabledState.SetsHeight
-												? new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d }
-												: new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Red }
+											disabledState switch
+											{
+												FooterDisabledState.SetsHeight => new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d },
+												FooterDisabledState.PaintOnlyOpacity => new Setter { Property = VisualElement.OpacityProperty, Value = 0.5d },
+												_ => new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Red }
+											}
 										}
 									}
 								}
@@ -2036,6 +2044,8 @@ namespace Microsoft.Maui.DeviceTests
 						});
 						if (inheritDisabled)
 							footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
+						else if (bindPaintOnlyIsEnabled)
+							footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(".") { FallbackValue = true });
 						else
 							footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(nameof(FooterLayout.IsEnabled)) { FallbackValue = true });
 						Assert.True(footer.IsEnabled);
@@ -2122,11 +2132,21 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
 			{
 				var recyclerView = handler.PlatformView;
-				if (disabledState == FooterDisabledState.PaintOnly)
+				if (paintOnly)
 				{
 					await AssertEventually(() => firstHeight.HasValue &&
 						recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView.Height == recyclerView.Height);
 					Assert.InRange(firstHeight.Value, 199d, 201d);
+					if (bindPaintOnlyIsEnabled)
+					{
+						var footer = Assert.IsType<Grid>(collectionView.FooterTemplate.CreateContent());
+						footer.BindingContext = collectionView.Footer;
+						Assert.False(footer.IsEnabled);
+						if (disabledState == FooterDisabledState.PaintOnlyOpacity)
+							Assert.Equal(0.5d, footer.Opacity);
+						else
+							Assert.Equal(Colors.Red, footer.BackgroundColor);
+					}
 					return;
 				}
 
@@ -2167,7 +2187,8 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetsHeight,
 			PaintOnly,
-			ClearsNormalHeightCap
+			ClearsNormalHeightCap,
+			PaintOnlyOpacity
 		}
 
 		public enum FooterTriggerMode

@@ -647,7 +647,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return true;
 
 			// IsEnabled can affect sizing indirectly through visual-state or trigger setters.
-			if (hasStatesOrTriggers && element.GetIsBound(VisualElement.IsEnabledProperty))
+			if (hasStatesOrTriggers && element.GetIsBound(VisualElement.IsEnabledProperty) &&
+				(element is not Grid { Count: 0 } leafGrid || leafGrid.GetType() != typeof(Grid) ||
+					!HasOnlyPaintVisualStates(leafGrid)))
 				return true;
 
 			bool hasBindings = element switch
@@ -1180,6 +1182,37 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				return false;
 			}
+		}
+
+		static bool HasOnlyPaintVisualStates(VisualElement element)
+		{
+			if ((element.IsSet(VisualElement.TriggersProperty) && element.Triggers.Count > 0) ||
+				!element.HasVisualStateGroups())
+				return false;
+
+			var groups = VisualStateManager.GetVisualStateGroups(element);
+			// A state transition can remove the old state's setters as well as apply the new ones.
+			for (int i = 0; i < groups.Count; i++)
+			{
+				var states = groups[i].States;
+				for (int j = 0; j < states.Count; j++)
+				{
+					var setters = states[j].Setters;
+					for (int k = 0; k < setters.Count; k++)
+					{
+						var setter = setters[k];
+						if (!string.IsNullOrEmpty(setter.TargetName) ||
+							!(setter.Property == VisualElement.BackgroundColorProperty && setter.Value is Graphics.Color ||
+								setter.Property == VisualElement.OpacityProperty && setter.Value is double ||
+								setter.Property == VisualElement.InputTransparentProperty && setter.Value is bool ||
+								setter.Property == VisualElement.BackgroundProperty &&
+									setter.Value is SolidColorBrush brush && brush.GetType() == typeof(SolidColorBrush)))
+							return false;
+					}
+				}
+			}
+
+			return true;
 		}
 
 		static bool HasStatesOrTriggers(VisualElement element) =>
