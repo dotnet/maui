@@ -2217,6 +2217,7 @@ static class SetPropertyHelpers
 			BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AsExpression) => IsSourceRead(binary.Left),
 			BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.CoalesceExpression) => IsSourceRead(binary.Left) || IsSourceRead(binary.Right),
 			ConditionalExpressionSyntax conditional => IsSourceRead(conditional.WhenTrue) || IsSourceRead(conditional.WhenFalse),
+			SwitchExpressionSyntax @switch => @switch.Arms.Any(arm => IsSourceRead(arm.Expression)),
 			MemberBindingExpressionSyntax or ElementBindingExpressionSyntax => ConditionalOwner(expression) is { } conditional && IsSourceRead(conditional.Expression),
 			IdentifierNameSyntax { Identifier.ValueText: "__source" } => true,
 			_ => false,

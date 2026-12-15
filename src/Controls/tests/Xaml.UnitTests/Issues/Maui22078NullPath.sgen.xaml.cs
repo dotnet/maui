@@ -134,6 +134,7 @@ public partial class Maui22078NullPath : ContentPage
 		[InlineData("coalescing")]
 		[InlineData("ternary")]
 		[InlineData("cast")]
+		[InlineData("switch")]
 		public void ComputedReceiversFallBackAndRecover(string expression)
 		{
 			var page = new Maui22078NullPath();
@@ -142,6 +143,7 @@ public partial class Maui22078NullPath : ContentPage
 				"coalescing" => page.CoalescingLabel,
 				"ternary" => page.TernaryLabel,
 				"cast" => page.CastLabel,
+				"switch" => page.SwitchLabel,
 				_ => throw new ArgumentOutOfRangeException(nameof(expression)),
 			};
 			label.BindingContext = new Maui22078NullPathModel { UsePrimary = true };
@@ -150,6 +152,12 @@ public partial class Maui22078NullPath : ContentPage
 			var child = new Maui22078ViewModel();
 			label.BindingContext = new Maui22078NullPathModel { Child = child, UsePrimary = true };
 			Assert.Equal("value", label.Text);
+
+			if (expression == "switch")
+			{
+				label.BindingContext = new Maui22078NullPathModel { Child = child };
+				Assert.Null(label.Text);
+			}
 
 			child.ThrowFromGetter = true;
 			var ex = Assert.Throws<NullReferenceException>(() =>
