@@ -1,6 +1,6 @@
-using Android.Content.Res;
-using Android.Graphics;
-using Android.Graphics.Drawables;
+using System;
+using Android.Content;
+using Android.Views;
 using Android.Widget;
 
 namespace Microsoft.Maui.Handlers
@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override SeekBar CreatePlatformView()
 		{
-			return new SeekBar(Context)
+			return new MauiSeekBar(Context)
 			{
 				DuplicateParentStateEnabled = false,
 				Max = (int)SliderExtensions.PlatformMaxValue
@@ -117,6 +117,96 @@ namespace Microsoft.Maui.Handlers
 					return;
 
 				Handler.OnStopTrackingTouch(seekBar);
+			}
+		}
+
+		sealed class MauiSeekBar : SeekBar
+		{
+			readonly int _touchSlop;
+			MotionEvent? _pendingDown;
+			bool _ignoreTouchGesture;
+
+			public MauiSeekBar(Context context) : base(context)
+			{
+				_touchSlop = ViewConfiguration.Get(context)!.ScaledTouchSlop;
+			}
+
+			public override bool OnTouchEvent(MotionEvent? e)
+			{
+				if (e is null)
+				{
+					return base.OnTouchEvent(e);
+				}
+
+				var action = e.ActionMasked;
+				if (action == MotionEventActions.Down)
+				{
+					ClearPendingDown();
+					_ignoreTouchGesture = false;
+					if (!Enabled || e.IsFromSource(InputSourceType.Mouse))
+					{
+						return base.OnTouchEvent(e);
+					}
+
+					// SeekBar can change progress on DOWN, before a vertical swipe can be recognized.
+					_pendingDown = MotionEvent.Obtain(e);
+					return true;
+				}
+
+				if (_ignoreTouchGesture)
+				{
+					return true;
+				}
+				if (_pendingDown is not { } down)
+				{
+					return base.OnTouchEvent(e);
+				}
+
+				if (action == MotionEventActions.Cancel || action == MotionEventActions.PointerDown)
+				{
+					ClearPendingDown();
+					_ignoreTouchGesture = true;
+					return true;
+				}
+
+				if (action != MotionEventActions.Move && action != MotionEventActions.Up)
+				{
+					return true;
+				}
+
+				var deltaX = Math.Abs(e.GetX() - down.GetX());
+				var deltaY = Math.Abs(e.GetY() - down.GetY());
+				if (deltaY > _touchSlop && deltaY > deltaX)
+				{
+					ClearPendingDown();
+					_ignoreTouchGesture = true;
+					return true;
+				}
+
+				if (action == MotionEventActions.Move && deltaX <= _touchSlop)
+				{
+					return true;
+				}
+
+				_pendingDown = null;
+				using (down)
+				{
+					base.OnTouchEvent(down);
+				}
+
+				return base.OnTouchEvent(e);
+			}
+
+			protected override void OnDetachedFromWindow()
+			{
+				ClearPendingDown();
+				base.OnDetachedFromWindow();
+			}
+
+			void ClearPendingDown()
+			{
+				_pendingDown?.Dispose();
+				_pendingDown = null;
 			}
 		}
 	}
