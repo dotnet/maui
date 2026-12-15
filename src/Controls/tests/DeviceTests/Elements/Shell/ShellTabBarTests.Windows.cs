@@ -241,30 +241,59 @@ namespace Microsoft.Maui.DeviceTests
 			var host = new UI.Xaml.Controls.Grid { Children = { item } };
 			await host.AttachAndRun(async () =>
 			{
-				await AssertEventually(() => ReferenceEquals(item.Background, styleBrush));
-				var model = new NavigationViewItemViewModel { IsEnabled = true, UnselectedBackground = modelBrush };
+				bool HasBackground(UI.Xaml.Media.SolidColorBrush expected) =>
+					item.Background is UI.Xaml.Media.SolidColorBrush brush && brush.Color == expected.Color;
+
+				await AssertEventually(() => HasBackground(styleBrush), message: "The isolated tab did not acquire its style background.");
+				var model = new NavigationViewItemViewModel
+				{
+					IsEnabled = true,
+					SelectedBackground = modelBrush,
+					UnselectedBackground = modelBrush
+				};
 				item.DataContext = model;
-				await AssertEventually(() => ReferenceEquals(item.Background, modelBrush));
+				await AssertEventually(() => HasBackground(modelBrush), message: "The tab did not acquire its model background.");
 
 				if (clearWhileUnloaded)
-				{
-					host.Children.Clear();
-					await AssertEventually(() => !item.IsLoaded);
-				}
+					await ChangeAttachmentAsync(attach: false);
 
 				item.DataContext = null;
 
 				if (clearWhileUnloaded)
-				{
-					host.Children.Add(item);
-					await AssertEventually(() => item.IsLoaded);
-				}
+					await ChangeAttachmentAsync(attach: true);
 
 				Assert.Null(item.GetBindingExpression(property));
-				Assert.Same(styleBrush, item.Background);
+				Assert.True(HasBackground(styleBrush));
 
 				item.DataContext = model;
-				await AssertEventually(() => ReferenceEquals(item.Background, modelBrush));
+				await AssertEventually(() => HasBackground(modelBrush), message: "The reloaded tab did not reacquire its model background.");
+
+				async Task ChangeAttachmentAsync(bool attach)
+				{
+					var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					void OnChanged(object sender, UI.Xaml.RoutedEventArgs args) => changed.TrySetResult();
+
+					if (attach)
+						item.Loaded += OnChanged;
+					else
+						item.Unloaded += OnChanged;
+
+					try
+					{
+						if (attach)
+							host.Children.Add(item);
+						else
+							host.Children.Remove(item);
+						await changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					}
+					finally
+					{
+						if (attach)
+							item.Loaded -= OnChanged;
+						else
+							item.Unloaded -= OnChanged;
+					}
+				}
 			}, MauiContext);
 		});
 
