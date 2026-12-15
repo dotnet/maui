@@ -229,6 +229,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(1, 2, false, 0, -1, true, ItemsUpdatingScrollMode.KeepItemsInView, false)]
 		[InlineData(1, 2, true, 0, -1, true, ItemsUpdatingScrollMode.KeepItemsInView, true)]
 		[InlineData(3, 4, false, 0, -1, true, ItemsUpdatingScrollMode.KeepItemsInView, true)]
+		[InlineData(0, 1, false, 3, -1, true, ItemsUpdatingScrollMode.KeepLastItemInView, false)]
+		[InlineData(0, 1, true, 3, -1, true, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
+		[InlineData(2, 3, false, 3, -1, false, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
 		public async Task NonloopingTailRemovalOvertakesOnlyBackgroundMovesDisjointFromSelectionAndTail(int from, int to, bool inline,
 			int selectedPosition = 2, int replacementIndex = -1, bool checkSelection = true,
 			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset, bool synchronousMove = false)

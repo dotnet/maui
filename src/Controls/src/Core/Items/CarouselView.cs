@@ -73,8 +73,9 @@ namespace Microsoft.Maui.Controls
 	/// after initialization. A move wholly before a selected last item can also run immediately if no pending
 	/// replacement affects that selection. The synchronous move switch also allows that move to precede queued
 	/// indexed moves and replacements that affect neither the moved range nor the selected last item.
-	/// For removal, all queued changes must be indexed replacements before the removed range;
-	/// adapter count and lookup reflect the removal before those replacement notifications arrive.
+	/// For removal, queued indexed replacements must be before the removed range. The synchronous move switch
+	/// also lets a tail removal precede queued indexed moves and replacements before the selected item when
+	/// that item becomes the new last item.
 	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, this switch also
 	/// restores tail appends under the same queue conditions. This lets a subsequent direct platform scroll to an
 	/// existing item run synchronously, preserving an existing <c>ScrollTo</c> override's post-scroll effects.
