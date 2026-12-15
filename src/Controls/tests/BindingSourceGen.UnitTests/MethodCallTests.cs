@@ -742,6 +742,7 @@ public class MethodCallTests
 			public class Node
 			{
 				public Node Child { get; set; } = null!;
+				public Node ReadChild() => Child;
 				public Func<string> Read { get; set; } = () => "";
 				public string Name => Read();
 			}
@@ -768,8 +769,8 @@ public class MethodCallTests
 					var label = new Label { BindingContext = source };
 					try
 					{
-						label.SetBinding(Label.TextProperty, static (Node p) => p.Child.Name,
-							BindingMode.OneWay, fallbackValue: "fallback");
+						label.SetBinding(Label.TextProperty, static (Node p) => p.ReadChild().Name,
+							BindingMode.OneTime, fallbackValue: "fallback");
 					}
 					catch (NullReferenceException ex) when (ReferenceEquals(failure, ex))
 					{
