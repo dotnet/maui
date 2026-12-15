@@ -23,6 +23,239 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Theory]
+		[InlineData("Background")]
+		[InlineData("Remove")]
+		[InlineData("Selected")]
+		[InlineData("Shadow")]
+		[InlineData("Clip")]
+		[InlineData("Image")]
+		[InlineData("Header")]
+		[InlineData("Footer")]
+		[InlineData("Empty")]
+		public async Task CollectionView2RetainsNonLayoutRootWhenContainerChanges(string scenario)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				handlers.AddHandler<Image, ImageHandler>();
+			}));
+
+			var label = new Label { Text = "Item", HeightRequest = 50 };
+			View root = label;
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 300,
+				WidthRequest = 300,
+				ItemsSource = new[] { "item" }
+			};
+
+			if (scenario == "Remove")
+				label.BackgroundColor = Colors.Red;
+			else if (scenario == "Selected")
+			{
+				var group = new Controls.VisualStateGroup { Name = "CommonStates" };
+				group.States.Add(new Controls.VisualState { Name = "Normal" });
+				var selected = new Controls.VisualState { Name = "Selected" };
+				selected.Setters.Add(new Controls.Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Red });
+				group.States.Add(selected);
+				Controls.VisualStateManager.SetVisualStateGroups(label, new VisualStateGroupList { group });
+				collectionView.SelectionMode = SelectionMode.Single;
+			}
+			else if (scenario == "Image")
+				root = new Image { HeightRequest = 50, WidthRequest = 50 };
+
+			switch (scenario)
+			{
+				case "Header":
+					collectionView.Header = root;
+					break;
+				case "Footer":
+					collectionView.Footer = root;
+					break;
+				case "Empty":
+					collectionView.ItemsSource = Array.Empty<string>();
+					collectionView.EmptyView = root;
+					break;
+				default:
+					collectionView.ItemTemplate = new Controls.DataTemplate(() => root);
+					break;
+			}
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => root.Handler?.PlatformView is FrameworkElement { IsLoaded: true });
+				var viewHandler = Assert.IsAssignableFrom<IViewHandler>(root.Handler);
+				var native = Assert.IsAssignableFrom<FrameworkElement>(viewHandler.PlatformView);
+				Assert.Equal(scenario == "Remove", viewHandler.ContainerView != null);
+
+				bool IsAttached()
+				{
+					if (!native.IsLoaded)
+						return false;
+					for (DependencyObject parent = native; parent != null; parent = UI.Xaml.Media.VisualTreeHelper.GetParent(parent))
+					{
+						if (ReferenceEquals(parent, handler.PlatformView))
+							return true;
+					}
+					return false;
+				}
+
+				Assert.True(IsAttached());
+				var templateProperty = scenario switch
+				{
+					"Header" => nameof(StructuredItemsView.HeaderTemplate),
+					"Footer" => nameof(StructuredItemsView.FooterTemplate),
+					"Empty" => nameof(ItemsView.EmptyViewTemplate),
+					_ => null
+				};
+				if (templateProperty is not null)
+				{
+					handler.UpdateValue(templateProperty);
+					await AssertEventually(() => viewHandler.ContainerView == null && IsAttached());
+				}
+
+				switch (scenario)
+				{
+					case "Remove":
+						label.BackgroundColor = null;
+						break;
+					case "Selected":
+						collectionView.SelectedItem = "item";
+						break;
+					case "Shadow":
+						label.Shadow = new Shadow { Brush = Brush.Black, Offset = new Point(2, 2), Radius = 4, Opacity = 1 };
+						break;
+					case "Clip":
+						label.Clip = new Controls.Shapes.RectangleGeometry { Rect = new Rect(0, 0, 20, 20) };
+						break;
+					case "Image":
+						((Image)root).Aspect = Aspect.AspectFill;
+						break;
+					default:
+						label.BackgroundColor = Colors.Red;
+						break;
+				}
+
+				await AssertEventually(() => (viewHandler.ContainerView != null) == (scenario != "Remove") && IsAttached());
+
+				if (templateProperty is not null)
+				{
+					handler.UpdateValue(templateProperty);
+					await AssertEventually(() => viewHandler.ContainerView != null && IsAttached());
+					label.BackgroundColor = null;
+					await AssertEventually(() => viewHandler.ContainerView == null && IsAttached());
+					handler.UpdateValue(templateProperty);
+					await AssertEventually(() => viewHandler.ContainerView == null && IsAttached());
+
+					var contentProperty = scenario switch
+					{
+						"Header" => StructuredItemsView.HeaderProperty,
+						"Footer" => StructuredItemsView.FooterProperty,
+						_ => ItemsView.EmptyViewProperty
+					};
+					collectionView.ClearValue(contentProperty);
+					await AssertEventually(() => UI.Xaml.Media.VisualTreeHelper.GetParent(native) is null);
+					collectionView.SetValue(contentProperty, root);
+					await AssertEventually(IsAttached);
+				}
+
+				if (scenario == "Background")
+				{
+					label.BackgroundColor = null;
+					await AssertEventually(() => viewHandler.ContainerView == null && IsAttached());
+					label.BackgroundColor = Colors.Red;
+					await AssertEventually(() => viewHandler.ContainerView != null && IsAttached());
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData("Empty", false, false)]
+		[InlineData("Empty", false, true)]
+		[InlineData("Empty", true, false)]
+		[InlineData("Empty", true, true)]
+		[InlineData("Header", false, false)]
+		[InlineData("Header", false, true)]
+		[InlineData("Header", true, false)]
+		[InlineData("Header", true, true)]
+		[InlineData("Footer", false, false)]
+		[InlineData("Footer", false, true)]
+		[InlineData("Footer", true, false)]
+		[InlineData("Footer", true, true)]
+		public async Task CollectionView2RetiredSupplementaryViewCanMoveToLayout(string location, bool replace, bool hasContainer)
+		{
+			SetupBuilderCollectionView2();
+
+			var label = new Label { Text = "Movable", HeightRequest = 50 };
+			if (hasContainer)
+				label.BackgroundColor = Colors.Red;
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				WidthRequest = 300,
+				ItemsSource = location == "Empty" ? Array.Empty<string>() : new[] { "item" }
+			};
+			void SetSupplementary(View view)
+			{
+				switch (location)
+				{
+					case "Empty":
+						collectionView.EmptyView = view;
+						break;
+					case "Header":
+						collectionView.Header = view;
+						break;
+					case "Footer":
+						collectionView.Footer = view;
+						break;
+				}
+			}
+
+			SetSupplementary(label);
+			var destination = new Grid { HeightRequest = 60 };
+			var layout = new VerticalStackLayout { Children = { collectionView, destination } };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				await AssertEventually(() => label.Handler?.PlatformView is FrameworkElement { IsLoaded: true });
+				var viewHandler = Assert.IsAssignableFrom<IViewHandler>(label.Handler);
+				var nativeLabel = Assert.IsAssignableFrom<FrameworkElement>(viewHandler.PlatformView);
+				var nativeRoot = Assert.IsAssignableFrom<FrameworkElement>(viewHandler.ContainerView ?? viewHandler.PlatformView);
+				var panel = UI.Xaml.Media.VisualTreeHelper.GetParent(nativeRoot);
+				Assert.NotNull(panel);
+				Assert.Equal(hasContainer, viewHandler.ContainerView != null);
+
+				var templateProperty = location switch
+				{
+					"Empty" => nameof(ItemsView.EmptyViewTemplate),
+					"Header" => nameof(StructuredItemsView.HeaderTemplate),
+					_ => nameof(StructuredItemsView.FooterTemplate)
+				};
+				collectionView.Handler.UpdateValue(templateProperty);
+				Assert.Same(nativeRoot, viewHandler.ContainerView ?? viewHandler.PlatformView);
+				Assert.Same(panel, UI.Xaml.Media.VisualTreeHelper.GetParent(nativeRoot));
+
+				SetSupplementary(replace ? new Label { Text = "Replacement" } : null);
+				Assert.Null(UI.Xaml.Media.VisualTreeHelper.GetParent(nativeRoot));
+
+				destination.Children.Add(label);
+				await AssertEventually(() =>
+				{
+					if (label.Handler?.PlatformView is not FrameworkElement { IsLoaded: true } native)
+						return false;
+					for (DependencyObject parent = native; parent != null; parent = UI.Xaml.Media.VisualTreeHelper.GetParent(parent))
+					{
+						if (ReferenceEquals(parent, destination.Handler?.PlatformView))
+							return true;
+					}
+					return false;
+				});
+				Assert.Same(nativeLabel, label.Handler.PlatformView);
+			});
+		}
+
 		[Fact]
 		public async Task LegacyHorizontalListKeepsItemWidthWhenRealized()
 		{

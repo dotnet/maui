@@ -13,6 +13,72 @@ if [ -z "$currentUser" ] || [ "$currentUser" = "loginwindow" ]; then
 fi
 
 uid=$(id -u "$currentUser")
+
+# The Tips daemon posts persistent alerts during the run (for example "Learn how
+# to take a screenshot" once tests start capturing the screen). They are drawn
+# over full-screen Catalyst windows and break snapshots, and closing them through
+# System Events hangs on agents without UI scripting consent. Keep the on-demand
+# daemon from running instead. Terminate rather than suspend it, because
+# screenshot clients may message it.
+tipsTarget="gui/$uid/com.apple.tipsd"
+tipsWatchdogDir="/tmp/maui-tipsd-watchdog-$uid"
+
+# Prints how many times launchd has launched the Tips daemon, or nothing.
+tips_launch_count() {
+  run_as_console_user "$currentUser" "$uid" launchctl print "$tipsTarget" 2>/dev/null |
+    awk '$1 == "runs" && $2 == "=" { print $3; exit }'
+}
+
+if [ -f "$tipsWatchdogDir/pid" ]; then
+  kill "$(cat "$tipsWatchdogDir/pid")" >/dev/null 2>&1 || true
+fi
+rm -rf "$tipsWatchdogDir"
+
+run_as_console_user "$currentUser" "$uid" launchctl disable "$tipsTarget" >/dev/null 2>&1 || true
+tipsBootout=$(run_as_console_user "$currentUser" "$uid" launchctl bootout "$tipsTarget" 2>&1)
+tipsBootoutStatus=$?
+for pid in $(/usr/bin/pgrep -u "$uid" -x tipsd 2>/dev/null); do
+  run_as_console_user "$currentUser" "$uid" kill "$pid" >/dev/null 2>&1 || true
+done
+sleep 2
+tipsPids=$(/usr/bin/pgrep -u "$uid" -x tipsd 2>/dev/null)
+if [ -z "$tipsPids" ]; then
+  echo "Tips daemon stopped for '$currentUser' (verified)."
+else
+  echo "##vso[task.logissue type=warning]Could not verify that the Tips daemon stopped for '$currentUser' (PIDs: $(echo $tipsPids)); Tips alerts may obstruct Catalyst UI tests."
+fi
+
+# SIP prevents booting out Apple's protected launch agents, and launchctl
+# disable only affects the next bootstrap. The loaded job then stays registered
+# for its CoreDuet, notifyd and XPC activity launch events, so launchd launches
+# the daemon again mid-run, when it can still post a tip. Keep terminating
+# relaunched instances until enable-notification-center.sh stops the watchdog.
+tipsLaunchCount=$(tips_launch_count)
+if [ -n "$tipsLaunchCount" ]; then
+  echo "Tips daemon remains loaded in launchd (bootout status $tipsBootoutStatus: $(printf '%s' "$tipsBootout" | tr '\n' ' '); launches so far: $tipsLaunchCount); watching for relaunches."
+  if mkdir "$tipsWatchdogDir" 2>/dev/null; then
+    echo "$tipsLaunchCount" >"$tipsWatchdogDir/launches"
+    echo 0 >"$tipsWatchdogDir/kills"
+    (
+      trap 'exit 0' TERM
+      kills=0
+      deadline=$(($(date +%s) + 6 * 60 * 60))
+      while [ "$(date +%s)" -lt "$deadline" ]; do
+        for pid in $(/usr/bin/pgrep -u "$uid" -x tipsd 2>/dev/null); do
+          if run_as_console_user "$currentUser" "$uid" kill -KILL "$pid" 2>/dev/null; then
+            kills=$((kills + 1))
+            echo "$kills" >"$tipsWatchdogDir/kills"
+          fi
+        done
+        sleep 0.2
+      done
+    ) </dev/null >/dev/null 2>&1 &
+    echo $! >"$tipsWatchdogDir/pid"
+  else
+    echo "##vso[task.logissue type=warning]Could not create the Tips daemon watchdog directory '$tipsWatchdogDir'; Tips alerts may obstruct Catalyst UI tests."
+  fi
+fi
+
 servicePlist="/System/Library/LaunchAgents/com.apple.notificationcenterui.plist"
 serviceDomain="gui/$uid"
 

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Android.Content.Res;
 using Android.Views;
 using Android.Views.Animations;
 using AndroidX.AppCompat.Widget;
@@ -26,6 +27,7 @@ using Xunit;
 using static Microsoft.Maui.Controls.Platform.Compatibility.ShellFlyoutTemplatedContentRenderer;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using AAnimation = Android.Views.Animations.Animation;
+using AColorDrawable = Android.Graphics.Drawables.ColorDrawable;
 using AFragment = AndroidX.Fragment.App.Fragment;
 using AFragmentManager = AndroidX.Fragment.App.FragmentManager;
 using AView = Android.Views.View;
@@ -883,6 +885,48 @@ namespace Microsoft.Maui.DeviceTests
 			}
 
 			return new global::Android.Graphics.Rect(left, top, right + 1, bottom + 1);
+		}
+
+		[Theory(DisplayName = "Shell flyout default background follows app theme changes on Material 3")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task FlyoutDefaultBackgroundFollowsAppThemeChangesOnMaterial3(bool setFlyoutBackgroundColor)
+		{
+			if (!RuntimeFeature.IsMaterial3Enabled)
+				return;
+
+			SetupBuilder();
+
+			// Shells left subscribed by other tests must not receive this theme change
+			var previousApplication = Application.Current;
+			var app = new Application();
+
+			try
+			{
+				var shell = await CreateShellAsync(shell =>
+				{
+					shell.Items.Add(new FlyoutItem { Items = { new ShellContent { Content = new ContentPage() } } });
+					if (setFlyoutBackgroundColor)
+						shell.FlyoutBackgroundColor = Colors.Orange;
+				});
+
+				await CreateHandlerAndAddToWindow(shell, async () =>
+				{
+					var flyout = GetFlyoutPlatformView((IShellContext)shell.Handler);
+					var background = Assert.IsType<global::Android.Graphics.Drawables.ColorDrawable>(flyout.Background);
+					var expected = setFlyoutBackgroundColor ? global::Android.Graphics.Color.Magenta : background.Color;
+					background.Color = global::Android.Graphics.Color.Magenta;
+
+					app.UserAppTheme = app.RequestedTheme == ApplicationModel.AppTheme.Dark ? ApplicationModel.AppTheme.Light : ApplicationModel.AppTheme.Dark;
+
+					Assert.Equal(expected, Assert.IsType<global::Android.Graphics.Drawables.ColorDrawable>(flyout.Background).Color);
+					await Task.CompletedTask;
+				});
+			}
+			finally
+			{
+				Application.Current = previousApplication;
+			}
 		}
 
 		[Fact(DisplayName = "Shell BackgroundColor preserves Material 3 AppBar lift-on-scroll styling")]
@@ -1897,6 +1941,100 @@ namespace Microsoft.Maui.DeviceTests
 			pagerParent.CurrentItem = shellSection.Items.IndexOf(shellContent);
 			await OnNavigatedToAsync(page);
 		}
+	}
+
+	[CollectionDefinition(nameof(Material3ShellFlyoutTests), DisableParallelization = true)]
+	public sealed class Material3ShellFlyoutTestCollection
+	{
+	}
+
+	[Category(TestCategory.Shell)]
+	[Collection(nameof(Material3ShellFlyoutTests))]
+	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellRenderer)]
+	public class Material3ShellFlyoutTests : ControlsHandlerTestBase
+	{
+		const string Material3Switch = "Microsoft.Maui.RuntimeFeature." + nameof(RuntimeFeature.IsMaterial3Enabled);
+
+		[Fact(DisplayName = "Open Shell flyout follows the native Android theme on Material 3")]
+		public Task OpenFlyoutBackgroundFollowsNativeThemeOnMaterial3() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(SetupShellHandlers));
+
+				// The test window belongs to a stub; the host application has the handler that changes Android night mode.
+				var app = Assert.IsAssignableFrom<Application>(IPlatformApplication.Current.Application);
+				Assert.NotNull(app.Handler);
+				var previousApplication = Application.Current;
+				var wasMaterial3Enabled = RuntimeFeature.IsMaterial3Enabled;
+				var activity = MauiContext.Context.GetActivity();
+				using var previousActivityTheme = activity.Resources.NewTheme();
+				previousActivityTheme.SetTo(activity.Theme);
+
+				try
+				{
+					Application.Current = app;
+					if (!wasMaterial3Enabled)
+					{
+						// Keep the temporary theme from seeding the process-wide action bar height cache.
+						_ = activity.GetActionBarHeight();
+						AppContext.SetSwitch(Material3Switch, true);
+						activity.SetTheme(Resource.Style.Maui_Material3_Theme_NoActionBar);
+					}
+
+					var shell = new Shell
+					{
+						Items = { new FlyoutItem { Items = { new ShellContent { Content = new ContentPage() } } } }
+					};
+
+					await CreateHandlerAndAddToWindow(shell, async () =>
+					{
+						var shellContext = (IShellContext)shell.Handler;
+						var drawer = shellContext.CurrentDrawerLayout;
+						var flyout = drawer.GetChildrenOfType<ShellFlyoutLayout>().First();
+						shell.FlyoutIsPresented = true;
+						await AssertEventually(() => drawer.IsDrawerOpen(flyout));
+
+						var context = shellContext.AndroidContext;
+						var initialColor = Assert.IsType<AColorDrawable>(flyout.Background).Color.ToArgb();
+						Assert.Equal(context.GetThemeAttrColor(Resource.Attribute.colorSurface), initialColor);
+						var initialMode = context.Resources.Configuration.UiMode & UiMode.NightMask;
+						var targetMode = initialMode == UiMode.NightYes ? UiMode.NightNo : UiMode.NightYes;
+						var initialTheme = app.UserAppTheme;
+
+						try
+						{
+							app.UserAppTheme = targetMode == UiMode.NightYes ? ApplicationModel.AppTheme.Dark : ApplicationModel.AppTheme.Light;
+							await AssertEventually(() => (context.Resources.Configuration.UiMode & UiMode.NightMask) == targetMode,
+								message: "Android did not apply the destination night mode.");
+
+							var expectedColor = context.GetThemeAttrColor(Resource.Attribute.colorSurface);
+							Assert.NotEqual(initialColor, expectedColor);
+							await AssertEventually(() => (flyout.Background as AColorDrawable)?.Color.ToArgb() == expectedColor,
+								message: "The open flyout did not adopt the destination colorSurface.");
+							var currentDrawer = ((IShellContext)shell.Handler).CurrentDrawerLayout;
+							Assert.Same(flyout, currentDrawer.GetChildrenOfType<ShellFlyoutLayout>().First());
+							Assert.True(currentDrawer.IsDrawerOpen(flyout));
+						}
+						finally
+						{
+							app.UserAppTheme = initialTheme;
+						}
+					});
+				}
+				finally
+				{
+					Application.Current = previousApplication;
+					if (!wasMaterial3Enabled)
+					{
+						AppContext.SetSwitch(Material3Switch, false);
+						activity.SetTheme(Resource.Style.Maui_MainTheme_NoActionBar);
+						activity.Theme.SetTo(previousActivityTheme);
+					}
+				}
+
+				if (!wasMaterial3Enabled)
+					Assert.Equal((int)activity.GetThemeAttributePixels(Resource.Attribute.actionBarSize), activity.GetActionBarHeight());
+			});
 	}
 
 	[Category(TestCategory.Shell)]

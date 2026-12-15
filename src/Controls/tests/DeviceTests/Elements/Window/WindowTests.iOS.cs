@@ -108,6 +108,66 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task OpenActionSheetDoesNotKeepDestroyedWindowAlive(bool dismissFirst)
+		{
+			SetupBuilder();
+			WeakReference windowReference = null;
+			WeakReference pageReference = null;
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var platformWindow = MauiContext.Services.GetRequiredService<UIWindow>();
+				var page = new ContentPage();
+				var window = new Window(page);
+				windowReference = new WeakReference(window);
+				pageReference = new WeakReference(page);
+
+				var arguments = new ActionSheetArguments("Title", "Cancel", "Delete", new[] { "Other" });
+				new AlertManager.AlertRequestHelper(window, platformWindow).OnActionSheetRequested(page, arguments);
+				_ = UsePageWhenAnsweredAsync(page, arguments);
+
+				await AssertEventually(
+					() => GetPresentedSheet(platformWindow) is { IsBeingPresented: false },
+					timeout: 5000,
+					message: "The action sheet was not presented");
+
+				if (dismissFirst)
+				{
+					var sheet = GetPresentedSheet(platformWindow);
+					await sheet.DismissViewControllerAsync(false);
+					sheet.Dispose();
+				}
+
+				((IWindow)window).Destroying();
+
+				await AssertEventually(
+					() => GetPresentedSheet(platformWindow) is null,
+					timeout: 5000,
+					message: "The action sheet stayed presented after its window was destroyed");
+				Assert.False(arguments.Result.Task.IsCompleted);
+			});
+
+			await AssertionExtensions.WaitForGC(windowReference, pageReference);
+
+			static async Task UsePageWhenAnsweredAsync(Page page, ActionSheetArguments arguments)
+			{
+				await arguments.Result.Task;
+				page.Title = "Answered";
+			}
+
+			static UIAlertController GetPresentedSheet(UIWindow platformWindow)
+			{
+				var controller = platformWindow.RootViewController;
+				while (controller?.PresentedViewController is not null)
+					controller = controller.PresentedViewController;
+
+				return controller as UIAlertController;
+			}
+		}
+
 #if IOS
 		[Theory]
 		[InlineData(typeof(ContentPage))]
