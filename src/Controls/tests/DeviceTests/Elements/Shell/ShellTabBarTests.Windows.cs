@@ -29,7 +29,7 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 			var model = new NavigationViewItemViewModel { Content = "Selected tab", IsEnabled = true };
 			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
-			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
 			item.DataContext = model;
 
 			Assert.False(item.IsLoaded);
@@ -67,7 +67,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
-			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
 			var model = new NavigationViewItemViewModel { IsEnabled = true, Content = "Tab" };
 			item.DataContext = model;
 			var source = new WButton { IsEnabled = true };
@@ -112,7 +112,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
-			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
 			var model = new NavigationViewItemViewModel { Content = "Tab", IsEnabled = true };
 			item.DataContext = model;
 			await item.AttachAndRun(async () =>
@@ -134,7 +134,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
-			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
 			var model = new NavigationViewItemViewModel
 			{
 				IsEnabled = true,
@@ -181,7 +181,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
-			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
 			item.DataContext = new NavigationViewItemViewModel { Content = "Initial tab" };
 			await item.AttachAndRun(async () =>
 			{
@@ -231,20 +231,21 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
-			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var item = Assert.IsAssignableFrom<WNavigationViewItem>(template.LoadContent());
 			var styleBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Green);
 			var modelBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Blue);
 			var property = WNavigationViewItem.BackgroundProperty;
-			var style = new UI.Xaml.Style(typeof(Controls.Platform.ShellNavigationViewItem));
+			var style = new UI.Xaml.Style(typeof(WNavigationViewItem));
 			style.Setters.Add(new UI.Xaml.Setter(property, styleBrush));
-			item.Style = style;
-			var host = new UI.Xaml.Controls.Grid { Children = { item } };
+			style.Setters.Add(new UI.Xaml.Setter(WNavigationViewItem.FontSizeProperty, 24d));
+			var host = new UI.Xaml.Controls.Grid { Resources = { [typeof(WNavigationViewItem)] = style }, Children = { item } };
 			await host.AttachAndRun(async () =>
 			{
 				bool HasBackground(UI.Xaml.Media.SolidColorBrush expected) =>
 					item.Background is UI.Xaml.Media.SolidColorBrush brush && brush.Color == expected.Color;
 
 				await AssertEventually(() => HasBackground(styleBrush), message: "The isolated tab did not acquire its style background.");
+				Assert.Equal(24d, item.FontSize);
 				var model = new NavigationViewItemViewModel
 				{
 					IsEnabled = true,
@@ -302,7 +303,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
-			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
 			var brand = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Red);
 			item.DataContext = new NavigationViewItemViewModel
 			{
@@ -327,7 +328,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
-			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
 			var model = new NavigationViewItemViewModel { IsEnabled = true, Icon = new UI.Xaml.Controls.SymbolIcon() };
 			item.DataContext = model;
 			var host = new UI.Xaml.Controls.Grid { Children = { item } };
@@ -380,7 +381,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
-			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
 			var model = new NavigationViewItemViewModel { Icon = new UI.Xaml.Controls.SymbolIcon() };
 			item.DataContext = model;
 			await item.AttachAndRun(async () =>
@@ -407,7 +408,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
-			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
 			var model = new NavigationViewItemViewModel { AutomationId = "Model id" };
 			item.DataContext = model;
 			var host = new UI.Xaml.Controls.Grid { Children = { item } };
@@ -449,7 +450,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources[templateKey];
-			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var item = Assert.IsAssignableFrom<WNavigationViewItem>(template.LoadContent());
 			var flyoutItem = templateKey == "ShellFlyoutBaseShellItemTemplate" ? new FlyoutItem() : null;
 			var model = new NavigationViewItemViewModel
 			{
@@ -496,7 +497,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
-			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
 			var model = new NavigationViewItemViewModel { Content = "Initial tab", IsEnabled = true };
 			item.DataContext = model;
 			await item.AttachAndRun(async () =>
@@ -530,7 +531,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
-			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
 			var badge = Assert.IsType<UI.Xaml.Controls.InfoBadge>(item.InfoBadge);
 			var modelBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Blue);
 			var model = new NavigationViewItemViewModel
@@ -605,7 +606,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
-			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
 			var badge = Assert.IsType<UI.Xaml.Controls.InfoBadge>(item.InfoBadge);
 			var modelBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Blue);
 			var styleBackground = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Green);
@@ -686,7 +687,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
-			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
 			var badge = Assert.IsType<UI.Xaml.Controls.InfoBadge>(item.InfoBadge);
 			var model = new NavigationViewItemViewModel { BadgeText = "1" };
 			await item.AttachAndRun(async () =>
@@ -739,7 +740,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
-			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
 			var badge = Assert.IsType<UI.Xaml.Controls.InfoBadge>(item.InfoBadge);
 			var styleBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Green);
 			var modelBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Blue);

@@ -3,11 +3,11 @@
 	xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:maui="using:Microsoft.Maui.Controls.Platform">
     <DataTemplate x:Key="TabBarNavigationViewMenuItem">
-        <maui:ShellNavigationViewItem x:Name="navViewItem" Tag="MauiTabNavigationItem" IsSelected="{Binding IsSelected, Mode=TwoWay}">
-            <maui:ShellNavigationViewItem.InfoBadge>
+        <NavigationViewItem x:Name="navViewItem" maui:ShellNavigationViewItem.IsMauiTabItem="True" IsSelected="{Binding IsSelected, Mode=TwoWay}">
+            <NavigationViewItem.InfoBadge>
                 <InfoBadge />
-            </maui:ShellNavigationViewItem.InfoBadge>
-        </maui:ShellNavigationViewItem>
+            </NavigationViewItem.InfoBadge>
+        </NavigationViewItem>
     </DataTemplate>
 
 
