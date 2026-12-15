@@ -3342,6 +3342,44 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ForwardingChildDecoratorTracksObservableNonListGroup()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First" };
+				var last = new ObservableEnumerableGroup { "Survivor" };
+				var groups = new ObservableCollection<IEnumerable<string>> { first, last };
+				var view = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				using var adapter = new InstalledSourceWrappingAdapter(view, decorateChildren: true);
+				using var observer = new RemovalObserver();
+				using var insertions = new InsertionObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				adapter.RegisterAdapterDataObserver(insertions);
+				try
+				{
+					first.Add("Added before refresh");
+					adapter.NotifyDataSetChanged();
+					Assert.Equal(3, adapter.ItemCount);
+
+					groups.RemoveAt(0);
+					Assert.Equal((0, 2), Assert.Single(observer.Removals));
+					Assert.Equal(1, observer.ResetCount);
+					Assert.Equal(1, adapter.ItemCount);
+
+					last.Add("Child insertion");
+					Assert.Equal((1, 1), Assert.Single(insertions.Insertions));
+					Assert.Equal(2, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(insertions);
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		sealed class InstalledSourceWrappingAdapter : GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>
 		{
 			public InstalledSourceWrappingAdapter(GroupableItemsView view, bool decorateChildren) : base(view) =>

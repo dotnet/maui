@@ -99,8 +99,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			var original = _groups[index];
 			if (child == null || !ReferenceEquals(source.GetGroup(index), _groupItems[index])
-				|| child.HasHeader != original.HasHeader || child.HasFooter != original.HasFooter
-				|| original is ObservableItemsSource { CountRequiresEnumeration: true })
+				|| child.HasHeader != original.HasHeader || child.HasFooter != original.HasFooter)
 				return false;
 
 			var count = original.Count;
