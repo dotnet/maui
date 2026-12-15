@@ -198,7 +198,9 @@ namespace Microsoft.Maui.Controls.Platform
 					CachedChildren.Clear();
 					_content = content;
 					if (content != null)
+					{
 						CachedChildren.Add(content);
+					}
 				}
 			}
 
@@ -214,7 +216,9 @@ namespace Microsoft.Maui.Controls.Platform
 			protected override WSize MeasureOverride(WSize availableSize)
 			{
 				if (_content is null)
+				{
 					return default;
+				}
 
 				// Measure without the inset so it cannot obscure how much space the content needs.
 				_content.Measure(availableSize);
@@ -244,7 +248,9 @@ namespace Microsoft.Maui.Controls.Platform
 				// A non-scrolling overlay must leave room for its content, even when decorations do not fit.
 				double budget = Math.Max(0, available - desired);
 				if (desired == 0 && leading + trailing >= available)
+				{
 					budget = 0;
+				}
 
 				leading = Math.Min(leading, budget);
 				trailing = Math.Min(trailing, budget - leading);

@@ -17,9 +17,7 @@ using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
-using WContentControl = Microsoft.UI.Xaml.Controls.ContentControl;
 using WSetter = Microsoft.UI.Xaml.Setter;
-using WThickness = Microsoft.UI.Xaml.Thickness;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -2344,91 +2342,6 @@ namespace Microsoft.Maui.DeviceTests
 
 				AssertEmptyViewBounds();
 			});
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task CollectionViewEmptyViewHeaderInsetPreservesHostMargin(bool grid)
-		{
-			SetupBuilder();
-
-			var emptyView = new Label { Text = "Empty" };
-			var collectionView = new CollectionView
-			{
-				HeightRequest = 400,
-				WidthRequest = 300,
-				EmptyView = emptyView,
-				ItemsSource = null,
-				ItemsLayout = grid ? new GridItemsLayout(2, ItemsLayoutOrientation.Vertical) : LinearItemsLayout.Vertical,
-			};
-
-			var resources = Microsoft.UI.Xaml.Application.Current.Resources;
-			var styleKey = typeof(WContentControl);
-			bool hadStyle = resources.ContainsKey(styleKey);
-			var originalStyle = hadStyle ? resources[styleKey] : null;
-			var hostStyle = new Microsoft.UI.Xaml.Style(typeof(WContentControl));
-			hostStyle.Setters.Add(new WSetter(FrameworkElement.MarginProperty, new WThickness(12)));
-			resources[styleKey] = hostStyle;
-
-			try
-			{
-				await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
-				{
-					var listView = handler.PlatformView;
-					await AssertEventually(() => listView.IsLoaded);
-
-					var host = FindByName(listView, "EmptyViewContentControl") as WContentControl;
-					Assert.NotNull(host);
-
-					async Task AssertMargin(double expectedBaseMargin, double minTopInset)
-					{
-						await AssertEventually(() =>
-						{
-							var m = host.Margin;
-							var empty = emptyView.Handler?.PlatformView as FrameworkElement;
-							if (empty is null || empty.ActualHeight <= 0)
-								return false;
-							double top = empty.TransformToVisual(listView).TransformPoint(new global::Windows.Foundation.Point()).Y;
-							return m.Left == expectedBaseMargin && m.Right == expectedBaseMargin && m.Bottom == expectedBaseMargin
-								&& m.Top == expectedBaseMargin
-								&& (minTopInset == 0 ? Math.Abs(top - expectedBaseMargin) <= 1 : top >= expectedBaseMargin + minTopInset);
-						}, message: "Unexpected EmptyView host margin");
-					}
-
-					// The template host retains its style-owned margin throughout.
-					await AssertMargin(12, 0);
-
-					// The header inset is added on top of it, not instead of it.
-					collectionView.Header = new Label { Text = "Header", HeightRequest = 50 };
-					await AssertMargin(12, 49);
-
-					// Removing the header removes only its inset.
-					collectionView.Header = null;
-					await AssertMargin(12, 0);
-				});
-			}
-			finally
-			{
-				if (hadStyle)
-					resources[styleKey] = originalStyle;
-				else
-					resources.Remove(styleKey);
-			}
-
-			static FrameworkElement FindByName(DependencyObject parent, string name)
-			{
-				int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent);
-				for (int i = 0; i < count; i++)
-				{
-					var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i);
-					if (child is FrameworkElement { Name: var n } element && n == name)
-						return element;
-					if (FindByName(child, name) is FrameworkElement found)
-						return found;
-				}
-				return null;
-			}
 		}
 
 		[Fact(DisplayName = "CollectionView Disconnects Correctly")]

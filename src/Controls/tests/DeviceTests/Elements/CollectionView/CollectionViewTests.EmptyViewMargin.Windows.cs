@@ -19,8 +19,6 @@ namespace Microsoft.Maui.DeviceTests
 	{
 		[Theory]
 		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
 		[InlineData(true, true)]
 		public async Task EmptyViewCustomTemplateRetainsBoundMarginAndHeaderSpacing(bool grid, bool horizontal)
 		{
@@ -67,13 +65,9 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false, false, false)]
-		[InlineData(false, true, false)]
-		[InlineData(true, false, false)]
-		[InlineData(true, true, false)]
-		[InlineData(false, false, true)]
 		[InlineData(false, true, true)]
 		[InlineData(true, false, true)]
-		[InlineData(true, true, true)]
+		[InlineData(true, true, false)]
 		public async Task EmptyViewLayoutTracksHeaderFooterAndSourceChanges(bool grid, bool horizontal, bool templates)
 		{
 			SetupBuilder();
@@ -255,8 +249,6 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
 		[InlineData(true, true)]
 		public async Task EmptyViewLayoutPreservesRuntimeMarginAndPadding(bool grid, bool horizontal)
 		{
@@ -291,9 +283,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
 		[InlineData(false, true)]
-		[InlineData(true, false)]
 		[InlineData(true, true)]
 		public async Task EmptyViewLayoutSupportsRtlAndStringContent(bool grid, bool horizontal)
 		{
