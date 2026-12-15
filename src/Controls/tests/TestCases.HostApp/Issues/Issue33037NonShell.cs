@@ -31,7 +31,7 @@ class Issue33037MenuPage : ContentPage
 #if IOS
 			"AppScrollHost", "InsetScrollHost", "AppRegisteredList", "RemoveDuringInset", "NestedDynamic", "CustomInsetRefresh", "AppSafeAreaList",
 			"RemoveDuringSize", "AppAlwaysList",
-			"OptOutDuringSize", "AppScrollableAxesList",
+			"OptOutDuringSize", "AppScrollableAxesList", "AppAutomaticList",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -89,7 +89,7 @@ class Issue33037ListPage : ContentPage
 		}
 		else
 		{
-			scroller = CreateList(scenario is "Nested" or "FullHeightWrappers" or "AppScrollableAxesList" ? 60 : 19);
+			scroller = CreateList(scenario is "Nested" or "FullHeightWrappers" or "AppScrollableAxesList" or "AppAutomaticList" ? 60 : 19);
 #if IOS
 			if (scenario is "CustomList" or "InsetScrollHost" or "RemoveDuringInset")
 				scroller = new Issue33037CustomList { SendScrolledOnInsetChange = scenario != "CustomList" };
@@ -148,12 +148,13 @@ class Issue33037ListPage : ContentPage
 			return;
 		}
 
-		if (scenario is ("AppSafeAreaList" or "AppAlwaysList" or "AppScrollableAxesList") && scroller is ListView appSafeAreaList)
+		if (scenario is ("AppSafeAreaList" or "AppAlwaysList" or "AppScrollableAxesList" or "AppAutomaticList") && scroller is ListView appSafeAreaList)
 		{
 			Content = CreateAppSafeAreaListLayout(appSafeAreaList, close, scenario switch
 			{
 				"AppAlwaysList" => UIScrollViewContentInsetAdjustmentBehavior.Always,
 				"AppScrollableAxesList" => UIScrollViewContentInsetAdjustmentBehavior.ScrollableAxes,
+				"AppAutomaticList" => UIScrollViewContentInsetAdjustmentBehavior.Automatic,
 				_ => null
 			});
 			return;
