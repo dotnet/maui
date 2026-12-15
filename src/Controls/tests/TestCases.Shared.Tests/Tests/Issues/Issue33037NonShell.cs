@@ -1,5 +1,7 @@
 #if IOS
 using NUnit.Framework;
+using OpenQA.Selenium.Appium.Interactions;
+using OpenQA.Selenium.Interactions;
 using UITest.Appium;
 using UITest.Core;
 
@@ -32,21 +34,32 @@ public class Issue33037NonShell : _IssuesUITest
 			var x = list.CenterX();
 			var y = expanded.Bottom + 50;
 			var fullHeightWrappers = scenario == "FullHeightWrappers";
-			App.DragCoordinates(x, y + (list.Bottom - y) / (fullHeightWrappers ? 2 : 3), x, y);
+			var bottom = fullHeightWrappers ? Math.Min(list.Bottom, App.WaitForElement("CloseScenario").GetRect().Top) : list.Bottom;
+			Drag(y + (bottom - y) / 3, y);
 			GetTitle(expanded: false);
 			AssertStableList(list);
 
 			for (var i = 0; i < 3; i++)
 			{
-				App.DragCoordinates(x, y, x, y + 40);
+				Drag(y, y + 40);
 				AssertValidTitle(expanded);
 				AssertStableList(list);
-				App.DragCoordinates(x, y + 40, x, y);
+				Drag(y + 40, y);
 				AssertValidTitle(expanded);
 				AssertStableList(list);
 			}
 
-			ReturnToTop(list, expanded, fullHeightWrappers ? firstRowY : null);
+			if (fullHeightWrappers)
+				Drag(y, bottom - 30);
+			ReturnToTop(list, expanded, alreadyDragged: fullHeightWrappers);
+
+			void Drag(int fromY, int toY)
+			{
+				if (fullHeightWrappers)
+					DragWithoutFling(x, fromY, toY);
+				else
+					App.DragCoordinates(x, fromY, x, toY);
+			}
 		}
 		finally
 		{
@@ -476,14 +489,25 @@ public class Issue33037NonShell : _IssuesUITest
 		}
 	}
 
-	void ReturnToTop(System.Drawing.Rectangle list, System.Drawing.Rectangle expanded, int? firstRowY = null)
+	void DragWithoutFling(int x, int fromY, int toY)
 	{
-		var x = list.X + list.Width / 2;
-		for (var i = 0; i < (firstRowY.HasValue ? 8 : 3); i++)
+		var finger = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Touch);
+		var sequence = new ActionSequence(finger, 0);
+		sequence.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport, x, fromY, TimeSpan.Zero));
+		sequence.AddAction(finger.CreatePointerDown(PointerButton.TouchContact));
+		sequence.AddAction(finger.CreatePointerMove(CoordinateOrigin.Viewport, x, toY, TimeSpan.FromMilliseconds(450)));
+		sequence.AddAction(finger.CreatePause(TimeSpan.FromMilliseconds(150)));
+		sequence.AddAction(finger.CreatePointerUp(PointerButton.TouchContact));
+		((AppiumIOSApp)App).Driver.PerformActions([sequence]);
+	}
+
+	void ReturnToTop(System.Drawing.Rectangle list, System.Drawing.Rectangle expanded, bool alreadyDragged = false)
+	{
+		if (!alreadyDragged)
 		{
-			App.DragCoordinates(x, expanded.Bottom + 50, x, list.Bottom - 50);
-			if (firstRowY is { } y && App.FindElements("Item 0").Any(e => Math.Abs(e.GetRect().Y - y) <= 2))
-				break;
+			var x = list.CenterX();
+			for (var i = 0; i < 3; i++)
+				App.DragCoordinates(x, expanded.Bottom + 50, x, list.Bottom - 50);
 		}
 		var restored = GetTitle(expanded: true);
 		Assert.That(restored.Y, Is.EqualTo(expanded.Y).Within(2));
@@ -514,7 +538,7 @@ public class Issue33037NonShell : _IssuesUITest
 			() => App.FindElements(title).OrderBy(e => e.GetRect().Height)
 				.FirstOrDefault(e => e.GetRect().Height is > 0 and < 50 &&
 					(expanded is null || (expanded.Value ? e.GetRect().Height > 30 : e.GetRect().Height < 30))),
-			"The navigation title must remain visible in the expected state.");
+			$"The navigation title '{title}' must remain visible in the {(expanded == true ? "expanded" : expanded == false ? "collapsed" : "current")} state.");
 		return element.GetRect();
 	}
 
