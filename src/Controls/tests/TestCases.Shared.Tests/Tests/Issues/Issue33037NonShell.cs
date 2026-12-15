@@ -165,16 +165,22 @@ public class Issue33037NonShell : _IssuesUITest
 		}
 	}
 
-	[Test]
+	[TestCase("CustomList", false)]
+	[TestCase("CustomScrollList", true)]
 	[Category(UITestCategories.Navigation)]
-	public void NonScrollViewListHandlerKeepsItsSafeArea()
+	public void CustomListHandlerKeepsItsSafeArea(string scenario, bool scrollMenu)
 	{
-		Open("CustomList", waitForScroller: false);
+		Open(scenario, waitForScroller: false, scrollMenu: scrollMenu);
 		try
 		{
 			var expanded = GetTitle(expanded: true);
 			var container = App.WaitForElement("Scroller").GetRect();
 			Assert.That(container.Y, Is.GreaterThanOrEqualTo(expanded.Bottom - 2));
+			if (scenario == "CustomScrollList")
+			{
+				App.WaitForElement("SampleCustomScroll").Click();
+				Assert.That(App.WaitForElement("SampleCustomScroll").GetText(), Is.EqualTo("Preserved custom coordinates"));
+			}
 		}
 		finally
 		{

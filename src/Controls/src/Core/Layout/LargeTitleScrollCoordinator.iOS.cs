@@ -27,6 +27,17 @@ sealed class LargeTitleScrollCoordinator
 		view is ListView or TableView;
 #pragma warning restore CS0618
 
+	public static UIScrollView GetSupportedScrollView(IView host)
+	{
+		var handler = host?.Handler;
+#pragma warning disable CS0618 // Compatibility list controls remain supported.
+		// Only the built-in ListView renderer guarantees that scroll and refresh offsets account for the added inset.
+		if (host is ListView && handler?.GetType() != typeof(Handlers.Compatibility.ListViewRenderer))
+			return null;
+#pragma warning restore CS0618
+		return handler?.PlatformView as UIScrollView;
+	}
+
 	public static UIViewController GetEligibleOwner(Layout layout, Rect bounds)
 	{
 		if (!OperatingSystem.IsIOSVersionAtLeast(26) || OperatingSystem.IsMacCatalyst() ||
@@ -66,7 +77,7 @@ sealed class LargeTitleScrollCoordinator
 		if (!_arranging || child != _topChild ||
 			Math.Abs(bounds.Top - _safeBounds.Top) > 1 ||
 			bounds.Height < _safeBounds.Height / 2 || bounds.Height > _safeBounds.Height + 1 ||
-			_host?.Handler?.PlatformView is not UIScrollView)
+			GetSupportedScrollView(_host) is null)
 			return;
 
 		bounds = new Rect(bounds.X, 0, bounds.Width, bounds.Height + _safeBounds.Top);
@@ -80,7 +91,7 @@ sealed class LargeTitleScrollCoordinator
 		var topChild = _topChild;
 		_host = null;
 		_topChild = null;
-		if (!_adjusted || host?.Handler?.PlatformView is not UIScrollView scrollView ||
+		if (!_adjusted || GetSupportedScrollView(host) is not { } scrollView ||
 			layout.Handler?.PlatformView is not UIView root ||
 			root.FindResponder<UIViewController>() is not { } pageController ||
 			pageController.NavigationController?.TopViewController is not { } owner)
@@ -106,7 +117,7 @@ sealed class LargeTitleScrollCoordinator
 
 		Reset();
 		// Restoring the previous inset can synchronously call application code.
-		if (host.Handler?.PlatformView != scrollView || layout.Handler?.PlatformView != root ||
+		if (GetSupportedScrollView(host) != scrollView || layout.Handler?.PlatformView != root ||
 			pageController.NavigationController?.TopViewController != owner)
 			return;
 

@@ -32,6 +32,7 @@ class Issue33037MenuPage : ContentPage
 			"AppScrollHost", "InsetScrollHost", "AppRegisteredList", "RemoveDuringInset", "NestedDynamic", "CustomInsetRefresh", "AppSafeAreaList",
 			"RemoveDuringSize", "AppAlwaysList",
 			"OptOutDuringSize", "AppScrollableAxesList", "AppAutomaticList", "CustomInsetRefreshEnd",
+			"CustomScrollList",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -91,8 +92,10 @@ class Issue33037ListPage : ContentPage
 		{
 			scroller = CreateList(scenario is "Nested" or "FullHeightWrappers" or "AppScrollableAxesList" or "AppAutomaticList" ? 60 : 19);
 #if IOS
-			if (scenario is "CustomList" or "InsetScrollHost" or "RemoveDuringInset")
-				scroller = new Issue33037CustomList { SendScrolledOnInsetChange = scenario != "CustomList" };
+			if (scenario is "CustomList" or "CustomScrollList")
+				scroller = new Issue33037CustomList { UseScrollView = scenario == "CustomScrollList" };
+			else if (scenario is "InsetScrollHost" or "RemoveDuringInset")
+				scroller = new Issue33037InsetProbeTable();
 #endif
 		}
 		scroller.AutomationId = "Scroller";
@@ -112,9 +115,15 @@ class Issue33037ListPage : ContentPage
 		close.Clicked += async (_, _) => await Navigation.PopModalAsync();
 
 #if IOS
-		if (scenario is ("AppScrollHost" or "InsetScrollHost") && scroller is ListView appHostList)
+		if (scenario == "CustomScrollList" && scroller is Issue33037CustomList customList)
 		{
-			Content = CreateAppScrollHostLayout(appHostList, close, scenario == "InsetScrollHost");
+			Content = CreateCustomScrollListLayout(customList, close);
+			return;
+		}
+
+		if (scenario is "AppScrollHost" or "InsetScrollHost")
+		{
+			Content = CreateAppScrollHostLayout(scroller, close);
 			return;
 		}
 
@@ -124,7 +133,7 @@ class Issue33037ListPage : ContentPage
 			return;
 		}
 
-		if (scenario == "RemoveDuringInset" && scroller is ListView removedList)
+		if (scenario == "RemoveDuringInset" && scroller is Issue33037InsetProbeTable removedList)
 		{
 			Content = CreateRemoveDuringInsetLayout(removedList, close);
 			return;
@@ -386,6 +395,45 @@ class Issue33037ListPage : ContentPage
 	}
 
 #if IOS
+	Grid CreateCustomScrollListLayout(Issue33037CustomList list, Button close)
+	{
+		var sample = new Button { Text = "Sample scroll", AutomationId = "SampleCustomScroll" };
+		sample.Clicked += (_, _) =>
+		{
+			if (list.Handler is not Issue33037CustomListHandler { PlatformView: UIScrollView scroll } handler ||
+				Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner })
+			{
+				sample.Text = "Custom scroll view unavailable";
+				return;
+			}
+
+			if (scroll.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Never ||
+				owner.GetContentScrollView(NSDirectionalRectEdge.Top) == scroll)
+			{
+				sample.Text = "Custom handler was delegated";
+				return;
+			}
+
+			ScrolledEventArgs reported = null;
+			void RecordScroll(object sender, ScrolledEventArgs args) => reported = args;
+
+			scroll.ContentSize = new CoreGraphics.CGSize(scroll.Bounds.Width, scroll.Bounds.Height + 100);
+			scroll.SetContentOffset(new CoreGraphics.CGPoint(0, 12), false);
+			list.Scrolled += RecordScroll;
+			handler.ReportNativeScroll(scroll);
+			list.Scrolled -= RecordScroll;
+
+			sample.Text = scroll.ContentOffset.Y == 12 && reported is { ScrollX: 0, ScrollY: 12 }
+				? "Preserved custom coordinates"
+				: "Custom coordinates changed";
+		};
+
+		var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
+		grid.Add(list);
+		grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, sample } }, 0, 1);
+		return grid;
+	}
+
 	Grid CreateAppRegisteredListLayout(ListView list, Button close)
 	{
 		list.IsVisible = false;
@@ -430,8 +478,9 @@ class Issue33037ListPage : ContentPage
 		return grid;
 	}
 
-	Grid CreateAppScrollHostLayout(ListView list, Button close, bool selectDuringInsetChange)
+	Grid CreateAppScrollHostLayout(View list, Button close)
 	{
+		var probe = list as Issue33037InsetProbeTable;
 		list.IsVisible = false;
 		var scroll = new ScrollView { Content = new Label { Text = "App scroller", HeightRequest = 1200 } };
 		var showList = new Button { Text = "Show list", AutomationId = "ShowList" };
@@ -440,23 +489,23 @@ class Issue33037ListPage : ContentPage
 		var selectedDuringInsetChange = false;
 		showList.Clicked += (_, _) =>
 		{
-			if (selectDuringInsetChange)
+			if (probe is not null)
 			{
-				list.Scrolled += OnInsetScroll;
+				probe.InsetChanged += OnInsetChange;
 				showList.IsEnabled = false;
 			}
 
 			list.IsVisible = true;
 		};
 
-		void OnInsetScroll(object sender, ScrolledEventArgs args)
+		void OnInsetChange()
 		{
 			if (Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } ||
 				scroll.Handler?.PlatformView is not UIScrollView appScroll ||
 				owner.GetContentScrollView(NSDirectionalRectEdge.Top) is not null)
 				return;
 
-			list.Scrolled -= OnInsetScroll;
+			probe.InsetChanged -= OnInsetChange;
 			owner.SetContentScrollView(appScroll, NSDirectionalRectEdge.Top);
 			selectedDuringInsetChange = true;
 		}
@@ -480,7 +529,7 @@ class Issue33037ListPage : ContentPage
 				else if (list.Handler?.PlatformView is UIScrollView listScroll && selected == listScroll)
 					result = "List selected";
 			}
-			check.Text = selectDuringInsetChange && !selectedDuringInsetChange ? "No registration scroll callback" : result;
+			check.Text = probe is not null && !selectedDuringInsetChange ? "No registration inset callback" : result;
 		};
 
 		var grid = new Grid
@@ -490,12 +539,12 @@ class Issue33037ListPage : ContentPage
 		};
 		grid.Add(list);
 		grid.Add(scroll, 1, 0);
-		if (selectDuringInsetChange)
+		if (probe is not null)
 		{
 			grid.Add(new Label { Text = "Safe row", AutomationId = "SafeRowTop", VerticalOptions = LayoutOptions.Start, InputTransparent = true }, 1, 0);
 		}
 		var footer = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, showList } };
-		if (!selectDuringInsetChange)
+		if (probe is null)
 			footer.Add(select);
 		footer.Add(check);
 		grid.Add(footer, 0, 1);
@@ -503,7 +552,7 @@ class Issue33037ListPage : ContentPage
 		return grid;
 	}
 
-	Grid CreateRemoveDuringInsetLayout(ListView list, Button close)
+	Grid CreateRemoveDuringInsetLayout(Issue33037InsetProbeTable list, Button close)
 	{
 		list.IsVisible = false;
 		var grid = new Issue33037ArrangeProbeGrid
@@ -515,13 +564,13 @@ class Issue33037ListPage : ContentPage
 		showList.Clicked += (_, _) =>
 		{
 			showList.IsEnabled = false;
-			list.Scrolled += OnInsetScroll;
+			list.InsetChanged += OnInsetChange;
 			list.IsVisible = true;
 		};
 
-		void OnInsetScroll(object sender, ScrolledEventArgs args)
+		void OnInsetChange()
 		{
-			list.Scrolled -= OnInsetScroll;
+			list.InsetChanged -= OnInsetChange;
 			if (Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } ||
 				list.Handler?.PlatformView is not UIScrollView nativeList ||
 				owner.GetContentScrollView(NSDirectionalRectEdge.Top) is not null)
@@ -1048,12 +1097,19 @@ sealed class Issue33037ArrangeProbeGrid : Grid, ICrossPlatformLayout
 
 sealed class Issue33037CustomList : ListView
 {
-	public bool SendScrolledOnInsetChange { get; init; }
+	public bool UseScrollView { get; init; }
 }
 
-sealed class Issue33037InsetCallbackScrollView(Issue33037CustomList list) : UIScrollView
+sealed class Issue33037InsetProbeTable : TableView
 {
-	readonly WeakReference<Issue33037CustomList> _list = new(list);
+	public event Action InsetChanged;
+
+	public void SendInsetChanged() => InsetChanged?.Invoke();
+}
+
+sealed class Issue33037InsetCallbackScrollView(Issue33037InsetProbeTable table) : UIScrollView
+{
+	readonly WeakReference<Issue33037InsetProbeTable> _table = new(table);
 
 	public override UIScrollViewContentInsetAdjustmentBehavior ContentInsetAdjustmentBehavior
 	{
@@ -1062,17 +1118,32 @@ sealed class Issue33037InsetCallbackScrollView(Issue33037CustomList list) : UISc
 		{
 			base.ContentInsetAdjustmentBehavior = value;
 			// Exercise the callback inline, even when UIKit doesn't change the content offset.
-			if (value == UIScrollViewContentInsetAdjustmentBehavior.Always && _list.TryGetTarget(out var target))
-				target.SendScrolled(new ScrolledEventArgs(ContentOffset.X, ContentOffset.Y));
+			if (value == UIScrollViewContentInsetAdjustmentBehavior.Always && _table.TryGetTarget(out var target))
+				target.SendInsetChanged();
 		}
 	}
 }
 
+sealed class Issue33037InsetProbeTableHandler() : ViewHandler<Issue33037InsetProbeTable, UIScrollView>(ViewMapper)
+{
+	protected override UIScrollView CreatePlatformView() => new Issue33037InsetCallbackScrollView(VirtualView)
+	{
+		IsAccessibilityElement = true,
+		AccessibilityLabel = "Inset probe",
+		BackgroundColor = UIColor.SystemGray
+	};
+}
+
 sealed class Issue33037CustomListHandler() : ViewHandler<Issue33037CustomList, UIView>(ViewMapper)
 {
+	public void ReportNativeScroll(UIScrollView scroll) =>
+		VirtualView.SendScrolled(new ScrolledEventArgs(scroll.ContentOffset.X, scroll.ContentOffset.Y));
+
 	protected override UIView CreatePlatformView()
 	{
-		UIView view = VirtualView.SendScrolledOnInsetChange ? new Issue33037InsetCallbackScrollView(VirtualView) : new UIView();
+		UIView view = VirtualView.UseScrollView
+			? new UIScrollView { ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never }
+			: new UIView();
 		view.IsAccessibilityElement = true;
 		view.AccessibilityLabel = "Custom list container";
 		view.BackgroundColor = UIColor.SystemGray;

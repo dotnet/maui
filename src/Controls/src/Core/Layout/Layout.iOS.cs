@@ -61,7 +61,7 @@ namespace Microsoft.Maui.Controls
 			if (owner is not null)
 				Collect(this, true, ref scrollHost, ref count);
 
-			if (count != 1 || scrollHost.Handler?.PlatformView is not UIScrollView scrollView ||
+			if (count != 1 || LargeTitleScrollCoordinator.GetSupportedScrollView(scrollHost) is not { } scrollView ||
 				(owner.GetContentScrollView(NSDirectionalRectEdge.Top) is { } selected && selected != scrollView) ||
 				(_largeTitleScrollCoordinator?.IsRegisteredHost(scrollHost as Element) != true &&
 					HasAppOwnedListInset(scrollHost, scrollView)))
