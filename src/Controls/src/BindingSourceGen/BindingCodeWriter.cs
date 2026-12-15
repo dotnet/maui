@@ -455,7 +455,7 @@ public static class BindingCodeWriter
 			// Create instance of TypedBinding
 			AppendLines($$"""
 				var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{binding.PropertyType}}>(
-					getter: source => {{getter.ToLambdaBody("getter(source)")}},
+					getter: source => {{getter.ToInterceptedLambdaBody()}},
 					{{setterVariable}},
 				""");
 			Indent();
@@ -511,7 +511,7 @@ public static class BindingCodeWriter
 
 			AppendLines($$"""
 				var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{targetTyped.TargetType}}>(
-					getter: source => {{getter.ToLambdaBody(targetTyped.Value)}},
+					getter: source => {{getter.ToTargetTypedLambdaBody(targetTyped.Value, binding.PropertyType)}},
 					setter: null,
 				""");
 			Indent();

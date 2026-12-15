@@ -366,6 +366,75 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void CompiledOneTimeBindingDoesNotRereadMissingReceiver(bool swallow)
+		{
+			const string switchName = "Microsoft.Maui.Controls.SwallowCompiledBindingExceptions";
+			AppContext.TryGetSwitch(switchName, out var previous);
+			AppContext.SetSwitch(switchName, swallow);
+			try
+			{
+				var target = new MockBindable();
+				target.SetBinding(TextProperty, Binding.Create(static (AlternatingSource vm) => vm.Child.Value,
+					mode: BindingMode.OneTime, fallbackValue: "fallback"));
+				var source = new AlternatingSource();
+				target.BindingContext = source;
+				Assert.Equal("fallback", target.GetValue(TextProperty));
+				Assert.Equal(1, source.Reads);
+				target.BindingContext = null;
+				target.BindingContext = source;
+				Assert.Equal("live", target.GetValue(TextProperty));
+				Assert.Equal(2, source.Reads);
+				Assert.Empty(_failures);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
+		public sealed class AlternatingSource
+		{
+			public int Reads { get; private set; }
+			public AlternatingChild Child => Reads++ % 2 == 0 ? null! : new();
+		}
+
+		public sealed class AlternatingChild
+		{
+			public string Value => "live";
+			public int Angle => 42;
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TargetTypedOneTimeBindingDoesNotRereadMissingReceiver(bool swallow)
+		{
+			const string switchName = "Microsoft.Maui.Controls.SwallowCompiledBindingExceptions";
+			AppContext.TryGetSwitch(switchName, out var previous);
+			AppContext.SetSwitch(switchName, swallow);
+			try
+			{
+				var target = new Label();
+				target.SetBinding(VisualElement.RotationProperty, static (AlternatingSource vm) => vm.Child.Angle, BindingMode.OneTime);
+				var source = new AlternatingSource();
+				target.BindingContext = source;
+				Assert.Equal(0d, target.Rotation);
+				Assert.Equal(1, source.Reads);
+				target.BindingContext = null;
+				target.BindingContext = source;
+				Assert.Equal(42d, target.Rotation);
+				Assert.Equal(2, source.Reads);
+				Assert.Empty(_failures);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
+		[Theory]
 		[InlineData(0)]
 		[InlineData(1)]
 		public void OneTimeBindingWithNoHandlerEntriesFallsBackForNullPath(int handlerCount)

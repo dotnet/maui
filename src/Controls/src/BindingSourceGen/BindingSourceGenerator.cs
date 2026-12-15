@@ -291,11 +291,33 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			TargetTypedBinding: targetTypedBinding,
 			HasReadOnlySetterMarker: !setterOptions.IsWritable && !hasBindBack
 				&& context.SemanticModel.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.TypedBinding`2")
-					?.GetMembers("ReadOnlySetter").Length > 0);
+					?.GetMembers("ReadOnlySetter").Length > 0,
+			GetterIsParameterMemberChain: IsParameterMemberChain(lambdaResult.Value, context.SemanticModel, t));
 
 		if (pathParser.ValidateUnsafeMembers(binding) is { } unsafeMemberDiagnostic)
 		{
 			return Result<BindingInvocationDescription>.Failure(unsafeMemberDiagnostic);
+		}
+
+		static bool IsParameterMemberChain(LambdaExpressionSyntax lambda, SemanticModel model, CancellationToken cancellationToken)
+		{
+			var expression = lambda.ExpressionBody;
+			while (true)
+			{
+				switch (expression)
+				{
+					case MemberAccessExpressionSyntax member:
+						expression = member.Expression;
+						break;
+					case ParenthesizedExpressionSyntax parenthesized:
+						expression = parenthesized.Expression;
+						break;
+					case IdentifierNameSyntax identifier when model.GetSymbolInfo(identifier, cancellationToken).Symbol is IParameterSymbol parameter:
+						return lambda.Span.Contains(parameter.DeclaringSyntaxReferences[0].Span);
+					default:
+						return false;
+				}
+			}
 		}
 
 		return Result<BindingInvocationDescription>.Success(binding);

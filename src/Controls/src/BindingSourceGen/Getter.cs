@@ -12,9 +12,31 @@ namespace Microsoft.Maui.Controls.BindingSourceGen;
 /// <param name="ReadPrefixLength">The number of parts at the start of the path that the patterns read.</param>
 public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixLength)
 {
+	(string Prefix, string Value)? SingleRead { get; init; }
+
 	public static Getter From(BindingInvocationDescription binding)
 		// The binding only calls the getter with a source.
-		=> From(binding.Path.ToArray(), binding.SourceType is { IsValueType: false, IsNullable: true } ? "source!" : "source");
+	{
+		var source = binding.SourceType is { IsValueType: false, IsNullable: true } ? "source!" : "source";
+		var path = binding.Path.ToArray();
+		var getter = From(path, source);
+		// A chain of ordinary accessible members on reference receivers can be emitted without changing
+		// overload resolution, conditional access or value-type receiver semantics.
+		if (!binding.NullableContextEnabled || !binding.GetterIsParameterMemberChain || binding.SourceType.IsValueType || binding.SourceType.IsGenericParameter || path.Length < 2 ||
+			path.Any(part => part is not MemberAccess { Kind: not null, IsGetterAccessible: true, MemberType: not null }) ||
+			path.Take(path.Length - 1).Any(part => part is not MemberAccess { MemberType: { IsValueType: false, IsGenericParameter: false, GlobalName: not "dynamic" } }))
+			return getter;
+
+		var checks = new List<string>();
+		var receiver = source;
+		for (int i = 0; i < path.Length - 1; i++)
+		{
+			var local = $"receiver{i}";
+			checks.Add($"\tif ({AccessExpressionBuilder.ExtendExpression(receiver, path[i])} is not {{ }} {local}) return (default!, false);");
+			receiver = local;
+		}
+		return getter with { SingleRead = (string.Join("\n", checks), AccessExpressionBuilder.ExtendExpression(receiver, path[path.Length - 1])) };
+	}
 
 	public static Getter From(IReadOnlyList<IPathPart> path, string sourceVariableName = "source")
 	{
@@ -25,6 +47,15 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 
 	// Rethrow into a filter after the lambda unwinds, so its finally blocks run first and a probe failure
 	// cannot replace the original exception.
+	internal string ToInterceptedLambdaBody() => SingleRead is { } read
+		? $"{{\n{read.Prefix}\n\treturn ({read.Value}, true);\n}}"
+		: ToLambdaBody("getter(source)");
+
+	internal string ToTargetTypedLambdaBody(string convertedValue, TypeDescription propertyType)
+		=> SingleRead is { } read
+			? $"{{\n{read.Prefix}\n\t{propertyType} bindingValue = {read.Value};\n\treturn ({convertedValue.Replace("getter(source)", "bindingValue")}, true);\n}}"
+			: ToLambdaBody(convertedValue);
+
 	public string ToLambdaBody(string valueExpression)
 		=> PatternMatchingExpressions.Length == 0
 			? $"({valueExpression}, true)"

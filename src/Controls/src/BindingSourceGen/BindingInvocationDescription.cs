@@ -18,7 +18,8 @@ public sealed record BindingInvocationDescription(
 	bool AcceptsUnsafeContextObligations = false,
 	bool HasBindBack = false,
 	TargetTypedBindingDescription? TargetTypedBinding = null,
-	bool HasReadOnlySetterMarker = false);
+	bool HasReadOnlySetterMarker = false,
+	bool GetterIsParameterMemberChain = false);
 
 /// <summary>
 /// How generated <c>UnsafeAccessor</c> extern methods are declared.
