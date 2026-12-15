@@ -29,6 +29,49 @@ namespace Microsoft.Maui.DeviceTests
 		static readonly TimeSpan RequestHeadersTimeout = TimeSpan.FromSeconds(20);
 
 #if WINDOWS
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeManagedWebViewLoadsPlainUrlAfterHandlerCollection(bool useAppDirectory)
+		{
+			SetupBuilder();
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
+			var url = useAppDirectory ? "HybridTestRoot/index.html" : $"{server.Origin}/native";
+			var expected = useAppDirectory ? $"https://appdir/{url}" : url;
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var (view, handler) = CreateNativeViewWithWeakHandler();
+				try
+				{
+					await AssertionExtensions.WaitForGC(handler);
+					await view.AttachAndRun(async () =>
+					{
+						var previousSource = view.Source;
+						await view.LoadUrlAsync(url, new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue });
+						Assert.Equal(previousSource, view.Source);
+
+						var navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+						view.NavigationCompleted += (_, args) => navigated.TrySetResult(args.IsSuccess);
+						view.LoadUrl(url);
+						Assert.True(await navigated.Task.WaitAsync(RequestHeadersTimeout));
+						Assert.Equal(new Uri(expected), view.Source);
+					}, MauiContext);
+				}
+				finally
+				{
+					view.Close();
+				}
+			});
+		}
+
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		static (Platform.MauiWebView View, WeakReference Handler) CreateNativeViewWithWeakHandler()
+		{
+			var handler = new WebViewHandler();
+			return (new Platform.MauiWebView(handler), new WeakReference(handler));
+		}
+
 		[Fact]
 		public async Task PlainUrlCanBeLoadedFromCreatePlatformView()
 		{

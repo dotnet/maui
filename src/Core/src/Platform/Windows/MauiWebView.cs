@@ -121,6 +121,10 @@ namespace Microsoft.Maui.Platform
 					(view.Cookies is null || isHostless);
 				bool nativeManaged = headerSnapshot is null && view is not null && attachedView is not null &&
 					!ReferenceEquals(attachedView, this);
+				// WebView2 accepts custom hostless schemes and a native view can outlive its weak handler.
+				bool ownerCollected = _handler is not null && handler is null;
+				bool allowStandaloneNavigation = view is null && headerSnapshot is null &&
+					(isHostless || (ownerCollected && (isLocal || isHttp)));
 
 				bool OwnsSecondaryLoad() =>
 					!_disconnected && _loadVersion == version &&
@@ -130,7 +134,8 @@ namespace Microsoft.Maui.Platform
 				if (isLocal)
 				{
 					await EnsureCoreWebView2Async();
-					if (nativeManaged ? !OwnsSecondaryLoad() : !IsCurrentLoad(version, view, allowDuringCreation))
+					if (nativeManaged ? !OwnsSecondaryLoad() :
+						!IsCurrentLoad(version, view, allowDuringCreation, allowStandalone: allowStandaloneNavigation))
 						return;
 
 					var coreWebView = GetCoreWebView2ForNavigation();
@@ -145,9 +150,6 @@ namespace Microsoft.Maui.Platform
 					if (!uri.IsAbsoluteUri)
 						uri = new Uri(LocalScheme + url, UriKind.RelativeOrAbsolute);
 				}
-
-				// WebView2 also accepts hostless schemes registered by the app.
-				bool allowStandaloneNavigation = view is null && headerSnapshot is null && isHostless;
 
 				if (handler is not null && headerSnapshot is not null && !IsUriWithLocalScheme(uri))
 				{
