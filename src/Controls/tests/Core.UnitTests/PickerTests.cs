@@ -6845,7 +6845,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		public enum SelectionItemsSource { Inline, Direct, Explicit, Self, Ancestor }
 
-		public enum SelectionItemSource { Explicit, Self, Ancestor }
+		public enum SelectionItemSource { Explicit, Self, Ancestor, TemplatedParent }
 
 		[Theory]
 		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Explicit)]
@@ -6859,6 +6859,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Explicit, false, BindingMode.OneWay)]
 		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Self, false, BindingMode.OneWay)]
 		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Ancestor, false, BindingMode.OneWay)]
+		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.TemplatedParent, false, BindingMode.OneWay)]
 		public void TypedAncestorIndexWithIndependentSelectedItemPreservesNotificationOrder(
 			SelectionItemsSource itemsSource, SelectionItemSource itemSource, bool attachHandler = false,
 			BindingMode itemMode = BindingMode.TwoWay)
@@ -6871,7 +6872,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var picker = itemSource == SelectionItemSource.Self || selfOptions is not null
 				? new SelfSelectionPicker { Choice = "A", Options = selfOptions }
 				: new Picker();
-			var parent = new PickerOptionsHost { Choice = "A", Content = picker, BindingContext = previous };
+			var parent = new PickerOptionsHost { Choice = "A", BindingContext = previous };
+			if (itemSource == SelectionItemSource.TemplatedParent)
+				parent.ControlTemplate = new ControlTemplate(() => picker);
+			else
+				parent.Content = picker;
 			switch (itemsSource)
 			{
 				case SelectionItemsSource.Explicit:
@@ -6901,12 +6906,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				SelectionItemSource.Self => new Binding(nameof(SelfSelectionPicker.Choice), itemMode, source: RelativeBindingSource.Self),
 				SelectionItemSource.Ancestor => new Binding(nameof(PickerOptionsHost.Choice), itemMode,
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))),
+				SelectionItemSource.TemplatedParent => new Binding(nameof(PickerOptionsHost.Choice), itemMode,
+					source: RelativeBindingSource.TemplatedParent),
 				_ => new Binding(nameof(PickerSelectionContext.SelectedItem), itemMode, source: itemOwner)
 			});
 			string ReadItem() => itemSource switch
 			{
 				SelectionItemSource.Self => ((SelfSelectionPicker)picker).Choice,
-				SelectionItemSource.Ancestor => parent.Choice,
+				SelectionItemSource.Ancestor or SelectionItemSource.TemplatedParent => parent.Choice,
 				_ => itemOwner.SelectedItem
 			};
 			var observed = new List<(int, object, string)>();

@@ -1213,7 +1213,9 @@ namespace Microsoft.Maui.Controls
 				 binding is TypedBindingBase &&
 				 itemBinding.GetRealizedMode(SelectedItemProperty) is (BindingMode.TwoWay or BindingMode.OneWay) &&
 				 (HasAppliedExplicitSource(itemBinding) || HasAppliedSelfSource(itemBinding) ||
-				  HasAppliedAncestorElementSource(itemBinding)))) ||
+				  HasAppliedAncestorElementSource(itemBinding) ||
+				  (itemBinding.GetRealizedMode(SelectedItemProperty) == BindingMode.OneWay &&
+				   HasAppliedTemplatedParentSource(itemBinding))))) ||
 				(itemsBinding is not null && !HasOnlyIndependentSources(itemsBinding, this) &&
 				 !IsImplicitBinding(itemsBinding)))
 				return null;
