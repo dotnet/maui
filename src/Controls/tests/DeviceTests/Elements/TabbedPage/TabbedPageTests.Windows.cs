@@ -1497,6 +1497,66 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReturningToDefaultPreservesInPlaceItemForeground(bool replayAtAutomaticBreakpoint)
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.SelectedTabColor = Colors.Orange;
+			tabs.UnselectedTabColor = Colors.Green;
+			tabs.BarTextColor = Colors.Blue;
+			tabs.Children[0].IconImageSource = new FontImageSource { Glyph = "A" };
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				if (replayAtAutomaticBreakpoint)
+					nav.Width = nav.MinWidth = nav.MaxWidth = 900;
+				await AssertEventually(() => nav.TopNavArea is not null && nav.SelectedItem is NavigationViewItemViewModel &&
+					(!replayAtAutomaticBreakpoint || nav.ActualWidth == 900));
+				var item = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem);
+				var native = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				item.SelectedForeground = item.SelectedTitleColor = native;
+				item.UnselectedForeground = item.UnselectedTitleColor = native;
+
+				tabs.TabBarDisplayMode = replayAtAutomaticBreakpoint ? TabBarDisplayMode.Automatic : TabBarDisplayMode.Sidebar;
+				await AssertEventually(() => nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left);
+				var selectedIcon = Assert.IsType<WSolidColorBrush>(item.SelectedForeground);
+				var unselectedIcon = Assert.IsType<WSolidColorBrush>(item.UnselectedForeground);
+				var selectedTitle = Assert.IsType<WSolidColorBrush>(item.SelectedTitleColor);
+				var unselectedTitle = Assert.IsType<WSolidColorBrush>(item.UnselectedTitleColor);
+				Assert.Equal(Colors.Orange.ToWindowsColor(), selectedIcon.Color);
+				Assert.Equal(Colors.Green.ToWindowsColor(), unselectedIcon.Color);
+				Assert.Equal(Colors.Blue.ToWindowsColor(), selectedTitle.Color);
+				Assert.Equal(Colors.Blue.ToWindowsColor(), unselectedTitle.Color);
+				selectedIcon.Color = Colors.Pink.ToWindowsColor();
+				unselectedIcon.Opacity = 0.5;
+				selectedTitle.Opacity = 0.6;
+				unselectedTitle.Color = Colors.Yellow.ToWindowsColor();
+
+				if (replayAtAutomaticBreakpoint)
+				{
+					nav.Width = nav.MinWidth = nav.MaxWidth = 800;
+					await AssertEventually(() => nav.ActualWidth == 800 && nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top);
+					Assert.NotSame(selectedIcon, item.SelectedForeground);
+					Assert.NotSame(unselectedIcon, item.UnselectedForeground);
+					Assert.NotSame(selectedTitle, item.SelectedTitleColor);
+					Assert.NotSame(unselectedTitle, item.UnselectedTitleColor);
+				}
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+
+				Assert.Same(selectedIcon, item.SelectedForeground);
+				Assert.Same(unselectedIcon, item.UnselectedForeground);
+				Assert.Same(selectedTitle, item.SelectedTitleColor);
+				Assert.Same(unselectedTitle, item.UnselectedTitleColor);
+				Assert.Equal(Colors.Pink.ToWindowsColor(), selectedIcon.Color);
+				Assert.Equal(0.5, unselectedIcon.Opacity);
+				Assert.Equal(0.6, selectedTitle.Opacity);
+				Assert.Equal(Colors.Yellow.ToWindowsColor(), unselectedTitle.Color);
+			});
+		}
+
 		[Fact]
 		public async Task ReturningToDefaultKeepsRefreshedMutableBarBackground()
 		{

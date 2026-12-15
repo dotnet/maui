@@ -637,10 +637,10 @@ namespace Microsoft.Maui.Controls
 			readonly WBrush? _unselected;
 			readonly WBrush? _selectedTitle;
 			readonly WBrush? _unselectedTitle;
-			WBrush? _appliedSelected;
-			WBrush? _appliedUnselected;
-			WBrush? _appliedSelectedTitle;
-			WBrush? _appliedUnselectedTitle;
+			TabBarDisplayModeExtensions.AppliedValue _appliedSelected;
+			TabBarDisplayModeExtensions.AppliedValue _appliedUnselected;
+			TabBarDisplayModeExtensions.AppliedValue _appliedSelectedTitle;
+			TabBarDisplayModeExtensions.AppliedValue _appliedUnselectedTitle;
 			bool _hasAppliedValues;
 
 			internal IconForegroundSnapshot(NavigationViewItemViewModel item, IconForegroundSnapshot? prior)
@@ -649,25 +649,25 @@ namespace Microsoft.Maui.Controls
 				if (prior is not { _hasAppliedValues: true } || !prior.IsFor(_data))
 					prior = null;
 				_selected = prior is not null &&
-					ReferenceEquals(prior._appliedSelected, item.SelectedForeground) ? prior._selected : item.SelectedForeground;
+					prior._appliedSelected.Matches(item.SelectedForeground) ? prior._selected : item.SelectedForeground;
 				_unselected = prior is not null &&
-					ReferenceEquals(prior._appliedUnselected, item.UnselectedForeground) ? prior._unselected : item.UnselectedForeground;
+					prior._appliedUnselected.Matches(item.UnselectedForeground) ? prior._unselected : item.UnselectedForeground;
 				_selectedTitle = prior is not null &&
-					ReferenceEquals(prior._appliedSelectedTitle, item.SelectedTitleColor) ? prior._selectedTitle : item.SelectedTitleColor;
+					prior._appliedSelectedTitle.Matches(item.SelectedTitleColor) ? prior._selectedTitle : item.SelectedTitleColor;
 				_unselectedTitle = prior is not null &&
-					ReferenceEquals(prior._appliedUnselectedTitle, item.UnselectedTitleColor) ? prior._unselectedTitle : item.UnselectedTitleColor;
-				_appliedSelected = item.SelectedForeground;
-				_appliedUnselected = item.UnselectedForeground;
-				_appliedSelectedTitle = item.SelectedTitleColor;
-				_appliedUnselectedTitle = item.UnselectedTitleColor;
+					prior._appliedUnselectedTitle.Matches(item.UnselectedTitleColor) ? prior._unselectedTitle : item.UnselectedTitleColor;
+				_appliedSelected = new(item.SelectedForeground);
+				_appliedUnselected = new(item.UnselectedForeground);
+				_appliedSelectedTitle = new(item.SelectedTitleColor);
+				_appliedUnselectedTitle = new(item.UnselectedTitleColor);
 			}
 
 			internal void RecordAppliedValues(NavigationViewItemViewModel item)
 			{
-				_appliedSelected = item.SelectedForeground;
-				_appliedUnselected = item.UnselectedForeground;
-				_appliedSelectedTitle = item.SelectedTitleColor;
-				_appliedUnselectedTitle = item.UnselectedTitleColor;
+				_appliedSelected = new(item.SelectedForeground);
+				_appliedUnselected = new(item.UnselectedForeground);
+				_appliedSelectedTitle = new(item.SelectedTitleColor);
+				_appliedUnselectedTitle = new(item.UnselectedTitleColor);
 				_hasAppliedValues = true;
 			}
 
@@ -676,16 +676,16 @@ namespace Microsoft.Maui.Controls
 				switch (part)
 				{
 					case TopTabForeground.UnselectedText:
-						_appliedUnselectedTitle = value;
+						_appliedUnselectedTitle = new(value);
 						break;
 					case TopTabForeground.SelectedText:
-						_appliedSelectedTitle = value;
+						_appliedSelectedTitle = new(value);
 						break;
 					case TopTabForeground.Selected:
-						_appliedSelected = value;
+						_appliedSelected = new(value);
 						break;
 					case TopTabForeground.Unselected:
-						_appliedUnselected = value;
+						_appliedUnselected = new(value);
 						break;
 				}
 				_hasAppliedValues = true;
@@ -695,19 +695,19 @@ namespace Microsoft.Maui.Controls
 			{
 				if (!_hasAppliedValues || !IsFor(item.DataReference))
 					return;
-				if (ReferenceEquals(item.SelectedForeground, _appliedSelected))
+				if (_appliedSelected.Matches(item.SelectedForeground))
 					item.SelectedForeground = _selected;
 				if (!stillRestoring())
 					return;
-				if (ReferenceEquals(item.UnselectedForeground, _appliedUnselected))
+				if (_appliedUnselected.Matches(item.UnselectedForeground))
 					item.UnselectedForeground = _unselected;
 				if (!stillRestoring())
 					return;
-				if (ReferenceEquals(item.SelectedTitleColor, _appliedSelectedTitle))
+				if (_appliedSelectedTitle.Matches(item.SelectedTitleColor))
 					item.SelectedTitleColor = _selectedTitle;
 				if (!stillRestoring())
 					return;
-				if (ReferenceEquals(item.UnselectedTitleColor, _appliedUnselectedTitle))
+				if (_appliedUnselectedTitle.Matches(item.UnselectedTitleColor))
 					item.UnselectedTitleColor = _unselectedTitle;
 			}
 

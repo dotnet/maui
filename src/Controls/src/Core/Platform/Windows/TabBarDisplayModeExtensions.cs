@@ -203,7 +203,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		readonly struct AppliedValue(object? value)
+		internal readonly struct AppliedValue(object? value)
 		{
 			readonly object? _value = value;
 			readonly double? _opacity = (value as WBrush)?.Opacity;
