@@ -1100,7 +1100,11 @@ public sealed class HybridActionGenerator : IIncrementalGenerator
 			}
 			var setters = shape.Properties.Where(p => !shape.Constructor.Parameters.Any(parameter => string.Equals(parameter.Name, p.Name, StringComparison.OrdinalIgnoreCase))).ToArray();
 			// Construct first to preserve initializers for omitted optional properties. Init-only members are set during construction.
-			var initializers = shape.Properties.Where(p => p.IsRequired || setters.Contains(p, SymbolEqualityComparer.Default) && p.SetMethod!.IsInitOnly).ToArray();
+			var setsRequiredMembers = shape.Constructor.GetAttributes().Any(a =>
+				a.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute");
+			var initializers = shape.Properties.Where(p =>
+				p.IsRequired && !setsRequiredMembers ||
+				setters.Contains(p, SymbolEqualityComparer.Default) && (p.IsRequired || p.SetMethod!.IsInitOnly)).ToArray();
 			Line("var result = new " + TypeName(type) + "(" + string.Join(", ", arguments) + ")" +
 				(initializers.Length == 0 ? "" : " { " + string.Join(", ", initializers.Select(p => "@" + p.Name + " = " + Read(p.Type, "p" + shape.Properties.IndexOf(p)))) + " }") + ";");
 			foreach (var property in setters.Except(initializers))

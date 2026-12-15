@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,10 +38,35 @@ internal static class PlatformContractActions
 {
 	[HybridAction("contract.platform")]
 	internal static DevicePlatform Echo(DevicePlatform platform) => platform;
+
+	[HybridAction("contract.normalizedName")]
+	internal static string NormalizedName(NormalizedNameDto value) => value.Name + ":" + value.Label;
+}
+
+internal sealed class NormalizedNameDto
+{
+	public required string Name { get; init; }
+	public required string Label { get; init; }
+
+	[SetsRequiredMembers]
+	public NormalizedNameDto(string name)
+	{
+		Name = name.Trim();
+		Label = "";
+	}
 }
 
 public sealed class NativeContractTests
 {
+	[Fact]
+	public async Task RequiredDtoMembersPreserveConstructorNormalization()
+	{
+		var registry = TestComposition.CreateRegistry();
+		var result = await registry.DispatchAsync("contract.normalizedName", Json("""{"value":{"name":" Ada ","label":"tag"}}"""),
+			new Operation("session", "request", default, (_, _) => { }));
+		Assert.Equal("Ada:tag", result.GetString());
+	}
+
 	[Theory]
 	[InlineData("""{"request":{}}""")]
 	[InlineData("""{"request":{"timeout":"00:00:00"}}""")]
