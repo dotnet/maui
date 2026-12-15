@@ -128,8 +128,10 @@ namespace Test
 			"__listeners.Listen(__part1, \"Name\");");
 	}
 
-	[Fact]
-	public void DynamicMemberUsesFallbackOnlyWhenItsReceiverIsNull()
+	[Theory]
+	[InlineData("Dynamic.Name")]
+	[InlineData("Child?.Dynamic.Name")]
+	public void DynamicMemberUsesFallbackOnlyWhenItsReceiverIsNull(string expression)
 	{
 		const string code = """
 			#nullable enable
@@ -138,6 +140,7 @@ namespace Test
 			namespace Test;
 			public class Model
 			{
+				public Model Child => this;
 				public dynamic? Dynamic { get; init; }
 			}
 			public class Item
@@ -161,7 +164,7 @@ namespace Test
 				}
 			}
 			""";
-		Assert.Equal([null, "live", "accessor"], RunGeneratedScenario(BindingXaml("{= Dynamic.Name}"), code, usesDynamic: true));
+		Assert.Equal([null, "live", "accessor"], RunGeneratedScenario(BindingXaml($"{{= {expression}}}"), code, usesDynamic: true));
 	}
 
 	[Fact]

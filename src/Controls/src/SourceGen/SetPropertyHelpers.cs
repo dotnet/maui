@@ -2092,7 +2092,8 @@ static class SetPropertyHelpers
 
 		public override SyntaxNode VisitConditionalAccessExpression(ConditionalAccessExpressionSyntax node)
 		{
-			if (model?.GetTypeInfo(node).Type is not { TypeKind: not (TypeKind.Error or TypeKind.Dynamic), IsAnonymousType: false } resultType
+			if (model?.GetTypeInfo(node).Type is not { TypeKind: not TypeKind.Error, IsAnonymousType: false } resultType
+				|| (resultType.TypeKind == TypeKind.Dynamic && model.GetTypeInfo(node.Expression).Type?.TypeKind == TypeKind.Dynamic)
 				|| !node.WhenNotNull.DescendantNodesAndSelf().OfType<ExpressionSyntax>().Any(access => access switch
 				{
 					MemberAccessExpressionSyntax member => DependsOnConditionalReceiver(member.Expression, node) && CanCheckReceiver(member.Expression),
