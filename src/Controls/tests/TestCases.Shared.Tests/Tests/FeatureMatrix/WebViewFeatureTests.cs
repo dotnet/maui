@@ -138,21 +138,25 @@ public class WebViewFeatureTests : _GalleryUITest
 	[Test, Order(2)]
 	public void WebView_VerifyCanGoBackForward()
 	{
+		bool useBundledPages = Device is TestDevice.iOS or TestDevice.Mac;
+		string sourceButton = useBundledPages ? "LoadBundledHistoryPagesButton" : "LoadMultiplePagesButton";
+		string destinationTitle = useBundledPages ? "WebView history destination" : "Example Domain";
+
 		App.WaitForElement(Options);
 		App.Tap(Options);
-		App.WaitForElement("LoadMultiplePagesButton");
-		App.Tap("LoadMultiplePagesButton");
+		App.WaitForElement(sourceButton);
+		App.Tap(sourceButton);
 		TapApplyAndWaitForMainPage();
 		VerifyJavaScriptTitle("Multiple Pages Navigation");
 		// Follow a link instead of reopening Options, whose reset loads the default page into history.
-		NavigateAndWait("Go to Page 2 (Example.com)");
-		VerifyJavaScriptTitle("Example Domain");
+		NavigateAndWait(useBundledPages ? "FollowFirstLinkButton" : "Go to Page 2 (Example.com)");
+		VerifyJavaScriptTitle(destinationTitle);
 		WaitForText(CanGoBackLabel, "True");
 		NavigateAndWait(GoBackButton);
 		VerifyJavaScriptTitle("Multiple Pages Navigation");
 		WaitForText(CanGoForwardLabel, "True");
 		NavigateAndWait("GoForwardButton");
-		VerifyJavaScriptTitle("Example Domain");
+		VerifyJavaScriptTitle(destinationTitle);
 	}
 
 	[Test, Order(3)]
