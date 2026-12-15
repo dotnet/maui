@@ -735,6 +735,45 @@ namespace Microsoft.Maui.DeviceTests
 			}, MauiContext);
 		});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ReplacingStockTabBadgePreservesAppOwnership(bool replaceBeforeLoad) => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
+			var stockBadge = Assert.IsType<UI.Xaml.Controls.InfoBadge>(item.InfoBadge);
+			var appBadge = new UI.Xaml.Controls.InfoBadge { Value = 42 };
+			var model = new NavigationViewItemViewModel { Content = "Initial tab" };
+			item.DataContext = model;
+			if (replaceBeforeLoad)
+				item.InfoBadge = appBadge;
+
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => item.IsLoaded && Equals(item.Content, "Initial tab"));
+				if (!replaceBeforeLoad)
+				{
+					await AssertEventually(() => stockBadge.Visibility == UI.Xaml.Visibility.Collapsed);
+					item.InfoBadge = appBadge;
+				}
+
+				Assert.Equal(UI.Xaml.Visibility.Visible, appBadge.Visibility);
+				Assert.Null(appBadge.GetBindingExpression(UI.Xaml.UIElement.VisibilityProperty));
+
+				model.Content = "Renamed tab";
+				model.BadgeText = "7";
+				await AssertEventually(() => Equals(item.Content, "Renamed tab"));
+				Assert.Same(appBadge, item.InfoBadge);
+				Assert.Equal(42, appBadge.Value);
+				Assert.Equal(UI.Xaml.Visibility.Visible, appBadge.Visibility);
+
+				item.InfoBadge = stockBadge;
+				await AssertEventually(() => stockBadge.Value == 7 && stockBadge.Visibility == UI.Xaml.Visibility.Visible);
+			}, MauiContext);
+		});
+
 		[Fact]
 		public Task DetachingStockTabBadgeRestoresNativeStyleColors() => InvokeOnMainThreadAsync(async () =>
 		{

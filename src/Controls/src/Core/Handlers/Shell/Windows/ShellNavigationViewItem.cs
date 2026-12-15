@@ -68,6 +68,7 @@ namespace Microsoft.Maui.Controls.Platform
 			TemplateValueSource _templateMenuItemsSource, _templateAutomationId, _templateIcon;
 			TemplateValueSource _templateBadgeBackground, _templateBadgeForeground;
 			TemplateValueSource _templateBadgeValue, _templateBadgeVisibility;
+			WInfoBadge _stockBadge;
 			WInfoBadge _templateBadge;
 			long _flyoutSelectionToken;
 			long _badgeToken;
@@ -75,6 +76,7 @@ namespace Microsoft.Maui.Controls.Platform
 			bool _updatingItem;
 			bool _refreshItemPending;
 			bool _refreshAfterUnload;
+			bool _hasLoaded;
 			bool IsDefaultTabItem => _isDefaultTabItem;
 			bool IsDefaultFlyoutItem => !_isDefaultTabItem && _item.Tag is "MauiFlyoutNavigationItem";
 			bool UsesFrameworkTemplate => IsDefaultTabItem || IsDefaultFlyoutItem;
@@ -91,7 +93,10 @@ namespace Microsoft.Maui.Controls.Platform
 				_item.Unloaded += OnUnloaded;
 				_item.DataContextChanged += OnDataContextChanged;
 				if (IsDefaultTabItem)
+				{
+					CaptureStockBadge();
 					_badgeToken = _item.RegisterPropertyChangedCallback(InfoBadgeProperty, OnInfoBadgeChanged);
+				}
 				else
 					_item.RegisterPropertyChangedCallback(IsSelectedProperty, OnIsSelectedChanged);
 				if (_item.IsLoaded)
@@ -106,7 +111,7 @@ namespace Microsoft.Maui.Controls.Platform
 				_item.UnregisterPropertyChangedCallback(InfoBadgeProperty, _badgeToken);
 				StopTracking();
 				ApplyNavigationItem(null, null);
-				OnInfoBadgeChanged(_item, InfoBadgeProperty);
+				ClearBadge();
 			}
 
 			void OnLoaded(object sender, RoutedEventArgs e) => StartTracking();
@@ -116,6 +121,7 @@ namespace Microsoft.Maui.Controls.Platform
 				if (_trackingItem)
 					return;
 
+				_hasLoaded = true;
 				_flyoutItemView = IsDefaultFlyoutItem ? _item.Content as ShellFlyoutItemView : null;
 				_trackingItem = UsesFrameworkTemplate;
 				if (_flyoutItemView != null)
@@ -178,6 +184,22 @@ namespace Microsoft.Maui.Controls.Platform
 
 			void OnInfoBadgeChanged(DependencyObject sender, DependencyProperty property)
 			{
+				if (!_hasLoaded)
+					CaptureStockBadge();
+
+				ClearBadge();
+				if (_trackingItem && IsDefaultTabItem && !ReferenceEquals(_templateBadge, _item.InfoBadge))
+					UpdateBadge();
+			}
+
+			void CaptureStockBadge()
+			{
+				// The XAML template can assign its badge after enabling the tab behavior.
+				_stockBadge ??= _item.InfoBadge;
+			}
+
+			void ClearBadge()
+			{
 				// Clearing a binding can reenter this callback. Detach the old sources first.
 				var previousBadge = _templateBadge;
 				var value = _templateBadgeValue;
@@ -196,9 +218,6 @@ namespace Microsoft.Maui.Controls.Platform
 					TemplateValueSource.Clear(ref background, previousBadge, BackgroundProperty);
 					TemplateValueSource.Clear(ref foreground, previousBadge, ForegroundProperty);
 				}
-
-				if (_trackingItem && IsDefaultTabItem && !ReferenceEquals(_templateBadge, _item.InfoBadge))
-					UpdateBadge();
 			}
 
 			void SetViewModel(NavigationViewItemViewModel viewModel, bool refresh = false)
@@ -318,7 +337,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			void UpdateBadge(string propertyName = null)
 			{
-				if (_item.InfoBadge is not WInfoBadge badge)
+				if (_item.InfoBadge is not WInfoBadge badge || !ReferenceEquals(_stockBadge, badge))
 					return;
 
 				bool updateAll = string.IsNullOrEmpty(propertyName) || _templateBadge != badge;
