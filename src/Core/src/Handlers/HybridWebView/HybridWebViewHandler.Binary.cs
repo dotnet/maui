@@ -40,7 +40,7 @@ namespace Microsoft.Maui.Handlers
 			string session = "";
 			lock (_binaryGate)
 			{
-				if ((VirtualView as IHybridWebViewBinary)?.BinaryInvoker is { } invoker)
+				if ((((IViewHandler)this).VirtualView as IHybridWebViewBinary)?.BinaryInvoker is { } invoker)
 				{
 					_binaryInvocations ??= new HybridWebViewBinaryInvocationManager(invoker, logger: MauiContext?.CreateLogger<HybridWebViewHandler>());
 					session = _binaryInvocations.Session;

@@ -180,7 +180,7 @@ namespace Microsoft.Maui.Handlers
 				case "__RawMessage":
 					// Payload is URL-encoded in JS (HybridWebView.ts sendRawMessage) so it survives
 					// transports that restrict the byte set (Android fetch header forbids CR/LF/NUL).
-					VirtualView?.RawMessageReceived(Uri.UnescapeDataString(messageContent));
+					(((IViewHandler)this).VirtualView as IHybridWebView)?.RawMessageReceived(Uri.UnescapeDataString(messageContent));
 					break;
 				default:
 					throw new ArgumentException($"The message type '{messageType}' is not recognized.", nameof(rawMessage));
