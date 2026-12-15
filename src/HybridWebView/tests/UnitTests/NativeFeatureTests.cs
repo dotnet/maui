@@ -580,6 +580,42 @@ public sealed class NativeFeatureTests
 		Assert.Empty(page.MenuBarItems);
 	}
 
+	[Fact]
+	public async Task CatalystMenuAncestorTogglesDescendantsWithoutOverridingDeclaredState()
+	{
+		using var context = Bind();
+		using var notifications = new NativeNotifications();
+		using var menus = new MenuProvider(context, new WindowDevice("MacCatalyst", false), notifications);
+		var registry = TestComposition.CreateRegistry(menus);
+		using var hub = TestComposition.CreateHub([menus], new HybridAppOptions(), notifications: notifications);
+		var events = await SubscribeMenuClicks(hub);
+		var definitions = new[] { new { id = "bar", text = "Bar", kind = "submenu", enabled = false, @checked = false,
+			items = new[] { new { id = "group", text = "Group", kind = "submenu", enabled = true, @checked = false,
+				items = new[] { new { id = "item", text = "Item", kind = "item", enabled = true, @checked = false, items = (object?)null },
+					new { id = "disabled", text = "Disabled", kind = "item", enabled = false, @checked = false, items = (object?)null } } } } } };
+		var installed = await Dispatch(registry, "menus.install", JsonSerializer.Serialize(new { windowId = context.Id, items = definitions }));
+		var sourceId = installed.GetProperty("sourceId").GetString();
+		var group = (MenuFlyoutSubItem)context.Page.MenuBarItems[0][0];
+		var item = (MenuFlyoutItem)group[0];
+		var disabled = (MenuFlyoutItem)group[1];
+
+		Task<JsonElement> Update(string id, bool enabled) => Dispatch(registry, "menus.update",
+			JsonSerializer.Serialize(new { windowId = context.Id, sourceId, id, enabled }));
+
+		Assert.False(item.IsEnabled);
+		((IMenuElement)item).Clicked();
+		Assert.Empty(events);
+		await Update("bar", true);
+		Assert.True(item.IsEnabled);
+		Assert.False(disabled.IsEnabled);
+		((IMenuElement)item).Clicked();
+		Assert.Single(events);
+		await Update("group", false);
+		Assert.False(item.IsEnabled);
+		((IMenuElement)item).Clicked();
+		Assert.Single(events);
+	}
+
 	[Theory]
 	[InlineData("MacCatalyst", true)]
 	[InlineData("WinUI", false)]

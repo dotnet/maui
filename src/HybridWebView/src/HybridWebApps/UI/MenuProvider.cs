@@ -120,7 +120,7 @@ public sealed class MenuProvider : IDisposable
 				var bar = new MenuBarItem { Text = node.Text, IsEnabled = node.Enabled };
 				prepared.Items.Add(node.Id, (node, null, bar));
 				foreach (var child in node.Items!)
-					bar.Add(Create(child, prepared));
+					bar.Add(Create(child, prepared, !Checks || node.Enabled));
 				prepared.Bars.Add(bar);
 			}
 		}
@@ -162,8 +162,9 @@ public sealed class MenuProvider : IDisposable
 			throw;
 		}
 	}
-	IMenuElement Create(MenuNode node, Installation installation)
+	IMenuElement Create(MenuNode node, Installation installation, bool ancestorsEnabled)
 	{
+		var enabled = node.Enabled && ancestorsEnabled;
 		if (node.Kind == MenuKind.Separator)
 		{
 			installation.Items.Add(node.Id, (node, null, null));
@@ -171,20 +172,20 @@ public sealed class MenuProvider : IDisposable
 		}
 		if (node.Kind == MenuKind.Submenu)
 		{
-			var sub = new MenuFlyoutSubItem { Text = node.Text, IsEnabled = node.Enabled };
+			var sub = new MenuFlyoutSubItem { Text = node.Text, IsEnabled = enabled };
 			installation.Items.Add(node.Id, (node, sub, null));
 			foreach (var child in node.Items!)
-				sub.Add(Create(child, installation));
+				sub.Add(Create(child, installation, !Checks || enabled));
 			return sub;
 		}
-		var item = new MenuFlyoutItem { Text = node.Text, IsEnabled = node.Enabled };
+		var item = new MenuFlyoutItem { Text = node.Text, IsEnabled = enabled };
 		installation.Items.Add(node.Id, (node, item, null));
 		if (node.Shortcut is not null)
 			item.KeyboardAccelerators.Add(new KeyboardAccelerator { Key = node.Shortcut.Key, Modifiers = Modifiers(node.Shortcut) });
 		EventHandler click = (_, _) =>
 		{
 			if (_disposed || !ReferenceEquals(_current, installation) ||
-				!installation.Items.TryGetValue(node.Id, out var current) || !current.Node.Enabled)
+				!installation.Items.TryGetValue(node.Id, out var current) || !current.Node.Enabled || (Checks && !item.IsEnabled))
 				return;
 			if (current.Node.Kind == MenuKind.Check)
 			{
@@ -199,6 +200,19 @@ public sealed class MenuProvider : IDisposable
 		installation.Handlers.Add((item, click, changed));
 		return item;
 	}
+	static void ApplyEnabledState(Installation installation, string id, bool ancestorsEnabled)
+	{
+		var (node, item, bar) = installation.Items[id];
+		var enabled = ancestorsEnabled && node.Enabled;
+		if (item is not null)
+			item.IsEnabled = enabled;
+		if (bar is not null)
+			bar.IsEnabled = enabled;
+		if (node.Items is not null)
+			foreach (var child in node.Items)
+				ApplyEnabledState(installation, child.Id, enabled);
+	}
+
 	static void SyncCheck(Installation installation, string id)
 	{
 #if MACCATALYST
@@ -235,9 +249,13 @@ public sealed class MenuProvider : IDisposable
 		var node = current.Node with { Text = text ?? current.Node.Text, Enabled = enabled ?? current.Node.Enabled, Checked = @checked ?? current.Node.Checked };
 		installation.Items[id] = (node, current.Item, current.Bar);
 		if (current.Item is not null)
-		{ current.Item.Text = node.Text; current.Item.IsEnabled = node.Enabled; }
+		{ current.Item.Text = node.Text; if (!Checks) current.Item.IsEnabled = node.Enabled; }
 		if (current.Bar is not null)
-		{ current.Bar.Text = node.Text; current.Bar.IsEnabled = node.Enabled; }
+		{ current.Bar.Text = node.Text; if (!Checks) current.Bar.IsEnabled = node.Enabled; }
+		if (Checks && enabled.HasValue)
+			foreach (var (rootId, root) in installation.Items)
+				if (root.Bar is not null)
+					ApplyEnabledState(installation, rootId, true);
 		Refresh(installation, id);
 		return Read();
 	}
