@@ -3742,7 +3742,10 @@ namespace Microsoft.Maui.DeviceTests
 					detachedObserver.AfterInsertion = () =>
 					{
 						adapter.UnregisterAdapterDataObserver(detachedObserver);
-						Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
+						if (attachFirst)
+							Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
+						else
+							adapter.HasStableIds = false;
 					};
 					group.Insert(0, "new item");
 					adapter.NotifyItemInserted(0);
@@ -3776,7 +3779,7 @@ namespace Microsoft.Maui.DeviceTests
 				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
 				using var adapter = new StableIdGroupedAdapter(view);
 				using var recyclerView = new RecyclerView(MauiContext.Context);
-				using var observer = new SelfUnregisteringObserver(adapter);
+				using var observer = new SelfUnregisteringObserver(adapter, attachFirst);
 				if (attachFirst)
 				{
 					recyclerView.SetAdapter(adapter);
@@ -3805,7 +3808,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class SelfUnregisteringObserver(StableIdGroupedAdapter adapter) : RecyclerView.AdapterDataObserver
+		sealed class SelfUnregisteringObserver(StableIdGroupedAdapter adapter, bool attachFirst) : RecyclerView.AdapterDataObserver
 		{
 			public readonly List<NotifyCollectionChangedAction> Notifications = new();
 
@@ -3817,7 +3820,10 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				Notifications.Add(action);
 				adapter.UnregisterAdapterDataObserver(this);
-				Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
+				if (attachFirst)
+					Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
+				else
+					adapter.HasStableIds = false;
 			}
 		}
 
@@ -3833,14 +3839,13 @@ namespace Microsoft.Maui.DeviceTests
 				observer.AfterChange = () =>
 				{
 					adapter.UnregisterAdapterDataObserver(observer);
-					Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
+					adapter.HasStableIds = false;
 				};
 				adapter.RegisterAdapterDataObserver(observer);
 
 				adapter.NotifyItemChanged(0);
 
 				Assert.Equal((0, 1), Assert.Single(observer.Changes));
-				adapter.HasStableIds = false;
 				Assert.False(adapter.HasStableIds);
 			});
 		}

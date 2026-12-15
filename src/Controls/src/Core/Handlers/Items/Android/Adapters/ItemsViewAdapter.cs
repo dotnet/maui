@@ -234,12 +234,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// completion after the application and RecyclerView observers have returned.
 			var installsTail = grouped != null && !_disposed && observer != null && _groupNotificationTail == null;
 			var isFirstAppObserver = installsTail && !HasObservers && observer.GetType().DeclaringType != typeof(RecyclerView);
+			var appObserverIsLast = isFirstAppObserver && !_hasAttachedToRecyclerView
+				&& (!AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterDetachment",
+					out var synchronousDetachment) || synchronousDetachment);
+			if (appObserverIsLast)
+			{
+				base.RegisterAdapterDataObserver(observer);
+				_observerBelowGroupNotificationTail = observer;
+			}
 			if (installsTail)
 			{
 				_groupNotificationTail = new GroupNotificationTail(this);
 				base.RegisterAdapterDataObserver(_groupNotificationTail);
 			}
-			base.RegisterAdapterDataObserver(observer);
+			if (!appObserverIsLast)
+				base.RegisterAdapterDataObserver(observer);
 			if (grouped != null)
 			{
 				_atLastGroupNotificationObserver = false;
