@@ -62,13 +62,33 @@ namespace Microsoft.Maui.Controls
 				Collect(this, true, ref scrollHost, ref count);
 
 			if (count != 1 || scrollHost.Handler?.PlatformView is not UIScrollView scrollView ||
-				(owner.GetContentScrollView(NSDirectionalRectEdge.Top) is { } selected && selected != scrollView))
+				(owner.GetContentScrollView(NSDirectionalRectEdge.Top) is { } selected && selected != scrollView) ||
+				(_largeTitleScrollCoordinator?.IsRegisteredHost(scrollHost as Element) != true &&
+					HasAppOwnedListInset(scrollHost, scrollView)))
 			{
 				_largeTitleScrollCoordinator?.Reset();
 				return;
 			}
 
 			(_largeTitleScrollCoordinator ??= new()).Prepare(this, bounds, scrollHost);
+		}
+
+		static bool HasAppOwnedListInset(IView host, UIScrollView scrollView)
+		{
+#pragma warning disable CS0618 // Compatibility list controls remain supported.
+			if (host is not ListView)
+#pragma warning restore CS0618
+				return false;
+
+			var behavior = scrollView.ContentInsetAdjustmentBehavior;
+			if (behavior == UIScrollViewContentInsetAdjustmentBehavior.Never)
+				return false;
+
+			// Check the controller too: UIKit may not have calculated the adjusted inset before the first arrange.
+			return (host.Handler is IPlatformViewHandler { ViewController: { ParentViewController: not null } controller } &&
+					controller.AdditionalSafeAreaInsets.Top != 0) ||
+				(behavior == UIScrollViewContentInsetAdjustmentBehavior.Always &&
+					scrollView.AdjustedContentInset.Top != scrollView.ContentInset.Top);
 		}
 
 		internal void AdjustLargeTitleScrollBounds(IView child, ref Rect bounds) =>

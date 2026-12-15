@@ -429,6 +429,25 @@ public class Issue33037NonShell : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.Navigation)]
+	public void ListScrolledPreservesAnAppOwnedSafeAreaInset()
+	{
+		Open("AppSafeAreaList", waitForScroller: false, scrollMenu: true);
+		try
+		{
+			GetTitle(expanded: true);
+			App.WaitForElement("ShowAppSafeAreaList").Click();
+			App.WaitForElement("Scroller");
+			App.WaitForElement("SampleAppSafeAreaScroll").Click();
+			Assert.That(App.WaitForElement("SampleAppSafeAreaScroll").GetText(), Is.EqualTo("Preserved native offset"));
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
+	[Test]
+	[Category(UITestCategories.Navigation)]
 	public void ListRefreshWithDelegatedCustomInsetKeepsTheLegacyDragThreshold()
 	{
 		App.SetOrientationPortrait();

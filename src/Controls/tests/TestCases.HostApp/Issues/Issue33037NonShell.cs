@@ -29,7 +29,7 @@ class Issue33037MenuPage : ContentPage
 		string[] scenarios = [
 			"Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility", "SplitWrapper", "FullHeightWrappers", "CustomList", "Refresh", "UnownedRefresh",
 #if IOS
-			"AppScrollHost", "InsetScrollHost", "AppRegisteredList", "RemoveDuringInset", "NestedDynamic", "CustomInsetRefresh",
+			"AppScrollHost", "InsetScrollHost", "AppRegisteredList", "RemoveDuringInset", "NestedDynamic", "CustomInsetRefresh", "AppSafeAreaList",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -137,6 +137,12 @@ class Issue33037ListPage : ContentPage
 		if (scenario == "CustomInsetRefresh" && scroller is ListView customInsetList)
 		{
 			Content = CreateCustomInsetRefreshLayout(customInsetList, close);
+			return;
+		}
+
+		if (scenario == "AppSafeAreaList" && scroller is ListView appSafeAreaList)
+		{
+			Content = CreateAppSafeAreaListLayout(appSafeAreaList, close);
 			return;
 		}
 
@@ -617,6 +623,68 @@ class Issue33037ListPage : ContentPage
 		var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
 		grid.Add(list);
 		grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, sample } }, 0, 1);
+		return grid;
+	}
+
+	Grid CreateAppSafeAreaListLayout(ListView list, Button close)
+	{
+		list.IsVisible = false;
+		var show = new Button { AutomationId = "ShowAppSafeAreaList", Text = "Show list" };
+		var sample = new Button { AutomationId = "SampleAppSafeAreaScroll", Text = "Sample scroll", IsEnabled = false };
+		show.Clicked += (_, _) =>
+		{
+			if (Handler is not IPlatformViewHandler { ViewController: { NavigationController.TopViewController: { } owner } pageController } ||
+				list.Handler is not IPlatformViewHandler
+				{
+					ViewController: UITableViewController { ParentViewController: null } controller,
+					PlatformView: UITableView table
+				})
+			{
+				show.Text = "Native list unavailable";
+				return;
+			}
+
+			pageController.AddChildViewController(controller);
+			controller.DidMoveToParentViewController(pageController);
+			controller.AdditionalSafeAreaInsets = new UIEdgeInsets(40, 0, 0, 0);
+			table.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
+			owner.SetContentScrollView(table, NSDirectionalRectEdge.Top);
+			list.IsVisible = true;
+			sample.IsEnabled = true;
+			show.IsEnabled = false;
+		};
+		sample.Clicked += (_, _) =>
+		{
+			if (list.Handler?.PlatformView is not UITableView { Source: { } source } table ||
+				table.ContentInset.Top != 0 || table.AdjustedContentInset.Top <= 30 ||
+				Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } ||
+				owner.GetContentScrollView(NSDirectionalRectEdge.Top) != table)
+			{
+				sample.Text = "App scroll host or its inset was lost";
+				return;
+			}
+
+			if (Content.Handler?.PlatformView is not UIView root ||
+				root.SafeAreaInsets.Top <= 1 || Math.Abs(list.Y - (double)root.SafeAreaInsets.Top) > 1)
+			{
+				sample.Text = "List did not keep its safe-area bounds";
+				return;
+			}
+
+			table.SetContentOffset(new CoreGraphics.CGPoint(0, 20 - table.AdjustedContentInset.Top), false);
+			var nativeY = table.ContentOffset.Y;
+			double? reportedY = null;
+			void RecordScroll(object sender, ScrolledEventArgs args) => reportedY = args.ScrollY;
+			list.Scrolled += RecordScroll;
+			source.Scrolled(table);
+			list.Scrolled -= RecordScroll;
+			sample.Text = nativeY < -10 && reportedY is { } y && Math.Abs(y - (double)nativeY) < 0.5
+				? "Preserved native offset"
+				: $"Native: {nativeY}; reported: {reportedY}";
+		};
+		var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
+		grid.Add(list);
+		grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, show, sample } }, 0, 1);
 		return grid;
 	}
 
