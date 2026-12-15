@@ -2262,7 +2262,10 @@ static class SetPropertyHelpers
 		{
 			if (GetCheckableReceiverType(original) is { } type && IsInActiveConditionalBranch(original))
 			{
-				var check = guard.CheckReceiver(rewritten.WithoutTrivia().ToFullString(), preserveDataflow: IsReflectionType(type));
+				var receiver = rewritten.WithoutTrivia().ToFullString();
+				var check = type.TypeKind == TypeKind.Dynamic
+					? $"((dynamic){guard.CheckReceiver($"(object?)({receiver})")}!)"
+					: guard.CheckReceiver(receiver, preserveDataflow: IsReflectionType(type));
 				return SyntaxFactory.ParseExpression(nonNullResult ? check + "!" : check).WithTriviaFrom(rewritten);
 			}
 			return rewritten;
@@ -2296,13 +2299,13 @@ static class SetPropertyHelpers
 				return null;
 
 			if (model?.GetTypeInfo(original).Type is { TypeKind: not TypeKind.Error } receiverType)
-				return receiverType is { IsReferenceType: true, TypeKind: not TypeKind.Dynamic }
+				return receiverType.IsReferenceType
 					&& IsSourceRead(original) ? receiverType : null;
 
 			const string prefix = "__source.";
 			var path = UnwrapBindBackGetter(original).ToString();
 			return path.StartsWith(prefix, StringComparison.Ordinal)
-				&& ResolveExpressionType(path.Substring(prefix.Length), dataType, context, compilation) is { IsReferenceType: true, TypeKind: not TypeKind.Dynamic } type
+				&& ResolveExpressionType(path.Substring(prefix.Length), dataType, context, compilation) is { IsReferenceType: true } type
 				? type : null;
 		}
 

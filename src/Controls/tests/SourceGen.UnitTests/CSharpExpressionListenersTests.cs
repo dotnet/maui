@@ -129,6 +129,42 @@ namespace Test
 	}
 
 	[Fact]
+	public void DynamicMemberUsesFallbackOnlyWhenItsReceiverIsNull()
+	{
+		const string code = """
+			#nullable enable
+			using System;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model
+			{
+				public dynamic? Dynamic { get; init; }
+			}
+			public class Item
+			{
+				public bool Throw { get; init; }
+				public string Name => Throw ? throw new InvalidOperationException("accessor") : "live";
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model() };
+					var label = (Label)page.Content;
+					var missing = label.Text;
+					page.BindingContext = new Model { Dynamic = new Item() };
+					var present = label.Text;
+					try { page.BindingContext = new Model { Dynamic = new Item { Throw = true } }; }
+					catch (InvalidOperationException ex) { return [missing, present, ex.Message]; }
+					return [missing, present, "exception was swallowed"];
+				}
+			}
+			""";
+		Assert.Equal([null, "live", "accessor"], RunGeneratedScenario(BindingXaml("{= Dynamic.Name}"), code, usesDynamic: true));
+	}
+
+	[Fact]
 	public void OwnerWhoseTypeCannotBeResolvedIsReadAsBeforeWithoutAffectingTheOtherChains()
 	{
 		// The type of Dynamic.Child is unknown, so it is read as the handler of the legacy constructor read it, and observed.
@@ -478,13 +514,20 @@ namespace Test
 		</ContentPage>
 		""";
 
-	static string?[] RunGeneratedScenario(string xaml, string code)
+	static string?[] RunGeneratedScenario(string xaml, string code, Action<SyntaxTree>? inspectGeneratedTree = null, bool usesDynamic = false)
 	{
 		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"ArgumentDependencies_{Guid.NewGuid():N}")
 			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		if (usesDynamic)
+			compilation = compilation.AddReferences(
+				MetadataReference.CreateFromFile(typeof(System.Runtime.CompilerServices.DynamicAttribute).Assembly.Location),
+				MetadataReference.CreateFromFile(typeof(Microsoft.CSharp.RuntimeBinder.Binder).Assembly.Location));
 		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation,
 			new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml));
 		Assert.Empty(result.Diagnostics);
+		if (inspectGeneratedTree is not null)
+			inspectGeneratedTree(Assert.Single(result.GeneratedTrees, tree => tree.GetRoot().DescendantNodes()
+				.OfType<MethodDeclarationSyntax>().Any(method => method.Identifier.ValueText == "InitializeComponent" && method.Body is not null)));
 		using var stream = new MemoryStream();
 		var emitted = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
 		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
