@@ -1741,10 +1741,18 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 				EndRefreshing();
 
-				UpdateContentOffset(-1);
+				_list.TryGetTarget(out var list);
+				nfloat offset = -1;
+#if IOS
+				if (TableView.ContentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentBehavior.Always &&
+					list?.FindParentOfType<ContentPage>()?.Content is Layout layout &&
+					layout.IsLargeTitleScrollHost(list))
+					offset = -TableView.AdjustedContentInset.Top;
+#endif
+				UpdateContentOffset(offset);
 
 				_isRefreshing = false;
-				if (_list.TryGetTarget(out var list) && !list.IsPullToRefreshEnabled)
+				if (list is not null && !list.IsPullToRefreshEnabled)
 					RemoveRefresh();
 			}
 		}

@@ -236,7 +236,7 @@ public class Issue33037NonShell : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.Navigation)]
-	public void ListRefreshRequiresPullingPastTheLargeTitleInset()
+	public void ListRefreshRequiresPullingPastAndReturnsToTheLargeTitleInset()
 	{
 		App.SetOrientationPortrait();
 		Open("Refresh");
@@ -245,7 +245,8 @@ public class Issue33037NonShell : _IssuesUITest
 			var expanded = GetTitle(expanded: true);
 			var list = App.WaitForElement("Scroller").GetRect();
 			Assert.That(list.Y, Is.LessThan(expanded.Y));
-			Assert.That(App.WaitForElement("Item 0").GetRect().Y, Is.InRange(expanded.Bottom - 2, expanded.Bottom + 50));
+			var firstRowY = App.WaitForElement("Item 0").GetRect().Y;
+			Assert.That(firstRowY, Is.InRange(expanded.Bottom - 2, expanded.Bottom + 50));
 			Assert.That(App.WaitForElement("RefreshCount").GetText(), Is.EqualTo("Refreshes: 0"));
 
 			var x = list.CenterX();
@@ -259,6 +260,11 @@ public class Issue33037NonShell : _IssuesUITest
 			App.WaitForElement(
 				() => App.FindElements("RefreshCount").FirstOrDefault(e => e.GetText() == "Refreshes: 1"),
 				"Pulling past the resting top should execute the refresh command.");
+
+			App.WaitForElement("FinishRefresh").Click();
+			App.WaitForElement(
+				() => App.FindElements("Item 0").FirstOrDefault(e => Math.Abs(e.GetRect().Y - firstRowY) <= 2),
+				"Finishing refresh should return the first row to its resting position below the large title.");
 		}
 		finally
 		{

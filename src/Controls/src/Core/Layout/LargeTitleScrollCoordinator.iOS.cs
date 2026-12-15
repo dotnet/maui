@@ -121,9 +121,12 @@ sealed class LargeTitleScrollCoordinator
 		}
 	}
 
+	public bool IsRegisteredHost(Element element) =>
+		_registeredHost?.TryGetTarget(out var host) == true && element == host;
+
 	void OnDescendantRemoved(object sender, ElementEventArgs args)
 	{
-		if (_registeredHost?.TryGetTarget(out var host) == true && args.Element == host)
+		if (IsRegisteredHost(args.Element))
 			Reset();
 	}
 

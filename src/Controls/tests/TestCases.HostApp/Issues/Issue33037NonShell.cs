@@ -104,10 +104,20 @@ class Issue33037ListPage : ContentPage
 		{
 			var count = 0;
 			var status = new Label { AutomationId = "RefreshCount", Text = "Refreshes: 0", VerticalOptions = LayoutOptions.Center };
+			var finish = new Button { AutomationId = "FinishRefresh", Text = "Finish", IsEnabled = false };
+			finish.Clicked += (_, _) =>
+			{
+				refreshList.EndRefresh();
+				finish.IsEnabled = false;
+			};
 			refreshList.IsPullToRefreshEnabled = true;
-			refreshList.RefreshCommand = new Command(() => status.Text = $"Refreshes: {++count}");
+			refreshList.RefreshCommand = new Command(() =>
+			{
+				status.Text = $"Refreshes: {++count}";
+				finish.IsEnabled = true;
+			});
 
-			var footer = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Spacing = 12, Children = { close, status } };
+			var footer = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Spacing = 12, Children = { close, status, finish } };
 			var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
 			grid.Add(refreshList);
 			grid.Add(footer, 0, 1);

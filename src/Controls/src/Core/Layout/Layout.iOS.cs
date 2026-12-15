@@ -41,6 +41,9 @@ namespace Microsoft.Maui.Controls
 		internal void AdjustLargeTitleScrollBounds(IView child, ref Rect bounds) =>
 			_largeTitleScrollCoordinator?.AdjustBounds(child, ref bounds);
 
+		internal bool IsLargeTitleScrollHost(Element element) =>
+			_largeTitleScrollCoordinator?.IsRegisteredHost(element) == true;
+
 		// Layouts between the root and the scroller must have no other participating children,
 		// because they are stretched under the bar. Opacity alone does not invalidate layout.
 		static void Collect(IView view, bool isRoot, ref IView host, ref int count)
