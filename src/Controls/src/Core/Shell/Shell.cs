@@ -31,7 +31,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The currently presented page.
 		/// </summary>
-		public Page CurrentPage => _navigationManager?.PreparedMoreTabCurrentPage ?? GetVisiblePage() as Page;
+		public Page CurrentPage => GetVisiblePage() as Page;
 
 		/// <summary>
 		/// Controls the behavior of the page's back button.
