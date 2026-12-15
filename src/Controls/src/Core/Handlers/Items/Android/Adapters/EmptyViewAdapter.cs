@@ -960,6 +960,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				property == SemanticProperties.HeadingLevelProperty ||
 				property == VisualElement.AnchorXProperty || property == VisualElement.AnchorYProperty) &&
 				IsPlainContextBinding(binding)) ||
+			(property == VisualElement.MinimumHeightRequestProperty && binding is Binding
+			{
+				Path: ".", Source: double and 0d, Converter: null, StringFormat: null,
+				Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
+			}) ||
 			IsLiteralZeroPaddingBinding(property, binding) ||
 			(property == VisualElement.FlowDirectionProperty &&
 				binding is Binding

@@ -1051,6 +1051,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(HorizontalStackLayout), true)]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(HorizontalFooterStack))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false)]
+		[InlineData(null, nameof(VisualElement.MinimumHeightRequest), false, typeof(Grid))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(FooterContentView))]
@@ -1311,6 +1312,11 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(Element.ClassIdProperty, nameof(classIdFooter.Id));
 					else if (footerBinding == nameof(VisualElement.HeightRequest))
 						footer.SetBinding(VisualElement.HeightRequestProperty, new Binding(".", source: 0d));
+					else if (footerBinding == nameof(VisualElement.MinimumHeightRequest))
+					{
+						footer.SetBinding(VisualElement.MinimumHeightRequestProperty, new Binding(".", source: 0d));
+						Assert.Equal(0d, footer.MinimumHeightRequest);
+					}
 					else if (footerBinding == nameof(VisualElement.WidthRequest))
 					{
 						footer.SetBinding(VisualElement.WidthRequestProperty, new Binding(".", source: 100d));
