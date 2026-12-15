@@ -227,6 +227,36 @@ public sealed class HubTests
 	}
 
 	[Fact]
+	public async Task LeaseRetiresDocumentAndSubscriptionsWhenCancellationCallbackThrows()
+	{
+		var time = new FakeTime();
+		var registry = TestComposition.CreateRegistry();
+		var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var stopped = 0;
+		registry.RegisterTopic("test.changed", () => Task.CompletedTask, () => stopped++);
+		registry.RegisterGenerated("test.throwOnCancellation", [ProtocolJsonContext.Default.Ack], async (_, operation) =>
+		{
+			var wait = Task.Delay(Timeout.InfiniteTimeSpan, operation.Cancellation);
+			using var registration = operation.Cancellation.Register(() => throw new InvalidOperationException("Test callback failure."));
+			started.SetResult();
+			await wait;
+			return default;
+		});
+		using var hub = TestComposition.CreateHub(registry, () => new ReadyResult(registry.Names, 4096), null, time);
+		await Connect(hub);
+		Assert.Equal("success", (await Call(hub, "core.subscribe", new { topic = "test.changed" })).Status);
+		var pending = Call(hub, "test.throwOnCancellation", new { });
+		await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		time.Now += TimeSpan.FromSeconds(16);
+		hub.ExpireDocument();
+
+		Assert.False(hub.IsCurrent(_session));
+		Assert.Equal(1, stopped);
+		Assert.Equal("cancelled", (await pending.WaitAsync(TimeSpan.FromSeconds(5))).Status);
+		await Connect(hub, Guid.NewGuid().ToString("D"));
+	}
+
+	[Fact]
 	public async Task DuplicateActiveRequestAndSuccessfulWorkAreHandled()
 	{
 		using var hub = CreateHub(new FakeClipboard(), _ => { });

@@ -333,7 +333,14 @@ public sealed partial class HybridAppTargetObject : IHybridAppTarget, IDisposabl
 		var hadDocument = _session is not null;
 		if (_session is not null)
 			_retiredSessions.Add(_session);
-		_document.Cancel();
+		try
+		{
+			_document.Cancel();
+		}
+		catch (AggregateException exception)
+		{
+			LogError(null, "document_cancellation_callback_failed", exception);
+		}
 		foreach (var channel in _channels.Values.ToArray())
 			EndChannel(channel, "cancelled");
 		_document.Dispose();
