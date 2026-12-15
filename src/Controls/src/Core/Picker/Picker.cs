@@ -885,9 +885,7 @@ namespace Microsoft.Maui.Controls
 		bool HasOnlyAppliedIndependentSources(BindingBase binding)
 		{
 			if (binding is not MultiBinding multi)
-				return HasAppliedExplicitSource(binding) || HasAppliedSelfSource(binding) ||
-					HasAppliedAncestorElementSource(binding) || HasAppliedTemplatedParentSource(binding) ||
-					HasIndependentAncestorContextSource(binding);
+				return HasAppliedIndependentSource(binding);
 
 			for (var i = 0; i < multi.Bindings.Count; i++)
 				if (!HasOnlyAppliedIndependentSources(multi.Bindings[i]))
@@ -895,6 +893,11 @@ namespace Microsoft.Maui.Controls
 
 			return multi.Bindings.Count > 0;
 		}
+
+		bool HasAppliedIndependentSource(BindingBase binding) =>
+			HasAppliedExplicitSource(binding) || HasAppliedSelfSource(binding) ||
+			HasAppliedAncestorElementSource(binding) || HasAppliedTemplatedParentSource(binding) ||
+			(binding is { IsApplied: true } && HasIndependentAncestorContextSource(binding));
 
 		bool CanApplyInputOnlySelectionInOrder =>
 			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null || HasExplicitItemsSourceBinding ||
@@ -1219,8 +1222,7 @@ namespace Microsoft.Maui.Controls
 					 HasAppliedSelfSource(itemsBinding) || HasAppliedAncestorElementSource(itemsBinding)) &&
 				 binding is TypedBindingBase &&
 				 itemBinding.GetRealizedMode(SelectedItemProperty) is (BindingMode.TwoWay or BindingMode.OneWay or BindingMode.OneTime) &&
-				 (HasAppliedExplicitSource(itemBinding) || HasAppliedSelfSource(itemBinding) ||
-				  HasAppliedAncestorElementSource(itemBinding) || HasAppliedTemplatedParentSource(itemBinding)))) ||
+				 HasAppliedIndependentSource(itemBinding))) ||
 				(itemsBinding is not null && !HasOnlyIndependentSources(itemsBinding, this) &&
 				 !IsImplicitBinding(itemsBinding)))
 				return null;

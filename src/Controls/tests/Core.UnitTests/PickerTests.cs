@@ -7009,7 +7009,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		public enum SelectionItemsSource { Inline, Direct, Explicit, Self, Ancestor }
 
-		public enum SelectionItemSource { Explicit, Self, Ancestor, TemplatedParent }
+		public enum SelectionItemSource { Explicit, Self, Ancestor, TemplatedParent, AncestorContext }
 
 		[Theory]
 		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Explicit)]
@@ -7026,6 +7026,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Ancestor, false, BindingMode.OneWay)]
 		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.TemplatedParent, false, BindingMode.OneWay)]
 		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.TemplatedParent)]
+		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.AncestorContext)]
 		public void TypedAncestorIndexWithIndependentSelectedItemPreservesNotificationOrder(
 			SelectionItemsSource itemsSource, SelectionItemSource itemSource, bool attachHandler = false,
 			BindingMode itemMode = BindingMode.TwoWay)
@@ -7043,6 +7044,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				parent.ControlTemplate = new ControlTemplate(() => picker);
 			else
 				parent.Content = picker;
+			var outer = itemSource == SelectionItemSource.AncestorContext
+				? new ContentView { BindingContext = new PickerOptionsHost { Choice = "A" }, Content = parent }
+				: null;
 			switch (itemsSource)
 			{
 				case SelectionItemsSource.Explicit:
@@ -7067,6 +7071,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 			if (attachHandler)
 				new IndependentPickerHandler(new PropertyMapper<IPicker, IViewHandler>()).SetVirtualView(picker);
+			var observed = new List<(int, object, string)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem, ReadItem()));
 			picker.SetBinding(Picker.SelectedItemProperty, itemSource switch
 			{
 				SelectionItemSource.Self => new Binding(nameof(SelfSelectionPicker.Choice), itemMode, source: RelativeBindingSource.Self),
@@ -7074,16 +7080,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))),
 				SelectionItemSource.TemplatedParent => new Binding(nameof(PickerOptionsHost.Choice), itemMode,
 					source: RelativeBindingSource.TemplatedParent),
+				SelectionItemSource.AncestorContext => new Binding(nameof(PickerOptionsHost.Choice), itemMode,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerOptionsHost))),
 				_ => new Binding(nameof(PickerSelectionContext.SelectedItem), itemMode, source: itemOwner)
 			});
 			string ReadItem() => itemSource switch
 			{
 				SelectionItemSource.Self => ((SelfSelectionPicker)picker).Choice,
 				SelectionItemSource.Ancestor or SelectionItemSource.TemplatedParent => parent.Choice,
+				SelectionItemSource.AncestorContext => ((PickerOptionsHost)outer.BindingContext).Choice,
 				_ => itemOwner.SelectedItem
 			};
-			var observed = new List<(int, object, string)>();
-			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem, ReadItem()));
 			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
 				model => (model.SelectedIndex, true), (model, index) => model.SelectedIndex = index, null)
 			{
