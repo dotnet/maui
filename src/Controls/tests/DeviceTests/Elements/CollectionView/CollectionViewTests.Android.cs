@@ -3901,9 +3901,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task DetachedGroupedAdapterCanChangeStableIdsInRemainingObserverAfterChange(bool removeFirstInCallback)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task DetachedGroupedAdapterCanChangeStableIdsInRemainingObserverAfterChange(
+			bool removeFirstInCallback, bool registerMiddleObserver)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(async () =>
@@ -3911,8 +3913,11 @@ namespace Microsoft.Maui.DeviceTests
 				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { new List<string> { "item" } } };
 				using var adapter = new StableIdGroupedAdapter(view);
 				using var firstObserver = new ChangeObserver();
+				using var middleObserver = registerMiddleObserver ? new ChangeObserver() : null;
 				using var remainingObserver = new ChangeObserver();
 				adapter.RegisterAdapterDataObserver(firstObserver);
+				if (middleObserver != null)
+					adapter.RegisterAdapterDataObserver(middleObserver);
 				adapter.RegisterAdapterDataObserver(remainingObserver);
 				if (removeFirstInCallback)
 					firstObserver.AfterChange = () => adapter.UnregisterAdapterDataObserver(firstObserver);
@@ -3926,6 +3931,11 @@ namespace Microsoft.Maui.DeviceTests
 
 					if (!removeFirstInCallback)
 						adapter.UnregisterAdapterDataObserver(firstObserver);
+					if (middleObserver != null)
+					{
+						Assert.Equal((0, 1), Assert.Single(middleObserver.Changes));
+						adapter.UnregisterAdapterDataObserver(middleObserver);
+					}
 					remainingObserver.AfterChange = () =>
 					{
 						adapter.UnregisterAdapterDataObserver(remainingObserver);
@@ -3934,6 +3944,8 @@ namespace Microsoft.Maui.DeviceTests
 					adapter.NotifyItemChanged(0);
 
 					Assert.Single(firstObserver.Changes);
+					if (middleObserver != null)
+						Assert.Single(middleObserver.Changes);
 					Assert.Equal(new[] { (0, 1), (0, 1) }, remainingObserver.Changes);
 					Assert.False(adapter.HasStableIds);
 				});

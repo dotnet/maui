@@ -307,6 +307,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_lastGroupNotificationObserverRemoved = _atLastGroupNotificationObserver && _otherAdapterObservers.Count == 1;
 				removingLastObserver = _atLastGroupNotificationObserver && _groupNotificationDepth == 0;
 				_observerBelowGroupNotificationTail = null;
+
+				// Once slot zero is removed, no callback in that traversal can still
+				// be waiting. Don't carry its last-slot marker into later removals.
+				if (removingLastObserver && _attachedRecyclerViews == 0 && _synchronousGroupDetachment
+					&& _otherAdapterObservers.Count > 1)
+					_atLastGroupNotificationObserver = false;
 			}
 
 			// Removing slot zero after the tail ran is safe even from that slot's callback:
