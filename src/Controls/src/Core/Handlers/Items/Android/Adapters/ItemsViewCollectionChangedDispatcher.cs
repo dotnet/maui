@@ -1401,9 +1401,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 
 			var backlog = GetIndexedBacklog();
-			var canOvertakeOwnMoves = _collectionView is not { IsGrouped: true } ||
-				_collectionView.AnchorMode == ScrollAnchorMode.None;
-			return (canOvertakeOwnMoves && backlog.HasOnlyMovesAndReplacementsBefore(snapshot, index)) ||
+			return backlog.HasOnlyMovesAndReplacementsBefore(snapshot, index) ||
 				(_collectionView is { IsGrouped: true } && GroupedSource is { } grouped &&
 				 backlog.HasOnlyOtherChildMovesAndReplacements(grouped, snapshot));
 		}
