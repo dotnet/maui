@@ -27,6 +27,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		List<WeakReference<ObservableGroupedSource>> _replacementGroupedSources;
 		bool _verifyReplacementGroupedSources;
 		TItemsViewSource _groupedSourceWrapper;
+		bool _installedWithoutGroupedItems;
 		bool _creatingItemsSource;
 		GroupCountObserver _groupCountObserver;
 		GroupNotificationTail _groupNotificationTail;
@@ -53,13 +54,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool GroupNotificationPending => _groupNotificationDepth != 0 || _atLastGroupNotificationObserver;
 		// A derived adapter can replace the empty source after observers are already registered.
 		bool CanObserveGroupCounts(ObservableGroupedSource grouped) => grouped != null
-			|| ItemsSource is IGroupableItemsViewSource && ItemsView is GroupableItemsView { IsGrouped: true, ItemsSource: null };
+			|| ItemsSource is IGroupableItemsViewSource && ItemsView is GroupableItemsView { IsGrouped: true } view
+				&& (_installedWithoutGroupedItems || view.ItemsSource == null);
 		bool _usingItemTemplate = false;
 		DataTemplateSelector _itemTemplateSelector = null;
 
 		protected internal ItemsViewAdapter(TItemsView itemsView, Func<View, Context, ItemContentView> createItemContentView = null)
 		{
 			ItemsView = itemsView ?? throw new ArgumentNullException(nameof(itemsView));
+			_installedWithoutGroupedItems = ItemsView is GroupableItemsView { IsGrouped: true, ItemsSource: null };
 
 			UpdateUsingItemTemplate();
 
@@ -151,6 +154,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					previousDisposed = _createdGroupedSource is { IsDisposed: true }
 						|| _groupedSourceWrapper is ObservableGroupedSource { IsDisposed: true };
 					_groupedSourceWrapper = ItemsSource;
+					_installedWithoutGroupedItems = false;
 					_createdGroupedSource = null;
 					_verifyEmptyGroupedSourceWrapper = false;
 					_verifyReplacementGroupedSources = false;

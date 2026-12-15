@@ -3162,10 +3162,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task ForwardingGroupedAdapterTracksSourceRecreatedFromNull(bool attachBeforeRecreating, bool registerBeforeAttach)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(true, false, true)]
+		[InlineData(true, true, true)]
+		public async Task ForwardingGroupedAdapterTracksSourceRecreatedFromNull(
+			bool attachBeforeRecreating, bool registerBeforeAttach, bool assignBeforeAttach)
 		{
 			SetupBuilder();
 
@@ -3177,6 +3180,8 @@ namespace Microsoft.Maui.DeviceTests
 				using var observer = new RemovalObserver();
 				var first = new List<string> { "First" };
 				var groups = new ObservableCollection<List<string>> { first, new() { "Survivor" } };
+				if (assignBeforeAttach)
+					view.ItemsSource = groups;
 				if (!attachBeforeRecreating)
 					RecreateSource();
 				if (registerBeforeAttach)
