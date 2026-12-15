@@ -6209,14 +6209,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(BindingMode.TwoWay)]
 		[InlineData(BindingMode.Default)]
 		[InlineData(BindingMode.Default, true)]
+		[InlineData(BindingMode.TwoWay, false, true)]
 		public void WritableTypedAncestorItemWithIndependentWritableAuxiliaryPreservesObserverOrder(
-			BindingMode auxiliaryMode, bool useSelf = false)
+			BindingMode auxiliaryMode, bool useSelf = false, bool useAncestorElement = false)
 		{
 			var previous = new PickerSelectionContext(null, "A");
 			var next = new PickerSelectionContext(null, "B");
 			var auxiliary = new PickerSelectionContext(null, "Auxiliary");
 			var picker = new Picker { Items = { "A", "B" }, Title = "Auxiliary" };
-			var parent = new ContentView { Content = picker, BindingContext = previous };
+			var parent = new ContentView { Content = picker, BindingContext = previous, AutomationId = "Auxiliary" };
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 			picker.SetBinding(Picker.SelectedItemProperty, new MultiBinding
@@ -6230,6 +6231,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 						Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
 					},
 					useSelf ? new Binding(nameof(Picker.Title), auxiliaryMode, source: RelativeBindingSource.Self)
+						: useAncestorElement ? new Binding(nameof(Element.AutomationId), auxiliaryMode,
+							source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentView)))
 						: new Binding(nameof(PickerSelectionContext.SelectedItem), auxiliaryMode, source: auxiliary)
 				],
 				Mode = BindingMode.TwoWay,
@@ -6247,6 +6250,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, next.ChangedItemWrites);
 			Assert.Equal(auxiliaryWrites, auxiliary.ItemWrites);
 			Assert.Equal("Auxiliary", picker.Title);
+			Assert.Equal("Auxiliary", parent.AutomationId);
 		}
 
 		[Theory]
