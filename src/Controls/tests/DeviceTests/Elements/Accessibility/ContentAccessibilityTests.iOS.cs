@@ -808,6 +808,36 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public async Task RefreshViewDetachesOldContentBeforeCreatingReplacementHandler(bool useHierarchy)
+	{
+		AppContext.SetSwitch(RuntimeFeature.AccessibilityContentHierarchySwitch, useHierarchy);
+		AppContext.SetSwitch(RuntimeFeature.AccessibilityDirectActivationSwitch, false);
+
+		var oldContent = new BoxView();
+		var refreshView = new RefreshView { Content = oldContent, WidthRequest = 120, HeightRequest = 120 };
+		await CreateHandlerAndAddToWindow<RefreshViewHandler>(refreshView, handler =>
+		{
+			var oldNative = Assert.IsAssignableFrom<UIView>(oldContent.Handler?.PlatformView);
+			var replacement = new BoxView();
+			bool oldContentDetached = false;
+			bool? detachedWhenHandlerChanged = null;
+			using var callback = new AccessibilityWindowCallbackView { OnDetach = () => oldContentDetached = true };
+			oldNative.AddSubview(callback);
+			Assert.NotNull(callback.Window);
+			Assert.Null(replacement.Handler);
+			replacement.HandlerChanged += (_, _) => detachedWhenHandlerChanged ??= oldContentDetached;
+
+			refreshView.Content = replacement;
+
+			Assert.True(detachedWhenHandlerChanged);
+			Assert.Null(oldNative.Superview);
+			Assert.Same(handler.PlatformView, Assert.IsAssignableFrom<UIView>(replacement.Handler?.PlatformView).Superview);
+		});
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public Task RefreshViewInitialContentMappingKeepsReentrantContent(bool clearContent) =>
 		InvokeOnMainThreadAsync(() =>
 		{

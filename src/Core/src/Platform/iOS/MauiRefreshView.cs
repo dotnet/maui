@@ -83,14 +83,7 @@ namespace Microsoft.Maui.Platform
 				AttachContent(content.ToPlatform(mauiContext));
 		}
 
-		internal void UpdatePlatformContent(UIView? content)
-		{
-			RemoveContent();
-			if (content is not null)
-				AttachContent(content);
-		}
-
-		void RemoveContent()
+		internal void RemoveContent()
 		{
 			if (_refreshControlParent is not null)
 			{
@@ -102,7 +95,7 @@ namespace Microsoft.Maui.Platform
 			oldContent?.RemoveFromSuperview();
 		}
 
-		void AttachContent(UIView content)
+		internal void AttachContent(UIView content)
 		{
 			_contentView = content;
 			AddSubview(content);

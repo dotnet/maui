@@ -61,18 +61,25 @@ namespace Microsoft.Maui.Handlers
 
 			var content = GetContent(owner);
 			var context = handler.MauiContext;
-			var nativeContent = content is not null && context is not null ? content.ToPlatform(context) : null;
-
-			// Child mappings can replace content or disconnect this handler during conversion.
-			if (platformView.Handle == IntPtr.Zero
-				|| !ReferenceEquals(((IElementHandler)handler).PlatformView, platformView)
-				|| !ReferenceEquals(((IElementHandler)handler).VirtualView, owner)
-				|| !ReferenceEquals(handler.MauiContext, context)
-				|| !ReferenceEquals(GetContent(owner), content))
+			// Preserve the native detach callback's ordering relative to child handler creation.
+			platformView.RemoveContent();
+			if (!StillOwnsContent())
 				return;
 
-			platformView.UpdatePlatformContent(nativeContent);
+			var nativeContent = content is not null && context is not null ? content.ToPlatform(context) : null;
+			if (!StillOwnsContent())
+				return;
+
+			if (nativeContent is not null)
+				platformView.AttachContent(nativeContent);
 			Platform.SemanticExtensions.ContentMapped(handler);
+
+			bool StillOwnsContent() =>
+				platformView.Handle != IntPtr.Zero
+				&& ReferenceEquals(((IElementHandler)handler).PlatformView, platformView)
+				&& ReferenceEquals(((IElementHandler)handler).VirtualView, owner)
+				&& ReferenceEquals(handler.MauiContext, context)
+				&& ReferenceEquals(GetContent(owner), content);
 		}
 
 		public static void MapRefreshColor(IRefreshViewHandler handler, IRefreshView refreshView)
