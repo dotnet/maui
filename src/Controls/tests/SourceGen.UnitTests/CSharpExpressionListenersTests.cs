@@ -407,10 +407,13 @@ namespace Test
 		Assert.Equal(["Model"], values);
 	}
 
-	[Fact]
-	public void InstanceCallEvaluatesArgumentsBeforeCheckingNullReceiver()
+	[Theory]
+	[InlineData("Child.Format(Value)", "", "")]
+	[InlineData("Child.Format(Value, out _)", ", out string text", "text = value;")]
+	[InlineData("Child.Format(Value, out var text) + text", ", out string text", "text = value;")]
+	public void InstanceCallEvaluatesArgumentsBeforeCheckingNullReceiver(string expression, string parameter, string assignment)
 	{
-		const string code = """
+		var code = $$"""
 			#nullable enable
 			using System;
 			using Microsoft.Maui.Controls;
@@ -420,7 +423,7 @@ namespace Test
 				public Model? Child => null;
 				public bool Throw { get; init; }
 				public string Value => Throw ? throw new InvalidOperationException("argument") : "value";
-				public string Format(string value) => value;
+				public string Format(string value{{parameter}}) { {{assignment}} return value; }
 			}
 			public partial class TestPage : ContentPage
 			{
@@ -435,7 +438,7 @@ namespace Test
 				}
 			}
 			""";
-		Assert.Equal([null, "argument"], RunGeneratedScenario(BindingXaml("{= Child.Format(Value)}"), code));
+		Assert.Equal([null, "argument"], RunGeneratedScenario(BindingXaml($"{{= {expression}}}"), code));
 	}
 
 	[Theory]

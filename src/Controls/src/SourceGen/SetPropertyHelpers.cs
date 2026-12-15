@@ -2067,7 +2067,7 @@ static class SetPropertyHelpers
 			if (node.Parent is InvocationExpressionSyntax { ArgumentList.Arguments.Count: > 0 } invocation
 				&& invocation.Expression == node
 				&& model?.GetSymbolInfo(invocation).Symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary }
-				&& TryGetDeferredArgumentType(invocation, out _))
+				&& TryGetDeferredArgumentType(invocation, out _, out _))
 				return rewritten;
 			return rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression));
 		}
@@ -2085,7 +2085,7 @@ static class SetPropertyHelpers
 					.WithTriviaFrom(rewritten.Expression);
 				var conversion = model!.GetConversion(node.ArgumentList.Arguments.Last().Expression);
 				return rewritten.WithExpression(receiver)
-					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(arguments, argumentType!, local, conversion)));
+					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(arguments, arguments.Count - 1, argumentType!, local, conversion)));
 			}
 			return rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression));
 		}
@@ -2166,7 +2166,7 @@ static class SetPropertyHelpers
 
 			var rewritten = (InvocationExpressionSyntax)base.VisitInvocationExpression(node)!;
 			if (node.ArgumentList.Arguments.Count > 0
-				&& TryGetDeferredArgumentType(node, out var argumentType))
+				&& TryGetDeferredArgumentType(node, out var argumentType, out var argumentIndex))
 			{
 				if (CanCheckDelegateReceiver(node) && IsInActiveConditionalBranch(node.Expression))
 					return DeferInvocation(rewritten.Expression, argumentType!, member: null);
@@ -2187,38 +2187,55 @@ static class SetPropertyHelpers
 				// Capture the receiver without enclosing the call in a scope that hides out variables.
 				var captured = SyntaxFactory.ParseExpression($"({receiver.WithoutTrivia()} is var {local} ? {local}! : default!)")
 					.WithTriviaFrom(receiver);
-				var conversion = model!.GetConversion(node.ArgumentList.Arguments.Last().Expression);
+				var conversion = model!.GetConversion(node.ArgumentList.Arguments[argumentIndex].Expression);
 				return rewritten.WithExpression(member?.WithExpression(captured) ?? captured)
-					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(rewritten.ArgumentList.Arguments, type, local, conversion)));
+					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(rewritten.ArgumentList.Arguments, argumentIndex, type, local, conversion)));
 			}
 		}
 
-		bool TryGetDeferredArgumentType(InvocationExpressionSyntax node, out string? argumentType)
+		bool TryGetDeferredArgumentType(InvocationExpressionSyntax node, out string? argumentType, out int argumentIndex)
 		{
 			argumentType = null;
+			var arguments = node.ArgumentList.Arguments;
+			argumentIndex = arguments.Count - 1;
 			if (model?.GetSymbolInfo(node).Symbol is not IMethodSymbol
 				{ MethodKind: MethodKind.Ordinary or MethodKind.DelegateInvoke, IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false } method)
 				return false;
 
-			var arguments = node.ArgumentList.Arguments;
-			var last = arguments.Last();
-			var parameter = last.NameColon is { } named
+			// Taking the address of a local or parameter (or creating an out variable) cannot
+			// run user code. Do not move the check before a computed by-ref location.
+			while (argumentIndex >= 0 && IsInertByRefArgument(arguments[argumentIndex]))
+				argumentIndex--;
+			if (argumentIndex < 0)
+				return false;
+
+			var argument = arguments[argumentIndex];
+			var parameter = argument.NameColon is { } named
 				? method.Parameters.FirstOrDefault(p => p.Name == named.Name.Identifier.ValueText)
-				: method.Parameters.ElementAtOrDefault(arguments.Count - 1) ?? method.Parameters.LastOrDefault(p => p.IsParams);
-			return parameter is { RefKind: RefKind.None } && TryGetDeferredArgumentType(arguments, out argumentType);
+				: method.Parameters.ElementAtOrDefault(argumentIndex) ?? method.Parameters.LastOrDefault(p => p.IsParams);
+			return parameter is { RefKind: RefKind.None } && TryGetDeferredArgumentType(argument, out argumentType);
 		}
 
 		bool TryGetDeferredArgumentType(SeparatedSyntaxList<ArgumentSyntax> arguments, out string? argumentType)
+			=> TryGetDeferredArgumentType(arguments.LastOrDefault(), out argumentType);
+
+		bool TryGetDeferredArgumentType(ArgumentSyntax? argument, out string? argumentType)
 		{
 			argumentType = null;
-			if (model is not null && arguments.Count > 0 && arguments.Last() is { } last && last.RefKindKeyword.IsKind(SyntaxKind.None)
-				&& model.GetTypeInfo(last.Expression).ConvertedType is { IsAnonymousType: false, TypeKind: not (TypeKind.Dynamic or TypeKind.Error) } type)
+			if (model is not null && argument is not null && argument.RefKindKeyword.IsKind(SyntaxKind.None)
+				&& model.GetTypeInfo(argument.Expression).ConvertedType is { IsAnonymousType: false, TypeKind: not (TypeKind.Dynamic or TypeKind.Error) } type)
 			{
 				argumentType = type.ToFQDisplayString();
 				return true;
 			}
 			return false;
 		}
+
+		bool IsInertByRefArgument(ArgumentSyntax argument)
+			=> model is not null && !argument.RefKindKeyword.IsKind(SyntaxKind.None)
+				&& (argument.Expression is DeclarationExpressionSyntax
+					|| model.GetSymbolInfo(argument.Expression).Symbol is ILocalSymbol or IParameterSymbol
+					|| model.GetOperation(argument.Expression) is Microsoft.CodeAnalysis.Operations.IDiscardOperation);
 
 		string NewReceiverLocal(ExpressionSyntax node)
 		{
@@ -2229,16 +2246,16 @@ static class SetPropertyHelpers
 			return local;
 		}
 
-		SeparatedSyntaxList<ArgumentSyntax> DeferReceiverCheck(SeparatedSyntaxList<ArgumentSyntax> arguments, string argumentType, string local, Conversion conversion)
+		SeparatedSyntaxList<ArgumentSyntax> DeferReceiverCheck(SeparatedSyntaxList<ArgumentSyntax> arguments, int argumentIndex, string argumentType, string local, Conversion conversion)
 		{
-			var last = arguments.Last();
-			var expression = last.Expression.WithoutTrivia().ToFullString();
+			var argument = arguments[argumentIndex];
+			var expression = argument.Expression.WithoutTrivia().ToFullString();
 			var accessedMembers = conversion.MethodSymbol?.GetReturnTypeAttributes().FirstOrDefault(attribute =>
 				attribute.AttributeClass?.ToFQDisplayString() == "global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute");
 			var checkedArgument = conversion.IsUserDefined
 				? guard.CheckAfterImplicitConversion(local, expression, argumentType, accessedMembers?.ConstructorArguments[0].Value as int?)
 				: guard.CheckAfterArgument(local, $"({argumentType})({expression})");
-			return arguments.Replace(last, last.WithExpression(SyntaxFactory.ParseExpression(checkedArgument)));
+			return arguments.Replace(argument, argument.WithExpression(SyntaxFactory.ParseExpression(checkedArgument)));
 		}
 
 		bool IsInActiveConditionalBranch(ExpressionSyntax original)
