@@ -3546,8 +3546,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ManagedInsertionDoesNotPublishSilentGrowthInPreviousGroup()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ManagedInsertionDistinguishesSilentGrowthFromIdenticalNativeInsertion(bool publishNativeInsertion)
 		{
 			SetupBuilder();
 
@@ -3567,12 +3569,23 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					recyclerView.SetAdapter(adapter);
-					plain.Add("Unreported");
+					if (publishNativeInsertion)
+					{
+						insertions.AfterInsertion = () =>
+						{
+							insertions.AfterInsertion = null;
+							plain.Add("Native");
+							adapter.NotifyItemInserted(1);
+						};
+					}
+					else
+						plain.Add("Unreported");
+
 					managed.Add("Managed");
-					Assert.Equal((1, 1), Assert.Single(insertions.Insertions));
+					Assert.Equal(publishNativeInsertion ? new[] { (1, 1), (1, 1) } : new[] { (1, 1) }, insertions.Insertions);
 
 					groups.RemoveAt(0);
-					Assert.Equal((0, 1), Assert.Single(removals.Removals));
+					Assert.Equal((0, publishNativeInsertion ? 2 : 1), Assert.Single(removals.Removals));
 					Assert.Equal(0, insertions.ResetCount);
 				}
 				finally
