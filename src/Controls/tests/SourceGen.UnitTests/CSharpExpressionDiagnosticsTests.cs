@@ -11,6 +11,40 @@ namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
 public class CSharpExpressionDiagnosticsTests : SourceGenXamlInitializeComponentTestBase
 {
+	[Theory]
+	[InlineData("Type")]
+	[InlineData("TypeDelegator")]
+	public void AnnotatedTypeReceiverStaysOnTheOriginalDataflowPath(string type)
+	{
+		var (result, output) = RunGenerator("""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:local="clr-namespace:TestApp"
+			             x:Class="TestApp.ReflectionPage"
+			             x:DataType="local:ViewModel">
+			    <Label Text="{= ReflectedType.GetProperties().Length}" />
+			</ContentPage>
+			""", $$"""
+			using System;
+			using System.Diagnostics.CodeAnalysis;
+			using System.Reflection;
+			using Microsoft.Maui.Controls;
+
+			namespace TestApp;
+
+			public class ViewModel
+			{
+				[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+				public {{type}}? ReflectedType { get; set; }
+			}
+
+			public partial class ReflectionPage : ContentPage { }
+			""");
+
+		Assert.Empty(result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+		Assert.Contains("(__source.ReflectedType ?? throw __MauiMissingTypeReceiver(ref __mauiArgumentUnavailable)).GetProperties()", output, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void AmbiguousMember_ReportsMAUIX2008()
 	{
