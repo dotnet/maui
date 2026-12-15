@@ -546,19 +546,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			// While Modifying the collection we should consider the ItemsUpdatingScrollMode to update the position
-			if (Carousel.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView)
-			{
-				if (count == 0)
-				{
-					carouselPosition = 0;
-				}
-				else
-				{
-					carouselPosition = count - 1;
-				}
-
-			}
-			else if (Carousel.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView)
+			var keepLastItemInView = Carousel.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView;
+			if (Carousel.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView)
 			{
 				// Removing the current item falls back to the first item. A CurrentItem
 				// assignment made after this notification is handled in the dispatched callback.
@@ -581,15 +570,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							var selectionReplayPending = HasProtectedSelectionReplay();
 							if (!scrollRequested && !currentItemUpdated && !selectionReplayPending)
 							{
-								SetCurrentItem(carouselPosition);
-								UpdatePosition(carouselPosition);
+								// A younger queued edit may have changed the last item before this callback runs.
+								var currentCount = keepLastItemInView ? ItemsViewAdapter.ItemsSource.Count : count;
+								var position = keepLastItemInView ? Math.Max(0, currentCount - 1) : carouselPosition;
+								SetCurrentItem(position);
+								UpdatePosition(position);
 								if (Carousel.Loop)
 								{
-									UpdateLoopCentering(count);
+									UpdateLoopCentering(currentCount);
 								}
 								else
 								{
-									ScrollToPosition(carouselPosition);
+									ScrollToPosition(position);
 								}
 							}
 							else if (!scrollRequested && currentItemUpdated && !selectionReplayPending)
