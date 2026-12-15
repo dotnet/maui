@@ -616,17 +616,6 @@ namespace Microsoft.Maui.Controls.Internals
 				ReportException(ex, BindingExpression.GetterExceptionErrorMessage, sourceObject, target, property);
 		}
 
-		// The source generators emit a setter that throws this exception when the path can't be written.
-		const string ReadOnlySourceMessage = "Cannot set value on the source object.";
-
-		// Like a reflection binding to a read-only property, a path that can't be written is reported without throwing.
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		private protected bool ReportSetterException(Exception ex, object sourceObject, BindableObject target, BindableProperty property)
-		{
-			ReportException(ex, BindingExpression.SetterExceptionErrorMessage, sourceObject, target, property);
-			return ex.GetType() == typeof(InvalidOperationException) && ex.Message == ReadOnlySourceMessage;
-		}
-
 		// An exception filter that reports an exception thrown by user code and lets it propagate unchanged.
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		private protected bool ReportException(Exception ex, string message, object sourceObject, BindableObject target, BindableProperty property)
@@ -720,6 +709,18 @@ namespace Microsoft.Maui.Controls.Internals
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public sealed class TypedBinding<TSource, TProperty> : TypedBindingBase
 	{
+#nullable enable
+		/// <summary>Gets the setter marker used by generated bindings to a read-only source.</summary>
+		[EditorBrowsable(EditorBrowsableState.Never)]
+		public static Action<TSource, TProperty> ReadOnlySetter => ReadOnlySetterCache.Value;
+
+		static class ReadOnlySetterCache
+		{
+			internal static readonly Action<TSource, TProperty> Value =
+				static (_, _) => throw new InvalidOperationException("Cannot set value on the source object.");
+		}
+#nullable disable
+
 		readonly Func<TSource, (TProperty value, bool success)> _getter;
 		readonly Action<TSource, TProperty> _setter;
 		readonly Tuple<Func<TSource, object>, string>[] _handlers;
@@ -1039,7 +1040,8 @@ namespace Microsoft.Maui.Controls.Internals
 			if (IsPathException(ex) || (ex is NullReferenceException && (swallow || IsNullObjectOfPath(ex, source))))
 				return true;
 
-			return ReportSetterException(ex, sourceObject, target, property) || swallow;
+			return ReportException(ex, BindingExpression.SetterExceptionErrorMessage, sourceObject, target, property)
+				|| swallow || ReferenceEquals(_setter, ReadOnlySetter);
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]

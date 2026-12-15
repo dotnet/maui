@@ -223,7 +223,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var bindable = new MockBindable();
 			bindable.SetBinding(TextProperty, new TypedBinding<ViewModel, string?>(
 				vm => (vm.Value, true),
-				static (source, value) => throw new InvalidOperationException("Cannot set value on the source object."),
+				TypedBinding<ViewModel, string?>.ReadOnlySetter,
 				1,
 				(ViewModel vm, ref TypedBindingListeners listeners) => listeners.Listen(vm, nameof(ViewModel.Value)))
 			{ Mode = BindingMode.TwoWay });
@@ -234,6 +234,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal("value", vm.Value);
 			Assert.Equal("Exception thrown from setter: Cannot set value on the source object.", Assert.Single(_failures));
+		}
+
+		[Theory, MemberData(nameof(Kinds))]
+		public void WritableSetterExceptionWithReadOnlyMessageIsThrownAndReported(Kind kind)
+		{
+			const string message = "Cannot set value on the source object.";
+			var failure = new InvalidOperationException(message);
+			var vm = new ViewModel { Value = "value" };
+			var bindable = new MockBindable();
+			bindable.SetBinding(TextProperty, CreateValueBinding(kind, BindingMode.TwoWay));
+			bindable.BindingContext = vm;
+			vm.SetterException = failure;
+
+			Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => bindable.SetValue(TextProperty, "changed")));
+			Assert.Equal($"Exception thrown from setter: {message}", Assert.Single(_failures));
 		}
 
 		[Theory, MemberData(nameof(Kinds))]

@@ -288,7 +288,10 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			IsPublic: true,
 			AcceptsUnsafeContextObligations: pathParser.AcceptsUnsafeContextObligations,
 			HasBindBack: hasBindBack,
-			TargetTypedBinding: targetTypedBinding);
+			TargetTypedBinding: targetTypedBinding,
+			HasReadOnlySetterMarker: !setterOptions.IsWritable && !hasBindBack
+				&& context.SemanticModel.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.TypedBinding`2")
+					?.GetMembers("ReadOnlySetter").Length > 0);
 
 		if (pathParser.ValidateUnsafeMembers(binding) is { } unsafeMemberDiagnostic)
 		{

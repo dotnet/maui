@@ -422,6 +422,11 @@ internal struct CompiledBindingMarkup
 			{
 				AppendSetterLambda(code, binding);
 			}
+			else if (_context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.TypedBinding`2")
+				?.GetMembers("ReadOnlySetter").Length > 0)
+			{
+				code.WriteLine($"global::Microsoft.Maui.Controls.Internals.TypedBinding<{binding.SourceType}, {binding.PropertyType}>.ReadOnlySetter;");
+			}
 			else
 			{
 				code.WriteLine("static (source, value) =>");

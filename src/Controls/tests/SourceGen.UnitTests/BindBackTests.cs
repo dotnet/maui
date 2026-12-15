@@ -227,16 +227,16 @@ $"""
 
 		Assert.DoesNotContain(result.Diagnostics, d => d.Id.StartsWith("MAUIX", StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning);
 		Assert.Contains("static (source, value) => source.SetName(value);", output!, StringComparison.Ordinal);
-		Assert.DoesNotContain("Cannot set value on the source object", output!, StringComparison.Ordinal);
+		Assert.DoesNotContain(".ReadOnlySetter;", output!, StringComparison.Ordinal);
 	}
 
 	[Fact]
-	public void Binding_WithoutBindBack_OnReadOnlyPath_ThrowsFromSetter()
+	public void Binding_WithoutBindBack_OnReadOnlyPath_UsesReadOnlySetter()
 	{
 		var (_, output) = RunGenerator(Page("<Entry Text=\"{Binding Name, Mode=TwoWay}\" />"), CodeBehind, assertNoCompilationErrors: false);
 
 		Assert.DoesNotContain(".SetName(", output!, StringComparison.Ordinal);
-		Assert.Contains("throw new global::System.InvalidOperationException(\"Cannot set value on the source object.\");", output!, StringComparison.Ordinal);
+		Assert.Contains(".ReadOnlySetter;", output!, StringComparison.Ordinal);
 	}
 
 	[Fact]

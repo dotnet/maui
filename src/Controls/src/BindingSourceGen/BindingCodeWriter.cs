@@ -432,6 +432,10 @@ public static class BindingCodeWriter
 			{
 				AppendSetterLambda(binding);
 			}
+			else if (binding.HasReadOnlySetterMarker)
+			{
+				AppendLine($"global::Microsoft.Maui.Controls.Internals.TypedBinding<{binding.SourceType}, {binding.PropertyType}>.ReadOnlySetter;");
+			}
 			else
 			{
 				AppendLine("static (source, value) =>");

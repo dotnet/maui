@@ -90,10 +90,7 @@ public class IntegrationTests
                         global::System.Action<string, int>? setter = null;
                         if (ShouldUseSetter(mode, bindableProperty))
                         {
-                            setter = static (source, value) =>
-                            {
-                                throw new global::System.InvalidOperationException("Cannot set value on the source object.");
-                            };
+                            setter = global::Microsoft.Maui.Controls.Internals.TypedBinding<string, int>.ReadOnlySetter;
                         }
 
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<string, int>(
@@ -245,10 +242,7 @@ public class IntegrationTests
                         global::System.Action<string, int>? setter = null;
                         if (ShouldUseSetter(mode))
                         {
-                            setter = static (source, value) =>
-                            {
-                                throw new global::System.InvalidOperationException("Cannot set value on the source object.");
-                            };
+                            setter = global::Microsoft.Maui.Controls.Internals.TypedBinding<string, int>.ReadOnlySetter;
                         }
 
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<string, int>(
@@ -1436,10 +1430,7 @@ public class IntegrationTests
                         global::System.Action<global::MyNamespace.A, int>? setter = null;
                         if (ShouldUseSetter(mode, bindableProperty))
                         {
-                            setter = static (source, value) =>
-                            {
-                                throw new global::System.InvalidOperationException("Cannot set value on the source object.");
-                            };
+                            setter = global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A, int>.ReadOnlySetter;
                         }
 
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A, int>(
@@ -2125,10 +2116,7 @@ public class IntegrationTests
                         global::System.Action<global::MyNamespace.MySourceClass, int>? setter = null;
                         if (ShouldUseSetter(mode, bindableProperty))
                         {
-                            setter = static (source, value) =>
-                            {
-                                throw new global::System.InvalidOperationException("Cannot set value on the source object.");
-                            };
+                            setter = global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, int>.ReadOnlySetter;
                         }
 
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, int>(
@@ -2250,10 +2238,7 @@ public class IntegrationTests
                         global::System.Action<global::MyNamespace.MyClass, string>? setter = null;
                         if (ShouldUseSetter(mode, bindableProperty))
                         {
-                            setter = static (source, value) =>
-                            {
-                                throw new global::System.InvalidOperationException("Cannot set value on the source object.");
-                            };
+                            setter = global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MyClass, string>.ReadOnlySetter;
                         }
 
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MyClass, string>(

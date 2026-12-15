@@ -773,7 +773,7 @@ public class MethodCallTests
 		var code = result.GeneratedFiles.Values.Single(file => file.Contains("ThrowIfNull(setter)", StringComparison.Ordinal));
 		Assert.Contains("global::System.Action<global::Person, string> setter,", code, StringComparison.Ordinal);
 		Assert.Contains("bindingSetter = setter;", code, StringComparison.Ordinal);
-		Assert.DoesNotContain("Cannot set value on the source object.", code, StringComparison.Ordinal);
+		Assert.DoesNotContain(".ReadOnlySetter;", code, StringComparison.Ordinal);
 		Assert.DoesNotContain("source.Name = value", code, StringComparison.Ordinal);
 	}
 
@@ -797,7 +797,7 @@ public class MethodCallTests
 		AssertExtensions.AssertNoDiagnostics(result);
 		Assert.NotNull(result.Binding);
 		Assert.False(result.Binding.HasBindBack);
-		var code = result.GeneratedFiles.Values.Single(file => file.Contains("Cannot set value", StringComparison.Ordinal));
+		var code = result.GeneratedFiles.Values.Single(file => file.Contains(".ReadOnlySetter;", StringComparison.Ordinal));
 		Assert.DoesNotContain("ThrowIfNull(setter)", code, StringComparison.Ordinal);
 	}
 
