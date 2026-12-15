@@ -332,8 +332,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var isRecyclerViewObserver = observer.GetType().DeclaringType == typeof(RecyclerView);
-			// Removing RecyclerView above the tail cannot disturb an app callback in slot zero.
-			if ((!isRecyclerViewObserver || _otherAdapterObservers.Count != 0 && !_atLastGroupNotificationObserver)
+			// Removing an observer above slot zero cannot disturb the final callback.
+			var onlyFinalObserverCanBeRunning = _synchronousGroupDetachment && _atLastGroupNotificationObserver
+				&& _groupNotificationDepth == 0 && _observerBelowGroupNotificationTail != null;
+			if (!onlyFinalObserverCanBeRunning
+				&& (!isRecyclerViewObserver || _otherAdapterObservers.Count != 0 && !_atLastGroupNotificationObserver)
 				&& (GroupNotificationPending || _groupNotificationTail == null || !_synchronousGroupDetachment)
 				&& !_otherObserverRemoved)
 			{

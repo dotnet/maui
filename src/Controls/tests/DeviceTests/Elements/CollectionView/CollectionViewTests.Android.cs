@@ -4384,14 +4384,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false, false)]
-		[InlineData(false, true, false, false)]
-		[InlineData(true, false, false, false)]
-		[InlineData(true, true, false, false)]
-		[InlineData(true, false, true, false)]
-		[InlineData(true, false, true, true)]
+		[InlineData(false, false, false, false, false)]
+		[InlineData(false, true, false, false, false)]
+		[InlineData(true, false, false, false, false)]
+		[InlineData(true, true, false, false, false)]
+		[InlineData(true, false, true, false, false)]
+		[InlineData(true, false, true, true, false)]
+		[InlineData(true, false, true, false, true)]
 		public async Task DetachedGroupedAdapterDisposesSynchronouslyWithoutPossibleTraversal(
-			bool notify, bool assumeNoReentrancy, bool registerBeforeAttach, bool disposeInLastCallback)
+			bool notify, bool assumeNoReentrancy, bool registerBeforeAttach, bool disposeInLastCallback, bool removeOtherObserver)
 		{
 			SetupBuilder();
 
@@ -4401,6 +4402,7 @@ namespace Microsoft.Maui.DeviceTests
 				System.AppContext.TryGetSwitch(switchName, out var previousValue);
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var observer = new ChangeObserver();
+				using var otherObserver = removeOtherObserver ? new ChangeObserver() : null;
 				var view = new CollectionView
 				{
 					IsGrouped = true,
@@ -4412,6 +4414,8 @@ namespace Microsoft.Maui.DeviceTests
 				recyclerView.SetAdapter(adapter);
 				if (!registerBeforeAttach)
 					adapter.RegisterAdapterDataObserver(observer);
+				if (otherObserver != null)
+					adapter.RegisterAdapterDataObserver(otherObserver);
 				try
 				{
 					await view.Dispatcher.DispatchAsync(() =>
@@ -4425,7 +4429,14 @@ namespace Microsoft.Maui.DeviceTests
 							Assert.Equal((0, 1), Assert.Single(observer.Changes));
 						}
 						if (!disposeInLastCallback)
+						{
+							if (otherObserver != null)
+							{
+								Assert.Equal((0, 1), Assert.Single(otherObserver.Changes));
+								adapter.UnregisterAdapterDataObserver(otherObserver);
+							}
 							DetachAndDispose();
+						}
 					});
 				}
 				finally
