@@ -1683,6 +1683,73 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ClearingCoveredDefaultBackgroundStagesFallbackForAppMapper()
+		{
+			var covered = CreateBasicTabbedPage();
+			covered.BarBackgroundColor = Colors.Orange;
+			var sidebar = CreateBasicTabbedPage();
+			sidebar.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			sidebar.BarBackgroundColor = Colors.Green;
+			int mapped = 0;
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.BarBackgroundColor), (handler, view) =>
+					{
+						if (ReferenceEquals(view, covered) && covered.BarBackgroundColor is null)
+						{
+							var top = GetMauiNavigationView(handler.MauiContext).TopNavArea;
+							var background = Assert.IsType<WSolidColorBrush>(top.Background);
+							Assert.Equal(Colors.Blue.ToWindowsColor(), background.Color);
+							background.Opacity = 0.5;
+							mapped++;
+						}
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var navigation = new NavigationPage(covered);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				const string key = "NavigationViewTopPaneBackground";
+				var resources = UI.Xaml.Application.Current.Resources;
+				object previous = null;
+				foreach (var entry in resources)
+					if (Equals(entry.Key, key))
+						previous = entry.Value;
+
+				try
+				{
+					resources[key] = new WSolidColorBrush(Colors.Blue.ToWindowsColor());
+					var nav = GetMauiNavigationView(handler.MauiContext);
+					await AssertEventually(() => nav.TopNavArea is not null);
+					await navigation.PushAsync(sidebar, false);
+					var active = Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Background);
+					Assert.Equal(Colors.Green.ToWindowsColor(), active.Color);
+
+					covered.BarBackgroundColor = null;
+					Assert.Same(active, nav.TopNavArea.Background);
+					Assert.Equal(1, active.Opacity);
+					await navigation.PopAsync(false);
+
+					var background = Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Background);
+					Assert.Equal(Colors.Blue.ToWindowsColor(), background.Color);
+					Assert.Equal(0.5, background.Opacity);
+					Assert.Equal(1, mapped);
+				}
+				finally
+				{
+					if (previous is not null)
+						resources[key] = previous;
+					else
+						resources.Remove(key);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task DefaultTabsWithNativeItemsReceiveAppearanceUpdatesAndHideOnPush()
 		{
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>

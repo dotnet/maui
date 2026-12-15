@@ -888,7 +888,14 @@ namespace Microsoft.Maui.Controls
 						owner.TabBarDisplayMode == TabBarDisplayMode.Default)
 						return;
 					Paint? paint = BarBackground ?? BarBackgroundColor?.AsPaint();
-					if (paint.IsNullOrEmpty() || paint?.ToPlatform() is not { } mappedBrush)
+					WBrush? mappedBrush;
+					if (paint is null)
+					{
+						if (!WApp.Current.Resources.TryGetValue("NavigationViewTopPaneBackground", out var fallback) ||
+							(mappedBrush = fallback as WBrush) is null)
+							return;
+					}
+					else if (paint.IsNullOrEmpty() || (mappedBrush = paint.ToPlatform()) is null)
 						return;
 
 					// Stage the covered page's brush at the framework step, before appended mappings run.
