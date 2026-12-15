@@ -1169,17 +1169,18 @@ internal class TabbedViewManager
 
         if (IsBottomTabPlacement)
         {
-            // Loading the same source for the sidebar can cancel a retained tab's request.
-            var tabs = element.Tabs;
             if (_bottomNavigationView is not { } bottomTabs)
                 return;
 
             var menu = bottomTabs.Menu;
+            int tabCount = element.Tabs.Count;
             for (int i = 0, count = menu.Size(); i < count; i++)
             {
-                int index = menu.GetItem(i).ItemId;
-                if (index != BottomNavigationViewUtils.MoreTabId && (uint)index < (uint)tabs.Count)
-                    DeferTabIconIfLoading(tabs[index], index);
+                var item = menu.GetItem(i);
+                int index = item.ItemId;
+                if (index != BottomNavigationViewUtils.MoreTabId && (uint)index < (uint)tabCount &&
+                    BottomNavigationViewUtils.InvalidatePendingMenuIcon(item))
+                    (_deferredTabIconUpdates ??= new()).Add(index);
             }
         }
         else if (_topTabIconRequests is { Count: > 0 } requests)
@@ -1191,12 +1192,6 @@ internal class TabbedViewManager
             }
             requests.Clear();
         }
-    }
-
-    void DeferTabIconIfLoading(ITab tab, int index)
-    {
-        if (tab.Icon is ImageSource { IsLoading: true })
-            (_deferredTabIconUpdates ??= new()).Add(index);
     }
 
     public virtual void UpdateBarBackgroundColor()

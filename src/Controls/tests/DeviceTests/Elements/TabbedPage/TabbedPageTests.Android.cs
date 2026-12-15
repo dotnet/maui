@@ -76,12 +76,16 @@ namespace Microsoft.Maui.DeviceTests
 					Task.FromResult<IImageSourceServiceResult<Drawable>>(new ImageSourceServiceResult(latest));
 		}
 
-		[Fact]
-		public async Task ReturningFromSidebarIgnoresOlderTopTabIconRequest()
+		[Theory]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		[InlineData(true, false)]
+		public async Task ReturningFromSidebarIgnoresOlderTabIconRequest(bool bottomTabs, bool delayStream)
 		{
 			using var stale = new ColorDrawable(global::Android.Graphics.Color.Red);
 			using var latest = new ColorDrawable(global::Android.Graphics.Color.Blue);
-			var service = new RetainedTopTabIconService(stale, latest);
+			var releaseStaleDrawable = new TaskCompletionSource();
+			var service = new RetainedTabIconService(stale, latest, releaseStaleDrawable.Task);
 			SetupBuilder(builder => builder.ConfigureImageSources(services =>
 				services.AddService<IStreamImageSource>(_ => service)));
 
@@ -93,40 +97,50 @@ namespace Microsoft.Maui.DeviceTests
 				if (++requests != 1)
 					return Task.FromResult(System.IO.Stream.Null);
 				firstToken = token;
-				return firstStream.Task;
+				return delayStream ? firstStream.Task :
+					Task.FromResult<System.IO.Stream>(new System.IO.MemoryStream([0]));
 			});
-			var page = CreateBasicTabbedPage(pages: [new ContentPage { Title = "First", IconImageSource = icon }]);
+			var page = CreateBasicTabbedPage(bottomTabs, pages: [new ContentPage { Title = "First", IconImageSource = icon }]);
 
 			try
 			{
 				await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
 				{
 					var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
-					await AssertEventually(() => layout.GetFirstChildOfType<TabLayout>() is not null);
-					var tab = layout.GetFirstChildOfType<TabLayout>().GetTabAt(0);
+					await AssertEventually(() => bottomTabs
+						? layout.GetFirstChildOfType<BottomNavigationView>()?.Menu.FindItem(0) is not null
+						: layout.GetFirstChildOfType<TabLayout>()?.GetTabAt(0) is not null);
+					var bottomTab = layout.GetFirstChildOfType<BottomNavigationView>()?.Menu.FindItem(0);
+					var topTab = layout.GetFirstChildOfType<TabLayout>()?.GetTabAt(0);
+					Drawable GetIcon() => bottomTabs ? bottomTab.Icon : topTab.Icon;
 					Assert.Equal(1, requests);
 
 					page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
 					await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>()?.Menu.FindItem(1)?.Icon is not null);
-					Assert.True(firstToken.IsCancellationRequested);
+					Assert.Equal(delayStream, firstToken.IsCancellationRequested);
 
 					page.TabBarDisplayMode = TabBarDisplayMode.Default;
-					await AssertEventually(() => ReferenceEquals(tab.Icon, latest));
+					await AssertEventually(() => ReferenceEquals(GetIcon(), latest));
 					Assert.Equal(3, requests);
 
-					firstStream.SetResult(new System.IO.MemoryStream([0]));
+					if (delayStream)
+						firstStream.SetResult(new System.IO.MemoryStream([0]));
+					releaseStaleDrawable.SetResult();
 					await AssertEventually(() => service.StaleResultProduced);
-					await page.Dispatcher.DispatchAsync(() => { });
-					Assert.Same(latest, tab.Icon);
+					var posted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					Assert.True(handler.PlatformView.Post(() => posted.TrySetResult()));
+					await posted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+					Assert.Same(latest, GetIcon());
 				});
 			}
 			finally
 			{
 				firstStream.TrySetResult(System.IO.Stream.Null);
+				releaseStaleDrawable.TrySetResult();
 			}
 		}
 
-		sealed class RetainedTopTabIconService(Drawable stale, Drawable latest) : ImageSourceService, IImageSourceService<IStreamImageSource>
+		sealed class RetainedTabIconService(Drawable stale, Drawable latest, Task releaseStaleDrawable) : ImageSourceService, IImageSourceService<IStreamImageSource>
 		{
 			internal bool StaleResultProduced { get; private set; }
 
@@ -135,6 +149,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				using var stream = await ((IStreamImageSource)imageSource).GetStreamAsync(cancellationToken);
 				bool isStale = stream.ReadByte() == 0;
+				if (isStale)
+					await releaseStaleDrawable;
 				StaleResultProduced |= isStale;
 				return new ImageSourceServiceResult(isStale ? stale : latest);
 			}
