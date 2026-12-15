@@ -99,15 +99,7 @@ namespace Microsoft.Maui.ApplicationModel
 	{
 		const int ErrorInsufficientBuffer = 122;
 
-		static Lazy<bool> _isPackagedAppLazy = CreateIsPackagedAppLazy();
-
-		static Lazy<bool> CreateIsPackagedAppLazy() => new Lazy<bool>(HasPackageIdentity);
-
-		/// <summary>
-		/// Discards the cached packaging check so tests can exercise its first evaluation.
-		/// </summary>
-		internal static void ResetIsPackagedAppCache() =>
-			_isPackagedAppLazy = CreateIsPackagedAppLazy();
+		static readonly Lazy<bool> _isPackagedAppLazy = new Lazy<bool>(HasPackageIdentity);
 
 		internal static bool HasPackageIdentity()
 		{

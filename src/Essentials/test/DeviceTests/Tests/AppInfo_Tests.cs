@@ -1,7 +1,4 @@
 using System;
-#if WINDOWS
-using System.Runtime.ExceptionServices;
-#endif
 using System.Threading.Tasks;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Devices;
@@ -30,38 +27,19 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 
 #if WINDOWS
 		[Fact]
-		public void PackagingModel_FirstRead_IsCorrectAndDoesNotThrowFirstChanceExceptions()
+		public Task PackagingModel_FirstRead_IsCorrectAndDoesNotThrowFirstChanceExceptions() => Utils.OnMainThread(() =>
 		{
 #if UNPACKAGED
 			const AppPackagingModel expected = AppPackagingModel.Unpackaged;
 #else
 			const AppPackagingModel expected = AppPackagingModel.Packaged;
 #endif
-			var threadId = Environment.CurrentManagedThreadId;
-			Exception exception = null;
-			AppPackagingModel actual;
-			AppDomain.CurrentDomain.FirstChanceException += OnFirstChanceException;
-			try
-			{
-				// App startup has usually evaluated the cached check already, so discard it
-				// and observe the first evaluation through the public API.
-				AppInfoUtils.ResetIsPackagedAppCache();
-				actual = AppInfo.PackagingModel;
-			}
-			finally
-			{
-				AppDomain.CurrentDomain.FirstChanceException -= OnFirstChanceException;
-			}
+			var app = Assert.IsType<WinUI.App>(UI.Xaml.Application.Current);
+			var (actual, exception) = app.StartupPackaging;
 
 			Assert.Null(exception);
 			Assert.Equal(expected, actual);
-
-			void OnFirstChanceException(object sender, FirstChanceExceptionEventArgs args)
-			{
-				if (Environment.CurrentManagedThreadId == threadId)
-					exception ??= args.Exception;
-			}
-		}
+		});
 #endif
 
 		[Fact]
