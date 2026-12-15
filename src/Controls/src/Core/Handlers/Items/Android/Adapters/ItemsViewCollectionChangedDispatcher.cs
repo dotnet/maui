@@ -1440,7 +1440,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				(optedIntoSynchronousMoves && _indexScroll is null &&
 				 _collectionView is { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or
 					ItemsUpdatingScrollMode.KeepLastItemInView });
-			var canOvertakeMoves = (unanchoredListOffset || optedIntoSynchronousMoves || optedIntoAnchoredMoves) && !_deliveringBackgroundChange &&
+			var optedIntoCarouselMoves = snapshot.OriginalCollection is IList && _pendingSelectionCount == 0 &&
+				_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
+				_recyclerView is MauiCarouselRecyclerView { IsInitialized: true } &&
+				AppContext.TryGetSwitch(SynchronousMoveSwitch, out var carouselEnabled) && carouselEnabled;
+			var canOvertakeMoves = (unanchoredListOffset || optedIntoSynchronousMoves || optedIntoAnchoredMoves || optedIntoCarouselMoves) &&
+				!_deliveringBackgroundChange &&
 				!_deliveringMainThreadChange && !IsReorderingAhead && _pendingMainThreadChangeCount == 0 &&
 				_pending.Count == _pendingChangeCount && _indexScroll is null &&
 				_indexedSuffixCount != _pending.Count && GetIndexedBacklog().HasOnlyMovesAndReplacements(snapshot);
@@ -1452,7 +1457,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var end = Math.Max(change.NewStartingIndex, change.OldStartingIndex) + count;
 			if (_collectionView is null)
 			{
-				if (!UsesSynchronousCarouselStructuralCompatibility(snapshot,
+				if (!canOvertakeMoves && !UsesSynchronousCarouselStructuralCompatibility(snapshot,
 					allowKeepItemsInView: _carouselView is { Position: >= 0 } carousel &&
 						start > carousel.Position,
 					allowKeepLastItemInView: snapshot.OriginalCollection is IList &&

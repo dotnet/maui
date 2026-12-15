@@ -536,6 +536,67 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task NonloopingMoveSwitchOvertakesOnlyDisjointBackgroundMoves(bool synchronous, bool overlaps)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<object> { "A", "B", "C", "D", "E" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				Position = 2,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => GetPlatformPosition(handler) == 2 && Equals(carousel.CurrentItem, "C"));
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				using var observer = new ReplacementObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousMoveSwitch;
+				AppContext.TryGetSwitch(switchName, out var originalValue);
+				var inline = synchronous && !overlaps;
+				try
+				{
+					var from = overlaps ? 1 : 3;
+					var to = overlaps ? 0 : 4;
+					Task.Run(() => items.Move(from, to)).GetAwaiter().GetResult();
+					try
+					{
+						AppContext.SetSwitch(switchName, synchronous);
+						items.Move(0, 1);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
+
+					const string foreground = "move:0:1:1";
+					var background = $"move:{from}:{to}:1";
+					Assert.Equal(inline ? 1 : 0, adapter.GetPositionForItem("A"));
+					Assert.Equal(inline ? new[] { foreground } : Array.Empty<string>(), observer.Events);
+					await AssertEventually(() => observer.Events.Count == 2 && !adapter.CollectionChangedDispatcher.HasPendingChanges);
+					Assert.Equal(inline ? new[] { foreground, background } : new[] { background, foreground }, observer.Events);
+					Assert.Equal(items.IndexOf("A"), adapter.GetPositionForItem("A"));
+					Assert.Equal(2, carousel.Position);
+					Assert.Equal("C", carousel.CurrentItem);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(0, true)]
 		[InlineData(2, false)]
 		[InlineData(4, false)]

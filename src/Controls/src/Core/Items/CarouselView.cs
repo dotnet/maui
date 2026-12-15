@@ -51,6 +51,9 @@ namespace Microsoft.Maui.Controls
 	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, an indexed UI-thread move can also precede
 	/// disjoint indexed background replacements, and an indexed removal can precede replacements before the removed
 	/// range if the current position remains valid. Changes still wait during native layout or pending selection replay.
+	/// In an initialized nonlooping carousel with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> and an <see cref="IList"/> source,
+	/// set <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousMoveEnabled", true)</c>
+	/// to also restore immediate lookup and notification when only disjoint indexed background moves and replacements are queued.
 	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, a disjoint move
 	/// or removal wholly after the selected position can also run immediately.
 	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, a disjoint
