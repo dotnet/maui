@@ -1271,14 +1271,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool TryQueueCurrentItem(object item)
 		{
 			var adapter = ItemsViewAdapter;
-			if ((!_initialized && Carousel.Loop) ||
-				adapter?.CollectionChangedDispatcher is not { HasPendingChanges: true } dispatcher ||
+			if (adapter?.CollectionChangedDispatcher is not { HasPendingChanges: true } dispatcher ||
 				adapter.ItemsSource is not ObservableItemsSource { OriginalCollection: { } items } ||
 				(!dispatcher.HasPendingMainThreadChanges && adapter.ItemsSource.GetPosition(item) >= 0) ||
 				!ContainsItem(items, item))
 				return false;
 
-			return QueueItemRequest(adapter, dispatcher, item, null);
+			if (!QueueItemRequest(adapter, dispatcher, item, null))
+				return false;
+
+			if (!_initialized && Carousel.Loop)
+				_carouselViewLoopManager.RemovePendingStartupPositions();
+			return true;
 		}
 
 		bool QueueItemRequest(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter,
@@ -1409,19 +1413,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			var centerWithoutRealizedCell = rebuiltAdapter || (!_initialized && Carousel.Loop);
 			while (true)
 			{
-				// PositionChanged can mutate the rebuilt snapshot synchronously.
+				// PositionChanged can mutate the snapshot synchronously.
 				SetReplayPosition(position);
 				if (!IsReplayTargetCurrent(adapter, pending.PositionRequest, pending.ScrollCounter, pending.ItemCounter) ||
 					Carousel.Position != position || !Equals(Carousel.CurrentItem, pending.Item))
 					return;
 
-				if (!rebuiltAdapter)
+				if (!centerWithoutRealizedCell)
 					break;
 
 				var dispatcher = adapter.CollectionChangedDispatcher;
-				if (dispatcher.HasPendingChanges && QueueItemRequest(adapter, dispatcher, pending.Item, null, rebuiltAdapter: true))
+				if (dispatcher.HasPendingChanges && QueueItemRequest(adapter, dispatcher, pending.Item, null, rebuiltAdapter))
 					return;
 
 				var current = adapter.ItemsSource.GetPosition(pending.Item);
@@ -1432,7 +1437,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				position = current;
 			}
 
-			if (rebuiltAdapter)
+			if (centerWithoutRealizedCell)
 				UpdateLoopCentering(adapter.ItemsSource.Count);
 			else
 			{

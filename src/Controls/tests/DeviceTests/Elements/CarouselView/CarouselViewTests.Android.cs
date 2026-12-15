@@ -895,15 +895,17 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task CurrentItemWaitsForQueuedAppendAcrossDrainBatchesBeforeFirstLayout()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CurrentItemWaitsForQueuedAppendAcrossDrainBatchesBeforeFirstLayout(bool loop)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<object> { "A", "B", "C" };
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
-				Loop = false,
+				Loop = loop,
 				CurrentItem = items[0],
 				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
 				IsScrollAnimated = false,
@@ -917,6 +919,11 @@ namespace Microsoft.Maui.DeviceTests
 				var recycler = Assert.IsType<MauiCarouselRecyclerView>(handler.PlatformView);
 				Assert.True(recycler.IsAttachedToWindow);
 				Assert.False(recycler.IsInitialized);
+				if (loop)
+				{
+					carousel.Position = 2;
+					carousel.Position = 0;
+				}
 				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
 				const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
 				AppContext.TryGetSwitch(switchName, out var originalValue);
@@ -934,12 +941,18 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					AppContext.SetSwitch(switchName, originalValue);
 				}
-				Assert.Equal(3, adapter.ItemCount);
+				Assert.Equal(3, adapter.ItemsSource.Count);
 				Assert.Equal(-1, adapter.GetPositionForItem("D"));
+				var selections = new List<object>();
+				carousel.CurrentItemChanged += (_, args) => selections.Add(args.CurrentItem);
 				carousel.CurrentItem = "D";
 
-				await AssertEventually(() => recycler.IsInitialized && adapter.ItemCount == 4 &&
-					carousel.Position == 3 && Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == 3);
+				await AssertEventually(() => recycler.IsInitialized && carousel.Position == 3 &&
+					Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) % items.Count == 3);
+				Assert.DoesNotContain(selections, item => !Equals(item, "D"));
+				var currentAdapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				Assert.Equal(4, currentAdapter.ItemsSource.Count);
+				Assert.Equal(3, currentAdapter.GetPositionForItem("D"));
 			});
 		}
 
