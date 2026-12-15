@@ -930,7 +930,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			var isRootReset = !unstagedRoot && (logicalChange is null || logicalChange.Action == NotifyCollectionChangedAction.Reset);
 			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: preserveNonObservableGroups || isRootReset,
-				excludedGroups, includeMaterializedGroups: preserveNonObservableGroups, includeLiveObservables: preserveNonObservableGroups);
+				excludedGroups, includeMaterializedGroups: preserveNonObservableGroups || isRootReset,
+				includeLiveObservables: preserveNonObservableGroups);
 			if (isRootReset)
 				InvalidateAmbiguousResetOccurrences(snapshots);
 			if (logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 })
@@ -981,7 +982,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					if (occurrences.Peek() is ListSource)
 					{
-						// Plain live lists need no retained subscription; create new wrappers for ambiguous occurrences.
+						// Plain groups need no retained subscription; create new wrappers for ambiguous occurrences.
 						while (occurrences.TryDequeue(out var occurrence))
 							occurrence.Dispose();
 					}

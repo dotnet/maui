@@ -5194,6 +5194,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, true, false, false, true)]
 		[InlineData(true, false, false, false, false, false, true)]
 		[InlineData(false, false, false, false, false, false, true)]
+		[InlineData(true, false, false, false, true, false, true)]
 		public Task QueuedGroupedIndexScrollRequiresTheOriginalGroupOccurrence(
 			bool retainsGroup, bool bulk, bool indexlessRemove, bool repeated, bool materialized, bool live = false, bool rootReset = false)
 		{
@@ -5260,7 +5261,7 @@ namespace Microsoft.Maui.DeviceTests
 						$"insert:{initialCount + 1}:1|count={initialCount + 2}", finalNotification }, observer.Events);
 					if ((materialized && !indexlessRemove) || (rootReset && retainsGroup))
 						Assert.Equal("refreshed", adapter.ItemsSource.GetItem(0));
-					if (live || (indexlessRemove && retainsGroup && materialized))
+					if (live || ((indexlessRemove || rootReset) && retainsGroup && materialized))
 						Assert.Same(originalGroup, source.GetGroupItemsViewSource(0));
 					Layout(recycler);
 					Assert.Equal(retainsGroup ? 60 : 0,
@@ -5348,10 +5349,13 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false)]
 		[InlineData(true)]
 		[InlineData(true, true)]
-		public Task QueuedGroupedIndexScrollRejectsAmbiguousOccurrenceAfterReset(bool plain, bool removeDuplicate = false)
+		[InlineData(true, false, true)]
+		[InlineData(true, true, true)]
+		public Task QueuedGroupedIndexScrollRejectsAmbiguousOccurrenceAfterReset(bool plain, bool removeDuplicate = false,
+			bool materialized = false)
 		{
-			var rows = Enumerable.Range(0, 100).Select(i => i.ToString());
-			IEnumerable<string> group = plain ? rows.ToList() : new ObservableCollection<string>(rows);
+			var rows = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
+			IEnumerable<string> group = plain ? (materialized ? rows.Where(_ => true) : rows) : new ObservableCollection<string>(rows);
 			var groups = new RangeObservableCollection<IEnumerable<string>> { group, new[] { "middle" } };
 			if (removeDuplicate)
 				groups.Insert(0, group);
