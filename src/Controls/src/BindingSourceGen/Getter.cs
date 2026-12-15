@@ -21,15 +21,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 	public static Getter From(IReadOnlyList<IPathPart> path, string sourceVariableName = "source")
 	{
 		var reader = new Reader(sourceVariableName);
-		try
-		{
-			reader.ReadPath(path);
-		}
-		catch (UnsupportedPathException)
-		{
-			// The objects that the path dereferences after this point aren't checked: only the lambda reads them.
-		}
-
+		reader.ReadPath(path);
 		return new Getter(reader.Patterns.ToArray(), reader.ReadPrefixLength);
 	}
 
@@ -111,33 +103,25 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 		string ReadValue(IReadOnlyList<IPathPart> path, List<string> patterns)
 		{
 			var expression = sourceVariableName;
-			var lifted = false;
 			for (int i = 0; i < path.Count; i++)
 			{
 				var part = path[i];
-				if (part is ConditionalAccess { Part: var innerPart })
+				if (part is ConditionalAccess)
 				{
-					if (innerPart is MethodCall { Arguments.Length: > 0 })
-					{
-						// The arguments are only evaluated when the receiver isn't null, so they can't be checked before the call.
-						throw new UnsupportedPathException();
-					}
-
-					expression = Extend($"{TrimNullForgiving(expression)}?", innerPart, patterns);
-					lifted = true;
-					part = innerPart;
-				}
-				else
-				{
-					expression = Extend(expression, part, patterns);
+					// Check dereferences only in the branch that evaluates them, then keep the lifted value
+					// (including null) as the enclosing method's argument.
+					Check(expression, path.Skip(i).ToArray(), patterns, pathOffset: null);
+					for (; i < path.Count; i++)
+						expression = AccessExpressionBuilder.ExtendExpression(TrimNullForgiving(expression), path[i], sourceVariableName);
+					return expression;
 				}
 
-				if (i < path.Count - 1 && path[i + 1] is not ConditionalAccess && (lifted || CanBeNull(part)))
+				expression = Extend(expression, part, patterns);
+				if (i < path.Count - 1 && path[i + 1] is not ConditionalAccess && CanBeNull(part))
 				{
 					var local = NewLocal();
 					patterns.Add($"{expression} is {{}} {local}");
 					expression = local;
-					lifted = false;
 				}
 			}
 
@@ -166,10 +150,6 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 
 		static string TrimNullForgiving(string expression)
 			=> expression.EndsWith("!", StringComparison.Ordinal) ? expression.Substring(0, expression.Length - 1) : expression;
-	}
-
-	sealed class UnsupportedPathException : Exception
-	{
 	}
 
 	// A nullable value type isn't matched: its members, such as Value and HasValue, are read on the nullable value.

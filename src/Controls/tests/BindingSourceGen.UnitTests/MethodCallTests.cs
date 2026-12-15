@@ -398,6 +398,35 @@ public class MethodCallTests
 	}
 
 	[Fact]
+	public void ConditionalMethodArgumentPassesNullWithoutFallingBack()
+	{
+		var values = RunScenario("""
+			#nullable enable
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public Node? Child { get; set; }
+				public Node Next { get; set; } = null!;
+				public string Name { get; set; } = "";
+				public Node Pick(string? name) => new Node { Name = name ?? "null argument" };
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var label = new Label { BindingContext = new Node() };
+					label.SetBinding(Label.TextProperty, static (Node p) => p.Pick(p.Child?.Next.Name).Name,
+						BindingMode.OneWay, fallbackValue: "fallback");
+					var result = label.Text;
+					label.BindingContext = new Node { Child = new Node() };
+					return new[] { result, label.Text };
+				}
+			}
+			""");
+		Assert.Equal(["null argument", "fallback"], values);
+	}
+
+	[Fact]
 	public void UnavailableResultDoesNotPreventArgumentChangesFromRetrying()
 	{
 		var values = RunScenario("""
