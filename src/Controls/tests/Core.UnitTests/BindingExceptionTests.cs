@@ -164,6 +164,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Same(vm.SetterException, ex);
 			Assert.Equal("Exception thrown from setter: boom", Assert.Single(_failures));
+
+			vm.SetterException = null;
+			bindable.SetValue(TextProperty, "retry");
+			Assert.Equal("retry", bindable.GetValue(TextProperty));
+			Assert.Equal("retry", vm.Value);
 		}
 
 		// The source generators emit this setter for a path that can't be written. Like a reflection binding to a read-only
