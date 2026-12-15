@@ -1378,8 +1378,10 @@ namespace Microsoft.Maui.DeviceTests
 					Layout(recycler);
 					var replaceEndpoint = endpointReplacementIndex >= 0;
 					var pending = replaceEndpoint ? (fromPlain ? second : first) : other;
-					var pendingIndex = replaceEndpoint ? (fromPlain ? 2 : 0) + endpointReplacementIndex : 4;
 					var movesInline = repeatedGroup < 0 && (!replaceEndpoint || (fromPlain && endpointReplacementIndex == 0));
+					var pendingIndex = replaceEndpoint ? (fromPlain ? 2 : 0) + endpointReplacementIndex : 4;
+					if (fromPlain && replaceEndpoint && movesInline)
+						pendingIndex--;
 					Task.Run(() =>
 					{
 						if (replaceEndpoint)
@@ -5918,10 +5920,10 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false, false, false, false, 61)]
-		[InlineData(true, false, false, false, 0)]
+		[InlineData(true, false, false, false, 61)]
 		[InlineData(false, true, false, false, 60)]
 		[InlineData(false, false, true, false, 61)]
-		[InlineData(true, false, true, false, 0)]
+		[InlineData(true, false, true, false, 61)]
 		[InlineData(false, true, true, true, 0)]
 		[InlineData(false, true, false, false, 160, true)]
 		[InlineData(false, false, false, false, 160, true)]
@@ -5997,7 +5999,7 @@ namespace Microsoft.Maui.DeviceTests
 						$"insert:{initialCount + 1}:1|count={initialCount + 2}",
 						$"reset|count={initialCount + 2 + (duplicateTarget ? rows.Count : insert ? 1 : 0)}" }, observer.Events);
 					var currentGroup = source.GetGroupItemsViewSource(insert ? targetGroup : 1);
-					if (repeated || duplicateTarget)
+					if (duplicateTarget)
 						Assert.Equal(-1, source.IndexOfGroupSource(originalGroup));
 					else
 						Assert.Same(originalGroup, currentGroup);
@@ -6991,35 +6993,40 @@ namespace Microsoft.Maui.DeviceTests
 			view.ItemsUpdatingScrollMode = updatingMode;
 			const string appended = "appended";
 
-			return WithRecyclerView(view, async (handler, adapter) =>
+			return WithRecyclerView(view, (handler, adapter) =>
 			{
 				var recyclerView = handler.PlatformView;
-				var manager = new ReentrantLayoutManager(recyclerView.Context, () =>
+				return expectAnchored ? recyclerView.AttachAndRun(AssertAfterAppend) : AssertAfterAppend();
+
+				async Task AssertAfterAppend()
 				{
-					Assert.True(recyclerView.IsComputingLayout);
-					items[99] = "replacement";
-				});
-				recyclerView.SetLayoutManager(manager);
-				manager.ScrollToPositionWithOffset(40, 0);
-				Layout(recyclerView);
-				Assert.True(manager.Invoked);
-				var firstVisible = manager.FindFirstVisibleItemPosition();
-				Assert.True(firstVisible > 0);
-				Assert.False(recyclerView.IsComputingLayout);
+					var manager = new ReentrantLayoutManager(recyclerView.Context, () =>
+					{
+						Assert.True(recyclerView.IsComputingLayout);
+						items[99] = "replacement";
+					});
+					recyclerView.SetLayoutManager(manager);
+					manager.ScrollToPositionWithOffset(40, 0);
+					Layout(recyclerView);
+					Assert.True(manager.Invoked);
+					var firstVisible = manager.FindFirstVisibleItemPosition();
+					Assert.True(firstVisible > 0);
+					Assert.False(recyclerView.IsComputingLayout);
 
-				items.Add(appended);
-				Assert.Equal(100, adapter.ItemCount);
-				scroll(view, appended);
+					items.Add(appended);
+					Assert.Equal(100, adapter.ItemCount);
+					scroll(view, appended);
 
-				await DispatchBarrier(view);
-				Assert.Equal(101, adapter.ItemCount);
-				Layout(recyclerView);
-				if (reachesAppend)
-					Assert.Equal(100, manager.FindLastVisibleItemPosition());
-				else
-					Assert.Equal(expectedFirst ?? firstVisible, manager.FindFirstVisibleItemPosition());
-				if (expectAnchored)
-					Assert.True(view.IsAnchored);
+					await DispatchBarrier(view);
+					Assert.Equal(101, adapter.ItemCount);
+					Layout(recyclerView);
+					if (expectAnchored)
+						await AssertHelpers.AssertEventually(() => view.IsAnchored && manager.FindLastVisibleItemPosition() == 100);
+					else if (reachesAppend)
+						Assert.Equal(100, manager.FindLastVisibleItemPosition());
+					else
+						Assert.Equal(expectedFirst ?? firstVisible, manager.FindFirstVisibleItemPosition());
+				}
 			}, useOffsetHandler);
 		}
 

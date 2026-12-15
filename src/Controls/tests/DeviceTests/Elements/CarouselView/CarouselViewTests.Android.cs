@@ -2580,7 +2580,8 @@ namespace Microsoft.Maui.DeviceTests
 				recycler.OffsetInRequestHook = useRequestHook;
 				recycler.OffsetAfterNativeScroll = concrete && !synchronousAppend && !replayOverride;
 
-				Task.Run(() => items[replayOverride ? 0 : 99] = "replacement").GetAwaiter().GetResult();
+				// The tail removal must touch the pending replacement or it can run before it.
+				Task.Run(() => items[prepend ? 0 : 99] = "replacement").GetAwaiter().GetResult();
 				const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
 				AppContext.TryGetSwitch(switchName, out var originalValue);
 				try
