@@ -579,6 +579,7 @@ namespace Microsoft.Maui.Handlers
 
 		static bool IsDecorativeControlCandidateType(Type type) =>
 			type == typeof(UIProgressView) || type == typeof(UISlider)
+			|| type == typeof(UIStepper)
 			|| type == typeof(Platform.MauiPicker) || type == typeof(NativeDatePicker) || type == typeof(NativeTimePicker)
 			|| type == typeof(Platform.MauiActivityIndicator) || type == typeof(Platform.MauiSearchBar);
 

@@ -3612,6 +3612,47 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Fact]
+	public Task LayoutReplacementOfHiddenSteppersDoesNotRescanAncestorUnlessWindowCallbacksRun()
+	{
+		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(static handlers =>
+			handlers.AddHandler<ContentView, CountingContentViewHandler>()));
+
+		static Stepper CreateHiddenStepper() => new() { IsVisible = false };
+
+		var layout = new VerticalStackLayout();
+		for (int i = 0; i < 16; i++)
+			layout.Add(CreateHiddenStepper());
+		var host = new ContentView { Content = layout };
+		SemanticProperties.SetDescription(host, "Values");
+
+		return CreateHandlerAndAddToWindow<CountingContentViewHandler>(host, handler =>
+		{
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
+			layout.Insert(0, sentinel);
+			int updates = handler.SemanticsUpdates;
+			nativeSentinel.HiddenReads = 0;
+
+			for (int i = 1; i < layout.Count; i++)
+				layout[i] = CreateHiddenStepper();
+
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+
+			using var callbackChild = new AccessibilityWindowCallbackView
+			{
+				Hidden = true,
+				OnDetach = () => nativeSentinel.IsAccessibilityElement = true,
+			};
+			Assert.IsAssignableFrom<UIView>(layout[1].Handler!.PlatformView).AddSubview(callbackChild);
+			Assert.NotNull(callbackChild.Window);
+			layout[1] = CreateHiddenStepper();
+			Assert.True(handler.SemanticsUpdates > updates);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
 #pragma warning disable CS0618 // Frame and its renderer are obsolete but supported for compatibility.
 	[Theory]
 	[InlineData("Frame", false)]
