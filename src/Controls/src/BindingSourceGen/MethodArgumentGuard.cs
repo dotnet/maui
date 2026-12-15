@@ -7,7 +7,7 @@ public sealed class MethodArgumentGuard(string source)
 	int _nextLocal;
 	bool _hasThrowCheck;
 	bool _hasGenericCheck;
-	Dictionary<string, string>? _convertedArgumentChecks;
+	Dictionary<(string Type, string Annotation), string>? _convertedArgumentChecks;
 
 	public bool HasChecks => _checks > 0;
 
@@ -41,7 +41,8 @@ public sealed class MethodArgumentGuard(string source)
 		+ (_hasGenericCheck && Uses("__MauiCheckArgumentReceiver(", statements) ? "\n" + GenericCheck : string.Empty)
 		+ (_hasThrowCheck && Uses("__MauiMissingTypeReceiver(", statements) ? "\n" + ThrowCheck : string.Empty)
 		+ (_convertedArgumentChecks is null ? string.Empty : string.Concat(_convertedArgumentChecks.Select(check =>
-			$"\nstatic {check.Key} {check.Value}({check.Key} argument, object? receiver, ref bool unavailable)"
+			$"\n{(check.Key.Annotation.Length == 0 ? "" : $"[return: {check.Key.Annotation}]\n")}"
+			+ $"static {check.Key.Type} {check.Value}({(check.Key.Annotation.Length == 0 ? "" : $"[{check.Key.Annotation}] ")}{check.Key.Type} argument, object? receiver, ref bool unavailable)"
 			+ "\n{\n\tif (receiver is null) throw __MauiMissingTypeReceiver(ref unavailable);\n\treturn argument;\n}")));
 
 	static bool Uses(string name, IReadOnlyList<string>? statements)
@@ -76,13 +77,17 @@ public sealed class MethodArgumentGuard(string source)
 	}
 
 	/// <summary>Checks the receiver after the argument implicitly converts to the original parameter type.</summary>
-	public string CheckAfterImplicitConversion(string receiver, string argument, string type)
+	public string CheckAfterImplicitConversion(string receiver, string argument, string type, int? accessedMembers)
 	{
 		var checks = _convertedArgumentChecks ??= new();
-		if (!checks.TryGetValue(type, out var check))
+		var annotation = accessedMembers is { } members
+			? $"global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes){members.ToString(System.Globalization.CultureInfo.InvariantCulture)})"
+			: "";
+		var key = (type, annotation);
+		if (!checks.TryGetValue(key, out var check))
 		{
 			check = $"__MauiCheckConvertedArgument{checks.Count}";
-			checks.Add(type, check);
+			checks.Add(key, check);
 			_checks++;
 			_hasThrowCheck = true;
 		}

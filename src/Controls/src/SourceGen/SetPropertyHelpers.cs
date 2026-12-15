@@ -2083,9 +2083,9 @@ static class SetPropertyHelpers
 				// Capture only the receiver: the element itself can be a variable, such as a mutable struct in an array.
 				var receiver = SyntaxFactory.ParseExpression($"({rewritten.Expression.WithoutTrivia()} is var {local} ? {local}! : default!)")
 					.WithTriviaFrom(rewritten.Expression);
-				var convertImplicitly = model!.GetConversion(node.ArgumentList.Arguments.Last().Expression).IsUserDefined;
+				var conversion = model!.GetConversion(node.ArgumentList.Arguments.Last().Expression);
 				return rewritten.WithExpression(receiver)
-					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(arguments, argumentType!, local, convertImplicitly)));
+					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(arguments, argumentType!, local, conversion)));
 			}
 			return rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression));
 		}
@@ -2187,9 +2187,9 @@ static class SetPropertyHelpers
 				// Capture the receiver without enclosing the call in a scope that hides out variables.
 				var captured = SyntaxFactory.ParseExpression($"({receiver.WithoutTrivia()} is var {local} ? {local}! : default!)")
 					.WithTriviaFrom(receiver);
-				var convertImplicitly = model!.GetConversion(node.ArgumentList.Arguments.Last().Expression).IsUserDefined;
+				var conversion = model!.GetConversion(node.ArgumentList.Arguments.Last().Expression);
 				return rewritten.WithExpression(member?.WithExpression(captured) ?? captured)
-					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(rewritten.ArgumentList.Arguments, type, local, convertImplicitly)));
+					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(rewritten.ArgumentList.Arguments, type, local, conversion)));
 			}
 		}
 
@@ -2229,12 +2229,14 @@ static class SetPropertyHelpers
 			return local;
 		}
 
-		SeparatedSyntaxList<ArgumentSyntax> DeferReceiverCheck(SeparatedSyntaxList<ArgumentSyntax> arguments, string argumentType, string local, bool convertImplicitly)
+		SeparatedSyntaxList<ArgumentSyntax> DeferReceiverCheck(SeparatedSyntaxList<ArgumentSyntax> arguments, string argumentType, string local, Conversion conversion)
 		{
 			var last = arguments.Last();
 			var expression = last.Expression.WithoutTrivia().ToFullString();
-			var checkedArgument = convertImplicitly
-				? guard.CheckAfterImplicitConversion(local, expression, argumentType)
+			var accessedMembers = conversion.MethodSymbol?.GetReturnTypeAttributes().FirstOrDefault(attribute =>
+				attribute.AttributeClass?.ToFQDisplayString() == "global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute");
+			var checkedArgument = conversion.IsUserDefined
+				? guard.CheckAfterImplicitConversion(local, expression, argumentType, accessedMembers?.ConstructorArguments[0].Value as int?)
 				: guard.CheckAfterArgument(local, $"({argumentType})({expression})");
 			return arguments.Replace(last, last.WithExpression(SyntaxFactory.ParseExpression(checkedArgument)));
 		}

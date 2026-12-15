@@ -370,6 +370,44 @@ namespace Test
 	}
 
 	[Fact]
+	public void InstanceCallPreservesImplicitConversionDataflowAnnotations()
+	{
+		const string code = """
+			using System;
+			using System.Diagnostics.CodeAnalysis;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Token
+			{
+				[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+				public static implicit operator Type(Token token) => typeof(Model);
+			}
+			public class Model
+			{
+				public Model Child { get; init; }
+				public Token Value { get; } = new();
+				public string Describe([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type type) => type.Name;
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string[] Run()
+					=> [((Label)new TestPage { BindingContext = new Model { Child = new Model() } }.Content).Text];
+			}
+			""";
+		var values = RunGeneratedScenario(BindingXaml("{= Child.Describe(Value)}"), code, tree =>
+		{
+			var helper = Assert.Single(tree.GetRoot().DescendantNodes().OfType<LocalFunctionStatementSyntax>(),
+				local => local.Identifier.ValueText.StartsWith("__MauiCheckConvertedArgument", StringComparison.Ordinal));
+			var returnAnnotation = Assert.Single(helper.AttributeLists, list => list.Target?.Identifier.ValueText == "return");
+			var parameterAnnotation = Assert.Single(helper.ParameterList.Parameters[0].AttributeLists);
+			Assert.Contains("DynamicallyAccessedMemberTypes)512", returnAnnotation.ToString(), StringComparison.Ordinal);
+			Assert.Equal(Assert.Single(returnAnnotation.Attributes).ToString(), Assert.Single(parameterAnnotation.Attributes).ToString());
+		});
+		Assert.Equal(["Model"], values);
+	}
+
+	[Fact]
 	public void InstanceCallEvaluatesArgumentsBeforeCheckingNullReceiver()
 	{
 		const string code = """
