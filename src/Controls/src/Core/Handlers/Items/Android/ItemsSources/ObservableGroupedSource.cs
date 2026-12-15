@@ -19,8 +19,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		const string StrictAmbiguousGroupMoveCountsSwitch = "Microsoft.Maui.Controls.Android.UseStrictAmbiguousGroupMoveCounts";
 		// Opt in to broader matching of indexless group replacements and snapshots.
 		const string LegacyIndexlessGroupRefreshSwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
-		// Opt in to longer synchronous replay rather than resetting on an oversized native batch.
+		// Pure growth keeps granular notifications by default; apps can cap its synchronous replay.
+		const string BoundedNativeGroupGrowthSwitch = "Microsoft.Maui.Controls.Android.UseBoundedNativeGroupGrowth";
+		// Opt in to longer synchronous replay of mixed native batches.
 		const string ReplayLargeNativeGroupBatchesSwitch = "Microsoft.Maui.Controls.Android.ReplayLargeNativeGroupBatches";
+
+		static bool UseBoundedNativeGroupGrowth() =>
+			AppContext.TryGetSwitch(BoundedNativeGroupGrowthSwitch, out var bounded) && bounded;
 
 		readonly GroupableItemsView _groupableItemsView;
 		readonly ICollectionChangedNotifier _notifier;
@@ -504,8 +509,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (end >= groupEnd)
 						return false;
 
-					var limit = AppContext.TryGetSwitch(ReplayLargeNativeGroupBatchesSwitch, out var replayLargeGrowth) && replayLargeGrowth
-						? int.MaxValue : MaxPendingNativeRangeChanges;
+					var limit = UseBoundedNativeGroupGrowth() ? MaxPendingNativeRangeChanges : int.MaxValue;
 					_pendingNativeGrowth = RebaseNativeRangesForMove(growth, from, to, limit);
 					return _pendingNativeGrowth != null;
 				}
@@ -821,11 +825,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 				else
 				{
-					// Bound repeated range and group-prefix walks unless the app opts in.
 					if (!TryAddNativeGrowthRange(growth, position, change))
 						_pendingNativeGrowth = null;
-					else if (growth.Count > MaxPendingNativeRangeChanges
-						&& !(AppContext.TryGetSwitch(ReplayLargeNativeGroupBatchesSwitch, out var replayLargeGrowth) && replayLargeGrowth))
+					else if (growth.Count > MaxPendingNativeRangeChanges && UseBoundedNativeGroupGrowth())
 					{
 						_pendingNativeGrowth = null;
 						_nativeGroupCountsUncertain = true;

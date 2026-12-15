@@ -2076,14 +2076,14 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false, 512)]
-		[InlineData(true, 65)]
-		public async Task LargeSplitNativeGrowthUsesTheReplayCompatibilitySwitch(bool replay, int groupCount)
+		[InlineData(true, 512)]
+		public async Task LargeSplitNativeGrowthKeepsGranularCallbacksUnlessBounded(bool bounded, int groupCount)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				const string switchName = "Microsoft.Maui.Controls.Android.ReplayLargeNativeGroupBatches";
+				const string switchName = "Microsoft.Maui.Controls.Android.UseBoundedNativeGroupGrowth";
 				System.AppContext.TryGetSwitch(switchName, out var previousValue);
 				var groups = new ObservableCollection<CountReadGroup>(
 					Enumerable.Range(0, groupCount).Select(static _ => new CountReadGroup { "Original" }));
@@ -2091,7 +2091,7 @@ namespace Microsoft.Maui.DeviceTests
 				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
 				try
 				{
-					System.AppContext.SetSwitch(switchName, replay);
+					System.AppContext.SetSwitch(switchName, bounded);
 					foreach (var group in groups)
 					{
 						group.Add("Inserted");
@@ -2100,12 +2100,12 @@ namespace Microsoft.Maui.DeviceTests
 					for (int n = 0; n < groupCount; n++)
 						source.ReconcileNativeGroupCount(2 * n + 1, 1);
 
-					if (!replay)
+					if (bounded)
 						Assert.InRange(groups.Sum(static group => group.CountReads), 1, 4096);
 
 					groups.RemoveAt(0);
 
-					Assert.Equal(replay ? ("Remove", 0, 2) : ("Reset", -1, 0), Assert.Single(notifier.Changes));
+					Assert.Equal(bounded ? ("Reset", -1, 0) : ("Remove", 0, 2), Assert.Single(notifier.Changes));
 					Assert.Equal(2 * (groupCount - 1), source.Count);
 				}
 				finally
