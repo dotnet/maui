@@ -144,8 +144,7 @@ class Issue33037ListPage : ContentPage
 		{
 			var wrapper = new Grid { Children = { scroller } };
 			var root = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
-			var toggle = new Button { Text = "Use explicit safe area", AutomationId = "ToggleSafeArea" };
-			toggle.Clicked += (_, _) => wrapper.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
+			var toggle = CreateSafeAreaToggle(wrapper);
 			root.Add(wrapper);
 			root.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, toggle } }, 0, 1);
 			Content = root;
@@ -320,8 +319,7 @@ class Issue33037ListPage : ContentPage
 			}
 			if (scenario == "Dynamic")
 			{
-				var toggle = new Button { Text = "Use explicit safe area", AutomationId = "ToggleSafeArea" };
-				toggle.Clicked += (_, _) => content.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
+				var toggle = CreateSafeAreaToggle(content);
 				AbsoluteLayout.SetLayoutFlags(toggle, AbsoluteLayoutFlags.PositionProportional);
 				AbsoluteLayout.SetLayoutBounds(toggle, new Rect(0.5, 0.85, 260, 44));
 				content.Add(toggle);
@@ -344,6 +342,21 @@ class Issue33037ListPage : ContentPage
 			}
 			Content = content;
 		}
+	}
+
+	static Button CreateSafeAreaToggle(Microsoft.Maui.Controls.Layout layout)
+	{
+		var toggle = new Button { Text = "Toggle explicit safe area", AutomationId = "ToggleSafeArea" };
+		var explicitSafeArea = false;
+		toggle.Clicked += (_, _) =>
+		{
+			explicitSafeArea = !explicitSafeArea;
+			if (explicitSafeArea)
+				layout.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
+			else
+				layout.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
+		};
+		return toggle;
 	}
 
 #if IOS
