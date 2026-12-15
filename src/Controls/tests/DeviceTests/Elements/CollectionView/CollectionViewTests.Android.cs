@@ -3686,7 +3686,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 
-			await InvokeOnMainThreadAsync(async () =>
+			await InvokeOnMainThreadAsync(() =>
 			{
 				var group = new List<string> { "item" };
 				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
@@ -3713,15 +3713,7 @@ namespace Microsoft.Maui.DeviceTests
 					group.Insert(0, "new item");
 					adapter.NotifyItemInserted(0);
 					Assert.Equal((0, 1), Assert.Single(detachedObserver.Insertions));
-					if (attachFirst)
-					{
-						Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
-						await view.Dispatcher.DispatchAsync(() => adapter.HasStableIds = false);
-					}
-					else
-					{
-						adapter.HasStableIds = false;
-					}
+					adapter.HasStableIds = false;
 				}
 				else
 				{
@@ -3733,32 +3725,63 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task DetachedGroupedAdapterCanChangeStableIdsAfterObserverRemovesItselfOnRefresh()
+		[Theory]
+		[InlineData(NotifyCollectionChangedAction.Reset, false)]
+		[InlineData(NotifyCollectionChangedAction.Reset, true)]
+		[InlineData(NotifyCollectionChangedAction.Remove, false)]
+		[InlineData(NotifyCollectionChangedAction.Remove, true)]
+		[InlineData(NotifyCollectionChangedAction.Move, false)]
+		[InlineData(NotifyCollectionChangedAction.Move, true)]
+		public async Task DetachedGroupedAdapterCanChangeStableIdsAfterObserverRemovesItself(
+			NotifyCollectionChangedAction action, bool attachFirst)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { new List<string> { "item" } } };
+				var group = new List<string> { "first", "second" };
+				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
 				using var adapter = new StableIdGroupedAdapter(view);
-				using var observer = new SelfUnregisteringRefreshObserver(adapter);
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var observer = new SelfUnregisteringObserver(adapter);
+				if (attachFirst)
+				{
+					recyclerView.SetAdapter(adapter);
+					recyclerView.SetAdapter(null);
+				}
 				adapter.RegisterAdapterDataObserver(observer);
 
-				adapter.NotifyDataSetChanged();
+				switch (action)
+				{
+					case NotifyCollectionChangedAction.Reset:
+						adapter.NotifyDataSetChanged();
+						break;
+					case NotifyCollectionChangedAction.Remove:
+						group.RemoveAt(0);
+						adapter.NotifyItemRemoved(0);
+						break;
+					case NotifyCollectionChangedAction.Move:
+						(group[0], group[1]) = (group[1], group[0]);
+						adapter.NotifyItemMoved(0, 1);
+						break;
+				}
 
-				Assert.Equal(1, observer.RefreshCount);
+				Assert.Equal(action, Assert.Single(observer.Notifications));
 				adapter.HasStableIds = false;
 				Assert.False(adapter.HasStableIds);
 			});
 		}
 
-		sealed class SelfUnregisteringRefreshObserver(StableIdGroupedAdapter adapter) : RecyclerView.AdapterDataObserver
+		sealed class SelfUnregisteringObserver(StableIdGroupedAdapter adapter) : RecyclerView.AdapterDataObserver
 		{
-			public int RefreshCount { get; private set; }
+			public readonly List<NotifyCollectionChangedAction> Notifications = new();
 
-			public override void OnChanged()
+			public override void OnChanged() => Unregister(NotifyCollectionChangedAction.Reset);
+			public override void OnItemRangeRemoved(int positionStart, int itemCount) => Unregister(NotifyCollectionChangedAction.Remove);
+			public override void OnItemRangeMoved(int fromPosition, int toPosition, int itemCount) => Unregister(NotifyCollectionChangedAction.Move);
+
+			void Unregister(NotifyCollectionChangedAction action)
 			{
-				RefreshCount++;
+				Notifications.Add(action);
 				adapter.UnregisterAdapterDataObserver(this);
 				Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
 			}

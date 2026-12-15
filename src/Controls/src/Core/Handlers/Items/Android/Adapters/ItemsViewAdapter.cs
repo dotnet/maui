@@ -43,6 +43,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _synchronousSubclassDetachment;
 		bool _assumeNoReentrantGroupDetachment;
 		int _groupNotificationDepth;
+		bool _groupNotificationStartedDetached;
 		bool _groupNotificationCleanupScheduled;
 		bool _allowCleanupAfterDetachedObserverRemoval;
 		protected internal TItemsViewSource ItemsSource;
@@ -429,6 +430,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Keep the dispatcher fallback for a traversal which aborts before its last observer.
 			_atLastGroupNotificationObserver = false;
 			_lastGroupNotificationObserverRemoved = false;
+			// Nested notifications must not release observers from an outer attached traversal.
+			if (_groupNotificationDepth == 0)
+				_groupNotificationStartedDetached = _attachedRecyclerViews == 0;
 			_groupNotificationDepth++;
 			if (!_groupNotificationCleanupScheduled)
 				_groupNotificationCleanupScheduled = ItemsView.Dispatcher.Dispatch(ResetGroupNotificationDepth);
@@ -626,7 +630,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		sealed class GroupNotificationTail(ItemsViewAdapter<TItemsView, TItemsViewSource> adapter) : RecyclerView.AdapterDataObserver
 		{
-			void Complete(bool finishDetachedCleanup = false)
+			void Complete(bool finishDetachedCleanup)
 			{
 				if (adapter._groupNotificationDepth != 0)
 				{
@@ -646,10 +650,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
-			public override void OnChanged() => Complete(finishDetachedCleanup: !adapter._hasAttachedToRecyclerView);
-			public override void OnItemRangeInserted(int positionStart, int itemCount) => Complete(finishDetachedCleanup: !adapter._hasAttachedToRecyclerView);
-			public override void OnItemRangeRemoved(int positionStart, int itemCount) => Complete();
-			public override void OnItemRangeMoved(int fromPosition, int toPosition, int itemCount) => Complete();
+			public override void OnChanged() => Complete(adapter._groupNotificationStartedDetached);
+			public override void OnItemRangeInserted(int positionStart, int itemCount) => Complete(adapter._groupNotificationStartedDetached);
+			public override void OnItemRangeRemoved(int positionStart, int itemCount) => Complete(adapter._groupNotificationStartedDetached);
+			public override void OnItemRangeMoved(int fromPosition, int toPosition, int itemCount) => Complete(adapter._groupNotificationStartedDetached);
 			public override void OnItemRangeChanged(int positionStart, int itemCount) => Complete(finishDetachedCleanup: true);
 			public override void OnItemRangeChanged(int positionStart, int itemCount, Object payload) => Complete(finishDetachedCleanup: true);
 		}
