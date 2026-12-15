@@ -898,6 +898,7 @@ namespace Microsoft.Maui.DeviceTests
 				BindingOperations.SetBinding(column, widthProperty, CreateBinding(originalColumn, nameof(ColumnDefinition.Width)));
 				await AssertEventually(() => !button.IsEnabled && button.Visibility == NativeVisibility.Collapsed && column.Width.Value == 32);
 
+				// Replacement writes must differ from the effective defaults exposed by ClearValue.
 				bool enabledReplaced = false, visibilityReplaced = false, widthReplaced = false;
 				var enabledToken = button.RegisterPropertyChangedCallback(enabledProperty, (_, _) =>
 				{
@@ -907,7 +908,7 @@ namespace Microsoft.Maui.DeviceTests
 					if (useBindings)
 						button.SetBinding(enabledProperty, CreateBinding(replacementButton, nameof(Button.IsEnabled)));
 					else
-						button.IsEnabled = true;
+						button.IsEnabled = false;
 				});
 				var visibilityToken = button.RegisterPropertyChangedCallback(visibilityProperty, (_, _) =>
 				{
@@ -917,7 +918,7 @@ namespace Microsoft.Maui.DeviceTests
 					if (useBindings)
 						button.SetBinding(visibilityProperty, CreateBinding(replacementButton, nameof(Button.Visibility)));
 					else
-						button.Visibility = NativeVisibility.Visible;
+						button.Visibility = NativeVisibility.Collapsed;
 				});
 				var widthToken = column.RegisterPropertyChangedCallback(widthProperty, (_, _) =>
 				{
@@ -961,8 +962,11 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else
 					{
-						Assert.True(Assert.IsType<bool>(button.ReadLocalValue(enabledProperty)));
-						Assert.Equal(NativeVisibility.Visible, Assert.IsType<NativeVisibility>(button.ReadLocalValue(visibilityProperty)));
+						Assert.Null(button.GetBindingExpression(enabledProperty));
+						Assert.False(Assert.IsType<bool>(button.ReadLocalValue(enabledProperty)));
+						Assert.Null(button.GetBindingExpression(visibilityProperty));
+						Assert.NotEqual(DependencyProperty.UnsetValue, button.ReadLocalValue(visibilityProperty));
+						Assert.Equal(NativeVisibility.Collapsed, button.Visibility);
 						Assert.Equal(replacementColumn.Width, Assert.IsType<NativeGridLength>(column.ReadLocalValue(widthProperty)));
 					}
 				}
