@@ -6401,6 +6401,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("ClippedEditor")]
 	[InlineData("Slider")]
 	[InlineData("ClippedSlider")]
+	[InlineData("Switch")]
 	public Task ExclusionChangesOnHiddenStockLeavesDoNotRescanParent(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -6413,6 +6414,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"Entry" => new Entry { Text = "Action" },
 					"Editor" or "ClippedEditor" => new Editor { Text = "Action" },
 					"Slider" or "ClippedSlider" => new Slider(),
+					"Switch" => new Switch(),
 					_ => new Image()
 				};
 				child.IsVisible = false;
@@ -6432,7 +6434,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				var element = Assert.IsAssignableFrom<View>(child);
 				var viewHandler = Assert.IsAssignableFrom<IViewHandler>(element.Handler);
 				var native = Assert.IsAssignableFrom<UIView>(viewHandler.PlatformView);
-				if (control is "ClippedEditor" or "ClippedSlider")
+				if (control is "ClippedEditor" or "ClippedSlider" or "Switch")
 					Assert.IsType<WrapperView>(viewHandler.ContainerView);
 				Assert.True(native.Hidden || viewHandler.ContainerView is UIView { Hidden: true });
 				AutomationProperties.SetExcludedWithChildren(element, true);
@@ -6446,6 +6448,18 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			var customElement = Assert.IsAssignableFrom<View>(layout[0]);
 			var customNative = Assert.IsAssignableFrom<UIView>(customElement.Handler!.PlatformView);
+			if (control == "Switch")
+			{
+				Assert.IsType<UISwitch>(customNative);
+				var root = Assert.IsType<WrapperView>(Assert.IsAssignableFrom<IViewHandler>(customElement.Handler).ContainerView);
+				Assert.True(root.Hidden);
+				customNative.Hidden = false;
+				AutomationProperties.SetExcludedWithChildren(customElement, true);
+				Assert.True(customNative.AccessibilityElementsHidden);
+				AutomationProperties.SetExcludedWithChildren(customElement, false);
+				Assert.False(customNative.AccessibilityElementsHidden);
+				Assert.Equal(updates, handler.SemanticsUpdates);
+			}
 			using var provider = new IndexedAccessibilityContainer("Indexed");
 			using var key = new NSString("accessibilityElements");
 			using var elements = NSArray.FromNSObjects(provider);

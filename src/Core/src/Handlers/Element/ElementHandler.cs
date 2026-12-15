@@ -423,6 +423,14 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 			}
 
+			if (handlerType == typeof(SwitchHandler)
+				&& handler is SwitchHandler { UsedPlatformViewFactory: false } toggle
+				&& native.GetType() == typeof(UIKit.UISwitch))
+			{
+				return (native.Hidden || ((IViewHandler)toggle).ContainerView is Platform.WrapperView { Hidden: true })
+					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
+			}
+
 			if (handlerType == typeof(EntryHandler)
 				&& handler is EntryHandler { UsedPlatformViewFactory: false } entry
 				&& native.GetType() == typeof(Platform.MauiTextField))
