@@ -1273,7 +1273,8 @@ namespace Microsoft.Maui.Controls
 					continue;
 				else if (child.Mode is not (BindingMode.OneWay or BindingMode.OneTime) ||
 					(!IsImplicitBinding(child) && !HasExplicitSource(child) && !HasAncestorContextSource(child) && !HasSelfSource(child) &&
-					 !HasAncestorElementSource(child) && !HasAppliedTemplatedParentSource(child)))
+					 !HasAncestorElementSource(child) && !HasAppliedTemplatedParentSource(child) &&
+					 !(property == SelectedItemProperty && child is MultiBinding && HasOnlyAppliedIndependentSources(child))))
 					return null;
 			}
 

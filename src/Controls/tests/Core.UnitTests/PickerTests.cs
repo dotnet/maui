@@ -7156,6 +7156,63 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("B", next.SelectedItem);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TypedAncestorItemWithIndependentNestedAuxiliaryPreservesNotificationOrder(bool mutateItems)
+		{
+			var picker = new Picker { Items = { "A", "B" } };
+			var previous = new PickerSelectionContext(null, "A") { Caption = "First" };
+			var next = new PickerSelectionContext(null, "B") { Caption = "Second" };
+			var auxiliary = new PickerSelectionContext(null) { Caption = "Auxiliary" };
+			var parent = new ContentView { BindingContext = previous, Content = picker };
+			var observed = new List<(int, object)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.SetBinding(Picker.SelectedItemProperty, new MultiBinding
+			{
+				Mode = BindingMode.TwoWay,
+				Bindings =
+				[
+					new TypedBinding<PickerSelectionContext, string>(model => (model.SelectedItem, true),
+						(model, item) => model.SelectedItem = item, null)
+					{
+						Mode = BindingMode.TwoWay,
+						Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext,
+							typeof(PickerSelectionContext))
+					},
+					new MultiBinding
+					{
+						Mode = BindingMode.OneWay,
+						Bindings = [new Binding(nameof(PickerSelectionContext.Caption), BindingMode.OneWay, source: auxiliary)],
+						Converter = new PickerItemConverter()
+					}
+				],
+				Converter = new PickerItemConverter(skipOtherSources: true)
+			});
+			if (mutateItems)
+			{
+				picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+				picker.PropertyChanged += (_, args) =>
+				{
+					if (args.PropertyName == nameof(Picker.Title))
+						picker.Items.RemoveAt(0);
+				};
+			}
+			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+			var outgoingWrites = previous.ItemWrites;
+
+			parent.BindingContext = next;
+
+			var incoming = (mutateItems ? 0 : 1, (object)"B");
+			Assert.Equal(mutateItems ? incoming : (0, (object)"A"), Assert.Single(observed));
+			Assert.Equal(incoming, (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal("A", previous.SelectedItem);
+			Assert.Equal(outgoingWrites, previous.ItemWrites);
+			picker.SelectedIndex = -1;
+			Assert.Null(next.SelectedItem);
+			Assert.Equal(outgoingWrites, previous.ItemWrites);
+		}
+
 		[Fact]
 		public void ChangedInlineItemsRefreshAllAncestorInputsBeforeContextNotification()
 		{
