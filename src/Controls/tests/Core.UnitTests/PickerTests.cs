@@ -5086,18 +5086,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(BindingMode.OneWay, 1)]
 		[InlineData(BindingMode.TwoWay, 0)]
-		public void SharedBoundItemsRemovalPreservesSelectionWithExplicitOutputItem(BindingMode indexMode, int expectedSourceIndex)
+		[InlineData(BindingMode.TwoWay, 0, true)]
+		public void SharedBoundItemsRemovalPreservesSelectionWithIndependentOutputItem(BindingMode indexMode, int expectedSourceIndex,
+			bool useSelf = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B", "C" };
 			var output = new PickerSelectionContext(null);
-			var picker = new Picker();
+			var picker = new SelfSelectionPicker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
-			picker.SetBinding(Picker.SelectedItemProperty, new Binding(nameof(PickerSelectionContext.SelectedItem),
-				BindingMode.OneWayToSource, source: output));
+			picker.SetBinding(Picker.SelectedItemProperty, useSelf
+				? new Binding(nameof(SelfSelectionPicker.Choice), BindingMode.OneWayToSource, source: RelativeBindingSource.Self)
+				: new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWayToSource, source: output));
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.BindingContext = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "First" };
-			Assert.Equal((1, "B"), (picker.SelectedIndex, output.SelectedItem));
+			Assert.Equal((1, "B"), (picker.SelectedIndex, useSelf ? picker.Choice : output.SelectedItem));
 			var observed = ObserveRemovalDuringContextChange(picker, items);
 			var outputWrites = output.ItemWrites;
 
@@ -5107,7 +5110,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal((0, "B"), Assert.Single(observed));
 			Assert.Equal((0, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 			Assert.Equal(expectedSourceIndex, next.SelectedIndex);
-			Assert.Equal("B", output.SelectedItem);
+			Assert.Equal("B", useSelf ? picker.Choice : output.SelectedItem);
 			Assert.Equal(outputWrites, output.ItemWrites);
 		}
 

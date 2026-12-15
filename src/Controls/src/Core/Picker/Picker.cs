@@ -1533,9 +1533,12 @@ namespace Microsoft.Maui.Controls
 					  (HasAppliedTemplatedParentSource(itemBinding) || HasAppliedSelfSource(itemBinding) ||
 					   HasAppliedAncestorElementSource(itemBinding))));
 				appliedIndependentItem |= appliedIndependentItemWithDirectItems;
-				bool reattachedOutputItem = !_hasPendingSelectedIndex && itemBinding == _reattachedItemBinding &&
-					itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.OneWayToSource &&
-					(HasAppliedExplicitSource(itemBinding) ||
+				bool outputItemReattached = !_hasPendingSelectedIndex && itemBinding == _reattachedItemBinding &&
+					itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.OneWayToSource;
+				bool appliedIndependentOutputItem = outputItemReattached &&
+					(HasAppliedExplicitSource(itemBinding) || HasAppliedSelfSource(itemBinding));
+				bool reattachedOutputItem = outputItemReattached &&
+					(appliedIndependentOutputItem ||
 					 HasReattachedSelectionSources(itemBinding, BindingContext, allowIndependentMultiBinding: true));
 				return indexBinding == _reattachedIndexBinding &&
 					((indexBinding is null && reattachedOutputItem) || indexMode is BindingMode.OneWay or BindingMode.OneTime ||
@@ -1546,7 +1549,7 @@ namespace Microsoft.Maui.Controls
 					  (itemsBinding is null || independentItems ||
 					   (IsImplicitBinding(itemsBinding) && itemsBinding.HasAppliedSource(BindingContext))) &&
 					  HasReattachedSelectionSources(indexBinding, BindingContext, allowIndependentMultiBinding: true) &&
-					  (appliedIndependentItem || (reattachedOutputItem && HasAppliedExplicitSource(itemBinding)) ||
+					  (appliedIndependentItem || appliedIndependentOutputItem ||
 					   HasReattachedSelectionSources(itemBinding, BindingContext, allowIndependentMultiBinding: true)))) &&
 					(_indexRequest is not { } request || (request.Binding == indexBinding &&
 					 (request.AppliedImmediately ? appliedIndependentItemWithDirectItems :
