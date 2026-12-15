@@ -1411,6 +1411,66 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task ReturningToCoveredDefaultTabbedPageUsesLatestBackgroundMapperOverride(bool reapply, bool useBinding)
+		{
+			var covered = CreateBasicTabbedPage();
+			WSolidColorBrush? customBackground = null;
+			UI.Xaml.Data.Binding? customBinding = null;
+			int mapperUpdates = 0;
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.BarBackgroundColor), (handler, view) =>
+					{
+						if (ReferenceEquals(view, covered) && covered.BarBackgroundColor is not null)
+						{
+							mapperUpdates++;
+							if (covered.BarBackgroundColor == Colors.Orange || reapply)
+							{
+								var top = GetMauiNavigationView(handler.MauiContext).TopNavArea;
+								customBackground ??= new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+								if (useBinding)
+									top.SetBinding(UI.Xaml.Controls.StackPanel.BackgroundProperty,
+										customBinding ??= new UI.Xaml.Data.Binding { Source = customBackground });
+								else
+									top.Background = customBackground;
+							}
+						}
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var sidebar = CreateBasicTabbedPage();
+			sidebar.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			var navigation = new NavigationPage(covered);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				await navigation.PushAsync(sidebar, false);
+
+				covered.BarBackgroundColor = Colors.Orange;
+				Assert.Same(customBackground, nav.TopNavArea.Background);
+				covered.BarBackgroundColor = Colors.Red;
+				await navigation.PopAsync(false);
+
+				if (reapply)
+					Assert.Same(customBackground, nav.TopNavArea.Background);
+				else
+					Assert.Equal(Colors.Red.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Background).Color);
+				Assert.Same(reapply ? customBinding : null,
+					nav.TopNavArea.GetBindingExpression(UI.Xaml.Controls.StackPanel.BackgroundProperty)?.ParentBinding);
+				Assert.Equal(2, mapperUpdates);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(false, true)]
 		public async Task ReturningToCoveredDefaultTabbedPageReplaysBarTextMapperOverride(bool changeOnlyOpacity, bool updateUnselectedColor)
