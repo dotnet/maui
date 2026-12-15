@@ -3699,7 +3699,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				const string switchName = "Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterSubclassDetachment";
 				const string assumptionSwitch = "Microsoft.Maui.Controls.Android.AssumeNoReentrantGroupedAdapterDetachment";
-				var previousValue = System.AppContext.TryGetSwitch(switchName, out var synchronous) && synchronous;
+				var previousValue = !System.AppContext.TryGetSwitch(switchName, out var synchronous) || synchronous;
 				var previousAssumption = System.AppContext.TryGetSwitch(assumptionSwitch, out var enabled) && enabled;
 				var collectionView = new CollectionView
 				{
@@ -3738,6 +3738,27 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		sealed class CustomDetachmentRecyclerView(global::Android.Content.Context context) : RecyclerView(context);
+
+		[Fact]
+		public async Task GroupedAdapterCanChangeStableIdsImmediatelyAfterSubclassDetaches()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				using var recyclerView = new CustomDetachmentRecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new ObservableCollection<List<string>> { new() { "Initial" } },
+				});
+				recyclerView.SetAdapter(adapter);
+				recyclerView.SetAdapter(null);
+
+				adapter.HasStableIds = false;
+				Assert.False(adapter.HasStableIds);
+			});
+		}
 
 		[Fact]
 		public async Task FirstObserverAfterDeferredDetachmentUsesCurrentGroupCounts()
@@ -3792,7 +3813,7 @@ namespace Microsoft.Maui.DeviceTests
 				const string subclassSwitch = "Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterSubclassDetachment";
 				const string synchronousSwitch = "Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterDetachment";
 				var previousValue = System.AppContext.TryGetSwitch(switchName, out var enabled) && enabled;
-				var previousSubclassValue = System.AppContext.TryGetSwitch(subclassSwitch, out var synchronousSubclass) && synchronousSubclass;
+				var previousSubclassValue = !System.AppContext.TryGetSwitch(subclassSwitch, out var synchronousSubclass) || synchronousSubclass;
 				var previousSynchronousValue = !System.AppContext.TryGetSwitch(synchronousSwitch, out var synchronous) || synchronous;
 				var collectionView = new CollectionView
 				{

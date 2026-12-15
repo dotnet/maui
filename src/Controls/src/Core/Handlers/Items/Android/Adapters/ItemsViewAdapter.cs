@@ -230,9 +230,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_allowCleanupAfterDetachedObserverRemoval = false;
 				_synchronousGroupDetachment = !AppContext.TryGetSwitch(
 					"Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterDetachment", out var synchronous) || synchronous;
-				_synchronousSubclassDetachment = AppContext.TryGetSwitch(
+				_synchronousSubclassDetachment = !AppContext.TryGetSwitch(
 					"Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterSubclassDetachment", out var synchronousSubclass)
-					&& synchronousSubclass;
+					|| synchronousSubclass;
 				ReadNoReentrantGroupDetachmentSwitch();
 				groupedSource.UpdateGroupCounts();
 				PrioritizeGroupCountObserver();
@@ -270,9 +270,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				// AndroidX unregisters its own observer before detaching, but an app
 				// observer might still be handling the notification after unregistering.
-				// Custom RecyclerViews defer by default. Hosts that also guarantee they
-				// never detach inside a notification can opt into immediate reuse after
-				// one returns, without waiting for the dispatcher to clear the guard.
+				// Hosts that guarantee they never detach inside a notification can opt
+				// into immediate reuse without waiting for the dispatcher guard to clear.
 				var plainRecyclerView = recyclerView.GetType() == typeof(RecyclerView);
 				var allowSynchronousSubclassDetachment = _synchronousGroupDetachment && _synchronousSubclassDetachment;
 				_allowCleanupAfterDetachedObserverRemoval = plainRecyclerView
