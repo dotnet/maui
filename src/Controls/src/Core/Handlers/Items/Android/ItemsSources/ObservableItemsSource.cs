@@ -11,8 +11,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		// Opt out of the historical first match for ambiguous queued indexless replacements.
 		const string StrictIndexlessItemReplaceSwitch = "Microsoft.Maui.Controls.Android.UseStrictIndexlessItemReplace";
-		// Opt in to queued move callbacks, including the historical block range when it fits.
-		const string LegacyQueuedItemMoveSwitch = "Microsoft.Maui.Controls.Android.UseLegacyQueuedItemMove";
+		// Opt out of in-bounds queued move callbacks after a full refresh.
+		const string SuppressQueuedItemMoveSwitch = "Microsoft.Maui.Controls.Android.SuppressQueuedItemMoveAfterRefresh";
 
 		readonly IEnumerable _itemsSource;
 		readonly bool _disposeItemsSource;
@@ -168,9 +168,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// structural edits, it never applies a stale position or count delta.
 			if (afterRefresh && args.Action == NotifyCollectionChangedAction.Move)
 			{
-				// A refresh already published the new order. Only apps that need
-				// legacy callbacks should replay in-bounds moves against that order.
-				if (!AppContext.TryGetSwitch(LegacyQueuedItemMoveSwitch, out var legacy) || !legacy
+				if (AppContext.TryGetSwitch(SuppressQueuedItemMoveSwitch, out var suppress) && suppress
 					|| args.NewItems is not { Count: > 0 } moved
 					|| !IsPublishedItemRange(args.OldStartingIndex, moved.Count)
 					|| !IsPublishedItemRange(args.NewStartingIndex, moved.Count))

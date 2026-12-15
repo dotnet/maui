@@ -6422,8 +6422,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, 2)]
 		[InlineData(false, 4)]
 		[InlineData(true, 4)]
-		[InlineData(true, 5)]
-		public async Task AdapterRefreshReplaysQueuedMovesOnlyWithLegacySwitch(bool legacy, int childCount)
+		[InlineData(false, 5)]
+		public async Task AdapterRefreshReplaysInBoundsQueuedMovesUnlessSuppressed(bool suppress, int childCount)
 		{
 			SetupBuilder();
 
@@ -6442,11 +6442,11 @@ namespace Microsoft.Maui.DeviceTests
 				recyclerView.SetAdapter(adapter);
 				adapter.RegisterAdapterDataObserver(observer);
 				adapter.RegisterAdapterDataObserver(changes);
-				const string switchName = "Microsoft.Maui.Controls.Android.UseLegacyQueuedItemMove";
+				const string switchName = "Microsoft.Maui.Controls.Android.SuppressQueuedItemMoveAfterRefresh";
 				System.AppContext.TryGetSwitch(switchName, out var previousValue);
 				try
 				{
-					System.AppContext.SetSwitch(switchName, legacy);
+					System.AppContext.SetSwitch(switchName, suppress);
 					RunWhileUiQueueIsBlocked(() =>
 					{
 						if (moveRange)
@@ -6467,11 +6467,11 @@ namespace Microsoft.Maui.DeviceTests
 					await view.Dispatcher.DispatchAsync(() =>
 					{
 						Assert.Equal(1, observer.ResetCount);
-						if (legacy && !moveRange)
+						if (!suppress && !moveRange)
 							Assert.Equal(new[] { (1, 2, 1), (2, 1, 1) }, observer.Moves);
 						else
 							Assert.Empty(observer.Moves);
-						if (legacy && moveRange)
+						if (!suppress && moveRange)
 							Assert.Equal(new[] { (1, childCount), (1, childCount) }, changes.Changes);
 						else
 							Assert.Empty(changes.Changes);
@@ -6496,7 +6496,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				const string switchName = "Microsoft.Maui.Controls.Android.UseLegacyQueuedItemMove";
+				const string switchName = "Microsoft.Maui.Controls.Android.SuppressQueuedItemMoveAfterRefresh";
 				System.AppContext.TryGetSwitch(switchName, out var previousValue);
 				var group = new ObservableEnumerableGroup { "A", "B", "C" };
 				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
@@ -6507,7 +6507,7 @@ namespace Microsoft.Maui.DeviceTests
 				adapter.RegisterAdapterDataObserver(observer);
 				try
 				{
-					System.AppContext.SetSwitch(switchName, true);
+					System.AppContext.SetSwitch(switchName, false);
 					RunWhileUiQueueIsBlocked(() =>
 					{
 						group.Move(from, to);
