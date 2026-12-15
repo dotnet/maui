@@ -837,6 +837,41 @@ public class MethodCallTests
 		Assert.Equal(["long"], values);
 	}
 
+	[Theory]
+	[InlineData("Key.Child")]
+	[InlineData("key: Key.Other")]
+	public void GeneratedBindingReadsEnumIndexerOncePerApplication(string index)
+	{
+		var values = RunScenario($$"""
+			#nullable enable
+			using Microsoft.Maui.Controls;
+			public enum Key { Child, Other }
+			public class Node
+			{
+				public int Reads;
+				public Node this[int key] => throw new System.InvalidOperationException("wrong overload");
+				public Node this[Key key] => ++Reads % 2 == 0 ? new Node() : null!;
+				public string Name => "live";
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var source = new Node();
+					var label = new Label { BindingContext = source };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p[{{index}}].Name,
+						BindingMode.OneTime, fallbackValue: "fallback"));
+					var fallback = label.Text;
+					var firstReads = source.Reads;
+					label.BindingContext = null;
+					label.BindingContext = source;
+					return [fallback, firstReads.ToString(), label.Text, source.Reads.ToString()];
+				}
+			}
+			""");
+		Assert.Equal(["fallback", "1", "live", "2"], values);
+	}
+
 	[Fact]
 	public void GeneratedBindingPreservesEscapedStringIndex()
 	{
@@ -1025,11 +1060,10 @@ public class MethodCallTests
 			#nullable enable
 			using System;
 			using Microsoft.Maui.Controls;
-			public enum Key { Child }
 			public class Node
 			{
 				public Node Child { get; set; } = null!;
-				public Node this[Key key] => Child;
+				public Node this[int key] => Child;
 				public Func<string> Read { get; set; } = () => "";
 				public string Name => Read();
 			}
@@ -1056,7 +1090,7 @@ public class MethodCallTests
 					var label = new Label { BindingContext = source };
 					try
 					{
-						label.SetBinding(Label.TextProperty, static (Node p) => p[Key.Child].Name,
+						label.SetBinding(Label.TextProperty, static (Node p) => p[key: 0].Name,
 							BindingMode.OneTime, fallbackValue: "fallback");
 					}
 					catch (NullReferenceException ex) when (ReferenceEquals(failure, ex))

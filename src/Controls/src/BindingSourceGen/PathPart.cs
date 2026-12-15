@@ -72,7 +72,7 @@ public record MemberAccess(
 /// <param name="ResultType">The type of the element, when known. Like the extended metadata of <see cref="MemberAccess"/>, it is only compared when both sides have it.</param>
 public sealed record IndexAccess(string DefaultMemberName, object Index, bool IsValueType = false, bool IsArrayElement = false, TypeDescription? ResultType = null) : IPathPart
 {
-	public string? PropertyName => $"{DefaultMemberName}[{Index}]";
+	public string? PropertyName => $"{DefaultMemberName}[{(Index as EnumIndex)?.NotificationValue ?? Index}]";
 
 	public bool Equals(IPathPart other)
 	{
@@ -91,6 +91,8 @@ public sealed record IndexAccess(string DefaultMemberName, object Index, bool Is
 /// </summary>
 public sealed record EnumIndex(string FullyQualifiedEnumValue)
 {
+	internal string? NotificationValue { get; init; }
+
 	public override string ToString() => FullyQualifiedEnumValue;
 }
 

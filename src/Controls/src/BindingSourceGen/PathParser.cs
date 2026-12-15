@@ -636,6 +636,13 @@ public class PathParser
 			return Result<List<IPathPart>>.Failure(DiagnosticsFactory.UnableToResolvePath(indexExpression.GetLocation()));
 		}
 
+		if (elementAccessSymbol is IPropertySymbol { Parameters.Length: 1 } indexer
+			&& indexer.Parameters[0].Type is { TypeKind: TypeKind.Enum } enumType)
+		{
+			var literal = FormatConstant(indexValue, enumType);
+			indexValue = new EnumIndex(literal) { NotificationValue = indexValue.ToString() };
+		}
+
 		var name = elementAccessSymbol.GetIndexerName();
 		var isReferenceType = typeSymbol?.IsReferenceType ?? false;
 		var isArrayElement = receiverType is IArrayTypeSymbol;
