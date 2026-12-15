@@ -144,6 +144,8 @@ sealed class LargeTitleScrollCoordinator
 	public bool IsRegisteredHost(Element element) =>
 		_registeredHost?.TryGetTarget(out var host) == true && element == host;
 
+	public bool HasRegistration => _registeredHost is not null;
+
 	void OnDescendantRemoved(object sender, ElementEventArgs args)
 	{
 		if (IsRegisteredHost(args.Element))
