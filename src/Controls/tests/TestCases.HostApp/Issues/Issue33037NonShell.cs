@@ -29,7 +29,7 @@ class Issue33037MenuPage : ContentPage
 		string[] scenarios = [
 			"Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility", "SplitWrapper", "FullHeightWrappers", "CustomList", "Refresh", "UnownedRefresh",
 #if IOS
-			"AppScrollHost",
+			"AppScrollHost", "InsetScrollHost",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -85,8 +85,8 @@ class Issue33037ListPage : ContentPage
 		{
 			scroller = CreateList(scenario is "Nested" or "FullHeightWrappers" ? 60 : 19);
 #if IOS
-			if (scenario == "CustomList")
-				scroller = new Issue33037CustomList();
+			if (scenario is "CustomList" or "InsetScrollHost")
+				scroller = new Issue33037CustomList { SendScrolledOnInsetChange = scenario == "InsetScrollHost" };
 #endif
 		}
 		scroller.AutomationId = "Scroller";
@@ -106,9 +106,9 @@ class Issue33037ListPage : ContentPage
 		close.Clicked += async (_, _) => await Navigation.PopModalAsync();
 
 #if IOS
-		if (scenario == "AppScrollHost")
+		if (scenario is ("AppScrollHost" or "InsetScrollHost") && scroller is ListView appHostList)
 		{
-			Content = CreateAppScrollHostLayout(scroller, close);
+			Content = CreateAppScrollHostLayout(appHostList, close, scenario == "InsetScrollHost");
 			return;
 		}
 
@@ -308,14 +308,37 @@ class Issue33037ListPage : ContentPage
 	}
 
 #if IOS
-	Grid CreateAppScrollHostLayout(View list, Button close)
+	Grid CreateAppScrollHostLayout(ListView list, Button close, bool selectDuringInsetChange)
 	{
 		list.IsVisible = false;
 		var scroll = new ScrollView { Content = new Label { Text = "App scroller", HeightRequest = 1200 } };
 		var showList = new Button { Text = "Show list", AutomationId = "ShowList" };
-		showList.Clicked += (_, _) => list.IsVisible = true;
 		var select = new Button { Text = "Select app", AutomationId = "SelectAppScroller" };
 		var check = new Button { Text = "Check", AutomationId = "CheckScrollHost" };
+		var selectedDuringInsetChange = false;
+		showList.Clicked += (_, _) =>
+		{
+			if (selectDuringInsetChange)
+			{
+				list.Scrolled += OnInsetScroll;
+				showList.IsEnabled = false;
+			}
+
+			list.IsVisible = true;
+		};
+
+		void OnInsetScroll(object sender, ScrolledEventArgs args)
+		{
+			if (Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } ||
+				scroll.Handler?.PlatformView is not UIScrollView appScroll ||
+				owner.GetContentScrollView(NSDirectionalRectEdge.Top) is not null)
+				return;
+
+			list.Scrolled -= OnInsetScroll;
+			owner.SetContentScrollView(appScroll, NSDirectionalRectEdge.Top);
+			selectedDuringInsetChange = true;
+		}
+
 		select.Clicked += (_, _) =>
 		{
 			if (Handler is IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } &&
@@ -335,7 +358,7 @@ class Issue33037ListPage : ContentPage
 				else if (list.Handler?.PlatformView is UIScrollView listScroll && selected == listScroll)
 					result = "List selected";
 			}
-			check.Text = result;
+			check.Text = selectDuringInsetChange && !selectedDuringInsetChange ? "No registration scroll callback" : result;
 		};
 
 		var grid = new Grid
@@ -345,7 +368,14 @@ class Issue33037ListPage : ContentPage
 		};
 		grid.Add(list);
 		grid.Add(scroll, 1, 0);
-		var footer = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, showList, select, check } };
+		if (selectDuringInsetChange)
+		{
+			grid.Add(new Label { Text = "Safe row", AutomationId = "SafeRowTop", VerticalOptions = LayoutOptions.Start, InputTransparent = true }, 1, 0);
+		}
+		var footer = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, showList } };
+		if (!selectDuringInsetChange)
+			footer.Add(select);
+		footer.Add(check);
 		grid.Add(footer, 0, 1);
 		Grid.SetColumnSpan(footer, 2);
 		return grid;
@@ -465,16 +495,36 @@ class Issue33037ListPage : ContentPage
 #if IOS
 sealed class Issue33037CustomList : ListView
 {
+	public bool SendScrolledOnInsetChange { get; init; }
+}
+
+sealed class Issue33037InsetCallbackScrollView(Issue33037CustomList list) : UIScrollView
+{
+	readonly WeakReference<Issue33037CustomList> _list = new(list);
+
+	public override UIScrollViewContentInsetAdjustmentBehavior ContentInsetAdjustmentBehavior
+	{
+		get => base.ContentInsetAdjustmentBehavior;
+		set
+		{
+			base.ContentInsetAdjustmentBehavior = value;
+			// Exercise the callback inline, even when UIKit doesn't change the content offset.
+			if (value == UIScrollViewContentInsetAdjustmentBehavior.Always && _list.TryGetTarget(out var target))
+				target.SendScrolled(new ScrolledEventArgs(ContentOffset.X, ContentOffset.Y));
+		}
+	}
 }
 
 sealed class Issue33037CustomListHandler() : ViewHandler<Issue33037CustomList, UIView>(ViewMapper)
 {
-	protected override UIView CreatePlatformView() => new()
+	protected override UIView CreatePlatformView()
 	{
-		IsAccessibilityElement = true,
-		AccessibilityLabel = "Custom list container",
-		BackgroundColor = UIColor.SystemGray
-	};
+		UIView view = VirtualView.SendScrolledOnInsetChange ? new Issue33037InsetCallbackScrollView(VirtualView) : new UIView();
+		view.IsAccessibilityElement = true;
+		view.AccessibilityLabel = "Custom list container";
+		view.BackgroundColor = UIColor.SystemGray;
+		return view;
+	}
 }
 #endif
 #pragma warning restore CS0618

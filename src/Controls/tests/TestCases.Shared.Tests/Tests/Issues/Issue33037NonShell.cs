@@ -268,6 +268,34 @@ public class Issue33037NonShell : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.Navigation)]
+	public void ListPreservesTheScrollHostSelectedDuringInsetRegistration()
+	{
+		Open("InsetScrollHost", waitForScroller: false);
+		try
+		{
+			GetTitle(expanded: true);
+			App.WaitForElement("ShowList").Click();
+			App.WaitForElement(
+				() =>
+				{
+					var safeTop = App.FindElements("SafeRowTop").FirstOrDefault()?.GetRect().Y;
+					return safeTop is { } y
+						? App.FindElements("Scroller").FirstOrDefault(e => Math.Abs(e.GetRect().Y - y) <= 2)
+						: null;
+				},
+				"The list must return to the top of its safe grid row after yielding to the app's scroll view.");
+
+			App.WaitForElement("CheckScrollHost").Click();
+			Assert.That(App.WaitForElement("CheckScrollHost").GetText(), Is.EqualTo("App selected"));
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
+	[Test]
+	[Category(UITestCategories.Navigation)]
 	public void ListRefreshRequiresPullingPastAndReturnsToTheLargeTitleInset()
 	{
 		App.SetOrientationPortrait();
