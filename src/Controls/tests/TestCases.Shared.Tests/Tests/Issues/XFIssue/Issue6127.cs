@@ -24,8 +24,13 @@ public class Issue6127 : _IssuesUITest
 #else
 		App.WaitForElement("PrimaryToolbarIcon");
 #endif
+		App.WaitForMoreButton();
 		App.TapMoreButton();
+#if IOS
+		App.WaitForElement(AppiumQuery.ByAccessibilityId("SecondaryToolbarIcon"));
+#else
 		App.WaitForElement("Coffee");
+#endif
 	}
 }
 #endif
