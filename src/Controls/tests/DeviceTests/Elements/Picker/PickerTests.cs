@@ -657,6 +657,41 @@ namespace Microsoft.Maui.DeviceTests
 			}));
 		}
 
+#if ANDROID
+		[Fact]
+		public async Task SelectedItemMappingSeesRefreshedNativeSelection()
+		{
+			var picker = new Picker
+			{
+				BindingContext = new AncestorIndexContext(["A"], 0)
+			};
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(AncestorIndexContext.Item), BindingMode.TwoWay);
+
+			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
+			{
+				Assert.Equal("A", handler.PlatformView.Text);
+				var originalMapper = handler._mapper;
+				var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
+				var observed = new List<string>();
+				mapper.AppendToMapping(nameof(Picker.SelectedItem), (_, _) => observed.Add(handler.PlatformView.Text));
+				handler._mapper = mapper;
+				try
+				{
+					picker.BindingContext = new AncestorIndexContext(["B", "C"], 1);
+
+					Assert.Equal("C", Assert.Single(observed));
+					Assert.Equal((1, (object)"C"), (picker.SelectedIndex, picker.SelectedItem));
+					Assert.Equal("C", handler.PlatformView.Text);
+				}
+				finally
+				{
+					handler._mapper = originalMapper;
+				}
+			}));
+		}
+#endif
+
 		sealed class NamedOption(int id, string name, string description = null)
 		{
 			public int Id { get; } = id;

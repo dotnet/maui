@@ -300,6 +300,7 @@ namespace Microsoft.Maui.Controls
 
 		internal bool IsRebindingSelection => IsApplyingBindingContext;
 		IViewHandler _deferredItemsSourceHandler;
+		IViewHandler _deferredSelectedItemHandler;
 		bool _replayingItemsSourceMapping;
 		bool _mappingItemsBeforeIndexReattached;
 		bool _reenteredBindingContext;
@@ -639,6 +640,8 @@ namespace Microsoft.Maui.Controls
 						// An unchanged index does not trigger its mapper.
 						if (_handlerItemsPending && index == SelectedIndex)
 							UpdateHandlerItems();
+						if (!_handlerItemsPending && index == SelectedIndex)
+							DispatchDeferredSelectedItemMapping();
 					}
 				}
 			}
@@ -1746,6 +1749,8 @@ namespace Microsoft.Maui.Controls
 		{
 			if (!ReferenceEquals(Handler, _deferredItemsSourceHandler))
 				_deferredItemsSourceHandler = null;
+			if (!ReferenceEquals(Handler, _deferredSelectedItemHandler))
+				_deferredSelectedItemHandler = null;
 
 			if (Handler is null)
 			{
@@ -2416,6 +2421,15 @@ namespace Microsoft.Maui.Controls
 			// Some handlers synchronously write SelectedIndex back when reloading the items.
 			if (_handlerItemsPending)
 				UpdateHandlerItems();
+			DispatchDeferredSelectedItemMapping();
+		}
+
+		void DispatchDeferredSelectedItemMapping()
+		{
+			var handler = _deferredSelectedItemHandler;
+			_deferredSelectedItemHandler = null;
+			if (handler is not null && ReferenceEquals(handler, Handler))
+				handler.UpdateValue(nameof(SelectedItem));
 		}
 
 		void RefreshPendingItemsBeforeItemsSourceMapping(bool stableTwoWayIndex)
@@ -2562,6 +2576,17 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 #endif
+			}
+
+			if (property == nameof(SelectedItem) && valueChanged)
+			{
+				// The item change can precede both index reconciliation and the native items reload.
+				if (IsApplyingBindingContext && _handlerItemsPending && _selectedItemChangedWhileApplyingBindingContext)
+				{
+					_deferredSelectedItemHandler = Handler;
+					return;
+				}
+				_deferredSelectedItemHandler = null;
 			}
 
 			// Selection mappers can depend on the native items, including on customized handlers.

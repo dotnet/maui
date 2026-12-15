@@ -1625,6 +1625,40 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData("B", 0)]
+		[InlineData("C", 1)]
+		public void SelectedItemMapperSeesReconciledSelectionAfterReplacingItems(string selection, int index)
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.BindingContext = new PickerSelectionContext(["A"], "A");
+
+			string displayed = null;
+			var observations = new List<string>();
+			string[] nativeItems = [];
+			void UpdateDisplay(IPicker view) =>
+				displayed = view.SelectedIndex >= 0 && view.SelectedIndex < nativeItems.Length ? nativeItems[view.SelectedIndex] : null;
+			new IndependentPickerHandler(new PropertyMapper<IPicker>
+			{
+				[nameof(IPicker.Items)] = (_, view) =>
+				{
+					nativeItems = view.Items.ToArray();
+					UpdateDisplay(view);
+				},
+				[nameof(IPicker.SelectedIndex)] = (_, view) => UpdateDisplay(view),
+				[nameof(Picker.SelectedItem)] = (_, _) => observations.Add(displayed)
+			}).SetVirtualView(picker);
+			observations.Clear();
+			Assert.Equal("A", displayed);
+
+			picker.BindingContext = new PickerSelectionContext(["B", "C"], selection);
+
+			Assert.Equal(selection, Assert.Single(observations));
+			Assert.Equal((index, (object)selection), (picker.SelectedIndex, picker.SelectedItem));
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		[InlineData(false, true)]
