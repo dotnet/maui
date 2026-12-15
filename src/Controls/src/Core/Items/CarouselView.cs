@@ -50,6 +50,8 @@ namespace Microsoft.Maui.Controls
 	/// position in a looping carousel.
 	/// In an initialized nonlooping carousel, <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> also
 	/// permits that replacement ahead of disjoint replacements for an <see cref="IList"/> source.
+	/// It also applies in an initialized looping carousel when only disjoint indexed replacements are pending
+	/// and there is no pending selection or scroll.
 	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or
 	/// <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, an unaffected replacement in such a source
 	/// can also precede a trailing insertion.
