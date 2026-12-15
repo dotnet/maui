@@ -97,10 +97,7 @@ namespace Microsoft.Maui.Handlers
 			var childPlatformView = child.ToPlatform(context);
 			// A child conversion can synchronously disconnect or reuse this handler, or remove the
 			// pending child from the layout. Do not resume the insertion against stale ownership.
-			if (platformView.Handle == IntPtr.Zero
-				|| !ReferenceEquals(((IElementHandler)this).PlatformView, platformView)
-				|| !ReferenceEquals(((IElementHandler)this).VirtualView, layout)
-				|| !ReferenceEquals(MauiContext, context))
+			if (!StillOwnsLayout(platformView, layout, context))
 				return;
 
 			var targetIndex = layout.GetLayoutHandlerIndex(child);
@@ -127,6 +124,12 @@ namespace Microsoft.Maui.Handlers
 			if (!canSkipDecorativeInsertion || Platform.SemanticExtensions.ChildCanChangeContentRole(platformView, childPlatformView))
 				Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
 		}
+
+		bool StillOwnsLayout(LayoutView platformView, ILayout layout, IMauiContext context) =>
+			platformView.Handle != IntPtr.Zero
+			&& ReferenceEquals(((IElementHandler)this).PlatformView, platformView)
+			&& ReferenceEquals(((IElementHandler)this).VirtualView, layout)
+			&& ReferenceEquals(MauiContext, context);
 
 		static bool IsStockDecorativeCandidate(IView child, PlatformView childPlatformView)
 		{
@@ -415,29 +418,41 @@ namespace Microsoft.Maui.Handlers
 
 		public void Update(int index, IView child)
 		{
-			_ = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
-			_ = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
-			_ = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
+			var platformView = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
+			var layout = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
+			var context = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
 
-			var existing = PlatformView.Subviews[index];
+			var existing = platformView.Subviews[index];
 			bool useContentHierarchy = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
 			int callbackVersion = useContentHierarchy ? Platform.SemanticExtensions.HandlerLifecycleCallbackVersion : 0;
 			bool removedDecoration = useContentHierarchy && GetType() == typeof(LayoutHandler)
-				&& PlatformView.GetType() == typeof(LayoutView)
+				&& platformView.GetType() == typeof(LayoutView)
 				&& IsReplacementDecoration(existing)
-				&& !Platform.SemanticExtensions.ChildCanChangeContentRole(PlatformView, existing);
+				&& !Platform.SemanticExtensions.ChildCanChangeContentRole(platformView, existing);
 			existing.RemoveFromSuperview();
-			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
-			var nativeChild = child.ToPlatform(MauiContext);
+			if (!StillOwnsLayout(platformView, layout, context))
+				return;
+
+			var nativeChild = child.ToPlatform(context);
+			if (!StillOwnsLayout(platformView, layout, context))
+				return;
+
+			var targetIndex = layout.GetLayoutHandlerIndex(child);
+			if (targetIndex < 0)
+				return;
+
 			bool addsDecoration = removedDecoration && targetIndex == index
-				&& (uint)index < (uint)VirtualView.Count && ReferenceEquals(VirtualView[index], child)
+				&& (uint)index < (uint)layout.Count && ReferenceEquals(layout[index], child)
 				&& nativeChild.Superview is null && IsReplacementDecoration(nativeChild, child);
-			PlatformView.InsertSubview(nativeChild, targetIndex);
-			PlatformView.SetNeedsLayout();
-			PlatformView.InvalidateAncestorsMeasures();
+			platformView.InsertSubview(nativeChild, targetIndex);
+			if (!StillOwnsLayout(platformView, layout, context))
+				return;
+
+			platformView.SetNeedsLayout();
+			platformView.InvalidateAncestorsMeasures();
 			if (!addsDecoration || callbackVersion != Platform.SemanticExtensions.HandlerLifecycleCallbackVersion
-				|| Platform.SemanticExtensions.ChildCanChangeContentRole(PlatformView, nativeChild))
-				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
+				|| Platform.SemanticExtensions.ChildCanChangeContentRole(platformView, nativeChild))
+				Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
 		}
 
 		static bool IsReplacementDecoration(PlatformView view, IView? child = null)

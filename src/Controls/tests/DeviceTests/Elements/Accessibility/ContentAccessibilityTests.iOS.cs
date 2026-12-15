@@ -8571,6 +8571,52 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task LayoutReplacementStopsWhenChildSemanticsChangesOwnership(bool reassign) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var layout = new Grid { new BoxView() };
+			var reassigned = new Grid { new BoxView() };
+			var child = new ReentrantSemanticsContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(child, "Actions");
+			LayoutHandler? layoutHandler = null;
+			bool ownershipChanged = false;
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) =>
+			{
+				if (ownershipChanged || handler.IsMappingProperties())
+					return;
+
+				ownershipChanged = true;
+				if (reassign)
+					layoutHandler!.SetVirtualView(reassigned);
+				else
+					layoutHandler!.DisconnectHandler();
+			});
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<ReentrantSemanticsContentView>(_ => new ContentViewHandler(mapper))));
+			layoutHandler = CreateHandler<LayoutHandler>(layout);
+			var native = layoutHandler.PlatformView;
+
+			layout[0] = child;
+
+			Assert.True(ownershipChanged);
+			Assert.Null(layout.Handler);
+			if (reassign)
+			{
+				Assert.Same(reassigned, layoutHandler.VirtualView);
+				Assert.Same(reassigned[0].Handler!.PlatformView, Assert.Single(native.Subviews));
+			}
+			else
+			{
+				Assert.Null(((IElementHandler)layoutHandler).PlatformView);
+				Assert.Null(((IElementHandler)layoutHandler).VirtualView);
+				Assert.Empty(native.Subviews);
+			}
+		});
+
 	sealed class ReentrantSemanticsContentView : ContentView
 	{
 	}
