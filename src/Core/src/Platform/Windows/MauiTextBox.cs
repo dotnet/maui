@@ -43,10 +43,24 @@ namespace Microsoft.Maui.Platform
 			static ButtonPropertyState Capture(object localValue, Binding? binding) =>
 				new(binding is null ? localValue : DependencyProperty.UnsetValue, binding, DependencyProperty.UnsetValue, false);
 
-			public bool OwnsValue(Button button, DependencyProperty property) =>
-				AppliedBinding
-					? GetSuppressedBinding(button.GetBindingExpression(property)?.ParentBinding) is not null
-					: button.GetBindingExpression(property) is null && object.Equals(button.ReadLocalValue(property), AppliedValue);
+			public bool OwnsValue(Button button, DependencyProperty property)
+			{
+				var binding = button.GetBindingExpression(property);
+				if (AppliedBinding)
+					return GetSuppressedBinding(binding?.ParentBinding) is not null;
+				if (binding is not null)
+					return false;
+
+				var localValue = button.ReadLocalValue(property);
+				if (localValue == DependencyProperty.UnsetValue)
+					return false;
+
+				// The untyped WinUI property API can return the underlying enum value.
+				if (AppliedValue is UI.Xaml.Visibility visibility)
+					return localValue is int raw ? raw == (int)visibility : object.Equals(localValue, visibility);
+
+				return object.Equals(localValue, AppliedValue);
+			}
 
 			public void Restore(Button button, DependencyProperty property)
 			{
@@ -55,6 +69,8 @@ namespace Microsoft.Maui.Platform
 					button.SetBinding(property, binding);
 				else if (LocalValue == DependencyProperty.UnsetValue)
 					button.ClearValue(property);
+				else if (property == UIElement.VisibilityProperty && LocalValue is int rawVisibility)
+					button.Visibility = (UI.Xaml.Visibility)rawVisibility;
 				else
 					button.SetValue(property, LocalValue);
 			}
@@ -356,6 +372,8 @@ namespace Microsoft.Maui.Platform
 			saved = snapshot with { AppliedValue = value, AppliedBinding = snapshot.Binding is not null, Binding = null };
 			if (snapshot.Binding is { } binding)
 				SetSuppressedBinding(button, property, value, binding);
+			else if (value is UI.Xaml.Visibility visibility)
+				button.Visibility = visibility;
 			else
 				button.SetValue(property, value);
 		}
