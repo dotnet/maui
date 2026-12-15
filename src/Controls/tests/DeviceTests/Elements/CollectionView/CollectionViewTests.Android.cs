@@ -1426,6 +1426,68 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(nameof(VisualElement.TranslationX), 0d, true)]
+		[InlineData(nameof(VisualElement.Scale), 1d, true)]
+		[InlineData(nameof(Element.AutomationId), "footer", true)]
+		[InlineData(nameof(VisualElement.TranslationX), 0d, false)]
+		public async Task VerticalEmptyViewCompatibilitySwitchPreservesFirstAllocation(string property, object footerContext, bool useLegacyAllocation)
+		{
+			SetupBuilder();
+			var empty = new Grid();
+			double? firstHeight = null;
+			empty.SizeChanged += (_, _) => firstHeight ??= empty.Height;
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemsSource = Array.Empty<string>(),
+				EmptyView = empty,
+				Footer = footerContext,
+				FooterTemplate = new DataTemplate(() =>
+				{
+					var footer = new Grid();
+					var bindingProperty = property switch
+					{
+						nameof(VisualElement.TranslationX) => VisualElement.TranslationXProperty,
+						nameof(VisualElement.Scale) => VisualElement.ScaleProperty,
+						_ => Element.AutomationIdProperty,
+					};
+					if (bindingProperty == Element.AutomationIdProperty)
+					{
+						footer.Add(new Grid());
+						footer.Add(new Grid());
+					}
+					footer.SetBinding(bindingProperty, ".");
+					return footer;
+				}),
+			};
+
+			const string switchName = EmptyViewAdapter.UseLegacyVerticalEmptyViewAllocationSwitch;
+			AppContext.TryGetSwitch(switchName, out bool previous);
+			AppContext.SetSwitch(switchName, useLegacyAllocation);
+			try
+			{
+				await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async _ =>
+				{
+					await AssertEventually(() => firstHeight.HasValue);
+					if (useLegacyAllocation)
+						Assert.InRange(firstHeight.Value, 199d, 201d);
+					else
+						Assert.Equal(0d, firstHeight.Value);
+
+					await AssertEventually(() => empty.Height is >= 199d and <= 201d);
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
+		[Theory]
 		[InlineData(typeof(Grid), false)]
 		[InlineData(typeof(Grid), true)]
 		[InlineData(typeof(FooterGridWithHintHeight), false)]

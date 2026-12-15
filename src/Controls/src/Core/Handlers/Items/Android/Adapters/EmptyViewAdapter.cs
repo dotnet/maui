@@ -13,6 +13,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	public class EmptyViewAdapter : RecyclerView.Adapter
 	{
+		internal const string UseLegacyVerticalEmptyViewAllocationSwitch =
+			"Microsoft.Maui.Controls.Android.UseLegacyVerticalEmptyViewAllocation";
+
+		readonly bool _useLegacyVerticalEmptyViewAllocation;
 		double? _headerHeight;
 		int? _headerTemplateHeight;
 		int? _headerWidth;
@@ -124,6 +128,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public EmptyViewAdapter(ItemsView itemsView)
 		{
 			ItemsView = itemsView;
+			_useLegacyVerticalEmptyViewAllocation =
+				AppContext.TryGetSwitch(UseLegacyVerticalEmptyViewAllocationSwitch, out bool enabled) && enabled;
 
 			_headerViewType = NextViewType();
 			_emptyItemViewType = NextViewType();
@@ -600,8 +606,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 
 				double height = viewToMeasure.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
+				// The compatibility switch retains the unbound estimate for plain vertical templates,
+				// even when this leaves no space to realize a footer below the EmptyView.
 				// An explicit, unbound height constrains the root even when descendants have bindings.
-				if (!isTemplate || height > 0 ||
+				if (!isTemplate || _useLegacyVerticalEmptyViewAllocation || height > 0 ||
 					(viewToMeasure is VisualElement { HeightRequest: 0 } fixedHeight && !fixedHeight.GetIsBound(VisualElement.HeightRequestProperty)) ||
 					(viewToMeasure is Element element && !HasPotentialSizingBindings(element, !ItemsView.IsEnabled)))
 				{
