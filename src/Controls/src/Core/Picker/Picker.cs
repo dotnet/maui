@@ -1542,7 +1542,8 @@ namespace Microsoft.Maui.Controls
 					(appliedIndependentOutputItem ||
 					 (itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
 					  (HasAppliedExplicitSource(itemBinding) || HasAppliedSelfSource(itemBinding) ||
-					   HasAppliedAncestorElementSource(itemBinding) || HasAppliedTemplatedParentSource(itemBinding))));
+					   HasAppliedAncestorElementSource(itemBinding) || HasAppliedTemplatedParentSource(itemBinding) ||
+					   (itemBinding.IsApplied && HasIndependentAncestorContextSource(itemBinding)))));
 				bool appliedIndependentItem = !_hasPendingSelectedIndex &&
 					indexMode is BindingMode.OneWay or BindingMode.OneTime or BindingMode.TwoWay &&
 					itemsBinding == _reattachedItemsSourceBinding && IsImplicitBinding(itemsBinding) &&

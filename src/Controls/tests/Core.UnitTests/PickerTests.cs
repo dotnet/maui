@@ -5217,6 +5217,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void DirectItemsRemovalReconcilesWithUnchangedAncestorItem()
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var itemOwner = new PickerSelectionContext(null, "B");
+			var previous = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "First" };
+			var picker = new Picker { BindingContext = previous };
+			var parent = new ContentView { BindingContext = itemOwner, Content = picker };
+			picker.SetBinding(Picker.SelectedItemProperty, new Binding(nameof(PickerSelectionContext.SelectedItem),
+				BindingMode.TwoWay, source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext,
+					typeof(PickerSelectionContext))));
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.ItemsSource = items;
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			var observed = ObserveRemovalDuringContextChange(picker, items);
+			var next = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "Second" };
+
+			picker.BindingContext = next;
+
+			Assert.Equal((0, "B"), Assert.Single(observed));
+			Assert.Equal(0, next.SelectedIndex);
+			Assert.Equal(1, previous.SelectedIndex);
+			Assert.Equal("B", itemOwner.SelectedItem);
+			GC.KeepAlive(parent);
+		}
+
+		[Fact]
 		public void OutputItemMultiBindingReconcilesRemovalAfterReattaching()
 		{
 			var picker = new Picker();
