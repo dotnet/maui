@@ -34,7 +34,7 @@ public partial class RefreshViewControlMainPage : ContentPage
 		await Navigation.PushAsync(new RefreshViewOptionsPage(_viewModel));
 	}
 
-	private void SetScrollViewContent()
+	private void SetScrollViewContent(string boxAutomationId = "BoxContent")
 	{
 		RefreshViewContainer.Children.Clear();
 
@@ -44,7 +44,7 @@ public partial class RefreshViewControlMainPage : ContentPage
 			HeightRequest = 100,
 			WidthRequest = 200,
 			HorizontalOptions = LayoutOptions.Center,
-			AutomationId = "BoxContent"
+			AutomationId = boxAutomationId
 		};
 
 		// Set binding immediately
@@ -118,7 +118,7 @@ public partial class RefreshViewControlMainPage : ContentPage
 
 	private void OnScrollViewContentClicked(object sender, EventArgs e)
 	{
-		SetScrollViewContent();
+		SetScrollViewContent("SwitchedScrollViewBoxContent");
 	}
 
 	private void OnCollectionViewContentClicked(object sender, EventArgs e)

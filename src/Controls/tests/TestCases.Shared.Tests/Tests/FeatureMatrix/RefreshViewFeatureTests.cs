@@ -142,9 +142,10 @@ public class RefreshViewFeatureTests : _GalleryUITest
 		App.Tap("IsRefreshingTrueRadioButton");
 		App.WaitForElement("Apply");
 		App.Tap("Apply");
-		App.WaitForElement("Options");
+		App.WaitForElement("BoxContent");
 		App.WaitForElement("ScrollViewContentButton");
 		App.Tap("ScrollViewContentButton");
+		App.WaitForElement("SwitchedScrollViewBoxContent");
 		Assert.That(App.FindElement("IsRefreshingValueLabel").GetText(), Is.EqualTo("True"));
 	}
 
@@ -158,9 +159,10 @@ public class RefreshViewFeatureTests : _GalleryUITest
 		App.Tap("IsRefreshingTrueRadioButton");
 		App.WaitForElement("Apply");
 		App.Tap("Apply");
-		App.WaitForElement("Options");
+		App.WaitForElement("BoxContent");
 		App.WaitForElement("CollectionViewContentButton");
 		App.Tap("CollectionViewContentButton");
+		App.WaitForElement("Item 1");
 		Assert.That(App.FindElement("IsRefreshingValueLabel").GetText(), Is.EqualTo("True"));
 	}
 
@@ -176,7 +178,7 @@ public class RefreshViewFeatureTests : _GalleryUITest
 		App.Tap("RefreshColorRedRadio");
 		App.WaitForElement("Apply");
 		App.Tap("Apply");
-		App.WaitForElement("Options");
+		App.WaitForElement("BoxContent");
 		Assert.That(App.FindElement("IsRefreshingValueLabel").GetText(), Is.EqualTo("True"));
 	}
 
