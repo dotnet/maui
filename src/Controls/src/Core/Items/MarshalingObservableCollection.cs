@@ -83,7 +83,7 @@ namespace Microsoft.Maui.Controls
 		{
 			public IList Items { get; }
 			public NotifyCollectionChangedEventArgs OriginalChange { get; }
-			internal int RootReplacementIndex { get; set; } = -1;
+			internal int RootEditIndex { get; set; } = -1;
 
 			public ResetNotifyCollectionChangedEventArgs(IList items, NotifyCollectionChangedEventArgs originalChange)
 				: base(NotifyCollectionChangedAction.Reset)
@@ -277,8 +277,13 @@ namespace Microsoft.Maui.Controls
 
 			var change = resetArgs.OriginalChange;
 			// Resolve the root splice while the old scalar items are still in the staged snapshot.
-			if (_isGroupedRoot && change is { Action: NotifyCollectionChangedAction.Replace })
-				resetArgs.RootReplacementIndex = FindReplacementIndex(this, resetArgs.Items, change);
+			if (_isGroupedRoot)
+				resetArgs.RootEditIndex = change?.Action switch
+				{
+					NotifyCollectionChangedAction.Replace => FindReplacementIndex(this, resetArgs.Items, change),
+					NotifyCollectionChangedAction.Remove when change.OldItems is { } removed => FindInsertionIndex(resetArgs.Items, this, removed),
+					_ => -1,
+				};
 			var indexedChange = change?.Action switch
 			{
 				NotifyCollectionChangedAction.Add => RecoverAdd(resetArgs.Items, change.NewItems, preserveSynchronousInsert),

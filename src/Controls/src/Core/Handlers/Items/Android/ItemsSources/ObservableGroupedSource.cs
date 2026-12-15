@@ -701,13 +701,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_deliveringGroupSnapshots = null;
 			var reset = args as MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs;
 			var logicalChange = reset?.OriginalChange;
-			if (reset is { RootReplacementIndex: >= 0 } &&
-				TryReconcileIndexlessReplacement(logicalChange, prepared, reset.RootReplacementIndex))
+			var rootEditIndex = reset?.RootEditIndex ?? -1;
+			if (rootEditIndex >= 0 && logicalChange is { Action: NotifyCollectionChangedAction.Replace } &&
+				TryReconcileIndexlessReplacement(logicalChange, prepared, rootEditIndex))
 			{
 				_notifier.NotifyDataSetChanged();
 				return;
 			}
 
+			var rootRemovalIndex = logicalChange is { Action: NotifyCollectionChangedAction.Remove } ? rootEditIndex : -1;
 			if (_hasNonGroupItems || ContainsNonGroupItems(args.NewItems) || ContainsNonGroupItems(args.OldItems))
 			{
 				// Keep the full-refresh notification, but retain group identity across identifiable root edits.
@@ -715,7 +717,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_groupSource is MarshalingObservableCollection && TryReconcileIndexedMixedRootChange(logicalChange, prepared))
 					_notifier.NotifyDataSetChanged();
 				else
-					Reload(prepared: prepared, logicalChange: logicalChange, notifyInsertion: false);
+					Reload(prepared: prepared, logicalChange: logicalChange, notifyInsertion: false, rootRemovalIndex: rootRemovalIndex);
 				return;
 			}
 
@@ -734,7 +736,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Move(args);
 					break;
 				case NotifyCollectionChangedAction.Reset:
-					Reload(prepared: prepared, logicalChange: logicalChange);
+					Reload(prepared: prepared, logicalChange: logicalChange, rootRemovalIndex: rootRemovalIndex);
 					break;
 				default:
 					throw new ArgumentOutOfRangeException();
@@ -826,20 +828,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		void Reload(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared = null,
-			NotifyCollectionChangedEventArgs logicalChange = null, bool notifyInsertion = true)
+			NotifyCollectionChangedEventArgs logicalChange = null, bool notifyInsertion = true, int rootRemovalIndex = -1)
 		{
 			// A root Add may add groups without adding any adapter rows.
 			var itemsInserted = notifyInsertion && logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 };
 			var previousCount = itemsInserted ? Count : 0;
 			if (_groupSource is MarshalingObservableCollection)
-				ReconcileGroupTracking(prepared, logicalChange);
+				ReconcileGroupTracking(prepared, logicalChange, rootRemovalIndex: rootRemovalIndex);
 			else
 				UpdateGroupTracking();
 			_notifier.NotifyDataSetChanged(itemsInserted && Count > previousCount);
 		}
 
 		void ReconcileGroupTracking(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, NotifyCollectionChangedEventArgs logicalChange,
-			bool unstagedRoot = false)
+			bool unstagedRoot = false, int rootRemovalIndex = -1)
 		{
 			if (logicalChange is { Action: NotifyCollectionChangedAction.Replace } &&
 				TryReconcileIndexlessReplacement(logicalChange, prepared))
@@ -848,8 +850,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// The root snapshot has already changed. Match child snapshots by reference,
 			// keeping one per occurrence so repeated groups still notify each position.
 			var removed = logicalChange is { Action: NotifyCollectionChangedAction.Remove } ? logicalChange.OldItems : null;
-			var (removedIndex, removedCount) = logicalChange is { Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0 }
-				? FindIndexedRemoval(logicalChange.OldStartingIndex, removed)
+			var reportedRemovalIndex = logicalChange is { Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0 }
+				? logicalChange.OldStartingIndex
+				: rootRemovalIndex;
+			var (removedIndex, removedCount) = reportedRemovalIndex >= 0
+				? FindIndexedRemoval(reportedRemovalIndex, removed)
 				: (-1, 0);
 			if (removedIndex < 0)
 			{
