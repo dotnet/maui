@@ -5,11 +5,14 @@ public sealed class MethodArgumentGuard(string source)
 {
 	int _checks;
 	int _nextLocal;
+	bool _hasThrowCheck;
+	bool _hasGenericCheck;
 
 	public bool HasChecks => _checks > 0;
 
-	public const string Setup = """
-		bool __mauiArgumentUnavailable = false;
+	const string UnavailableFlag = "bool __mauiArgumentUnavailable = false;";
+
+	const string GenericCheck = """
 		static T __MauiCheckArgumentReceiver<T>(T receiver, ref bool unavailable)
 		{
 			if (receiver is null)
@@ -21,15 +24,58 @@ public sealed class MethodArgumentGuard(string source)
 		}
 		""";
 
+	const string ThrowCheck = """
+		static global::System.NullReferenceException __MauiMissingTypeReceiver(ref bool unavailable)
+		{
+			unavailable = true;
+			return new global::System.NullReferenceException();
+		}
+		""";
+
 	public const string Catch = "catch (global::System.NullReferenceException) when (__mauiArgumentUnavailable)";
 
-	public string Extend(string receiver, IPathPart part)
-		=> AccessExpressionBuilder.ExtendExpression(receiver, part, source, Format);
+	public const string Setup = UnavailableFlag + "\n" + GenericCheck;
 
-	public string CheckReceiver(string receiver)
+	public string GetSetup(IReadOnlyList<string>? statements = null) => UnavailableFlag
+		+ (_hasGenericCheck && Uses("__MauiCheckArgumentReceiver(", statements) ? "\n" + GenericCheck : string.Empty)
+		+ (_hasThrowCheck && Uses("__MauiMissingTypeReceiver(", statements) ? "\n" + ThrowCheck : string.Empty);
+
+	static bool Uses(string name, IReadOnlyList<string>? statements)
+		=> statements is null || statements.Any(statement => statement.IndexOf(name, StringComparison.Ordinal) >= 0);
+
+	public string Extend(string receiver, IPathPart part, bool checkCallReceiver = false)
+	{
+		if (checkCallReceiver && part is MethodCall { Arguments.Length: > 0 } method)
+		{
+			var local = $"__mauiArg{_nextLocal++}";
+			var arguments = method.Arguments.Select(Format).ToArray();
+			arguments[arguments.Length - 1] = CheckAfterArgument(local, arguments[arguments.Length - 1]);
+			return $"({receiver} switch {{ var {local} => {local}!.{method.MethodName}{method.TypeArguments}({string.Join(", ", arguments)}) }})";
+		}
+		return AccessExpressionBuilder.ExtendExpression(receiver, part, source, Format);
+	}
+
+	public string CheckReceiver(string receiver, bool preserveDataflow = false)
+	{
+		if (preserveDataflow)
+			return $"({receiver} ?? {ThrowMissingReceiver()})";
+
+		_checks++;
+		_hasGenericCheck = true;
+		return $"__MauiCheckArgumentReceiver({receiver}, ref __mauiArgumentUnavailable)";
+	}
+
+	public string CheckAfterArgument(string receiver, string argument)
+	{
+		var local = $"__mauiArg{_nextLocal++}";
+		return $"({argument} switch {{ var {local} when {receiver} is null => {ThrowMissingReceiver()}, var {local} => {local} }})";
+	}
+
+	string ThrowMissingReceiver()
 	{
 		_checks++;
-		return $"__MauiCheckArgumentReceiver({receiver}, ref __mauiArgumentUnavailable)";
+		_hasThrowCheck = true;
+		return "throw __MauiMissingTypeReceiver(ref __mauiArgumentUnavailable)";
 	}
 
 	string Format(MethodArgument argument)
@@ -40,10 +86,10 @@ public sealed class MethodArgumentGuard(string source)
 		var checksBefore = _checks;
 		var parts = argument.Path.ToArray();
 		var parameterType = argument.ParameterType;
-		var expression = Read(source, 0, guardReceiver: false);
+		var expression = Read(source, 0, previous: null);
 		return _checks == checksBefore ? AccessExpressionBuilder.ArgumentExpression(argument, source) : expression;
 
-		string Read(string receiver, int index, bool guardReceiver)
+		string Read(string receiver, int index, IPathPart? previous)
 		{
 			for (; index < parts.Length; index++)
 			{
@@ -51,17 +97,28 @@ public sealed class MethodArgumentGuard(string source)
 				if (part is ConditionalAccess { Part: var inner })
 				{
 					var local = $"__mauiArg{_nextLocal++}";
-					var rest = Read(Extend(local, inner), index + 1, Getter.CanBeNull(inner));
+					var rest = Read(Extend(local, inner), index + 1, inner);
 					return $"({receiver} switch {{ {{ }} {local} => {rest}, _ => default({parameterType})! }})";
 				}
 
-				if (guardReceiver && part is not Cast && Getter.DereferencesReceiver(part))
-					receiver = CheckReceiver(receiver);
-				receiver = Extend(receiver, part);
-				guardReceiver = Getter.CanBeNull(part);
+				var check = previous is not null && Getter.CanBeNull(previous) && part is not Cast && Getter.DereferencesReceiver(part);
+				var checkCall = check && part is MethodCall { Arguments.Length: > 0 };
+				if (check && !checkCall)
+					receiver = CheckReceiver(receiver, preserveDataflow: IsTypeReceiver(previous!));
+				receiver = Extend(receiver, part, checkCall);
+				previous = part;
 			}
 
 			return $"({parameterType})({receiver})";
 		}
 	}
+
+	static bool IsTypeReceiver(IPathPart part) => (part switch
+	{
+		MemberAccess member => member.MemberType,
+		MethodCall method => method.ResultType,
+		IndexAccess index => index.ResultType,
+		Cast cast => cast.TargetType,
+		_ => null,
+	})?.IsReflectionType == true;
 }

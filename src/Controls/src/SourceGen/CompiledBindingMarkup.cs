@@ -465,7 +465,7 @@ internal struct CompiledBindingMarkup
 				code.WriteLine("getter: source =>");
 				code.WriteLine("{");
 				code.Indent++;
-				foreach (var line in MethodArgumentGuard.Setup.Split('\n'))
+				foreach (var line in argumentGuard.GetSetup().Split('\n'))
 					code.WriteLine(line);
 				code.WriteLine($"try {{ return ({expression}, true); }}");
 				code.WriteLine($"{MethodArgumentGuard.Catch} {{ return (default!, false); }}");
@@ -621,7 +621,7 @@ internal struct CompiledBindingMarkup
 			RequireValue(ReferencedBindingContextType!.CreateTypeDescription(enabledNullable: true).GlobalName);
 		if (argumentGuard.HasChecks)
 		{
-			foreach (var line in MethodArgumentGuard.Setup.Split('\n'))
+			foreach (var line in argumentGuard.GetSetup().Split('\n'))
 				code.WriteLine(line);
 			code.WriteLine("try");
 			code.WriteLine("{");
@@ -1261,7 +1261,7 @@ internal struct CompiledBindingMarkup
 		var setter = Setter.From(binding.Path, "source", assignedValueExpression, guardDereferences: true, argumentGuard);
 		if (argumentGuard.HasChecks)
 		{
-			foreach (var line in MethodArgumentGuard.Setup.Split('\n'))
+			foreach (var line in argumentGuard.GetSetup().Split('\n'))
 				code.WriteLine(line);
 			code.WriteLine("try");
 			code.WriteLine("{");

@@ -676,6 +676,33 @@ public class MethodCallTests
 		Assert.Equal(["fallback", "live", "2"], values);
 	}
 
+	[Theory]
+	[InlineData("System.Type", "typeof(Model)")]
+	[InlineData("System.Reflection.TypeDelegator", "new System.Reflection.TypeDelegator(typeof(Model))")]
+	public void AnnotatedMethodArgumentReceiverStaysOnOriginalDataflowPath(string type, string value)
+	{
+		var result = SourceGenHelpers.Run($$"""
+			#nullable enable
+			using System.Diagnostics.CodeAnalysis;
+			using Microsoft.Maui.Controls;
+			var binding = Binding.Create(static (Model p) => p.Pick(p.ReflectedType.GetProperties().Length).Name, BindingMode.OneWay);
+
+			public class Model
+			{
+				[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+				public {{type}} ReflectedType => {{value}};
+				public Model Pick(int count) => this;
+				public string Name => "";
+			}
+			""");
+		AssertExtensions.AssertNoDiagnostics(result);
+		var code = SourceGenHelpers.GetGeneratedBindingSource(result);
+		var subscriber = code.IndexOf("subscriber: static", StringComparison.Ordinal);
+		Assert.True(subscriber >= 0);
+		Assert.Contains("(source.ReflectedType ?? throw __MauiMissingTypeReceiver(ref __mauiArgumentUnavailable)).GetProperties()", code.Substring(subscriber), StringComparison.Ordinal);
+		Assert.DoesNotContain("__MauiCheckArgumentReceiver(source.ReflectedType", code, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void GeneratedConditionalGetterDistinguishesShortCircuitFromMissingReceiver()
 	{

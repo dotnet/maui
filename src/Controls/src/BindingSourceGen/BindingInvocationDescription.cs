@@ -77,6 +77,8 @@ public sealed record TypeDescription(
 	/// </summary>
 	public bool? NotifiesPropertyChanged { get; init; }
 
+	internal bool IsReflectionType { get; init; }
+
 	/// <summary>
 	/// Whether an object of this type may implement <c>INotifyPropertyChanged</c> at runtime.
 	/// By default, reference types other than <see cref="string"/> may notify and value types don't.

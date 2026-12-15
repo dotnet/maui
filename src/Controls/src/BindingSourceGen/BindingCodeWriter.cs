@@ -220,7 +220,7 @@ public static class BindingCodeWriter
 
 		if (groups.Length == 1)
 		{
-			WriteStatements(statements[0], usesGuard[0]);
+			WriteStatements(statements[0], usesGuard[0], guards[0]);
 		}
 		else
 		{
@@ -242,7 +242,7 @@ public static class BindingCodeWriter
 				writer.WriteLine($"static void SubscribePath{group}({binding.SourceType} source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners)");
 				writer.WriteLine("{");
 				writer.Indent++;
-				WriteStatements(statements[group], usesGuard[group]);
+				WriteStatements(statements[group], usesGuard[group], guards[group]);
 				writer.Indent--;
 				writer.WriteLine("}");
 			}
@@ -252,7 +252,7 @@ public static class BindingCodeWriter
 		writer.Write("}");
 		return prefixLength;
 
-		void WriteStatements(List<string> group, bool usesGuard)
+		void WriteStatements(List<string> group, bool usesGuard, MethodArgumentGuard guard)
 		{
 			if (GetValueKind(binding.SourceType, binding.SourceType.IsValueType, lifted: false) != ValueKind.Value)
 			{
@@ -260,7 +260,7 @@ public static class BindingCodeWriter
 			}
 			if (usesGuard)
 			{
-				writer.WriteLine(MethodArgumentGuard.Setup);
+				writer.WriteLine(guard.GetSetup(group));
 				writer.WriteLine("try");
 				writer.WriteLine("{");
 				writer.Indent++;
@@ -652,7 +652,7 @@ public static class BindingCodeWriter
 			var setter = Setter.From(binding.Path, sourceVariableName, assignedValueExpression, guardDereferences: true, argumentGuard);
 			if (argumentGuard.HasChecks)
 			{
-				AppendLines(MethodArgumentGuard.Setup);
+				AppendLines(argumentGuard.GetSetup());
 				AppendLine("try");
 				AppendLine('{');
 				Indent();
