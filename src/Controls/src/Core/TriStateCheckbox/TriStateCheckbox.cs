@@ -27,24 +27,24 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="IsChecked"/>.</summary>
 		public static readonly BindableProperty IsCheckedProperty =
-			BindableProperty.Create(nameof(IsChecked), typeof(bool?), typeof(TriStateCheckbox), BooleanBoxes.FalseBox,
+			BindableProperty<bool?>.CreateCompatible(nameof(IsChecked), typeof(TriStateCheckbox), false,
 				propertyChanged: OnIsCheckedChanged, defaultBindingMode: BindingMode.TwoWay,
-				coerceValue: (bindable, value) =>
-					value is null && !((TriStateCheckbox)bindable).TriState ? BooleanBoxes.FalseBox : value);
+				coerceValue: static (bindable, value) =>
+					value is null && !((TriStateCheckbox)bindable).TriState ? false : value);
 
 		/// <summary>Bindable property for <see cref="TriState"/>.</summary>
 		public static readonly BindableProperty TriStateProperty =
-			BindableProperty.Create(nameof(TriState), typeof(bool), typeof(TriStateCheckbox), BooleanBoxes.TrueBox,
-				propertyChanged: (bindable, _, newValue) =>
+			BindableProperty<bool>.CreateCompatible(nameof(TriState), typeof(TriStateCheckbox), true,
+				propertyChanged: static (bindable, _, newValue) =>
 				{
-					if (!(bool)newValue)
+					if (!newValue)
 					{
 						((TriStateCheckbox)bindable).NormalizeIndeterminateValues();
 					}
 				});
 
 		/// <summary>Bindable property for <see cref="Command"/>.</summary>
-		public static readonly BindableProperty CommandProperty = BindableProperty.Create(nameof(Command), typeof(ICommand), typeof(TriStateCheckbox), null, propertyChanging: CommandElement.OnCommandChanging, propertyChanged: CommandElement.OnCommandChanged);
+		public static readonly BindableProperty CommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(Command), typeof(TriStateCheckbox), null, propertyChanging: CommandElement.OnCommandChanging, propertyChanged: CommandElement.OnCommandChanged);
 
 		/// <summary>Bindable property for <see cref="CommandParameter"/>.</summary>
 		public static readonly BindableProperty CommandParameterProperty = BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(TriStateCheckbox), null, propertyChanged: CommandElement.OnCommandParameterChanged);
@@ -64,8 +64,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool? IsChecked
 		{
-			get => (bool?)GetValue(IsCheckedProperty);
-			set => SetValue(IsCheckedProperty, Box(value));
+			get => GetValue((BindableProperty<bool?>)IsCheckedProperty);
+			set => SetValue((BindableProperty<bool?>)IsCheckedProperty, value);
 		}
 
 		/// <summary>
@@ -79,8 +79,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public bool TriState
 		{
-			get => (bool)GetValue(TriStateProperty);
-			set => SetValue(TriStateProperty, BooleanBoxes.Box(value));
+			get => GetValue((BindableProperty<bool>)TriStateProperty);
+			set => SetValue((BindableProperty<bool>)TriStateProperty, value);
 		}
 
 		/// <summary>
@@ -97,8 +97,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ICommand? Command
 		{
-			get => (ICommand?)GetValue(CommandProperty);
-			set => SetValue(CommandProperty, value);
+			get => GetValue((BindableProperty<ICommand?>)CommandProperty);
+			set => SetValue((BindableProperty<ICommand?>)CommandProperty, value);
 		}
 
 		/// <summary>
@@ -129,8 +129,6 @@ namespace Microsoft.Maui.Controls
 			false => true,
 		};
 
-		static object? Box(bool? value) => value is bool b ? BooleanBoxes.Box(b) : null;
-
 		void NormalizeIndeterminateValues()
 		{
 			var context = GetContext(IsCheckedProperty);
@@ -152,17 +150,17 @@ namespace Microsoft.Maui.Controls
 			}
 
 			// Discard hidden mixed values too, so clearing a local value cannot restore one.
-			// IsCheckedProperty is created with the non-generic BindableProperty.Create and uses object storage.
-			ref var values = ref context.ObjectValues;
+			var values = context.Values;
 			for (int i = 0; i < values.Count - 1; i++)
 			{
-				if (values.GetValueAt(i) is null)
+				var entry = values.GetEntryAt(i);
+				if (entry.Value is null)
 				{
-					context.Values.SetValue(values.GetSpecificityAt(i), BooleanBoxes.FalseBox);
+					values.SetValue(entry.Key, BooleanBoxes.FalseBox);
 				}
 			}
 
-			var specificity = context.Values.GetSpecificity();
+			var specificity = values.GetSpecificity();
 			if (IsChecked is null && (specificity != SetterSpecificity.Animation || context.AnimationOwner is not null))
 			{
 				SetValueCoreAfterCoerce(IsCheckedProperty, context, BooleanBoxes.FalseBox, SetValueFlags.None,
@@ -170,12 +168,11 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		static void OnIsCheckedChanged(BindableObject bindable, object? oldValue, object? newValue)
+		static void OnIsCheckedChanged(BindableObject bindable, bool? oldValue, bool? newValue)
 		{
 			var checkbox = (TriStateCheckbox)bindable;
-			var state = (bool?)newValue;
 
-			checkbox.CheckedChanged?.Invoke(checkbox, new StateChangedEventArgs(state));
+			checkbox.CheckedChanged?.Invoke(checkbox, new StateChangedEventArgs(newValue));
 
 			if (checkbox.Command is { } command && command.CanExecute(checkbox.CommandParameter))
 			{
@@ -247,12 +244,16 @@ namespace Microsoft.Maui.Controls
 		bool? ITriStateCheckbox.IsChecked
 		{
 			get => IsChecked;
-			set => SetValue(IsCheckedProperty, Box(value), SetterSpecificity.FromHandler);
+			set => SetValueFromHandler(value);
 		}
 
 		// User activation from the handler must preserve bindings.
 		void ITriStateCheckbox.Toggle() =>
-			SetValue(IsCheckedProperty, Box(GetNextState(IsChecked)), SetterSpecificity.FromHandler);
+			SetValueFromHandler(GetNextState(IsChecked));
+
+		void SetValueFromHandler(bool? value) =>
+			SetValueTyped((BindableProperty<bool?>)IsCheckedProperty, value,
+				SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetterSpecificity.FromHandler);
 
 		void ICommandElement.CanExecuteChanged(object? sender, EventArgs e) =>
 			RefreshIsEnabledProperty();

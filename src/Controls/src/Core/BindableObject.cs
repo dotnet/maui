@@ -153,7 +153,7 @@ namespace Microsoft.Maui.Controls
 			if (bpcontext == null)
 				return;
 
-			if (bpcontext.IsTyped)
+			if (bpcontext.IsTyped && !property.RecoerceAfterPropertyChanging)
 			{
 				property.ClearTypedValue(this, bpcontext, specificity);
 				return;
@@ -1799,6 +1799,15 @@ namespace Microsoft.Maui.Controls
 			public SetterSpecificity GetSpecificity() => Count >= 1 ? TopSpecificity : default;
 			public SetterSpecificity GetClearedSpecificity() => Count >= 2 ? SecondSpecificity : default;
 
+			public KeyValuePair<SetterSpecificity, object> GetEntryAt(int index)
+			{
+				if (index == Count - 1)
+					return new(TopSpecificity, GetBoxedValue());
+				if (index == Count - 2)
+					return new(SecondSpecificity, GetBoxedSlot(1));
+				return new(Rare.Overflow.GetSpecificityAt(index), Rare.Overflow.GetValueAt(index));
+			}
+
 			// The only per-T members of the object view. slot: 0 is the highest value, 1 the second one, anything else default(T).
 			private protected abstract object GetBoxedSlot(int slot);
 			private protected abstract void SetBoxedValueCore(SetterSpecificity specificity, object value);
@@ -2134,6 +2143,8 @@ namespace Microsoft.Maui.Controls
 					=> _context.IsTyped ? Typed.GetValueBelow(upper, excluded) : _context.ObjectValues.GetValueBelow(upper, excluded);
 				public KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue()
 					=> _context.IsTyped ? new KeyValuePair<SetterSpecificity, object>(Typed.GetSpecificity(), Typed.GetBoxedValue()) : _context.ObjectValues.GetSpecificityAndValue();
+				public KeyValuePair<SetterSpecificity, object> GetEntryAt(int index)
+					=> _context.IsTyped ? Typed.GetEntryAt(index) : new(_context.ObjectValues.GetSpecificityAt(index), _context.ObjectValues.GetValueAt(index));
 
 				public void SetValue(SetterSpecificity specificity, object value)
 				{
@@ -2193,12 +2204,13 @@ namespace Microsoft.Maui.Controls
 
 		static bool PrepareNullSlotWrite(BindablePropertyContext context, SetterSpecificity specificity, object value)
 		{
-			ref var values = ref context.ObjectValues;
+			var values = context.Values;
 			for (int i = values.Count - 1; i >= 0; i--)
 			{
-				if (values.GetSpecificityAt(i) != specificity)
+				var entry = values.GetEntryAt(i);
+				if (entry.Key != specificity)
 					continue;
-				if (values.GetValueAt(i) is not null)
+				if (entry.Value is not null)
 					return false;
 				if (i == values.Count - 1)
 					return true;

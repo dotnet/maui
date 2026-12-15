@@ -221,7 +221,7 @@ namespace Microsoft.Maui.Controls
 
 			// The common case: a plain property, set manually, nothing above the manual value (trigger, animation,
 			// handler), no binding argument and no set in progress. Everything else goes to SetValueTypedSlow.
-			if (property.IsPlainTypedSet && (typeof(T).IsValueType || value is not BindingBase))
+			if (property.IsPlainTypedSet && !property.RecoerceAfterPropertyChanging && (typeof(T).IsValueType || value is not BindingBase))
 			{
 				var context = (BindablePropertyContext<T>)(_properties.TryGetValue(property.InternalId, out var existing) ? existing : CreateContextForWrite(property));
 				var originalSpecificity = context.GetSpecificity();
@@ -303,6 +303,7 @@ namespace Microsoft.Maui.Controls
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		static bool RequiresObjectPipeline(BindablePropertyContext context, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
 			=> (context.Attributes & (BindableContextAttributes.IsBeingSet | BindableContextAttributes.IsDynamicResource)) != 0
+				|| context.Property.RecoerceAfterPropertyChanging
 				|| context.AnimationOwner is not null
 				|| specificity == SetterSpecificity.Animation
 				|| specificity == SetterSpecificity.FromHandler
@@ -537,7 +538,7 @@ namespace Microsoft.Maui.Controls
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
 			internal static object Box(T value)
-				=> typeof(T) == typeof(bool) && value is bool b ? BooleanBoxes.Box(b) : value;
+				=> (typeof(T) == typeof(bool) || typeof(T) == typeof(bool?)) && value is bool b ? BooleanBoxes.Box(b) : value;
 
 			// _top is default(T) while Count is 0 (Remove clears it), so reads need no count check.
 			public T GetValue() => _top;
