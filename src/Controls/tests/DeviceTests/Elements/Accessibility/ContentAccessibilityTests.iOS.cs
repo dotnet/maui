@@ -8479,6 +8479,54 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Null(outer.PlatformView);
 		});
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task BorderAttachmentStopsWhenChildSemanticsInvalidatesContent(bool disconnectHandler) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new ReentrantSemanticsContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(child, "Child");
+			var replacement = new BoxView();
+			var border = new Border { Content = new BoxView() };
+			SemanticProperties.SetDescription(border, "Actions");
+			bool invalidated = false;
+			IElementHandler? outer = null;
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) =>
+			{
+				if (!invalidated && !handler.IsMappingProperties())
+				{
+					invalidated = true;
+					if (disconnectHandler)
+						outer!.DisconnectHandler();
+					else
+						border.Content = replacement;
+				}
+			});
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<ReentrantSemanticsContentView>(_ => new ContentViewHandler(mapper))));
+
+			var handler = CreateHandler<BorderHandler>(border);
+			var native = handler.PlatformView;
+			outer = handler;
+
+			border.Content = child;
+
+			Assert.True(invalidated);
+			Assert.Null(Assert.IsAssignableFrom<UIView>(child.Handler?.PlatformView).Superview);
+			if (disconnectHandler)
+			{
+				Assert.Null(outer.PlatformView);
+				Assert.Empty(native.Subviews);
+			}
+			else
+			{
+				Assert.Same(replacement, border.Content);
+				Assert.Same(replacement.Handler!.PlatformView, Assert.Single(native.Subviews));
+			}
+		});
+
 	sealed class ReentrantSemanticsContentView : ContentView
 	{
 	}
