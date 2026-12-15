@@ -709,6 +709,8 @@ namespace Microsoft.Maui.Controls.Internals
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public sealed class TypedBinding<TSource, TProperty> : TypedBindingBase
 	{
+		const string ReadOnlySetterMessage = "Cannot set value on the source object.";
+
 #nullable enable
 		/// <summary>Gets the setter marker used by generated bindings to a read-only source.</summary>
 		[EditorBrowsable(EditorBrowsableState.Never)]
@@ -717,7 +719,7 @@ namespace Microsoft.Maui.Controls.Internals
 		static class ReadOnlySetterCache
 		{
 			internal static readonly Action<TSource, TProperty> Value =
-				static (_, _) => throw new InvalidOperationException("Cannot set value on the source object.");
+				static (_, _) => throw new InvalidOperationException(ReadOnlySetterMessage);
 		}
 #nullable disable
 
@@ -1041,7 +1043,31 @@ namespace Microsoft.Maui.Controls.Internals
 				return true;
 
 			return ReportException(ex, BindingExpression.SetterExceptionErrorMessage, sourceObject, target, property)
-				|| swallow || ReferenceEquals(_setter, ReadOnlySetter);
+				|| swallow || ReferenceEquals(_setter, ReadOnlySetter) || IsLegacyReadOnlySetterException(ex);
+		}
+
+		bool IsLegacyReadOnlySetterException(Exception ex)
+		{
+			if (ex.GetType() != typeof(InvalidOperationException) || ex.Message != ReadOnlySetterMessage)
+				return false;
+
+			// Older generators threw directly from a static lambda. A writable generated setter
+			// that calls into user code can report the same message, but originates in the accessor.
+			var method = _setter.Method;
+			if (!method.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false)
+				&& method.DeclaringType?.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false) != true)
+				return false;
+
+			// Stack traces can omit method names in trimmed apps. Don't suppress a possible
+			// user exception when we can't identify the throw site.
+			var frame = ex.StackTrace.AsSpan();
+			var newline = frame.IndexOf('\n');
+			if (newline >= 0)
+				frame = frame[..newline];
+			var parameters = frame.IndexOf('(');
+			return parameters > method.Name.Length
+				&& frame[parameters - method.Name.Length - 1] == '.'
+				&& frame[..parameters].EndsWith(method.Name.AsSpan(), StringComparison.Ordinal);
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]

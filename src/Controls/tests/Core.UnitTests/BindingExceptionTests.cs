@@ -236,6 +236,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("Exception thrown from setter: Cannot set value on the source object.", Assert.Single(_failures));
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void LegacyGeneratedReadOnlySetterIsReportedAndNotThrown(bool subscriber)
+		{
+			var vm = new ViewModel { Value = "value" };
+			var bindable = new MockBindable();
+			Func<ViewModel, (string? value, bool success)> getter = static source => (source.Value, true);
+			Action<ViewModel, string?> setter = static (_, _) => throw new InvalidOperationException("Cannot set value on the source object.");
+			var binding = subscriber
+				? new TypedBinding<ViewModel, string?>(getter, setter, 1,
+					(ViewModel source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(ViewModel.Value)))
+				: new TypedBinding<ViewModel, string?>(getter, setter,
+					new[] { Tuple.Create<Func<ViewModel, object?>, string>(source => source, nameof(ViewModel.Value)) }!);
+			binding.Mode = BindingMode.TwoWay;
+			bindable.SetBinding(TextProperty, binding);
+			bindable.BindingContext = vm;
+			_failures.Clear();
+
+			bindable.SetValue(TextProperty, "changed");
+
+			Assert.Equal("value", vm.Value);
+			Assert.Equal("Exception thrown from setter: Cannot set value on the source object.", Assert.Single(_failures));
+		}
+
 		[Theory, MemberData(nameof(Kinds))]
 		public void WritableSetterExceptionWithReadOnlyMessageIsThrownAndReported(Kind kind)
 		{
