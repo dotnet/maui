@@ -1845,7 +1845,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						if (_indexScroll is { Index: >= 0 } scroll && pending.Change is { } change &&
 							pending.Snapshot is { } snapshot && ReferenceEquals(scroll.Snapshot, snapshot))
 						{
-							scroll.Index = MapIndex(scroll.Index, scroll.Item, change, snapshot);
+							if (_collectionView is not null &&
+								change is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs { OriginalChange: null } reset)
+							{
+								// A Reset has no occurrence mapping; both snapshots must identify this row uniquely.
+								scroll.Index = FindUniqueIndex(snapshot, scroll.Item) == scroll.Index
+									? FindUniqueIndex(reset.Items, scroll.Item)
+									: -1;
+							}
+							else
+								scroll.Index = MapIndex(scroll.Index, scroll.Item, change, snapshot);
 							_indexScroll = scroll;
 						}
 						pending.Action();

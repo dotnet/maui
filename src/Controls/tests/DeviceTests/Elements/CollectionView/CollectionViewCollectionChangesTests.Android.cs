@@ -5275,6 +5275,65 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData("survives", 60)]
+		[InlineData("shifts", 59)]
+		[InlineData("removed", 0)]
+		[InlineData("ambiguous before", 0)]
+		[InlineData("ambiguous after", 0)]
+		public Task QueuedIndexScrollAcrossResetRequiresAUniqueSurvivingRow(string outcome, int expectedPosition)
+		{
+			var items = new RangeObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()).ToArray());
+			var target = items[60];
+			if (outcome == "ambiguous before")
+				items[61] = target;
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var insertions = 0;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, recordItems: false,
+					onInsert: _ =>
+					{
+						if (++insertions != 2)
+							return;
+						if (outcome == "ambiguous after")
+							items.InsertWithReset(61, target);
+						else
+							items.RemoveWithReset(outcome switch
+							{
+								"removed" or "ambiguous before" => 60,
+								"shifts" => 0,
+								_ => items.Count - 1,
+							});
+					});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() => items.Add("background")).GetAwaiter().GetResult();
+					items.Add("appended");
+					Assert.Empty(observer.Events);
+					view.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
+
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "insert:100:1|count=101", "insert:101:1|count=102", $"reset|count={items.Count}" }, observer.Events);
+					Layout(recycler);
+					Assert.Equal(expectedPosition,
+						Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, 1)]
 		[InlineData(false, 2)]
 		[InlineData(true, 1)]
