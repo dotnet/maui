@@ -2103,7 +2103,7 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task TemplatedProjectedRowKeepsSelectionAfterTapOptOutAndChildAppend(bool countable, bool appendOnWorker)
 		{
 			SetupBuilderCollectionView2();
-			ProjectingNotifyingGroup group = countable ? new CountableProjectingNotifyingGroup(0, 1) : new(0);
+			ProjectingNotifyingGroup group = countable ? new CountableProjectingNotifyingGroup(0, 1) : new ProjectingNotifyingGroup(0);
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
