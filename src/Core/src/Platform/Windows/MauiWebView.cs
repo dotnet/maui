@@ -187,6 +187,14 @@ namespace Microsoft.Maui.Platform
 					if (handler is not null && !allowStandaloneNavigation)
 						await handler.SyncPlatformCookies(uri.AbsoluteUri, () => IsCurrentLoad(version, view));
 
+					if (allowStandaloneNavigation && uri.Scheme == "data")
+					{
+						await EnsureCoreWebView2Async();
+						if (IsCurrentLoad(version, view, allowStandalone: true))
+							GetCoreWebView2ForNavigation()?.Navigate(uri.AbsoluteUri);
+						return;
+					}
+
 					if (!IsCurrentLoad(version, view, allowDuringCreation, allowStandalone: allowStandaloneNavigation))
 						return;
 
