@@ -4184,19 +4184,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(previousWrites, (previous.ItemWrites, previous.IndexWrites));
 		}
 
-		[Fact]
-		public void AppliedExplicitItemReconcilesRemovalBeforeCollectionObservers()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void AppliedExplicitItemReconcilesRemovalBeforeCollectionObservers(bool useDirectItems)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var itemSource = new PickerSelectionContext(null, "B");
 			var previous = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "First" };
 			var next = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "Second" };
 			var picker = new Picker();
-			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
+			if (useDirectItems)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			else
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			picker.SetBinding(Picker.SelectedItemProperty, new Binding(nameof(PickerSelectionContext.SelectedItem),
 				BindingMode.TwoWay, source: itemSource));
-			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			if (!useDirectItems)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			if (useDirectItems)
+				picker.ItemsSource = items;
 			picker.BindingContext = previous;
 			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 			var observed = ObserveRemovalDuringContextChange(picker, items);

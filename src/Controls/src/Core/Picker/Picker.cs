@@ -1516,7 +1516,8 @@ namespace Microsoft.Maui.Controls
 					itemBinding == _reattachedItemBinding && IsInputOnlySelectionBinding(SelectedItemProperty);
 				bool appliedIndependentItemWithDirectItems = ItemsSource is not null && itemsBinding is null &&
 					!_itemsSourceChangedSinceBindingsCompleted && IsImplicitBinding(indexBinding) &&
-					CanReconcileWithReattachedIndex(indexBinding) &&
+					(CanReconcileWithReattachedIndex(indexBinding) ||
+					 (indexMode == BindingMode.OneWay && CanReconcileWithAppliedIndex(indexBinding))) &&
 					indexBinding.HasAppliedSource(BindingContext) &&
 					itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
 					(HasAppliedExplicitSource(itemBinding) ||
