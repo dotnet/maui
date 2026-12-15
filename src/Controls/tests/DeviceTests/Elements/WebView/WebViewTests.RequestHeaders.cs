@@ -221,8 +221,10 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var handler = CreateHandler<WebViewHandler>(firstView);
 				var firstPlatform = handler.PlatformView;
+				var profileObserver = new Microsoft.UI.Xaml.Controls.WebView2();
 				var host = new Microsoft.UI.Xaml.Controls.Grid { Width = 100, Height = 100 };
 				host.Children.Add(firstPlatform);
+				host.Children.Add(profileObserver);
 				var elementHandler = (IElementHandler)handler;
 				try
 				{
@@ -231,17 +233,18 @@ namespace Microsoft.Maui.DeviceTests
 						await firstPlatform.EnsureCoreWebView2Async();
 						var firstCore = firstPlatform.CoreWebView2;
 						var firstManager = firstCore.CookieManager;
-						var nativeCookie = firstManager.CreateCookie(abandonedName, "native", abandoned.Host, abandoned.AbsolutePath);
-						nativeCookie.Expires = DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeSeconds();
-						firstManager.AddOrUpdateCookie(nativeCookie);
-						Assert.Contains(await firstManager.GetCookiesAsync(abandoned.AbsoluteUri), cookie => cookie.Name == abandonedName);
+						// Keep the original native profile alive when DisconnectHandler closes the first view.
+						await profileObserver.EnsureCoreWebView2Async(firstCore.Environment);
+						var observerManager = profileObserver.CoreWebView2.CookieManager;
+						firstManager.AddOrUpdateCookie(firstManager.CreateCookie(abandonedName, "native", abandoned.Host, abandoned.AbsolutePath));
+						Assert.Contains(await observerManager.GetCookiesAsync(abandoned.AbsoluteUri), cookie => cookie.Name == abandonedName);
 
 						var sync = handler.SyncPlatformCookies(abandoned.AbsoluteUri);
 						Assert.False(sync.IsCompleted, "Cookie synchronization must still be waiting for WebView2.");
 						elementHandler.DisconnectHandler();
 						handler.SetVirtualView(secondView);
 						var secondPlatform = handler.PlatformView;
-						host.Children.Clear();
+						host.Children.Remove(firstPlatform);
 						host.Children.Add(secondPlatform);
 						await secondPlatform.EnsureCoreWebView2Async();
 						Assert.NotSame(firstCore, secondPlatform.CoreWebView2);
@@ -249,12 +252,12 @@ namespace Microsoft.Maui.DeviceTests
 
 						Assert.Null(oldJar.GetCookies(abandoned)[abandonedName]);
 						Assert.Empty(newJar.GetCookies(abandoned));
-						var secondManager = secondPlatform.CoreWebView2.CookieManager;
-						var platformCookies = await secondManager.GetCookiesAsync(abandoned.AbsoluteUri);
+						var platformCookies = await observerManager.GetCookiesAsync(abandoned.AbsoluteUri);
 						var preserved = Assert.Single(platformCookies, cookie => cookie.Name == abandonedName);
 						Assert.Equal("native", preserved.Value);
-						secondManager.DeleteCookie(preserved);
+						observerManager.DeleteCookie(preserved);
 						Assert.DoesNotContain(platformCookies, cookie => cookie.Name == obsoleteName);
+						var secondManager = secondPlatform.CoreWebView2.CookieManager;
 						secondManager.AddOrUpdateCookie(secondManager.CreateCookie(preloadName, "preloaded", replacement.Host, replacement.AbsolutePath));
 
 						var loaded = WaitForNavigatedAsync(secondView, replacement.AbsoluteUri);
@@ -276,7 +279,14 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					elementHandler.DisconnectHandler();
+					try
+					{
+						elementHandler.DisconnectHandler();
+					}
+					finally
+					{
+						profileObserver.Close();
+					}
 				}
 			});
 		}
