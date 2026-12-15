@@ -1914,7 +1914,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					handler.DisconnectHandler();
+					((IElementHandler)handler).DisconnectHandler();
 				}
 			});
 #pragma warning restore CS0618
@@ -1942,7 +1942,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					// The Button trait goes on the item's accessibility element
 					var accessibilityElement = new Grid();
-					accessibilityElement.SetBinding(SemanticProperties.DescriptionProperty, ".");
+					SemanticProperties.SetDescription(accessibilityElement, "Item");
 					accessibilityElement.Add(new Label { Text = "Item" });
 					items.Add(accessibilityElement);
 					return accessibilityElement;
@@ -2087,7 +2087,7 @@ namespace Microsoft.Maui.DeviceTests
 					collectionView.ItemTappedCommand = new Command(() => { });
 
 				var key = mapIsEnabled ? nameof(IView.IsEnabled) : nameof(SelectableItemsView.SelectionMode);
-				IElementHandler handler;
+				IViewHandler handler;
 				UICollectionView platform;
 				if (useItems2)
 				{
