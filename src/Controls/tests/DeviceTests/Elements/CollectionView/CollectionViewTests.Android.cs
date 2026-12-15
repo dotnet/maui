@@ -276,34 +276,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ScrollToGroupCanUseLiveLookupInAnEarlierRootSubscriber()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ScrollToGroupCanUseLiveLookupInAnEarlierRootSubscriber(bool changesGroupOrdinal)
 		{
 			SetupBuilder();
 			var first = new ObservableCollection<string>(Enumerable.Repeat("first", 100));
 			var second = new ObservableCollection<string>(Enumerable.Repeat("second", 100));
 			var replacement = new ObservableCollection<string>(Enumerable.Repeat("replacement", 100));
-			var groups = new ObservableCollection<ObservableCollection<string>> { first, second };
+			var groups = new ObservableCollection<object> { first, second };
+			if (changesGroupOrdinal)
+				groups.Insert(0, "Not a group");
 			var view = new CollectionView
 			{
 				IsGrouped = true,
 				ItemsSource = groups,
 				AnchorMode = ScrollAnchorMode.None,
-				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				ItemsUpdatingScrollMode = changesGroupOrdinal ? ItemsUpdatingScrollMode.KeepScrollOffset : ItemsUpdatingScrollMode.KeepItemsInView,
 				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 60 }),
 				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 60 })
 			};
-			groups.CollectionChanged += (_, _) => view.ScrollToGroup(replacement, animate: false);
-
 			await InvokeOnMainThreadAsync(async () =>
 			{
+				MauiRecyclerView<ReorderableItemsView, GroupableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>, IGroupableItemsViewSource> recycler = null;
+				bool? jumpRequested = null;
+				groups.CollectionChanged += (_, _) =>
+				{
+					view.ScrollToGroup(changesGroupOrdinal ? first : replacement, animate: false);
+					jumpRequested = recycler.ScrollHelper.IsJumpPending;
+				};
+
 				const string switchName = ObservableGroupedSource.LiveGroupedRootLookupSwitch;
 				AppContext.TryGetSwitch(switchName, out var previous);
-				RecyclerView recycler;
 				AppContext.SetSwitch(switchName, true);
 				try
 				{
-					recycler = Assert.IsAssignableFrom<RecyclerView>(view.ToPlatform(MauiContext));
+					recycler = Assert.IsAssignableFrom<MauiRecyclerView<ReorderableItemsView, GroupableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>, IGroupableItemsViewSource>>(view.ToPlatform(MauiContext));
 				}
 				finally
 				{
@@ -319,10 +328,15 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						var layout = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
 						await AssertEventually(() => recycler.IsLaidOut && layout.FindViewByPosition(0) is not null);
-						view.ScrollToGroup(second, animate: false);
-						await AssertEventually(() => layout.FindFirstVisibleItemPosition() == 101);
+						var initialPosition = changesGroupOrdinal ? 25 : 101;
+						layout.ScrollToPositionWithOffset(initialPosition, 0);
+						await AssertEventually(() => layout.FindFirstVisibleItemPosition() == initialPosition && !recycler.HasPendingAdapterUpdates);
 						groups[0] = replacement;
-						await AssertEventually(() => layout.FindFirstVisibleItemPosition() == 0);
+						Assert.Equal(!changesGroupOrdinal, jumpRequested);
+						if (changesGroupOrdinal)
+							await AssertEventually(() => recycler.GetAdapter()?.ItemCount == 303 && !recycler.HasPendingAdapterUpdates);
+						else
+							await AssertEventually(() => layout.FindFirstVisibleItemPosition() == 0);
 					});
 				}
 				finally
