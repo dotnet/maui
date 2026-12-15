@@ -1546,7 +1546,9 @@ namespace Microsoft.Maui.Controls
 				bool outputItemReattached = !_hasPendingSelectedIndex && itemBinding == _reattachedItemBinding &&
 					itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.OneWayToSource;
 				bool appliedIndependentOutputItem = outputItemReattached && HasAppliedIndependentSource(itemBinding);
-				bool appliedIndependentItemWithDirectItems = ItemsSource is not null && itemsBinding is null &&
+				bool appliedIndependentItemWithStableItems = ItemsSource is not null &&
+					(itemsBinding is null ||
+					 (indexMode is BindingMode.OneWay or BindingMode.OneTime && HasAppliedExplicitSource(itemsBinding))) &&
 					!_itemsSourceChangedSinceBindingsCompleted && IsImplicitBinding(indexBinding) &&
 					(CanReconcileWithReattachedIndex(indexBinding) ||
 					 (indexMode is BindingMode.OneWay or BindingMode.OneTime && CanReconcileWithAppliedIndex(indexBinding))) &&
@@ -1565,7 +1567,7 @@ namespace Microsoft.Maui.Controls
 						: itemBinding is TypedBindingBase { IsApplied: true } &&
 						  IsImplicitBinding(indexBinding) && indexBinding.HasAppliedSource(BindingContext) &&
 						  HasIndependentAncestorContextSource(itemBinding)));
-				appliedIndependentItem |= appliedIndependentItemWithDirectItems;
+				appliedIndependentItem |= appliedIndependentItemWithStableItems;
 				bool reattachedOutputItem = outputItemReattached &&
 					(appliedIndependentOutputItem ||
 					 HasReattachedSelectionSources(itemBinding, BindingContext, allowIndependentMultiBinding: true));
@@ -1582,7 +1584,7 @@ namespace Microsoft.Maui.Controls
 					  (appliedIndependentItem || appliedIndependentOutputItem ||
 					   HasReattachedSelectionSources(itemBinding, BindingContext, allowIndependentMultiBinding: true)))) &&
 					(_indexRequest is not { } request || (request.Binding == indexBinding &&
-					 (request.AppliedImmediately ? appliedIndependentItemWithDirectItems :
+					 (request.AppliedImmediately ? appliedIndependentItemWithStableItems :
 					  request.Index == SelectedIndex ||
 					  (_selectedItemChangedWhileApplyingBindingContext && request.MatchesSelection)))) &&
 					((_itemBindingApplied && CanReconcileWithReattachedItem) || reattachedInputOnlyItem ||

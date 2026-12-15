@@ -4349,8 +4349,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, BindingMode.OneWay, true)]
 		[InlineData(true, BindingMode.OneTime, true)]
 		[InlineData(true, BindingMode.OneWay, false, true)]
+		[InlineData(false, BindingMode.OneWay, false, false, true)]
 		public void AppliedIndependentItemReconcilesRemovalBeforeCollectionObservers(bool useDirectItems, BindingMode indexMode,
-			bool selfItem = false, bool ancestorItem = false)
+			bool selfItem = false, bool ancestorItem = false, bool explicitItems = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var itemSource = new PickerSelectionContext(null, "B");
@@ -4358,18 +4359,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var next = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "Second" };
 			var picker = new SelfSelectionPicker { Choice = "B" };
 			var parent = ancestorItem ? new ContentView { Content = picker, StyleId = "B" } : null;
-			if (useDirectItems)
+			if (useDirectItems || explicitItems)
 				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
 			else
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
+			if (explicitItems)
+				picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.SetBinding(Picker.SelectedItemProperty, selfItem
 				? new Binding(nameof(SelfSelectionPicker.Choice), BindingMode.TwoWay, source: RelativeBindingSource.Self)
 				: ancestorItem ? new Binding(nameof(ContentView.StyleId), BindingMode.TwoWay,
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentView)))
 				: new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay, source: itemSource));
-			if (!useDirectItems)
+			if (!useDirectItems && !explicitItems)
 				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
-			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			if (!explicitItems)
+				picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			else
+				picker.SetBinding(Picker.ItemsSourceProperty,
+					new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay, source: new PickerSelectionContext(items)));
 			if (useDirectItems)
 				picker.ItemsSource = items;
 			picker.BindingContext = previous;
