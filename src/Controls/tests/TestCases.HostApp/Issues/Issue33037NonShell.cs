@@ -152,13 +152,22 @@ class Issue33037ListPage : ContentPage
 				finish.IsEnabled = true;
 			});
 
+			var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
+			grid.Add(refreshList);
 			var footer = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Spacing = 12, Children = { close, status, finish } };
 #if IOS
 			footer.Add(CreateScrollSampleButton(refreshList));
-#endif
-			var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
-			grid.Add(refreshList);
+			var travel = new Label { AutomationId = "RefreshInsetTravel", Text = "Waiting for scroll" };
+			refreshList.Scrolled += (_, _) =>
+			{
+				if (refreshList.Handler?.PlatformView is UIScrollView { Dragging: true } table &&
+					table.ContentOffset.Y < -10 && table.ContentOffset.Y + table.AdjustedContentInset.Top > 5)
+					travel.Text = "Scrolled within inset";
+			};
+			grid.Add(new VerticalStackLayout { Children = { footer, travel } }, 0, 1);
+#else
 			grid.Add(footer, 0, 1);
+#endif
 			Content = grid;
 			return;
 		}

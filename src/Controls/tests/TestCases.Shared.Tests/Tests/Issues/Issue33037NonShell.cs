@@ -366,13 +366,14 @@ public class Issue33037NonShell : _IssuesUITest
 			Assert.That(App.WaitForElement("RefreshCount").GetText(), Is.EqualTo("Refreshes: 0"));
 
 			var x = list.CenterX();
-			var y = expanded.Bottom + 80;
-			var itemY = App.WaitForElement("Item 2").GetRect().Y;
-			App.DragCoordinates(x, y, x, y - 30);
+			var y = expanded.Bottom + (list.Bottom - expanded.Bottom) / 2;
+			App.DragCoordinates(x, y, x, y - 60);
+			App.WaitForElement(
+				() => App.FindElements("RefreshInsetTravel").FirstOrDefault(e => e.GetText() == "Scrolled within inset"),
+				"The forward drag must move the list while its native offset is still inside the large-title inset.");
 			Assert.That(App.WaitForElement("RefreshCount").GetText(), Is.EqualTo("Refreshes: 0"));
-			Assert.That(App.WaitForElement("Item 2").GetRect().Y, Is.LessThan(itemY - 5));
 
-			App.DragCoordinates(x, y, x, list.Bottom - 50);
+			App.DragCoordinates(x, expanded.Bottom + 50, x, list.Bottom - 50);
 			App.WaitForElement(
 				() => App.FindElements("RefreshCount").FirstOrDefault(e => e.GetText() == "Refreshes: 1"),
 				"Pulling past the resting top should execute the refresh command.");
