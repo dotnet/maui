@@ -309,6 +309,9 @@ public class BindingSourceGenerator : IIncrementalGenerator
 					case MemberAccessExpressionSyntax member:
 						expression = member.Expression;
 						break;
+					case ElementAccessExpressionSyntax element when IsSupportedIndex(element):
+						expression = element.Expression;
+						break;
 					case ParenthesizedExpressionSyntax parenthesized:
 						expression = parenthesized.Expression;
 						break;
@@ -316,6 +319,18 @@ public class BindingSourceGenerator : IIncrementalGenerator
 						return lambda.Span.Contains(parameter.DeclaringSyntaxReferences[0].Span);
 					default:
 						return false;
+				}
+
+				bool IsSupportedIndex(ElementAccessExpressionSyntax element)
+				{
+					var arguments = element.ArgumentList.Arguments;
+					if (arguments.Count != 1 || arguments[0].NameColon is not null ||
+						model.GetTypeInfo(arguments[0].Expression, cancellationToken).Type?.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_String))
+						return false;
+
+					return model.GetTypeInfo(element.Expression, cancellationToken).Type is IArrayTypeSymbol ||
+						model.GetSymbolInfo(element, cancellationToken).Symbol is IPropertySymbol { ContainingType.IsExtension: false } indexer &&
+						indexer.IsGetterAccessible();
 				}
 			}
 		}

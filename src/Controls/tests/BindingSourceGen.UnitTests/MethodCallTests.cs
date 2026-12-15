@@ -587,6 +587,108 @@ public class MethodCallTests
 		Assert.Equal(["expected"], values);
 	}
 
+	[Theory]
+	[InlineData("enable", "p.Items[0].Name", false)]
+	[InlineData("enable", "p.Items[0].Name", true)]
+	[InlineData("enable", "p[0].Name", false)]
+	[InlineData("enable", "p[0].Name", true)]
+	[InlineData("disable", "p.Child.Name", false)]
+	[InlineData("disable", "p.Child.Name", true)]
+	public void GeneratedOneTimeBindingReadsAlternatingReceiversOnce(string nullable, string path, bool swallow)
+	{
+		var values = RunScenario($$"""
+			#nullable {{nullable}}
+			using System;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public int Reads;
+				public string Name { get; } = "live";
+				public Node Child => Reads++ % 2 == 0 ? null! : this;
+				public Node[] Items => Reads++ % 2 == 0 ? null! : [this];
+				public Node this[int index] => Reads++ % 2 == 0 ? null! : this;
+			}
+			public static class Scenario
+			{
+				public static string[] Run()
+				{
+					const string key = "Microsoft.Maui.Controls.SwallowCompiledBindingExceptions";
+					AppContext.TryGetSwitch(key, out var previous);
+					AppContext.SetSwitch(key, {{(swallow ? "true" : "false")}});
+					try
+					{
+						var source = new Node();
+						var label = new Label { BindingContext = source };
+						label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => {{path}},
+							BindingMode.OneTime, fallbackValue: "fallback"));
+						var first = label.Text;
+						label.BindingContext = null;
+						label.BindingContext = source;
+						return [first, label.Text, source.Reads.ToString()];
+					}
+					finally { AppContext.SetSwitch(key, previous); }
+				}
+			}
+			""");
+		Assert.Equal(["fallback", "live", "2"], values);
+	}
+
+	[Fact]
+	public void GeneratedBindingPreservesNamedIndexerOverload()
+	{
+		var values = RunScenario("""
+			using Microsoft.Maui.Controls;
+			public class Model
+			{
+				public Model Items => this;
+				public string this[int other] => "int";
+				public string this[long key] => "long";
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var label = new Label { BindingContext = new Model() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Model p) => p.Items[key: 0], BindingMode.OneTime));
+					return [label.Text];
+				}
+			}
+			""");
+		Assert.Equal(["long"], values);
+	}
+
+	[Fact]
+	public void GeneratedBindingPreservesEscapedStringIndex()
+	{
+		var values = RunScenario("""
+			using Microsoft.Maui.Controls;
+			public class Model
+			{
+				public const string Key = "\"\\\n";
+				public Model Items => this;
+				public string Value = "original";
+				public string this[string key]
+				{
+					get => key == Key ? Value : throw new System.ArgumentException(nameof(key));
+					set => Value = key == Key ? value : throw new System.ArgumentException(nameof(key));
+				}
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var source = new Model();
+					var label = new Label { BindingContext = source };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Model p) => p.Items[Model.Key], BindingMode.TwoWay));
+					var initial = label.Text;
+					label.Text = "updated";
+					return [initial, source.Value];
+				}
+			}
+			""");
+		Assert.Equal(["original", "updated"], values);
+	}
+
 	[Fact]
 	public void NullPathProbeRunsAfterTheThrowingGetterUnwinds()
 	{

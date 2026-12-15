@@ -140,11 +140,12 @@ public static class BindingCodeWriter
 			statements.Add(groupStatements);
 			foreach (var position in groups[group])
 			{
+				var propertyLiteral = Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(position.PropertyName, quote: true);
 				if (position.PrefixLength == 0)
 				{
 					if (position.Listen)
 					{
-						groupStatements.Add($"listeners.Listen(source, \"{position.PropertyName}\");");
+						groupStatements.Add($"listeners.Listen(source, {propertyLiteral});");
 					}
 
 					continue;
@@ -161,13 +162,13 @@ public static class BindingCodeWriter
 
 				if (position.Listen && position.Kind == ValueKind.Value)
 				{
-					groupStatements.Add($"listeners.Listen({position.Expression}, \"{position.PropertyName}\");");
+					groupStatements.Add($"listeners.Listen({position.Expression}, {propertyLiteral});");
 				}
 				else if (position.Listen)
 				{
 					var local = $"part{++locals}";
 					groupStatements.Add($"if ({NullableExpression(position)} is not {{ }} {local}) return;");
-					groupStatements.Add($"listeners.Listen({local}, \"{position.PropertyName}\");");
+					groupStatements.Add($"listeners.Listen({local}, {propertyLiteral});");
 				}
 				else if (position.Kind == ValueKind.Value)
 				{

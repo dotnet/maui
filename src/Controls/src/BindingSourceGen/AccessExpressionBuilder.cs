@@ -19,7 +19,7 @@ public static class AccessExpressionBuilder
 			ConditionalAccess conditionalAccess => ExtendExpression($"{previousExpression}?", conditionalAccess.Part, sourceExpression, formatArgument),
 			IndexAccess { Index: int numericIndex } => $"{previousExpression}[{numericIndex}]",
 			IndexAccess { Index: EnumIndex enumIndex } => $"{previousExpression}[{enumIndex.FullyQualifiedEnumValue}]",
-			IndexAccess { Index: string stringIndex } => $"{previousExpression}[\"{stringIndex}\"]",
+			IndexAccess { Index: string stringIndex } => $"{previousExpression}[{Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(stringIndex, quote: true)}]",
 			MemberAccess { Kind: AccessorKind.Field, IsGetterAccessible: false } memberAccess => $"{CreateUnsafeFieldAccessorMethodName(memberAccess.MemberName)}({previousExpression})",
 			MemberAccess { Kind: AccessorKind.Property, IsGetterAccessible: false } memberAccess => $"{CreateUnsafePropertyAccessorGetMethodName(memberAccess.MemberName)}({previousExpression})",
 			MemberAccess memberAccess => $"{previousExpression}.{memberAccess.MemberName}",

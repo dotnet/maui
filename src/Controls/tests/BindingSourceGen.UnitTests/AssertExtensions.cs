@@ -7,6 +7,14 @@ namespace BindingSourceGen.UnitTests;
 
 internal static class AssertExtensions
 {
+	internal static string SingleReadGetter(string reads, string result, string? conversion = null) => $$"""
+		getter: source => {
+			{{reads}}
+			{{(conversion is null ? "" : $"int bindingValue = {result};")}}
+			return ({{conversion ?? result}}, true);
+		},
+		""";
+
 	internal static string GuardedGetter(string value, string checks) => $$"""
 		getter: source => {
 			try

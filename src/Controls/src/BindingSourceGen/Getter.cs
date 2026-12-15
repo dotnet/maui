@@ -4,9 +4,9 @@ namespace Microsoft.Maui.Controls.BindingSourceGen;
 /// The null checks that distinguish an unavailable typed binding path from an exception thrown by user code.
 /// </summary>
 /// <remarks>
-/// Check only after the caller's getter throws a <see cref="System.NullReferenceException"/>. This preserves the original
-/// evaluation order and number of reads when the getter succeeds. The checks don't read the final value, and a
-/// null-conditional access that short-circuits does not establish an unavailable path.
+/// Simple chains check each receiver as it is read. Other expressions keep the caller's evaluation and probe only
+/// after its getter throws a <see cref="System.NullReferenceException"/>. The probe does not read the final value,
+/// and a null-conditional access that short-circuits does not establish an unavailable path.
 /// </remarks>
 /// <param name="PatternMatchingExpressions">The patterns that read the objects of the path, which all have to match.</param>
 /// <param name="ReadPrefixLength">The number of parts at the start of the path that the patterns read.</param>
@@ -15,16 +15,16 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 	(string Prefix, string Value)? SingleRead { get; init; }
 
 	public static Getter From(BindingInvocationDescription binding)
-		// The binding only calls the getter with a source.
 	{
+		// The binding only calls the getter with a source.
 		var source = binding.SourceType is { IsValueType: false, IsNullable: true } ? "source!" : "source";
 		var path = binding.Path.ToArray();
 		var getter = From(path, source);
-		// A chain of ordinary accessible members on reference receivers can be emitted without changing
+		// A chain of ordinary accessible members or constant indices on reference receivers can be emitted without changing
 		// overload resolution, conditional access or value-type receiver semantics.
-		if (!binding.NullableContextEnabled || !binding.GetterIsParameterMemberChain || binding.SourceType.IsValueType || binding.SourceType.IsGenericParameter || path.Length < 2 ||
-			path.Any(part => part is not MemberAccess { Kind: not null, IsGetterAccessible: true, MemberType: not null }) ||
-			path.Take(path.Length - 1).Any(part => part is not MemberAccess { MemberType: { IsValueType: false, IsGenericParameter: false, GlobalName: not "dynamic" } }))
+		if (!binding.GetterIsParameterMemberChain || binding.SourceType.IsValueType || binding.SourceType.IsGenericParameter || path.Length < 2 ||
+			path.Any(part => GetResultType(part) is null) ||
+			path.Take(path.Length - 1).Any(part => GetResultType(part) is not { IsValueType: false, IsGenericParameter: false, GlobalName: not "dynamic" }))
 			return getter;
 
 		var checks = new List<string>();
@@ -36,6 +36,13 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 			receiver = local;
 		}
 		return getter with { SingleRead = (string.Join("\n", checks), AccessExpressionBuilder.ExtendExpression(receiver, path[path.Length - 1])) };
+
+		static TypeDescription? GetResultType(IPathPart part) => part switch
+		{
+			MemberAccess { Kind: not null, IsGetterAccessible: true } member => member.MemberType,
+			IndexAccess { Index: int or string } index => index.ResultType,
+			_ => null,
+		};
 	}
 
 	public static Getter From(IReadOnlyList<IPathPart> path, string sourceVariableName = "source")
