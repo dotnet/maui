@@ -948,6 +948,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, ContextBoundFooterAnchorY, false)]
 		[InlineData(null, ContextBoundFooterRotation, false, typeof(VerticalStackLayout))]
 		[InlineData(null, ContextBoundFooterRotation, false, typeof(HorizontalStackLayout))]
+		[InlineData(null, ContextBoundFooterRotation, false, typeof(Grid))]
 		[InlineData(null, ContextBoundFooterTranslationX, false, typeof(VerticalStackLayout))]
 		[InlineData(null, ContextBoundFooterTranslationX, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(VerticalStackLayout), true)]
@@ -1169,6 +1170,7 @@ namespace Microsoft.Maui.DeviceTests
 					: footerBinding == ContextBoundFooterTranslationX ? 0d
 					: footerBinding == ContextBoundFooterZIndex ? 1
 					: footerBinding == ContextBoundFooterHeadingLevel ? SemanticHeadingLevel.Level1
+					: footerBinding == ContextBoundFooterRotation && footerType == typeof(Grid) ? 0d
 					: footerBinding is ContextBoundFooterAnchorX or ContextBoundFooterAnchorY or ContextBoundFooterRotation ? 0.25d
 					: addPaintOnlyTrigger || footerBinding == ContextBoundFooterOpacity ? 0.5d
 					: footerBinding == ContextBoundFooterInputTransparent ? false
@@ -1389,7 +1391,7 @@ namespace Microsoft.Maui.DeviceTests
 					else if (footerBinding == ContextBoundFooterAnchorY)
 						Assert.Equal(0.25d, footer.AnchorY);
 					else if (footerBinding == ContextBoundFooterRotation)
-						Assert.Equal(0.25d, footer.Rotation);
+						Assert.Equal((double)collectionView.Footer, footer.Rotation);
 					else
 						Assert.Equal(0.5d, footer.Opacity);
 				}
