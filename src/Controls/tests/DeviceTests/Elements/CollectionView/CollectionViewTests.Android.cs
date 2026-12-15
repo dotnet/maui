@@ -7843,6 +7843,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, true, true, false)]
 		[InlineData(false, true, false, true)]
 		[InlineData(false, false, true, true)]
+		[InlineData(false, true, false, false)]
+		[InlineData(false, false, false, false)]
 		public async Task NativeMovePreservesUnfinishedStructuralBatchWhenItsBoundariesRemainValid(
 			bool moveBeforeBatch, bool preservesBoundaries, bool groupHeaders, bool groupFooters)
 		{
@@ -7941,6 +7943,46 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					adapter.UnregisterAdapterDataObserver(observer);
 					collectionView.Handler = null;
+				}
+			});
+		}
+
+		[Fact]
+		public async Task NativeMoveAcrossAmbiguousUndecoratedBoundaryRequiresReset()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "a", "b" };
+				var second = new List<string> { "c", "d" };
+				var groups = new ObservableCollection<List<string>> { first, second };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					first.Add("x");
+					second.Insert(0, "y");
+					first.RemoveAt(2);
+					second.Insert(1, "x");
+					second.RemoveAt(3);
+					adapter.NotifyItemRangeInserted(2, 2);
+					adapter.NotifyItemMoved(2, 3);
+					adapter.NotifyItemRemoved(5);
+					observer.Removals.Clear();
+
+					groups.RemoveAt(1);
+
+					Assert.Empty(observer.Removals);
+					Assert.Equal(1, observer.ResetCount);
+					Assert.Equal(2, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
 				}
 			});
 		}

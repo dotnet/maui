@@ -412,9 +412,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					&& IsCountNeutralNativeMove((int)start, (int)end, countChange.End))
 					return;
 
-				if (count == 1 && (_hasGroupHeaders || _hasGroupFooters)
-					&& IsMoveBetweenPublishedDecorations(fromPosition, toPosition, countChange.Operations,
-						countChange.Start, countChange.Change))
+				if (count == 1 && (_hasGroupHeaders || _hasGroupFooters
+					? IsMoveBetweenPublishedDecorations(fromPosition, toPosition, countChange.Operations,
+						countChange.Start, countChange.Change)
+					: IsMoveInsidePublishedUndecoratedGroup(fromPosition, toPosition, countChange.Operations,
+						countChange.Start, countChange.Change)))
 				{
 					countChange.RequiresFullReplay = true;
 					_unreconciledNativeCountChange = countChange;
@@ -1190,20 +1192,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var first = publishedEnd;
 				var last = publishedEnd;
 				foreach (var (position, change) in operations)
-				{
-					if (change < 0)
-					{
-						first -= Math.Clamp(first - position, 0, -(long)change);
-						last -= Math.Clamp(last - position, 0, -(long)change);
-					}
-					else
-					{
-						if (position < first)
-							first += change;
-						if (position <= last)
-							last += change;
-					}
-				}
+					RebaseBoundary(ref first, ref last, position, change);
 				if (liveEnd < first || liveEnd > last)
 					return false;
 			}
@@ -1247,6 +1236,58 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			long Map(long row) => operations == null ? MapNativeRow(row, batchStart, (int)batchChange)
 				: MapNativeRow(row, operations);
+		}
+
+		bool IsMoveInsidePublishedUndecoratedGroup(int from, int to, List<(int Position, int Change)> operations,
+			int batchStart, long batchChange)
+		{
+			if (operations is { Count: 0 } || operations == null && (batchChange < int.MinValue || batchChange > int.MaxValue))
+				return false;
+
+			var start = Math.Min(from, to);
+			var end = Math.Max(from, to);
+			long boundary = HasHeader ? 1 : 0;
+			var latestGroupStart = boundary;
+			for (int n = 0; n < _groupCounts.Count && latestGroupStart <= start; n++)
+			{
+				boundary += _groupCounts[n];
+				if (n == _groupCounts.Count - 1)
+					return end < boundary + batchChange;
+
+				// An insertion at a shared boundary can move it anywhere between first and last.
+				// The move must stay in one group for every possible placement.
+				var first = boundary;
+				var last = boundary;
+				if (operations == null)
+					RebaseBoundary(ref first, ref last, batchStart, (int)batchChange);
+				else
+				{
+					foreach (var (position, change) in operations)
+						RebaseBoundary(ref first, ref last, position, change);
+				}
+				if (end < first)
+					return true;
+
+				latestGroupStart = last;
+			}
+
+			return false;
+		}
+
+		static void RebaseBoundary(ref long first, ref long last, int position, int change)
+		{
+			if (change < 0)
+			{
+				first -= Math.Clamp(first - position, 0, -(long)change);
+				last -= Math.Clamp(last - position, 0, -(long)change);
+			}
+			else
+			{
+				if (position < first)
+					first += change;
+				if (position <= last)
+					last += change;
+			}
 		}
 
 		static bool NativeRowReachesPosition(List<(int Position, int Change)> operations, long row, long expected) =>
