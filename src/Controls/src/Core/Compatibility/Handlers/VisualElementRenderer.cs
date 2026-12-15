@@ -399,6 +399,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			_tempElement = null;
 
 			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& ReferenceEquals(Element, view)
 				&& Handle != IntPtr.Zero
 				&& ((IElementHandler)this).PlatformView is PlatformView platformView)
 			{
@@ -570,11 +571,17 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		void IElementHandler.DisconnectHandler()
 		{
+#if IOS || MACCATALYST
+			PropertyMapperPassScope.InvalidatePasses(this);
+#endif
 			DisconnectHandlerCore();
 			if (Element is IElement element && element.Handler == (IPlatformViewHandler)this)
 				element.Handler = null;
 
 			_virtualView = null;
+#if IOS || MACCATALYST
+			_tempElement = null;
+#endif
 		}
 
 		private protected virtual void DisconnectHandlerCore()
