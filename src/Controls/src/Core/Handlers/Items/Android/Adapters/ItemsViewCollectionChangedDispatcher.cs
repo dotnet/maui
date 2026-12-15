@@ -103,6 +103,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			internal bool HasOnlyMovesAndReplacementsBefore(MarshalingObservableCollection snapshot, int index) =>
 				HasOnlyMovesAndReplacements(snapshot) && _children[snapshot].HasOnlyNonShiftingChangesBefore(index, index);
 
+			internal bool HasOnlyMovesAndReplacementsBefore(MarshalingObservableCollection snapshot, int index, int protectedIndex)
+			{
+				if (!HasOnlyMovesAndReplacements(snapshot))
+					return false;
+
+				var child = _children[snapshot];
+				return child.HasOnlyNonShiftingChangesBefore(index, index) &&
+					!child.OverlapsMove(protectedIndex, protectedIndex + 1) && child.CanOvertake(protectedIndex, protectedIndex + 1);
+			}
+
 			internal bool CanAppendRootGroups(ObservableGroupedSource grouped, IList added)
 			{
 				if (!HasOnlyUniqueNonShiftingChildChanges(grouped, allowMoves: false))
@@ -1571,7 +1581,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_recyclerView is MauiCarouselRecyclerView { IsInitialized: true } && snapshot.OriginalCollection is IList &&
 			index > carousel.Position && index == snapshot.Count - count &&
 			_pendingMainThreadChangeCount == 0 && _pending.Count == _pendingChangeCount && _indexedSuffixCount != _pending.Count &&
-			GetIndexedBacklog().HasOnlyMovesAndReplacementsBefore(snapshot, carousel.Position);
+			GetIndexedBacklog().HasOnlyMovesAndReplacementsBefore(snapshot, index, protectedIndex: carousel.Position);
 
 		bool CanRemoveAheadOfOtherChildReplacements(MarshalingObservableCollection snapshot)
 		{

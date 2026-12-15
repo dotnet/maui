@@ -222,9 +222,12 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(0, 1, true)]
 		[InlineData(3, 4, false)]
-		[InlineData(0, 1, false, true)]
-		public async Task NonloopingTailRemovalOvertakesOnlyDisjointEarlierBackgroundMoves(int from, int to, bool inline,
-			bool replaceSelected = false)
+		[InlineData(0, 1, false, 2, 2)]
+		[InlineData(1, 2, true, 0)]
+		[InlineData(1, 2, true, 0, 3)]
+		[InlineData(0, 1, false, 0, -1, false)]
+		public async Task NonloopingTailRemovalOvertakesOnlyBackgroundMovesDisjointFromSelectionAndTail(int from, int to, bool inline,
+			int selectedPosition = 2, int replacementIndex = -1, bool checkSelection = true)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<object> { "A", "B", "C", "D", "E" };
@@ -232,7 +235,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				ItemsSource = items,
 				Loop = false,
-				Position = 2,
+				Position = selectedPosition,
+				CurrentItem = items[selectedPosition],
 				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
@@ -242,7 +246,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var recycler = handler.PlatformView;
 				await recycler.WaitForLayoutOrNonZeroSize();
-				await AssertEventually(() => GetPlatformPosition(handler) == 2 && Equals(carousel.CurrentItem, "C"));
+				await AssertEventually(() => GetPlatformPosition(handler) == selectedPosition &&
+					Equals(carousel.CurrentItem, items[selectedPosition]));
 				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
 				using var observer = new ReplacementObserver();
 				adapter.RegisterAdapterDataObserver(observer);
@@ -251,8 +256,8 @@ namespace Microsoft.Maui.DeviceTests
 					Task.Run(() =>
 					{
 						items.Move(from, to);
-						if (replaceSelected)
-							items[2] = "X";
+						if (replacementIndex >= 0)
+							items[replacementIndex] = "X";
 					}).GetAwaiter().GetResult();
 					var removed = items[4];
 					items.RemoveAt(4);
@@ -264,14 +269,15 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(inline ? new[] { removal } : Array.Empty<string>(), observer.Events);
 
 					await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges);
-					Assert.Equal(inline ? new[] { removal, move } :
-						replaceSelected ? new[] { move, "change:2:1", removal } : new[] { move, removal }, observer.Events);
+					var backgroundEvents = replacementIndex >= 0 ? new[] { move, $"change:{replacementIndex}:1" } : new[] { move };
+					Assert.Equal(inline ? backgroundEvents.Prepend(removal) : backgroundEvents.Append(removal), observer.Events);
 					Assert.Equal(items.Count, adapter.ItemCount);
 					Assert.Equal(-1, adapter.GetPositionForItem(removed));
 					for (var i = 0; i < items.Count; i++)
 						Assert.Equal(i, adapter.GetPositionForItem(items[i]));
-					await AssertEventually(() => carousel.Position == 2 && GetPlatformPosition(handler) == 2 &&
-						Equals(carousel.CurrentItem, items[2]));
+					if (checkSelection)
+						await AssertEventually(() => carousel.Position == selectedPosition && GetPlatformPosition(handler) == selectedPosition &&
+							Equals(carousel.CurrentItem, items[selectedPosition]));
 				}
 				finally
 				{
