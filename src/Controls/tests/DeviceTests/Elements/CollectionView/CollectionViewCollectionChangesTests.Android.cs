@@ -2723,8 +2723,8 @@ namespace Microsoft.Maui.DeviceTests
 			var snapshot = new MarshalingObservableCollection.OwnedSnapshot(items, dispatcher);
 			var changes = (MarshalingObservableCollection.ICollectionChangeDispatcher)dispatcher;
 			var indexToReplace = insideBounds ? gap : 0;
-			var replacement = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, -1, indexToReplace, indexToReplace);
-			var deliveredRangeReplacement = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, -1, 1, 1);
+			var replacement = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, -1, (object)indexToReplace, indexToReplace);
+			var deliveredRangeReplacement = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, -1, (object)1, 1);
 			int moves = 0;
 			int replacements = 0;
 			long allocated = 0;
@@ -2866,7 +2866,7 @@ namespace Microsoft.Maui.DeviceTests
 							return;
 						var replaced = false;
 						changes.DispatchChange(() => replaced = true, true,
-							new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, -1, start, start), snapshot);
+							new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, -1, (object)start, start), snapshot);
 						Assert.True(replaced);
 						Assert.Equal(1, dispatcher.PendingMoveCoverageBuildCount);
 						queries++;
@@ -2877,7 +2877,7 @@ namespace Microsoft.Maui.DeviceTests
 			scheduler.IsDispatchRequired = false;
 			var gapReplacement = false;
 			changes.DispatchChange(() => gapReplacement = true, true,
-				new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, -1, 2, 2), snapshot);
+				new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, -1, (object)2, 2), snapshot);
 			Assert.True(gapReplacement);
 			Assert.Equal(1, dispatcher.PendingMoveCoverageBuildCount);
 			while (uiWork.TryDequeue(out var run))
@@ -2948,7 +2948,7 @@ namespace Microsoft.Maui.DeviceTests
 			using var groupedSource = new ObservableGroupedSource(view, null, collectionDispatcher);
 			var changeDispatcher = (MarshalingObservableCollection.ICollectionChangeDispatcher)collectionDispatcher;
 			var shift = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, -1, 1);
-			var replacement = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, -2, 1, 0);
+			var replacement = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, -2, (object)1, 0);
 			var delivered = 0;
 
 			MarshalingObservableCollection Snapshot(int index) =>
@@ -2997,7 +2997,7 @@ namespace Microsoft.Maui.DeviceTests
 			var firstSnapshot = ((ObservableItemsSource)groupedSource.GetGroupItemsViewSource(0)).Snapshot;
 			var secondSnapshot = ((ObservableItemsSource)groupedSource.GetGroupItemsViewSource(1)).Snapshot;
 			var changeDispatcher = (MarshalingObservableCollection.ICollectionChangeDispatcher)collectionDispatcher;
-			var replacement = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, 4, 0, 0);
+			var replacement = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, 4, (object)0, 0);
 			var delivered = 0;
 
 			void QueueReplacement(MarshalingObservableCollection snapshot) => changeDispatcher.DispatchChange(() =>
@@ -3014,7 +3014,7 @@ namespace Microsoft.Maui.DeviceTests
 			dispatcher.IsDispatchRequired = false;
 			var replaced = false;
 			changeDispatcher.DispatchChange(() => replaced = true, true,
-				new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, 5, 1, 1), firstSnapshot);
+				new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, 5, (object)1, 1), firstSnapshot);
 			Assert.True(replaced);
 
 			dispatcher.IsDispatchRequired = true;
@@ -3089,7 +3089,7 @@ namespace Microsoft.Maui.DeviceTests
 			var changeDispatcher = (MarshalingObservableCollection.ICollectionChangeDispatcher)collectionDispatcher;
 			var countedItems = new CountedReplacementItems { "item" };
 			var childChange = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, countedItems, countedItems, 0);
-			var observerChange = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, 2, 0, 0);
+			var observerChange = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, 2, (object)0, 0);
 			var observerCalls = 0;
 			notifier.OnChange = () =>
 			{
