@@ -79,7 +79,7 @@ namespace Microsoft.Maui.Controls
 	/// The switch restores immediate lookup and notification when only disjoint indexed moves and replacements are queued.
 	/// In an ungrouped <c>IList</c> with either or both anchors,
 	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, and no header or footer, it also lets a move
-	/// precede queued indexed removals after the moved range and disjoint indexed replacements.
+	/// precede a queued tail insertion or queued indexed removals after the moved range, together with disjoint indexed replacements.
 	/// Without an anchor, the timing change and switch in <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>
 	/// and <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> also apply to a move within a uniquely occurring
 	/// <c>IList</c> group. In an ungrouped <c>IList</c> or a uniquely occurring <c>IList</c> group

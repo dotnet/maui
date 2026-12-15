@@ -4767,13 +4767,16 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepLastItemInView, false)]
 		[InlineData(false, true, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepLastItemInView, false)]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.Start)]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.Start, true)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.Start, true)]
 		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundInsertion(bool overlap, bool grouped,
-			ItemsUpdatingScrollMode mode, bool inline)
+			ItemsUpdatingScrollMode mode, bool inline, ScrollAnchorMode anchor = ScrollAnchorMode.None, bool synchronous = false)
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c" };
 			var view = CreateCollectionView(grouped ? new[] { items } : items);
 			view.IsGrouped = grouped;
-			view.AnchorMode = ScrollAnchorMode.None;
+			view.AnchorMode = anchor;
 			view.ItemsUpdatingScrollMode = mode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
@@ -4784,7 +4787,17 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Layout(recycler);
 					Task.Run(() => items.Insert(overlap ? 1 : 3, "d")).GetAwaiter().GetResult();
-					items.Move(0, 1);
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousMoveSwitch;
+					AppContext.TryGetSwitch(switchName, out var originalValue);
+					try
+					{
+						AppContext.SetSwitch(switchName, synchronous);
+						items.Move(0, 1);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
 					Assert.Equal(inline ? 1 : 0, adapter.GetPositionForItem("a"));
 					Assert.Equal(inline ? new[] { "move:0:1:1|b,a,c" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
