@@ -1552,8 +1552,11 @@ namespace Microsoft.Maui.Controls
 					itemsBinding.HasAppliedSource(BindingContext) &&
 					itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
 					(HasAppliedExplicitSource(itemBinding) ||
-					 (indexMode == BindingMode.TwoWay &&
-					  HasAppliedIndependentSource(itemBinding)));
+					 (indexMode == BindingMode.TwoWay
+						? HasAppliedIndependentSource(itemBinding)
+						: itemBinding is TypedBindingBase { IsApplied: true } &&
+						  IsImplicitBinding(indexBinding) && indexBinding.HasAppliedSource(BindingContext) &&
+						  HasIndependentAncestorContextSource(itemBinding)));
 				appliedIndependentItem |= appliedIndependentItemWithDirectItems;
 				bool reattachedOutputItem = outputItemReattached &&
 					(appliedIndependentOutputItem ||

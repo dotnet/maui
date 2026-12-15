@@ -5368,9 +5368,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false, true, BindingMode.OneWayToSource)]
 		[InlineData(false, false, false, false, BindingMode.OneWay)]
 		[InlineData(false, false, true, false, BindingMode.TwoWay, true)]
-		public void SharedItemsRemovalReconcilesTwoWayIndexWithIndependentItem(bool bindSelf, bool leaveExtraItem,
+		[InlineData(false, false, true, false, BindingMode.TwoWay, true, BindingMode.OneWay)]
+		[InlineData(false, false, true, false, BindingMode.TwoWay, true, BindingMode.OneTime)]
+		public void SharedItemsRemovalReconcilesIndexWithIndependentItem(bool bindSelf, bool leaveExtraItem,
 			bool bindItems = true, bool bindAncestor = false, BindingMode itemMode = BindingMode.TwoWay,
-			bool bindAncestorContext = false)
+			bool bindAncestorContext = false, BindingMode indexMode = BindingMode.TwoWay)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			if (leaveExtraItem)
@@ -5398,7 +5400,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 								typeof(PickerSelectionContext))
 						}
 						: new Binding(nameof(PickerSelectionContext.SelectedItem), itemMode, source: explicitItem));
-			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			if (!bindItems && (bindSelf || itemMode != BindingMode.TwoWay))
 				picker.ItemsSource = items;
@@ -5422,14 +5424,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal((0, "B"), Assert.Single(observed));
 			Assert.Equal((0, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
-			Assert.Equal(0, next.SelectedIndex);
+			Assert.Equal(indexMode == BindingMode.TwoWay ? 0 : 1, next.SelectedIndex);
 			Assert.Equal(1, previous.SelectedIndex);
 			Assert.Equal("B", bindSelf ? picker.Choice : explicitItem.SelectedItem);
 			if (bindAncestor)
 				Assert.Equal("B", ancestor.StyleId);
 			Assert.Equal(previousIndexWrites, previous.IndexWrites);
 			Assert.Equal(explicitItemWrites, explicitItem.ItemWrites);
-			Assert.Equal(1, next.IndexWrites);
+			Assert.Equal(indexMode == BindingMode.TwoWay ? 1 : 0, next.IndexWrites);
 			GC.KeepAlive(ancestor);
 		}
 
