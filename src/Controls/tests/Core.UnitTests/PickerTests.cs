@@ -1366,6 +1366,56 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public void HandlerAttachedDuringRebindingReplaysUnchangedSelectedItemMapping(bool interfaceOnlyHandler)
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.BindingContext = new PickerSelectionContext(["A"], "A") { Caption = "First" };
+
+			var observations = new List<string>();
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName != nameof(Picker.Title) || picker.Handler is not null)
+					return;
+
+				string displayed = null;
+				string[] nativeItems = [];
+				void UpdateDisplay(IPicker view) =>
+					displayed = view.SelectedIndex >= 0 && view.SelectedIndex < nativeItems.Length
+						? nativeItems[view.SelectedIndex]
+						: null;
+				var mapper = new PropertyMapper<IPicker>
+				{
+					[nameof(IPicker.Items)] = (_, view) =>
+					{
+						nativeItems = view.Items.ToArray();
+						UpdateDisplay(view);
+					},
+					[nameof(IPicker.SelectedIndex)] = (_, view) => UpdateDisplay(view),
+					[nameof(Picker.SelectedItem)] = (_, _) => observations.Add(displayed)
+				};
+				if (interfaceOnlyHandler)
+				{
+					var handler = Substitute.For<IViewHandler>();
+					handler.When(h => h.SetVirtualView(picker)).Do(_ => mapper.UpdateProperties(handler, picker));
+					handler.When(h => h.UpdateValue(Arg.Any<string>())).Do(call => mapper.UpdateProperty(handler, picker, call.Arg<string>()));
+					picker.Handler = handler;
+				}
+				else
+					new IndependentPickerHandler(mapper).SetVirtualView(picker);
+			};
+
+			picker.BindingContext = new PickerSelectionContext(["B", "A"], "A") { Caption = "Second" };
+
+			Assert.Equal(["B", "A"], observations);
+			Assert.Equal((1, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public void ChangingBindingContextWithAttachedHandlerDoesNotWriteToPreviousSelection(bool bindSelectedItemFirst)
 		{
 			var previous = new PickerChoicesViewModel("Cherry");

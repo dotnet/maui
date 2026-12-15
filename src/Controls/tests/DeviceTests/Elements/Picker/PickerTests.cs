@@ -690,6 +690,41 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			}));
 		}
+
+		[Fact]
+		public Task SelectedItemMappingRefreshesAfterHandlerAttachesDuringRebinding() => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(AncestorIndexContext.Title));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(AncestorIndexContext.Item), BindingMode.TwoWay);
+			picker.BindingContext = new AncestorIndexContext(["A"], 0) { Title = "First" };
+			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+
+			var mapper = new PropertyMapper<IPicker, IPickerHandler>(PickerHandler.Mapper);
+			string mappedText = null;
+			mapper.AppendToMapping(nameof(Picker.SelectedItem), (handler, _) => mappedText = handler.PlatformView.Text);
+			var handler = new PickerHandler(mapper);
+			handler.SetMauiContext(MauiContext);
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.Handler = handler;
+			};
+			try
+			{
+				picker.BindingContext = new AncestorIndexContext(["B", "A"], 1) { Title = "Second" };
+
+				Assert.Same(handler, picker.Handler);
+				Assert.Equal((1, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+				Assert.Equal("A", handler.PlatformView.Text);
+				Assert.Equal("A", mappedText);
+			}
+			finally
+			{
+				picker.Handler = null;
+			}
+		});
 #endif
 
 		sealed class NamedOption(int id, string name, string description = null)
@@ -1090,6 +1125,7 @@ namespace Microsoft.Maui.DeviceTests
 			public string[] Items { get; } = items;
 			public int Index { get; } = index;
 			public string Item => Items[Index];
+			public string Title { get; init; }
 		}
 
 		[Theory]
