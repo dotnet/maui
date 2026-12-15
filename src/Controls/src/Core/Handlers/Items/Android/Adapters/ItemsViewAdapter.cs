@@ -28,7 +28,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _creatingItemsSource;
 		GroupCountObserver _groupCountObserver;
 		GroupNotificationTail _groupNotificationTail;
-		RecyclerView.AdapterDataObserver _appObserverBeforeFirstRecyclerView;
+		RecyclerView.AdapterDataObserver _firstGroupNotificationObserver;
 		RecyclerView.AdapterDataObserver _observerBelowGroupNotificationTail;
 		bool _atLastGroupNotificationObserver;
 		bool _lastGroupNotificationObserverRemoved;
@@ -178,7 +178,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var grouped = GroupedSource;
 			// AndroidX walks its observers in reverse registration order. Observe
 			// completion after the application and RecyclerView observers have returned.
-			if (grouped != null && !_disposed && observer != null && _groupNotificationTail == null)
+			var installsTail = grouped != null && !_disposed && observer != null && _groupNotificationTail == null;
+			var isFirstAppObserver = installsTail && !HasObservers && observer.GetType().DeclaringType != typeof(RecyclerView);
+			if (installsTail)
 			{
 				_groupNotificationTail = new GroupNotificationTail(this);
 				base.RegisterAdapterDataObserver(_groupNotificationTail);
@@ -193,21 +195,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_disposed)
 					return;
 
+				// Only the app observer registered immediately after a fresh tail
+				// can safely occupy slot zero when that tail is moved above it.
+				if (isFirstAppObserver)
+					_firstGroupNotificationObserver = observer;
+
 				if (_attachedRecyclerViews == 0)
 				{
 					// RecyclerView registers its own observer just before OnAttachedToRecyclerView.
 					if (observer.GetType().DeclaringType == typeof(RecyclerView))
-					{
-						if (!_hasAttachedToRecyclerView && _otherAdapterObservers.Count == 2)
-						{
-							foreach (var candidate in _otherAdapterObservers)
-							{
-								if (!ReferenceEquals(candidate, observer))
-									_appObserverBeforeFirstRecyclerView = candidate;
-							}
-						}
 						return;
-					}
 
 					if (_groupCountObserver == null || !wasObserved)
 					{
@@ -232,8 +229,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_otherAdapterObservers?.Remove(observer) != true)
 				return;
 
-			if (ReferenceEquals(observer, _appObserverBeforeFirstRecyclerView))
-				_appObserverBeforeFirstRecyclerView = null;
+			if (ReferenceEquals(observer, _firstGroupNotificationObserver))
+				_firstGroupNotificationObserver = null;
 
 			if (ReferenceEquals(observer, _observerBelowGroupNotificationTail))
 			{
@@ -268,10 +265,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (GroupedSource is { } groupedSource && _attachedRecyclerViews++ == 0)
 			{
-				if (!_hasAttachedToRecyclerView && recyclerView.GetType() == typeof(RecyclerView)
-					&& !GroupNotificationPending && _groupNotificationTail != null && _otherAdapterObservers is { Count: 2 })
+				if (recyclerView.GetType() == typeof(RecyclerView) && !GroupNotificationPending && !_otherObserverRemoved
+					&& _groupNotificationTail != null && _otherAdapterObservers is { Count: 2 })
 					MoveTailAboveFirstAppObserver();
-				_appObserverBeforeFirstRecyclerView = null;
 				_hasAttachedToRecyclerView = true;
 				_allowCleanupAfterDetachedObserverRemoval = false;
 				_synchronousGroupDetachment = !AppContext.TryGetSwitch(
@@ -297,8 +293,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					appObserver = observer;
 			}
 
-			if (appObserver == null || !ReferenceEquals(appObserver, _appObserverBeforeFirstRecyclerView)
-				|| recyclerViewObserver == null)
+			if (appObserver == null || !ReferenceEquals(appObserver, _firstGroupNotificationObserver)
+				|| recyclerViewObserver == null || ReferenceEquals(appObserver, _observerBelowGroupNotificationTail))
 				return;
 
 			// This marker now runs between RecyclerView and the original
@@ -387,7 +383,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void StopObservingGroupCounts()
 		{
-			_appObserverBeforeFirstRecyclerView = null;
+			_firstGroupNotificationObserver = null;
 			_observerBelowGroupNotificationTail = null;
 			_atLastGroupNotificationObserver = false;
 			_lastGroupNotificationObserverRemoved = false;

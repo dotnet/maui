@@ -3956,9 +3956,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task GroupedAdapterCanChangeStableIdsInLastObserverAfterDetaching(bool registerBeforeAttach)
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		[InlineData(false, true)]
+		public async Task GroupedAdapterCanChangeStableIdsInLastObserverAfterDetaching(bool registerBeforeAttach, bool reattach)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(async () =>
@@ -3968,6 +3970,11 @@ namespace Microsoft.Maui.DeviceTests
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var observer = new InsertionObserver();
 				using var adapter = new StableIdGroupedAdapter(view);
+				if (reattach)
+				{
+					recyclerView.SetAdapter(adapter);
+					recyclerView.SetAdapter(null);
+				}
 				if (registerBeforeAttach)
 					adapter.RegisterAdapterDataObserver(observer);
 				recyclerView.SetAdapter(adapter);
@@ -3994,6 +4001,55 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Null(recyclerView.GetAdapter());
 						Assert.Equal(!registerBeforeAttach, adapter.HasStableIds);
 					});
+				}
+				finally
+				{
+					recyclerView.SetAdapter(null);
+					if (registered)
+						adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task GroupedAdapterReattachmentWithRetiredObserversOnlyReusesStableIdsFromFinalObserver(bool registerBeforeAttach)
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new List<string> { "Initial" };
+				var view = new CollectionView { IsGrouped = true, ItemsSource = new ObservableCollection<List<string>> { group } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var observer = new InsertionObserver();
+				using var adapter = new StableIdGroupedAdapter(view);
+				if (registerBeforeAttach)
+					adapter.RegisterAdapterDataObserver(observer);
+				recyclerView.SetAdapter(adapter);
+				if (!registerBeforeAttach)
+					adapter.RegisterAdapterDataObserver(observer);
+				var registered = true;
+				try
+				{
+					recyclerView.SetAdapter(null);
+					recyclerView.SetAdapter(adapter);
+					observer.AfterInsertion = () =>
+					{
+						adapter.UnregisterAdapterDataObserver(observer);
+						registered = false;
+						recyclerView.SetAdapter(null);
+						if (registerBeforeAttach)
+							adapter.HasStableIds = false;
+						else
+							Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
+					};
+					group.Add("Inserted");
+					adapter.NotifyItemInserted(1);
+					Assert.Equal((1, 1), Assert.Single(observer.Insertions));
+					if (!registerBeforeAttach)
+						await view.Dispatcher.DispatchAsync(() => adapter.HasStableIds = false);
+					Assert.False(adapter.HasStableIds);
 				}
 				finally
 				{
