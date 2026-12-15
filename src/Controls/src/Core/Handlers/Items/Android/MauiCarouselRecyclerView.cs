@@ -359,9 +359,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
-			bool removingCurrentElement = currentItemPosition == -1;
 			bool removingLastElement = e.OldStartingIndex == count;
-			bool removingFirstElement = e.OldStartingIndex == 0;
 			bool removingAnyPrevious =
 				e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Remove
 				&& e.OldStartingIndex < carouselPosition;
@@ -369,33 +367,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_noNeedForScroll = true;
 			_gotoPosition = -1;
 
-			if (removingCurrentElement)
-			{
-				if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
-				{
-					carouselPosition = 0;
-				}
+			carouselPosition = CarouselPositionHelper.GetPositionAfterCollectionChange(
+				e.Action, e.OldStartingIndex, carouselPosition, currentItemPosition, count);
 
-				if (removingFirstElement)
-					carouselPosition = 0;
-				else if (removingLastElement)
-					carouselPosition = Carousel.Position - 1;
-
-				if (Carousel.Loop)
-				{
-					UpdateAdapter();
-					// Sync the loop manager's source so GetGoToIndex uses the correct item count
-					// after the adapter is rebuilt. Without this, _itemsSource stays stale and
-					// GetNearestAdapterPosition produces wrong results
-					_carouselViewLoopManager.SetItemsSource(ItemsViewAdapter.ItemsSource);
-					ScrollToPosition(carouselPosition);
-				}
-			}
-			//If we are adding a new item make sure to maintain the CurrentItemPosition
-			else if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Add
-				&& currentItemPosition != -1)
+			if (currentItemPosition == -1 && Carousel.Loop)
 			{
-				carouselPosition = currentItemPosition;
+				UpdateAdapter();
+				// Sync the loop manager's source so GetGoToIndex uses the correct item count
+				// after the adapter is rebuilt.
+				_carouselViewLoopManager.SetItemsSource(ItemsViewAdapter.ItemsSource);
+				ScrollToPosition(carouselPosition);
 			}
 
 			// Queue the rest up for later after the Adapter has finished processing item change notifications
@@ -406,25 +387,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			// While Modifying the collection we should consider the ItemsUpdatingScrollMode to update the position
-			if (Carousel.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView)
-			{
-				if (count == 0)
-				{
-					carouselPosition = 0;
-				}
-				else
-				{
-					carouselPosition = count - 1;
-				}
-
-			}
-			else if (Carousel.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView)
-			{
-				// Removing the current item falls back to the first item. A CurrentItem
-				// assignment made after this notification is handled in the dispatched callback.
-				carouselPosition = 0;
-			}
+			// A CurrentItem assignment made after this notification is handled in the dispatched callback.
+			carouselPosition = CarouselPositionHelper.ApplyItemsUpdatingScrollMode(
+				carouselPosition, count, Carousel.ItemsUpdatingScrollMode);
 
 			Carousel.
 				Handler.

@@ -65,40 +65,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var centerPosition = linearLayoutManager.GetPosition(centerView);
 			var adapterCount = recyclerView.GetAdapter()?.ItemCount ?? 0;
 
-			return GetNearestAdapterPosition(centerPosition, newPosition, itemSourceCount, adapterCount);
+			return CarouselPositionHelper.GetNearestLoopIndex(centerPosition, newPosition, itemSourceCount, adapterCount);
 		}
 
 		public void SetItemsSource(IItemsViewSource itemsSource) => _itemsSource = itemsSource;
-
-		static int GetNearestAdapterPosition(int currentAdapterPosition, int targetItemIndex, int itemCount, int adapterCount)
-		{
-			if (currentAdapterPosition < 0 || adapterCount <= 0 || itemCount <= 0)
-			{
-				return -1;
-			}
-
-			var currentCycleStart = currentAdapterPosition - (currentAdapterPosition % itemCount);
-			var bestPosition = -1;
-			var bestDistance = int.MaxValue;
-
-			for (var cycleOffset = -1; cycleOffset <= 1; cycleOffset++)
-			{
-				var candidate = currentCycleStart + targetItemIndex + (cycleOffset * itemCount);
-
-				if (candidate < 0 || candidate >= adapterCount)
-				{
-					continue;
-				}
-
-				var distance = System.Math.Abs(candidate - currentAdapterPosition);
-				if (distance < bestDistance)
-				{
-					bestPosition = candidate;
-					bestDistance = distance;
-				}
-			}
-
-			return bestPosition;
-		}
 	}
 }

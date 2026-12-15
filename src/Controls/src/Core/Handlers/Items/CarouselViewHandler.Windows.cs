@@ -1124,41 +1124,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var count = _collectionItemsSource.Count;
 				bool currentItemOverridden = false;
 
-				bool removingCurrentElement = currentItemPosition == -1;
-				bool removingLastElement = e.OldStartingIndex == count;
-				bool removingFirstElement = e.OldStartingIndex == 0;
-				bool removingCurrentElementButNotFirst = removingCurrentElement && removingLastElement && itemsView.Position > 0;
-
-				if (removingCurrentElementButNotFirst)
-				{
-					carouselPosition = itemsView.Position - 1;
-				}
-				else if (removingFirstElement && !removingCurrentElement)
-				{
-					carouselPosition = currentItemPosition;
-				}
-
-				// If we are adding a new item make sure to maintain the CurrentItemPosition
-				else if (e.Action == NotifyCollectionChangedAction.Add
-					&& currentItemPosition != -1)
-				{
-					carouselPosition = currentItemPosition;
-					_isCollectionChanged = true;
-				}
-
-				if (e.Action == NotifyCollectionChangedAction.Remove)
+				if (e.Action == NotifyCollectionChangedAction.Remove
+					|| (e.Action == NotifyCollectionChangedAction.Add && currentItemPosition != -1))
 				{
 					_isCollectionChanged = true;
 				}
 
-				if (itemsView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView)
-				{
-					carouselPosition = count == 0 ? 0 : count - 1;
-				}
-				else if (itemsView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView)
-				{
-					carouselPosition = 0;
-				}
+				carouselPosition = CarouselPositionHelper.GetPositionAfterCollectionChange(
+					e.Action, e.OldStartingIndex, carouselPosition, currentItemPosition, count);
+				carouselPosition = CarouselPositionHelper.ApplyItemsUpdatingScrollMode(
+					carouselPosition, count, itemsView.ItemsUpdatingScrollMode);
 
 				object collectionCurrentItem = null;
 				if (IsValidPosition(carouselPosition)

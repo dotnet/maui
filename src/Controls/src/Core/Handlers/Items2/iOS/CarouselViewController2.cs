@@ -337,23 +337,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
-			int carouselPosition = carousel.Position;
-			_positionAfterUpdate = carouselPosition;
-			var currentItemPosition = ItemsSource.GetIndexForItem(carousel.CurrentItem).Row;
-
-			if (e.Action == NotifyCollectionChangedAction.Remove)
-			{
-				_positionAfterUpdate = GetPositionWhenRemovingItems(e.OldStartingIndex, carouselPosition, currentItemPosition, count);
-			}
-
 			if (e.Action == NotifyCollectionChangedAction.Reset)
 			{
-				_positionAfterUpdate = GetPositionWhenResetItems();
+				carousel.SetValueFromRenderer(CarouselView.CurrentItemProperty, null);
+				_positionAfterUpdate = 0;
 			}
-
-			if (e.Action == NotifyCollectionChangedAction.Add)
+			else
 			{
-				_positionAfterUpdate = GetPositionWhenAddingItems(carouselPosition, currentItemPosition);
+				var currentItemPosition = ItemsSource.GetIndexForItem(carousel.CurrentItem).Row;
+				_positionAfterUpdate = Items.CarouselPositionHelper.GetPositionAfterCollectionChange(
+					e.Action, e.OldStartingIndex, carousel.Position, currentItemPosition, count);
 			}
 
 			// Suppress any scroll-driven SetPosition calls that UIKit fires during the batch update
@@ -377,7 +370,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ClearScrollToRange();
 
 			// We need to update the position while modifying the collection.
-			targetPosition = GetTargetPosition();
+			targetPosition = Items.CarouselPositionHelper.ApplyItemsUpdatingScrollMode(_positionAfterUpdate, ItemsSource.ItemCount, ItemsView.ItemsUpdatingScrollMode);
 
 			_positionAfterUpdate = -1;
 
@@ -401,57 +394,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ScrollToPosition(targetPosition, targetPosition, false, true);
 			// The forced scroll above sets _gotoPosition but fires no callback when already at the target; clear it so a later user-initiated scroll isn't suppressed.
 			_gotoPosition = -1;
-		}
-
-		int GetPositionWhenAddingItems(int carouselPosition, int currentItemPosition)
-		{
-			//If we are adding a new item make sure to maintain the CurrentItemPosition
-			return currentItemPosition != -1 ? currentItemPosition : carouselPosition;
-		}
-
-		int GetTargetPosition()
-		{
-			if (ItemsSource.ItemCount == 0)
-			{
-				return 0;
-			}
-
-			return ItemsView.ItemsUpdatingScrollMode switch
-			{
-				ItemsUpdatingScrollMode.KeepItemsInView => 0,
-				ItemsUpdatingScrollMode.KeepLastItemInView => ItemsSource.ItemCount - 1,
-				_ => _positionAfterUpdate
-			};
-		}
-
-		int GetPositionWhenResetItems()
-		{
-			//If we are reseting the collection Position should go to 0
-			ItemsView?.SetValueFromRenderer(CarouselView.CurrentItemProperty, null);
-			return 0;
-		}
-
-		int GetPositionWhenRemovingItems(int oldStartingIndex, int carouselPosition, int currentItemPosition, int count)
-		{
-			bool removingCurrentElement = currentItemPosition == -1;
-
-			bool removingFirstElement = oldStartingIndex == 0;
-			bool removingLastElement = oldStartingIndex == count;
-
-			int currentPosition = ItemsView?.Position ?? 0;
-			bool removingCurrentElementAndLast = removingCurrentElement && removingLastElement && currentPosition > 0;
-			if (removingCurrentElementAndLast)
-			{
-				//If we are removing the last element update the position
-				carouselPosition = currentPosition - 1;
-			}
-			else if (removingFirstElement && !removingCurrentElement)
-			{
-				//If we are not removing the current element set position to the CurrentItem
-				carouselPosition = currentItemPosition;
-			}
-
-			return carouselPosition;
 		}
 
 		void SubscribeCollectionItemsSourceChanged(Items.IItemsViewSource itemsSource)
