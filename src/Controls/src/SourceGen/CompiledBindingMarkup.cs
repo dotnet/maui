@@ -581,14 +581,13 @@ internal struct CompiledBindingMarkup
 		var expression = "source";
 		var nextVariable = 0;
 		var previousWasCast = false;
+		var checks = new List<(string Expression, string Pattern, string Variable)>();
+		var argumentGuard = new MethodArgumentGuard("source");
 
 		void RequireValue(string pattern)
 		{
 			var variable = $"__path{nextVariable++}";
-			code.WriteLine($"if ({expression} is not {pattern} {variable})");
-			code.Indent++;
-			code.WriteLine("return (default!, false);");
-			code.Indent--;
+			checks.Add((expression, pattern, variable));
 			expression = variable;
 		}
 
@@ -608,14 +607,35 @@ internal struct CompiledBindingMarkup
 						RequireValue("{ }");
 					access = conditional.Part;
 				}
-				expression = AccessExpressionBuilder.ExtendExpression(expression, access);
+				expression = argumentGuard.Extend(expression, access);
 				previousWasCast = false;
 			}
 		}
 
 		if (IsSourceSelfPath)
 			RequireValue(ReferencedBindingContextType!.CreateTypeDescription(enabledNullable: true).GlobalName);
+		if (argumentGuard.HasChecks)
+		{
+			foreach (var line in MethodArgumentGuard.Setup.Split('\n'))
+				code.WriteLine(line);
+			code.WriteLine("try");
+			code.WriteLine("{");
+			code.Indent++;
+		}
+		foreach (var (receiver, pattern, variable) in checks)
+		{
+			code.WriteLine($"if ({receiver} is not {pattern} {variable})");
+			code.Indent++;
+			code.WriteLine("return (default!, false);");
+			code.Indent--;
+		}
 		code.WriteLine($"return ({expression}, true);");
+		if (argumentGuard.HasChecks)
+		{
+			code.Indent--;
+			code.WriteLine("}");
+			code.WriteLine($"{MethodArgumentGuard.Catch} {{ return (default!, false); }}");
+		}
 		code.Indent--;
 		code.WriteLine("},");
 	}
