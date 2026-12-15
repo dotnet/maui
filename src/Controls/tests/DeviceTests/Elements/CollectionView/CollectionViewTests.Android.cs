@@ -3191,14 +3191,16 @@ namespace Microsoft.Maui.DeviceTests
 			public void Dispose() => inner.Dispose();
 		}
 
-		[Fact]
-		public async Task RemovingGroupAfterNativeRefreshThroughInstalledSourceWrapperUsesPublishedCount()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RemovingGroupAfterNativeRefreshThroughInstalledSourceWrapperUsesPublishedCount(bool emptyLastGroup)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var first = new List<string> { "First" };
-				var groups = new ObservableCollection<List<string>> { first, new() { "Survivor" } };
+				var groups = new ObservableCollection<List<string>> { first, emptyLastGroup ? new() : new() { "Survivor" } };
 				using var adapter = new InstalledSourceWrappingAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
 				using var observer = new RemovalObserver();
 				adapter.RegisterAdapterDataObserver(observer);
@@ -3209,7 +3211,7 @@ namespace Microsoft.Maui.DeviceTests
 					groups.RemoveAt(0);
 					Assert.Equal((0, 2), Assert.Single(observer.Removals));
 					Assert.Equal(1, observer.ResetCount);
-					Assert.Equal(1, adapter.ItemCount);
+					Assert.Equal(emptyLastGroup ? 0 : 1, adapter.ItemCount);
 				}
 				finally
 				{

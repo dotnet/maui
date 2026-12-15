@@ -71,23 +71,43 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal bool IsForwardedBy(IGroupableItemsViewSource source)
 		{
-			if (_groups.Count == 0 || _groups[^1].Count == 0 || source.HasHeader != HasHeader || source.HasFooter != HasFooter)
+			if (_groups.Count == 0 || source.HasHeader != HasHeader || source.HasFooter != HasFooter)
 				return false;
 
 			var count = Count;
 			var lastPosition = count - (HasFooter ? 2 : 1);
-			// Check the group index through a valid position before asking an
-			// arbitrary replacement for any child sources by index.
-			if (source.Count != count || source.GetGroupAndIndex(lastPosition).group != _groups.Count - 1)
+			var lastVisibleGroup = _groups.Count - 1;
+			while (lastVisibleGroup >= 0 && _groups[lastVisibleGroup].Count == 0)
+				lastVisibleGroup--;
+
+			if (lastVisibleGroup < 0 || source.Count != count
+				|| source.GetGroupAndIndex(lastPosition).group != lastVisibleGroup)
 				return false;
 
 			for (int n = 0; n < _groups.Count; n++)
 			{
-				if (!ReferenceEquals(_groups[n], source.GetGroupItemsViewSource(n)))
+				// An unrelated replacement that omits empty trailing groups is not a forwarding match.
+				if (!ReferenceEquals(_groups[n], GetForwardedGroup(source, n, lastVisibleGroup)))
 					return false;
 			}
 
 			return true;
+		}
+
+		static IItemsViewSource GetForwardedGroup(IGroupableItemsViewSource source, int index, int lastVisibleGroup)
+		{
+			try
+			{
+				return source.GetGroupItemsViewSource(index);
+			}
+			catch (ArgumentOutOfRangeException) when (index > lastVisibleGroup)
+			{
+				return null;
+			}
+			catch (IndexOutOfRangeException) when (index > lastVisibleGroup)
+			{
+				return null;
+			}
 		}
 		internal bool IsDisposed => _disposed;
 		internal (int Group, int Offset) NativeRangeLookup => _nativeRangeLookup;
