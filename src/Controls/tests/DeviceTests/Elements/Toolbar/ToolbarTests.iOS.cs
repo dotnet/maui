@@ -1,5 +1,6 @@
 #if IOS || MACCATALYST
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
@@ -16,6 +17,32 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ToolbarTests
 	{
+		bool NativeToolbarGroupsMatch(IElementHandler handler, string firstTitle, string secondTitle, bool split)
+		{
+			var children = GetNativeOverflowMenu(handler)?.Children;
+
+			if (split)
+			{
+				return children is [UIMenu firstSection, UIMenu secondSection] &&
+					firstSection.Options.HasFlag(UIMenuOptions.DisplayInline) &&
+					secondSection.Options.HasFlag(UIMenuOptions.DisplayInline) &&
+					firstSection.Children is [UIAction first] && first.Title == firstTitle &&
+					secondSection.Children is [UIAction second] && second.Title == secondTitle;
+			}
+
+			return children is [UIAction firstAction, UIAction secondAction] &&
+				firstAction.Title == firstTitle && secondAction.Title == secondTitle;
+		}
+
+		UIMenu GetNativeOverflowMenu(IElementHandler handler)
+		{
+			var buttons = GetPlatformToolbar(handler)?.TopItem?.RightBarButtonItems;
+			var overflow = buttons?.SingleOrDefault(item => item.AccessibilityIdentifier == "SecondaryToolbarMenuButton");
+			return (overflow?.CustomView as UIButton)?.Menu ?? overflow?.Menu;
+		}
+
+		object[] GetNativeOverflowIdentity(IElementHandler handler) => [GetNativeOverflowMenu(handler)];
+
 		[Theory]
 		[InlineData(false, ToolbarItemOrder.Primary, "VisibilityAction")]
 		[InlineData(false, ToolbarItemOrder.Secondary, "SecondaryToolbarMenuButton")]

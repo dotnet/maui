@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using AndroidX.AppCompat.View.Menu;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.DeviceTests.Stubs;
@@ -11,6 +12,27 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ToolbarTests
 	{
+		bool NativeToolbarGroupsMatch(IElementHandler handler, string firstTitle, string secondTitle, bool split)
+		{
+#pragma warning disable XAOBS001 // AppCompat only exposes the divider state on MenuBuilder.
+			if (GetPlatformToolbar(handler)?.Menu is not MenuBuilder menu || menu.Size() != 3)
+				return false;
+#pragma warning restore XAOBS001
+
+			var first = menu.GetItem(0);
+			var second = menu.GetItem(2);
+			return first.TitleFormatted?.ToString() == firstTitle &&
+				second.TitleFormatted?.ToString() == secondTitle &&
+				(first.GroupId != second.GroupId) == split &&
+				menu.GroupDividerEnabled == split;
+		}
+
+		object[] GetNativeOverflowIdentity(IElementHandler handler)
+		{
+			var menu = GetPlatformToolbar(handler).Menu;
+			return [menu.GetItem(0).ItemId, menu.GetItem(2).ItemId];
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
