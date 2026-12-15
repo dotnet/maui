@@ -1355,6 +1355,46 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task UnequalReplacementIsNotReplayedWhenTapOptInOverlaps(bool expand)
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var items = new RangeNotifyingEnumerable();
+				var view = new CollectionView
+				{
+					ItemsSource = items,
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" })
+				};
+				items.CollectionChanged += (_, _) =>
+				{
+					if (!view.IsItemTapEnabled)
+						view.ItemTapped += (_, _) => { };
+				};
+
+				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				LayoutAndGetViewHolder(platform);
+				var source = Assert.IsAssignableFrom<IItemsViewAdapter>(platform.GetAdapter()).ItemsSource;
+
+				items.ReplaceRange(0, expand ? 1 : 2, expand ? [2, 3] : [2]);
+				Assert.Equal(expand ? 3 : 1, source.Count);
+				Assert.Equal(2, source.GetItem(0));
+				if (expand)
+				{
+					Assert.Equal(3, source.GetItem(1));
+					Assert.Equal(1, source.GetItem(2));
+				}
+
+				items.ReplaceRange(0, 1, [4, 5]);
+				Assert.Equal(expand ? 4 : 2, source.Count);
+				Assert.Equal(4, source.GetItem(0));
+				Assert.Equal(5, source.GetItem(1));
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public Task FirstMoveAfterTapOptInKeepsProjectedOrder(bool enableInsideNotification)
 		{
 			SetupBuilder();
@@ -2754,6 +2794,14 @@ namespace Microsoft.Maui.DeviceTests
 				var removed = _items.GetRange(index, count);
 				_items.RemoveRange(index, count);
 				CollectionChanged?.Invoke(this, new(System.Collections.Specialized.NotifyCollectionChangedAction.Remove, removed, index));
+			}
+
+			public void ReplaceRange(int index, int count, int[] replacement)
+			{
+				var removed = _items.GetRange(index, count);
+				_items.RemoveRange(index, count);
+				_items.InsertRange(index, replacement);
+				CollectionChanged?.Invoke(this, new(System.Collections.Specialized.NotifyCollectionChangedAction.Replace, replacement, removed, index));
 			}
 
 			public System.Collections.IEnumerator GetEnumerator() => _items.GetEnumerator();

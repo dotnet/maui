@@ -212,7 +212,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		List<object> CaptureOverlappingSnapshot(ChangeSubscription subscription, NotifyCollectionChangedEventArgs args)
 		{
 			if (ReferenceEquals(subscription, Volatile.Read(ref _subscription)) ||
-				args.Action is not (NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Move) ||
+				(args.Action is not (NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Move) &&
+					!IsUnequalReplace(args)) ||
 				_deferredItems is not { } snapshot)
 				return null;
 
@@ -223,6 +224,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				? DeferredItemsSnapshot.CaptureOverlappingMove(snapshot, _itemsSource, args)
 				: MaterializeItems();
 		}
+
+		static bool IsUnequalReplace(NotifyCollectionChangedEventArgs args) =>
+			args.Action == NotifyCollectionChangedAction.Replace && args.NewItems.Count != args.OldItems.Count;
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args, DeferredItemsSnapshot.CapturedChange captured = default,
 			List<object> overlappingSnapshot = null)
@@ -262,7 +266,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				default:
 					throw new ArgumentOutOfRangeException();
 			}
-			if (overlappingSnapshot is not null && _deferredItems is not null)
+			// An unequal replacement triggers a full rebind; its old holder positions are not safe to seed.
+			if (overlappingSnapshot is not null && _deferredItems is not null && !IsUnequalReplace(args))
 				DeferredSnapshotNeedsSeeding?.Invoke();
 			CollectionItemsSourceChanged?.Invoke(this, args);
 		}
