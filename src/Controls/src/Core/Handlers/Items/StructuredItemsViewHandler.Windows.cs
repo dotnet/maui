@@ -163,6 +163,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ReplaceInParent(oldListViewBase, newListViewBase);
 			}
 
+			// The cached defaults belong to the old control; reusing them would override the new control's own defaults.
+			ResetDefaultScrollBarVisibility();
 			_mapper.UpdateProperties(this, VirtualView);
 		}
 
@@ -170,6 +172,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			switch (oldView.Parent)
 			{
+				// Use the owner's Content setter so it tracks the new view and keeps it inside its clip host.
+				case ContentPanel contentPanel when ReferenceEquals(contentPanel.Content, oldView):
+					contentPanel.Content = newView;
+					break;
+				case ContentPanelClipHost clipHost when ReferenceEquals(clipHost.Owner.Content, oldView):
+					clipHost.Owner.Content = newView;
+					break;
 				case Panel panel:
 #pragma warning disable RS0030 // Do not use banned APIs; Panel.Children is banned for performance reasons. MauiPanel might not be used everywhere though.
 					var children = panel is MauiPanel mauiPanel ? mauiPanel.CachedChildren : panel.Children;

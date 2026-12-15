@@ -1840,6 +1840,57 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Legacy CollectionView In Border Stays Hosted And Scrollable When Orientation Changes")]
+		public async Task LegacyOrientationChangeInBorderKeepsContentAndScrolling()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					RegisterCommonHandlers(handlers);
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+					handlers.AddHandler<Border, BorderHandler>();
+				});
+			});
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = Enumerable.Range(0, 30).Select(i => $"Item {i}").ToArray(),
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemTemplate = new Controls.DataTemplate(() =>
+				{
+					var label = new Label { WidthRequest = 100, HeightRequest = 40 };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+			var border = new Border
+			{
+				WidthRequest = 400,
+				HeightRequest = 400,
+				StrokeShape = new Controls.Shapes.RoundRectangle { CornerRadius = 10 },
+				Content = collectionView
+			};
+
+			await CreateHandlerAndAddToWindow<BorderHandler>(border, async borderHandler =>
+			{
+				var handler = (CollectionViewHandler)collectionView.Handler;
+				var contentPanel = Assert.IsType<ContentPanel>(borderHandler.PlatformView);
+				var verticalList = Assert.IsType<FormsListView>(handler.PlatformView);
+				await AssertEventually(() => verticalList.IsLoaded);
+
+				collectionView.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal);
+
+				var horizontalList = Assert.IsType<FormsListView>(handler.PlatformView);
+				Assert.NotSame(verticalList, horizontalList);
+				Assert.Same(horizontalList, contentPanel.Content);
+				Assert.Null(verticalList.Parent);
+				Assert.NotEqual(UI.Xaml.Controls.ScrollBarVisibility.Disabled, UI.Xaml.Controls.ScrollViewer.GetHorizontalScrollBarVisibility(horizontalList));
+				await AssertEventually(() =>
+					horizontalList.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>() is { ScrollableWidth: > 0 });
+			});
+		}
+
 		[Fact(DisplayName = "Legacy CollectionView Keeps EmptyView When Layout Kind Changes")]
 		public async Task LegacyLayoutKindChangeKeepsEmptyView()
 		{
