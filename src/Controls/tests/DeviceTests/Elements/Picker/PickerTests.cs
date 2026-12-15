@@ -657,10 +657,11 @@ namespace Microsoft.Maui.DeviceTests
 			}));
 		}
 
-		sealed class NamedOption(int id, string name)
+		sealed class NamedOption(int id, string name, string description = null)
 		{
 			public int Id { get; } = id;
 			public string Name { get; } = name;
+			public string Description { get; } = description;
 
 			public override bool Equals(object obj) => obj is NamedOption option && option.Id == Id;
 			public override int GetHashCode() => Id;
@@ -671,13 +672,14 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData("After", "Other")]
 		[InlineData("Before", "Renamed")]
-		public async Task PrependedItemsSourceMappingSeesRenamedEquivalentItems(string selectedName, string unselectedName)
+		[InlineData("Before", "Other")]
+		public async Task PrependedItemsSourceMappingSeesUpdatedEquivalentItems(string selectedName, string unselectedName)
 		{
 			var picker = new Picker { ItemDisplayBinding = new Binding(nameof(NamedOption.Name)) };
 			var parent = new ContentView
 			{
 				Content = picker,
-				BindingContext = new NamedOptionContext([new(1, "Before"), new(2, "Other")], 0)
+				BindingContext = new NamedOptionContext([new(1, "Before"), new(2, "Other", "Old description")], 0)
 			};
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(NamedOptionContext.Items), BindingMode.OneWay);
 			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<NamedOptionContext, int>(
@@ -700,17 +702,27 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal("Before", MappedText());
 				var originalMapper = handler._mapper;
 				var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
-				var observed = new List<(string, string)>();
+				var observed = new List<(string, string, string)>();
 				var unselectedSnapshot = picker.Items[1];
-				mapper.AppendToMapping(nameof(IPicker.Items), (_, view) => unselectedSnapshot = view.Items[1]);
+				var descriptionSnapshot = ((NamedOption)picker.ItemsSource[1]).Description;
+				var itemsCalls = 0;
+				mapper.AppendToMapping(nameof(IPicker.Items), (_, view) =>
+				{
+					itemsCalls++;
+					unselectedSnapshot = view.Items[1];
+					descriptionSnapshot = ((NamedOption)picker.ItemsSource[1]).Description;
+				});
 				mapper.PrependToMapping(nameof(Picker.ItemsSource), (_, _) =>
-					observed.Add((MappedText(), unselectedSnapshot)));
+					observed.Add((MappedText(), unselectedSnapshot, descriptionSnapshot)));
 				handler._mapper = mapper;
 				try
 				{
-					parent.BindingContext = new NamedOptionContext([new(1, selectedName), new(2, unselectedName)], 0);
-					Assert.Equal((selectedName, unselectedName), Assert.Single(observed));
+					parent.BindingContext = new NamedOptionContext(
+						[new(1, selectedName), new(2, unselectedName, "New description")], 0);
+					Assert.Equal((selectedName, unselectedName, "New description"), Assert.Single(observed));
 					Assert.Equal(selectedName, MappedText());
+					if (selectedName == "Before" && unselectedName == "Other")
+						Assert.Equal(1, itemsCalls);
 				}
 				finally
 				{

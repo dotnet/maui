@@ -279,6 +279,9 @@ namespace Microsoft.Maui.Controls
 		bool _itemsChangedWhileApplyingBindingContext;
 		bool _itemsSourceChangedSinceBindingsCompleted;
 		bool _equivalentItemsSourceChangedWhileApplyingBindingContext;
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+		bool _mapEquivalentItemsBeforeItemsSource;
+#endif
 		bool _itemsSourceReplacedSelection;
 		bool _itemsResetWhileApplyingBindingContext;
 		bool _itemsChangedBeforeAbortedBindingContext;
@@ -1566,6 +1569,9 @@ namespace Microsoft.Maui.Controls
 
 		void OnItemsSourceChanged(IList oldValue, IList newValue)
 		{
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+			_mapEquivalentItemsBeforeItemsSource = false;
+#endif
 			bool reconcileEquivalentItemsInOrder = false;
 			if (IsApplyingBindingContext && !ReferenceEquals(oldValue, newValue))
 			{
@@ -1970,6 +1976,11 @@ namespace Microsoft.Maui.Controls
 				!ReferenceEquals(legacyHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping);
 #endif
 			bool displayChanged = RebuildItems(compareDisplay);
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+			if (compareDisplay && !displayChanged && Handler is PickerHandler equivalentHandler)
+				_mapEquivalentItemsBeforeItemsSource =
+					!ReferenceEquals(equivalentHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping);
+#endif
 
 			if (itemsSourceChanged && IsApplyingBindingContext && Items.Count > 0 && SelectedIndex >= Items.Count &&
 				!_hasPendingSelectedIndex && _indexRequest is null && !_itemsChangedWhileApplyingBindingContext &&
@@ -2470,6 +2481,36 @@ namespace Microsoft.Maui.Controls
 				}
 
 				_deferredItemsSourceHandler = null;
+
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+				if (_mapEquivalentItemsBeforeItemsSource)
+				{
+					_mapEquivalentItemsBeforeItemsSource = false;
+					var handler = Handler;
+					var itemsSource = ItemsSource;
+					var context = BindingContext;
+					var index = SelectedIndex;
+					UpdateHandlerItems();
+					if (!ReferenceEquals(handler, Handler) || !ReferenceEquals(itemsSource, ItemsSource) ||
+						!ReferenceEquals(context, BindingContext))
+						return;
+
+					// Dispatch application ItemsSource callbacks, but don't run the stock Items update twice.
+					var wasReplaying = _replayingItemsSourceMapping;
+					_replayingItemsSourceMapping = true;
+					try
+					{
+						base.UpdateHandlerValue(property, valueChanged);
+					}
+					finally
+					{
+						_replayingItemsSourceMapping = wasReplaying;
+					}
+					if (ReferenceEquals(context, BindingContext) && index != SelectedIndex)
+						_itemsSourceReplacedSelection = true;
+					return;
+				}
+#endif
 
 				if (_replayingItemsSourceMapping)
 				{
