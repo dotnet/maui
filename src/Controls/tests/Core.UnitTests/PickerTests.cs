@@ -2790,6 +2790,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(null, false, true, BindingMode.TwoWay, true)]
 		[InlineData(null, true, true, BindingMode.TwoWay, true)]
 		[InlineData("B", false, true, BindingMode.OneWayToSource, true)]
+		[InlineData("B", false, false, BindingMode.TwoWay, true)]
+		[InlineData(null, false, false, BindingMode.TwoWay, true)]
 		public void EqualNullBoundSelectionDoesNotSelectItemAddedAfterCollectionIsEmptied(string replacement, bool selectReplacement = false,
 			bool inline = false, BindingMode itemMode = BindingMode.TwoWay, bool removeLast = false)
 		{

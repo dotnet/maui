@@ -1871,7 +1871,10 @@ namespace Microsoft.Maui.Controls
 				((LockableObservableListWrapper)Items).InternalRemoveAt(index--);
 
 			if (DeferItemsUpdateForBindingContext())
+			{
+				_deferredCollectionClearedNullSelection |= Items.Count == 0 && SelectedItem is null && SelectedIndex >= 0;
 				return;
+			}
 
 			if (SelectedItem is not null)
 			{
