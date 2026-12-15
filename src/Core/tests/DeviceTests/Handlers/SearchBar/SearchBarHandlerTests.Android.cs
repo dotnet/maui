@@ -281,23 +281,18 @@ namespace Microsoft.Maui.DeviceTests
 
 					var previousMaterial2Factory = SearchBarHandler.PlatformViewFactory;
 					var previousMaterial3Factory = SearchBarHandler2.PlatformViewFactory;
-					IViewHandler handler;
+					IViewHandler handler = material3 ? new SearchBarHandler2() : new SearchBarHandler();
 					try
 					{
 						if (nativeMaterialLayout is not null)
 							SearchBarHandler2.PlatformViewFactory = _ => nativeMaterialLayout;
 						else
 							SearchBarHandler.PlatformViewFactory = _ => nativeSearchView!;
-						handler = CreateSearchBarHandler(searchBar, material3);
-					}
-					finally
-					{
-						SearchBarHandler.PlatformViewFactory = previousMaterial2Factory;
-						SearchBarHandler2.PlatformViewFactory = previousMaterial3Factory;
-					}
+						// The native layout already owns measurement and arrangement of this view.
+						handler.SetMauiContext(MauiContext);
+						searchBar.Handler = handler;
+						handler.SetVirtualView(searchBar);
 
-					try
-					{
 						Assert.Same(native, handler.PlatformView);
 						Assert.True(editor.HasFocus, "Handler initialization cleared native editor focus.");
 						Assert.True(searchBar.IsFocused, "The SearchBar did not acquire the editor's existing focus.");
@@ -305,6 +300,8 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					finally
 					{
+						SearchBarHandler.PlatformViewFactory = previousMaterial2Factory;
+						SearchBarHandler2.PlatformViewFactory = previousMaterial3Factory;
 						((IElementHandler)handler).DisconnectHandler();
 					}
 				});
