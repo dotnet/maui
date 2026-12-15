@@ -2183,10 +2183,11 @@ static class SetPropertyHelpers
 			SyntaxNode DeferInvocation(ExpressionSyntax receiver, string type, MemberAccessExpressionSyntax? member)
 			{
 				var local = NewReceiverLocal(node);
-				var receiverLocal = SyntaxFactory.ParseExpression(local + "!");
-				var call = rewritten.WithExpression(member?.WithExpression(receiverLocal) ?? receiverLocal)
+				// Capture the receiver without enclosing the call in a scope that hides out variables.
+				var captured = SyntaxFactory.ParseExpression($"({receiver.WithoutTrivia()} is var {local} ? {local}! : default!)")
+					.WithTriviaFrom(receiver);
+				return rewritten.WithExpression(member?.WithExpression(captured) ?? captured)
 					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(rewritten.ArgumentList.Arguments, type, local)));
-				return WrapReceiver(node, receiver, local, call);
 			}
 		}
 
@@ -2233,10 +2234,6 @@ static class SetPropertyHelpers
 			var checkedArgument = guard.CheckAfterArgument(local, $"({argumentType})({last.Expression.WithoutTrivia()})");
 			return arguments.Replace(last, last.WithExpression(SyntaxFactory.ParseExpression(checkedArgument)));
 		}
-
-		static ExpressionSyntax WrapReceiver(ExpressionSyntax original, ExpressionSyntax receiver, string local, ExpressionSyntax access)
-			=> SyntaxFactory.ParseExpression($"({receiver.WithoutTrivia()} switch {{ var {local} => {access.WithoutTrivia()} }})")
-				.WithTriviaFrom(original);
 
 		bool IsInActiveConditionalBranch(ExpressionSyntax original)
 			=> ConditionalOwner(original) is not { } owner || _conditionalReceivers?.ContainsKey(owner) == true;

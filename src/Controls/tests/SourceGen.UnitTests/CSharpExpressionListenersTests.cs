@@ -262,6 +262,36 @@ namespace Test
 	}
 
 	[Fact]
+	public void InstanceCallPreservesOutVariableScope()
+	{
+		const string code = """
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model
+			{
+				public Model Child { get; set; }
+				public string Format(out string text, int value)
+				{
+					text = "out";
+					return value.ToString();
+				}
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model() };
+					var fallback = ((Label)page.Content).Text;
+					page.BindingContext = new Model { Child = new Model() };
+					return [fallback, ((Label)page.Content).Text];
+				}
+			}
+			""";
+		Assert.Equal([null, "0out"], RunGeneratedScenario(BindingXaml("{= Child.Format(out var text, 0) + text}"), code));
+	}
+
+	[Fact]
 	public void InstanceCallEvaluatesArgumentsBeforeCheckingNullReceiver()
 	{
 		const string code = """
