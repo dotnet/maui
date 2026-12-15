@@ -137,13 +137,17 @@ public class AOTTemplateTest : BaseTemplateTests
 			AddNoCodeSigningProps(extendedBuildProps);
 		}
 
+		var controlsReference = XDocument.Load(projectFile).Descendants("PackageReference")
+			.Single(reference => (string?)reference.Attribute("Include") == "Microsoft.Maui.Controls");
+		var version = controlsReference.Attribute("Version")!.Value;
+
 		FileUtilities.ReplaceInFile(projectFile,
 			"</Project>",
-			"""
+			$"""
 				<ItemGroup>
-					<PackageReference Include="Microsoft.Maui.Controls.Foldable" Version="$(MauiVersion)" />
-					<PackageReference Include="Microsoft.Maui.Controls.Maps" Version="$(MauiVersion)" />
-					<PackageReference Include="Microsoft.Maui.Graphics.Skia" Version="$(MauiVersion)" />
+					<PackageReference Include="Microsoft.Maui.Controls.Foldable" Version="{version}" />
+					<PackageReference Include="Microsoft.Maui.Controls.Maps" Version="{version}" />
+					<PackageReference Include="Microsoft.Maui.Graphics.Skia" Version="{version}" />
 				</ItemGroup>
 				<ItemGroup>
 					<TrimmerRootAssembly Include="Microsoft.Maui" />

@@ -13,6 +13,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'MauiTemplateAssertions.ps1')
 if (Test-Path -LiteralPath $WorkingDirectory) {
     throw "The test directory already exists: $WorkingDirectory"
 }
@@ -94,6 +95,10 @@ try {
     Invoke-DotNet new install $TemplatePackage
     $results = @()
     foreach ($template in $Templates) {
+        $packageIds = @('Microsoft.Maui.Controls')
+        if ($template -eq 'maui-blazor') {
+            $packageIds += 'Microsoft.AspNetCore.Components.WebView.Maui'
+        }
         $frameworks = @($TargetFramework)
         if ($template -eq 'mauilib') { $frameworks = @('net12.0') + $frameworks }
         foreach ($framework in $frameworks) {
@@ -105,6 +110,7 @@ try {
             $projects = @(Get-ChildItem -LiteralPath $directory -Filter '*.csproj')
             if ($projects.Count -ne 1) { throw "Expected one project for $name." }
             $project = $projects[0].FullName
+            Assert-MauiTemplatePackageVersions -Project $project -PackageVersion $PackageVersion -PackageIds $packageIds
             foreach ($buildConfiguration in $Configuration) {
                 $properties = @("-p:TargetFrameworks=$framework", "-p:Configuration=$buildConfiguration")
                 if ($template -ne 'mauilib') {
@@ -119,14 +125,11 @@ try {
                 Write-Host "Building $template $framework $buildConfiguration without the MAUI workload."
                 Invoke-DotNet build $project @properties --configfile $configPath --disable-build-servers "-bl:$log" '-v:minimal'
                 $evaluated = & $DotNet msbuild $project @properties "-p:TargetFramework=$framework" `
-                    '-getProperty:MauiVersion,MauiWorkloadVersion,UsingMicrosoftMauiSdk,TargetPath' '-getItem:MissingWorkloadPack'
+                    '-getProperty:MauiWorkloadVersion,UsingMicrosoftMauiSdk,TargetPath' '-getItem:MissingWorkloadPack'
                 if ($LASTEXITCODE -ne 0) { throw "Could not inspect $name $buildConfiguration." }
                 $evaluated = ($evaluated | Out-String) | ConvertFrom-Json
                 if ($evaluated.Properties.MauiWorkloadVersion -or $evaluated.Properties.UsingMicrosoftMauiSdk) {
                     throw "$name $buildConfiguration imported the MAUI workload SDK."
-                }
-                if ($evaluated.Properties.MauiVersion -ne $PackageVersion) {
-                    throw "$name did not select template package version $PackageVersion."
                 }
                 if (@($evaluated.Items.MissingWorkloadPack).Count -ne 0) {
                     throw "$name $buildConfiguration has missing workload packs."

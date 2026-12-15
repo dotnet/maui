@@ -86,7 +86,7 @@ The current MAUI SDK pack no longer provides MAUI build behavior. The NuGet pack
  - `BundledVersions.targets`  
    This file sets `$(MauiWorkloadVersion)`, `$(MauiWorkloadTargetFramework)` and a default `$(MauiVersion)` (kept for compatibility with projects that use `Version="$(MauiVersion)"`), and adds the `Microsoft.Maui.Workload.Version.*` project capability for telemetry. It does not add implicit package references.
 
-New projects generated from MAUI templates include a `MauiVersion` default matching the template package. An explicitly supplied value takes precedence; the template default also applies when the MAUI workload is installed.
+New projects generated from MAUI templates put the template package's version directly on their MAUI `PackageReference` items. They do not define or depend on `MauiVersion`. To use a different MAUI version, update those package references.
 
 Current-TFM integration jobs in `maui-pr` install the MAUI templates from the build's NuGet artifacts, not the MAUI workload. Jobs that build or launch previous-TFM templates or assert workload behavior opt into the MAUI workload. Android and Apple platform workloads are still provisioned where needed.
 

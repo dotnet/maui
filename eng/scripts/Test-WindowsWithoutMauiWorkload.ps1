@@ -8,6 +8,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'MauiTemplateAssertions.ps1')
 if (Test-Path -LiteralPath $WorkingDirectory) {
     throw "The test directory already exists: $WorkingDirectory"
 }
@@ -82,6 +83,7 @@ try {
     Invoke-DotNet new install $TemplatePackage
     Invoke-DotNet new maui --framework net12.0 --no-restore -o App
     $project = Join-Path $WorkingDirectory 'App\App.csproj'
+    Assert-MauiTemplatePackageVersions -Project $project -PackageVersion $PackageVersion
     $windowsFolder = Join-Path $WorkingDirectory 'App\Platforms\Windows'
     Set-Content -LiteralPath (Join-Path $windowsFolder 'NativePage.xaml') -Value @'
 <Page
@@ -104,18 +106,11 @@ public sealed partial class NativePage : Microsoft.UI.Xaml.Controls.Page
 }
 '@
     $properties = @('-p:TargetFrameworks=net12.0-windows10.0.19041.0')
-    $evaluated = & $DotNet msbuild $project @properties '-p:TargetFramework=net12.0-windows10.0.19041.0' '-getProperty:MauiVersion,MauiWorkloadVersion,UsingMicrosoftMauiSdk'
+    $evaluated = & $DotNet msbuild $project @properties '-p:TargetFramework=net12.0-windows10.0.19041.0' '-getProperty:MauiWorkloadVersion,UsingMicrosoftMauiSdk'
     if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the generated project.' }
     $evaluated = ($evaluated | Out-String) | ConvertFrom-Json
     if ($evaluated.Properties.MauiWorkloadVersion -or $evaluated.Properties.UsingMicrosoftMauiSdk) {
         throw 'The generated project imported the MAUI workload SDK.'
-    }
-    if ($evaluated.Properties.MauiVersion -ne $PackageVersion) {
-        throw "The generated project did not select the template package's MAUI version: $($evaluated.Properties.MauiVersion)"
-    }
-    $override = & $DotNet msbuild $project @properties '-p:TargetFramework=net12.0-windows10.0.19041.0' '-p:MauiVersion=1.2.3' '-getProperty:MauiVersion'
-    if ($LASTEXITCODE -ne 0 -or ($override -join '').Trim() -ne '1.2.3') {
-        throw 'An explicit MauiVersion did not override the template default.'
     }
     Invoke-DotNet build $project @properties --configfile $configPath '-v:quiet'
     $evaluated = & $DotNet msbuild $project @properties '-p:TargetFramework=net12.0-windows10.0.19041.0' '-getProperty:RuntimeIdentifier,DefaultAppHostRuntimeIdentifier,WindowsAppSDKSelfContained'
@@ -151,28 +146,29 @@ public sealed partial class NativePage : Microsoft.UI.Xaml.Controls.Page
     }
 
     $templates = @(
-        @{ Name = 'maui-blazor'; Arguments = @() }
-        @{ Name = 'maui-blazor-web'; Arguments = @() }
-        @{ Name = 'mauilib'; Arguments = @() }
-        @{ Name = 'maui-multiproject'; Arguments = @('--android', '--ios', '--macos', '--windows', '--avalonia') }
-        @{ Name = 'maui-aspire-servicedefaults'; Arguments = @('--skipRestore') }
+        @{ Name = 'maui-blazor'; Arguments = @(); MauiProjects = 1 }
+        @{ Name = 'maui-blazor-web'; Arguments = @(); MauiProjects = 1 }
+        @{ Name = 'mauilib'; Arguments = @(); MauiProjects = 1 }
+        @{ Name = 'maui-multiproject'; Arguments = @('--android', '--ios', '--macos', '--windows', '--avalonia'); MauiProjects = 6 }
+        @{ Name = 'maui-aspire-servicedefaults'; Arguments = @('--skipRestore'); MauiProjects = 1 }
     )
     foreach ($template in $templates) {
         $templateDir = Join-Path $WorkingDirectory $template.Name
         $templateArgs = $template.Arguments
         Invoke-DotNet new $template.Name -o $templateDir @templateArgs
         $projects = @(Get-ChildItem $templateDir -Filter '*.csproj' -Recurse | Where-Object {
-            ([xml] (Get-Content -LiteralPath $_.FullName -Raw)).SelectSingleNode("//PackageReference[@Include='Microsoft.Maui.Controls' or @Include='Microsoft.Maui.Core']")
+            ([xml] (Get-Content -LiteralPath $_.FullName -Raw)).SelectSingleNode("/Project/PropertyGroup/*[(self::UseMaui or self::UseMauiCore) and text()='true']")
         })
-        if ($projects.Count -eq 0) {
-            throw "No MAUI project was generated for $($template.Name)."
+        if ($projects.Count -ne $template.MauiProjects) {
+            throw "Expected $($template.MauiProjects) MAUI projects for $($template.Name); found $($projects.Count)."
+        }
+        $packageIds = switch -Wildcard ($template.Name) {
+            'maui-blazor*' { 'Microsoft.Maui.Controls'; 'Microsoft.AspNetCore.Components.WebView.Maui' }
+            'maui-aspire-servicedefaults' { 'Microsoft.Maui.Core' }
+            default { 'Microsoft.Maui.Controls' }
         }
         foreach ($templateProject in $projects) {
-            $projectXml = [xml] (Get-Content -LiteralPath $templateProject.FullName -Raw)
-            $version = $projectXml.SelectSingleNode('/Project/PropertyGroup/MauiVersion')
-            if (-not $version -or $version.InnerText -ne $PackageVersion) {
-                throw "The generated project $($templateProject.FullName) did not select MAUI version $PackageVersion."
-            }
+            Assert-MauiTemplatePackageVersions -Project $templateProject.FullName -PackageVersion $PackageVersion -PackageIds $packageIds
         }
     }
 }
