@@ -1580,9 +1580,10 @@ public class IntegrationTests
                                     return;
                                 }
 
-                                if (source[12] is {} p0)
+                                if (source[12] is {} p0
+                                    && p0["Abc"] is {} p1)
                                 {
-                                    p0["Abc"][0] = value;
+                                    p1[0] = value;
                                 }
                             };
                         }
@@ -1714,7 +1715,10 @@ public class IntegrationTests
                         {
                             setter = static (source, value) =>
                             {
-                                GetUnsafeField__button(source).Text = value;
+                                if (GetUnsafeField__button(source) is {} p0)
+                                {
+                                    p0.Text = value;
+                                }
                             };
                         }
 
@@ -1844,7 +1848,10 @@ public class IntegrationTests
                         {
                             setter = static (source, value) =>
                             {
-                                GetUnsafeProperty_Button(source).Text = value;
+                                if (GetUnsafeProperty_Button(source) is {} p0)
+                                {
+                                    p0.Text = value;
+                                }
                             };
                         }
 

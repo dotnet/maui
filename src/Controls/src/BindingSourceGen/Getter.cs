@@ -153,7 +153,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 	}
 
 	// A nullable value type isn't matched: its members, such as Value and HasValue, are read on the nullable value.
-	static bool CanBeNull(IPathPart part) => part switch
+	internal static bool CanBeNull(IPathPart part) => part switch
 	{
 		Cast => true,
 		MemberAccess member => !(member.MemberType?.IsValueType ?? member.IsValueType),

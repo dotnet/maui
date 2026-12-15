@@ -11,6 +11,13 @@ public sealed record Setter(
 		IEnumerable<IPathPart> path,
 		string sourceVariableName = "source",
 		string assignedValueExpression = "value")
+		=> From(path, sourceVariableName, assignedValueExpression, guardDereferences: false);
+
+	internal static Setter From(
+		IEnumerable<IPathPart> path,
+		string sourceVariableName,
+		string assignedValueExpression,
+		bool guardDereferences)
 	{
 		string accessAccumulator = sourceVariableName;
 		List<string> patternMatchingExpressions = new();
@@ -76,6 +83,13 @@ public sealed record Setter(
 			}
 			// For the last part, we don't extend the expression here
 			// The assignment is handled by BuildAssignmentStatement
+
+			var valuePart = part is ConditionalAccess conditional ? conditional.Part : part;
+			if (guardDereferences && !isLastPart && valuePart is not Cast
+				&& parts[i + 1] is not (ConditionalAccess or Cast) && Getter.CanBeNull(valuePart))
+			{
+				AddPatternMatchingExpression("{}");
+			}
 		}
 
 		return new Setter(

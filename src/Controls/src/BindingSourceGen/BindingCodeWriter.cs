@@ -617,7 +617,7 @@ public static class BindingCodeWriter
 				AppendLine('}');
 			}
 
-			var setter = Setter.From(binding.Path, sourceVariableName, assignedValueExpression);
+			var setter = Setter.From(binding.Path, sourceVariableName, assignedValueExpression, guardDereferences: true);
 			if (setter.PatternMatchingExpressions.Length > 0)
 			{
 				Append("if (");

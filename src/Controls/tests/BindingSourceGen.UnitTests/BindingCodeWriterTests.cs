@@ -269,7 +269,11 @@ public class BindingCodeWriterTests
                 {
                     setter = static (source, value) => 
                     {
-                        source.A.B.C = value;
+                        if (source.A is {} p0
+                            && p0.B is {} p1)
+                        {
+                            p1.C = value;
+                        }
                     };
                 }
 
@@ -418,9 +422,10 @@ public class BindingCodeWriterTests
                             return;
                         }
                         
-                        if (source[12] is {} p0)
+                        if (source[12] is {} p0
+                            && p0["Abc"] is {} p1)
                         {
-                            p0["Abc"][0] = value;
+                            p1[0] = value;
                         }
                     };
                 }

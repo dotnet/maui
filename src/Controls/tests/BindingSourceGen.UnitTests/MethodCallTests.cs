@@ -426,6 +426,42 @@ public class MethodCallTests
 		Assert.Equal(["null argument", "fallback"], values);
 	}
 
+	[Theory]
+	[InlineData("p.Child.Name")]
+	[InlineData("p.Optional?.Child.Name")]
+	public void GeneratedTwoWaySetterSkipsNullIntermediate(string path)
+	{
+		var values = RunScenario($$"""
+			#nullable enable
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public Node? Optional { get; set; }
+				public Node Child { get; set; } = null!;
+				public string Name { get; set; } = "";
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var source = new Node { Child = new Node { Name = "initial" } };
+					source.Optional = source;
+					var label = new Label { BindingContext = source };
+					label.SetBinding(Label.TextProperty, static (Node p) => {{path}},
+						BindingMode.TwoWay, fallbackValue: "fallback");
+					var initial = label.Text;
+					source.Child = null!;
+					label.Text = "ignored";
+					var whenMissing = label.Text;
+					source.Child = new Node();
+					label.Text = "written";
+					return new[] { initial, whenMissing, source.Child.Name };
+				}
+			}
+			""");
+		Assert.Equal(["initial", "ignored", "written"], values);
+	}
+
 	[Fact]
 	public void UnavailableResultDoesNotPreventArgumentChangesFromRetrying()
 	{
