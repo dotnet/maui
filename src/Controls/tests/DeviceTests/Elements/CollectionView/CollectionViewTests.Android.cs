@@ -3192,14 +3192,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task RemovingGroupAfterNativeRefreshThroughInstalledSourceWrapperUsesPublishedCount(bool emptyLastGroup)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task RemovingGroupAfterNativeRefreshThroughInstalledSourceWrapperUsesPublishedCount(bool emptyFirstGroup, bool emptyLastGroup)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var first = new List<string> { "First" };
+				var first = emptyFirstGroup ? new List<string>() : new List<string> { "First" };
 				var groups = new ObservableCollection<List<string>> { first, emptyLastGroup ? new() : new() { "Survivor" } };
 				using var adapter = new InstalledSourceWrappingAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
 				using var observer = new RemovalObserver();
@@ -3209,7 +3210,7 @@ namespace Microsoft.Maui.DeviceTests
 					first.Add("Added before refresh");
 					adapter.NotifyDataSetChanged();
 					groups.RemoveAt(0);
-					Assert.Equal((0, 2), Assert.Single(observer.Removals));
+					Assert.Equal((0, emptyFirstGroup ? 1 : 2), Assert.Single(observer.Removals));
 					Assert.Equal(1, observer.ResetCount);
 					Assert.Equal(emptyLastGroup ? 0 : 1, adapter.ItemCount);
 				}

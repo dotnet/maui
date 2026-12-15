@@ -75,13 +75,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 
 			var count = Count;
-			var lastPosition = count - (HasFooter ? 2 : 1);
 			var lastVisibleGroup = _groups.Count - 1;
 			while (lastVisibleGroup >= 0 && _groups[lastVisibleGroup].Count == 0)
 				lastVisibleGroup--;
 
-			if (lastVisibleGroup < 0 || source.Count != count
-				|| source.GetGroupAndIndex(lastPosition).group != lastVisibleGroup)
+			if (source.Count != count
+				|| (lastVisibleGroup >= 0 && source.GetGroupAndIndex(count - (HasFooter ? 2 : 1)).group != lastVisibleGroup))
 				return false;
 
 			for (int n = 0; n < _groups.Count; n++)
