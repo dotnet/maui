@@ -889,17 +889,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (start < 0)
 				return -1;
-			return MapIndexThroughChanges(index, item, changes, start, CaptureBeforeSnapshot(snapshot, changes, start));
+			return MapIndexThroughChanges(index, item, changes, start,
+				CaptureBeforeSnapshot(snapshot, changes, start, includeGenuineReset: true), mapGenuineReset: true);
 		}
 
 		static (List<object?>? Items, int LastIndexlessChange) CaptureBeforeSnapshot(
-			List<object> snapshot, List<NotifyCollectionChangedEventArgs>? changes, int start)
+			List<object> snapshot, List<NotifyCollectionChangedEventArgs>? changes, int start, bool includeGenuineReset = false)
 		{
 			if (changes is not null)
 				for (var i = changes.Count - 1; i >= start; i--)
-					if (changes[i] is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs
-						{ OriginalChange.Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move or
-							NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Replace })
+					if (changes[i] is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs { OriginalChange: var original } &&
+						(original?.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move or
+							NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Replace ||
+						 (includeGenuineReset && original is null)))
 						return (new List<object?>(snapshot), i);
 
 			return (null, -1);
@@ -961,7 +963,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		static int MapIndexThroughChanges(int index, object? item, List<NotifyCollectionChangedEventArgs>? changes, int start,
-			(List<object?>? Items, int LastIndexlessChange) before)
+			(List<object?>? Items, int LastIndexlessChange) before, bool mapGenuineReset = false)
 		{
 			// Snapshot identity checks can invoke equality on producer-defined value types.
 			if (changes is not null)
@@ -971,7 +973,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					var change = changes[i];
 					if (i >= start)
 					{
-						index = MapIndex(index, item, change, i <= before.LastIndexlessChange ? before.Items : null);
+						var previous = i <= before.LastIndexlessChange ? before.Items : null;
+						index = mapGenuineReset && previous is not null &&
+							change is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs { OriginalChange: null } reset
+								? MapUniqueIndexAcrossReset(index, item, previous, reset.Items)
+								: MapIndex(index, item, change, previous);
 						if (index < 0)
 							return -1;
 					}
@@ -981,6 +987,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			return index;
 		}
+
+		// A Reset has no occurrence mapping; both snapshots must identify this row uniquely.
+		static int MapUniqueIndexAcrossReset(int index, object? item, IList before, IList after) =>
+			FindUniqueIndex(before, item) == index ? FindUniqueIndex(after, item) : -1;
 
 		static int MapIndex(int index, object? item, NotifyCollectionChangedEventArgs change, IList? before = null)
 		{
@@ -1857,12 +1867,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						{
 							if (_collectionView is not null &&
 								change is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs { OriginalChange: null } reset)
-							{
-								// A Reset has no occurrence mapping; both snapshots must identify this row uniquely.
-								scroll.Index = FindUniqueIndex(snapshot, scroll.Item) == scroll.Index
-									? FindUniqueIndex(reset.Items, scroll.Item)
-									: -1;
-							}
+								scroll.Index = MapUniqueIndexAcrossReset(scroll.Index, scroll.Item, snapshot, reset.Items);
 							else
 								scroll.Index = MapIndex(scroll.Index, scroll.Item, change, snapshot);
 							_indexScroll = scroll;

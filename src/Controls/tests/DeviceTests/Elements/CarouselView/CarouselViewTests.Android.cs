@@ -1783,6 +1783,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("EmptyReplacementWithoutIndexKeepingDuplicateTarget", 2, "D")]
 		[InlineData("InsertAsReplacementWithoutIndexKeepingDuplicateTarget", 4, "D")]
 		[InlineData("ReorderWithinReplacement", 2, "D")]
+		[InlineData("RemoveEarlierItemWithReset", 2, "D")]
 		[InlineData("RemoveSelectedDuplicate", 0, "replacement")]
 		public async Task LoopingRebuildRetainsTheRequestedOccurrence(string mutation, int expectedPosition, string expectedItem)
 		{
@@ -1875,6 +1876,8 @@ namespace Microsoft.Maui.DeviceTests
 						carousel.Position = items.Count - 1;
 						if (removeTarget)
 							items.RemoveAt(3);
+						else if (mutation == "RemoveEarlierItemWithReset")
+							items.RemoveWithReset(2);
 						else if (moveDuringCorrection || removeDuringCorrection)
 							items.Insert(0, "X");
 						else if (repeatedPrepend || mutation is "PrependWithoutIndex" or "PrependWithoutIndexWithDuplicate")
@@ -1921,6 +1924,13 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class LoopingReplayItems : ObservableCollection<string>
 		{
+			public void RemoveWithReset(int index)
+			{
+				CheckReentrancy();
+				Items.RemoveAt(index);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+			}
+
 			public void MoveWithoutOldIndex(int oldIndex, int newIndex)
 			{
 				var item = Items[oldIndex];
