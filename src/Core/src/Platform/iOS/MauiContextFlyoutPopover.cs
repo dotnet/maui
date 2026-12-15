@@ -59,7 +59,7 @@ namespace Microsoft.Maui.Platform
 				Close();
 		}
 
-		internal static void Show(IViewHandler handler, IView view)
+		internal static void Show(IViewHandler handler, IView view, bool forceFallback = false)
 		{
 			if (!NSThread.IsMain)
 				throw new InvalidOperationException("Context flyouts must be presented on the UI thread.");
@@ -97,7 +97,7 @@ namespace Microsoft.Maui.Platform
 			{
 				_nativeFlyout = new(flyout)
 			};
-			if (OperatingSystem.IsIOSVersionAtLeast(17, 4) || OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
+			if (!forceFallback && (OperatingSystem.IsIOSVersionAtLeast(17, 4) || OperatingSystem.IsMacCatalystVersionAtLeast(17, 4)))
 			{
 				presenter.ShowNative(target, flyout, sections, context);
 				return;

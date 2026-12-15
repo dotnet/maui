@@ -745,6 +745,55 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ProgrammaticFallbackStylesOnlyEnabledDestructiveItemsRed()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(15) && !OperatingSystem.IsMacCatalystVersionAtLeast(15))
+				return;
+
+			SetupBuilder();
+			var label = CreateContextFlyoutTarget();
+			FlyoutBase.SetContextFlyout(label, new MenuFlyout
+			{
+				new MenuFlyoutItem { Text = "Delete", IconImageSource = "blue.png", IsDestructive = true },
+				new MenuFlyoutItem { Text = "Disabled delete", IconImageSource = "blue.png", IsDestructive = true, IsEnabled = false },
+				new MenuFlyoutItem { Text = "Copy", IconImageSource = "blue.png" }
+			});
+
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, async handler =>
+			{
+				var target = handler.PlatformView;
+				var controller = GetContextFlyoutPresentingController(target);
+				try
+				{
+					// Exercise the fallback even on runners with native menu presentation.
+					ProgrammaticContextFlyoutPresenter.Show(handler, label, forceFallback: true);
+					await AssertEventually(() => controller.PresentedViewController is UINavigationController);
+					var navigation = Assert.IsAssignableFrom<UINavigationController>(controller.PresentedViewController);
+					var page = Assert.IsAssignableFrom<UITableViewController>(navigation.TopViewController);
+
+					AssertRow(0, "Delete", UIColor.SystemRed, UIColor.SystemRed);
+					AssertRow(1, "Disabled delete", UIColor.SecondaryLabel, null);
+					AssertRow(2, "Copy", UIColor.Label, null);
+
+					void AssertRow(int row, string title, UIColor textColor, UIColor? imageTint)
+					{
+						using var path = NSIndexPath.FromRowSection(row, 0);
+						using var cell = page.GetCell(page.TableView, path);
+						using var content = Assert.IsType<UIListContentConfiguration>(cell.ContentConfiguration);
+						Assert.Equal(title, content.Text);
+						Assert.NotNull(content.Image);
+						Assert.Equal(textColor, content.TextProperties.Color);
+						Assert.Equal(imageTint, content.ImageProperties.TintColor);
+					}
+				}
+				finally
+				{
+					ProgrammaticContextFlyoutPresenter.Remove(target);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ProgrammaticFallbackKeyCommandsSkipDisabledRowsAndNavigateSubmenu()
 		{
 			if ((!OperatingSystem.IsIOSVersionAtLeast(15) && !OperatingSystem.IsMacCatalystVersionAtLeast(15)) ||
