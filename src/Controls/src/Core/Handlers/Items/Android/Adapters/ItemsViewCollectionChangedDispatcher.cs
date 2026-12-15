@@ -1300,8 +1300,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			 (HasOnlyBackgroundReplacements(snapshot) ||
 			  (_indexScroll is null && collectionView is { IsGrouped: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
 			   _indexedSuffixCount == _pending.Count && ReferenceEquals(snapshot, _indexedSuffixSnapshot) &&
-			   _orderedRemovalCount == 0 && _orderedAddIndices is { Count: > 0 } &&
-			   _orderedAddIndices.Peek() == snapshot.Count) ||
+			   (_orderedRemovalCount == 0 && _orderedAddIndices is { Count: > 0 } && _orderedAddIndices.Peek() == snapshot.Count ||
+				_orderedRemovalCount > 0 && _orderedAddIndices is not { Count: > 0 } && snapshot.OriginalCollection is IList &&
+				collectionView is { Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null })) ||
 			  (_indexScroll is null && collectionView.IsGrouped && HasOnlyBackgroundReplacementsInOtherGroups(snapshot)))) ||
 			(_carouselView is { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } &&
 			 HasOnlyBackgroundReplacements(snapshot)) ||
