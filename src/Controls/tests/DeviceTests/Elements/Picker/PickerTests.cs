@@ -691,8 +691,10 @@ namespace Microsoft.Maui.DeviceTests
 			}));
 		}
 
-		[Fact]
-		public Task SelectedItemMappingRefreshesAfterHandlerAttachesDuringRebinding() => InvokeOnMainThreadAsync(() =>
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task SelectedItemMappingRefreshesAfterHandlerAttachesDuringRebinding(bool perViewMapper) => InvokeOnMainThreadAsync(() =>
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
@@ -701,15 +703,23 @@ namespace Microsoft.Maui.DeviceTests
 			picker.BindingContext = new AncestorIndexContext(["A"], 0) { Title = "First" };
 			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 
-			var mapper = new PropertyMapper<IPicker, IPickerHandler>(PickerHandler.Mapper);
-			string mappedText = null;
-			mapper.AppendToMapping(nameof(Picker.SelectedItem), (handler, _) => mappedText = handler.PlatformView.Text);
+			var mapper = perViewMapper ? null : new PropertyMapper<IPicker, IPickerHandler>(PickerHandler.Mapper);
 			var handler = new PickerHandler(mapper);
+			string mappedText = null;
+			if (perViewMapper)
+				picker.GetRendererOverrides<Picker>().AppendToMapping(nameof(Picker.SelectedItem), (_, _) => mappedText = handler.PlatformView.Text);
+			else
+				mapper.AppendToMapping(nameof(Picker.SelectedItem), (h, _) => mappedText = h.PlatformView.Text);
 			handler.SetMauiContext(MauiContext);
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title))
-					picker.Handler = handler;
+				{
+					if (perViewMapper)
+						handler.SetVirtualView(picker);
+					else
+						picker.Handler = handler;
+				}
 			};
 			try
 			{

@@ -1708,6 +1708,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal((index, (object)selection), (picker.SelectedIndex, picker.SelectedItem));
 		}
 
+		[Fact]
+		public void PerViewSelectedItemMapperRefreshesAfterHandlerAttachesDuringRebinding()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.BindingContext = new PickerSelectionContext(["A"], "A") { Caption = "First" };
+			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+
+			var observations = new List<string>();
+			picker.GetRendererOverrides<Picker>().AppendToMapping(nameof(Picker.SelectedItem),
+				(_, view) => observations.Add(view.Items[view.SelectedIndex]));
+			var handler = new IndependentPickerHandler(new PropertyMapper<IPicker>());
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					handler.SetVirtualView(picker);
+			};
+
+			picker.BindingContext = new PickerSelectionContext(["B", "A"], "A") { Caption = "Second" };
+
+			Assert.Equal(["B", "A"], observations);
+			Assert.Equal((1, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

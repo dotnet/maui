@@ -1754,9 +1754,10 @@ namespace Microsoft.Maui.Controls
 				_deferredItemsSourceHandler = null;
 			if (IsApplyingBindingContext && _handlerItemsPending && Handler is { } handler &&
 				(handler is not ElementHandler elementHandler ||
-				 elementHandler._mapper.GetProperty(nameof(SelectedItem)) is not null))
+				 elementHandler._mapper.GetProperty(nameof(SelectedItem)) is not null ||
+				 propertyMapper?.GetProperty(nameof(SelectedItem)) is not null))
 			{
-				// The initial mapper pass can run before the native selection is reconciled.
+				// The initial pass can use per-view overrides before the native selection is reconciled.
 				_deferredSelectedItemHandler = handler;
 			}
 			else if (!ReferenceEquals(Handler, _deferredSelectedItemHandler))
