@@ -372,9 +372,11 @@ namespace Microsoft.Maui.Controls
 				if (itemBinding is null && IsInputOnlySelectionBinding(SelectedIndexProperty))
 					return true;
 
+				// The explicit index can be updated even before the implicit items source reattaches.
 				if (itemBinding is null && _indexRequest is null && !_itemsSourceChangedSinceBindingsCompleted &&
-					!_itemsChangedBeforeAbortedBindingContext && itemsBinding == _reattachedItemsSourceBinding &&
-					IsImplicitBinding(itemsBinding) && itemsBinding.HasAppliedSource(BindingContext) &&
+					!_itemsChangedBeforeAbortedBindingContext && IsImplicitBinding(itemsBinding) &&
+					(_reattachedItemsSourceBinding is null ||
+					 (itemsBinding == _reattachedItemsSourceBinding && itemsBinding.HasAppliedSource(BindingContext))) &&
 					CanReconcileWithReattachedIndex(indexBinding) &&
 					HasAppliedExplicitSource(indexBinding))
 					return true;
