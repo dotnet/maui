@@ -4992,16 +4992,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, true, false, 0)]
-		[InlineData(true, false, true, false, 0)]
-		[InlineData(true, false, false, false, 1)]
-		[InlineData(true, true, true, false, -1)]
-		[InlineData(false, false, true, true, 0)]
-		[InlineData(true, false, true, true, 0)]
-		[InlineData(true, false, false, true, 1)]
-		[InlineData(true, true, true, true, -1)]
+		[InlineData(false, false, null, false, 0)]
+		[InlineData(true, false, null, false, 0)]
+		[InlineData(true, false, "Replacement", false, 1)]
+		[InlineData(true, true, null, false, -1)]
+		[InlineData(false, false, null, true, 0)]
+		[InlineData(true, false, null, true, 0)]
+		[InlineData(true, false, "Replacement", true, 1)]
+		[InlineData(true, true, null, true, -1)]
+		[InlineData(false, false, "Shared", false, 0)]
+		[InlineData(true, false, "Shared", false, 0)]
+		[InlineData(true, false, "Shared", true, 1)]
 		public async Task IndexlessReplacementOfDistinctEqualGroupsKeepsLegacyCallbackOnlyForAnUnchangedRow(
-			bool legacy, bool strict, bool shareRow, bool templated, int changedPosition)
+			bool legacy, bool strict, string replacementText, bool templated, int changedPosition)
 		{
 			SetupBuilder();
 
@@ -5012,7 +5015,9 @@ namespace Microsoft.Maui.DeviceTests
 				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
 				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
 				var row = "Shared";
-				var replacementRow = shareRow ? row : "Replacement";
+				var replacementRow = replacementText is null ? row : new string(replacementText.ToCharArray());
+				if (replacementText is not null)
+					Assert.NotSame(row, replacementRow);
 				var groups = new IndexlessGroupCollection { new EqualSingleRowGroup(row), new EqualSingleRowGroup(row) };
 				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
 				if (templated)

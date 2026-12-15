@@ -2512,11 +2512,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var allowEqualText = _groupableItemsView.ItemTemplate == null;
+			var allowEqualString = allowEqualText && previousEqualityRow is string;
 			// The legacy callback targets the first equal group rather than the replaced group.
-			// It can omit the replaced row, even with a template, only if its item is unchanged.
+			// Omit the replaced row only if its item identity or untemplated text is unchanged.
 			if (equalityAlias >= 0 && snapshotEnd == 0 && _groupItems[start] is IList && _groups[start] is ListSource
-				&& ReferenceEquals(previousEqualityRow, _groups[start].GetItem(0))
-				&& ReferenceEquals(previousEqualityRow, _groups[equalityAlias].GetItem(0)))
+				&& RowsMatchForLegacyAlias(previousEqualityRow, _groups[start].GetItem(0), allowEqualString)
+				&& RowsMatchForLegacyAlias(previousEqualityRow, _groups[equalityAlias].GetItem(0), allowEqualString))
 			{
 				_notifier.NotifyItemChanged(this, GetAbsolutePosition(_groups[equalityAlias], 0));
 				MoveChildSubscriptionsToEnd();
