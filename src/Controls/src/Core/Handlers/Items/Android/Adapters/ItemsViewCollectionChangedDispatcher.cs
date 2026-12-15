@@ -1510,23 +1510,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				  allowKeepLastItemInView: position >= 0 && change.OldStartingIndex > position &&
 					  snapshot.OriginalCollection is IList))) &&
 			((HasOnlyBackgroundReplacements(snapshot) && _replacementMaxEnd <= change.OldStartingIndex) ||
-			 (!_deliveringBackgroundChange && CanRemoveAheadOfBackgroundMoves(snapshot, change.OldStartingIndex)) ||
+			 (!_deliveringBackgroundChange && CanRemoveAheadOfBackgroundMoves(snapshot, change.OldStartingIndex, change.OldItems.Count)) ||
 			 CanRemoveAheadOfOtherChildReplacements(snapshot));
 
-		bool CanRemoveAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index)
+		bool CanRemoveAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index, int count)
 		{
 			if (_collectionView is not { AnchorMode: ScrollAnchorMode.None } view ||
-				(view.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepScrollOffset &&
-				 (view.IsGrouped || view.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepItemsInView)) ||
 				snapshot.OriginalCollection is not IList ||
 				_pendingMainThreadChangeCount != 0 || _pending.Count != _pendingChangeCount || _indexedSuffixCount == _pending.Count)
+				return false;
+
+			var usesExistingCompatibility = view.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset ||
+				(!view.IsGrouped && view.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView);
+			if (!usesExistingCompatibility &&
+				(index != snapshot.Count - count ||
+				 view.ItemsUpdatingScrollMode != (view.IsGrouped ? ItemsUpdatingScrollMode.KeepItemsInView : ItemsUpdatingScrollMode.KeepLastItemInView)))
 				return false;
 
 			var backlog = GetIndexedBacklog();
 			if (backlog.HasOnlyMovesAndReplacementsBefore(snapshot, index))
 				return true;
 
-			return view.IsGrouped && GroupedSource is { } grouped && backlog.HasOnlyOtherChildMovesAndReplacements(grouped, snapshot);
+			return usesExistingCompatibility && view.IsGrouped && GroupedSource is { } grouped &&
+				backlog.HasOnlyOtherChildMovesAndReplacements(grouped, snapshot);
 		}
 
 		bool CanRemoveAheadOfOtherChildReplacements(MarshalingObservableCollection snapshot)

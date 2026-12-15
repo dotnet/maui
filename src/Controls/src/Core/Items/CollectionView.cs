@@ -92,6 +92,9 @@ namespace Microsoft.Maui.Controls
 	/// a removal from an ungrouped <c>IList</c> or a uniquely occurring <c>IList</c> group can also precede indexed
 	/// background moves and replacements in the same list confined to the items before the removed range.
 	/// This also applies to ungrouped <c>IList</c> sources with <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>.
+	/// A tail removal can also precede such edits in an ungrouped <c>IList</c> with
+	/// <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> or a uniquely occurring <c>IList</c> group with
+	/// <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>.
 	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> and no anchor, an adapter observer can remove a later
 	/// range from an ungrouped <c>IList</c> during an indexed background replacement if the current and queued replacements
 	/// are all before the removal. Register the observer before attaching the adapter so RecyclerView sees the original notification first.
