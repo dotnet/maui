@@ -56,15 +56,17 @@ namespace Microsoft.Maui.Platform
 			public bool OwnsValue(Button button, DependencyProperty property)
 			{
 				var binding = button.GetBindingExpression(property);
-				if (AppliedBinding)
-					return GetSuppressedBinding(binding?.ParentBinding) is not null;
+				if (AppliedBinding && GetSuppressedBinding(binding?.ParentBinding) is not null)
+					return true;
 				if (binding is not null)
-					return false;
+					return Binding is not null && object.Equals(binding.ParentBinding, Binding);
 
 				var localValue = button.ReadLocalValue(property);
-				if (localValue == DependencyProperty.UnsetValue)
-					// A reentrant pass can take over while ClearValue is removing the original binding.
+				if (object.Equals(localValue, DependencyProperty.UnsetValue))
+					// A callback can run before WinUI finishes clearing or replacing the binding.
 					return Binding is not null;
+				if (AppliedBinding)
+					return false;
 
 				if (AppliedValue is UI.Xaml.Visibility visibility)
 					return localValue switch
@@ -379,14 +381,26 @@ namespace Microsoft.Maui.Platform
 
 					// Clearing a binding can synchronously install a new value source.
 					var replacement = ButtonPropertyState.Capture(button, property);
-					if (replacement.LocalValue != DependencyProperty.UnsetValue || replacement.Binding is not null)
+					if (!object.Equals(replacement.LocalValue, DependencyProperty.UnsetValue) || replacement.Binding is not null)
 						snapshot = replacement;
 				}
 			}
 
-			saved = snapshot with { AppliedValue = value, AppliedBinding = snapshot.Binding is not null, Binding = null };
+			var applied = snapshot with { AppliedValue = value, AppliedBinding = snapshot.Binding is not null };
+			saved = applied;
 			if (snapshot.Binding is { } binding)
-				SetSuppressedBinding(button, property, value, binding);
+			{
+				try
+				{
+					SetSuppressedBinding(button, property, value, binding);
+				}
+				finally
+				{
+					// The installed binding now owns the original; do not keep a second reference.
+					if (saved is { } current && current.Equals(applied))
+						saved = current with { Binding = null };
+				}
+			}
 			else if (value is UI.Xaml.Visibility visibility)
 				button.Visibility = visibility;
 			else
