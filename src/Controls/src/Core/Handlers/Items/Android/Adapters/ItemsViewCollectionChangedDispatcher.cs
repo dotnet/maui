@@ -1564,9 +1564,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 
 			if (view.AnchorMode != ScrollAnchorMode.None &&
-				(view is not { IsGrouped: false, AnchorMode: ScrollAnchorMode.Start or ScrollAnchorMode.End,
+				(view is not { IsGrouped: false,
 					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset,
-					Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null } || index != snapshot.Count - count))
+					Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null } ||
+				 !HasScrollAnchor(view) || index != snapshot.Count - count))
 				return false;
 
 			if (view.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepScrollOffset &&
