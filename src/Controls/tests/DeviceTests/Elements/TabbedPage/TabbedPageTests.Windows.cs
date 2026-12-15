@@ -439,6 +439,57 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ForegroundMappingDoesNotRepaintSidebarClaimedByNativeCallback()
+		{
+			SetupBuilder();
+			var first = CreateBasicTabbedPage();
+			first.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			first.BarTextColor = Colors.Red;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(new NavigationPage(first)), async windowHandler =>
+			{
+				const string topSelectedKey = "TopNavigationViewItemForegroundSelected";
+				const string sidebarSelectedKey = "NavigationViewItemForegroundSelected";
+				var nav = GetMauiNavigationView(windowHandler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null && nav.PaneContentGrid is not null &&
+					nav.SelectedItem is NavigationViewItemViewModel);
+				var replacement = CreateBasicTabbedPage();
+				replacement.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				replacement.BarTextColor = Colors.Green;
+				var replacementHandler = new TabbedViewHandler();
+				replacementHandler.SetMauiContext(windowHandler.MauiContext);
+				var top = nav.TopNavArea;
+				bool attached = false;
+				long token = top.RegisterPropertyChangedCallback(WFrameworkElement.RequestedThemeProperty, (_, _) =>
+				{
+					if (attached)
+						return;
+
+					attached = true;
+					replacement.Handler = replacementHandler;
+				});
+				try
+				{
+					first.BarTextColor = Colors.Blue;
+					Assert.True(attached);
+					AssertGreen(nav.TopNavArea.Resources[topSelectedKey]);
+					AssertGreen(nav.PaneContentGrid.Resources[sidebarSelectedKey]);
+					var item = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem);
+					Assert.Same(replacement.CurrentPage, item.Data);
+					AssertGreen(item.UnselectedTitleColor);
+					AssertGreen(item.SelectedTitleColor);
+				}
+				finally
+				{
+					top.UnregisterPropertyChangedCallback(WFrameworkElement.RequestedThemeProperty, token);
+					replacement.Handler = null;
+				}
+			});
+
+			static void AssertGreen(object? value) =>
+				Assert.Equal(Colors.Green.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(value).Color);
+		}
+
+		[Fact]
 		public async Task BackgroundReplayPreservesColorChangedByNativeCallback()
 		{
 			SetupBuilder();

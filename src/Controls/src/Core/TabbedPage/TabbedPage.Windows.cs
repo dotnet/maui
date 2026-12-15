@@ -555,7 +555,7 @@ namespace Microsoft.Maui.Controls
 			_ => UnselectedTabColor
 		};
 
-		bool ReplayTopTabForeground(MauiNavigationView navigationView, Color color, TopTabForeground part)
+		bool UpdateAdaptiveTopTabForeground(MauiNavigationView navigationView, Color? color, TopTabForeground part, bool replaying)
 		{
 			// A newer mapper may have already handled this slot, without leaving adaptive mode.
 			if (!StillCurrentColor())
@@ -566,10 +566,10 @@ namespace Microsoft.Maui.Controls
 			var snapshots = _iconForegroundsBeforeOptIn;
 			var area = navigationView.TopNavArea;
 			var foreground = _topForegroundBeforeOptIn?.Foreground;
-			var brush = color.AsPaint().ToPlatform();
-			if (area is not null && brush is not null && part != TopTabForeground.Unselected)
+			var brush = color?.AsPaint().ToPlatform();
+			if (area is not null && part != TopTabForeground.Unselected)
 			{
-				if (foreground is null || !ReferenceEquals(_topForegroundBeforeOptIn?.Area, area))
+				if (replaying && (foreground is null || !ReferenceEquals(_topForegroundBeforeOptIn?.Area, area)))
 					_topForegroundBeforeOptIn = (area, foreground = new(area, top: true));
 
 				var (start, end) = part switch
@@ -580,14 +580,17 @@ namespace Microsoft.Maui.Controls
 				};
 				for (int i = start; i < end; i++)
 				{
-					foreground.SetReplayedResource(i, brush);
-					if (!StillReplaying())
+					if (replaying && brush is not null)
+						foreground!.SetReplayedResource(i, brush);
+					else
+						TabBarDisplayModeExtensions.SetTopForegroundResource(area, i, brush);
+					if (!StillUpdating())
 						return false;
 					if (!StillCurrentColor())
 						return true;
 				}
 				area.RefreshThemeResources();
-				if (!StillReplaying())
+				if (!StillUpdating())
 					return false;
 				if (!StillCurrentColor())
 					return true;
@@ -598,7 +601,7 @@ namespace Microsoft.Maui.Controls
 				for (int i = 0; i < items.Count; i++)
 				{
 					var item = items[i];
-					if (snapshots?.TryGetValue(item, out var snapshot) == true)
+					if (replaying && snapshots?.TryGetValue(item, out var snapshot) == true)
 						snapshot.RecordAppliedValue(part, brush);
 					switch (part)
 					{
@@ -615,7 +618,7 @@ namespace Microsoft.Maui.Controls
 							item.UnselectedForeground = brush;
 							break;
 					}
-					if (!StillReplaying() || !ReferenceEquals(navigationView.MenuItemsSource, items))
+					if (!StillUpdating() || !ReferenceEquals(navigationView.MenuItemsSource, items))
 						return false;
 					if (!StillCurrentColor())
 						return true;
@@ -623,7 +626,7 @@ namespace Microsoft.Maui.Controls
 			}
 			return true;
 
-			bool StillReplaying() => ReferenceEquals(Handler, handler) &&
+			bool StillUpdating() => ReferenceEquals(Handler, handler) &&
 				GetActiveTabNavigationView() == navigationView && TabBarDisplayMode == mode &&
 				ReferenceEquals(_iconForegroundsBeforeOptIn, snapshots) && ReferenceEquals(navigationView.TopNavArea, area) &&
 				ReferenceEquals(_topForegroundBeforeOptIn?.Foreground, foreground);
@@ -1308,23 +1311,21 @@ namespace Microsoft.Maui.Controls
 
 			bool adaptive = TabBarDisplayMode != TabBarDisplayMode.Default;
 			// Replaying an unset color is not a request to clear native styling.
-			if (replaying && adaptive)
+			if (adaptive)
 			{
-				if (updateUnselected && unselected is not null &&
-					!ReplayTopTabForeground(navigationView, unselected, TopTabForeground.UnselectedText))
+				if (updateUnselected && (!replaying || unselected is not null) &&
+					!UpdateAdaptiveTopTabForeground(navigationView, unselected, TopTabForeground.UnselectedText, replaying))
 					return;
-				if (updateSelected && selected is not null &&
-					!ReplayTopTabForeground(navigationView, selected, TopTabForeground.SelectedText))
+				if (updateSelected && (!replaying || selected is not null) &&
+					!UpdateAdaptiveTopTabForeground(navigationView, selected, TopTabForeground.SelectedText, replaying))
 					return;
 				updateUnselected &= Equals(unselected, GetTopTabForeground(TopTabForeground.UnselectedText));
 				updateSelected &= Equals(selected, GetTopTabForeground(TopTabForeground.SelectedText));
 			}
 			else
 			{
-				if (!adaptive || updateUnselected)
-					navigationView.UpdateTopNavigationViewItemTextColor(unselected?.AsPaint());
-				if (!adaptive || updateSelected)
-					navigationView.UpdateTopNavigationViewItemTextSelectedColor(selected?.AsPaint());
+				navigationView.UpdateTopNavigationViewItemTextColor(unselected?.AsPaint());
+				navigationView.UpdateTopNavigationViewItemTextSelectedColor(selected?.AsPaint());
 			}
 			if (adaptive && (updateSelected || updateUnselected || updateIndicator))
 				navigationView.UpdateTabSidebarForeground(selected?.AsPaint(), unselected?.AsPaint(), SelectedTabColor?.AsPaint(),
@@ -1357,9 +1358,9 @@ namespace Microsoft.Maui.Controls
 		{
 			if ((!replaying || UnselectedTabColor is not null) && GetTabAppearanceNavigationView() is { } navigationView)
 			{
-				if (replaying && UnselectedTabColor is { } color)
+				if (TabBarDisplayMode != TabBarDisplayMode.Default)
 				{
-					if (!ReplayTopTabForeground(navigationView, color, TopTabForeground.Unselected))
+					if (!UpdateAdaptiveTopTabForeground(navigationView, UnselectedTabColor, TopTabForeground.Unselected, replaying))
 						return;
 				}
 				else
@@ -1386,9 +1387,9 @@ namespace Microsoft.Maui.Controls
 			// A display-mode replay of an unset color is not a request to clear native styling.
 			if ((!replaying || SelectedTabColor is not null) && GetTabAppearanceNavigationView() is { } navigationView)
 			{
-				if (replaying && SelectedTabColor is { } color)
+				if (TabBarDisplayMode != TabBarDisplayMode.Default)
 				{
-					if (!ReplayTopTabForeground(navigationView, color, TopTabForeground.Selected))
+					if (!UpdateAdaptiveTopTabForeground(navigationView, SelectedTabColor, TopTabForeground.Selected, replaying))
 						return;
 				}
 				else

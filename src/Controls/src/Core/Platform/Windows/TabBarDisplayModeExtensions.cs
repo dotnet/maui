@@ -87,6 +87,9 @@ namespace Microsoft.Maui.Controls.Platform
 				area.Resources[key] = value;
 		}
 
+		internal static void SetTopForegroundResource(FrameworkElement area, int index, WBrush? value) =>
+			SetTopTextResource(area, s_topForegroundKeys[index], value ?? DependencyProperty.UnsetValue);
+
 		internal static NavigationViewPaneDisplayMode GetTabPaneDisplayMode(TabBarDisplayMode mode, double width, bool visible = true) =>
 			!visible ? NavigationViewPaneDisplayMode.LeftMinimal :
 			mode == TabBarDisplayMode.Sidebar || (mode == TabBarDisplayMode.Automatic && width >= 840)
