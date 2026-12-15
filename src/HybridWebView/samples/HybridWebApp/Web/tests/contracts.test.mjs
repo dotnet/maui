@@ -78,13 +78,24 @@ test('playground reload identity composes installed Essentials helpers with app-
 test('app-owned diagnostics reject malformed native fields instead of inventing reload identity', async () => {
   const identity = { appName: 'Native', version: '1', build: '2', platform: 'Android', osVersion: '16', model: 'Device',
     architecture: 'arm64', pid: 123, startupId: 'native-startup', startedAt: '2026-10-12T00:00:00Z' }
-  let output = identity
-  configureBridge(mock(request => request.command === 'core.connect'
-    ? { commands: [], maximumTextLength: 4096 } : output).bridge)
+  const expectedDiagnostics = { architecture: identity.architecture, pid: identity.pid,
+    startupId: identity.startupId, startedAt: identity.startedAt }
+  let diagnostics = expectedDiagnostics
+  const scalar = {
+    'appInfo.name': identity.appName, 'appInfo.versionString': identity.version, 'appInfo.buildString': identity.build,
+    'deviceInfo.platform': identity.platform, 'deviceInfo.versionString': identity.osVersion, 'deviceInfo.model': identity.model,
+  }
+  configureBridge(mock(request => {
+    if (request.command === 'core.connect') return { commands: [], maximumTextLength: 4096 }
+    if (request.command === 'sample.diagnostics') return diagnostics
+    assert.ok(Object.hasOwn(scalar, request.command))
+    return scalar[request.command]
+  }).bridge)
   const client = await connect()
   try {
+    assert.deepEqual(await getIdentity(client), identity)
     for (const [field, value] of [['architecture', null], ['pid', '123'], ['pid', null], ['startupId', 42], ['startedAt', {}]]) {
-      output = { ...identity, [field]: value }
+      diagnostics = { ...expectedDiagnostics, [field]: value }
       await assert.rejects(() => getIdentity(client), error => error.code === 'invalid_response')
     }
   } finally { resetBridge() }
