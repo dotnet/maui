@@ -237,7 +237,7 @@ namespace Microsoft.Maui.Handlers
 			await SyncPlatformCookies(url);
 		}
 
-		internal async Task SyncPlatformCookies(string url, Func<bool>? isCurrentLoad = null)
+		internal async Task SyncPlatformCookies(string url, Func<bool>? isCurrentLoad = null, WebView2? targetView = null)
 		{
 			var uri = CreateUriForCookies(url);
 
@@ -246,13 +246,16 @@ namespace Microsoft.Maui.Handlers
 
 			IElementHandler handler = this;
 			if (handler.VirtualView is not IWebView { Cookies: not null } view ||
-				handler.PlatformView is not WebView2 platformView ||
-				platformView.CoreWebView2 is not { } core)
+				handler.PlatformView is not WebView2 platformView)
+				return;
+
+			targetView ??= platformView;
+			if (targetView.CoreWebView2 is not { } core)
 				return;
 
 			bool OwnsLoad() =>
 				ReferenceEquals(handler.VirtualView, view) && ReferenceEquals(handler.PlatformView, platformView) &&
-				ReferenceEquals(platformView.CoreWebView2, core) &&
+				ReferenceEquals(targetView.CoreWebView2, core) &&
 				isCurrentLoad?.Invoke() != false;
 
 			var cookieManager = core.CookieManager;

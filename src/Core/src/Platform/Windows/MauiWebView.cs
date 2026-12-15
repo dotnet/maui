@@ -169,9 +169,15 @@ namespace Microsoft.Maui.Platform
 				{
 					if (nativeManaged)
 					{
-						// The default profile shares cookies; a secondary load must not clear the attached navigation state.
 						if ((isLocal || isHttp) && view?.Cookies is not null)
-							await handler!.SyncPlatformCookies(uri.AbsoluteUri, OwnsSecondaryLoad);
+						{
+							await EnsureCoreWebView2Async();
+							if (!OwnsSecondaryLoad())
+								return;
+
+							// The attached control may have no live core even when the secondary view does.
+							await handler!.SyncPlatformCookies(uri.AbsoluteUri, OwnsSecondaryLoad, this);
+						}
 
 						if (OwnsSecondaryLoad())
 							Source = uri;
