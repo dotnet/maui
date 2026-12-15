@@ -22,25 +22,22 @@ namespace Microsoft.Maui.Storage
 						return prefs.GetString(key, null);
 					}
 
-					// TODO: Use Logger here?
 					System.Diagnostics.Debug.WriteLine(
-						$"Unable to decrypt key, {key}, which is likely due to key corruption. Removing old key and returning null.");
+						"Unable to decrypt a stored value, which is likely due to key corruption. Removing old key and returning null.");
 					PlatformRemove(key);
 					return null;
 				}
 				catch (GeneralSecurityException)
 				{
-					// TODO: Use Logger here?
 					System.Diagnostics.Debug.WriteLine(
-						$"Unable to decrypt key, {key}, which is likely due to an app uninstall. Removing old key and returning null.");
+						"Unable to decrypt a stored value, which is likely due to an app uninstall. Removing old key and returning null.");
 					PlatformRemove(key);
 					return null;
 				}
 				catch (Java.Lang.SecurityException)
 				{
-					// TODO: Use Logger here?
 					System.Diagnostics.Debug.WriteLine(
-						$"Unable to decrypt key, {key}, which is likely due to an app uninstall. Removing old key and returning null.");
+						"Unable to decrypt a stored value, which is likely due to an app uninstall. Removing old key and returning null.");
 					PlatformRemove(key);
 					return null;
 				}
@@ -115,7 +112,6 @@ namespace Microsoft.Maui.Storage
 				catch (System.Exception ex2)
 				{
 					// If we still can't create things, we'll have to give up and return null
-					// TODO: Use Logger here?
 					System.Diagnostics.Debug.WriteLine("Still unable to create encrypted shared preferences after attempting to deleting them. Returning null.");
 					System.Diagnostics.Debug.WriteLine(ex2);
 				}
