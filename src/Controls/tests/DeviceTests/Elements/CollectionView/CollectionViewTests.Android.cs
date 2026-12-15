@@ -8831,10 +8831,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(0)]
-		[InlineData(198)]
-		[InlineData(200)]
-		public async Task FragmentedNativeChangesRecoverGroupCountsOnlyAfterCompleteCoverage(int lastEvenPosition)
+		[InlineData(0, false)]
+		[InlineData(198, false)]
+		[InlineData(200, false)]
+		[InlineData(198, true)]
+		[InlineData(200, true)]
+		public async Task FragmentedNativeChangesRecoverGroupCountsOnlyAfterCompleteCoverage(int lastEvenPosition, bool disjointMove)
 		{
 			SetupBuilder();
 
@@ -8843,6 +8845,9 @@ namespace Microsoft.Maui.DeviceTests
 				var first = Enumerable.Repeat("First", 201).ToList();
 				var second = new List<string> { "Second" };
 				var groups = new ObservableCollection<List<string>> { first, second };
+				var third = new List<string> { "Third 0", "Third 1" };
+				if (disjointMove)
+					groups.Add(third);
 				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(collectionView);
@@ -8855,6 +8860,11 @@ namespace Microsoft.Maui.DeviceTests
 					first.RemoveRange(1, 200);
 					for (var position = 199; position > 0; position -= 2)
 						adapter.NotifyItemChanged(position);
+					if (disjointMove)
+					{
+						third.Reverse();
+						adapter.NotifyItemMoved(202, 203);
+					}
 					if (lastEvenPosition > 0)
 					{
 						for (var position = 2; position <= lastEvenPosition; position += 2)
@@ -8869,7 +8879,7 @@ namespace Microsoft.Maui.DeviceTests
 					else
 						Assert.Empty(observer.Removals);
 					Assert.Equal(completeCoverage ? 0 : 1, observer.ResetCount);
-					Assert.Equal(201, adapter.ItemCount);
+					Assert.Equal(disjointMove ? 203 : 201, adapter.ItemCount);
 				}
 				finally
 				{

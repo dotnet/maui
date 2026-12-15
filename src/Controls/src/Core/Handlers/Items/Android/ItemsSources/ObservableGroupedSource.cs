@@ -320,8 +320,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (fromPosition != toPosition)
 				_pendingInsertionBetweenChanges = null;
-			if (fromPosition != toPosition && DiscardOverflowNativeRanges())
+			if (fromPosition != toPosition && _overflowNativeRangeChanges is { Count: > 0 } overflow
+				&& (count != 1 || !IsCountNeutralNativeMove(fromPosition, toPosition)
+					|| OverlapsOverflowNativeRanges(overflow, Math.Min(fromPosition, toPosition), Math.Max(fromPosition, toPosition))))
+			{
+				DiscardOverflowNativeRanges();
 				_nativeGroupCountsUncertain = true;
+			}
 
 			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemMove(fromPosition, toPosition))
 			{
@@ -1364,6 +1369,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_overflowNativeRangeChanges = null;
 			return hadCoverage;
 		}
+
+		static bool OverlapsOverflowNativeRanges(SortedSet<(int Start, long End)> ranges, int start, int end) =>
+			ranges.GetViewBetween((0, 0), (start, 0)).Max.End > start
+			|| ranges.GetViewBetween((start, 0), (end, 0)).Min.End > 0;
 
 		internal static (int Group, int Offset) FindNativeChangeGroup(IReadOnlyList<int> groupCounts,
 			int position, (int Group, int Offset) previous, ref NativeGroupCountIndex groupEnds)
