@@ -294,8 +294,13 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		void OnNavigationViewApplyTemplateFinished(object? sender, EventArgs e)
 		{
-			if (sender is MauiNavigationView mauiNavView)
+			if (sender is MauiNavigationView mauiNavView && ReferenceEquals(((IElementHandler)this).PlatformView, mauiNavView))
+			{
 				TrackOverflowMenuItems(mauiNavView.TopNavMenuItemsOverflowHost);
+				if (_paneBeforeOptIn is not null && _shellAppearanceElement is { } appearance &&
+					mauiNavView.PaneContentGrid is { } pane && _sidebarAppearanceBeforeOptIn?.IsFor(pane) != true)
+					ApplyAppearance(mauiNavView, appearance, sidebarOnly: true);
+			}
 		}
 
 		void TrackOverflowMenuItems(ItemsRepeater? overflowMenuItemsHost)

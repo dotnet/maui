@@ -426,6 +426,30 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ReapplyingNavigationViewTemplateReplaysShellSidebarAppearance()
+		{
+			await RunShellTabBarTests(shell =>
+			{
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				Shell.SetTabBarBackgroundColor(shell, Colors.Blue);
+				Shell.SetTabBarForegroundColor(shell, Colors.Orange);
+			}, async shell =>
+			{
+				const string key = "NavigationViewSelectionIndicatorForeground";
+				var nav = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+				await AssertEventually(() => nav.PaneContentGrid?.Background is UI.Xaml.Media.SolidColorBrush);
+				var original = nav.PaneContentGrid;
+				var template = nav.Template;
+				nav.Template = null;
+				nav.Template = template;
+				nav.ApplyTemplate();
+				await AssertEventually(() => nav.PaneContentGrid is not null && !ReferenceEquals(original, nav.PaneContentGrid));
+				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(nav.PaneContentGrid.Background).Color);
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(nav.PaneContentGrid.Resources[key]).Color);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

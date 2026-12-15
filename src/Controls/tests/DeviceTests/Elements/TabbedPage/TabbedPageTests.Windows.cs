@@ -640,6 +640,30 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReapplyingNavigationViewTemplateReplaysTabbedPageSidebarAppearance()
+		{
+			const string key = "NavigationViewSelectionIndicatorForeground";
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			tabs.BarBackgroundColor = Colors.Blue;
+			tabs.SelectedTabColor = Colors.Orange;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.PaneContentGrid?.Background is WSolidColorBrush);
+				var original = nav.PaneContentGrid;
+				var template = nav.Template;
+				nav.Template = null;
+				nav.Template = template;
+				nav.ApplyTemplate();
+				await AssertEventually(() => nav.PaneContentGrid is not null && !ReferenceEquals(original, nav.PaneContentGrid));
+				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.PaneContentGrid.Background).Color);
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.PaneContentGrid.Resources[key]).Color);
+			});
+		}
+
+		[Fact]
 		public async Task RemovingNonCurrentSidebarTabReleasesPageBindingContextAndTabItem()
 		{
 			SetupBuilder();

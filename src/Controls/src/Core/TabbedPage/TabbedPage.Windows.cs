@@ -29,6 +29,7 @@ namespace Microsoft.Maui.Controls
 		WFrame? _navigationFrame;
 		bool _connectedToHandler;
 		bool _hasDisappeared;
+		bool _waitingForNavigationTemplate;
 		bool _mappingInitialBarBackground;
 		bool _replayingAdaptiveBackground;
 		bool _skipReplayedBarBackgroundColor;
@@ -203,6 +204,7 @@ namespace Microsoft.Maui.Controls
 
 			OnTabbedPageDisappearing(this, EventArgs.Empty);
 			_hasDisappeared = false;
+			_waitingForNavigationTemplate = false;
 
 			_navigationView = null;
 			_navigationRootManager = null;
@@ -335,9 +337,16 @@ namespace Microsoft.Maui.Controls
 
 		void OnApplyTemplateFinished(object? sender, EventArgs e)
 		{
-			UpdateValuesWaitingForNavigationView();
-			if (sender is MauiNavigationView mnv)
-				mnv.OnApplyTemplateFinished -= OnApplyTemplateFinished;
+			if (!ReferenceEquals(sender, _navigationView))
+				return;
+
+			if (_waitingForNavigationTemplate)
+			{
+				_waitingForNavigationTemplate = false;
+				UpdateValuesWaitingForNavigationView();
+			}
+			else if (TabBarDisplayMode != TabBarDisplayMode.Default && GetActiveTabNavigationView() is not null)
+				Handler?.UpdateValue(nameof(TabBarDisplayMode));
 		}
 
 		void OnNavigationViewSizeChanged(object sender, SizeChangedEventArgs e)
@@ -369,12 +378,11 @@ namespace Microsoft.Maui.Controls
 
 			navigationView.MenuItemTemplate = (UI.Xaml.DataTemplate)WApp.Current.Resources["TabBarNavigationViewMenuItem"];
 
-			if (navigationView.TopNavArea != null)
+			navigationView.OnApplyTemplateFinished -= OnApplyTemplateFinished;
+			navigationView.OnApplyTemplateFinished += OnApplyTemplateFinished;
+			_waitingForNavigationTemplate = navigationView.TopNavArea is null;
+			if (!_waitingForNavigationTemplate)
 				UpdateValuesWaitingForNavigationView();
-			else
-			{
-				navigationView.OnApplyTemplateFinished += OnApplyTemplateFinished;
-			}
 		}
 
 		void UpdateValuesWaitingForNavigationView()
