@@ -2307,6 +2307,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Stepper")]
 	[InlineData("RadioButton")]
 	[InlineData("ClippedRadioButton")]
+	[InlineData("Grid")]
 	[InlineData("RefreshView")]
 	[InlineData("ScrollView")]
 	public Task HiddenStockControlDescriptionsDoNotRescanAncestor(string control) =>
@@ -2328,6 +2329,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"ImageButton" => new ImageButton(),
 					"Stepper" => new Stepper(),
 					"RadioButton" or "ClippedRadioButton" => new RadioButton { Content = "Action" },
+					"Grid" => new Grid { new Button { Text = "Action" } },
 					"RefreshView" => new RefreshView { Content = new Button { Text = "Action" } },
 					"ScrollView" => new ScrollView { Content = new Button { Text = "Action" } },
 					_ => new CheckBox(),
@@ -2360,6 +2362,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"ImageButton" => Assert.IsType<UIButton>(handler.PlatformView),
 					"Stepper" => Assert.IsType<UIStepper>(handler.PlatformView),
 					"RadioButton" or "ClippedRadioButton" => Assert.IsType<SemanticSwitchContentView>(Assert.IsType<RadioButtonHandler>(handler).PlatformView),
+					"Grid" => Assert.IsType<LayoutView>(Assert.IsType<LayoutHandler>(handler).PlatformView),
 					"RefreshView" => Assert.IsType<MauiRefreshView>(Assert.IsType<RefreshViewHandler>(handler).PlatformView),
 					"ScrollView" => Assert.IsType<MauiScrollView>(Assert.IsType<ScrollViewHandler>(handler).PlatformView),
 					_ => Assert.IsType<MauiCheckBox>(handler.PlatformView),
