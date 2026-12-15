@@ -97,7 +97,7 @@ namespace Microsoft.Maui.Platform
 				resources = checkBox.Resources;
 			}
 
-			if (brush is not null)
+			if (brush is not null && foreground is not null)
 			{
 				if (tint is null)
 				{
@@ -109,7 +109,7 @@ namespace Microsoft.Maui.Platform
 				if (tint.AppliedBrush is null || !ReferenceEquals(localForeground, tint.AppliedBrush))
 					tint.OriginalForeground = checkBox.GetBindingExpression(Control.ForegroundProperty)?.ParentBinding ?? localForeground;
 
-				tint.Apply(brush);
+				tint.Apply(foreground, brush);
 				checkBox.Foreground = brush;
 			}
 
@@ -118,28 +118,25 @@ namespace Microsoft.Maui.Platform
 
 		sealed class TriStateTintOverride(ResourceDictionary resources)
 		{
-			readonly Dictionary<string, object> _originals = new();
+			readonly Dictionary<string, (Brush Applied, bool HadOriginal, object? Original)> _entries = new();
 
 			public ResourceDictionary Resources { get; } = resources;
 			public Brush? AppliedBrush { get; private set; }
 			public object? OriginalForeground { get; set; }
 
-			public void Apply(Brush brush)
+			public void Apply(Paint foreground, Brush brush)
 			{
 				foreach (var key in TriStateTintColorResourceKeys)
 				{
-					if (!TryGetLocal(key, out var value))
-						_originals.Remove(key);
-					else
-					{
-						if (AppliedBrush is null || !ReferenceEquals(value, AppliedBrush))
-							_originals[key] = value!;
+					var hadOriginal = TryGetLocal(key, out var original);
+					if (hadOriginal && _entries.TryGetValue(key, out var entry) && ReferenceEquals(original, entry.Applied))
+						(hadOriginal, original) = (entry.HadOriginal, entry.Original);
 
-						// WinUI can reject inserting a duplicate local key through the indexer.
-						Resources.Remove(key);
-					}
-
-					Resources[key] = brush;
+					// WinUI removes dictionary values by object identity. Sharing a brush
+					// across keys can remove a different entry and leave the key occupied.
+					var applied = foreground.ToPlatform()!;
+					Resources[key] = applied;
+					_entries[key] = (applied, hadOriginal, original);
 				}
 
 				AppliedBrush = brush;
@@ -147,14 +144,15 @@ namespace Microsoft.Maui.Platform
 
 			public void RestoreResources()
 			{
-				foreach (var key in TriStateTintColorResourceKeys)
+				foreach (var (key, entry) in _entries)
 				{
-					if (!TryGetLocal(key, out var value) || !ReferenceEquals(value, AppliedBrush))
+					if (!TryGetLocal(key, out var value) || !ReferenceEquals(value, entry.Applied))
 						continue;
 
-					Resources.Remove(key);
-					if (_originals.TryGetValue(key, out var original))
-						Resources[key] = original;
+					if (entry.HadOriginal)
+						Resources[key] = entry.Original;
+					else
+						Resources.Remove(key);
 				}
 			}
 
