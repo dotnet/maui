@@ -196,12 +196,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							_ignorePlatformSelectionChange = false;
 						}
 
-						if (previousRow is not null ||
-							!ReferenceEquals(((IElementHandler)this).PlatformView, platformView) ||
-							((IElementHandler)this).VirtualView is null)
-						{
-							return;
-						}
+						// Footer interaction must not overwrite a pending MAUI selection.
+						return;
 					}
 
 					UpdateVirtualSingleSelection(platformView);
