@@ -110,19 +110,33 @@ namespace Microsoft.Maui.Devices
 
 		event EventHandler<EnergySaverStatusChangedEventArgs>? EnergySaverStatusChangedInternal;
 
+#if MACCATALYST
+		readonly object batteryListenerGate = new();
+#endif
+
 		public event EventHandler<BatteryInfoChangedEventArgs> BatteryInfoChanged
 		{
 			add
 			{
-				if (BatteryInfoChangedInternal == null)
-					StartBatteryListeners();
-				BatteryInfoChangedInternal += value;
+#if MACCATALYST
+				lock (batteryListenerGate)
+#endif
+				{
+					if (BatteryInfoChangedInternal == null)
+						StartBatteryListeners();
+					BatteryInfoChangedInternal += value;
+				}
 			}
 			remove
 			{
-				BatteryInfoChangedInternal -= value;
-				if (BatteryInfoChangedInternal == null)
-					StopBatteryListeners();
+#if MACCATALYST
+				lock (batteryListenerGate)
+#endif
+				{
+					BatteryInfoChangedInternal -= value;
+					if (BatteryInfoChangedInternal == null)
+						StopBatteryListeners();
+				}
 			}
 		}
 

@@ -55,12 +55,13 @@ namespace Microsoft.Maui.Devices
 		{
 			var observer = Interlocked.Exchange(ref powerObserver, 0);
 			powerObservers.TryRemove(observer, out _);
-			if (powerSourceNotification != IntPtr.Zero)
+			var source = powerSourceNotification;
+			powerSourceNotification = IntPtr.Zero;
+			if (source != IntPtr.Zero)
 			{
-				CFRunLoopRemoveSource(CFRunLoop.Main.Handle, powerSourceNotification, CFRunLoop.ModeDefault.Handle);
-				CFRunLoopSourceInvalidate(powerSourceNotification);
-				CFRelease(powerSourceNotification);
-				powerSourceNotification = IntPtr.Zero;
+				CFRunLoopRemoveSource(CFRunLoop.Main.Handle, source, CFRunLoop.ModeDefault.Handle);
+				CFRunLoopSourceInvalidate(source);
+				CFRelease(source);
 			}
 		}
 
