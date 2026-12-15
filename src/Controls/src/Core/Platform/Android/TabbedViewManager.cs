@@ -522,18 +522,21 @@ internal class TabbedViewManager
                 SetContentBottomMargin(0);
                 var sidebar = _sidebar ??= new TabbedNavigationSidebar(_context, () => Element, SelectSidebarTab);
                 DeferPendingTabIcons();
-                var creatingPage = Element?.Owner as TabbedPage;
-                var creatingHandler = creatingPage?.Handler;
-                sidebar.Attach(rootManager.RootView, creatingHandler is { PlatformView: null } ? () =>
-                {
-                    if (ReferenceEquals(sidebar, _sidebar) && ReferenceEquals(creatingPage, Element?.Owner) &&
-                        ReferenceEquals(creatingHandler, creatingPage?.Handler) && creatingHandler.PlatformView is not null)
-                        creatingHandler.UpdateValue(nameof(TabbedPage.TabBarDisplayMode));
-                } : null);
+                var sidebarElement = Element;
+                var owner = sidebarElement?.Owner;
+                var handler = owner?.Handler;
+                bool deferReplay = owner is TabbedPage && handler is { PlatformView: null };
+                sidebar.Attach(rootManager.RootView, deferReplay ? () => ReplaySidebarMappings(true) : null);
                 UpdateSidebarAppearance();
-                if (sidebar.IsAttached && Element?.Owner is { Handler: { } handler } owner)
+                if (!deferReplay)
+                    ReplaySidebarMappings(replayDisplayModeMapping);
+
+                void ReplaySidebarMappings(bool replayMode)
                 {
-                    if (owner is TabbedPage && handler.PlatformView is not null)
+                    if (sidebarElement is null || handler?.PlatformView is null)
+                        return;
+
+                    if (owner is TabbedPage)
                     {
                         ReplayAppearance(nameof(TabbedPage.BarBackgroundColor), preserveTabBackground: true);
                         ReplayAppearance(nameof(TabbedPage.BarBackground));
@@ -541,14 +544,14 @@ internal class TabbedViewManager
                         ReplayAppearance(nameof(TabbedPage.SelectedTabColor), preserveTabForeground: true);
                         ReplayAppearance(nameof(TabbedPage.UnselectedTabColor), preserveTabForeground: true);
                     }
-                    // The initial handler mappings run after CreatePlatformView returns.
-                    if (replayDisplayModeMapping && handler.PlatformView is not null)
+                    if (replayMode)
                         ReplayAppearance(nameof(TabbedPage.TabBarDisplayMode));
 
                     void ReplayAppearance(string property, bool preserveTabBackground = false, bool preserveTabForeground = false)
                     {
                         if (ReferenceEquals(sidebar, _sidebar) && sidebar.IsAttached &&
-                            ReferenceEquals(handler, owner.Handler) && Element is { } element)
+                            ReferenceEquals(sidebarElement, Element) && ReferenceEquals(handler, owner?.Handler) &&
+                            handler.PlatformView is not null)
                         {
                             if (!preserveTabBackground && !preserveTabForeground)
                             {
@@ -560,9 +563,9 @@ internal class TabbedViewManager
                             var previousBackgroundReplay = _sidebarBackgroundColorReplay;
                             var previousForegroundReplay = _sidebarForegroundReplay;
                             if (preserveTabBackground)
-                                _sidebarBackgroundColorReplay = (element, element.BarBackgroundColor);
+                                _sidebarBackgroundColorReplay = (sidebarElement, sidebarElement.BarBackgroundColor);
                             if (preserveTabForeground)
-                                _sidebarForegroundReplay = element;
+                                _sidebarForegroundReplay = sidebarElement;
                             try
                             {
                                 handler.UpdateValue(property);

@@ -964,7 +964,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task InitialSidebarDisplayModeMappingHasPlatformView()
+		public async Task InitialSidebarMappingsSeePopulatedMenu()
 		{
 			SetupBuilder();
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(new ContentPage()), async windowHandler =>
@@ -980,6 +980,10 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.IsAssignableFrom<global::Android.Views.View>(handler.PlatformView).ContentDescription = description;
 					layout.GetFirstChildOfType<NavigationView>()?.Menu.FindItem(1)?.SetEnabled(false);
 				});
+				mapper.AppendToMapping(nameof(TabbedPage.BarTextColor), (_, _) =>
+				{
+					layout.GetFirstChildOfType<NavigationView>()?.Menu.FindItem(2)?.SetVisible(false);
+				});
 				var tabHandler = new TabbedViewHandler(mapper);
 				tabHandler.SetMauiContext(context);
 				var tabs = CreateBasicTabbedPage();
@@ -990,6 +994,7 @@ namespace Microsoft.Maui.DeviceTests
 					var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
 					Assert.Equal(description, tabHandler.PlatformView.ContentDescription);
 					await AssertEventually(() => sidebar.Menu.FindItem(1)?.IsEnabled == false);
+					Assert.False(sidebar.Menu.FindItem(2).IsVisible);
 				}
 				finally
 				{
