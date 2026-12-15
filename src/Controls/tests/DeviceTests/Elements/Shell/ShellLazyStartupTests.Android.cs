@@ -97,6 +97,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task AppendingShellSectionsKeepsExistingSidebarRowsAndIconRequest()
+		{
+			SetupBuilder(customizeSidebar: true);
+			var (shell, tabs, _) = await InvokeOnMainThreadAsync(() => CreateShell(2, 1));
+			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				var handler = Assert.IsType<SidebarCustomizationHandler>(tabs.Handler);
+				await AssertEventually(() => handler.Sidebar?.Menu.Size() == 2);
+				var menu = handler.Sidebar!.Menu;
+				var first = Assert.IsAssignableFrom<global::Android.Views.IMenuItem>(menu.GetItem(0));
+				var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				int loads = 0;
+				tabs.Items[0].Icon = ImageSource.FromStream(async token =>
+				{
+					System.Threading.Interlocked.Increment(ref loads);
+					started.TrySetResult();
+					await release.Task.WaitAsync(token);
+					return GetType().Assembly.GetManifestResourceStream("red-embedded.png");
+				});
+				try
+				{
+					await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+					tabs.Items.Add(new Tab { Title = "Third", Items = { new ShellContent { Content = new ContentPage() } } });
+					tabs.Items.Add(new Tab { Title = "Fourth", Items = { new ShellContent { Content = new ContentPage() } } });
+					Assert.Equal(4, menu.Size());
+					Assert.Same(first, menu.GetItem(0));
+					Assert.Equal(1, System.Threading.Volatile.Read(ref loads));
+				}
+				finally
+				{
+					release.TrySetResult();
+				}
+				await AssertEventually(() => first.Icon is not null);
+				Assert.Equal(1, System.Threading.Volatile.Read(ref loads));
+			});
+		}
+
+		[Fact]
 		public async Task SidebarBackgroundChangeKeepsTextTintList()
 		{
 			SetupBuilder(customizeSidebar: true);

@@ -270,8 +270,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 		var tabs = source.Tabs;
 		int start = _badgeSources.Count;
 		// Appending doesn't shift any of the existing index-based native IDs.
-		if (source.Owner is not TabbedPage ||
-			change is not { Action: NotifyCollectionChangedAction.Add, NewItems: { } added } ||
+		if (change is not { Action: NotifyCollectionChangedAction.Add, NewItems: { } added } ||
 			change.NewStartingIndex != start || start + added.Count != tabs.Count)
 		{
 			_generation++;

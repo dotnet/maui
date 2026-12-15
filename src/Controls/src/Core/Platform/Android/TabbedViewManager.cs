@@ -421,7 +421,9 @@ internal class TabbedViewManager
                 _previousTabIndex = Element.CurrentTabIndex;
             }
 
-            Element.TabsChanged += OnTabsCollectionChanged;
+            // ShellItemHandler forwards changes after updating its pager adapter.
+            if (Element.Owner is not ShellItem)
+                Element.TabsChanged += OnTabsCollectionChanged;
 
             if (_managesViewPager)
             {
@@ -814,13 +816,13 @@ internal class TabbedViewManager
     }
 
     /// <summary>
-    /// Triggers a full refresh of tab items from the <see cref="ITabbedViewSource.Tabs"/> collection.
+    /// Refreshes tab items from the <see cref="ITabbedViewSource.Tabs"/> collection.
     /// Use only for structural changes (add/remove tabs). For individual property changes,
     /// use <see cref="UpdateTabTitle"/>, <see cref="UpdateTabIcon"/>, or <see cref="UpdateTabEnabled"/>.
     /// </summary>
-    public void RefreshTabs()
+    public void RefreshTabs(NotifyCollectionChangedEventArgs change = null)
     {
-        OnTabsCollectionChanged(null, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+        OnTabsCollectionChanged(null, change ?? new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
     }
 
     /// <summary>

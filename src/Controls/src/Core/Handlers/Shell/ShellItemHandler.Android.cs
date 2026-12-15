@@ -909,9 +909,9 @@ namespace Microsoft.Maui.Controls.Handlers
             var existingTabbedViewManager = _tabbedViewManager;
             SetupTabbedViewManager();
 
-            // Rebuild an existing bottom navigation menu. A newly-created manager was
-            // already populated by SetElement in SetupTabbedViewManager.
-            existingTabbedViewManager?.RefreshTabs();
+            // Refresh after the pager adapter is updated and before replaying app mappings.
+            // A newly created manager was already populated by SetElement.
+            existingTabbedViewManager?.RefreshTabs(e);
             UpdateValue(nameof(Element.AutomationId));
             UpdateTabBarVisibility();
 
