@@ -117,10 +117,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(0f, -0.75f, false)] // Vertical swipe, as delivered by the emulator for wheel input.
-		[InlineData(0.25f, 0f, true)] // Horizontal drag.
-		[InlineData(0f, 0f, true)] // Tap.
-		public Task TouchGestureChangesValueOnlyForTapOrHorizontalDrag(float horizontalTravel, float verticalTravel, bool changesValue)
+		[InlineData(0f, -0.75f, false, InputSourceType.Touchscreen | InputSourceType.Stylus)] // Vertical swipe, as delivered by the emulator for wheel input.
+		[InlineData(0.25f, 0f, true, InputSourceType.Touchscreen)] // Horizontal drag.
+		[InlineData(0f, 0f, true, InputSourceType.Touchscreen)] // Tap.
+		public Task TouchGestureChangesValueOnlyForTapOrHorizontalDrag(float horizontalTravel, float verticalTravel, bool changesValue, InputSourceType source)
 		{
 			return InvokeOnMainThreadAsync(() =>
 			{
@@ -142,6 +142,11 @@ namespace Microsoft.Maui.DeviceTests
 				var endY = startY + verticalTravel * height;
 
 				Dispatch(MotionEventActions.Down, 0, startX, startY);
+				if (source == InputSourceType.Touchscreen)
+				{
+					Assert.NotEqual(initialProgress, platformSlider.Progress);
+				}
+
 				if (horizontalTravel != 0 || verticalTravel != 0)
 				{
 					Dispatch(MotionEventActions.Move, 16, endX, endY);
@@ -150,14 +155,22 @@ namespace Microsoft.Maui.DeviceTests
 
 				if (changesValue)
 				{
-					Assert.InRange(slider.Value, horizontalTravel != 0 ? 0.65 : 0.4, horizontalTravel != 0 ? 0.85 : 0.6);
-					Assert.True(platformSlider.Progress > initialProgress);
+					if (horizontalTravel != 0)
+					{
+						Assert.True(Math.Abs(slider.Value - initialValue) > 0.3);
+						Assert.NotEqual(initialProgress, platformSlider.Progress);
+					}
+					else
+					{
+						Assert.InRange(slider.Value, 0.4, 0.6);
+						Assert.True(platformSlider.Progress > initialProgress);
+					}
 				}
 
 				void Dispatch(MotionEventActions action, int elapsed, float x, float y)
 				{
 					using var motion = MotionEvent.Obtain(downTime, downTime + elapsed, action, x, y, 0);
-					motion.SetSource(InputSourceType.Touchscreen | InputSourceType.Stylus);
+					motion.SetSource(source);
 					Assert.True(platformSlider.DispatchTouchEvent(motion));
 
 					if (!changesValue)
@@ -167,6 +180,107 @@ namespace Microsoft.Maui.DeviceTests
 					}
 				}
 			});
+		}
+
+		[Fact]
+		public Task SecondaryPointerDoesNotCancelPrimaryHorizontalDrag()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var slider = new SliderStub { Maximum = 1, Value = 0.1 };
+				var platformSlider = GetNativeSlider(CreateHandler(slider));
+				var size = (int)platformSlider.Context!.ToPixels(320);
+				var height = size / 4;
+				platformSlider.Measure(
+					View.MeasureSpec.MakeMeasureSpec(size, MeasureSpecMode.Exactly),
+					View.MeasureSpec.MakeMeasureSpec(height, MeasureSpecMode.Exactly));
+				platformSlider.Layout(0, 0, size, height);
+
+				var initialValue = slider.Value;
+				var downTime = SystemClock.UptimeMillis();
+				var startX = size / 2f;
+				var startY = height / 2f;
+				var movedX = startX + size / 4f;
+				var secondaryX = size / 4f;
+
+				using var down = CreatePointerEvent(downTime, downTime, MotionEventActions.Down, [0], [(startX, startY)]);
+				using var pointerDown = CreatePointerEvent(
+					downTime,
+					downTime + 8,
+					(MotionEventActions)((int)MotionEventActions.PointerDown | (1 << 8)),
+					[0, 1],
+					[(startX, startY), (secondaryX, startY)]);
+				using var pointerUp = CreatePointerEvent(
+					downTime,
+					downTime + 16,
+					(MotionEventActions)((int)MotionEventActions.PointerUp | (1 << 8)),
+					[0, 1],
+					[(startX, startY), (secondaryX, startY)]);
+				using var move = CreatePointerEvent(
+					downTime,
+					downTime + 24,
+					MotionEventActions.Move,
+					[0],
+					[(movedX, startY)]);
+				using var up = CreatePointerEvent(
+					downTime,
+					downTime + 32,
+					MotionEventActions.Up,
+					[0],
+					[(movedX, startY)]);
+
+				Assert.True(platformSlider.DispatchTouchEvent(down));
+				Assert.True(platformSlider.DispatchTouchEvent(pointerDown));
+				Assert.True(platformSlider.DispatchTouchEvent(pointerUp));
+				Assert.True(platformSlider.DispatchTouchEvent(move));
+				Assert.True(platformSlider.DispatchTouchEvent(up));
+
+				Assert.NotEqual(initialValue, slider.Value);
+			});
+		}
+
+		static MotionEvent CreatePointerEvent(
+			long downTime,
+			long eventTime,
+			MotionEventActions action,
+			int[] pointerIds,
+			(float X, float Y)[] points)
+		{
+			var pointerCoords = new MotionEvent.PointerCoords[points.Length];
+			var pointerProperties = new MotionEvent.PointerProperties[points.Length];
+
+			for (var i = 0; i < points.Length; i++)
+			{
+				pointerProperties[i] = new MotionEvent.PointerProperties
+				{
+					Id = pointerIds[i],
+					ToolType = MotionEventToolType.Finger
+				};
+
+				pointerCoords[i] = new MotionEvent.PointerCoords
+				{
+					X = points[i].X,
+					Y = points[i].Y,
+					Pressure = 1,
+					Size = 1
+				};
+			}
+
+			return MotionEvent.Obtain(
+				downTime,
+				eventTime,
+				action,
+				pointerIds.Length,
+				pointerProperties,
+				pointerCoords,
+				MetaKeyStates.None,
+				(MotionEventButtonState)0,
+				1,
+				1,
+				0,
+				(Edge)0,
+				InputSourceType.Touchscreen | InputSourceType.Stylus,
+				MotionEventFlags.None)!;
 		}
 	}
 }

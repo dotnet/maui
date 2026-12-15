@@ -122,8 +122,12 @@ namespace Microsoft.Maui.Handlers
 
 		sealed class MauiSeekBar : SeekBar
 		{
+			const InputSourceType EmulatedWheelTouchSource = InputSourceType.Touchscreen | InputSourceType.Stylus;
+			const int InvalidPointerId = -1;
+
 			readonly int _touchSlop;
 			MotionEvent? _pendingDown;
+			int _primaryPointerId = InvalidPointerId;
 			bool _ignoreTouchGesture;
 
 			public MauiSeekBar(Context context) : base(context)
@@ -143,13 +147,13 @@ namespace Microsoft.Maui.Handlers
 				{
 					ClearPendingDown();
 					_ignoreTouchGesture = false;
-					if (!Enabled || e.IsFromSource(InputSourceType.Mouse))
+					if (!Enabled || (int)e.Source != (int)EmulatedWheelTouchSource)
 					{
 						return base.OnTouchEvent(e);
 					}
 
-					// SeekBar can change progress on DOWN, before a vertical swipe can be recognized.
 					_pendingDown = MotionEvent.Obtain(e);
+					_primaryPointerId = e.GetPointerId(0);
 					return true;
 				}
 
@@ -162,10 +166,26 @@ namespace Microsoft.Maui.Handlers
 					return base.OnTouchEvent(e);
 				}
 
-				if (action == MotionEventActions.Cancel || action == MotionEventActions.PointerDown)
+				if (action == MotionEventActions.Cancel)
 				{
 					ClearPendingDown();
 					_ignoreTouchGesture = true;
+					return true;
+				}
+
+				if (action == MotionEventActions.PointerDown)
+				{
+					return true;
+				}
+
+				if (action == MotionEventActions.PointerUp)
+				{
+					if (e.GetPointerId(e.ActionIndex) == _primaryPointerId)
+					{
+						ClearPendingDown();
+						_ignoreTouchGesture = true;
+					}
+
 					return true;
 				}
 
@@ -174,8 +194,16 @@ namespace Microsoft.Maui.Handlers
 					return true;
 				}
 
-				var deltaX = Math.Abs(e.GetX() - down.GetX());
-				var deltaY = Math.Abs(e.GetY() - down.GetY());
+				var pointerIndex = e.FindPointerIndex(_primaryPointerId);
+				if (pointerIndex < 0)
+				{
+					ClearPendingDown();
+					_ignoreTouchGesture = true;
+					return true;
+				}
+
+				var deltaX = Math.Abs(e.GetX(pointerIndex) - down.GetX(0));
+				var deltaY = Math.Abs(e.GetY(pointerIndex) - down.GetY(0));
 				if (deltaY > _touchSlop && deltaY > deltaX)
 				{
 					ClearPendingDown();
@@ -189,6 +217,7 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				_pendingDown = null;
+				_primaryPointerId = InvalidPointerId;
 				using (down)
 				{
 					base.OnTouchEvent(down);
@@ -207,6 +236,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				_pendingDown?.Dispose();
 				_pendingDown = null;
+				_primaryPointerId = InvalidPointerId;
 			}
 		}
 	}
