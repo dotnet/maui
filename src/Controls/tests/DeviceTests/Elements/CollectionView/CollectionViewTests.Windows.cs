@@ -3168,8 +3168,10 @@ namespace Microsoft.Maui.DeviceTests
 			bool ICollection<object>.Contains(object item) => this.Any(selected => ReferenceEquals(selected, item));
 		}
 
-		[Fact]
-		public async Task GroupedNativeSelectionWithoutItemTappedKeepsExistingEqualSelectionInstance()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task GroupedNativeSelectionKeepsExistingEqualSelectionInstance(bool observeTaps)
 		{
 			SetupBuilderCollectionView2();
 			var saved = new CountingSelectionRow(1, () => { });
@@ -3183,6 +3185,8 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new DataTemplate(() => new Label()),
 				SelectedItems = new Collection<object> { saved }
 			};
+			if (observeTaps)
+				collectionView.ItemTapped += (_, _) => { };
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
@@ -3202,9 +3206,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task GroupedResetKeepsPendingNativeReplacementByAnEqualReference(bool templated)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task GroupedResetKeepsPendingNativeReplacementByAnEqualReference(bool templated, bool wrapSelection)
 		{
 			SetupBuilderCollectionView2();
 			var first = new CountingSelectionRow(1, () => { });
@@ -3212,13 +3217,14 @@ namespace Microsoft.Maui.DeviceTests
 			var second = new object();
 			var firstSibling = new ObservableCollection<object> { new object() };
 			var secondSibling = new ObservableCollection<object> { new object() };
+			var selection = new ReferenceSelectionList { first, second };
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
 				SelectionMode = SelectionMode.Multiple,
 				ItemsSource = new IEnumerable[] { new[] { first, replacement, second }, firstSibling, secondSibling },
 				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null,
-				SelectedItems = new ReferenceSelectionList { first, second }
+				SelectedItems = wrapSelection ? new Collection<object>(selection) : selection
 			};
 			collectionView.ItemTapped += (_, _) => { };
 

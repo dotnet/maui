@@ -1065,25 +1065,43 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	List<object> ComputeNewMultipleSelection(IEqualityComparer<object>? comparer)
 	{
 		// Extract actual items from platform selection (unwrapping ItemTemplateContext2)
+		var selectedItems = ItemsView.SelectedItems;
 		var currentPlatformSelection = ExtractPlatformSelectedItems(comparer);
-		var previousSelection = new HashSet<object>(ItemsView.SelectedItems, comparer);
+		var previousSelection = new HashSet<object>(selectedItems, comparer);
 		var newSelection = new List<object>();
 		var addedToSelection = new HashSet<object>(comparer);
 
-		// Keep existing items that are still selected (maintains their order)
-		foreach (var existingItem in ItemsView.SelectedItems)
+		HashSet<object>? equalSelectedRows = null;
+		HashSet<object>? retainedEqualRows = null;
+		if (comparer is not null)
 		{
-			if (currentPlatformSelection.Contains(existingItem))
+			foreach (var item in currentPlatformSelection)
+			{
+				// The list can consider a different displayed instance selected even when the
+				// native snapshot needs reference identity to distinguish equal rows.
+				if (!previousSelection.Contains(item) && selectedItems.Contains(item))
+					(equalSelectedRows ??= new()).Add(item);
+			}
+		}
+
+		// Keep existing items that are still selected (maintains their order)
+		foreach (var existingItem in selectedItems)
+		{
+			var matchesEqualRow = equalSelectedRows?.Contains(existingItem) == true;
+			if (currentPlatformSelection.Contains(existingItem) || matchesEqualRow)
 			{
 				newSelection.Add(existingItem);
 				addedToSelection.Add(existingItem);
+				if (matchesEqualRow)
+					(retainedEqualRows ??= new()).Add(existingItem);
 			}
 		}
 
 		// Append newly selected items (in platform but not in previous virtual selection)
 		foreach (var item in currentPlatformSelection)
 		{
-			if (!previousSelection.Contains(item) && !addedToSelection.Contains(item))
+			if (!previousSelection.Contains(item) && !addedToSelection.Contains(item) &&
+				(retainedEqualRows?.Contains(item) != true || !selectedItems.Contains(item)))
 			{
 				newSelection.Add(item);
 			}
