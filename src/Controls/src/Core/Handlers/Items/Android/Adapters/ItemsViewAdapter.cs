@@ -36,7 +36,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _lastGroupNotificationObserverRemoved;
 		List<GroupCountObserver> _retiredGroupCountObservers;
 		int _attachedRecyclerViews;
-		bool _hasAttachedToRecyclerView;
 		HashSet<RecyclerView.AdapterDataObserver> _otherAdapterObservers;
 		bool _otherObserverRemoved;
 		bool _synchronousGroupDetachment;
@@ -234,7 +233,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// completion after the application and RecyclerView observers have returned.
 			var installsTail = grouped != null && !_disposed && observer != null && _groupNotificationTail == null;
 			var isFirstAppObserver = installsTail && !HasObservers && observer.GetType().DeclaringType != typeof(RecyclerView);
-			var appObserverIsLast = isFirstAppObserver && !_hasAttachedToRecyclerView
+			var appObserverIsLast = isFirstAppObserver && _attachedRecyclerViews == 0
 				&& (!AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterDetachment",
 					out var synchronousDetachment) || synchronousDetachment);
 			if (appObserverIsLast)
@@ -271,7 +270,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 					if (_groupCountObserver == null || !wasObserved)
 					{
-						if (_groupCountObserver == null && !_hasAttachedToRecyclerView)
+						if (installsTail)
 						{
 							_allowCleanupAfterDetachedObserverRemoval = true;
 							_synchronousGroupDetachment = !AppContext.TryGetSwitch(
@@ -332,7 +331,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (GroupedSource is { } groupedSource && _attachedRecyclerViews++ == 0)
 			{
-				_hasAttachedToRecyclerView = true;
 				_allowCleanupAfterDetachedObserverRemoval = false;
 				_synchronousGroupDetachment = !AppContext.TryGetSwitch(
 					"Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterDetachment", out var synchronous) || synchronous;

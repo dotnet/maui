@@ -3776,14 +3776,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(NotifyCollectionChangedAction.Reset, false)]
-		[InlineData(NotifyCollectionChangedAction.Reset, true)]
-		[InlineData(NotifyCollectionChangedAction.Remove, false)]
-		[InlineData(NotifyCollectionChangedAction.Remove, true)]
-		[InlineData(NotifyCollectionChangedAction.Move, false)]
-		[InlineData(NotifyCollectionChangedAction.Move, true)]
+		[InlineData(NotifyCollectionChangedAction.Reset, false, false)]
+		[InlineData(NotifyCollectionChangedAction.Reset, true, false)]
+		[InlineData(NotifyCollectionChangedAction.Reset, true, true)]
+		[InlineData(NotifyCollectionChangedAction.Remove, false, false)]
+		[InlineData(NotifyCollectionChangedAction.Remove, true, false)]
+		[InlineData(NotifyCollectionChangedAction.Move, false, false)]
+		[InlineData(NotifyCollectionChangedAction.Move, true, false)]
 		public async Task DetachedGroupedAdapterCanChangeStableIdsAfterObserverRemovesItself(
-			NotifyCollectionChangedAction action, bool attachFirst)
+			NotifyCollectionChangedAction action, bool attachFirst, bool registerSecondObserver)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(() =>
@@ -3792,13 +3793,16 @@ namespace Microsoft.Maui.DeviceTests
 				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
 				using var adapter = new StableIdGroupedAdapter(view);
 				using var recyclerView = new RecyclerView(MauiContext.Context);
-				using var observer = new SelfUnregisteringObserver(adapter, attachFirst);
+				using var observer = new SelfUnregisteringObserver(adapter, canChangeStableIds: true);
+				using var second = registerSecondObserver ? new SelfUnregisteringObserver(adapter, canChangeStableIds: false) : null;
 				if (attachFirst)
 				{
 					recyclerView.SetAdapter(adapter);
 					recyclerView.SetAdapter(null);
 				}
 				adapter.RegisterAdapterDataObserver(observer);
+				if (second != null)
+					adapter.RegisterAdapterDataObserver(second);
 
 				switch (action)
 				{
@@ -3816,12 +3820,14 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				Assert.Equal(action, Assert.Single(observer.Notifications));
+				if (second != null)
+					Assert.Equal(action, Assert.Single(second.Notifications));
 				adapter.HasStableIds = false;
 				Assert.False(adapter.HasStableIds);
 			});
 		}
 
-		sealed class SelfUnregisteringObserver(StableIdGroupedAdapter adapter, bool attachFirst) : RecyclerView.AdapterDataObserver
+		sealed class SelfUnregisteringObserver(StableIdGroupedAdapter adapter, bool canChangeStableIds) : RecyclerView.AdapterDataObserver
 		{
 			public readonly List<NotifyCollectionChangedAction> Notifications = new();
 
@@ -3833,10 +3839,10 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				Notifications.Add(action);
 				adapter.UnregisterAdapterDataObserver(this);
-				if (attachFirst)
-					Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
-				else
+				if (canChangeStableIds)
 					adapter.HasStableIds = false;
+				else
+					Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
 			}
 		}
 
