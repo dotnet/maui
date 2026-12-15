@@ -775,7 +775,7 @@ namespace Microsoft.Maui.DeviceTests
 					AssertRow(1, "Disabled delete", UIColor.SecondaryLabel, null);
 					AssertRow(2, "Copy", UIColor.Label, null);
 
-					void AssertRow(int row, string title, UIColor textColor, UIColor? imageTint)
+					void AssertRow(int row, string title, UIColor textColor, UIColor imageTint)
 					{
 						using var path = NSIndexPath.FromRowSection(row, 0);
 						using var cell = page.GetCell(page.TableView, path);
