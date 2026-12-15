@@ -4919,6 +4919,70 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
+#pragma warning disable CS0618 // Frame and its renderer are obsolete but supported for compatibility.
+	[Fact]
+	public Task LayoutReplacementOfHiddenFramesDoesNotRescanAncestorUnlessWindowCallbacksRun()
+	{
+		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(static handlers =>
+			handlers.AddHandler<ContentView, CountingContentViewHandler>()));
+
+		static Frame CreateHiddenFrame() => new() { IsVisible = false, Content = new BoxView() };
+		var layout = new VerticalStackLayout();
+		for (int i = 0; i < 16; i++)
+			layout.Add(CreateHiddenFrame());
+		var host = new ContentView { Content = layout };
+		SemanticProperties.SetDescription(host, "Actions");
+
+		return CreateHandlerAndAddToWindow<CountingContentViewHandler>(host, handler =>
+		{
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView;
+			layout.Insert(0, sentinel);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			int updates = handler.SemanticsUpdates;
+			nativeSentinel.HiddenReads = 0;
+
+			for (int i = 1; i < layout.Count; i++)
+				layout[i] = CreateHiddenFrame();
+
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+
+			using var customChild = new AccessibilityWindowCallbackView
+			{
+				Hidden = true,
+				OnDetach = () => nativeSentinel.IsAccessibilityElement = true,
+			};
+			Assert.IsAssignableFrom<UIView>(layout[1].Handler!.PlatformView).AddSubview(customChild);
+			Assert.NotNull(customChild.Window);
+			layout[1] = CreateHiddenFrame();
+			Assert.True(handler.SemanticsUpdates > updates);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+
+			updates = handler.SemanticsUpdates;
+			var incoming = CreateHiddenFrame();
+			var incomingNative = CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(incoming).NativeFrameView;
+			var lifecycle = Assert.IsAssignableFrom<IUIViewLifeCycleEvents>(incomingNative);
+			EventHandler onAttach = (_, _) =>
+			{
+				if (incomingNative.Window is not null)
+					nativeSentinel.IsAccessibilityElement = false;
+			};
+			lifecycle.MovedToWindow += onAttach;
+			try
+			{
+				layout[1] = incoming;
+				Assert.True(handler.SemanticsUpdates > updates);
+				Assert.True(handler.PlatformView.IsAccessibilityElement);
+			}
+			finally
+			{
+				lifecycle.MovedToWindow -= onAttach;
+			}
+		});
+	}
+#pragma warning restore CS0618
+
 	[Theory]
 	[InlineData("Entry", false)]
 	[InlineData("Entry", true)]

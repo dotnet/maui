@@ -413,21 +413,35 @@ namespace Microsoft.Maui.Handlers
 			int callbackVersion = useContentHierarchy ? Platform.SemanticExtensions.HandlerLifecycleCallbackVersion : 0;
 			bool removedDecoration = useContentHierarchy && GetType() == typeof(LayoutHandler)
 				&& PlatformView.GetType() == typeof(LayoutView)
-				&& IsDecorativeNativeTreeWithoutWindowCallbacks(existing, 0)
+				&& IsReplacementDecoration(existing)
 				&& !Platform.SemanticExtensions.ChildCanChangeContentRole(PlatformView, existing);
 			existing.RemoveFromSuperview();
 			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
 			var nativeChild = child.ToPlatform(MauiContext);
 			bool addsDecoration = removedDecoration && targetIndex == index
 				&& (uint)index < (uint)VirtualView.Count && ReferenceEquals(VirtualView[index], child)
-				&& nativeChild.Superview is null && IsDecorativeNativeTreeWithoutWindowCallbacks(nativeChild, 0)
-				&& IsStockDecorativeCandidate(child, nativeChild);
+				&& nativeChild.Superview is null && IsReplacementDecoration(nativeChild, child);
 			PlatformView.InsertSubview(nativeChild, targetIndex);
 			PlatformView.SetNeedsLayout();
 			PlatformView.InvalidateAncestorsMeasures();
 			if (!addsDecoration || callbackVersion != Platform.SemanticExtensions.HandlerLifecycleCallbackVersion
 				|| Platform.SemanticExtensions.ChildCanChangeContentRole(PlatformView, nativeChild))
 				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
+		}
+
+		static bool IsReplacementDecoration(PlatformView view, IView? child = null)
+		{
+			// A stock compatibility renderer is both the old native root and its own handler.
+			if (view is Platform.IStockDecorativeAccessibilityHandler stock && view is IViewHandler handler)
+				return handler.VirtualView is { } owner && ReferenceEquals(owner.Handler, handler)
+					&& (child is null || ReferenceEquals(child, owner))
+					&& !view.IsFirstResponder
+					&& stock.GetStockAccessibilityContentHost(view) is { IsFirstResponder: false } nativeHost
+					&& view.Subviews is [var hosted] && ReferenceEquals(hosted, nativeHost)
+					&& IsStockDecorativeCandidate(owner, view);
+
+			return IsDecorativeNativeTreeWithoutWindowCallbacks(view, 0)
+				&& (child is null || IsStockDecorativeCandidate(child, view));
 		}
 
 		static bool IsDecorativeNativeTreeWithoutWindowCallbacks(PlatformView view, int depth, bool excludedByParent = false)
