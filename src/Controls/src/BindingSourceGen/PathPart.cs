@@ -18,6 +18,8 @@ public record MemberAccess(
 
 	internal bool IsExtension { get; init; }
 
+	internal bool ExtensionIsGloballyImported { get; init; }
+
 	/// <summary>
 	/// Indicates whether this member has any inaccessible accessor (getter or setter).
 	/// Used to determine if UnsafeAccessor methods need to be generated.
@@ -56,6 +58,7 @@ public record MemberAccess(
 				&& MemberType == memberAccess.MemberType
 				&& Kind == memberAccess.Kind
 				&& IsExtension == memberAccess.IsExtension
+				&& ExtensionIsGloballyImported == memberAccess.ExtensionIsGloballyImported
 				&& IsGetterAccessible == memberAccess.IsGetterAccessible
 				&& IsSetterAccessible == memberAccess.IsSetterAccessible;
 		}

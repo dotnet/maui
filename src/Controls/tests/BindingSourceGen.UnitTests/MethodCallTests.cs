@@ -1054,6 +1054,55 @@ public class MethodCallTests
 	}
 
 	[Fact]
+	public void GeneratedBindingRecoversFromNullMethodResultWithGlobalExtensionArgument()
+	{
+		var values = RunScenario("""
+			#nullable enable
+			global using Extensions;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public Node? Child { get; set; }
+				public Node? Result { get; set; }
+				public string Name => "live";
+				public System.NullReferenceException? Failure { get; set; }
+				public Node Pick(string key) => Failure is { } failure ? throw failure : Result!;
+			}
+			namespace Extensions
+			{
+				public static class NodeExtensions
+				{
+					extension(Node? node) { public string Caption => node?.Name ?? "none"; }
+				}
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var source = new Node();
+					var label = new Label { BindingContext = source };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p.Pick(p.Child.Caption).Name,
+						BindingMode.OneTime, fallbackValue: "fallback"));
+					var fallback = label.Text;
+					label.BindingContext = null;
+					source.Result = new Node();
+					label.BindingContext = source;
+					var recovered = label.Text;
+					label.BindingContext = null;
+					source.Failure = new("user failure");
+					try { label.BindingContext = source; }
+					catch (System.NullReferenceException ex) when (ReferenceEquals(ex, source.Failure))
+					{
+						return [fallback, recovered, ex.Message];
+					}
+					return [fallback, recovered, label.Text];
+				}
+			}
+			""");
+		Assert.Equal(["fallback", "live", "user failure"], values);
+	}
+
+	[Fact]
 	public void GeneratedGetterPropagatesUserExceptionAfterUnwinding()
 	{
 		var values = RunScenario("""

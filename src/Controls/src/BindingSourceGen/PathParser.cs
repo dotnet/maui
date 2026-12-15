@@ -446,6 +446,7 @@ public class PathParser
 			IsSetterAccessible: isSetterAccessible)
 		{
 			IsExtension = symbol.ContainingType.IsExtension,
+			ExtensionIsGloballyImported = IsGloballyImportedExtension(symbol, memberAccess),
 		};
 
 		TrackUnsafeMember(symbol, part, memberAccess.Name);
@@ -545,11 +546,28 @@ public class PathParser
 		var member = memberBinding.Name.Identifier.Text;
 		var typeInfo = _semanticModel.GetTypeInfo(memberBinding).Type;
 		var isReferenceType = typeInfo?.IsReferenceType ?? false;
-		IPathPart part = new MemberAccess(member, !isReferenceType, MemberType: typeInfo?.CreateTypeDescription(_enabledNullable));
+		IPathPart part = new MemberAccess(member, !isReferenceType, MemberType: typeInfo?.CreateTypeDescription(_enabledNullable))
+		{
+			IsExtension = symbol?.ContainingType.IsExtension == true,
+			ExtensionIsGloballyImported = IsGloballyImportedExtension(symbol, memberBinding),
+		};
 		TrackUnsafeMember(symbol, part, memberBinding.Name);
 		part = new ConditionalAccess(part);
 
 		return Result<List<IPathPart>>.Success(new List<IPathPart>([part]));
+	}
+
+	private bool IsGloballyImportedExtension(ISymbol? member, ExpressionSyntax expression)
+	{
+		if (member?.ContainingType is not { IsExtension: true, ContainingType: { } extensionClass })
+			return false;
+
+		var containingNamespace = _semanticModel.Compilation.GetCompilationNamespace(extensionClass.ContainingNamespace);
+		return _semanticModel.GetImportScopes(expression.SpanStart).Any(scope => scope.Imports.Any(import =>
+			(SymbolEqualityComparer.Default.Equals(import.NamespaceOrType, extensionClass)
+				|| SymbolEqualityComparer.Default.Equals(import.NamespaceOrType, containingNamespace))
+			&& import.DeclaringSyntaxReference?.GetSyntax() is UsingDirectiveSyntax directive
+			&& directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)));
 	}
 
 	private Result<List<IPathPart>> HandleElementBindingExpression(ElementBindingExpressionSyntax elementBinding)
