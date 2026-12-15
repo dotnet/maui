@@ -617,7 +617,15 @@ public static class BindingCodeWriter
 				AppendLine('}');
 			}
 
-			var setter = Setter.From(binding.Path, sourceVariableName, assignedValueExpression, guardDereferences: true);
+			var argumentGuard = new MethodArgumentGuard(sourceVariableName);
+			var setter = Setter.From(binding.Path, sourceVariableName, assignedValueExpression, guardDereferences: true, argumentGuard);
+			if (argumentGuard.HasChecks)
+			{
+				AppendLines(MethodArgumentGuard.Setup);
+				AppendLine("try");
+				AppendLine('{');
+				Indent();
+			}
 			if (setter.PatternMatchingExpressions.Length > 0)
 			{
 				Append("if (");
@@ -658,6 +666,13 @@ public static class BindingCodeWriter
 			{
 				Unindent();
 				AppendLine('}');
+			}
+
+			if (argumentGuard.HasChecks)
+			{
+				Unindent();
+				AppendLine('}');
+				AppendLine($"{MethodArgumentGuard.Catch} {{ }}");
 			}
 
 			Unindent();

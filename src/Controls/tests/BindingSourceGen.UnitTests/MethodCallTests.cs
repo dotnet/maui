@@ -429,6 +429,8 @@ public class MethodCallTests
 	[Theory]
 	[InlineData("p.Child.Name")]
 	[InlineData("p.Optional?.Child.Name")]
+	[InlineData("p.Pick(p.Child.Name).Name")]
+	[InlineData("p.Pick(p.Optional?.Child.Name).Name")]
 	public void GeneratedTwoWaySetterSkipsNullIntermediate(string path)
 	{
 		var values = RunScenario($$"""
@@ -439,6 +441,7 @@ public class MethodCallTests
 				public Node? Optional { get; set; }
 				public Node Child { get; set; } = null!;
 				public string Name { get; set; } = "";
+				public Node Pick(string? name) => Child;
 			}
 			public static class Scenario
 			{
@@ -460,6 +463,41 @@ public class MethodCallTests
 			}
 			""");
 		Assert.Equal(["initial", "ignored", "written"], values);
+	}
+
+	[Fact]
+	public void GeneratedSetterDoesNotProbeArgumentsAfterUserException()
+	{
+		var values = RunScenario("""
+			#nullable enable
+			using System;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public static readonly NullReferenceException Failure = new("user exception");
+				public bool Fail { get; set; }
+				public Node First => this;
+				public Node Second => Fail ? null! : this;
+				public string Read => Fail ? throw Failure : "read";
+				public string Name { get; set; } = "";
+				public Node Pick(string first, string second) => this;
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var source = new Node();
+					var label = new Label { BindingContext = source };
+					label.SetBinding(Label.TextProperty, static (Node p) => p.Pick(p.First.Read, p.Second.Name).Name,
+						BindingMode.OneWayToSource);
+					source.Fail = true;
+					try { label.Text = "edit"; }
+					catch (NullReferenceException ex) { return [ReferenceEquals(ex, Node.Failure).ToString()]; }
+					return ["swallowed"];
+				}
+			}
+			""");
+		Assert.Equal(["True"], values);
 	}
 
 	[Fact]
