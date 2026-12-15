@@ -2648,6 +2648,56 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public void BatchedBackgroundChangesDoNotAllocateDispatchCallbacks()
+		{
+			const int changeCount = 256;
+			var uiWork = new Queue<Action>();
+			var scheduler = new CollectionChangeTestDispatcher(action =>
+			{
+				uiWork.Enqueue(action);
+				return true;
+			});
+			const string switchName = ItemsViewCollectionChangedDispatcher.PreserveBackgroundDispatchOrderSwitch;
+			AppContext.TryGetSwitch(switchName, out var previous);
+			ItemsViewCollectionChangedDispatcher dispatcher;
+			try
+			{
+				AppContext.SetSwitch(switchName, false);
+				dispatcher = new ItemsViewCollectionChangedDispatcher(scheduler);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+
+			using (dispatcher)
+			{
+				var delivered = 0;
+				Action change = () => delivered++;
+				for (var i = 0; i < changeCount; i++)
+					Assert.True(dispatcher.Dispatch(change));
+				scheduler.IsDispatchRequired = false;
+				while (uiWork.TryDequeue(out var run))
+					run();
+				Assert.False(dispatcher.HasScheduledDrain);
+
+				scheduler.IsDispatchRequired = true;
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < changeCount; i++)
+					dispatcher.Dispatch(change);
+				var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+				Assert.Single(uiWork);
+				Assert.True(dispatcher.HasPendingChanges);
+				Assert.InRange(allocated, 0, 512);
+				scheduler.IsDispatchRequired = false;
+				while (uiWork.TryDequeue(out var run))
+					run();
+				Assert.Equal(2 * changeCount, delivered);
+			}
+		}
+
 		[Theory]
 		[InlineData(false, 0)]
 		[InlineData(true, 1)]

@@ -1267,14 +1267,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (backgroundDispatch is null)
 					ScheduleDrain();
-				else if (!_dispatcher.Dispatch(() =>
-				{
-					lock (_pending)
-						backgroundDispatch.Ready = true;
-					if (!_layoutRetryPosted || _recyclerView?.IsComputingLayout != true)
-						Drain();
-				}))
-					throw new InvalidOperationException("Unable to dispatch CollectionView collection changes.");
+				else
+					ScheduleBackgroundDispatch(backgroundDispatch);
 				return true;
 			}
 			catch
@@ -1774,6 +1768,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void ScheduleDrain()
 		{
 			if (!_dispatcher.Dispatch(_drain))
+				throw new InvalidOperationException("Unable to dispatch CollectionView collection changes.");
+		}
+
+		void ScheduleBackgroundDispatch(BackgroundDispatch backgroundDispatch)
+		{
+			if (!_dispatcher.Dispatch(() =>
+			{
+				lock (_pending)
+					backgroundDispatch.Ready = true;
+				if (!_layoutRetryPosted || _recyclerView?.IsComputingLayout != true)
+					Drain();
+			}))
 				throw new InvalidOperationException("Unable to dispatch CollectionView collection changes.");
 		}
 
