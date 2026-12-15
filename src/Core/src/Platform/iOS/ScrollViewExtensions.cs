@@ -1,5 +1,4 @@
-﻿using System;
-using Microsoft.Maui.Graphics;
+﻿using Microsoft.Maui.Graphics;
 using ObjCRuntime;
 using UIKit;
 
@@ -15,30 +14,6 @@ namespace Microsoft.Maui.Platform
 		public static void UpdateHorizontalScrollBarVisibility(this UIScrollView scrollView, ScrollBarVisibility scrollBarVisibility)
 		{
 			scrollView.ShowsHorizontalScrollIndicator = scrollBarVisibility == ScrollBarVisibility.Always || scrollBarVisibility == ScrollBarVisibility.Default;
-		}
-
-
-		// TODO ezhart This method is no longer used internally; we can't delete it right now because that'd be a breaking change
-		[Obsolete]
-		public static void UpdateContent(this UIScrollView scrollView, IView? content, IMauiContext context)
-		{
-			var nativeContent = content?.ToPlatform(context);
-
-			if (scrollView.Subviews.Length > 0 && scrollView.Subviews[0] == nativeContent)
-			{
-				return;
-			}
-
-			if (scrollView.Subviews.Length > 0)
-			{
-				// TODO ezhart Are we sure this is always the correct index? The scroll indicators might be in here, too.
-				scrollView.Subviews[0].RemoveFromSuperview();
-			}
-
-			if (nativeContent != null)
-			{
-				scrollView.AddSubview(nativeContent);
-			}
 		}
 
 		internal static UIView? GetContentView(this UIScrollView scrollView)
