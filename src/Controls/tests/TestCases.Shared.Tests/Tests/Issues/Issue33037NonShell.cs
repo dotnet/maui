@@ -272,6 +272,22 @@ public class Issue33037NonShell : _IssuesUITest
 		}
 	}
 
+	[Test]
+	[Category(UITestCategories.Navigation)]
+	public void ListRefreshWithoutScrollHostKeepsTheLegacyOffset()
+	{
+		Open("UnownedRefresh");
+		try
+		{
+			App.WaitForElement("CompleteUnownedRefresh").Click();
+			Assert.That(App.WaitForElement("RefreshOffset").GetText(), Is.EqualTo("Refresh offset: -1.00"));
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
 	void Open(string scenario, bool waitForScroller = true)
 	{
 		if (App is not AppiumIOSApp iosApp || !HelperExtensions.IsIOS26OrHigher(iosApp))

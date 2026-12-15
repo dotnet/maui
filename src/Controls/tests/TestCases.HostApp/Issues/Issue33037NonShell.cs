@@ -26,7 +26,7 @@ class Issue33037MenuPage : ContentPage
 		var grid = new Grid { Padding = 16, RowSpacing = 8, ColumnSpacing = 8 };
 		grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-		string[] scenarios = ["Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility", "SplitWrapper", "FullHeightWrappers", "CustomList", "Refresh"];
+		string[] scenarios = ["Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility", "SplitWrapper", "FullHeightWrappers", "CustomList", "Refresh", "UnownedRefresh"];
 		for (var i = 0; i < scenarios.Length; i++)
 		{
 			if (i % 2 == 0)
@@ -99,6 +99,14 @@ class Issue33037ListPage : ContentPage
 			ZIndex = 1
 		};
 		close.Clicked += async (_, _) => await Navigation.PopModalAsync();
+
+#if IOS
+		if (scenario == "UnownedRefresh" && scroller is ListView unownedList)
+		{
+			Content = CreateUnownedRefreshLayout(unownedList, close);
+			return;
+		}
+#endif
 
 		if (scenario == "Refresh" && scroller is ListView refreshList)
 		{
@@ -284,6 +292,55 @@ class Issue33037ListPage : ContentPage
 			Content = content;
 		}
 	}
+
+#if IOS
+	static Grid CreateUnownedRefreshLayout(ListView list, Button close)
+	{
+		list.IsPullToRefreshEnabled = true;
+		var status = new Label { AutomationId = "RefreshOffset", VerticalOptions = LayoutOptions.Center };
+		var complete = new Button { AutomationId = "CompleteUnownedRefresh", Text = "Refresh" };
+		complete.Clicked += (_, _) =>
+		{
+			if (list.Handler is not IPlatformViewHandler { ViewController: UITableViewController { RefreshControl: { } refresh } controller })
+			{
+				status.Text = "Native refresh control not available";
+				return;
+			}
+
+			var table = controller.TableView;
+			table.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
+			table.ContentInset = new UIEdgeInsets(40, 0, 0, 0);
+			// Read the renderer's completion offset before a later UIKit layout can change it.
+			UIView.PerformWithoutAnimation(() =>
+			{
+				refresh.BeginRefreshing();
+				list.BeginRefresh();
+				table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -7), false);
+				if (table.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always ||
+					table.AdjustedContentInset.Top <= 2 || !list.IsRefreshing || !refresh.Refreshing)
+				{
+					status.Text = "Expected an active refresh with Always and a nonzero top inset";
+					return;
+				}
+
+				list.EndRefresh();
+				status.Text = list.IsRefreshing || refresh.Refreshing
+					? "Refresh did not end"
+					: FormattableString.Invariant($"Refresh offset: {(double)table.ContentOffset.Y:F2}");
+			});
+		};
+
+		var grid = new Grid
+		{
+			// Explicit safe-area ownership prevents automatic scroll-host registration.
+			SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container),
+			RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) }
+		};
+		grid.Add(list);
+		grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Spacing = 12, Children = { close, complete, status } }, 0, 1);
+		return grid;
+	}
+#endif
 
 	static ListView CreateList(int count)
 	{
