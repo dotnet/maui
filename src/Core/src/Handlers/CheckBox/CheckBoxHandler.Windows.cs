@@ -141,6 +141,16 @@ namespace Microsoft.Maui.Handlers
 			_glyphOnlyRoot = null;
 		}
 
+		static void MapBackground(ICheckBoxHandler handler, ICheckBox check)
+		{
+			ViewHandler.MapBackground(handler, check);
+			if (handler.PlatformView is { } native)
+			{
+				var paint = check.Background;
+				native.UpdateBackgroundStateResources(paint.IsNullOrEmpty() || paint is ImageSourcePaint ? null : native.Background);
+			}
+		}
+
 		public static partial void MapIsChecked(ICheckBoxHandler handler, ICheckBox check)
 		{
 			handler.PlatformView?.UpdateIsChecked(check);

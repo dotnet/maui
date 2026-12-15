@@ -21,18 +21,8 @@ namespace Microsoft.Maui.Handlers
 	{
 		public static IPropertyMapper<ICheckBox, ICheckBoxHandler> Mapper = new PropertyMapper<ICheckBox, ICheckBoxHandler>(ViewHandler.ViewMapper)
 		{
-#if MONOANDROID
+#if MONOANDROID || WINDOWS
 			[nameof(ICheckBox.Background)] = MapBackground,
-#elif WINDOWS
-			[nameof(ICheckBox.Background)] = static (handler, view) =>
-			{
-				ViewHandler.MapBackground(handler, view);
-				if (handler.PlatformView is { } native)
-				{
-					var paint = view.Background;
-					native.UpdateBackgroundStateResources(paint.IsNullOrEmpty() || paint is ImageSourcePaint ? null : native.Background);
-				}
-			},
 #endif
 #if __ANDROID__ || __IOS__ || MACCATALYST
 			[nameof(IView.FlowDirection)] = static (handler, view) =>
