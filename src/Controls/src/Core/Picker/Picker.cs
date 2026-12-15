@@ -1981,7 +1981,9 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			if (!reconcileInOrder && !(displayBindingChanged && CanReconcileReattachedSelectionInOrder) &&
+			// With a changed item, the matching deferred index still owns the incoming selection.
+			if (!reconcileInOrder &&
+				!(displayBindingChanged && !_selectedItemChangedWhileApplyingBindingContext && CanReconcileReattachedSelectionInOrder) &&
 				DeferItemsUpdateForBindingContext(reset: true, itemsSourceChanged: itemsSourceChanged,
 				itemsDidNotShrink: previousCount <= Items.Count))
 				return;

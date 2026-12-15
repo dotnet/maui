@@ -5731,6 +5731,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public void DisplayBindingChangePreservesIncomingItemAndIndex(bool changeSelection)
+		{
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var previous = new PickerSelectionContext(items, "C", 2) { Caption = "First" };
+			var next = new PickerSelectionContext(items, changeSelection ? "B" : "C", changeSelection ? 1 : 2) { Caption = "Second" };
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.BindingContext = previous;
+			Assert.Equal((2, (object)"C"), (picker.SelectedIndex, picker.SelectedItem));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.ItemDisplayBinding = new Binding(".");
+			};
+
+			picker.BindingContext = next;
+
+			var expected = changeSelection ? (1, (object)"B") : (2, (object)"C");
+			Assert.Equal(expected, (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(expected, (next.SelectedIndex, (object)next.SelectedItem));
+			Assert.Equal((2, "C"), (previous.SelectedIndex, previous.SelectedItem));
+			Assert.Equal(0, next.ChangedItemWrites);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public void ClearDuringMixedRebindingCancelsDeferredIndex(bool assignedItemsSource)
 		{
 			var assigned = new ObservableCollection<string> { "A", "B", "C" };
