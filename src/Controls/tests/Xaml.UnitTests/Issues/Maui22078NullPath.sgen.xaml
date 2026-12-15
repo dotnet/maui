@@ -17,6 +17,9 @@
         <Label x:Name="MethodReceiverLabel" Text="{= ReadItem().Value}" />
         <Label x:Name="CoalescingLabel" Text="{= (Child ?? Secondary).Value}" />
         <Label x:Name="TernaryLabel" Text="{= (UsePrimary ? Child : Secondary).Value}" />
+        <Label x:Name="DelegateLabel" Text="{= Callback()}" />
+        <Label x:Name="ParenthesizedDelegateLabel" Text="{= ((Callback))()}" />
+        <Label x:Name="ConditionalDelegateLabel" Text="{= DelegateOwner?.Callback()}" />
         <Label x:Name="CastLabel" Text="{= ((Maui22078ViewModel)SelectedItem).Value}" />
         <Entry x:Name="ExpressionEntry" Text="{Child.Value}" />
         <Entry x:Name="MethodEntry" Text="{Binding Path='Pick(Child.Value).Value', Mode=TwoWay}" />

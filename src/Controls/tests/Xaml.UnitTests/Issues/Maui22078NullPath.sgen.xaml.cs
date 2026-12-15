@@ -15,6 +15,10 @@ public class Maui22078NullPathModel
 
 	public bool UsePrimary { get; set; }
 
+	public Func<string> Callback { get; set; } = null!;
+
+	public Maui22078NullPathModel? DelegateOwner { get; set; }
+
 	public object SelectedItem => Child;
 
 	public IList<Thickness> FirstMargins { get; } = new[] { new Thickness(1) };
@@ -151,6 +155,37 @@ public partial class Maui22078NullPath : ContentPage
 			var ex = Assert.Throws<NullReferenceException>(() =>
 				label.BindingContext = new Maui22078NullPathModel { Child = child, UsePrimary = true });
 			Assert.Equal("boom", ex.Message);
+		}
+
+		[Theory]
+		[InlineData("direct")]
+		[InlineData("parenthesized")]
+		[InlineData("conditional")]
+		public void DelegateReceiverFallsBackWithoutSwallowingExceptionsFromTheDelegate(string invocation)
+		{
+			var page = new Maui22078NullPath();
+			var label = invocation switch
+			{
+				"direct" => page.DelegateLabel,
+				"parenthesized" => page.ParenthesizedDelegateLabel,
+				"conditional" => page.ConditionalDelegateLabel,
+				_ => throw new ArgumentOutOfRangeException(nameof(invocation)),
+			};
+			var source = new Maui22078NullPathModel();
+			source.DelegateOwner = source;
+			label.BindingContext = source;
+			Assert.Null(label.Text);
+
+			source = new Maui22078NullPathModel { Callback = static () => "value" };
+			source.DelegateOwner = source;
+			label.BindingContext = source;
+			Assert.Equal("value", label.Text);
+
+			var failure = new NullReferenceException("delegate body");
+			source = new Maui22078NullPathModel { Callback = () => throw failure };
+			source.DelegateOwner = source;
+			var ex = Assert.Throws<NullReferenceException>(() => label.BindingContext = source);
+			Assert.Same(failure, ex);
 		}
 
 		[Theory]

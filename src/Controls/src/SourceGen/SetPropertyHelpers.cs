@@ -2025,7 +2025,8 @@ static class SetPropertyHelpers
 	{
 		if (rootType is null || !syntax.DescendantNodesAndSelf().Any(node => node is ConditionalAccessExpressionSyntax
 			or MemberAccessExpressionSyntax { Expression: not IdentifierNameSyntax }
-			or ElementAccessExpressionSyntax { Expression: not IdentifierNameSyntax }))
+			or ElementAccessExpressionSyntax { Expression: not IdentifierNameSyntax }
+			or InvocationExpressionSyntax { Expression: not (SimpleNameSyntax or MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax }) }))
 			return null;
 		var declaration = rootType.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax())
 			.OfType<TypeDeclarationSyntax>().FirstOrDefault(node => compilation.ContainsSyntaxTree(node.SyntaxTree));
@@ -2078,6 +2079,7 @@ static class SetPropertyHelpers
 				{
 					MemberAccessExpressionSyntax member => DependsOnConditionalReceiver(member.Expression, node) && CanCheckReceiver(member.Expression),
 					ElementAccessExpressionSyntax element => DependsOnConditionalReceiver(element.Expression, node) && CanCheckReceiver(element.Expression),
+					InvocationExpressionSyntax invocation => DependsOnConditionalReceiver(invocation.Expression, node) && CanCheckDelegateReceiver(invocation),
 					_ => false,
 				}))
 				return base.VisitConditionalAccessExpression(node)!;
@@ -2143,13 +2145,40 @@ static class SetPropertyHelpers
 		public override SyntaxNode VisitParenthesizedLambdaExpression(ParenthesizedLambdaExpressionSyntax node) => node;
 		public override SyntaxNode VisitAnonymousMethodExpression(AnonymousMethodExpressionSyntax node) => node;
 		public override SyntaxNode VisitInvocationExpression(InvocationExpressionSyntax node)
-			=> node.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" } ? node : base.VisitInvocationExpression(node)!;
+		{
+			if (node.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" })
+				return node;
 
-		ExpressionSyntax CheckReceiver(ExpressionSyntax original, ExpressionSyntax rewritten)
+			var rewritten = (InvocationExpressionSyntax)base.VisitInvocationExpression(node)!;
+			return CanCheckDelegateReceiver(node)
+				? rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression, nonNullResult: true))
+				: rewritten;
+		}
+
+		bool CanCheckDelegateReceiver(InvocationExpressionSyntax node)
+		{
+			if (model is not null)
+				return model.GetSymbolInfo(node).Symbol is IMethodSymbol { MethodKind: MethodKind.DelegateInvoke }
+					&& CanCheckReceiver(node.Expression);
+
+			// A direct source member does not need a semantic probe. Ordinary methods are not chain members.
+			return UnwrapBindBackGetter(node.Expression) is MemberAccessExpressionSyntax
+				{
+					Expression: IdentifierNameSyntax { Identifier.ValueText: "__source" },
+					Name: IdentifierNameSyntax name,
+				}
+				&& TryResolveChainMember(dataType, name.Identifier.ValueText, context, compilation, out var type, out _, out _)
+				&& type.TypeKind == TypeKind.Delegate;
+		}
+
+		ExpressionSyntax CheckReceiver(ExpressionSyntax original, ExpressionSyntax rewritten, bool nonNullResult = false)
 		{
 			if (CanCheckReceiver(original)
 				&& (ConditionalOwner(original) is not { } owner || _conditionalReceivers?.ContainsKey(owner) == true))
-				return SyntaxFactory.ParseExpression(guard.CheckReceiver(rewritten.WithoutTrivia().ToFullString())).WithTriviaFrom(rewritten);
+			{
+				var check = guard.CheckReceiver(rewritten.WithoutTrivia().ToFullString());
+				return SyntaxFactory.ParseExpression(nonNullResult ? check + "!" : check).WithTriviaFrom(rewritten);
+			}
 			return rewritten;
 		}
 
