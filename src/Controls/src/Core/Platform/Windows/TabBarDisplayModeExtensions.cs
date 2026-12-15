@@ -241,13 +241,13 @@ namespace Microsoft.Maui.Controls.Platform
 
 			internal bool HasOverride => _hasAppliedValue;
 
-			internal void Restore()
+			internal void Restore(bool force = false)
 			{
 				bool wasApplied = _hasAppliedValue;
 				_hasAppliedValue = false;
-				if ((wasApplied && !ReferenceEquals(_appliedValue, target.ReadLocalValue(property))) ||
+				if (!force && ((wasApplied && !ReferenceEquals(_appliedValue, target.ReadLocalValue(property))) ||
 					(target.GetBindingExpression(property)?.ParentBinding is { } current &&
-						!ReferenceEquals(current, _backgroundBinding)))
+						!ReferenceEquals(current, _backgroundBinding))))
 					return;
 
 				if (_backgroundBinding is not null)
