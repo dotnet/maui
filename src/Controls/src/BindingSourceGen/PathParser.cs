@@ -277,7 +277,11 @@ public class PathParser
 				return argumentPath;
 			}
 
-			arguments.Add(new MethodArgument(parameterType, new EquatableArray<IPathPart>(argumentPath.Value.ToArray())));
+			arguments.Add(new MethodArgument(parameterType, new EquatableArray<IPathPart>(argumentPath.Value.ToArray()))
+			{
+				RequiresCallerScope = RequiresCallerScope(argument.Expression, _semanticModel),
+				CanProbeReceiverBeforeCallerScopedRead = CanProbeReceiver(argument.Expression),
+			});
 		}
 
 		var result = invocation.Expression switch
@@ -676,5 +680,32 @@ public class PathParser
 		TrackUnsafeMember(elementAccessSymbol, part, node);
 
 		return Result<List<IPathPart>>.Success(new List<IPathPart>([part]));
+	}
+
+	internal static bool RequiresCallerScope(ExpressionSyntax expression, SemanticModel model, CancellationToken cancellationToken = default)
+		=> expression.DescendantNodesAndSelf().Any(node =>
+			(node is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or InvocationExpressionSyntax
+				or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax)
+			&& RequiresScope(model.GetSymbolInfo(node, cancellationToken).Symbol));
+
+	static bool RequiresScope(ISymbol? symbol)
+		=> HasRequirement(symbol) || HasRequirement((symbol as IPropertySymbol)?.GetMethod)
+			|| HasRequirement(symbol?.ContainingType);
+
+	static bool HasRequirement(ISymbol? symbol)
+		=> symbol?.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() is
+			"System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute" or
+			"System.Diagnostics.CodeAnalysis.RequiresDynamicCodeAttribute") == true;
+
+	bool CanProbeReceiver(ExpressionSyntax expression)
+	{
+		var receiver = expression switch
+		{
+			MemberAccessExpressionSyntax member => member.Expression,
+			InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax member, ArgumentList.Arguments.Count: 0 } => member.Expression,
+			_ => null,
+		};
+		return receiver is not null && RequiresScope(_semanticModel.GetSymbolInfo(expression).Symbol)
+			&& !RequiresCallerScope(receiver, _semanticModel);
 	}
 }

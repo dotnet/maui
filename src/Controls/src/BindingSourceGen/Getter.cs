@@ -29,7 +29,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 			path.Take(path.Length - 1).Any(part => GetResultType(part) is not { IsGenericParameter: false, GlobalName: not "dynamic" }) ||
 			// Casts can end a conditional access and make a later dereference unconditional again.
 			(path.Any(static part => part is Cast) && path.Any(static part => part is ConditionalAccess)) ||
-			path.Any(HasArgumentRequiringCallerImports))
+			path.Any(HasArgumentRequiringCallerScope))
 			return getter;
 
 		var checks = new List<(string, string, bool)>();
@@ -70,14 +70,17 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 		};
 	}
 
-	static bool HasArgumentRequiringCallerImports(IPathPart part)
+	static bool HasArgumentRequiringCallerScope(IPathPart part)
 		=> (part is ConditionalAccess conditional ? conditional.Part : part) is MethodCall { Arguments.Length: > 0 } method
-			&& method.Arguments.Any(RequiresCallerImports);
+			&& method.Arguments.Any(RequiresCallerScope);
 
-	static bool RequiresCallerImports(MethodArgument argument)
+	static bool RequiresCallerScope(MethodArgument argument)
+		=> argument.RequiresCallerScope || HasRestrictedPathPart(argument);
+
+	static bool HasRestrictedPathPart(MethodArgument argument)
 		=> argument.Constant is null && argument.Path.Any(part =>
 			(part is ConditionalAccess conditional ? conditional.Part : part) is MemberAccess { IsExtension: true, ExtensionIsGloballyImported: false }
-			|| HasArgumentRequiringCallerImports(part));
+			|| HasArgumentRequiringCallerScope(part));
 
 	public static Getter From(IReadOnlyList<IPathPart> path, string sourceVariableName = "source")
 	{
@@ -173,7 +176,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 					return;
 				}
 
-				if (part is MethodCall { Arguments.Length: > 0 } method && (isLastPart || HasArgumentRequiringCallerImports(method)))
+				if (part is MethodCall { Arguments.Length: > 0 } method && (isLastPart || HasArgumentRequiringCallerScope(method)))
 				{
 					CaptureCallReceiver(expression, patterns);
 					Read(pathOffset + i);
@@ -257,9 +260,15 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 					continue;
 				}
 
-				// The original delegate resolves extensions in the caller's imports. A later argument
+				// The original delegate keeps the caller's imports and annotations. A later argument
 				// can't establish what happened in an earlier expression that the probe cannot read.
-				if (RequiresCallerImports(argument))
+				if (argument.RequiresCallerScope && argument.CanProbeReceiverBeforeCallerScopedRead
+					&& !HasRestrictedPathPart(argument))
+				{
+					Check(sourceVariableName, argument.Path.ToArray(), patterns, pathOffset: null);
+					break;
+				}
+				if (RequiresCallerScope(argument))
 					break;
 
 				var value = ReadValue(argument.Path.ToArray(), patterns);

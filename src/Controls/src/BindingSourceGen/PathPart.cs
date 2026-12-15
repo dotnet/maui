@@ -138,4 +138,8 @@ public sealed record MethodCall(
 	public bool Equals(IPathPart other) => other is MethodCall method && Equals(method);
 }
 
-public sealed record MethodArgument(string ParameterType, EquatableArray<IPathPart> Path, string? Constant = null);
+public sealed record MethodArgument(string ParameterType, EquatableArray<IPathPart> Path, string? Constant = null)
+{
+	internal bool RequiresCallerScope { get; init; }
+	internal bool CanProbeReceiverBeforeCallerScopedRead { get; init; }
+}

@@ -1229,6 +1229,36 @@ public class MethodCallTests
 	}
 
 	[Fact]
+	public void GeneratedBindingKeepsAnnotatedArgumentReadInCallerScope()
+	{
+		var values = RunScenario("""
+			using System.Diagnostics.CodeAnalysis;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public Node Child { get; init; } = null!;
+				public string Pick(string value) => value;
+				[RequiresUnreferencedCode("trim"), RequiresDynamicCode("AOT")]
+				public string Read() => "live";
+			}
+			public static class Scenario
+			{
+				[RequiresUnreferencedCode("trim"), RequiresDynamicCode("AOT")]
+				public static string?[] Run()
+				{
+					var label = new Label { BindingContext = new Node() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p.Pick(p.Child.Read()),
+						BindingMode.OneTime, fallbackValue: "fallback"));
+					var missing = label.Text;
+					label.BindingContext = new Node { Child = new Node() };
+					return [missing, label.Text];
+				}
+			}
+			""", generatedCode => Assert.DoesNotContain(".Read()", generatedCode, StringComparison.Ordinal));
+		Assert.Equal(["fallback", "live"], values);
+	}
+
+	[Fact]
 	public void GeneratedGetterPropagatesUserExceptionAfterUnwinding()
 	{
 		var values = RunScenario("""
