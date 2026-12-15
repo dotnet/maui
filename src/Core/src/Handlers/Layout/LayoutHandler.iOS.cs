@@ -66,22 +66,31 @@ namespace Microsoft.Maui.Handlers
 
 		public void Remove(IView child)
 		{
-			_ = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
-			_ = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
+			var platformView = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
+			var layout = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
+			var context = MauiContext;
+			var owner = layout.Handler;
 
 			bool needsRoleRefresh = true;
 			if (child?.ToPlatform() is PlatformView childView)
 			{
 				needsRoleRefresh = !RuntimeFeature.IsAccessibilityContentHierarchyEnabled
-					|| GetType() != typeof(LayoutHandler) || PlatformView.GetType() != typeof(LayoutView)
+					|| GetType() != typeof(LayoutHandler) || platformView.GetType() != typeof(LayoutView)
 					|| !IsStockDecorativeCandidate(child, childView)
-					|| Platform.SemanticExtensions.ChildCanChangeContentRole(PlatformView, childView);
+					|| Platform.SemanticExtensions.ChildCanChangeContentRole(platformView, childView);
+				// The role probe can invoke a native accessibility provider.
+				if (!StillOwnsLayout(platformView, layout, context) || !ReferenceEquals(layout.Handler, owner))
+					return;
+
 				childView.RemoveFromSuperview();
 			}
 
-			PlatformView.InvalidateAncestorsMeasures();
+			if (!StillOwnsLayout(platformView, layout, context) || !ReferenceEquals(layout.Handler, owner))
+				return;
+
+			platformView.InvalidateAncestorsMeasures();
 			if (needsRoleRefresh)
-				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
+				Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
 		}
 
 		public void Clear()
@@ -132,7 +141,7 @@ namespace Microsoft.Maui.Handlers
 				Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
 		}
 
-		bool StillOwnsLayout(LayoutView platformView, ILayout layout, IMauiContext context) =>
+		bool StillOwnsLayout(LayoutView platformView, ILayout layout, IMauiContext? context) =>
 			platformView.Handle != IntPtr.Zero
 			&& ReferenceEquals(((IElementHandler)this).PlatformView, platformView)
 			&& ReferenceEquals(((IElementHandler)this).VirtualView, layout)

@@ -8883,6 +8883,56 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public Task LayoutRemovalStopsWhenIndexedProviderChangesHandlerOwnership(bool reassign) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new ContentView();
+			var layout = new Grid { child };
+			var replacement = new Grid { new BoxView() };
+			var handler = CreateHandler<LayoutHandler>(layout);
+			var nativeLayout = handler.PlatformView;
+			var native = Assert.IsType<Microsoft.Maui.Platform.ContentView>(child.Handler!.PlatformView);
+			using var provider = new IndexedAccessibilityContainer("Indexed");
+			using var key = new NSString("accessibilityElements");
+			using var elements = NSArray.FromNSObjects(provider);
+			native.SetValueForKey(elements, key);
+			try
+			{
+				bool ownershipChanged = false;
+				provider.OnIndexedCount = () =>
+				{
+					ownershipChanged = true;
+					if (reassign)
+						handler.SetVirtualView(replacement);
+					else
+						handler.DisconnectHandler();
+				};
+
+				Assert.True(layout.Remove(child));
+				Assert.True(ownershipChanged);
+				Assert.Null(layout.Handler);
+				if (reassign)
+				{
+					Assert.Same(replacement, handler.VirtualView);
+					Assert.Same(replacement[0].Handler!.PlatformView, Assert.Single(nativeLayout.Subviews));
+				}
+				else
+				{
+					Assert.Null(((IElementHandler)handler).PlatformView);
+					Assert.Null(((IElementHandler)handler).VirtualView);
+					Assert.Empty(nativeLayout.Subviews);
+				}
+			}
+			finally
+			{
+				if (native.Handle != IntPtr.Zero)
+					native.SetValueForKey(null, key);
+			}
+		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public Task LayoutReplacementStopsWhenChildSemanticsChangesOwnership(bool reassign) =>
 		InvokeOnMainThreadAsync(() =>
 		{
