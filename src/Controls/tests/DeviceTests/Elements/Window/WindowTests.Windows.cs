@@ -29,27 +29,21 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(MF_SYSMENU | MF_POPUP, false)]
 		public Task MenuCharClosesOnlySystemMenuFallback(int menuFlags, bool shouldClose)
 		{
-			return InvokeOnMainThreadAsync(() =>
+			SetupBuilder();
+			return CreateHandlerAndAddToWindow<IWindowHandler>(new ContentPage(), handler =>
 			{
-				var window = new MauiWinUIWindow();
-				try
-				{
-					var hwnd = window.WindowHandle;
-					Assert.NotEqual(IntPtr.Zero, hwnd);
+				var window = Assert.IsAssignableFrom<MauiWinUIWindow>(handler.PlatformView);
+				var hwnd = window.WindowHandle;
+				Assert.NotEqual(IntPtr.Zero, hwnd);
 
-					var menu = GetSystemMenu(hwnd, false);
-					Assert.NotEqual(IntPtr.Zero, menu);
+				var menu = GetSystemMenu(hwnd, false);
+				Assert.NotEqual(IntPtr.Zero, menu);
 
-					// Exercise the message handler, not keyboard routing, HTML access keys, or audio output.
-					var result = SendMessageW(hwnd, WM_MENUCHAR, new IntPtr((menuFlags << 16) | 'S'), menu);
+				// Exercise the attached window's native message handler, not keyboard input or audio output.
+				var result = SendMessageW(hwnd, WM_MENUCHAR, new IntPtr((menuFlags << 16) | 'S'), menu);
 
-					var action = (result.ToInt64() >> 16) & 0xFFFF;
-					Assert.Equal(shouldClose, action == MNC_CLOSE);
-				}
-				finally
-				{
-					window.Close();
-				}
+				var action = (result.ToInt64() >> 16) & 0xFFFF;
+				Assert.Equal(shouldClose, action == MNC_CLOSE);
 			});
 		}
 
