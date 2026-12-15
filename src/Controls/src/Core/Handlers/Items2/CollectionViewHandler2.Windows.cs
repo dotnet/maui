@@ -940,7 +940,8 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			}
 			if (matchedAliasValues is not null)
 				candidates.RemoveWhere(matchedAliasValues.Contains);
-			if (unmatchedRows.Count > 0 && unmatchedRows.Count == candidates.Count)
+			// Multiple displayed rows can match the same selected key.
+			if (candidates.Count > 0 && unmatchedRows.Count >= candidates.Count)
 				containsOnly = (candidates, unmatchedRows);
 		}
 		return aliases;

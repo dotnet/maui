@@ -3138,10 +3138,14 @@ namespace Microsoft.Maui.DeviceTests
 		sealed class ValueSelectionList : List<object> { }
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		public Task UntemplatedGroupingKeepsMultipleContainsOnlyAliasesBeforeLoading(bool selectSibling, bool replaceAliasRow)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
+		[InlineData(false, true, true)]
+		public Task UntemplatedGroupingKeepsMultipleContainsOnlyAliasesBeforeLoading(
+			bool selectSibling, bool replaceAliasRow, bool duplicateDisplayedKey)
 		{
 			SetupBuilderCollectionView2();
 			var first = new SelectionKeyRow(1);
@@ -3149,7 +3153,11 @@ namespace Microsoft.Maui.DeviceTests
 			var removed = new SelectionKeyRow(3);
 			var secondRow = new SelectionKeyRow(2);
 			var sibling = new ObservableCollection<object> { removed };
-			var groups = new ObservableCollection<IEnumerable<object>> { new[] { new SelectionKeyRow(1), secondRow }, sibling };
+			var firstRow = new SelectionKeyRow(1);
+			var retained = duplicateDisplayedKey
+				? new[] { firstRow, new SelectionKeyRow(1), secondRow }
+				: new[] { firstRow, secondRow };
+			var groups = new ObservableCollection<IEnumerable<object>> { retained, sibling };
 			var selection = new KeySelectionList(useKeyIndex: false) { first, second };
 			if (selectSibling)
 				selection.Add(removed);
