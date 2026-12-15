@@ -2310,7 +2310,8 @@ static class SetPropertyHelpers
 
 			if (original.Parent is MemberAccessExpressionSyntax member && member.Parent is InvocationExpressionSyntax invocation
 				&& invocation.Expression == member
-				&& model?.GetSymbolInfo(invocation).Symbol is not IMethodSymbol { IsStatic: false, MethodKind: MethodKind.Ordinary or MethodKind.DelegateInvoke })
+				&& model?.GetSymbolInfo(invocation).Symbol is not IMethodSymbol { IsStatic: false, MethodKind: MethodKind.Ordinary or MethodKind.DelegateInvoke }
+				&& !(invocation.ArgumentList.Arguments.Count == 0 && model?.GetTypeInfo(original).Type?.TypeKind == TypeKind.Dynamic))
 				return null; // A reduced extension call passes the receiver as an argument.
 
 			if (original.Parent is MemberAccessExpressionSyntax propertyAccess

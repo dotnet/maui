@@ -131,6 +131,7 @@ namespace Test
 	[Theory]
 	[InlineData("Dynamic.Name")]
 	[InlineData("Child?.Dynamic.Name")]
+	[InlineData("Dynamic.GetName()")]
 	public void DynamicMemberUsesFallbackOnlyWhenItsReceiverIsNull(string expression)
 	{
 		const string code = """
@@ -147,6 +148,7 @@ namespace Test
 			{
 				public bool Throw { get; init; }
 				public string Name => Throw ? throw new InvalidOperationException("accessor") : "live";
+				public string GetName() => Name;
 			}
 			public partial class TestPage : ContentPage
 			{
