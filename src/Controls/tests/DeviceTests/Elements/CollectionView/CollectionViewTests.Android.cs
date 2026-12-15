@@ -1989,12 +1989,13 @@ namespace Microsoft.Maui.DeviceTests
 			return InvokeOnMainThreadAsync(() =>
 			{
 				const string item = "Item";
+				var taps = 0;
 				var collectionView = new CollectionView
 				{
 					ItemsSource = new[] { item },
 					SelectionMode = SelectionMode.None,
 					IsEnabled = initiallyEnabled,
-					ItemTappedCommand = new Command(() => { })
+					ItemTappedCommand = new Command(() => taps++)
 				};
 				collectionView.ItemTemplate = new DataTemplate(() =>
 				{
@@ -2008,17 +2009,19 @@ namespace Microsoft.Maui.DeviceTests
 				});
 
 				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
-				var adapter = platform.GetAdapter();
-				var holder = adapter.OnCreateViewHolder(platform, adapter.GetItemViewType(0));
-				adapter.OnBindViewHolder(holder, 0);
+				var row = LayoutAndGetViewHolder(platform).ItemView;
 
-				Assert.Equal(!initiallyEnabled, collectionView.IsEnabled);
-				Assert.Equal(collectionView.IsEnabled, holder.ItemView.Clickable);
-				Assert.Equal(collectionView.IsEnabled, holder.ItemView.HasOnClickListeners);
-				using var nodeInfo = holder.ItemView.CreateAccessibilityNodeInfo();
-				Assert.Equal(collectionView.IsEnabled, nodeInfo.ActionList.Any(action =>
-					action.Id == AndroidX.Core.View.Accessibility.AccessibilityNodeInfoCompat.ActionClick));
-				adapter.OnViewRecycled(holder);
+				var enabledAfterBinding = !initiallyEnabled;
+				Assert.True(collectionView.IsEnabled == enabledAfterBinding, "The binding must change CollectionView.IsEnabled.");
+				Assert.True(row.Clickable == enabledAfterBinding, "The bound native row must honor the new enabled state.");
+				Assert.True(row.HasOnClickListeners == enabledAfterBinding, "The native listener must follow row clickability.");
+				using var nodeInfo = row.CreateAccessibilityNodeInfo();
+				Assert.True(nodeInfo.ActionList.Any(action =>
+					action.Id == AndroidX.Core.View.Accessibility.AccessibilityNodeInfoCompat.ActionClick) == enabledAfterBinding,
+					"Accessibility must expose click only when the row is clickable.");
+
+				Assert.Equal(enabledAfterBinding, row.PerformClick());
+				Assert.Equal(enabledAfterBinding ? 1 : 0, taps);
 			});
 		}
 
