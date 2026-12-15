@@ -3177,6 +3177,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End, true)]
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End, true)]
 		[InlineData(false, true, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End, true)]
+		[InlineData(false, true, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start, false)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start, true)]
 		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start, false)]
 		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start, true)]
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start, true)]
@@ -3218,7 +3220,7 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						AppContext.SetSwitch(switchName, originalValue);
 					}
-					var inline = !overlap && (anchorMode == ScrollAnchorMode.None || (synchronous && !insert));
+					var inline = !overlap && (anchorMode == ScrollAnchorMode.None || synchronous);
 					Assert.Equal(inline ? index : -1, adapter.GetPositionForItem("y"));
 					Assert.Equal(inline ? new[] { "change:1:1|a,y,c" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
