@@ -5050,7 +5050,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(2, false, false, true, true, false, 2)]
 		[InlineData(1, true, false, true, true, false, 2)]
 		[InlineData(1, false, true, true, true, false, 2)]
-		[InlineData(1, false, false, true, false, false, 2)]
+		[InlineData(1, false, false, true, false, false, 1)]
 		[InlineData(1, false, false, true, true, true, 0)]
 		public async Task LegacyIndexlessReplacementOfValueTypeAliasRequiresAnUnchangedUntemplatedRow(
 			int replacement, bool templated, bool differentDecimalScale, bool snapshot, bool legacy, bool strict, int changedRows)
@@ -5104,6 +5104,38 @@ namespace Microsoft.Maui.DeviceTests
 		sealed class AliasRow(string text)
 		{
 			public override string ToString() => text;
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task IndexlessReplacementOfSeparatedSnapshotAliasesPreservesUnchangedRows(bool legacy)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string switchName = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
+				System.AppContext.TryGetSwitch(switchName, out var previous);
+				var first = new Queue<string>(["A"]);
+				var second = new Queue<string>(["B"]);
+				var groups = new IndexlessGroupCollection { first, second, new[] { "M" }, new[] { "N" }, first, second };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+				try
+				{
+					System.AppContext.SetSwitch(switchName, legacy);
+					groups.ReplaceRangeWithoutIndex(4, new object[] { first, second },
+						new object[] { new Queue<string>(first), new Queue<string>(second) });
+
+					Assert.Equal(("Change", 0, 4), Assert.Single(notifier.Changes));
+					Assert.Equal(6, source.Count);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(switchName, previous);
+				}
+			});
 		}
 
 		[Fact]

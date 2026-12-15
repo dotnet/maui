@@ -2492,8 +2492,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				&& _groupSource.IndexOf(args.NewItems[0]) == start
 				&& _groupSource.IndexOf(args.OldItems[0]) == aliasStart
 				&& (_groupItems[aliasStart] is IList && _groupItems[start] is IList
-					|| AppContext.TryGetSwitch(LegacyIndexlessGroupRefreshSwitch, out var legacy) && legacy
-						&& previousSnapshot != null && _groupItems[aliasStart] is not IList && _groupItems[start] is not IList
+					|| previousSnapshot != null && _groupItems[aliasStart] is not IList && _groupItems[start] is not IList
 						&& RowsMatchForLegacyAlias(previousSnapshotRow, _groups[start].GetItem(0),
 							allowEqualText && previousSnapshotRow is ValueType)
 						&& RowsMatchForLegacyAlias(previousSnapshotRow, _groups[aliasStart].GetItem(0),
@@ -2541,7 +2540,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (_hasGroupHeaders || _hasGroupFooters
 				|| _groupSource.IndexOf(args.OldItems[0]) != aliasStart
-				|| !MatchesUnchangedAliasRange(args.OldItems, args.NewItems, aliasStart, start))
+				|| !MatchesUnchangedAliasRange(args.OldItems, args.NewItems, aliasStart, start, replacementInstalled: true))
 				return false;
 
 			var position = GetAbsolutePosition(_groups[aliasStart], 0);
@@ -2724,7 +2723,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		bool MatchesUnchangedAliasRange(IList oldItems, IList newItems, int alias, int start)
+		bool MatchesUnchangedAliasRange(IList oldItems, IList newItems, int alias, int start, bool replacementInstalled = false)
 		{
 			if (alias > start - oldItems.Count || _groupSource.IndexOf(newItems[0]) != start)
 				return false;
@@ -2735,17 +2734,48 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			for (int n = 0; n < oldItems.Count; n++)
 			{
 				if (!SameGroup(_groupItems[alias + n], oldItems[n])
-					|| _groups[alias + n] is not ListSource
-					|| _groupItems[alias + n] is not IList oldRows
-					|| newItems[n] is not IList newRows || newRows is INotifyCollectionChanged
+					|| _groups[alias + n] is not ListSource oldRows
+					|| newItems[n] is not ICollection newRows || newRows is INotifyCollectionChanged
 					|| oldRows.Count != newRows.Count)
 					return false;
 
-				for (int row = 0; row < oldRows.Count; row++)
+				if (newRows is IList newList && _groupItems[alias + n] is IList)
 				{
-					if (!RowsMatchForLegacyAlias(oldRows[row], newRows[row], allowEqualText))
+					for (int row = 0; row < oldRows.Count; row++)
+					{
+						if (!RowsMatchForLegacyAlias(oldRows.GetItem(row), newList[row], allowEqualText))
+							return false;
+					}
+				}
+				else if (newRows is not IList && _groupItems[alias + n] is not IList)
+				{
+					var replacedRows = _groups[start + n] as ListSource;
+					if (replacedRows == null || replacedRows.Count != oldRows.Count)
+						return false;
+
+					if (replacementInstalled)
+					{
+						for (int i = 0; i < oldRows.Count; i++)
+						{
+							if (!RowsMatchForLegacyAlias(oldRows.GetItem(i), replacedRows.GetItem(i), allowEqualText))
+								return false;
+						}
+						continue;
+					}
+
+					var row = 0;
+					foreach (var item in newRows)
+					{
+						if (row >= oldRows.Count || !RowsMatchForLegacyAlias(oldRows.GetItem(row), item, allowEqualText)
+							|| !RowsMatchForLegacyAlias(replacedRows.GetItem(row), item, allowEqualText))
+							return false;
+						row++;
+					}
+					if (row != oldRows.Count)
 						return false;
 				}
+				else
+					return false;
 			}
 			return true;
 		}
