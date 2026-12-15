@@ -25,6 +25,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _verifyEmptyGroupedSourceWrapper;
 		List<ObservableGroupedSource> _additionalCreatedGroupedSources;
 		List<WeakReference<ObservableGroupedSource>> _replacementGroupedSources;
+		bool _verifyReplacementGroupedSources;
 		TItemsViewSource _groupedSourceWrapper;
 		bool _creatingItemsSource;
 		GroupCountObserver _groupCountObserver;
@@ -139,14 +140,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			get
 			{
-				if (!ReferenceEquals(ItemsSource, _groupedSourceWrapper))
+				var previousDisposed = false;
+				var wrapperChanged = !ReferenceEquals(ItemsSource, _groupedSourceWrapper);
+				if (wrapperChanged)
 				{
 					var previous = _groupedSourceWrapper as ObservableGroupedSource ?? _createdGroupedSource;
-					var previousDisposed = _createdGroupedSource is { IsDisposed: true }
+					previousDisposed = _createdGroupedSource is { IsDisposed: true }
 						|| _groupedSourceWrapper is ObservableGroupedSource { IsDisposed: true };
 					_groupedSourceWrapper = ItemsSource;
 					_createdGroupedSource = null;
 					_verifyEmptyGroupedSourceWrapper = false;
+					_verifyReplacementGroupedSources = false;
 					if (previous is { IsDisposed: false }
 						&& ItemsSource is IGroupableItemsViewSource wrapper && ItemsSource is not ObservableGroupedSource
 						&& previous.IsForwardedBy(wrapper))
@@ -155,32 +159,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						_createdGroupedSource = previous;
 						_verifyEmptyGroupedSourceWrapper = previous.GroupCount == 0;
 					}
-					// A refresh may see the replacement while its predecessor is still alive.
-					if (_createdGroupedSource is not { GroupCount: > 0 }
-						&& ItemsSource is IGroupableItemsViewSource replacementWrapper and not ObservableGroupedSource
-						&& _replacementGroupedSources is { } replacements)
-					{
-						ObservableGroupedSource match = null;
-						foreach (var replacement in replacements)
-						{
-							if (!replacement.TryGetTarget(out var candidate) || candidate.IsDisposed)
-								continue;
-							if (!previousDisposed && (candidate.GroupCount == 0 || !candidate.IsForwardedBy(replacementWrapper)))
-								continue;
-							if (match != null)
-							{
-								match = null;
-								break;
-							}
-							match = candidate;
-						}
-						if (match != null)
-						{
-							_createdGroupedSource = match;
-							_verifyEmptyGroupedSourceWrapper = false;
-						}
-					}
-					_replacementGroupedSources = null;
+					if (_createdGroupedSource is { GroupCount: > 0 }
+						|| ItemsSource is not IGroupableItemsViewSource or ObservableGroupedSource)
+						_replacementGroupedSources = null;
 				}
 
 				if (_verifyEmptyGroupedSourceWrapper && _createdGroupedSource is { IsDisposed: false, GroupCount: > 0 } deferred)
@@ -190,9 +171,59 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						_createdGroupedSource = null;
 				}
 
+				// A refresh can see two empty sources before their child identities differ.
+				if ((wrapperChanged || _verifyReplacementGroupedSources) && _replacementGroupedSources is { } replacements
+					&& ItemsSource is IGroupableItemsViewSource replacementWrapper and not ObservableGroupedSource)
+					MatchReplacementGroupedSource(replacements, replacementWrapper, previousDisposed);
+
 				return ItemsSource is ObservableGroupedSource { IsDisposed: false } grouped ? grouped
 					: _createdGroupedSource is { IsDisposed: false } created ? created : null;
 			}
+		}
+
+		void MatchReplacementGroupedSource(List<WeakReference<ObservableGroupedSource>> replacements,
+			IGroupableItemsViewSource wrapper, bool previousDisposed)
+		{
+			_verifyReplacementGroupedSources = false;
+			if (_createdGroupedSource is { IsDisposed: false, GroupCount: > 0 })
+			{
+				_replacementGroupedSources = null;
+				return;
+			}
+
+			ObservableGroupedSource match = null;
+			bool hasEmptyCandidate = false;
+			for (int i = 0; i < replacements.Count; i++)
+			{
+				if (!replacements[i].TryGetTarget(out var candidate) || candidate.IsDisposed)
+					continue;
+				if (!previousDisposed)
+				{
+					if (candidate.GroupCount == 0)
+					{
+						hasEmptyCandidate = true;
+						continue;
+					}
+					if (!candidate.IsForwardedBy(wrapper))
+						continue;
+				}
+				if (match != null)
+				{
+					_replacementGroupedSources = null;
+					return;
+				}
+				match = candidate;
+			}
+
+			if (match != null)
+			{
+				_createdGroupedSource = match;
+				_verifyEmptyGroupedSourceWrapper = false;
+			}
+			if (match != null || !hasEmptyCandidate)
+				_replacementGroupedSources = null;
+			else
+				_verifyReplacementGroupedSources = true;
 		}
 
 		public override void RegisterAdapterDataObserver(RecyclerView.AdapterDataObserver observer)

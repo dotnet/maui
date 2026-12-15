@@ -3106,23 +3106,25 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false, false, false)]
-		[InlineData(true, false, false, false, false)]
-		[InlineData(false, true, false, false, false)]
-		[InlineData(true, true, false, false, false)]
-		[InlineData(false, true, true, false, false)]
-		[InlineData(true, true, true, false, false)]
-		[InlineData(true, true, true, true, false)]
-		[InlineData(true, true, true, true, true)]
+		[InlineData(false, false, false, false, false, false)]
+		[InlineData(true, false, false, false, false, false)]
+		[InlineData(false, true, false, false, false, false)]
+		[InlineData(true, true, false, false, false, false)]
+		[InlineData(false, true, true, false, false, false)]
+		[InlineData(true, true, true, false, false, false)]
+		[InlineData(true, true, true, true, false, false)]
+		[InlineData(true, true, true, true, true, false)]
+		[InlineData(true, true, true, true, true, true)]
 		public async Task RemovingGroupAfterNativeRefreshThroughForwardingSourceUsesPublishedCount(
-			bool attach, bool temporaryFirst, bool recreate, bool createBeforeDispose, bool refreshBeforeDispose)
+			bool attach, bool temporaryFirst, bool recreate, bool createBeforeDispose, bool refreshBeforeDispose, bool initiallyEmpty)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var first = new List<string> { "First" };
-				var groups = new ObservableCollection<List<string>> { first, new() { "Survivor" } };
+				List<string> last = new() { "Survivor" };
+				ObservableCollection<List<string>> groups = initiallyEmpty ? new() : new() { first, last };
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new ForwardingGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups }, temporaryFirst);
 				using var observer = new RemovalObserver();
@@ -3134,6 +3136,12 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					if (recreate)
 						adapter.RecreateItemsSource(createBeforeDispose, refreshBeforeDispose);
+
+					if (initiallyEmpty)
+					{
+						groups.Add(first);
+						groups.Add(last);
+					}
 
 					first.Add("Added before refresh");
 					adapter.NotifyDataSetChanged();
