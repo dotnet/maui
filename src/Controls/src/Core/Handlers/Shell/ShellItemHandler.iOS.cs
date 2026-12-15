@@ -1136,9 +1136,13 @@ namespace Microsoft.Maui.Controls.Handlers
             if (handler._tabManager is null || ((IElementHandler)handler).VirtualView is null)
                 return;
 
-            handler._tabBarController.UpdateTabBarDisplayMode(
-                Shell.GetEffectiveTabBarDisplayMode(shellItem), handler._tabManager.DisplayMode);
-            handler._hasUsedAdaptiveTabs |= handler._tabManager?.DisplayMode.UsingAdaptiveTabs == true;
+            var displayMode = handler._tabManager.DisplayMode;
+            bool wasUsingAdaptiveTabs = displayMode.UsingAdaptiveTabs;
+            handler._tabBarController.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(shellItem), displayMode);
+            if (!wasUsingAdaptiveTabs && !displayMode.UsingAdaptiveTabs)
+                return;
+
+            handler._hasUsedAdaptiveTabs |= displayMode.UsingAdaptiveTabs;
             handler.ReconcileMoreNavigationStack();
             handler.UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
         }

@@ -31,9 +31,12 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await OnNavigatedToAsync(shell.CurrentPage);
 				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+				Assert.Equal(1, tabs.InitialVisibilityMappings);
+				var visibilityMappings = tabs.VisibilityMappings;
 
 				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
 
+				Assert.Equal(visibilityMappings + 1, tabs.VisibilityMappings);
 				Assert.True(controller.TabBarHidden);
 			});
 		}
@@ -105,11 +108,17 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class HiddenNativeTabBar : TabBar, IPropertyMapperView
 		{
+			public int InitialVisibilityMappings { get; private set; }
+			public int VisibilityMappings { get; private set; }
+
 			PropertyMapper IPropertyMapperView.GetPropertyMapperOverrides()
 			{
 				var mapper = new PropertyMapper<ShellItem, ShellItemHandler>(ShellItemHandler.Mapper);
 				mapper.AppendToMapping(Shell.TabBarIsVisibleProperty.PropertyName, (handler, _) =>
 				{
+					VisibilityMappings++;
+					if (ReferenceEquals(PropertyMapperPassScope.Current?.Handler, handler))
+						InitialVisibilityMappings++;
 					if ((OperatingSystem.IsIOSVersionAtLeast(18) || OperatingSystem.IsMacCatalystVersionAtLeast(18)) &&
 						handler.PlatformView.NextResponder is UITabBarController controller)
 						controller.TabBarHidden = true;
