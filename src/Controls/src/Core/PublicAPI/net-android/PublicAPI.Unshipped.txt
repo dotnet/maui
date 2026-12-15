@@ -45,6 +45,7 @@ Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific.ContentButton
 override Microsoft.Maui.Controls.ContentButton.ChangeVisualState() -> void
 override Microsoft.Maui.Controls.ContentButton.IsEnabledCore.get -> bool
 override Microsoft.Maui.Controls.ContentButton.OnPropertyChanged(string? propertyName = null) -> void
+override Microsoft.Maui.Controls.Platform.Compatibility.ShellItemRendererBase.OnResume() -> void
 static Microsoft.Maui.Controls.ContentButton.MapRippleColor(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.Controls.ContentButton! button) -> void
 static Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific.ContentButton.GetRippleColor(Microsoft.Maui.Controls.BindableObject! element) -> Microsoft.Maui.Graphics.Color?
 static Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific.ContentButton.GetRippleColor(this Microsoft.Maui.Controls.IPlatformElementConfiguration<Microsoft.Maui.Controls.PlatformConfiguration.Android!, Microsoft.Maui.Controls.ContentButton!>! config) -> Microsoft.Maui.Graphics.Color?
