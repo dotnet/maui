@@ -6309,16 +6309,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		[InlineData(false, true)]
-		public void AncestorItemRefreshesAfterContextInitializerWithIndependentOutputAuxiliary(bool useSelf, bool useAncestorElement = false)
+		[InlineData(SelectionItemSource.Explicit)]
+		[InlineData(SelectionItemSource.Self)]
+		[InlineData(SelectionItemSource.Ancestor)]
+		[InlineData(SelectionItemSource.TemplatedParent)]
+		public void AncestorItemRefreshesAfterContextInitializerWithIndependentOutputAuxiliary(SelectionItemSource source)
 		{
 			var previous = new PickerSelectionContext(null, "A");
 			var next = new PickerSelectionContext(null, "B");
 			var auxiliary = new PickerSelectionContext(null, "Auxiliary");
 			var picker = new Picker { Items = { "A", "B", "C" } };
-			var parent = new ContentView { Content = picker, BindingContext = previous, AutomationId = "Auxiliary" };
+			var parent = new ContentView { BindingContext = previous, AutomationId = "Auxiliary" };
+			if (source == SelectionItemSource.TemplatedParent)
+				parent.ControlTemplate = new ControlTemplate(() => picker);
+			else
+				parent.Content = picker;
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) =>
 			{
@@ -6335,11 +6340,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 						Mode = BindingMode.TwoWay,
 						Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
 					},
-					useSelf
-						? new Binding(nameof(Picker.Title), BindingMode.OneWayToSource, source: RelativeBindingSource.Self)
-						: useAncestorElement ? new Binding(nameof(Element.AutomationId), BindingMode.OneWayToSource,
-							source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentView)))
-						: new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWayToSource, source: auxiliary)
+					source switch
+					{
+						SelectionItemSource.Self => new Binding(nameof(Picker.Title), BindingMode.OneWayToSource, source: RelativeBindingSource.Self),
+						SelectionItemSource.Ancestor => new Binding(nameof(Element.AutomationId), BindingMode.OneWayToSource,
+							source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentView))),
+						SelectionItemSource.TemplatedParent => new Binding(nameof(Element.AutomationId), BindingMode.OneWayToSource,
+							source: RelativeBindingSource.TemplatedParent),
+						_ => new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWayToSource, source: auxiliary)
+					}
 				],
 				Mode = BindingMode.TwoWay,
 				Converter = new PickerItemConverter(skipOtherSources: true)
