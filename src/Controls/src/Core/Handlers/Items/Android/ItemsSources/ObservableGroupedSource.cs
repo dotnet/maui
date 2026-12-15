@@ -779,10 +779,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			_pendingInsertionBetweenChanges = null;
+			var managedChange = _notifier is AdapterNotifier notifier && notifier.TryConsumeItemCountChange(position, change);
+			if (change > 0 && _overflowNativeRangeChanges is { Count: > 0 } overflow
+				&& !managedChange && TryReconcileInsertionBesidePendingRanges(null, position, change, overflow.Max.End))
+				return;
+
 			if (DiscardOverflowNativeRanges())
 				_nativeGroupCountsUncertain = true;
 
-			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemCountChange(position, change))
+			if (managedChange)
 			{
 				_nativeRangeLookup = default;
 				if (_pendingNativeRangeChanges is { } ranges)
@@ -1000,7 +1005,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		bool TryReconcileInsertionBesidePendingRanges(List<(int Start, long End)> ranges, int position, int count)
+		bool TryReconcileInsertionBesidePendingRanges(List<(int Start, long End)> ranges, int position, int count,
+			long overflowEnd = 0)
 		{
 			var (first, last) = FindNativeInsertionGroups(position, count);
 			if (first < 0 || first != last || HasDisputedGroupStart(first))
@@ -1012,7 +1018,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 
 			var start = GetAbsolutePosition(group, 0);
-			if (start < ranges[^1].End)
+			if (start < overflowEnd)
+				return false;
+			if (ranges is { Count: > 0 } && start < ranges[^1].End)
 			{
 				// The insertion must be in a group entirely before the saved ranges.
 				if ((long)start + size > ranges[0].Start || (long)ranges[^1].Start + count > int.MaxValue)
