@@ -2670,9 +2670,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			for (int n = 0; n < count; n++)
 			{
 				var row = oldRows.GetItem(n);
-				var allowEqualString = allowEqualText && row is string;
-				if (!RowsMatchForLegacyAlias(row, newGroup[n], allowEqualString)
-					|| !RowsMatchForLegacyAlias(row, aliasRows.GetItem(n), allowEqualString))
+				if (!RowsMatchForLegacyAlias(row, newGroup[n], allowEqualText)
+					|| !RowsMatchForLegacyAlias(row, aliasRows.GetItem(n), allowEqualText))
 					return -1;
 			}
 

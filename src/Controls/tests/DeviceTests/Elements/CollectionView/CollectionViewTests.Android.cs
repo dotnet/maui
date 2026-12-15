@@ -5093,6 +5093,37 @@ namespace Microsoft.Maui.DeviceTests
 			public override int GetHashCode() => typeof(EqualTwoRowGroup).GetHashCode();
 		}
 
+		sealed class EqualIntGroup() : List<int>([1, 2])
+		{
+			public override bool Equals(object obj) => obj is EqualIntGroup;
+			public override int GetHashCode() => typeof(EqualIntGroup).GetHashCode();
+		}
+
+		[Theory]
+		[InlineData(false, 0, 4)]
+		[InlineData(true, 2, 2)]
+		public async Task IndexlessReplacementOfDistinctEqualGroupsKeepsLegacyRangeForUnchangedValueText(
+			bool templated, int start, int count)
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var groups = new IndexlessGroupCollection { new EqualIntGroup(), new EqualIntGroup() };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					ItemTemplate = templated ? new DataTemplate(static () => new Label()) : null
+				}, notifier);
+
+				groups.ReplaceWithoutIndex(1, new EqualIntGroup());
+
+				Assert.Equal(("Change", start, count), Assert.Single(notifier.Changes));
+				Assert.Equal(2, source.GetItem(3));
+			});
+		}
+
 		[Theory]
 		[InlineData(false, 0, 4)]
 		[InlineData(true, 2, 2)]
