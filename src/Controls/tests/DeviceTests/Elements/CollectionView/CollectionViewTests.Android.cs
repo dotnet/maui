@@ -5901,6 +5901,70 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AdapterRefreshFromEarlierChildListenerOnlyAbsorbsCountChanges(bool replaceFirst)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var child = new ObservableEnumerableGroup { "First" };
+				var groups = new ObservableCollection<IEnumerable<string>> { child, new List<string> { "Survivor" } };
+				StableIdGroupedAdapter adapter = null;
+				var refresh = true;
+				child.CollectionChanged += (_, _) =>
+				{
+					if (refresh)
+					{
+						refresh = false;
+						adapter.NotifyDataSetChanged();
+					}
+				};
+
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var groupedAdapter = adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var changes = new ChangeObserver();
+				using var removals = new RemovalObserver();
+				using var insertions = new InsertionObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(changes);
+				adapter.RegisterAdapterDataObserver(removals);
+				adapter.RegisterAdapterDataObserver(insertions);
+				try
+				{
+					var refreshedChildCount = replaceFirst ? 1 : 2;
+					if (replaceFirst)
+					{
+						child.Replace(0, "Replacement");
+						Assert.Equal((0, 1), Assert.Single(changes.Changes));
+					}
+					else
+					{
+						child.Add("Absorbed by refresh");
+						Assert.Empty(changes.Changes);
+					}
+					Assert.Equal(1, removals.ResetCount);
+					Assert.Empty(insertions.Insertions);
+					Assert.Equal(refreshedChildCount + 1, adapter.ItemCount);
+
+					child.Add("Published separately");
+					Assert.Equal((refreshedChildCount, 1), Assert.Single(insertions.Insertions));
+					groups.RemoveAt(0);
+					Assert.Equal((0, refreshedChildCount + 1), Assert.Single(removals.Removals));
+					Assert.Equal(1, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(insertions);
+					adapter.UnregisterAdapterDataObserver(removals);
+					adapter.UnregisterAdapterDataObserver(changes);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task RemovingGroupAfterSharedBoundaryInsertionAndMixedNativeChangesUsesPublishedCount()
 		{

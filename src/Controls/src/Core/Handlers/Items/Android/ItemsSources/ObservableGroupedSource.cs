@@ -761,7 +761,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// Marshaled lists expose only changes already processed on the UI thread.
 				// A live enumerable's count also includes changes with callbacks still queued.
 				if (_groups[n] is ObservableItemsSource { CountRequiresEnumeration: true } observable)
-					_groupCounts[n] = observable.RefreshCount(invalidateInFlightChildEvents);
+					_groupCounts[n] = observable.RefreshCount(_groupCounts[n], invalidateInFlightChildEvents);
 				else
 					_groupCounts[n] = _groups[n].Count;
 			}
