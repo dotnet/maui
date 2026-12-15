@@ -51,6 +51,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool _disposed;
 		bool GroupNotificationPending => _groupNotificationDepth != 0 || _atLastGroupNotificationObserver;
+		// A derived adapter can replace the empty source after observers are already registered.
+		bool CanObserveGroupCounts(ObservableGroupedSource grouped) => grouped != null
+			|| ItemsSource is IGroupableItemsViewSource && ItemsView is GroupableItemsView { IsGrouped: true, ItemsSource: null };
 		bool _usingItemTemplate = false;
 		DataTemplateSelector _itemTemplateSelector = null;
 
@@ -231,7 +234,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var grouped = GroupedSource;
 			// AndroidX walks its observers in reverse registration order. Observe
 			// completion after the application and RecyclerView observers have returned.
-			var installsTail = grouped != null && !_disposed && observer != null && _groupNotificationTail == null;
+			var installsTail = CanObserveGroupCounts(grouped) && !_disposed && observer != null && _groupNotificationTail == null;
 			var isFirstAppObserver = installsTail && !HasObservers && observer.GetType().DeclaringType != typeof(RecyclerView);
 			var appObserverIsLast = isFirstAppObserver && _attachedRecyclerViews == 0
 				&& (!AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterDetachment",
@@ -248,7 +251,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			if (!appObserverIsLast)
 				base.RegisterAdapterDataObserver(observer);
-			if (grouped != null)
+			if (_groupNotificationTail != null)
 			{
 				_atLastGroupNotificationObserver = false;
 				_lastGroupNotificationObserverRemoved = false;
@@ -277,7 +280,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 								"Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterDetachment", out var synchronous) || synchronous;
 							ReadNoReentrantGroupDetachmentSwitch();
 						}
-						grouped.UpdateGroupCounts();
+						grouped?.UpdateGroupCounts();
 					}
 				}
 
@@ -329,7 +332,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			base.OnAttachedToRecyclerView(recyclerView);
 
-			if (GroupedSource is { } groupedSource && _attachedRecyclerViews++ == 0)
+			var groupedSource = GroupedSource;
+			if ((_groupNotificationTail != null || CanObserveGroupCounts(groupedSource)) && _attachedRecyclerViews++ == 0)
 			{
 				_allowCleanupAfterDetachedObserverRemoval = false;
 				_synchronousGroupDetachment = !AppContext.TryGetSwitch(
@@ -344,7 +348,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					&& _groupNotificationTail != null && _otherAdapterObservers is { Count: 2 })
 					MoveTailAboveFirstAppObserver();
 				ReadNoReentrantGroupDetachmentSwitch();
-				groupedSource.UpdateGroupCounts();
+				groupedSource?.UpdateGroupCounts();
 				PrioritizeGroupCountObserver();
 			}
 		}

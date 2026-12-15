@@ -3161,8 +3161,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ForwardingGroupedAdapterTracksSourceRecreatedFromNull()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task ForwardingGroupedAdapterTracksSourceRecreatedFromNull(bool attachBeforeRecreating, bool registerBeforeAttach)
 		{
 			SetupBuilder();
 
@@ -3174,13 +3177,19 @@ namespace Microsoft.Maui.DeviceTests
 				using var observer = new RemovalObserver();
 				var first = new List<string> { "First" };
 				var groups = new ObservableCollection<List<string>> { first, new() { "Survivor" } };
-				view.ItemsSource = groups;
-				adapter.RecreateItemsSource(createBeforeDispose: false, refreshBeforeDispose: false);
+				if (!attachBeforeRecreating)
+					RecreateSource();
+				if (registerBeforeAttach)
+					adapter.RegisterAdapterDataObserver(observer);
 				recyclerView.SetAdapter(adapter);
-				adapter.RegisterAdapterDataObserver(observer);
+				if (!registerBeforeAttach)
+					adapter.RegisterAdapterDataObserver(observer);
 
 				try
 				{
+					if (attachBeforeRecreating)
+						RecreateSource();
+
 					first.Add("Added before refresh");
 					adapter.NotifyDataSetChanged();
 					groups.RemoveAt(0);
@@ -3191,6 +3200,12 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					adapter.UnregisterAdapterDataObserver(observer);
 					recyclerView.SetAdapter(null);
+				}
+
+				void RecreateSource()
+				{
+					view.ItemsSource = groups;
+					adapter.RecreateItemsSource(createBeforeDispose: false, refreshBeforeDispose: false);
 				}
 			});
 		}
