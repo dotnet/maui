@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Threading.Tasks;
@@ -262,6 +263,7 @@ namespace Microsoft.Maui.DeviceTests
 						new Cookie("MauiSecondary", "present", "/"));
 				var handler = CreateHandler(webView);
 				var secondView = new MauiWebView(handler);
+				var profile = cookieHost == "second" ? new IsolatedWebViewProfile() : null;
 				try
 				{
 					await AttachSecondaryWebView(handler, secondView, cookieHost is "second" or "clear", async () =>
@@ -274,7 +276,10 @@ namespace Microsoft.Maui.DeviceTests
 							webView.Cookies = new CookieContainer();
 						}
 
-						await secondView.EnsureCoreWebView2Async();
+						if (profile is not null)
+							await profile.InitializeAsync(secondView);
+						else
+							await secondView.EnsureCoreWebView2Async();
 						var core = secondView.CoreWebView2;
 						core.AddWebResourceRequestedFilter(url, CoreWebView2WebResourceContext.Document);
 						using var html = new MemoryStream("<html><head><link rel='icon' href='data:,'></head><body>second HTTPS view</body></html>"u8.ToArray());
@@ -302,6 +307,8 @@ namespace Microsoft.Maui.DeviceTests
 						{
 							var cookies = await handler.PlatformView.CoreWebView2.CookieManager.GetCookiesAsync(url);
 							Assert.Equal("present", Assert.Single(cookies, cookie => cookie.Name == "MauiSecondary").Value);
+							var secondaryCookies = await secondView.CoreWebView2.CookieManager.GetCookiesAsync(url);
+							Assert.DoesNotContain(secondaryCookies, cookie => cookie.Name == "MauiSecondary");
 						}
 						else if (cookieHost == "clear")
 						{
@@ -316,6 +323,8 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					secondView.Close();
 					((IElementHandler)handler).DisconnectHandler();
+					if (profile is not null)
+						await profile.DeleteAsync();
 				}
 			});
 		}
@@ -338,11 +347,15 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				var handler = CreateHandler(webView);
 				var secondView = new MauiWebView(handler);
+				var profile = withCookies ? new IsolatedWebViewProfile() : null;
 				try
 				{
 					await AttachSecondaryWebView(handler, secondView, withCookies, async () =>
 					{
-						await secondView.EnsureCoreWebView2Async();
+						if (profile is not null)
+							await profile.InitializeAsync(secondView);
+						else
+							await secondView.EnsureCoreWebView2Async();
 						var navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 						secondView.CoreWebView2.NavigationCompleted += (_, args) => navigated.TrySetResult(args.IsSuccess);
 
@@ -354,6 +367,8 @@ namespace Microsoft.Maui.DeviceTests
 						{
 							var cookies = await handler.PlatformView.CoreWebView2.CookieManager.GetCookiesAsync(absoluteUri.AbsoluteUri);
 							Assert.Equal("present", Assert.Single(cookies, cookie => cookie.Name == cookieName).Value);
+							var secondaryCookies = await secondView.CoreWebView2.CookieManager.GetCookiesAsync(absoluteUri.AbsoluteUri);
+							Assert.DoesNotContain(secondaryCookies, cookie => cookie.Name == cookieName);
 						}
 					});
 				}
@@ -361,8 +376,57 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					secondView.Close();
 					((IElementHandler)handler).DisconnectHandler();
+					if (profile is not null)
+						await profile.DeleteAsync();
 				}
 			});
+		}
+
+		sealed class IsolatedWebViewProfile
+		{
+			readonly string _userDataFolder = Path.Combine(
+				FileSystem.CacheDirectory,
+				"Microsoft.Maui.Core.DeviceTests",
+				$"WebView2-{Guid.NewGuid():N}");
+
+			CoreWebView2Environment _environment;
+			TaskCompletionSource _browserExited;
+
+			public async Task InitializeAsync(MauiWebView view)
+			{
+				_environment = await CoreWebView2Environment.CreateWithOptionsAsync(
+					browserExecutableFolder: null,
+					userDataFolder: _userDataFolder,
+					options: new CoreWebView2EnvironmentOptions());
+				_browserExited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+				_environment.BrowserProcessExited += OnBrowserProcessExited;
+				await view.EnsureCoreWebView2Async(_environment);
+			}
+
+			void OnBrowserProcessExited(CoreWebView2Environment sender, CoreWebView2BrowserProcessExitedEventArgs args) =>
+				_browserExited.TrySetResult();
+
+			public async Task DeleteAsync()
+			{
+				if (_browserExited is not null)
+				{
+					try
+					{
+						await _browserExited.Task.WaitAsync(TimeSpan.FromSeconds(10));
+					}
+					catch (TimeoutException)
+					{
+						Trace.TraceWarning("WebView2 did not release its isolated test profile before the cleanup timeout.");
+					}
+					finally
+					{
+						_environment.BrowserProcessExited -= OnBrowserProcessExited;
+					}
+				}
+
+				if (_browserExited?.Task.IsCompletedSuccessfully == true && Directory.Exists(_userDataFolder))
+					Directory.Delete(_userDataFolder, recursive: true);
+			}
 		}
 
 		Task AttachSecondaryWebView(WebViewHandler handler, MauiWebView secondView, bool attachPrimary, Func<Task> action)
