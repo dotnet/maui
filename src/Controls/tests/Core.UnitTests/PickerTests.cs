@@ -6889,6 +6889,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Self, false, BindingMode.OneWay)]
 		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Ancestor, false, BindingMode.OneWay)]
 		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.TemplatedParent, false, BindingMode.OneWay)]
+		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.TemplatedParent)]
 		public void TypedAncestorIndexWithIndependentSelectedItemPreservesNotificationOrder(
 			SelectionItemsSource itemsSource, SelectionItemSource itemSource, bool attachHandler = false,
 			BindingMode itemMode = BindingMode.TwoWay)
