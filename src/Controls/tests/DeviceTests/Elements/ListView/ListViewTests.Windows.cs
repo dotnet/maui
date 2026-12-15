@@ -55,6 +55,8 @@ namespace Microsoft.Maui.DeviceTests
 					var nativeCell = LoadDefaultCellControl();
 					nativeCell.Cell = cell;
 					Assert.Equal(80d, nativeCell.Height);
+					// Exercise CellControl's height dispatch without the TextCell content's native WinUI bindings.
+					((FrameworkElement)nativeCell.Content).DataContext = null;
 					await nativeCell.AttachAndRun(async () =>
 					{
 						await Task.Run(() => cell.Height = 96);
