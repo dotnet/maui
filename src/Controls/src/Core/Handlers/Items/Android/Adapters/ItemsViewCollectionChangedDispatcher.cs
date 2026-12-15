@@ -1372,7 +1372,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_pendingMainThreadChangeCount == 0 && _pending.Count == _pendingChangeCount &&
 			_indexedSuffixCount != _pending.Count &&
 			(GetIndexedBacklog().HasOnlyMovesAndReplacementsBefore(snapshot, index) ||
-			 (_collectionView is { IsGrouped: true, ItemsUpdatingScrollMode: not ItemsUpdatingScrollMode.KeepLastItemInView } &&
+			 (_collectionView is { IsGrouped: true } &&
 			  GroupedSource is { } grouped &&
 			  GetIndexedBacklog().HasOnlyOtherChildMovesAndReplacements(grouped, snapshot)));
 
