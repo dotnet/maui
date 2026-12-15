@@ -3191,6 +3191,39 @@ namespace Microsoft.Maui.DeviceTests
 			public void Dispose() => inner.Dispose();
 		}
 
+		[Fact]
+		public async Task RemovingGroupAfterNativeRefreshThroughInstalledSourceWrapperUsesPublishedCount()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First" };
+				var groups = new ObservableCollection<List<string>> { first, new() { "Survivor" } };
+				using var adapter = new InstalledSourceWrappingAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					first.Add("Added before refresh");
+					adapter.NotifyDataSetChanged();
+					groups.RemoveAt(0);
+					Assert.Equal((0, 2), Assert.Single(observer.Removals));
+					Assert.Equal(1, observer.ResetCount);
+					Assert.Equal(1, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		sealed class InstalledSourceWrappingAdapter : GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>
+		{
+			public InstalledSourceWrappingAdapter(GroupableItemsView view) : base(view) =>
+				ItemsSource = new ForwardingGroupedSource(ItemsSource);
+		}
+
 		class StableIdGroupedAdapter : GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>
 		{
 			public StableIdGroupedAdapter(GroupableItemsView itemsView) : base(itemsView)

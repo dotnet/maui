@@ -140,10 +140,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (!ReferenceEquals(ItemsSource, _groupedSourceWrapper))
 				{
+					var previous = _groupedSourceWrapper as ObservableGroupedSource ?? _createdGroupedSource;
 					var previousDisposed = _createdGroupedSource is { IsDisposed: true }
 						|| _groupedSourceWrapper is ObservableGroupedSource { IsDisposed: true };
 					_groupedSourceWrapper = ItemsSource;
 					_createdGroupedSource = null;
+					if (previous is { IsDisposed: false }
+						&& ItemsSource is IGroupableItemsViewSource wrapper && ItemsSource is not ObservableGroupedSource
+						&& previous.IsForwardedBy(wrapper))
+						_createdGroupedSource = previous;
 					// A subclass can create a forwarding replacement before disposing the previous source.
 					if (previousDisposed && ItemsSource is not null and not ObservableGroupedSource
 						&& _replacementGroupedSources is { } replacements)

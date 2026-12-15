@@ -68,6 +68,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal int GroupCount => _groups.Count;
+
+		internal bool IsForwardedBy(IGroupableItemsViewSource source)
+		{
+			if (_groups.Count == 0 || _groups[^1].Count == 0 || source.HasHeader != HasHeader || source.HasFooter != HasFooter)
+				return false;
+
+			var count = Count;
+			var lastPosition = count - (HasFooter ? 2 : 1);
+			// Check the group index through a valid position before asking an
+			// arbitrary replacement for any child sources by index.
+			if (source.Count != count || source.GetGroupAndIndex(lastPosition).group != _groups.Count - 1)
+				return false;
+
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				if (!ReferenceEquals(_groups[n], source.GetGroupItemsViewSource(n)))
+					return false;
+			}
+
+			return true;
+		}
 		internal bool IsDisposed => _disposed;
 		internal (int Group, int Offset) NativeRangeLookup => _nativeRangeLookup;
 		internal NativeGroupCountIndex NativeChangeGroupEnds => _nativeChangeGroupEnds;
