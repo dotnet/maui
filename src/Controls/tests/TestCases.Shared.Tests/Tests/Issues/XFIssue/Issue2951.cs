@@ -21,8 +21,7 @@ public class Issue2951 : _IssuesUITest
 		var initialButtonCount = App.FindElements("btnChangeStatus").Count();
 		Assert.That(initialButtonCount, Is.EqualTo(3));
 
-		var buttonToClick = App.FindElements("btnChangeStatus").ElementAt(1);
-		buttonToClick.Click();
+		ClickChangeStatusButton(1);
 
 		bool useTouch = Device is TestDevice.iOS;
 		System.Drawing.Rectangle updatedButtonBounds = default;
@@ -47,16 +46,20 @@ public class Issue2951 : _IssuesUITest
 		if (useTouch)
 			App.TapCoordinates(updatedButtonBounds.CenterX(), updatedButtonBounds.CenterY());
 		else
-			updatedButton!.Click();
+			ClickChangeStatusButton(1);
 		Assert.That(() => App.FindElements("btnChangeStatus").Count(),
 			Is.EqualTo(2).After(5000, 100));
 
-		var newSecondButton = App.FindElements("btnChangeStatus").ElementAt(1);
-		newSecondButton.Click();
+		ClickChangeStatusButton(1);
 
 		// Use VerifyScreenshot to ensure the button background color has been updated properly
 		// This screenshot is captured to visually confirm that the background color has changed as expected
 		VerifyScreenshot();
-
 	}
+
+	// ListView can re-render its rows after "Ready" appears, so a found button can go stale
+	// before the Catalyst click reads its identifier. That read happens before the click is
+	// dispatched, so re-querying and retrying cannot double-tap the button.
+	void ClickChangeStatusButton(int index) =>
+		UtilExtensions.RetryAssert(App, () => App.FindElements("btnChangeStatus").ElementAt(index).Click());
 }
