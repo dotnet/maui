@@ -11,8 +11,7 @@ namespace Microsoft.Maui.Controls
 
 		public static void MapText(ISearchBarHandler handler, SearchBar searchBar)
 		{
-			Platform.SearchViewExtensions.UpdateText(handler.PlatformView, searchBar);
-			handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+			SearchBarHandler.UpdateTextAndClearButtonVisibility(handler, searchBar);
 		}
 
 		// Material3 specific overload for SearchBarHandler2

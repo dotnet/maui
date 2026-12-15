@@ -824,6 +824,52 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task Material2TextWritePreservesReplacementSelection(bool useControlsMapper) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				const string updatedText = "updated query";
+				ISearchBar searchBar = useControlsMapper
+					? new Controls.SearchBar { Text = "original query" }
+					: new SearchBarVisibilityStub { Text = "original query" };
+				ISearchBar replacement = useControlsMapper
+					? new Controls.SearchBar { Text = updatedText }
+					: new SearchBarVisibilityStub { Text = updatedText };
+				var replaceOnMapping = false;
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper)
+				{
+					[nameof(ISearchBar.Text)] = useControlsMapper
+						? (handler, view) => Controls.SearchBar.MapText(handler, Assert.IsType<Controls.SearchBar>(view))
+						: SearchBarHandler.MapText,
+				};
+				mapper.AppendToMapping(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility), (handler, view) =>
+				{
+					if (!replaceOnMapping || !ReferenceEquals(view, searchBar))
+						return;
+
+					replaceOnMapping = false;
+					handler.SetVirtualView(replacement);
+					replacement.CursorPosition = 1;
+					replacement.SelectionLength = 2;
+					handler.UpdateValue(nameof(ISearchBar.CursorPosition));
+					handler.UpdateValue(nameof(ISearchBar.SelectionLength));
+				});
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(searchBar, handler);
+				var editor = Assert.IsAssignableFrom<EditText>(handler.QueryEditor);
+				Assert.False(editor.HasFocus);
+
+				replaceOnMapping = true;
+				searchBar.Text = updatedText;
+
+				Assert.Same(replacement, handler.VirtualView);
+				Assert.Same(editor, handler.QueryEditor);
+				Assert.Equal(updatedText, editor.Text);
+				Assert.Equal((1, 3), (editor.SelectionStart, editor.SelectionEnd));
+			});
+
 		[Fact]
 		public async Task Material2LayoutPreservesAppendedClearButtonVisibility()
 		{

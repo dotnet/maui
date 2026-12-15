@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Handlers
 		static ColorStateList? DefaultPlaceholderTextColors { get; set; }
 
 		MauiSearchView? _platformSearchView;
+		bool _updatingQuery;
 
 		public EditText? QueryEditor => _platformSearchView?._queryEditor;
 
@@ -108,9 +109,36 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		public static void MapText(ISearchBarHandler handler, ISearchBar searchBar)
+			=> UpdateTextAndClearButtonVisibility(handler, searchBar);
+
+		internal static void UpdateTextAndClearButtonVisibility(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			handler.PlatformView?.UpdateText(searchBar);
-			handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+			if (handler is not SearchBarHandler searchBarHandler)
+			{
+				handler.PlatformView?.UpdateText(searchBar);
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				return;
+			}
+
+			IElementHandler elementHandler = handler;
+			if (!ReferenceEquals(elementHandler.VirtualView, searchBar) ||
+				elementHandler.PlatformView is not SearchView platformView)
+				return;
+
+			bool updatingQuery = searchBarHandler._updatingQuery;
+			searchBarHandler._updatingQuery = true;
+			try
+			{
+				platformView.UpdateText(searchBar);
+			}
+			finally
+			{
+				searchBarHandler._updatingQuery = updatingQuery;
+			}
+
+			if (!updatingQuery && ReferenceEquals(elementHandler.VirtualView, searchBar) &&
+				ReferenceEquals(elementHandler.PlatformView, platformView))
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 		}
 
 		public static void MapPlaceholder(ISearchBarHandler handler, ISearchBar searchBar)
@@ -262,10 +290,14 @@ namespace Microsoft.Maui.Handlers
 
 		void OnQueryTextChange(object? sender, QueryTextChangeEventArgs e)
 		{
-			if (((IViewHandler)this).VirtualView is ISearchBar searchBar)
+			IViewHandler handler = this;
+			if (handler.VirtualView is ISearchBar searchBar && handler.PlatformView is SearchView platformView)
 			{
 				searchBar.UpdateText(e.NewText);
-				UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				// SetQuery finishes updating the native selection after this callback returns.
+				if (!_updatingQuery && ReferenceEquals(handler.VirtualView, searchBar) &&
+					ReferenceEquals(handler.PlatformView, platformView))
+					UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 			}
 			e.Handled = true;
 			// Typing always repositions the cursor; schedule a deferred cursor/selection read.
