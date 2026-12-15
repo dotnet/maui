@@ -845,15 +845,17 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task PositionValidatesAgainstQueuedAppendBeforeFirstLayout()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PositionValidatesAgainstQueuedAppendBeforeFirstLayout(bool loop)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<object> { "A", "B", "C" };
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
-				Loop = false,
+				Loop = loop,
 				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
@@ -866,6 +868,7 @@ namespace Microsoft.Maui.DeviceTests
 				var recycler = Assert.IsType<MauiCarouselRecyclerView>(handler.PlatformView);
 				Assert.True(recycler.IsAttachedToWindow);
 				Assert.False(recycler.IsInitialized);
+				carousel.Position = 2;
 				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
 				const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
 				AppContext.TryGetSwitch(switchName, out var originalValue);
@@ -874,7 +877,7 @@ namespace Microsoft.Maui.DeviceTests
 					AppContext.SetSwitch(switchName, false);
 					Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
 					items.Add("D");
-					Assert.Equal(3, adapter.ItemCount);
+					Assert.Equal(3, adapter.ItemsSource.Count);
 					Assert.Equal(-1, adapter.GetPositionForItem("D"));
 					carousel.Position = 3;
 				}
@@ -884,7 +887,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				await AssertEventually(() => recycler.IsInitialized &&
-					carousel.Position == 3 && Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == 3);
+					carousel.Position == 3 && Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) % items.Count == 3);
 			});
 		}
 

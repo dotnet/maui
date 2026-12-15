@@ -1176,7 +1176,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_pendingPosition = null;
 			var request = ++_positionRequest;
 
-			if ((_initialized || !Carousel.Loop) && carouselPosition >= 0 &&
+			if (carouselPosition >= 0 &&
 				adapter?.CollectionChangedDispatcher is { HasPendingChanges: true } dispatcher &&
 				(carouselPosition >= itemCount || dispatcher.HasPendingMainThreadChanges) &&
 				adapter.ItemsSource is ObservableItemsSource { OriginalCollection: { } items })
@@ -1184,7 +1184,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (TryGetItemAt(items, carouselPosition, out var item))
 				{
 					if (TryQueuePosition(adapter, dispatcher, request, carouselPosition, item))
+					{
+						if (!_initialized && Carousel.Loop)
+							_carouselViewLoopManager.RemovePendingStartupPositions();
 						return;
+					}
 				}
 				else if (carouselPosition < itemCount)
 				{
@@ -1194,7 +1198,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (!_initialized)
 			{
-				_carouselViewLoopManager.AddPendingScrollTo(new ScrollToRequestEventArgs(carouselPosition, -1, Microsoft.Maui.Controls.ScrollToPosition.Center, false));
+				_carouselViewLoopManager.AddPendingStartupPosition(carouselPosition);
 			}
 
 			if (itemCount == 0)
@@ -1634,9 +1638,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_scrollToCounter++;
 			_noNeedForScroll = false;
 			_gotoPosition = -1;
-			if (rebuiltAdapter)
+			if (rebuiltAdapter || (!_initialized && Carousel.Loop))
 			{
-				// There need not be a realized center cell yet for the new looping adapter.
+				// Startup and a rebuilt looping adapter can both lack a realized center cell.
 				adapter.CollectionChangedDispatcher.DeliverSelection(() =>
 				{
 					var request = _positionRequest;
@@ -1680,7 +1684,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var centerPosition = GetCarouselViewCurrentIndex(carouselPosition);
 			var scroll = _gotoPosition == -1 && !Carousel.IsDragging && !Carousel.IsScrolling && centerPosition != carouselPosition;
-			if (scroll)
+			// Before first layout the looping position already has a pending startup scroll.
+			if (scroll && (_initialized || !Carousel.Loop))
 			{
 				if (_initialized)
 				{
