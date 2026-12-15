@@ -6253,8 +6253,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("Auxiliary", parent.AutomationId);
 		}
 
-		[Fact]
-		public void AncestorItemRefreshesAfterContextInitializerWithExplicitOutputAuxiliary()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void AncestorItemRefreshesAfterContextInitializerWithIndependentOutputAuxiliary(bool useSelf)
 		{
 			var previous = new PickerSelectionContext(null, "A");
 			var next = new PickerSelectionContext(null, "B");
@@ -6272,7 +6274,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 						Mode = BindingMode.TwoWay,
 						Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
 					},
-					new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWayToSource, source: auxiliary)
+					useSelf
+						? new Binding(nameof(Picker.Title), BindingMode.OneWayToSource, source: RelativeBindingSource.Self)
+						: new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWayToSource, source: auxiliary)
 				],
 				Mode = BindingMode.TwoWay,
 				Converter = new PickerItemConverter(skipOtherSources: true)
