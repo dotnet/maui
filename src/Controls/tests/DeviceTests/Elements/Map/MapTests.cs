@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Threading.Tasks;
 #if IOS || MACCATALYST
+using System.Reflection;
 using MapKit;
 #endif
 using Microsoft.Maui.Controls;
@@ -17,6 +18,10 @@ namespace Microsoft.Maui.DeviceTests
 	// Android requires a Google Maps API key to instantiate MapView,
 	// which is not available in the test environment.
 #if IOS || MACCATALYST
+	[CollectionDefinition(nameof(MapTests), DisableParallelization = true)]
+	public class MapTestCollection { }
+
+	[Collection(nameof(MapTests))]
 	[Category(TestCategory.Map)]
 	public partial class MapTests : ControlsHandlerTestBase
 	{
@@ -117,6 +122,38 @@ namespace Microsoft.Maui.DeviceTests
 				finally
 				{
 					MapHandler.Mapper = originalMapper;
+				}
+			});
+		}
+
+		[Fact]
+		public async Task AppendingElementsHonorsInPlaceGlobalPropertyMapping()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string key = nameof(IMap.Elements);
+				var mapper = MapHandler.Mapper;
+				var map = new Map();
+				var handler = CreateHandler<MapHandler>(map);
+				var originalMapping = mapper.GetProperty(key);
+				Assert.NotNull(originalMapping);
+
+				// The typed indexer wraps delegates, so use the core setter to restore the exact mapping.
+				var setProperty = typeof(PropertyMapper).GetMethod("SetPropertyCore", BindingFlags.Instance | BindingFlags.NonPublic);
+				Assert.NotNull(setProperty);
+				var updates = 0;
+				try
+				{
+					mapper.AppendToMapping(key, (_, _) => updates++);
+
+					map.MapElements.Add(CreatePolygon());
+
+					Assert.Equal(1, updates);
+					Assert.Single(handler.PlatformView.Overlays);
+				}
+				finally
+				{
+					setProperty.Invoke(mapper, new object[] { key, originalMapping });
 				}
 			});
 		}
