@@ -3138,6 +3138,54 @@ namespace Microsoft.Maui.DeviceTests
 		sealed class ValueSelectionList : List<object> { }
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public Task UntemplatedGroupingKeepsMultipleContainsOnlyAliasesBeforeLoading(bool selectSibling, bool replaceAliasRow)
+		{
+			SetupBuilderCollectionView2();
+			var first = new SelectionKeyRow(1);
+			var second = new SelectionKeyRow(2);
+			var removed = new SelectionKeyRow(3);
+			var secondRow = new SelectionKeyRow(2);
+			var sibling = new ObservableCollection<object> { removed };
+			var groups = new ObservableCollection<IEnumerable<object>> { new[] { new SelectionKeyRow(1), secondRow }, sibling };
+			var selection = new KeySelectionList(useKeyIndex: false) { first, second };
+			if (selectSibling)
+				selection.Add(removed);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = groups,
+				SelectedItems = selection
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
+				Assert.False(handler.PlatformView.IsLoaded);
+				var selectionChanges = 0;
+				collectionView.SelectionChanged += (_, _) => selectionChanges++;
+
+				if (replaceAliasRow)
+				{
+					groups[0] = new[] { new SelectionKeyRow(2), secondRow };
+					Assert.NotEmpty(selection);
+					Assert.All(selection, item => Assert.Equal(2, Assert.IsType<SelectionKeyRow>(item).Id));
+				}
+				else
+				{
+					sibling.Clear();
+					Assert.Collection(selection, item => Assert.Same(first, item), item => Assert.Same(second, item));
+				}
+
+				Assert.Equal(selectSibling || replaceAliasRow ? 1 : 0, selectionChanges);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false, false, false)]
 		[InlineData(true, true, false, false)]
 		[InlineData(true, false, false, false)]

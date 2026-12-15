@@ -862,12 +862,12 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		var pendingSelection = platformView.IsLoaded && _platformSelectionUpdateQueued
 			? CapturePendingPlatformSelection()
 			: null;
-		object? unmatchedAliasRow = null;
+		(HashSet<object> Aliases, HashSet<object> Rows)? containsOnly = null;
 		var selectionAliases = !platformView.IsLoaded && HasUntemplatedGroupedRows &&
 			itemsView.SelectionMode == SelectionMode.Multiple &&
 			itemsView.SelectedItems is { Count: > 0 } selection &&
 			selection is not SelectionList { UsesDefaultContains: true }
-				? FindSelectionAliases(selection, rows, out unmatchedAliasRow)
+				? FindSelectionAliases(selection, rows, out containsOnly)
 				: null;
 		var pendingFromNative = _platformSelectionUpdateFromNative;
 		_ignorePlatformSelectionChange = true;
@@ -897,13 +897,14 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				_selectionDirty = true;
 				if (HasUntemplatedGroupedRows)
 					PruneUnloadedGroupedSelection(itemsView, rows,
-						managedSelectionVersion == _managedSelectionVersion ? selectionAliases : null, unmatchedAliasRow);
+						managedSelectionVersion == _managedSelectionVersion ? selectionAliases : null,
+						managedSelectionVersion == _managedSelectionVersion ? containsOnly : null);
 			}
 		}
 	}
 
 	static HashSet<object> FindSelectionAliases(IList<object> selection, GroupedItemTemplateCollection2 rows,
-		out object? unmatchedAliasRow)
+		out (HashSet<object> Aliases, HashSet<object> Rows)? containsOnly)
 	{
 		// Distinguish application-supplied aliases from selected row instances that the edit might remove.
 		var aliases = new HashSet<object>(PendingRowComparer.Instance);
@@ -912,37 +913,41 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		for (var i = 0; i < rows.Count && aliases.Count > 0; i++)
 			aliases.Remove(rows[i]!);
 
-		unmatchedAliasRow = null;
-		if (aliases.Count == 1 && selection.Count > 1)
+		containsOnly = null;
+		if (aliases.Count > 0 && selection.Count > 1)
 		{
+			var candidates = new HashSet<object>(aliases, PendingRowComparer.Instance);
+			var selected = new HashSet<object>(selection, PendingRowComparer.Instance);
+			var unmatchedRows = new HashSet<object>(PendingRowComparer.Instance);
+			var aliasValues = new HashSet<object>(aliases);
+			HashSet<object>? matchedAliasValues = null;
 			for (var i = 0; i < rows.Count; i++)
 			{
-				if (rows[i] is not { } row || !selection.Contains(row))
+				if (rows[i] is not { } row || selected.Contains(row) || !selection.Contains(row))
 					continue;
+
+				if (aliasValues.Contains(row))
+				{
+					(matchedAliasValues ??= new()).Add(row);
+					continue;
+				}
 
 				var index = selection.IndexOf(row);
 				if (index >= 0)
-				{
-					if (aliases.Contains(selection[index]))
-					{
-						unmatchedAliasRow = null;
-						break;
-					}
-					continue;
-				}
-				if (unmatchedAliasRow is not null && !PendingRowComparer.Instance.Equals(unmatchedAliasRow, row))
-				{
-					unmatchedAliasRow = null;
-					break;
-				}
-				unmatchedAliasRow = row;
+					candidates.Remove(selection[index]);
+				else
+					unmatchedRows.Add(row);
 			}
+			if (matchedAliasValues is not null)
+				candidates.RemoveWhere(matchedAliasValues.Contains);
+			if (unmatchedRows.Count > 0 && unmatchedRows.Count == candidates.Count)
+				containsOnly = (candidates, unmatchedRows);
 		}
 		return aliases;
 	}
 
 	static void PruneUnloadedGroupedSelection(SelectableItemsView itemsView, GroupedItemTemplateCollection2 rows,
-		HashSet<object>? selectionAliases, object? unmatchedAliasRow)
+		HashSet<object>? selectionAliases, (HashSet<object> Aliases, HashSet<object> Rows)? containsOnly)
 	{
 		// Native selection cannot be applied until Loaded; remove stale managed items now.
 		switch (itemsView.SelectionMode)
@@ -969,7 +974,6 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 					HashSet<object>? survivingAliasValues = null;
 					HashSet<object>? survivingKeyAliases = null;
 					HashSet<object>? selectedRows = null;
-					var unmatchedAliasRowSurvived = false;
 					for (var i = 0; i < rows.Count; i++)
 					{
 						var row = rows[i]!;
@@ -988,22 +992,19 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 									(survivingKeyAliases ??= new(PendingRowComparer.Instance)).Add(selectedItems[index]);
 									continue;
 								}
-								if (index < 0 && unmatchedAliasRow is not null &&
-									PendingRowComparer.Instance.Equals(unmatchedAliasRow, row) &&
-									!(selectedRows ??= new(selectedItems, PendingRowComparer.Instance)).Contains(row))
-									unmatchedAliasRowSurvived = true;
 							}
 							survivingRows.Add(row);
 						}
 					}
 
-					// Prefer the saved instance when the sole pre-edit Contains-only match survives.
-					if (unmatchedAliasRowSurvived && unmatchedAliasRow is not null && selectionAliases is { Count: 1 } &&
-						survivingKeyAliases is null && survivingAliasValues is null)
+					// Contains alone cannot pair individual aliases with rows, but can preserve
+					// the whole unresolved set when all its previous matches still survive.
+					if (containsOnly is { } matches && matches.Rows.IsSubsetOf(survivingRows) &&
+						(survivingKeyAliases is null || !matches.Aliases.Overlaps(survivingKeyAliases)) &&
+						(survivingAliasValues is null || !matches.Aliases.Overlaps(survivingAliasValues)))
 					{
-						foreach (var alias in selectionAliases)
-							(survivingKeyAliases ??= new(PendingRowComparer.Instance)).Add(alias);
-						survivingRows.Remove(unmatchedAliasRow);
+						(survivingKeyAliases ??= new(PendingRowComparer.Instance)).UnionWith(matches.Aliases);
+						survivingRows.ExceptWith(matches.Rows);
 					}
 
 					survivingItems = new List<object>(selectedItems.Count);
