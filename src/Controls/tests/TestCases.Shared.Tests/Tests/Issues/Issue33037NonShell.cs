@@ -268,6 +268,40 @@ public class Issue33037NonShell : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.Navigation)]
+	public void ListKeepsItsAppRegistrationWhenExplicitSafeAreaDisablesDelegation()
+	{
+		Open("AppRegisteredList", waitForScroller: false, scrollMenu: true);
+		try
+		{
+			var expanded = GetTitle(expanded: true);
+			App.WaitForElement("RegisterList").Click();
+			Assert.That(App.WaitForElement("RegisteredListStatus").GetText(), Is.EqualTo("List registered"));
+			App.WaitForElement(
+				() => App.FindElements("Scroller").FirstOrDefault(e => e.GetRect().Y < expanded.Y),
+				"The app-registered list must participate in large-title delegation.");
+			CheckHost("Always");
+
+			App.WaitForElement("OptOutOfDelegation").Click();
+			App.WaitForElement(
+				() => App.FindElements("Scroller").FirstOrDefault(e => e.GetRect().Y >= expanded.Bottom - 2),
+				"Explicit safe area must move the list below the large title.");
+
+			CheckHost("Never");
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+
+		void CheckHost(string expected)
+		{
+			App.WaitForElement("CheckScrollHost").Click();
+			Assert.That(App.WaitForElement("RegisteredListStatus").GetText(), Is.EqualTo(expected));
+		}
+	}
+
+	[Test]
+	[Category(UITestCategories.Navigation)]
 	public void ListPreservesTheScrollHostSelectedDuringInsetRegistration()
 	{
 		Open("InsetScrollHost", waitForScroller: false);
@@ -365,10 +399,12 @@ public class Issue33037NonShell : _IssuesUITest
 		}
 	}
 
-	void Open(string scenario, bool waitForScroller = true)
+	void Open(string scenario, bool waitForScroller = true, bool scrollMenu = false)
 	{
 		if (App is not AppiumIOSApp iosApp || !HelperExtensions.IsIOS26OrHigher(iosApp))
 			Assert.Ignore("The fix is specific to iOS 26 and later.");
+		if (scrollMenu)
+			App.ScrollDown("LargeTitleScenarios", ScrollStrategy.Gesture, swipePercentage: 0.5, withInertia: false);
 		App.WaitForElement(scenario).Click();
 		if (waitForScroller)
 			App.WaitForElement("Scroller");

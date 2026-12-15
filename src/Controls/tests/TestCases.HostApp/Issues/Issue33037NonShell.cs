@@ -29,7 +29,7 @@ class Issue33037MenuPage : ContentPage
 		string[] scenarios = [
 			"Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility", "SplitWrapper", "FullHeightWrappers", "CustomList", "Refresh", "UnownedRefresh",
 #if IOS
-			"AppScrollHost", "InsetScrollHost",
+			"AppScrollHost", "InsetScrollHost", "AppRegisteredList",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -57,7 +57,11 @@ class Issue33037MenuPage : ContentPage
 			};
 			grid.Add(button, i % 2, i / 2);
 		}
+#if IOS
+		Content = new ScrollView { AutomationId = "LargeTitleScenarios", Content = grid };
+#else
 		Content = grid;
+#endif
 	}
 }
 
@@ -109,6 +113,12 @@ class Issue33037ListPage : ContentPage
 		if (scenario is ("AppScrollHost" or "InsetScrollHost") && scroller is ListView appHostList)
 		{
 			Content = CreateAppScrollHostLayout(appHostList, close, scenario == "InsetScrollHost");
+			return;
+		}
+
+		if (scenario == "AppRegisteredList" && scroller is ListView registeredList)
+		{
+			Content = CreateAppRegisteredListLayout(registeredList, close);
 			return;
 		}
 
@@ -308,6 +318,50 @@ class Issue33037ListPage : ContentPage
 	}
 
 #if IOS
+	Grid CreateAppRegisteredListLayout(ListView list, Button close)
+	{
+		list.IsVisible = false;
+		var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
+		var register = new Button { Text = "Register", AutomationId = "RegisterList" };
+		var optOut = new Button { Text = "Opt out", AutomationId = "OptOutOfDelegation" };
+		var check = new Button { Text = "Check", AutomationId = "CheckScrollHost" };
+		var status = new Label { AutomationId = "RegisteredListStatus", HorizontalTextAlignment = TextAlignment.Center };
+		register.Clicked += (_, _) =>
+		{
+			if (Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } ||
+				list.Handler?.PlatformView is not UIScrollView nativeList)
+			{
+				status.Text = "Native list unavailable";
+				return;
+			}
+
+			nativeList.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
+			owner.SetContentScrollView(nativeList, NSDirectionalRectEdge.Top);
+			if (owner.GetContentScrollView(NSDirectionalRectEdge.Top) != nativeList)
+			{
+				status.Text = "List registration failed";
+				return;
+			}
+
+			status.Text = "List registered";
+			register.IsEnabled = false;
+			list.IsVisible = true;
+		};
+		optOut.Clicked += (_, _) => grid.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
+		check.Clicked += (_, _) =>
+		{
+			status.Text = Handler is IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } &&
+				list.Handler?.PlatformView is UIScrollView nativeList &&
+				owner.GetContentScrollView(NSDirectionalRectEdge.Top) == nativeList
+					? nativeList.ContentInsetAdjustmentBehavior.ToString()
+					: "List not selected";
+		};
+		grid.Add(list);
+		var actions = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, register, optOut, check } };
+		grid.Add(new VerticalStackLayout { Children = { actions, status } }, 0, 1);
+		return grid;
+	}
+
 	Grid CreateAppScrollHostLayout(ListView list, Button close, bool selectDuringInsetChange)
 	{
 		list.IsVisible = false;
