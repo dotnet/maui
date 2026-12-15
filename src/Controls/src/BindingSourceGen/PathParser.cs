@@ -540,7 +540,7 @@ public class PathParser
 		}
 
 		if (IsDereferencedConditionalResult(conditionalAccess, _semanticModel) && whenNotNullResult.Value.All(part =>
-			(part is ConditionalAccess optional ? optional.Part : part) is MemberAccess { IsExtension: false }))
+			(part is ConditionalAccess optional ? optional.Part : part) is MemberAccess { IsExtension: false } or MethodCall))
 		{
 			for (int i = 0; i < whenNotNullResult.Value.Count; i++)
 			{
@@ -562,8 +562,12 @@ public class PathParser
 
 		return receiver != conditional && model.GetTypeInfo(conditional).Type is { IsReferenceType: true }
 			&& receiver.Parent is MemberAccessExpressionSyntax member && member.Expression == receiver
-			&& model.GetSymbolInfo(member).Symbol is { IsStatic: false, ContainingType.IsExtension: false }
-				and (IFieldSymbol or IPropertySymbol);
+			&& (model.GetSymbolInfo(member).Symbol is { IsStatic: false, ContainingType.IsExtension: false }
+				and (IFieldSymbol or IPropertySymbol)
+				|| member.Parent is InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0 } invocation
+				&& invocation.Expression == member
+				&& model.GetSymbolInfo(invocation).Symbol is IMethodSymbol
+					{ IsStatic: false, ContainingType.IsExtension: false, MethodKind: MethodKind.Ordinary });
 	}
 
 	private Result<List<IPathPart>> HandleMemberBindingExpression(MemberBindingExpressionSyntax memberBinding)

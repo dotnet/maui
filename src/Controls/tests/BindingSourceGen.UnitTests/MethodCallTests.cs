@@ -843,6 +843,8 @@ public class MethodCallTests
 	[InlineData("(p.Parent?.Child).Name")]
 	[InlineData("((p.Parent?.Child.Next)).Name")]
 	[InlineData("(p.Parent?.Child?.Next).Name")]
+	[InlineData("(p.Parent?.ReadChild()).Name")]
+	[InlineData("(p.Parent?.Child).Read()")]
 	public void ParenthesizedConditionalResultFallsBackWhenDereferenced(string getter)
 	{
 		var values = RunScenario($$"""
@@ -853,6 +855,8 @@ public class MethodCallTests
 				public Node Child { get; init; }
 				public Node Next => this;
 				public string Name => "live";
+				public Node ReadChild() => Child;
+				public string Read() => Name;
 			}
 			public static class Scenario
 			{
