@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
+using System.Runtime.CompilerServices;
 using CoreGraphics;
 using Foundation;
 using ObjCRuntime;
@@ -15,8 +16,8 @@ namespace Microsoft.Maui.Platform
 		UITextFieldViewMode _defaultClearButtonMode;
 		UITextFieldViewMode? _appliedClearButtonMode;
 		WeakReference<UITextField>? _clearButtonModeEditor;
-		// Keep the wrapper alive only while we own an override on this exact button.
-		UIButton? _clearButtonWithHiddenOverride;
+		// UIKit retains the native button, not necessarily its managed wrapper.
+		static readonly ConditionalWeakTable<MauiSearchBar, UIButton> s_clearButtonWithHiddenOverride = new();
 		bool _appliedClearButtonHidden;
 		bool? _cancelButtonVisibilityBeforeOverride;
 		bool? _appliedCancelButtonVisibility;
@@ -124,7 +125,7 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			var button = this.GetClearButton();
-			if (_clearButtonWithHiddenOverride is { } tracked && tracked != button)
+			if (s_clearButtonWithHiddenOverride.TryGetValue(this, out var tracked) && tracked != button)
 				RestoreClearButtonVisibility();
 
 			if (button is null)
@@ -133,21 +134,24 @@ namespace Microsoft.Maui.Platform
 			var shouldHide = !searchBar.AllowsCancelButton() || string.IsNullOrEmpty(searchBar.Text);
 			var hidden = button.Hidden;
 			if (hidden != _appliedClearButtonHidden)
-				_clearButtonWithHiddenOverride = null;
+				s_clearButtonWithHiddenOverride.Remove(this);
 			if (hidden == shouldHide)
 				return;
 
 			// Reversing our last write restores the original value instead of taking ownership again.
-			_clearButtonWithHiddenOverride = _clearButtonWithHiddenOverride is null ? button : null;
+			if (!s_clearButtonWithHiddenOverride.Remove(this))
+				s_clearButtonWithHiddenOverride.Add(this, button);
 			_appliedClearButtonHidden = shouldHide;
 			button.Hidden = shouldHide;
 		}
 
 		internal void RestoreClearButtonVisibility()
 		{
-			var button = _clearButtonWithHiddenOverride;
-			_clearButtonWithHiddenOverride = null;
-			if (button is not null && button.Handle != IntPtr.Zero && button.Hidden == _appliedClearButtonHidden)
+			if (!s_clearButtonWithHiddenOverride.TryGetValue(this, out var button))
+				return;
+
+			s_clearButtonWithHiddenOverride.Remove(this);
+			if (button.Handle != IntPtr.Zero && button.Hidden == _appliedClearButtonHidden)
 				button.Hidden = !_appliedClearButtonHidden;
 		}
 
