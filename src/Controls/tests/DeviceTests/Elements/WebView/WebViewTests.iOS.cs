@@ -860,10 +860,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-		static (MauiWKWebView View, WeakReference Handler) CreateNativeViewWithWeakHandler()
+		static (MauiWKWebView View, WeakReference Handler) CreateNativeViewWithWeakHandler(WKWebViewConfiguration? configuration = null)
 		{
 			var handler = new WebViewHandler();
-			return (new MauiWKWebView(handler), new WeakReference(handler));
+			var view = configuration is null ? new MauiWKWebView(handler) :
+				new MauiWKWebView(CoreGraphics.CGRect.Empty, handler, configuration);
+			return (view, new WeakReference(handler));
+		}
+
+		[Fact]
+		public async Task NativeManagedWebViewLoadsRegisteredSchemeAfterHandlerCollection()
+		{
+			const string scheme = "maui-test";
+			const string url = scheme + "://bundle/page";
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				using var schemeHandler = new BundleSchemeHandler();
+				using var configuration = new WKWebViewConfiguration();
+				configuration.SetUrlSchemeHandler(schemeHandler, scheme);
+				var (platformView, handler) = CreateNativeViewWithWeakHandler(configuration);
+				using var view = platformView;
+				using var nativeDelegate = new StandaloneNavigationDelegate();
+				view.NavigationDelegate = nativeDelegate;
+				await AssertionExtensions.WaitForGC(handler);
+
+				await view.AttachAndRun(async () =>
+				{
+					view.LoadUrl(url);
+					Assert.Equal(url, await nativeDelegate.Finished.Task.WaitAsync(RequestHeadersTimeout));
+					Assert.Equal("custom scheme", (await view.EvaluateJavaScriptAsync("document.body.innerText")).ToString());
+				});
+			});
 		}
 
 		static async Task AssertNativeManagedBundleLoad(WebViewHandler handler, bool useAbsoluteUrl)
