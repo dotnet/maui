@@ -2395,7 +2395,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var previousCount = CountItemsInGroups(start, groupCount);
 			var equalityAlias = !indexed && groupCount == 1 && previousCount == 1 && start > 0
-				&& !_hasGroupHeaders && !_hasGroupFooters && _groupableItemsView.ItemTemplate == null
+				&& !_hasGroupHeaders && !_hasGroupFooters
 				&& _groupItems[start] is IList && _groups[start] is ListSource { Count: 1 }
 				&& AppContext.TryGetSwitch(LegacyIndexlessGroupRefreshSwitch, out var keepLegacyIndex) && keepLegacyIndex
 				? FindLegacyEqualityAlias(start, args.OldItems[0], args.NewItems[0]) : -1;
@@ -2476,8 +2476,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var allowEqualText = _groupableItemsView.ItemTemplate == null;
-			// With UseLegacyIndexlessGroupRefresh, preserve the old IList.IndexOf
-			// callback for distinct equal groups only if no rendered row needs rebinding.
+			// The legacy callback targets the first equal group rather than the replaced group.
+			// It can omit the replaced row, even with a template, only if its item is unchanged.
 			if (equalityAlias >= 0 && snapshotEnd == 0 && _groupItems[start] is IList && _groups[start] is ListSource
 				&& ReferenceEquals(previousEqualityRow, _groups[start].GetItem(0))
 				&& ReferenceEquals(previousEqualityRow, _groups[equalityAlias].GetItem(0)))

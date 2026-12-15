@@ -4850,12 +4850,16 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, true, 1)]
-		[InlineData(true, false, true, 0)]
-		[InlineData(true, false, false, 1)]
-		[InlineData(true, true, true, -1)]
+		[InlineData(false, false, true, false, 1)]
+		[InlineData(true, false, true, false, 0)]
+		[InlineData(true, false, false, false, 1)]
+		[InlineData(true, true, true, false, -1)]
+		[InlineData(false, false, true, true, 1)]
+		[InlineData(true, false, true, true, 0)]
+		[InlineData(true, false, false, true, 1)]
+		[InlineData(true, true, true, true, -1)]
 		public async Task IndexlessReplacementOfDistinctEqualGroupsKeepsLegacyCallbackOnlyForAnUnchangedRow(
-			bool legacy, bool strict, bool shareRow, int changedPosition)
+			bool legacy, bool strict, bool shareRow, bool templated, int changedPosition)
 		{
 			SetupBuilder();
 
@@ -4868,7 +4872,10 @@ namespace Microsoft.Maui.DeviceTests
 				var row = "Shared";
 				var replacementRow = shareRow ? row : "Replacement";
 				var groups = new IndexlessGroupCollection { new EqualSingleRowGroup(row), new EqualSingleRowGroup(row) };
-				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				if (templated)
+					collectionView.ItemTemplate = new DataTemplate(() => new Label());
+				using var adapter = new StableIdGroupedAdapter(collectionView);
 				var source = (IGroupableItemsViewSource)((IItemsViewAdapter)adapter).ItemsSource;
 				var firstGroupSource = source.GetGroupItemsViewSource(0);
 				using var observer = new ChangeObserver();
