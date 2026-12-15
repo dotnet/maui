@@ -1426,9 +1426,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ReturningToDefaultPreservesLiveTopBackground(bool replayAtAutomaticBreakpoint)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task ReturningToDefaultPreservesLiveTopBackground(bool replayAtAutomaticBreakpoint, bool mutateBrush)
 		{
 			SetupBuilder();
 			var tabs = CreateBasicTabbedPage();
@@ -1446,8 +1448,12 @@ namespace Microsoft.Maui.DeviceTests
 
 				tabs.TabBarDisplayMode = replayAtAutomaticBreakpoint ? TabBarDisplayMode.Automatic : TabBarDisplayMode.Sidebar;
 				await AssertEventually(() => nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left);
-				var liveBrush = new WSolidColorBrush(Colors.Pink.ToWindowsColor());
-				top.Background = liveBrush;
+				var liveBrush = mutateBrush ? Assert.IsType<WSolidColorBrush>(top.Background) : new WSolidColorBrush();
+				if (mutateBrush)
+					Assert.Equal(Colors.Blue.ToWindowsColor(), liveBrush.Color);
+				liveBrush.Color = Colors.Pink.ToWindowsColor();
+				if (!mutateBrush)
+					top.Background = liveBrush;
 				if (replayAtAutomaticBreakpoint)
 				{
 					nav.Width = nav.MinWidth = nav.MaxWidth = 800;
@@ -1457,6 +1463,37 @@ namespace Microsoft.Maui.DeviceTests
 				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
 
 				Assert.Same(liveBrush, nav.TopNavArea.Background);
+			});
+		}
+
+		[Fact]
+		public async Task ReturningToDefaultPreservesInPlaceTopForegroundAfterReplay()
+		{
+			const string key = "TopNavigationViewItemForeground";
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.BarTextColor = Colors.Blue;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				nav.Width = nav.MinWidth = nav.MaxWidth = 900;
+				await AssertEventually(() => nav.TopNavArea is not null && nav.ActualWidth == 900);
+				var resources = nav.TopNavArea.Resources;
+				resources[key] = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Automatic;
+				await AssertEventually(() => nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left);
+				var mapped = Assert.IsType<WSolidColorBrush>(resources[key]);
+				Assert.Equal(Colors.Blue.ToWindowsColor(), mapped.Color);
+				mapped.Opacity = 0.5;
+
+				nav.Width = nav.MinWidth = nav.MaxWidth = 800;
+				await AssertEventually(() => nav.ActualWidth == 800 && nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top);
+				Assert.NotSame(mapped, resources[key]);
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+
+				Assert.Same(mapped, resources[key]);
+				Assert.Equal(0.5, mapped.Opacity);
 			});
 		}
 

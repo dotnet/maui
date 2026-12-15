@@ -203,18 +203,29 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
+		readonly struct AppliedValue(object? value)
+		{
+			readonly object? _value = value;
+			readonly double? _opacity = (value as WBrush)?.Opacity;
+			readonly WColor? _color = (value as WSolidColorBrush)?.Color;
+
+			internal bool Matches(object? current) =>
+				ReferenceEquals(_value, current) && _opacity == (current as WBrush)?.Opacity &&
+				_color == (current as WSolidColorBrush)?.Color;
+		}
+
 		internal sealed class BackgroundSnapshot(FrameworkElement target, DependencyProperty property)
 		{
 			object? _localBackground = target.ReadLocalValue(property);
 			WBinding? _backgroundBinding = target.GetBindingExpression(property)?.ParentBinding;
-			object? _appliedValue;
+			AppliedValue _appliedValue;
 			bool _hasAppliedValue;
 
 			void PreserveLiveValue()
 			{
 				var current = target.ReadLocalValue(property);
 				var binding = target.GetBindingExpression(property)?.ParentBinding;
-				if (!_hasAppliedValue || !ReferenceEquals(_appliedValue, current) || binding is not null)
+				if (!_hasAppliedValue || !_appliedValue.Matches(current) || binding is not null)
 				{
 					_localBackground = current;
 					_backgroundBinding = binding;
@@ -225,7 +236,7 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				PreserveLiveValue();
 				// Background changes can synchronously exit Sidebar and restore the snapshot.
-				_appliedValue = (object?)value ?? DependencyProperty.UnsetValue;
+				_appliedValue = new((object?)value ?? DependencyProperty.UnsetValue);
 				_hasAppliedValue = true;
 				target.UpdateProperty(property, value);
 			}
@@ -236,7 +247,7 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				bool wasApplied = _hasAppliedValue;
 				_hasAppliedValue = false;
-				if (!force && ((wasApplied && !ReferenceEquals(_appliedValue, target.ReadLocalValue(property))) ||
+				if (!force && ((wasApplied && !_appliedValue.Matches(target.ReadLocalValue(property))) ||
 					(target.GetBindingExpression(property)?.ParentBinding is { } current &&
 						!ReferenceEquals(current, _backgroundBinding))))
 					return;
@@ -255,7 +266,7 @@ namespace Microsoft.Maui.Controls.Platform
 			readonly FrameworkElement _target;
 			readonly string[] _keys;
 			readonly Dictionary<string, object?> _resources = new();
-			object?[]? _appliedResources;
+			AppliedValue[]? _appliedResources;
 			int _appliedMask;
 
 			internal ForegroundSnapshot(FrameworkElement target, bool top = false)
@@ -271,10 +282,10 @@ namespace Microsoft.Maui.Controls.Platform
 
 			internal void RecordAppliedValues()
 			{
-				var applied = _appliedResources ??= new object?[_keys.Length];
+				var applied = _appliedResources ??= new AppliedValue[_keys.Length];
 				for (int i = 0; i < applied.Length; i++)
 				{
-					applied[i] = GetResource(_keys[i]);
+					applied[i] = new(GetResource(_keys[i]));
 					_appliedMask |= 1 << i;
 				}
 			}
@@ -282,7 +293,7 @@ namespace Microsoft.Maui.Controls.Platform
 			internal void SetReplayedResource(int index, WBrush brush)
 			{
 				// A native notification can restore the snapshot before the write returns.
-				(_appliedResources ??= new object?[_keys.Length])[index] = brush;
+				(_appliedResources ??= new AppliedValue[_keys.Length])[index] = new(brush);
 				_appliedMask |= 1 << index;
 				_target.Resources[_keys[index]] = brush;
 			}
@@ -311,7 +322,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 					string key = _keys[i];
 					var current = GetResource(key);
-					if (ReferenceEquals(applied[i], current))
+					if (applied[i].Matches(current))
 						continue;
 
 					CaptureResource(key, current);
@@ -326,18 +337,18 @@ namespace Microsoft.Maui.Controls.Platform
 					RestoreValue(index);
 					_appliedMask &= ~bit;
 					if (_appliedResources is { } applied)
-						applied[index] = null;
+						applied[index] = default;
 					return;
 				}
 
 				string key = _keys[index];
 				var current = GetResource(key);
-				var overrides = _appliedResources ??= new object?[_keys.Length];
-				if ((_appliedMask & bit) == 0 || !ReferenceEquals(overrides[index], current))
+				var overrides = _appliedResources ??= new AppliedValue[_keys.Length];
+				if ((_appliedMask & bit) == 0 || !overrides[index].Matches(current))
 					CaptureResource(key, current);
 
 				_target.Resources[key] = value;
-				overrides[index] = GetResource(key);
+				overrides[index] = new(GetResource(key));
 				_appliedMask |= bit;
 			}
 
@@ -353,7 +364,7 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				string key = _keys[index];
 				if ((_appliedMask & (1 << index)) == 0 ||
-					_appliedResources is not { } applied || !ReferenceEquals(applied[index], GetResource(key)))
+					_appliedResources is not { } applied || !applied[index].Matches(GetResource(key)))
 					return;
 
 				if (_resources.TryGetValue(key, out var resource))
