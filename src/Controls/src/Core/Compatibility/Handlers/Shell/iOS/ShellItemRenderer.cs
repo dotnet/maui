@@ -552,6 +552,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		bool _hasUsedAdaptiveTabs;
 
+		internal bool UsingAdaptiveTabs => _displayMode.UsingAdaptiveTabs;
+
 		void ReconcileMoreNavigationStack()
 		{
 			if (_disposed || _disconnected || !_hasUsedAdaptiveTabs ||

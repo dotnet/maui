@@ -215,6 +215,11 @@ namespace Microsoft.Maui.DeviceTests
 				controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Regular;
 				await AssertEventually(() => controller.TraitCollection.HorizontalSizeClass == UIUserInterfaceSizeClass.Regular);
 				Assert.Equal(UITabBarControllerMode.TabSidebar, controller.Mode);
+				var disabledItem = controller.ViewControllers[6].TabBarItem;
+				Assert.False(disabledItem.Enabled);
+				overflow.Title = "Renamed disabled destination";
+				await AssertEventually(() => controller.ViewControllers[6].TabBarItem is { } replacement &&
+					replacement != disabledItem && replacement.Title == overflow.Title);
 				Assert.False(controller.ViewControllers[6].TabBarItem.Enabled);
 
 				overflow.IsEnabled = true;

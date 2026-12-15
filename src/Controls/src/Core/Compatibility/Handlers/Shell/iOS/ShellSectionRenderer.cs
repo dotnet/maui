@@ -741,7 +741,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				_nativeTabRegistrations.Clear();
 
 				var image = TabbedViewExtensions.AutoResizeTabBarImage(TraitCollection, icon?.Value);
-				TabBarItem = new UITabBarItem(ShellSection.Title, image, null);
+				var tabBarItem = new UITabBarItem(ShellSection.Title, image, null);
+				if (TabBarController is ShellItemRenderer { UsingAdaptiveTabs: true })
+					tabBarItem.Enabled = shellSection.IsEnabled;
+				TabBarItem = tabBarItem;
 				TabBarItem.AccessibilityIdentifier = ShellSection.AutomationId ?? ShellSection.CurrentItem?.AutomationId ?? ShellSection.Title;
 				_nativeTabRegistrations.Register(
 					shellSection,
