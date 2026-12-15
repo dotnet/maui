@@ -792,6 +792,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task NativeManagedWebViewLoadsPlainUrlAfterHandlerCollection()
+		{
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
+			var url = $"{server.Origin}/native";
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var (platformView, handler) = CreateNativeViewWithWeakHandler();
+				using var view = platformView;
+				using var nativeDelegate = new StandaloneNavigationDelegate();
+				view.NavigationDelegate = nativeDelegate;
+				await AssertionExtensions.WaitForGC(handler);
+
+				await view.AttachAndRun(async () =>
+				{
+					view.LoadUrl(url);
+					Assert.Equal(url, await nativeDelegate.Finished.Task.WaitAsync(RequestHeadersTimeout));
+					Assert.Single(server.RequestsFor("/native"));
+				});
+			});
+		}
+
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		static (MauiWKWebView View, WeakReference Handler) CreateNativeViewWithWeakHandler()
+		{
+			var handler = new WebViewHandler();
+			return (new MauiWKWebView(handler), new WeakReference(handler));
+		}
+
 		static async Task AssertNativeManagedBundleLoad(WebViewHandler handler, bool useAbsoluteUrl)
 		{
 			using var view = new MauiWKWebView(handler);

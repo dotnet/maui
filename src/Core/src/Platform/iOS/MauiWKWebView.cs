@@ -221,6 +221,12 @@ namespace Microsoft.Maui.Platform
 							LoadBundledFile(url, handler);
 						else if (nativeUri.IsFile && nativeUri.Host.Length == 0)
 							LoadRequest(CreateRequest(new NSUrl(WebViewHandler.CreateAbsoluteRequestUri(url).AbsoluteUri), null));
+						else if (handler is null &&
+							(nativeUri.Scheme == Uri.UriSchemeHttp || nativeUri.Scheme == Uri.UriSchemeHttps))
+						{
+							var requestUri = WebViewHandler.CreateAbsoluteRequestUri(url);
+							LoadRequest(CreateRequest(new NSUrl(requestUri.AbsoluteUri), null));
+						}
 						else if (view is not null && handler?.PlatformView is { } attachedView && IsIndependentView(handler))
 						{
 							bool usesHttp = nativeUri.Scheme == Uri.UriSchemeHttp || nativeUri.Scheme == Uri.UriSchemeHttps;
