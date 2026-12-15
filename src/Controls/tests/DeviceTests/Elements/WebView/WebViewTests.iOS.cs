@@ -139,10 +139,16 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ClearingHtmlDuringLinkNavigationDoesNotCancelIt()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ClearingHtmlDuringLinkNavigationDoesNotCancelIt(bool useCustomWebView)
 		{
-			SetupBuilder();
+			if (useCustomWebView)
+				EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+					handlers.AddHandler<WebView, NullHtmlNoOpHandler>()));
+			else
+				SetupBuilder();
 
 			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path));
 			var startUrl = $"{server.Origin}/start";
@@ -156,8 +162,11 @@ namespace Microsoft.Maui.DeviceTests
 					source.Html = null;
 			};
 
-			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
 			{
+				if (useCustomWebView)
+					Assert.IsType<NullHtmlNoOpWebView>(handler.PlatformView);
+
 				await startLoaded;
 				var nextLoaded = WaitForNavigatedAsync(webView, nextUrl);
 				await webView.EvaluateJavaScriptAsync("document.querySelector('a').click(); 'clicked';");
@@ -165,6 +174,41 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(source.Html);
 				await AssertPageTextAsync(webView, "/next");
 			});
+		}
+
+		sealed class NullHtmlNoOpHandler : WebViewHandler
+		{
+			protected override WKWebView CreatePlatformView() => new NullHtmlNoOpWebView(this);
+		}
+
+		sealed class NullHtmlNoOpWebView : WKWebView, IWebViewDelegate
+		{
+			readonly MauiWebViewNavigationDelegate _navigationDelegate;
+
+			public NullHtmlNoOpWebView(WebViewHandler handler) : base(CoreGraphics.CGRect.Empty, new WKWebViewConfiguration())
+			{
+				_navigationDelegate = new MauiWebViewNavigationDelegate(handler);
+				NavigationDelegate = _navigationDelegate;
+			}
+
+			public void LoadHtml(string? html, string? baseUrl)
+			{
+				if (html is not null)
+				{
+					using var nativeBaseUrl = baseUrl is null ? null : new NSUrl(baseUrl);
+					LoadHtmlString(html, nativeBaseUrl);
+				}
+			}
+
+			public void LoadUrl(string? url)
+			{
+				if (url is not null)
+				{
+					using var nativeUrl = new NSUrl(url);
+					using var request = new NSUrlRequest(nativeUrl);
+					LoadRequest(request);
+				}
+			}
 		}
 
 		[Fact]

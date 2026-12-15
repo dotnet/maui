@@ -17,7 +17,6 @@ namespace Microsoft.Maui.Handlers
 		readonly HashSet<string> _loadedCookies = new HashSet<string>();
 
 		internal int SourceVersion { get; private set; }
-		internal int SourceNavigationVersion { get; private set; }
 
 		protected virtual float MinimumSize => 44f;
 
@@ -57,13 +56,8 @@ namespace Microsoft.Maui.Handlers
 			var replacesNavigation = webView.Source is not null;
 			var mauiWebView = handler.PlatformView as MauiWKWebView;
 			var invalidatesLoad = replacesNavigation || mauiWebView?.HasPendingHeaderLoad == true;
-			if (webViewHandler is not null)
-			{
-				if (invalidatesLoad)
-					++webViewHandler.SourceVersion;
-				if (replacesNavigation)
-					++webViewHandler.SourceNavigationVersion;
-			}
+			if (webViewHandler is not null && invalidatesLoad)
+				++webViewHandler.SourceVersion;
 
 			// Drop superseded work now; the native delegate advances navigation only when it starts a replacement.
 			if (invalidatesLoad)

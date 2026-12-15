@@ -161,7 +161,8 @@ namespace Microsoft.Maui.Platform
 			var request = navigationAction.Request;
 			var lastUrl = request.Url?.ToString() ?? string.Empty;
 			var webViewHandler = platformView == webView ? handler as WebViewHandler : null;
-			var navigationVersion = mauiWebView?.NavigationVersion ?? webViewHandler?.SourceNavigationVersion;
+			// A custom WKWebView may treat a Source update as a no-op. Let WebKit arbitrate its loads.
+			var navigationVersion = mauiWebView?.NavigationVersion;
 			WebViewRequestHeaderScope? issuingScope = null;
 			if (navigationAction.TargetFrame?.MainFrame == true && webViewHandler?.RequestHeaders is not null && mauiWebView is not null &&
 				navigationAction.NavigationType == WKNavigationType.Other)
@@ -215,7 +216,7 @@ namespace Microsoft.Maui.Platform
 
 			bool cancel = virtualView.Navigating(navEvent, lastUrl);
 			if (!handler.IsConnected() || handler.PlatformView != platformView || handler.VirtualView != virtualView ||
-				navigationVersion != (mauiWebView?.NavigationVersion ?? webViewHandler?.SourceNavigationVersion))
+				navigationVersion != mauiWebView?.NavigationVersion)
 			{
 				decisionHandler(WKNavigationActionPolicy.Cancel);
 				return;
@@ -258,7 +259,7 @@ namespace Microsoft.Maui.Platform
 			decisionHandler(WKNavigationActionPolicy.Cancel);
 			if (check.Retry is { } clean && handler.IsConnected() && handler.PlatformView == webView &&
 				handler.VirtualView == virtualView &&
-				navigationVersion == ((webView as MauiWKWebView)?.NavigationVersion ?? handler.SourceNavigationVersion))
+				navigationVersion == (webView as MauiWKWebView)?.NavigationVersion)
 				LoadPolicyRequest(webView, clean);
 		}
 
