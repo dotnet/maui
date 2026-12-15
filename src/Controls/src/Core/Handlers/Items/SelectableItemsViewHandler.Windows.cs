@@ -94,6 +94,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							ListViewBase.SelectedItem =
 								ListViewBase.Items.FirstOrDefault(item =>
 								{
+									if (item is GroupFooterItemTemplateContext)
+									{
+										return false;
+									}
+
 									if (item is ItemTemplateContext itemPair)
 									{
 										return object.Equals(itemPair.Item, ItemsView.SelectedItem);
@@ -111,6 +116,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					ListViewBase.SelectedItems.Clear();
 					foreach (var nativeItem in ListViewBase.Items)
 					{
+						if (nativeItem is GroupFooterItemTemplateContext)
+						{
+							continue;
+						}
+
 						if (nativeItem is ItemTemplateContext itemPair && ItemsView.SelectedItems.Contains(itemPair.Item))
 						{
 							ListViewBase.SelectedItems.Add(nativeItem);
@@ -145,17 +155,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void PlatformSelectionChanged(object sender, WASDKSelectionChangedEventArgs args)
 		{
-			if (sender is not ListViewBase platformView)
-			{
-				return;
-			}
-
-			UpdateVirtualSelection(platformView);
-		}
-
-		void UpdateVirtualSelection(ListViewBase platformView)
-		{
-			if (_ignorePlatformSelectionChange ||
+			if (sender is not ListViewBase platformView ||
+				_ignorePlatformSelectionChange ||
 				!ReferenceEquals(((IElementHandler)this).PlatformView, platformView) ||
 				((IElementHandler)this).VirtualView is null)
 			{
@@ -167,9 +168,42 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				case WASDKListViewSelectionMode.None:
 					break;
 				case WASDKListViewSelectionMode.Single:
+					if (platformView.SelectedItem is GroupFooterItemTemplateContext)
+					{
+						// Group footers are native items; restore the MAUI selection without blocking footer input.
+						UpdatePlatformSelection();
+						return;
+					}
+
 					UpdateVirtualSingleSelection(platformView);
 					break;
 				case WASDKListViewSelectionMode.Multiple:
+					var footerAdded = false;
+					var itemChanged = args.RemovedItems.Count > 0;
+					foreach (var item in args.AddedItems)
+					{
+						if (item is GroupFooterItemTemplateContext)
+						{
+							footerAdded = true;
+							_ignorePlatformSelectionChange = true;
+							try
+							{
+								platformView.SelectedItems.Remove(item);
+							}
+							finally
+							{
+								_ignorePlatformSelectionChange = false;
+							}
+						}
+						else
+						{
+							itemChanged = true;
+						}
+					}
+
+					if (footerAdded && !itemChanged)
+						return;
+
 					UpdateVirtualMultipleSelection(platformView);
 					break;
 				default:

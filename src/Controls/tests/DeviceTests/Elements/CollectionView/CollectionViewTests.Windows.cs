@@ -1890,6 +1890,78 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, SelectionMode.None)]
+		[InlineData(false, SelectionMode.Single)]
+		[InlineData(false, SelectionMode.Multiple)]
+		[InlineData(true, SelectionMode.None)]
+		[InlineData(true, SelectionMode.Single)]
+		[InlineData(true, SelectionMode.Multiple)]
+		public async Task LegacyGroupFooterAllowsInputWithoutChangingSelection(bool useGridLayout, SelectionMode selectionMode)
+		{
+			SetupBuilder();
+
+			var animal = "Bear";
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				IsGrouped = true,
+				ItemsLayout = useGridLayout
+					? new GridItemsLayout(1, ItemsLayoutOrientation.Vertical)
+					: new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemsSource = new[] { new[] { animal } },
+				SelectionMode = selectionMode,
+				ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "Animal" }),
+				GroupFooterTemplate = new Controls.DataTemplate(() => new Button { Text = "Footer button" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var list = handler.PlatformView;
+				GroupFooterItemTemplateContext footer = null;
+				UIElement footerContainer = null;
+
+				await AssertEventually(() =>
+				{
+					footer = list.Items.OfType<GroupFooterItemTemplateContext>().FirstOrDefault();
+					footerContainer = footer is null ? null : list.ContainerFromItem(footer) as UIElement;
+					return footerContainer is not null;
+				});
+
+				Assert.True(footerContainer.IsHitTestVisible);
+				if (selectionMode == SelectionMode.None)
+					return;
+
+				var row = list.Items.OfType<ItemTemplateContext>().First(item => item is not GroupFooterItemTemplateContext);
+				if (selectionMode == SelectionMode.Single)
+					list.SelectedItem = row;
+				else
+					list.SelectedItems.Add(row);
+
+				int selectionChanges = 0;
+				collectionView.SelectionChanged += (_, _) => selectionChanges++;
+
+				if (selectionMode == SelectionMode.Single)
+				{
+					Assert.Equal(animal, collectionView.SelectedItem);
+					list.SelectedItem = footer;
+					Assert.Same(row, list.SelectedItem);
+					Assert.Equal(animal, collectionView.SelectedItem);
+				}
+				else
+				{
+					Assert.Contains(animal, collectionView.SelectedItems);
+					list.SelectedItems.Add(footer);
+					Assert.DoesNotContain(footer, list.SelectedItems);
+					Assert.Single(collectionView.SelectedItems);
+					Assert.Contains(animal, collectionView.SelectedItems);
+				}
+
+				Assert.Equal(0, selectionChanges);
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task GroupHeadersAndFootersRenderWithoutSelector(bool useGridLayout)
