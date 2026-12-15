@@ -1024,9 +1024,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 				var oldGroups = FilterGroups(change.OldItems);
 				var newGroups = FilterGroups(change.NewItems);
-				if (oldGroups.Count == 0 && newGroups.Count == 0)
-					return false;
 				after = FilterGroups(_groupSource);
+				if (oldGroups.Count == 0 && newGroups.Count == 0)
+				{
+					if (before.Length != after.Count)
+						return false;
+					for (var n = 0; n < before.Length; n++)
+						if (!ReferenceEquals(before[n], after[n]))
+							return false;
+
+					_hasNonGroupItems = _groupSource.Count != _groups.Count;
+					RefreshMaterializedGroups();
+					return true;
+				}
 				change = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, newGroups, oldGroups);
 			}
 
