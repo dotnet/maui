@@ -1102,6 +1102,57 @@ public class MethodCallTests
 		Assert.Equal(["fallback", "live", "user failure"], values);
 	}
 
+	[Theory]
+	[InlineData("System.Type", "typeof(Model)")]
+	[InlineData("System.Reflection.TypeDelegator", "new System.Reflection.TypeDelegator(typeof(Model))")]
+	public void GeneratedGetterPreservesAnnotatedReflectionReceiverDataflow(string type, string value)
+	{
+		var result = SourceGenHelpers.Run($$"""
+			using System.Diagnostics.CodeAnalysis;
+			using Microsoft.Maui.Controls;
+
+			var binding = Binding.Create(static (Model p) => p.ReflectedType.GetProperties().Length, BindingMode.OneTime);
+
+			public class Model
+			{
+				[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+				public {{type}} ReflectedType => {{value}};
+			}
+			""");
+		AssertExtensions.AssertNoDiagnostics(result);
+		var code = SourceGenHelpers.GetGeneratedBindingSource(result);
+		Assert.Contains("(source.ReflectedType ?? throw __MauiMissingTypeReceiver(ref __mauiArgumentUnavailable)).GetProperties()", code, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("Read()", "[RequiresUnreferencedCode(\"trim\"), RequiresDynamicCode(\"AOT\")] public string Read() => \"live\";")]
+	[InlineData("Read", "public string Read { [RequiresUnreferencedCode(\"trim\"), RequiresDynamicCode(\"AOT\")] get => \"live\"; }")]
+	public void GeneratedBindingKeepsAnnotatedTerminalReadInCallerScope(string access, string member)
+	{
+		var values = RunScenario($$"""
+			using System.Diagnostics.CodeAnalysis;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public Node Child { get; }
+				public Node() { Child = new Node(0); }
+				private Node(int _) { Child = null!; }
+				{{member}}
+			}
+			public static class Scenario
+			{
+				[RequiresUnreferencedCode("trim"), RequiresDynamicCode("AOT")]
+				public static string?[] Run()
+				{
+					var label = new Label { BindingContext = new Node() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p.Child.{{access}}, BindingMode.OneTime));
+					return [label.Text];
+				}
+			}
+			""", generatedCode => Assert.DoesNotContain($".{access}, true)", generatedCode, StringComparison.Ordinal));
+		Assert.Equal(["live"], values);
+	}
+
 	[Fact]
 	public void GeneratedGetterPropagatesUserExceptionAfterUnwinding()
 	{

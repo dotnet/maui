@@ -332,7 +332,11 @@ public class BindingSourceGenerator : IIncrementalGenerator
 						expression = parenthesized.Expression;
 						break;
 					case IdentifierNameSyntax identifier when model.GetSymbolInfo(identifier, cancellationToken).Symbol is IParameterSymbol parameter:
-						return lambda.Span.Contains(parameter.DeclaringSyntaxReferences[0].Span);
+						return lambda.Span.Contains(parameter.DeclaringSyntaxReferences[0].Span)
+							&& !lambda.ExpressionBody!.DescendantNodesAndSelf().Any(node =>
+								(node is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or InvocationExpressionSyntax
+									or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax)
+								&& RequiresCallerScope(model.GetSymbolInfo(node, cancellationToken).Symbol));
 					default:
 						return false;
 				}
@@ -366,6 +370,15 @@ public class BindingSourceGenerator : IIncrementalGenerator
 						indexer.IsGetterAccessible();
 				}
 			}
+
+			static bool RequiresCallerScope(ISymbol? symbol)
+				=> HasRequirement(symbol) || HasRequirement((symbol as IPropertySymbol)?.GetMethod)
+					|| HasRequirement(symbol?.ContainingType);
+
+			static bool HasRequirement(ISymbol? symbol)
+				=> symbol?.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() is
+					"System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute" or
+					"System.Diagnostics.CodeAnalysis.RequiresDynamicCodeAttribute") == true;
 		}
 
 		return Result<BindingInvocationDescription>.Success(binding);

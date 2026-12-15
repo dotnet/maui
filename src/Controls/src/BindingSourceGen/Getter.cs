@@ -39,7 +39,12 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 			var conditional = part as ConditionalAccess;
 			var checkReceiver = i > 0 && part is not Cast
 				&& CanBeNull(path[i - 1] is ConditionalAccess { Part: var previous } ? previous : path[i - 1]);
-			if (conditional is not null || (checkReceiver && part is not MethodCall { Arguments.Length: > 0 }))
+			if (conditional is null && checkReceiver && part is not MethodCall { Arguments.Length: > 0 }
+				&& GetResultType(path[i - 1])?.IsReflectionType == true)
+			{
+				receiver = guard.CheckReceiver(receiver, preserveDataflow: true);
+			}
+			else if (conditional is not null || (checkReceiver && part is not MethodCall { Arguments.Length: > 0 }))
 			{
 				var local = $"receiver{checks.Count}";
 				checks.Add((receiver, local, conditional is not null));
