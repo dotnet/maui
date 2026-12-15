@@ -1278,13 +1278,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ReturningToCoveredDefaultTabbedPagePreservesBackgroundMapperOverride(bool useBrush)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task ReturningToCoveredDefaultTabbedPagePreservesBackgroundMapperOverride(bool useBrush, bool changeOnlyOpacity)
 		{
 			var covered = CreateBasicTabbedPage();
 			int mapperUpdates = 0;
-			WSolidColorBrush customBackground = null;
+			WSolidColorBrush? customBackground = null;
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				handlers.AddHandler<TabbedPage>(_ =>
@@ -1297,7 +1299,8 @@ namespace Microsoft.Maui.DeviceTests
 							mapperUpdates++;
 							customBackground ??= new WSolidColorBrush(Colors.Purple.ToWindowsColor());
 							customBackground.Opacity = mapperUpdates == 1 ? 0.5 : 0.75;
-							top.Background = customBackground;
+							if (!changeOnlyOpacity)
+								top.Background = customBackground;
 						}
 					});
 					return new TabbedViewHandler(mapper);
@@ -1311,7 +1314,9 @@ namespace Microsoft.Maui.DeviceTests
 				var nav = GetMauiNavigationView(handler.MauiContext);
 				await AssertEventually(() => nav.TopNavArea is not null);
 				await navigation.PushAsync(sidebar, false);
-				nav.TopNavArea.Background = new WSolidColorBrush(Colors.Blue.ToWindowsColor());
+				nav.TopNavArea.Background = changeOnlyOpacity
+					? customBackground = new WSolidColorBrush(Colors.Purple.ToWindowsColor())
+					: new WSolidColorBrush(Colors.Blue.ToWindowsColor());
 				mapperUpdates = 0;
 
 				if (useBrush)
@@ -1331,7 +1336,7 @@ namespace Microsoft.Maui.DeviceTests
 				await navigation.PopAsync(false);
 
 				Assert.Same(customBackground, nav.TopNavArea.Background);
-				Assert.Equal(Colors.Purple.ToWindowsColor(), customBackground.Color);
+				Assert.Equal(Colors.Purple.ToWindowsColor(), customBackground!.Color);
 				Assert.Equal(0.75, customBackground.Opacity);
 				Assert.Equal(2, mapperUpdates);
 			});

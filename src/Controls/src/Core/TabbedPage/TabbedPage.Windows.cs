@@ -595,6 +595,7 @@ namespace Microsoft.Maui.Controls
 				var backgroundBefore = backgroundMapping ? area.ReadLocalValue(StackPanel.BackgroundProperty) : null;
 				var bindingBefore = backgroundMapping ? area.GetBindingExpression(StackPanel.BackgroundProperty)?.ParentBinding : null;
 				var colorBefore = backgroundMapping ? (area.Background as WSolidColorBrush)?.Color : null;
+				var opacityBefore = backgroundMapping ? area.Background?.Opacity : null;
 				base.UpdateHandlerValue(property, valueChanged);
 				if (_hasDisappeared && ReferenceEquals(Handler, handler) && ReferenceEquals(_navigationView?.TopNavArea, area))
 				{
@@ -615,7 +616,7 @@ namespace Microsoft.Maui.Controls
 						var backgroundAfter = area.ReadLocalValue(StackPanel.BackgroundProperty);
 						var bindingAfter = area.GetBindingExpression(StackPanel.BackgroundProperty)?.ParentBinding;
 						if (!ReferenceEquals(backgroundBefore, backgroundAfter) || !ReferenceEquals(bindingBefore, bindingAfter) ||
-							colorBefore != (area.Background as WSolidColorBrush)?.Color)
+							colorBefore != (area.Background as WSolidColorBrush)?.Color || opacityBefore != area.Background?.Opacity)
 							_pendingTabBackground = (area, property, backgroundAfter, bindingAfter, new(area, StackPanel.BackgroundProperty));
 						// A repeated mapping may reassign the same cached native brush.
 						else if (_pendingTabBackground is { } previous &&
