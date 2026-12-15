@@ -594,6 +594,10 @@ public class MethodCallTests
 	[InlineData("enable", "p[0].Name", true)]
 	[InlineData("disable", "p.Child.Name", false)]
 	[InlineData("disable", "p.Child.Name", true)]
+	[InlineData("enable", "p.Parent?.Child.Name", false)]
+	[InlineData("enable", "p.Parent?.Child.Name", true)]
+	[InlineData("enable", "p.ReadChild().Name", false)]
+	[InlineData("enable", "p.ReadChild().Name", true)]
 	public void GeneratedOneTimeBindingReadsAlternatingReceiversOnce(string nullable, string path, bool swallow)
 	{
 		var values = RunScenario($$"""
@@ -605,6 +609,8 @@ public class MethodCallTests
 				public int Reads;
 				public string Name { get; } = "live";
 				public Node Child => Reads++ % 2 == 0 ? null! : this;
+				public Node? Parent => this;
+				public Node ReadChild() => Child;
 				public Node[] Items => Reads++ % 2 == 0 ? null! : [this];
 				public Node this[int index] => Reads++ % 2 == 0 ? null! : this;
 			}
@@ -631,6 +637,34 @@ public class MethodCallTests
 			}
 			""");
 		Assert.Equal(["fallback", "live", "2"], values);
+	}
+
+	[Fact]
+	public void GeneratedConditionalGetterDistinguishesShortCircuitFromMissingReceiver()
+	{
+		var values = RunScenario("""
+			#nullable enable
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public Node? Parent { get; set; }
+				public Node Child { get; set; } = null!;
+				public string Name { get; } = "live";
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var label = new Label { BindingContext = new Node() };
+					label.SetBinding(Label.TextProperty, static (Node p) => p.Parent?.Child.Name,
+						BindingMode.OneTime, fallbackValue: "fallback", targetNullValue: "short circuit");
+					var shortCircuit = label.Text;
+					label.BindingContext = new Node { Parent = new Node() };
+					return [shortCircuit, label.Text];
+				}
+			}
+			""");
+		Assert.Equal(["short circuit", "fallback"], values);
 	}
 
 	[Fact]
@@ -732,10 +766,12 @@ public class MethodCallTests
 		Assert.Equal(["none", "fallback"], values);
 	}
 
-	[Fact]
-	public void NullPathProbeRunsAfterTheThrowingGetterUnwinds()
+	[Theory]
+	[InlineData("")]
+	[InlineData("0")]
+	public void GeneratedGetterPropagatesUserExceptionAfterUnwinding(string arguments)
 	{
-		var values = RunScenario("""
+		var values = RunScenario($$"""
 			#nullable enable
 			using System;
 			using Microsoft.Maui.Controls;
@@ -743,6 +779,7 @@ public class MethodCallTests
 			{
 				public Node Child { get; set; } = null!;
 				public Node ReadChild() => Child;
+				public Node ReadChild(int _) => Child;
 				public Func<string> Read { get; set; } = () => "";
 				public string Name => Read();
 			}
@@ -769,7 +806,7 @@ public class MethodCallTests
 					var label = new Label { BindingContext = source };
 					try
 					{
-						label.SetBinding(Label.TextProperty, static (Node p) => p.ReadChild().Name,
+						label.SetBinding(Label.TextProperty, static (Node p) => p.ReadChild({{arguments}}).Name,
 							BindingMode.OneTime, fallbackValue: "fallback");
 					}
 					catch (NullReferenceException ex) when (ReferenceEquals(failure, ex))

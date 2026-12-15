@@ -292,7 +292,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			HasReadOnlySetterMarker: !setterOptions.IsWritable && !hasBindBack
 				&& context.SemanticModel.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.TypedBinding`2")
 					?.GetMembers("ReadOnlySetter").Length > 0,
-			GetterIsParameterMemberChain: IsParameterMemberChain(lambdaResult.Value, context.SemanticModel, t));
+			GetterIsParameterMemberChain: !pathParser.HasUnsafeReads && IsParameterMemberChain(lambdaResult.Value, context.SemanticModel, t));
 
 		if (pathParser.ValidateUnsafeMembers(binding) is { } unsafeMemberDiagnostic)
 		{
@@ -309,10 +309,17 @@ public class BindingSourceGenerator : IIncrementalGenerator
 					case MemberAccessExpressionSyntax member:
 						expression = member.Expression;
 						break;
+					case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax call, ArgumentList.Arguments.Count: 0 }:
+						expression = call.Expression;
+						break;
 					case ElementAccessExpressionSyntax element when IsSupportedIndex(element):
 						expression = element.Expression;
 						break;
-					case ParenthesizedExpressionSyntax parenthesized:
+					case ConditionalAccessExpressionSyntax conditional when IsSupportedConditionalBranch(conditional.WhenNotNull):
+						expression = conditional.Expression;
+						break;
+					case ParenthesizedExpressionSyntax parenthesized when
+						parenthesized.Expression is not ConditionalAccessExpressionSyntax || parenthesized.Parent == lambda:
 						expression = parenthesized.Expression;
 						break;
 					case IdentifierNameSyntax identifier when model.GetSymbolInfo(identifier, cancellationToken).Symbol is IParameterSymbol parameter:
@@ -320,6 +327,18 @@ public class BindingSourceGenerator : IIncrementalGenerator
 					default:
 						return false;
 				}
+
+				bool IsSupportedConditionalBranch(ExpressionSyntax branch) => branch switch
+				{
+					MemberBindingExpressionSyntax binding => model.GetSymbolInfo(binding, cancellationToken).Symbol
+						is { ContainingType.IsExtension: false } symbol && symbol.IsGetterAccessible(),
+					MemberAccessExpressionSyntax member => IsSupportedConditionalBranch(member.Expression),
+					InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0 } call => call.Expression is MemberBindingExpressionSyntax
+						|| call.Expression is MemberAccessExpressionSyntax access && IsSupportedConditionalBranch(access.Expression),
+					ConditionalAccessExpressionSyntax nested => IsSupportedConditionalBranch(nested.Expression)
+						&& IsSupportedConditionalBranch(nested.WhenNotNull),
+					_ => false,
+				};
 
 				bool IsSupportedIndex(ElementAccessExpressionSyntax element)
 				{

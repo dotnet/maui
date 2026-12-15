@@ -51,6 +51,8 @@ public class PathParser
 	/// </summary>
 	internal bool AcceptsUnsafeContextObligations { get; private set; }
 
+	internal bool HasUnsafeReads => _unsafeReads.Count != 0;
+
 	// Generated getters, setters and UnsafeAccessors run outside the caller's unsafe context, so they would
 	// silently discharge the obligations of members marked unsafe. Legacy rules do not enforce these obligations.
 	// A member inside an unsafe(...) expression in the getter lambda is an explicit opt-in: the caller accepts its

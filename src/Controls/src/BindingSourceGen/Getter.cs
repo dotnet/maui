@@ -12,7 +12,7 @@ namespace Microsoft.Maui.Controls.BindingSourceGen;
 /// <param name="ReadPrefixLength">The number of parts at the start of the path that the patterns read.</param>
 public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixLength)
 {
-	(string Prefix, string Value)? SingleRead { get; init; }
+	((string Expression, string Local, bool Conditional)[] Checks, string Value)? SingleRead { get; init; }
 
 	public static Getter From(BindingInvocationDescription binding)
 	{
@@ -20,27 +20,36 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 		var source = binding.SourceType is { IsValueType: false, IsNullable: true } ? "source!" : "source";
 		var path = binding.Path.ToArray();
 		var getter = From(path, source);
-		// A chain of ordinary accessible members or constant indices on reference receivers can be emitted without changing
-		// overload resolution, conditional access or value-type receiver semantics.
-		if (!binding.GetterIsParameterMemberChain || binding.SourceType.IsValueType || binding.SourceType.IsGenericParameter || path.Length < 2 ||
+		// Re-emit only a supported chain on reference receivers, without changing overload resolution or value-type semantics.
+		if (getter.PatternMatchingExpressions.Length == 0 || !binding.GetterIsParameterMemberChain ||
+			binding.SourceType.IsValueType || binding.SourceType.IsGenericParameter || path.Length < 2 ||
 			path.Any(part => GetResultType(part) is null) ||
 			path.Take(path.Length - 1).Any(part => GetResultType(part) is not { IsValueType: false, IsGenericParameter: false, GlobalName: not "dynamic" }))
 			return getter;
 
-		var checks = new List<string>();
+		var checks = new List<(string, string, bool)>();
 		var receiver = source;
-		for (int i = 0; i < path.Length - 1; i++)
+		for (int i = 0; i < path.Length; i++)
 		{
-			var local = $"receiver{i}";
-			checks.Add($"\tif ({AccessExpressionBuilder.ExtendExpression(receiver, path[i])} is not {{ }} {local}) return (default!, false);");
-			receiver = local;
+			var part = path[i];
+			var conditional = part as ConditionalAccess;
+			if (i > 0 || conditional is not null)
+			{
+				var local = $"receiver{checks.Count}";
+				checks.Add((receiver, local, conditional is not null));
+				receiver = local;
+			}
+			receiver = AccessExpressionBuilder.ExtendExpression(receiver, conditional?.Part ?? part);
 		}
-		return getter with { SingleRead = (string.Join("\n", checks), AccessExpressionBuilder.ExtendExpression(receiver, path[path.Length - 1])) };
+		return getter with { SingleRead = (checks.ToArray(), receiver) };
 
 		static TypeDescription? GetResultType(IPathPart part) => part switch
 		{
 			MemberAccess { Kind: not null, IsGetterAccessible: true, IsExtension: false } member => member.MemberType,
 			IndexAccess { Index: int or string } index => index.ResultType,
+			MethodCall { Arguments.Length: 0 } method => method.ResultType,
+			ConditionalAccess conditional => conditional.Part is MemberAccess { IsExtension: false } bound
+				? bound.MemberType : GetResultType(conditional.Part),
 			_ => null,
 		};
 	}
@@ -54,14 +63,24 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 
 	// Rethrow into a filter after the lambda unwinds, so its finally blocks run first and a probe failure
 	// cannot replace the original exception.
-	internal string ToInterceptedLambdaBody() => SingleRead is { } read
-		? $"{{\n{read.Prefix}\n\treturn ({read.Value}, true);\n}}"
+	internal string ToInterceptedLambdaBody() => SingleRead is not null
+		? ToSingleReadBody(value => $"return ({value}, true);", "return (default!, true);")
 		: ToLambdaBody("getter(source)");
 
 	internal string ToTargetTypedLambdaBody(string convertedValue, TypeDescription propertyType)
-		=> SingleRead is { } read
-			? $"{{\n{read.Prefix}\n\t{propertyType} bindingValue = {read.Value};\n\treturn ({convertedValue.Replace("getter(source)", "bindingValue")}, true);\n}}"
+		=> SingleRead is not null
+			? ToSingleReadBody(
+				value => $"{propertyType} bindingValue = {value};\n\treturn ({convertedValue.Replace("getter(source)", "bindingValue")}, true);",
+				$"return ({convertedValue.Replace("getter(source)", $"default({propertyType})!")}, true);")
 			: ToLambdaBody(convertedValue);
+
+	string ToSingleReadBody(Func<string, string> returnValue, string returnNull)
+	{
+		var (checks, value) = SingleRead!.Value;
+		var lines = checks.Select(check => $"\tif ({check.Expression} is not {{ }} {check.Local}) "
+			+ (check.Conditional ? returnNull : "return (default!, false);"));
+		return $"{{\n{string.Join("\n", lines)}\n\t{returnValue(value)}\n}}";
+	}
 
 	public string ToLambdaBody(string valueExpression)
 		=> PatternMatchingExpressions.Length == 0
@@ -234,7 +253,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 			=> expression.EndsWith("!", StringComparison.Ordinal) ? expression.Substring(0, expression.Length - 1) : expression;
 	}
 
-	static bool DereferencesReceiver(IPathPart part) => part is not (ConditionalAccess or MemberAccess { IsExtension: true });
+	internal static bool DereferencesReceiver(IPathPart part) => part is not (ConditionalAccess or MemberAccess { IsExtension: true });
 
 	// A nullable value type isn't matched: its members, such as Value and HasValue, are read on the nullable value.
 	internal static bool CanBeNull(IPathPart part) => part switch

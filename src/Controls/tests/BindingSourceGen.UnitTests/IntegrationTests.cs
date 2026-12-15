@@ -840,7 +840,11 @@ public class IntegrationTests
                         }
 
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A?, global::MyNamespace.C?>(
-                            {{(source.Contains("a?.B.C", StringComparison.Ordinal) ? AssertExtensions.GuardedGetter("getter(source)", "(source is not {} p0 || p0.B is {} p1)") : source.Contains("a.B?.C", StringComparison.Ordinal) ? "getter: source => (getter(source), true)," : AssertExtensions.SingleReadGetter("if (source!.B is not { } receiver0) return (default!, false);", "receiver0.C"))}}
+                            {{(source.Contains("a?.B.C", StringComparison.Ordinal)
+								? AssertExtensions.SingleReadGetter("if (source! is not { } receiver0) return (default!, true);\nif (receiver0.B is not { } receiver1) return (default!, false);", "receiver1.C")
+								: source.Contains("a.B?.C", StringComparison.Ordinal)
+									? "getter: source => (getter(source), true),"
+									: AssertExtensions.SingleReadGetter("if (source!.B is not { } receiver0) return (default!, false);", "receiver0.C"))}}
                             setter,
                             listenerCount: 2,
                             subscriber: static (global::MyNamespace.A? source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
