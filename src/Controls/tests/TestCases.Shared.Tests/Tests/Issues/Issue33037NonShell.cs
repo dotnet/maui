@@ -26,11 +26,13 @@ public class Issue33037NonShell : _IssuesUITest
 			var expanded = GetTitle(expanded: true);
 			var list = App.WaitForElement("Scroller").GetRect();
 			Assert.That(list.Y, Is.LessThan(expanded.Y));
-			Assert.That(App.WaitForElement("Item 0").GetRect().Y, Is.InRange(expanded.Bottom - 2, expanded.Bottom + 50));
+			var firstRowY = App.WaitForElement("Item 0").GetRect().Y;
+			Assert.That(firstRowY, Is.InRange(expanded.Bottom - 2, expanded.Bottom + 50));
 
 			var x = list.CenterX();
 			var y = expanded.Bottom + 50;
-			App.DragCoordinates(x, y + (list.Bottom - y) / 3, x, y);
+			var fullHeightWrappers = scenario == "FullHeightWrappers";
+			App.DragCoordinates(x, y + (list.Bottom - y) / (fullHeightWrappers ? 2 : 3), x, y);
 			GetTitle(expanded: false);
 			AssertStableList(list);
 
@@ -44,7 +46,7 @@ public class Issue33037NonShell : _IssuesUITest
 				AssertStableList(list);
 			}
 
-			ReturnToTop(list, expanded);
+			ReturnToTop(list, expanded, fullHeightWrappers ? firstRowY : null);
 		}
 		finally
 		{
@@ -454,11 +456,15 @@ public class Issue33037NonShell : _IssuesUITest
 		}
 	}
 
-	void ReturnToTop(System.Drawing.Rectangle list, System.Drawing.Rectangle expanded)
+	void ReturnToTop(System.Drawing.Rectangle list, System.Drawing.Rectangle expanded, int? firstRowY = null)
 	{
 		var x = list.X + list.Width / 2;
-		for (var i = 0; i < 3; i++)
+		for (var i = 0; i < (firstRowY.HasValue ? 8 : 3); i++)
+		{
 			App.DragCoordinates(x, expanded.Bottom + 50, x, list.Bottom - 50);
+			if (firstRowY is { } y && App.FindElements("Item 0").Any(e => Math.Abs(e.GetRect().Y - y) <= 2))
+				break;
+		}
 		var restored = GetTitle(expanded: true);
 		Assert.That(restored.Y, Is.EqualTo(expanded.Y).Within(2));
 		Assert.That(restored.Height, Is.EqualTo(expanded.Height).Within(2));
