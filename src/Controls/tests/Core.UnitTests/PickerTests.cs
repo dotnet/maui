@@ -6754,37 +6754,60 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			GC.KeepAlive(owner);
 		}
 
+		public enum SelectionItemsSource { Inline, Direct, Explicit, Ancestor }
+
+		public enum SelectionItemSource { Explicit, Self, Ancestor }
+
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		[InlineData(false, false, true)]
-		[InlineData(false, false, false, true)]
-		public void TypedAncestorIndexWithIndependentSelectedItemPreservesNotificationOrder(bool assignItemsSource, bool attachHandler,
-			bool bindSelfItem = false, bool bindItemsSource = false)
+		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Explicit)]
+		[InlineData(SelectionItemsSource.Direct, SelectionItemSource.Explicit)]
+		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Explicit, true)]
+		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Self)]
+		[InlineData(SelectionItemsSource.Explicit, SelectionItemSource.Explicit)]
+		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Ancestor)]
+		[InlineData(SelectionItemsSource.Ancestor, SelectionItemSource.Ancestor)]
+		public void TypedAncestorIndexWithIndependentSelectedItemPreservesNotificationOrder(
+			SelectionItemsSource itemsSource, SelectionItemSource itemSource, bool attachHandler = false)
 		{
 			var previous = new PickerSelectionContext(null, selectedIndex: 0);
 			var next = new PickerSelectionContext(null, selectedIndex: 1);
 			var itemOwner = new PickerSelectionContext(null, "A");
-			var picker = bindSelfItem ? new SelfSelectionPicker { Choice = "A" } : new Picker();
-			var items = new[] { "A", "B" };
-			if (bindItemsSource)
-				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items),
-					BindingMode.OneWay, source: new PickerSelectionContext(items)));
-			else if (assignItemsSource)
-				picker.ItemsSource = items;
-			else
+			var options = new[] { "A", "B" };
+			var picker = itemSource == SelectionItemSource.Self ? new SelfSelectionPicker { Choice = "A" } : new Picker();
+			var parent = new PickerOptionsHost { Choice = "A", Content = picker, BindingContext = previous };
+			switch (itemsSource)
 			{
-				picker.Items.Add("A");
-				picker.Items.Add("B");
+				case SelectionItemsSource.Explicit:
+					picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items),
+						BindingMode.OneWay, source: new PickerSelectionContext(options)));
+					break;
+				case SelectionItemsSource.Ancestor:
+					picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items),
+						BindingMode.OneWay, source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
+					break;
+				case SelectionItemsSource.Direct:
+					picker.ItemsSource = options;
+					break;
+				case SelectionItemsSource.Inline:
+					picker.Items.Add("A");
+					picker.Items.Add("B");
+					break;
 			}
-			var parent = new ContentView { Content = picker, BindingContext = previous };
 			if (attachHandler)
 				new IndependentPickerHandler(new PropertyMapper<IPicker, IViewHandler>()).SetVirtualView(picker);
-			picker.SetBinding(Picker.SelectedItemProperty, bindSelfItem
-				? new Binding(nameof(SelfSelectionPicker.Choice), BindingMode.TwoWay, source: RelativeBindingSource.Self)
-				: new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay, source: itemOwner));
-			string ReadItem() => bindSelfItem ? ((SelfSelectionPicker)picker).Choice : itemOwner.SelectedItem;
+			picker.SetBinding(Picker.SelectedItemProperty, itemSource switch
+			{
+				SelectionItemSource.Self => new Binding(nameof(SelfSelectionPicker.Choice), BindingMode.TwoWay, source: RelativeBindingSource.Self),
+				SelectionItemSource.Ancestor => new Binding(nameof(PickerOptionsHost.Choice), BindingMode.TwoWay,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))),
+				_ => new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay, source: itemOwner)
+			});
+			string ReadItem() => itemSource switch
+			{
+				SelectionItemSource.Self => ((SelfSelectionPicker)picker).Choice,
+				SelectionItemSource.Ancestor => parent.Choice,
+				_ => itemOwner.SelectedItem
+			};
 			var observed = new List<(int, object, string)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem, ReadItem()));
 			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
@@ -6800,11 +6823,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal((0, (object)"A", "A"), Assert.Single(observed));
 			Assert.Equal((1, (object)"B", "B"), (picker.SelectedIndex, picker.SelectedItem, ReadItem()));
-			if (bindItemsSource)
-				Assert.Same(items, picker.ItemsSource);
+			if (itemsSource == SelectionItemsSource.Ancestor)
+				Assert.Same(parent.Items, picker.ItemsSource);
+			else if (itemsSource != SelectionItemsSource.Inline)
+				Assert.Same(options, picker.ItemsSource);
 			Assert.Equal(0, previous.SelectedIndex);
 			Assert.Equal(outgoingIndexWrites, previous.IndexWrites);
-			if (!bindSelfItem)
+			if (itemSource == SelectionItemSource.Explicit)
 				Assert.Equal(explicitItemWrites + 1, itemOwner.ItemWrites);
 			Assert.Equal(1, next.SelectedIndex);
 		}
