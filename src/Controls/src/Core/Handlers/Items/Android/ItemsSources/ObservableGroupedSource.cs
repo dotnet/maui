@@ -413,6 +413,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					&& IsCountNeutralNativeMove((int)start, (int)end, countChange.End))
 					return;
 
+				if (count == 1 && (_hasGroupHeaders || _hasGroupFooters)
+					&& IsMoveBetweenPublishedDecorations(fromPosition, toPosition, countChange.Operations,
+						countChange.Start, countChange.Change))
+				{
+					countChange.RequiresFullReplay = true;
+					_unreconciledNativeCountChange = countChange;
+					return;
+				}
+
 				_unreconciledNativeCountChange = null;
 				_nativeGroupCountsUncertain = true;
 			}
@@ -1210,19 +1219,54 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return true;
 		}
 
-		static bool NativeRowReachesPosition(List<(int Position, int Change)> operations, long row, long expected)
+		bool IsMoveBetweenPublishedDecorations(int from, int to, List<(int Position, int Change)> operations,
+			int batchStart, long batchChange)
+		{
+			if (operations is { Count: 0 } || operations == null && (batchChange < int.MinValue || batchChange > int.MaxValue))
+				return false;
+
+			var start = Math.Min(from, to);
+			var end = Math.Max(from, to);
+			var firstRow = HasHeader ? 1L : 0L;
+			var offset = firstRow;
+			for (int n = 0; n < _groupCounts.Count; n++)
+			{
+				var nextGroup = offset + _groupCounts[n];
+				// Use neighboring decorations when this group has no header or footer of its own.
+				var implicitStart = !_hasGroupHeaders && n == 0;
+				var before = implicitStart ? firstRow - 1 : Map(_hasGroupHeaders ? offset : offset - 1);
+				var after = _hasGroupFooters ? Map(nextGroup - 1)
+					: n < _groupCounts.Count - 1 ? Map(nextGroup) : nextGroup + batchChange;
+				if (before >= start)
+					return false;
+				if ((implicitStart || before >= 0) && end < after)
+					return true;
+				offset = nextGroup;
+			}
+
+			return false;
+
+			long Map(long row) => operations == null ? MapNativeRow(row, batchStart, (int)batchChange)
+				: MapNativeRow(row, operations);
+		}
+
+		static bool NativeRowReachesPosition(List<(int Position, int Change)> operations, long row, long expected) =>
+			MapNativeRow(row, operations) == expected;
+
+		static long MapNativeRow(long row, List<(int Position, int Change)> operations)
 		{
 			// Decorations are existing rows: insertions shift them and removals must never consume them.
 			foreach (var (position, change) in operations)
 			{
-				if (position > row)
-					continue;
-				if (change < 0 && row - position < -(long)change)
-					return false;
-				row += change;
+				row = MapNativeRow(row, position, change);
+				if (row < 0)
+					break;
 			}
-			return row == expected;
+			return row;
 		}
+
+		static long MapNativeRow(long row, int position, int change) =>
+			position > row ? row : change < 0 && row - position < -(long)change ? -1 : row + change;
 
 		internal void ReconcileNativeGroupChange(int position, int count)
 		{

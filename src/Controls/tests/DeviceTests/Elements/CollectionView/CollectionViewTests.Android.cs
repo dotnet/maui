@@ -7703,9 +7703,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task NativeMovePreservesUnfinishedStructuralBatchOnlyBeforeItsRows(bool moveBeforeBatch)
+		[InlineData(true, true, true, true)]
+		[InlineData(false, true, true, true)]
+		[InlineData(false, true, true, false)]
+		[InlineData(false, true, false, true)]
+		[InlineData(false, false, true, true)]
+		public async Task NativeMovePreservesUnfinishedStructuralBatchWhenItsBoundariesRemainValid(
+			bool moveBeforeBatch, bool preservesBoundaries, bool groupHeaders, bool groupFooters)
 		{
 			SetupBuilder();
 
@@ -7719,9 +7723,12 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					IsGrouped = true,
 					ItemsSource = groups,
-					GroupHeaderTemplate = new DataTemplate(() => new Label()),
-					GroupFooterTemplate = new DataTemplate(() => new Label())
+					GroupHeaderTemplate = groupHeaders ? new DataTemplate(() => new Label()) : null,
+					GroupFooterTemplate = groupFooters ? new DataTemplate(() => new Label()) : null
 				};
+				var decorations = (groupHeaders ? 1 : 0) + (groupFooters ? 1 : 0);
+				var lastGroupStart = first.Count + second.Count + 2 * decorations;
+				var firstRow = lastGroupStart + (groupHeaders ? 1 : 0);
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(collectionView);
 				using var observer = new RemovalObserver();
@@ -7730,7 +7737,7 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					last.Add("X");
-					adapter.NotifyItemRangeInserted(9, 2);
+					adapter.NotifyItemRangeInserted(firstRow + 1, 2);
 					if (moveBeforeBatch)
 					{
 						second.Add(first[1]);
@@ -7740,19 +7747,19 @@ namespace Microsoft.Maui.DeviceTests
 					else
 					{
 						last.Reverse();
-						adapter.NotifyItemMoved(9, 8);
+						adapter.NotifyItemMoved(firstRow + 1, preservesBoundaries ? firstRow : firstRow - 1);
 					}
-					adapter.NotifyItemRemoved(10);
+					adapter.NotifyItemRemoved(firstRow + 2);
 					observer.Removals.Clear();
 
 					groups.RemoveAt(2);
 
-					if (moveBeforeBatch)
-						Assert.Equal((7, 4), Assert.Single(observer.Removals));
+					if (preservesBoundaries)
+						Assert.Equal((lastGroupStart, 2 + decorations), Assert.Single(observer.Removals));
 					else
 						Assert.Empty(observer.Removals);
-					Assert.Equal(moveBeforeBatch ? 0 : 1, observer.ResetCount);
-					Assert.Equal(7, adapter.ItemCount);
+					Assert.Equal(preservesBoundaries ? 0 : 1, observer.ResetCount);
+					Assert.Equal(lastGroupStart, adapter.ItemCount);
 				}
 				finally
 				{
