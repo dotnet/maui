@@ -5866,6 +5866,39 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SnapshotResetDiscardsChildInsertionBeforeTheAdapterListenerRuns()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var child = new ObservableEnumerableGroup { "First" };
+				var snapshot = new Queue<string>(["Snapshot"]);
+				var groups = new ObservableCollection<IEnumerable<string>> { child, snapshot };
+				child.CollectionChanged += (_, _) =>
+				{
+					if (groups.Count == 2)
+					{
+						snapshot.Enqueue("Grew");
+						groups.Add(new List<string> { "Added" });
+					}
+				};
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(
+					new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+
+				child.Add("Absorbed");
+				Assert.Equal(("Reset", -1, 0), Assert.Single(notifier.Changes));
+				Assert.Equal("Absorbed", source.GetItem(1));
+
+				notifier.Changes.Clear();
+				child.Add("Later");
+				groups.RemoveAt(0);
+				Assert.Equal(new[] { ("Insert", 2, 1), ("Remove", 0, 3) }, notifier.Changes);
+			});
+		}
+
+		[Fact]
 		public async Task RemovingGroupAfterSharedBoundaryInsertionAndMixedNativeChangesUsesPublishedCount()
 		{
 			SetupBuilder();

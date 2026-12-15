@@ -742,7 +742,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				: (fromGroup, boundaryDestination, otherBoundaryDestination);
 		}
 
-		internal void UpdateGroupCounts()
+		internal void UpdateGroupCounts(bool invalidateInFlightChildEvents = false)
 		{
 			_nativeChangeGroupEnds = null;
 			_pendingInsertionBetweenChanges = null;
@@ -761,7 +761,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// Marshaled lists expose only changes already processed on the UI thread.
 				// A live enumerable's count also includes changes with callbacks still queued.
 				if (_groups[n] is ObservableItemsSource { CountRequiresEnumeration: true } observable)
-					_groupCounts[n] = observable.RefreshCount();
+					_groupCounts[n] = observable.RefreshCount(invalidateInFlightChildEvents);
 				else
 					_groupCounts[n] = _groups[n].Count;
 			}
@@ -2899,7 +2899,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (needsReset)
 			{
-				UpdateGroupCounts();
+				UpdateGroupCounts(invalidateInFlightChildEvents: true);
 				_notifier.NotifyDataSetChanged();
 			}
 

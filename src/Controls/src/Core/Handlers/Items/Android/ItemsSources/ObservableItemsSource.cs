@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly bool _disposeItemsSource;
 		readonly BindableObject _container;
 		readonly ICollectionChangedNotifier _notifier;
-		readonly WeakNotifyCollectionChangedProxy _proxy = new();
+		WeakNotifyCollectionChangedProxy _proxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChanged;
 		int _changeEpoch;
 		int _countVersion;
@@ -436,10 +436,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return count;
 		}
 
-		internal int RefreshCount()
+		internal int RefreshCount(bool invalidateInFlightEvents)
 		{
 			_cachedCountVersion = Volatile.Read(ref _countVersion);
 			Interlocked.Increment(ref _changeEpoch);
+			if (invalidateInFlightEvents)
+			{
+				// An earlier collection listener can trigger this snapshot reset before our listener
+				// runs. The old invocation list must not replay the mutation we just counted.
+				_proxy.Unsubscribe();
+				_proxy = new((INotifyCollectionChanged)_itemsSource, _collectionChanged);
+			}
 			_cachedItemCount = ItemsCount();
 			return _cachedItemCount + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
 		}
