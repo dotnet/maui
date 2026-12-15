@@ -606,7 +606,12 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
-		public async Task NonloopingMoveSwitchOvertakesOnlyDisjointBackgroundMoves(bool synchronous, bool overlaps)
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepItemsInView, true)]
+		public async Task NonloopingMoveSwitchOvertakesOnlyDisjointBackgroundMoves(bool synchronous, bool overlaps,
+			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset, bool touchesSelection = false)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<object> { "A", "B", "C", "D", "E" };
@@ -615,7 +620,8 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsSource = items,
 				Loop = false,
 				Position = 2,
-				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				CurrentItem = "C",
+				ItemsUpdatingScrollMode = scrollMode,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
@@ -630,11 +636,11 @@ namespace Microsoft.Maui.DeviceTests
 				adapter.RegisterAdapterDataObserver(observer);
 				const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousMoveSwitch;
 				AppContext.TryGetSwitch(switchName, out var originalValue);
-				var inline = synchronous && !overlaps;
+				var inline = synchronous && !overlaps && !touchesSelection;
 				try
 				{
-					var from = overlaps ? 1 : 3;
-					var to = overlaps ? 0 : 4;
+					var from = touchesSelection ? 2 : overlaps ? 1 : 3;
+					var to = touchesSelection ? 3 : overlaps ? 0 : 4;
 					Task.Run(() => items.Move(from, to)).GetAwaiter().GetResult();
 					try
 					{
@@ -653,8 +659,9 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertEventually(() => observer.Events.Count == 2 && !adapter.CollectionChangedDispatcher.HasPendingChanges);
 					Assert.Equal(inline ? new[] { foreground, background } : new[] { background, foreground }, observer.Events);
 					Assert.Equal(items.IndexOf("A"), adapter.GetPositionForItem("A"));
-					Assert.Equal(2, carousel.Position);
-					Assert.Equal("C", carousel.CurrentItem);
+					var expectedPosition = scrollMode == ItemsUpdatingScrollMode.KeepItemsInView ? 0 : 2;
+					await AssertEventually(() => carousel.Position == expectedPosition &&
+						Equals(carousel.CurrentItem, items[expectedPosition]));
 				}
 				finally
 				{

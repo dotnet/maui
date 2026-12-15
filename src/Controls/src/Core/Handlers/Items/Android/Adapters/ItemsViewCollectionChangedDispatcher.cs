@@ -1463,21 +1463,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				(optedIntoSynchronousMoves && _indexScroll is null &&
 				 _collectionView is { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or
 					ItemsUpdatingScrollMode.KeepLastItemInView });
+			var start = Math.Min(change.NewStartingIndex, change.OldStartingIndex);
+			var count = change.NewItems!.Count;
+			var end = Math.Max(change.NewStartingIndex, change.OldStartingIndex) + count;
 			var optedIntoCarouselMoves = snapshot.OriginalCollection is IList && _pendingSelectionCount == 0 &&
-				_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
+				_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } &&
 				_recyclerView is MauiCarouselRecyclerView { IsInitialized: true } &&
 				AppContext.TryGetSwitch(SynchronousMoveSwitch, out var carouselEnabled) && carouselEnabled;
 			var canOvertakeMoves = (unanchoredListOffset || optedIntoSynchronousMoves || optedIntoAnchoredMoves || optedIntoCarouselMoves) &&
 				!_deliveringBackgroundChange &&
 				!_deliveringMainThreadChange && !IsReorderingAhead && _pendingMainThreadChangeCount == 0 &&
 				_pending.Count == _pendingChangeCount && _indexScroll is null &&
-				_indexedSuffixCount != _pending.Count && GetIndexedBacklog().HasOnlyMovesAndReplacements(snapshot);
+				_indexedSuffixCount != _pending.Count &&
+				(_carouselView is { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView, Position: var position }
+					? (uint)position < (uint)snapshot.Count && (position < start || position >= end) &&
+					  GetIndexedBacklog().HasOnlyMovesAndReplacementsBefore(snapshot, snapshot.Count, protectedIndex: position)
+					: GetIndexedBacklog().HasOnlyMovesAndReplacements(snapshot));
 			var canOvertakeOtherGroup = (unanchoredListOffset || optedIntoSynchronousMoves || optedIntoAnchoredMoves) && !_deliveringBackgroundChange &&
 				_collectionView!.IsGrouped && _indexScroll is null && _indexedSuffixSnapshot is { IsGroupedRoot: false } other &&
 				HasOnlyBackgroundReplacements(other);
-			var start = Math.Min(change.NewStartingIndex, change.OldStartingIndex);
-			var count = change.NewItems!.Count;
-			var end = Math.Max(change.NewStartingIndex, change.OldStartingIndex) + count;
 			if (_collectionView is null)
 			{
 				if (!canOvertakeMoves && !UsesSynchronousCarouselStructuralCompatibility(snapshot,
