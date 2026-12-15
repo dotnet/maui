@@ -690,7 +690,7 @@ internal class TabbedViewManager
         if (element is null)
             return;
 
-        _sidebar?.Refresh();
+        _sidebar?.Refresh(e);
         if (!ReferenceEquals(Element, element))
             return;
 

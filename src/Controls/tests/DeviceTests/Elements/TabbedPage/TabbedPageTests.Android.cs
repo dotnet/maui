@@ -442,6 +442,52 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task AppendingSidebarTabsKeepsExistingIconRequest(bool bottomTabs)
+		{
+			SetupBuilder();
+			var first = new ContentPage { Title = "First" };
+			var page = CreateBasicTabbedPage(bottomTabs, pages: new[] { first });
+			var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int loads = 0;
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => bottomTabs
+					? layout.GetFirstChildOfType<BottomNavigationView>() is not null
+					: layout.GetFirstChildOfType<TabLayout>() is not null);
+				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
+				first.IconImageSource = ImageSource.FromStream(async token =>
+				{
+					System.Threading.Interlocked.Increment(ref loads);
+					started.TrySetResult();
+					await release.Task.WaitAsync(token);
+					return GetType().Assembly.GetManifestResourceStream("red-embedded.png");
+				});
+
+				try
+				{
+					await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+					page.Children.Add(new ContentPage { Title = "Second" });
+					page.Children.Add(new ContentPage { Title = "Third" });
+					Assert.Equal(3, sidebar.Menu.Size());
+					Assert.Equal(1, System.Threading.Volatile.Read(ref loads));
+				}
+				finally
+				{
+					release.TrySetResult();
+				}
+
+				await AssertEventually(() => sidebar.Menu.GetItem(0).Icon is not null);
+				Assert.Equal(1, System.Threading.Volatile.Read(ref loads));
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task InitialSidebarRestoresCancelledTabStreamIcon(bool bottomTabs)
 		{
 			SetupBuilder();

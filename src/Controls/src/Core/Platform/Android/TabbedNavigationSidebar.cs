@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using Android.Content.Res;
 using Android.Graphics.Drawables;
@@ -44,6 +45,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 	int _originalStartMargin;
 	int _originalEndMargin;
 	int _generation;
+	int _refreshVersion;
 	ColorStateList? _defaultTextColors;
 	ColorStateList? _defaultIconColors;
 	ColorStateList? _iconColors;
@@ -176,6 +178,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 	internal void Detach()
 	{
 		_initialRefreshPending = false;
+		_refreshVersion++;
 		_generation++;
 		_iconRequests.Clear();
 		ClearBadgeSources();
@@ -256,19 +259,29 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 		}
 	}
 
-	internal void Refresh()
+	internal void Refresh(NotifyCollectionChangedEventArgs? change = null)
 	{
 		var source = _getSource();
 		if (_view is null || source is null || _initialRefreshPending)
 			return;
 
-		int generation = ++_generation;
-		_iconRequests.Clear();
-		ClearBadgeSources();
+		int version = ++_refreshVersion;
 		var menu = _view.Menu;
-		menu.Clear();
 		var tabs = source.Tabs;
-		for (int i = 0; i < tabs.Count; i++)
+		int start = _badgeSources.Count;
+		// Appending doesn't shift any of the existing index-based native IDs.
+		if (source.Owner is not TabbedPage ||
+			change is not { Action: NotifyCollectionChangedAction.Add, NewItems: { } added } ||
+			change.NewStartingIndex != start || start + added.Count != tabs.Count)
+		{
+			_generation++;
+			_iconRequests.Clear();
+			ClearBadgeSources();
+			menu.Clear();
+			start = 0;
+		}
+
+		for (int i = start; i < tabs.Count; i++)
 		{
 			var tab = tabs[i];
 			var item = menu.Add(0, MenuId(i), i, tab.Title);
@@ -288,10 +301,10 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 
 			if (item is not null)
 			{
-				UpdateIcon(item, tab.Icon as ImageSource, source.Owner);
-				if (generation != _generation)
-					return;
 				UpdateBadge(item, badgeSource);
+				UpdateIcon(item, tab.Icon as ImageSource, source.Owner);
+				if (version != _refreshVersion)
+					return;
 			}
 		}
 		menu.SetGroupCheckable(0, true, true);
