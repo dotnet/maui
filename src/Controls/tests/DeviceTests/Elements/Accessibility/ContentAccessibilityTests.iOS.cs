@@ -6240,18 +6240,21 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task ExclusionChangesOnInaccessibleLabelsDoNotRescanParent(bool hidden) =>
+	[InlineData("ExplicitRole")]
+	[InlineData("Hidden")]
+	[InlineData("Transparent")]
+	public Task ExclusionChangesOnInaccessibleLabelsDoNotRescanParent(string exclusion) =>
 		InvokeOnMainThreadAsync(() =>
 		{
+			bool hidden = exclusion == "Hidden";
+			bool transparent = exclusion == "Transparent";
 			var sentinel = new BoxView();
 			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView;
 			var layout = new Grid { sentinel };
 			for (int i = 0; i < 32; i++)
 			{
-				var label = new Label { Text = "Decorative", IsVisible = !hidden };
-				if (!hidden)
+				var label = new Label { Text = "Decorative", IsVisible = !hidden, Opacity = transparent ? 0 : 1 };
+				if (!hidden && !transparent)
 					AutomationProperties.SetIsInAccessibleTree(label, false);
 				layout.Add(label);
 			}
@@ -6268,7 +6271,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				var child = Assert.IsType<Label>(layout[i]);
 				var native = Assert.IsType<MauiLabel>(child.Handler!.PlatformView);
 				Assert.Equal(hidden, native.Hidden);
-				if (hidden)
+				Assert.Equal(transparent, native.Alpha <= 0);
+				if (hidden || transparent)
 					Assert.Null(AutomationProperties.GetIsInAccessibleTree(child));
 				else
 					Assert.False(native.IsAccessibilityElement);
@@ -6276,7 +6280,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				Assert.True(native.AccessibilityElementsHidden);
 				AutomationProperties.SetExcludedWithChildren(child, false);
 				Assert.False(native.AccessibilityElementsHidden);
-				if (!hidden)
+				if (!hidden && !transparent)
 					Assert.False(native.IsAccessibilityElement);
 			}
 
@@ -6286,7 +6290,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			var overriddenLabel = Assert.IsType<Label>(layout[1]);
 			var overriddenNative = Assert.IsType<MauiLabel>(overriddenLabel.Handler!.PlatformView);
-			if (hidden)
+			if (hidden || transparent)
 			{
 				using var key = new NSString("accessibilityElements");
 				using var action = new UIButton { IsAccessibilityElement = true };
@@ -6304,6 +6308,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				}
 			}
 			overriddenLabel.IsVisible = true;
+			overriddenLabel.Opacity = 1;
 			overriddenNative.IsAccessibilityElement = true;
 			AutomationProperties.SetExcludedWithChildren(overriddenLabel, true);
 			AutomationProperties.SetExcludedWithChildren(overriddenLabel, false);

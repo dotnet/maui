@@ -384,6 +384,7 @@ namespace Microsoft.Maui.Handlers
 
 			if (handler.IsStockLabel(native)
 				&& (ancestorExcluded || native.Hidden
+					|| (handler is IViewHandler labelHandler && !Platform.SemanticExtensions.IsNonTransparent(labelHandler, native))
 					|| (handler.VirtualView is Platform.IContentViewAccessibility { IsInAccessibleTree: false }
 						&& !native.IsAccessibilityElement)))
 				return native.Subviews.Length == 0
