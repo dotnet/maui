@@ -1701,11 +1701,15 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public List<(int From, int To, int Count)> Moves { get; } = new();
 			public int ResetCount { get; private set; }
+			public System.Action AfterMove { get; set; }
 
 			public override void OnChanged() => ResetCount++;
 
-			public override void OnItemRangeMoved(int fromPosition, int toPosition, int itemCount) =>
+			public override void OnItemRangeMoved(int fromPosition, int toPosition, int itemCount)
+			{
 				Moves.Add((fromPosition, toPosition, itemCount));
+				AfterMove?.Invoke();
+			}
 		}
 
 		class ChangeObserver : RecyclerView.AdapterDataObserver
@@ -8387,6 +8391,50 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					adapter.UnregisterAdapterDataObserver(observer);
 					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task IdenticalNestedNativeMovePublishesBothGroupTransfers()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "A0", "A1", "A2" };
+				var second = new List<string> { "B0" };
+				var groups = new ObservableCollection<List<string>> { first, second };
+				var view = new CollectionView { IsGrouped = true, ItemsSource = groups, CanReorderItems = true, CanMixGroups = true };
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				var adapter = handler.PlatformView.GetAdapter();
+				using var moves = new MoveObserver();
+				using var removals = new RemovalObserver();
+				moves.AfterMove = () =>
+				{
+					moves.AfterMove = null;
+					second.Add(first[1]);
+					first.RemoveAt(1);
+					adapter.NotifyItemMoved(1, 3);
+				};
+				adapter.RegisterAdapterDataObserver(removals);
+				adapter.RegisterAdapterDataObserver(moves);
+				try
+				{
+					Assert.True(Assert.IsAssignableFrom<IItemTouchHelperAdapter>(adapter).OnItemMove(1, 3));
+					Assert.Equal(new[] { (1, 3, 1), (1, 3, 1) }, moves.Moves);
+
+					groups.RemoveAt(0);
+
+					Assert.Equal((0, 1), Assert.Single(removals.Removals));
+					Assert.Equal(0, removals.ResetCount);
+					Assert.Equal(3, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(moves);
+					adapter.UnregisterAdapterDataObserver(removals);
+					view.Handler = null;
 				}
 			});
 		}
