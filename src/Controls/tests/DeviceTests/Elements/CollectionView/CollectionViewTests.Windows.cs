@@ -1545,14 +1545,19 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
-		[InlineData(false, false, false, false)]
-		[InlineData(true, false, false, false)]
-		[InlineData(true, true, false, false)]
-		[InlineData(true, false, true, false)]
-		[InlineData(true, true, true, false)]
-		[InlineData(true, false, true, true)]
-		[InlineData(true, true, true, true)]
-		public Task QueuedOuterAddOrReplacementDoesNotReplayChildInsertTwice(bool repeated, bool deferred, bool addGroup, bool templated) =>
+		[InlineData(false, false, false, false, false)]
+		[InlineData(true, false, false, false, false)]
+		[InlineData(true, true, false, false, false)]
+		[InlineData(true, false, true, false, false)]
+		[InlineData(true, true, true, false, false)]
+		[InlineData(true, false, true, true, false)]
+		[InlineData(true, true, true, true, false)]
+		[InlineData(false, false, false, false, true)]
+		[InlineData(true, false, true, false, true)]
+		[InlineData(false, false, false, true, true)]
+		[InlineData(true, false, true, true, true)]
+		public Task OuterAddOrReplacementDoesNotReplayChildInsertTwice(bool repeated, bool deferred,
+			bool addGroup, bool templated, bool outerEditOnUIThread) =>
 			InvokeOnMainThreadAsync(async () =>
 			{
 				var list = new ObservableCollection<string> { "Item 1" };
@@ -1570,18 +1575,18 @@ namespace Microsoft.Maui.DeviceTests
 					var survivingRow = projection[^1];
 					var worker = new System.Threading.Thread(() =>
 					{
-						if (addGroup)
-							groups.Add(group);
-						else
-							groups[0] = group;
+						if (!outerEditOnUIThread)
+							EditOuterGroups();
 						Append(2);
 					});
 					worker.Start();
 					Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+					if (outerEditOnUIThread)
+						EditOuterGroups();
 
 					var drained = new TaskCompletionSource();
 					Assert.True(owner.Dispatcher.Dispatch(() => drained.SetResult()));
-					await drained.Task;
+					await drained.Task.WaitAsync(TimeSpan.FromSeconds(10));
 					Assert.Equal(repeated ? new[] { "Item 1", "Item 2", "Item 1", "Item 2" } : ["Item 1", "Item 2"],
 						projection.Select(GetRowText));
 					if (repeated && (!templated || deferred))
@@ -1600,6 +1605,14 @@ namespace Microsoft.Maui.DeviceTests
 
 				static string? GetRowText(object? row) =>
 					(row is ItemTemplateContext2 context ? context.Item : row)?.ToString();
+
+				void EditOuterGroups()
+				{
+					if (addGroup)
+						groups.Add(group);
+					else
+						groups[0] = group;
+				}
 
 				void Append(int value)
 				{
