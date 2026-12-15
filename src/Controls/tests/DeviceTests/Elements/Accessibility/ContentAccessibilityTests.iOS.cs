@@ -717,6 +717,55 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public Task ScrollViewContentReplacementStopsWhenChildSemanticsChangesContent(bool clearContent) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var scrollView = new ScrollView { Content = new BoxView() };
+			var replacement = clearContent ? null : new BoxView();
+			var child = new ReentrantSemanticsContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(child, "Child");
+			var handler = new MeasureTrackingScrollViewHandler();
+			RegisterPostBulkChildSemantics(() =>
+			{
+				scrollView.Content = replacement;
+				((MeasureTrackingScrollView)handler.PlatformView).MeasureInvalidated = false;
+			});
+			InitializeViewHandler(scrollView, handler, MauiContext);
+			var native = Assert.IsType<MeasureTrackingScrollView>(handler.PlatformView);
+
+			scrollView.Content = child;
+
+			Assert.Same(replacement, scrollView.Content);
+			if (replacement is null)
+			{
+				Assert.Null(native.GetContentView());
+				Assert.True(native.MeasureInvalidated);
+			}
+			else
+				Assert.Same(Assert.IsAssignableFrom<UIView>(replacement.Handler?.PlatformView), native.GetContentView());
+			Assert.Null(Assert.IsAssignableFrom<UIView>(child.Handler?.PlatformView).Superview);
+		});
+
+	sealed class MeasureTrackingScrollViewHandler : ScrollViewHandler
+	{
+		protected override UIScrollView CreatePlatformView() => new MeasureTrackingScrollView();
+	}
+
+	sealed class MeasureTrackingScrollView : MauiScrollView, IPlatformMeasureInvalidationController
+	{
+		public bool MeasureInvalidated { get; set; }
+
+		bool IPlatformMeasureInvalidationController.InvalidateMeasure(bool isPropagating)
+		{
+			MeasureInvalidated = true;
+			SetNeedsLayout();
+			return false;
+		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public async Task ScrollViewContentMapperCanExcludeFallbackFocusStop(bool initiallyDecorative)
 	{
 		var scrollView = new ScrollView { Content = initiallyDecorative ? new BoxView() : new Button { Text = "Action" } };
