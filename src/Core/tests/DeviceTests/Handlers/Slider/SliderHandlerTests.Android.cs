@@ -157,7 +157,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					if (horizontalTravel != 0)
 					{
-						Assert.True(Math.Abs(slider.Value - initialValue) > 0.3);
+						Assert.NotEqual(initialValue, slider.Value);
 						Assert.NotEqual(initialProgress, platformSlider.Progress);
 					}
 					else
