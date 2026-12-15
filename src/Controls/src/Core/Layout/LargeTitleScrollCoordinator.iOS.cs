@@ -95,7 +95,7 @@ sealed class LargeTitleScrollCoordinator
 			return;
 
 		Reset();
-		_scrollView = new(scrollView);
+		var registration = _scrollView = new WeakReference<UIScrollView>(scrollView);
 		_previousBehavior = scrollView.ContentInsetAdjustmentBehavior;
 		_owner = new(owner);
 		var previous = owner.GetContentScrollView(NSDirectionalRectEdge.Top);
@@ -110,8 +110,6 @@ sealed class LargeTitleScrollCoordinator
 			_childController = new(child);
 		}
 
-		scrollView.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
-		owner.SetContentScrollView(scrollView, NSDirectionalRectEdge.Top);
 		if (topChild.Parent is Layout layout && host is VisualElement element)
 		{
 			_layout = new(layout);
@@ -119,6 +117,11 @@ sealed class LargeTitleScrollCoordinator
 			layout.DescendantRemoved += OnDescendantRemoved;
 			element.HandlerChanging += OnHostHandlerChanging;
 		}
+
+		scrollView.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
+		// A synchronous Scrolled subscriber can remove the host and reset the registration.
+		if (_scrollView == registration)
+			owner.SetContentScrollView(scrollView, NSDirectionalRectEdge.Top);
 	}
 
 	public bool IsRegisteredHost(Element element) =>

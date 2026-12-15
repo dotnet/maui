@@ -274,6 +274,23 @@ public class Issue33037NonShell : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.Navigation)]
+	public void ListScrolledReportsForwardTravelFromBelowTheLargeTitle()
+	{
+		Open("Refresh");
+		try
+		{
+			App.WaitForElement("Item 0");
+			App.WaitForElement("SampleScroll").Click();
+			Assert.That(App.WaitForElement("SampleScroll").GetText(), Is.EqualTo("-8.00, 12.00"));
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
+	[Test]
+	[Category(UITestCategories.Navigation)]
 	public void ListRefreshWithoutScrollHostKeepsTheLegacyOffset()
 	{
 		Open("UnownedRefresh");

@@ -126,6 +126,9 @@ class Issue33037ListPage : ContentPage
 			});
 
 			var footer = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Spacing = 12, Children = { close, status, finish } };
+#if IOS
+			footer.Add(CreateScrollSampleButton(refreshList));
+#endif
 			var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
 			grid.Add(refreshList);
 			grid.Add(footer, 0, 1);
@@ -294,6 +297,38 @@ class Issue33037ListPage : ContentPage
 	}
 
 #if IOS
+	static Button CreateScrollSampleButton(ListView list)
+	{
+		var sample = new Button { AutomationId = "SampleScroll", Text = "Scroll" };
+		sample.Clicked += (_, _) =>
+		{
+			if (list.Handler?.PlatformView is not UITableView table ||
+				table.AdjustedContentInset.Top - table.ContentInset.Top <= 30)
+			{
+				sample.Text = "Missing top inset";
+				return;
+			}
+
+			table.ContentInset = new UIEdgeInsets(8, 8, 0, 0);
+			var offset = new CoreGraphics.CGPoint(-8, 20 - table.AdjustedContentInset.Top);
+			ScrolledEventArgs reported = null;
+			void RecordScroll(object sender, ScrolledEventArgs args)
+			{
+				if (Math.Abs((double)(table.ContentOffset.Y - offset.Y)) < 0.5)
+					reported = args;
+			}
+
+			table.SetContentOffset(new CoreGraphics.CGPoint(offset.X, offset.Y - 20), false);
+			list.Scrolled += RecordScroll;
+			table.SetContentOffset(offset, false);
+			list.Scrolled -= RecordScroll;
+			sample.Text = reported is not null
+				? FormattableString.Invariant($"{reported.ScrollX:F2}, {reported.ScrollY:F2}")
+				: "No scroll event";
+		};
+		return sample;
+	}
+
 	static Grid CreateUnownedRefreshLayout(ListView list, Button close)
 	{
 		list.IsPullToRefreshEnabled = true;
@@ -315,7 +350,18 @@ class Issue33037ListPage : ContentPage
 			{
 				refresh.BeginRefreshing();
 				list.BeginRefresh();
+				double? reportedY = null;
+				void RecordScroll(object sender, ScrolledEventArgs args) => reportedY = args.ScrollY;
+
+				list.Scrolled += RecordScroll;
 				table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -7), false);
+				list.Scrolled -= RecordScroll;
+				if (reportedY != -7)
+				{
+					status.Text = "Expected an unadjusted scroll event at -7";
+					return;
+				}
+
 				if (table.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always ||
 					table.AdjustedContentInset.Top <= 2 || !list.IsRefreshing || !refresh.Refreshing)
 				{
