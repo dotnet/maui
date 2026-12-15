@@ -7,6 +7,7 @@ public sealed class MethodArgumentGuard(string source)
 	int _nextLocal;
 	bool _hasThrowCheck;
 	bool _hasGenericCheck;
+	bool _hasRefCheck;
 	Dictionary<(string Type, string Annotation), string>? _convertedArgumentChecks;
 
 	public bool HasChecks => _checks > 0;
@@ -33,13 +34,22 @@ public sealed class MethodArgumentGuard(string source)
 		}
 		""";
 
+	const string RefCheck = """
+		static ref T __MauiCheckRefArgument<T>(ref T argument, object? receiver, scoped ref bool unavailable)
+		{
+			if (receiver is null) throw __MauiMissingTypeReceiver(ref unavailable);
+			return ref argument;
+		}
+		""";
+
 	public const string Catch = "catch (global::System.NullReferenceException) when (__mauiArgumentUnavailable)";
 
 	public const string Setup = UnavailableFlag + "\n" + GenericCheck;
 
 	public string GetSetup(IReadOnlyList<string>? statements = null) => UnavailableFlag
 		+ (_hasGenericCheck && Uses("__MauiCheckArgumentReceiver(", statements) ? "\n" + GenericCheck : string.Empty)
-		+ (_hasThrowCheck && Uses("__MauiMissingTypeReceiver(", statements) ? "\n" + ThrowCheck : string.Empty)
+		+ (_hasThrowCheck && (_hasRefCheck || Uses("__MauiMissingTypeReceiver(", statements)) ? "\n" + ThrowCheck : string.Empty)
+		+ (_hasRefCheck ? "\n" + RefCheck : string.Empty)
 		+ (_convertedArgumentChecks is null ? string.Empty : string.Concat(_convertedArgumentChecks.Select(check =>
 			$"\n{(check.Key.Annotation.Length == 0 ? "" : $"[return: {check.Key.Annotation}]\n")}"
 			+ $"static {check.Key.Type} {check.Value}({(check.Key.Annotation.Length == 0 ? "" : $"[{check.Key.Annotation}] ")}{check.Key.Type} argument, object? receiver, ref bool unavailable)"
@@ -74,6 +84,15 @@ public sealed class MethodArgumentGuard(string source)
 	{
 		var local = $"__mauiArg{_nextLocal++}";
 		return $"({argument} switch {{ var {local} when {receiver} is null => {ThrowMissingReceiver()}, var {local} => {local} }})";
+	}
+
+	/// <summary>Checks the receiver after a writable reference is evaluated, preserving the reference.</summary>
+	public string CheckAfterRefArgument(string receiver, string argument)
+	{
+		_checks++;
+		_hasThrowCheck = true;
+		_hasRefCheck = true;
+		return $"__MauiCheckRefArgument(ref {argument}, {receiver}, ref __mauiArgumentUnavailable)";
 	}
 
 	/// <summary>Checks the receiver after the argument implicitly converts to the original parameter type.</summary>

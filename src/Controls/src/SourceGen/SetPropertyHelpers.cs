@@ -2214,7 +2214,16 @@ static class SetPropertyHelpers
 			var parameter = argument.NameColon is { } named
 				? method.Parameters.FirstOrDefault(p => p.Name == named.Name.Identifier.ValueText)
 				: method.Parameters.ElementAtOrDefault(argumentIndex) ?? method.Parameters.LastOrDefault(p => p.IsParams);
-			return parameter is { RefKind: RefKind.None } && TryGetDeferredArgumentType(argument, out argumentType);
+			if (parameter is { RefKind: RefKind.Ref, Type.IsRefLikeType: false }
+				&& parameter.Type.TypeKind is not (TypeKind.TypeParameter or TypeKind.Dynamic or TypeKind.Pointer or TypeKind.FunctionPointer)
+				&& argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword)
+				&& model.GetOperation(argument.Expression) is Microsoft.CodeAnalysis.Operations.IArrayElementReferenceOperation
+					or Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation { Property.ReturnsByRef: true })
+			{
+				argumentType = parameter.Type.ToFQDisplayString();
+				return true;
+			}
+			return parameter is { RefKind: RefKind.None or RefKind.In } && TryGetDeferredArgumentType(argument, out argumentType);
 		}
 
 		bool TryGetDeferredArgumentType(SeparatedSyntaxList<ArgumentSyntax> arguments, out string? argumentType)
@@ -2251,6 +2260,9 @@ static class SetPropertyHelpers
 		{
 			var argument = arguments[argumentIndex];
 			var expression = argument.Expression.WithoutTrivia().ToFullString();
+			if (argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword))
+				return arguments.Replace(argument, argument.WithExpression(SyntaxFactory.ParseExpression(guard.CheckAfterRefArgument(local, expression))));
+
 			var accessedMembers = conversion.MethodSymbol?.GetReturnTypeAttributes().FirstOrDefault(attribute =>
 				attribute.AttributeClass?.ToFQDisplayString() == "global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute");
 			var checkedArgument = conversion.IsUserDefined

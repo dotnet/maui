@@ -413,10 +413,14 @@ namespace Test
 	}
 
 	[Theory]
-	[InlineData("Child.Format(Value)", "", "")]
-	[InlineData("Child.Format(Value, out _)", ", out string text", "text = value;")]
-	[InlineData("Child.Format(Value, out var text) + text", ", out string text", "text = value;")]
-	public void InstanceCallEvaluatesArgumentsBeforeCheckingNullReceiver(string expression, string parameter, string assignment)
+	[InlineData("Child.Format(Value)", "", "", "value", "0")]
+	[InlineData("Child.Format(Value, out _)", ", out string text", "text = value;", "value", "0")]
+	[InlineData("Child.Format(Value, out var text) + text", ", out string text", "text = value;", "valuevalue", "0")]
+	[InlineData("Child.Format(Value, 0)", ", in int flags", "", "value", "0")]
+	[InlineData("Child.Format(Value, ref Values[0])", ", ref int flags", "flags++;", "value", "1")]
+	[InlineData("Child.Format(Value, ref ReferenceValues[0])", ", ref int flags", "flags++;", "value", "1")]
+	public void InstanceCallEvaluatesArgumentsBeforeCheckingNullReceiver(
+		string expression, string parameter, string assignment, string expectedText, string expectedElement)
 	{
 		var code = $$"""
 			#nullable enable
@@ -425,10 +429,17 @@ namespace Test
 			namespace Test;
 			public class Model
 			{
-				public Model? Child => null;
+				public bool HasChild { get; init; }
+				public Model? Child => HasChild ? this : null;
+				public int[] Values { get; } = [0];
+				public ReferenceArray ReferenceValues => new(Values);
 				public bool Throw { get; init; }
 				public string Value => Throw ? throw new InvalidOperationException("argument") : "value";
 				public string Format(string value{{parameter}}) { {{assignment}} return value; }
+			}
+			public class ReferenceArray(int[] values)
+			{
+				public ref int this[int index] => ref values[index];
 			}
 			public partial class TestPage : ContentPage
 			{
@@ -436,14 +447,18 @@ namespace Test
 				public static string?[] Run()
 				{
 					var page = new TestPage { BindingContext = new Model() };
-					var fallback = ((Label)page.Content).Text;
+					var label = (Label)page.Content;
+					var fallback = label.Text;
+					var live = new Model { HasChild = true };
+					page.BindingContext = live;
+					var text = label.Text;
 					try { page.BindingContext = new Model { Throw = true }; }
-					catch (InvalidOperationException ex) { return [fallback, ex.Message]; }
-					return [fallback, "exception was swallowed"];
+					catch (InvalidOperationException ex) { return [fallback, text, live.Values[0].ToString(), ex.Message]; }
+					return [fallback, text, live.Values[0].ToString(), "exception was swallowed"];
 				}
 			}
 			""";
-		Assert.Equal([null, "argument"], RunGeneratedScenario(BindingXaml($"{{= {expression}}}"), code));
+		Assert.Equal([null, expectedText, expectedElement, "argument"], RunGeneratedScenario(BindingXaml($"{{= {expression}}}"), code));
 	}
 
 	[Theory]
