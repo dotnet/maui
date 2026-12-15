@@ -670,6 +670,8 @@ public class MethodCallTests
 	[InlineData("disable", "p.Child.Name", true)]
 	[InlineData("enable", "p.Parent?.Child.Name", false)]
 	[InlineData("enable", "p.Parent?.Child.Name", true)]
+	[InlineData("enable", "(p.Parent?.Child).Name", false)]
+	[InlineData("enable", "(p.Parent?.Child).Name", true)]
 	[InlineData("enable", "p.ReadChild().Name", false)]
 	[InlineData("enable", "p.ReadChild().Name", true)]
 	[InlineData("enable", "p.ReadChild(0).Name", false)]
@@ -715,7 +717,7 @@ public class MethodCallTests
 						var source = new Node();
 						var label = new Label { BindingContext = source };
 						label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => {{path}},
-							BindingMode.OneTime, fallbackValue: "fallback"));
+							BindingMode.OneTime, fallbackValue: "fallback", targetNullValue: "short circuit"));
 						var first = label.Text;
 						label.BindingContext = null;
 						label.BindingContext = source;

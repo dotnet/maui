@@ -328,7 +328,8 @@ public class BindingSourceGenerator : IIncrementalGenerator
 						expression = conditional.Expression;
 						break;
 					case ParenthesizedExpressionSyntax parenthesized when
-						parenthesized.Expression is not ConditionalAccessExpressionSyntax || parenthesized.Parent == lambda:
+						parenthesized.Expression is not ConditionalAccessExpressionSyntax grouped || parenthesized.Parent == lambda
+						|| PathParser.IsDereferencedConditionalResult(grouped, model):
 						expression = parenthesized.Expression;
 						break;
 					case IdentifierNameSyntax identifier when model.GetSymbolInfo(identifier, cancellationToken).Symbol is IParameterSymbol parameter:

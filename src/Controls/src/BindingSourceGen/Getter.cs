@@ -49,7 +49,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 			else if (conditional is not null || (checkReceiver && part is not MethodCall { Arguments.Length: > 0 }))
 			{
 				var local = $"receiver{checks.Count}";
-				checks.Add((receiver, local, conditional is not null));
+				checks.Add((receiver, local, conditional is { ResultIsDereferenced: false }));
 				receiver = local;
 			}
 			receiver = part is Cast { IsExplicit: true, TargetType: var target }
