@@ -1261,7 +1261,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				ItemsSource = new[] { "First" },
 				SelectionMode = SelectionMode.Single,
-				ItemTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 40 }),
+				ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "First", HeightRequest = 40 }),
 				HeightRequest = 120,
 				WidthRequest = 120
 			};
@@ -1269,20 +1269,24 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
 				var native = handler.PlatformView;
+				bool HasItemMargin(double left) => native.GetChildren<UI.Xaml.Controls.ItemContainer>()
+					.Any(container => container?.Child is ElementWrapper wrapper && wrapper.Margin.Left == left);
+
+				await AssertEventually(() => HasItemMargin(0), message: "The CollectionView item was not realized.");
 				native.SelectionMode = UI.Xaml.Controls.ItemsViewSelectionMode.Multiple;
 				Assert.Equal(SelectionMode.Multiple, collectionView.SelectionMode);
 				collectionView.SelectionMode = SelectionMode.Single;
 				Assert.Equal(UI.Xaml.Controls.ItemsViewSelectionMode.Single, native.SelectionMode);
 
-				var source = new UI.Xaml.Controls.ItemsView
+				var source = new CollectionViewSelectionModeSource
 				{
-					SelectionMode = UI.Xaml.Controls.ItemsViewSelectionMode.Single
+					Value = UI.Xaml.Controls.ItemsViewSelectionMode.Single
 				};
 				var property = UI.Xaml.Controls.ItemsView.SelectionModeProperty;
 				native.SetBinding(property, new UI.Xaml.Data.Binding
 				{
 					Source = source,
-					Path = new UI.Xaml.PropertyPath(nameof(UI.Xaml.Controls.ItemsView.SelectionMode)),
+					Path = new UI.Xaml.PropertyPath(nameof(CollectionViewSelectionModeSource.Value)),
 					Mode = UI.Xaml.Data.BindingMode.OneWay
 				});
 
@@ -1291,16 +1295,18 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(UI.Xaml.Controls.ItemsViewSelectionMode.Single, native.SelectionMode);
 				Assert.Equal(SelectionMode.None, collectionView.SelectionMode);
 
-				source.SelectionMode = UI.Xaml.Controls.ItemsViewSelectionMode.Multiple;
-				await AssertEventually(() => native.SelectionMode == UI.Xaml.Controls.ItemsViewSelectionMode.Multiple &&
-					native.GetChildren<ElementWrapper>().Any(wrapper =>
-						wrapper.Margin.Left == CollectionViewHandler2.MultiSelectContentMargin.Left));
+				source.Value = UI.Xaml.Controls.ItemsViewSelectionMode.Multiple;
+				await AssertEventually(() => native.SelectionMode == UI.Xaml.Controls.ItemsViewSelectionMode.Multiple,
+					message: "The replacement binding did not update the native mode to Multiple.");
+				await AssertEventually(() => HasItemMargin(CollectionViewHandler2.MultiSelectContentMargin.Left),
+					message: "The realized item did not reserve space for the native selection checkbox.");
 				Assert.Equal(SelectionMode.None, collectionView.SelectionMode);
 
-				source.SelectionMode = UI.Xaml.Controls.ItemsViewSelectionMode.Single;
-				await AssertEventually(() =>
-					native.SelectionMode == UI.Xaml.Controls.ItemsViewSelectionMode.Single &&
-					native.GetChildren<ElementWrapper>().Any(wrapper => wrapper.Margin.Left == 0));
+				source.Value = UI.Xaml.Controls.ItemsViewSelectionMode.Single;
+				await AssertEventually(() => native.SelectionMode == UI.Xaml.Controls.ItemsViewSelectionMode.Single,
+					message: "The replacement binding did not update the native mode to Single.");
+				await AssertEventually(() => HasItemMargin(0),
+					message: "The realized item retained the selection checkbox margin in Single mode.");
 
 				((IElementHandler)handler).DisconnectHandler();
 				Assert.Same(source, native.GetBindingExpression(property)?.ParentBinding.Source);
