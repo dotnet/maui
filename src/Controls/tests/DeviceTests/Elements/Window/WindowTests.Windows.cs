@@ -18,6 +18,25 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WindowTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task NativeTitleBarDoesNotReserveACustomTitleBarRow()
+		{
+			SetupBuilder();
+			await CreateHandlerAndAddToWindow<IWindowHandler>(new NavigationPage(new ContentPage()), async handler =>
+			{
+				var appWindow = handler.PlatformView.GetAppWindow();
+				var root = GetWindowRootView(handler);
+				Assert.True(root.AppTitleBarActualHeight > 0);
+				appWindow.TitleBar.ExtendsContentIntoTitleBar = false;
+				await AssertEventually(() => root.WindowTitleBarContentControlVisibility == Microsoft.UI.Xaml.Visibility.Collapsed &&
+					root.WindowTitleBarContentControlMinHeight == 0 && GetPlatformToolbar(handler).GetLocationOnScreen()?.Y == 0,
+					message: "The native title bar must not leave a second custom title bar row.");
+				appWindow.TitleBar.ExtendsContentIntoTitleBar = true;
+				await AssertEventually(() => root.AppTitleBarActualHeight > 0,
+					message: "Returning to a custom title bar must restore its row.");
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
