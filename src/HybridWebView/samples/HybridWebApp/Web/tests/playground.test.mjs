@@ -1153,15 +1153,30 @@ test('selected text is rendered as text and excluded from result logs, with ordi
 
 test('delayed file selection cannot populate a new page or fresh picker form after navigation', async t => {
   const selected = deferred()
-  const app = fixture(t, request => request.command === 'filePicker.pick' ? selected.promise : defaultResult(request))
+  let picks = 0
+  const app = fixture(t, request => {
+    if (request.command === 'filePicker.pick')
+      return ++picks === 1 ? selected.promise : { id: 'live-selection', name: 'live.txt', contentType: 'text/plain' }
+    if (request.command === 'file.openRead') return { id: 'reader', canSeek: true, maximumChunkBytes: 65536 }
+    if (request.command === 'file.readBytes') return Uint8Array.of(1, ...new TextEncoder().encode('live'))
+    return defaultResult(request)
+  })
   app.select('file-picker')
   app.click('pick-file')
+  await setImmediate()
+  assert.equal(picks, 1)
   app.select('clipboard')
   app.select('file-picker')
-  selected.resolve({ file: { id: 'old-selection', name: 'old.txt', contentType: 'text/plain' } })
+  selected.resolve({ id: 'old-selection', name: 'old.txt', contentType: 'text/plain' })
   await app.idle()
+  assert.deepEqual(app.host.requests.filter(request => request.command === 'file.release').map(request => request.args.id), ['old-selection'])
+  assert.equal(app.host.requests.some(request => request.command === 'file.openRead'), false)
   assert.equal(document.querySelector('#file-preview'), null)
   assert.equal(app.find('#result-state').textContent, 'Ready to run')
+  app.click('pick-file')
+  await app.idle()
+  assert.equal(app.host.requests.filter(request => request.command === 'file.openRead').length, 1)
+  assert.equal(app.find('#file-preview').textContent, 'live')
 })
 
 test('TypeScript creates the actual native menu tree and handles native item IDs through public modules', async t => {
