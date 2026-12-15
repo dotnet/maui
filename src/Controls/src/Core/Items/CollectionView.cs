@@ -100,7 +100,7 @@ namespace Microsoft.Maui.Controls
 	/// or <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
 	/// a removal from an ungrouped <c>IList</c> or a uniquely occurring <c>IList</c> group can also precede indexed
 	/// background moves and replacements in the same list confined to the items before the removed range.
-	/// A tail removal can also precede such edits in an ungrouped <c>IList</c> with
+	/// A tail removal can also precede such edits in an ungrouped <c>IList</c> or a uniquely occurring <c>IList</c> group with
 	/// <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>.
 	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> and no anchor, an adapter observer can remove a later
 	/// range from an ungrouped <c>IList</c> during an indexed background replacement if the current and queued replacements
