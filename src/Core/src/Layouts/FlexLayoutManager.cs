@@ -72,10 +72,11 @@ namespace Microsoft.Maui.Layouts
 						|| (alignSelf == FlexAlignSelf.Auto && FlexLayout.AlignItems == FlexAlignItems.Center);
 				}
 
-				// The engine centers against zero on an unbounded cross axis. Its negative
-				// alignment offset must not reduce the child's contribution to the desired size.
-				measuredHeight = Math.Max(measuredHeight, centered && isRow ? frame.Height : frame.Bottom);
-				measuredWidth = Math.Max(measuredWidth, centered && !isRow ? frame.Width : frame.Right);
+				// The engine centers against zero on an unbounded cross axis. A negative alignment
+				// offset must not reduce the child's contribution, but a positive one (e.g. from an
+				// asymmetric margin) must still be reserved.
+				measuredHeight = Math.Max(measuredHeight, centered && isRow ? Math.Max(frame.Height, frame.Bottom) : frame.Bottom);
+				measuredWidth = Math.Max(measuredWidth, centered && !isRow ? Math.Max(frame.Width, frame.Right) : frame.Right);
 			}
 
 			var finalHeight = LayoutManager.ResolveConstraints(heightConstraint, FlexLayout.Height, measuredHeight + padding.VerticalThickness,
