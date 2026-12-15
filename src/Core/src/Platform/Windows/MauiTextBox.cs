@@ -46,17 +46,15 @@ namespace Microsoft.Maui.Platform
 
 		readonly record struct ButtonPropertyState(object LocalValue, Binding? Binding, object AppliedValue, bool AppliedBinding)
 		{
-			public static ButtonPropertyState Capture(Button button, DependencyProperty property, bool preferLocalValue = false)
+			public static ButtonPropertyState Capture(Button button, DependencyProperty property, Binding? clearedBinding = null)
 			{
 				var localValue = button.ReadLocalValue(property);
-				// A scalar written from a ClearValue callback can be visible before WinUI retires
-				// the outgoing expression returned by GetBindingExpression.
-				var binding = localValue switch
-				{
-					BindingExpression expression => expression.ParentBinding,
-					bool or UI.Xaml.Visibility or int when preferLocalValue => null,
-					_ => button.GetBindingExpression(property)?.ParentBinding,
-				};
+				var binding = (localValue as BindingExpression)?.ParentBinding ??
+					button.GetBindingExpression(property)?.ParentBinding;
+				// WinUI can still report the outgoing binding after a clear callback writes a local value.
+				if (clearedBinding is not null && object.Equals(binding, clearedBinding) &&
+					localValue is not BindingExpression && !IsUnsetValue(localValue))
+					binding = null;
 				if (binding is not null)
 					localValue = DependencyProperty.UnsetValue;
 
@@ -397,14 +395,14 @@ namespace Microsoft.Maui.Platform
 			{
 				snapshot = ButtonPropertyState.Capture(button, property);
 				saved = snapshot;
-				if (snapshot.Binding is not null)
+				if (snapshot.Binding is { } originalBinding)
 				{
 					button.ClearValue(property);
 					if (version != cache.SearchDeleteButtonUpdateVersion)
 						return;
 
 					// Clearing a binding can synchronously install a new value source.
-					var replacement = ButtonPropertyState.Capture(button, property, preferLocalValue: true);
+					var replacement = ButtonPropertyState.Capture(button, property, originalBinding);
 					if (!IsUnsetValue(replacement.LocalValue) || replacement.Binding is not null)
 						snapshot = replacement;
 				}
