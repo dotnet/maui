@@ -6359,13 +6359,19 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Button")]
 	[InlineData("Image")]
 	[InlineData("ClippedImage")]
+	[InlineData("Entry")]
 	public Task ExclusionChangesOnHiddenStockLeavesDoNotRescanParent(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var layout = new Grid();
 			for (int i = 0; i < 16; i++)
 			{
-				View child = control == "Button" ? new Button { Text = "Action" } : new Image();
+				View child = control switch
+				{
+					"Button" => new Button { Text = "Action" },
+					"Entry" => new Entry { Text = "Action" },
+					_ => new Image()
+				};
 				child.IsVisible = false;
 				if (control == "ClippedImage")
 					child.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) };

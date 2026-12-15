@@ -413,6 +413,14 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 			}
 
+			if (handlerType == typeof(EntryHandler)
+				&& handler is EntryHandler { UsedPlatformViewFactory: false } entry
+				&& native.GetType() == typeof(Platform.MauiTextField))
+			{
+				return (native.Hidden || ((IViewHandler)entry).ContainerView is Platform.WrapperView { Hidden: true })
+					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
+			}
+
 			if (handlerType == typeof(LayoutHandler) && handler is LayoutHandler { UsedPlatformViewFactory: false }
 				&& native.GetType() == typeof(Platform.LayoutView) && !native.IsAccessibilityElement
 				&& handler.VirtualView is ILayout layout)
