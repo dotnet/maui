@@ -960,18 +960,25 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		internal void OnMoreNavigationCompleted(UINavigationController more, UIViewController popped, UIViewController shown)
 		{
 			if (_disposed || _reconcilingMoreStack || _renderer?.ViewController is not { } root ||
-				_shellSection is not { } section || !more.DidPopMorePage(popped, shown, root, section.Stack))
+				_shellSection is not { } section)
 				return;
 
 			var stack = section.Stack;
-			if (shown == root && stack.Count > 2)
+			int destination = more.GetMorePopDestinationIndex(popped, shown, root, stack);
+			if (destination < 0)
+				return;
+
+			if (destination < stack.Count - 2)
 			{
-				for (int i = stack.Count - 1; i >= 1; i--)
+				for (int i = stack.Count - 1; i > destination; i--)
 				{
 					if (_trackers.Remove(stack[i], out var tracker))
 						tracker.Dispose();
 				}
-				((IShellSectionController)section).SendPoppingToRoot(Task.CompletedTask);
+				if (destination == 0)
+					((IShellSectionController)section).SendPoppingToRoot(Task.CompletedTask);
+				else
+					section.SendCompletedNativePopTo(destination);
 			}
 			else
 			{

@@ -169,6 +169,20 @@ namespace Microsoft.Maui.Controls
 			(Parent?.Parent as IShellController)?.UpdateCurrentState(ShellNavigationSource.PopToRoot);
 		}
 
+		internal void SendCompletedNativePopTo(int destinationIndex)
+		{
+			var removed = _navStack.GetRange(destinationIndex + 1, _navStack.Count - destinationIndex - 1);
+			_navStack.RemoveRange(destinationIndex + 1, removed.Count);
+			foreach (var page in removed)
+				page.SendDisappearing();
+
+			UpdateDisplayedPage();
+			foreach (var page in removed)
+				RemovePage(page);
+
+			(Parent?.Parent as IShellController)?.UpdateCurrentState(ShellNavigationSource.Pop);
+		}
+
 		[Obsolete]
 		[EditorBrowsable(EditorBrowsableState.Never)]
 

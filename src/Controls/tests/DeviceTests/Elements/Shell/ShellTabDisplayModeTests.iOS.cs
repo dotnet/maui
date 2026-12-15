@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Foundation;
@@ -571,15 +572,17 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false, false)]
-		[InlineData(true, false, false, false)]
-		[InlineData(false, true, false, false)]
-		[InlineData(true, true, false, false)]
-		[InlineData(false, true, true, false)]
-		[InlineData(true, true, true, false)]
-		[InlineData(false, true, true, true)]
-		[InlineData(true, true, true, true)]
-		public async Task AdaptiveTabsRespectInteractivePopCompletion(bool useShellHandlerHierarchy, bool useMore, bool finish, bool toRoot)
+		[InlineData(false, false, false, 0)]
+		[InlineData(true, false, false, 0)]
+		[InlineData(false, true, false, 0)]
+		[InlineData(true, true, false, 0)]
+		[InlineData(false, true, true, 0)]
+		[InlineData(true, true, true, 0)]
+		[InlineData(false, true, true, 1)]
+		[InlineData(true, true, true, 1)]
+		[InlineData(false, true, true, 2)]
+		[InlineData(true, true, true, 2)]
+		public async Task AdaptiveTabsRespectInteractivePopCompletion(bool useShellHandlerHierarchy, bool useMore, bool finish, int intermediatePages)
 		{
 			if (useMore
 				? !OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone
@@ -627,13 +630,19 @@ namespace Microsoft.Maui.DeviceTests
 				var nativeRoot = GetSectionRootController(root);
 				await AssertEventually(() => navigation.TopViewController == nativeRoot &&
 					nativeRoot.View.Window is not null);
-				var rootStack = navigation.ViewControllers;
-				if (toRoot)
+				var destination = root;
+				for (int i = 0; i < intermediatePages; i++)
 				{
 					var intermediate = new ContentPage();
 					Shell.SetNavBarIsVisible(intermediate, false);
 					await root.Navigation.PushAsync(intermediate, false);
+					if (i == 0 && intermediatePages == 2)
+						destination = intermediate;
 				}
+				var nativeDestination = destination == root ? nativeRoot :
+					Assert.IsAssignableFrom<IPlatformViewHandler>(destination.Handler).ViewController;
+				var stackBeforePop = navigation.ViewControllers;
+				var retainedStack = stackBeforePop[..(Array.IndexOf(stackBeforePop, nativeDestination) + 1)];
 				var detail = new ContentPage();
 				Shell.SetNavBarIsVisible(detail, false);
 				await root.Navigation.PushAsync(detail, false);
@@ -642,7 +651,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				using var interaction = new UIPercentDrivenInteractiveTransition();
 				var transition = new FadeTransition();
-				var request = new NavigationTransitionRequest(NavigationTransitionKind.Pop, detail, root, transition,
+				var request = new NavigationTransitionRequest(NavigationTransitionKind.Pop, detail, destination, transition,
 					isInteractive: true, isBack: true, FlowDirection.LeftToRight);
 				using var animator = new PageTransitionAnimator(request, transition, []);
 				var previousDelegate = navigation.WeakDelegate;
@@ -654,24 +663,32 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.IsAssignableFrom<ShellItemRenderer>(previousDelegate);
 				}
 				using var driver = new PausedPopDelegate(animator, interaction, useMore ? previousDelegate : null);
+				var removed = section.Stack.Count > 2 ? section.Stack[^2] : null;
+				var destinations = new List<Page>();
+				int detailDisappearing = 0;
+				int removedAppearing = 0;
+				shell.Navigated += OnNavigated;
+				detail.Disappearing += OnDetailDisappearing;
+				if (removed is not null)
+					removed.Appearing += OnRemovedAppearing;
 				navigation.WeakDelegate = driver;
 				try
 				{
-					if (toRoot)
-						Assert.Contains(nativeDetail, navigation.PopToViewController(nativeRoot, true));
+					if (intermediatePages != 0)
+						Assert.Contains(nativeDetail, navigation.PopToViewController(nativeDestination, true));
 					else
 						Assert.Same(nativeDetail, navigation.PopViewController(true));
 					await AssertEventually(() => navigation.GetTransitionCoordinator()?.IsInteractive == true);
 					if (useMore)
 						Assert.Null(sectionNavigation.GetTransitionCoordinator());
 					Assert.Same(detail, section.Stack[^1]);
-					Assert.Equal(rootStack, navigation.ViewControllers);
+					Assert.Equal(retainedStack, navigation.ViewControllers);
 
 					controller.View.SetNeedsLayout();
 					controller.View.LayoutIfNeeded();
 					Assert.False(Controls.Platform.TabBarDisplayModeExtensions.ReconcileMoreNavigationStack(
 						controller, sectionNavigation, nativeRoot, section.Stack, useMore));
-					Assert.Equal(rootStack, navigation.ViewControllers);
+					Assert.Equal(retainedStack, navigation.ViewControllers);
 
 					if (finish)
 					{
@@ -690,6 +707,10 @@ namespace Microsoft.Maui.DeviceTests
 					finally
 					{
 						navigation.WeakDelegate = previousDelegate;
+						shell.Navigated -= OnNavigated;
+						detail.Disappearing -= OnDetailDisappearing;
+						if (removed is not null)
+							removed.Appearing -= OnRemovedAppearing;
 					}
 				}
 
@@ -697,17 +718,33 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					controller.View.SetNeedsLayout();
 					controller.View.LayoutIfNeeded();
-					Assert.Equal(rootStack, navigation.ViewControllers);
-					Assert.Single(section.Stack);
-					Assert.Same(root, shell.CurrentPage);
+					Assert.Equal(retainedStack, navigation.ViewControllers);
+					Assert.Equal(destination == root ? new Page[] { null } : new Page[] { null, destination }, section.Stack);
+					Assert.Same(destination, shell.CurrentPage);
+					if (intermediatePages == 2)
+					{
+						Assert.Same(destination, Assert.Single(destinations));
+						Assert.Equal(1, detailDisappearing);
+						Assert.Equal(0, removedAppearing);
+						Assert.Null(detail.Handler);
+						Assert.Null(removed.Handler);
+					}
 					return;
 				}
 
-				UIViewController[] expectedStack = [.. rootStack, nativeDetail];
+				UIViewController[] expectedStack = [.. stackBeforePop, nativeDetail];
 				Assert.Equal(expectedStack, navigation.ViewControllers);
 				Assert.Same(navigation, nativeDetail.NavigationController);
 				Assert.Equal(new Page[] { null, detail }, section.Stack);
 				Assert.Same(detail, shell.CurrentPage);
+
+				void OnNavigated(object sender, ShellNavigatedEventArgs args)
+				{
+					if (args.Source == ShellNavigationSource.Pop)
+						destinations.Add(shell.CurrentPage);
+				}
+				void OnDetailDisappearing(object sender, EventArgs args) => detailDisappearing++;
+				void OnRemovedAppearing(object sender, EventArgs args) => removedAppearing++;
 			});
 		}
 

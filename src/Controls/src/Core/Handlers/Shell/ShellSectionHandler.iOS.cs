@@ -348,7 +348,7 @@ namespace Microsoft.Maui.Controls.Handlers
             {
                 if (ActiveViewControllers().Length == 1 && shellStack.Count > 2)
                 {
-                    ReconcileNativePopToRoot();
+                    ReconcileNativePop(0);
                 }
                 else
                 {
@@ -1261,7 +1261,7 @@ namespace Microsoft.Maui.Controls.Handlers
             DisposePage(poppedPage);
         }
 
-        void ReconcileNativePopToRoot()
+        void ReconcileNativePop(int destination)
         {
             if (((IElementHandler)this).VirtualView is not ShellSection { Stack.Count: > 1 } section)
             {
@@ -1271,7 +1271,7 @@ namespace Microsoft.Maui.Controls.Handlers
             // UIKit has already removed these controllers. Drop their trackers before Shell
             // disconnects the pages and raises Navigated, which may push a page again.
             var stack = section.Stack;
-            for (int i = stack.Count - 1; i >= 1; i--)
+            for (int i = stack.Count - 1; i > destination; i--)
             {
                 if (_trackers.Remove(stack[i], out var tracker))
                 {
@@ -1279,7 +1279,10 @@ namespace Microsoft.Maui.Controls.Handlers
                 }
             }
 
-            ((IShellSectionController)section).SendPoppingToRoot(Task.CompletedTask);
+            if (destination == 0)
+                ((IShellSectionController)section).SendPoppingToRoot(Task.CompletedTask);
+            else
+                section.SendCompletedNativePopTo(destination);
         }
 
         #endregion
@@ -1702,15 +1705,18 @@ namespace Microsoft.Maui.Controls.Handlers
 
         internal void OnMoreNavigationCompleted(UINavigationController more, UIViewController popped, UIViewController shown)
         {
-            if (!_reconcilingMoreStack && _rootViewController is { } root &&
-                ((IElementHandler)this).VirtualView is ShellSection section &&
-                more.DidPopMorePage(popped, shown, root, section.Stack))
-            {
-                if (shown == root && section.Stack.Count > 2)
-                    ReconcileNativePopToRoot();
-                else
-                    SendPoppedOnCompletion(Task.CompletedTask);
-            }
+            if (_reconcilingMoreStack || _rootViewController is not { } root ||
+                ((IElementHandler)this).VirtualView is not ShellSection section)
+                return;
+
+            int destination = more.GetMorePopDestinationIndex(popped, shown, root, section.Stack);
+            if (destination < 0)
+                return;
+
+            if (destination < section.Stack.Count - 2)
+                ReconcileNativePop(destination);
+            else
+                SendPoppedOnCompletion(Task.CompletedTask);
         }
 
         internal bool ReconcileMoreNavigationStack(UITabBarController controller, bool useMore)
