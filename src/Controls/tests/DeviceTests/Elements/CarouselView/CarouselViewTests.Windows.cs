@@ -1476,10 +1476,13 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(sharedItem, carouselView.CurrentItem);
 
 				items.RemoveAt(2);
-				await DrainDispatcherQueueAsync(scrollViewer);
+				// Recentering is queued only after the native ViewChanged that follows the removal,
+				// so a single dispatcher drain can observe the pre-recenter offset.
+				var centeredPhysicalPosition = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 1);
 
 				Assert.Equal(1, carouselView.Position);
 				Assert.Same(sharedItem, carouselView.CurrentItem);
+				Assert.Equal(initialPhysicalPosition + 1, centeredPhysicalPosition);
 				Assert.InRange(GetHorizontalCenterError(handler, scrollViewer, initialPhysicalPosition + 1), 0, 1);
 			});
 		}
