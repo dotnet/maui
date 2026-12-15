@@ -256,6 +256,20 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		}
 
 		[Fact]
+		public void RecentRequestsDoNotForgetTheCommittedHeaderScope()
+		{
+			const string url = "https://api.example.com/page";
+			var state = new WebViewRequestHeaders();
+			var scope = state.BeginAppleRequest(url, Headers("Bearer current"));
+			state.OnCommitted(url, scope);
+			for (var i = 0; i < WebViewRequestHeaders.MaxScopes; i++)
+				state.BeginAppleRequest(url, Headers($"Bearer pending-{i}"));
+
+			Assert.Contains("Authorization", state.FindLeakedHeaders(url, Sent("Bearer current")));
+			Assert.Empty(state.FindLeakedHeaders(url, Sent("Bearer current"), scope));
+		}
+
+		[Fact]
 		public void OldScopesAreForgottenAfterSixteenRequests()
 		{
 			var state = new WebViewRequestHeaders();

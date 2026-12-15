@@ -291,6 +291,13 @@ namespace Microsoft.Maui.Handlers
 					continue;
 				}
 
+				// A series of uncommitted requests can evict the displayed page from recent history.
+				if (_current?.Owns(header.Key, header.Value) == true)
+				{
+					(leaked ??= new List<string>()).Add(header.Key);
+					continue;
+				}
+
 				foreach (var scope in _scopes)
 				{
 					if (!scope.Owns(header.Key, header.Value))
