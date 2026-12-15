@@ -5944,21 +5944,25 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task AdapterRefreshFromEarlierChildListenerOnlyAbsorbsCountChanges(bool replaceFirst)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task AdapterRefreshFromEarlierChildListenerOnlyAbsorbsCountChanges(bool replaceFirst, bool queuedRemoval)
 		{
 			SetupBuilder();
 
-			await InvokeOnMainThreadAsync(() =>
+			await InvokeOnMainThreadAsync(async () =>
 			{
 				var child = new ObservableEnumerableGroup { "First" };
+				if (queuedRemoval)
+					child.Add("Removed on worker");
 				var groups = new ObservableCollection<IEnumerable<string>> { child, new List<string> { "Survivor" } };
+				var view = new CollectionView { IsGrouped = true, ItemsSource = groups };
 				StableIdGroupedAdapter adapter = null;
 				var refresh = true;
-				child.CollectionChanged += (_, _) =>
+				child.CollectionChanged += (_, args) =>
 				{
-					if (refresh)
+					if (refresh && args.Action != NotifyCollectionChangedAction.Remove)
 					{
 						refresh = false;
 						adapter.NotifyDataSetChanged();
@@ -5966,7 +5970,7 @@ namespace Microsoft.Maui.DeviceTests
 				};
 
 				using var recyclerView = new RecyclerView(MauiContext.Context);
-				using var groupedAdapter = adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var groupedAdapter = adapter = new StableIdGroupedAdapter(view);
 				using var changes = new ChangeObserver();
 				using var removals = new RemovalObserver();
 				using var insertions = new InsertionObserver();
@@ -5976,6 +5980,8 @@ namespace Microsoft.Maui.DeviceTests
 				adapter.RegisterAdapterDataObserver(insertions);
 				try
 				{
+					if (queuedRemoval)
+						RunWhileUiQueueIsBlocked(() => child.RemoveAt(1));
 					var refreshedChildCount = replaceFirst ? 1 : 2;
 					if (replaceFirst)
 					{
@@ -5990,6 +5996,9 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(1, removals.ResetCount);
 					Assert.Empty(insertions.Insertions);
 					Assert.Equal(refreshedChildCount + 1, adapter.ItemCount);
+					if (queuedRemoval)
+						await view.Dispatcher.DispatchAsync(() => Assert.Empty(removals.Removals))
+							.WaitAsync(System.TimeSpan.FromSeconds(5));
 
 					child.Add("Published separately");
 					Assert.Equal((refreshedChildCount, 1), Assert.Single(insertions.Insertions));

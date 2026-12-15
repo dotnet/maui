@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly NotifyCollectionChangedEventHandler _collectionChanged;
 		int _changeEpoch;
 		int _countVersion;
+		int _pendingCountChanges;
 		int _cachedCountVersion = -1;
 		int _cachedItemCount;
 		bool _disposed;
@@ -150,11 +151,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var epoch = Volatile.Read(ref _changeEpoch);
-			if ((args.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Reset
+			var changesCount = (args.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Reset
 				|| args.Action == NotifyCollectionChangedAction.Replace && args.NewItems?.Count != args.OldItems?.Count)
-				&& _itemsSource is not ICollection)
+				&& _itemsSource is not ICollection;
+			if (changesCount)
+			{
 				Interlocked.Increment(ref _countVersion);
-			_container.Dispatcher.DispatchIfRequired(() => CollectionChanged(args, epoch));
+				Interlocked.Increment(ref _pendingCountChanges);
+			}
+			_container.Dispatcher.DispatchIfRequired(() =>
+			{
+				if (changesCount)
+					Interlocked.Decrement(ref _pendingCountChanges);
+				CollectionChanged(args, epoch);
+			});
 		}
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args, int epoch)
@@ -439,10 +449,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			Interlocked.Increment(ref _changeEpoch);
 			_cachedItemCount = ItemsCount();
 			var count = _cachedItemCount + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
-			if (invalidateInFlightEvents || count != publishedCount)
+			if (invalidateInFlightEvents || count != publishedCount || Volatile.Read(ref _pendingCountChanges) != 0)
 			{
 				// An earlier collection listener can trigger a refresh before our listener
-				// runs. The old invocation list must not replay the mutation we just counted.
+				// runs. A queued count change may also cancel that in-flight mutation.
 				_proxy.Unsubscribe();
 				_proxy = new((INotifyCollectionChanged)_itemsSource, _collectionChanged);
 			}
