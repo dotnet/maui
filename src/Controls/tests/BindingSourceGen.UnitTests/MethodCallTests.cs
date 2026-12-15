@@ -635,6 +635,8 @@ public class MethodCallTests
 	[InlineData("enable", "p.Parent?.Child.Name", true)]
 	[InlineData("enable", "p.ReadChild().Name", false)]
 	[InlineData("enable", "p.ReadChild().Name", true)]
+	[InlineData("enable", "p.ReadChild(0).Name", false)]
+	[InlineData("enable", "p.ReadChild(0).Name", true)]
 	public void GeneratedOneTimeBindingReadsAlternatingReceiversOnce(string nullable, string path, bool swallow)
 	{
 		var values = RunScenario($$"""
@@ -648,6 +650,7 @@ public class MethodCallTests
 				public Node Child => Reads++ % 2 == 0 ? null! : this;
 				public Node? Parent => this;
 				public Node ReadChild() => Child;
+				public Node ReadChild(int _) => Child;
 				public Node[] Items => Reads++ % 2 == 0 ? null! : [this];
 				public Node this[int index] => Reads++ % 2 == 0 ? null! : this;
 			}

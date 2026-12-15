@@ -12,7 +12,7 @@ namespace Microsoft.Maui.Controls.BindingSourceGen;
 /// <param name="ReadPrefixLength">The number of parts at the start of the path that the patterns read.</param>
 public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixLength)
 {
-	((string Expression, string Local, bool Conditional)[] Checks, string Value)? SingleRead { get; init; }
+	((string Expression, string Local, bool Conditional)[] Checks, string Value, MethodArgumentGuard Guard)? SingleRead { get; init; }
 
 	public static Getter From(BindingInvocationDescription binding)
 	{
@@ -28,26 +28,28 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 			return getter;
 
 		var checks = new List<(string, string, bool)>();
+		var guard = new MethodArgumentGuard("source");
 		var receiver = source;
 		for (int i = 0; i < path.Length; i++)
 		{
 			var part = path[i];
 			var conditional = part as ConditionalAccess;
-			if (i > 0 || conditional is not null)
+			if (conditional is not null || (i > 0 && part is not MethodCall { Arguments.Length: > 0 }))
 			{
 				var local = $"receiver{checks.Count}";
 				checks.Add((receiver, local, conditional is not null));
 				receiver = local;
 			}
-			receiver = AccessExpressionBuilder.ExtendExpression(receiver, conditional?.Part ?? part);
+			receiver = guard.Extend(receiver, conditional?.Part ?? part,
+				checkCallReceiver: i > 0 && conditional is null && part is MethodCall { Arguments.Length: > 0 });
 		}
-		return getter with { SingleRead = (checks.ToArray(), receiver) };
+		return getter with { SingleRead = (checks.ToArray(), receiver, guard) };
 
 		static TypeDescription? GetResultType(IPathPart part) => part switch
 		{
 			MemberAccess { Kind: not null, IsGetterAccessible: true, IsExtension: false } member => member.MemberType,
 			IndexAccess { Index: int or string } index => index.ResultType,
-			MethodCall { Arguments.Length: 0 } method => method.ResultType,
+			MethodCall method => method.ResultType,
 			ConditionalAccess conditional => conditional.Part is MemberAccess { IsExtension: false } bound
 				? bound.MemberType : GetResultType(conditional.Part),
 			_ => null,
@@ -76,10 +78,13 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 
 	string ToSingleReadBody(Func<string, string> returnValue, string returnNull)
 	{
-		var (checks, value) = SingleRead!.Value;
+		var (checks, value, guard) = SingleRead!.Value;
 		var lines = checks.Select(check => $"\tif ({check.Expression} is not {{ }} {check.Local}) "
 			+ (check.Conditional ? returnNull : "return (default!, false);"));
-		return $"{{\n{string.Join("\n", lines)}\n\t{returnValue(value)}\n}}";
+		var body = $"{string.Join("\n", lines)}\n\t{returnValue(value)}";
+		return guard.HasChecks
+			? $"{{\n{guard.GetSetup()}\ntry\n{{\n{body}\n}}\n{MethodArgumentGuard.Catch} {{ return (default!, false); }}\n}}"
+			: $"{{\n{body}\n}}";
 	}
 
 	public string ToLambdaBody(string valueExpression)

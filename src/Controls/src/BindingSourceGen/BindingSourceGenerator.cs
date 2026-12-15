@@ -309,7 +309,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 					case MemberAccessExpressionSyntax member:
 						expression = member.Expression;
 						break;
-					case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax call, ArgumentList.Arguments.Count: 0 }:
+					case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax call }:
 						expression = call.Expression;
 						break;
 					case ElementAccessExpressionSyntax element when IsSupportedIndex(element):
@@ -333,7 +333,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 					MemberBindingExpressionSyntax binding => model.GetSymbolInfo(binding, cancellationToken).Symbol
 						is { ContainingType.IsExtension: false } symbol && symbol.IsGetterAccessible(),
 					MemberAccessExpressionSyntax member => IsSupportedConditionalBranch(member.Expression),
-					InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0 } call => call.Expression is MemberBindingExpressionSyntax
+					InvocationExpressionSyntax call => call.Expression is MemberBindingExpressionSyntax
 						|| call.Expression is MemberAccessExpressionSyntax access && IsSupportedConditionalBranch(access.Expression),
 					ConditionalAccessExpressionSyntax nested => IsSupportedConditionalBranch(nested.Expression)
 						&& IsSupportedConditionalBranch(nested.WhenNotNull),
