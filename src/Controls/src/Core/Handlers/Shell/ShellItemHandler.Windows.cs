@@ -1045,6 +1045,9 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		void ApplyAppearance(MauiNavigationView mauiNavView, IShellAppearanceElement appearance, bool sidebarOnly)
 		{
+			var handler = (IElementHandler)this;
+			var item = handler.VirtualView;
+			var currentAppearance = _shellAppearanceElement;
 			var backgroundColor = appearance.EffectiveTabBarBackgroundColor?.AsPaint();
 			var selected = appearance.EffectiveTabBarTitleColor ?? appearance.EffectiveTabBarForegroundColor;
 			var unselected = appearance.EffectiveTabBarUnselectedColor;
@@ -1058,11 +1061,23 @@ namespace Microsoft.Maui.Controls.Handlers
 			if (!sidebarOnly)
 			{
 				mauiNavView.UpdateTopNavAreaBackground(backgroundColor);
+				if (!StillApplying())
+					return;
 				mauiNavView.UpdateTopNavigationViewItemUnselectedColor(unselectedColor);
+				if (!StillApplying())
+					return;
 				mauiNavView.UpdateTopNavigationViewItemTextSelectedColor(selectedColor, disabledColor);
+				if (!StillApplying())
+					return;
 				mauiNavView.UpdateTopNavigationViewItemTextColor(unselectedColor, disabledColor);
+				if (!StillApplying())
+					return;
 				mauiNavView.UpdateTopNavigationViewItemSelectedColor(indicatorColor);
+				if (!StillApplying())
+					return;
 				mauiNavView.UpdateTopNavigationViewItemDisabledColor(disabledColor);
+				if (!StillApplying())
+					return;
 			}
 			if (_paneBeforeOptIn is not null && mauiNavView.PaneDisplayMode == NavigationViewPaneDisplayMode.Left &&
 				mauiNavView.PaneContentGrid is { } pane)
@@ -1073,12 +1088,9 @@ namespace Microsoft.Maui.Controls.Handlers
 				var background = (pane, appearance.EffectiveTabBarBackgroundColor);
 				if (_sidebarBackground != background)
 				{
-					var currentAppearance = _shellAppearanceElement;
 					_sidebarBackground = background;
 					mauiNavView.UpdateTabSidebarBackground(backgroundColor, snapshot);
-					if (!ReferenceEquals(((IElementHandler)this).PlatformView, mauiNavView) ||
-						((IElementHandler)this).VirtualView is null ||
-						!ReferenceEquals(_shellAppearanceElement, currentAppearance) ||
+					if (!StillApplying() ||
 						!ReferenceEquals(_sidebarAppearanceBeforeOptIn, snapshot))
 						return;
 				}
@@ -1094,6 +1106,9 @@ namespace Microsoft.Maui.Controls.Handlers
 				_sidebarForeground = null;
 				_sidebarBackground = null;
 			}
+
+			bool StillApplying() => item is not null && ReferenceEquals(handler.VirtualView, item) &&
+				ReferenceEquals(handler.PlatformView, mauiNavView) && ReferenceEquals(_shellAppearanceElement, currentAppearance);
 		}
 
 		void OnApplyTemplateFinished(object? sender, EventArgs e)

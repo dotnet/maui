@@ -153,8 +153,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task SidebarBackgroundCallbackKeepsNewerForeground()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SidebarBackgroundCallbackKeepsNewerForeground(bool callbackOnTopArea)
 		{
 			await RunShellTabBarTests(shell =>
 			{
@@ -164,10 +166,12 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				const string key = "NavigationViewSelectionIndicatorForeground";
 				var nav = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
-				await AssertEventually(() => nav.PaneContentGrid?.Resources.ContainsKey(key) == true);
+				await AssertEventually(() => nav.PaneContentGrid?.Resources.ContainsKey(key) == true && nav.TopNavArea is not null);
 				var pane = nav.PaneContentGrid;
+				UI.Xaml.Controls.Panel area = callbackOnTopArea ? nav.TopNavArea : pane;
+				var backgroundProperty = callbackOnTopArea ? UI.Xaml.Controls.StackPanel.BackgroundProperty : UI.Xaml.Controls.Grid.BackgroundProperty;
 				bool updated = false;
-				long token = pane.RegisterPropertyChangedCallback(UI.Xaml.Controls.Grid.BackgroundProperty, (_, _) =>
+				long token = area.RegisterPropertyChangedCallback(backgroundProperty, (_, _) =>
 				{
 					if (updated)
 						return;
@@ -179,10 +183,11 @@ namespace Microsoft.Maui.DeviceTests
 					Shell.SetTabBarBackgroundColor(shell, Colors.Pink);
 					Assert.True(updated);
 					Assert.Equal(Colors.Green.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(pane.Resources[key]).Color);
+					Assert.Equal(Colors.Green.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(nav.TopNavArea.Resources[key]).Color);
 				}
 				finally
 				{
-					pane.UnregisterPropertyChangedCallback(UI.Xaml.Controls.Grid.BackgroundProperty, token);
+					area.UnregisterPropertyChangedCallback(backgroundProperty, token);
 				}
 			});
 		}
