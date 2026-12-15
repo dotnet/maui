@@ -928,7 +928,7 @@ namespace Test
 	public void SourceAttribute_IsRecognizedWhenItsMarkerHasAnAlias(bool global)
 	{
 		const string alias = "using Marker = Microsoft.Maui.Controls.Xaml.GeneratesBindablePropertyAttribute;";
-		var library = MarkerAndLibraryAttributes.Replace(
+		var library = MarkerAndLibraryAttributes.ReplaceLineEndings("\n").Replace(
 			"[GeneratesBindableProperty(IsAttached = true, NameConstructorArgument = 0, ValueTypeGenericArgument = 0)]",
 			"[Marker(IsAttached = true, NameConstructorArgument = 0, ValueTypeGenericArgument = 0)]", StringComparison.Ordinal);
 		if (!global)
