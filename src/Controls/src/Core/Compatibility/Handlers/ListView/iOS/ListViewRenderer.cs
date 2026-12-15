@@ -1399,7 +1399,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					var refreshOffset = scrollView.ContentOffset.Y;
 #if IOS
 					if (FormsUITableViewController.IsLargeTitleScrollHost(list, scrollView))
-						refreshOffset += scrollView.AdjustedContentInset.Top;
+						refreshOffset += scrollView.AdjustedContentInset.Top - scrollView.ContentInset.Top;
 #endif
 					if (refreshOffset < -10f && DeviceDisplay.MainDisplayInfo.Orientation.IsPortrait())
 						uiTableViewController.ForceRefreshing();

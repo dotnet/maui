@@ -29,7 +29,7 @@ class Issue33037MenuPage : ContentPage
 		string[] scenarios = [
 			"Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility", "SplitWrapper", "FullHeightWrappers", "CustomList", "Refresh", "UnownedRefresh",
 #if IOS
-			"AppScrollHost", "InsetScrollHost", "AppRegisteredList", "RemoveDuringInset", "NestedDynamic",
+			"AppScrollHost", "InsetScrollHost", "AppRegisteredList", "RemoveDuringInset", "NestedDynamic", "CustomInsetRefresh",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -131,6 +131,12 @@ class Issue33037ListPage : ContentPage
 		if (scenario == "UnownedRefresh" && scroller is ListView unownedList)
 		{
 			Content = CreateUnownedRefreshLayout(unownedList, close);
+			return;
+		}
+
+		if (scenario == "CustomInsetRefresh" && scroller is ListView customInsetList)
+		{
+			Content = CreateCustomInsetRefreshLayout(customInsetList, close);
 			return;
 		}
 
@@ -537,6 +543,68 @@ class Issue33037ListPage : ContentPage
 				: "No scroll event";
 		};
 		return sample;
+	}
+
+	Grid CreateCustomInsetRefreshLayout(ListView list, Button close)
+	{
+		list.IsPullToRefreshEnabled = true;
+		var refreshes = 0;
+		list.RefreshCommand = new Command(() => refreshes++);
+		var sample = new Button { AutomationId = "SampleCustomInsetRefresh", Text = "Sample drags" };
+		sample.Clicked += (_, _) =>
+		{
+			if (list.Handler?.PlatformView is not UITableView { Source: { } source } table ||
+				table.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always ||
+				Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } ||
+				owner.GetContentScrollView(NSDirectionalRectEdge.Top) != table)
+			{
+				sample.Text = "List was not delegated";
+				return;
+			}
+
+			table.ContentInset = new UIEdgeInsets(-40, 0, 0, 0);
+			if (!SampleDrag(20))
+			{
+				sample.Text = "Shallow pull offset not reached";
+				return;
+			}
+			var shallow = refreshes;
+			if (shallow == 0 && !SampleDrag(-20))
+			{
+				sample.Text = "Deep pull offset not reached";
+				return;
+			}
+			sample.Text = $"Shallow: {shallow}; deep: {refreshes - shallow}";
+
+			bool SampleDrag(double legacyOffset)
+			{
+				var systemInset = table.AdjustedContentInset.Top - table.ContentInset.Top;
+				if (table.ContentInset.Top != -40 || systemInset <= 30)
+					return false;
+
+				var y = legacyOffset - systemInset;
+				table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, y), false);
+				var actual = table.ContentOffset.Y + table.AdjustedContentInset.Top - table.ContentInset.Top;
+				if (Math.Abs((double)actual - legacyOffset) > 1)
+					return false;
+
+				// Drive the manual threshold without also triggering UIKit's refresh gesture.
+				source.DraggingStarted(table);
+				try
+				{
+					source.Scrolled(table);
+				}
+				finally
+				{
+					source.DraggingEnded(table, false);
+				}
+				return true;
+			}
+		};
+		var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
+		grid.Add(list);
+		grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, sample } }, 0, 1);
+		return grid;
 	}
 
 	static Grid CreateUnownedRefreshLayout(ListView list, Button close)

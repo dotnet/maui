@@ -424,6 +424,24 @@ public class Issue33037NonShell : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.Navigation)]
+	public void ListRefreshWithDelegatedCustomInsetKeepsTheLegacyDragThreshold()
+	{
+		App.SetOrientationPortrait();
+		Open("CustomInsetRefresh", scrollMenu: true);
+		try
+		{
+			GetTitle(expanded: true);
+			App.WaitForElement("SampleCustomInsetRefresh").Click();
+			Assert.That(App.WaitForElement("SampleCustomInsetRefresh").GetText(), Is.EqualTo("Shallow: 0; deep: 1"));
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
+	[Test]
+	[Category(UITestCategories.Navigation)]
 	public void ListRefreshWithoutScrollHostKeepsTheLegacyOffset()
 	{
 		Open("UnownedRefresh");
