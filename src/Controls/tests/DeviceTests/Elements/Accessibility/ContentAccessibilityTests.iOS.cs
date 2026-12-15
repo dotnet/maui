@@ -6504,14 +6504,21 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Button")]
 	[InlineData("Label")]
 	[InlineData("ClippedLabel")]
+	[InlineData("Slider")]
+	[InlineData("ClippedSlider")]
 	public Task AutomationRoleChangesOnHiddenStockLeavesDoNotRescanParent(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var layout = new Grid();
 			for (int i = 0; i < 16; i++)
 			{
-				View child = control == "Button" ? new Button { Text = "Action" } : new Label { Text = "Action" };
-				if (control == "ClippedLabel")
+				View child = control switch
+				{
+					"Button" => new Button { Text = "Action" },
+					"Slider" or "ClippedSlider" => new Slider(),
+					_ => new Label { Text = "Action" },
+				};
+				if (control is "ClippedLabel" or "ClippedSlider")
 					child.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) };
 				child.IsVisible = false;
 				layout.Add(child);
@@ -6527,9 +6534,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			{
 				var element = Assert.IsAssignableFrom<View>(child);
 				var viewHandler = Assert.IsAssignableFrom<IViewHandler>(element.Handler);
-				var native = control == "Button" ? (UIView)Assert.IsType<UIButton>(viewHandler.PlatformView)
-					: Assert.IsType<MauiLabel>(viewHandler.PlatformView);
-				if (control == "ClippedLabel")
+				UIView native = control switch
+				{
+					"Button" => Assert.IsType<UIButton>(viewHandler.PlatformView),
+					"Slider" or "ClippedSlider" => Assert.IsType<UISlider>(viewHandler.PlatformView),
+					_ => Assert.IsType<MauiLabel>(viewHandler.PlatformView),
+				};
+				if (control is "ClippedLabel" or "ClippedSlider")
 				{
 					Assert.True(Assert.IsType<WrapperView>(viewHandler.ContainerView).Hidden);
 					native.Hidden = false;
