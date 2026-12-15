@@ -1,4 +1,5 @@
 import { boolean, enumValue, nullableText, object, text, NativeError } from '../core.js'
+import { onClientDisposed } from './client-disposal.js'
 import type { NativeClient, Json } from '../core.js'
 import type { Menu, MenuDefinition, MenuInfo, MenuItem, MenuPatch } from '../ui/menus.js'
 interface MenuState {
@@ -78,9 +79,24 @@ interface Installed extends MenuInstallation {
 interface Binding {
   active?: Installed
   release: () => Promise<void>
+  unregister?: () => void
 }
 const bindings = new WeakMap<NativeClient, Binding>()
 const queues = new WeakMap<NativeClient, Promise<void>>()
+function retire(menu: Installed): void {
+  menu.retired = true
+  menu.callbacks.clear()
+  menu.onError = () => {}
+  publicMenus.delete(menu)
+}
+function detach(client: NativeClient, binding: Binding): void {
+  bindings.delete(client)
+  binding.unregister?.()
+  binding.unregister = undefined
+  if (binding.active) retire(binding.active)
+  binding.active = undefined
+}
+
 function serial<T>(client: NativeClient, action: () => Promise<T>): Promise<T> {
   const result = (queues.get(client) ?? Promise.resolve()).then(action)
   queues.set(client, result.then(() => {}, () => {}))
@@ -149,16 +165,19 @@ export function createWindowMenu(client: NativeClient, windowId: string): Window
             if (created.active === active && !active.retired && c.available) return action(event.checked)
           }).catch(active.onError)
         })
+        if (!c.available) throw new NativeError('cancelled', 'The frontend document disconnected.')
         binding = created
         bindings.set(c, binding)
+        binding.unregister = onClientDisposed(c, () => detach(c, created))
       }
       let source: string | null = null
       try {
         const installed = await c.invoke('menus.install', { windowId, items: tree }, info)
+        if (!c.available) throw new NativeError('cancelled', 'The frontend document disconnected.')
         source = installed.sourceId
         if (!source) throw new NativeError('invalid_response', 'Native menu installation has no identity.')
       } catch (error) {
-        if (!binding.active) { await binding.release(); bindings.delete(c) }
+        if (!binding.active) { detach(c, binding); await binding.release() }
         throw error
       }
       const sourceId = source
@@ -196,15 +215,13 @@ export function createWindowMenu(client: NativeClient, windowId: string): Window
           if (menu.retired) return
           if (binding.active === menu) {
             if (c.available) await c.invoke('menus.clear', { windowId, sourceId }, info)
-            binding.active = undefined
+            detach(c, binding)
             await binding.release()
-            bindings.delete(c)
           }
-          menu.retired = true
-          callbacks.clear()
+          else retire(menu)
         }),
       }
-      if (binding.active) { binding.active.retired = true; binding.active.callbacks.clear() }
+      if (binding.active) retire(binding.active)
       binding.active = menu
       state.installation = menu
       publicMenus.set(menu, resource)

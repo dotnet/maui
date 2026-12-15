@@ -1,3 +1,5 @@
+import { disposeClientBindings } from './internal/client-disposal.js'
+
 /** JSON-compatible arguments for the version-1 native command protocol. */
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 /** Named/positional JSON arguments with operation-owned channels at the top level. */
@@ -772,6 +774,7 @@ export class NativeClient {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
+    disposeClientBindings(this)
     this.sendDisconnect()
     this.listeners.clear()
     for (const entry of this.channels.values()) entry.channel.finish(new NativeError('cancelled', 'The frontend document disconnected.'))

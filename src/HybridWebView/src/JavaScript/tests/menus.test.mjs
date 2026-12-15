@@ -75,6 +75,28 @@ test('window-owned JS menu definitions/actions, native clicks, updates and repla
   } finally { resetBridge() }
 })
 
+test('disposing the owning client retires an installed menu without another native request', async () => {
+  const host = mock(request => {
+    if (request.command === 'window.info') return windowInfo
+    if (request.command === 'core.connect') return { commands: [], maximumTextLength: 4096 }
+    if (request.command === 'core.subscribe') return { accepted: true }
+    assert.equal(request.command, 'menus.install')
+    return { supported: true, supportsChecked: true, sourceId: 'source' }
+  })
+  configureBridge(host.bridge)
+  const client = await connect()
+  const installed = await currentWindow().setMenu(Menu.create([
+    { id: 'file', kind: 'submenu', text: 'File', items: [{ id: 'open', kind: 'item', text: 'Open', action: () => {} }] },
+  ]))
+  const item = installed.item('open')
+  const before = host.requests.length
+  client.dispose()
+  assert.throws(() => installed.item('open'), error => error.code === 'disconnected')
+  await assert.rejects(() => item.text(), error => error.code === 'disconnected')
+  await installed.dispose()
+  assert.equal(host.requests.length, before)
+})
+
 test('concurrent installations share one source listener and item handles retain native patches and callbacks', async () => {
   let source = null, index = 0
   const item = { text: 'Native', enabled: true, checked: null, kind: 'item' }
