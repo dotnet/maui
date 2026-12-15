@@ -6886,6 +6886,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(SelectionItemsSource.Self, SelectionItemSource.Explicit)]
 		[InlineData(SelectionItemsSource.Ancestor, SelectionItemSource.Ancestor)]
 		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Explicit, false, BindingMode.OneWay)]
+		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Explicit, false, BindingMode.OneTime)]
 		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Self, false, BindingMode.OneWay)]
 		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Ancestor, false, BindingMode.OneWay)]
 		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.TemplatedParent, false, BindingMode.OneWay)]
@@ -6960,7 +6961,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			parent.BindingContext = next;
 
 			Assert.Equal((0, (object)"A", "A"), Assert.Single(observed));
-			Assert.Equal((1, (object)"B", itemMode == BindingMode.OneWay ? "A" : "B"),
+			Assert.Equal((1, (object)"B", itemMode == BindingMode.TwoWay ? "B" : "A"),
 				(picker.SelectedIndex, picker.SelectedItem, ReadItem()));
 			if (itemsSource == SelectionItemsSource.Self)
 				Assert.Same(selfOptions, picker.ItemsSource);
@@ -6971,7 +6972,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, previous.SelectedIndex);
 			Assert.Equal(outgoingIndexWrites, previous.IndexWrites);
 			if (itemSource == SelectionItemSource.Explicit)
-				Assert.Equal(explicitItemWrites + (itemMode == BindingMode.OneWay ? 0 : 1), itemOwner.ItemWrites);
+				Assert.Equal(explicitItemWrites + (itemMode == BindingMode.TwoWay ? 1 : 0), itemOwner.ItemWrites);
 			Assert.Equal(1, next.SelectedIndex);
 		}
 
