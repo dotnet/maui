@@ -292,9 +292,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void LegacyGeneratedReadOnlySetterIsReportedAndNotThrown(bool subscriber)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void UnmarkedReadOnlySetterRequiresCompatibilitySwitch(bool subscriber, bool swallow)
 		{
 			var vm = new ViewModel { Value = "value" };
 			var bindable = new MockBindable();
@@ -307,13 +309,54 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					new[] { Tuple.Create<Func<ViewModel, object?>, string>(source => source, nameof(ViewModel.Value)) }!);
 			binding.Mode = BindingMode.TwoWay;
 			bindable.SetBinding(TextProperty, binding);
-			bindable.BindingContext = vm;
-			_failures.Clear();
 
-			bindable.SetValue(TextProperty, "changed");
+			const string key = "Microsoft.Maui.Controls.SwallowCompiledBindingExceptions";
+			AppContext.TryGetSwitch(key, out var previous);
+			try
+			{
+				AppContext.SetSwitch(key, true);
+				bindable.BindingContext = vm;
+				_failures.Clear();
+				AppContext.SetSwitch(key, swallow);
+				if (swallow)
+					bindable.SetValue(TextProperty, "changed");
+				else
+					Assert.Throws<InvalidOperationException>(() => bindable.SetValue(TextProperty, "changed"));
+			}
+			finally
+			{
+				AppContext.SetSwitch(key, previous);
+			}
 
 			Assert.Equal("value", vm.Value);
 			Assert.Equal("Exception thrown from setter: Cannot set value on the source object.", Assert.Single(_failures));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void WritableDelegateThrowingReadOnlyMessageIsThrownAndReported(bool subscriber)
+		{
+			const string message = "Cannot set value on the source object.";
+			Func<ViewModel, (string? value, bool success)> getter = static source => (source.Value, true);
+			Action<ViewModel, string?> setter = static (source, value) =>
+			{
+				if (value == "invalid")
+					throw new InvalidOperationException(message);
+				source.Value = value;
+			};
+			var binding = subscriber
+				? new TypedBinding<ViewModel, string?>(getter, setter, 1, null)
+				: new TypedBinding<ViewModel, string?>(getter, setter, null!);
+			binding.Mode = BindingMode.TwoWay;
+			var vm = new ViewModel { Value = "original" };
+			var bindable = new MockBindable { BindingContext = vm };
+			bindable.SetBinding(TextProperty, binding);
+			bindable.SetValue(TextProperty, "valid");
+			Assert.Equal("valid", vm.Value);
+
+			Assert.Equal(message, Assert.Throws<InvalidOperationException>(() => bindable.SetValue(TextProperty, "invalid")).Message);
+			Assert.Equal($"Exception thrown from setter: {message}", Assert.Single(_failures));
 		}
 
 		[Theory, MemberData(nameof(Kinds))]
