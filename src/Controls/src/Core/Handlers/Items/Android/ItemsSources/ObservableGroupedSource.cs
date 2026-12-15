@@ -2304,7 +2304,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			NotifyRefreshedRows(refreshStart, refreshEnd);
+			NotifyRefreshedRows(refreshStart, refreshEnd, reconcileGroupBoundaries: true);
 		}
 
 		bool GroupAdditionMatchesSource(int start, IList addedGroups)
@@ -2462,7 +2462,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			NotifyRefreshedRows(refreshStart, refreshEnd);
+			NotifyRefreshedRows(refreshStart, refreshEnd, reconcileGroupBoundaries: true);
 		}
 
 		bool GroupRemovalMatchesSource(int start, IList removedGroups)
@@ -3114,7 +3114,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return false;
 		}
 
-		void NotifyRefreshedRows(int start, int end)
+		void NotifyRefreshedRows(int start, int end, bool reconcileGroupBoundaries = false)
 		{
 			if (start >= end)
 			{
@@ -3124,7 +3124,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var count = CountItemsInGroups(start, end - start);
 			if (count > 0)
 			{
-				_notifier.NotifyItemRangeChanged(this, GetAbsolutePosition(_groups[start], 0), count);
+				var position = GetAbsolutePosition(_groups[start], 0);
+				// Snapshot ranges can cover redistributed rows between the changed snapshots.
+				if (reconcileGroupBoundaries && _notifier is AdapterNotifier notifier)
+					notifier.NotifyItemRangeChanged(position, count, reconcileGroupBoundaries: true);
+				else
+					_notifier.NotifyItemRangeChanged(this, position, count);
 			}
 		}
 
@@ -3152,7 +3157,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_pendingSnapshotRefresh && !_disposed)
 				{
 					_pendingSnapshotRefresh = false;
-					NotifyRefreshedRows(refreshStart, refreshEnd);
+					NotifyRefreshedRows(refreshStart, refreshEnd, reconcileGroupBoundaries: true);
 				}
 			}
 			finally

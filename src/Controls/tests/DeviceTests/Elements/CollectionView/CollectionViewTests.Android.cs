@@ -4627,6 +4627,54 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed record SnapshotRow(int Id);
 
+		[Fact]
+		public async Task SnapshotRefreshPublishesRedistributedGroupCounts()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var firstSnapshot = new Queue<string>(["Old first"]);
+				var first = new List<string> { "a", "b" };
+				var second = new List<string> { "c" };
+				var lastSnapshot = new Queue<string>(["Old last"]);
+				var groups = new ObservableCollection<IEnumerable<string>> { firstSnapshot, first, second, lastSnapshot };
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var insertions = new InsertionObserver();
+				using var changes = new ChangeObserver();
+				using var removals = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(insertions);
+				adapter.RegisterAdapterDataObserver(changes);
+				adapter.RegisterAdapterDataObserver(removals);
+				try
+				{
+					firstSnapshot.Dequeue();
+					firstSnapshot.Enqueue("New first");
+					lastSnapshot.Dequeue();
+					lastSnapshot.Enqueue("New last");
+					second.Add(first[1]);
+					first.RemoveAt(1);
+
+					groups.Add(new List<string> { "d" });
+					Assert.Equal((5, 1), Assert.Single(insertions.Insertions));
+					Assert.Equal((0, 5), Assert.Single(changes.Changes));
+					groups.Remove(first);
+					Assert.Equal((1, 1), Assert.Single(removals.Removals));
+					Assert.Equal(0, removals.ResetCount);
+					Assert.Equal(5, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(removals);
+					adapter.UnregisterAdapterDataObserver(changes);
+					adapter.UnregisterAdapterDataObserver(insertions);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData("single", "Insert", 1, 1)]
 		[InlineData("range", "Insert", 1, 2)]
