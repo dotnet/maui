@@ -225,15 +225,22 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 
-			internal void RecordAppliedValues(int start = 0, int count = -1)
+			internal void RecordAppliedValues()
 			{
 				var applied = _appliedResources ??= new object?[_keys.Length];
-				int end = count < 0 ? applied.Length : start + count;
-				for (int i = start; i < end; i++)
+				for (int i = 0; i < applied.Length; i++)
 				{
 					applied[i] = GetResource(_keys[i]);
 					_appliedMask |= 1 << i;
 				}
+			}
+
+			internal void SetReplayedResource(int index, WBrush brush)
+			{
+				// A native notification can restore the snapshot before the write returns.
+				(_appliedResources ??= new object?[_keys.Length])[index] = brush;
+				_appliedMask |= 1 << index;
+				_target.Resources[_keys[index]] = brush;
 			}
 
 			object? GetResource(string key)

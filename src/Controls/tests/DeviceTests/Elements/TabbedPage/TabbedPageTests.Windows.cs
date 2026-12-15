@@ -224,6 +224,91 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ColorReplayRestoresDefaultTabsDuringItemNotification()
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.BarTextColor = Colors.Blue;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null && nav.SelectedItem is NavigationViewItemViewModel);
+				var items = Assert.IsAssignableFrom<IList<NavigationViewItemViewModel>>(nav.MenuItemsSource);
+				var nativeTitle = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				items[0].UnselectedTitleColor = items[1].UnselectedTitleColor = nativeTitle;
+				bool restored = false;
+				items[0].PropertyChanged += OnPropertyChanged;
+				try
+				{
+					tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+					Assert.True(restored);
+					Assert.Equal(TabBarDisplayMode.Default, tabs.TabBarDisplayMode);
+					Assert.Same(nativeTitle, items[0].UnselectedTitleColor);
+					Assert.Same(nativeTitle, items[1].UnselectedTitleColor);
+				}
+				finally
+				{
+					items[0].PropertyChanged -= OnPropertyChanged;
+				}
+
+				void OnPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+				{
+					if (restored || args.PropertyName != nameof(NavigationViewItemViewModel.TitleColor))
+						return;
+					restored = true;
+					tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ColorReplayRestoresDefaultTabsDuringThemeRefresh(bool exitDuringIndicatorUpdate)
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.BarTextColor = Colors.Blue;
+			tabs.SelectedTabColor = Colors.Orange;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				const string textKey = "TopNavigationViewItemForeground";
+				const string indicatorKey = "NavigationViewSelectionIndicatorForeground";
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null && nav.SelectedItem is NavigationViewItemViewModel);
+				var area = nav.TopNavArea;
+				var item = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem);
+				var nativeBrush = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				area.Resources[textKey] = area.Resources[indicatorKey] = nativeBrush;
+				item.UnselectedTitleColor = item.SelectedForeground = nativeBrush;
+				var watchedKey = exitDuringIndicatorUpdate ? indicatorKey : textKey;
+				bool restored = false;
+				long token = area.RegisterPropertyChangedCallback(WFrameworkElement.RequestedThemeProperty, (_, _) =>
+				{
+					if (restored || ReferenceEquals(area.Resources[watchedKey], nativeBrush))
+						return;
+					restored = true;
+					tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+				});
+				try
+				{
+					tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+					Assert.True(restored);
+					Assert.Equal(TabBarDisplayMode.Default, tabs.TabBarDisplayMode);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
+					Assert.Same(nativeBrush, area.Resources[textKey]);
+					Assert.Same(nativeBrush, area.Resources[indicatorKey]);
+					Assert.Same(nativeBrush, item.UnselectedTitleColor);
+					Assert.Same(nativeBrush, item.SelectedForeground);
+				}
+				finally
+				{
+					area.UnregisterPropertyChangedCallback(WFrameworkElement.RequestedThemeProperty, token);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task DisappearingTabsDoNotCollapseSidebarClaimedBySelectionCallback()
 		{
 			SetupBuilder();
