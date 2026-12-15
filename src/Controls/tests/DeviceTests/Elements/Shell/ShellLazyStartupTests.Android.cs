@@ -1,4 +1,6 @@
 #nullable enable
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using AndroidX.CoordinatorLayout.Widget;
@@ -245,6 +247,98 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(manager.IsSidebarVisible);
 				Assert.Same(tabs.Items[6], tabs.CurrentItem);
 			});
+		}
+
+		[Fact]
+		public async Task ReselectingSidebarOverflowTabOnlyPopsWhenNotCancelled()
+		{
+			const string switchName = "Microsoft.Maui.RuntimeFeature.IsShellTabReselectionEnabled";
+			bool wasEnabled = !AppContext.TryGetSwitch(switchName, out var enabled) || enabled;
+			try
+			{
+				AppContext.SetSwitch(switchName, true);
+				SetupBuilder();
+				const int index = 6;
+				var (shell, tabs, contents) = await InvokeOnMainThreadAsync(() => CreateShell(index + 1, 1, selectedSection: index));
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+
+				await CreateHandlerAndAddToWindow(shell, async () =>
+				{
+					await WaitForFragments(tabs);
+					var section = tabs.Items[index];
+					var content = contents[index][0];
+					var root = Assert.IsType<TrackingPage>(content.CreatedPage);
+					await WaitForPage(content, root);
+					var rootLocation = shell.CurrentState.Location.OriginalString;
+					var detail = new ContentPage { Title = "Overflow detail" };
+					await shell.Navigation.PushAsync(detail, animated: false);
+					await WaitForPage(content, detail);
+					Assert.Equal(new Page?[] { null, detail }, shell.Navigation.NavigationStack);
+					var manager = GetNavigationManager(content);
+					Assert.Equal(new IView[] { root, detail }, manager.NavigationStack);
+
+					var handler = Assert.IsType<ShellItemHandler>(tabs.Handler);
+					await AssertEventually(() => handler._tabbedViewManager!.IsSidebarVisible);
+					var sidebar = Assert.IsType<NavigationView>(handler.MauiContext!.GetNavigationRootManager().RootView?
+						.FindViewById<CoordinatorLayout>(Resource.Id.navigation_layout)?.GetFirstChildOfType<NavigationView>());
+					const int rowId = index + 1;
+					AssertSelectedRow();
+
+					var proposals = new List<ShellNavigatingEventArgs>();
+					bool cancel = true;
+					void OnNavigating(object? sender, ShellNavigatingEventArgs args)
+					{
+						proposals.Add(args);
+						if (cancel)
+							args.Cancel();
+					}
+
+					shell.Navigating += OnNavigating;
+					try
+					{
+						sidebar.Menu.PerformIdentifierAction(rowId, 0);
+						AssertProposal(cancelled: true);
+						AssertSelectedRow();
+						Assert.Same(detail, shell.CurrentPage);
+						Assert.Equal(new Page?[] { null, detail }, shell.Navigation.NavigationStack);
+						Assert.Equal(new IView[] { root, detail }, manager.NavigationStack);
+
+						proposals.Clear();
+						cancel = false;
+						sidebar.Menu.PerformIdentifierAction(rowId, 0);
+						await WaitForPage(content, root);
+						AssertProposal(cancelled: false);
+						AssertSelectedRow();
+						Assert.Same(root, shell.CurrentPage);
+						Assert.Equal(new Page?[] { null }, shell.Navigation.NavigationStack);
+						Assert.Equal(new IView[] { root }, manager.NavigationStack);
+					}
+					finally
+					{
+						shell.Navigating -= OnNavigating;
+					}
+
+					void AssertSelectedRow()
+					{
+						Assert.Same(section, tabs.CurrentItem);
+						var row = sidebar.Menu.FindItem(rowId);
+						Assert.NotNull(row);
+						Assert.True(row.IsChecked);
+					}
+
+					void AssertProposal(bool cancelled)
+					{
+						var proposal = Assert.Single(proposals);
+						Assert.Equal(ShellNavigationSource.ShellSectionChanged, proposal.Source);
+						Assert.Equal(rootLocation, proposal.Target.Location.OriginalString);
+						Assert.Equal(cancelled, proposal.Cancelled);
+					}
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, wasEnabled);
+			}
 		}
 
 		[Theory]
