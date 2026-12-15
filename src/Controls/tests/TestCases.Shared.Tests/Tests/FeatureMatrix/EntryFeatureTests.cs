@@ -897,6 +897,9 @@ public class EntryFeatureTests : _GalleryUITest
 	}
 
 	[Test]
+#if !WINDOWS
+	[Order(54)]
+#endif
 	public void VerifyPlaceholderWithCharacterSpacing()
 	{
 		App.WaitForElement("Options");
