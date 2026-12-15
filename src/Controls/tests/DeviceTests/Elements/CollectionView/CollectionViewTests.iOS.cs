@@ -2948,9 +2948,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task LayoutReloadBeforeQueuedGroupInsertKeepsSelectedProjectedRow(bool useItems2)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task LayoutReloadBeforeAppliedGroupInsertKeepsSelectedProjectedRow(bool useItems2, bool reloadInEarlierSubscriber)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -2969,6 +2971,8 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" })
 			};
 			collectionView.ItemTapped += (_, _) => { };
+			if (reloadInEarlierSubscriber)
+				groups.CollectionChanged += (_, _) => ReloadWithGrid();
 
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
@@ -2985,13 +2989,19 @@ namespace Microsoft.Maui.DeviceTests
 				selectionDelegate.ItemSelected(platform, initial);
 				Assert.Same(selected, Assert.Single(collectionView.SelectedItems));
 
-				var worker = new System.Threading.Thread(() => groups.Insert(0, new[] { "Prefix" }));
-				worker.Start();
-				Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
-				Assert.Equal(1, source.GroupCount);
-
-				collectionView.ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical);
-				Assert.Same(selected, source[initial]);
+				if (reloadInEarlierSubscriber)
+				{
+					groups.Insert(0, new[] { "Prefix" });
+				}
+				else
+				{
+					var worker = new System.Threading.Thread(() => groups.Insert(0, new[] { "Prefix" }));
+					worker.Start();
+					Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+					Assert.Equal(1, source.GroupCount);
+					ReloadWithGrid();
+					Assert.Same(selected, source[initial]);
+				}
 
 				await AssertEventually(() => source.GroupCount == 2);
 				using var moved = NSIndexPath.FromItemSection(0, 1);
@@ -2999,6 +3009,8 @@ namespace Microsoft.Maui.DeviceTests
 				((UICollectionViewDelegate)platform.Delegate).ItemDeselected(platform, moved);
 				Assert.Empty(collectionView.SelectedItems);
 			});
+
+			void ReloadWithGrid() => collectionView.ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical);
 		}
 
 		[Theory]

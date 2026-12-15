@@ -14,13 +14,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly WeakReference<UICollectionViewController> _collectionViewController;
 		UICollectionView _collectionView => _collectionViewController.TryGetTarget(out var controller) ? controller.CollectionView : null;
 		readonly IList _liveGroupSource;
-		IList _dispatchedGroupSource;
-		// Native reloads use the displayed section order until queued outer edits are applied.
+		// Native reloads use the displayed section order until this source applies an outer notification.
 		IList _appliedGroupSource;
 		int _queuedOuterChanges;
-		IList _groupSource => _dispatchedGroupSource ??
-			(_appliedGroupSource is not null && Volatile.Read(ref _queuedOuterChanges) != 0
-				? _appliedGroupSource : _liveGroupSource);
+		IList _groupSource => _appliedGroupSource ?? _liveGroupSource;
 		WeakReference<ObservableGroupedSource> _weakSelf;
 		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
@@ -41,7 +38,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_materializeDeferredGroups = materializeDeferredGroups;
 			_collectionChangedHandler = CollectionChanged;
 
-			if (_groupSource is INotifyCollectionChanged incc)
+			if (_liveGroupSource is INotifyCollectionChanged incc)
 			{
 				_collectionChangedProxy.Subscribe(incc, _collectionChangedHandler);
 				WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, _collectionChangedProxy);
@@ -321,19 +318,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ApplyDispatchedChange(NotifyCollectionChangedEventArgs args, IList groups)
 		{
-			var previous = _dispatchedGroupSource;
 			try
 			{
 				if (_disposed)
 					return;
 
-				_dispatchedGroupSource = groups;
 				_appliedGroupSource = groups;
 				CollectionChanged(args);
 			}
 			finally
 			{
-				_dispatchedGroupSource = previous;
 				Interlocked.Decrement(ref _queuedOuterChanges);
 			}
 		}
