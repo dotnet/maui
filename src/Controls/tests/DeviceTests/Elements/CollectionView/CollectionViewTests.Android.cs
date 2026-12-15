@@ -6246,14 +6246,17 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("AAA", "AA", 1, false, 0, false, false)]
 		[InlineData("AAB", "AA", 0, true, -1, false, false)]
 		[InlineData("BC", "AA", 0, false, 0, false, false)]
-		[InlineData("ABC", "AA", 1, false, -1, false, false)]
+		[InlineData("ABC", "AA", 1, false, 0, false, false)]
+		[InlineData("ABC", "AA", 1, false, -1, true, false)]
 		[InlineData("BA", "A", 0, false, 0, false, false)]
 		[InlineData("BA", "A", 0, false, 0, true, false)]
 		[InlineData("AAB", "AA", 0, true, -1, true, false)]
+		[InlineData("BCAA", "AA", 0, false, 0, false, false)]
+		[InlineData("BCAA", "AA", 0, false, -1, true, false)]
 		[InlineData("BA", "A", 0, false, 0, false, true)]
 		[InlineData("BA", "A", 0, false, 0, true, true)]
 		public async Task AdapterRefreshReplaysCompleteIndexlessReplacementRanges(
-			string rows, string range, int start, bool removeRow, int expectedStart, bool legacy, bool appendAfterRefresh)
+			string rows, string range, int start, bool removeRow, int expectedStart, bool strict, bool appendAfterRefresh)
 		{
 			SetupBuilder();
 
@@ -6275,11 +6278,11 @@ namespace Microsoft.Maui.DeviceTests
 				recyclerView.SetAdapter(adapter);
 				adapter.RegisterAdapterDataObserver(observer);
 				adapter.RegisterAdapterDataObserver(insertions);
-				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessItemReplace";
-				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
+				const string strictSwitch = "Microsoft.Maui.Controls.Android.UseStrictIndexlessItemReplace";
+				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
 				try
 				{
-					System.AppContext.SetSwitch(legacySwitch, legacy);
+					System.AppContext.SetSwitch(strictSwitch, strict);
 					RunWhileUiQueueIsBlocked(() =>
 					{
 						group.ReplaceWithoutIndex(start, replacement);
@@ -6306,7 +6309,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
+					System.AppContext.SetSwitch(strictSwitch, previousStrict);
 					adapter.UnregisterAdapterDataObserver(insertions);
 					adapter.UnregisterAdapterDataObserver(observer);
 					recyclerView.SetAdapter(null);
@@ -6338,11 +6341,11 @@ namespace Microsoft.Maui.DeviceTests
 				recyclerView.SetAdapter(adapter);
 				adapter.RegisterAdapterDataObserver(changes);
 				adapter.RegisterAdapterDataObserver(insertions);
-				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessItemReplace";
-				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
+				const string strictSwitch = "Microsoft.Maui.Controls.Android.UseStrictIndexlessItemReplace";
+				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
 				try
 				{
-					System.AppContext.SetSwitch(legacySwitch, true);
+					System.AppContext.SetSwitch(strictSwitch, false);
 					RunWhileUiQueueIsBlocked(() => group.ReplaceWithoutIndex(0, duplicate ? ["B"] : ["B", "C"]));
 					adapter.NotifyDataSetChanged();
 					RunWhileUiQueueIsBlocked(() =>
@@ -6364,7 +6367,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
+					System.AppContext.SetSwitch(strictSwitch, previousStrict);
 					adapter.UnregisterAdapterDataObserver(insertions);
 					adapter.UnregisterAdapterDataObserver(changes);
 					recyclerView.SetAdapter(null);
