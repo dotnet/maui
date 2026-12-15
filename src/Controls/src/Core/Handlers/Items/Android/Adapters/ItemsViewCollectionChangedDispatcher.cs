@@ -1337,6 +1337,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			 ((append && (_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } ||
 				(_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView } &&
 				 _pendingSelectionCount == 0) ||
+				(_carouselView is { Loop: true, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
+				 _recyclerView is MauiCarouselRecyclerView { IsInitialized: true, ScrollState: RecyclerView.ScrollStateIdle } &&
+				 _pendingSelectionCount == 0) ||
 				(_collectionView is { } collectionView && HasScrollAnchor(collectionView) &&
 				 collectionView.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or
 					ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView))) ||

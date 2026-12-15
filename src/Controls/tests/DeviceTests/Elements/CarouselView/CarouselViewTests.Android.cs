@@ -1391,6 +1391,64 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task LoopingAppendSwitchControlsImmediatePositionLookup(bool synchronous)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<object> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = Assert.IsType<MauiCarouselRecyclerView>(handler.PlatformView);
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => recycler.IsInitialized && Equals(carousel.CurrentItem, "A") &&
+					GetPlatformPosition(handler) > 0 && recycler.ScrollState == RecyclerView.ScrollStateIdle);
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				using var observer = new ReplacementObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+				AppContext.TryGetSwitch(switchName, out var originalValue);
+				try
+				{
+					Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+					try
+					{
+						AppContext.SetSwitch(switchName, synchronous);
+						items.Add("D");
+						Assert.Equal(synchronous ? 3 : -1, adapter.GetPositionForItem("D"));
+						Assert.Equal(synchronous ? new[] { "insert:3:1" } : Array.Empty<string>(), observer.Events);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
+
+					await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges &&
+						carousel.Position == 0 && Equals(carousel.CurrentItem, "A") &&
+						GetPlatformPosition(handler) > 0 && GetPlatformPosition(handler) % items.Count == 0);
+					var insertion = observer.Events.IndexOf("insert:3:1");
+					var replacement = observer.Events.IndexOf("change:1:1");
+					Assert.True(insertion >= 0 && replacement >= 0);
+					Assert.Equal(synchronous, insertion < replacement);
+					Assert.Equal(3, adapter.GetPositionForItem("D"));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public Task NonloopingKeepLastAppendSwitchWorksBeforeFirstLayout(bool synchronous)
 		{
 			SetupBuilder();
