@@ -4659,15 +4659,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task AnchoredGroupedTailRemovalOvertakesSiblingMoveOnlyWithSwitch(bool synchronous)
+		[InlineData(ScrollAnchorMode.Start, false)]
+		[InlineData(ScrollAnchorMode.Start, true)]
+		[InlineData(ScrollAnchorMode.End, false)]
+		[InlineData(ScrollAnchorMode.End, true)]
+		[InlineData(ScrollAnchorMode.Start | ScrollAnchorMode.End, false)]
+		[InlineData(ScrollAnchorMode.Start | ScrollAnchorMode.End, true)]
+		public Task AnchoredGroupedTailRemovalOvertakesSiblingMoveOnlyWithSwitch(ScrollAnchorMode anchorMode, bool synchronous)
 		{
 			var sibling = new ObservableCollection<object> { "a", "b", "c" };
 			var items = new ObservableCollection<object> { "d", "e" };
 			var view = CreateCollectionView(new[] { sibling, items });
 			view.IsGrouped = true;
-			view.AnchorMode = ScrollAnchorMode.Start;
+			view.AnchorMode = anchorMode;
 			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{

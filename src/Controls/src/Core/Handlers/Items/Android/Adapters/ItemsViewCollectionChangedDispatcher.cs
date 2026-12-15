@@ -1607,7 +1607,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (backlog.HasOnlyMovesAndReplacementsBefore(snapshot, index))
 				return true;
 
-			return view is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None or ScrollAnchorMode.Start } && GroupedSource is { } grouped &&
+			return view.IsGrouped && GroupedSource is { } grouped &&
 				backlog.HasOnlyOtherChildMovesAndReplacements(grouped, snapshot);
 		}
 
