@@ -26,6 +26,8 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		[ShardedTestCategory(UITestCategories.Shell, shard: 2)]
 		public void VerifyNewlyAddedShellContentTitle()
 		{
+			this.IgnoreOnAndroidShellRenderer("The legacy Android Shell renderer does not observe title changes on dynamically added tabs. See #26049.");
+
 			TabNavigationViewItemIfWindows();
 			App.WaitForElement("AddShellContent");
 			App.Click("AddShellContent");
