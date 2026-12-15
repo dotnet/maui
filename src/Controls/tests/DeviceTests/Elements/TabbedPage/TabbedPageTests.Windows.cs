@@ -1470,6 +1470,7 @@ namespace Microsoft.Maui.DeviceTests
 			SelectedColorMapper,
 			TextColorMapper,
 			ReuseBrush,
+			SkipSecondOverride,
 			MutateBrushColor,
 			MutateBrushOpacity
 		}
@@ -1479,6 +1480,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(CoveredIndicatorOverride.SelectedColorMapper)]
 		[InlineData(CoveredIndicatorOverride.TextColorMapper)]
 		[InlineData(CoveredIndicatorOverride.ReuseBrush)]
+		[InlineData(CoveredIndicatorOverride.SkipSecondOverride)]
 		[InlineData(CoveredIndicatorOverride.MutateBrushColor)]
 		[InlineData(CoveredIndicatorOverride.MutateBrushOpacity)]
 		public async Task CoveredTabbedPageDoesNotChangeVisibleSidebarSelectionColor(CoveredIndicatorOverride indicatorOverride)
@@ -1493,10 +1495,10 @@ namespace Microsoft.Maui.DeviceTests
 			var expectedIndicator = indicatorOverride switch
 			{
 				CoveredIndicatorOverride.None => Colors.Purple,
-				CoveredIndicatorOverride.TextColorMapper => Colors.Green,
+				CoveredIndicatorOverride.TextColorMapper or CoveredIndicatorOverride.SkipSecondOverride => Colors.Green,
 				_ => Colors.Red
 			};
-			int expectedColorUpdates = indicatorOverride == CoveredIndicatorOverride.ReuseBrush ? 2 : 1;
+			int expectedColorUpdates = indicatorOverride is CoveredIndicatorOverride.ReuseBrush or CoveredIndicatorOverride.SkipSecondOverride ? 2 : 1;
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				handlers.AddHandler<TabbedPage>(_ =>
@@ -1509,6 +1511,8 @@ namespace Microsoft.Maui.DeviceTests
 							coveredColorUpdates++;
 							if (!coveredBySidebar || indicatorOverride == CoveredIndicatorOverride.None)
 								return;
+							if (indicatorOverride == CoveredIndicatorOverride.SkipSecondOverride && coveredColorUpdates == 2)
+								return;
 
 							if (indicatorOverride == CoveredIndicatorOverride.MutateBrushColor)
 								customBrush!.Color = Colors.Red.ToWindowsColor();
@@ -1516,7 +1520,8 @@ namespace Microsoft.Maui.DeviceTests
 								customBrush!.Opacity = 0.5;
 							else
 								GetMauiNavigationView(handler.MauiContext).TopNavArea.Resources[key] =
-									customBrush ??= new WSolidColorBrush(Colors.Red.ToWindowsColor());
+									customBrush ??= new WSolidColorBrush(
+										(indicatorOverride == CoveredIndicatorOverride.SkipSecondOverride ? Colors.Purple : Colors.Red).ToWindowsColor());
 						}
 					});
 					mapper.AppendToMapping(nameof(TabbedPage.BarTextColor), (handler, view) =>
@@ -1564,7 +1569,7 @@ namespace Microsoft.Maui.DeviceTests
 					var initialColor = indicatorOverride == CoveredIndicatorOverride.MutateBrushColor ? Colors.Brown : Colors.Red;
 					nav.TopNavArea.Resources[key] = customBrush = new WSolidColorBrush(initialColor.ToWindowsColor());
 				}
-				covered.SelectedTabColor = Colors.Purple;
+				covered.SelectedTabColor = indicatorOverride == CoveredIndicatorOverride.SkipSecondOverride ? Colors.Orange : Colors.Purple;
 				if (indicatorOverride == CoveredIndicatorOverride.ReuseBrush)
 					covered.SelectedTabColor = Colors.Green;
 				covered.BarTextColor = Colors.Black;

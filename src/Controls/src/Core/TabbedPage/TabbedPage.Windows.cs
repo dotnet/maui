@@ -627,12 +627,23 @@ namespace Microsoft.Maui.Controls
 				var before = observeIndicator ? ReadLocalSelectionIndicator(area) : null;
 				var indicatorColorBefore = (before as WSolidColorBrush)?.Color;
 				var indicatorOpacityBefore = (before as WBrush)?.Opacity;
+				bool checkRepeatedIndicator = property == nameof(SelectedTabColor) &&
+					_pendingTabAppearanceMappings?.Contains(nameof(SelectedTabColor)) == true;
+				if (checkRepeatedIndicator)
+				{
+					// Give the mapper a fresh baseline so a no-op differs from reassigning the cached brush.
+					WriteLocalSelectionIndicator(area, SelectedTabColor?.AsPaint().ToPlatform() ?? DependencyProperty.UnsetValue);
+				}
+				var indicatorBaseline = checkRepeatedIndicator ? ReadLocalSelectionIndicator(area) : before;
+				var baselineColor = (indicatorBaseline as WSolidColorBrush)?.Color;
+				var baselineOpacity = (indicatorBaseline as WBrush)?.Opacity;
 				var backgroundBefore = backgroundMapping ? area.ReadLocalValue(StackPanel.BackgroundProperty) : null;
 				var bindingBefore = backgroundMapping ? area.GetBindingExpression(StackPanel.BackgroundProperty)?.ParentBinding : null;
 				var colorBefore = backgroundMapping ? (area.Background as WSolidColorBrush)?.Color : null;
 				var opacityBefore = backgroundMapping ? area.Background?.Opacity : null;
 				base.UpdateHandlerValue(property, valueChanged);
-				if (_hasDisappeared && ReferenceEquals(Handler, handler) && ReferenceEquals(_navigationView?.TopNavArea, area))
+				if (_hasDisappeared && TabBarDisplayMode == TabBarDisplayMode.Default &&
+					ReferenceEquals(Handler, handler) && ReferenceEquals(_navigationView?.TopNavArea, area))
 				{
 					if (textBefore is not null && _pendingTabAppearanceMappings?.Contains(property) == true)
 					{
@@ -643,13 +654,18 @@ namespace Microsoft.Maui.Controls
 					if (observeIndicator && _pendingTabAppearanceMappings?.Contains(nameof(SelectedTabColor)) == true)
 					{
 						var after = ReadLocalSelectionIndicator(area);
-						if (!ReferenceEquals(before, after) || indicatorColorBefore != (after as WSolidColorBrush)?.Color ||
-							indicatorOpacityBefore != (after as WBrush)?.Opacity)
+						if (!ReferenceEquals(indicatorBaseline, after) || baselineColor != (after as WSolidColorBrush)?.Color ||
+							baselineOpacity != (after as WBrush)?.Opacity)
 							_pendingSelectionIndicator = (area, after);
-						// A later mapping may reassign the same native brush.
-						else if (property == nameof(SelectedTabColor) && _pendingSelectionIndicator is { } previous &&
-							(!ReferenceEquals(previous.Area, area) || !ReferenceEquals(previous.Value, after)))
-							_pendingSelectionIndicator = null;
+						else if (property == nameof(SelectedTabColor))
+						{
+							// The framework result belongs to the covered page, not the shared view.
+							if (checkRepeatedIndicator && !ReferenceEquals(before, indicatorBaseline))
+								WriteLocalSelectionIndicator(area, before);
+							_pendingSelectionIndicator = checkRepeatedIndicator &&
+								(indicatorColorBefore != (before as WSolidColorBrush)?.Color || indicatorOpacityBefore != (before as WBrush)?.Opacity)
+								? (area, before) : null;
+						}
 					}
 
 					if (backgroundMapping && _pendingTabAppearanceMappings?.Contains(property) == true)
@@ -680,6 +696,14 @@ namespace Microsoft.Maui.Controls
 					return entry.Value;
 			}
 			return DependencyProperty.UnsetValue;
+		}
+
+		static void WriteLocalSelectionIndicator(StackPanel area, object? value)
+		{
+			if (ReferenceEquals(value, DependencyProperty.UnsetValue))
+				area.Resources.Remove(SelectionIndicatorForegroundKey);
+			else
+				area.Resources[SelectionIndicatorForegroundKey] = value;
 		}
 
 		bool DeferTabAppearanceMapping(string property)
@@ -744,10 +768,7 @@ namespace Microsoft.Maui.Controls
 							ReferenceEquals(Handler, handler) && GetActiveTabNavigationView() == navigationView &&
 							TabBarDisplayMode == TabBarDisplayMode.Default)
 						{
-							if (ReferenceEquals(custom.Value, DependencyProperty.UnsetValue))
-								custom.Area.Resources.Remove(SelectionIndicatorForegroundKey);
-							else
-								custom.Area.Resources[SelectionIndicatorForegroundKey] = custom.Value;
+							WriteLocalSelectionIndicator(custom.Area, custom.Value);
 							custom.Area.RefreshThemeResources();
 						}
 						break;
