@@ -439,12 +439,17 @@ namespace Microsoft.Maui.Handlers
 			var context = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
 
 			var existing = platformView.Subviews[index];
+			var owner = layout.Handler;
 			bool useContentHierarchy = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
 			int callbackVersion = useContentHierarchy ? Platform.SemanticExtensions.HandlerLifecycleCallbackVersion : 0;
 			bool removedDecoration = useContentHierarchy && GetType() == typeof(LayoutHandler)
 				&& platformView.GetType() == typeof(LayoutView)
 				&& IsReplacementDecoration(existing)
 				&& !Platform.SemanticExtensions.ChildCanChangeContentRole(platformView, existing);
+			if (!StillOwnsLayout(platformView, layout, context) || !ReferenceEquals(layout.Handler, owner)
+				|| !ReferenceEquals(existing.Superview, platformView))
+				return;
+
 			existing.RemoveFromSuperview();
 			if (!StillOwnsLayout(platformView, layout, context))
 				return;

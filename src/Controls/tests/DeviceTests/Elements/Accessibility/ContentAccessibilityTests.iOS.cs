@@ -9072,6 +9072,41 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
+	[Fact]
+	public Task LayoutReplacementDoesNotRemoveChildReattachedByIndexedProvider() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new ContentView();
+			var layout = new Grid { child };
+			var replacement = new Grid();
+			var handler = CreateHandler<LayoutHandler>(layout);
+			var nativeLayout = handler.PlatformView;
+			var native = Assert.IsType<Microsoft.Maui.Platform.ContentView>(child.Handler!.PlatformView);
+			using var provider = new IndexedAccessibilityContainer("Indexed");
+			using var key = new NSString("accessibilityElements");
+			using var elements = NSArray.FromNSObjects(provider);
+			native.SetValueForKey(elements, key);
+			try
+			{
+				provider.OnIndexedCount = () =>
+				{
+					replacement.Add(child);
+					handler.SetVirtualView(replacement);
+				};
+
+				layout[0] = new BoxView();
+
+				Assert.Same(replacement, handler.VirtualView);
+				Assert.Same(child, replacement[0]);
+				Assert.Same(native, Assert.Single(nativeLayout.Subviews));
+			}
+			finally
+			{
+				if (native.Handle != IntPtr.Zero)
+					native.SetValueForKey(null, key);
+			}
+		});
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
