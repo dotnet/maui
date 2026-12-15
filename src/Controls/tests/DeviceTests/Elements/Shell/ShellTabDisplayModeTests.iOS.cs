@@ -127,6 +127,64 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TransferredMoreStackReturnsToSectionWhenItStopsOverflowing(bool useShellHandlerHierarchy)
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
+				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
+				return;
+
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var shell = await CreateShellAsync(shell =>
+			{
+				var tabs = new TabBar();
+				for (int i = 0; i < 7; i++)
+					tabs.Items.Add(new Tab { Title = $"Tab {i}", Items = { new ShellContent { Content = new ContentPage() } } });
+				shell.Items.Add(tabs);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(shell.CurrentPage);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+				controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Regular;
+				await AssertEventually(() => controller.TraitCollection.HorizontalSizeClass == UIUserInterfaceSizeClass.Regular);
+
+				var tabs = shell.CurrentItem;
+				var overflow = tabs.Items[6];
+				var root = Assert.IsType<ContentPage>(overflow.Items[0].Content);
+				tabs.CurrentItem = overflow;
+				await OnNavigatedToAsync(root);
+				var navigation = Assert.IsAssignableFrom<UINavigationController>(controller.SelectedViewController);
+				var detail = new ContentPage();
+				await root.Navigation.PushAsync(detail, false);
+				var nativeDetail = Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController;
+				Assert.Same(nativeDetail, navigation.TopViewController);
+
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Default);
+				await AssertEventually(() => controller.MoreNavigationController.TopViewController == nativeDetail);
+				tabs.Items.RemoveAt(0);
+				tabs.Items.RemoveAt(0);
+
+				await AssertEventually(() => navigation.TopViewController == nativeDetail);
+				Assert.Same(overflow, tabs.CurrentItem);
+				var inserted = new ContentPage();
+				detail.Navigation.InsertPageBefore(inserted, detail);
+				await AssertEventually(() => inserted.Handler is IPlatformViewHandler { ViewController: { } nativeInserted } &&
+					navigation.ViewControllers is { Length: 3 } stack && stack[1] == nativeInserted);
+
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				Assert.Same(nativeDetail, navigation.TopViewController);
+			});
+		}
+
 		[Fact]
 		public async Task CompatibilitySidebarSynchronizesDisabledOverflowTab()
 		{

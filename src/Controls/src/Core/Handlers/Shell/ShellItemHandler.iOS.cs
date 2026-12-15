@@ -670,6 +670,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 }
             }
 
+            ReconcileMoreNavigationStack();
             UpdateTabBarHidden();
         }
 
@@ -1154,7 +1155,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 RendererForShellContent(current) is not ShellSectionHandler.ShellSectionHandlerAdapter renderer)
                 return;
 
-            bool useMore = _tabBarController.UsesLegacyMoreNavigation(item);
+            bool useMore = renderer.Handler.IsMoreTabIndex && _tabBarController.UsesLegacyMoreNavigation(item);
             if (renderer.Handler.ReconcileMoreNavigationStack(_tabBarController, useMore))
             {
                 var destination = useMore ? _tabBarController.MoreNavigationController : renderer.ViewController;

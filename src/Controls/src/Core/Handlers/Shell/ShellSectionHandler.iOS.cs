@@ -179,6 +179,7 @@ namespace Microsoft.Maui.Controls.Handlers
             DisposeNavigationResources();
             _shellContext = null;
             _rootViewController = null;
+            _transferredStackToMore = false;
             _header = null;
             _rootTracker = null;
             _currentContent = null;
@@ -1673,12 +1674,18 @@ namespace Microsoft.Maui.Controls.Handlers
         /// </summary>
         internal bool IsInMoreTab
         {
-            get => _isInMoreTab && (_navigationController?.ParentViewController is not UITabBarController controller
-                || controller.UsesMoreNavigationForStack(_navigationController, ((IElementHandler)this).VirtualView as ShellSection));
+            get => _navigationController?.ParentViewController is UITabBarController controller
+                ? (_isInMoreTab || _transferredStackToMore) &&
+                    controller.UsesMoreNavigationForStack(_navigationController, ((IElementHandler)this).VirtualView as ShellSection,
+                        _isInMoreTab, _rootViewController)
+                : _isInMoreTab;
             set => _isInMoreTab = value;
         }
 
+        internal bool IsMoreTabIndex => _isInMoreTab;
+
         bool _reconcilingMoreStack;
+        bool _transferredStackToMore;
 
         void SetMoreNavigationBackAction(UIViewController controller)
         {
@@ -1695,7 +1702,8 @@ namespace Microsoft.Maui.Controls.Handlers
 
         internal bool ReconcileMoreNavigationStack(UITabBarController controller, bool useMore)
         {
-            if (_reconcilingMoreStack || !_isInMoreTab || ((IElementHandler)this).VirtualView is not ShellSection section ||
+            if (_reconcilingMoreStack || (!_isInMoreTab && !_transferredStackToMore) ||
+                ((IElementHandler)this).VirtualView is not ShellSection section ||
                 _rootViewController is not { } root)
                 return false;
 
@@ -1705,6 +1713,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 if (!controller.ReconcileMoreNavigationStack(_navigationController, root, section.Stack, useMore))
                     return false;
 
+                _transferredStackToMore = useMore;
                 if (useMore)
                 {
                     for (int i = 1; i < section.Stack.Count; i++)

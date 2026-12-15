@@ -26,7 +26,7 @@ namespace Microsoft.Maui.Controls.Platform
 		}
 
 		internal static bool UsesMoreNavigationForStack(this UITabBarController controller, UINavigationController section,
-			ShellSection? shellSection)
+			ShellSection? shellSection, bool isMoreTabIndex, UIViewController? root)
 		{
 			var pages = shellSection?.Stack;
 			if (pages is not null)
@@ -44,7 +44,9 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 
-			return controller.UsesLegacyMoreNavigation(shellSection?.Parent as ShellItem);
+			return isMoreTabIndex
+				? controller.UsesLegacyMoreNavigation(shellSection?.Parent as ShellItem)
+				: root?.NavigationController is { } rootOwner && rootOwner == controller.MoreNavigationController;
 		}
 
 		internal static bool ReconcileMoreNavigationStack(this UITabBarController controller, UINavigationController section,

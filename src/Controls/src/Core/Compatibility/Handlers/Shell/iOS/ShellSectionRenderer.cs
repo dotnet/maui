@@ -27,10 +27,16 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		bool _isInMoreTab;
 		bool _reconcilingMoreStack;
+		bool _transferredStackToMore;
+
+		internal bool IsMoreTabIndex => _isInMoreTab;
+
 		public bool IsInMoreTab
 		{
-			get => _isInMoreTab && (ParentViewController is not UITabBarController controller
-				|| controller.UsesMoreNavigationForStack(this, ShellSection));
+			get => ParentViewController is UITabBarController controller
+				? (_isInMoreTab || _transferredStackToMore) &&
+					controller.UsesMoreNavigationForStack(this, ShellSection, _isInMoreTab, _renderer?.ViewController)
+				: _isInMoreTab;
 			set => _isInMoreTab = value;
 		}
 
@@ -415,6 +421,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void IDisconnectable.Disconnect()
 		{
+			_transferredStackToMore = false;
 			_tabRegistrationGeneration++;
 			_nativeNavigationRegistrations.Clear();
 			_nativeTabRegistrations.Clear();
@@ -952,7 +959,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		internal bool ReconcileMoreNavigationStack(UITabBarController controller, bool useMore)
 		{
-			if (_reconcilingMoreStack || !_isInMoreTab || _renderer?.ViewController is not { } root)
+			if (_reconcilingMoreStack || (!_isInMoreTab && !_transferredStackToMore) || _renderer?.ViewController is not { } root)
 				return false;
 
 			_reconcilingMoreStack = true;
@@ -961,6 +968,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				if (!controller.ReconcileMoreNavigationStack(this, root, ShellSection.Stack, useMore))
 					return false;
 
+				_transferredStackToMore = useMore;
 				if (useMore)
 				{
 					for (int i = 1; i < ShellSection.Stack.Count; i++)

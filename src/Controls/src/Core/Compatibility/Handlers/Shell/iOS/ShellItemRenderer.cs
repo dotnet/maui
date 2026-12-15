@@ -546,7 +546,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				RendererForShellContent(current) is not ShellSectionRenderer renderer)
 				return;
 
-			bool useMore = this.UsesLegacyMoreNavigation(ShellItem);
+			bool useMore = renderer.IsMoreTabIndex && this.UsesLegacyMoreNavigation(ShellItem);
 			if (renderer.ReconcileMoreNavigationStack(this, useMore))
 			{
 				var destination = useMore ? MoreNavigationController : (UINavigationController)renderer;
@@ -617,6 +617,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					GoTo(ShellItem.CurrentItem);
 			}
 
+			ReconcileMoreNavigationStack();
 			UpdateTabBarHidden();
 			View.SetNeedsLayout();
 			if (SelectedViewController == MoreNavigationController)
