@@ -24,6 +24,15 @@
     </StaticWebAssetEndpoint>
   </ItemGroup>
 
+  <ItemGroup Condition="'$(Fixture)' == 'DuplicateRoutes'">
+    <StaticWebAssetEndpoint Include="css/dup.abc123.css">
+      <EndpointProperties>[{"Name":"label","Value":"css/first.css"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+    <StaticWebAssetEndpoint Include="css/dup.abc123.css">
+      <EndpointProperties>[{"Name":"label","Value":"css/second.css"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+  </ItemGroup>
+
   <Target Name="Generate">
     <_GenerateMauiBlazorAssetManifest Endpoints="@(StaticWebAssetEndpoint)"
                                       OutputFile="$(ManifestOutput)" />

@@ -36,6 +36,15 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests
 		}
 
 		[Fact]
+		public async Task GeneratedManifestDuplicateRoutesResolveFirstWins()
+		{
+			var generated = await RunManifestGenerator("DuplicateRoutes");
+
+			Assert.True(generated.Manifest.TryResolvePhysicalPath("css/dup.abc123.css", out var physicalPath));
+			Assert.Equal("css/first.css", physicalPath);
+		}
+
+		[Fact]
 		public async Task GeneratedManifestOnlyWarnsForFingerprintedUnextractableEndpoints()
 		{
 			var withoutFingerprint = await RunManifestGenerator("NoFingerprint");
