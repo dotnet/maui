@@ -79,11 +79,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_recyclerView is null || !ItemsView.IsItemTapEnabled || ItemsSource is not ObservableGroupedSource grouped)
 				return;
 
-			if (source is { DeferredGroupSnapshot: null })
+			if (source is { IsDisposed: false, DeferredGroupSnapshot: null })
 				(_pendingGroupedSnapshotSeeds ??= new()).Add(source);
 
+			if (_pendingGroupedSnapshotSeeds is not { } pending)
+				return;
+
+			if (source is null)
+			{
+				pending.RemoveWhere(static child => child.IsDisposed);
+				if (pending.Count == 0)
+				{
+					_pendingGroupedSnapshotSeeds = null;
+					return;
+				}
+			}
+
 			// A different group's queued change can shift the absolute positions of these holders.
-			if (_pendingGroupedSnapshotSeeds is not { } pending || grouped.HasQueuedDeferredChanges)
+			if (grouped.HasQueuedDeferredChanges)
 				return;
 
 			_pendingGroupedSnapshotSeeds = null;

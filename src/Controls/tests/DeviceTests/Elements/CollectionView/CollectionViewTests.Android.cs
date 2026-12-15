@@ -3420,6 +3420,53 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task RemovingGroupsBetweenChildDrainsDoesNotRetainTheRetiredSource()
+		{
+			SetupBuilder();
+			var (view, platform, retired, removed) = await InvokeOnMainThreadAsync(QueueGroupRemovalBetweenChildDrains);
+			Assert.True(await removed.WaitAsync(System.TimeSpan.FromSeconds(10)));
+			Assert.False(await retired.WaitForCollect(), "The attached adapter must not retain the removed child source.");
+			System.GC.KeepAlive(platform);
+			System.GC.KeepAlive(view);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		(CollectionView View, RecyclerView Platform, System.WeakReference Retired, Task<bool> Removed)
+			QueueGroupRemovalBetweenChildDrains()
+		{
+			var first = new ProjectingNotifyingGroup();
+			var second = new ProjectingNotifyingGroup();
+			var groups = new ObservableCollection<System.Collections.IEnumerable> { first, second, new[] { "Remaining" } };
+			var view = new CollectionView { IsGrouped = true, ItemsSource = groups };
+			var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+			var adapter = Assert.IsAssignableFrom<IItemsViewAdapter>(platform.GetAdapter());
+			var source = Assert.IsType<ObservableGroupedSource>(adapter.ItemsSource);
+			var retired = new System.WeakReference(source.GetGroupItemsViewSource(0));
+			var removed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			AppendOnWorker(first);
+			Assert.True(view.Dispatcher.Dispatch(() =>
+			{
+				var drained = source.GetGroupItemsViewSource(0) is ObservableItemsSource
+					{ HasQueuedDeferredChanges: false, DeferredGroupSnapshot: null } &&
+					source.GetGroupItemsViewSource(1) is ObservableItemsSource { HasQueuedDeferredChanges: true };
+				groups.RemoveAt(0);
+				groups.RemoveAt(0);
+				removed.SetResult(drained && source.GroupCount == 1);
+			}));
+			AppendOnWorker(second);
+			view.ItemTapped += (_, _) => { };
+			return (view, platform, retired, removed.Task);
+
+			static void AppendOnWorker(ProjectingNotifyingGroup group)
+			{
+				var worker = new System.Threading.Thread(() => group.Append(2));
+				worker.Start();
+				Assert.True(worker.Join(System.TimeSpan.FromSeconds(10)));
+			}
+		}
+
+		[Fact]
 		public Task SelectionChangesAfterTapOptOutDoNotScanOffscreenSelectionsForEachHolder()
 		{
 			SetupBuilder();

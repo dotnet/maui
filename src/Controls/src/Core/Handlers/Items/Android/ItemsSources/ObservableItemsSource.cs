@@ -46,6 +46,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal bool HasLiveCount => _itemsSource is not MarshalingObservableCollection;
 		internal bool HasDeferredItems => _itemsSource is not IList;
 		internal bool HasQueuedDeferredChanges => Volatile.Read(ref _queuedDeferredChanges) != 0;
+		internal bool IsDisposed => _disposed;
 		internal IList DeferredGroupSnapshot => _deferredItems;
 
 		bool ShouldMaterializeItems => _container is SelectableItemsView { IsItemTapEnabled: true };

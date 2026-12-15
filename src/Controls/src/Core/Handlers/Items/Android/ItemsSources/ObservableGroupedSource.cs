@@ -280,6 +280,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			else
 				UpdateGroupTracking(childChange: true);
 			_notifier.NotifyDataSetChanged();
+			OnGroupTrackingChanged();
 		}
 
 		public void NotifyItemChanged(IItemsViewSource group, int localIndex)
@@ -614,11 +615,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							Interlocked.Decrement(ref _queuedOuterChanges);
 						}
 
-						if (!_disposed && Volatile.Read(ref _queuedOuterChanges) == 0)
-						{
-							ReleaseChildSnapshotsAfterDrain();
-							DeferredChangesDrained?.Invoke(null);
-						}
+						OnGroupTrackingChanged();
 					});
 				}
 				finally
@@ -630,7 +627,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			else
 			{
 				CollectionChanged(args, _dispatchedGroupSource is null ? null : new ArrayList(_liveGroupSource));
+				OnGroupTrackingChanged();
 			}
+		}
+
+		void OnGroupTrackingChanged()
+		{
+			if (_disposed)
+				return;
+
+			// A retired child will not signal its drain, even if a callback was queued.
+			ReleaseChildSnapshotsAfterDrain();
+			DeferredChangesDrained?.Invoke(null);
 		}
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args, IList groups)
