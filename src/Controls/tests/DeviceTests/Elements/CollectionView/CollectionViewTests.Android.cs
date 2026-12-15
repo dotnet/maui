@@ -3319,6 +3319,65 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public Task RemovingTapObserverReleasesUnselectedObservableGroupSnapshot(bool selectRow, bool queueChange)
+		{
+			SetupBuilder();
+			var group = new ProjectingNotifyingGroup();
+			var collection = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { group },
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+				SelectionMode = selectRow ? SelectionMode.Multiple : SelectionMode.None,
+				ItemTappedCommand = new Command(() => { })
+			};
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collection).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var adapter = platform.GetAdapter();
+				var source = Assert.IsType<ObservableGroupedSource>(Assert.IsAssignableFrom<IItemsViewAdapter>(adapter).ItemsSource);
+				var child = Assert.IsType<ObservableItemsSource>(source.GetGroupItemsViewSource(0));
+				var displayed = holder.View.BindingContext;
+				Assert.Same(displayed, source.GetItem(0));
+				if (selectRow)
+				{
+					Assert.True(holder.ItemView.PerformClick());
+					Assert.Same(displayed, Assert.Single(collection.SelectedItems));
+				}
+				if (queueChange)
+				{
+					var worker = new System.Threading.Thread(() => group.Append(2));
+					worker.Start();
+					Assert.True(worker.Join(System.TimeSpan.FromSeconds(10)));
+					Assert.True(child.HasQueuedDeferredChanges);
+				}
+
+				collection.ItemTappedCommand = null;
+				if (queueChange)
+				{
+					Assert.Equal(2, source.Count);
+					Assert.Same(displayed, source.GetItem(0));
+					await AssertEventually(() => child.DeferredGroupSnapshot is null);
+					Assert.Equal(3, source.Count);
+				}
+				adapter.OnViewRecycled(holder);
+				if (selectRow)
+				{
+					Assert.Same(displayed, source.GetItem(0));
+					collection.SelectedItems.Clear();
+				}
+
+				Assert.Null(child.DeferredGroupSnapshot);
+				Assert.NotSame(displayed, source.GetItem(0));
+				Assert.Equal(displayed.ToString(), source.GetItem(0).ToString());
+			});
+		}
+
 		[Fact]
 		public Task SelectionChangesAfterTapOptOutDoNotScanOffscreenSelectionsForEachHolder()
 		{

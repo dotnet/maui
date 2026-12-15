@@ -197,7 +197,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void UpdateSelectionMode()
 		{
-			ReleaseUnusedUngroupedSnapshot();
+			ReleaseUnusedSnapshots();
 			var selectionEnabled = ItemsView.SelectionMode != SelectionMode.None;
 			// A selection-only refresh can reclaim a native listener slot the app has cleared.
 			var selectionOnly = !ItemsView.IsItemTapEnabled;
@@ -280,7 +280,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal void MarkPlatformSelection(SelectableItemsView selectableItemsView)
 		{
 			_clickedDeferredHolder = null;
-			ReleaseUnusedUngroupedSnapshot();
+			ReleaseUnusedSnapshots();
 			if (_currentViewHolders.Count == 0)
 			{
 				return;
@@ -453,6 +453,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		};
 
 		bool HasUngroupedDeferredItems => UngroupedDeferredSource is not null;
+
+		void ReleaseUnusedSnapshots()
+		{
+			if (ItemsSource is ObservableGroupedSource { HasDeferredItems: true } grouped)
+				grouped.ReleaseUnusedChildSnapshots(ItemsView);
+			else
+				ReleaseUnusedUngroupedSnapshot();
+		}
 
 		void ReleaseUnusedUngroupedSnapshot()
 		{

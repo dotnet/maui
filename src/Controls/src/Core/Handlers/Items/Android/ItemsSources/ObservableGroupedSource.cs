@@ -25,6 +25,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _disposed;
 		int _queuedOuterChanges;
 		ConditionalWeakTable<object, object> _tapSelections;
+		bool _releaseChildSnapshotsAfterDrain;
 		static readonly object NullTapSelection = new();
 		readonly WeakNotifyCollectionChangedProxy _proxy;
 		readonly NotifyCollectionChangedEventHandler _collectionChanged;
@@ -49,7 +50,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			Volatile.Read(ref _queuedOuterChanges) != 0 ||
 			_groups.Exists(static source => source is ObservableItemsSource { HasQueuedDeferredChanges: true });
 
-		internal void OnChildDeferredChangesDrained(ObservableItemsSource source) => DeferredChangesDrained?.Invoke(source);
+		internal void OnChildDeferredChangesDrained(ObservableItemsSource source)
+		{
+			ReleaseChildSnapshotsAfterDrain();
+			DeferredChangesDrained?.Invoke(source);
+		}
+
+		void ReleaseChildSnapshotsAfterDrain()
+		{
+			if (_releaseChildSnapshotsAfterDrain && _groupableItemsView is SelectableItemsView selectable)
+				ReleaseUnusedChildSnapshots(selectable);
+		}
 
 		internal void NotifyChildItemsRemoved(ObservableItemsSource source, int start, int count)
 		{
@@ -408,26 +419,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
-			static bool ContainsSelection(IItemsViewSource source, HashSet<object> selected)
-			{
-				IList items = source switch
-				{
-					ListSource list => list.Items,
-					ObservableItemsSource observable => observable.DeferredGroupSnapshot,
-					_ => null
-				};
-				if (items is null)
-					return false;
-
-				for (int i = 0; i < items.Count; i++)
-				{
-					if (selected.Contains(items[i] ?? NullTapSelection))
-						return true;
-				}
-
-				return false;
-			}
-
 			ClearGroupTracking(retainedSources);
 
 			for (int n = 0; n < _groupSource.Count; n++)
@@ -452,9 +443,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		static bool ContainsSelection(IItemsViewSource source, HashSet<object> selected)
+		{
+			IList items = source switch
+			{
+				ListSource list => list.Items,
+				ObservableItemsSource observable => observable.DeferredGroupSnapshot,
+				_ => null
+			};
+			if (items is null)
+				return false;
+
+			for (int i = 0; i < items.Count; i++)
+			{
+				if (selected.Contains(items[i] ?? NullTapSelection))
+					return true;
+			}
+
+			return false;
+		}
+
 		internal void UpdateTapSelectionRetention(SelectableItemsView selectable, bool tapEnabled)
 		{
 			_tapSelections = null;
+			_releaseChildSnapshotsAfterDrain = false;
 			if (tapEnabled)
 				return;
 
@@ -469,8 +481,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Capture(items[i]);
 			}
 
+			ReleaseUnusedChildSnapshots(selectable, tapJustDisabled: true);
+
 			void Capture(object selected) =>
 				(_tapSelections ??= new()).TryAdd(selected ?? NullTapSelection, NullTapSelection);
+		}
+
+		internal void ReleaseUnusedChildSnapshots(SelectableItemsView selectable, bool tapJustDisabled = false)
+		{
+			if (selectable.IsItemTapEnabled || (!tapJustDisabled && _tapSelections is null && !_releaseChildSnapshotsAfterDrain))
+				return;
+
+			// Until notifications drain, adapter positions still use the applied child counts.
+			_releaseChildSnapshotsAfterDrain = HasQueuedDeferredChanges;
+			if (_releaseChildSnapshotsAfterDrain)
+				return;
+
+			var selected = GetActiveTapSelections(selectable);
+			if (selected is null)
+				_tapSelections = null;
+			foreach (var group in _groups)
+			{
+				if (group is ObservableItemsSource { DeferredGroupSnapshot: not null } observable &&
+					(selected is null || !ContainsSelection(observable, selected)))
+					observable.ReleaseDeferredItems();
+			}
 		}
 
 		HashSet<object> GetActiveTapSelections(SelectableItemsView selectable)
@@ -580,7 +615,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						}
 
 						if (!_disposed && Volatile.Read(ref _queuedOuterChanges) == 0)
+						{
+							ReleaseChildSnapshotsAfterDrain();
 							DeferredChangesDrained?.Invoke(null);
+						}
 					});
 				}
 				finally
