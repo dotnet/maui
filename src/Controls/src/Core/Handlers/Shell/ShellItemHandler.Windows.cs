@@ -1073,10 +1073,12 @@ namespace Microsoft.Maui.Controls.Handlers
 				var background = (pane, appearance.EffectiveTabBarBackgroundColor);
 				if (_sidebarBackground != background)
 				{
+					var currentAppearance = _shellAppearanceElement;
 					_sidebarBackground = background;
 					mauiNavView.UpdateTabSidebarBackground(backgroundColor, snapshot);
 					if (!ReferenceEquals(((IElementHandler)this).PlatformView, mauiNavView) ||
 						((IElementHandler)this).VirtualView is null ||
+						!ReferenceEquals(_shellAppearanceElement, currentAppearance) ||
 						!ReferenceEquals(_sidebarAppearanceBeforeOptIn, snapshot))
 						return;
 				}

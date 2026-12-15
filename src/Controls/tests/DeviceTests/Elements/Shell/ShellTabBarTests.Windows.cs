@@ -154,6 +154,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SidebarBackgroundCallbackKeepsNewerForeground()
+		{
+			await RunShellTabBarTests(shell =>
+			{
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				Shell.SetTabBarForegroundColor(shell, Colors.Orange);
+			}, async shell =>
+			{
+				const string key = "NavigationViewSelectionIndicatorForeground";
+				var nav = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+				await AssertEventually(() => nav.PaneContentGrid?.Resources.ContainsKey(key) == true);
+				var pane = nav.PaneContentGrid;
+				bool updated = false;
+				long token = pane.RegisterPropertyChangedCallback(UI.Xaml.Controls.Grid.BackgroundProperty, (_, _) =>
+				{
+					if (updated)
+						return;
+					updated = true;
+					Shell.SetTabBarForegroundColor(shell, Colors.Green);
+				});
+				try
+				{
+					Shell.SetTabBarBackgroundColor(shell, Colors.Pink);
+					Assert.True(updated);
+					Assert.Equal(Colors.Green.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(pane.Resources[key]).Color);
+				}
+				finally
+				{
+					pane.UnregisterPropertyChangedCallback(UI.Xaml.Controls.Grid.BackgroundProperty, token);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task TabBarDisplayModePreservesSelectionAndVisibility()
 		{
 			await RunShellTabBarTests(shell => Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar),
