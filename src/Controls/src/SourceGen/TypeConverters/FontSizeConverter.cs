@@ -32,7 +32,20 @@ class FontSizeConverter : ISGTypeConverter
 				var type = parentVar?.Type ?? context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Label")!;
 				var deviceType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Device")!;
 				var namedSizeType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.NamedSize")!;
-				return $"{deviceType.ToFQDisplayString()}.GetNamedSize(({namedSizeType.ToFQDisplayString()}){detectedEnumValue.ConstantValue}, typeof({type.ToFQDisplayString()}))";
+				var expression = $"{deviceType.ToFQDisplayString()}.GetNamedSize(({namedSizeType.ToFQDisplayString()}){detectedEnumValue.ConstantValue}, typeof({type.ToFQDisplayString()}))";
+				var line = xmlLineInfo.LineNumber;
+				var column = xmlLineInfo.LinePosition;
+				// Enhanced #line rejects coordinates beyond the C# compiler's supported range.
+				const int maxLine = 0xfeefed;
+				const int maxColumn = 0x10000;
+				if (line is > 0 and <= maxLine && column is > 0 and <= maxColumn && expression.Length <= maxColumn
+					&& context.ProjectItem is { EnableLineInfo: true } item)
+				{
+					// Spans starting before the offset map to the XAML position, not to columns in the generated call.
+					return FormattableString.Invariant($"\n#line ({line},{column})-({line},{column}) {expression.Length} \"{item.AdditionalText.Path}\"\n{expression}\n#line default\n");
+				}
+
+				return expression;
 			}
 		}
 
