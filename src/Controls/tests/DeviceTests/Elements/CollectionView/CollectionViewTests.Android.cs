@@ -1934,6 +1934,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, null, false, nameof(VisualElement.ZIndex))]
 		[InlineData(false, false, null, false, nameof(VisualElement.ZIndex), FooterTriggerMode.Setter, false, FooterDisabledState.PaintOnly)]
 		[InlineData(false, false, null, false, nameof(Element.AutomationId))]
+		[InlineData(false, false, typeof(ContentView), false, nameof(Element.AutomationId))]
 		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType, bool useDescendant = false, string triggerProperty = null, FooterTriggerMode triggerMode = FooterTriggerMode.Setter, bool inheritDisabled = false, FooterDisabledState disabledState = FooterDisabledState.SetsHeight)
 		{
 			SetupBuilder();
@@ -1941,6 +1942,7 @@ namespace Microsoft.Maui.DeviceTests
 			bool useOpacity = triggerProperty == nameof(VisualElement.Opacity);
 			bool useZIndex = triggerProperty == nameof(VisualElement.ZIndex);
 			bool useAutomationId = triggerProperty == nameof(Element.AutomationId);
+			bool useContentViewAutomationId = useAutomationId && footerType == typeof(ContentView);
 			bool normalConstrainsHeight = disabledState == FooterDisabledState.ClearsNormalHeightCap;
 			var empty = new Grid();
 			double? firstHeight = null;
@@ -2020,18 +2022,26 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else if (useAutomationId)
 					{
-						footer.Triggers.Add(new Trigger(typeof(Grid))
+						footer.Triggers.Add(new Trigger(useContentViewAutomationId ? typeof(ContentView) : typeof(Grid))
 						{
 							Property = Element.AutomationIdProperty,
 							Value = "footer",
-							Setters = { new Setter { Property = VisualElement.IsEnabledProperty, Value = false } }
+							Setters =
+							{
+								useContentViewAutomationId
+									? new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d }
+									: new Setter { Property = VisualElement.IsEnabledProperty, Value = false }
+							}
 						});
-						footer.Triggers.Add(new Trigger(typeof(Grid))
+						if (!useContentViewAutomationId)
 						{
-							Property = VisualElement.IsEnabledProperty,
-							Value = false,
-							Setters = { new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d } }
-						});
+							footer.Triggers.Add(new Trigger(typeof(Grid))
+							{
+								Property = VisualElement.IsEnabledProperty,
+								Value = false,
+								Setters = { new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d } }
+							});
+						}
 						footer.SetBinding(Element.AutomationIdProperty, ".");
 						Assert.Null(footer.AutomationId);
 						Assert.True(footer.IsEnabled);
@@ -2113,7 +2123,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					var holder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(1));
 					Assert.Equal("footer", holder.View.AutomationId);
-					Assert.False(holder.View.IsEnabled);
+					Assert.Equal(useContentViewAutomationId, holder.View.IsEnabled);
 					Assert.Equal(48d, holder.View.HeightRequest);
 				}
 				else if (inheritDisabled)
