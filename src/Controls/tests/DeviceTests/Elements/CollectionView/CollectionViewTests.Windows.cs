@@ -3678,6 +3678,72 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SyntheticItemTapHonorsNativeInvocationPolicy(bool optOutRow)
+		{
+			SetupBuilderCollectionView2();
+			var collectionView = new CollectionView
+			{
+				SelectionMode = SelectionMode.Single,
+				ItemsSource = new[] { "Row" },
+				ItemTemplate = optOutRow ? new DataTemplate(() => new Label { Text = "Row" }) : null
+			};
+			var events = new List<object>();
+			var commands = 0;
+			collectionView.ItemTapped += (_, args) => events.Add(args.Item);
+			collectionView.ItemTappedCommand = new Command(() => commands++);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = Assert.IsType<MauiItemsView>(handler.PlatformView);
+				await AssertEventually(() => platform.ItemsRepeaterControl?.TryGetElement(0) is UI.Xaml.Controls.ItemContainer);
+				var item = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemContainer>(platform.ItemsRepeaterControl!.TryGetElement(0));
+				var wrapper = optOutRow ? Assert.IsType<ElementWrapper>(item.Child) : null;
+				UIElement source = wrapper is null ? item : wrapper;
+				Assert.True(platform.IsItemInvokedEnabled);
+
+				try
+				{
+					if (wrapper is null)
+						SetListInvocation(false);
+					else
+						// Suppress the row's public Invoke pattern without changing the projected data item.
+						wrapper.IsHeaderOrFooter = true;
+
+					handler.ReportSyntheticItemTapped(source);
+					await DrainTaps();
+					Assert.Empty(events);
+					Assert.Equal(0, commands);
+				}
+				finally
+				{
+					if (wrapper is null)
+						SetListInvocation(true);
+					else
+						wrapper.IsHeaderOrFooter = false;
+				}
+
+				handler.ReportSyntheticItemTapped(source);
+				await DrainTaps();
+				Assert.Equal("Row", Assert.Single(events));
+				Assert.Equal(1, commands);
+
+				void SetListInvocation(bool enabled) => platform.SetBinding(
+					UI.Xaml.Controls.ItemsView.IsItemInvokedEnabledProperty,
+					new UI.Xaml.Data.Binding { Source = enabled });
+
+				Task DrainTaps()
+				{
+					var drained = new TaskCompletionSource();
+					Assert.True(platform.DispatcherQueue.TryEnqueue(
+						Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => drained.SetResult()));
+					return drained.Task;
+				}
+			});
+		}
+
 		[Fact]
 		public async Task OnlyDataRowsExposeInvokeInTemplatedGroups()
 		{

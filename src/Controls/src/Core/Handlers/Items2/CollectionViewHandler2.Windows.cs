@@ -5,6 +5,7 @@ using System.Collections.Specialized;
 using System.Linq;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Platform;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using WItemsView = Microsoft.UI.Xaml.Controls.ItemsView;
@@ -193,7 +194,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		// In None mode ItemInvoked reports single taps
 		if (ItemsView?.SelectionMode != SelectionMode.None)
 		{
-			ReportItemTapped(e.OriginalSource);
+			ReportSyntheticItemTapped(e.OriginalSource);
 		}
 	}
 
@@ -203,7 +204,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		// selection is enabled, but not in None mode.
 		if (ItemsView?.SelectionMode == SelectionMode.None)
 		{
-			ReportItemTapped(e.OriginalSource);
+			ReportSyntheticItemTapped(e.OriginalSource);
 		}
 	}
 
@@ -214,14 +215,15 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		if (e.Key == global::Windows.System.VirtualKey.Space && !e.KeyStatus.WasKeyDown && e.OriginalSource is ItemContainer &&
 			ItemsView is not null && ItemsView.SelectionMode != SelectionMode.None)
 		{
-			ReportItemTapped(e.OriginalSource);
+			ReportSyntheticItemTapped(e.OriginalSource);
 		}
 	}
 
-	void ReportItemTapped(object? originalSource)
+	internal void ReportSyntheticItemTapped(object? originalSource)
 	{
 		if (ItemsView is null || !ItemsView.IsItemTapEnabled ||
-			PlatformView is not MauiItemsView platformView || platformView.ItemsRepeaterControl is not ItemsRepeater repeater)
+			PlatformView is not MauiItemsView { IsItemInvokedEnabled: true } platformView ||
+			platformView.ItemsRepeaterControl is not ItemsRepeater repeater)
 		{
 			return;
 		}
@@ -233,7 +235,13 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		{
 			if (current is ItemContainer container)
 			{
-				ReportItemTapped(repeater.GetElementIndex(container));
+				var index = repeater.GetElementIndex(container);
+				// WinUI exposes the effective row invocation policy through its Invoke pattern.
+				if (index >= 0 &&
+					FrameworkElementAutomationPeer.CreatePeerForElement(container)?.GetPattern(PatternInterface.Invoke) is not null)
+				{
+					ReportItemTapped(index);
+				}
 				return;
 			}
 		}
