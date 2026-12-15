@@ -1988,8 +1988,8 @@ namespace Repro.Views
 		Assert.DoesNotContain("global::Repro.Name", output, StringComparison.Ordinal);
 		Assert.DoesNotContain("global::Repro.User", output, StringComparison.Ordinal);
 		Assert.Contains("global::Repro.Helpers.Formatter.Format(local:__source.Name)", output, StringComparison.Ordinal);
-		Assert.Contains("global::Repro.Helpers.Formatter.Format(local:__source.User.Name)", output, StringComparison.Ordinal);
-		Assert.Contains("global::Repro.Helpers.Formatter.Format(local:__source.User.GetName())", output, StringComparison.Ordinal);
+		Assert.Contains("global::Repro.Helpers.Formatter.Format(local:__MauiCheckArgumentReceiver(__source.User, ref __mauiArgumentUnavailable).Name)", output, StringComparison.Ordinal);
+		Assert.Contains("global::Repro.Helpers.Formatter.Format(local:__MauiCheckArgumentReceiver(__source.User, ref __mauiArgumentUnavailable).GetName())", output, StringComparison.Ordinal);
 		Assert.Contains("global::Repro.Helpers.Formatter.Format(global::Repro.MissingGen.Strings.Gold)", output, StringComparison.Ordinal);
 		Assert.Contains("global::Repro.Helpers.Formatter.Format(local:__source.Name) +", output, StringComparison.Ordinal);
 		Assert.Contains("global::Repro.Helpers.Formatter.Format(global::Repro.MissingGen.Strings.Gold, __source.IsVip)", output, StringComparison.Ordinal);
@@ -2066,7 +2066,7 @@ namespace Repro.Views
 		Assert.NotNull(output);
 		Assert.DoesNotContain("global::Repro.HH", output, StringComparison.Ordinal);
 		Assert.Contains("$\"{__source.Time:HH.mm}\"", output, StringComparison.Ordinal);
-		Assert.Contains("$\"{__source.User.Time:HH.mm}\"", output, StringComparison.Ordinal);
+		Assert.Contains("$\"{__MauiCheckArgumentReceiver(__source.User, ref __mauiArgumentUnavailable).Time:HH.mm}\"", output, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -2417,7 +2417,7 @@ namespace Repro.Views
 		Assert.NotNull(output);
 		Assert.DoesNotContain("global::Repro.User.", output, StringComparison.Ordinal);
 		Assert.Contains("global::Repro.Helpers.Formatter.Format(", output, StringComparison.Ordinal);
-		Assert.Contains("__source.User.Name", output, StringComparison.Ordinal);
+		Assert.Contains("__MauiCheckArgumentReceiver(__source.User, ref __mauiArgumentUnavailable).Name", output, StringComparison.Ordinal);
 		Assert.Contains("global::Repro.Resources.Labels.Gold", output, StringComparison.Ordinal);
 	}
 
