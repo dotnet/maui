@@ -15,7 +15,8 @@ namespace Microsoft.Maui.Platform
 		UITextFieldViewMode _defaultClearButtonMode;
 		UITextFieldViewMode? _appliedClearButtonMode;
 		WeakReference<UITextField>? _clearButtonModeEditor;
-		WeakReference<UIButton>? _clearButtonWithHiddenOverride;
+		// Keep the wrapper alive only while we own an override on this exact button.
+		UIButton? _clearButtonWithHiddenOverride;
 		bool _appliedClearButtonHidden;
 		bool? _cancelButtonVisibilityBeforeOverride;
 		bool? _appliedCancelButtonVisibility;
@@ -123,8 +124,7 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			var button = this.GetClearButton();
-			if (_clearButtonWithHiddenOverride is { } tracked &&
-				(!tracked.TryGetTarget(out var previous) || previous != button))
+			if (_clearButtonWithHiddenOverride is { } tracked && tracked != button)
 				RestoreClearButtonVisibility();
 
 			if (button is null)
@@ -138,17 +138,16 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			// Reversing our last write restores the original value instead of taking ownership again.
-			_clearButtonWithHiddenOverride = _clearButtonWithHiddenOverride is null ? new(button) : null;
+			_clearButtonWithHiddenOverride = _clearButtonWithHiddenOverride is null ? button : null;
 			_appliedClearButtonHidden = shouldHide;
 			button.Hidden = shouldHide;
 		}
 
 		internal void RestoreClearButtonVisibility()
 		{
-			var tracked = _clearButtonWithHiddenOverride;
+			var button = _clearButtonWithHiddenOverride;
 			_clearButtonWithHiddenOverride = null;
-			if (tracked is not null && tracked.TryGetTarget(out var button) && button.Handle != IntPtr.Zero &&
-				button.Hidden == _appliedClearButtonHidden)
+			if (button is not null && button.Handle != IntPtr.Zero && button.Hidden == _appliedClearButtonHidden)
 				button.Hidden = !_appliedClearButtonHidden;
 		}
 

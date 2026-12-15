@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using CoreGraphics;
 using Foundation;
@@ -1002,44 +1003,72 @@ namespace Microsoft.Maui.DeviceTests
 
 #if MACCATALYST
 		[Fact]
-		public Task DisconnectingSearchBarRestoresInnerClearButtonHiddenState() =>
-			InvokeOnMainThreadAsync(() =>
+		public async Task DisconnectingSearchBarRestoresInnerClearButtonHiddenState()
+		{
+			MauiSearchBar native = null!;
+			var handler = new SearchBarHandler();
+			try
 			{
-				using var native = new MauiSearchBar { Text = "search" };
-				var searchBar = new Controls.SearchBar
+				var (editor, buttonHandle) = await InvokeOnMainThreadAsync(() =>
 				{
-					Text = "search",
-					ClearButtonVisibility = ClearButtonVisibility.PlatformDefault,
-				};
-				var previousFactory = SearchBarHandler.PlatformViewFactory;
-				var handler = new SearchBarHandler();
-				try
+					native = new MauiSearchBar { Text = "search" };
+					var searchBar = new Controls.SearchBar
+					{
+						Text = "search",
+						ClearButtonVisibility = ClearButtonVisibility.PlatformDefault,
+					};
+					var previousFactory = SearchBarHandler.PlatformViewFactory;
+					try
+					{
+						SearchBarHandler.PlatformViewFactory = _ => native;
+						InitializeViewHandler(searchBar, handler);
+						var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+						editor.ClearButtonMode = UITextFieldViewMode.WhileEditing;
+						native.ShowsCancelButton = false;
+						return (editor, HideInnerClearButton(native, searchBar));
+					}
+					finally
+					{
+						SearchBarHandler.PlatformViewFactory = previousFactory;
+					}
+				});
+
+				// UIKit retains the native button, but the test must not root its managed wrapper.
+				await AssertionExtensions.Collect();
+
+				await InvokeOnMainThreadAsync(() =>
 				{
-					SearchBarHandler.PlatformViewFactory = _ => native;
-					InitializeViewHandler(searchBar, handler);
-					var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
-					editor.ClearButtonMode = UITextFieldViewMode.WhileEditing;
-					native.ShowsCancelButton = false;
-					var button = Assert.IsAssignableFrom<UIButton>(native.GetClearButton());
-					button.Hidden = false;
-
-					searchBar.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
-					Assert.False(searchBar.IsFocused);
-					Assert.Same(button, native.GetClearButton());
-					Assert.True(button.Hidden);
-
 					((IElementHandler)handler).DisconnectHandler();
 
 					Assert.False(native.ShowsCancelButton);
 					Assert.Equal(UITextFieldViewMode.WhileEditing, editor.ClearButtonMode);
+					var button = Assert.IsAssignableFrom<UIButton>(native.GetClearButton());
+					Assert.Equal(buttonHandle, button.Handle);
 					Assert.False(button.Hidden);
-				}
-				finally
+				});
+			}
+			finally
+			{
+				await InvokeOnMainThreadAsync(() =>
 				{
-					SearchBarHandler.PlatformViewFactory = previousFactory;
 					((IElementHandler)handler).DisconnectHandler();
-				}
-			});
+					native?.Dispose();
+				});
+			}
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static NativeHandle HideInnerClearButton(MauiSearchBar native, Controls.SearchBar searchBar)
+		{
+			var button = Assert.IsAssignableFrom<UIButton>(native.GetClearButton());
+			button.Hidden = false;
+
+			searchBar.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
+			Assert.False(searchBar.IsFocused);
+			Assert.Same(button, native.GetClearButton());
+			Assert.True(button.Hidden);
+			return button.Handle;
+		}
 
 		[Fact]
 		public async Task CancelButtonColorMappingCanReplaceViewDuringVisibilityUpdate()
