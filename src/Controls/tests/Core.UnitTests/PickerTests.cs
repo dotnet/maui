@@ -4204,19 +4204,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, BindingMode.OneWay)]
 		[InlineData(true, BindingMode.OneWay)]
 		[InlineData(true, BindingMode.OneTime)]
-		public void AppliedExplicitItemReconcilesRemovalBeforeCollectionObservers(bool useDirectItems, BindingMode indexMode)
+		[InlineData(true, BindingMode.OneWay, true)]
+		[InlineData(true, BindingMode.OneTime, true)]
+		public void AppliedIndependentItemReconcilesRemovalBeforeCollectionObservers(bool useDirectItems, BindingMode indexMode,
+			bool selfItem = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var itemSource = new PickerSelectionContext(null, "B");
 			var previous = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "First" };
 			var next = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "Second" };
-			var picker = new Picker();
+			var picker = new SelfSelectionPicker { Choice = "B" };
 			if (useDirectItems)
 				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
 			else
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
-			picker.SetBinding(Picker.SelectedItemProperty, new Binding(nameof(PickerSelectionContext.SelectedItem),
-				BindingMode.TwoWay, source: itemSource));
+			picker.SetBinding(Picker.SelectedItemProperty, selfItem
+				? new Binding(nameof(SelfSelectionPicker.Choice), BindingMode.TwoWay, source: RelativeBindingSource.Self)
+				: new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay, source: itemSource));
 			if (!useDirectItems)
 				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
@@ -4233,6 +4237,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal((0, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 			Assert.Equal(1, next.SelectedIndex);
 			Assert.Equal(itemWrites, itemSource.ItemWrites);
+			Assert.Equal("B", picker.Choice);
 		}
 
 		[Theory]
