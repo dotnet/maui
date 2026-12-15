@@ -6227,14 +6227,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(BindingMode.Default)]
 		[InlineData(BindingMode.Default, true)]
 		[InlineData(BindingMode.TwoWay, false, true)]
+		[InlineData(BindingMode.TwoWay, false, false, true)]
 		public void WritableTypedAncestorItemWithIndependentWritableAuxiliaryPreservesObserverOrder(
-			BindingMode auxiliaryMode, bool useSelf = false, bool useAncestorElement = false)
+			BindingMode auxiliaryMode, bool useSelf = false, bool useAncestorElement = false, bool useTemplatedParent = false)
 		{
 			var previous = new PickerSelectionContext(null, "A");
 			var next = new PickerSelectionContext(null, "B");
 			var auxiliary = new PickerSelectionContext(null, "Auxiliary");
 			var picker = new Picker { Items = { "A", "B" }, Title = "Auxiliary" };
-			var parent = new ContentView { Content = picker, BindingContext = previous, AutomationId = "Auxiliary" };
+			var parent = new ContentView { BindingContext = previous, AutomationId = "Auxiliary" };
+			if (useTemplatedParent)
+				parent.ControlTemplate = new ControlTemplate(() => picker);
+			else
+				parent.Content = picker;
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 			picker.SetBinding(Picker.SelectedItemProperty, new MultiBinding
@@ -6248,6 +6253,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 						Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
 					},
 					useSelf ? new Binding(nameof(Picker.Title), auxiliaryMode, source: RelativeBindingSource.Self)
+						: useTemplatedParent ? new Binding(nameof(Element.AutomationId), auxiliaryMode, source: RelativeBindingSource.TemplatedParent)
 						: useAncestorElement ? new Binding(nameof(Element.AutomationId), auxiliaryMode,
 							source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentView)))
 						: new Binding(nameof(PickerSelectionContext.SelectedItem), auxiliaryMode, source: auxiliary)

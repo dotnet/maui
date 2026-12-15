@@ -1261,7 +1261,8 @@ namespace Microsoft.Maui.Controls
 					ancestor ??= candidate;
 				else if (property == SelectedItemProperty &&
 					((child.GetRealizedMode(property) == BindingMode.TwoWay &&
-					  (HasAppliedExplicitSource(child) || HasAppliedSelfSource(child) || HasAppliedAncestorElementSource(child))) ||
+					  (HasAppliedExplicitSource(child) || HasAppliedSelfSource(child) ||
+					   HasAppliedAncestorElementSource(child) || HasAppliedTemplatedParentSource(child))) ||
 					 (child.GetRealizedMode(property) == BindingMode.OneWayToSource &&
 					  (HasAppliedExplicitSource(child) || HasAppliedSelfSource(child)))))
 					continue;
