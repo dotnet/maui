@@ -412,6 +412,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_unreconciledNativeCountChange is { } countChange
 				&& Math.Max(fromPosition, toPosition) >= countChange.Start)
 			{
+				if (count == 1 && fromPosition == toPosition)
+					return;
+
 				var start = Math.Min(fromPosition, toPosition) - countChange.Change;
 				var end = Math.Max(fromPosition, toPosition) - countChange.Change;
 				if (count == 1 && start >= countChange.End && end < int.MaxValue
@@ -427,6 +430,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					countChange.RequiresFullReplay = true;
 					_unreconciledNativeCountChange = countChange;
 					return;
+				}
+
+				if (count == 1 && CanUseLegacyNativeMoveCounts()
+					&& (countChange.Operations != null || countChange.Change is >= int.MinValue and <= int.MaxValue))
+				{
+					var operations = countChange.Operations ?? new() { (countChange.Start, (int)countChange.Change) };
+					// For undecorated groups a move affects the possible boundary positions
+					// like a removal and insertion in the move's original callback order.
+					RecordMixedNativeCountChange(operations, fromPosition, -1);
+					RecordMixedNativeCountChange(operations, toPosition, 1);
+					if (operations.Count != 0)
+					{
+						countChange.Start = Math.Min(countChange.Start, Math.Min(fromPosition, toPosition));
+						countChange.Mixed = true;
+						countChange.RequiresFullReplay = true;
+						countChange.Operations = operations;
+						_nativeGroupCountsUncertain = !TryReconcileMixedNativeGroupCounts(operations, countChange.Change);
+						_unreconciledNativeCountChange = _nativeGroupCountsUncertain ? countChange : null;
+						return;
+					}
 				}
 
 				_unreconciledNativeCountChange = null;
@@ -655,10 +678,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		bool CanUseLegacyNativeMoveCounts() =>
+			!_hasGroupHeaders && !_hasGroupFooters
+			&& (!AppContext.TryGetSwitch(StrictAmbiguousGroupMoveCountsSwitch, out var strict) || !strict);
+
 		bool TryUseLegacyNativeMoveCounts(int fromPosition, int toPosition)
 		{
-			if (_hasGroupHeaders || _hasGroupFooters
-				|| AppContext.TryGetSwitch(StrictAmbiguousGroupMoveCountsSwitch, out var strict) && strict)
+			if (!CanUseLegacyNativeMoveCounts())
 				return false;
 
 			var start = Math.Min(fromPosition, toPosition);

@@ -8295,40 +8295,54 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task NativeMoveAcrossAmbiguousUndecoratedBoundaryRequiresReset()
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, false, true)]
+		public async Task NativeMoveAcrossAmbiguousUndecoratedBoundaryPreservesPublishedRemoval(bool strict, bool unpublished, bool noOp)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var first = new List<string> { "a", "b" };
 				var second = new List<string> { "c", "d" };
+				var last = new List<string> { "e" };
 				var groups = new ObservableCollection<List<string>> { first, second };
+				if (unpublished)
+					groups.Add(last);
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
 				using var observer = new RemovalObserver();
+				const string strictSwitch = "Microsoft.Maui.Controls.Android.UseStrictAmbiguousGroupMoveCounts";
+				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
 				recyclerView.SetAdapter(adapter);
 				adapter.RegisterAdapterDataObserver(observer);
 				try
 				{
-					first.Add("x");
-					second.Insert(0, "y");
-					first.RemoveAt(2);
-					second.Insert(1, "x");
+					System.AppContext.SetSwitch(strictSwitch, strict);
+					if (unpublished)
+						last.Add("unpublished");
+					second.Insert(0, noOp ? "x" : "y");
+					second.Insert(1, noOp ? "y" : "x");
 					second.RemoveAt(3);
 					adapter.NotifyItemRangeInserted(2, 2);
-					adapter.NotifyItemMoved(2, 3);
+					adapter.NotifyItemMoved(2, noOp ? 2 : 3);
 					adapter.NotifyItemRemoved(5);
 					observer.Removals.Clear();
 
 					groups.RemoveAt(1);
 
-					Assert.Empty(observer.Removals);
-					Assert.Equal(1, observer.ResetCount);
-					Assert.Equal(2, adapter.ItemCount);
+					if (strict || unpublished)
+						Assert.Empty(observer.Removals);
+					else
+						Assert.Equal((2, 3), Assert.Single(observer.Removals));
+					Assert.Equal(strict || unpublished ? 1 : 0, observer.ResetCount);
+					Assert.Equal(unpublished ? 4 : 2, adapter.ItemCount);
 				}
 				finally
 				{
+					System.AppContext.SetSwitch(strictSwitch, previousStrict);
 					adapter.UnregisterAdapterDataObserver(observer);
 					recyclerView.SetAdapter(null);
 				}
