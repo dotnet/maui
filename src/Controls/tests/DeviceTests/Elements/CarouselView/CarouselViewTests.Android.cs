@@ -1397,13 +1397,15 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, 1, false, false)]
 		[InlineData(0, 1, true, true)]
 		[InlineData(1, 2, true, false)]
+		[InlineData(3, 4, false, false)]
+		[InlineData(3, 4, true, true)]
 		[InlineData(0, 1, false, false, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(0, 1, true, true, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(1, 2, true, false, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(0, 1, false, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		[InlineData(0, 1, true, true, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		[InlineData(3, 4, true, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
-		public async Task NonloopingTailAppendSwitchOvertakesMoveBeforeSelection(int from, int to, bool synchronous, bool inline,
+		public async Task NonloopingTailAppendSwitchOvertakesMoveDisjointFromSelection(int from, int to, bool synchronous, bool inline,
 			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset)
 		{
 			SetupBuilder();
@@ -1452,7 +1454,8 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(items.Count, adapter.ItemCount);
 					for (var i = 0; i < items.Count; i++)
 						Assert.Equal(i, adapter.GetPositionForItem(items[i]));
-					if (to < startPosition || scrollMode == ItemsUpdatingScrollMode.KeepLastItemInView)
+					if (to < startPosition || scrollMode == ItemsUpdatingScrollMode.KeepLastItemInView ||
+						(scrollMode == ItemsUpdatingScrollMode.KeepScrollOffset && Math.Min(from, to) > startPosition))
 					{
 						var expectedPosition = scrollMode switch
 						{
