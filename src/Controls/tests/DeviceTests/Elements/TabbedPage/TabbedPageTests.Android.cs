@@ -36,6 +36,48 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class TabbedPageTests : ControlsHandlerTestBase
 	{
 		[Fact]
+		public async Task SupersededBottomTabIconDoesNotClearPendingReplacement()
+		{
+			using var stale = new ColorDrawable(global::Android.Graphics.Color.Red);
+			using var latest = new ColorDrawable(global::Android.Graphics.Color.Blue);
+			var service = new PendingBottomIconService();
+			SetupBuilder(builder => builder.ConfigureImageSources(services =>
+				services.AddService<IStreamImageSource>(_ => service)));
+
+			var page = CreateBasicTabbedPage(bottomTabs: true, pages: [new ContentPage()]);
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var bottom = page.TabbedPageManager.BottomNavigationView;
+				var item = Assert.IsAssignableFrom<global::Android.Views.IMenuItem>(bottom.Menu.FindItem(0));
+				var source = new StreamImageSource { Stream = _ => Task.FromResult(System.IO.Stream.Null) };
+				var older = BottomNavigationViewUtils.SetMenuItemIcon(item, source, handler.MauiContext);
+				var newer = BottomNavigationViewUtils.SetMenuItemIcon(item, source, handler.MauiContext);
+				Assert.Equal(2, service.Requests);
+
+				service.Older.SetResult(new ImageSourceServiceResult(stale));
+				await older;
+				Assert.Null(item.Icon);
+				Assert.False(newer.IsCompleted);
+
+				service.Newer.SetResult(new ImageSourceServiceResult(latest));
+				await newer;
+				Assert.Same(item, bottom.Menu.FindItem(0));
+				Assert.Same(latest, item.Icon);
+			});
+		}
+
+		sealed class PendingBottomIconService : ImageSourceService, IImageSourceService<IStreamImageSource>
+		{
+			internal int Requests { get; private set; }
+			internal TaskCompletionSource<IImageSourceServiceResult<Drawable>> Older { get; } = new();
+			internal TaskCompletionSource<IImageSourceServiceResult<Drawable>> Newer { get; } = new();
+
+			public override Task<IImageSourceServiceResult<Drawable>> GetDrawableAsync(
+				IImageSource imageSource, Context context, System.Threading.CancellationToken cancellationToken = default) =>
+				++Requests == 1 ? Older.Task : Newer.Task;
+		}
+
+		[Fact]
 		public async Task SidebarKeepsNewerIconWhenSameStreamSourceFinishesOutOfOrder()
 		{
 			using var stale = new ColorDrawable(global::Android.Graphics.Color.Red);
