@@ -22,8 +22,8 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 		var getter = From(path, source);
 		if (getter.PatternMatchingExpressions.Length == 0 || !binding.GetterIsParameterMemberChain ||
 			binding.SourceType.IsGenericParameter ||
-			(binding.SourceType.IsValueType && (path.Length != 2
-				|| path[0] is not MemberAccess { MemberType.IsValueType: false } || path[1] is not MemberAccess)) ||
+			(binding.SourceType.IsValueType && (path[0] is not MemberAccess { MemberType.IsValueType: false }
+				|| path.Any(static part => part is not MemberAccess))) ||
 			(path.Length == 1 && path[0] is not MethodCall { Arguments.Length: > 0 }) ||
 			path.Any(part => GetResultType(part) is null) ||
 			path.Take(path.Length - 1).Any(part => GetResultType(part) is not { IsGenericParameter: false, GlobalName: not "dynamic" }) ||

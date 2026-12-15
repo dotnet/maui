@@ -945,6 +945,7 @@ public class MethodCallTests
 	[Theory]
 	[InlineData("class", "p.Format(p.Child.Name)")]
 	[InlineData("struct", "p.Child.Name")]
+	[InlineData("struct", "p.Child.Child.Name")]
 	public void GeneratedBindingReadsNestedReceiverOnce(string kind, string getter)
 	{
 		var values = RunScenario($$"""
@@ -953,6 +954,7 @@ public class MethodCallTests
 			public class Counter
 			{
 				public int Reads;
+				public Counter Child => this;
 				public string Name => "live";
 			}
 			public {{kind}} Model
