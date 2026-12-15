@@ -876,6 +876,10 @@ namespace Microsoft.Maui.DeviceTests
 
 				// Reload() reloaded the landing page, it did not go back through the redirect.
 				Assert.Single(server.RequestsFor("/redirect-cross-origin"));
+#if WINDOWS
+				Assert.All(server.Requests.Concat(other.Requests),
+					request => Assert.Null(request.GetHeader(Platform.MauiWebView.NavigationRequestMarkerHeader)));
+#endif
 			});
 		}
 

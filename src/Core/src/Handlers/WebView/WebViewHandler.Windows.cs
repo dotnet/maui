@@ -404,7 +404,7 @@ namespace Microsoft.Maui.Handlers
 					return;
 
 				DisconnectRequestHeaderEvents();
-				webView.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Document);
+				webView.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Document, CoreWebView2WebResourceRequestSourceKinds.All);
 				webView.WebResourceRequested += OnDocumentRequested;
 				webView.ContentLoading += OnContentLoading;
 				_requestHeaderEventsSource = new(webView);
@@ -418,7 +418,7 @@ namespace Microsoft.Maui.Handlers
 				_requestHeaderEventsSource = null;
 				webView.WebResourceRequested -= OnDocumentRequested;
 				webView.ContentLoading -= OnContentLoading;
-				webView.RemoveWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Document);
+				webView.RemoveWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Document, CoreWebView2WebResourceRequestSourceKinds.All);
 			}
 
 			void OnDocumentRequested(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs args)

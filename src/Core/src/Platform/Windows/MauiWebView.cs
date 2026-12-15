@@ -274,8 +274,8 @@ namespace Microsoft.Maui.Platform
 			var marker = handler.GetOrCreateRequestHeaders().BeginWindowsRequest(url, headers);
 			// WebView2 forwards the headers of this native request across redirects. Supply only an opaque
 			// marker here; the resource callback removes it and applies the caller's headers only on their origin.
-			var request = webView.Environment.CreateWebResourceRequest(url, "GET", null, string.Empty);
-			request.Headers.SetHeader(NavigationRequestMarkerHeader, marker);
+			var request = webView.Environment.CreateWebResourceRequest(url, "GET", null,
+				$"{NavigationRequestMarkerHeader}: {marker}\r\n");
 			webView.NavigateWithWebResourceRequest(request);
 		}
 
