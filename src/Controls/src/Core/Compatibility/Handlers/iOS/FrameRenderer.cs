@@ -180,12 +180,24 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		void UpdateContent()
 		{
-			_actualView.ClearSubviews();
+			var nativeFrame = _actualView;
+			nativeFrame.ClearSubviews();
 
-			var content = Element?.Content;
+			var frame = Element;
+			var content = frame?.Content;
+			var context = MauiContext;
+			if (content != null && context != null)
+			{
+				var nativeContent = content.ToPlatform(context);
+				if (_isDisposed || nativeFrame.Handle == IntPtr.Zero
+					|| !ReferenceEquals(_actualView, nativeFrame)
+					|| !ReferenceEquals(Element, frame)
+					|| !ReferenceEquals(MauiContext, context)
+					|| !ReferenceEquals(frame.Content, content))
+					return;
 
-			if (content != null && MauiContext != null)
-				_actualView.AddSubview(content.ToPlatform(MauiContext));
+				nativeFrame.AddSubview(nativeContent);
+			}
 
 			bool captureRole = ReferenceEquals(ContentMappingScope.MappingRenderer, this)
 				&& HasCustomContentMapping;

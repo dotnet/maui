@@ -7854,6 +7854,24 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		}
 	}
 
+	[Fact]
+	public Task FrameContentAttachmentStopsWhenChildSemanticsReplacesContent() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var replacement = new BoxView();
+			var child = new ReentrantSemanticsContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(child, "Child");
+			// Set the initial content before connecting so a nested bindable Content set isn't queued.
+			var frame = new Frame { Content = child };
+			RegisterPostBulkChildSemantics(() => frame.Content = replacement);
+			var renderer = CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame);
+			var native = renderer.NativeFrameView;
+
+			Assert.Same(replacement, frame.Content);
+			Assert.Same(replacement.Handler?.PlatformView, Assert.Single(native.Subviews));
+			Assert.Null(Assert.IsAssignableFrom<UIView>(child.Handler?.PlatformView).Superview);
+		});
+
 	[Theory]
 	[InlineData(false, false)]
 	[InlineData(true, false)]
