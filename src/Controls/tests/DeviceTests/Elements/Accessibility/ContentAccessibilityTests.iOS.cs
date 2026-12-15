@@ -6449,6 +6449,40 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
+	[Fact]
+	public Task AutomationRoleChangesOnHiddenStockButtonsDoNotRescanParent() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var layout = new Grid();
+			for (int i = 0; i < 16; i++)
+				layout.Add(new Button { Text = "Action", IsVisible = false });
+
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Actions");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			int updates = handler.SemanticsUpdates;
+
+			foreach (var child in layout)
+			{
+				var button = Assert.IsType<Button>(child);
+				var native = Assert.IsType<UIButton>(button.Handler!.PlatformView);
+				AutomationProperties.SetIsInAccessibleTree(button, true);
+				Assert.True(native.IsAccessibilityElement);
+				AutomationProperties.SetIsInAccessibleTree(button, false);
+				Assert.False(native.IsAccessibilityElement);
+			}
+
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var first = Assert.IsType<Button>(layout[0]);
+			first.IsVisible = true;
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			AutomationProperties.SetIsInAccessibleTree(first, true);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
 	sealed class CountedAccessibilityHandler : ViewHandler<IView, CountedAccessibilityView>
 	{
 		public CountedAccessibilityHandler() : base(ViewMapper)

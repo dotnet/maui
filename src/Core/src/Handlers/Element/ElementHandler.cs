@@ -272,7 +272,7 @@ namespace Microsoft.Maui.Handlers
 				&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IViewHandler exclusionHandler)
 			{
 				// The stock exclusion mapper only toggles the subtree's hidden flag.
-				if (UsesOnlyFrameworkMappings && CanSkipDecorativeExclusionRefresh())
+				if (UsesOnlyFrameworkMappings && CanSkipDecorativeRoleRefresh())
 				{
 					Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
 					return;
@@ -329,8 +329,12 @@ namespace Microsoft.Maui.Handlers
 			if (property == nameof(Platform.IContentViewAccessibility.IsInAccessibleTree)
 				&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IViewHandler)
 			{
+				var native = PlatformView as UIKit.UIView;
+				bool skipRefresh = UsesOnlyFrameworkMappings && native is not null
+					&& IsStockButton(native) && CanSkipDecorativeRoleRefresh();
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
-				RefreshAncestorContentRoles();
+				if (!skipRefresh || !ReferenceEquals(native, PlatformView))
+					RefreshAncestorContentRoles();
 				return;
 			}
 #endif
@@ -366,7 +370,7 @@ namespace Microsoft.Maui.Handlers
 		bool IsExcludedStockLabel(UIKit.UIView view) =>
 			IsStockLabel(view) && view.AccessibilityElementsHidden;
 
-		bool CanSkipDecorativeExclusionRefresh() =>
+		bool CanSkipDecorativeRoleRefresh() =>
 			this is IViewHandler handler && PlatformView is UIKit.UIView native
 			&& IsDecorativeStockBranch(this, native, 0)
 			&& IsDecorativeStockRoot(handler, native)
@@ -401,9 +405,7 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 			}
 
-			if (handlerType == typeof(ButtonHandler)
-				&& handler is ButtonHandler { UsedPlatformViewFactory: false } button
-				&& native.GetType() == typeof(UIKit.UIButton))
+			if (handler is ButtonHandler button && handler.IsStockButton(native))
 			{
 				// A stock accessible Button ends its hidden Frame's own scan before providers are queried.
 				if (ancestorExcluded && Platform.SemanticExtensions.IsAccessibleLeaf(button, native))
@@ -561,6 +563,10 @@ namespace Microsoft.Maui.Handlers
 		bool IsStockLabel(UIKit.UIView view) =>
 			this is LabelHandler { UsedPlatformViewFactory: false } && GetType() == typeof(LabelHandler)
 				&& view.GetType() == typeof(Platform.MauiLabel);
+
+		bool IsStockButton(UIKit.UIView view) =>
+			this is ButtonHandler { UsedPlatformViewFactory: false } && GetType() == typeof(ButtonHandler)
+				&& view.GetType() == typeof(UIKit.UIButton);
 
 		void RefreshAncestorContentRoles()
 		{
