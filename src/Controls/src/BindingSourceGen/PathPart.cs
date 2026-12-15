@@ -108,9 +108,12 @@ public sealed record ConditionalAccess(IPathPart Part) : IPathPart
 {
 	public string? PropertyName => Part.PropertyName;
 
+	internal bool ResultIsDereferenced { get; init; }
+
 	public bool Equals(IPathPart other)
 	{
-		return other is ConditionalAccess conditionalAccess && Part.Equals(conditionalAccess.Part);
+		return other is ConditionalAccess conditionalAccess && Part.Equals(conditionalAccess.Part)
+			&& ResultIsDereferenced == conditionalAccess.ResultIsDereferenced;
 	}
 }
 

@@ -157,7 +157,15 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 			{
 				var part = path[i];
 				var isLastPart = i == path.Count - 1;
-				if (part is ConditionalAccess { Part: var innerPart })
+				if (part is ConditionalAccess { Part: var dereferencedPart, ResultIsDereferenced: true })
+				{
+					var local = NewLocal();
+					patterns.Add($"{TrimNullForgiving(expression)} is {{}} {local}");
+					expression = local;
+					part = dereferencedPart;
+					Read(pathOffset + i);
+				}
+				else if (part is ConditionalAccess { Part: var innerPart })
 				{
 					if (isLastPart && innerPart is not MethodCall { Arguments.Length: > 0 })
 						return;

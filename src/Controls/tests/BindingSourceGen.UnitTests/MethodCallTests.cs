@@ -838,6 +838,39 @@ public class MethodCallTests
 	}
 
 	[Theory]
+	[InlineData("(p.Parent?.Child).Name")]
+	[InlineData("((p.Parent?.Child.Next)).Name")]
+	[InlineData("(p.Parent?.Child?.Next).Name")]
+	public void ParenthesizedConditionalResultFallsBackWhenDereferenced(string getter)
+	{
+		var values = RunScenario($$"""
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public Node Parent { get; init; }
+				public Node Child { get; init; }
+				public Node Next => this;
+				public string Name => "live";
+			}
+			public static class Scenario
+			{
+				public static string[] Run()
+				{
+					var label = new Label { BindingContext = new Node() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => {{getter}},
+						BindingMode.OneTime, fallbackValue: "fallback"));
+					var nullParent = label.Text;
+					label.BindingContext = new Node { Parent = new Node() };
+					var nullChild = label.Text;
+					label.BindingContext = new Node { Parent = new Node { Child = new Node() } };
+					return [nullParent, nullChild, label.Text];
+				}
+			}
+			""");
+		Assert.Equal(["fallback", "fallback", "live"], values);
+	}
+
+	[Theory]
 	[InlineData("Key.Child")]
 	[InlineData("key: Key.Other")]
 	public void GeneratedBindingReadsEnumIndexerOncePerApplication(string index)
