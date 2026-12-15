@@ -91,8 +91,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (!_creatingItemsSource)
 			{
-				if (!_disposed && (_createdGroupedSource is { IsDisposed: true }
-					|| _groupedSourceWrapper is ObservableGroupedSource { IsDisposed: true }))
+				if (!_disposed && (_createdGroupedSource != null || _groupedSourceWrapper is ObservableGroupedSource))
 				{
 					var replacements = _replacementGroupedSources ??= new();
 					for (int i = replacements.Count - 1; i >= 0; i--)
@@ -134,10 +133,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (!ReferenceEquals(ItemsSource, _groupedSourceWrapper))
 				{
+					var previousDisposed = _createdGroupedSource is { IsDisposed: true }
+						|| _groupedSourceWrapper is ObservableGroupedSource { IsDisposed: true };
 					_groupedSourceWrapper = ItemsSource;
 					_createdGroupedSource = null;
-					// A subclass can recreate a forwarding source by assigning the protected field.
-					if (ItemsSource is not null and not ObservableGroupedSource && _replacementGroupedSources is { } replacements)
+					// A subclass can create a forwarding replacement before disposing the previous source.
+					if (previousDisposed && ItemsSource is not null and not ObservableGroupedSource
+						&& _replacementGroupedSources is { } replacements)
 					{
 						foreach (var replacement in replacements)
 						{
