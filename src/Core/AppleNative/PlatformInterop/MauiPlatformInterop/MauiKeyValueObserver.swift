@@ -1,6 +1,7 @@
 import Foundation
 import QuartzCore
 import UIKit
+import WebKit
 
 /// Observes a closed set of KVO-compliant properties and invokes a parameterless handler on each change.
 ///
@@ -42,6 +43,13 @@ public class MauiKeyValueObserver: NSObject {
     @objc(observeContentOffsetOfScrollView:handler:)
     public func observeContentOffset(of scrollView: UIScrollView, handler: @escaping @Sendable () -> Void) {
         observations.append(scrollView.observe(\.contentOffset) { _, _ in handler() })
+    }
+
+    /// Invokes `handler` whenever the web view's `isLoading` changes.
+    @MainActor
+    @objc(observeLoadingOfWebView:handler:)
+    public func observeLoading(of webView: WKWebView, handler: @escaping @Sendable () -> Void) {
+        observations.append(webView.observe(\.isLoading) { _, _ in handler() })
     }
 
     /// Invokes `handler` whenever the window scene's `effectiveGeometry` changes.

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Web;
 using Foundation;
 using Microsoft.Extensions.Logging;
+using Microsoft.Maui.Platform;
 using Microsoft.Maui.Storage;
 using UIKit;
 using WebKit;
@@ -137,7 +138,7 @@ namespace Microsoft.Maui.Handlers
 			}
 			if (_binaryLoadingObserver is not null || PlatformView is not { } platformView)
 				return;
-			_binaryLoadingObserver = platformView.AddObserver("loading", NSKeyValueObservingOptions.New, _ =>
+			_binaryLoadingObserver = KeyValueObservation.ObserveLoading(platformView, () =>
 			{
 				if (platformView.IsLoading)
 				{

@@ -3,6 +3,7 @@ using CoreAnimation;
 using Foundation;
 using ObjCRuntime;
 using UIKit;
+using WebKit;
 
 namespace Microsoft.Maui.Platform
 {
@@ -47,6 +48,9 @@ namespace Microsoft.Maui.Platform
 
 		[Export("observeContentOffsetOfScrollView:handler:")]
 		void ObserveContentOffset(UIScrollView scrollView, Action handler);
+
+		[Export("observeLoadingOfWebView:handler:")]
+		void ObserveLoading(WKWebView webView, Action handler);
 
 		[iOS(16, 0), MacCatalyst(16, 0)]
 		[Export("observeEffectiveGeometryOfWindowScene:handler:")]

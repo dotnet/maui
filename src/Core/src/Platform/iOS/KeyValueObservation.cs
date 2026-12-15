@@ -1,6 +1,7 @@
 using System;
 using CoreAnimation;
 using UIKit;
+using WebKit;
 
 namespace Microsoft.Maui.Platform;
 
@@ -62,6 +63,15 @@ internal sealed class KeyValueObservation : IDisposable
 		var observation = new KeyValueObservation(handler);
 		var (observer, nativeHandler) = observation.Start();
 		observer.ObserveContentOffset(scrollView, nativeHandler);
+		return observation;
+	}
+
+	/// <summary>Invokes <paramref name="handler"/> whenever the web view's loading state changes.</summary>
+	public static KeyValueObservation ObserveLoading(WKWebView webView, Action handler)
+	{
+		var observation = new KeyValueObservation(handler);
+		var (observer, nativeHandler) = observation.Start();
+		observer.ObserveLoading(webView, nativeHandler);
 		return observation;
 	}
 

@@ -2,10 +2,12 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using CoreGraphics;
 using Microsoft.Maui.Platform;
 using UIKit;
+using WebKit;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests.Memory
@@ -156,6 +158,43 @@ namespace Microsoft.Maui.DeviceTests.Memory
 				}
 			});
 		}
+
+		[Fact]
+		public async Task LoadingObservationCollectedBeforeItsWebViewLeavesTheViewUsable()
+		{
+			var view = await InvokeOnMainThreadAsync(() =>
+			{
+				using var configuration = new WKWebViewConfiguration();
+				return new WKWebView(CGRect.Empty, configuration);
+			});
+			try
+			{
+				var retired = await InvokeOnMainThreadAsync(() => ObserveLoadingWithoutRetainingToken(view));
+				await AssertionExtensions.WaitForGC(retired);
+				GC.WaitForPendingFinalizers();
+
+				await InvokeOnMainThreadAsync(async () =>
+				{
+					var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+					using var observation = KeyValueObservation.ObserveLoading(view, () =>
+					{
+						if (view.IsLoading)
+							started.TrySetResult(true);
+					});
+
+					view.LoadHtmlString("<p>Loading observation</p>", null);
+					await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				});
+			}
+			finally
+			{
+				await InvokeOnMainThreadAsync(view.Dispose);
+			}
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference ObserveLoadingWithoutRetainingToken(WKWebView view) =>
+			new(KeyValueObservation.ObserveLoading(view, static () => { }));
 
 		[Fact]
 		public async Task OnLoadedFiresThroughTheObservation()
