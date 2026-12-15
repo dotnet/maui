@@ -87,7 +87,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			for (int n = 0; n < _groups.Count; n++)
 			{
 				// An unrelated replacement that omits empty trailing groups is not a forwarding match.
-				if (!ReferenceEquals(_groups[n], GetForwardedGroup(source, n, lastVisibleGroup)))
+				var child = GetForwardedGroup(source, n, lastVisibleGroup);
+				if (!ReferenceEquals(_groups[n], child) && !MatchesForwardedChild(source, n, child))
+					return false;
+			}
+
+			return true;
+		}
+
+		bool MatchesForwardedChild(IGroupableItemsViewSource source, int index, IItemsViewSource child)
+		{
+			var original = _groups[index];
+			if (child == null || !ReferenceEquals(source.GetGroup(index), _groupItems[index])
+				|| child.HasHeader != original.HasHeader || child.HasFooter != original.HasFooter
+				|| original is ObservableItemsSource { CountRequiresEnumeration: true })
+				return false;
+
+			var count = original.Count;
+			if (child.Count != count)
+				return false;
+
+			var end = count - (original.HasFooter ? 1 : 0);
+			for (int row = original.HasHeader ? 1 : 0; row < end; row++)
+			{
+				if (!Equals(original.GetItem(row), child.GetItem(row)))
 					return false;
 			}
 

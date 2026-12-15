@@ -3259,7 +3259,7 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		sealed class ForwardingGroupedSource(IGroupableItemsViewSource inner) : IGroupableItemsViewSource
+		sealed class ForwardingGroupedSource(IGroupableItemsViewSource inner, bool decorateChildren = false) : IGroupableItemsViewSource
 		{
 			public int Count => inner.Count;
 			public bool HasHeader { get => inner.HasHeader; set => inner.HasHeader = value; }
@@ -3270,19 +3270,37 @@ namespace Microsoft.Maui.DeviceTests
 			public bool IsFooter(int position) => inner.IsFooter(position);
 			public (int group, int index) GetGroupAndIndex(int position) => inner.GetGroupAndIndex(position);
 			public object GetGroup(int groupIndex) => inner.GetGroup(groupIndex);
-			public IItemsViewSource GetGroupItemsViewSource(int groupIndex) => inner.GetGroupItemsViewSource(groupIndex);
+			public IItemsViewSource GetGroupItemsViewSource(int groupIndex)
+			{
+				var group = inner.GetGroupItemsViewSource(groupIndex);
+				return decorateChildren && group != null ? new ForwardingItemsSource(group) : group;
+			}
 			public bool IsGroupHeader(int position) => inner.IsGroupHeader(position);
 			public bool IsGroupFooter(int position) => inner.IsGroupFooter(position);
 			public void Dispose() => inner.Dispose();
 		}
 
+		sealed class ForwardingItemsSource(IItemsViewSource inner) : IItemsViewSource
+		{
+			public int Count => inner.Count;
+			public bool HasHeader { get => inner.HasHeader; set => inner.HasHeader = value; }
+			public bool HasFooter { get => inner.HasFooter; set => inner.HasFooter = value; }
+			public int GetPosition(object item) => inner.GetPosition(item);
+			public object GetItem(int position) => inner.GetItem(position);
+			public bool IsHeader(int position) => inner.IsHeader(position);
+			public bool IsFooter(int position) => inner.IsFooter(position);
+			public void Dispose() => inner.Dispose();
+		}
+
 		[Theory]
-		[InlineData(false, false, false)]
-		[InlineData(false, true, false)]
-		[InlineData(true, true, false)]
-		[InlineData(false, false, true)]
+		[InlineData(false, false, false, false, false)]
+		[InlineData(false, true, false, false, false)]
+		[InlineData(true, true, false, false, false)]
+		[InlineData(false, false, true, false, false)]
+		[InlineData(false, false, false, true, false)]
+		[InlineData(false, false, false, true, true)]
 		public async Task RemovingGroupAfterNativeRefreshThroughInstalledSourceWrapperUsesPublishedCount(
-			bool emptyFirstGroup, bool emptyLastGroup, bool initiallyEmpty)
+			bool emptyFirstGroup, bool emptyLastGroup, bool initiallyEmpty, bool decorateChildren, bool groupTemplates)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(() =>
@@ -3290,7 +3308,15 @@ namespace Microsoft.Maui.DeviceTests
 				var first = emptyFirstGroup ? new List<string>() : new List<string> { "First" };
 				List<string> last = emptyLastGroup ? new() : new() { "Survivor" };
 				ObservableCollection<List<string>> groups = initiallyEmpty ? new() : new() { first, last };
-				using var adapter = new InstalledSourceWrappingAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				var view = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = groupTemplates ? new DataTemplate(() => new Label()) : null,
+					GroupFooterTemplate = groupTemplates ? new DataTemplate(() => new Label()) : null
+				};
+				var decorations = groupTemplates ? 2 : 0;
+				using var adapter = new InstalledSourceWrappingAdapter(view, decorateChildren);
 				using var observer = new RemovalObserver();
 				adapter.RegisterAdapterDataObserver(observer);
 				try
@@ -3303,9 +3329,9 @@ namespace Microsoft.Maui.DeviceTests
 					first.Add("Added before refresh");
 					adapter.NotifyDataSetChanged();
 					groups.RemoveAt(0);
-					Assert.Equal((0, emptyFirstGroup ? 1 : 2), Assert.Single(observer.Removals));
+					Assert.Equal((0, (emptyFirstGroup ? 1 : 2) + decorations), Assert.Single(observer.Removals));
 					Assert.Equal(1, observer.ResetCount);
-					Assert.Equal(emptyLastGroup ? 0 : 1, adapter.ItemCount);
+					Assert.Equal((emptyLastGroup ? 0 : 1) + decorations, adapter.ItemCount);
 				}
 				finally
 				{
@@ -3316,8 +3342,8 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class InstalledSourceWrappingAdapter : GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>
 		{
-			public InstalledSourceWrappingAdapter(GroupableItemsView view) : base(view) =>
-				ItemsSource = new ForwardingGroupedSource(ItemsSource);
+			public InstalledSourceWrappingAdapter(GroupableItemsView view, bool decorateChildren) : base(view) =>
+				ItemsSource = new ForwardingGroupedSource(ItemsSource, decorateChildren);
 		}
 
 		class StableIdGroupedAdapter : GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>
