@@ -1390,9 +1390,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			? CaptureDeferredRows(outerChange, changedGroup, pendingChanges)
 			: null;
 		var restoreTemplatedSelection = _itemTemplate is not null && deferredRows is not null;
-		var reconcileQueuedGroupChanges = outerGroups is not null &&
-			(outerChange?.Action == NotifyCollectionChangedAction.Reset ||
-			 pendingChanges?.Exists(static change => change.OuterChange?.Action == NotifyCollectionChangedAction.Reset) == true);
+		var reconcileQueuedGroupChanges = outerChange?.Action == NotifyCollectionChangedAction.Reset ||
+			pendingChanges?.Exists(static change => change.OuterChange?.Action == NotifyCollectionChangedAction.Reset) == true;
 		var reconcilePartialGroupChanges = outerGroups is not null &&
 			(outerChange?.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Replace ||
 			 pendingChanges?.Exists(static change => change.OuterChange?.Action is

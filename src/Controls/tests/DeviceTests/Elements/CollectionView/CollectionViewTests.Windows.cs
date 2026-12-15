@@ -1510,6 +1510,40 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task SynchronousOuterResetDoesNotReplayQueuedChildInsert() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ObservableCollection<string> { "A" };
+				var groups = new RefreshableGroups<string> { group };
+				var owner = new CollectionView { IsGrouped = true };
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(groups, null, null, null, owner);
+				try
+				{
+					var worker = new System.Threading.Thread(() => group.Add("B"));
+					worker.Start();
+					Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+					Assert.Equal(new object[] { "A" }, projection);
+
+					groups.Refresh();
+					Assert.Equal(new object[] { "A", "B" }, projection);
+
+					worker = new System.Threading.Thread(() => group.Add("C"));
+					worker.Start();
+					Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+					var drained = new TaskCompletionSource();
+					Assert.True(owner.Dispatcher.Dispatch(() => drained.SetResult()));
+					await drained.Task.WaitAsync(TimeSpan.FromSeconds(10));
+					Assert.Equal(new object[] { "A", "B", "C" }, projection);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
 		[Theory]
 		[InlineData(false, false, false, false)]
 		[InlineData(true, false, false, false)]
