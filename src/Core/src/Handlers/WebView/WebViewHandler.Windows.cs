@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
@@ -16,6 +17,8 @@ namespace Microsoft.Maui.Handlers
 		WebNavigationEvent _eventState;
 		readonly WebView2Proxy _proxy = new();
 		readonly HashSet<string> _loadedCookies = new();
+		bool _canSyncCookies;
+		CancellationTokenSource? _cookieSyncLifetime;
 
 		protected override WebView2 CreatePlatformView() => new MauiWebView(this);
 
@@ -27,6 +30,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void ConnectHandler(WebView2 platformView)
 		{
+			_canSyncCookies = true;
 			(platformView as MauiWebView)?.Connect();
 			_proxy.Connect(this, platformView);
 			base.ConnectHandler(platformView);
@@ -51,7 +55,14 @@ namespace Microsoft.Maui.Handlers
 
 		void Disconnect(WebView2 platformView)
 		{
+			_canSyncCookies = false;
+			var cookieSyncLifetime = _cookieSyncLifetime;
+			_cookieSyncLifetime = null;
+
 			(platformView as MauiWebView)?.Disconnect();
+			cookieSyncLifetime?.Cancel();
+			cookieSyncLifetime?.Dispose();
+
 			ClearRequestHeaders();
 			platformView.Loaded -= OnWebViewLoaded;
 			_proxy.Disconnect(platformView);
@@ -249,10 +260,12 @@ namespace Microsoft.Maui.Handlers
 				handler.PlatformView is not WebView2 platformView)
 				return;
 
-			if (platformView.CoreWebView2 is not { } core)
+			if (!_canSyncCookies || platformView.CoreWebView2 is not { } core)
 				return;
 
+			var cancellationToken = (_cookieSyncLifetime ??= new()).Token;
 			bool OwnsLoad() =>
+				!cancellationToken.IsCancellationRequested &&
 				ReferenceEquals(handler.VirtualView, view) && ReferenceEquals(handler.PlatformView, platformView) &&
 				ReferenceEquals(platformView.CoreWebView2, core) &&
 				isCurrentLoad?.Invoke() != false;
@@ -260,7 +273,16 @@ namespace Microsoft.Maui.Handlers
 			var cookieManager = core.CookieManager;
 			while (OwnsLoad() && view.Cookies is { } cookieJar)
 			{
-				var platformCookies = await cookieManager.GetCookiesAsync(url);
+				IReadOnlyList<CoreWebView2Cookie> platformCookies;
+				try
+				{
+					// Closing WebView2 can leave the native query without a completion callback.
+					platformCookies = await cookieManager.GetCookiesAsync(url).AsTask().WaitAsync(cancellationToken);
+				}
+				catch (OperationCanceledException ex) when (ex.CancellationToken == cancellationToken && cancellationToken.IsCancellationRequested)
+				{
+					return;
+				}
 				if (!OwnsLoad())
 					return;
 				if (!ReferenceEquals(view.Cookies, cookieJar))
