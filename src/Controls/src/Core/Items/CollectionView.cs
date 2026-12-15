@@ -35,7 +35,8 @@ namespace Microsoft.Maui.Controls
 	/// In an ungrouped collection with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, this also applies
 	/// to a tail append from an adapter observer during a background insertion notification. Register the observer
 	/// before attaching the adapter so RecyclerView receives the original insertion before the nested notification.
-	/// With no anchor and <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, this switch also lets a tail append
+	/// With no anchor and <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or
+	/// <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, this switch also lets a tail append
 	/// in an ungrouped <c>IList</c> precede pending indexed moves and replacements in that list.
 	/// An append to a uniquely occurring group can also precede indexed background replacements in other
 	/// uniquely occurring groups when no other changes are pending. This also applies with a start or end anchor enabled

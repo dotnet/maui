@@ -1361,7 +1361,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool CanAppendAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index) =>
 			index == snapshot.Count && snapshot.OriginalCollection is IList &&
 			_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
-				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } &&
 			!_deliveringBackgroundChange && !_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null &&
 			_pendingMainThreadChangeCount == 0 && _pending.Count == _pendingChangeCount &&
 			_indexedSuffixCount != _pending.Count && GetIndexedBacklog().HasOnlyMovesAndReplacementsBefore(snapshot, index);
