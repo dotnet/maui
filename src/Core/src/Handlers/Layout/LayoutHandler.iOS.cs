@@ -436,9 +436,12 @@ namespace Microsoft.Maui.Handlers
 			if (type == typeof(Platform.MauiShapeView))
 				return !((Platform.MauiShapeView)view).HasMovedToWindowListeners && view.Subviews.Length == 0;
 
+			// A stock label can be visible but excluded without hiding its branch.
 			if (type == typeof(Platform.MauiLabel))
 				return !((Platform.MauiLabel)view).HasMovedToWindowListeners
-					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(view))
+					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(view)
+						|| (!view.IsAccessibilityElement
+							&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(view, checkElementRole: false)))
 					&& view.Subviews.Length == 0;
 
 			if (type == typeof(Platform.MauiTextField))

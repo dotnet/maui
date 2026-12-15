@@ -4880,6 +4880,45 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
+	[Fact]
+	public Task LayoutReplacementOfVisibleExcludedLabelsDoesNotProbeSiblings() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			static Label CreateExcludedLabel()
+			{
+				var label = new Label { Text = "Excluded" };
+				AutomationProperties.SetIsInAccessibleTree(label, false);
+				return label;
+			}
+
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
+			var layout = new VerticalStackLayout { sentinel };
+			for (int i = 0; i < 32; i++)
+				layout.Add(CreateExcludedLabel());
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			var nativeLabel = Assert.IsType<MauiLabel>(layout[1].Handler!.PlatformView);
+			Assert.True(Microsoft.Maui.Platform.SemanticExtensions.IsAccessibleBranch(nativeLabel));
+			Assert.False(nativeLabel.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			nativeSentinel.HiddenReads = 0;
+			int updates = handler.SemanticsUpdates;
+			for (int i = 1; i < layout.Count; i++)
+				layout[i] = CreateExcludedLabel();
+
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var visible = new Label { Text = "Accessible replacement" };
+			SemanticProperties.SetDescription(visible, "Accessible replacement");
+			layout[1] = visible;
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
 	[Theory]
 	[InlineData("Entry", false)]
 	[InlineData("Entry", true)]

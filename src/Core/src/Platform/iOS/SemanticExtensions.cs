@@ -1022,11 +1022,11 @@ namespace Microsoft.Maui.Platform
 			return false;
 		}
 
-		internal static bool HasCustomAccessibilityProvider(UIView view)
+		internal static bool HasCustomAccessibilityProvider(UIView view, bool checkElementRole = true)
 		{
 			var type = GetObjectClass(view.Handle);
 			GC.KeepAlive(view);
-			return GetMethodImplementation(type, s_isAccessibilityElementSelector.Handle) != s_defaultViewIsAccessibilityElement
+			return (checkElementRole && GetMethodImplementation(type, s_isAccessibilityElementSelector.Handle) != s_defaultViewIsAccessibilityElement)
 				|| GetMethodImplementation(type, s_accessibilityElementsSelector.Handle) != s_defaultViewAccessibilityElements
 				|| GetExplicitAccessibilityElements(view) is not null || HasIndexedAccessibilityProvider(view);
 		}
