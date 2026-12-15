@@ -488,6 +488,39 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task InsertingSidebarTabUpdatesRowsBadgesAndSelection(bool bottomTabs)
+		{
+			SetupBuilder();
+			var first = new ContentPage { Title = "First" };
+			var second = new ContentPage { Title = "Second" };
+			TabbedPage.SetBadgeText(first, "1");
+			TabbedPage.SetBadgeText(second, "2");
+			var page = CreateBasicTabbedPage(bottomTabs, pages: [first, second]);
+			page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>()?.Menu.Size() == 2);
+				var menu = layout.GetFirstChildOfType<NavigationView>().Menu;
+				page.Children.Insert(0, new ContentPage { Title = "Inserted" });
+
+				Assert.Equal(3, menu.Size());
+				Assert.Equal("Inserted", menu.GetItem(0).TitleFormatted.ToString());
+				Assert.Equal("First", menu.GetItem(1).TitleFormatted.ToString());
+				Assert.Equal("Second", menu.GetItem(2).TitleFormatted.ToString());
+				Assert.Null(menu.GetItem(0).ActionView);
+				Assert.Equal("1", Assert.IsAssignableFrom<global::Android.Widget.TextView>(menu.GetItem(1).ActionView).Text);
+				Assert.Equal("2", Assert.IsAssignableFrom<global::Android.Widget.TextView>(menu.GetItem(2).ActionView).Text);
+				menu.PerformIdentifierAction(menu.GetItem(2).ItemId, 0);
+				await AssertEventually(() => page.CurrentPage == second);
+				Assert.True(menu.GetItem(2).IsChecked);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task InitialSidebarRestoresCancelledTabStreamIcon(bool bottomTabs)
 		{
 			SetupBuilder();
