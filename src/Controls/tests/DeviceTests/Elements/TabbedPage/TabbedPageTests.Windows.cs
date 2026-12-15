@@ -227,7 +227,11 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task ColorReplayRestoresDefaultTabsDuringItemNotification()
 		{
 			SetupBuilder();
-			var tabs = CreateBasicTabbedPage();
+			var tabs = CreateBasicTabbedPage(pages: new[]
+			{
+				new ContentPage { Title = "First" },
+				new ContentPage { Title = "Second" }
+			});
 			tabs.BarTextColor = Colors.Blue;
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
 			{
