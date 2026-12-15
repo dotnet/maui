@@ -29,7 +29,7 @@ class Issue33037MenuPage : ContentPage
 		string[] scenarios = [
 			"Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility", "SplitWrapper", "FullHeightWrappers", "CustomList", "Refresh", "UnownedRefresh",
 #if IOS
-			"AppScrollHost", "InsetScrollHost", "AppRegisteredList",
+			"AppScrollHost", "InsetScrollHost", "AppRegisteredList", "RemoveDuringInset",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -89,8 +89,8 @@ class Issue33037ListPage : ContentPage
 		{
 			scroller = CreateList(scenario is "Nested" or "FullHeightWrappers" ? 60 : 19);
 #if IOS
-			if (scenario is "CustomList" or "InsetScrollHost")
-				scroller = new Issue33037CustomList { SendScrolledOnInsetChange = scenario == "InsetScrollHost" };
+			if (scenario is "CustomList" or "InsetScrollHost" or "RemoveDuringInset")
+				scroller = new Issue33037CustomList { SendScrolledOnInsetChange = scenario != "CustomList" };
 #endif
 		}
 		scroller.AutomationId = "Scroller";
@@ -119,6 +119,12 @@ class Issue33037ListPage : ContentPage
 		if (scenario == "AppRegisteredList" && scroller is ListView registeredList)
 		{
 			Content = CreateAppRegisteredListLayout(registeredList, close);
+			return;
+		}
+
+		if (scenario == "RemoveDuringInset" && scroller is ListView removedList)
+		{
+			Content = CreateRemoveDuringInsetLayout(removedList, close);
 			return;
 		}
 
@@ -435,6 +441,55 @@ class Issue33037ListPage : ContentPage
 		return grid;
 	}
 
+	Grid CreateRemoveDuringInsetLayout(ListView list, Button close)
+	{
+		list.IsVisible = false;
+		var grid = new Issue33037ArrangeProbeGrid
+		{
+			RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) }
+		};
+		var showList = new Button { Text = "Show list", AutomationId = "ShowList" };
+		var status = new Label { Text = "Waiting for inset callback", AutomationId = "InsetRemovalStatus" };
+		showList.Clicked += (_, _) =>
+		{
+			showList.IsEnabled = false;
+			list.Scrolled += OnInsetScroll;
+			list.IsVisible = true;
+		};
+
+		void OnInsetScroll(object sender, ScrolledEventArgs args)
+		{
+			list.Scrolled -= OnInsetScroll;
+			if (Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } ||
+				list.Handler?.PlatformView is not UIScrollView nativeList ||
+				owner.GetContentScrollView(NSDirectionalRectEdge.Top) is not null)
+			{
+				status.Text = "Unexpected scroll host before removal";
+				return;
+			}
+
+			if (!grid.Remove(list) || list.Parent is not null)
+			{
+				status.Text = "List removal failed";
+				return;
+			}
+
+			// Observe the interrupted arrange before a later UIKit layout can change the selection.
+			grid.AfterArrange = () =>
+			{
+				var result = owner.GetContentScrollView(NSDirectionalRectEdge.Top) == nativeList
+					? "Removed list was registered"
+					: "Removed list was not registered";
+				Dispatcher.Dispatch(() => status.Text = result);
+			};
+		}
+
+		grid.Add(list);
+		var actions = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, showList } };
+		grid.Add(new VerticalStackLayout { Children = { actions, status } }, 0, 1);
+		return grid;
+	}
+
 	static Button CreateScrollSampleButton(ListView list)
 	{
 		var sample = new Button { AutomationId = "SampleScroll", Text = "Scroll" };
@@ -547,6 +602,20 @@ class Issue33037ListPage : ContentPage
 	}
 }
 #if IOS
+sealed class Issue33037ArrangeProbeGrid : Grid, ICrossPlatformLayout
+{
+	public Action AfterArrange { get; set; }
+
+	Size ICrossPlatformLayout.CrossPlatformArrange(Rect bounds)
+	{
+		var size = base.CrossPlatformArrange(bounds);
+		var afterArrange = AfterArrange;
+		AfterArrange = null;
+		afterArrange?.Invoke();
+		return size;
+	}
+}
+
 sealed class Issue33037CustomList : ListView
 {
 	public bool SendScrolledOnInsetChange { get; init; }

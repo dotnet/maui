@@ -330,6 +330,26 @@ public class Issue33037NonShell : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.Navigation)]
+	public void ListRemovedDuringInsetRegistrationIsNotSelected()
+	{
+		Open("RemoveDuringInset", waitForScroller: false, scrollMenu: true);
+		try
+		{
+			GetTitle(expanded: true);
+			App.WaitForElement("ShowList").Click();
+			var status = App.WaitForElement(
+				() => App.FindElements("InsetRemovalStatus").FirstOrDefault(e => e.GetText() != "Waiting for inset callback"),
+				"The inset registration callback must synchronously remove the list.");
+			Assert.That(status.GetText(), Is.EqualTo("Removed list was not registered"));
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
+	[Test]
+	[Category(UITestCategories.Navigation)]
 	public void ListRefreshRequiresPullingPastAndReturnsToTheLargeTitleInset()
 	{
 		App.SetOrientationPortrait();
