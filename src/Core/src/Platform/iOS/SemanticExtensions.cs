@@ -1165,9 +1165,10 @@ namespace Microsoft.Maui.Platform
 				return scan.CustomVisitBudgetExhausted && !scan.HasExpandedProvider(container) && elements.Count != 0;
 			}
 
-			// The array is finite; charge its provider, not each materialized entry.
+			// Charge the provider once, and recheck bounds after callbacks that can mutate the array.
 			var count = elements.Count;
-			for (nuint i = 0; i < count; i++)
+			for (nuint i = 0; i < count && elements.Handle != IntPtr.Zero
+				&& (i == 0 || i < elements.Count); i++)
 			{
 				if (IsAccessibleEntry(elements.GetItem<NSObject>(i), depth, ref scan))
 					return true;

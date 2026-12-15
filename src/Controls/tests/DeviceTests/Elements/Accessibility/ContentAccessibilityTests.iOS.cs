@@ -6593,6 +6593,40 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			native.OnIndexedCount = null;
 		});
 
+	[Fact]
+	public Task ExplicitAccessibilityArrayCanBeClearedByIndexedProviderCallback() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var host = new ContentView();
+			SemanticProperties.SetDescription(host, "Chart");
+			using var nativeHost = new MutableExplicitAccessibilityHost();
+			using var provider = new IndexedAccessibilityContainer("IndexedEmpty");
+			using var laterEntry = new UIAccessibilityElement(nativeHost)
+			{
+				AccessibilityLabel = "Later entry",
+				IsAccessibilityElement = true,
+			};
+			using var elements = new Foundation.NSMutableArray();
+			elements.Add(provider);
+			elements.Add(laterEntry);
+			nativeHost.Entries = elements;
+			provider.OnIndexedCount = elements.RemoveAllObjects;
+
+			Microsoft.Maui.Platform.SemanticExtensions.UpdateSemantics(nativeHost, (IView)host);
+
+			Assert.Equal((nuint)0, elements.Count);
+			Assert.True(nativeHost.IsAccessibilityElement);
+			Assert.False(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class MutableExplicitAccessibilityHost : UIView
+	{
+		public Foundation.NSMutableArray Entries { get; set; } = null!;
+
+		[Foundation.Export("accessibilityElements")]
+		public Foundation.NSArray GetExplicitEntries() => Entries;
+	}
+
 	[Theory]
 	[InlineData(true, 0)]
 	[InlineData(false, 1)]
