@@ -37,11 +37,21 @@ namespace Microsoft.Maui.Platform
 
 		readonly record struct ButtonPropertyState(object LocalValue, Binding? Binding, object AppliedValue, bool AppliedBinding)
 		{
-			public static ButtonPropertyState Capture(Button button, DependencyProperty property) =>
-				Capture(button.ReadLocalValue(property), button.GetBindingExpression(property)?.ParentBinding);
+			public static ButtonPropertyState Capture(Button button, DependencyProperty property)
+			{
+				var binding = button.GetBindingExpression(property)?.ParentBinding;
+				var localValue = binding is null ? button.ReadLocalValue(property) : DependencyProperty.UnsetValue;
+				// The untyped WinUI property API can return a projected native box for Visibility.
+				if (property == UIElement.VisibilityProperty && !object.Equals(localValue, DependencyProperty.UnsetValue))
+					localValue = localValue switch
+					{
+						UI.Xaml.Visibility visibility => visibility,
+						int raw => (UI.Xaml.Visibility)raw,
+						_ => button.Visibility,
+					};
 
-			static ButtonPropertyState Capture(object localValue, Binding? binding) =>
-				new(binding is null ? localValue : DependencyProperty.UnsetValue, binding, DependencyProperty.UnsetValue, false);
+				return new(localValue, binding, DependencyProperty.UnsetValue, false);
+			}
 
 			public bool OwnsValue(Button button, DependencyProperty property)
 			{
@@ -56,9 +66,13 @@ namespace Microsoft.Maui.Platform
 					// A reentrant pass can take over while ClearValue is removing the original binding.
 					return Binding is not null;
 
-				// The untyped WinUI property API can return the underlying enum value.
 				if (AppliedValue is UI.Xaml.Visibility visibility)
-					return localValue is int raw ? raw == (int)visibility : object.Equals(localValue, visibility);
+					return localValue switch
+					{
+						UI.Xaml.Visibility localVisibility => localVisibility == visibility,
+						int raw => raw == (int)visibility,
+						_ => button.Visibility == visibility,
+					};
 
 				return object.Equals(localValue, AppliedValue);
 			}
@@ -68,10 +82,10 @@ namespace Microsoft.Maui.Platform
 				var binding = GetSuppressedBinding(button.GetBindingExpression(property)?.ParentBinding) ?? Binding;
 				if (binding is not null)
 					button.SetBinding(property, binding);
-				else if (LocalValue == DependencyProperty.UnsetValue)
+				else if (object.Equals(LocalValue, DependencyProperty.UnsetValue))
 					button.ClearValue(property);
-				else if (property == UIElement.VisibilityProperty && LocalValue is int rawVisibility)
-					button.Visibility = (UI.Xaml.Visibility)rawVisibility;
+				else if (LocalValue is UI.Xaml.Visibility visibility)
+					button.Visibility = visibility;
 				else
 					button.SetValue(property, LocalValue);
 			}
