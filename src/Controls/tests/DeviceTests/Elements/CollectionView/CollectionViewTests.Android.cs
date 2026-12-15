@@ -3724,7 +3724,7 @@ namespace Microsoft.Maui.DeviceTests
 				if (notify)
 					adapter.NotifyItemChanged(0);
 				recyclerView.SetAdapter(null);
-				if (!synchronousCleanup || notify && !assumeNoReentrancy)
+				if (!synchronousCleanup)
 				{
 					Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
 					await collectionView.Dispatcher.DispatchAsync(() => adapter.HasStableIds = false);
@@ -3854,7 +3854,7 @@ namespace Microsoft.Maui.DeviceTests
 							recyclerView.SetAdapter(null);
 					}
 
-					if (synchronousCleanup && assumeNoReentrancy && (!subclass || subclassOptIn))
+					if (synchronousCleanup && (!subclass || subclassOptIn))
 						adapter.HasStableIds = false;
 					else
 						Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
@@ -3926,6 +3926,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
+		[InlineData(true, false)]
 		[InlineData(true, true)]
 		public async Task DetachedGroupedAdapterDisposesSynchronouslyWithoutPossibleTraversal(bool notify, bool assumeNoReentrancy)
 		{
@@ -4028,6 +4029,42 @@ namespace Microsoft.Maui.DeviceTests
 					await collectionView.Dispatcher.DispatchAsync(() =>
 						Assert.False(adapter.PeerReference.IsValid)).WaitAsync(System.TimeSpan.FromSeconds(5));
 				}
+			});
+		}
+
+		[Fact]
+		public async Task NestedNotificationAfterDisposalDoesNotEndOuterTraversal()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new List<string> { "Initial" };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new ObservableCollection<List<string>> { group },
+				};
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var observer = new InsertionObserver();
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				observer.AfterInsertion = () =>
+				{
+					observer.AfterInsertion = null;
+					adapter.Dispose();
+					adapter.NotifyItemChanged(0);
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+					Assert.True(adapter.HasObservers);
+				};
+
+				group.Add("Inserted");
+				adapter.NotifyItemInserted(1);
+
+				await collectionView.Dispatcher.DispatchAsync(() =>
+					Assert.False(adapter.PeerReference.IsValid)).WaitAsync(System.TimeSpan.FromSeconds(5));
 			});
 		}
 
