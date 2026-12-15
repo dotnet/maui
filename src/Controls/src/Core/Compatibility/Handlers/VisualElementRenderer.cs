@@ -538,7 +538,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					|| child.GetType() == typeof(Microsoft.Maui.Platform.MauiLabel))
 				&& !ContentSemantics.HasCustomAccessibilityProvider(child, checkElementRole: false)
 				&& child.Subviews.Length == 0)
-				|| ElementHandler.IsDecorativeStockChild((Element as IContentView)?.PresentedContent?.Handler, native);
+				|| ElementHandler.IsDecorativeStockChild(
+					(Element as IContentView)?.PresentedContent?.Handler, native, ancestorExcluded: true);
 		}
 
 		void UpdateRendererAutomationRole(IElement element, string property, PlatformView platformView)

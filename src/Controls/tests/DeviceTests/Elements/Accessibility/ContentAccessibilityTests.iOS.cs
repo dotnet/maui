@@ -5022,6 +5022,40 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 	}
+
+	[Fact]
+	public Task HiddenFrameSemanticsWithNestedLabelDoNotRescanAncestor()
+	{
+		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(static handlers =>
+			handlers.AddHandler<ContentView, CountingContentViewHandler>()));
+
+		var layout = new VerticalStackLayout();
+		for (int i = 0; i < 16; i++)
+		{
+			layout.Add(new Frame
+			{
+				IsVisible = false,
+				Content = new Grid { new Label { Text = "Hidden" } },
+			});
+		}
+		var host = new ContentView { Content = layout };
+		SemanticProperties.SetDescription(host, "Actions");
+
+		return CreateHandlerAndAddToWindow<CountingContentViewHandler>(host, handler =>
+		{
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
+			layout.Insert(0, sentinel);
+			int updates = handler.SemanticsUpdates;
+			nativeSentinel.HiddenReads = 0;
+
+			for (int i = 1; i < layout.Count; i++)
+				SemanticProperties.SetDescription(layout[i], $"Hidden {i}");
+
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+		});
+	}
 #pragma warning restore CS0618
 
 	[Theory]

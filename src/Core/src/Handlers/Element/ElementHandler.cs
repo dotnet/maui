@@ -372,7 +372,7 @@ namespace Microsoft.Maui.Handlers
 			&& IsDecorativeStockRoot(handler, native)
 			&& !Platform.SemanticExtensions.HasCustomContentRoleProvider(native.Superview);
 
-		static bool IsDecorativeStockBranch(ElementHandler handler, UIKit.UIView native, int depth)
+		static bool IsDecorativeStockBranch(ElementHandler handler, UIKit.UIView native, int depth, bool ancestorExcluded = false)
 		{
 			// Leave unusually deep or customized trees to the normal bounded accessibility scan.
 			if (depth >= MaxDecorativeExclusionProbeDepth || !handler.UsesOnlyFrameworkMappings || native.Handle == IntPtr.Zero)
@@ -381,6 +381,10 @@ namespace Microsoft.Maui.Handlers
 			if (handler is ShapeViewHandler)
 				return IsDecorativeStockShape(handler, native)
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native);
+
+			if (ancestorExcluded && handler.IsStockLabel(native))
+				return native.Subviews.Length == 0
+					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 
 			var handlerType = handler.GetType();
 			if (handlerType == typeof(LayoutHandler) && handler is LayoutHandler { UsedPlatformViewFactory: false }
@@ -407,7 +411,7 @@ namespace Microsoft.Maui.Handlers
 					}
 
 					if ((unmatched is not null && !unmatched.Remove(childRoot))
-						|| !IsDecorativeStockChild(child, native, depth + 1))
+						|| !IsDecorativeStockChild(child, native, depth + 1, ancestorExcluded))
 						return false;
 				}
 
@@ -426,13 +430,13 @@ namespace Microsoft.Maui.Handlers
 				&& IsDecorativeStockChild(content.PresentedContent?.Handler, native, depth + 1);
 		}
 
-		internal static bool IsDecorativeStockChild(IElementHandler? child, UIKit.UIView parent, int depth = 0)
+		internal static bool IsDecorativeStockChild(IElementHandler? child, UIKit.UIView parent, int depth = 0, bool ancestorExcluded = false)
 		{
 			return child is ElementHandler handler && child is IViewHandler viewHandler
 				&& handler.PlatformView is UIKit.UIView native
 				&& ReferenceEquals((viewHandler.ContainerView as UIKit.UIView ?? native).Superview, parent)
 				&& IsDecorativeStockRoot(viewHandler, native)
-				&& IsDecorativeStockBranch(handler, native, depth);
+				&& IsDecorativeStockBranch(handler, native, depth, ancestorExcluded);
 		}
 
 		static bool IsDecorativeStockRoot(IViewHandler handler, UIKit.UIView native)
