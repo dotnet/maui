@@ -5152,8 +5152,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, false, false, false, true)]
 		[InlineData(true, true, false, false, false, true)]
 		[InlineData(true, false, true, false, false, true)]
+		[InlineData(true, false, false, false, false, false, true)]
+		[InlineData(false, false, false, false, false, false, true)]
 		public Task QueuedGroupedIndexScrollRequiresTheOriginalGroupOccurrence(
-			bool retainsGroup, bool bulk, bool indexlessRemove, bool repeated, bool materialized, bool live = false)
+			bool retainsGroup, bool bulk, bool indexlessRemove, bool repeated, bool materialized, bool live = false, bool rootReset = false)
 		{
 			var rows = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
 			IEnumerable<string> first = live ? new ObservableEnumerable(rows.ToArray()) : materialized ? rows.Where(_ => true) : rows;
@@ -5180,7 +5182,12 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						if (++insertions == 2)
 						{
-							if (indexlessRemove)
+							if (rootReset)
+							{
+								rows[0] = "refreshed";
+								groups.RemoveWithReset(retainsGroup ? groups.Count - 1 : 0);
+							}
+							else if (indexlessRemove)
 								groups.RemoveWithoutIndex(retainsGroup ? groups.Count - 1 : 0);
 							else
 							{
@@ -5206,12 +5213,12 @@ namespace Microsoft.Maui.DeviceTests
 					view.ScrollTo(60, 0, ScrollToPosition.Start, animate: false);
 
 					await DispatchBarrier(view);
-					var finalNotification = indexlessRemove
+					var finalNotification = indexlessRemove || rootReset
 						? $"reset|count={initialCount + 2 - (retainsGroup ? 1 : rows.Count)}"
 						: $"change:0:{initialCount}|count={initialCount + 2}";
 					Assert.Equal(new[] { $"insert:{initialCount}:1|count={initialCount + 1}",
 						$"insert:{initialCount + 1}:1|count={initialCount + 2}", finalNotification }, observer.Events);
-					if (materialized && !indexlessRemove)
+					if ((materialized && !indexlessRemove) || (rootReset && retainsGroup))
 						Assert.Equal("refreshed", adapter.ItemsSource.GetItem(0));
 					if (live || (indexlessRemove && retainsGroup && materialized))
 						Assert.Same(originalGroup, source.GetGroupItemsViewSource(0));
@@ -5297,11 +5304,17 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task QueuedGroupedIndexScrollRejectsNewDuplicateAfterReset()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		[InlineData(true, true)]
+		public Task QueuedGroupedIndexScrollRejectsAmbiguousOccurrenceAfterReset(bool plain, bool removeDuplicate = false)
 		{
-			var group = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var rows = Enumerable.Range(0, 100).Select(i => i.ToString());
+			IEnumerable<string> group = plain ? rows.ToList() : new ObservableCollection<string>(rows);
 			var groups = new RangeObservableCollection<IEnumerable<string>> { group, new[] { "middle" } };
+			if (removeDuplicate)
+				groups.Insert(0, group);
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
 			view.AnchorMode = ScrollAnchorMode.None;
@@ -5312,6 +5325,7 @@ namespace Microsoft.Maui.DeviceTests
 				var recycler = handler.PlatformView;
 				var source = adapter.ItemsSource;
 				var target = source.GetGroupItemsViewSource(0);
+				var initialCount = source.Count;
 				var insertions = 0;
 				var manager = new ReentrantLayoutManager(recycler.Context, null);
 				using var recordingObserver = new RecordingObserver(recycler, source, 3, recordItems: false);
@@ -5321,7 +5335,10 @@ namespace Microsoft.Maui.DeviceTests
 						if (++insertions == 2)
 						{
 							Assert.Equal(2, recordingObserver.Events.Count);
-							groups.InsertWithReset(0, group);
+							if (removeDuplicate)
+								groups.RemoveWithReset(0);
+							else
+								groups.InsertWithReset(0, group);
 						}
 					});
 				recycler.SetAdapter(null);
@@ -5338,8 +5355,11 @@ namespace Microsoft.Maui.DeviceTests
 					view.ScrollTo(60, 0, ScrollToPosition.Start, animate: false);
 
 					await DispatchBarrier(view);
-					Assert.Equal(new[] { "insert:101:1|count=102", "insert:102:1|count=103", "reset|count=203" }, observer.Events);
-					Assert.Same(target, source.GetGroupItemsViewSource(0));
+					Assert.Equal(new[] { $"insert:{initialCount}:1|count={initialCount + 1}",
+						$"insert:{initialCount + 1}:1|count={initialCount + 2}",
+						$"reset|count={initialCount + 2 + (removeDuplicate ? -100 : 100)}" }, observer.Events);
+					if (!plain)
+						Assert.Same(target, source.GetGroupItemsViewSource(0));
 					Layout(recycler);
 					Assert.Equal(jumps, manager.JumpCount);
 					Assert.Equal(0, manager.FindFirstVisibleItemPosition());

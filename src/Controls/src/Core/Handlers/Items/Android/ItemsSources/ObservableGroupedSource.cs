@@ -928,9 +928,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 				}
 			}
-			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: preserveNonObservableGroups,
+			var isRootReset = !unstagedRoot && (logicalChange is null || logicalChange.Action == NotifyCollectionChangedAction.Reset);
+			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: preserveNonObservableGroups || isRootReset,
 				excludedGroups, includeMaterializedGroups: preserveNonObservableGroups, includeLiveObservables: preserveNonObservableGroups);
-			if (!unstagedRoot && (logicalChange is null || logicalChange.Action == NotifyCollectionChangedAction.Reset))
+			if (isRootReset)
 				InvalidateAmbiguousResetOccurrences(snapshots);
 			if (logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 })
 			{
@@ -977,9 +978,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					repeated.Add(group);
 			foreach (var (group, occurrences) in snapshots)
 				if (occurrences.Count > 1 || repeated.Contains(group))
-					foreach (var occurrence in occurrences)
-						if (occurrence is ObservableItemsSource child)
-							child.GroupOccurrenceVersion++;
+				{
+					if (occurrences.Peek() is ListSource)
+					{
+						// Plain live lists need no retained subscription; create new wrappers for ambiguous occurrences.
+						while (occurrences.TryDequeue(out var occurrence))
+							occurrence.Dispose();
+					}
+					else
+					{
+						foreach (var occurrence in occurrences)
+							if (occurrence is ObservableItemsSource child)
+								child.GroupOccurrenceVersion++;
+					}
+				}
 		}
 
 		bool TryReconcileIndexlessReplacement(NotifyCollectionChangedEventArgs change,
