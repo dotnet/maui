@@ -452,11 +452,15 @@
         BeforeTargets="ProcessMauiFonts"
         Condition="'$(EnableMauiFontProcessing)' == 'true' And '@(MauiFont)' != ''">
         <ItemGroup>
-            <_MauiFontForOutputCheck Include="@(MauiFont)" OutputName="%(MauiFont.Filename)%(MauiFont.Extension)" />
+            <_MauiFontForOutputCheck Include="@(MauiFont)" OutputName="%(MauiFont.Filename)%(MauiFont.Extension)" SourcePath="%(MauiFont.FullPath)" />
+            <_MauiFontForOutputCheck Update="@(_MauiFontForOutputCheck)"
+                SourcePath="$([System.String]::Copy('%(_MauiFontForOutputCheck.SourcePath)').ToUpperInvariant())"
+                Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
         </ItemGroup>
         <Warning
-            Condition="'%(_MauiFontForOutputCheck.OutputName)' != '' And '@(_MauiFontForOutputCheck->Count())' &gt; '1'"
-            Text="Multiple MauiFont items map to output '%(_MauiFontForOutputCheck.OutputName)': @(_MauiFontForOutputCheck, ', '). Remove redundant Include entries or use Update to change metadata. For different fonts, use distinct filenames." />
+            Code="MAUI1004"
+            Condition="'%(_MauiFontForOutputCheck.OutputName)' != '' And '@(_MauiFontForOutputCheck->'%(SourcePath)'->DistinctWithCase()->Count())' &gt; '1'"
+            Text="Different MauiFont sources map to output '%(_MauiFontForOutputCheck.OutputName)': @(_MauiFontForOutputCheck->DistinctWithCase(), ', '). Give these fonts distinct filenames." />
     </Target>
 
     <Target Name="_PrepareExternalMauiImages"

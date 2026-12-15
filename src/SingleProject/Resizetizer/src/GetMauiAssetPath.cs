@@ -66,17 +66,31 @@ namespace Microsoft.Maui.Resizetizer
 					item.SetMetadata(ItemMetadata, path);
 				}
 
-				var comparer = ItemMetadata == "TargetPath" ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-				foreach (var group in Input.GroupBy(item => item.GetMetadata(ItemMetadata), comparer))
+				var isWindowsTarget = ItemMetadata == "TargetPath";
+				var destinationComparer = isWindowsTarget ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+				var sourceComparer = Path.DirectorySeparatorChar == '\\' ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+				foreach (var group in Input.GroupBy(item => GetDestinationKey(item, isWindowsTarget), destinationComparer))
 				{
-					if (group.Count() > 1)
-						Log.LogWarning("Multiple MauiAsset items map to package path '{0}': {1}. Remove redundant Include entries or give different assets distinct package paths.", group.Key, string.Join(", ", group.Select(item => item.ItemSpec)));
+					var sources = group.GroupBy(item => item.GetMetadata("FullPath"), sourceComparer).Select(items => items.First()).ToArray();
+					if (sources.Length > 1)
+					{
+						Log.LogWarning(null, "MAUI1005", null, null, 0, 0, 0, 0,
+							"Different MauiAsset sources map to package path '{0}': {1}. Give these assets distinct package paths.",
+							sources[0].GetMetadata(ItemMetadata), string.Join(", ", sources.Select(item => item.ItemSpec)));
+					}
 				}
 
 				Output = Input;
 			}
 
 			return !Log.HasLoggedErrors;
+		}
+
+		string GetDestinationKey(ITaskItem item, bool isWindowsTarget)
+		{
+			var destination = item.GetMetadata(ItemMetadata);
+			// Compare paths relative to a common base without rewriting the package metadata.
+			return isWindowsTarget ? Path.GetFullPath(Path.Combine(ProjectDirectory, destination)) : destination;
 		}
 
 		static string Normalize(string path) =>

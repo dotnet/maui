@@ -102,38 +102,39 @@ namespace Microsoft.Maui.Resizetizer.Tests
 		}
 
 		[Theory]
-		[InlineData("data.txt", true)]
-		[InlineData("archive/data.txt", false)]
-		public void RepeatedAssetWarnsOnlyWhenPackagePathsMatch(string secondLink, bool expectWarning)
+		[InlineData("data.txt")]
+		[InlineData("archive/data.txt")]
+		public void RepeatedAssetDoesNotWarn(string secondLink)
 		{
 			var first = new TaskItem("data.txt");
-			var second = new TaskItem("data.txt");
+			var second = new TaskItem("./data.txt");
 			second.SetMetadata("Link", secondLink);
 			var task = GetNewTask(null, first, second);
 			task.BuildEngine = this;
 
 			Assert.True(task.Execute());
 			Assert.Equal(2, task.Output.Length);
-			if (expectWarning)
-				Assert.Contains("Multiple MauiAsset items map to package path 'data.txt'", Assert.Single(LogWarningEvents).Message, StringComparison.Ordinal);
-			else
-				Assert.Empty(LogWarningEvents);
+			Assert.Empty(LogWarningEvents);
 		}
 
-		[Fact]
-		public void DistinctAssetsWithSameWindowsPackagePathWarnWithoutFailing()
+		[Theory]
+		[InlineData("./shared.txt")]
+		[InlineData("folder/../Shared.txt")]
+		public void DistinctAssetsWithEquivalentWindowsPackagePathsWarnWithoutRewritingMetadata(string secondLink)
 		{
 			var first = new TaskItem("first.txt");
 			first.SetMetadata("Link", "Shared.txt");
 			var second = new TaskItem("second.txt");
-			second.SetMetadata("Link", "shared.txt");
+			second.SetMetadata("Link", secondLink);
 			var task = GetNewTask(null, first, second);
 			task.BuildEngine = this;
 			task.ItemMetadata = "TargetPath";
 
 			Assert.True(task.Execute());
+			Assert.Equal(secondLink.Replace("/", Sep, StringComparison.Ordinal), task.Output[1].GetMetadata("TargetPath"));
 			var warning = Assert.Single(LogWarningEvents);
-			Assert.Contains("Multiple MauiAsset items map to package path 'Shared.txt'", warning.Message, StringComparison.Ordinal);
+			Assert.Equal("MAUI1005", warning.Code);
+			Assert.Contains("Different MauiAsset sources map to package path 'Shared.txt'", warning.Message, StringComparison.Ordinal);
 			Assert.Contains("first.txt", warning.Message, StringComparison.Ordinal);
 			Assert.Contains("second.txt", warning.Message, StringComparison.Ordinal);
 		}
