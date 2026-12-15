@@ -491,6 +491,27 @@ namespace Microsoft.Maui.DeviceTests
 				handler.DisconnectHandler();
 			});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MenuButtonWithSharedAccessibilityDelegateCanOpenPopup(bool imageButton) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				View button = imageButton ? new ImageButton() : new Button();
+				var handler = CreateHandler(button);
+				var native = Assert.IsAssignableFrom<global::Android.Views.View>(handler.PlatformView);
+
+				FlyoutBase.SetMenu(button, new MenuFlyout());
+				Assert.IsType<SemanticAccessibilityDelegate>(ViewCompat.GetAccessibilityDelegate(native));
+				using (var info = native.CreateAccessibilityNodeInfo())
+					Assert.True(info.CanOpenPopup());
+
+				button.ClearValue(FlyoutBase.MenuProperty);
+				using (var info = native.CreateAccessibilityNodeInfo())
+					Assert.False(info.CanOpenPopup());
+				handler.DisconnectHandler();
+			});
+
 		static object GetMenuController(IElementHandler handler)
 		{
 			var controller = handler.GetType().GetField("_menu", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(handler);
