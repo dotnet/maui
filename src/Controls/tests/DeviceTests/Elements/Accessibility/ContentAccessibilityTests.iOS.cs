@@ -6362,6 +6362,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Entry")]
 	[InlineData("Editor")]
 	[InlineData("ClippedEditor")]
+	[InlineData("Slider")]
+	[InlineData("ClippedSlider")]
 	public Task ExclusionChangesOnHiddenStockLeavesDoNotRescanParent(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -6373,10 +6375,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"Button" => new Button { Text = "Action" },
 					"Entry" => new Entry { Text = "Action" },
 					"Editor" or "ClippedEditor" => new Editor { Text = "Action" },
+					"Slider" or "ClippedSlider" => new Slider(),
 					_ => new Image()
 				};
 				child.IsVisible = false;
-				if (control is "ClippedImage" or "ClippedEditor")
+				if (control is "ClippedImage" or "ClippedEditor" or "ClippedSlider")
 					child.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) };
 				layout.Add(child);
 			}
@@ -6392,7 +6395,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				var element = Assert.IsAssignableFrom<View>(child);
 				var viewHandler = Assert.IsAssignableFrom<IViewHandler>(element.Handler);
 				var native = Assert.IsAssignableFrom<UIView>(viewHandler.PlatformView);
-				if (control == "ClippedEditor")
+				if (control is "ClippedEditor" or "ClippedSlider")
 					Assert.IsType<WrapperView>(viewHandler.ContainerView);
 				Assert.True(native.Hidden || viewHandler.ContainerView is UIView { Hidden: true });
 				AutomationProperties.SetExcludedWithChildren(element, true);
