@@ -3126,13 +3126,17 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, 1, 3, 2, false, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, 3, 4, 0, true, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, 1, 3, 2, false, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, 3, 4, 0, true, false, ScrollAnchorMode.Start, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, 3, 4, 0, false, false, ScrollAnchorMode.Start, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, 1, 3, 2, false, false, ScrollAnchorMode.Start, true)]
 		public Task MainThreadReplacementOvertakesOnlyDisjointBackgroundMove(ItemsUpdatingScrollMode scrollMode,
-			int moveFrom, int moveTo, int replacedIndex, bool inline, bool grouped = false)
+			int moveFrom, int moveTo, int replacedIndex, bool inline, bool grouped = false,
+			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool synchronous = false)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c", "d", "e" };
 			var view = CreateCollectionView(grouped ? new[] { items } : items);
 			view.IsGrouped = grouped;
-			view.AnchorMode = ScrollAnchorMode.None;
+			view.AnchorMode = anchorMode;
 			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
@@ -3143,12 +3147,24 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Layout(recycler);
 					Task.Run(() => items.Move(moveFrom, moveTo)).GetAwaiter().GetResult();
-					items[replacedIndex] = "x";
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+					AppContext.TryGetSwitch(switchName, out var originalValue);
+					try
+					{
+						AppContext.SetSwitch(switchName, synchronous);
+						items[replacedIndex] = "x";
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
 					Assert.Equal(inline ? replacedIndex : -1, adapter.GetPositionForItem("x"));
 					Assert.Equal(inline ? new[] { "change:0:1|x,b,c,d,e" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
 					Assert.Equal(inline
 						? new[] { "change:0:1|x,b,c,d,e", "move:3:4:1|x,b,c,e,d" }
+						: replacedIndex == 0
+						? new[] { "move:3:4:1|a,b,c,e,d", "change:0:1|x,b,c,e,d" }
 						: new[] { "move:1:3:1|a,c,d,b,e", "change:2:1|a,c,x,b,e" }, observer.Events);
 					Assert.Equal(items, Items(adapter.ItemsSource));
 					Assert.False(observer.NotifiedDuringLayout);

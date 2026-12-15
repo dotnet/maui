@@ -1201,10 +1201,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						 CanDeliverRootAppendInline(snapshot!, change!) ||
 						 CanDeliverRemovalInline(snapshot!, change!) ||
 						 (!_deliveringSelection && (preservesIndices
-							? (_deliveringBackgroundChange || (!_deliveringMainThreadChange &&
+							? ((_deliveringBackgroundChange || (!_deliveringMainThreadChange &&
 								UsesSynchronousReplacementCompatibilityMode(snapshot!) &&
 								_pendingMainThreadChangeCount == 0)) &&
-								CanDeliverReplacementInline(snapshot!, change!)
+								CanDeliverReplacementInline(snapshot!, change!)) ||
+								CanDeliverAnchoredReplacementAheadOfMoves(snapshot!, change!)
 							: CanDeliverMoveInline(snapshot!, change!))));
 				if (!deliverInline)
 				{
@@ -1722,6 +1723,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return indices.Remove(index);
 			indices[index] = count + delta;
 			return count == 0;
+		}
+
+		bool CanDeliverAnchoredReplacementAheadOfMoves(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
+		{
+			if (_deliveringBackgroundChange || _deliveringMainThreadChange || IsReorderingAhead ||
+				_pendingMainThreadChangeCount != 0 || _pendingSelectionCount != 0 || _indexScroll is not null ||
+				_pending.Count != _pendingChangeCount || _indexedSuffixCount == _pending.Count ||
+				_collectionView is not
+				{
+					IsGrouped: false, AnchorMode: ScrollAnchorMode.Start,
+					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset,
+					Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null
+				} ||
+				snapshot.OriginalCollection is not IList || !IsSynchronousAppendEnabled() ||
+				!GetIndexedBacklog().HasOnlyMovesAndReplacements(snapshot))
+				return false;
+
+			var start = change.NewStartingIndex;
+			var end = start + change.NewItems!.Count;
+			return end > start && end <= snapshot.Count && CanOvertake(snapshot, start, end, replaceAcrossMoves: true);
 		}
 
 		bool CanDeliverReplacementInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
