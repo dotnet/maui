@@ -3166,24 +3166,25 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false)]
-		[InlineData(true, false, false)]
-		[InlineData(true, true, false)]
-		[InlineData(true, false, true)]
-		[InlineData(true, true, true)]
-		public async Task ForwardingGroupedAdapterTracksSourceRecreatedFromNull(
-			bool attachBeforeRecreating, bool registerBeforeAttach, bool assignBeforeAttach)
+		[InlineData(false, false, false, true)]
+		[InlineData(true, false, false, true)]
+		[InlineData(true, true, false, true)]
+		[InlineData(true, false, true, true)]
+		[InlineData(true, true, true, true)]
+		[InlineData(true, false, true, false)]
+		public async Task ForwardingGroupedAdapterTracksSourceRecreatedFromUngroupedOrNull(
+			bool attachBeforeRecreating, bool registerBeforeAttach, bool assignBeforeAttach, bool initiallyGrouped)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var view = new CollectionView { IsGrouped = true };
+				var first = new List<string> { "First" };
+				var groups = new ObservableCollection<List<string>> { first, new() { "Survivor" } };
+				var view = new CollectionView { IsGrouped = initiallyGrouped, ItemsSource = initiallyGrouped ? null : groups };
 				using var adapter = new ForwardingGroupedAdapter(view, temporaryFirst: false);
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var observer = new RemovalObserver();
-				var first = new List<string> { "First" };
-				var groups = new ObservableCollection<List<string>> { first, new() { "Survivor" } };
 				if (assignBeforeAttach)
 					view.ItemsSource = groups;
 				if (!attachBeforeRecreating)
@@ -3214,6 +3215,7 @@ namespace Microsoft.Maui.DeviceTests
 				void RecreateSource()
 				{
 					view.ItemsSource = groups;
+					view.IsGrouped = true;
 					adapter.RecreateItemsSource(createBeforeDispose: false, refreshBeforeDispose: false);
 				}
 			});

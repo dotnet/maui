@@ -52,10 +52,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool _disposed;
 		bool GroupNotificationPending => _groupNotificationDepth != 0 || _atLastGroupNotificationObserver;
-		// A derived adapter can replace the empty source after observers are already registered.
+		// A derived adapter can install grouped data without being recreated by the handler.
 		bool CanObserveGroupCounts(ObservableGroupedSource grouped) => grouped != null
-			|| ItemsSource is IGroupableItemsViewSource && ItemsView is GroupableItemsView { IsGrouped: true } view
-				&& (_installedWithoutGroupedItems || view.ItemsSource == null);
+			|| ItemsSource is IGroupableItemsViewSource && ItemsView is GroupableItemsView view
+				&& (view.IsGrouped ? _installedWithoutGroupedItems || view.ItemsSource == null
+					: GetType().Assembly != typeof(ItemsViewAdapter<TItemsView, TItemsViewSource>).Assembly);
 		bool _usingItemTemplate = false;
 		DataTemplateSelector _itemTemplateSelector = null;
 
