@@ -4501,22 +4501,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("B", parent.StyleId);
 		}
 
-		[Fact]
-		public void SharedBoundItemsRemovalReconcilesTwoWayIndexWithTemplatedItem()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void SharedItemsRemovalReconcilesTwoWayIndexWithTemplatedItem(bool assignItemsSource)
 		{
-			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var items = new ObservableCollection<string> { "A", "B" };
+			if (!assignItemsSource)
+				items.Add("C");
 			var picker = new Picker();
-			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			if (!assignItemsSource)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
 			picker.SetBinding(Picker.SelectedItemProperty, new Binding(nameof(ContentView.StyleId), BindingMode.TwoWay,
 				source: RelativeBindingSource.TemplatedParent));
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			if (assignItemsSource)
+				picker.ItemsSource = items;
 			var parent = new ContentView { StyleId = "B", ControlTemplate = new ControlTemplate(() => picker) };
-			var previous = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "First" };
+			var modelItems = assignItemsSource ? null : items;
+			var previous = new PickerSelectionContext(modelItems, selectedIndex: 1) { Caption = "First" };
 			picker.BindingContext = previous;
 			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 			var observed = ObserveRemovalDuringContextChange(picker, items);
-			var next = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "Second" };
+			var next = new PickerSelectionContext(modelItems, selectedIndex: 1) { Caption = "Second" };
 
 			picker.BindingContext = next;
 
