@@ -24,8 +24,9 @@ public sealed record Setter(
 		List<string> patternMatchingExpressions = new();
 		List<string> copyBackStatements = new();
 		bool skipNextConditionalAccess = false;
+		bool checkCallReceiver = false;
 
-		string Extend(string receiver, IPathPart part) => argumentGuard?.Extend(receiver, part)
+		string Extend(string receiver, IPathPart part) => argumentGuard?.Extend(receiver, part, checkCallReceiver)
 			?? AccessExpressionBuilder.ExtendExpression(receiver, part, sourceVariableName);
 
 		void AddPatternMatchingExpression(string pattern)
@@ -101,11 +102,14 @@ public sealed record Setter(
 			// The assignment is handled by BuildAssignmentStatement
 
 			var valuePart = part is ConditionalAccess conditional ? conditional.Part : part;
+			checkCallReceiver = false;
 			if (guardDereferences && !isLastPart && valuePart is not Cast
 				&& parts[i + 1] is not Cast && Getter.DereferencesReceiver(parts[i + 1]) && Getter.CanBeNull(valuePart))
 			{
+				if (parts[i + 1] is MethodCall { Arguments.Length: > 0 } && argumentGuard is not null)
+					checkCallReceiver = true;
 				// A copy-back reevaluates its receiver. Check each read instead of sharing a pattern local.
-				if (i < lastCopyBack && argumentGuard is not null)
+				else if (i < lastCopyBack && argumentGuard is not null)
 					accessAccumulator = argumentGuard.CheckReceiver(accessAccumulator) + "!";
 				else
 					AddPatternMatchingExpression("{}");

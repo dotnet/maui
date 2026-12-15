@@ -540,6 +540,43 @@ public class MethodCallTests
 		Assert.Equal(["receiverreceiver", "3"], values);
 	}
 
+	[Fact]
+	public void GeneratedSetterEvaluatesArgumentsBeforeCheckingNullCallReceiver()
+	{
+		var values = RunScenario("""
+			#nullable enable
+			using System;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public static readonly InvalidOperationException Failure = new("argument");
+				public bool Fail { get; set; }
+				public Node Child { get; set; } = null!;
+				public string Name { get; set; } = "";
+				public string Read => Fail ? throw Failure : "read";
+				public Node Pick(string value) => this;
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var source = new Node();
+					source.Child = source;
+					var label = new Label { BindingContext = source };
+					label.SetBinding(Label.TextProperty, static (Node p) => p.Child.Pick(p.Read).Name, BindingMode.OneWayToSource);
+					var original = source.Name;
+					source.Child = null!;
+					label.Text = "ignored";
+					source.Fail = true;
+					try { label.Text = "edit"; }
+					catch (InvalidOperationException ex) { return [ReferenceEquals(ex, Node.Failure).ToString(), (source.Name == original).ToString()]; }
+					return ["swallowed"];
+				}
+			}
+			""");
+		Assert.Equal(["True", "True"], values);
+	}
+
 	[Theory]
 	[InlineData(false, false)]
 	[InlineData(true, false)]
