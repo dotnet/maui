@@ -584,13 +584,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		sealed class GroupNotificationTail(ItemsViewAdapter<TItemsView, TItemsViewSource> adapter) : RecyclerView.AdapterDataObserver
 		{
-			void Complete()
+			void Complete(bool finishDetachedChange = false)
 			{
 				if (adapter._groupNotificationDepth != 0)
 				{
 					adapter._groupNotificationDepth--;
 					adapter._atLastGroupNotificationObserver = adapter._groupNotificationDepth == 0
 						&& adapter._observerBelowGroupNotificationTail != null;
+					if (finishDetachedChange && adapter._groupNotificationDepth == 0
+						&& !adapter._atLastGroupNotificationObserver
+						&& !adapter._disposed && adapter._attachedRecyclerViews == 0
+						&& adapter._allowCleanupAfterDetachedObserverRemoval && adapter._synchronousGroupDetachment
+						&& adapter._otherAdapterObservers is not { Count: > 0 }
+						&& adapter._groupCountObserver is { IsDispatching: false })
+					{
+						// The tail occupies slot zero after the detached app observer removes itself.
+						adapter.StopObservingGroupCounts();
+					}
 				}
 			}
 
@@ -598,8 +608,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			public override void OnItemRangeInserted(int positionStart, int itemCount) => Complete();
 			public override void OnItemRangeRemoved(int positionStart, int itemCount) => Complete();
 			public override void OnItemRangeMoved(int fromPosition, int toPosition, int itemCount) => Complete();
-			public override void OnItemRangeChanged(int positionStart, int itemCount) => Complete();
-			public override void OnItemRangeChanged(int positionStart, int itemCount, Object payload) => Complete();
+			public override void OnItemRangeChanged(int positionStart, int itemCount) => Complete(finishDetachedChange: true);
+			public override void OnItemRangeChanged(int positionStart, int itemCount, Object payload) => Complete(finishDetachedChange: true);
 		}
 
 		sealed class GroupCountObserver : RecyclerView.AdapterDataObserver

@@ -3698,6 +3698,30 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task DetachedGroupedAdapterCanChangeStableIdsAfterObserverRemovesItselfOnChange()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { new List<string> { "item" } } };
+				using var adapter = new StableIdGroupedAdapter(view);
+				using var observer = new ChangeObserver();
+				observer.AfterChange = () =>
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
+				};
+				adapter.RegisterAdapterDataObserver(observer);
+
+				adapter.NotifyItemChanged(0);
+
+				Assert.Equal((0, 1), Assert.Single(observer.Changes));
+				adapter.HasStableIds = false;
+				Assert.False(adapter.HasStableIds);
+			});
+		}
+
+		[Fact]
 		public async Task GroupedAdapterHonorsNoReentrySwitchBeforeFirstAttachment()
 		{
 			SetupBuilder();
