@@ -5031,6 +5031,54 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task LayoutReplacementOfExcludedHostsWithVisibleButtonsDoesNotRescanAncestor(bool useContentView)
+	{
+		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(static handlers =>
+			handlers.AddHandler<ContentView, CountingContentViewHandler>()));
+
+		View CreateItem(bool excluded)
+		{
+			var button = new Button { Text = "Action" };
+			View item = useContentView ? new Border { Content = button } : new Grid { button };
+			AutomationProperties.SetExcludedWithChildren(item, excluded);
+			return item;
+		}
+
+		var layout = new VerticalStackLayout();
+		for (int i = 0; i < 16; i++)
+			layout.Add(CreateItem(excluded: true));
+		var host = new ContentView { Content = layout };
+		SemanticProperties.SetDescription(host, "Items");
+
+		return CreateHandlerAndAddToWindow<CountingContentViewHandler>(host, handler =>
+		{
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView;
+			layout.Insert(0, sentinel);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			int updates = handler.SemanticsUpdates;
+			nativeSentinel.HiddenReads = 0;
+
+			for (int i = 1; i < layout.Count; i++)
+				layout[i] = CreateItem(excluded: true);
+
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var excludedNative = Assert.IsAssignableFrom<UIView>(layout[1].Handler!.PlatformView);
+			excludedNative.IsAccessibilityElement = true;
+			layout[1] = CreateItem(excluded: true);
+			Assert.True(handler.SemanticsUpdates > updates);
+
+			layout[1] = CreateItem(excluded: false);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
 #pragma warning disable CS0618 // Frame and its renderer are obsolete but supported for compatibility.
 	[Fact]
 	public Task LayoutReplacementOfHiddenFramesDoesNotRescanAncestorUnlessWindowCallbacksRun()

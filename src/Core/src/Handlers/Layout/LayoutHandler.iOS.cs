@@ -541,17 +541,23 @@ namespace Microsoft.Maui.Handlers
 						excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(wrapper));
 
 				// ButtonHandler needs a wrapper even when it has no clip.
-				return !Platform.SemanticExtensions.IsAccessibleBranch(wrapper)
+				return (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(wrapper))
 					&& (wrapped is UIButton button && IsButtonNativeTreeWithoutWindowCallbacks(button)
 						|| wrapped.GetType() == typeof(Platform.MauiImageView)
 							&& IsDecorativeNativeTreeWithoutWindowCallbacks(wrapped, depth + 1));
 			}
 
 			bool isRadioButton = type == typeof(Platform.SemanticSwitchContentView);
-			bool excludesChildren = excludedByParent || (isRadioButton && !Platform.SemanticExtensions.IsAccessibleBranch(view));
-			if ((type != typeof(Platform.ContentView) && type != typeof(LayoutView)
-					&& !(isRadioButton && excludesChildren && !view.IsFirstResponder))
+			if ((type != typeof(Platform.ContentView) && type != typeof(LayoutView) && !isRadioButton)
 				|| ((Platform.MauiView)view).HasMovedToWindowListeners)
+				return false;
+
+			bool excludesChildren = excludedByParent
+				|| (isRadioButton ? !Platform.SemanticExtensions.IsAccessibleBranch(view) : view.AccessibilityElementsHidden);
+			if (isRadioButton && (!excludesChildren || view.IsFirstResponder))
+				return false;
+			if (!isRadioButton && excludesChildren && (view.IsAccessibilityElement
+				|| Platform.SemanticExtensions.HasCustomAccessibilityProvider(view, checkElementRole: false)))
 				return false;
 
 			var children = view.Subviews;
