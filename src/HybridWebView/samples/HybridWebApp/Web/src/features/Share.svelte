@@ -29,7 +29,11 @@
   }
   async function shareMultiple() {
     if (!staged) throw new Error('Generate and stage a PDF first.')
-    notes ??= await stageFile('notes.txt', 'text/plain', new TextEncoder().encode('A second browser-produced document.'))
+    if (!notes) {
+      const file = await stageFile('notes.txt', 'text/plain', new TextEncoder().encode('A second browser-produced document.'))
+      if (!live) { await releaseFile(file); return { nativeRequestCompleted: false } }
+      notes = file
+    }
     await share({ files: [staged, notes], title: 'Share two staged documents' })
     return { nativeRequestCompleted: true, fileCount: 2 }
   }

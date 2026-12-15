@@ -251,6 +251,33 @@ test('share page stages browser PDF bytes then invokes native single/multi/text 
   assert.equal(app.host.requests.filter(request => request.command === 'share.release').length, 2)
 })
 
+test('notes staged after leaving the share panel are released without opening the share sheet', async t => {
+  const previousCreate = URL.createObjectURL, previousRevoke = URL.revokeObjectURL
+  URL.createObjectURL = () => 'blob:browser-pdf-test'
+  URL.revokeObjectURL = () => {}
+  t.onTestFinished(() => { URL.createObjectURL = previousCreate; URL.revokeObjectURL = previousRevoke })
+  const notes = deferred()
+  const notesId = crypto.randomUUID()
+  const app = fixture(t, async (request, bytes) => {
+    if (request.command !== 'share.stage' || request.args.fileName !== 'notes.txt') return defaultResult(request, bytes)
+    await notes.promise
+    return Uint8Array.from(new TextEncoder().encode(JSON.stringify({ id: notesId,
+      fileName: 'notes.txt', contentType: 'text/plain', size: bytes.byteLength })))
+  })
+  app.select('share')
+  app.click('share-stage-pdf')
+  await app.idle()
+  app.click('share-multiple')
+  await setImmediate()
+  assert.ok(app.host.requests.some(request => request.command === 'share.stage' && request.args.fileName === 'notes.txt'))
+  app.select('clipboard')
+  notes.resolve()
+  await app.idle()
+  assert.ok(app.host.requests.some(request => request.command === 'share.release' && request.args.id === notesId),
+    app.find('#operation-log').textContent)
+  assert.equal(app.host.requests.some(request => request.command === 'share.request'), false)
+})
+
 test('geolocation panel displays explicitly requested native coordinates without copying them into operation logs', async t => {
   const app = fixture(t)
   app.select('geolocation')
