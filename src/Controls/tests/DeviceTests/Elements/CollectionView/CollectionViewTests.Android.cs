@@ -5898,9 +5898,11 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(true, false, true, 0, 4)]
 		[InlineData(true, false, false, 0, 2)]
-		[InlineData(false, false, true, 0, 0)]
+		[InlineData(false, false, true, 0, 4)]
+		[InlineData(false, false, false, 0, 0)]
 		[InlineData(true, true, true, 0, 0)]
 		[InlineData(true, false, true, 2, 4)]
+		[InlineData(false, false, true, 2, 4)]
 		public async Task IndexlessReplacementOfDistinctGroupsRetainsInBoundsLegacyAliasRange(
 			bool legacy, bool strict, bool equalAliasRange, int replacedIndex, int rangeCount)
 		{
@@ -5937,6 +5939,35 @@ namespace Microsoft.Maui.DeviceTests
 					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
 					System.AppContext.SetSwitch(strictSwitch, previousStrict);
 				}
+			});
+		}
+
+		[Fact]
+		public async Task DecoratedIndexlessReplacementRetainsRangeCoveringNewHeaders()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "A" };
+				var second = new List<string> { "B" };
+				var replacementFirst = new List<string>(first);
+				var replacementSecond = new List<string>(second);
+				var groups = new IndexlessGroupCollection { first, second, first, second };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = new DataTemplate(() => new Label()),
+				}, notifier);
+
+				groups.ReplaceRangeWithoutIndex(2, new object[] { first, second },
+					new object[] { replacementFirst, replacementSecond });
+
+				Assert.Equal(("Change", 0, 8), Assert.Single(notifier.Changes));
+				Assert.Same(replacementFirst, source.GetItem(4));
+				Assert.Same(replacementSecond, source.GetItem(6));
 			});
 		}
 

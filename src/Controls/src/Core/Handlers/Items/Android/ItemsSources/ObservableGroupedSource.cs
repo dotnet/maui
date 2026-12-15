@@ -2610,7 +2610,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// Equal-size Replace previously rebuilt the child listeners after the callback.
 			if (legacyReplacement && groupCount > 1 && count > 1 && snapshotEnd == 0
-				&& TryNotifyLegacyUnchangedAliases(args, aliasStart, start, count))
+				&& TryNotifyLegacyAliasRange(args, aliasStart, start, count))
 			{
 				MoveChildSubscriptionsToEnd();
 				return;
@@ -2675,15 +2675,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			MoveChildSubscriptionsToEnd();
 		}
 
-		bool TryNotifyLegacyUnchangedAliases(NotifyCollectionChangedEventArgs args, int aliasStart, int start, int count)
+		bool TryNotifyLegacyAliasRange(NotifyCollectionChangedEventArgs args, int aliasStart, int start, int count)
 		{
-			if (_hasGroupHeaders || _hasGroupFooters
-				|| _groupSource.IndexOf(args.OldItems[0]) != aliasStart
-				|| !MatchesUnchangedAliasRange(args.OldItems, args.NewItems, aliasStart, start, replacementInstalled: true))
+			if (aliasStart >= start || _groupSource.IndexOf(args.OldItems[0]) != aliasStart
+				|| _groupSource.IndexOf(args.NewItems[0]) != start)
 				return false;
 
 			var position = GetAbsolutePosition(_groups[aliasStart], 0);
 			var legacyCount = 2L * count;
+			if (!LegacyAliasRangeCoversReplacement(aliasStart, start, args.OldItems.Count, count)
+				&& (_hasGroupHeaders || _hasGroupFooters
+				|| !MatchesUnchangedAliasRange(args.OldItems, args.NewItems, aliasStart, start, replacementInstalled: true)))
+				return false;
+
 			if (legacyCount > int.MaxValue
 				|| legacyCount > (long)CountItemsInGroups(aliasStart, _groups.Count - aliasStart) + (HasFooter ? 1 : 0)
 				|| !HasAtLeastLiveRows(position + legacyCount))
@@ -2692,6 +2696,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_notifier.NotifyItemRangeChanged(this, position, (int)legacyCount);
 			return true;
 		}
+
+		bool LegacyAliasRangeCoversReplacement(int alias, int start, int groupCount, int count) =>
+			alias <= start - groupCount
+			&& CountItemsInGroups(alias, groupCount) == count
+			&& CountItemsInGroups(alias, start - alias) <= count;
 
 		static bool RowsMatchForLegacyAlias(object alias, object replacement, bool allowEqualText) =>
 			ReferenceEquals(alias, replacement)
@@ -2804,15 +2813,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var legacy = AppContext.TryGetSwitch(LegacyIndexlessGroupRefreshSwitch, out var enabled) && enabled;
 			var strict = AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh", out var strictEnabled) && strictEnabled;
-			// Collection decorations don't affect matching the underlying groups.
-			var compatibleSingleGroup = newItems.Count == 1 && !strict;
-			var canKeepUnchangedAliases = !legacy && !strict && newItems.Count > 1 && !_hasGroupHeaders && !_hasGroupFooters;
 			var changesReferences = false;
 			for (int n = 0; n < newItems.Count; n++)
 			{
 				if (!SameGroup(oldItems[n], newItems[n]))
 				{
-					if (strict || !legacy && !compatibleSingleGroup && !canKeepUnchangedAliases)
+					if (strict)
 						return -1;
 
 					changesReferences = true;
@@ -2875,7 +2881,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (start >= 0 && changesReferences && !legacy)
 				{
 					var alias = _groupSource.IndexOf(oldItems[0]);
-					if (alias < 0 || !MatchesUnchangedAliasRange(oldItems, newItems, alias, start))
+					var count = CountItemsInGroups(start, newItems.Count);
+					var coversReplacement = alias >= 0 && _groupSource.IndexOf(newItems[0]) == start
+						&& (alias >= start
+							? MatchesLegacyReplacement(start, newItems.Count, count, oldItems[0], newItems[0])
+							: LegacyAliasRangeCoversReplacement(alias, start, newItems.Count, count));
+					if (!coversReplacement && (alias < 0 || _hasGroupHeaders || _hasGroupFooters
+						|| !MatchesUnchangedAliasRange(oldItems, newItems, alias, start)))
 						return -1;
 
 					legacyReplacement = true;
