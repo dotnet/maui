@@ -3395,14 +3395,16 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, ItemsUpdatingScrollMode.KeepScrollOffset)]
 		[InlineData(false, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		[InlineData(true, ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
+		[InlineData(true, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
 		public Task GroupedAppendCompatibilitySwitchOvertakesIndependentChildMove(bool synchronous,
-			ItemsUpdatingScrollMode mode)
+			ItemsUpdatingScrollMode mode, ScrollAnchorMode anchor = ScrollAnchorMode.None)
 		{
 			var sibling = new ObservableCollection<string> { "a", "b", "c" };
 			var items = new ObservableCollection<string> { "d", "e" };
 			var view = CreateCollectionView(new[] { sibling, items });
 			view.IsGrouped = true;
-			view.AnchorMode = ScrollAnchorMode.None;
+			view.AnchorMode = anchor;
 			view.ItemsUpdatingScrollMode = mode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{

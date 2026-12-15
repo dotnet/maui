@@ -1391,14 +1391,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				} &&
 				(_collectionView is not
 				{
-					IsGrouped: false,
 					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset,
 					Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null
 				} anchored || !HasScrollAnchor(anchored)))
 				return false;
 
 			var backlog = GetIndexedBacklog();
-			return backlog.HasOnlyMovesAndReplacementsBefore(snapshot, index) ||
+			var canOvertakeOwnMoves = _collectionView is not { IsGrouped: true } ||
+				_collectionView.AnchorMode == ScrollAnchorMode.None;
+			return (canOvertakeOwnMoves && backlog.HasOnlyMovesAndReplacementsBefore(snapshot, index)) ||
 				(_collectionView is { IsGrouped: true } && GroupedSource is { } grouped &&
 				 backlog.HasOnlyOtherChildMovesAndReplacements(grouped, snapshot));
 		}
