@@ -2515,12 +2515,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(16, true, false, false, false)]
 		[InlineData(17, true, false, false, false)]
 		[InlineData(17, true, true, false, true)]
-		[InlineData(64, true, false, false, false)]
 		[InlineData(64, true, false, true, false)]
-		[InlineData(65, true, false, false, true)]
-		[InlineData(65, true, false, true, false)]
+		[InlineData(65, true, false, false, false)]
+		[InlineData(65, true, false, true, true)]
 		public async Task RemovingGroupAfterLargeMixedNativeBatchUsesPublishedCounts(
-			int replacements, bool interleaveGroups, bool unpublishedGroupGrowth, bool replayLargeBatches, bool expectReset)
+			int replacements, bool interleaveGroups, bool unpublishedGroupGrowth, bool boundedReplay, bool expectReset)
 		{
 			SetupBuilder();
 
@@ -2541,11 +2540,11 @@ namespace Microsoft.Maui.DeviceTests
 				recyclerView.SetAdapter(adapter);
 				adapter.RegisterAdapterDataObserver(observer);
 
-				const string replaySwitch = "Microsoft.Maui.Controls.Android.ReplayLargeNativeGroupBatches";
+				const string replaySwitch = "Microsoft.Maui.Controls.Android.UseBoundedNativeGroupBatches";
 				System.AppContext.TryGetSwitch(replaySwitch, out var previousReplay);
 				try
 				{
-					System.AppContext.SetSwitch(replaySwitch, replayLargeBatches);
+					System.AppContext.SetSwitch(replaySwitch, boundedReplay);
 					for (int n = 1; n <= replacements; n++)
 					{
 						first[n] = $"New first {n}";

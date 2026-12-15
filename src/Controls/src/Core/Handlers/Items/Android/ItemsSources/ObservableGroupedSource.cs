@@ -21,8 +21,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		const string LegacyIndexlessGroupRefreshSwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
 		// Pure growth keeps granular notifications by default; apps can cap its synchronous replay.
 		const string BoundedNativeGroupGrowthSwitch = "Microsoft.Maui.Controls.Android.UseBoundedNativeGroupGrowth";
-		// Opt in to longer synchronous replay of mixed native batches.
-		const string ReplayLargeNativeGroupBatchesSwitch = "Microsoft.Maui.Controls.Android.ReplayLargeNativeGroupBatches";
+		// Mixed-batch replay is bounded only when explicitly requested.
+		const string BoundedNativeGroupBatchesSwitch = "Microsoft.Maui.Controls.Android.UseBoundedNativeGroupBatches";
 
 		static bool UseBoundedNativeGroupGrowth() =>
 			AppContext.TryGetSwitch(BoundedNativeGroupGrowthSwitch, out var bounded) && bounded;
@@ -1042,7 +1042,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Full replay visits each operation per group boundary. Keep the
 			// existing minimum while allowing longer batches over few groups.
 			else if (operations.Count >= Math.Max(MaxPendingNativeRangeChanges, 512 / Math.Max(1, _groups.Count))
-				&& !(AppContext.TryGetSwitch(ReplayLargeNativeGroupBatchesSwitch, out var replayLargeBatches) && replayLargeBatches))
+				&& AppContext.TryGetSwitch(BoundedNativeGroupBatchesSwitch, out var bounded) && bounded)
 				operations.Clear();
 			else
 				operations.Add((position, change));
