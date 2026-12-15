@@ -181,13 +181,20 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		internal sealed class PaneSnapshot(MauiNavigationView view, NavigationViewPaneDisplayMode mode)
+		internal sealed class PaneSnapshot(MauiNavigationView view, bool restoreLocalMode = true)
 		{
+			readonly LocalValueSnapshot _mode = new(view, NavigationView.PaneDisplayModeProperty);
 			readonly LocalValueSnapshot _toggle = new(view, NavigationView.IsPaneToggleButtonVisibleProperty);
 			readonly LocalValueSnapshot _open = new(view, NavigationView.IsPaneOpenProperty);
 			bool _overrodeToggle;
 
-			internal NavigationViewPaneDisplayMode Mode { get; } = mode;
+			internal void RestoreMode()
+			{
+				if (restoreLocalMode)
+					_mode.Restore(view, NavigationView.PaneDisplayModeProperty);
+				else
+					view.PaneDisplayMode = NavigationViewPaneDisplayMode.Top;
+			}
 
 			internal void HideToggle()
 			{

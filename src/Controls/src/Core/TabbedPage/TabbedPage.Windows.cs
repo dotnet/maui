@@ -1148,7 +1148,7 @@ namespace Microsoft.Maui.Controls
 				if (!StillRestoring())
 					return;
 				navigationView.PinPaneDisplayModeTo = null;
-				navigationView.PaneDisplayMode = pane.Mode;
+				pane.RestoreMode();
 				if (!StillRestoring())
 					return;
 				pane.RestoreToggle();
@@ -1163,8 +1163,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			bool alreadyOwnsView = OwnsNavigationView(navigationView);
-			_paneBeforeOptIn ??= new(navigationView,
-				alreadyOwnsView ? navigationView.PaneDisplayMode : NavigationViewPaneDisplayMode.Top);
+			_paneBeforeOptIn ??= new(navigationView, restoreLocalMode: alreadyOwnsView);
 			if (!alreadyOwnsView)
 				s_tabOwners.AddOrUpdate(navigationView, this);
 			if (navigationView.TopNavArea is { } top && !ReferenceEquals(_topBackgroundBeforeOptIn?.Area, top))

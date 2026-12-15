@@ -944,7 +944,7 @@ namespace Microsoft.Maui.Controls.Handlers
 			}
 
 			if (displayedMode != TabBarDisplayMode.Default)
-				_paneBeforeOptIn ??= new(mauiNavView, previousMode);
+				_paneBeforeOptIn ??= new(mauiNavView);
 
 			// Changing the pin can synchronously invoke callbacks that remap the presentation.
 			mauiNavView.PinPaneDisplayModeTo = targetMode;

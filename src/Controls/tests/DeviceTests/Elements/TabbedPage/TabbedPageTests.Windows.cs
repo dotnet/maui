@@ -1557,6 +1557,48 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task ReturningToDefaultRestoresPaneModeLocalState(bool useBinding)
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				var property = UI.Xaml.Controls.NavigationView.PaneDisplayModeProperty;
+				var source = new UI.Xaml.Controls.NavigationView
+				{
+					PaneDisplayMode = UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact,
+				};
+				var binding = new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.PaneDisplayMode)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay,
+				};
+				if (useBinding)
+					nav.SetBinding(property, binding);
+				else
+					nav.ClearValue(property);
+
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+				if (useBinding)
+				{
+					Assert.Same(binding, nav.GetBindingExpression(property)?.ParentBinding);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact, nav.PaneDisplayMode);
+					source.PaneDisplayMode = UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal;
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
+				}
+				else
+					Assert.Same(UI.Xaml.DependencyProperty.UnsetValue, nav.ReadLocalValue(property));
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task ReturningToCoveredDefaultTabbedPagePreservesMutatedMappedBrush(bool replaceBrush)
 		{
 			var covered = CreateBasicTabbedPage();
