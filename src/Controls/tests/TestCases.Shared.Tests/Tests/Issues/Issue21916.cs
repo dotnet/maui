@@ -16,10 +16,11 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		[ShardedTestCategory(UITestCategories.Shell, shard: 1)]
 		public void Shell_Issue21916()
 		{
-			App.WaitForElement("Button");
-			App.Click("Button");
-			App.WaitForElement("Button");
-			App.Click("Button");
+			App.WaitForElement("NavigateToNewPage");
+			App.Click("NavigateToNewPage");
+			App.WaitForElement("NavigateToMainPage");
+			App.Click("NavigateToMainPage");
+			Assert.That(App.WaitForTextToBePresentInElement("LifecycleCounts", "Unloaded event triggered"), Is.True);
 			VerifyScreenshot();
 		}
 	}
