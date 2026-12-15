@@ -4214,20 +4214,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, BindingMode.OneTime)]
 		[InlineData(true, BindingMode.OneWay, true)]
 		[InlineData(true, BindingMode.OneTime, true)]
+		[InlineData(true, BindingMode.OneWay, false, true)]
 		public void AppliedIndependentItemReconcilesRemovalBeforeCollectionObservers(bool useDirectItems, BindingMode indexMode,
-			bool selfItem = false)
+			bool selfItem = false, bool ancestorItem = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var itemSource = new PickerSelectionContext(null, "B");
 			var previous = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "First" };
 			var next = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "Second" };
 			var picker = new SelfSelectionPicker { Choice = "B" };
+			var parent = ancestorItem ? new ContentView { Content = picker, StyleId = "B" } : null;
 			if (useDirectItems)
 				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
 			else
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			picker.SetBinding(Picker.SelectedItemProperty, selfItem
 				? new Binding(nameof(SelfSelectionPicker.Choice), BindingMode.TwoWay, source: RelativeBindingSource.Self)
+				: ancestorItem ? new Binding(nameof(ContentView.StyleId), BindingMode.TwoWay,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentView)))
 				: new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay, source: itemSource));
 			if (!useDirectItems)
 				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
@@ -4246,6 +4250,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, next.SelectedIndex);
 			Assert.Equal(itemWrites, itemSource.ItemWrites);
 			Assert.Equal("B", picker.Choice);
+			if (ancestorItem)
+				Assert.Equal("B", parent.StyleId);
 		}
 
 		[Theory]
