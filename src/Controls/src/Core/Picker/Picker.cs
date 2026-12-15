@@ -1984,9 +1984,16 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			// With a changed item, the matching deferred index still owns the incoming selection.
+			bool displayOnlyRefresh = displayBindingChanged && CanReconcileReattachedSelectionInOrder;
+			if (displayOnlyRefresh && _selectedItemChangedWhileApplyingBindingContext)
+			{
+				// Leave the matching index request intact, but don't treat a display-only rebuild as a list reset.
+				_handlerItemsPending = true;
+				return;
+			}
+
 			if (!reconcileInOrder &&
-				!(displayBindingChanged && !_selectedItemChangedWhileApplyingBindingContext && CanReconcileReattachedSelectionInOrder) &&
+				!displayOnlyRefresh &&
 				DeferItemsUpdateForBindingContext(reset: true, itemsSourceChanged: itemsSourceChanged,
 				itemsDidNotShrink: previousCount <= Items.Count))
 				return;

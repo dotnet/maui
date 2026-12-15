@@ -5729,9 +5729,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void DisplayBindingChangePreservesIncomingItemAndIndex(bool changeSelection)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void DisplayBindingChangePreservesIncomingItemAndIndex(bool changeSelection, bool removeItem)
 		{
 			var items = new ObservableCollection<string> { "A", "B", "C" };
 			var previous = new PickerSelectionContext(items, "C", 2) { Caption = "First" };
@@ -5743,15 +5744,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.BindingContext = previous;
 			Assert.Equal((2, (object)"C"), (picker.SelectedIndex, picker.SelectedItem));
+			var observed = new List<(int Index, object Item)>();
+			items.CollectionChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.Items[picker.SelectedIndex]));
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title))
+				{
 					picker.ItemDisplayBinding = new Binding(".");
+					if (removeItem)
+						items.RemoveAt(0);
+				}
 			};
 
 			picker.BindingContext = next;
 
-			var expected = changeSelection ? (1, (object)"B") : (2, (object)"C");
+			var expected = changeSelection ? (removeItem ? 0 : 1, (object)"B") : (2, (object)"C");
+			if (removeItem)
+				Assert.Equal(expected, Assert.Single(observed));
 			Assert.Equal(expected, (picker.SelectedIndex, picker.SelectedItem));
 			Assert.Equal(expected, (next.SelectedIndex, (object)next.SelectedItem));
 			Assert.Equal((2, "C"), (previous.SelectedIndex, previous.SelectedItem));
