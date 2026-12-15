@@ -17,10 +17,20 @@ namespace Microsoft.Maui.Handlers
 		protected override void SetupContainer() =>
 			WrapperView.SetupContainer(PlatformView, Context, ContainerView, SetContainerView, static context => new CheckBoxContentHost(context));
 
+		void InvalidateContentLayout()
+		{
+			if (ContainerView is CheckBoxContentHost host)
+			{
+				host.RequestLayout();
+			}
+		}
+
 		protected override void RemoveContainer()
 		{
 			if (ContainerView is CheckBoxContentHost host)
+			{
 				host.SetContent(null, null);
+			}
 
 			base.RemoveContainer();
 		}
@@ -28,9 +38,18 @@ namespace Microsoft.Maui.Handlers
 		partial void UpdateContent(object? content)
 		{
 			if (PlatformView is not { } native)
+			{
 				return;
+			}
 
-			native.Text = content as string ?? string.Empty;
+			var text = content as string;
+			if (!string.IsNullOrEmpty(text))
+			{
+				var fontSize = this.GetRequiredService<IFontManager>().GetFontSize(Font.Default);
+				native.SetTextSize(fontSize.Unit, fontSize.Value);
+			}
+
+			native.Text = text ?? string.Empty;
 			UpdateValue(nameof(IViewHandler.ContainerView));
 
 			if (ContainerView is CheckBoxContentHost host)
@@ -94,10 +113,14 @@ namespace Microsoft.Maui.Handlers
 				if (_nativeContent != nativeContent)
 				{
 					if (_nativeContent is not null)
+					{
 						RemoveView(_nativeContent);
+					}
 
 					if (nativeContent is not null)
+					{
 						AddView(nativeContent);
+					}
 				}
 
 				_content = content;
@@ -129,16 +152,19 @@ namespace Microsoft.Maui.Handlers
 				base.OnLayout(changed, left, top, right, bottom);
 
 				if (_content is not { } content || GetChildAt(0) is not AppCompatCheckBox glyph || Context is not { } context)
+				{
 					return;
+				}
 
 				var bounds = new Rect(0, 0, context.FromPixels(right - left), context.FromPixels(bottom - top));
 				var width = Math.Min(right - left, (int)context.ToPixels(_glyph.Width));
 				var height = Math.Min(bottom - top, (int)context.ToPixels(_glyph.Height));
-				var x = LayoutDirection == LayoutDirection.Rtl ? right - left - width : 0;
+				var isRightToLeft = glyph.LayoutDirection == LayoutDirection.Rtl;
+				var x = isRightToLeft ? right - left - width : 0;
 				var y = (bottom - top - height) / 2;
 				glyph.Measure(MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.Exactly), MeasureSpec.MakeMeasureSpec(height, MeasureSpecMode.Exactly));
 				glyph.Layout(x, y, x + width, y + height);
-				content.Arrange(GetContentBounds(_glyph, bounds));
+				content.Arrange(GetContentBounds(context.FromPixels(width), bounds, isRightToLeft));
 			}
 
 			public override bool PerformClick() =>

@@ -26,23 +26,51 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="Content"/>.</summary>
 		public static readonly BindableProperty ContentProperty = BindableProperty.Create(
 			nameof(Content), typeof(object), typeof(CheckBox), null,
-			validateValue: (bindable, value) => value is null or string ||
-				value is View view && view != bindable && (view.Parent is null || view.Parent == bindable),
+			validateValue: static (bindable, value) => IsValidContent((CheckBox)bindable, value),
 			propertyChanged: (bindable, oldValue, newValue) =>
 			{
 				var checkBox = (CheckBox)bindable;
 				if (oldValue is View oldView)
+				{
 					checkBox.RemoveLogicalChild(oldView);
+				}
 
 				if (newValue is View newView)
+				{
 					checkBox.AddLogicalChild(newView);
+				}
 
 				checkBox.InvalidateMeasure();
 			});
 
+		static bool IsValidContent(CheckBox checkBox, object? value)
+		{
+			if (value is null or string)
+			{
+				return true;
+			}
+
+			if (value is not View view ||
+				(view.Parent is { } parent && parent != checkBox) ||
+				(view.RealParent is { } realParent && realParent != checkBox))
+			{
+				return false;
+			}
+
+			for (Element? ancestor = checkBox; ancestor is not null; ancestor = ancestor.RealParent)
+			{
+				if (ReferenceEquals(ancestor, view))
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
 		/// <summary>Gets or sets the text or view displayed beside the checkbox.</summary>
 		/// <remarks>
-		/// Use a <see cref="string"/> or an unparented <see cref="View"/>.
+		/// Use a <see cref="string"/> or an unparented <see cref="View"/> that does not contain the checkbox.
 		/// Set <see cref="SemanticProperties.DescriptionProperty"/> to give a checkbox with view content an accessible name.
 		/// </remarks>
 		public object? Content
@@ -57,9 +85,13 @@ namespace Microsoft.Maui.Controls
 		internal override void OnChildMeasureInvalidated(VisualElement child, InvalidationTrigger trigger)
 		{
 			if (child == Content)
+			{
 				InvalidateMeasure();
+			}
 			else
+			{
 				base.OnChildMeasureInvalidated(child, trigger);
+			}
 		}
 		
 		/// <summary>

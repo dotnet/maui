@@ -17,10 +17,14 @@ namespace Microsoft.Maui.Handlers
 		partial void UpdateContent(object? content)
 		{
 			if (PlatformView is not { } native)
+			{
 				return;
+			}
 
 			if (native.Content is CheckBoxContentHost previous)
+			{
 				previous.Content = null;
+			}
 
 			native.Content = content switch
 			{
@@ -32,12 +36,15 @@ namespace Microsoft.Maui.Handlers
 			if (native.Content is null)
 			{
 				SetGlyphOnlySize(native);
+				native.ClearValue(FrameworkElement.HorizontalAlignmentProperty);
 			}
 			else
 			{
 				native.ClearValue(FrameworkElement.MinWidthProperty);
 				native.ClearValue(FrameworkElement.MinHeightProperty);
 				native.ClearValue(Control.PaddingProperty);
+				// MAUI positions the control in its layout slot; WinUI's default Left alignment narrows it again.
+				native.HorizontalAlignment = UI.Xaml.HorizontalAlignment.Stretch;
 			}
 
 			UpdateGlyphMargin(native);
@@ -69,18 +76,24 @@ namespace Microsoft.Maui.Handlers
 		void OnCheckBoxLoaded(object sender, RoutedEventArgs e)
 		{
 			if (sender is CheckBox native)
+			{
 				UpdateGlyphMargin(native);
+			}
 		}
 
 		void UpdateGlyphMargin(CheckBox native)
 		{
 			if (VisualTreeHelper.GetChildrenCount(native) == 0 || VisualTreeHelper.GetChild(native, 0) is not Grid root)
+			{
 				return;
+			}
 
 			if (native.Content is not null)
 			{
 				if (root == _glyphOnlyRoot)
+				{
 					root.Margin = _defaultRootMargin;
+				}
 
 				_glyphOnlyRoot = null;
 				return;
@@ -120,7 +133,9 @@ namespace Microsoft.Maui.Handlers
 			platformView.Unchecked -= OnChecked;
 
 			if (platformView.Content is CheckBoxContentHost host)
+			{
 				host.Content = null;
+			}
 
 			platformView.Content = null;
 			_glyphOnlyRoot = null;
@@ -144,7 +159,7 @@ namespace Microsoft.Maui.Handlers
 
 		internal override bool PreventGestureBubbling => true;
 
-		sealed class CheckBoxContentHost : ContentPanel, ICrossPlatformLayout
+		sealed partial class CheckBoxContentHost : ContentPanel, ICrossPlatformLayout
 		{
 			readonly IView _view;
 

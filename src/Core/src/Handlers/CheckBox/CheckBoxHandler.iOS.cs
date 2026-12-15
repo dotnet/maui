@@ -13,10 +13,20 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void SetupContainer() => SetupContainer(static bounds => new CheckBoxContentHost(bounds));
 
+		void InvalidateContentLayout()
+		{
+			if (ContainerView is CheckBoxContentHost host)
+			{
+				host.SetNeedsLayout();
+			}
+		}
+
 		protected override void RemoveContainer()
 		{
 			if (ContainerView is CheckBoxContentHost host)
+			{
 				host.SetContent(null, null);
+			}
 
 			base.RemoveContainer();
 		}
@@ -24,7 +34,9 @@ namespace Microsoft.Maui.Handlers
 		partial void UpdateContent(object? content)
 		{
 			if (PlatformView is not { } native)
+			{
 				return;
+			}
 
 			var text = content as string;
 			native.SetTitle(string.IsNullOrEmpty(text) ? null : text, UIControlState.Normal);
@@ -33,7 +45,9 @@ namespace Microsoft.Maui.Handlers
 				native.SetTitleColor(UIColor.Label, UIControlState.Normal);
 				native.SetTitleColor(UIColor.TertiaryLabel, UIControlState.Disabled);
 				if (UIFont.GetPreferredFontForTextStyle(UIFontTextStyle.Body) is { } font)
+				{
 					title.Font = font;
+				}
 				title.AdjustsFontForContentSizeCategory = true;
 				title.Lines = 0;
 				title.LineBreakMode = UILineBreakMode.WordWrap;
@@ -147,7 +161,9 @@ namespace Microsoft.Maui.Handlers
 				{
 					_nativeContent?.RemoveFromSuperview();
 					if (nativeContent is not null)
+					{
 						AddSubview(nativeContent);
+					}
 				}
 
 				_content = content is null ? null : new WeakReference<IView>(content);
@@ -172,12 +188,16 @@ namespace Microsoft.Maui.Handlers
 			bool ShouldToggle(UIGestureRecognizer recognizer, UITouch touch)
 			{
 				if (Glyph is not { Enabled: true })
+				{
 					return false;
+				}
 
 				for (var view = touch.View; view is not null && view != this; view = view.Superview)
 				{
 					if (view is UIControl or UITextView || view.GestureRecognizers is { Length: > 0 })
+					{
 						return false;
+					}
 				}
 
 				return true;
@@ -186,13 +206,17 @@ namespace Microsoft.Maui.Handlers
 			void Toggle()
 			{
 				if (Glyph is { Enabled: true } glyph)
+				{
 					glyph.SendActionForControlEvents(UIControlEvent.TouchUpInside);
+				}
 			}
 
 			public override CGSize SizeThatFits(CGSize size)
 			{
 				if (_content is null || !_content.TryGetTarget(out var content) || Glyph is not { } glyph)
+				{
 					return base.SizeThatFits(size);
+				}
 
 				var glyphSize = glyph.SizeThatFits(size);
 				var measured = MeasureContent(content, new Size(glyphSize.Width, glyphSize.Height), size.Width, size.Height);
@@ -204,14 +228,17 @@ namespace Microsoft.Maui.Handlers
 				base.LayoutSubviews();
 
 				if (_content is null || !_content.TryGetTarget(out var content) || Glyph is not { } glyph)
+				{
 					return;
+				}
 
 				var size = glyph.SizeThatFits(Bounds.Size);
 				var width = Math.Min(size.Width, Bounds.Width);
 				var height = Math.Min(size.Height, Bounds.Height);
-				var x = EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft ? Bounds.Right - width : Bounds.Left;
+				var isRightToLeft = glyph.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
+				var x = isRightToLeft ? Bounds.Right - width : Bounds.Left;
 				glyph.Frame = new CGRect(x, Bounds.Y + (Bounds.Height - height) / 2, width, height);
-				content.Arrange(GetContentBounds(new Size(width, height), Bounds.ToRectangle()));
+				content.Arrange(GetContentBounds(width, Bounds.ToRectangle(), isRightToLeft));
 			}
 		}
 	}

@@ -23,13 +23,35 @@ namespace Microsoft.Maui.Handlers
 		{
 #if MONOANDROID
 			[nameof(ICheckBox.Background)] = MapBackground,
+#elif WINDOWS
+			[nameof(ICheckBox.Background)] = static (handler, view) =>
+			{
+				ViewHandler.MapBackground(handler, view);
+				if (handler.PlatformView is { } native)
+				{
+					var paint = view.Background;
+					native.UpdateBackgroundStateResources(paint.IsNullOrEmpty() || paint is ImageSourcePaint ? null : native.Background);
+				}
+			},
+#endif
+#if __ANDROID__ || __IOS__ || MACCATALYST
+			[nameof(IView.FlowDirection)] = static (handler, view) =>
+			{
+				ViewHandler.MapFlowDirection(handler, view);
+				if (handler is CheckBoxHandler checkBoxHandler)
+				{
+					checkBoxHandler.InvalidateContentLayout();
+				}
+			},
 #endif
 			[nameof(ICheckBox.IsChecked)] = MapIsChecked,
 			[nameof(ICheckBox.Foreground)] = MapForeground,
 			[nameof(ICheckBoxContent.Content)] = static (handler, view) =>
 			{
 				if (handler is CheckBoxHandler checkBoxHandler)
+				{
 					checkBoxHandler.UpdateContent((view as ICheckBoxContent)?.Content);
+				}
 			},
 		}.WithFrameworkMappingsSealed();
 
@@ -44,10 +66,11 @@ namespace Microsoft.Maui.Handlers
 			return new Size(glyph.Width + ContentSpacing + child.Width, System.Math.Max(glyph.Height, child.Height));
 		}
 
-		static Rect GetContentBounds(Size glyph, Rect bounds)
+		static Rect GetContentBounds(double glyphWidth, Rect bounds, bool isRightToLeft)
 		{
-			var offset = glyph.Width + ContentSpacing;
-			return new Rect(bounds.X + offset, bounds.Y, System.Math.Max(0, bounds.Width - offset), bounds.Height);
+			var offset = glyphWidth + ContentSpacing;
+			var x = isRightToLeft ? bounds.X : bounds.X + System.Math.Min(offset, bounds.Width);
+			return new Rect(x, bounds.Y, System.Math.Max(0, bounds.Width - offset), bounds.Height);
 		}
 #endif
 
