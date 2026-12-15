@@ -13,6 +13,8 @@ public class Maui22078NullPathModel
 	public string Format(string value) => $"formatted {value}";
 
 	public Maui22078ViewModel Pick(string _) => Child;
+
+	public Maui22078ViewModel ReadItem() => Child;
 }
 
 public partial class Maui22078NullPath : ContentPage
@@ -68,6 +70,27 @@ public partial class Maui22078NullPath : ContentPage
 			source.Items[0] = new Maui22078ViewModel { ThrowFromGetter = true };
 
 			var ex = Assert.Throws<NullReferenceException>(() => page.OrderedLabel.BindingContext = source);
+			Assert.Equal("boom", ex.Message);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ConditionalAndMethodReceiversFallBackAndRecover(bool conditional)
+		{
+			var page = new Maui22078NullPath();
+			var label = conditional ? page.ConditionalLabel : page.MethodReceiverLabel;
+			label.BindingContext = new Maui22078NullPathModel { Child = conditional ? new() : null! };
+			Assert.Null(label.Text);
+
+			var receiver = new Maui22078ViewModel();
+			var source = new Maui22078NullPathModel { Child = conditional ? new() { Child = receiver } : receiver };
+			label.BindingContext = source;
+			Assert.Equal("value", label.Text);
+
+			var failing = new Maui22078ViewModel { ThrowFromGetter = true };
+			var ex = Assert.Throws<NullReferenceException>(() =>
+				label.BindingContext = new Maui22078NullPathModel { Child = conditional ? new() { Child = failing } : failing });
 			Assert.Equal("boom", ex.Message);
 		}
 
