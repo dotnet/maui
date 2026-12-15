@@ -1940,6 +1940,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, null, true)]
 		[InlineData(true, false, null, false, null, FooterTriggerMode.Setter, false, FooterDisabledState.PaintOnly)]
 		[InlineData(true, false, null, false, null, FooterTriggerMode.Setter, false, FooterDisabledState.PaintOnlyOpacity)]
+		[InlineData(true, false, typeof(VerticalStackLayout), false, null, FooterTriggerMode.Setter, false, FooterDisabledState.PaintOnly)]
+		[InlineData(true, false, typeof(HorizontalStackLayout), false, null, FooterTriggerMode.Setter, false, FooterDisabledState.PaintOnly)]
 		[InlineData(true, false, null, false, null, FooterTriggerMode.Setter, true)]
 		[InlineData(true, false, null, false, null, FooterTriggerMode.Setter, true, FooterDisabledState.PaintOnly)]
 		[InlineData(true, false, null, false, null, FooterTriggerMode.Setter, true, FooterDisabledState.ClearsNormalHeightCap)]
@@ -2157,7 +2159,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.InRange(firstHeight.Value, 199d, 201d);
 					if (bindPaintOnlyIsEnabled)
 					{
-						var footer = Assert.IsType<Grid>(collectionView.FooterTemplate.CreateContent());
+						var footer = Assert.IsAssignableFrom<Layout>(collectionView.FooterTemplate.CreateContent());
 						footer.BindingContext = collectionView.Footer;
 						Assert.False(footer.IsEnabled);
 						if (disabledState == FooterDisabledState.PaintOnlyOpacity)

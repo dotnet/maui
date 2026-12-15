@@ -647,10 +647,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return true;
 
 			// IsEnabled can affect sizing indirectly through visual-state or trigger setters.
-			if (hasStatesOrTriggers && element.GetIsBound(VisualElement.IsEnabledProperty) &&
-				(element is not Grid { Count: 0 } leafGrid || leafGrid.GetType() != typeof(Grid) ||
-					!HasOnlyPaintVisualStates(leafGrid)))
-				return true;
+			bool hasBoundPaintOnlyIsEnabled = false;
+			if (hasStatesOrTriggers && element.GetIsBound(VisualElement.IsEnabledProperty))
+			{
+				if (element is not Layout { Count: 0 } leaf ||
+					(leaf.GetType() != typeof(Grid) && leaf.GetType() != typeof(VerticalStackLayout) &&
+						leaf.GetType() != typeof(HorizontalStackLayout)) ||
+					!HasOnlyPaintVisualStates(leaf))
+					return true;
+
+				hasBoundPaintOnlyIsEnabled = true;
+			}
 
 			bool hasBindings = element switch
 			{
@@ -716,6 +723,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						IsLiteralElementIdBinding(property, binding) ||
 						((IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
 							property == VisualElement.BackgroundProperty || IsTransformProperty(property)) &&
+							HasExplicitSource(binding))),
+				StackBase when hasBoundPaintOnlyIsEnabled =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(property == VisualElement.IsEnabledProperty && IsPlainContextBinding(binding)) ||
+						((IsPresentationProperty(property) || property == Element.AutomationIdProperty) &&
 							HasExplicitSource(binding))),
 				HorizontalStackLayout { Count: 0, HeightRequest: 0 } when !hasStatesOrTriggers =>
 					element.HasBindingsOtherThan(static (property, binding) =>
