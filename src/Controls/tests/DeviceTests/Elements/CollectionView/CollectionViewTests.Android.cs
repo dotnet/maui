@@ -1983,6 +1983,48 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task TapOnlyRowUpdatesClickabilityWhenBindingChangesIsEnabled(bool initiallyEnabled)
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				const string item = "Item";
+				var collectionView = new CollectionView
+				{
+					ItemsSource = new[] { item },
+					SelectionMode = SelectionMode.None,
+					IsEnabled = initiallyEnabled,
+					ItemTappedCommand = new Command(() => { })
+				};
+				collectionView.ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.BindingContextChanged += (_, _) =>
+					{
+						if (Equals(label.BindingContext, item))
+							collectionView.IsEnabled = !initiallyEnabled;
+					};
+					return label;
+				});
+
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var adapter = platform.GetAdapter();
+				var holder = adapter.OnCreateViewHolder(platform, adapter.GetItemViewType(0));
+				adapter.OnBindViewHolder(holder, 0);
+
+				Assert.Equal(!initiallyEnabled, collectionView.IsEnabled);
+				Assert.Equal(collectionView.IsEnabled, holder.ItemView.Clickable);
+				Assert.Equal(collectionView.IsEnabled, holder.ItemView.HasOnClickListeners);
+				using var nodeInfo = holder.ItemView.CreateAccessibilityNodeInfo();
+				Assert.Equal(collectionView.IsEnabled, nodeInfo.ActionList.Any(action =>
+					action.Id == AndroidX.Core.View.Accessibility.AccessibilityNodeInfoCompat.ActionClick));
+				adapter.OnViewRecycled(holder);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task TapOnlyRowsAreClickableOnlyWhileCollectionViewIsEnabled(bool initiallyEnabled)
 		{
 			SetupBuilder();

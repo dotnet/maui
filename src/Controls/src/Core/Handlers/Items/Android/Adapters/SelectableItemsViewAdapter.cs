@@ -119,21 +119,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Apply changes in click policy without reclaiming a listener removed by the app.
 			UpdateClickListener(selectable);
 			var tapEnabledBeforeBinding = ItemsView.IsItemTapEnabled;
+			var viewEnabledBeforeBinding = tapEnabledBeforeBinding && ItemsView.IsEnabled;
 			base.OnBindViewHolder(holder, position);
 
 			var tapEnabledAfterBinding = ItemsView.IsItemTapEnabled;
-			if (tapEnabledBeforeBinding != tapEnabledAfterBinding)
+			// Binding can opt in before a new holder appears in the observer update's seed pass.
+			if (!tapEnabledBeforeBinding && tapEnabledAfterBinding && selectable.CanSeedDeferredSnapshot)
 			{
-				// Binding can opt in before a new holder appears in the observer update's seed pass.
-				if (tapEnabledAfterBinding && selectable.CanSeedDeferredSnapshot)
-				{
-					if (ItemsSource is ObservableGroupedSource grouped)
-						grouped.KeepDisplayedItem(position, selectable.BoundItem);
-					else if (UngroupedDeferredSource is { HasQueuedDeferredChanges: false } source)
-						source.KeepDisplayedItem(position, selectable.BoundItem);
-				}
-				UpdateClickListener(selectable);
+				if (ItemsSource is ObservableGroupedSource grouped)
+					grouped.KeepDisplayedItem(position, selectable.BoundItem);
+				else if (UngroupedDeferredSource is { HasQueuedDeferredChanges: false } source)
+					source.KeepDisplayedItem(position, selectable.BoundItem);
 			}
+
+			// A new holder misses IsEnabled updates while binding because it is not tracked yet.
+			if (tapEnabledBeforeBinding != tapEnabledAfterBinding ||
+				(tapEnabledAfterBinding && viewEnabledBeforeBinding != ItemsView.IsEnabled))
+				UpdateClickListener(selectable);
 
 			// RecyclerView can rebind a holder without recycling it first.
 			if (!_currentViewHolders.Contains(selectable))
