@@ -452,14 +452,14 @@
         BeforeTargets="ProcessMauiFonts"
         Condition="'$(EnableMauiFontProcessing)' == 'true' And '@(MauiFont)' != ''">
         <ItemGroup>
-            <_MauiFontForOutputCheck Include="@(MauiFont)" OutputName="%(MauiFont.Filename)%(MauiFont.Extension)" SourcePath="%(MauiFont.FullPath)" />
-            <_MauiFontForOutputCheck Update="@(_MauiFontForOutputCheck)"
-                SourcePath="$([System.String]::Copy('%(_MauiFontForOutputCheck.SourcePath)').ToUpperInvariant())"
-                Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
+            <_MauiFontForOutputCheck Include="@(MauiFont)" OutputName="%(MauiFont.Filename)%(MauiFont.Extension)" />
         </ItemGroup>
+        <!-- Batch by output name only. Reading FullPath in a transform preserves each source's case. -->
         <Warning
             Code="MAUI1004"
-            Condition="'%(_MauiFontForOutputCheck.OutputName)' != '' And '@(_MauiFontForOutputCheck->'%(SourcePath)'->DistinctWithCase()->Count())' &gt; '1'"
+            Condition="'%(_MauiFontForOutputCheck.OutputName)' != '' And
+                ('@(_MauiFontForOutputCheck->'%(FullPath)'->Distinct()->Count())' &gt; '1' Or
+                 (!$([MSBuild]::IsOSPlatform('Windows')) And '@(_MauiFontForOutputCheck->'%(FullPath)'->DistinctWithCase()->Count())' &gt; '1'))"
             Text="Different MauiFont sources map to output '%(_MauiFontForOutputCheck.OutputName)': @(_MauiFontForOutputCheck->DistinctWithCase(), ', '). Give these fonts distinct filenames." />
     </Target>
 
