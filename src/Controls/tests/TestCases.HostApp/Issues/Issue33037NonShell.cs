@@ -620,7 +620,7 @@ class Issue33037ListPage : ContentPage
 		return grid;
 	}
 
-	static Grid CreateUnownedRefreshLayout(ListView list, Button close)
+	Grid CreateUnownedRefreshLayout(ListView list, Button close)
 	{
 		list.IsPullToRefreshEnabled = true;
 		var refreshes = 0;
@@ -628,32 +628,62 @@ class Issue33037ListPage : ContentPage
 		var sample = new Button { AutomationId = "SampleUnownedRefreshDrag", Text = "Sample drag" };
 		sample.Clicked += (_, _) =>
 		{
-			if (list.Handler?.PlatformView is not UITableView { Source: { } source } table)
+			if (list.Handler is not IPlatformViewHandler
+				{
+					ViewController: UITableViewController { ParentViewController: null } controller,
+					PlatformView: UITableView { Source: { } source } table
+				} ||
+				Handler is not IPlatformViewHandler { ViewController: { } pageController } ||
+				pageController.NavigationController?.TopViewController is not { } owner)
 			{
-				sample.Text = "Native list unavailable";
+				sample.Text = "Expected an unowned native list";
 				return;
 			}
 
-			table.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
-			table.ContentInset = new UIEdgeInsets(40, 0, 0, 0);
-			table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -20), false);
-			if (table.ContentOffset.Y >= -10 || table.ContentOffset.Y + table.AdjustedContentInset.Top <= -10)
-			{
-				sample.Text = "Offset did not distinguish thresholds";
-				return;
-			}
-
-			// Exercise the renderer's manual threshold without also triggering UIKit's own refresh gesture.
-			source.DraggingStarted(table);
+			// Give the embedded table a UIKit safe-area inset without registering it or moving the grid.
+			var previousSafeAreaInsets = controller.AdditionalSafeAreaInsets;
+			pageController.AddChildViewController(controller);
+			controller.DidMoveToParentViewController(pageController);
 			try
 			{
-				source.Scrolled(table);
+				controller.AdditionalSafeAreaInsets = new UIEdgeInsets(40, 0, 0, 0);
+				table.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
+				table.ContentInset = new UIEdgeInsets(40, 0, 0, 0);
+				table.LayoutIfNeeded();
+				table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -20), false);
+				if (owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table)
+				{
+					sample.Text = "List was registered";
+					return;
+				}
+
+				var offset = table.ContentOffset.Y;
+				var systemInset = table.AdjustedContentInset.Top - table.ContentInset.Top;
+				if (table.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always ||
+					systemInset <= 0 || offset >= -10 || offset + systemInset <= -10)
+				{
+					sample.Text = "System inset did not distinguish thresholds";
+					return;
+				}
+
+				// Exercise the renderer's manual threshold without also triggering UIKit's own refresh gesture.
+				source.DraggingStarted(table);
+				try
+				{
+					source.Scrolled(table);
+				}
+				finally
+				{
+					source.DraggingEnded(table, false);
+				}
+				sample.Text = $"Refreshes: {refreshes}";
 			}
 			finally
 			{
-				source.DraggingEnded(table, false);
+				controller.AdditionalSafeAreaInsets = previousSafeAreaInsets;
+				controller.WillMoveToParentViewController(null);
+				controller.RemoveFromParentViewController();
 			}
-			sample.Text = $"Refreshes: {refreshes}";
 		};
 		var status = new Label { AutomationId = "RefreshOffset", VerticalOptions = LayoutOptions.Center };
 		var complete = new Button { AutomationId = "CompleteUnownedRefresh", Text = "Refresh" };
