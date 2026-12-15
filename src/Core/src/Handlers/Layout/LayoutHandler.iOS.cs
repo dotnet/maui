@@ -447,12 +447,19 @@ namespace Microsoft.Maui.Handlers
 			var owner = layout.Handler;
 			bool useContentHierarchy = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
 			int callbackVersion = useContentHierarchy ? Platform.SemanticExtensions.HandlerLifecycleCallbackVersion : 0;
-			bool removedDecoration = useContentHierarchy && GetType() == typeof(LayoutHandler)
+			bool probeRemoval = useContentHierarchy && GetType() == typeof(LayoutHandler)
 				&& platformView.GetType() == typeof(LayoutView)
-				&& IsReplacementDecoration(existing)
-				&& !Platform.SemanticExtensions.ChildCanChangeContentRole(platformView, existing);
+				&& IsReplacementDecoration(existing);
+			var slotBeforeProbe = probeRemoval && (uint)index < (uint)layout.Count ? layout[index] : null;
+			bool removedDecoration = probeRemoval && !Platform.SemanticExtensions.ChildCanChangeContentRole(platformView, existing);
 			if (!StillOwnsLayout(platformView, layout, context) || !ReferenceEquals(layout.Handler, owner)
 				|| !ReferenceEquals(existing.Superview, platformView))
+				return;
+
+			// A provider queried by the probe can restore the original child to this slot.
+			if (probeRemoval && (uint)index < (uint)layout.Count
+				&& layout[index] is { } current && !ReferenceEquals(current, slotBeforeProbe)
+				&& ReferenceEquals(GetNativeRoot(current), existing))
 				return;
 
 			existing.RemoveFromSuperview();

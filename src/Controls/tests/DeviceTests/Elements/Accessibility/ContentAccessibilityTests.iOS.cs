@@ -9200,8 +9200,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
-	[Fact]
-	public Task LayoutReplacementDoesNotRemoveChildReattachedByIndexedProvider() =>
+	[Theory]
+	[InlineData(false, "Indexed")]
+	[InlineData(true, "Indexed")]
+	[InlineData(true, "IndexedEmpty")]
+	public Task LayoutReplacementDoesNotRemoveChildReattachedByIndexedProvider(bool sameLayout, string providerMode) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var child = new ContentView();
@@ -9210,7 +9213,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var handler = CreateHandler<LayoutHandler>(layout);
 			var nativeLayout = handler.PlatformView;
 			var native = Assert.IsType<Microsoft.Maui.Platform.ContentView>(child.Handler!.PlatformView);
-			using var provider = new IndexedAccessibilityContainer("Indexed");
+			using var provider = new IndexedAccessibilityContainer(providerMode);
 			using var key = new NSString("accessibilityElements");
 			using var elements = NSArray.FromNSObjects(provider);
 			native.SetValueForKey(elements, key);
@@ -9218,15 +9221,22 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			{
 				provider.OnIndexedCount = () =>
 				{
-					replacement.Add(child);
-					handler.SetVirtualView(replacement);
+					if (sameLayout)
+						layout[0] = child;
+					else
+					{
+						replacement.Add(child);
+						handler.SetVirtualView(replacement);
+					}
 				};
 
 				layout[0] = new BoxView();
 
-				Assert.Same(replacement, handler.VirtualView);
-				Assert.Same(child, replacement[0]);
+				var expectedLayout = sameLayout ? layout : replacement;
+				Assert.Same(expectedLayout, handler.VirtualView);
+				Assert.Same(child, expectedLayout[0]);
 				Assert.Same(native, Assert.Single(nativeLayout.Subviews));
+				Assert.Same(nativeLayout, native.Superview);
 			}
 			finally
 			{
