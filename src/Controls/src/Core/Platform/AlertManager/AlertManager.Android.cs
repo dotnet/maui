@@ -12,11 +12,9 @@ using AndroidX.AppCompat.Widget;
 using Google.Android.Material.Dialog;
 using Microsoft.Maui.Controls.Diagnostics;
 using Microsoft.Maui.Controls.Internals;
-using static Android.Views.ViewGroup;
 using AButton = Android.Widget.Button;
 using AppCompatActivity = AndroidX.AppCompat.App.AppCompatActivity;
 using AppCompatAlertDialog = AndroidX.AppCompat.App.AlertDialog;
-using AProgressBar = Android.Widget.ProgressBar;
 using AView = Android.Views.View;
 using AWindow = Android.Views.Window;
 
@@ -34,8 +32,6 @@ namespace Microsoft.Maui.Controls.Platform
 
 		internal sealed partial class AlertRequestHelper
 		{
-			int _busyCount;
-
 			internal AlertRequestHelper(Activity context, IMauiContext mauiContext)
 			{
 				Activity = context;
@@ -45,20 +41,6 @@ namespace Microsoft.Maui.Controls.Platform
 			public Activity Activity { get; }
 
 			public IMauiContext MauiContext { get; }
-
-			// TODO: Remove this obsolete method in a future release.
-			public partial void OnPageBusy(Page sender, bool enabled)
-			{
-				// Verify that the page making the request is part of this activity 
-				if (!PageIsInThisContext(sender) && enabled)
-				{
-					return;
-				}
-
-				_busyCount = Math.Max(0, enabled ? _busyCount + 1 : _busyCount - 1);
-
-				UpdateProgressBarVisibility(_busyCount > 0);
-			}
 
 			public partial void OnActionSheetRequested(Page sender, ActionSheetArguments arguments)
 			{
@@ -336,45 +318,6 @@ namespace Microsoft.Maui.Controls.Platform
 					return true;
 				}
 				return false;
-			}
-
-			void UpdateProgressBarVisibility(bool isBusy)
-			{
-				int progressLayoutId = 16908999;
-
-				AView root = Activity?.Window?.DecorView?.RootView;
-
-				if (root?.FindViewById(Activity.Resources.GetIdentifier("content", "id", "android")) is not ViewGroup content)
-				{
-					return;
-				}
-
-				if (isBusy)
-				{
-					var progressLayout = new FrameLayout(Activity.ApplicationContext)
-					{
-						Id = progressLayoutId,
-						LayoutParameters = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent)
-					};
-
-					var progressBar = new AProgressBar(Activity.ApplicationContext)
-					{
-						Indeterminate = true,
-						LayoutParameters = new FrameLayout.LayoutParams(LayoutParams.WrapContent, LayoutParams.WrapContent)
-						{
-							Gravity = GravityFlags.Center
-						}
-					};
-
-					progressLayout.AddView(progressBar);
-
-					content.AddView(progressLayout);
-				}
-				else
-				{
-					var viewToRemove = content.FindViewById(progressLayoutId);
-					content.RemoveView(viewToRemove);
-				}
 			}
 
 			bool PageIsInThisContext(IView page)

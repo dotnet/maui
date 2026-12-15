@@ -385,16 +385,16 @@ on:
           if (stage === 'done' || stage === 'stop') { await stopLoop(note, stage === 'done' ? 'waiting-for-maintainer-review' : 'needs-maintainer-decision'); stage = 'none'; }
           else await setPhase({ review: 'reviewing', fix: 'fixing', redispatch: source ? 'fixing' : 'reviewing', tests: 'testing', wait: 'testing' }[stage]);
 
-          // gh-aw pushes plain commits to this repository's PR branches. publish_direct (maintainer token) pushes
-          // fork PR fixes, conflict merges, and fixes on PRs already changing files outside src/ (gh-aw checks the
-          // whole branch). Otherwise the work goes to an autopilot/pr-<n> follow-up PR.
+          // publish_direct (maintainer token) pushes fork fixes, conflict merges, and fixes gh-aw would refuse because
+          // the branch's commits touch files outside src/. Otherwise: gh-aw's push, or an autopilot/pr-<n> follow-up.
           const fork = pr.head.repo?.full_name !== pr.base.repo.full_name;
           const hasPushToken = process.env.HAS_PUSH_TOKEN === 'true';
           const pushable = !fork || (hasPushToken && pr.maintainer_can_modify && !!pr.head.repo &&
             pr.head.ref !== pr.head.repo.default_branch && pr.head.ref !== pr.base.ref);
           const isFork = !pushable || (conflicting && !hasPushToken);
           const outsideSrc = stage === 'fix' && !fork && !conflicting && hasPushToken &&
-            (await github.paginate(github.rest.pulls.listFiles, { ...context.repo, pull_number: number })).some(f => !/^src\//.test(f.filename));
+            ((await github.paginate(github.rest.pulls.listFiles, { ...context.repo, pull_number: number })).some(f => !/^src\//.test(f.filename)) ||
+            (await github.paginate(github.rest.pulls.listCommits, { ...context.repo, pull_number: number })).some(c => c.parents.length > 1));
           const publish = isFork ? 'follow_up_pr' : (fork || conflicting || outsideSrc) ? 'workflow' : 'push_to_pull_request_branch';
           core.setOutput('publish', publish);
           core.setOutput('push_repo', isFork ? pr.base.repo.full_name : pr.head.repo.full_name);
@@ -500,17 +500,21 @@ jobs:
     # aw-autopilot-publish.patch, which threat detection reviews. This job pushes only when detection passed, the
     # patch regenerated from the bundle matches the reviewed one byte for byte, and the change stays in src/: plain
     # commits on the PR head, or exactly one merge whose files outside src/ are what Git merges on its own.
+    # It also opens follow-up PRs (autopilot/pr-<n>): their patch carries the contributor's whole change, and a
+    # UI-test PR's screenshot baselines exceed gh-aw's 10 MB patch limit (#40922's was 16 MB).
     needs: [pre_activation, activation, agent, detection]
     if: >-
-      always() && !cancelled() && needs.pre_activation.outputs.autopilot_publish == 'workflow' &&
-      needs.agent.result == 'success'
+      always() && !cancelled() && needs.agent.result == 'success' &&
+      (needs.pre_activation.outputs.autopilot_publish == 'workflow' || needs.pre_activation.outputs.autopilot_publish == 'follow_up_pr')
     runs-on: ubuntu-latest
     environment: copilot-pat-pool
     permissions:
       # Reads the detection job's log to report why it blocked the commits.
       actions: read
-      contents: read
-      pull-requests: read
+      # Without AUTOPILOT_PUSH_TOKEN, the follow-up branch is written with GITHUB_TOKEN (as gh-aw's fallback does).
+      contents: write
+      # Opens the follow-up PR.
+      pull-requests: write
     timeout-minutes: 15
     steps:
       - name: Download the commits
@@ -525,7 +529,7 @@ jobs:
           path: /tmp/autopilot-agent
       - name: Check and push the commits
         env:
-          PUSH_TOKEN: ${{ secrets.AUTOPILOT_PUSH_TOKEN }}
+          PUSH_TOKEN: ${{ secrets.AUTOPILOT_PUSH_TOKEN || github.token }}
           GH_TOKEN: ${{ github.token }}
           DETECTION: ${{ needs.detection.outputs.detection_conclusion }}
           DETECTION_REASON: ${{ needs.detection.outputs.detection_reason }}
@@ -535,6 +539,11 @@ jobs:
           HEAD_REF: ${{ needs.pre_activation.outputs.autopilot_head_ref }}
           PUSH_REPO: ${{ needs.pre_activation.outputs.autopilot_push_repo }}
           SOURCE: ${{ needs.pre_activation.outputs.autopilot_source }}
+          PUBLISH: ${{ needs.pre_activation.outputs.autopilot_publish }}
+          PR_TITLE: ${{ needs.pre_activation.outputs.autopilot_pr_title }}
+          PR_AUTHOR: ${{ needs.pre_activation.outputs.autopilot_pr_author }}
+          # Autopilot's PRs target main, or net11 for .NET 11 servicing bases.
+          PR_BASE: ${{ needs.pre_activation.outputs.autopilot_pr_base }}
         run: |
           set -euo pipefail
           DIR=/tmp/autopilot-publish
@@ -552,20 +561,31 @@ jobs:
           fi
           # The PR must still be open, on the same branch and head this round worked on.
           STATE="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '[.state, .head.repo.full_name, .head.ref, .head.sha] | join(" ")')"
-          if [ "${STATE}" != "open ${PUSH_REPO} ${HEAD_REF} ${PR_HEAD}" ]; then
+          # A follow-up PR is opened from the base repository, so only the original PR's state and head count.
+          if [ "${PUBLISH}" = "follow_up_pr" ]; then WANT="open ${PR_HEAD}"; GOT="${STATE%% *} ${STATE##* }"
+          else WANT="open ${PUSH_REPO} ${HEAD_REF} ${PR_HEAD}"; GOT="${STATE}"; fi
+          if [ "${GOT}" != "${WANT}" ]; then
             echo "::error::The PR changed since this round started (${STATE}); nothing is pushed."; exit 1
           fi
           export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
           git init -q repo && cd repo
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git fetch -q --no-tags --filter=blob:none origin "+refs/heads/${BASE_REF}:refs/autopilot/base"
-          git fetch -q --no-tags --filter=blob:none origin "+refs/pull/${PR_NUMBER}/head:refs/autopilot/pr" ||
-            git fetch -q --no-tags --filter=blob:none origin "+${PR_HEAD}:refs/autopilot/pr"
+          git fetch -q --no-tags --filter=blob:none origin "+${PR_HEAD}:refs/autopilot/pr" ||
+            git fetch -q --no-tags --filter=blob:none origin "+refs/pull/${PR_NUMBER}/head:refs/autopilot/pr"
           git cat-file -e "${PR_HEAD}^{commit}"
           git fetch -q "${DIR}/publish.bundle" "refs/autopilot/new:refs/autopilot/new"
           NEW="$(git rev-parse refs/autopilot/new)"
           [ "${NEW}" = "$(jq -r '.head' "${DIR}/publish.json")" ] || { echo "::error::The bundle is not the recorded commit."; exit 1; }
-          if [ "${SOURCE}" = "conflicts" ]; then
+          if [ "${PUBLISH}" = "follow_up_pr" ]; then
+            # Linear commits on the base, from where the agent job's bundle started.
+            FROM="$(jq -r '.from' "${DIR}/publish.json")"
+            if [[ ! "${FROM}" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "${FROM}" refs/autopilot/base ||
+               ! git merge-base --is-ancestor "${FROM}" "${NEW}" || [ -n "$(git rev-list --merges "${FROM}..${NEW}")" ]; then
+              echo "::error::${NEW} is not a line of commits on ${BASE_REF}."; exit 1
+            fi
+            git format-patch --stdout --no-signature --no-stat --no-renames --full-index "${FROM}..${NEW}" > /tmp/regenerated.patch
+          elif [ "${SOURCE}" = "conflicts" ]; then
             # Exactly one merge commit: the PR head, then a commit of the base branch.
             read -r _ FIRST BASE_SHA EXTRA <<< "$(git rev-list --parents -n 1 "${NEW}")"
             if [ "${FIRST}" != "${PR_HEAD}" ] || [ -z "${BASE_SHA}" ] || [ -n "${EXTRA}" ] ||
@@ -619,13 +639,36 @@ jobs:
           # The fetch above skipped file contents; get the ones the push may have to send (git push never fetches them).
           # --no-filter: the clone's blob:none filter would otherwise apply to these requests too, so the server sends
           # nothing. Skip an empty list: with no object IDs, git fetch falls back to every branch.
-          git rev-list --objects --missing=print "${NEW}" "^${PR_HEAD}" | sed -n 's/^?//p' > /tmp/missing-objects
+          git rev-list --objects --missing=print "${NEW}" "^${FROM}" | sed -n 's/^?//p' > /tmp/missing-objects
           if [ -s /tmp/missing-objects ]; then
             git -c fetch.negotiationAlgorithm=noop fetch -q --no-tags --no-write-fetch-head --no-filter --stdin origin < /tmp/missing-objects
           fi
           # Only if the branch is still exactly at the head this round worked on.
           AUTH="$(printf 'x-access-token:%s' "${PUSH_TOKEN}" | base64 -w0)"
           echo "::add-mask::${AUTH}"
+          if [ "${PUBLISH}" = "follow_up_pr" ]; then
+            BRANCH="autopilot/pr-${PR_NUMBER}"
+            # Re-created on each publication, like gh-aw's recreate-ref.
+            git -c http.extraheader="AUTHORIZATION: basic ${AUTH}" push -q --force \
+              "https://github.com/${GITHUB_REPOSITORY}.git" "${NEW}:refs/heads/${BRANCH}"
+            echo "Pushed ${NEW} to ${BRANCH}."
+            OPEN="$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${BRANCH}" --jq '.[0].number // empty')"
+            if [ -n "${OPEN}" ]; then echo "Updated the follow-up PR #${OPEN}."; exit 0; fi
+            if [ "${SOURCE}" = "conflicts" ]; then
+              INTRO="Finishes #${PR_NUMBER} by @${PR_AUTHOR}, rebased on ${BASE_REF} to resolve merge conflicts."
+            else
+              INTRO="Finishes #${PR_NUMBER} by @${PR_AUTHOR}. Includes their commits plus fixes for the review feedback."
+            fi
+            # Commit titles are the agent's text: quoted, and without mentions.
+            FIXES="$(git log --reverse --format='%s' "${FROM}..${NEW}" | tail -n +2 | tr -d '`' | sed 's/@/@\xe2\x80\x8b/g; s/.*/- `&`/' | head -n 50)"
+            BODY="$(printf '%s\n\n%s\n\n%s\n' "${INTRO}" \
+              '- [x] **Let the MAUI agent address review feedback and fix remaining issues on this PR.**' "${FIXES}")"
+            NUM="$(gh api "repos/${GITHUB_REPOSITORY}/pulls" -f title="[autopilot] ${PR_TITLE}" -f head="${BRANCH}" \
+              -f base="${PR_BASE:-main}" -f body="${BODY}" --jq .number)"
+            gh api "repos/${GITHUB_REPOSITORY}/issues/${NUM}/labels" -f 'labels[]=agentic-workflows' > /dev/null || true
+            echo "Opened the follow-up PR #${NUM}."
+            exit 0
+          fi
           git -c http.extraheader="AUTHORIZATION: basic ${AUTH}" push -q --force-with-lease="refs/heads/${HEAD_REF}:${PR_HEAD}" \
             "https://github.com/${PUSH_REPO}.git" "${NEW}:refs/heads/${HEAD_REF}"
           echo "Pushed ${NEW} to ${PUSH_REPO}:${HEAD_REF}."
@@ -774,7 +817,7 @@ jobs:
             }
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
             const retrying = labels.some(l => l.name === 's/autopilot-retrying');
-            const jobFailed = process.env.AGENT_RESULT === 'failure' || ['failure', 'skipped'].includes(process.env.SAFE_OUTPUTS_RESULT) ||
+            const jobFailed = process.env.AGENT_RESULT === 'failure' || ['failure', 'skipped', 'cancelled'].includes(process.env.SAFE_OUTPUTS_RESULT) ||
               process.env.PUBLISH_DIRECT_RESULT === 'failure';
             // Missing model output or a checkpoint is a failed round, not a clean result.
             let jobs = null;
@@ -1004,7 +1047,8 @@ tools:
   github:
     toolsets: [pull_requests, repos, issues, actions]
   edit:
-  bash: ["dotnet", "git", "find", "ls", "cat", "grep", "head", "tail", "wc", "jq", "tee", "sed", "awk", "tr", "cut", "sort", "uniq", "xargs", "echo", "date", "mkdir", "test", "env", "basename", "dirname", "bash", "sh", "diff", "cp", "rm", "exit"]
+  # node/npm/npx: PRs that change JavaScript (HybridWebView, the JS SDK) build and test it with npm.
+  bash: ["dotnet", "node", "npm", "npx", "git", "find", "ls", "cat", "grep", "head", "tail", "wc", "jq", "tee", "sed", "awk", "tr", "cut", "sort", "uniq", "xargs", "echo", "date", "mkdir", "test", "env", "basename", "dirname", "bash", "sh", "diff", "cp", "rm", "exit"]
 
 checkout:
   fetch-depth: 0
@@ -1036,12 +1080,12 @@ steps:
       cp -R .github/instructions "${TRUSTED}/instructions"
 
       git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
-      # GitHub sometimes has no refs/pull/<n>/head for a PR; fall back to the head commit this round was decided for.
-      git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-${PR_NUMBER}" ||
-        git fetch --no-tags origin "+${PR_HEAD}:refs/remotes/origin/pr-${PR_NUMBER}"
-      # publish_direct pushes on top of the head this round was decided for; a newer head gets its own round.
-      if [ "${PUBLISH}" = "workflow" ] && [ "$(git rev-parse "refs/remotes/origin/pr-${PR_NUMBER}")" != "${PR_HEAD}" ]; then
-        echo "::error::The PR head moved from ${PR_HEAD} since this round started."; exit 1
+      # Fetch the exact head this round was decided for. refs/pull/<n>/head can lag the branch by many minutes (or be
+      # missing) after a push, which made the round see an older head. publish_direct re-checks the live head.
+      git fetch --no-tags origin "+${PR_HEAD}:refs/remotes/origin/pr-${PR_NUMBER}" ||
+        git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-${PR_NUMBER}"
+      if [ "$(git rev-parse "refs/remotes/origin/pr-${PR_NUMBER}")" != "${PR_HEAD}" ]; then
+        echo "::error::Could not fetch the PR head ${PR_HEAD} this round was decided for."; exit 1
       fi
       echo "base_sha=$(git rev-parse "refs/remotes/origin/${BASE_REF}")" >> "${GITHUB_OUTPUT}"
       # Where a fix for a build break already on the base goes: main, or net11 for .NET 11 servicing bases.
@@ -1180,6 +1224,8 @@ steps:
         '{pr_number: ($pr|tonumber), pr_title: $title, pr_author: $author, head_ref: $head, base_ref: $base, is_fork: ($fork == "true"), work_branch: $branch, head_sha: $sha, merge_base: $mb, source: $source, round: ($round|tonumber), loop_start: $loop_start, merge_mode: ($merge == "true"), publish: $publish, pr_head_sha: $pr_head, base_sha: $base_sha, base_fix_branch: $base_fix}' \
         > /tmp/gh-aw/autopilot/context.json
       cat /tmp/gh-aw/autopilot/context.json
+      # A follow-up PR is published only if the agent committed on top of this (see publish_direct).
+      echo "work_sha=$(git rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
 
       # Review threads, so the agent can reply in them and resolve the ones it fixed. Every page: a long-reviewed PR has
       # more than 100, and the newest review's threads come last.
@@ -1401,11 +1447,15 @@ post-steps:
     # write to the workspace's .git and to /tmp/gh-aw, so this step starts clean, takes the PR head and base from
     # trusted step outputs, and runs git in a fresh repository that only borrows the workspace's objects.
     # publish_direct regenerates the patch from the bundle and pushes only if it matches the reviewed one exactly.
-    if: always() && needs.pre_activation.outputs.autopilot_publish == 'workflow'
+    if: >-
+      always() && (needs.pre_activation.outputs.autopilot_publish == 'workflow' ||
+      needs.pre_activation.outputs.autopilot_publish == 'follow_up_pr')
     env:
       SOURCE: ${{ needs.pre_activation.outputs.autopilot_source }}
+      PUBLISH: ${{ needs.pre_activation.outputs.autopilot_publish }}
       PR_HEAD: ${{ needs.pre_activation.outputs.autopilot_head_sha }}
       BASE_SHA: ${{ steps.autopilot_checkout.outputs.base_sha }}
+      WORK_SHA: ${{ steps.autopilot_checkout.outputs.work_sha }}
     run: |
       set -euo pipefail
       OUT="${RUNNER_TEMP}/autopilot-publish"
@@ -1426,7 +1476,19 @@ post-steps:
       echo "${WS}/objects" > "${CLEAN_REPO}/objects/info/alternates"
       G() { git --git-dir="${CLEAN_REPO}" -c core.hooksPath=/dev/null "$@"; }
       G cat-file -e "${HEAD}^{commit}" || { echo "HEAD is not a commit; nothing to publish."; exit 0; }
-      if [ "${SOURCE}" = "conflicts" ]; then
+      FROM=""
+      if [ "${PUBLISH}" = "follow_up_pr" ]; then
+        # The whole branch from the base: the contributor's squashed change plus the agent's commits, as gh-aw's
+        # create_pull_request would review it. Only if the agent committed on top of setup (a resolved rebase counts).
+        FROM="$(G merge-base "${HEAD}" "${BASE_SHA}" || true)"
+        if [ -z "${FROM}" ] || [ "${HEAD}" = "${FROM}" ] || { [ "${SOURCE}" != "conflicts" ] && [ "${HEAD}" = "${WORK_SHA}" ]; }; then
+          echo "No new commits for the follow-up PR; nothing to publish."; exit 0
+        fi
+        [ -z "$(G rev-list --merges "${FROM}..${HEAD}")" ] || { echo "Merge commits can't go to a follow-up PR; nothing to publish."; exit 0; }
+        G format-patch --stdout --no-signature --no-stat --no-renames --full-index "${FROM}..${HEAD}" > "${OUT}/publish.patch"
+        G update-ref refs/autopilot/new "${HEAD}"
+        G bundle create "${OUT}/publish.bundle" refs/autopilot/new "^${FROM}"
+      elif [ "${SOURCE}" = "conflicts" ]; then
         if [ "$(G rev-list --parents -n 1 "${HEAD}")" != "${HEAD} ${PR_HEAD} ${BASE_SHA}" ]; then
           echo "HEAD is not a merge of ${BASE_SHA} into ${PR_HEAD}; nothing to publish."; exit 0
         fi
@@ -1452,10 +1514,12 @@ post-steps:
         G bundle create "${OUT}/publish.bundle" refs/autopilot/new "^${PR_HEAD}"
       fi
       cp "${OUT}/publish.patch" /tmp/gh-aw/aw-autopilot-publish.patch
-      jq -n --arg head "${HEAD}" '{commits: true, head: $head}' > "${OUT}/publish.json"
+      jq -n --arg head "${HEAD}" --arg from "${FROM}" '{commits: true, head: $head, from: $from}' > "${OUT}/publish.json"
       echo "Bundled ${HEAD}."
   - name: Upload the commits for publish_direct
-    if: always() && needs.pre_activation.outputs.autopilot_publish == 'workflow'
+    if: >-
+      always() && (needs.pre_activation.outputs.autopilot_publish == 'workflow' ||
+      needs.pre_activation.outputs.autopilot_publish == 'follow_up_pr')
     uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
     with:
       name: autopilot-publish
@@ -1467,12 +1531,16 @@ network:
     - defaults
     - github
     - dotnet
+    - node
     - dev.azure.com
     - pkgs.dev.azure.com
     - "*.blob.core.windows.net"
 
 safe-outputs:
   needs: [publication_context]
+  # Not ubuntu-slim: it ends every job at 15 minutes, and the publishing checkout (full history of this repository)
+  # alone can take that long, so a round's push and thread replies were cancelled before they ran.
+  runs-on: ubuntu-latest
   threat-detection:
     prompt: |
       The trusted publication context for this run is target PR
@@ -1511,8 +1579,7 @@ safe-outputs:
     title-prefix: "[autopilot] "
     labels: [agentic-workflows]
     max: 1
-    # A follow-up PR carries the contributor's whole change; UI-test PRs often update hundreds of screenshot
-    # baselines (the default limit of 100 files turned #40922's 294-file follow-up into a review issue).
+    # Base-fix PRs only: publish_direct opens follow-up PRs. A base fix may still touch many files.
     max-patch-files: 1000
     # The patch is diffed against base-branch (the agent job reads pre_activation, safe_outputs reads
     # publication_context), so it follows the PR's lane; a net11 PR diffed against main overflows (ENOBUFS).
@@ -1742,18 +1809,15 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
    contributor's commits. Remove the two worktrees.
 6. **Publish.** `publish` in the context file says how:
    - `push_to_pull_request_branch`: call `push_to_pull_request_branch` with `branch` set to `work_branch`.
-   - `workflow` (a fork PR whose author allows edits by maintainers, a PR that already changes files outside `src/`,
+   - `workflow` (a fork PR whose author allows edits by maintainers, a PR that already changes files outside `src/` or has merge commits,
      or a conflicts merge): commit on `work_branch`
      and call **neither** `push_to_pull_request_branch` nor `create_pull_request`; after this round the workflow
      checks the commits and pushes them to the PR's branch, keeping their SHAs. Then call `noop` with one line on
      what you committed.
-   - `follow_up_pr`: call `create_pull_request` with `branch` set to `work_branch` and `base`
-     set to `base_ref`. Title: `pr_title` from the context file. Body: start with
-     `Finishes #<pr_number> by @<pr_author>. Includes their commits plus fixes for the review feedback.` (when `source`
-     is `conflicts`: `Finishes #<pr_number> by @<pr_author>, rebased on <base_ref> to resolve merge conflicts.`),
-     then this exact line, so the loop continues on the follow-up PR:
-     `- [x] **Let the MAUI agent address review feedback and fix remaining issues on this PR.**`
-     then list the fixes.
+   - `follow_up_pr` (a fork PR maintainers can't push to): commit on `work_branch` and call **neither**
+     `push_to_pull_request_branch` nor `create_pull_request`; after this round the workflow checks the commits, pushes
+     them to `autopilot/pr-<pr_number>` and opens the follow-up PR, listing your commit titles as the fixes. Then call
+     `noop` with one line on what you committed.
    - If every item was assessed and there is nothing you can fix, don't publish. That ends the loop.
    - When `source` is `tests` and the final verdict of **every** failure is `unrelated` (both models agree, and
      **Base build-break triage** found no base defect that kept the selected tests from running), publish nothing,
@@ -1816,6 +1880,8 @@ Use this for the fix round's own validation and for build or restore failures th
    codes, missing TRX files, and missing SDKs, workloads, packages or framework references do not establish a base
    defect. If environment setup or unavailable evidence prevents attribution, report the concrete blocker with
    `MAUI_AUTOPILOT_INCOMPLETE:` rather than calling it a base defect or silently treating it as a passing test.
+   That applies only when nothing else is left: when the round has items the PR itself causes, fix and publish
+   them first as step 4 says, and name the unattributed build failure in the round's comment.
    Before reporting it, still search open PRs into `base_fix_branch` for the same diagnostic code and file, and
    name any match in the comment so a maintainer can see what the PR is waiting for.
 2. Once the source or dependency configuration at the merge base is proven to cause the error, look for a fix.

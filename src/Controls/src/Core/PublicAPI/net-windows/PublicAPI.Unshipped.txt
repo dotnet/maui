@@ -559,6 +559,14 @@ static Microsoft.Maui.Controls.StyleSheets.StyleSheet.IsCompiledEnhancedCssEnabl
 ~Microsoft.Maui.Controls.StyleSheets.CompiledCssRule.Media.get -> string
 static Microsoft.Maui.Controls.StyleSheets.StyleSheet.CreateCompiledEnhancedCss(Microsoft.Maui.Controls.StyleSheets.CompiledCssRule![]! rules, string! css) -> Microsoft.Maui.Controls.StyleSheets.StyleSheet!
 static Microsoft.Maui.Controls.StyleSheets.StyleSheet.RegisterCompiledEnhancedCss(System.Reflection.Assembly! assembly, string! resourcePath, System.Func<Microsoft.Maui.Controls.StyleSheets.CompiledCssRule![]!>! rules, string![]! imports) -> void
+*REMOVED*~const Microsoft.Maui.Controls.Page.BusySetSignalName = "Microsoft.Maui.Controls.BusySet" -> string
+*REMOVED*~static readonly Microsoft.Maui.Controls.Page.IsBusyProperty -> Microsoft.Maui.Controls.BindableProperty
+*REMOVED*Microsoft.Maui.Controls.Page.IsBusy.get -> bool
+*REMOVED*Microsoft.Maui.Controls.Page.IsBusy.set -> void
+*REMOVED*Microsoft.Maui.Controls.Platform.IAlertManager.RequestPageBusy(Microsoft.Maui.Controls.Page! page, bool isBusy) -> void
+*REMOVED*Microsoft.Maui.Controls.Platform.IAlertManagerSubscription.OnPageBusy(Microsoft.Maui.Controls.Page! sender, bool enabled) -> void
+*REMOVED*~Microsoft.Maui.Controls.IPinchGestureController.SendPinchStarted(Microsoft.Maui.Controls.Element sender, Microsoft.Maui.Graphics.Point intialScalePoint) -> void
+~Microsoft.Maui.Controls.IPinchGestureController.SendPinchStarted(Microsoft.Maui.Controls.Element sender, Microsoft.Maui.Graphics.Point initialScalePoint) -> void
 Microsoft.Maui.Controls.TabBarDisplayMode
 Microsoft.Maui.Controls.TabBarDisplayMode.Automatic = 1 -> Microsoft.Maui.Controls.TabBarDisplayMode
 Microsoft.Maui.Controls.TabBarDisplayMode.Default = 0 -> Microsoft.Maui.Controls.TabBarDisplayMode
