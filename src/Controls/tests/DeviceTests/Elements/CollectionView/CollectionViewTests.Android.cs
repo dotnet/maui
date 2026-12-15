@@ -894,6 +894,9 @@ namespace Microsoft.Maui.DeviceTests
 		const string MemberBoundFooterClassId = nameof(MemberBoundFooterClassId);
 		const string ContextBoundFooterOpacity = nameof(ContextBoundFooterOpacity);
 		const string ContextBoundFooterTranslationX = nameof(ContextBoundFooterTranslationX);
+		const string ContextBoundFooterAnchorX = nameof(ContextBoundFooterAnchorX);
+		const string ContextBoundFooterAnchorY = nameof(ContextBoundFooterAnchorY);
+		const string ContextBoundFooterRotation = nameof(ContextBoundFooterRotation);
 		const string ContextBoundFooterInputTransparent = nameof(ContextBoundFooterInputTransparent);
 		const string ContextBoundFooterBackgroundColor = nameof(ContextBoundFooterBackgroundColor);
 		const string LiteralTrueFooterVisibility = nameof(LiteralTrueFooterVisibility);
@@ -940,6 +943,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(VerticalStackLayout))]
 		[InlineData(null, ContextBoundFooterOpacity, false, typeof(VerticalStackLayout))]
 		[InlineData(null, ContextBoundFooterOpacity, false, typeof(Grid), true)]
+		[InlineData(null, ContextBoundFooterOpacity, false, typeof(Grid), true, false, false, 1)]
+		[InlineData(null, ContextBoundFooterAnchorX, false)]
+		[InlineData(null, ContextBoundFooterAnchorY, false)]
+		[InlineData(null, ContextBoundFooterRotation, false, typeof(VerticalStackLayout))]
+		[InlineData(null, ContextBoundFooterRotation, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, ContextBoundFooterTranslationX, false, typeof(VerticalStackLayout))]
 		[InlineData(null, ContextBoundFooterTranslationX, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(VerticalStackLayout), true)]
@@ -1125,6 +1133,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.FlowDirection), false)]
 		[InlineData(null, RightToLeftFooterFlowDirection, false)]
 		[InlineData(null, nameof(Layout.Padding), false)]
+		[InlineData(null, nameof(Layout.Padding), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(Layout.Padding), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(RowDefinition.HeightProperty), false)]
 		[InlineData(null, nameof(BindableObject.BindingContext), false)]
 		[InlineData(null, nameof(BindableObject.BindingContext), false, typeof(VerticalStackLayout))]
@@ -1159,6 +1169,7 @@ namespace Microsoft.Maui.DeviceTests
 					: footerBinding == ContextBoundFooterTranslationX ? 0d
 					: footerBinding == ContextBoundFooterZIndex ? 1
 					: footerBinding == ContextBoundFooterHeadingLevel ? SemanticHeadingLevel.Level1
+					: footerBinding is ContextBoundFooterAnchorX or ContextBoundFooterAnchorY or ContextBoundFooterRotation ? 0.25d
 					: addPaintOnlyTrigger || footerBinding == ContextBoundFooterOpacity ? 0.5d
 					: footerBinding == ContextBoundFooterInputTransparent ? false
 					: footerBinding == ContextBoundFooterBackgroundColor ? Colors.Red
@@ -1223,6 +1234,12 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(VisualElement.AnchorXProperty, new Binding(".", source: 0.5d));
 					else if (footerBinding == nameof(VisualElement.AnchorY))
 						footer.SetBinding(VisualElement.AnchorYProperty, new Binding(".", source: 0.5d));
+					else if (footerBinding == ContextBoundFooterAnchorX)
+						footer.SetBinding(VisualElement.AnchorXProperty, ".");
+					else if (footerBinding == ContextBoundFooterAnchorY)
+						footer.SetBinding(VisualElement.AnchorYProperty, ".");
+					else if (footerBinding == ContextBoundFooterRotation)
+						footer.SetBinding(VisualElement.RotationProperty, ".");
 					else if (footerBinding == nameof(VisualElement.Rotation))
 						footer.SetBinding(VisualElement.RotationProperty, new Binding(".", source: 0d));
 					else if (footerBinding == nameof(VisualElement.RotationX))
@@ -1311,7 +1328,7 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else if (footerBinding == nameof(Layout.Padding))
 					{
-						var layout = Assert.IsType<Grid>(footer);
+						var layout = Assert.IsAssignableFrom<Layout>(footer);
 						layout.Padding = new Thickness(1);
 						layout.SetBinding(Layout.PaddingProperty, new Binding(".", source: new Thickness(0)));
 						Assert.True(layout.Padding.IsEmpty);
@@ -1347,7 +1364,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.InRange(allocatedHeights[0], expectedHeight - 1, expectedHeight + 1);
 				if (footerBinding is MemberBoundFooterClassId or ContextBoundFooterClassId or ContextBoundFooterOpacity or
 					ContextBoundFooterAutomationId or ContextBoundFooterBackgroundColor or ContextBoundFooterDescription or ContextBoundFooterZIndex or
-					ContextBoundFooterHeadingLevel or ContextBoundFooterTranslationX)
+					ContextBoundFooterHeadingLevel or ContextBoundFooterTranslationX or
+					ContextBoundFooterAnchorX or ContextBoundFooterAnchorY or ContextBoundFooterRotation)
 				{
 					// The zero-height footer may sit outside the first viewport.
 					var footer = Assert.IsAssignableFrom<View>(collectionView.FooterTemplate.CreateContent());
@@ -1366,6 +1384,12 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal(SemanticHeadingLevel.Level1, SemanticProperties.GetHeadingLevel(footer));
 					else if (footerBinding == ContextBoundFooterTranslationX)
 						Assert.Equal(0d, footer.TranslationX);
+					else if (footerBinding == ContextBoundFooterAnchorX)
+						Assert.Equal(0.25d, footer.AnchorX);
+					else if (footerBinding == ContextBoundFooterAnchorY)
+						Assert.Equal(0.25d, footer.AnchorY);
+					else if (footerBinding == ContextBoundFooterRotation)
+						Assert.Equal(0.25d, footer.Rotation);
 					else
 						Assert.Equal(0.5d, footer.Opacity);
 				}

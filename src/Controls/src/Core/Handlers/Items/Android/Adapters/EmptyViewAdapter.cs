@@ -757,7 +757,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						element.GetType() == typeof(HorizontalStackLayout)) &&
 					HasOnlyEmptyGridChildren(container) =>
 					element.HasBindingsOtherThan(container is Grid && !inheritsDisabled
-						? static (property, binding) => (IsPresentationOrTransformProperty(property) ||
+						? static (property, binding) => (property == VisualElement.OpacityProperty && IsPlainContextBinding(binding)) ||
+							(IsPresentationOrTransformProperty(property) ||
 							property == Element.AutomationIdProperty || property == Element.ClassIdProperty ||
 							property == VisualElement.ZIndexProperty || IsSemanticTextProperty(property)) &&
 							HasExplicitSource(binding)
@@ -940,13 +941,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				property == VisualElement.AnchorYProperty) &&
 				HasExplicitSource(binding)) ||
 			IsContextBoundClassId(property, binding) ||
-			(property == SemanticProperties.HeadingLevelProperty && IsPlainContextBinding(binding)) ||
-			(property == Layout.PaddingProperty &&
-				binding is Binding
-				{
-					Path: ".", Source: Thickness { IsEmpty: true }, Converter: null, StringFormat: null,
-					Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
-				}) ||
+			((property == SemanticProperties.HeadingLevelProperty || property == VisualElement.AnchorXProperty ||
+				property == VisualElement.AnchorYProperty) && IsPlainContextBinding(binding)) ||
+			IsLiteralZeroPaddingBinding(property, binding) ||
 			(property == VisualElement.FlowDirectionProperty &&
 				binding is Binding
 				{
@@ -1014,7 +1011,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			((IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
 				property == Element.ClassIdProperty || IsSemanticTextProperty(property) ||
 				property == SemanticProperties.HeadingLevelProperty || property == VisualElement.ZIndexProperty ||
-				property == VisualElement.TranslationXProperty) &&
+				property == VisualElement.TranslationXProperty || property == VisualElement.RotationProperty) &&
 				IsPlainContextBinding(binding)) ||
 			IsNonSizingLeafStackBinding(property, binding) ||
 			((property == VisualElement.WidthRequestProperty || property == VisualElement.BackgroundProperty ||
@@ -1022,7 +1019,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				IsSemanticTextProperty(property) || property == SemanticProperties.HeadingLevelProperty ||
 				property == BindableObject.BindingContextProperty || IsTransformProperty(property)) &&
 				HasExplicitSource(binding)) ||
-			IsLiteralAnchorBinding(property, binding);
+			IsLiteralAnchorBinding(property, binding) ||
+			IsLiteralZeroPaddingBinding(property, binding);
+
+		static bool IsLiteralZeroPaddingBinding(BindableProperty property, BindingBase binding) =>
+			property == Layout.PaddingProperty &&
+			binding is Binding
+			{
+				Path: ".", Source: Thickness { IsEmpty: true }, Converter: null, StringFormat: null,
+				Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
+			};
 
 		static bool IsEmptyStackContentViewNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			(property == VisualElement.BackgroundColorProperty && IsPlainContextBinding(binding)) ||
