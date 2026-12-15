@@ -226,8 +226,12 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(1, 2, true, 0)]
 		[InlineData(1, 2, true, 0, 3)]
 		[InlineData(0, 1, false, 0, -1, false)]
+		[InlineData(1, 2, false, 0, -1, true, ItemsUpdatingScrollMode.KeepItemsInView, false)]
+		[InlineData(1, 2, true, 0, -1, true, ItemsUpdatingScrollMode.KeepItemsInView, true)]
+		[InlineData(3, 4, false, 0, -1, true, ItemsUpdatingScrollMode.KeepItemsInView, true)]
 		public async Task NonloopingTailRemovalOvertakesOnlyBackgroundMovesDisjointFromSelectionAndTail(int from, int to, bool inline,
-			int selectedPosition = 2, int replacementIndex = -1, bool checkSelection = true)
+			int selectedPosition = 2, int replacementIndex = -1, bool checkSelection = true,
+			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset, bool synchronousMove = false)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<object> { "A", "B", "C", "D", "E" };
@@ -237,7 +241,7 @@ namespace Microsoft.Maui.DeviceTests
 				Loop = false,
 				Position = selectedPosition,
 				CurrentItem = items[selectedPosition],
-				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemsUpdatingScrollMode = scrollMode,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
@@ -260,7 +264,17 @@ namespace Microsoft.Maui.DeviceTests
 							items[replacementIndex] = "X";
 					}).GetAwaiter().GetResult();
 					var removed = items[4];
-					items.RemoveAt(4);
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousMoveSwitch;
+					AppContext.TryGetSwitch(switchName, out var originalValue);
+					try
+					{
+						AppContext.SetSwitch(switchName, synchronousMove);
+						items.RemoveAt(4);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
 
 					const string removal = "remove:4:1";
 					var move = $"move:{from}:{to}:1";

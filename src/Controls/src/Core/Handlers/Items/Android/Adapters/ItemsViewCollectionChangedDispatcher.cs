@@ -1585,7 +1585,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool CanRemoveCarouselTailAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index, int count) =>
 			_pendingSelectionCount == 0 &&
-			_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset, Position: >= 0 } carousel &&
+			_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView, Position: >= 0 } carousel &&
+			(carousel.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset ||
+			 (AppContext.TryGetSwitch(SynchronousMoveSwitch, out var enabled) && enabled)) &&
 			_recyclerView is MauiCarouselRecyclerView { IsInitialized: true } && snapshot.OriginalCollection is IList &&
 			index > carousel.Position && index == snapshot.Count - count &&
 			_pendingMainThreadChangeCount == 0 && _pending.Count == _pendingChangeCount && _indexedSuffixCount != _pending.Count &&

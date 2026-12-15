@@ -62,6 +62,9 @@ namespace Microsoft.Maui.Controls
 	/// to also restore immediate lookup and notification when only disjoint indexed background moves and replacements are queued.
 	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, a disjoint move
 	/// or removal wholly after the selected position can also run immediately.
+	/// In that mode, the synchronous move switch also lets a move or tail removal precede queued indexed moves
+	/// and replacements in the same <see cref="IList"/> when neither edit affects the selected index and the
+	/// tail removal is after that index.
 	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, a disjoint
 	/// move or removal in an <see cref="IList"/> source wholly after the selected position can also run immediately
 	/// after initialization. A move wholly before a selected last item can also run immediately if no pending
