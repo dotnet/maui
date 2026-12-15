@@ -6317,6 +6317,51 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
+	[Fact]
+	public Task ExclusionChangesOnHiddenStockButtonsDoNotRescanParent() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var layout = new Grid();
+			for (int i = 0; i < 16; i++)
+				layout.Add(new Button { Text = "Action", IsVisible = false });
+
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Actions");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			int updates = handler.SemanticsUpdates;
+
+			foreach (var child in layout)
+			{
+				var button = Assert.IsType<Button>(child);
+				var native = Assert.IsType<UIButton>(button.Handler!.PlatformView);
+				Assert.True(native.Hidden);
+				AutomationProperties.SetExcludedWithChildren(button, true);
+				Assert.True(native.AccessibilityElementsHidden);
+				AutomationProperties.SetExcludedWithChildren(button, false);
+				Assert.False(native.AccessibilityElementsHidden);
+			}
+
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var customButton = Assert.IsType<Button>(layout[0]);
+			var customNative = Assert.IsType<UIButton>(customButton.Handler!.PlatformView);
+			using var provider = new IndexedAccessibilityContainer("Indexed");
+			using var key = new NSString("accessibilityElements");
+			using var elements = NSArray.FromNSObjects(provider);
+			customNative.SetValueForKey(elements, key);
+			try
+			{
+				AutomationProperties.SetExcludedWithChildren(customButton, true);
+				Assert.True(handler.SemanticsUpdates > updates);
+			}
+			finally
+			{
+				customNative.SetValueForKey(null, key);
+			}
+		});
+
 	sealed class CountedAccessibilityHandler : ViewHandler<IView, CountedAccessibilityView>
 	{
 		public CountedAccessibilityHandler() : base(ViewMapper)

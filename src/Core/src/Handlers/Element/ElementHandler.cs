@@ -391,12 +391,17 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 
 			var handlerType = handler.GetType();
-			// The hidden Frame can map its own semantics, but a stock accessible Button
-			// ends that scan before UIKit's descendants or indexed providers are queried.
-			if (ancestorExcluded && handlerType == typeof(ButtonHandler)
+			if (handlerType == typeof(ButtonHandler)
 				&& handler is ButtonHandler { UsedPlatformViewFactory: false } button
 				&& native.GetType() == typeof(UIKit.UIButton))
-				return Platform.SemanticExtensions.IsAccessibleLeaf(button, native);
+			{
+				// A stock accessible Button ends its hidden Frame's own scan before providers are queried.
+				if (ancestorExcluded && Platform.SemanticExtensions.IsAccessibleLeaf(button, native))
+					return true;
+
+				return (native.Hidden || ((IViewHandler)button).ContainerView is Platform.WrapperView { Hidden: true })
+					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
+			}
 
 			if (handlerType == typeof(LayoutHandler) && handler is LayoutHandler { UsedPlatformViewFactory: false }
 				&& native.GetType() == typeof(Platform.LayoutView) && !native.IsAccessibilityElement
