@@ -1380,7 +1380,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				} &&
 				_collectionView is not
 				{
-					IsGrouped: false, AnchorMode: ScrollAnchorMode.Start,
+					IsGrouped: false, AnchorMode: ScrollAnchorMode.Start or ScrollAnchorMode.End,
 					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset,
 					Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null
 				})
