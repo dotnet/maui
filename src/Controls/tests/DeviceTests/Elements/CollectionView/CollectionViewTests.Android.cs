@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Android.Content;
 using Android.Widget;
@@ -3259,6 +3260,68 @@ namespace Microsoft.Maui.DeviceTests
 				base.CreateItemsSource().Dispose();
 				return new ForwardingGroupedSource(source);
 			}
+		}
+
+		[Fact]
+		public async Task DetachedGroupedAdapterDoesNotRetainReplacedItemsSource()
+		{
+			SetupBuilder();
+			var (adapter, view) = await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new ObservableCollection<List<string>> { new() { "Old" } }
+				};
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				var groupedAdapter = new ForwardingGroupedAdapter(collectionView, temporaryFirst: false);
+				recyclerView.SetAdapter(groupedAdapter);
+				recyclerView.SetAdapter(null);
+				return (groupedAdapter, collectionView);
+			});
+			try
+			{
+				await view.Dispatcher.DispatchAsync(() => { });
+				var oldSource = await InvokeOnMainThreadAsync(() => ReplaceDetachedGroupedItemsSource(adapter, view));
+				await AssertionExtensions.WaitForGC(oldSource);
+				await InvokeOnMainThreadAsync(() =>
+				{
+					var groups = (ObservableCollection<List<string>>)view.ItemsSource;
+					using var observer = new RemovalObserver();
+					adapter.RegisterAdapterDataObserver(observer);
+					try
+					{
+						var first = new List<string> { "New" };
+						groups.Add(first);
+						groups.Add(new() { "Survivor" });
+						first.Add("Added before refresh");
+						adapter.NotifyDataSetChanged();
+						groups.RemoveAt(0);
+						Assert.Equal((0, 2), Assert.Single(observer.Removals));
+						Assert.Equal(1, adapter.ItemCount);
+					}
+					finally
+					{
+						adapter.UnregisterAdapterDataObserver(observer);
+					}
+				});
+				System.GC.KeepAlive(adapter);
+			}
+			finally
+			{
+				await InvokeOnMainThreadAsync(() => adapter.Dispose());
+			}
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static System.WeakReference[] ReplaceDetachedGroupedItemsSource(ForwardingGroupedAdapter adapter, CollectionView view)
+		{
+			var oldSource = new System.WeakReference(adapter.ItemsSource);
+			var oldGroups = new System.WeakReference(view.ItemsSource);
+			view.ItemsSource = new ObservableCollection<List<string>>();
+			adapter.RecreateItemsSource(createBeforeDispose: false, refreshBeforeDispose: false);
+			adapter.NotifyDataSetChanged();
+			return [oldSource, oldGroups];
 		}
 
 		sealed class ForwardingGroupedSource(IGroupableItemsViewSource inner, bool decorateChildren = false) : IGroupableItemsViewSource

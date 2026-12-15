@@ -131,7 +131,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return null;
 			}
 		}
+		DisposalState _disposalState;
 		internal bool IsDisposed => _disposed;
+		internal DisposalState GetDisposalState() => _disposalState ??= new() { IsDisposed = _disposed };
+
+		internal sealed class DisposalState
+		{
+			internal bool IsDisposed;
+		}
+
 		internal (int Group, int Offset) NativeRangeLookup => _nativeRangeLookup;
 		internal NativeGroupCountIndex NativeChangeGroupEnds => _nativeChangeGroupEnds;
 
@@ -2165,6 +2173,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			_disposed = true;
+			if (_disposalState != null)
+				_disposalState.IsDisposed = true;
 
 			if (disposing)
 			{

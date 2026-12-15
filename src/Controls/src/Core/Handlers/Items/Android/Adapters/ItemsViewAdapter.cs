@@ -21,12 +21,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		protected readonly TItemsView ItemsView;
 		readonly Func<View, Context, ItemContentView> _createItemContentView;
-		ObservableGroupedSource _createdGroupedSource;
+		WeakReference<ObservableGroupedSource> _createdGroupedSourceReference;
 		bool _verifyEmptyGroupedSourceWrapper;
 		List<ObservableGroupedSource> _additionalCreatedGroupedSources;
 		List<WeakReference<ObservableGroupedSource>> _replacementGroupedSources;
 		bool _verifyReplacementGroupedSources;
-		TItemsViewSource _groupedSourceWrapper;
+		WeakReference<IItemsViewSource> _groupedSourceWrapper;
+		ObservableGroupedSource.DisposalState _groupedSourceDisposalState;
 		bool _installedWithoutGroupedItems;
 		bool _creatingItemsSource;
 		GroupCountObserver _groupCountObserver;
@@ -49,6 +50,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected internal TItemsViewSource ItemsSource;
 
 		IItemsViewSource IItemsViewAdapter.ItemsSource => ItemsSource;
+
+		ObservableGroupedSource CreatedGroupedSource
+		{
+			get => _createdGroupedSourceReference != null && _createdGroupedSourceReference.TryGetTarget(out var source) ? source : null;
+			set
+			{
+				if (value == null)
+					_createdGroupedSourceReference = null;
+				else if (_createdGroupedSourceReference == null)
+					_createdGroupedSourceReference = new(value);
+				else
+					_createdGroupedSourceReference.SetTarget(value);
+			}
+		}
 
 		bool _disposed;
 		bool GroupNotificationPending => _groupNotificationDepth != 0 || _atLastGroupNotificationObserver;
@@ -81,12 +96,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			if (ItemsSource is not ObservableGroupedSource)
-				_createdGroupedSource = FindWrappedGroupedSource();
+				CreatedGroupedSource = FindWrappedGroupedSource();
 			else
-				_createdGroupedSource = null;
+				CreatedGroupedSource = null;
 			_additionalCreatedGroupedSources = null;
 
-			_groupedSourceWrapper = ItemsSource;
+			if (ItemsSource is IGroupableItemsViewSource)
+				_groupedSourceWrapper = new(ItemsSource);
+			UpdateGroupedSourceDisposalState(ItemsSource as ObservableGroupedSource ?? CreatedGroupedSource);
 
 			if (_createItemContentView == null)
 			{
@@ -120,15 +137,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if (_createdGroupedSource is not { IsDisposed: false })
-				_createdGroupedSource = grouped;
+			if (CreatedGroupedSource is not { IsDisposed: false })
+				CreatedGroupedSource = grouped;
 			else
 				(_additionalCreatedGroupedSources ??= new()).Add(grouped);
 		}
 
 		ObservableGroupedSource FindWrappedGroupedSource()
 		{
-			var survivor = _createdGroupedSource is { IsDisposed: false } ? _createdGroupedSource : null;
+			var survivor = CreatedGroupedSource is { IsDisposed: false } created ? created : null;
 			if (_additionalCreatedGroupedSources is { } candidates)
 			{
 				foreach (var candidate in candidates)
@@ -148,15 +165,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			get
 			{
 				var previousDisposed = false;
-				var wrapperChanged = !ReferenceEquals(ItemsSource, _groupedSourceWrapper);
+				IItemsViewSource previousWrapper = null;
+				var hadWrapper = _groupedSourceWrapper != null;
+				_groupedSourceWrapper?.TryGetTarget(out previousWrapper);
+				var wrapperChanged = !ReferenceEquals(ItemsSource, previousWrapper)
+					&& (hadWrapper || ItemsSource is IGroupableItemsViewSource);
 				if (wrapperChanged)
 				{
-					var previous = _groupedSourceWrapper as ObservableGroupedSource ?? _createdGroupedSource;
-					previousDisposed = _createdGroupedSource is { IsDisposed: true }
-						|| _groupedSourceWrapper is ObservableGroupedSource { IsDisposed: true };
-					_groupedSourceWrapper = ItemsSource;
+					var previous = previousWrapper as ObservableGroupedSource ?? CreatedGroupedSource;
+					previousDisposed = previous is { IsDisposed: true } || _groupedSourceDisposalState is { IsDisposed: true };
+					if (ItemsSource is not IGroupableItemsViewSource)
+						_groupedSourceWrapper = null;
+					else if (_groupedSourceWrapper == null)
+						_groupedSourceWrapper = new(ItemsSource);
+					else
+						_groupedSourceWrapper.SetTarget(ItemsSource);
 					_installedWithoutGroupedItems = false;
-					_createdGroupedSource = null;
+					CreatedGroupedSource = null;
 					_verifyEmptyGroupedSourceWrapper = false;
 					_verifyReplacementGroupedSources = false;
 					if (previous is { IsDisposed: false }
@@ -164,19 +189,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						&& previous.IsForwardedBy(wrapper))
 					{
 						// An empty source has no child identity to compare until the first group arrives.
-						_createdGroupedSource = previous;
+						CreatedGroupedSource = previous;
 						_verifyEmptyGroupedSourceWrapper = previous.GroupCount == 0;
 					}
-					if (_createdGroupedSource is { GroupCount: > 0 }
+					if (CreatedGroupedSource is { GroupCount: > 0 }
 						|| ItemsSource is not IGroupableItemsViewSource or ObservableGroupedSource)
 						_replacementGroupedSources = null;
 				}
 
-				if (_verifyEmptyGroupedSourceWrapper && _createdGroupedSource is { IsDisposed: false, GroupCount: > 0 } deferred)
+				if (_verifyEmptyGroupedSourceWrapper && CreatedGroupedSource is { IsDisposed: false, GroupCount: > 0 } deferred)
 				{
 					_verifyEmptyGroupedSourceWrapper = false;
 					if (ItemsSource is not IGroupableItemsViewSource wrapper || !deferred.IsForwardedBy(wrapper))
-						_createdGroupedSource = null;
+						CreatedGroupedSource = null;
 				}
 
 				// A refresh can see two empty sources before their child identities differ.
@@ -184,16 +209,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					&& ItemsSource is IGroupableItemsViewSource replacementWrapper and not ObservableGroupedSource)
 					MatchReplacementGroupedSource(replacements, replacementWrapper, previousDisposed);
 
-				return ItemsSource is ObservableGroupedSource { IsDisposed: false } grouped ? grouped
-					: _createdGroupedSource is { IsDisposed: false } created ? created : null;
+				var grouped = ItemsSource as ObservableGroupedSource ?? CreatedGroupedSource;
+				UpdateGroupedSourceDisposalState(grouped);
+				return grouped is { IsDisposed: false } ? grouped : null;
 			}
 		}
+
+		void UpdateGroupedSourceDisposalState(ObservableGroupedSource grouped) =>
+			// Keep the disposed marker for replacement matching, not the source or its data.
+			_groupedSourceDisposalState = grouped?.GetDisposalState();
 
 		void MatchReplacementGroupedSource(List<WeakReference<ObservableGroupedSource>> replacements,
 			IGroupableItemsViewSource wrapper, bool previousDisposed)
 		{
 			_verifyReplacementGroupedSources = false;
-			if (_createdGroupedSource is { IsDisposed: false, GroupCount: > 0 })
+			if (CreatedGroupedSource is { IsDisposed: false, GroupCount: > 0 })
 			{
 				_replacementGroupedSources = null;
 				return;
@@ -225,7 +255,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (match != null)
 			{
-				_createdGroupedSource = match;
+				CreatedGroupedSource = match;
 				_verifyEmptyGroupedSourceWrapper = false;
 			}
 			if (match != null || !hasEmptyCandidate)
@@ -622,9 +652,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (disposing)
 				{
 					ItemsSource?.Dispose();
-					_createdGroupedSource = null;
+					CreatedGroupedSource = null;
 					_replacementGroupedSources = null;
 					_groupedSourceWrapper = default;
+					_groupedSourceDisposalState = null;
 					ItemsView.PropertyChanged -= ItemsViewPropertyChanged;
 
 					if (_groupCountObserver is { } observer)
