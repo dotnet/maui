@@ -1516,18 +1516,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_pendingMainThreadChangeCount != 0 || _pending.Count != _pendingChangeCount || _indexedSuffixCount == _pending.Count)
 				return false;
 
-			var usesExistingCompatibility = view.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset ||
-				(!view.IsGrouped && view.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView);
-			if (!usesExistingCompatibility &&
-				(index != snapshot.Count - count ||
-				 view.ItemsUpdatingScrollMode != (view.IsGrouped ? ItemsUpdatingScrollMode.KeepItemsInView : ItemsUpdatingScrollMode.KeepLastItemInView)))
+			if (view.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepScrollOffset &&
+				view.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepItemsInView &&
+				(view.IsGrouped || index != snapshot.Count - count ||
+				 view.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepLastItemInView))
 				return false;
 
 			var backlog = GetIndexedBacklog();
 			if (backlog.HasOnlyMovesAndReplacementsBefore(snapshot, index))
 				return true;
 
-			return usesExistingCompatibility && view.IsGrouped && GroupedSource is { } grouped &&
+			return view.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset &&
+				view.IsGrouped && GroupedSource is { } grouped &&
 				backlog.HasOnlyOtherChildMovesAndReplacements(grouped, snapshot);
 		}
 
