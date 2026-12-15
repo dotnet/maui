@@ -2495,11 +2495,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var previousCount = CountItemsInGroups(start, groupCount);
-			var equalityAlias = !indexed && groupCount == 1 && previousCount == 1 && start > 0
+			var allowEqualText = _groupableItemsView.ItemTemplate == null;
+			var equalityAlias = !indexed && groupCount == 1 && previousCount > 0 && start > 0
 				&& !_hasGroupHeaders && !_hasGroupFooters
-				&& _groupItems[start] is IList && _groups[start] is ListSource { Count: 1 }
-				? FindLegacyEqualityAlias(start, args.OldItems[0], args.NewItems[0]) : -1;
-			var previousEqualityRow = equalityAlias >= 0 ? _groups[start].GetItem(0) : null;
+				&& _groupItems[start] is IList && _groups[start] is ListSource previousRows
+				&& args.NewItems[0] is IList replacementRows
+				? FindLegacyEqualityAlias(start, args.OldItems[0], replacementRows, previousRows, previousCount, allowEqualText) : -1;
 			var previousSnapshot = groupCount == 1 && previousCount == 1
 				&& !_hasGroupHeaders && !_hasGroupFooters && _groupItems[start] is not IList
 				? _groups[start] as ListSource : null;
@@ -2575,15 +2576,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			var allowEqualText = _groupableItemsView.ItemTemplate == null;
-			var allowEqualString = allowEqualText && previousEqualityRow is string;
 			// The legacy callback targets the first equal group rather than the replaced group.
-			// Omit the replaced row only if its item identity or untemplated text is unchanged.
 			if (equalityAlias >= 0 && snapshotEnd == 0 && _groupItems[start] is IList && _groups[start] is ListSource
-				&& RowsMatchForLegacyAlias(previousEqualityRow, _groups[start].GetItem(0), allowEqualString)
-				&& RowsMatchForLegacyAlias(previousEqualityRow, _groups[equalityAlias].GetItem(0), allowEqualString))
+				&& TryNotifyLegacyEqualityAlias(equalityAlias, count))
 			{
-				_notifier.NotifyItemChanged(this, GetAbsolutePosition(_groups[equalityAlias], 0));
 				MoveChildSubscriptionsToEnd();
 				return;
 			}
@@ -2663,13 +2659,40 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				|| alias is ValueType && alias.GetType() == replacement?.GetType() && alias.Equals(replacement))
 				&& string.Equals(alias.ToString(), replacement.ToString(), StringComparison.Ordinal);
 
-		int FindLegacyEqualityAlias(int start, object oldGroup, object newGroup)
+		int FindLegacyEqualityAlias(int start, object oldGroup, IList newGroup, ListSource oldRows, int count, bool allowEqualText)
 		{
 			var alias = _groupSource.IndexOf(newGroup);
-			return (uint)alias < (uint)start && _groupSource.IndexOf(oldGroup) == alias
-				&& !SameGroup(_groupItems[alias], oldGroup)
-				&& _groupItems[alias] is IList && _groups[alias] is ListSource && _groupCounts[alias] == 1
-				? alias : -1;
+			if ((uint)alias >= (uint)start || _groupSource.IndexOf(oldGroup) != alias
+				|| SameGroup(_groupItems[alias], oldGroup) || _groupItems[alias] is not IList
+				|| _groups[alias] is not ListSource aliasRows || _groupCounts[alias] != count
+				|| oldRows.Count != count || newGroup.Count != count)
+				return -1;
+
+			for (int n = 0; n < count; n++)
+			{
+				var row = oldRows.GetItem(n);
+				var allowEqualString = allowEqualText && row is string;
+				if (!RowsMatchForLegacyAlias(row, newGroup[n], allowEqualString)
+					|| !RowsMatchForLegacyAlias(row, aliasRows.GetItem(n), allowEqualString))
+					return -1;
+			}
+
+			return alias;
+		}
+
+		bool TryNotifyLegacyEqualityAlias(int alias, int count)
+		{
+			var position = GetAbsolutePosition(_groups[alias], 0);
+			if (count == 1)
+				_notifier.NotifyItemChanged(this, position);
+			else if (count <= int.MaxValue / 2
+				&& HasAtLeastPublishedRows(_groupCounts, position + 2L * count, HasHeader, HasFooter)
+				&& HasAtLeastLiveRows(position + 2L * count))
+				_notifier.NotifyItemRangeChanged(this, position, 2 * count);
+			else
+				return false;
+
+			return true;
 		}
 
 		static bool ContainsSameGroup(IList groups, object group)

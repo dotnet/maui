@@ -5049,6 +5049,52 @@ namespace Microsoft.Maui.DeviceTests
 			public override int GetHashCode() => typeof(EqualSingleRowGroup).GetHashCode();
 		}
 
+		sealed class EqualTwoRowGroup(object first, object second) : List<object>([first, second])
+		{
+			public override bool Equals(object obj) => obj is EqualTwoRowGroup;
+			public override int GetHashCode() => typeof(EqualTwoRowGroup).GetHashCode();
+		}
+
+		[Theory]
+		[InlineData(false, 0, 4)]
+		[InlineData(true, 2, 2)]
+		public async Task IndexlessReplacementOfDistinctEqualGroupsKeepsLegacyRangeForUnchangedRows(
+			bool distinctBinding, int position, int count)
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = "First";
+				var second = "Second";
+				var replacement = distinctBinding ? new string(second.ToCharArray()) : second;
+				var groups = new IndexlessGroupCollection
+				{
+					new EqualTwoRowGroup(first, second),
+					new EqualTwoRowGroup(first, second)
+				};
+				var view = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					ItemTemplate = new DataTemplate(() => new Label())
+				};
+				using var adapter = new StableIdGroupedAdapter(view);
+				using var observer = new ChangeObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					groups.ReplaceWithoutIndex(1, new EqualTwoRowGroup(first, replacement));
+					Assert.Equal((position, count), Assert.Single(observer.Changes));
+					Assert.Equal(0, observer.ResetCount);
+					Assert.Same(replacement, ((IItemsViewAdapter)adapter).ItemsSource.GetItem(3));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false, null, false, 0)]
 		[InlineData(true, false, null, false, 0)]
