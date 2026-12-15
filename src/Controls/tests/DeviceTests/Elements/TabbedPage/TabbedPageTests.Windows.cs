@@ -156,12 +156,17 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ColorReplayStopsWhenAppMappingRestoresDefaultTabs()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ColorReplayStopsWhenAppMappingRestoresDefaultTabs(bool firstReplay)
 		{
 			const string key = "NavigationViewSelectionIndicatorForeground";
+			const string selectedText = "TopNavigationViewItemForegroundSelected";
+			const string unselectedText = "TopNavigationViewItemForeground";
 			var tabs = CreateBasicTabbedPage();
 			tabs.SelectedTabColor = Colors.Orange;
+			tabs.BarTextColor = Colors.Blue;
 			bool restoreDefault = false;
 			int selectedMappings = 0;
 			int unselectedMappings = 0;
@@ -184,17 +189,34 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
 			{
 				var nav = GetMauiNavigationView(handler.MauiContext);
-				await AssertEventually(() => nav.TopNavArea?.Resources.ContainsKey(key) == true);
+				await AssertEventually(() => nav.TopNavArea?.Resources.ContainsKey(key) == true && nav.SelectedItem is NavigationViewItemViewModel);
+				var item = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem);
+				nav.UpdateTopNavigationViewItemTextSelectedColor(new SolidPaint(Colors.Purple));
+				nav.UpdateTopNavigationViewItemTextColor(new SolidPaint(Colors.Green));
+				var nativeSelectedTitle = item.SelectedTitleColor;
+				var nativeUnselectedTitle = item.UnselectedTitleColor;
+				var nativeSelectedText = nav.TopNavArea.Resources[selectedText];
+				var nativeUnselectedText = nav.TopNavArea.Resources[unselectedText];
 				var nativeIndicator = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
 				nav.TopNavArea.Resources[key] = nativeIndicator;
 
-				tabs.TabBarDisplayMode = TabBarDisplayMode.Automatic;
-				Assert.NotSame(nativeIndicator, nav.TopNavArea.Resources[key]);
+				if (!firstReplay)
+				{
+					tabs.TabBarDisplayMode = TabBarDisplayMode.Automatic;
+					Assert.NotSame(nativeIndicator, nav.TopNavArea.Resources[key]);
+				}
 				selectedMappings = unselectedMappings = 0;
 				restoreDefault = true;
-				tabs.Handler.UpdateValue(nameof(TabbedPage.TabBarDisplayMode));
+				if (firstReplay)
+					tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				else
+					tabs.Handler.UpdateValue(nameof(TabbedPage.TabBarDisplayMode));
 
 				Assert.Equal(TabBarDisplayMode.Default, tabs.TabBarDisplayMode);
+				Assert.Same(nativeSelectedTitle, item.SelectedTitleColor);
+				Assert.Same(nativeUnselectedTitle, item.UnselectedTitleColor);
+				Assert.Same(nativeSelectedText, nav.TopNavArea.Resources[selectedText]);
+				Assert.Same(nativeUnselectedText, nav.TopNavArea.Resources[unselectedText]);
 				Assert.Same(nativeIndicator, nav.TopNavArea.Resources[key]);
 				Assert.Equal(0, selectedMappings);
 				Assert.Equal(0, unselectedMappings);

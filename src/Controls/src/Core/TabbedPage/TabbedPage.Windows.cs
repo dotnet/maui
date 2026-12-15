@@ -456,7 +456,8 @@ namespace Microsoft.Maui.Controls
 			if (!StillReplaying())
 				return;
 
-			var iconForegrounds = CaptureIconForegrounds(navigationView);
+			CaptureIconForegrounds(navigationView);
+			var iconForegrounds = _iconForegroundsBeforeOptIn;
 			// A replay must not turn changes since the last mapping into values to undo.
 			_topForegroundBeforeOptIn?.Foreground.PreserveLiveValues();
 			UpdateMappedTabColor(nameof(BarTextColor), replayAdaptiveAppearance: true);
@@ -466,30 +467,24 @@ namespace Microsoft.Maui.Controls
 			if (!StillReplaying())
 				return;
 			UpdateMappedTabColor(nameof(UnselectedTabColor), replayAdaptiveAppearance: true);
-			if (!StillReplaying())
-				return;
-
-			if (iconForegrounds is not null && ReferenceEquals(_iconForegroundsBeforeOptIn, iconForegrounds) &&
-				navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
+			if (StillReplaying() && ReferenceEquals(_iconForegroundsBeforeOptIn, iconForegrounds))
 			{
-				for (int i = 0; i < items.Count; i++)
-				{
-					var item = items[i];
-					if (iconForegrounds.TryGetValue(item, out var prior))
-						prior.RecordAppliedValues(item);
-				}
+				// A completed adaptive replay also owns the app's adaptive overrides.
+				RecordReplayedTabForeground(navigationView, selectedText: true, unselectedText: true, selected: true, unselected: true);
 			}
-			_topForegroundBeforeOptIn?.Foreground.RecordAppliedValues();
 
 			bool StillReplaying() => ReferenceEquals(Handler, handler) &&
 				GetActiveTabNavigationView() == navigationView && TabBarDisplayMode == mode;
 		}
 
-		ConditionalWeakTable<NavigationViewItemViewModel, IconForegroundSnapshot>? CaptureIconForegrounds(MauiNavigationView navigationView)
+		void CaptureIconForegrounds(MauiNavigationView navigationView)
 		{
 			var previous = _iconForegroundsBeforeOptIn;
 			if (navigationView.MenuItemsSource is not IList<NavigationViewItemViewModel> items)
-				return _iconForegroundsBeforeOptIn = null;
+			{
+				_iconForegroundsBeforeOptIn = null;
+				return;
+			}
 
 			var captured = new ConditionalWeakTable<NavigationViewItemViewModel, IconForegroundSnapshot>();
 			for (int i = 0; i < items.Count; i++)
@@ -499,7 +494,34 @@ namespace Microsoft.Maui.Controls
 				previous?.TryGetValue(item, out prior);
 				captured.AddOrUpdate(item, new(item, prior));
 			}
-			return _iconForegroundsBeforeOptIn = captured;
+			_iconForegroundsBeforeOptIn = captured;
+		}
+
+		void RecordReplayedTabForeground(MauiNavigationView navigationView, bool selectedText = false,
+			bool unselectedText = false, bool selected = false, bool unselected = false)
+		{
+			if (TabBarDisplayMode == TabBarDisplayMode.Default || GetActiveTabNavigationView() != navigationView)
+				return;
+
+			var foreground = _topForegroundBeforeOptIn?.Foreground;
+			if (unselectedText)
+				foreground?.RecordAppliedValues(0, TabBarDisplayModeExtensions.TopSelectedTextStart);
+			if (selectedText)
+				foreground?.RecordAppliedValues(TabBarDisplayModeExtensions.TopSelectedTextStart,
+					TabBarDisplayModeExtensions.TopIndicatorIndex - TabBarDisplayModeExtensions.TopSelectedTextStart);
+			if (selected)
+				foreground?.RecordAppliedValues(TabBarDisplayModeExtensions.TopIndicatorIndex, 1);
+
+			if (_iconForegroundsBeforeOptIn is { } snapshots &&
+				navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
+			{
+				for (int i = 0; i < items.Count; i++)
+				{
+					var item = items[i];
+					if (snapshots.TryGetValue(item, out var snapshot))
+						snapshot.RecordAppliedValues(item, selectedText, unselectedText, selected, unselected);
+				}
+			}
 		}
 
 		sealed class IconForegroundSnapshot
@@ -528,14 +550,22 @@ namespace Microsoft.Maui.Controls
 					ReferenceEquals(prior._appliedSelectedTitle, item.SelectedTitleColor) ? prior._selectedTitle : item.SelectedTitleColor;
 				_unselectedTitle = prior is not null &&
 					ReferenceEquals(prior._appliedUnselectedTitle, item.UnselectedTitleColor) ? prior._unselectedTitle : item.UnselectedTitleColor;
-			}
-
-			internal void RecordAppliedValues(NavigationViewItemViewModel item)
-			{
 				_appliedSelected = item.SelectedForeground;
 				_appliedUnselected = item.UnselectedForeground;
 				_appliedSelectedTitle = item.SelectedTitleColor;
 				_appliedUnselectedTitle = item.UnselectedTitleColor;
+			}
+
+			internal void RecordAppliedValues(NavigationViewItemViewModel item, bool selectedText, bool unselectedText, bool selected, bool unselected)
+			{
+				if (selected)
+					_appliedSelected = item.SelectedForeground;
+				if (unselected)
+					_appliedUnselected = item.UnselectedForeground;
+				if (selectedText)
+					_appliedSelectedTitle = item.SelectedTitleColor;
+				if (unselectedText)
+					_appliedUnselectedTitle = item.UnselectedTitleColor;
 				_hasAppliedValues = true;
 			}
 
@@ -1006,6 +1036,8 @@ namespace Microsoft.Maui.Controls
 				navigationView.UpdateTopNavigationViewItemTextColor(unselected?.AsPaint());
 			if ((!adaptive || updateSelected) && (!replaying || selected is not null))
 				navigationView.UpdateTopNavigationViewItemTextSelectedColor(selected?.AsPaint());
+			if (replaying && adaptive)
+				RecordReplayedTabForeground(navigationView, updateSelected && selected is not null, updateUnselected && unselected is not null);
 			if (adaptive && (updateSelected || updateUnselected || updateIndicator))
 				navigationView.UpdateTabSidebarForeground(selected?.AsPaint(), unselected?.AsPaint(), SelectedTabColor?.AsPaint(),
 					updateSelected: updateSelected, updateUnselected: updateUnselected, updateIndicator: updateIndicator,
@@ -1030,8 +1062,12 @@ namespace Microsoft.Maui.Controls
 
 		void UpdateUnselectedTabColor(bool replaying = false)
 		{
-			if (!replaying || UnselectedTabColor is not null)
-				GetTabAppearanceNavigationView()?.UpdateTopNavigationViewItemUnselectedColor(UnselectedTabColor?.AsPaint());
+			if ((!replaying || UnselectedTabColor is not null) && GetTabAppearanceNavigationView() is { } navigationView)
+			{
+				navigationView.UpdateTopNavigationViewItemUnselectedColor(UnselectedTabColor?.AsPaint());
+				if (replaying)
+					RecordReplayedTabForeground(navigationView, unselected: true);
+			}
 			UpdateBarTextColor(updateSelected: false, updateUnselected: BarTextColor is null, replaying: replaying);
 		}
 
@@ -1047,8 +1083,12 @@ namespace Microsoft.Maui.Controls
 		void UpdateSelectedTabColor(bool replaying = false)
 		{
 			// A display-mode replay of an unset color is not a request to clear native styling.
-			if (!replaying || SelectedTabColor is not null)
-				GetTabAppearanceNavigationView()?.UpdateTopNavigationViewItemSelectedColor(SelectedTabColor?.AsPaint());
+			if ((!replaying || SelectedTabColor is not null) && GetTabAppearanceNavigationView() is { } navigationView)
+			{
+				navigationView.UpdateTopNavigationViewItemSelectedColor(SelectedTabColor?.AsPaint());
+				if (replaying)
+					RecordReplayedTabForeground(navigationView, selected: true);
+			}
 			UpdateBarTextColor(updateSelected: BarTextColor is null, updateUnselected: false, updateIndicator: true, replaying: replaying);
 		}
 
