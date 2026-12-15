@@ -1492,6 +1492,51 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task VerticalEmptyViewWaitsForContextBoundFooterMinimumHeight()
+		{
+			SetupBuilder();
+			var empty = new Grid();
+			double? firstHeight = null;
+			empty.SizeChanged += (_, _) => firstHeight ??= empty.Height;
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemsSource = Array.Empty<string>(),
+				EmptyView = empty,
+				Footer = 48d,
+				FooterTemplate = new DataTemplate(() =>
+				{
+					var footer = new Grid();
+					footer.SetBinding(VisualElement.MinimumHeightRequestProperty, new Binding(".") { FallbackValue = 0d });
+					Assert.Equal(0d, footer.MinimumHeightRequest);
+					return footer;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				int emptyHeight = (int)recyclerView.Context.ToPixels(152);
+				int footerHeight = (int)recyclerView.Context.ToPixels(48);
+				await AssertEventually(() =>
+				{
+					var emptyView = recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView;
+					var footer = recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView;
+					return emptyView is not null && footer is not null &&
+						Math.Abs(emptyView.Height - emptyHeight) <= 2 &&
+						Math.Abs(footer.Height - footerHeight) <= 2 &&
+						emptyView.Top == recyclerView.PaddingTop && footer.Top == emptyView.Bottom &&
+						Math.Abs(footer.Bottom - (recyclerView.Height - recyclerView.PaddingBottom)) <= 2;
+				}, timeout: 5000);
+				Assert.Equal(0d, firstHeight);
+			});
+		}
+
 		[Theory]
 		[InlineData(typeof(Grid))]
 		[InlineData(typeof(VerticalStackLayout))]
