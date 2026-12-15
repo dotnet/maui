@@ -1105,6 +1105,22 @@ test('native Windows, dialogs, device and embedded remote pages use the same SDK
   assert.match(app.find('#browser-status').textContent, /blocked.*Only public HTTPS/)
 })
 
+test('leaving the browser panel releases a navigation subscription that finishes late', async t => {
+  const pending = deferred()
+  const app = fixture(t, request => request.command === 'core.subscribe' && request.args.topic === 'remote.changed'
+    ? pending.promise : defaultResult(request))
+  app.select('remote-webview')
+  app.click('browser-info')
+  await app.idle()
+  app.click('remote')
+  await setImmediate()
+  assert.ok(app.host.requests.some(request => request.command === 'core.subscribe' && request.args.topic === 'remote.changed'))
+  app.select('clipboard')
+  pending.resolve({ accepted: true })
+  await app.idle()
+  assert.equal(app.host.requests.filter(request => request.command === 'core.unsubscribe' && request.args.topic === 'remote.changed').length, 1)
+})
+
 test('follow-system theme button sends actual native unspecified without a string remapping', async t => {
   const app = fixture(t)
   app.select('theme')

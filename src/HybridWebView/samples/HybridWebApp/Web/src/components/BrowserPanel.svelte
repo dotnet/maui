@@ -8,7 +8,7 @@
   let { session }: FeatureProps = $props()
   let url = $state('https://dot.net/maui')
   let supported = $state<boolean>()
-  let browser = $state<BrowserView>()
+  let browser = $state.raw<BrowserView>()
   let navigation = $state<BrowserNavigation>()
   let slot: HTMLElement
   let live = true, sending = false, pending = false, lastSent = 0
@@ -42,8 +42,12 @@
       const created = await createBrowserView(address)
       if (!live) { await created.close(); return { closed: true } }
       browser = created; session.browser = created
-      navigation = await created.navigation()
-      release = await created.onNavigation(value => { if (live) navigation = value })
+      const initial = await created.navigation()
+      if (!live || browser !== created) return { closed: true }
+      navigation = initial
+      const unsubscribe = await created.onNavigation(value => { if (live && browser === created) navigation = value })
+      if (!live || browser !== created) { await unsubscribe(); return { closed: true } }
+      release = unsubscribe
       await place()
       return { id: created.id, url: await created.url() }
   }
