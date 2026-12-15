@@ -4304,9 +4304,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task AdapterCanDetachInsideNativeInsertionCallback(bool dispose)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		public async Task AdapterCanDetachInsideNativeInsertionCallback(bool dispose, bool reattach)
 		{
 			SetupBuilder();
 
@@ -4341,12 +4342,15 @@ namespace Microsoft.Maui.DeviceTests
 
 					if (!dispose)
 					{
-						recyclerView.SetAdapter(adapter);
-						Assert.Same(adapter, recyclerView.GetAdapter());
+						if (reattach)
+						{
+							recyclerView.SetAdapter(adapter);
+							Assert.Same(adapter, recyclerView.GetAdapter());
+						}
 
 						await collectionView.Dispatcher.DispatchAsync(() =>
 						{
-							group.Add("Inserted after reattachment");
+							group.Add("Inserted after detachment");
 							adapter.NotifyItemInserted(2);
 							groups.RemoveAt(0);
 							Assert.Equal((0, 3), Assert.Single(removals.Removals));
