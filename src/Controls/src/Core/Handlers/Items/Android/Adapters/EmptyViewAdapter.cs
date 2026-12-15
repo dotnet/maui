@@ -730,6 +730,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					!hasStatesOrTriggers && !inheritsDisabled && HasOnlyEmptyGridChildren(grid) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						IsPlainContainerNonSizingBinding(property, binding) ||
+						IsContextBoundClassId(property, binding) ||
+						(property == VisualElement.OpacityProperty && IsPlainContextBinding(binding)) ||
 						((IsSemanticTextProperty(property) || property == SemanticProperties.HeadingLevelProperty) &&
 							HasExplicitSource(binding))),
 				StackBase { Count: > 0, IsEnabled: true } container when !hasStatesOrTriggers && !inheritsDisabled &&
@@ -938,6 +940,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				property == VisualElement.AnchorYProperty) &&
 				HasExplicitSource(binding)) ||
 			IsContextBoundClassId(property, binding) ||
+			(property == SemanticProperties.HeadingLevelProperty && IsPlainContextBinding(binding)) ||
 			(property == Layout.PaddingProperty &&
 				binding is Binding
 				{
@@ -1010,7 +1013,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		static bool IsStockLeafStackNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			((IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
 				property == Element.ClassIdProperty || IsSemanticTextProperty(property) ||
-				property == SemanticProperties.HeadingLevelProperty || property == VisualElement.ZIndexProperty) &&
+				property == SemanticProperties.HeadingLevelProperty || property == VisualElement.ZIndexProperty ||
+				property == VisualElement.TranslationXProperty) &&
 				IsPlainContextBinding(binding)) ||
 			IsNonSizingLeafStackBinding(property, binding) ||
 			((property == VisualElement.WidthRequestProperty || property == VisualElement.BackgroundProperty ||
