@@ -1808,6 +1808,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(PressedStateName, group.CurrentState.Name);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void GetActiveTriggerWithAtMostOneMatchDoesNotAllocate(bool isActive)
+		{
+			var state = new VisualState { Name = "Active", StateTriggers = { new StateTrigger { IsActive = isActive } } };
+			var group = new VisualStateGroup
+			{
+				States =
+				{
+					new VisualState { Name = "Inactive", StateTriggers = { new StateTrigger() } },
+					state,
+				},
+			};
+			var result = group.GetActiveTrigger();
+
+			var before = GC.GetAllocatedBytesForCurrentThread();
+			for (var i = 0; i < 100; i++)
+				result = group.GetActiveTrigger();
+			var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+			GC.KeepAlive(group);
+
+			Assert.Equal(0, allocated);
+			Assert.Same(isActive ? state : null, result);
+		}
+
 		[Fact]
 		public void CloningEmptyStatesDoesNotAllocateTheirCollections()
 		{
@@ -1832,6 +1858,47 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			// and trigger collections (and the trigger list's delegates) must not be created.
 			var perState = allocated / stateCount;
 			Assert.True(perState <= 20 * IntPtr.Size, $"Cloning allocated {perState} bytes per state ({allocated} total).");
+		}
+
+		[Fact]
+		public void ReassigningVisualElementDoesNotAllocate()
+		{
+			var label = new Label();
+			var groups = new VisualStateGroupList();
+			var group = new VisualStateGroup { Name = CommonStatesGroupName };
+
+			var allocated = long.MaxValue;
+			for (var attempt = 0; attempt < 6; attempt++)
+			{
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < 100; i++)
+				{
+					groups.VisualElement = label;
+					groups.VisualElement = null;
+					group.VisualElement = label;
+					group.VisualElement = null;
+				}
+
+				if (attempt > 0)
+					allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+			}
+
+			Assert.Equal(0, allocated);
+			group.VisualElement = label;
+			Assert.Same(label, group.VisualElement);
+		}
+
+		[Fact]
+		public void CloningDoesNotDetachTheSourceGroups()
+		{
+			var label = new Label();
+			var source = CreateTestStateGroups();
+			VisualStateManager.SetVisualStateGroups(label, source);
+
+			var clone = (VisualStateGroupList)source.Clone();
+
+			Assert.Same(label, source[0].VisualElement);
+			Assert.Null(clone[0].VisualElement);
 		}
 
 		[Fact]

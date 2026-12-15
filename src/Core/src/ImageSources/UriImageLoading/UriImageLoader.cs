@@ -38,6 +38,9 @@ namespace Microsoft.Maui
 		static readonly object StatusCodeKey = typeof(UriImageLoader).FullName + ".StatusCode";
 		static UriImageLoader? s_shared;
 
+		internal static SemaphoreSlim SharedDownloadSlots { get; } =
+			new(ImageLoadingOptions.DefaultMaxConcurrentDownloads, ImageLoadingOptions.DefaultMaxConcurrentDownloads);
+
 		readonly ConcurrentDictionary<string, InFlightLoad> _inFlight = new(StringComparer.Ordinal);
 		readonly Lazy<HttpClient> _httpClient;
 		readonly SemaphoreSlim _downloadSlots;
@@ -68,7 +71,8 @@ namespace Microsoft.Maui
 		/// <param name="options">The options.</param>
 		/// <param name="logger">The logger.</param>
 		/// <param name="acceptFilesWithoutMetadata">Overrides whether files cached by earlier versions are recognized (for tests).</param>
-		internal UriImageLoader(ImageLoadingOptions options, ILogger? logger, bool? acceptFilesWithoutMetadata)
+		/// <param name="downloadSlots">The shared download gate, when using the default loader.</param>
+		internal UriImageLoader(ImageLoadingOptions options, ILogger? logger, bool? acceptFilesWithoutMetadata, SemaphoreSlim? downloadSlots = null)
 		{
 			_logger = logger;
 			_maxRetryCount = Math.Max(0, options.MaxRetryCount);
@@ -77,7 +81,7 @@ namespace Microsoft.Maui
 			_maxDownloadSize = options.MaxDownloadSize;
 
 			var maxConcurrentDownloads = Math.Max(1, options.MaxConcurrentDownloads);
-			_downloadSlots = new SemaphoreSlim(maxConcurrentDownloads, maxConcurrentDownloads);
+			_downloadSlots = downloadSlots ?? new SemaphoreSlim(maxConcurrentDownloads, maxConcurrentDownloads);
 
 			var handlerFactory = options.HttpMessageHandlerFactory;
 			var configureHttpClient = options.ConfigureHttpClient;
@@ -113,7 +117,8 @@ namespace Microsoft.Maui
 		/// The loader used when no app-configured loader is available.
 		/// </summary>
 		internal static UriImageLoader Shared =>
-			LazyInitializer.EnsureInitialized(ref s_shared, () => new UriImageLoader(new ImageLoadingOptions()))!;
+			LazyInitializer.EnsureInitialized(ref s_shared, () =>
+				new UriImageLoader(new ImageLoadingOptions(), null, null, SharedDownloadSlots))!;
 
 		internal static UriImageLoader GetCurrent(IServiceProvider? services = null)
 		{
@@ -794,9 +799,9 @@ namespace Microsoft.Maui
 		/// <summary>
 		/// Whether <paramref name="data"/> starts like an image format that the platforms decode.
 		/// </summary>
-		internal static bool HasImageSignature(byte[] data)
+		internal static bool HasImageSignature(ReadOnlySpan<byte> data)
 		{
-			bool StartsWith(int offset, params byte[] signature)
+			static bool StartsWith(ReadOnlySpan<byte> data, int offset, params byte[] signature)
 			{
 				if (data.Length < offset + signature.Length)
 					return false;
@@ -808,17 +813,17 @@ namespace Microsoft.Maui
 				return true;
 			}
 
-			return StartsWith(0, 0x89, 0x50, 0x4E, 0x47) // PNG
-				|| StartsWith(0, 0xFF, 0xD8, 0xFF) // JPEG
-				|| StartsWith(0, 0x47, 0x49, 0x46, 0x38) // GIF
-				|| StartsWith(0, 0x42, 0x4D) // BMP
-				|| StartsWith(0, 0x00, 0x00, 0x01, 0x00) // ICO
-				|| StartsWith(0, 0x49, 0x49, 0x2A, 0x00) || StartsWith(0, 0x4D, 0x4D, 0x00, 0x2A) // TIFF
-				|| (StartsWith(0, 0x52, 0x49, 0x46, 0x46) && StartsWith(8, 0x57, 0x45, 0x42, 0x50)) // WebP
-				|| StartsWith(4, 0x66, 0x74, 0x79, 0x70); // HEIF, AVIF (ISO base media "ftyp")
+			return StartsWith(data, 0, 0x89, 0x50, 0x4E, 0x47) // PNG
+				|| StartsWith(data, 0, 0xFF, 0xD8, 0xFF) // JPEG
+				|| StartsWith(data, 0, 0x47, 0x49, 0x46, 0x38) // GIF
+				|| StartsWith(data, 0, 0x42, 0x4D) // BMP
+				|| StartsWith(data, 0, 0x00, 0x00, 0x01, 0x00) // ICO
+				|| StartsWith(data, 0, 0x49, 0x49, 0x2A, 0x00) || StartsWith(data, 0, 0x4D, 0x4D, 0x00, 0x2A) // TIFF
+				|| (StartsWith(data, 0, 0x52, 0x49, 0x46, 0x46) && StartsWith(data, 8, 0x57, 0x45, 0x42, 0x50)) // WebP
+				|| StartsWith(data, 4, 0x66, 0x74, 0x79, 0x70); // HEIF, AVIF (ISO base media "ftyp")
 		}
 
-		static bool IsNonImageMediaType(string? mediaType)
+		internal static bool IsNonImageMediaType(string? mediaType)
 		{
 			if (string.IsNullOrEmpty(mediaType))
 				return false;
@@ -831,7 +836,7 @@ namespace Microsoft.Maui
 				|| mediaType.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase);
 		}
 
-		static HttpRequestException CreateHttpException(Uri uri, HttpResponseMessage response)
+		internal static HttpRequestException CreateHttpException(Uri uri, HttpResponseMessage response)
 		{
 			var statusCode = response.StatusCode;
 			var message = $"Downloading the image at '{uri}' failed with HTTP status {(int)statusCode} ({response.ReasonPhrase}).";
@@ -851,11 +856,11 @@ namespace Microsoft.Maui
 			return exception;
 		}
 
-		static bool IsPermanentHttpFailure(Exception exception) =>
+		internal static bool IsPermanentHttpFailure(Exception exception) =>
 			exception is HttpRequestException && exception.Data[StatusCodeKey] is int status &&
 			status >= 400 && status < 500 && status != 408 && status != 429;
 
-		static bool IsTransient(Exception exception, CancellationToken cancellationToken)
+		internal static bool IsTransient(Exception exception, CancellationToken cancellationToken)
 		{
 			if (cancellationToken.IsCancellationRequested)
 				return false;

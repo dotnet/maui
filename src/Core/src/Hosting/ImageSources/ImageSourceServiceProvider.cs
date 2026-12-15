@@ -28,7 +28,7 @@ namespace Microsoft.Maui.Hosting
 
 		public IImageSourceService? GetImageSourceService(Type imageSource)
 		{
-			var imageSourceService = _serviceCache.GetOrAdd(imageSource, _imageSourceMapping.FindImageSourceServiceType);
+			var imageSourceService = _serviceCache.GetOrAdd(imageSource, static (type, mapping) => mapping.FindImageSourceServiceType(type), _imageSourceMapping);
 			return (IImageSourceService?)GetService(imageSourceService);
 		}
 

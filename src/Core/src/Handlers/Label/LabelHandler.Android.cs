@@ -1,17 +1,17 @@
 using Android.Text;
 using Android.Views;
-using AndroidX.AppCompat.Widget;
+using Android.Widget;
 using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Handlers
 {
-	public partial class LabelHandler : ViewHandler<ILabel, AppCompatTextView>
+	public partial class LabelHandler : ViewHandler<ILabel, TextView>
 	{
 		// The font and kind of text that the line spacing of the last LineHeight mapping was computed for
 		(float FontSpacing, bool IsSpanned)? _lineHeightSource;
 
-		protected override AppCompatTextView CreatePlatformView()
-			=> new MauiTextView(Context);
+		protected override TextView CreatePlatformView()
+			=> RuntimeFeature.IsAppCompatLabelEnabled ? new MauiTextView(Context) : new MauiFrameworkTextView(Context);
 
 		public override void PlatformArrange(Rect frame)
 		{
@@ -185,7 +185,7 @@ namespace Microsoft.Maui.Handlers
 				labelHandler._lineHeightSource = label.LineHeight > 0 && handler.PlatformView is { } textView ? GetLineHeightSource(textView) : null;
 		}
 
-		static (float FontSpacing, bool IsSpanned) GetLineHeightSource(AppCompatTextView textView) =>
+		static (float FontSpacing, bool IsSpanned) GetLineHeightSource(TextView textView) =>
 			(textView.Paint?.FontSpacing ?? 0, textView.IsTextSpanned());
 	}
 

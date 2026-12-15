@@ -86,7 +86,11 @@ namespace Microsoft.Maui.Graphics
 
 		void DrawStrokePath(ICanvas canvas, RectF dirtyRect, PathF path)
 		{
-			if (ShapeView == null || ShapeView.Shape == null || ShapeView.StrokeThickness <= 0 || ShapeView.Stroke == null)
+			if (ShapeView == null || ShapeView.Shape == null || ShapeView.StrokeThickness <= 0)
+				return;
+
+			var stroke = ShapeView.Stroke;
+			if (stroke == null)
 				return;
 
 			canvas.SaveState();
@@ -96,8 +100,6 @@ namespace Microsoft.Maui.Graphics
 			canvas.StrokeSize = strokeThickness;
 
 			// Set Stroke
-			var stroke = ShapeView.Stroke;
-
 			// TODO: Add Paint support for Stroke in Microsoft.Maui.Graphics for Windows
 			canvas.StrokeColor = stroke.ToColor();
 

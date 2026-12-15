@@ -1,4 +1,6 @@
 #nullable disable
+using System;
+using System.Diagnostics;
 using Microsoft.Maui.Controls.Internals;
 namespace Microsoft.Maui.Controls
 {
@@ -121,5 +123,56 @@ namespace Microsoft.Maui.Controls
 				ScrollTo(itemIndex, groupIndex, ScrollToPosition.End, animate);
 			}
 		}
+
+#nullable enable
+		/// <summary>Scrolls the specified group's header to the start of the visible area, as far as the scroll range permits.</summary>
+		/// <param name="groupIndex">The zero-based index of the group in <see cref="ItemsView.ItemsSource"/>.</param>
+		/// <param name="animate"><see langword="true"/> to animate the scroll; otherwise, jump immediately.</param>
+		/// <remarks>
+		/// Call on the UI thread after the view has been laid out. Empty groups can be scrolled to if their headers render.
+		/// No scrolling occurs if the header is unavailable or the handler does not support group header scrolling.
+		/// On Windows, rendering group headers also requires an item template.
+		/// </remarks>
+		/// <exception cref="ArgumentOutOfRangeException"><paramref name="groupIndex"/> is negative.</exception>
+		public void ScrollToGroup(int groupIndex, bool animate = true)
+		{
+			if (groupIndex < 0)
+				throw new ArgumentOutOfRangeException(nameof(groupIndex));
+
+			ScrollToGroupHeader(groupIndex, null, animate);
+		}
+
+		/// <summary>Scrolls the specified group's header to the start of the visible area, as far as the scroll range permits.</summary>
+		/// <param name="group">The group object from <see cref="ItemsView.ItemsSource"/>, not an item or a header title.</param>
+		/// <param name="animate"><see langword="true"/> to animate the scroll; otherwise, jump immediately.</param>
+		/// <remarks>
+		/// Call on the UI thread after the view has been laid out. If multiple groups compare equal, specify an index
+		/// with <see cref="ScrollToGroup(int, bool)"/> to select a specific occurrence.
+		/// No scrolling occurs if the header is unavailable or the handler does not support group header scrolling.
+		/// On Windows, rendering group headers also requires an item template.
+		/// </remarks>
+		/// <exception cref="ArgumentNullException"><paramref name="group"/> is <see langword="null"/>.</exception>
+		public void ScrollToGroup(object group, bool animate = true)
+		{
+			if (group is null)
+				throw new ArgumentNullException(nameof(group));
+
+			ScrollToGroupHeader(null, group, animate);
+		}
+
+		void ScrollToGroupHeader(int? groupIndex, object? group, bool animate)
+		{
+			if (!IsGrouped || ItemsSource is null || GroupHeaderTemplate is null ||
+				Handler is not IGroupHeaderScrollHandler scrollHandler ||
+				!scrollHandler.TryScrollToGroupHeader(groupIndex, group, animate))
+			{
+				Debug.WriteLine("Unable to scroll to the requested group header.");
+			}
+		}
+	}
+
+	internal interface IGroupHeaderScrollHandler
+	{
+		bool TryScrollToGroupHeader(int? groupIndex, object? group, bool animate);
 	}
 }

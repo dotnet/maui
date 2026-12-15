@@ -3,15 +3,31 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Microsoft.Maui.Controls
 {
 
-#if WINDOWS || IOS || MACCATALYST
+#if WINDOWS || MACCATALYST
 	[ElementHandler(typeof(MenuFlyoutHandler))]
+#elif IOS
+	[MenuFlyoutHandler]
 #endif
 	public class MenuFlyout : FlyoutBase, IMenuFlyout // Same pattern as MenuBarItem
 	{
+#if IOS && !MACCATALYST
+		/// <summary>
+		/// Declares the iOS MenuFlyoutHandler only when the <c>MauiEnableMobileContextFlyouts</c> feature switch is enabled.
+		/// Otherwise iOS has no context flyouts, like before, and the handler is trimmed.
+		/// </summary>
+		internal sealed class MenuFlyoutHandlerAttribute : ElementHandlerAttribute
+		{
+			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
+			public override Type GetHandlerType() =>
+				RuntimeFeature.AreMobileContextFlyoutsEnabled ? typeof(MenuFlyoutHandler) : null;
+		}
+#endif
+
 		readonly List<IMenuElement> _menus = new List<IMenuElement>();
 		public MenuFlyout()
 		{

@@ -2,6 +2,9 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -65,14 +68,34 @@ namespace Microsoft.Maui
 		/// <param name="eventName">The name of the event.</param>
 		/// <exception cref="ArgumentNullException">Thrown if <paramref name="eventName"/> is null or empty.</exception>
 		/// <exception cref="ArgumentNullException">Thrown if <paramref name="handler"/> is null.</exception>
+		/// <remarks>
+		/// Prefer <see cref="AddEventHandler{TEventArgs}(EventHandler{TEventArgs}, string)"/> when possible.
+		/// Reading the method of a delegate whose type is not known statically makes Native AOT keep
+		/// reflection metadata for the target of every delegate created in the app, which increases its size.
+		/// </remarks>
 		public void AddEventHandler(Delegate? handler, [CallerMemberName] string eventName = "")
 		{
-			if (IsNullOrEmpty(eventName))
-				throw new ArgumentNullException(nameof(eventName));
+			ValidateArguments(handler, eventName);
+			AddEventHandler(eventName, handler.Target, handler.GetMethodInfo());
+		}
 
-			if (handler == null)
-				throw new ArgumentNullException(nameof(handler));
+		// The typed overloads below let MAUI's own non-generic weak events avoid the Delegate overload.
+		// Delegate.Method on an unknown delegate type makes Native AOT treat every delegate target in the app as reflectable.
+		internal void AddEventHandler(EventHandler? handler, [CallerMemberName] string eventName = "")
+		{
+			ValidateArguments(handler, eventName);
+			AddEventHandler(eventName, handler.Target, handler.GetMethodInfo());
+		}
 
+		internal void AddEventHandler(NotifyCollectionChangedEventHandler? handler, [CallerMemberName] string eventName = "")
+		{
+			ValidateArguments(handler, eventName);
+			AddEventHandler(eventName, handler.Target, handler.GetMethodInfo());
+		}
+
+		internal void AddEventHandler(PropertyChangedEventHandler? handler, [CallerMemberName] string eventName = "")
+		{
+			ValidateArguments(handler, eventName);
 			AddEventHandler(eventName, handler.Target, handler.GetMethodInfo());
 		}
 
@@ -179,15 +202,42 @@ namespace Microsoft.Maui
 		/// <param name="eventName">The name of the event.</param>
 		/// <exception cref="ArgumentNullException">Thrown if <paramref name="eventName"/> is null or empty.</exception>
 		/// <exception cref="ArgumentNullException">Thrown if <paramref name="handler"/> is null.</exception>
+		/// <remarks>
+		/// Prefer <see cref="RemoveEventHandler{TEventArgs}(EventHandler{TEventArgs}, string)"/> when possible.
+		/// Reading the method of a delegate whose type is not known statically makes Native AOT keep
+		/// reflection metadata for the target of every delegate created in the app, which increases its size.
+		/// </remarks>
 		public void RemoveEventHandler(Delegate? handler, [CallerMemberName] string eventName = "")
+		{
+			ValidateArguments(handler, eventName);
+			RemoveEventHandler(eventName, handler.Target, handler.GetMethodInfo());
+		}
+
+		internal void RemoveEventHandler(EventHandler? handler, [CallerMemberName] string eventName = "")
+		{
+			ValidateArguments(handler, eventName);
+			RemoveEventHandler(eventName, handler.Target, handler.GetMethodInfo());
+		}
+
+		internal void RemoveEventHandler(NotifyCollectionChangedEventHandler? handler, [CallerMemberName] string eventName = "")
+		{
+			ValidateArguments(handler, eventName);
+			RemoveEventHandler(eventName, handler.Target, handler.GetMethodInfo());
+		}
+
+		internal void RemoveEventHandler(PropertyChangedEventHandler? handler, [CallerMemberName] string eventName = "")
+		{
+			ValidateArguments(handler, eventName);
+			RemoveEventHandler(eventName, handler.Target, handler.GetMethodInfo());
+		}
+
+		static void ValidateArguments([NotNull] object? handler, string eventName)
 		{
 			if (IsNullOrEmpty(eventName))
 				throw new ArgumentNullException(nameof(eventName));
 
 			if (handler == null)
 				throw new ArgumentNullException(nameof(handler));
-
-			RemoveEventHandler(eventName, handler.Target, handler.GetMethodInfo());
 		}
 
 		void AddEventHandler(string eventName, object? handlerTarget, MethodInfo methodInfo)

@@ -517,10 +517,7 @@ namespace Microsoft.Maui.Controls
 				_visualElement.TryGetTarget(out var ve);
 				return ve;
 			}
-			set
-			{
-				_visualElement = new WeakReference<VisualElement>(value);
-			}
+			set => WeakReferenceExtensions.SetWeakTarget(ref _visualElement, value);
 		}
 
 		internal SetterSpecificity Specificity { get; set; }
@@ -608,10 +605,7 @@ namespace Microsoft.Maui.Controls
 				_visualElement.TryGetTarget(out var ve);
 				return ve;
 			}
-			set
-			{
-				_visualElement = new WeakReference<VisualElement>(value);
-			}
+			set => WeakReferenceExtensions.SetWeakTarget(ref _visualElement, value);
 		}
 
 		internal VisualState GetState(string name)
@@ -642,49 +636,46 @@ namespace Microsoft.Maui.Controls
 
 		internal VisualState GetActiveTrigger()
 		{
-			var defaultState = default(VisualState);
-			var visualState = defaultState;
-			var conflicts = new List<StateTriggerBase>();
+			VisualState firstState = null;
+			StateTriggerBase firstTrigger = null;
+			List<StateTriggerBase> conflicts = null;
 
-			for (var stateIndex = 0; stateIndex < States.Count; stateIndex++)
+			for (var stateIndex = 0; stateIndex < _states.Count; stateIndex++)
 			{
-				var state = States[stateIndex];
+				var state = _states[stateIndex];
 				foreach (var trigger in state.StateTriggerList)
 				{
-					if (trigger.IsActive)
-					{
-						if (visualState == defaultState)
-							visualState = state;
+					if (!trigger.IsActive)
+						continue;
 
-						conflicts.Add(trigger);
+					if (firstTrigger is null)
+					{
+						firstTrigger = trigger;
+						firstState = state;
+						continue;
 					}
+
+					conflicts ??= new List<StateTriggerBase> { firstTrigger };
+					conflicts.Add(trigger);
 				}
 			}
 
-			if (conflicts.Count > 1)
-				visualState = ResolveStateTriggersConflict(conflicts);
-
-			return visualState;
+			return conflicts is null ? firstState : ResolveStateTriggersConflict(conflicts);
 		}
 
 		VisualState ResolveStateTriggersConflict(List<StateTriggerBase> conflicts)
 		{
-			// When using StateTriggers to control visual states, the trigger engine uses the following rules to 
-			// score triggers and determine which trigger, and the corresponding VisualState, will be active:
-			//
-			// 1. Custom trigger that derives from StateTriggerBase
-			// 2. AdaptiveTrigger activated due to MinWindowWidth
-			// 3. AdaptiveTrigger activated due to MinWindowHeight
-			//
-			// If there are multiple active triggers at a time that have a conflict in scoring (i.e.two custom 
-			// triggers), then the first one declared in the markup file takes precedence.
-
-			var existCustomTriggers = conflicts.Where(c => !(c is AdaptiveTrigger));
-
-			if (existCustomTriggers.Count() > 1)
+			// Custom triggers take precedence here only if at least two are active.
+			StateTriggerBase firstCustomTrigger = null;
+			foreach (var conflict in conflicts)
 			{
-				var firstExistCustomTrigger = existCustomTriggers.FirstOrDefault();
-				return firstExistCustomTrigger.VisualState;
+				if (conflict is AdaptiveTrigger)
+					continue;
+
+				if (firstCustomTrigger is not null)
+					return firstCustomTrigger.VisualState;
+
+				firstCustomTrigger = conflict;
 			}
 
 			// First trigger with the largest value, as OrderByDescending(...).FirstOrDefault() would return.
@@ -715,7 +706,7 @@ namespace Microsoft.Maui.Controls
 
 		internal VisualStateGroup Clone()
 		{
-			var clone = new VisualStateGroup { TargetType = TargetType, Name = Name, CurrentState = CurrentState, VisualElement = VisualElement };
+			var clone = new VisualStateGroup { TargetType = TargetType, Name = Name, CurrentState = CurrentState };
 
 			foreach (VisualState state in _states)
 			{
@@ -1010,9 +1001,7 @@ namespace Microsoft.Maui.Controls
 
 			for (var i = 0; i < groups.Count; i++)
 			{
-				var group = groups[i];
-				group.VisualElement = clone.VisualElement;
-				clone.Add(group.Clone());
+				clone.Add(groups[i].Clone());
 			}
 
 			// Preserve specificity when cloning (issue #27202)

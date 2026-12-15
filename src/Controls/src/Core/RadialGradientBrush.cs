@@ -41,6 +41,11 @@ namespace Microsoft.Maui.Controls
 
 		public override bool IsEmpty => base.IsEmpty;
 
+		private protected override bool IsCachedPaintValid(Paint paint) =>
+			paint is RadialGradientPaint radialGradientPaint
+			&& radialGradientPaint.Center == Center
+			&& radialGradientPaint.Radius == Radius;
+
 		/// <summary>Bindable property for <see cref="Center"/>.</summary>
 		public static readonly BindableProperty CenterProperty = BindableProperty<Point>.CreateCompatible(
 			nameof(Center), typeof(RadialGradientBrush), new Point(0.5, 0.5));

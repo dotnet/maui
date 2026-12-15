@@ -1,9 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using CoreAnimation;
+using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.DeviceTests.Stubs;
@@ -11,6 +13,7 @@ using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
+using ObjCRuntime;
 using UIKit;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -20,6 +23,425 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.TabbedPage)]
 	public partial class TabbedPageTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SelectingNativeMoreRowUpdatesCurrentPage(bool useNavigationPage)
+		{
+			if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
+				return;
+
+			SetupBuilder();
+			var content = new ContentPage { Title = "Overflow" };
+			Page overflow = useNavigationPage ? new NavigationPage(content) { Title = "Overflow" } : content;
+			var pages = Enumerable.Range(1, 5).Select(i => (Page)new ContentPage { Title = $"Tab {i}" }).Append(overflow);
+			var tabbedPage = CreateBasicTabbedPage(pages: pages);
+			var navigatedTo = 0;
+			overflow.NavigatedTo += (_, _) => navigatedTo++;
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabbedPage), async _ =>
+			{
+				await OnLoadedAsync(tabbedPage.Children[0]);
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(((IPlatformViewHandler)tabbedPage.Handler).ViewController);
+				await SelectNativeMoreRowAsync(tabBar, 1);
+
+				await AssertEventually(() => tabbedPage.CurrentPage == overflow);
+				Assert.Equal(1, navigatedTo);
+
+				if (overflow is NavigationPage navigationPage)
+				{
+					var detail = new ContentPage { Title = "Detail" };
+					var detailNavigatedTo = 0;
+					detail.NavigatedTo += (_, _) => detailNavigatedTo++;
+
+					await navigationPage.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(10));
+
+					Assert.Same(detail, navigationPage.CurrentPage);
+					Assert.Same(navigationPage, tabbedPage.CurrentPage);
+					Assert.Equal(1, detailNavigatedTo);
+					Assert.Equal(1, navigatedTo);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SelectingNativeMoreRowRestoresNativeSelectionAfterReentrantCurrentPageChange(bool useNavigationPage)
+		{
+			if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
+				return;
+
+			SetupBuilder();
+			var content = new ContentPage { Title = "Overflow" };
+			Page overflow = useNavigationPage ? new NavigationPage(content) { Title = "Overflow" } : content;
+			var pages = Enumerable.Range(1, 5).Select(i => (Page)new ContentPage { Title = $"Tab {i}" }).Append(overflow);
+			var tabbedPage = CreateBasicTabbedPage(pages: pages);
+			var initial = tabbedPage.Children[0];
+			var direct = tabbedPage.Children[1];
+			var navigatedTo = 0;
+			overflow.NavigatedTo += (_, _) => navigatedTo++;
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabbedPage), async _ =>
+			{
+				await OnLoadedAsync(initial);
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(
+					((IPlatformViewHandler)tabbedPage.Handler).ViewController);
+				var directController = ((IPlatformViewHandler)direct.Handler).ViewController;
+				var overflowController = tabBar.ViewControllers[5];
+				Assert.Same(initial, tabbedPage.CurrentPage);
+				UIViewController reentrantSelection = null;
+				initial.NavigatingFrom += (_, e) =>
+				{
+					if (e.DestinationPage == overflow)
+					{
+						tabbedPage.CurrentPage = direct;
+						reentrantSelection = tabBar.SelectedViewController;
+					}
+				};
+
+				await SelectNativeMoreRowAsync(tabBar, 1);
+
+				await AssertEventually(() => navigatedTo > 0);
+				Assert.Same(directController, reentrantSelection);
+				Assert.Same(overflow, tabbedPage.CurrentPage);
+				Assert.True(tabBar.SelectedViewController == overflowController ||
+					(tabBar.SelectedViewController == tabBar.MoreNavigationController &&
+						tabBar.MoreNavigationController.TopViewController == overflowController));
+				Assert.Equal(1, navigatedTo);
+			});
+		}
+
+		[Fact]
+		public Task CapturedMoreSelectionIsInvalidatedWhenTopChanges() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var overflowController = new UIViewController();
+				using var capturedChild = new UIViewController();
+				using var replacementTop = new UIViewController();
+				using var more = new UINavigationController(capturedChild);
+				var selection = (Tab: overflowController, Top: capturedChild);
+
+				Assert.True(TabbedPage.IsMoreTabShowing(overflowController, more, more, selection));
+				Assert.False(TabbedPage.IsMoreTabShowing(overflowController, replacementTop, more, selection));
+
+				more.SetViewControllers(new[] { replacementTop }, false);
+
+				Assert.False(TabbedPage.IsMoreTabShowing(overflowController, more, more, selection));
+			});
+
+		[Fact]
+		public async Task OverflowNavigationPagePreservesDetailThroughTabAndHandlerChanges()
+		{
+			if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
+				return;
+
+			SetupBuilder();
+			var root = new ContentPage();
+			var detail = new ContentPage();
+			var navigationPage = new NavigationPage(root) { Title = "Navigation" };
+			var tabbedPage = CreateBasicTabbedPage(pages: Enumerable.Range(1, 4)
+				.Select(i => (Page)new ContentPage { Title = $"Tab {i}" }).Append(navigationPage));
+			var first = tabbedPage.Children[0];
+			tabbedPage.CurrentPage = navigationPage;
+			var window = new Window(tabbedPage);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async _ =>
+			{
+				await OnLoadedAsync(root);
+				var oldHandler = (IPlatformViewHandler)tabbedPage.Handler;
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(oldHandler.ViewController);
+				var navigation = GetNavigationController();
+				Assert.Same(navigation, tabBar.ViewControllers[4]);
+
+				await navigationPage.PushAsync(detail, false).WaitAsync(TimeSpan.FromSeconds(10));
+				await OnLoadedAsync(detail);
+				tabbedPage.CurrentPage = first;
+				await OnLoadedAsync(first);
+				tabbedPage.Children.Add(new ContentPage { Title = "Tab 6" });
+				var firstWrapper = AssertWrapped(tabBar);
+				await SelectAndAssertDetail(tabBar, firstWrapper);
+
+				tabbedPage.CurrentPage = first;
+				await OnLoadedAsync(first);
+				tabbedPage.Children.Remove(navigationPage);
+				Assert.Empty(firstWrapper.ChildViewControllers);
+				Assert.DoesNotContain(firstWrapper, tabBar.ViewControllers);
+				tabbedPage.Children.Insert(4, navigationPage);
+				Assert.Same(first, tabbedPage.CurrentPage);
+				var secondWrapper = AssertWrapped(tabBar);
+				Assert.NotSame(firstWrapper, secondWrapper);
+				await SelectAndAssertDetail(tabBar, secondWrapper);
+
+				tabbedPage.CurrentPage = first;
+				await OnLoadedAsync(first);
+				window.Page = new ContentPage();
+				tabbedPage.Handler?.DisconnectHandler();
+				Assert.Null(tabbedPage.Handler);
+				Assert.Empty(secondWrapper.ChildViewControllers);
+
+				window.Page = tabbedPage;
+				await OnLoadedAsync(first);
+				Assert.NotSame(oldHandler, tabbedPage.Handler);
+				Assert.Same(first, tabbedPage.CurrentPage);
+				var reattachedTabBar = Assert.IsAssignableFrom<UITabBarController>(
+					((IPlatformViewHandler)tabbedPage.Handler).ViewController);
+				var reattachedWrapper = AssertWrapped(reattachedTabBar);
+				Assert.NotSame(secondWrapper, reattachedWrapper);
+				await SelectAndAssertDetail(reattachedTabBar, reattachedWrapper);
+			});
+
+			UINavigationController GetNavigationController() => Assert.IsAssignableFrom<UINavigationController>(
+				((IPlatformViewHandler)navigationPage.Handler).ViewController);
+
+			UIViewController AssertWrapped(UITabBarController tabBar)
+			{
+				var navigation = GetNavigationController();
+				var controllers = tabBar.ViewControllers;
+				Assert.Equal(6, controllers.Length);
+				var wrapper = controllers[4];
+				Assert.NotSame(navigation, wrapper);
+				Assert.Same(navigation, Assert.Single(wrapper.ChildViewControllers));
+				Assert.Same(wrapper, navigation.ParentViewController);
+				return wrapper;
+			}
+
+			async Task SelectAndAssertDetail(UITabBarController tabBar, UIViewController wrapper)
+			{
+				await SelectNativeMoreRowAsync(tabBar, 0);
+				await AssertEventually(() => tabbedPage.CurrentPage == navigationPage);
+				await OnLoadedAsync(detail);
+				Assert.Same(wrapper, tabBar.MoreNavigationController.TopViewController);
+				Assert.Same(detail, navigationPage.CurrentPage);
+				Assert.Collection(navigationPage.Navigation.NavigationStack,
+					page => Assert.Same(root, page),
+					page => Assert.Same(detail, page));
+			}
+		}
+
+		internal static async Task SelectNativeMoreRowAsync(UITabBarController tabBar, int index)
+		{
+			var table = await ShowNativeMoreListAsync(tabBar);
+
+			var selectionDelegate = Assert.IsAssignableFrom<NSObject>(table.WeakDelegate);
+			using var row = NSIndexPath.FromRowSection(index, 0);
+			const string selectRow = "tableView:didSelectRowAtIndexPath:";
+			Assert.True(selectionDelegate.RespondsToSelector(new Selector(selectRow)));
+			// SAFETY: UIKit supplied the live delegate and table; the checked selector takes two objects and returns void.
+			unsafe
+			{
+				SelectNativeMoreRow(selectionDelegate.Handle, Selector.GetHandle(selectRow), table.Handle, row.Handle);
+			}
+			GC.KeepAlive(selectionDelegate);
+			GC.KeepAlive(table);
+			GC.KeepAlive(row);
+		}
+
+		static async Task<UITableView> ShowNativeMoreListAsync(UITabBarController tabBar)
+		{
+			var more = tabBar.MoreNavigationController;
+			tabBar.SelectedViewController = more;
+			if (more.ViewControllers.Length > 1)
+				more.PopToRootViewController(false);
+			await AssertEventually(() => more.TopViewController?.View is UITableView { Window: not null });
+			return Assert.IsAssignableFrom<UITableView>(more.TopViewController.View);
+		}
+
+		/// <safety>
+		/// The receiver must implement the selector with two live Objective-C object arguments and a void return.
+		/// </safety>
+		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
+		static unsafe extern void SelectNativeMoreRow(NativeHandle receiver, IntPtr selector, NativeHandle table, NativeHandle row);
+
+		[Fact]
+		public async Task InactiveMorePageAppearanceDoesNotChangeCurrentPage()
+		{
+			if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
+				return;
+
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var overflow = new ContentPage { Title = "Overflow" };
+				var pages = Enumerable.Range(1, 6).Select(i => (Page)new ContentPage { Title = $"Tab {i}" }).Append(overflow);
+				var tabbedPage = CreateBasicTabbedPage(pages: pages);
+				var handler = Assert.IsAssignableFrom<IPlatformViewHandler>(tabbedPage.ToHandler(MauiContext));
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(handler.ViewController);
+				var originalControllers = tabBar.ViewControllers;
+				UINavigationController more = null;
+				PageViewController overflowController = null;
+				try
+				{
+					var activePage = tabbedPage.Children[0];
+					var activeController = Assert.IsAssignableFrom<IPlatformViewHandler>(activePage.Handler).ViewController;
+					overflowController = Assert.IsAssignableFrom<PageViewController>(
+						Assert.IsAssignableFrom<IPlatformViewHandler>(overflow.Handler).ViewController);
+					Assert.Same(overflow, overflowController.CurrentView);
+					Assert.Same(tabbedPage, ((IElement)overflow).Parent);
+
+					// Keep More available, but remove the overflow controller from the native tab list
+					// before putting it on the More stack. The MAUI page remains a child of TabbedPage.
+					tabBar.ViewControllers = originalControllers.Where(controller => controller != overflowController).ToArray();
+					tabBar.SelectedViewController = activeController;
+					more = tabBar.MoreNavigationController;
+					more.PushViewController(overflowController, false);
+
+					Assert.Same(activePage, tabbedPage.CurrentPage);
+					Assert.Same(activeController, tabBar.SelectedViewController);
+					Assert.Same(overflowController, more.TopViewController);
+
+					var navigatingFrom = 0;
+					var navigatedFrom = 0;
+					var navigatedTo = 0;
+					activePage.NavigatingFrom += (_, _) => navigatingFrom++;
+					activePage.NavigatedFrom += (_, _) => navigatedFrom++;
+					overflow.NavigatedTo += (_, _) => navigatedTo++;
+
+					overflowController.ViewDidAppear(false);
+
+					Assert.Same(activePage, tabbedPage.CurrentPage);
+					Assert.Same(activeController, tabBar.SelectedViewController);
+					Assert.Equal(0, navigatingFrom);
+					Assert.Equal(0, navigatedFrom);
+					Assert.Equal(0, navigatedTo);
+				}
+				finally
+				{
+					if (more is not null && more.TopViewController == overflowController)
+						more.PopViewController(false);
+					tabBar.ViewControllers = originalControllers;
+					tabbedPage.Handler = null;
+					if (handler is TabbedRenderer renderer)
+						renderer.Dispose();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task StaleMorePageAppearanceDoesNotChangeCurrentPage()
+		{
+			if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
+				return;
+
+			SetupBuilder();
+			var stalePage = new ContentPage { Title = "Stale overflow" };
+			var pages = Enumerable.Range(1, 5).Select(i => (Page)new ContentPage { Title = $"Tab {i}" })
+				.Append(stalePage);
+			var tabbedPage = CreateBasicTabbedPage(pages: pages);
+			var activePage = tabbedPage.Children[0];
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabbedPage), async _ =>
+			{
+				await OnLoadedAsync(activePage);
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(
+					((IPlatformViewHandler)tabbedPage.Handler).ViewController);
+				var staleController = Assert.IsAssignableFrom<PageViewController>(
+					((IPlatformViewHandler)stalePage.Handler).ViewController);
+				Assert.Same(stalePage, staleController.CurrentView);
+				Assert.Same(tabbedPage, ((IElement)stalePage).Parent);
+
+				var moreList = await ShowNativeMoreListAsync(tabBar);
+				var more = tabBar.MoreNavigationController;
+				Assert.Same(more, tabBar.SelectedViewController);
+				Assert.Same(activePage, tabbedPage.CurrentPage);
+				Assert.Same(moreList, more.TopViewController.View);
+
+				var navigatingFrom = 0;
+				var navigatedFrom = 0;
+				var staleNavigatedTo = 0;
+				var activeNavigatedTo = 0;
+				activePage.NavigatingFrom += (_, _) => navigatingFrom++;
+				activePage.NavigatedFrom += (_, _) => navigatedFrom++;
+				stalePage.NavigatedTo += (_, _) => staleNavigatedTo++;
+				activePage.NavigatedTo += (_, _) => activeNavigatedTo++;
+
+				staleController.ViewDidAppear(false);
+
+				Assert.Same(activePage, tabbedPage.CurrentPage);
+				Assert.Same(more, tabBar.SelectedViewController);
+				Assert.Same(moreList, more.TopViewController.View);
+				Assert.Equal(0, navigatingFrom);
+				Assert.Equal(0, navigatedFrom);
+				Assert.Equal(0, staleNavigatedTo);
+				Assert.Equal(0, activeNavigatedTo);
+			});
+		}
+
+		[Fact]
+		public async Task WrappedMoreNavigationPageUsesReplacementTabBarItem()
+		{
+			if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
+				return;
+
+			SetupBuilder();
+			var navigationPage = new NavigationPage(new ContentPage()) { Title = "Overflow" };
+			var pages = Enumerable.Range(1, 5).Select(i => (Page)new ContentPage { Title = $"Tab {i}" })
+				.Append(navigationPage);
+			var tabbedPage = CreateBasicTabbedPage(pages: pages);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabbedPage), async _ =>
+			{
+				await OnLoadedAsync(tabbedPage.Children[0]);
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(
+					((IPlatformViewHandler)tabbedPage.Handler).ViewController);
+				var navigation = Assert.IsAssignableFrom<UINavigationController>(
+					((IPlatformViewHandler)navigationPage.Handler).ViewController);
+				var wrapper = tabBar.ViewControllers[5];
+				Assert.Same(navigation, Assert.Single(wrapper.ChildViewControllers));
+				await AssertEventually(() => navigation.TabBarItem?.Title == "Overflow");
+				var originalItem = navigation.TabBarItem;
+				Assert.Same(originalItem, wrapper.TabBarItem);
+
+				navigationPage.Title = "Renamed overflow";
+
+				await AssertEventually(() => navigation.TabBarItem?.Title == "Renamed overflow");
+				var replacementItem = navigation.TabBarItem;
+				Assert.NotSame(originalItem, replacementItem);
+				Assert.Same(wrapper, tabBar.ViewControllers[5]);
+				Assert.Same(replacementItem, wrapper.TabBarItem);
+				Assert.Equal("Renamed overflow", wrapper.TabBarItem.Title);
+			});
+		}
+
+		[Fact]
+		public async Task ReattachingTabbedPageLeavesMoreNavigationDelegatesUntouched()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var tabbedPage = CreateBasicTabbedPage();
+				var firstHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(tabbedPage.ToHandler(MauiContext));
+				var firstController = Assert.IsAssignableFrom<UITabBarController>(firstHandler.ViewController);
+				var firstMore = firstController.MoreNavigationController;
+				using var firstDelegate = new UINavigationControllerDelegate();
+				firstMore.Delegate = firstDelegate;
+
+				Detach(firstHandler);
+				Assert.Same(firstDelegate, firstMore.Delegate);
+
+				var secondHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(tabbedPage.ToHandler(MauiContext));
+				var secondController = Assert.IsAssignableFrom<UITabBarController>(secondHandler.ViewController);
+				var secondMore = secondController.MoreNavigationController;
+				using var secondDelegate = new UINavigationControllerDelegate();
+				try
+				{
+					secondMore.Delegate = secondDelegate;
+					Assert.Same(firstDelegate, firstMore.Delegate);
+				}
+				finally
+				{
+					Detach(secondHandler);
+				}
+				Assert.Same(secondDelegate, secondMore.Delegate);
+
+				void Detach(IPlatformViewHandler handler)
+				{
+					tabbedPage.Handler = null;
+					if (handler is TabbedRenderer renderer)
+						renderer.Dispose();
+				}
+			});
+		}
+
 		[Fact(DisplayName = "TabbedPage BarBackground gradient persists after iOS 15 appearance update")]
 		public async Task BarBackgroundGradientPersistsAfteriOS15AppearanceUpdate()
 		{

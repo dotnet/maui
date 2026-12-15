@@ -35,7 +35,7 @@ namespace Microsoft.Maui.Controls.Platform
 		static readonly ConcurrentDictionary<int, WeakReference<ToolbarItem>> _menuItemToolbarItemMap = new();
 
 		// Track badge drawables per menu item ID for lifecycle management
-		static readonly ConcurrentDictionary<int, BadgeDrawable> _badgeDrawables = new();
+		static readonly ConcurrentDictionary<int, (BadgeDrawable Badge, AView Anchor)> _badgeDrawables = new();
 
 		public static void UpdateIsVisible(this AToolbar nativeToolbar, Toolbar toolbar)
 		{
@@ -352,7 +352,7 @@ namespace Microsoft.Maui.Controls.Platform
 					var menuItem = menu.GetItem(i);
 					if (menuItem != null)
 					{
-						CleanupBadgeDrawable(menuItem.ItemId);
+						CleanupBadgeDrawable(toolbar, menuItem.ItemId);
 						_menuItemToolbarItemMap.TryRemove(menuItem.ItemId, out _);
 					}
 				}
@@ -390,8 +390,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 				// Guard against recycled menu items: verify this menuItemId still
 				// maps to the same ToolbarItem we intended to update
-				if (_menuItemToolbarItemMap.TryGetValue(menuItemId, out var weakRef) &&
-					weakRef.TryGetTarget(out var currentToolbarItem) &&
+				if (!_menuItemToolbarItemMap.TryGetValue(menuItemId, out var weakRef) ||
+					!weakRef.TryGetTarget(out var currentToolbarItem) ||
 					!ReferenceEquals(currentToolbarItem, toolbarItem))
 					return;
 
@@ -428,35 +428,42 @@ namespace Microsoft.Maui.Controls.Platform
 					anchorView.Overlay?.Add(badge);
 				}
 
-				_badgeDrawables[menuItemId] = badge;
+				_badgeDrawables[menuItemId] = (badge, anchorView);
 			});
 		}
 
 		static void CleanupBadgeDrawable(AToolbar toolbar, int menuItemId)
 		{
-			if (_badgeDrawables.TryRemove(menuItemId, out var existingBadge))
+			if (_badgeDrawables.TryRemove(menuItemId, out var registration))
 			{
 				var anchorView = toolbar.FindViewById(menuItemId);
 				if (anchorView != null)
 				{
 					try
 					{
-						BadgeUtils.DetachBadgeDrawable(existingBadge, toolbar, menuItemId);
+						BadgeUtils.DetachBadgeDrawable(registration.Badge, toolbar, menuItemId);
 					}
 					catch (Java.Lang.Exception)
 					{
-						anchorView.Overlay?.Remove(existingBadge);
+						anchorView.Overlay?.Remove(registration.Badge);
 					}
 				}
-				existingBadge.Dispose();
+				registration.Anchor.Overlay?.Remove(registration.Badge);
+				registration.Badge.Dispose();
 			}
 		}
 
 		static void CleanupBadgeDrawable(int menuItemId)
 		{
-			if (_badgeDrawables.TryRemove(menuItemId, out var existingBadge))
-				existingBadge.Dispose();
+			if (_badgeDrawables.TryRemove(menuItemId, out var registration))
+			{
+				registration.Anchor.Overlay?.Remove(registration.Badge);
+				registration.Badge.Dispose();
+			}
 		}
+
+		internal static BadgeDrawable? GetBadgeDrawable(int menuItemId) =>
+			_badgeDrawables.TryGetValue(menuItemId, out var registration) ? registration.Badge : null;
 
 		public static void UpdateMenuItems(this AToolbar toolbar,
 			IEnumerable<ToolbarItem> sortedToolbarItems,
@@ -580,11 +587,18 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				var menuItemToRemove = previousMenuItems[toolBarItemCount];
 				nativeElementRegistrations?.Unregister(menuItemToRemove);
-				menu?.RemoveItem(menuItemToRemove.ItemId);
+				if (menu is not null)
+				{
+					CleanupBadgeDrawable(toolbar, menuItemToRemove.ItemId);
+					menu.RemoveItem(menuItemToRemove.ItemId);
+				}
+				else
+				{
+					CleanupBadgeDrawable(menuItemToRemove.ItemId);
+				}
 
 				// Clean up the mapping for disposed MenuItems
 				_menuItemToolbarItemMap.TryRemove(menuItemToRemove.ItemId, out _);
-				CleanupBadgeDrawable(menuItemToRemove.ItemId);
 
 				menuItemToRemove.Dispose();
 				previousMenuItems.RemoveAt(toolBarItemCount);
@@ -711,6 +725,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (item.Order != ToolbarItemOrder.Secondary && item.BadgeText is not null)
 				UpdateToolbarItemBadge(toolbar, menuitem, item);
+			else
+				CleanupBadgeDrawable(toolbar, menuitem.ItemId);
 		}
 
 		static void RegisterRealizedMenuItem(

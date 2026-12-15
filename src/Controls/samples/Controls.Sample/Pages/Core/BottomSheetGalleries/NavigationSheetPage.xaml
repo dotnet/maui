@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    x:Class="Maui.Controls.Sample.Pages.NavigationSheetPage">
+    <VerticalStackLayout Padding="24" Spacing="12">
+        <Label Text="The sheet hosts a NavigationPage. The BottomSheet properties are set on the NavigationPage." />
+        <Button Text="Push page" Clicked="OnPushClicked" />
+        <Button x:Name="PopButton" Text="Pop page" Clicked="OnPopClicked" />
+        <Button Text="Close sheet" Clicked="OnCloseClicked" />
+    </VerticalStackLayout>
+</ContentPage>

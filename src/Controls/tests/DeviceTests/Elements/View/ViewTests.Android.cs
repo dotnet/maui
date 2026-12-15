@@ -22,6 +22,7 @@ using Xunit;
 using Xunit.Sdk;
 using AppCompatTextView = AndroidX.AppCompat.Widget.AppCompatTextView;
 using LinearLayout = Android.Widget.LinearLayout;
+using TextView = Android.Widget.TextView;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -289,7 +290,7 @@ namespace Microsoft.Maui.DeviceTests
 				var unfocusedCount = 0;
 				label.Focused += (_, _) => focusedCount++;
 				label.Unfocused += (_, _) => unfocusedCount++;
-				void RequestNativeFocus(AppCompatTextView view)
+				void RequestNativeFocus(TextView view)
 				{
 					Assert.True(view.IsAttachedToWindow);
 					view.Focusable = true;
@@ -396,12 +397,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		sealed class NativeHostedLabelHandler(
-			AppCompatTextView platformView, IPropertyMapper mapper, LinearLayout? host, Action<AppCompatTextView>? onConnect)
+			TextView platformView, IPropertyMapper mapper, LinearLayout? host, Action<TextView>? onConnect)
 			: LabelHandler(mapper)
 		{
-			protected override AppCompatTextView CreatePlatformView() => platformView;
+			protected override TextView CreatePlatformView() => platformView;
 
-			protected override void ConnectHandler(AppCompatTextView view)
+			protected override void ConnectHandler(TextView view)
 			{
 				base.ConnectHandler(view);
 				host?.AddView(view);
@@ -424,7 +425,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			return InvokeOnMainThreadAsync(() => CreateHandlerAndAddToWindow(layout, async (LayoutHandler _) =>
 			{
-				var nativeLabel = Assert.IsAssignableFrom<AppCompatTextView>(label.Handler?.PlatformView);
+				var nativeLabel = Assert.IsAssignableFrom<TextView>(label.Handler?.PlatformView);
 				var nativeSibling = sibling.ToPlatform();
 				Assert.Same(nativeLabel, legacy.Handler!.PlatformView);
 				Assert.Equal(selectable, PlatformFocusTracker.IsRemembered(nativeLabel));
@@ -497,8 +498,8 @@ namespace Microsoft.Maui.DeviceTests
 					await host.AttachAndRun(async () =>
 					{
 						await AssertHelpers.AssertEventually(() =>
-							label.Handler?.PlatformView is AppCompatTextView { IsAttachedToWindow: true });
-						var nativeLabel = Assert.IsAssignableFrom<AppCompatTextView>(label.Handler?.PlatformView);
+							label.Handler?.PlatformView is TextView { IsAttachedToWindow: true });
+						var nativeLabel = Assert.IsAssignableFrom<TextView>(label.Handler?.PlatformView);
 						var cell = Assert.IsType<ConditionalFocusLayout>(nativeLabel.GetParentOfType<ConditionalFocusLayout>());
 						cell.DescendantFocusability = DescendantFocusability.AfterDescendants;
 

@@ -316,6 +316,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		bool _themeChangedFiring;
+		AppTheme? _cssMediaEvaluationTheme;
 		AppTheme _platformAppTheme = AppTheme.Unspecified;
 		AppTheme _lastAppTheme = AppTheme.Unspecified;
 		AppTheme _userAppTheme = AppTheme.Unspecified;
@@ -324,27 +325,58 @@ namespace Microsoft.Maui.Controls
 		{
 			var newTheme = RequestedTheme;
 
-			// On iOS the event is triggered more than once.
-			// To minimize that for us, we only do it when the theme actually changes and it's not currently firing
-			if (_themeChangedFiring || newTheme == _lastAppTheme)
+			if (_themeChangedFiring)
+			{
+				// A walk may observe an intermediate theme even if a later callback restores the original.
+				if (_cssMediaEvaluationTheme is { } cssTheme && newTheme != cssTheme)
+					_cssMediaEvaluationTheme = null;
+				return;
+			}
+
+			// Ignore duplicate platform notifications (iOS can send more than one).
+			if (newTheme == _lastAppTheme)
 				return;
 
 			try
 			{
 				_themeChangedFiring = true;
-				_lastAppTheme = newTheme;
+				const int maxCssThemeReplays = 4;
+				for (var replay = 0; ; replay++)
+				{
+					if (newTheme != _lastAppTheme)
+					{
+						_lastAppTheme = newTheme;
 
-				OnPropertyChanged(nameof(UserAppTheme));
+						OnPropertyChanged(nameof(UserAppTheme));
 #if WINDOWS
-				// Notify platform so it can apply the correct UI theme
-				OnRequestedThemeChangedPlatform(newTheme);
+						// Notify platform so it can apply the correct UI theme
+						OnRequestedThemeChangedPlatform(newTheme);
 #endif
 
-				OnParentResourcesChanged([new KeyValuePair<string, object>(AppThemeBinding.AppThemeResource, newTheme)]);
-				_weakEventManager.HandleEvent(this, new AppThemeChangedEventArgs(newTheme), nameof(RequestedThemeChanged));
+						OnParentResourcesChanged([new KeyValuePair<string, object>(AppThemeBinding.AppThemeResource, newTheme)]);
+						_weakEventManager.HandleEvent(this, new AppThemeChangedEventArgs(newTheme), nameof(RequestedThemeChanged));
+					}
+
+					_cssMediaEvaluationTheme = RequestedTheme;
+					foreach (var window in _windows.ToArray())
+						window.EvaluateCssMediaQueries();
+
+					if (_cssMediaEvaluationTheme.HasValue)
+						break;
+
+					// CSS callbacks can change the theme during the walk, or oscillate on every replay.
+					if (replay == maxCssThemeReplays)
+					{
+						Logger?.LogWarning("CSS media query callbacks repeatedly changed the requested theme.");
+						break;
+					}
+
+					newTheme = RequestedTheme;
+				}
 			}
 			finally
 			{
+				_cssMediaEvaluationTheme = null;
 				_themeChangedFiring = false;
 			}
 		}

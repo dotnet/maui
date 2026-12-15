@@ -407,6 +407,16 @@ the existing publishing and Maestro configuration must be preserved and verified
 The readiness feed check continues measuring `ci.inflight`, not a fresh
 `ci.main` build.
 
+Candidate and inflight lanes must keep `StabilizePackageVersion` set to `false`
+in `eng/Versions.props`; only `release/*-srN` branches are stabilized, at cut. A
+stabilized lane builds stable nightlies (for example `11.0.30`), which Arcade
+publishes only to isolated `darc-pub-dotnet-maui-<sha>` feeds, so no
+`ci.inflight` nightly reaches the dogfood feed. This usually leaks in through a
+fix branched from a release branch and then retargeted to a lane. The **Release
+lane versioning** check (`.github/workflows/release-lane-versioning.yml`) runs on
+PRs into `candidate/**` and `inflight/**`, including retargets, and fails when
+the merge would change `StabilizePackageVersion` to `true`.
+
 Before switching `nightlyMode` to `versioned` or `candidate`, deploy the schedule/selection,
 signing, and branding changes to the mirrored legacy and active versioned
 branches. Verify that the internal mirror has the exact selected public commit,

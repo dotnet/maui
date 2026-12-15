@@ -317,6 +317,23 @@ namespace Microsoft.Maui.Controls.SourceGen
 			defaultSeverity: DiagnosticSeverity.Info,
 			isEnabledByDefault: true);
 
+		//CSS parsing
+		public static DiagnosticDescriptor CssFailsAtRuntime = new DiagnosticDescriptor(
+			id: "MAUIG1050",
+			title: "Stylesheet fails to load",
+			messageFormat: "This stylesheet throws when it is loaded at runtime: {0}",
+			category: "CssParsing",
+			defaultSeverity: DiagnosticSeverity.Warning,
+			isEnabledByDefault: true);
+
+		public static DiagnosticDescriptor CssIgnored = new DiagnosticDescriptor(
+			id: "MAUIG1051",
+			title: "Stylesheet content is ignored",
+			messageFormat: "Part of this stylesheet is ignored at runtime: {0}",
+			category: "CssParsing",
+			defaultSeverity: DiagnosticSeverity.Info,
+			isEnabledByDefault: true);
+
 		public static DiagnosticDescriptor AsyncLambdaNotSupported = new DiagnosticDescriptor(
 			id: "MAUIX2013",
 			title: "Async lambda event handlers are not supported",
@@ -418,6 +435,14 @@ namespace Microsoft.Maui.Controls.SourceGen
 			id: "MAUIX2025",
 			title: new LocalizableResourceString(nameof(MauiGResources.ObsoleteFontSizeTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
 			messageFormat: new LocalizableResourceString(nameof(MauiGResources.ObsoleteFontSizeMessage), MauiGResources.ResourceManager, typeof(MauiGResources)),
+			category: "XamlInflation",
+			defaultSeverity: DiagnosticSeverity.Warning,
+			isEnabledByDefault: true);
+
+		public static DiagnosticDescriptor EventTriggerReflectionFallback = new DiagnosticDescriptor(
+			id: "MAUIX2030",
+			title: "EventTrigger uses runtime reflection",
+			messageFormat: "EventTrigger event '{0}' cannot use source-generated subscription because {1}. The trigger will use runtime reflection and may be incompatible with trimming or NativeAOT.",
 			category: "XamlInflation",
 			defaultSeverity: DiagnosticSeverity.Warning,
 			isEnabledByDefault: true);
