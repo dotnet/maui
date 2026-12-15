@@ -53,7 +53,8 @@ namespace Microsoft.Maui.Platform
 
 				var localValue = button.ReadLocalValue(property);
 				if (localValue == DependencyProperty.UnsetValue)
-					return false;
+					// A reentrant pass can take over while ClearValue is removing the original binding.
+					return Binding is not null;
 
 				// The untyped WinUI property API can return the underlying enum value.
 				if (AppliedValue is UI.Xaml.Visibility visibility)

@@ -986,6 +986,75 @@ namespace Microsoft.Maui.DeviceTests
 			};
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReenteringSuppressionKeepsOriginalDeleteButtonBinding(bool disconnect)
+		{
+			var searchBar = new Controls.SearchBar { Text = "search", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				editor.Template = (ControlTemplate)XamlReader.Load(
+					"""
+					<ControlTemplate
+						xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+						xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+						TargetType="TextBox">
+						<Grid>
+							<ScrollViewer x:Name="ContentElement" />
+							<Button x:Name="DeleteButton" />
+						</Grid>
+					</ControlTemplate>
+					""");
+				editor.ApplyTemplate();
+				var button = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
+				Assert.True(button.IsEnabled);
+
+				var source = new Button { IsEnabled = false };
+				var property = Control.IsEnabledProperty;
+				button.SetBinding(property, new Binding
+				{
+					Source = source,
+					Path = new PropertyPath(nameof(Button.IsEnabled)),
+					Mode = BindingMode.OneWay,
+				});
+				await AssertEventually(() => !button.IsEnabled);
+
+				bool reentered = false;
+				var token = button.RegisterPropertyChangedCallback(property, (_, _) =>
+				{
+					if (reentered || !button.IsEnabled)
+						return;
+					reentered = true;
+					handler.UpdateValue(nameof(Controls.SearchBar.ClearButtonVisibility));
+				});
+				try
+				{
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+					Assert.True(reentered);
+					Assert.False(button.IsEnabled);
+					Assert.Equal(NativeVisibility.Collapsed, button.Visibility);
+
+					if (disconnect)
+						((IElementHandler)handler).DisconnectHandler();
+					else
+						searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+
+					Assert.Same(source, button.GetBindingExpression(property)?.ParentBinding.Source);
+					Assert.False(button.IsEnabled);
+					source.IsEnabled = true;
+					await AssertEventually(() => button.IsEnabled);
+				}
+				finally
+				{
+					button.UnregisterPropertyChangedCallback(property, token);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task ReenablingDeleteButtonKeepsReplacementTemplateValues()
 		{
