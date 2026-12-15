@@ -8617,6 +8617,64 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task InitialLayoutPopulationStopsWhenChildSemanticsChangesOwnership(bool reassign) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new ReentrantSemanticsContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(child, "Child");
+			var original = new Grid { child };
+			var replacement = new Grid { new BoxView() };
+			var handler = new LayoutHandler();
+			IElementHandler attachment = handler;
+			LayoutView? originalNative = null;
+			RegisterPostBulkChildSemantics(() =>
+			{
+				originalNative = handler.PlatformView;
+				if (reassign)
+					handler.SetVirtualView(replacement);
+				else
+					attachment.DisconnectHandler();
+			});
+			attachment.SetMauiContext(MauiContext);
+
+			handler.SetVirtualView(original);
+
+			var native = Assert.IsType<LayoutView>(originalNative);
+			Assert.Null(original.Handler);
+			Assert.Null(Assert.IsAssignableFrom<UIView>(child.Handler?.PlatformView).Superview);
+			if (reassign)
+			{
+				Assert.Same(replacement, handler.VirtualView);
+				Assert.Same(replacement, native.CrossPlatformLayout);
+				Assert.Same(replacement[0].Handler?.PlatformView, Assert.Single(native.Subviews));
+			}
+			else
+			{
+				Assert.Null(attachment.PlatformView);
+				Assert.Null(attachment.VirtualView);
+				Assert.Empty(native.Subviews);
+			}
+		});
+
+	void RegisterPostBulkChildSemantics(Action callback)
+	{
+		var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
+		bool invoked = false;
+		mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) =>
+		{
+			if (invoked || handler.IsMappingProperties())
+				return;
+
+			invoked = true;
+			callback();
+		});
+		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			handlers.AddHandler<ReentrantSemanticsContentView>(_ => new ContentViewHandler(mapper))));
+	}
+
 	sealed class ReentrantSemanticsContentView : ContentView
 	{
 	}

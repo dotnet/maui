@@ -36,23 +36,27 @@ namespace Microsoft.Maui.Handlers
 			if (!ReferenceEquals(((IElementHandler)this).VirtualView, view))
 				return;
 
-			_ = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
-			_ = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
-			_ = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
+			var platformView = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
+			var layout = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
+			var context = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
 
-			PlatformView.View = view;
-			PlatformView.CrossPlatformLayout = VirtualView;
+			platformView.View = view;
+			platformView.CrossPlatformLayout = layout;
 
-			// Remove any previous children 
-			PlatformView.ClearSubviews();
+			platformView.ClearSubviews();
 
-			foreach (var child in VirtualView.OrderByZIndex())
+			foreach (var child in layout.OrderByZIndex())
 			{
-				PlatformView.AddSubview(child.ToPlatform(MauiContext));
+				var childPlatformView = child.ToPlatform(context);
+				// The child's mappings can disconnect or reassign this handler.
+				if (!StillOwnsLayout(platformView, layout, context))
+					return;
+
+				platformView.AddSubview(childPlatformView);
 			}
 
-			PlatformView.InvalidateAncestorsMeasures();
-			Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
+			platformView.InvalidateAncestorsMeasures();
+			Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
 		}
 
 		public void Add(IView child) => InsertChild(child, index: null);
