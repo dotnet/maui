@@ -1032,6 +1032,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(HorizontalStackLayout), true)]
 		[InlineData(null, nameof(Element.AutomationId), false)]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(Grid), true)]
+		[InlineData(null, ContextBoundFooterAutomationId, false, typeof(Grid), true)]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(VerticalStackLayout))]
 		[InlineData(null, ContextBoundFooterAutomationId, false, typeof(VerticalStackLayout))]

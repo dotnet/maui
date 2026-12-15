@@ -745,6 +745,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					element.HasBindingsOtherThan(static (property, binding) =>
 						IsPlainContainerNonSizingBinding(property, binding) ||
 						IsContextBoundClassId(property, binding) ||
+						(property == Element.AutomationIdProperty && IsPlainContextBinding(binding)) ||
 						(property == VisualElement.OpacityProperty && IsPlainContextBinding(binding)) ||
 						((IsSemanticTextProperty(property) || property == SemanticProperties.HeadingLevelProperty) &&
 							HasExplicitSource(binding))),
