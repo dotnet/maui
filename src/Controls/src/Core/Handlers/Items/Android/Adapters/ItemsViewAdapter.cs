@@ -309,7 +309,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_observerBelowGroupNotificationTail = null;
 			}
 
-			if (!_disposed && !GroupNotificationPending && !_otherObserverRemoved && _attachedRecyclerViews == 0
+			// Removing slot zero after the tail ran is safe even from that slot's callback:
+			// AndroidX has no lower index left to visit.
+			if (!_disposed && (!GroupNotificationPending || removingLastObserver)
+				&& !_otherObserverRemoved && _attachedRecyclerViews == 0
 				&& _synchronousGroupDetachment && _observerBelowGroupNotificationTail == null
 				&& _groupCountObserver is { IsDispatching: false } && _otherAdapterObservers.Count == 1)
 				MoveDetachedTailAboveRemainingObserver();
@@ -377,6 +380,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				base.RegisterAdapterDataObserver(_groupNotificationTail);
 				base.RegisterAdapterDataObserver(_groupCountObserver);
 				_observerBelowGroupNotificationTail = remaining;
+				_atLastGroupNotificationObserver = false;
+				_lastGroupNotificationObserverRemoved = false;
 			}
 		}
 

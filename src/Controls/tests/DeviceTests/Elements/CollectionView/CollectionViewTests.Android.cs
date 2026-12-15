@@ -3900,6 +3900,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DetachedGroupedAdapterCanChangeStableIdsInRemainingObserverAfterChange(bool removeFirstInCallback)
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { new List<string> { "item" } } };
+				using var adapter = new StableIdGroupedAdapter(view);
+				using var firstObserver = new ChangeObserver();
+				using var remainingObserver = new ChangeObserver();
+				adapter.RegisterAdapterDataObserver(firstObserver);
+				adapter.RegisterAdapterDataObserver(remainingObserver);
+				if (removeFirstInCallback)
+					firstObserver.AfterChange = () => adapter.UnregisterAdapterDataObserver(firstObserver);
+
+				await view.Dispatcher.DispatchAsync(() =>
+				{
+					adapter.NotifyItemChanged(0);
+					Assert.True(adapter.HasStableIds);
+					Assert.Equal((0, 1), Assert.Single(firstObserver.Changes));
+					Assert.Equal((0, 1), Assert.Single(remainingObserver.Changes));
+
+					if (!removeFirstInCallback)
+						adapter.UnregisterAdapterDataObserver(firstObserver);
+					remainingObserver.AfterChange = () =>
+					{
+						adapter.UnregisterAdapterDataObserver(remainingObserver);
+						adapter.HasStableIds = false;
+					};
+					adapter.NotifyItemChanged(0);
+
+					Assert.Single(firstObserver.Changes);
+					Assert.Equal(new[] { (0, 1), (0, 1) }, remainingObserver.Changes);
+					Assert.False(adapter.HasStableIds);
+				});
+			});
+		}
+
 		[Fact]
 		public async Task GroupedAdapterHonorsNoReentrySwitchBeforeFirstAttachment()
 		{
