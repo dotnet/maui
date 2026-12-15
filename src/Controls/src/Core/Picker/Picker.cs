@@ -556,7 +556,7 @@ namespace Microsoft.Maui.Controls
 			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 			if (index == SelectedIndex && indexMode == BindingMode.TwoWay &&
 				itemsBinding != _reattachedItemsSourceBinding && IsImplicitBinding(itemsBinding) &&
-				HasAppliedAncestorElementSource(binding) && CanApplyTwoWayItemBeforeIndex(index))
+				HasAppliedAncestorElementSource(binding) && CanApplyTwoWayItemBeforeIndex(index, selectionCleared: false))
 			{
 				// The ancestor is echoing the index just set by the incoming item. Don't replay
 				// that index as a separate request if the incoming list later moves the item.
@@ -899,21 +899,28 @@ namespace Microsoft.Maui.Controls
 		bool HasTwoInputOnlySelectionBindings =>
 			IsInputOnlySelectionBinding(SelectedItemProperty) && IsInputOnlySelectionBinding(SelectedIndexProperty);
 
-		// On a bound list, synchronize the incoming TwoWay item only if it resolves in the current items.
-		bool CanApplyTwoWayItemBeforeIndex(int index) =>
-			_itemBindingApplied && _indexRequest is null && !_itemsChangedWhileApplyingBindingContext &&
-			(index >= 0 || GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null) &&
-			GetContext(SelectedItemProperty)?.Bindings.GetValue()?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
-			(IsInputOnlySelectionBinding(SelectedIndexProperty) ||
-			 ((GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not { } itemsBinding ||
-			   ((HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) || HasAppliedAncestorElementSource(itemsBinding) ||
-			     HasAppliedTemplatedParentSource(itemsBinding) ||
-			      CanApplyItemBeforeImplicitItemsSource(itemsBinding, index) ||
-			     (itemsBinding is MultiBinding && HasOnlyAppliedIndependentSources(itemsBinding))) &&
-			    !_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedBeforeAbortedBindingContext)) &&
-			  GetContext(SelectedIndexProperty)?.Bindings.GetValue() is { } indexBinding &&
-			  indexBinding.GetRealizedMode(SelectedIndexProperty) is BindingMode.TwoWay or BindingMode.OneWayToSource &&
-			  HasOnlyAppliedIndependentSources(indexBinding)));
+		bool CanApplyTwoWayItemBeforeIndex(int index, bool selectionCleared)
+		{
+			if (!_itemBindingApplied || _indexRequest is not null || _itemsChangedWhileApplyingBindingContext ||
+				GetContext(SelectedItemProperty)?.Bindings.GetValue()?.GetRealizedMode(SelectedItemProperty) != BindingMode.TwoWay)
+				return false;
+
+			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
+			if (IsInputOnlySelectionBinding(SelectedIndexProperty))
+				return index >= 0 || itemsBinding is null;
+
+			return GetContext(SelectedIndexProperty)?.Bindings.GetValue() is { } indexBinding &&
+				indexBinding.GetRealizedMode(SelectedIndexProperty) is BindingMode.TwoWay or BindingMode.OneWayToSource &&
+				HasOnlyAppliedIndependentSources(indexBinding) &&
+				(itemsBinding is null ||
+				 (!_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedBeforeAbortedBindingContext &&
+				  (index >= 0
+					? HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) || HasAppliedAncestorElementSource(itemsBinding) ||
+					  HasAppliedTemplatedParentSource(itemsBinding) || HasIndependentAncestorContextSource(itemsBinding) ||
+					  CanApplyItemBeforeImplicitItemsSource(itemsBinding, index) ||
+					  (itemsBinding is MultiBinding && HasOnlyAppliedIndependentSources(itemsBinding))
+					: selectionCleared && HasOnlyAppliedIndependentSources(itemsBinding))));
+		}
 
 		bool CanApplyItemBeforeImplicitItemsSource(BindingBase itemsBinding, int index) =>
 			IsImplicitBinding(itemsBinding) &&
@@ -2612,7 +2619,7 @@ namespace Microsoft.Maui.Controls
 				deferSelection = picker._indexRequest is { AppliedImmediately: true }
 					? itemMissing && picker.CanSelectBoundItemFromPendingItems(itemsContext, newValue)
 					: (picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null &&
-					   !picker.CanApplyInputOnlySelectionInOrder && !picker.CanApplyTwoWayItemBeforeIndex(index) &&
+					   !picker.CanApplyInputOnlySelectionInOrder && !picker.CanApplyTwoWayItemBeforeIndex(index, newValue is null) &&
 					   !picker.CanApplyItemBeforeIndependentIndex && !canSelectFromRebuiltItems) ||
 					  (picker._itemsChangedWhileApplyingBindingContext && !canSelectFromRebuiltItems) ||
 					  (itemMissing && itemsContext?.Bindings.GetValue() is not null && !picker.HasExplicitItemsSourceBinding);

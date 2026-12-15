@@ -2354,6 +2354,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData("CompositeIndex", BindingMode.TwoWay)]
 		[InlineData("CompositeItems")]
 		[InlineData("AncestorContextItems")]
+		[InlineData("AncestorContextItems", BindingMode.TwoWay)]
+		[InlineData("ExplicitItemsClear", BindingMode.TwoWay)]
 		[InlineData("SharedImplicitItems", BindingMode.TwoWay)]
 		[InlineData("SharedImplicitItems", BindingMode.TwoWay, true)]
 		[InlineData("SharedImplicitItems", BindingMode.TwoWay, true, true)]
@@ -2371,8 +2373,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), itemMode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			bool selfIndex = sourceKind == "AncestorContextItems" && itemMode == BindingMode.OneWay;
 			var indexBinding = new Binding(nameof(PickerOptionsHost.Index), BindingMode.TwoWay,
-				source: sourceKind == "AncestorContextItems" ? RelativeBindingSource.Self : ancestorIndex
+				source: selfIndex ? RelativeBindingSource.Self : ancestorIndex
 					? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost)) : owner);
 			picker.SetBinding(Picker.SelectedIndexProperty, sourceKind == "CompositeIndex"
 				? new MultiBinding { Bindings = [indexBinding], Converter = new PickerItemConverter(), Mode = BindingMode.TwoWay }
@@ -2389,6 +2392,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					Converter = new PickerItemConverter(),
 					Mode = BindingMode.OneWay
 				});
+			else if (sourceKind == "ExplicitItemsClear")
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay, source: owner));
 			else if (useSharedImplicitItems && bindItemsLast)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			else if (!useSharedImplicitItems)
@@ -2397,27 +2402,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 						typeof(ObservableCollection<string>))));
 			var items = useSharedImplicitItems ? owner.Items : null;
 			var previous = new PickerSelectionContext(items, "A") { Caption = "First" };
-			var next = new PickerSelectionContext(reorderItems ? new[] { "B", "A" } : items, "B") { Caption = "Second" };
+			string item = sourceKind == "ExplicitItemsClear" ? null : "B";
+			int index = item is null ? -1 : 1;
+			var next = new PickerSelectionContext(reorderItems ? new[] { "B", "A" } : items, item) { Caption = "Second" };
 			picker.BindingContext = previous;
 			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 			if (attachHandler)
 				AttachPickerReloadHandler(picker, mapItemsSource: true);
 			var previousWrites = previous.ItemWrites;
 
-			int SourceIndex() => sourceKind == "AncestorContextItems" ? picker.Index : owner.Index;
-			(int Index, object Item, int SourceIndex)? atTitle = null;
+			int SourceIndex() => selfIndex ? picker.Index : owner.Index;
+			var notifications = new List<(string Property, int Index, object Item, int SourceIndex)>();
+			picker.SelectedIndexChanged += (_, _) =>
+				notifications.Add(("Index", picker.SelectedIndex, picker.SelectedItem, SourceIndex()));
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title))
-					atTitle = (picker.SelectedIndex, picker.SelectedItem, SourceIndex());
+					notifications.Add(("Title", picker.SelectedIndex, picker.SelectedItem, SourceIndex()));
 			};
 			picker.BindingContext = next;
 
-			Assert.Equal((1, (object)"B", 1), atTitle);
-			int finalIndex = reorderItems ? 0 : 1;
-			Assert.Equal((finalIndex, (object)"B", finalIndex), (picker.SelectedIndex, picker.SelectedItem, SourceIndex()));
+			int finalIndex = reorderItems ? 0 : index;
+			var expected = new List<(string Property, int Index, object Item, int SourceIndex)>
+			{
+				("Index", index, item, index),
+				("Title", index, item, index)
+			};
+			if (reorderItems)
+				expected.Add(("Index", finalIndex, item, finalIndex));
+			Assert.Equal(expected, notifications);
+			Assert.Equal((finalIndex, (object)item, finalIndex), (picker.SelectedIndex, picker.SelectedItem, SourceIndex()));
 			Assert.Equal(previousWrites, previous.ItemWrites);
-			Assert.Equal("B", next.SelectedItem);
+			Assert.Equal(item, next.SelectedItem);
 			Assert.Equal(0, next.ChangedItemWrites);
 			GC.KeepAlive(owner);
 		}
