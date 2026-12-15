@@ -52,7 +52,10 @@ namespace Microsoft.Maui.Handlers
 				if (!StillOwnsLayout(platformView, layout, context))
 					return;
 
-				platformView.AddSubview(childPlatformView);
+				// The sorted snapshot can still contain a child removed or attached by its mapper.
+				if (!ReferenceEquals(childPlatformView.Superview, platformView)
+					&& (ReferenceEquals(child.Parent, layout) || layout.Contains(child)))
+					platformView.AddSubview(childPlatformView);
 			}
 
 			platformView.InvalidateAncestorsMeasures();

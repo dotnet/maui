@@ -8819,6 +8819,32 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task InitialLayoutPopulationDoesNotReattachRemovedChild(bool reparent) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new ReentrantSemanticsContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(child, "Child");
+			var sibling = new BoxView();
+			var layout = new Grid { child, sibling };
+			var destination = new ContentView();
+			RegisterPostBulkChildSemantics(() =>
+			{
+				Assert.True(layout.Remove(child));
+				if (reparent)
+					destination.Content = child;
+			});
+			var destinationHandler = CreateHandler<ContentViewHandler>(destination);
+
+			var handler = CreateHandler<LayoutHandler>(layout);
+
+			Assert.Same(sibling.Handler!.PlatformView, Assert.Single(handler.PlatformView.Subviews));
+			var childNative = Assert.IsAssignableFrom<UIView>(child.Handler?.PlatformView);
+			Assert.Same(reparent ? destinationHandler.PlatformView : null, childNative.Superview);
+		});
+
 	void RegisterPostBulkChildSemantics(Action callback)
 	{
 		var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
