@@ -144,7 +144,10 @@ namespace Microsoft.Maui.Controls.Platform
 			_viewModel = viewModel;
 
 			if (_viewModel != null)
+			{
+				_viewModel.SetDispatcherQueue(DispatcherQueue);
 				_viewModel.PropertyChanged += OnViewModelPropertyChanged;
+			}
 
 			UpdateNavigationItem();
 		}

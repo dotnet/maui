@@ -933,10 +933,37 @@ namespace Microsoft.Maui.DeviceTests
 							item.DataContext is NavigationViewItemViewModel)) is not null);
 				var model = (NavigationViewItemViewModel)tab.DataContext;
 
-				await Task.Run(() => model.BadgeText = "7");
+				var dispatcher = tab.DispatcherQueue;
+				var brush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Green);
+				var badgeChange = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+				var backgroundChange = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+				void OnModelChanged(object sender, System.ComponentModel.PropertyChangedEventArgs args)
+				{
+					if (args.PropertyName == nameof(NavigationViewItemViewModel.BadgeValue))
+						badgeChange.TrySetResult(dispatcher.HasThreadAccess);
+					else if (args.PropertyName == nameof(NavigationViewItemViewModel.BadgeBackground))
+						backgroundChange.TrySetResult(dispatcher.HasThreadAccess);
+				}
+				model.PropertyChanged += OnModelChanged;
 
-				await AssertEventually(() => tab.InfoBadge.Value == 7 &&
-					tab.InfoBadge.Visibility == UI.Xaml.Visibility.Visible);
+				try
+				{
+					await Task.Run(() =>
+					{
+						model.BadgeText = "7";
+						Assert.Equal("7", model.BadgeText);
+						model.BadgeBackground = brush;
+					});
+					Assert.True(await badgeChange.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+					Assert.True(await backgroundChange.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+					await AssertEventually(() => tab.InfoBadge.Value == 7 &&
+						tab.InfoBadge.Visibility == UI.Xaml.Visibility.Visible &&
+						tab.InfoBadge.Background is UI.Xaml.Media.SolidColorBrush background && background.Color == brush.Color);
+				}
+				finally
+				{
+					model.PropertyChanged -= OnModelChanged;
+				}
 			});
 
 		[Theory]

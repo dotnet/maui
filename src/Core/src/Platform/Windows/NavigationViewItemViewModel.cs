@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -83,6 +84,7 @@ namespace Microsoft.Maui.Platform
 	{
 		public event PropertyChangedEventHandler? PropertyChanged;
 
+		volatile DispatcherQueue? _dispatcher = DispatcherQueue.GetForCurrentThread();
 		object? _content;
 		bool _isSelected;
 		bool _isEnabled;
@@ -324,7 +326,18 @@ namespace Microsoft.Maui.Platform
 		void OnPropertyChanged(string args) =>
 			OnPropertyChanged(new PropertyChangedEventArgs(args));
 
-		void OnPropertyChanged(PropertyChangedEventArgs args) =>
+		internal void SetDispatcherQueue(DispatcherQueue dispatcher) => _dispatcher = dispatcher;
+
+		void OnPropertyChanged(PropertyChangedEventArgs args)
+		{
+			// Bindings also subscribe through WinRT; dispatch the notification, not the write.
+			if (_dispatcher is { HasThreadAccess: false } dispatcher)
+			{
+				dispatcher.TryEnqueue(() => OnPropertyChanged(args));
+				return;
+			}
+
 			PropertyChanged?.Invoke(this, args);
+		}
 	}
 }
