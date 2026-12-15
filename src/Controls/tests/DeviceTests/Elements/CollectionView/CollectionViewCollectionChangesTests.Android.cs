@@ -7340,6 +7340,40 @@ namespace Microsoft.Maui.DeviceTests
 			}, useOffsetHandler: true);
 		}
 
+		[Fact]
+		public Task OnScrollToAppliedSkipsDeferredAutomaticAnimatedScroll()
+		{
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepLastItemInView;
+			return WithRecyclerView(view, (handler, _) =>
+			{
+				var recycler = Assert.IsType<OffsetCollectionRecyclerView>(handler.PlatformView);
+				var manager = new ReentrantLayoutManager(recycler.Context, () => { });
+				recycler.SetLayoutManager(manager);
+				Layout(recycler);
+
+				view.ScrollTo(20, position: ScrollToPosition.Start, animate: false);
+				recycler.AppliedScrolls.Clear();
+				items.Add("tail");
+				Assert.Equal(RecyclerView.NoPosition, manager.LastSmoothScrollTarget);
+				Assert.Empty(recycler.AppliedScrolls);
+				Layout(recycler);
+				Assert.Equal(100, manager.LastSmoothScrollTarget);
+				Assert.Empty(recycler.AppliedScrolls);
+
+				view.ScrollTo(20, position: ScrollToPosition.Start, animate: false);
+				recycler.AppliedScrolls.Clear();
+				view.ScrollTo(80, position: ScrollToPosition.Start, animate: true);
+				Assert.Empty(recycler.AppliedScrolls);
+				Layout(recycler);
+				Assert.Equal(80, manager.LastSmoothScrollTarget);
+				Assert.Equal((80, 80), Assert.Single(recycler.AppliedScrolls));
+				return Task.CompletedTask;
+			}, useOffsetHandler: true);
+		}
+
 		sealed class OffsetCollectionHandler : CollectionViewHandler
 		{
 			protected override RecyclerView CreatePlatformView() => new OffsetCollectionRecyclerView(Context, GetItemsLayout, CreateAdapter);
