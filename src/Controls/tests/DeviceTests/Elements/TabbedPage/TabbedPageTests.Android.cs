@@ -259,6 +259,62 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SidebarForegroundRefreshPreservesExplicitFontIconColor()
+		{
+			SetupBuilder();
+			var page = CreateBasicTabbedPage(pages:
+			[
+				new ContentPage { Title = "Explicit", IconImageSource = new FontImageSource { Glyph = "\u25CF", Size = 24, Color = Colors.Lime } },
+				new ContentPage { Title = "Inherited", IconImageSource = new FontImageSource { Glyph = "\u25CF", Size = 24 } }
+			]);
+			page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			page.SelectedTabColor = Colors.Magenta;
+			page.UnselectedTabColor = Colors.Purple;
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>()?.Menu is { } menu &&
+					menu.FindItem(1)?.Icon is not null && menu.FindItem(2)?.Icon is not null);
+				var sidebar = layout.GetFirstChildOfType<NavigationView>();
+				var explicitIcon = sidebar.Menu.FindItem(1).Icon;
+				var inheritedIcon = sidebar.Menu.FindItem(2).Icon;
+				await AssertIconColor(explicitIcon, Colors.Lime);
+				await AssertIconColor(inheritedIcon, Colors.Purple);
+
+				page.SelectedTabColor = Colors.Orange;
+				page.UnselectedTabColor = Colors.Blue;
+
+				Assert.Same(explicitIcon, sidebar.Menu.FindItem(1).Icon);
+				Assert.Same(inheritedIcon, sidebar.Menu.FindItem(2).Icon);
+				await AssertIconColor(explicitIcon, Colors.Lime);
+				await AssertIconColor(inheritedIcon, Colors.Blue);
+			});
+
+			static async Task AssertIconColor(Drawable icon, Color expected)
+			{
+				using var bounds = new global::Android.Graphics.Rect(icon.Bounds);
+				int width = icon.IntrinsicWidth;
+				int height = icon.IntrinsicHeight;
+				using var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(width, height, global::Android.Graphics.Bitmap.Config.Argb8888);
+				using var canvas = new global::Android.Graphics.Canvas(bitmap);
+				var state = icon.GetState();
+				try
+				{
+					icon.SetState([global::Android.Resource.Attribute.StateEnabled]);
+					icon.SetBounds(0, 0, width, height);
+					icon.Draw(canvas);
+				}
+				finally
+				{
+					icon.SetState(state);
+					icon.SetBounds(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+				}
+				await bitmap.AssertContainsColor(expected);
+			}
+		}
+
+		[Fact]
 		public async Task DeferredBottomTabIconLoadCanDisconnectTabbedPage()
 		{
 			SetupBuilder();
