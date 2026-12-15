@@ -462,7 +462,6 @@ namespace Test
 	[InlineData("Lookup['a.b'].Name", "__source.Lookup[\"a.b\"].Name", "string")]
 	[InlineData("Lookup['x'].Name", "__source.Lookup[\"x\"].Name", "string")]
 	[InlineData("Names[0]", "__source.Names[0]", "string")]
-	[InlineData("Items?[0].Name", "__source.Items?[0].Name", "string")]
 	[InlineData("Items[0]?.Name", "__source.Items[0]?.Name", "string")]
 	[InlineData("Nested[0][1].Name", "__source.Nested[0][1].Name", "string")]
 	[InlineData("Nested?[0]?[1]?.Name", "__source.Nested?[0]?[1]?.Name", "string")]
@@ -486,6 +485,15 @@ namespace Test
 		Assert.Empty(result.Diagnostics);
 		const string receiver = "__MauiCheckArgumentReceiver(__source.Margins, ref __mauiArgumentUnavailable)";
 		Assert.Contains($"var __t0 = {receiver}[0]; __t0.Top = __value; {receiver}[0] = __t0;", output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ConditionalIndexerSetterGuardsTheElement()
+	{
+		var (result, output) = RunGenerator(CreateXaml("Items?[0].Name", "Entry"), CodeBehind);
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains("if (__source.Items is not { } __owner1) return;", output, StringComparison.Ordinal);
+		Assert.Contains("__MauiCheckArgumentReceiver(__owner1[0], ref __mauiArgumentUnavailable).Name = __value", output, StringComparison.Ordinal);
 	}
 
 	[Theory]

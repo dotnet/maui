@@ -178,6 +178,7 @@ public partial class Maui22078NullPath : ContentPage
 		[InlineData("expression")]
 		[InlineData("markup")]
 		[InlineData("indexed")]
+		[InlineData("conditional")]
 		public void CompiledSettersSkipNullReceiversAndRecover(string binding)
 		{
 			var page = new Maui22078NullPath();
@@ -186,20 +187,27 @@ public partial class Maui22078NullPath : ContentPage
 				"expression" => page.ExpressionEntry,
 				"markup" => page.MethodEntry,
 				"indexed" => page.IndexedEntry,
+				"conditional" => page.ConditionalEntry,
 				_ => throw new ArgumentOutOfRangeException(nameof(binding)),
 			};
 			var child = new Maui22078ViewModel();
-			var source = new Maui22078NullPathModel { Child = child };
+			var outer = binding == "conditional" ? new Maui22078ViewModel { Child = child } : child;
+			var source = new Maui22078NullPathModel { Child = outer };
 			source.Items[0] = child;
 			entry.BindingContext = source;
 			Assert.Equal("value", entry.Text);
 
-			source.Child = null!;
+			if (binding == "conditional")
+				outer.Child = null!;
+			else
+				source.Child = null!;
 			source.Items[0] = null!;
 			entry.Text = "ignored";
 			Assert.Equal("value", child.Value);
 
-			source.Child = child;
+			source.Child = outer;
+			if (binding == "conditional")
+				outer.Child = child;
 			source.Items[0] = child;
 			entry.Text = "written";
 			Assert.Equal("written", child.Value);

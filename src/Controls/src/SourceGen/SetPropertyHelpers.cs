@@ -1433,10 +1433,10 @@ static class SetPropertyHelpers
 		var writeInfo = GetExpressionWriteInfo(transformedExpression, dataTypeSymbol, context: null, compilation);
 		if (bindBack is not null)
 			WriteBindBackSetter(writer, bindBack);
+		else if (analysis.IsSettable && writeInfo.Chain is { } chain)
+			WriteChainBindingSetter(writer, chain);
 		else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
 			WriteExpressionBindingSetter(writer, analysis.TransformedExpression, dataTypeSymbol, null, compilation);
-		else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.StructCopyWriteback)
-			WriteChainBindingSetter(writer, writeInfo.Chain!);
 		else
 			writer.WriteLine("null,");
 
@@ -1669,13 +1669,13 @@ static class SetPropertyHelpers
 			{
 				WriteBindBackSetter(writer, bindBack);
 			}
+			else if (analysis.IsSettable && writeInfo.Chain is { } chain)
+			{
+				WriteChainBindingSetter(writer, chain);
+			}
 			else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
 			{
 				WriteExpressionBindingSetter(writer, analysis.TransformedExpression, dataTypeSymbol, context, context.Compilation);
-			}
-			else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.StructCopyWriteback)
-			{
-				WriteChainBindingSetter(writer, writeInfo.Chain!);
 			}
 			else
 			{
@@ -2633,7 +2633,11 @@ static class SetPropertyHelpers
 		if (hasStructIntermediate)
 			return new ExpressionWriteInfo { Kind = ExpressionWriteKind.StructCopyWriteback, Chain = chain };
 
-		return new ExpressionWriteInfo { Kind = ExpressionWriteKind.DirectAssignment };
+		return new ExpressionWriteInfo
+		{
+			Kind = ExpressionWriteKind.DirectAssignment,
+			Chain = chain.SkipWhile(part => !part.IsConditional).Any(part => part.GuardReceiver) ? chain : null,
+		};
 	}
 
 	/// <summary>
