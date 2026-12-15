@@ -1050,6 +1050,25 @@ namespace Microsoft.Maui.Platform
 				|| GetExplicitAccessibilityElements(view) is not null || HasIndexedAccessibilityProvider(view);
 		}
 
+		static class TextViewAccessibilityDefaults
+		{
+			static readonly IntPtr s_type = Class.GetHandle("UITextView");
+			internal static readonly IntPtr Elements = GetMethodImplementation(s_type, s_accessibilityElementsSelector.Handle);
+			internal static readonly IntPtr Count = GetMethodImplementation(s_type, s_accessibilityElementCountSelector.Handle);
+			internal static readonly IntPtr AtIndex = GetMethodImplementation(s_type, s_accessibilityElementAtIndexSelector.Handle);
+		}
+
+		internal static bool HasCustomTextViewAccessibilityProvider(MauiTextView view)
+		{
+			var type = GetObjectClass(view.Handle);
+			GC.KeepAlive(view);
+			// UITextView can implement its own provider without any app customization.
+			return GetMethodImplementation(type, s_accessibilityElementsSelector.Handle) != TextViewAccessibilityDefaults.Elements
+				|| GetMethodImplementation(type, s_accessibilityElementCountSelector.Handle) != TextViewAccessibilityDefaults.Count
+				|| GetMethodImplementation(type, s_accessibilityElementAtIndexSelector.Handle) != TextViewAccessibilityDefaults.AtIndex
+				|| GetExplicitAccessibilityElements(view) is not null;
+		}
+
 		static bool HasAccessibleSubview(UIView platformView)
 		{
 			var scan = new AccessibilityScan();
