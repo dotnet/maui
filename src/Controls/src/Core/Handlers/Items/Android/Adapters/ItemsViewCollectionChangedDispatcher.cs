@@ -1469,7 +1469,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var count = change.NewItems!.Count;
 			var end = Math.Max(change.NewStartingIndex, change.OldStartingIndex) + count;
 			var optedIntoCarouselMoves = snapshot.OriginalCollection is IList && _pendingSelectionCount == 0 &&
-				_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } &&
+				(_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or
+					ItemsUpdatingScrollMode.KeepItemsInView } ||
+				 _carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView, Position: var lastPosition } &&
+				 lastPosition == snapshot.Count - 1) &&
 				_recyclerView is MauiCarouselRecyclerView { IsInitialized: true } &&
 				AppContext.TryGetSwitch(SynchronousMoveSwitch, out var carouselEnabled) && carouselEnabled;
 			var canOvertakeMoves = (unanchoredListOffset || optedIntoSynchronousMoves || optedIntoAnchoredMoves || optedIntoCarouselMoves) &&
@@ -1477,7 +1480,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				!_deliveringMainThreadChange && !IsReorderingAhead && _pendingMainThreadChangeCount == 0 &&
 				_pending.Count == _pendingChangeCount && _indexScroll is null &&
 				_indexedSuffixCount != _pending.Count &&
-				(_carouselView is { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView, Position: var position }
+				(_carouselView is { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or
+					ItemsUpdatingScrollMode.KeepLastItemInView, Position: var position }
 					? (uint)position < (uint)snapshot.Count && (position < start || position >= end) &&
 					  GetIndexedBacklog().HasOnlyMovesAndReplacementsBefore(snapshot, snapshot.Count, protectedIndex: position)
 					: GetIndexedBacklog().HasOnlyMovesAndReplacements(snapshot));
