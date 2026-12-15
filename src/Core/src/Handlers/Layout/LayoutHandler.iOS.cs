@@ -508,19 +508,21 @@ namespace Microsoft.Maui.Handlers
 
 			if (type == typeof(Platform.MauiTextField))
 				return !((Platform.MauiTextField)view).HasMovedToWindowListeners
-					&& !view.IsFirstResponder && !Platform.SemanticExtensions.IsAccessibleBranch(view)
+					&& !view.IsFirstResponder && (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(view))
 					&& HasNoCustomWindowCallbacksInSubviews(view, depth);
 
 			if (type == typeof(Platform.MauiTextView))
 				return !((Platform.MauiTextView)view).HasMovedToWindowListeners
-					&& !view.IsFirstResponder && !Platform.SemanticExtensions.IsAccessibleBranch(view)
+					&& !view.IsFirstResponder && (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(view))
 					&& HasNoCustomWindowCallbacksInSubviews(view, depth);
 
 			if (IsDecorativeControlCandidateType(type))
-				return !Platform.SemanticExtensions.IsAccessibleBranch(view) && IsControlWithoutWindowCallbacks(view, depth);
+				return (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(view))
+					&& IsControlWithoutWindowCallbacks(view, depth);
 
 			if (view is Platform.MauiCheckBox checkBox)
-				return !Platform.SemanticExtensions.IsAccessibleBranch(view) && IsCheckBoxNativeTreeWithoutWindowCallbacks(checkBox, depth);
+				return (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(view))
+					&& IsCheckBoxNativeTreeWithoutWindowCallbacks(checkBox, depth);
 
 			if (IsStockScrollingContentHost(type))
 				return (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(view))
@@ -539,27 +541,26 @@ namespace Microsoft.Maui.Handlers
 					return false;
 
 				var wrapped = wrappedSubviews[0];
+				bool excludesWrapped = excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(wrapper);
 				if (IsDecorativeControlCandidateType(wrapped.GetType())
-					&& !Platform.SemanticExtensions.IsAccessibleBranch(wrapper))
+					&& excludesWrapped)
 					return IsControlWithoutWindowCallbacks(wrapped, depth + 1);
 
-				if (wrapped is UISwitch nativeSwitch && !Platform.SemanticExtensions.IsAccessibleBranch(wrapper))
+				if (wrapped is UISwitch nativeSwitch && excludesWrapped)
 					return IsSwitchNativeTreeWithoutWindowCallbacks(nativeSwitch, depth + 1);
 
-				if (wrapped is Platform.MauiCheckBox wrappedCheckBox && !Platform.SemanticExtensions.IsAccessibleBranch(wrapper))
+				if (wrapped is Platform.MauiCheckBox wrappedCheckBox && excludesWrapped)
 					return IsCheckBoxNativeTreeWithoutWindowCallbacks(wrappedCheckBox, depth + 1);
 
 				if (IsStockScrollingContentHost(wrapped.GetType()))
 					return !wrapper.IsFirstResponder
-						&& IsDecorativeNativeTreeWithoutWindowCallbacks(wrapped, depth + 1,
-							excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(wrapper));
+						&& IsDecorativeNativeTreeWithoutWindowCallbacks(wrapped, depth + 1, excludesWrapped);
 
 				if (wrapper.Clip is not null)
-					return IsDecorativeNativeTreeWithoutWindowCallbacks(wrapped, depth + 1,
-						excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(wrapper));
+					return IsDecorativeNativeTreeWithoutWindowCallbacks(wrapped, depth + 1, excludesWrapped);
 
 				// ButtonHandler needs a wrapper even when it has no clip.
-				return (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(wrapper))
+				return excludesWrapped
 					&& (wrapped is UIButton button && IsButtonNativeTreeWithoutWindowCallbacks(button)
 						|| wrapped.GetType() == typeof(Platform.MauiImageView)
 							&& IsDecorativeNativeTreeWithoutWindowCallbacks(wrapped, depth + 1));

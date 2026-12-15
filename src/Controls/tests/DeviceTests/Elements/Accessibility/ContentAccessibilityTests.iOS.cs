@@ -5146,17 +5146,18 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task LayoutReplacementOfExcludedHostsWithVisibleButtonsDoesNotRescanAncestor(bool useContentView)
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	public Task LayoutReplacementOfExcludedHostsWithVisibleControlsDoesNotRescanAncestor(bool useContentView, bool useEntry)
 	{
 		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(static handlers =>
 			handlers.AddHandler<ContentView, CountingContentViewHandler>()));
 
 		View CreateItem(bool excluded)
 		{
-			var button = new Button { Text = "Action" };
-			View item = useContentView ? new Border { Content = button } : new Grid { button };
+			View control = useEntry ? new Entry { Text = "Action" } : new Button { Text = "Action" };
+			View item = useContentView ? new Border { Content = control } : new Grid { control };
 			AutomationProperties.SetExcludedWithChildren(item, excluded);
 			return item;
 		}
