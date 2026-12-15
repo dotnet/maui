@@ -383,8 +383,9 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native);
 
 			if (handler.IsStockLabel(native)
-				&& (ancestorExcluded || (handler.VirtualView is Platform.IContentViewAccessibility { IsInAccessibleTree: false }
-					&& !native.IsAccessibilityElement)))
+				&& (ancestorExcluded || native.Hidden
+					|| (handler.VirtualView is Platform.IContentViewAccessibility { IsInAccessibleTree: false }
+						&& !native.IsAccessibilityElement)))
 				return native.Subviews.Length == 0
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 

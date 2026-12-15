@@ -6203,8 +6203,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
-	[Fact]
-	public Task ExclusionChangesOnExplicitlyInaccessibleLabelsDoNotRescanParent() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task ExclusionChangesOnInaccessibleLabelsDoNotRescanParent(bool hidden) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var sentinel = new BoxView();
@@ -6212,8 +6214,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var layout = new Grid { sentinel };
 			for (int i = 0; i < 32; i++)
 			{
-				var label = new Label { Text = "Decorative" };
-				AutomationProperties.SetIsInAccessibleTree(label, false);
+				var label = new Label { Text = "Decorative", IsVisible = !hidden };
+				if (!hidden)
+					AutomationProperties.SetIsInAccessibleTree(label, false);
 				layout.Add(label);
 			}
 
@@ -6228,12 +6231,17 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			{
 				var child = Assert.IsType<Label>(layout[i]);
 				var native = Assert.IsType<MauiLabel>(child.Handler!.PlatformView);
-				Assert.False(native.IsAccessibilityElement);
+				Assert.Equal(hidden, native.Hidden);
+				if (hidden)
+					Assert.Null(AutomationProperties.GetIsInAccessibleTree(child));
+				else
+					Assert.False(native.IsAccessibilityElement);
 				AutomationProperties.SetExcludedWithChildren(child, true);
 				Assert.True(native.AccessibilityElementsHidden);
 				AutomationProperties.SetExcludedWithChildren(child, false);
 				Assert.False(native.AccessibilityElementsHidden);
-				Assert.False(native.IsAccessibilityElement);
+				if (!hidden)
+					Assert.False(native.IsAccessibilityElement);
 			}
 
 			Assert.Equal(updates, handler.SemanticsUpdates);
@@ -6242,6 +6250,24 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			var overriddenLabel = Assert.IsType<Label>(layout[1]);
 			var overriddenNative = Assert.IsType<MauiLabel>(overriddenLabel.Handler!.PlatformView);
+			if (hidden)
+			{
+				using var key = new NSString("accessibilityElements");
+				using var action = new UIButton { IsAccessibilityElement = true };
+				using var elements = NSArray.FromNSObjects(action);
+				overriddenNative.SetValueForKey(elements, key);
+				try
+				{
+					AutomationProperties.SetExcludedWithChildren(overriddenLabel, true);
+					Assert.True(handler.SemanticsUpdates > updates);
+					AutomationProperties.SetExcludedWithChildren(overriddenLabel, false);
+				}
+				finally
+				{
+					overriddenNative.SetValueForKey(null, key);
+				}
+			}
+			overriddenLabel.IsVisible = true;
 			overriddenNative.IsAccessibilityElement = true;
 			AutomationProperties.SetExcludedWithChildren(overriddenLabel, true);
 			AutomationProperties.SetExcludedWithChildren(overriddenLabel, false);
