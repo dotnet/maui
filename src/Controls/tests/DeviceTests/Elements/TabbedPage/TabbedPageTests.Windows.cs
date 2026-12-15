@@ -341,6 +341,51 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task BackgroundReplayRestoresNativeBackgroundWhenCallbackExitsSidebar(bool useBinding)
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.BarBackgroundColor = Colors.Blue;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(new NavigationPage(tabs)), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				var top = nav.TopNavArea;
+				var customBackground = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				var property = UI.Xaml.Controls.StackPanel.BackgroundProperty;
+				var binding = useBinding ? new UI.Xaml.Data.Binding { Source = customBackground } : null;
+				if (binding is not null)
+					top.SetBinding(property, binding);
+				else
+					top.Background = customBackground;
+				bool exited = false;
+				long token = top.RegisterPropertyChangedCallback(property, (_, _) =>
+				{
+					if (exited)
+						return;
+					exited = true;
+					tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+				});
+				try
+				{
+					tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+
+					Assert.True(exited);
+					Assert.Equal(TabBarDisplayMode.Default, tabs.TabBarDisplayMode);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
+					Assert.Same(customBackground, top.Background);
+					Assert.Same(binding, top.GetBindingExpression(property)?.ParentBinding);
+				}
+				finally
+				{
+					top.UnregisterPropertyChangedCallback(property, token);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task InitialPaneModeCallbackCanDisconnectTabbedPageHandler()
 		{

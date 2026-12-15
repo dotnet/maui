@@ -890,13 +890,16 @@ namespace Microsoft.Maui.Controls
 			{
 				var topSnapshot = _topBackgroundBeforeOptIn is { } prior &&
 					ReferenceEquals(prior.Area, navigationView.TopNavArea) ? prior.Background : null;
-				topSnapshot?.PreserveLiveValue();
-				navigationView.UpdateTopNavAreaBackground(background);
+				if (topSnapshot is not null && navigationView.TopNavArea is { } top)
+				{
+					ControlExtensions.BackgroundImageRequests.Begin(top);
+					topSnapshot.SetOverride(background.IsNullOrEmpty() ? null : background?.ToPlatform());
+				}
+				else
+					navigationView.UpdateTopNavAreaBackground(background);
 				// A synchronous native callback can map a newer background on the same view.
 				if (!ReferenceEquals(BarBackground, brush) || (brush is null && !Equals(BarBackgroundColor, color)))
 					return;
-				if (topSnapshot is not null && ReferenceEquals(_topBackgroundBeforeOptIn?.Background, topSnapshot))
-					topSnapshot.RecordAppliedValue();
 			}
 			if (TabBarDisplayMode != TabBarDisplayMode.Default && GetActiveTabNavigationView() == navigationView)
 				navigationView.UpdateTabSidebarBackground(background, _sidebarAppearanceBeforeOptIn);

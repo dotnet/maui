@@ -134,13 +134,7 @@ namespace Microsoft.Maui.Controls.Platform
 			object? _appliedValue;
 			bool _hasAppliedValue;
 
-			internal void RecordAppliedValue()
-			{
-				_appliedValue = target.ReadLocalValue(property);
-				_hasAppliedValue = true;
-			}
-
-			internal void PreserveLiveValue()
+			void PreserveLiveValue()
 			{
 				var current = target.ReadLocalValue(property);
 				var binding = target.GetBindingExpression(property)?.ParentBinding;
@@ -151,13 +145,13 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 
-			internal void SetOverride(object value)
+			internal void SetOverride(WBrush? value)
 			{
 				PreserveLiveValue();
 				// Background changes can synchronously exit Sidebar and restore the snapshot.
-				_appliedValue = value;
+				_appliedValue = (object?)value ?? DependencyProperty.UnsetValue;
 				_hasAppliedValue = true;
-				target.SetValue(property, value);
+				target.UpdateProperty(property, value);
 			}
 
 			internal bool HasOverride => _hasAppliedValue;
