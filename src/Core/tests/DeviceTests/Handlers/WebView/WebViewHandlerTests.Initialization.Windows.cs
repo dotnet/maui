@@ -307,12 +307,12 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.False(requested.Headers.Contains(header));
 						if (cookieHost == "second")
 						{
-							var cookies = await core.CookieManager.GetCookiesAsync(url);
+							var cookies = await handler.PlatformView.CoreWebView2.CookieManager.GetCookiesAsync(url);
 							Assert.Equal("present", Assert.Single(cookies, cookie => cookie.Name == "MauiSecondary").Value);
 						}
 						else if (cookieHost == "clear")
 						{
-							var cookies = await core.CookieManager.GetCookiesAsync(url);
+							var cookies = await handler.PlatformView.CoreWebView2.CookieManager.GetCookiesAsync(url);
 							Assert.DoesNotContain(cookies, cookie => cookie.Name == "MauiSecondary");
 						}
 						Assert.Equal("\"second HTTPS view\"", await secondView.ExecuteScriptAsync("document.body.innerText"));
@@ -361,7 +361,7 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal(absoluteUri, secondView.Source);
 						if (withCookies)
 						{
-							var cookies = await secondView.CoreWebView2.CookieManager.GetCookiesAsync(absoluteUri.AbsoluteUri);
+							var cookies = await handler.PlatformView.CoreWebView2.CookieManager.GetCookiesAsync(absoluteUri.AbsoluteUri);
 							Assert.Equal("present", Assert.Single(cookies, cookie => cookie.Name == cookieName).Value);
 						}
 					});

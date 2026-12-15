@@ -170,14 +170,7 @@ namespace Microsoft.Maui.Platform
 					if (nativeManaged)
 					{
 						if ((isLocal || isHttp) && view?.Cookies is not null)
-						{
-							await EnsureCoreWebView2Async();
-							if (!OwnsSecondaryLoad())
-								return;
-
-							// The attached control may have no live core even when the secondary view does.
-							await handler!.SyncPlatformCookies(uri.AbsoluteUri, OwnsSecondaryLoad, this);
-						}
+							await handler!.SyncPlatformCookies(uri.AbsoluteUri, OwnsSecondaryLoad);
 
 						if (OwnsSecondaryLoad())
 							Source = uri;
