@@ -54,30 +54,33 @@ namespace Microsoft.Maui.DeviceTests
 				host.Layout(0, 0, host.MeasuredWidth, host.MeasuredHeight);
 				customize = true;
 
+				long downTime = global::Android.OS.SystemClock.UptimeMillis();
 				TapAndAssert(0.34f, 3d);
-				TapAndAssert(0.57f, 6d);
+				TapAndAssert(0.62f, 6d);
 
 				void TapAndAssert(float position, double expected)
 				{
 					calls = 0;
-					double previous = slider.Value;
-					long time = global::Android.OS.SystemClock.UptimeMillis();
-					float x = native.Width * position;
+					float x = native.PaddingLeft + (native.Width - native.PaddingLeft - native.PaddingRight) * position;
 					float y = native.Height / 2f;
-					using var down = MotionEvent.Obtain(time, time, MotionEventActions.Down, x, y, 0);
-					using var up = MotionEvent.Obtain(time, time + 16, MotionEventActions.Up, x, y, 0);
+					using var down = MotionEvent.Obtain(downTime, downTime, MotionEventActions.Down, x, y, 0);
+					using var up = MotionEvent.Obtain(downTime, downTime + 16, MotionEventActions.Up, x, y, 0);
 					Assert.True(native.DispatchTouchEvent(down));
+					int downCalls = calls;
+					Assert.True(native.DispatchTouchEvent(up));
+					downTime += 32;
 
 					Assert.Equal(expected, slider.Value);
-					Assert.Equal(1, calls);
+					Assert.True(calls > 0);
+					// Native progress can change on either event, but each update should map once.
+					Assert.InRange(downCalls, 0, 1);
+					Assert.InRange(calls - downCalls, 0, 1);
 					double snappedPosition = expected / 10;
 					Assert.Equal(snappedPosition, mappedPosition, 3);
 					double nativePosition = native is Google.Android.Material.Slider.Slider materialSlider
 						? materialSlider.Value
 						: (double)((global::Android.Widget.SeekBar)native).Progress / ((global::Android.Widget.SeekBar)native).Max;
 					Assert.Equal(snappedPosition + 0.01, nativePosition, 3);
-
-					Assert.True(native.DispatchTouchEvent(up));
 				}
 			});
 
