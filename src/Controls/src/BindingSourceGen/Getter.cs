@@ -1,14 +1,12 @@
 namespace Microsoft.Maui.Controls.BindingSourceGen;
 
 /// <summary>
-/// The null checks that the getter of a typed binding runs before it calls the getter lambda.
+/// The null checks that distinguish an unavailable typed binding path from an exception thrown by user code.
 /// </summary>
 /// <remarks>
-/// A <see langword="null"/> object in the path isn't an error, as in a reflection binding: when an object that the lambda
-/// dereferences is <see langword="null"/>, the getter reports that the path has no value, and the binding applies its
-/// fallback value. So a <see cref="System.NullReferenceException"/> that the lambda throws comes from user code, and the
-/// binding throws it. A null-conditional access in the lambda still produces a <see langword="null"/> value. The checks only
-/// read the objects of the path, which the subscriber reads too: the final value is only read by the lambda.
+/// Check only after the caller's getter throws a <see cref="System.NullReferenceException"/>. This preserves the original
+/// evaluation order and number of reads when the getter succeeds. The checks don't read the final value, and a
+/// null-conditional access that short-circuits does not establish an unavailable path.
 /// </remarks>
 /// <param name="PatternMatchingExpressions">The patterns that read the objects of the path, which all have to match.</param>
 /// <param name="ReadPrefixLength">The number of parts at the start of the path that the patterns read.</param>
@@ -25,11 +23,30 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 		return new Getter(reader.Patterns.ToArray(), reader.ReadPrefixLength);
 	}
 
-	/// <summary>The expression that returns the tuple of <paramref name="valueExpression"/> and whether the path has a value.</summary>
-	public string ToTupleExpression(string valueExpression)
+	// Rethrow into a filter after the lambda unwinds, so its finally blocks run first and a probe failure
+	// cannot replace the original exception.
+	public string ToLambdaBody(string valueExpression)
 		=> PatternMatchingExpressions.Length == 0
 			? $"({valueExpression}, true)"
-			: $"{string.Join(" && ", PatternMatchingExpressions)} ? ({valueExpression}, true) : (default!, false)";
+			: $$"""
+				{
+					try
+					{
+						return ({{valueExpression}}, true);
+					}
+					catch (global::System.NullReferenceException)
+					{
+						try
+						{
+							throw;
+						}
+						catch (global::System.NullReferenceException) when (!({{string.Join(" && ", PatternMatchingExpressions)}}))
+						{
+							return (default!, false);
+						}
+					}
+				}
+				""";
 
 	sealed class Reader(string sourceVariableName)
 	{

@@ -184,9 +184,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var generatedSource = new AlternatingRoot();
 			var legacySource = new AlternatingRoot();
 			var generated = Bind(BindingBase.Create(static (AlternatingRoot vm) => vm.Child.Child.Name), generatedSource);
-			// The generated getter checks the objects of the path before it calls the lambda.
 			var legacy = Bind(new TypedBinding<AlternatingRoot, string?>(
-				vm => vm.Child is { } p0 && p0.Child is { } p1 ? (vm.Child.Child.Name, true) : (default, false),
+				vm => (vm.Child.Child.Name, true),
 				null,
 				new Tuple<Func<AlternatingRoot, object>, string>[]
 				{
@@ -197,6 +196,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal(legacySource.ChildAccesses, generatedSource.ChildAccesses);
 			Assert.Equal(legacy.GetValue(TextProperty), generated.GetValue(TextProperty));
+			Assert.Equal("first", generated.GetValue(TextProperty));
 			Assert.Equal(legacySource.First.ListenerCount, generatedSource.First.ListenerCount);
 			Assert.Equal(legacySource.Second.Child.ListenerCount, generatedSource.Second.Child.ListenerCount);
 			Assert.Equal(0, generatedSource.First.Child.ListenerCount);
@@ -212,9 +212,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var generatedSource = new AlternatingItemsRoot();
 			var legacySource = new AlternatingItemsRoot();
 			var generated = Bind(BindingBase.Create(static (AlternatingItemsRoot vm) => vm.Items[0].Name), generatedSource);
-			// The generated getter checks the objects of the path before it calls the lambda.
 			var legacy = Bind(new TypedBinding<AlternatingItemsRoot, string>(
-				vm => vm.Items is { } p0 && p0[0] is { } p1 ? (vm.Items[0].Name, true) : (default!, false),
+				vm => (vm.Items[0].Name, true),
 				null,
 				new Tuple<Func<AlternatingItemsRoot, object>, string>[]
 				{

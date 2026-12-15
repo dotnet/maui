@@ -7,6 +7,26 @@ namespace BindingSourceGen.UnitTests;
 
 internal static class AssertExtensions
 {
+	internal static string GuardedGetter(string value, string checks) => $$"""
+		getter: source => {
+			try
+			{
+				return ({{value}}, true);
+			}
+			catch (global::System.NullReferenceException)
+			{
+				try
+				{
+					throw;
+				}
+				catch (global::System.NullReferenceException) when (!({{checks}}))
+				{
+					return (default!, false);
+				}
+			}
+		},
+		""";
+
 	internal static void CodeIsEqual(string expectedCode, string actualCode)
 	{
 		var expectedLines = SplitCode(expectedCode);

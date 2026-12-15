@@ -463,6 +463,56 @@ public class MethodCallTests
 	}
 
 	[Fact]
+	public void NullPathProbeRunsAfterTheThrowingGetterUnwinds()
+	{
+		var values = RunScenario("""
+			#nullable enable
+			using System;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public Node Child { get; set; } = null!;
+				public Func<string> Read { get; set; } = () => "";
+				public string Name => Read();
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var source = new Node();
+					var failure = new NullReferenceException("user exception");
+					var child = new Node();
+					source.Child = child;
+					child.Read = () =>
+					{
+						try
+						{
+							source.Child = null!;
+							throw failure;
+						}
+						finally
+						{
+							source.Child = child;
+						}
+					};
+					var label = new Label { BindingContext = source };
+					try
+					{
+						label.SetBinding(Label.TextProperty, static (Node p) => p.Child.Name,
+							BindingMode.OneWay, fallbackValue: "fallback");
+					}
+					catch (NullReferenceException ex) when (ReferenceEquals(failure, ex))
+					{
+						return new[] { ex.Message };
+					}
+					return new[] { label.Text };
+				}
+			}
+			""");
+		Assert.Equal(["user exception"], values);
+	}
+
+	[Fact]
 	public void UnavailableResultDoesNotPreventArgumentChangesFromRetrying()
 	{
 		var values = RunScenario("""

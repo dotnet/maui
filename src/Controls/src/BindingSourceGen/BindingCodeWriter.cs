@@ -83,7 +83,7 @@ public static class BindingCodeWriter
 
 	public static string GenerateBindingMethod(BindingInvocationDescription binding, string methodName, int indent = 2, BindingPropertyFlags propertyFlags = BindingPropertyFlags.All)
 	{
-		// The getter checks the objects that the lambda dereferences, so it reads the path before the transformation.
+		// Classify a null path using the original path, not implicit conditional accesses added for subscriptions.
 		var getter = Getter.From(binding);
 		if (!binding.NullableContextEnabled)
 		{
@@ -451,7 +451,7 @@ public static class BindingCodeWriter
 			// Create instance of TypedBinding
 			AppendLines($$"""
 				var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{binding.PropertyType}}>(
-					getter: source => {{getter.ToTupleExpression("getter(source)")}},
+					getter: source => {{getter.ToLambdaBody("getter(source)")}},
 					{{setterVariable}},
 				""");
 			Indent();
@@ -507,7 +507,7 @@ public static class BindingCodeWriter
 
 			AppendLines($$"""
 				var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{targetTyped.TargetType}}>(
-					getter: source => {{getter.ToTupleExpression(targetTyped.Value)}},
+					getter: source => {{getter.ToLambdaBody(targetTyped.Value)}},
 					setter: null,
 				""");
 			Indent();
