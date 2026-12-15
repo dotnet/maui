@@ -5200,6 +5200,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, false, false, false, false, true)]
 		[InlineData(false, false, false, false, false, false, true)]
 		[InlineData(true, false, false, false, true, false, true)]
+		[InlineData(true, false, false, false, false, true, true)]
+		[InlineData(false, false, false, false, false, true, true)]
 		public Task QueuedGroupedIndexScrollRequiresTheOriginalGroupOccurrence(
 			bool retainsGroup, bool bulk, bool indexlessRemove, bool repeated, bool materialized, bool live = false, bool rootReset = false)
 		{
@@ -5230,7 +5232,8 @@ namespace Microsoft.Maui.DeviceTests
 						{
 							if (rootReset)
 							{
-								rows[0] = "refreshed";
+								if (!live)
+									rows[0] = "refreshed";
 								groups.RemoveWithReset(retainsGroup ? groups.Count - 1 : 0);
 							}
 							else if (indexlessRemove)
@@ -5264,9 +5267,9 @@ namespace Microsoft.Maui.DeviceTests
 						: $"change:0:{initialCount}|count={initialCount + 2}";
 					Assert.Equal(new[] { $"insert:{initialCount}:1|count={initialCount + 1}",
 						$"insert:{initialCount + 1}:1|count={initialCount + 2}", finalNotification }, observer.Events);
-					if ((materialized && !indexlessRemove) || (rootReset && retainsGroup))
+					if ((materialized && !indexlessRemove) || (rootReset && retainsGroup && !live))
 						Assert.Equal("refreshed", adapter.ItemsSource.GetItem(0));
-					if (live || ((indexlessRemove || rootReset) && retainsGroup && materialized))
+					if ((live || ((indexlessRemove || rootReset) && materialized)) && retainsGroup)
 						Assert.Same(originalGroup, source.GetGroupItemsViewSource(0));
 					Layout(recycler);
 					Assert.Equal(retainsGroup ? 60 : 0,
@@ -5415,11 +5418,14 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true)]
 		[InlineData(true, false, true)]
 		[InlineData(true, true, true)]
+		[InlineData(false, false, false, true)]
+		[InlineData(false, true, false, true)]
 		public Task QueuedGroupedIndexScrollRejectsAmbiguousOccurrenceAfterReset(bool plain, bool removeDuplicate = false,
-			bool materialized = false)
+			bool materialized = false, bool live = false)
 		{
 			var rows = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
-			IEnumerable<string> group = plain ? (materialized ? rows.Where(_ => true) : rows) : new ObservableCollection<string>(rows);
+			IEnumerable<string> group = live ? new ObservableEnumerable(rows.ToArray()) :
+				plain ? (materialized ? rows.Where(_ => true) : rows) : new ObservableCollection<string>(rows);
 			var groups = new RangeObservableCollection<IEnumerable<string>> { group, new[] { "middle" } };
 			if (removeDuplicate)
 				groups.Insert(0, group);
@@ -5477,7 +5483,7 @@ namespace Microsoft.Maui.DeviceTests
 					adapter.UnregisterAdapterDataObserver(recordingObserver);
 					adapter.UnregisterAdapterDataObserver(observer);
 				}
-			});
+			}, liveEnumerable: live);
 		}
 
 		[Theory]

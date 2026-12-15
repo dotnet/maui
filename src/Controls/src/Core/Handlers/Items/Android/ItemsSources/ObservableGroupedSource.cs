@@ -931,7 +931,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var isRootReset = !unstagedRoot && (logicalChange is null || logicalChange.Action == NotifyCollectionChangedAction.Reset);
 			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: preserveNonObservableGroups || isRootReset,
 				excludedGroups, includeMaterializedGroups: preserveNonObservableGroups || isRootReset,
-				includeLiveObservables: preserveNonObservableGroups);
+				includeLiveObservables: preserveNonObservableGroups || isRootReset);
 			if (isRootReset)
 				InvalidateAmbiguousResetOccurrences(snapshots);
 			if (logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 })
