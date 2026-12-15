@@ -195,6 +195,33 @@ namespace Microsoft.Maui.UnitTests
 			}
 		}
 
+		[Fact]
+		public void NestedPassCanDisconnectOuterHandlerWithoutStoppingInnerMappings()
+		{
+			var outerView = new Button();
+			var innerView = new Button();
+			var mapped = new List<IView>();
+			IViewHandler outer = null!;
+			var inner = new HandlerStub(new PropertyMapper<IView, IViewHandler>
+			{
+				["DisconnectOuter"] = (_, _) => outer.DisconnectHandler(),
+				["RecordInner"] = (_, view) => mapped.Add(view),
+			});
+			outer = new HandlerStub(new PropertyMapper<IView, IViewHandler>
+			{
+				["AttachInner"] = (_, _) => inner.SetVirtualView(innerView),
+				["RecordOuter"] = (_, view) => mapped.Add(view),
+			});
+
+			outer.SetVirtualView(outerView);
+
+			Assert.Same(innerView, Assert.Single(mapped));
+			Assert.Same(innerView, inner.VirtualView);
+			Assert.Null(outerView.Handler);
+			Assert.Null(outer.VirtualView);
+			Assert.Null(PropertyMapperPassScope.Current);
+		}
+
 		// Regression test for PropertyMapperPassScope, the bulk-pass tracking used by VisualElement's
 		// BackgroundColor/BackgroundImageSource/SemanticProperties mapper redirects to distinguish a
 		// genuine step of *this* bulk UpdateProperties pass from an unrelated single-key UpdateProperty
