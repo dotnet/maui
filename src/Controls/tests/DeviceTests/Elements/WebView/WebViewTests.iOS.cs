@@ -283,27 +283,42 @@ namespace Microsoft.Maui.DeviceTests
 			await AttachAndRun<WebViewHandler>(webView, async handler =>
 			{
 				var platform = Assert.IsType<MauiWKWebView>(handler.PlatformView);
-				var abandonedLoad = platform.LoadUrlAsync(abandoned.AbsoluteUri,
-					new Dictionary<string, string> { [RequestHeaderName] = "obsolete" });
-				Assert.True(platform.HasPendingHeaderLoad);
-
-				var loaded = WaitForNavigatedAsync(webView, replacement.AbsoluteUri);
-				webView.Source = new UrlWebViewSource
+				var store = platform.Configuration.WebsiteDataStore.HttpCookieStore;
+				var nativeCookieName = $"{cookieName}Native";
+				using var nativeCookie = new NSHttpCookie(new Cookie(nativeCookieName, "session", "/", replacement.Host));
+				try
 				{
-					Url = replacement.AbsoluteUri,
-					Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
-				};
-				await abandonedLoad;
-				await loaded;
+					await store.SetCookieAsync(nativeCookie);
+					var abandonedLoad = platform.LoadUrlAsync(abandoned.AbsoluteUri,
+						new Dictionary<string, string> { [RequestHeaderName] = "obsolete" });
+					Assert.True(platform.HasPendingHeaderLoad);
 
-				var reloaded = WaitForNavigatedAsync(webView, replacement.AbsoluteUri);
-				webView.Reload();
-				await reloaded;
+					Assert.Null(webView.Cookies.GetCookies(replacement)[nativeCookieName]);
+					var loaded = WaitForNavigatedAsync(webView, replacement.AbsoluteUri);
+					webView.Source = new UrlWebViewSource
+					{
+						Url = replacement.AbsoluteUri,
+						Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
+					};
+					await abandonedLoad;
+					await loaded;
 
-				Assert.Empty(server.RequestsFor(abandoned.AbsolutePath));
-				var cookies = await platform.Configuration.WebsiteDataStore.HttpCookieStore.GetAllCookiesAsync();
-				Assert.DoesNotContain(cookies, cookie => cookie.Name == cookieName);
-				AssertAllCarryHeader(server.RequestsFor(replacement.AbsolutePath), expectedCount: 2);
+					var reloaded = WaitForNavigatedAsync(webView, replacement.AbsoluteUri);
+					webView.Reload();
+					await reloaded;
+
+					Assert.Empty(server.RequestsFor(abandoned.AbsolutePath));
+					var cookies = await store.GetAllCookiesAsync();
+					Assert.DoesNotContain(cookies, cookie => cookie.Name == cookieName);
+					var requests = server.RequestsFor(replacement.AbsolutePath);
+					AssertAllCarryHeader(requests, expectedCount: 2);
+					Assert.Equal("session", webView.Cookies.GetCookies(replacement)[nativeCookieName]?.Value);
+					Assert.All(requests, request => Assert.Contains($"{nativeCookieName}=session", request.GetHeader("Cookie"), StringComparison.Ordinal));
+				}
+				finally
+				{
+					await store.DeleteCookieAsync(nativeCookie);
+				}
 			});
 		}
 
@@ -333,11 +348,16 @@ namespace Microsoft.Maui.DeviceTests
 				var nextView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
 				nextView.Cookies.Add(replacement, new Cookie(cookieName, "replacement", "/"));
 				handler.SetVirtualView(nextView);
+				var nativeCookieName = $"{cookieName}Native";
+				using var nativeCookie = new NSHttpCookie(new Cookie(nativeCookieName, "session", "/", replacement.Host));
+				var store = handler.PlatformView.Configuration.WebsiteDataStore.HttpCookieStore;
 				try
 				{
 					Assert.NotSame(oldPlatformView, handler.PlatformView);
+					await store.SetCookieAsync(nativeCookie);
 					await handler.PlatformView.AttachAndRun(async () =>
 					{
+						Assert.Null(nextView.Cookies.GetCookies(replacement)[nativeCookieName]);
 						var loaded = WaitForNavigatedAsync(nextView, replacement.AbsoluteUri);
 						nextView.Source = new UrlWebViewSource
 						{
@@ -356,13 +376,22 @@ namespace Microsoft.Maui.DeviceTests
 					var requests = server.RequestsFor(replacement.AbsolutePath);
 					AssertAllCarryHeader(requests, expectedCount: 2);
 					Assert.All(requests, request => Assert.Contains($"{cookieName}=replacement", request.GetHeader("Cookie"), StringComparison.Ordinal));
+					Assert.All(requests, request => Assert.Contains($"{nativeCookieName}=session", request.GetHeader("Cookie"), StringComparison.Ordinal));
+					Assert.Equal("session", nextView.Cookies.GetCookies(replacement)[nativeCookieName]?.Value);
 					Assert.Equal("obsolete", webView.Cookies.GetCookies(abandoned)[cookieName]?.Value);
-					var cookies = await handler.PlatformView.Configuration.WebsiteDataStore.HttpCookieStore.GetAllCookiesAsync();
+					var cookies = await store.GetAllCookiesAsync();
 					Assert.DoesNotContain(cookies, cookie => cookie.Name == abandonedCookieName);
 				}
 				finally
 				{
-					elementHandler.DisconnectHandler();
+					try
+					{
+						await store.DeleteCookieAsync(nativeCookie);
+					}
+					finally
+					{
+						elementHandler.DisconnectHandler();
+					}
 				}
 			});
 		}
