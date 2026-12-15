@@ -1202,7 +1202,7 @@ namespace Microsoft.Maui.Controls
 			binding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
 			if (binding?.GetRealizedMode(SelectedIndexProperty) != BindingMode.TwoWay ||
 				(itemBinding is not null && !((itemsBinding is null || HasAppliedExplicitSource(itemsBinding) ||
-					 HasAppliedAncestorElementSource(itemsBinding)) &&
+					 HasAppliedSelfSource(itemsBinding) || HasAppliedAncestorElementSource(itemsBinding)) &&
 				 binding is TypedBindingBase && itemBinding.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
 				 (HasAppliedExplicitSource(itemBinding) || HasAppliedSelfSource(itemBinding) ||
 				  HasAppliedAncestorElementSource(itemBinding)))) ||
