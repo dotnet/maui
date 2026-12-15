@@ -47,17 +47,49 @@ namespace Microsoft.Maui.Controls.Platform
 		}
 
 		internal static Dictionary<string, object?>? GetChangedTopTextResources(FrameworkElement area,
-			(object? Value, WColor? Color, double? Opacity)[] before)
+			(object? Value, WColor? Color, double? Opacity)[] before, int clearedKeys)
 		{
 			var after = CaptureTopTextResources(area);
 			Dictionary<string, object?>? changes = null;
 			for (int i = 0; i < before.Length; i++)
 			{
+				string key = s_topForegroundKeys[i];
+				if ((clearedKeys & (1 << i)) != 0)
+				{
+					if (!ReferenceEquals(after[i].Value, DependencyProperty.UnsetValue))
+						(changes ??= new())[key] = after[i].Value;
+					else
+					{
+						var original = before[i].Value;
+						area.Resources[key] = original;
+						if (before[i].Color != (original as WSolidColorBrush)?.Color ||
+							before[i].Opacity != (original as WBrush)?.Opacity)
+							(changes ??= new())[key] = original;
+					}
+					continue;
+				}
 				if (!ReferenceEquals(before[i].Value, after[i].Value) ||
 					before[i].Color != after[i].Color || before[i].Opacity != after[i].Opacity)
-					(changes ??= new())[s_topForegroundKeys[i]] = after[i].Value;
+					(changes ??= new())[key] = after[i].Value;
 			}
 			return changes;
+		}
+
+		internal static int ClearRepeatedTopTextResources(FrameworkElement area,
+			Dictionary<string, object?> previous, (object? Value, WColor? Color, double? Opacity)[] before)
+		{
+			int clearedKeys = 0;
+			for (int i = 0; i < before.Length; i++)
+			{
+				string key = s_topForegroundKeys[i];
+				if (previous.TryGetValue(key, out var value) && ReferenceEquals(value, before[i].Value) &&
+					!ReferenceEquals(value, DependencyProperty.UnsetValue))
+				{
+					area.Resources.Remove(key);
+					clearedKeys |= 1 << i;
+				}
+			}
+			return clearedKeys;
 		}
 
 		internal static void RestoreTopTextResources(FrameworkElement area, Dictionary<string, object?> resources)

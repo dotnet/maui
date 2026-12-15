@@ -624,6 +624,10 @@ namespace Microsoft.Maui.Controls
 			{
 				// Observe app writes during the covered page's mapping, not writes by the active page before pop.
 				var textBefore = textMapping ? TabBarDisplayModeExtensions.CaptureTopTextResources(area) : null;
+				var repeatedText = _pendingTabText is { } previousText &&
+					ReferenceEquals(previousText.Area, area) && previousText.Property == property ? previousText.Resources : null;
+				int clearedTextKeys = textBefore is not null && repeatedText is not null
+					? TabBarDisplayModeExtensions.ClearRepeatedTopTextResources(area, repeatedText, textBefore) : 0;
 				var before = observeIndicator ? ReadLocalSelectionIndicator(area) : null;
 				var indicatorColorBefore = (before as WSolidColorBrush)?.Color;
 				var indicatorOpacityBefore = (before as WBrush)?.Opacity;
@@ -642,14 +646,13 @@ namespace Microsoft.Maui.Controls
 				var colorBefore = backgroundMapping ? (area.Background as WSolidColorBrush)?.Color : null;
 				var opacityBefore = backgroundMapping ? area.Background?.Opacity : null;
 				base.UpdateHandlerValue(property, valueChanged);
+				var changes = textBefore is not null
+					? TabBarDisplayModeExtensions.GetChangedTopTextResources(area, textBefore, clearedTextKeys) : null;
 				if (_hasDisappeared && TabBarDisplayMode == TabBarDisplayMode.Default &&
 					ReferenceEquals(Handler, handler) && ReferenceEquals(_navigationView?.TopNavArea, area))
 				{
 					if (textBefore is not null && _pendingTabAppearanceMappings?.Contains(property) == true)
-					{
-						var changes = TabBarDisplayModeExtensions.GetChangedTopTextResources(area, textBefore);
 						_pendingTabText = changes is not null ? (area, property, changes) : null;
-					}
 
 					if (observeIndicator && _pendingTabAppearanceMappings?.Contains(nameof(SelectedTabColor)) == true)
 					{

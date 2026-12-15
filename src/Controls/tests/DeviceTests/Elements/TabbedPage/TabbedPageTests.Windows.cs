@@ -1472,6 +1472,56 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReturningToCoveredDefaultTabbedPageDistinguishesReappliedTextOverride(bool reapply)
+		{
+			const string key = "TopNavigationViewItemForegroundSelected";
+			var covered = CreateBasicTabbedPage();
+			WSolidColorBrush? customBrush = null;
+			int mapperUpdates = 0;
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.BarTextColor), (handler, view) =>
+					{
+						if (ReferenceEquals(view, covered) && covered.BarTextColor is not null)
+						{
+							mapperUpdates++;
+							if (covered.BarTextColor == Colors.Orange || reapply)
+								GetMauiNavigationView(handler.MauiContext).TopNavArea.Resources[key] =
+									customBrush ??= new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+						}
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var sidebar = CreateBasicTabbedPage();
+			sidebar.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			var navigation = new NavigationPage(covered);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				await navigation.PushAsync(sidebar, false);
+
+				covered.BarTextColor = Colors.Orange;
+				Assert.Same(customBrush, nav.TopNavArea.Resources[key]);
+				covered.BarTextColor = Colors.Red;
+				await navigation.PopAsync(false);
+
+				var text = Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[key]);
+				if (reapply)
+					Assert.Same(customBrush, text);
+				else
+					Assert.Equal(Colors.Red.ToWindowsColor(), text.Color);
+				Assert.Equal(2, mapperUpdates);
+			});
+		}
+
 		[Fact]
 		public async Task ProjectedTabItemsStillReceiveAppearanceUpdatesAndHideOnPush()
 		{
