@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using Android.Runtime;
 using AndroidX.AppCompat.View.Menu;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
@@ -16,16 +17,16 @@ namespace Microsoft.Maui.DeviceTests
 	{
 		bool NativeToolbarGroupsMatch(IElementHandler handler, string firstTitle, string secondTitle, bool split)
 		{
-#pragma warning disable XAOBS001 // AppCompat only exposes the divider state on MenuBuilder.
-			if (GetPlatformToolbar(handler)?.Menu is not MenuBuilder menu ||
-				!TryGetNativeOverflowItems(menu, out var first, out var second))
+			var menu = GetPlatformToolbar(handler)?.Menu;
+			if (menu is null || !TryGetNativeOverflowItems(menu, out var first, out var second))
 				return false;
-#pragma warning restore XAOBS001
 
+#pragma warning disable XAOBS001 // AppCompat only exposes the divider state on MenuBuilder.
 			return first.TitleFormatted?.ToString() == firstTitle &&
 				second.TitleFormatted?.ToString() == secondTitle &&
 				(first.GroupId != second.GroupId) == split &&
-				menu.GroupDividerEnabled == split;
+				menu.JavaCast<MenuBuilder>().GroupDividerEnabled == split;
+#pragma warning restore XAOBS001
 		}
 
 		static bool TryGetNativeOverflowItems(IMenu menu, out IMenuItem first, out IMenuItem second)
@@ -36,10 +37,8 @@ namespace Microsoft.Maui.DeviceTests
 			for (var i = 0; i < menu.Size(); i++)
 			{
 #pragma warning disable XAOBS001 // AppCompat exposes the action/overflow distinction on MenuItemImpl.
-				if (menu.GetItem(i) is not MenuItemImpl item)
-					return false;
-
-				if (item.RequiresActionButton())
+				var item = menu.GetItem(i);
+				if (item.JavaCast<MenuItemImpl>().RequiresActionButton())
 				{
 					actionCount++;
 					continue;
@@ -55,6 +54,24 @@ namespace Microsoft.Maui.DeviceTests
 			}
 
 			return actionCount == 1 && first is not null && second is not null;
+		}
+
+		string DescribeNativeOverflow(IElementHandler handler)
+		{
+			var menu = GetPlatformToolbar(handler)?.Menu;
+			if (menu is null)
+				return "menu unavailable";
+
+#pragma warning disable XAOBS001 // AppCompat-specific details for a failed assertion.
+			var items = new string[menu.Size()];
+			for (var i = 0; i < items.Length; i++)
+			{
+				var item = menu.GetItem(i);
+				items[i] = $"'{item.TitleFormatted}' group={item.GroupId} primary={item.JavaCast<MenuItemImpl>().RequiresActionButton()}";
+			}
+
+			return $"[{string.Join(", ", items)}], dividers={menu.JavaCast<MenuBuilder>().GroupDividerEnabled}";
+#pragma warning restore XAOBS001
 		}
 
 		object[] GetNativeOverflowIdentity(IElementHandler handler)

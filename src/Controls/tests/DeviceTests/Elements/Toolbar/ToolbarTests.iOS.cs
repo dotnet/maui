@@ -30,6 +30,9 @@ namespace Microsoft.Maui.DeviceTests
 					secondSection.Children is [UIAction second] && second.Title == secondTitle;
 			}
 
+			if (children is [UIMenu section] && section.Options.HasFlag(UIMenuOptions.DisplayInline))
+				children = section.Children;
+
 			return children is [UIAction firstAction, UIAction secondAction] &&
 				firstAction.Title == firstTitle && secondAction.Title == secondTitle;
 		}
@@ -40,6 +43,16 @@ namespace Microsoft.Maui.DeviceTests
 			var overflow = buttons?.SingleOrDefault(item => item.AccessibilityIdentifier == "SecondaryToolbarMenuButton");
 			return (overflow?.CustomView as UIButton)?.Menu ?? overflow?.Menu;
 		}
+
+		string DescribeNativeOverflow(IElementHandler handler) =>
+			GetNativeOverflowMenu(handler) is { } menu ? DescribeElement(menu) : "menu unavailable";
+
+		static string DescribeElement(UIMenuElement element) => element switch
+		{
+			UIMenu menu => $"section ({menu.Options}) [{string.Join(", ", menu.Children.Select(DescribeElement))}]",
+			UIAction action => $"action '{action.Title}'",
+			_ => element.GetType().Name
+		};
 
 		object[] GetNativeOverflowIdentity(IElementHandler handler) => [GetNativeOverflowMenu(handler)];
 

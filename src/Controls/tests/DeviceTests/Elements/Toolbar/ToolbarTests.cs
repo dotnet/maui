@@ -145,8 +145,16 @@ namespace Microsoft.Maui.DeviceTests
 				source.Text = "share";
 				await ExpectGroups(true, "Changing the bound group did not split the two secondary actions again.");
 
-				Task ExpectGroups(bool split, string message) =>
-					AssertEventually(() => NativeToolbarGroupsMatch(handler, first.Text, second.Text, split), message: message);
+				async Task ExpectGroups(bool split, string message)
+				{
+					if (await Wait(() => NativeToolbarGroupsMatch(handler, first.Text, second.Text, split)))
+						return;
+
+#if ANDROID || IOS || MACCATALYST
+					message += $" Native overflow: {DescribeNativeOverflow(handler)}.";
+#endif
+					Assert.Fail(message);
+				}
 			});
 		}
 
