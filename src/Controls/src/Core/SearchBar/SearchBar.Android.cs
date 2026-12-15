@@ -1,5 +1,6 @@
 ﻿#nullable disable
 using System;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
 
 namespace Microsoft.Maui.Controls
@@ -11,7 +12,8 @@ namespace Microsoft.Maui.Controls
 
 		public static void MapText(ISearchBarHandler handler, SearchBar searchBar)
 		{
-			SearchBarHandler.UpdateTextAndClearButtonVisibility(handler, searchBar);
+			var query = TextTransformUtilities.GetTransformedText(searchBar.Text, searchBar.TextTransform);
+			SearchBarHandler.UpdateTextAndClearButtonVisibility(handler, searchBar, query);
 		}
 
 		// Material3 specific overload for SearchBarHandler2

@@ -31,13 +31,16 @@ namespace Microsoft.Maui.Platform
 			internal bool HasQuery = hasQuery;
 		}
 
-		public static void UpdateText(this SearchView searchView, ISearchBar searchBar)
+		public static void UpdateText(this SearchView searchView, ISearchBar searchBar) =>
+			searchView.UpdateQueryText(searchBar.Text);
+
+		internal static void UpdateQueryText(this SearchView searchView, string? query)
 		{
 			// Setting the same query again would move the cursor to the end and drop the selection
-			if ((searchView.Query ?? string.Empty) == (searchBar.Text ?? string.Empty))
+			if ((searchView.Query ?? string.Empty) == (query ?? string.Empty))
 				return;
 
-			searchView.SetQuery(searchBar.Text, false);
+			searchView.SetQuery(query, false);
 		}
 
 		public static void UpdatePlaceholder(this SearchView searchView, ISearchBar searchBar)

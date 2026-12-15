@@ -109,13 +109,13 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		public static void MapText(ISearchBarHandler handler, ISearchBar searchBar)
-			=> UpdateTextAndClearButtonVisibility(handler, searchBar);
+			=> UpdateTextAndClearButtonVisibility(handler, searchBar, searchBar.Text);
 
-		internal static void UpdateTextAndClearButtonVisibility(ISearchBarHandler handler, ISearchBar searchBar)
+		internal static void UpdateTextAndClearButtonVisibility(ISearchBarHandler handler, ISearchBar searchBar, string? query)
 		{
 			if (handler is not SearchBarHandler searchBarHandler)
 			{
-				handler.PlatformView?.UpdateText(searchBar);
+				handler.PlatformView?.UpdateQueryText(query);
 				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 				return;
 			}
@@ -129,7 +129,7 @@ namespace Microsoft.Maui.Handlers
 			searchBarHandler._updatingQuery = true;
 			try
 			{
-				platformView.UpdateText(searchBar);
+				platformView.UpdateQueryText(query);
 			}
 			finally
 			{
