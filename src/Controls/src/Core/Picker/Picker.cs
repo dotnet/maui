@@ -1450,7 +1450,8 @@ namespace Microsoft.Maui.Controls
 				CanReconcileReattachedSelectionInOrder;
 			if (ShouldDeferItemsForBindingContext &&
 				!(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
-				  (canReconcileReattachedSelection || CanReconcileInlineCollectionInOrder())))
+				  (canReconcileReattachedSelection || CanReconcileInlineCollectionInOrder())) &&
+				!CanReconcileClearedItemsSourceInOrder(e.Action))
 			{
 				_deferredCollectionClearedNullSelection |= e.Action is NotifyCollectionChangedAction.Reset or NotifyCollectionChangedAction.Remove &&
 					Items.Count == 0 && SelectedItem is null && SelectedIndex >= 0;
@@ -1471,6 +1472,13 @@ namespace Microsoft.Maui.Controls
 				FinishOrderedCollectionReconciliation(requestVersion, bindingContext, previousIndex);
 			Handler?.UpdateValue(nameof(IPicker.Items));
 		}
+
+		bool CanReconcileClearedItemsSourceInOrder(NotifyCollectionChangedAction action) =>
+			action == NotifyCollectionChangedAction.Reset && ItemsSource is null && Items.Count == 0 &&
+			!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
+			_indexRequest is not { AppliedImmediately: false } &&
+			(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null || IsInputOnlySelectionBinding(SelectedItemProperty)) &&
+			(GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null || IsInputOnlySelectionBinding(SelectedIndexProperty));
 
 		void FinishOrderedCollectionReconciliation(int requestVersion, object bindingContext, int previousIndex)
 		{

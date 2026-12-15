@@ -4389,6 +4389,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void ClearingBoundItemsSourceWithInputOnlySelectionClearsBeforeTitleChanges(bool bindIndex, bool bindItem)
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			if (bindItem)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.BindingContext = new PickerSelectionContext(new[] { "A", "B" }, "B", 1) { Caption = "First" };
+			if (!bindIndex && !bindItem)
+				picker.SelectedItem = "B";
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			var indexChanges = 0;
+			var titleChanges = 0;
+			picker.SelectedIndexChanged += (_, _) => indexChanges++;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName != nameof(Picker.Title))
+					return;
+
+				titleChanges++;
+				Assert.Empty(picker.Items);
+				Assert.Equal(-1, picker.SelectedIndex);
+				Assert.Null(picker.SelectedItem);
+				Assert.Equal(1, indexChanges);
+			};
+
+			picker.BindingContext = new PickerSelectionContext(null) { Caption = "Second" };
+
+			Assert.Equal(1, titleChanges);
+			Assert.Equal(1, indexChanges);
+		}
+
+		[Theory]
 		[InlineData(false, null)]
 		[InlineData(true, null)]
 		[InlineData(false, BindingMode.OneWay)]
