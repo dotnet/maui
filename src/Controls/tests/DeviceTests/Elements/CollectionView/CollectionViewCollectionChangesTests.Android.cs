@@ -4469,13 +4469,17 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, 1, 4, false, false, true)]
 		[InlineData(0, 1, 4, false, true, false, true)]
 		[InlineData(0, 1, 1, false, false, false, true)]
+		[InlineData(0, 1, 4, false, true, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
+		[InlineData(0, 1, 4, true, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
+		[InlineData(0, 4, 4, false, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
 		public Task MainThreadRemovalOvertakesOnlyEarlierBackgroundMove(int from, int to, int removeAt, bool duringLayout, bool inline,
-			bool appendAfterMove = false, bool grouped = false, ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset)
+			bool appendAfterMove = false, bool grouped = false, ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset,
+			ScrollAnchorMode anchor = ScrollAnchorMode.None)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c", "d", "e" };
 			var view = CreateCollectionView(grouped ? new[] { items } : items);
 			view.IsGrouped = grouped;
-			view.AnchorMode = ScrollAnchorMode.None;
+			view.AnchorMode = anchor;
 			view.ItemsUpdatingScrollMode = mode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
