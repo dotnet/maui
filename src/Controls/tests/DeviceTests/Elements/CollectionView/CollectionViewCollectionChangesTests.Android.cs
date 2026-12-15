@@ -6061,6 +6061,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false)]
+		[InlineData(true)]
 		public Task MixedRootIndexlessEditPreservesUntouchedRepeatedGroup(bool removeGroup)
 		{
 			var rows = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();

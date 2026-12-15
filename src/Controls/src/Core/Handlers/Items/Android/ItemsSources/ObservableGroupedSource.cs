@@ -853,8 +853,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				: (-1, 0);
 			if (removedIndex < 0)
 			{
-				removedIndex = FindUniqueIndexlessRemoval(_groupSource, removed);
-				removedCount = removed?.Count ?? 0;
+				IList after = _groupSource;
+				var removedGroups = removed;
+				if (removed is { Count: > 0 } &&
+					(_hasNonGroupItems || ContainsNonGroupItems(removed) || ContainsNonGroupItems(after)))
+				{
+					after = FilterGroups(after);
+					removedGroups = FilterGroups(removed);
+				}
+				removedIndex = FindUniqueIndexlessRemoval(after, removedGroups);
+				removedCount = removedIndex >= 0 ? removedGroups.Count : removed?.Count ?? 0;
 			}
 			if (removedIndex >= 0)
 			{
@@ -1065,15 +1073,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_hasNonGroupItems = _groupSource.Count != _groups.Count;
 			RefreshMaterializedGroups(index, index + added.Count);
 			return true;
+		}
 
-			static List<IEnumerable> FilterGroups(IList items)
-			{
-				var groups = new List<IEnumerable>();
-				for (int n = 0; n < items.Count; n++)
-					if (items[n] is IEnumerable group and not string)
-						groups.Add(group);
-				return groups;
-			}
+		static List<IEnumerable> FilterGroups(IList items)
+		{
+			var groups = new List<IEnumerable>();
+			for (int n = 0; n < items.Count; n++)
+				if (items[n] is IEnumerable group and not string)
+					groups.Add(group);
+			return groups;
 		}
 
 		object[] GetGroupReferences()
@@ -1144,7 +1152,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		int FindUniqueIndexlessRemoval(IList after, IList removed)
 		{
-			if (removed is not { Count: > 0 } || _hasNonGroupItems || _groups.Count - after.Count != removed.Count ||
+			if (removed is not { Count: > 0 } || _groups.Count - after.Count != removed.Count ||
 				GetGroupReferences() is not { } before)
 				return -1;
 
