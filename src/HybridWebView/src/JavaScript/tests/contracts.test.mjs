@@ -2,7 +2,7 @@ import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { runInNewContext } from 'node:vm'
-import { NativeClient, NativeError, asciiJson, object, ack, progress, isNativeOrigin, loadNativeBridge, connect, disconnect, configureBridge, resetBridge } from '@maui/api/core'
+import { NativeClient, NativeError, asciiJson, object, ack, progress, isNativeOrigin, loadNativeBridge, connect, disconnect, configureBridge, resetBridge, subscribeShared } from '@maui/api/core'
 import { getText, setText } from '@maui/api/essentials/clipboard'
 import * as preferences from '@maui/api/essentials/preferences'
 import { getAppInfo } from '@maui/api/essentials/app-info'
@@ -220,6 +220,22 @@ test('events are session-scoped, validated, unsubscribed and not multiplied', as
     assert.equal(events.length, 1)
     assert.deepEqual(host.requests.map(request => request.command), ['core.subscribe', 'core.unsubscribe'])
   } finally { client.dispose() }
+})
+
+test('disposing during shared event delivery removes the remaining callbacks', async () => {
+  const host = mock(() => ({ accepted: true }))
+  const client = new NativeClient(host.bridge)
+  const received = []
+  const releaseFirst = await subscribeShared(client, 'custom.changed', ack, () => {
+    received.push('first')
+    client.dispose()
+  })
+  const releaseSecond = await subscribeShared(client, 'custom.changed', ack, () => received.push('second'))
+  client.receive(JSON.stringify({ version: 1, session: client.session, id: 'test', topic: 'custom.changed', data: { accepted: true } }))
+  assert.deepEqual(received, ['first'])
+  await releaseFirst()
+  await releaseSecond()
+  assert.deepEqual(host.requests.map(request => request.command), ['core.subscribe'])
 })
 
 test('operation cancellation uses correlated request ID and validates progress', async () => {

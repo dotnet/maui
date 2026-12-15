@@ -777,6 +777,12 @@ export class NativeClient {
     disposeClientBindings(this)
     this.sendDisconnect()
     this.listeners.clear()
+    const topics = sharedTopics.get(this)
+    if (topics) {
+      for (const entry of topics.values()) entry.listeners.clear()
+      topics.clear()
+      sharedTopics.delete(this)
+    }
     for (const entry of this.channels.values()) entry.channel.finish(new NativeError('cancelled', 'The frontend document disconnected.'))
     this.channels.clear()
     for (const abort of this.aborts.values()) abort()
