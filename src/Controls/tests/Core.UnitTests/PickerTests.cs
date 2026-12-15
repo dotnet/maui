@@ -6119,8 +6119,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, next.ChangedItemWrites);
 		}
 
-		[Fact]
-		public void WritableTypedAncestorItemWithExplicitTwoWayAuxiliaryPreservesObserverOrder()
+		[Theory]
+		[InlineData(BindingMode.TwoWay)]
+		[InlineData(BindingMode.Default)]
+		public void WritableTypedAncestorItemWithExplicitWritableAuxiliaryPreservesObserverOrder(BindingMode auxiliaryMode)
 		{
 			var previous = new PickerSelectionContext(null, "A");
 			var next = new PickerSelectionContext(null, "B");
@@ -6139,7 +6141,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 						Mode = BindingMode.TwoWay,
 						Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
 					},
-					new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay, source: auxiliary)
+					new Binding(nameof(PickerSelectionContext.SelectedItem), auxiliaryMode, source: auxiliary)
 				],
 				Mode = BindingMode.TwoWay,
 				Converter = new PickerItemConverter(skipOtherSources: true)

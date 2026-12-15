@@ -1243,7 +1243,8 @@ namespace Microsoft.Maui.Controls
 				var child = multi.Bindings[i];
 				if (AsTwoWayTypedAncestorBinding(child, property) is { } candidate)
 					ancestor ??= candidate;
-				else if (property == SelectedItemProperty && child.Mode == BindingMode.TwoWay && HasAppliedExplicitSource(child))
+				else if (property == SelectedItemProperty &&
+					child.GetRealizedMode(property) == BindingMode.TwoWay && HasAppliedExplicitSource(child))
 					continue;
 				else if (child.Mode is not (BindingMode.OneWay or BindingMode.OneTime) ||
 					(!IsImplicitBinding(child) && !HasExplicitSource(child) && !HasAncestorContextSource(child) && !HasSelfSource(child) &&
