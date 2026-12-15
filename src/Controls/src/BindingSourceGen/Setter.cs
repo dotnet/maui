@@ -36,6 +36,18 @@ public sealed record Setter(
 		}
 
 		var parts = path as IReadOnlyList<IPathPart> ?? path.ToArray();
+		var lastCopyBack = -1;
+		if (guardDereferences && argumentGuard is not null)
+		{
+			for (int i = parts.Count - 1; i >= 0; i--)
+			{
+				if (RequiresCopyBack(parts, i))
+				{
+					lastCopyBack = i;
+					break;
+				}
+			}
+		}
 
 		for (int i = 0; i < parts.Count; i++)
 		{
@@ -92,7 +104,11 @@ public sealed record Setter(
 			if (guardDereferences && !isLastPart && valuePart is not Cast
 				&& parts[i + 1] is not (ConditionalAccess or Cast) && Getter.CanBeNull(valuePart))
 			{
-				AddPatternMatchingExpression("{}");
+				// A copy-back reevaluates its receiver. Check each read instead of sharing a pattern local.
+				if (i < lastCopyBack && argumentGuard is not null)
+					accessAccumulator = argumentGuard.CheckReceiver(accessAccumulator) + "!";
+				else
+					AddPatternMatchingExpression("{}");
 			}
 		}
 

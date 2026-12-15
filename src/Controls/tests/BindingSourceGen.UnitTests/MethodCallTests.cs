@@ -465,6 +465,44 @@ public class MethodCallTests
 		Assert.Equal(["initial", "ignored", "written"], values);
 	}
 
+	[Fact]
+	public void GeneratedTwoWayStructSetterReevaluatesTheCollectionForWriteBack()
+	{
+		var values = RunScenario("""
+			#nullable enable
+			using System.Collections.Generic;
+			using Microsoft.Maui.Controls;
+			public struct Margin
+			{
+				public double Left { get; set; }
+				public double Top { get; set; }
+			}
+			public class Model
+			{
+				public int Reads;
+				public IList<Margin> First { get; } = new Margin[1];
+				public IList<Margin> Second { get; } = new Margin[1];
+				public IList<Margin> Margins => Reads++ % 2 == 0 ? First : Second;
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var source = new Model();
+					var label = new Label { BindingContext = source };
+					label.SetBinding(Label.RotationProperty, static (Model vm) => vm.Margins[0].Top, BindingMode.TwoWay);
+					source.First[0] = new Margin { Left = 1, Top = 1 };
+					source.Second[0] = new Margin { Left = 2, Top = 2 };
+					source.Reads = 0;
+					label.Rotation = 3;
+					return [source.Reads.ToString(), $"{source.First[0].Left}:{source.First[0].Top}",
+						$"{source.Second[0].Left}:{source.Second[0].Top}"];
+				}
+			}
+			""");
+		Assert.Equal(["5", "2:3", "2:2"], values);
+	}
+
 	[Theory]
 	[InlineData(false, false)]
 	[InlineData(true, false)]
