@@ -59,7 +59,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 		static TypeDescription? GetResultType(IPathPart part) => part switch
 		{
 			MemberAccess { Kind: not null, IsGetterAccessible: true, IsExtension: false } member => member.MemberType,
-			IndexAccess { Index: int or string or EnumIndex } index => index.ResultType,
+			IndexAccess index when index.NamedArgumentExpression is not null || index.Index is int or string or EnumIndex => index.ResultType,
 			Cast { TargetType.IsValueType: false } cast => cast.TargetType,
 			MethodCall method => method.ResultType,
 			ConditionalAccess conditional => conditional.Part is MemberAccess { IsExtension: false } bound

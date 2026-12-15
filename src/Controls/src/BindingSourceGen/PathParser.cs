@@ -664,7 +664,15 @@ public class PathParser
 		var name = elementAccessSymbol.GetIndexerName();
 		var isReferenceType = typeSymbol?.IsReferenceType ?? false;
 		var isArrayElement = receiverType is IArrayTypeSymbol;
-		IPathPart part = new IndexAccess(name, indexValue, !isReferenceType, IsArrayElement: isArrayElement, ResultType: typeSymbol?.CreateTypeDescription(_enabledNullable));
+		var argumentName = argumentList[0].NameColon?.Name.Identifier.Text;
+		IPathPart part = new IndexAccess(name, indexValue, !isReferenceType, IsArrayElement: isArrayElement, ResultType: typeSymbol?.CreateTypeDescription(_enabledNullable))
+		{
+			ArgumentName = argumentName,
+			NamedArgumentExpression = argumentName is not null && indexValue is not (int or string or EnumIndex)
+				&& _semanticModel.GetTypeInfo(indexExpression).Type is { } indexType
+				&& IsClosedAndNameable(indexType)
+				? FormatConstant(indexValue, indexType) : null,
+		};
 		TrackUnsafeMember(elementAccessSymbol, part, node);
 
 		return Result<List<IPathPart>>.Success(new List<IPathPart>([part]));

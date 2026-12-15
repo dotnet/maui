@@ -872,6 +872,41 @@ public class MethodCallTests
 		Assert.Equal(["fallback", "1", "live", "2"], values);
 	}
 
+	[Theory]
+	[InlineData("key", "0")]
+	[InlineData("@class", "0")]
+	[InlineData("key", "0L")]
+	public void GeneratedBindingReadsNamedIndexerOnceAndPreservesItsOverload(string key, string index)
+	{
+		var values = RunScenario($$"""
+			#nullable enable
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public int Reads;
+				public Node this[int other] => throw new System.InvalidOperationException("wrong overload");
+				public Node this[long {{key}}] => ++Reads == 1 ? null! : new Node();
+				public string Name => "live";
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var source = new Node();
+					var label = new Label { BindingContext = source };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p[{{key}}: {{index}}].Name,
+						BindingMode.OneTime, fallbackValue: "fallback"));
+					var fallback = label.Text;
+					var firstReads = source.Reads;
+					label.BindingContext = null;
+					label.BindingContext = source;
+					return [fallback, firstReads.ToString(), label.Text, source.Reads.ToString()];
+				}
+			}
+			""");
+		Assert.Equal(["fallback", "1", "live", "2"], values);
+	}
+
 	[Fact]
 	public void GeneratedBindingPreservesEscapedStringIndex()
 	{
@@ -1159,16 +1194,18 @@ public class MethodCallTests
 		var values = RunScenario("""
 			#nullable enable
 			using System;
+			using System.Diagnostics.CodeAnalysis;
 			using Microsoft.Maui.Controls;
 			public class Node
 			{
 				public Node Child { get; set; } = null!;
 				public Node this[int key] => Child;
 				public Func<string> Read { get; set; } = () => "";
-				public string Name => Read();
+				public string Name { [RequiresUnreferencedCode("use the caller getter")] get => Read(); }
 			}
 			public static class Scenario
 			{
+				[RequiresUnreferencedCode("use the caller getter")]
 				public static string?[] Run()
 				{
 					var source = new Node();
@@ -1201,7 +1238,7 @@ public class MethodCallTests
 				}
 			}
 			""", generatedCode => Assert.Contains(
-				"catch (global::System.NullReferenceException) when (!(source[0] is {} p0))",
+				"catch (global::System.NullReferenceException) when (!(source[key: 0] is {} p0))",
 				generatedCode, StringComparison.Ordinal));
 		Assert.Equal(["user exception"], values);
 	}

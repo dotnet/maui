@@ -77,11 +77,16 @@ public sealed record IndexAccess(string DefaultMemberName, object Index, bool Is
 {
 	public string? PropertyName => $"{DefaultMemberName}[{(Index as EnumIndex)?.NotificationValue ?? Index}]";
 
+	internal string? ArgumentName { get; init; }
+	internal string? NamedArgumentExpression { get; init; }
+
 	public bool Equals(IPathPart other)
 	{
 		return other is IndexAccess indexAccess
 			&& DefaultMemberName == indexAccess.DefaultMemberName
 			&& Index.Equals(indexAccess.Index)
+			&& ArgumentName == indexAccess.ArgumentName
+			&& NamedArgumentExpression == indexAccess.NamedArgumentExpression
 			&& IsValueType == indexAccess.IsValueType
 			&& IsArrayElement == indexAccess.IsArrayElement
 			&& (ResultType is null || indexAccess.ResultType is null || ResultType == indexAccess.ResultType);

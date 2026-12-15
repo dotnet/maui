@@ -360,9 +360,8 @@ public class BindingSourceGenerator : IIncrementalGenerator
 						return false;
 
 					var indexType = model.GetTypeInfo(arguments[0].Expression, cancellationToken);
-					if (indexType.ConvertedType?.TypeKind != TypeKind.Enum &&
-						(arguments[0].NameColon is not null ||
-							indexType.Type?.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_String)))
+					if (arguments[0].NameColon is null && indexType.ConvertedType?.TypeKind != TypeKind.Enum &&
+						indexType.Type?.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_String))
 						return false;
 
 					return model.GetTypeInfo(element.Expression, cancellationToken).Type is IArrayTypeSymbol ||

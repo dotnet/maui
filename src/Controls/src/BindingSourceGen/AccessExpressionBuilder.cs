@@ -17,15 +17,25 @@ public static class AccessExpressionBuilder
 		{
 			Cast { TargetType: var targetType } => $"({previousExpression} as {CastTargetName(targetType)})",
 			ConditionalAccess conditionalAccess => ExtendExpression($"{previousExpression}?", conditionalAccess.Part, sourceExpression, formatArgument),
-			IndexAccess { Index: int numericIndex } => $"{previousExpression}[{numericIndex}]",
-			IndexAccess { Index: EnumIndex enumIndex } => $"{previousExpression}[{enumIndex.FullyQualifiedEnumValue}]",
-			IndexAccess { Index: string stringIndex } => $"{previousExpression}[{Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(stringIndex, quote: true)}]",
+			IndexAccess index => FormatIndexAccess(previousExpression, index),
 			MemberAccess { Kind: AccessorKind.Field, IsGetterAccessible: false } memberAccess => $"{CreateUnsafeFieldAccessorMethodName(memberAccess.MemberName)}({previousExpression})",
 			MemberAccess { Kind: AccessorKind.Property, IsGetterAccessible: false } memberAccess => $"{CreateUnsafePropertyAccessorGetMethodName(memberAccess.MemberName)}({previousExpression})",
 			MemberAccess memberAccess => $"{previousExpression}.{memberAccess.MemberName}",
 			MethodCall method => $"{previousExpression}.{method.MethodName}{method.TypeArguments}({(method.Arguments.Length == 0 ? "" : string.Join(", ", method.Arguments.Select(argument => formatArgument?.Invoke(argument) ?? ArgumentExpression(argument, sourceExpression))))})",
 			_ => throw new NotSupportedException($"Unsupported path part type: {nextPart.GetType()}"),
 		};
+
+	static string FormatIndexAccess(string receiver, IndexAccess index)
+	{
+		var value = index.NamedArgumentExpression ?? (index.Index switch
+		{
+			int numeric => numeric.ToString(System.Globalization.CultureInfo.InvariantCulture),
+			EnumIndex enumIndex => enumIndex.FullyQualifiedEnumValue,
+			string text => Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(text, quote: true),
+			_ => throw new NotSupportedException($"Unsupported index value: {index.Index.GetType()}"),
+		});
+		return index.ArgumentName is { } name ? $"{receiver}[{name}: {value}]" : $"{receiver}[{value}]";
+	}
 
 	internal static string ArgumentExpression(MethodArgument argument, string sourceExpression)
 	{
