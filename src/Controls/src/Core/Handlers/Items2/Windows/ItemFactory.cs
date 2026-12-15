@@ -5,6 +5,7 @@ using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using WItemsView = Microsoft.UI.Xaml.Controls.ItemsView;
 using WAccessibilityView = Microsoft.UI.Xaml.Automation.Peers.AccessibilityView;
 using WAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
 using WBinding = Microsoft.UI.Xaml.Data.Binding;
@@ -222,7 +223,10 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 
 					// When in multi-select mode, push content right so it doesn't
 					// overlap the WinUI ItemContainer checkbox.
-					if (itemsView is SelectableItemsView selectable && selectable.SelectionMode == SelectionMode.Multiple)
+					bool isMultiSelect = itemsView.Handler?.PlatformView is WItemsView platformView
+						? platformView.SelectionMode == ItemsViewSelectionMode.Multiple
+						: itemsView is SelectableItemsView { SelectionMode: SelectionMode.Multiple };
+					if (isMultiSelect)
 					{
 						wrapper.Margin = CollectionViewHandler2.MultiSelectContentMargin;
 					}
