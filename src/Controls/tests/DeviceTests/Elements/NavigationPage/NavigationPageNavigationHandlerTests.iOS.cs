@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
@@ -29,15 +30,23 @@ namespace Microsoft.Maui.DeviceTests
 			handlers.AddHandler(typeof(TabbedPage), typeof(TabbedRenderer));
 		}
 
-		static UIViewController SimulateNativePop(UINavigationController navigationController)
+		static async Task<UIViewController> SimulateNativePopAsync(UINavigationController navigationController)
 		{
 			var controllers = navigationController.ViewControllers;
 			Assert.True(controllers.Length > 1);
-			var remainingControllers = controllers[..^1];
-			// Model the stack UIKit exposes during a pop. The test delivers DidShow separately.
-			navigationController.SetViewControllers(remainingControllers, animated: false);
-			Assert.Equal(remainingControllers, navigationController.ViewControllers);
+			await SetSimulatedNativeStackAsync(navigationController, controllers[..^1]);
 			return controllers[^1];
+		}
+
+		static async Task SetSimulatedNativeStackAsync(UINavigationController navigationController, UIViewController[] controllers)
+		{
+			// Let UIKit finish any real transition; the test keeps the managed DidShow suspended separately.
+			await Task.Yield();
+			await AssertEventually(() => navigationController.TransitionCoordinator is null, timeout: 5000,
+				message: "The previous UIKit navigation transition did not finish.");
+			navigationController.SetViewControllers(controllers, animated: false);
+			await AssertEventually(() => controllers.SequenceEqual(navigationController.ViewControllers, ReferenceEqualityComparer.Instance), timeout: 5000,
+				message: "UIKit did not reach the expected simulated navigation stack.");
 		}
 
 		[Fact]
@@ -69,7 +78,7 @@ namespace Microsoft.Maui.DeviceTests
 				navController.Delegate = null!;
 				try
 				{
-					SimulateNativePop(navController);
+					await SimulateNativePopAsync(navController);
 					Assert.Same(detail, navPage.CurrentPage);
 					navPage.Navigation.RemovePage(root);
 					navDelegate.DidShowViewController(navController, rootController, false);
@@ -117,7 +126,7 @@ namespace Microsoft.Maui.DeviceTests
 				navController.Delegate = null!;
 				try
 				{
-					Assert.Same(detailController, SimulateNativePop(navController));
+					Assert.Same(detailController, await SimulateNativePopAsync(navController));
 					navPage.Navigation.RemovePage(root);
 					if (queueInsert)
 						navPage.Navigation.InsertPageBefore(inserted, detail);
@@ -219,7 +228,7 @@ namespace Microsoft.Maui.DeviceTests
 					navDelegate.WillShowViewController(navController, detailController, true);
 
 					// Only the reveal of root completes; UIKit never delivers DidShow for detail.
-					Assert.Same(detailController, SimulateNativePop(navController));
+					Assert.Same(detailController, await SimulateNativePopAsync(navController));
 					navDelegate.DidShowViewController(navController, rootController, false);
 					await push.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -270,7 +279,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.False(push.IsCompleted);
 					Assert.False(queuedPush.IsCompleted);
 
-					Assert.Same(detailController, SimulateNativePop(navController));
+					Assert.Same(detailController, await SimulateNativePopAsync(navController));
 					navDelegate.DidShowViewController(navController, rootController, false);
 					await push.WaitAsync(TimeSpan.FromSeconds(5));
 					await AssertEventually(() => navController.ViewControllers.Length == 2);
@@ -321,7 +330,7 @@ namespace Microsoft.Maui.DeviceTests
 				navController.Delegate = null!;
 				try
 				{
-					Assert.Same(detailController, SimulateNativePop(navController));
+					Assert.Same(detailController, await SimulateNativePopAsync(navController));
 					var push = navPage.PushAsync(next, animated: false);
 					var nextController = navController.TopViewController;
 					var queuedPush = navPage.PushAsync(next2, animated: false);
@@ -373,7 +382,7 @@ namespace Microsoft.Maui.DeviceTests
 				navController.Delegate = null!;
 				try
 				{
-					Assert.Same(oldDetailController, SimulateNativePop(navController));
+					Assert.Same(oldDetailController, await SimulateNativePopAsync(navController));
 					Assert.Same(rootController, Assert.Single(navController.ViewControllers));
 					var push = navPage.PushAsync(next, animated: false);
 					var nextController = navController.TopViewController;
@@ -445,7 +454,7 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					if (popBeforeRequest)
-						Assert.Same(detailController, SimulateNativePop(navController));
+						Assert.Same(detailController, await SimulateNativePopAsync(navController));
 					handler.HoldPush = true;
 					var push = navPage.PushAsync(next, animated: false);
 					var request = navPage.CurrentNavigationTask;
@@ -457,7 +466,7 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						// No controller was missing when RequestNavigation inspected UIKit.
 						Assert.Equal(new[] { rootController, detailController }, navController.ViewControllers);
-						Assert.Same(detailController, SimulateNativePop(navController));
+						Assert.Same(detailController, await SimulateNativePopAsync(navController));
 					}
 
 					Assert.Same(rootController, Assert.Single(navController.ViewControllers));
@@ -531,7 +540,7 @@ namespace Microsoft.Maui.DeviceTests
 					if (withEarlierNativePop)
 					{
 						var detailController = navController.TopViewController;
-						Assert.Same(detailController, SimulateNativePop(navController));
+						Assert.Same(detailController, await SimulateNativePopAsync(navController));
 						Assert.Same(rootController, Assert.Single(navController.ViewControllers));
 					}
 
@@ -554,7 +563,7 @@ namespace Microsoft.Maui.DeviceTests
 					handler.ReleasePush(nextController);
 					Assert.Same(nextController, navController.TopViewController);
 					navDelegate.WillShowViewController(navController, nextController, false);
-					Assert.Same(nextController, SimulateNativePop(navController));
+					Assert.Same(nextController, await SimulateNativePopAsync(navController));
 					Assert.Same(rootController, Assert.Single(navController.ViewControllers));
 					Assert.Empty(popped);
 
@@ -609,9 +618,7 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					// The push discovers this pop as one reconciliation batch.
-					var remainingControllers = new[] { rootController, lowerController };
-					navController.SetViewControllers(remainingControllers, animated: false);
-					Assert.Equal(remainingControllers, navController.ViewControllers);
+					await SetSimulatedNativeStackAsync(navController, new[] { rootController, lowerController });
 					handler.HoldPush = true;
 					var push = navPage.PushAsync(next, animated: false);
 					var nextController = handler.HeldController;
@@ -624,7 +631,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					// A second pop occurs while the managed push remains outside UIKit.
 					// It is discovered in a separate batch when the push completes.
-					Assert.Same(lowerController, SimulateNativePop(navController));
+					Assert.Same(lowerController, await SimulateNativePopAsync(navController));
 					Assert.Same(rootController, Assert.Single(navController.ViewControllers));
 					navDelegate.DidShowViewController(navController, rootController, false);
 					Assert.False(push.IsCompleted);
@@ -697,7 +704,7 @@ namespace Microsoft.Maui.DeviceTests
 				navController.Delegate = null!;
 				try
 				{
-					Assert.Same(originalController, SimulateNativePop(navController));
+					Assert.Same(originalController, await SimulateNativePopAsync(navController));
 					var push = navPage.PushAsync(next, animated: false);
 					Assert.False(push.IsCompleted);
 					Assert.Equal(2, navController.ViewControllers.Length);
@@ -759,15 +766,14 @@ namespace Microsoft.Maui.DeviceTests
 				navController.Delegate = null!;
 				try
 				{
-					Assert.Same(originalController, SimulateNativePop(navController));
+					Assert.Same(originalController, await SimulateNativePopAsync(navController));
 					Assert.Same(detail, navPage.CurrentPage);
 					var pop = navPage.PopAsync(animated: false);
 					Assert.False(pop.IsCompleted);
 
 					if (cancelNativePop)
 					{
-						navController.SetViewControllers(new[] { rootController, originalController }, false);
-						await AssertEventually(() => navController.TopViewController == originalController);
+						await SetSimulatedNativeStackAsync(navController, new[] { rootController, originalController });
 					}
 
 					// An old callback cannot complete the pop; if UIKit restored detail,
@@ -827,7 +833,7 @@ namespace Microsoft.Maui.DeviceTests
 				navController.Delegate = null!;
 				try
 				{
-					Assert.Same(controllers[2], SimulateNativePop(navController));
+					Assert.Same(controllers[2], await SimulateNativePopAsync(navController));
 					Assert.Same(detail, navPage.CurrentPage);
 					var popToRoot = navPage.PopToRootAsync(animated: false);
 					Assert.False(popToRoot.IsCompleted);
@@ -875,7 +881,7 @@ namespace Microsoft.Maui.DeviceTests
 				navController.Delegate = null!;
 				try
 				{
-					Assert.Same(oldDetailController, SimulateNativePop(navController));
+					Assert.Same(oldDetailController, await SimulateNativePopAsync(navController));
 					var pop = navPage.PopAsync(animated: false);
 					var repush = navPage.PushAsync(detail, animated: false);
 					Assert.False(pop.IsCompleted);
@@ -927,7 +933,7 @@ namespace Microsoft.Maui.DeviceTests
 				navController.Delegate = null!;
 				try
 				{
-					Assert.Same(detailController, SimulateNativePop(navController));
+					Assert.Same(detailController, await SimulateNativePopAsync(navController));
 					var push = navPage.PushAsync(next, animated: false);
 					Assert.False(push.IsCompleted);
 					Assert.Equal(2, navController.ViewControllers.Length);
@@ -936,8 +942,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					// Model UIKit restoring detail before delivering the queued push's completion.
 					var restoredControllers = new[] { originalControllers[0], detailController, nextController };
-					navController.SetViewControllers(restoredControllers, false);
-					await AssertEventually(() => navController.ViewControllers.Length == restoredControllers.Length);
+					await SetSimulatedNativeStackAsync(navController, restoredControllers);
 					navDelegate.DidShowViewController(navController, detailController, false);
 					Assert.False(push.IsCompleted);
 					navDelegate.DidShowViewController(navController, nextController, false);
