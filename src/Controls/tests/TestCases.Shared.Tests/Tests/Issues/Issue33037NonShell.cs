@@ -447,15 +447,17 @@ public class Issue33037NonShell : _IssuesUITest
 		}
 	}
 
-	[Test]
+	[TestCase("AppSafeAreaList")]
+	[TestCase("AppAlwaysList")]
 	[Category(UITestCategories.Navigation)]
-	public void ListScrolledPreservesAnAppOwnedSafeAreaInset()
+	public void ListScrolledPreservesAnAppOwnedSafeAreaInset(string scenario)
 	{
-		Open("AppSafeAreaList", waitForScroller: false, scrollMenu: true);
+		Open(scenario, waitForScroller: false, scrollMenu: true);
 		try
 		{
 			GetTitle(expanded: true);
 			App.WaitForElement("ShowAppSafeAreaList").Click();
+			Assert.That(App.WaitForElement("ShowAppSafeAreaList").GetText(), Is.EqualTo("List ready"));
 			App.WaitForElement("Scroller");
 			App.WaitForElement("SampleAppSafeAreaScroll").Click();
 			Assert.That(App.WaitForElement("SampleAppSafeAreaScroll").GetText(), Is.EqualTo("Preserved native offset"));

@@ -30,7 +30,7 @@ class Issue33037MenuPage : ContentPage
 			"Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility", "SplitWrapper", "FullHeightWrappers", "CustomList", "Refresh", "UnownedRefresh",
 #if IOS
 			"AppScrollHost", "InsetScrollHost", "AppRegisteredList", "RemoveDuringInset", "NestedDynamic", "CustomInsetRefresh", "AppSafeAreaList",
-			"RemoveDuringSize",
+			"RemoveDuringSize", "AppAlwaysList",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -147,9 +147,9 @@ class Issue33037ListPage : ContentPage
 			return;
 		}
 
-		if (scenario == "AppSafeAreaList" && scroller is ListView appSafeAreaList)
+		if (scenario is ("AppSafeAreaList" or "AppAlwaysList") && scroller is ListView appSafeAreaList)
 		{
-			Content = CreateAppSafeAreaListLayout(appSafeAreaList, close);
+			Content = CreateAppSafeAreaListLayout(appSafeAreaList, close, scenario == "AppAlwaysList");
 			return;
 		}
 
@@ -679,9 +679,14 @@ class Issue33037ListPage : ContentPage
 		return grid;
 	}
 
-	Grid CreateAppSafeAreaListLayout(ListView list, Button close)
+	Grid CreateAppSafeAreaListLayout(ListView list, Button close, bool alwaysOnly)
 	{
-		list.IsVisible = false;
+		var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
+		if (alwaysOnly)
+			grid.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
+		else
+			list.IsVisible = false;
+
 		var show = new Button { AutomationId = "ShowAppSafeAreaList", Text = "Show list" };
 		var sample = new Button { AutomationId = "SampleAppSafeAreaScroll", Text = "Sample scroll", IsEnabled = false };
 		show.Clicked += (_, _) =>
@@ -699,17 +704,42 @@ class Issue33037ListPage : ContentPage
 
 			pageController.AddChildViewController(controller);
 			controller.DidMoveToParentViewController(pageController);
-			controller.AdditionalSafeAreaInsets = new UIEdgeInsets(40, 0, 0, 0);
+			if (!alwaysOnly)
+				controller.AdditionalSafeAreaInsets = new UIEdgeInsets(40, 0, 0, 0);
 			table.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
 			owner.SetContentScrollView(table, NSDirectionalRectEdge.Top);
-			list.IsVisible = true;
+			if (alwaysOnly)
+			{
+				// Overlap the bar in UIKit without changing the list's MAUI layout bounds.
+				list.TranslationY = -40;
+				table.LayoutIfNeeded();
+				if (grid.Handler?.PlatformView is not UIView nativeGrid ||
+					controller.AdditionalSafeAreaInsets.Top != 0 ||
+					table.AdjustedContentInset.Top - table.ContentInset.Top <= 30)
+				{
+					show.Text = "Expected a UIKit top inset without additional controller insets";
+					return;
+				}
+				grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
+				nativeGrid.SetNeedsLayout();
+				nativeGrid.LayoutIfNeeded();
+			}
+			else
+				list.IsVisible = true;
 			sample.IsEnabled = true;
 			show.IsEnabled = false;
+			show.Text = "List ready";
 		};
 		sample.Clicked += (_, _) =>
 		{
-			if (list.Handler?.PlatformView is not UITableView { Source: { } source } table ||
-				table.ContentInset.Top != 0 || table.AdjustedContentInset.Top <= 30 ||
+			if (list.Handler is not IPlatformViewHandler
+				{
+					ViewController: UITableViewController controller,
+					PlatformView: UITableView { Source: { } source } table
+				} ||
+				table.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always ||
+				controller.AdditionalSafeAreaInsets.Top != (alwaysOnly ? 0 : 40) ||
+				table.AdjustedContentInset.Top - table.ContentInset.Top <= 30 ||
 				Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } ||
 				owner.GetContentScrollView(NSDirectionalRectEdge.Top) != table)
 			{
@@ -725,17 +755,18 @@ class Issue33037ListPage : ContentPage
 			}
 
 			table.SetContentOffset(new CoreGraphics.CGPoint(0, 20 - table.AdjustedContentInset.Top), false);
-			var nativeY = table.ContentOffset.Y;
-			double? reportedY = null;
-			void RecordScroll(object sender, ScrolledEventArgs args) => reportedY = args.ScrollY;
+			var nativeOffset = table.ContentOffset;
+			ScrolledEventArgs reported = null;
+			void RecordScroll(object sender, ScrolledEventArgs args) => reported = args;
 			list.Scrolled += RecordScroll;
 			source.Scrolled(table);
 			list.Scrolled -= RecordScroll;
-			sample.Text = nativeY < -10 && reportedY is { } y && Math.Abs(y - (double)nativeY) < 0.5
+			sample.Text = nativeOffset.Y < -10 && reported is not null &&
+				Math.Abs(reported.ScrollX - (double)nativeOffset.X) < 0.5 &&
+				Math.Abs(reported.ScrollY - (double)nativeOffset.Y) < 0.5
 				? "Preserved native offset"
-				: $"Native: {nativeY}; reported: {reportedY}";
+				: $"Native Y: {nativeOffset.Y}; reported Y: {reported?.ScrollY}";
 		};
-		var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
 		grid.Add(list);
 		grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, show, sample } }, 0, 1);
 		return grid;
