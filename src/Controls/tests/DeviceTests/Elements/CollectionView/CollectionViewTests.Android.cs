@@ -4080,6 +4080,44 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task GroupedAdapterCanChangeStableIdsWhenLastChangeObserverDetachesBeforeUnregistering()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { new List<string> { "item" } } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(view);
+				using var observer = new ChangeObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				recyclerView.SetAdapter(adapter);
+				var registered = true;
+				try
+				{
+					await view.Dispatcher.DispatchAsync(() =>
+					{
+						observer.AfterChange = () =>
+						{
+							recyclerView.SetAdapter(null);
+							adapter.UnregisterAdapterDataObserver(observer);
+							registered = false;
+							adapter.HasStableIds = false;
+						};
+						adapter.NotifyItemChanged(0);
+						Assert.Equal((0, 1), Assert.Single(observer.Changes));
+						Assert.False(adapter.HasStableIds);
+					});
+				}
+				finally
+				{
+					recyclerView.SetAdapter(null);
+					if (registered)
+						adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -7946,6 +7984,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task NativeMoveAcrossAmbiguousUndecoratedBoundaryRequiresReset()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "a", "b" };
+				var second = new List<string> { "c", "d" };
+				var groups = new ObservableCollection<List<string>> { first, second };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					first.Add("x");
+					second.Insert(0, "y");
+					first.RemoveAt(2);
+					second.Insert(1, "x");
+					second.RemoveAt(3);
+					adapter.NotifyItemRangeInserted(2, 2);
+					adapter.NotifyItemMoved(2, 3);
+					adapter.NotifyItemRemoved(5);
+					observer.Removals.Clear();
+
+					groups.RemoveAt(1);
+
+					Assert.Empty(observer.Removals);
+					Assert.Equal(1, observer.ResetCount);
+					Assert.Equal(2, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ReorderDoesNotReconcileUnrelatedSilentCountDeltas()
 		{
 			SetupBuilder();
@@ -7982,46 +8060,6 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					adapter.UnregisterAdapterDataObserver(observer);
 					collectionView.Handler = null;
-				}
-			});
-		}
-
-		[Fact]
-		public async Task NativeMoveAcrossAmbiguousUndecoratedBoundaryRequiresReset()
-		{
-			SetupBuilder();
-			await InvokeOnMainThreadAsync(() =>
-			{
-				var first = new List<string> { "a", "b" };
-				var second = new List<string> { "c", "d" };
-				var groups = new ObservableCollection<List<string>> { first, second };
-				using var recyclerView = new RecyclerView(MauiContext.Context);
-				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
-				using var observer = new RemovalObserver();
-				recyclerView.SetAdapter(adapter);
-				adapter.RegisterAdapterDataObserver(observer);
-				try
-				{
-					first.Add("x");
-					second.Insert(0, "y");
-					first.RemoveAt(2);
-					second.Insert(1, "x");
-					second.RemoveAt(3);
-					adapter.NotifyItemRangeInserted(2, 2);
-					adapter.NotifyItemMoved(2, 3);
-					adapter.NotifyItemRemoved(5);
-					observer.Removals.Clear();
-
-					groups.RemoveAt(1);
-
-					Assert.Empty(observer.Removals);
-					Assert.Equal(1, observer.ResetCount);
-					Assert.Equal(2, adapter.ItemCount);
-				}
-				finally
-				{
-					adapter.UnregisterAdapterDataObserver(observer);
-					recyclerView.SetAdapter(null);
 				}
 			});
 		}

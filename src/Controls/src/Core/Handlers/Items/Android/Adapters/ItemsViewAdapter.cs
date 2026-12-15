@@ -254,14 +254,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (ReferenceEquals(observer, _firstGroupNotificationObserver))
 				_firstGroupNotificationObserver = null;
 
+			var removingLastObserver = false;
 			if (ReferenceEquals(observer, _observerBelowGroupNotificationTail))
 			{
 				_lastGroupNotificationObserverRemoved = _atLastGroupNotificationObserver && _otherAdapterObservers.Count == 1;
+				removingLastObserver = _atLastGroupNotificationObserver && _groupNotificationDepth == 0;
 				_observerBelowGroupNotificationTail = null;
 			}
 
 			if (!_disposed && _attachedRecyclerViews == 0 && _allowCleanupAfterDetachedObserverRemoval && _synchronousGroupDetachment
-				&& _otherAdapterObservers.Count == 0 && (!GroupNotificationPending || _assumeNoReentrantGroupDetachment)
+				&& _otherAdapterObservers.Count == 0 && (!GroupNotificationPending || _assumeNoReentrantGroupDetachment || removingLastObserver)
 				&& _groupCountObserver is { IsDispatching: false })
 			{
 				StopObservingGroupCounts();
