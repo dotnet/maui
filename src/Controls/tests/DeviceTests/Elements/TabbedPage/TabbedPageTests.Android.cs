@@ -22,6 +22,7 @@ using Google.Android.Material.Tabs;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.DeviceTests.Stubs;
+using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
@@ -73,6 +74,70 @@ namespace Microsoft.Maui.DeviceTests
 				IImageSource imageSource, Context context, System.Threading.CancellationToken cancellationToken = default) =>
 				++Requests == 1 ? FirstRequest.Task :
 					Task.FromResult<IImageSourceServiceResult<Drawable>>(new ImageSourceServiceResult(latest));
+		}
+
+		[Fact]
+		public async Task ReturningFromSidebarIgnoresOlderTopTabIconRequest()
+		{
+			using var stale = new ColorDrawable(global::Android.Graphics.Color.Red);
+			using var latest = new ColorDrawable(global::Android.Graphics.Color.Blue);
+			var service = new RetainedTopTabIconService(stale, latest);
+			SetupBuilder(builder => builder.ConfigureImageSources(services =>
+				services.AddService<IStreamImageSource>(_ => service)));
+
+			var firstStream = new TaskCompletionSource<System.IO.Stream>();
+			System.Threading.CancellationToken firstToken = default;
+			int requests = 0;
+			var icon = ImageSource.FromStream(token =>
+			{
+				if (++requests != 1)
+					return Task.FromResult(System.IO.Stream.Null);
+				firstToken = token;
+				return firstStream.Task;
+			});
+			var page = CreateBasicTabbedPage(pages: [new ContentPage { Title = "First", IconImageSource = icon }]);
+
+			try
+			{
+				await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+				{
+					var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+					await AssertEventually(() => layout.GetFirstChildOfType<TabLayout>() is not null);
+					var tab = layout.GetFirstChildOfType<TabLayout>().GetTabAt(0);
+					Assert.Equal(1, requests);
+
+					page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+					await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>()?.Menu.FindItem(1)?.Icon is not null);
+					Assert.True(firstToken.IsCancellationRequested);
+
+					page.TabBarDisplayMode = TabBarDisplayMode.Default;
+					await AssertEventually(() => ReferenceEquals(tab.Icon, latest));
+					Assert.Equal(3, requests);
+
+					firstStream.SetResult(new System.IO.MemoryStream([0]));
+					await AssertEventually(() => service.StaleResultProduced);
+					await page.Dispatcher.DispatchAsync(() => { });
+					Assert.Same(latest, tab.Icon);
+				});
+			}
+			finally
+			{
+				firstStream.TrySetResult(System.IO.Stream.Null);
+			}
+		}
+
+		sealed class RetainedTopTabIconService(Drawable stale, Drawable latest) : ImageSourceService, IImageSourceService<IStreamImageSource>
+		{
+			internal bool StaleResultProduced { get; private set; }
+
+			public override async Task<IImageSourceServiceResult<Drawable>> GetDrawableAsync(
+				IImageSource imageSource, Context context, System.Threading.CancellationToken cancellationToken = default)
+			{
+				using var stream = await ((IStreamImageSource)imageSource).GetStreamAsync(cancellationToken);
+				bool isStale = stream.ReadByte() == 0;
+				StaleResultProduced |= isStale;
+				return new ImageSourceServiceResult(isStale ? stale : latest);
+			}
 		}
 
 		[Fact]

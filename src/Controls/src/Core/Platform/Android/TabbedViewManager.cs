@@ -82,6 +82,7 @@ internal class TabbedViewManager
     (ITabbedViewSource Element, Color Color)? _sidebarBackgroundColorReplay;
     ITabbedViewSource _sidebarForegroundReplay;
     HashSet<int> _deferredTabIconUpdates;
+    Dictionary<TabLayout.Tab, object> _topTabIconRequests;
     bool _bottomMenuNeedsRefresh;
     AView _navigationLayout;
     bool _tabsVisible;
@@ -358,6 +359,7 @@ internal class TabbedViewManager
         }
 
         _deferredTabIconUpdates = null;
+        _topTabIconRequests?.Clear();
         _bottomMenuNeedsRefresh = false;
         Element = tabbedView;
 
@@ -719,6 +721,7 @@ internal class TabbedViewManager
         else
         {
             TabLayout tabs = _tabLayout;
+            _topTabIconRequests?.Clear();
 
             if (_managesViewPager)
             {
@@ -1137,12 +1140,25 @@ internal class TabbedViewManager
 
     void SetTabIconImageSource(ITab tabItem, TabLayout.Tab tab)
     {
-        var icon = tabItem.Icon as ImageSource;
-        icon?.LoadImage(
+        if (tabItem.Icon is not ImageSource icon)
+        {
+            _topTabIconRequests?.Remove(tab);
+            return;
+        }
+
+        var request = new object();
+        (_topTabIconRequests ??= new())[tab] = request;
+        icon.LoadImage(
             _context,
             result =>
             {
-                SetTabIconImageSource(tabItem, tab, result?.Value);
+                if (_topTabIconRequests.TryGetValue(tab, out var pending) && ReferenceEquals(pending, request))
+                {
+                    _topTabIconRequests.Remove(tab);
+                    int index = tab.Position;
+                    if (index >= 0 && _tabLayout?.GetTabAt(index) == tab)
+                        SetTabIconImageSource(tabItem, tab, result?.Value);
+                }
             });
     }
 
@@ -1151,10 +1167,10 @@ internal class TabbedViewManager
         if (Element is not { } element)
             return;
 
-        // Loading the same source for the sidebar can cancel a retained tab's request.
-        var tabs = element.Tabs;
         if (IsBottomTabPlacement)
         {
+            // Loading the same source for the sidebar can cancel a retained tab's request.
+            var tabs = element.Tabs;
             if (_bottomNavigationView is not { } bottomTabs)
                 return;
 
@@ -1166,10 +1182,14 @@ internal class TabbedViewManager
                     DeferTabIconIfLoading(tabs[index], index);
             }
         }
-        else if (_tabLayout is { } topTabs)
+        else if (_topTabIconRequests is { Count: > 0 } requests)
         {
-            for (int i = 0, count = Math.Min(topTabs.TabCount, tabs.Count); i < count; i++)
-                DeferTabIconIfLoading(tabs[i], i);
+            foreach (var tab in requests.Keys)
+            {
+                if (tab.Position >= 0)
+                    (_deferredTabIconUpdates ??= new()).Add(tab.Position);
+            }
+            requests.Clear();
         }
     }
 
