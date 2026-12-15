@@ -155,20 +155,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						_createdGroupedSource = previous;
 						_verifyEmptyGroupedSourceWrapper = previous.GroupCount == 0;
 					}
-					// A subclass can create a forwarding replacement before disposing the previous source.
-					if (previousDisposed && ItemsSource is not null and not ObservableGroupedSource
+					// A refresh may see the replacement while its predecessor is still alive.
+					if (_createdGroupedSource is not { GroupCount: > 0 }
+						&& ItemsSource is IGroupableItemsViewSource replacementWrapper and not ObservableGroupedSource
 						&& _replacementGroupedSources is { } replacements)
 					{
+						ObservableGroupedSource match = null;
 						foreach (var replacement in replacements)
 						{
 							if (!replacement.TryGetTarget(out var candidate) || candidate.IsDisposed)
 								continue;
-							if (_createdGroupedSource != null)
+							if (!previousDisposed && (candidate.GroupCount == 0 || !candidate.IsForwardedBy(replacementWrapper)))
+								continue;
+							if (match != null)
 							{
-								_createdGroupedSource = null;
+								match = null;
 								break;
 							}
-							_createdGroupedSource = candidate;
+							match = candidate;
+						}
+						if (match != null)
+						{
+							_createdGroupedSource = match;
+							_verifyEmptyGroupedSourceWrapper = false;
 						}
 					}
 					_replacementGroupedSources = null;

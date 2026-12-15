@@ -3106,15 +3106,16 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false, false)]
-		[InlineData(true, false, false, false)]
-		[InlineData(false, true, false, false)]
-		[InlineData(true, true, false, false)]
-		[InlineData(false, true, true, false)]
-		[InlineData(true, true, true, false)]
-		[InlineData(true, true, true, true)]
+		[InlineData(false, false, false, false, false)]
+		[InlineData(true, false, false, false, false)]
+		[InlineData(false, true, false, false, false)]
+		[InlineData(true, true, false, false, false)]
+		[InlineData(false, true, true, false, false)]
+		[InlineData(true, true, true, false, false)]
+		[InlineData(true, true, true, true, false)]
+		[InlineData(true, true, true, true, true)]
 		public async Task RemovingGroupAfterNativeRefreshThroughForwardingSourceUsesPublishedCount(
-			bool attach, bool temporaryFirst, bool recreate, bool createBeforeDispose)
+			bool attach, bool temporaryFirst, bool recreate, bool createBeforeDispose, bool refreshBeforeDispose)
 		{
 			SetupBuilder();
 
@@ -3132,7 +3133,7 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					if (recreate)
-						adapter.RecreateItemsSource(createBeforeDispose);
+						adapter.RecreateItemsSource(createBeforeDispose, refreshBeforeDispose);
 
 					first.Add("Added before refresh");
 					adapter.NotifyDataSetChanged();
@@ -3140,7 +3141,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					groups.RemoveAt(0);
 					Assert.Equal((0, 2), Assert.Single(observer.Removals));
-					Assert.Equal(1, observer.ResetCount);
+					Assert.Equal(refreshBeforeDispose ? 2 : 1, observer.ResetCount);
 					Assert.Equal(1, adapter.ItemCount);
 				}
 				finally
@@ -3154,10 +3155,24 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class ForwardingGroupedAdapter(GroupableItemsView view, bool temporaryFirst) : GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>(view)
 		{
-			public void RecreateItemsSource(bool createBeforeDispose)
+			public void RecreateItemsSource(bool createBeforeDispose, bool refreshBeforeDispose)
 			{
+				var old = ItemsSource;
 				var next = createBeforeDispose ? CreateItemsSource() : null;
-				ItemsSource.Dispose();
+				if (refreshBeforeDispose)
+				{
+					ItemsSource = next;
+					try
+					{
+						NotifyDataSetChanged();
+					}
+					finally
+					{
+						old.Dispose();
+					}
+					return;
+				}
+				old.Dispose();
 				ItemsSource = next ?? CreateItemsSource();
 			}
 
