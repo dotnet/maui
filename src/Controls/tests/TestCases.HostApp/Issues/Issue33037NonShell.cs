@@ -26,7 +26,12 @@ class Issue33037MenuPage : ContentPage
 		var grid = new Grid { Padding = 16, RowSpacing = 8, ColumnSpacing = 8 };
 		grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-		string[] scenarios = ["Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility", "SplitWrapper", "FullHeightWrappers", "CustomList", "Refresh", "UnownedRefresh"];
+		string[] scenarios = [
+			"Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility", "SplitWrapper", "FullHeightWrappers", "CustomList", "Refresh", "UnownedRefresh",
+#if IOS
+			"AppScrollHost",
+#endif
+		];
 		for (var i = 0; i < scenarios.Length; i++)
 		{
 			if (i % 2 == 0)
@@ -101,6 +106,12 @@ class Issue33037ListPage : ContentPage
 		close.Clicked += async (_, _) => await Navigation.PopModalAsync();
 
 #if IOS
+		if (scenario == "AppScrollHost")
+		{
+			Content = CreateAppScrollHostLayout(scroller, close);
+			return;
+		}
+
 		if (scenario == "UnownedRefresh" && scroller is ListView unownedList)
 		{
 			Content = CreateUnownedRefreshLayout(unownedList, close);
@@ -297,6 +308,49 @@ class Issue33037ListPage : ContentPage
 	}
 
 #if IOS
+	Grid CreateAppScrollHostLayout(View list, Button close)
+	{
+		list.IsVisible = false;
+		var scroll = new ScrollView { Content = new Label { Text = "App scroller", HeightRequest = 1200 } };
+		var showList = new Button { Text = "Show list", AutomationId = "ShowList" };
+		showList.Clicked += (_, _) => list.IsVisible = true;
+		var select = new Button { Text = "Select app", AutomationId = "SelectAppScroller" };
+		var check = new Button { Text = "Check", AutomationId = "CheckScrollHost" };
+		select.Clicked += (_, _) =>
+		{
+			if (Handler is IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } &&
+				scroll.Handler?.PlatformView is UIScrollView nativeScroll)
+				owner.SetContentScrollView(nativeScroll, NSDirectionalRectEdge.Top);
+
+			list.IsVisible = false;
+		};
+		check.Clicked += (_, _) =>
+		{
+			var result = "Not selected";
+			if (Handler is IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } &&
+				owner.GetContentScrollView(NSDirectionalRectEdge.Top) is { } selected)
+			{
+				if (scroll.Handler?.PlatformView is UIScrollView appScroll && selected == appScroll)
+					result = "App selected";
+				else if (list.Handler?.PlatformView is UIScrollView listScroll && selected == listScroll)
+					result = "List selected";
+			}
+			check.Text = result;
+		};
+
+		var grid = new Grid
+		{
+			ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star) },
+			RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) }
+		};
+		grid.Add(list);
+		grid.Add(scroll, 1, 0);
+		var footer = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, showList, select, check } };
+		grid.Add(footer, 0, 1);
+		Grid.SetColumnSpan(footer, 2);
+		return grid;
+	}
+
 	static Button CreateScrollSampleButton(ListView list)
 	{
 		var sample = new Button { AutomationId = "SampleScroll", Text = "Scroll" };

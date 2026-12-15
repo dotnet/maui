@@ -2,6 +2,7 @@
 using System;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Layouts;
+using UIKit;
 
 namespace Microsoft.Maui.Controls
 {
@@ -26,10 +27,12 @@ namespace Microsoft.Maui.Controls
 		{
 			IView scrollHost = null;
 			var count = 0;
-			if (LargeTitleScrollCoordinator.IsEligible(this, bounds))
+			var owner = LargeTitleScrollCoordinator.GetEligibleOwner(this, bounds);
+			if (owner is not null)
 				Collect(this, true, ref scrollHost, ref count);
 
-			if (count != 1)
+			if (count != 1 || scrollHost.Handler?.PlatformView is not UIScrollView scrollView ||
+				(owner.GetContentScrollView(NSDirectionalRectEdge.Top) is { } selected && selected != scrollView))
 			{
 				_largeTitleScrollCoordinator?.Reset();
 				return;

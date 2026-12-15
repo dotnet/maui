@@ -14,10 +14,10 @@ sealed class LargeTitleScrollCoordinator
 	Rect _safeBounds;
 	bool _arranging;
 	bool _adjusted;
+	bool _ownsContentScrollView;
 	WeakReference<UIScrollView> _scrollView;
 	WeakReference<UIViewController> _owner;
 	WeakReference<UIViewController> _childController;
-	WeakReference<UIScrollView> _previousContentScrollView;
 	WeakReference<Layout> _layout;
 	WeakReference<VisualElement> _registeredHost;
 	UIScrollViewContentInsetAdjustmentBehavior _previousBehavior;
@@ -27,7 +27,7 @@ sealed class LargeTitleScrollCoordinator
 		view is ListView or TableView;
 #pragma warning restore CS0618
 
-	public static bool IsEligible(Layout layout, Rect bounds)
+	public static UIViewController GetEligibleOwner(Layout layout, Rect bounds)
 	{
 		if (!OperatingSystem.IsIOSVersionAtLeast(26) || OperatingSystem.IsMacCatalyst() ||
 			layout.Parent is not ContentPage page ||
@@ -35,7 +35,7 @@ sealed class LargeTitleScrollCoordinator
 			safeArea.GetSafeAreaRegionsForEdge(1) != SafeAreaRegions.Container ||
 			layout.Handler?.PlatformView is not UIView root ||
 			Math.Abs(bounds.Top - root.SafeAreaInsets.Top) > 1)
-			return false;
+			return null;
 
 		Element ancestor = page.RealParent;
 		while (ancestor is not null && ancestor is not NavigationPage)
@@ -45,7 +45,8 @@ sealed class LargeTitleScrollCoordinator
 			root.FindResponder<UIViewController>()?.NavigationController == navigation &&
 			navigation.TopViewController is { View: { } pageView } top && root.IsDescendantOfView(pageView) &&
 			navigation.NavigationBar is { Hidden: false, Translucent: true, PrefersLargeTitles: true } &&
-			top.NavigationItem.LargeTitleDisplayMode != UINavigationItemLargeTitleDisplayMode.Never;
+			top.NavigationItem.LargeTitleDisplayMode != UINavigationItemLargeTitleDisplayMode.Never
+				? top : null;
 	}
 
 	public void Prepare(Layout layout, Rect bounds, IView host)
@@ -91,16 +92,20 @@ sealed class LargeTitleScrollCoordinator
 		if (_scrollView?.TryGetTarget(out var current) == true && current == scrollView &&
 			_owner?.TryGetTarget(out var currentOwner) == true && currentOwner == owner &&
 			(host.Handler is not IPlatformViewHandler { ViewController: { } controller } ||
-				controller.ParentViewController == pageController))
+				controller.ParentViewController == pageController) &&
+			(owner.GetContentScrollView(NSDirectionalRectEdge.Top) is not { } currentSelection || currentSelection == scrollView))
 			return;
 
 		Reset();
+		if (owner.GetContentScrollView(NSDirectionalRectEdge.Top) is { } selected && selected != scrollView)
+		{
+			root.SetNeedsLayout();
+			return;
+		}
+
 		var registration = _scrollView = new WeakReference<UIScrollView>(scrollView);
 		_previousBehavior = scrollView.ContentInsetAdjustmentBehavior;
 		_owner = new(owner);
-		var previous = owner.GetContentScrollView(NSDirectionalRectEdge.Top);
-		if (previous is not null && previous != scrollView)
-			_previousContentScrollView = new(previous);
 
 		// A UITableViewController needs containment to inherit the page's safe area.
 		if (host.Handler is IPlatformViewHandler { ViewController: { ParentViewController: null } child })
@@ -119,9 +124,21 @@ sealed class LargeTitleScrollCoordinator
 		}
 
 		scrollView.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
-		// A synchronous Scrolled subscriber can remove the host and reset the registration.
-		if (_scrollView == registration)
+		// A synchronous Scrolled subscriber can reset the registration or select its own view.
+		if (_scrollView != registration)
+			return;
+
+		var selection = owner.GetContentScrollView(NSDirectionalRectEdge.Top);
+		if (selection is null)
+		{
+			_ownsContentScrollView = true;
 			owner.SetContentScrollView(scrollView, NSDirectionalRectEdge.Top);
+		}
+		else if (selection != scrollView)
+		{
+			Reset();
+			root.SetNeedsLayout();
+		}
 	}
 
 	public bool IsRegisteredHost(Element element) =>
@@ -147,12 +164,11 @@ sealed class LargeTitleScrollCoordinator
 		if (_scrollView?.TryGetTarget(out var scrollView) == true && scrollView.Handle != IntPtr.Zero)
 			scrollView.ContentInsetAdjustmentBehavior = _previousBehavior;
 
-		if (_owner?.TryGetTarget(out var owner) == true && owner.Handle != IntPtr.Zero &&
+		if (_ownsContentScrollView && _owner?.TryGetTarget(out var owner) == true && owner.Handle != IntPtr.Zero &&
 			_scrollView?.TryGetTarget(out var registered) == true &&
 			owner.GetContentScrollView(NSDirectionalRectEdge.Top) == registered)
 		{
-			var previous = _previousContentScrollView?.TryGetTarget(out var p) == true ? p : null;
-			owner.SetContentScrollView(previous, NSDirectionalRectEdge.Top);
+			owner.SetContentScrollView(null, NSDirectionalRectEdge.Top);
 		}
 
 		if (_childController?.TryGetTarget(out var child) == true && child.Handle != IntPtr.Zero)
@@ -164,7 +180,7 @@ sealed class LargeTitleScrollCoordinator
 		_scrollView = null;
 		_owner = null;
 		_childController = null;
-		_previousContentScrollView = null;
+		_ownsContentScrollView = false;
 		_host = null;
 		_topChild = null;
 		_arranging = false;

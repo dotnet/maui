@@ -236,6 +236,38 @@ public class Issue33037NonShell : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.Navigation)]
+	public void ListDoesNotReplaceTheAppSelectedScrollHost()
+	{
+		Open("AppScrollHost", waitForScroller: false);
+		try
+		{
+			App.WaitForElement("ShowList").Click();
+			App.WaitForElement("Scroller");
+			CheckHost("List selected");
+
+			App.WaitForElement("SelectAppScroller").Click();
+			App.WaitForNoElement("Scroller");
+			CheckHost("App selected");
+
+			App.WaitForElement("ShowList").Click();
+			var list = App.WaitForElement("Scroller").GetRect();
+			CheckHost("App selected");
+			Assert.That(list.Y, Is.GreaterThanOrEqualTo(GetTitle().Bottom - 2));
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+
+		void CheckHost(string expected)
+		{
+			App.WaitForElement("CheckScrollHost").Click();
+			Assert.That(App.WaitForElement("CheckScrollHost").GetText(), Is.EqualTo(expected));
+		}
+	}
+
+	[Test]
+	[Category(UITestCategories.Navigation)]
 	public void ListRefreshRequiresPullingPastAndReturnsToTheLargeTitleInset()
 	{
 		App.SetOrientationPortrait();
