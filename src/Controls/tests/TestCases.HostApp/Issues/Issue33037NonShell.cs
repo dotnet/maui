@@ -30,6 +30,7 @@ class Issue33037MenuPage : ContentPage
 			"Reporter", "Nested", "Table", "Explicit", "NestedExplicit", "Header", "Multiple", "Never", "Opaque", "Hidden", "Margin", "Dynamic", "Transfer", "MaximumHeight", "MaximumWrapperHeight", "RevealList", "NestedCompatibility", "SplitWrapper", "FullHeightWrappers", "CustomList", "Refresh", "UnownedRefresh",
 #if IOS
 			"AppScrollHost", "InsetScrollHost", "AppRegisteredList", "RemoveDuringInset", "NestedDynamic", "CustomInsetRefresh", "AppSafeAreaList",
+			"RemoveDuringSize",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -125,6 +126,12 @@ class Issue33037ListPage : ContentPage
 		if (scenario == "RemoveDuringInset" && scroller is ListView removedList)
 		{
 			Content = CreateRemoveDuringInsetLayout(removedList, close);
+			return;
+		}
+
+		if (scenario == "RemoveDuringSize" && scroller is ListView resizedList)
+		{
+			Content = CreateRemoveDuringSizeLayout(resizedList, close);
 			return;
 		}
 
@@ -530,6 +537,52 @@ class Issue33037ListPage : ContentPage
 		var actions = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, showList } };
 		grid.Add(new VerticalStackLayout { Children = { actions, status } }, 0, 1);
 		return grid;
+	}
+
+	Grid CreateRemoveDuringSizeLayout(ListView list, Button close)
+	{
+		var wrapper = new Grid { IsVisible = false, Children = { list } };
+		var root = new Issue33037ArrangeProbeGrid
+		{
+			RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) }
+		};
+		var show = new Button { Text = "Show list", AutomationId = "ShowList" };
+		var status = new Label { Text = "Waiting for stretched wrapper", AutomationId = "SizeRemovalStatus" };
+		show.Clicked += (_, _) =>
+		{
+			show.IsEnabled = false;
+			wrapper.IsVisible = true;
+		};
+		wrapper.SizeChanged += OnWrapperSizeChanged;
+		root.Add(wrapper);
+		root.Add(new VerticalStackLayout
+		{
+			Children = { new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, show } }, status }
+		}, 0, 1);
+		return root;
+
+		void OnWrapperSizeChanged(object sender, EventArgs args)
+		{
+			if (!wrapper.IsVisible || wrapper.Height <= 0 || wrapper.Y > 1 ||
+				root.Handler?.PlatformView is not UIView nativeRoot || nativeRoot.SafeAreaInsets.Top <= 1)
+				return;
+
+			wrapper.SizeChanged -= OnWrapperSizeChanged;
+			if (Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } ||
+				list.Handler is not IPlatformViewHandler { ViewController: UITableViewController controller, PlatformView: UITableView table } ||
+				controller.ParentViewController is not null || owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table ||
+				!wrapper.Remove(list) || list.Parent is not null)
+			{
+				status.Text = "Could not remove the unregistered list during arrange";
+				return;
+			}
+
+			root.AfterArrange = () =>
+			{
+				var registered = controller.ParentViewController is not null || owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table;
+				Dispatcher.Dispatch(() => status.Text = registered ? "Removed list was registered" : "Removed list was not registered");
+			};
+		}
 	}
 
 	static Button CreateScrollSampleButton(ListView list)

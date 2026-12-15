@@ -387,7 +387,7 @@ namespace Microsoft.Maui.Controls
 #endif
 			var size = LayoutManager.ArrangeChildren(bounds);
 #if IOS
-			_largeTitleScrollCoordinator?.CompleteArrange();
+			_largeTitleScrollCoordinator?.CompleteArrange(this);
 #endif
 			return size;
 		}

@@ -372,6 +372,26 @@ public class Issue33037NonShell : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.Navigation)]
+	public void ListRemovedDuringWrapperSizeChangeIsNotRegistered()
+	{
+		Open("RemoveDuringSize", waitForScroller: false, scrollMenu: true);
+		try
+		{
+			GetTitle(expanded: true);
+			App.WaitForElement("ShowList").Click();
+			var status = App.WaitForElement(
+				() => App.FindElements("SizeRemovalStatus").FirstOrDefault(e => e.GetText() != "Waiting for stretched wrapper"),
+				"The stretched wrapper's SizeChanged callback must remove the list during arrange.");
+			Assert.That(status.GetText(), Is.EqualTo("Removed list was not registered"));
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
+	[Test]
+	[Category(UITestCategories.Navigation)]
 	public void ListRefreshRequiresPullingPastAndReturnsToTheLargeTitleInset()
 	{
 		App.SetOrientationPortrait();

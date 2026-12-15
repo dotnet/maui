@@ -73,7 +73,7 @@ sealed class LargeTitleScrollCoordinator
 		_adjusted = true;
 	}
 
-	public void CompleteArrange()
+	public void CompleteArrange(Layout layout)
 	{
 		_arranging = false;
 		var host = _host;
@@ -81,7 +81,8 @@ sealed class LargeTitleScrollCoordinator
 		_host = null;
 		_topChild = null;
 		if (!_adjusted || host?.Handler?.PlatformView is not UIScrollView scrollView ||
-			topChild.Parent?.Handler?.PlatformView is not UIView root ||
+			!IsInPreparedBranch(host, topChild, layout) ||
+			layout.Handler?.PlatformView is not UIView root ||
 			root.FindResponder<UIViewController>() is not { } pageController ||
 			pageController.NavigationController?.TopViewController is not { } owner)
 		{
@@ -97,6 +98,11 @@ sealed class LargeTitleScrollCoordinator
 			return;
 
 		Reset();
+		// Restoring the previous inset can synchronously call application code.
+		if (!IsInPreparedBranch(host, topChild, layout) || host.Handler?.PlatformView != scrollView ||
+			layout.Handler?.PlatformView != root || pageController.NavigationController?.TopViewController != owner)
+			return;
+
 		if (owner.GetContentScrollView(NSDirectionalRectEdge.Top) is { } selected && selected != scrollView)
 		{
 			root.SetNeedsLayout();
@@ -115,7 +121,7 @@ sealed class LargeTitleScrollCoordinator
 			_childController = new(child);
 		}
 
-		if (topChild.Parent is Layout layout && host is VisualElement element)
+		if (host is VisualElement element)
 		{
 			_layout = new(layout);
 			_registeredHost = new(element);
@@ -139,6 +145,20 @@ sealed class LargeTitleScrollCoordinator
 			Reset();
 			root.SetNeedsLayout();
 		}
+	}
+
+	static bool IsInPreparedBranch(IView host, IView topChild, Layout layout)
+	{
+		if (topChild?.Parent != layout)
+			return false;
+
+		for (var view = host; view is not null && view != layout; view = view.Parent as IView)
+		{
+			if (view == topChild)
+				return true;
+		}
+
+		return false;
 	}
 
 	public bool IsRegisteredHost(Element element) =>
