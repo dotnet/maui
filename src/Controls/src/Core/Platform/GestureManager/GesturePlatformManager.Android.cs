@@ -389,12 +389,16 @@ namespace Microsoft.Maui.Controls.Platform
 				case MotionEventActions.Down:
 					_childSwipeStart = (e.RawX, e.RawY);
 					break;
-				case MotionEventActions.Move or MotionEventActions.Up when _childSwipeStart is { } start:
+				case MotionEventActions.Move when _childSwipeStart is { } start:
 					_childSwipeHandler.OnSwipe(e.RawX - start.X, e.RawY - start.Y);
-					if (e.ActionMasked == MotionEventActions.Up)
+					break;
+				case MotionEventActions.Up when _childSwipeStart is { } endStart:
+					_childSwipeStart = null;
+					if (!LayoutViewGroup.SwipeRecognized)
 					{
-						_childSwipeHandler.OnSwipeComplete();
-						_childSwipeStart = null;
+						_childSwipeHandler.OnSwipe(e.RawX - endStart.X, e.RawY - endStart.Y);
+						if (_childSwipeHandler.OnSwipeComplete())
+							LayoutViewGroup.NotifySwipeRecognized(e);
 					}
 					break;
 				case MotionEventActions.PointerDown or MotionEventActions.PointerUp or MotionEventActions.Cancel:

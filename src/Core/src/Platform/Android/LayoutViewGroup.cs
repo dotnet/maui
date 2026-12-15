@@ -34,6 +34,20 @@ namespace Microsoft.Maui.Platform
 
 		internal bool TouchReceived { get; set; }
 
+		[ThreadStatic]
+		static (long DownTime, long EventTime, bool Recognized)? _swipeDispatch;
+
+		internal static bool SwipeRecognized => _swipeDispatch is { Recognized: true };
+
+		internal static void NotifySwipeRecognized(MotionEvent e)
+		{
+			if (_swipeDispatch is { } dispatch && e.ActionMasked == MotionEventActions.Up &&
+				dispatch.DownTime == e.DownTime && dispatch.EventTime == e.EventTime)
+			{
+				_swipeDispatch = (dispatch.DownTime, dispatch.EventTime, true);
+			}
+		}
+
 		public LayoutViewGroup(Context context) : base(context)
 		{
 			_context = context;
@@ -250,6 +264,29 @@ namespace Microsoft.Maui.Platform
 				return base.DispatchTouchEvent(e);
 			}
 
+			if (e.ActionMasked != MotionEventActions.Up)
+			{
+				return DispatchChildTouch(e);
+			}
+
+			// Android can copy the event when dispatching to a child, so match by event times.
+			var previousDispatch = _swipeDispatch;
+			var downTime = e.DownTime;
+			var eventTime = e.EventTime;
+			var sameDispatch = previousDispatch is { } previous && previous.DownTime == downTime && previous.EventTime == eventTime;
+			_swipeDispatch = (downTime, eventTime, false);
+			try
+			{
+				return DispatchChildTouch(e);
+			}
+			finally
+			{
+				_swipeDispatch = sameDispatch && SwipeRecognized ? (downTime, eventTime, true) : previousDispatch;
+			}
+		}
+
+		bool DispatchChildTouch(MotionEvent e)
+		{
 			TouchReceived = false;
 			var handled = base.DispatchTouchEvent(e);
 			if (!TouchReceived)

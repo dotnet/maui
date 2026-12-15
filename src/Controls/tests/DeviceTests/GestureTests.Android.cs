@@ -66,7 +66,7 @@ namespace Microsoft.Maui.DeviceTests
 				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
 				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, x, endY);
 				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, x, endY);
-				Assert.Equal(2, swipeCount);
+				Assert.Equal(1, swipeCount);
 				Assert.Equal(1, childSwipeCount);
 
 				var parentX = platformLayout.Width - 10f;
@@ -74,11 +74,57 @@ namespace Microsoft.Maui.DeviceTests
 				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, parentX, y);
 				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, parentX, endY);
 				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, parentX, endY);
-				Assert.Equal(3, swipeCount);
+				Assert.Equal(2, swipeCount);
 				Assert.Equal(1, childSwipeCount);
 
 				layout.GestureRecognizers.Remove(swipe);
 				Assert.Null(nativeLayout.ChildTouch);
+			});
+		}
+
+		[Fact]
+		public async Task SwipeRaisesOnlyTheInnermostMatchingRecognizer()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<Grid, LayoutHandler>();
+					handlers.AddHandler<Image, ImageHandler>();
+				});
+			});
+
+			var child = new Image();
+			var inner = new Grid { Children = { child } };
+			var outer = new Grid { WidthRequest = 250, HeightRequest = 150, Children = { inner } };
+			int childSwipes = 0, innerSwipes = 0, outerSwipes = 0;
+			var childSwipe = new SwipeGestureRecognizer { Direction = SwipeDirection.Right, Threshold = 30 };
+			var innerSwipe = new SwipeGestureRecognizer { Direction = SwipeDirection.Right, Threshold = 30 };
+			var outerSwipe = new SwipeGestureRecognizer { Direction = SwipeDirection.Right, Threshold = 30 };
+			childSwipe.Swiped += (_, _) => childSwipes++;
+			innerSwipe.Swiped += (_, _) => innerSwipes++;
+			outerSwipe.Swiped += (_, _) => outerSwipes++;
+			child.GestureRecognizers.Add(childSwipe);
+			inner.GestureRecognizers.Add(innerSwipe);
+			outer.GestureRecognizers.Add(outerSwipe);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(outer, async handler =>
+			{
+				var (platformLayout, x, y) = await GetDispatchTarget(outer);
+				var endX = x + platformLayout.Context.ToPixels(60);
+				long downTime = global::Android.OS.SystemClock.UptimeMillis();
+
+				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, endX, y);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, endX, y);
+				Assert.Equal((1, 0, 0), (childSwipes, innerSwipes, outerSwipes));
+
+				childSwipe.Direction = SwipeDirection.Left;
+				downTime += 100;
+				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, endX, y);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, endX, y);
+				Assert.Equal((1, 1, 0), (childSwipes, innerSwipes, outerSwipes));
 			});
 		}
 
