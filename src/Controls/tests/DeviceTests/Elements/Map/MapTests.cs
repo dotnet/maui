@@ -65,6 +65,25 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task InsertingMapElementAtStartPreservesNativeOverlayOrder()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var map = new Map();
+				map.MapElements.Add(CreatePolygon());
+				map.MapElements.Add(CreatePolygon());
+				var handler = CreateHandler<MapHandler>(map);
+
+				map.MapElements.Insert(0, CreatePolygon());
+
+				Assert.Equal(
+					map.MapElements.Select(element => Assert.IsAssignableFrom<IMKOverlay>(element.MapElementId).Handle),
+					handler.PlatformView.OverlaysInLevel(MKOverlayLevel.AboveRoads).Select(overlay => overlay.Handle));
+				Assert.Empty(handler.PlatformView.OverlaysInLevel(MKOverlayLevel.AboveLabels));
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
