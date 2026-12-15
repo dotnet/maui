@@ -1426,14 +1426,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					  AnchorMode: ScrollAnchorMode.None,
 					  ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView })) &&
 				AppContext.TryGetSwitch(SynchronousMoveSwitch, out var enabled) && enabled;
-			var canOvertakeTrailingRemovals = unanchoredListOffset ||
-				(optedIntoSynchronousMoves && _indexScroll is null &&
-				 _collectionView is { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or
-					ItemsUpdatingScrollMode.KeepLastItemInView });
 			var optedIntoAnchoredMoves = snapshot.OriginalCollection is IList &&
 				_collectionView is { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or
 					ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } view &&
 				HasScrollAnchor(view) && AppContext.TryGetSwitch(SynchronousMoveSwitch, out var anchoredEnabled) && anchoredEnabled;
+			var canOvertakeAnchoredRemovals = optedIntoAnchoredMoves && _indexScroll is null &&
+				_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.Start,
+					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset,
+					Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null } &&
+				_orderedRemovalCount != 0 && _orderedAddIndices is not { Count: > 0 };
+			var canOvertakeTrailingRemovals = unanchoredListOffset || canOvertakeAnchoredRemovals ||
+				(optedIntoSynchronousMoves && _indexScroll is null &&
+				 _collectionView is { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or
+					ItemsUpdatingScrollMode.KeepLastItemInView });
 			var canOvertakeMoves = (unanchoredListOffset || optedIntoSynchronousMoves || optedIntoAnchoredMoves) && !_deliveringBackgroundChange &&
 				!_deliveringMainThreadChange && !IsReorderingAhead && _pendingMainThreadChangeCount == 0 &&
 				_pending.Count == _pendingChangeCount && _indexScroll is null &&
@@ -1459,7 +1464,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			else if (!_deliveringBackgroundChange &&
 				(_deliveringMainThreadChange || IsReorderingAhead ||
 				 !(UsesSynchronousCollectionMoveCompatibility(snapshot) ||
-				   (optedIntoAnchoredMoves && (canOvertakeMoves || canOvertakeOtherGroup))) ||
+				   canOvertakeAnchoredRemovals || (optedIntoAnchoredMoves && (canOvertakeMoves || canOvertakeOtherGroup))) ||
 				 _pendingMainThreadChangeCount != 0 ||
 				 (!canOvertakeMoves && (_indexedSuffixCount != _pending.Count ||
 				  (!ReferenceEquals(snapshot, _indexedSuffixSnapshot) && !canOvertakeOtherGroup))) ||

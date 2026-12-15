@@ -4241,14 +4241,23 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(3, "b,a,c", true, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
 		[InlineData(3, null, true, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		[InlineData(1, null, true, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
+		[InlineData(3, "b,a,c", false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.Start)]
+		[InlineData(2, "b,a,d", false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.Start)]
+		[InlineData(3, null, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.Start)]
+		[InlineData(1, null, false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.Start)]
+		[InlineData(3, null, false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.End)]
+		[InlineData(3, null, false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.Start, true)]
 		public Task MainThreadMoveOvertakesOnlyTrailingBackgroundRemoval(int removedIndex, string itemsAfterInlineRemoval, bool grouped = false,
-			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset, bool synchronousMove = false)
+			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset, bool synchronousMove = false,
+			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool hasFooter = false)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c", "d" };
 			var view = CreateCollectionView(grouped ? new[] { items } : items);
 			view.IsGrouped = grouped;
-			view.AnchorMode = ScrollAnchorMode.None;
+			view.AnchorMode = anchorMode;
 			view.ItemsUpdatingScrollMode = scrollMode;
+			if (hasFooter)
+				view.Footer = "footer";
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
