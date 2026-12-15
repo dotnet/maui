@@ -171,6 +171,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("retry", vm.Value);
 		}
 
+		[Theory]
+		[InlineData(Kind.CompiledHandlers)]
+		[InlineData(Kind.CompiledSubscriber)]
+		public void CompiledBindingExceptionSwitchRestoresPreviousHandling(Kind kind)
+		{
+			const string switchName = "Microsoft.Maui.Controls.SwallowCompiledBindingExceptions";
+			AppContext.TryGetSwitch(switchName, out var previous);
+			AppContext.SetSwitch(switchName, true);
+			try
+			{
+				var vm = new ViewModel { Value = "original", GetterException = new ArgumentException("read") };
+				var bindable = new MockBindable();
+				bindable.SetBinding(TextProperty, CreateValueBinding(kind, BindingMode.TwoWay));
+				bindable.BindingContext = vm;
+				Assert.Equal("default", bindable.GetValue(TextProperty));
+
+				vm.GetterException = null;
+				vm.SetterException = new ArgumentException("rejected");
+				bindable.SetValue(TextProperty, "invalid");
+				Assert.Equal("original", vm.Value);
+				Assert.Equal(new[] { "Exception thrown from getter: read", "Exception thrown from setter: rejected" }, _failures);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
 		[Fact]
 		public void RuntimeMetadataFromReflectableTypePreservesUserInvocationException()
 		{

@@ -18,6 +18,11 @@ namespace Microsoft.Maui.Controls.Internals
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public abstract class TypedBindingBase : BindingBase
 	{
+		internal const string SwallowCompiledBindingExceptionsSwitch = "Microsoft.Maui.Controls.SwallowCompiledBindingExceptions";
+
+		private protected static bool SwallowCompiledBindingExceptions =>
+			AppContext.TryGetSwitch(SwallowCompiledBindingExceptionsSwitch, out var enabled) && enabled;
+
 		IValueConverter _converter;
 		object _converterParameter;
 		CultureInfo _converterCulture;
@@ -607,7 +612,7 @@ namespace Microsoft.Maui.Controls.Internals
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		private protected void ReportPathException(Exception ex, object sourceObject, BindableObject target, BindableProperty property)
 		{
-			if (!IsPathException(ex))
+			if (!IsPathException(ex) && !(ex is NullReferenceException && SwallowCompiledBindingExceptions))
 				ReportException(ex, BindingExpression.GetterExceptionErrorMessage, sourceObject, target, property);
 		}
 
@@ -735,7 +740,8 @@ namespace Microsoft.Maui.Controls.Internals
 		/// When <paramref name="getter"/> or <paramref name="setter"/> throws a <see cref="NullReferenceException"/> and a
 		/// handler returns <see langword="null"/>, or <paramref name="handlers"/> is <see langword="null"/>, the path has a
 		/// <see langword="null"/> object: the binding applies the fallback value, or doesn't update the source, without
-		/// reporting it. Other exceptions are reported and thrown.
+		/// reporting it. Other exceptions are reported and thrown by default. Set the
+		/// <c>Microsoft.Maui.Controls.SwallowCompiledBindingExceptions</c> AppContext switch to restore the previous handling.
 		/// </remarks>
 		public TypedBinding(Func<TSource, (TProperty value, bool success)> getter, Action<TSource, TProperty> setter, Tuple<Func<TSource, object>, string>[] handlers)
 			: base(handlers?.Length ?? 0, singleListenerSubscriber: false)
@@ -896,7 +902,7 @@ namespace Microsoft.Maui.Controls.Internals
 					{
 						(retval, success) = _getter(source);
 					}
-					catch (Exception ex) when (IsPathException(ex) || IsNullObjectOfPath(ex, source) || ReportException(ex, BindingExpression.GetterExceptionErrorMessage, sourceObject, target, property))
+					catch (Exception ex) when (HandleGetterException(ex, source, sourceObject, target, property, ref pathException))
 					{
 						retval = default;
 						success = false;
@@ -908,9 +914,11 @@ namespace Microsoft.Maui.Controls.Internals
 						{
 							value = GetSourceValue(retval, property.ReturnType);
 						}
-						catch (Exception ex) when (ReportException(ex, BindingExpression.ConverterExceptionErrorMessage, sourceObject, target, property))
+						catch (Exception ex) when (SwallowCompiledBindingExceptions
+							|| ReportException(ex, BindingExpression.ConverterExceptionErrorMessage, sourceObject, target, property))
 						{
-							throw;
+							if (!IsPathException(ex) && ex is not NullReferenceException)
+								pathException = ex;
 						}
 					}
 				}
@@ -940,7 +948,7 @@ namespace Microsoft.Maui.Controls.Internals
 			{
 				(value, success) = _getter(source);
 			}
-			catch (Exception ex) when (IsPathException(ex) || IsNullObjectOfPath(ex, source) || ReportException(ex, BindingExpression.GetterExceptionErrorMessage, sourceObject, target, property))
+			catch (Exception ex) when (HandleGetterException(ex, source, sourceObject, target, property, ref pathException))
 			{
 				value = default;
 				success = false;
@@ -996,10 +1004,39 @@ namespace Microsoft.Maui.Controls.Internals
 			{
 				_setter(source, sourceValue);
 			}
-			catch (Exception ex) when (IsPathException(ex) || IsNullObjectOfPath(ex, source) || ReportSetterException(ex, sourceObject, target, property))
+			catch (Exception ex) when (HandleSetterException(ex, source, sourceObject, target, property))
 			{
 				// A missing key or index of the path, a null object of the path, or a path that can't be written, doesn't update the source.
 			}
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		bool HandleSetterException(Exception ex, TSource source, object sourceObject, BindableObject target, BindableProperty property)
+		{
+			var swallow = SwallowCompiledBindingExceptions;
+			if (IsPathException(ex) || (ex is NullReferenceException && (swallow || IsNullObjectOfPath(ex, source))))
+				return true;
+
+			return ReportSetterException(ex, sourceObject, target, property) || swallow;
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		bool HandleGetterException(Exception ex, TSource source, object sourceObject, BindableObject target, BindableProperty property, ref Exception pathException)
+		{
+			if (IsPathException(ex))
+				return true;
+
+			if (SwallowCompiledBindingExceptions)
+			{
+				if (ex is not NullReferenceException)
+					pathException = ex;
+				return true;
+			}
+
+			if (IsNullObjectOfPath(ex, source))
+				return true;
+
+			return ReportException(ex, BindingExpression.GetterExceptionErrorMessage, sourceObject, target, property);
 		}
 
 		// The generated getters and setters check the objects of the path, but hand-written ones, and those of libraries built
