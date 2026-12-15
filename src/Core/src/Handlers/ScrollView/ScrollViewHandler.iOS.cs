@@ -270,8 +270,8 @@ namespace Microsoft.Maui.Handlers
 			{
 				var platformContent = content.ToPlatform(mauiContext);
 				if (platformView.Handle == IntPtr.Zero
-					|| !ReferenceEquals(handler.PlatformView, platformView)
-					|| !ReferenceEquals(handler.VirtualView, scrollView)
+					|| !ReferenceEquals(((IElementHandler)handler).PlatformView, platformView)
+					|| !ReferenceEquals(((IElementHandler)handler).VirtualView, scrollView)
 					|| !ReferenceEquals(handler.MauiContext, mauiContext))
 					return false;
 

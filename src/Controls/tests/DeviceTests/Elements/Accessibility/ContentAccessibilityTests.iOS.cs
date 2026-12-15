@@ -786,6 +786,25 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Fact]
+	public Task ScrollViewContentReplacementStopsWhenChildSemanticsDisconnectsHandler() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var scrollView = new ScrollView { Content = new BoxView() };
+			var child = new ReentrantSemanticsContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(child, "Child");
+			RegisterPostBulkChildSemantics(() => scrollView.Handler = null);
+			var handler = CreateHandler<ScrollViewHandler>(scrollView);
+			var native = handler.PlatformView;
+
+			scrollView.Content = child;
+
+			Assert.Null(scrollView.Handler);
+			Assert.Null(((IElementHandler)handler).PlatformView);
+			Assert.Null(native.GetContentView());
+			Assert.Null(Assert.IsAssignableFrom<UIView>(child.Handler?.PlatformView).Superview);
+		});
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
