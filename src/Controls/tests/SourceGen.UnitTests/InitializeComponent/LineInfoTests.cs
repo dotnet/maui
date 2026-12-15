@@ -124,6 +124,45 @@ public partial class TestPage : ContentPage
 		Assert.Equal(3, location.StartLinePosition.Line);
 	}
 
+	[Fact]
+	public void NamedFontSizeWarningsMapToTheXamlAttribute()
+	{
+		const string attribute = "FontSize=\"Large\"";
+		var xaml =
+$$"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Test.MainPage">
+    <Label Text="Hello, World!"
+           {{attribute}} />
+</ContentPage>
+""";
+		const string code = """
+namespace Test;
+public partial class MainPage : Microsoft.Maui.Controls.ContentPage { }
+""";
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation()
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		var physicalPath = Path.Combine(Environment.CurrentDirectory, "Source", "MainPage.xaml");
+		var xamlFile = new AdditionalXamlFile(physicalPath, xaml, RelativePath: "MainPage.xaml", TargetPath: "MainPage.xaml", Lineinfo: "default");
+		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation, xamlFile);
+		var warnings = compilation.AddSyntaxTrees(result.GeneratedTrees).GetDiagnostics(TestContext.Current.CancellationToken)
+			.Where(d => d.Id == "CS0612").ToArray();
+
+		Assert.Equal(3, warnings.Length);
+		var attributeLine = xaml.Split('\n')[4];
+		var attributeColumn = attributeLine.IndexOf(attribute, StringComparison.Ordinal);
+		Assert.All(warnings, warning =>
+		{
+			var location = warning.Location.GetMappedLineSpan();
+			Assert.Equal(physicalPath, location.Path);
+			Assert.Equal(4, location.StartLinePosition.Line);
+			Assert.Equal(4, location.EndLinePosition.Line);
+			Assert.Equal(attributeColumn, location.StartLinePosition.Character);
+			Assert.InRange(location.EndLinePosition.Character, attributeColumn + 1, attributeColumn + attribute.Length);
+		});
+	}
+
 	// https://github.com/dotnet/maui/issues/41613
 	[Theory]
 	[InlineData(false)]
