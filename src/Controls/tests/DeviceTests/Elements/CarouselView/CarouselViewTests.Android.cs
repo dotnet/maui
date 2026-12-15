@@ -1392,17 +1392,21 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, 1, false, false, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(0, 1, true, true, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(1, 2, true, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(0, 1, false, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(0, 1, true, true, ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(3, 4, true, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		public async Task NonloopingTailAppendSwitchOvertakesMoveBeforeSelection(int from, int to, bool synchronous, bool inline,
 			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<object> { "A", "B", "C", "D", "E" };
+			var startPosition = scrollMode == ItemsUpdatingScrollMode.KeepLastItemInView ? items.Count - 1 : 2;
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
 				Loop = false,
-				Position = 2,
-				CurrentItem = "C",
+				Position = startPosition,
+				CurrentItem = items[startPosition],
 				ItemsUpdatingScrollMode = scrollMode,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
@@ -1412,7 +1416,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var recycler = handler.PlatformView;
 				await recycler.WaitForLayoutOrNonZeroSize();
-				await AssertEventually(() => GetPlatformPosition(handler) == 2 && Equals(carousel.CurrentItem, "C"));
+				await AssertEventually(() => GetPlatformPosition(handler) == startPosition && Equals(carousel.CurrentItem, items[startPosition]));
 				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
 				using var observer = new ReplacementObserver();
 				adapter.RegisterAdapterDataObserver(observer);
@@ -1440,9 +1444,14 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(items.Count, adapter.ItemCount);
 					for (var i = 0; i < items.Count; i++)
 						Assert.Equal(i, adapter.GetPositionForItem(items[i]));
-					if (to < 2)
+					if (to < startPosition || scrollMode == ItemsUpdatingScrollMode.KeepLastItemInView)
 					{
-						var expectedPosition = scrollMode == ItemsUpdatingScrollMode.KeepItemsInView ? 0 : 2;
+						var expectedPosition = scrollMode switch
+						{
+							ItemsUpdatingScrollMode.KeepItemsInView => 0,
+							ItemsUpdatingScrollMode.KeepLastItemInView => items.Count - 1,
+							_ => startPosition
+						};
 						await AssertEventually(() => carousel.Position == expectedPosition && GetPlatformPosition(handler) == expectedPosition &&
 							Equals(carousel.CurrentItem, items[expectedPosition]));
 					}

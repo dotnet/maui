@@ -40,7 +40,9 @@ namespace Microsoft.Maui.Controls
 	/// are confined to items before the selected position and there is no pending selection or scroll.
 	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, the switch
 	/// also restores immediate tail appends, including before first layout, when only indexed background replacements are
-	/// pending and there is no queued selection or scroll. Without the switch, the count and lookup still reflect
+	/// pending and there is no queued selection or scroll. After initialization, a tail append to an <see cref="IList"/>
+	/// can also precede queued indexed moves and replacements confined to items before the selected last item.
+	/// Without the switch, the count and lookup still reflect
 	/// the previous snapshot until the queued append is delivered.
 	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or
 	/// <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, an indexed UI-thread replacement outside native layout
