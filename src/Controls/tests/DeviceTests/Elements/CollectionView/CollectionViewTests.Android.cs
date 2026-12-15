@@ -1961,6 +1961,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, null, false, nameof(VisualElement.ZIndex), FooterTriggerMode.Setter, false, FooterDisabledState.PaintOnly)]
 		[InlineData(false, false, null, false, nameof(Element.AutomationId))]
 		[InlineData(false, false, typeof(ContentView), false, nameof(Element.AutomationId))]
+		[InlineData(false, false, typeof(VerticalStackLayout), false, nameof(VisualElement.TranslationX))]
+		[InlineData(false, false, typeof(HorizontalStackLayout), false, nameof(VisualElement.TranslationX))]
 		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType, bool useDescendant = false, string triggerProperty = null, FooterTriggerMode triggerMode = FooterTriggerMode.Setter, bool inheritDisabled = false, FooterDisabledState disabledState = FooterDisabledState.SetsHeight)
 		{
 			SetupBuilder();
@@ -1968,6 +1970,7 @@ namespace Microsoft.Maui.DeviceTests
 			bool useOpacity = triggerProperty == nameof(VisualElement.Opacity);
 			bool useZIndex = triggerProperty == nameof(VisualElement.ZIndex);
 			bool useAutomationId = triggerProperty == nameof(Element.AutomationId);
+			bool useTranslationX = triggerProperty == nameof(VisualElement.TranslationX);
 			bool useContentViewAutomationId = useAutomationId && footerType == typeof(ContentView);
 			bool normalConstrainsHeight = disabledState == FooterDisabledState.ClearsNormalHeightCap;
 			bool paintOnly = disabledState is FooterDisabledState.PaintOnly or FooterDisabledState.PaintOnlyOpacity;
@@ -1988,6 +1991,7 @@ namespace Microsoft.Maui.DeviceTests
 				BindingContext = useRelativeSource ? model : null,
 				Footer = useRelativeSource || inheritDisabled ? null
 					: useAutomationId ? "footer"
+					: useTranslationX ? 1d
 					: bindPaintOnlyIsEnabled ? false
 					: useOpacity ? (object)(useExitAction ? 1d : 0.5d)
 					: useZIndex ? (object)1 : model,
@@ -2081,6 +2085,18 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.True(footer.IsEnabled);
 						Assert.Equal(-1d, footer.HeightRequest);
 					}
+					else if (useTranslationX)
+					{
+						footer.Triggers.Add(new Trigger(footer.GetType())
+						{
+							Property = VisualElement.TranslationXProperty,
+							Value = 1d,
+							Setters = { new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d } }
+						});
+						footer.SetBinding(VisualElement.TranslationXProperty, new Binding(".") { FallbackValue = 0d });
+						Assert.Equal(0d, footer.TranslationX);
+						Assert.Equal(-1d, footer.HeightRequest);
+					}
 					else if (triggerProperty is not null)
 					{
 						var property = useOpacity ? VisualElement.OpacityProperty : useZIndex ? VisualElement.ZIndexProperty : VisualElement.IsEnabledProperty;
@@ -2163,7 +2179,13 @@ namespace Microsoft.Maui.DeviceTests
 						Math.Abs(footer.Bottom - (recyclerView.Height - recyclerView.PaddingBottom)) <= 2;
 				}, timeout: 5000);
 				Assert.Equal(0d, firstHeight);
-				if (useAutomationId)
+				if (useTranslationX)
+				{
+					var holder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(1));
+					Assert.Equal(1d, holder.View.TranslationX);
+					Assert.Equal(48d, holder.View.HeightRequest);
+				}
+				else if (useAutomationId)
 				{
 					var holder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(1));
 					Assert.Equal("footer", holder.View.AutomationId);
