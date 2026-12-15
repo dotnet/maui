@@ -1756,8 +1756,13 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				_list.TryGetTarget(out var list);
 				nfloat offset = -1;
 #if IOS
-				if (IsLargeTitleScrollHost(list, TableView))
-					offset = -TableView.AdjustedContentInset.Top;
+				var table = TableView;
+				if (IsLargeTitleScrollHost(list, table))
+				{
+					var appInset = table.ContentInset.Top;
+					// Keep the default resting position; with an app inset, translate the legacy -1 by only UIKit's contribution.
+					offset = appInset == 0 ? -table.AdjustedContentInset.Top : offset - (table.AdjustedContentInset.Top - appInset);
+				}
 #endif
 				UpdateContentOffset(offset);
 

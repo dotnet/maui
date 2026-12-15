@@ -495,6 +495,23 @@ public class Issue33037NonShell : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.Navigation)]
+	public void ListRefreshWithDelegatedCustomInsetKeepsTheLegacyCompletionOffset()
+	{
+		App.SetOrientationPortrait();
+		Open("CustomInsetRefreshEnd", scrollMenu: true);
+		try
+		{
+			App.WaitForElement("CompleteCustomInsetRefresh").Click();
+			Assert.That(App.WaitForElement("CustomInsetRefreshOffset").GetText(), Is.EqualTo("Refresh scroll Y: -1.00"));
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
+	[Test]
+	[Category(UITestCategories.Navigation)]
 	public void ListRefreshWithoutScrollHostKeepsTheLegacyOffset()
 	{
 		Open("UnownedRefresh");

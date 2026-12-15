@@ -31,7 +31,7 @@ class Issue33037MenuPage : ContentPage
 #if IOS
 			"AppScrollHost", "InsetScrollHost", "AppRegisteredList", "RemoveDuringInset", "NestedDynamic", "CustomInsetRefresh", "AppSafeAreaList",
 			"RemoveDuringSize", "AppAlwaysList",
-			"OptOutDuringSize", "AppScrollableAxesList", "AppAutomaticList",
+			"OptOutDuringSize", "AppScrollableAxesList", "AppAutomaticList", "CustomInsetRefreshEnd",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -145,6 +145,12 @@ class Issue33037ListPage : ContentPage
 		if (scenario == "CustomInsetRefresh" && scroller is ListView customInsetList)
 		{
 			Content = CreateCustomInsetRefreshLayout(customInsetList, close);
+			return;
+		}
+
+		if (scenario == "CustomInsetRefreshEnd" && scroller is ListView customInsetEndList)
+		{
+			Content = CreateCustomInsetRefreshEndLayout(customInsetEndList, close);
 			return;
 		}
 
@@ -690,6 +696,81 @@ class Issue33037ListPage : ContentPage
 		var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
 		grid.Add(list);
 		grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, sample } }, 0, 1);
+		return grid;
+	}
+
+	Grid CreateCustomInsetRefreshEndLayout(ListView list, Button close)
+	{
+		const int appInset = 40;
+		var initialInsetApplied = false;
+		list.IsPullToRefreshEnabled = true;
+		list.HandlerChanged += (_, _) =>
+		{
+			if (list.Handler?.PlatformView is UITableView table)
+			{
+				table.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
+				table.ContentInset = new UIEdgeInsets(appInset, 0, 0, 0);
+				initialInsetApplied = true;
+			}
+		};
+		var status = new Label { AutomationId = "CustomInsetRefreshOffset" };
+		var complete = new Button { AutomationId = "CompleteCustomInsetRefresh", Text = "Finish refresh" };
+		complete.Clicked += (_, _) =>
+		{
+			if (!initialInsetApplied || list.Handler is not IPlatformViewHandler
+				{
+					ViewController: UITableViewController { RefreshControl: { } refresh },
+					PlatformView: UITableView table
+				} ||
+				Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } ||
+				owner.GetContentScrollView(NSDirectionalRectEdge.Top) != table ||
+				table.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always ||
+				table.ContentInset.Top != appInset || table.AdjustedContentInset.Top - table.ContentInset.Top <= 30)
+			{
+				status.Text = "Expected a delegated list with its custom top inset";
+				return;
+			}
+
+			// Sample the renderer's completion scroll before UIKit performs another layout.
+			UIView.PerformWithoutAnimation(() =>
+			{
+				refresh.BeginRefreshing();
+				list.BeginRefresh();
+				if (!list.IsRefreshing || !refresh.Refreshing)
+				{
+					status.Text = "Refresh did not start";
+					return;
+				}
+
+				var systemInset = table.AdjustedContentInset.Top - table.ContentInset.Top;
+				table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, 20 - systemInset), false);
+				double? reportedY = null;
+				void RecordScroll(object sender, ScrolledEventArgs args) => reportedY = args.ScrollY;
+
+				list.Scrolled += RecordScroll;
+				try
+				{
+					list.EndRefresh();
+				}
+				finally
+				{
+					list.Scrolled -= RecordScroll;
+				}
+
+				status.Text = list.IsRefreshing || refresh.Refreshing
+					? "Refresh did not end"
+					: reportedY is double y
+						? FormattableString.Invariant($"Refresh scroll Y: {y:F2}")
+						: "No completion scroll event";
+			});
+		};
+
+		var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
+		grid.Add(list);
+		grid.Add(new VerticalStackLayout
+		{
+			Children = { new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, complete } }, status }
+		}, 0, 1);
 		return grid;
 	}
 
