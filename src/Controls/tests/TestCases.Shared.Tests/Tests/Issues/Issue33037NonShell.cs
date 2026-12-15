@@ -370,19 +370,24 @@ public class Issue33037NonShell : _IssuesUITest
 		}
 	}
 
-	[Test]
+	[TestCase("RemoveDuringSize")]
+	[TestCase("OptOutDuringSize")]
 	[Category(UITestCategories.Navigation)]
-	public void ListRemovedDuringWrapperSizeChangeIsNotRegistered()
+	public void ListIsNotRegisteredWhenWrapperChangesDuringArrange(string scenario)
 	{
-		Open("RemoveDuringSize", waitForScroller: false, scrollMenu: true);
+		Open(scenario, waitForScroller: false, scrollMenu: true);
 		try
 		{
-			GetTitle(expanded: true);
+			var expanded = GetTitle(expanded: true);
 			App.WaitForElement("ShowList").Click();
 			var status = App.WaitForElement(
 				() => App.FindElements("SizeRemovalStatus").FirstOrDefault(e => e.GetText() != "Waiting for stretched wrapper"),
-				"The stretched wrapper's SizeChanged callback must remove the list during arrange.");
-			Assert.That(status.GetText(), Is.EqualTo("Removed list was not registered"));
+				"The stretched wrapper's SizeChanged callback must run during the first eligible arrange.");
+			Assert.That(status.GetText(), Is.EqualTo("List was not registered"));
+			if (scenario == "OptOutDuringSize")
+				App.WaitForElement(
+					() => App.FindElements("Scroller").FirstOrDefault(e => e.GetRect().Y >= expanded.Bottom - 2),
+					"The opted-out list must return below the large title.");
 		}
 		finally
 		{

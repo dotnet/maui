@@ -81,12 +81,19 @@ sealed class LargeTitleScrollCoordinator
 		_host = null;
 		_topChild = null;
 		if (!_adjusted || host?.Handler?.PlatformView is not UIScrollView scrollView ||
-			!IsInPreparedBranch(host, topChild, layout) ||
 			layout.Handler?.PlatformView is not UIView root ||
 			root.FindResponder<UIViewController>() is not { } pageController ||
 			pageController.NavigationController?.TopViewController is not { } owner)
 		{
 			Reset();
+			return;
+		}
+
+		if (!IsInPreparedBranch(host, topChild, layout))
+		{
+			Reset();
+			if (layout.Handler?.PlatformView == root)
+				root.SetNeedsLayout();
 			return;
 		}
 
@@ -99,11 +106,12 @@ sealed class LargeTitleScrollCoordinator
 
 		Reset();
 		// Restoring the previous inset can synchronously call application code.
-		if (!IsInPreparedBranch(host, topChild, layout) || host.Handler?.PlatformView != scrollView ||
-			layout.Handler?.PlatformView != root || pageController.NavigationController?.TopViewController != owner)
+		if (host.Handler?.PlatformView != scrollView || layout.Handler?.PlatformView != root ||
+			pageController.NavigationController?.TopViewController != owner)
 			return;
 
-		if (owner.GetContentScrollView(NSDirectionalRectEdge.Top) is { } selected && selected != scrollView)
+		if (!IsInPreparedBranch(host, topChild, layout) ||
+			(owner.GetContentScrollView(NSDirectionalRectEdge.Top) is { } selected && selected != scrollView))
 		{
 			root.SetNeedsLayout();
 			return;
@@ -149,11 +157,14 @@ sealed class LargeTitleScrollCoordinator
 
 	static bool IsInPreparedBranch(IView host, IView topChild, Layout layout)
 	{
-		if (topChild?.Parent != layout)
+		if (topChild?.Parent != layout || layout is ISafeAreaView2 { HasExplicitSafeAreaEdges: true })
 			return false;
 
 		for (var view = host; view is not null && view != layout; view = view.Parent as IView)
 		{
+			// SizeChanged can opt a wrapper out after Prepare has already collected the branch.
+			if (view is Layout and ISafeAreaView2 { HasExplicitSafeAreaEdges: true })
+				return false;
 			if (view == topChild)
 				return true;
 		}

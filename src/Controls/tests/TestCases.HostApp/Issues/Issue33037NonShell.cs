@@ -31,6 +31,7 @@ class Issue33037MenuPage : ContentPage
 #if IOS
 			"AppScrollHost", "InsetScrollHost", "AppRegisteredList", "RemoveDuringInset", "NestedDynamic", "CustomInsetRefresh", "AppSafeAreaList",
 			"RemoveDuringSize", "AppAlwaysList",
+			"OptOutDuringSize",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -129,9 +130,9 @@ class Issue33037ListPage : ContentPage
 			return;
 		}
 
-		if (scenario == "RemoveDuringSize" && scroller is ListView resizedList)
+		if (scenario is ("RemoveDuringSize" or "OptOutDuringSize") && scroller is ListView resizedList)
 		{
-			Content = CreateRemoveDuringSizeLayout(resizedList, close);
+			Content = CreateChangeDuringSizeLayout(resizedList, close, optOut: scenario == "OptOutDuringSize");
 			return;
 		}
 
@@ -539,7 +540,7 @@ class Issue33037ListPage : ContentPage
 		return grid;
 	}
 
-	Grid CreateRemoveDuringSizeLayout(ListView list, Button close)
+	Grid CreateChangeDuringSizeLayout(ListView list, Button close, bool optOut)
 	{
 		var wrapper = new Grid { IsVisible = false, Children = { list } };
 		var root = new Issue33037ArrangeProbeGrid
@@ -570,17 +571,24 @@ class Issue33037ListPage : ContentPage
 			wrapper.SizeChanged -= OnWrapperSizeChanged;
 			if (Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } ||
 				list.Handler is not IPlatformViewHandler { ViewController: UITableViewController controller, PlatformView: UITableView table } ||
-				controller.ParentViewController is not null || owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table ||
-				!wrapper.Remove(list) || list.Parent is not null)
+				controller.ParentViewController is not null || owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table)
 			{
-				status.Text = "Could not remove the unregistered list during arrange";
+				status.Text = "Expected an unregistered list during arrange";
+				return;
+			}
+
+			if (optOut)
+				wrapper.SafeAreaEdges = SafeAreaEdges.Container;
+			else if (!wrapper.Remove(list) || list.Parent is not null)
+			{
+				status.Text = "Could not remove list during arrange";
 				return;
 			}
 
 			root.AfterArrange = () =>
 			{
 				var registered = controller.ParentViewController is not null || owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table;
-				Dispatcher.Dispatch(() => status.Text = registered ? "Removed list was registered" : "Removed list was not registered");
+				Dispatcher.Dispatch(() => status.Text = registered ? "List was registered" : "List was not registered");
 			};
 		}
 	}
