@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Controls;
@@ -82,6 +83,11 @@ namespace Microsoft.Maui.Platform
 	[WinRT.GeneratedBindableCustomProperty]
 	internal partial class NavigationViewItemViewModel : INotifyPropertyChanged
 	{
+		[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(NavigationViewItemViewModel))]
+		public NavigationViewItemViewModel()
+		{
+		}
+
 		public event PropertyChangedEventHandler? PropertyChanged;
 
 		volatile DispatcherQueue? _dispatcher = DispatcherQueue.GetForCurrentThread();
