@@ -26,6 +26,12 @@ public sealed class MethodArgumentGuard(string source)
 	public string Extend(string receiver, IPathPart part)
 		=> AccessExpressionBuilder.ExtendExpression(receiver, part, source, Format);
 
+	public string CheckReceiver(string receiver)
+	{
+		_checks++;
+		return $"__MauiCheckArgumentReceiver({receiver}, ref __mauiArgumentUnavailable)";
+	}
+
 	string Format(MethodArgument argument)
 	{
 		if (argument.Constant is not null)
@@ -50,10 +56,7 @@ public sealed class MethodArgumentGuard(string source)
 				}
 
 				if (guardReceiver && part is not Cast)
-				{
-					_checks++;
-					receiver = $"__MauiCheckArgumentReceiver({receiver}, ref __mauiArgumentUnavailable)";
-				}
+					receiver = CheckReceiver(receiver);
 				receiver = Extend(receiver, part);
 				guardReceiver = Getter.CanBeNull(part);
 			}

@@ -14,6 +14,8 @@ public class Maui22078ViewModel
 
 	public bool ThrowFromSetter { get; set; }
 
+	public int Count => ThrowFromGetter ? throw new NullReferenceException("boom") : 1;
+
 	public string Value
 	{
 		get => ThrowFromGetter ? throw new NullReferenceException("boom") : _value;

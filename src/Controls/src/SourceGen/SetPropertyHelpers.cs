@@ -1978,27 +1978,75 @@ static class SetPropertyHelpers
 		ITypeSymbol? type, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation)
 	{
 		var parameter = inferGetterType ? $"({sourceTypeName} __source)" : "__source";
+		var guard = new MethodArgumentGuard("__source");
+		var expression = new ExpressionReceiverRewriter(dataType, context, compilation, guard)
+			.Visit(SyntaxFactory.ParseExpression(getterExpression))!.ToFullString();
 		// Null-conditional access lifts a non-nullable value result; don't turn a missing owner into a successful default.
-		if (type is { IsValueType: true } && !IsNullableValueType(type)
-			&& (getterExpression.Contains("?.") || getterExpression.Contains("?[")))
-			writer.WriteLine($"{parameter} => ({getterExpression}) is {{ }} __result ? (__result, true) : (default, false),");
-		else if (UnwrapBindBackGetter(SyntaxFactory.ParseExpression(getterExpression)) is MemberAccessExpressionSyntax member
-			&& IsPlainSourcePath(member.Expression)
-			&& TryGetOwnerExpression(member.Expression.ToString(), dataType, context, compilation, out var owner, out var ownerType)
-			&& (ownerType is { IsReferenceType: true } || owner.Contains("?.")))
-		{
-			var probe = new Getter([$"{owner} is {{ }}"], 0);
-			writer.WriteLine($"{parameter} => {probe.ToLambdaBody(getterExpression)},");
-		}
-		else
-			writer.WriteLine($"{parameter} => ({getterExpression}, true),");
+		var value = type is { IsValueType: true } && !IsNullableValueType(type)
+			&& (getterExpression.Contains("?.") || getterExpression.Contains("?["))
+				? $"({expression}) is {{ }} __result ? (__result, true) : (default, false)"
+				: $"({expression}, true)";
+		WriteGuardedExpression(writer, parameter, value, getter: true, guard.HasChecks);
+	}
 
-		static bool IsPlainSourcePath(ExpressionSyntax expression) => expression switch
+	static void WriteExpressionBindingSetter(IndentedTextWriter writer, string setterExpression, ITypeSymbol dataType,
+		SourceGenContext? context, Compilation compilation)
+	{
+		var guard = new MethodArgumentGuard("__source");
+		var expression = new ExpressionReceiverRewriter(dataType, context, compilation, guard)
+			.Visit(SyntaxFactory.ParseExpression(setterExpression))!.ToFullString();
+		WriteGuardedExpression(writer, "(__source, __value)", $"{expression} = __value", getter: false, guard.HasChecks);
+	}
+
+	static void WriteGuardedExpression(IndentedTextWriter writer, string parameter, string value, bool getter, bool guarded)
+	{
+		if (!guarded)
 		{
-			IdentifierNameSyntax identifier => identifier.Identifier.ValueText == "__source",
-			MemberAccessExpressionSyntax access when access.IsKind(SyntaxKind.SimpleMemberAccessExpression) => IsPlainSourcePath(access.Expression),
-			_ => false,
-		};
+			writer.WriteLine($"{parameter} => {value},");
+			return;
+		}
+
+		writer.WriteLine($"{parameter} =>");
+		writer.WriteLine("{");
+		writer.Indent++;
+		foreach (var line in MethodArgumentGuard.Setup.Split('\n'))
+			writer.WriteLine(line);
+		writer.WriteLine($"try {{ {(getter ? "return " : "")}{value}; }}");
+		writer.WriteLine($"{MethodArgumentGuard.Catch} {{ {(getter ? "return (default!, false); " : "")}}}");
+		writer.Indent--;
+		writer.WriteLine("},");
+	}
+
+	sealed class ExpressionReceiverRewriter(ITypeSymbol dataType, SourceGenContext? context, Compilation compilation, MethodArgumentGuard guard)
+		: CSharpSyntaxRewriter
+	{
+		public override SyntaxNode VisitMemberAccessExpression(MemberAccessExpressionSyntax node)
+		{
+			var rewritten = (MemberAccessExpressionSyntax)base.VisitMemberAccessExpression(node)!;
+			return rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression));
+		}
+
+		public override SyntaxNode VisitElementAccessExpression(ElementAccessExpressionSyntax node)
+		{
+			var rewritten = (ElementAccessExpressionSyntax)base.VisitElementAccessExpression(node)!;
+			return rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression));
+		}
+
+		public override SyntaxNode VisitSimpleLambdaExpression(SimpleLambdaExpressionSyntax node) => node;
+		public override SyntaxNode VisitParenthesizedLambdaExpression(ParenthesizedLambdaExpressionSyntax node) => node;
+		public override SyntaxNode VisitAnonymousMethodExpression(AnonymousMethodExpressionSyntax node) => node;
+		public override SyntaxNode VisitInvocationExpression(InvocationExpressionSyntax node)
+			=> node.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" } ? node : base.VisitInvocationExpression(node)!;
+
+		ExpressionSyntax CheckReceiver(ExpressionSyntax original, ExpressionSyntax rewritten)
+		{
+			const string prefix = "__source.";
+			var path = UnwrapBindBackGetter(original).ToString();
+			if (path.StartsWith(prefix, StringComparison.Ordinal)
+				&& ResolveExpressionType(path.Substring(prefix.Length), dataType, context, compilation) is { IsReferenceType: true, TypeKind: not TypeKind.Dynamic })
+				return SyntaxFactory.ParseExpression(guard.CheckReceiver(rewritten.WithoutTrivia().ToFullString())).WithTriviaFrom(rewritten);
+			return rewritten;
+		}
 	}
 
 	/// <summary>
