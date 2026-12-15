@@ -4561,7 +4561,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void SharedItemsRemovalReconcilesTwoWayIndexWithTemplatedItem(bool assignItemsSource)
+		[InlineData(true, BindingMode.OneWay)]
+		public void SharedItemsRemovalReconcilesIndexWithTemplatedItem(bool assignItemsSource, BindingMode indexMode = BindingMode.TwoWay)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			if (!assignItemsSource)
@@ -4569,9 +4570,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var picker = new Picker();
 			if (!assignItemsSource)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			if (indexMode == BindingMode.OneWay)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
 			picker.SetBinding(Picker.SelectedItemProperty, new Binding(nameof(ContentView.StyleId), BindingMode.TwoWay,
 				source: RelativeBindingSource.TemplatedParent));
-			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			if (indexMode == BindingMode.TwoWay)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			if (assignItemsSource)
 				picker.ItemsSource = items;
@@ -4588,7 +4592,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal((0, "B"), Assert.Single(observed));
 			Assert.Equal((0, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 			Assert.Equal("B", parent.StyleId);
-			Assert.Equal(0, next.SelectedIndex);
+			Assert.Equal(indexMode == BindingMode.TwoWay ? 0 : 1, next.SelectedIndex);
 			Assert.Equal(1, previous.SelectedIndex);
 		}
 
