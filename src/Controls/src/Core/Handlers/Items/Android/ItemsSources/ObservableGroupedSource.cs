@@ -71,7 +71,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal bool IsForwardedBy(IGroupableItemsViewSource source)
 		{
-			if (_groups.Count == 0 || source.HasHeader != HasHeader || source.HasFooter != HasFooter)
+			if (source.HasHeader != HasHeader || source.HasFooter != HasFooter)
 				return false;
 
 			var count = Count;

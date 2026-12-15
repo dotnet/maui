@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected readonly TItemsView ItemsView;
 		readonly Func<View, Context, ItemContentView> _createItemContentView;
 		ObservableGroupedSource _createdGroupedSource;
+		bool _verifyEmptyGroupedSourceWrapper;
 		List<ObservableGroupedSource> _additionalCreatedGroupedSources;
 		List<WeakReference<ObservableGroupedSource>> _replacementGroupedSources;
 		TItemsViewSource _groupedSourceWrapper;
@@ -145,10 +146,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						|| _groupedSourceWrapper is ObservableGroupedSource { IsDisposed: true };
 					_groupedSourceWrapper = ItemsSource;
 					_createdGroupedSource = null;
+					_verifyEmptyGroupedSourceWrapper = false;
 					if (previous is { IsDisposed: false }
 						&& ItemsSource is IGroupableItemsViewSource wrapper && ItemsSource is not ObservableGroupedSource
 						&& previous.IsForwardedBy(wrapper))
+					{
+						// An empty source has no child identity to compare until the first group arrives.
 						_createdGroupedSource = previous;
+						_verifyEmptyGroupedSourceWrapper = previous.GroupCount == 0;
+					}
 					// A subclass can create a forwarding replacement before disposing the previous source.
 					if (previousDisposed && ItemsSource is not null and not ObservableGroupedSource
 						&& _replacementGroupedSources is { } replacements)
@@ -166,6 +172,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						}
 					}
 					_replacementGroupedSources = null;
+				}
+
+				if (_verifyEmptyGroupedSourceWrapper && _createdGroupedSource is { IsDisposed: false, GroupCount: > 0 } deferred)
+				{
+					_verifyEmptyGroupedSourceWrapper = false;
+					if (ItemsSource is not IGroupableItemsViewSource wrapper || !deferred.IsForwardedBy(wrapper))
+						_createdGroupedSource = null;
 				}
 
 				return ItemsSource is ObservableGroupedSource { IsDisposed: false } grouped ? grouped
