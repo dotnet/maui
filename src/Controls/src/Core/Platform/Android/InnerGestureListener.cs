@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Controls.Platform
 		float _lastY;
 		bool _disposed;
 		bool _singleTapFiredInSequence;
+		bool _isSecondaryTap;
 
 		Func<float, float, bool> _swipeDelegate;
 		Func<bool> _swipeCompletedDelegate;
@@ -104,6 +105,21 @@ namespace Microsoft.Maui.Controls.Platform
 
 		bool GestureDetector.IOnDoubleTapListener.OnDoubleTapEvent(MotionEvent e)
 		{
+			if (_disposed)
+			{
+				return false;
+			}
+
+			if (e.Action == MotionEventActions.Up && !_isSecondaryTap)
+			{
+				_tapGestureHandler.OnSingleTapUp();
+			}
+
+			if (_disposed)
+			{
+				return true;
+			}
+
 			if (!HasDoubleTapHandler() && HasSingleTapHandler() && e.Action == MotionEventActions.Up)
 			{
 				// If we're registering double taps and we don't actually have a double-tap handler,
@@ -119,6 +135,7 @@ namespace Microsoft.Maui.Controls.Platform
 		bool GestureDetector.IOnGestureListener.OnDown(MotionEvent e)
 		{
 			SetStartingPosition(e);
+			_isSecondaryTap = e.IsSecondary();
 
 			if (HasAnyGestures())
 			{
@@ -163,6 +180,16 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			if (_disposed)
 				return false;
+
+			if (!_isSecondaryTap)
+			{
+				_tapGestureHandler.OnSingleTapUp();
+			}
+
+			if (_disposed)
+			{
+				return true;
+			}
 
 			if (HasDoubleTapHandler())
 			{

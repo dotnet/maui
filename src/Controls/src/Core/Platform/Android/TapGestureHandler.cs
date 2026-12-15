@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Android.Views;
+using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 
@@ -17,6 +18,24 @@ namespace Microsoft.Maui.Controls.Platform
 
 		Func<IList<GestureElement>> GetChildElements { get; }
 		Func<View?> GetView { get; }
+
+		public void OnSingleTapUp()
+		{
+			if (GetView() is not View { Parent: SelectableItemsView { IsEnabled: true, SelectionMode: not SelectionMode.None } } view ||
+				view is ItemsView ||
+				view.Handler is not IPlatformViewHandler handler ||
+				handler.PlatformView is { Clickable: true } ||
+				!HasAnyGestures())
+			{
+				return;
+			}
+
+			// A gesture on the template root consumes the touch before the item's native click listener.
+			if ((handler.ContainerView ?? handler.PlatformView)?.Parent is ItemContentView { Clickable: true } itemContent)
+			{
+				itemContent.ClickOn();
+			}
+		}
 
 		public void OnSingleClick()
 		{

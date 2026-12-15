@@ -20,6 +20,8 @@ using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using AInsets = AndroidX.Core.Graphics.Insets;
 using AView = Android.Views.View;
+using MotionEvent = Android.Views.MotionEvent;
+using MotionEventActions = Android.Views.MotionEventActions;
 using ScrollView = Microsoft.Maui.Controls.ScrollView;
 
 namespace Microsoft.Maui.DeviceTests
@@ -147,6 +149,97 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Null(root.Handler);
 					Assert.Null(child.Handler);
 				}
+			});
+		}
+
+		[Theory]
+		[InlineData(0, SelectionMode.Single, 1)]
+		[InlineData(1, SelectionMode.Single, 1)]
+		[InlineData(2, SelectionMode.Single, 1)]
+		[InlineData(1, SelectionMode.Multiple, 1)]
+		[InlineData(2, SelectionMode.Multiple, 1)]
+		[InlineData(1, SelectionMode.None, 1)]
+		[InlineData(2, SelectionMode.None, 1)]
+		[InlineData(1, SelectionMode.Multiple, 2)]
+		[InlineData(2, SelectionMode.Multiple, 2)]
+		public async Task TemplateRootTapPreservesSelection(int requiredTaps, SelectionMode selectionMode, int tapCount)
+		{
+			SetupBuilder();
+
+			var item = new object();
+			int selectionChanges = 0;
+			int taps = 0;
+			var collectionView = new CollectionView
+			{
+				SelectionMode = selectionMode,
+				ItemsSource = new[] { item },
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var root = new Grid { HeightRequest = 70 };
+					root.Add(new Label { Text = "Item" });
+					VisualStateManager.SetVisualStateGroups(root, new VisualStateGroupList
+					{
+						new VisualStateGroup
+						{
+							Name = "CommonStates",
+							States =
+							{
+								new VisualState
+								{
+									Name = "Normal",
+									Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Red } }
+								},
+								new VisualState
+								{
+									Name = "Selected",
+									Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Green } }
+								}
+							}
+						}
+					});
+					if (requiredTaps > 0)
+					{
+						var gesture = new TapGestureRecognizer { NumberOfTapsRequired = requiredTaps };
+						gesture.Tapped += (_, _) => taps++;
+						root.GestureRecognizers.Add(gesture);
+					}
+					return root;
+				})
+			};
+			collectionView.SelectionChanged += (_, _) => selectionChanges++;
+			var frame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(frame, collectionView);
+				var recyclerView = handler.PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(0));
+				float x = holder.ItemView.Left + holder.ItemView.Width / 2f;
+				float y = holder.ItemView.Top + holder.ItemView.Height / 2f;
+				long downTime = global::Android.OS.SystemClock.UptimeMillis();
+				for (int i = 0; i < tapCount; i++)
+				{
+					long tapTime = downTime + i * 100;
+					using var down = MotionEvent.Obtain(tapTime, tapTime, MotionEventActions.Down, x, y, 0);
+					using var up = MotionEvent.Obtain(tapTime, tapTime + 50, MotionEventActions.Up, x, y, 0);
+					recyclerView.DispatchTouchEvent(down);
+					recyclerView.DispatchTouchEvent(up);
+				}
+
+				int expectedChanges = selectionMode == SelectionMode.None ? 0 : tapCount;
+				if (selectionMode != SelectionMode.None)
+					await AssertEventually(() => selectionChanges == expectedChanges);
+
+				Assert.Equal(expectedChanges, selectionChanges);
+				Assert.Equal(requiredTaps == 1 ? tapCount : requiredTaps == 2 && tapCount == 2 ? 1 : 0, taps);
+				Assert.Equal(selectionMode == SelectionMode.Single ? item : null, collectionView.SelectedItem);
+				if (selectionMode == SelectionMode.Multiple && tapCount == 1)
+					Assert.Same(item, Assert.Single(collectionView.SelectedItems));
+				else
+					Assert.Empty(collectionView.SelectedItems);
+				bool isSelected = selectionMode != SelectionMode.None && tapCount == 1;
+				Assert.Equal(isSelected, holder.View.IsItemSelected);
+				Assert.Equal(isSelected ? Colors.Green : Colors.Red, holder.View.BackgroundColor);
 			});
 		}
 
