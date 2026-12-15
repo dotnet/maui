@@ -8318,6 +8318,40 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Null(handler.PlatformView);
 		});
 
+	[Fact]
+	public Task ContentReplacementStopsWhenChildSemanticsDisconnectsOuterHandler() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new ReentrantSemanticsContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(child, "Actions");
+			bool disconnected = false;
+			var host = new ContentView { Content = new BoxView() };
+			IElementHandler? outer = null;
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) =>
+			{
+				if (!handler.IsMappingProperties() && !disconnected)
+				{
+					disconnected = true;
+					outer!.DisconnectHandler();
+				}
+			});
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<ReentrantSemanticsContentView>(_ => new ContentViewHandler(mapper))));
+			outer = CreateHandler<ContentViewHandler>(host);
+
+			host.Content = child;
+
+			Assert.True(disconnected);
+			Assert.Null(Assert.IsType<ContentViewHandler>(child.Handler).PlatformView.Superview);
+			Assert.Null(outer.VirtualView);
+			Assert.Null(outer.PlatformView);
+		});
+
+	sealed class ReentrantSemanticsContentView : ContentView
+	{
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
