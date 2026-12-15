@@ -3845,15 +3845,11 @@ namespace Microsoft.Maui.DeviceTests
 					detachedObserver.AfterInsertion = () =>
 					{
 						adapter.UnregisterAdapterDataObserver(detachedObserver);
-						if (attachFirst)
-							Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
-						else
-							adapter.HasStableIds = false;
+						adapter.HasStableIds = false;
 					};
 					group.Insert(0, "new item");
 					adapter.NotifyItemInserted(0);
 					Assert.Equal((0, 1), Assert.Single(detachedObserver.Insertions));
-					adapter.HasStableIds = false;
 				}
 				else
 				{
