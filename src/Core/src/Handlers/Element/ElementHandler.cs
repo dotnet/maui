@@ -391,6 +391,16 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 
 			var handlerType = handler.GetType();
+			if (handlerType == typeof(ImageHandler) && handler is ImageHandler { UsedPlatformViewFactory: false } image
+				&& native.GetType() == typeof(Platform.MauiImageView)
+				&& native is Platform.MauiImageView { HasMovedToWindowListeners: false })
+			{
+				// AccessibilityElementsHidden is being toggled, so it cannot prove the image stays hidden.
+				return (native.Hidden || ((IViewHandler)image).ContainerView is Platform.WrapperView { Hidden: true })
+					&& native.Subviews.Length == 0
+					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
+			}
+
 			if (handlerType == typeof(ButtonHandler)
 				&& handler is ButtonHandler { UsedPlatformViewFactory: false } button
 				&& native.GetType() == typeof(UIKit.UIButton))

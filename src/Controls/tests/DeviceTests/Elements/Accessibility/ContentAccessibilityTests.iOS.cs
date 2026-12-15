@@ -6354,13 +6354,22 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
-	[Fact]
-	public Task ExclusionChangesOnHiddenStockButtonsDoNotRescanParent() =>
+	[Theory]
+	[InlineData("Button")]
+	[InlineData("Image")]
+	[InlineData("ClippedImage")]
+	public Task ExclusionChangesOnHiddenStockLeavesDoNotRescanParent(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var layout = new Grid();
 			for (int i = 0; i < 16; i++)
-				layout.Add(new Button { Text = "Action", IsVisible = false });
+			{
+				View child = control == "Button" ? new Button { Text = "Action" } : new Image();
+				child.IsVisible = false;
+				if (control == "ClippedImage")
+					child.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) };
+				layout.Add(child);
+			}
 
 			var host = new ContentView { Content = layout };
 			SemanticProperties.SetDescription(host, "Actions");
@@ -6370,32 +6379,58 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			foreach (var child in layout)
 			{
-				var button = Assert.IsType<Button>(child);
-				var native = Assert.IsType<UIButton>(button.Handler!.PlatformView);
-				Assert.True(native.Hidden);
-				AutomationProperties.SetExcludedWithChildren(button, true);
+				var element = Assert.IsAssignableFrom<View>(child);
+				var viewHandler = Assert.IsAssignableFrom<IViewHandler>(element.Handler);
+				var native = Assert.IsAssignableFrom<UIView>(viewHandler.PlatformView);
+				Assert.True(native.Hidden || viewHandler.ContainerView is UIView { Hidden: true });
+				AutomationProperties.SetExcludedWithChildren(element, true);
 				Assert.True(native.AccessibilityElementsHidden);
-				AutomationProperties.SetExcludedWithChildren(button, false);
+				AutomationProperties.SetExcludedWithChildren(element, false);
 				Assert.False(native.AccessibilityElementsHidden);
 			}
 
 			Assert.Equal(updates, handler.SemanticsUpdates);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
-			var customButton = Assert.IsType<Button>(layout[0]);
-			var customNative = Assert.IsType<UIButton>(customButton.Handler!.PlatformView);
+			var customElement = Assert.IsAssignableFrom<View>(layout[0]);
+			var customNative = Assert.IsAssignableFrom<UIView>(customElement.Handler!.PlatformView);
 			using var provider = new IndexedAccessibilityContainer("Indexed");
 			using var key = new NSString("accessibilityElements");
 			using var elements = NSArray.FromNSObjects(provider);
 			customNative.SetValueForKey(elements, key);
 			try
 			{
-				AutomationProperties.SetExcludedWithChildren(customButton, true);
+				AutomationProperties.SetExcludedWithChildren(customElement, true);
 				Assert.True(handler.SemanticsUpdates > updates);
 			}
 			finally
 			{
 				customNative.SetValueForKey(null, key);
+			}
+
+			if (customElement is Image)
+			{
+				var lifecycle = Assert.IsAssignableFrom<IUIViewLifeCycleEvents>(customNative);
+				EventHandler movedToWindow = static (_, _) => { };
+				lifecycle.MovedToWindow += movedToWindow;
+				try
+				{
+					int beforeUnexclude = handler.SemanticsUpdates;
+					AutomationProperties.SetExcludedWithChildren(customElement, false);
+					Assert.True(handler.SemanticsUpdates > beforeUnexclude);
+				}
+				finally
+				{
+					lifecycle.MovedToWindow -= movedToWindow;
+				}
+
+				AutomationProperties.SetExcludedWithChildren(customElement, true);
+				SemanticProperties.SetDescription(customElement, "Image");
+				customElement.IsVisible = true;
+				Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+				AutomationProperties.SetExcludedWithChildren(customElement, false);
+				Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 			}
 		});
 
