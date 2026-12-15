@@ -465,10 +465,13 @@ public class MethodCallTests
 		Assert.Equal(["initial", "ignored", "written"], values);
 	}
 
-	[Fact]
-	public void GeneratedSetterDoesNotProbeArgumentsAfterUserException()
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public void GeneratedBindingDoesNotProbeArgumentsAfterUserException(bool getter, bool terminalCall)
 	{
-		var values = RunScenario("""
+		var values = RunScenario($$"""
 			#nullable enable
 			using System;
 			using Microsoft.Maui.Controls;
@@ -488,10 +491,18 @@ public class MethodCallTests
 				{
 					var source = new Node();
 					var label = new Label { BindingContext = source };
+					{{(getter ? "" : """
 					label.SetBinding(Label.TextProperty, static (Node p) => p.Pick(p.First.Read, p.Second.Name).Name,
 						BindingMode.OneWayToSource);
+					""")}}
 					source.Fail = true;
-					try { label.Text = "edit"; }
+					try
+					{
+						{{(getter ? $$"""
+						label.SetBinding(Label.TextProperty, static (Node p) => p.Pick(p.First.Read, p.Second.Name){{(terminalCall ? "" : ".Name")}},
+							BindingMode.OneTime, fallbackValue: "fallback");
+						""" : """label.Text = "edit";""")}}
+					}
 					catch (NullReferenceException ex) { return [ReferenceEquals(ex, Node.Failure).ToString()]; }
 					return ["swallowed"];
 				}

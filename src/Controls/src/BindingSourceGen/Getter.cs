@@ -91,13 +91,11 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 				if (isLastPart)
 				{
 					// The objects that the arguments of a final call dereference are checked before the lambda calls it.
-					if (part is MethodCall method)
+					if (part is MethodCall { Arguments.Length: > 0 } method)
 					{
-						foreach (var argument in method.Arguments)
-						{
-							if (argument.Constant is null)
-								Check(sourceVariableName, argument.Path.ToArray(), patterns, pathOffset: null);
-						}
+						CaptureCallReceiver(expression, patterns);
+						Read(pathOffset + i);
+						ReadArguments(method, patterns);
 					}
 
 					return;
@@ -150,10 +148,39 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 			if (part is not MethodCall { Arguments.Length: > 0 } method)
 				return AccessExpressionBuilder.ExtendExpression(expression, part, sourceVariableName);
 
-			// The objects that the paths of the arguments dereference are checked before the call.
-			var arguments = method.Arguments.Select(argument =>
-				$"({argument.ParameterType})({argument.Constant ?? ReadValue(argument.Path.ToArray(), patterns)})");
-			return $"{expression}.{method.MethodName}{method.TypeArguments}({string.Join(", ", arguments)})";
+			expression = CaptureCallReceiver(expression, patterns);
+			return $"{expression}.{method.MethodName}{method.TypeArguments}({string.Join(", ", ReadArguments(method, patterns))})";
+		}
+
+		string CaptureCallReceiver(string expression, List<string> patterns)
+		{
+			if (expression == sourceVariableName)
+				return expression;
+
+			var receiver = NewLocal();
+			patterns.Add($"({expression}) is var {receiver}");
+			return receiver;
+		}
+
+		string[] ReadArguments(MethodCall method, List<string> patterns)
+		{
+			var arguments = new string[method.Arguments.Length];
+			for (int i = 0; i < arguments.Length; i++)
+			{
+				var argument = method.Arguments[i];
+				if (argument.Constant is { } constant)
+				{
+					arguments[i] = $"({argument.ParameterType})({constant})";
+					continue;
+				}
+
+				var value = ReadValue(argument.Path.ToArray(), patterns);
+				var local = NewLocal();
+				// Finish this argument before inspecting any receivers in the next argument.
+				patterns.Add($"(({argument.ParameterType})({value})) is var {local}");
+				arguments[i] = local;
+			}
+			return arguments;
 		}
 
 		// The patterns read the parts of the path of the binding before this index, so they need their UnsafeAccessors.
