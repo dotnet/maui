@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -18,7 +19,7 @@ using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
 
 namespace Microsoft.Maui.Controls
 {
-	public partial class TabbedPage
+	public partial class TabbedPage : ICoveredTabAppearanceMapping
 	{
 		const string SelectionIndicatorForegroundKey = "NavigationViewSelectionIndicatorForeground";
 		static readonly ConditionalWeakTable<MauiNavigationView, TabbedPage> s_tabOwners = new();
@@ -32,6 +33,7 @@ namespace Microsoft.Maui.Controls
 		bool _replayingAdaptiveBackground;
 		bool _skipReplayedBarBackgroundColor;
 		string? _replayedTabColor;
+		string? _capturingTabAppearanceProperty;
 		List<string>? _pendingTabAppearanceMappings;
 		(StackPanel Area, object? Value)? _pendingSelectionIndicator;
 		(StackPanel Area, string Property, Dictionary<string, object?> Resources)? _pendingTabText;
@@ -612,15 +614,42 @@ namespace Microsoft.Maui.Controls
 
 		private protected override void UpdateHandlerValue(string property, bool valueChanged)
 		{
+			if (valueChanged && _hasDisappeared && Handler is { } handler &&
+				((ICoveredTabAppearanceMapping)this).ShouldCaptureTabAppearanceMapping(handler, property))
+				((ICoveredTabAppearanceMapping)this).CaptureTabAppearanceMapping(property, handler.UpdateValue);
+			else
+				base.UpdateHandlerValue(property, valueChanged);
+		}
+
+		bool ICoveredTabAppearanceMapping.ShouldCaptureTabAppearanceMapping(IElementHandler handler, string property) =>
+			_hasDisappeared && _capturingTabAppearanceProperty != property &&
+			(property is nameof(BarBackground) or nameof(BarBackgroundColor) or nameof(BarTextColor) or nameof(SelectedTabColor) or nameof(UnselectedTabColor)) &&
+			TabBarDisplayMode == TabBarDisplayMode.Default && GetTabAppearanceNavigationView() is null &&
+			_navigationView?.TopNavArea is not null && ReferenceEquals(Handler, handler);
+
+		void ICoveredTabAppearanceMapping.CaptureTabAppearanceMapping(string property, Action<string> updateValue)
+		{
+			// Bindable-property dispatch and direct handler refreshes share this capture.
+			var previousProperty = _capturingTabAppearanceProperty;
+			_capturingTabAppearanceProperty = property;
+			try
+			{
+				CaptureCoveredTabAppearanceMapping(property, updateValue);
+			}
+			finally
+			{
+				_capturingTabAppearanceProperty = previousProperty;
+			}
+		}
+
+		void CaptureCoveredTabAppearanceMapping(string property, Action<string> updateValue)
+		{
 			bool backgroundMapping = property is nameof(BarBackground) or nameof(BarBackgroundColor);
 			bool textMapping = property is nameof(BarTextColor) or nameof(SelectedTabColor) or nameof(UnselectedTabColor);
 			bool observeIndicator = property == nameof(SelectedTabColor) ||
 				((backgroundMapping || textMapping) &&
 					_pendingTabAppearanceMappings?.Contains(nameof(SelectedTabColor)) == true);
-			if (valueChanged && _hasDisappeared && TabBarDisplayMode == TabBarDisplayMode.Default &&
-				(backgroundMapping || textMapping) &&
-				GetTabAppearanceNavigationView() is null &&
-				_navigationView?.TopNavArea is { } area && Handler is { } handler)
+			if (_navigationView?.TopNavArea is { } area && Handler is { } handler)
 			{
 				// Observe app writes during the covered page's mapping, not writes by the active page before pop.
 				var textBefore = textMapping ? TabBarDisplayModeExtensions.CaptureTopTextResources(area) : null;
@@ -663,7 +692,7 @@ namespace Microsoft.Maui.Controls
 				}
 				var baselineColorBefore = backgroundMapping ? (area.Background as WSolidColorBrush)?.Color : null;
 				var baselineOpacityBefore = backgroundMapping ? area.Background?.Opacity : null;
-				base.UpdateHandlerValue(property, valueChanged);
+				updateValue(property);
 				var changes = textBefore is not null
 					? TabBarDisplayModeExtensions.GetChangedTopTextResources(area, textBefore, clearedTextKeys) : null;
 				bool backgroundChanged = false;
@@ -711,7 +740,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			base.UpdateHandlerValue(property, valueChanged);
+			updateValue(property);
 		}
 
 		static object? ReadLocalSelectionIndicator(StackPanel area)

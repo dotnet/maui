@@ -1414,6 +1414,65 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, true)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
+		public async Task ReturningToCoveredDefaultTabbedPagePreservesDirectBackgroundMapperOverride(bool useBrush, bool useBinding)
+		{
+			var property = useBrush ? nameof(TabbedPage.BarBackground) : nameof(TabbedPage.BarBackgroundColor);
+			var covered = CreateBasicTabbedPage();
+			bool customize = false;
+			int mapperUpdates = 0;
+			WSolidColorBrush? customBackground = null;
+			UI.Xaml.Data.Binding? customBinding = null;
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(property, (handler, view) =>
+					{
+						if (customize && ReferenceEquals(view, covered))
+						{
+							mapperUpdates++;
+							var top = GetMauiNavigationView(handler.MauiContext).TopNavArea;
+							customBackground = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+							if (useBinding)
+								top.SetBinding(UI.Xaml.Controls.StackPanel.BackgroundProperty,
+									customBinding = new UI.Xaml.Data.Binding { Source = customBackground });
+							else
+								top.Background = customBackground;
+						}
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			if (useBrush)
+				covered.BarBackground = new SolidColorBrush(Colors.Orange);
+			else
+				covered.BarBackgroundColor = Colors.Orange;
+			var sidebar = CreateBasicTabbedPage();
+			sidebar.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			var navigation = new NavigationPage(covered);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				await navigation.PushAsync(sidebar, false);
+				customize = true;
+
+				covered.Handler.UpdateValue(property);
+				Assert.Equal(1, mapperUpdates);
+				await navigation.PopAsync(false);
+
+				Assert.Same(customBackground, nav.TopNavArea.Background);
+				Assert.Same(customBinding, nav.TopNavArea.GetBindingExpression(UI.Xaml.Controls.StackPanel.BackgroundProperty)?.ParentBinding);
+				Assert.Equal(1, mapperUpdates);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
 		public async Task ReturningToCoveredDefaultTabbedPageUsesLatestBackgroundMapperOverride(bool reapply, bool useBinding)
 		{
 			var covered = CreateBasicTabbedPage();
