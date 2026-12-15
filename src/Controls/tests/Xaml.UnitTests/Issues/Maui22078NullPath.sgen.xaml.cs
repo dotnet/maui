@@ -8,6 +8,12 @@ public class Maui22078NullPathModel
 {
 	public Maui22078ViewModel Child { get; set; } = null!;
 
+	public Maui22078ViewModel Secondary { get; set; } = null!;
+
+	public bool UsePrimary { get; set; }
+
+	public object SelectedItem => Child;
+
 	public Maui22078ViewModel[] Items { get; } = [null!];
 
 	public string Format(string value) => $"formatted {value}";
@@ -97,6 +103,33 @@ public partial class Maui22078NullPath : ContentPage
 
 			label.BindingContext = new Maui22078NullPathModel { Child = new() };
 			Assert.Equal("value", label.Text);
+		}
+
+		[Theory]
+		[InlineData("coalescing")]
+		[InlineData("ternary")]
+		[InlineData("cast")]
+		public void ComputedReceiversFallBackAndRecover(string expression)
+		{
+			var page = new Maui22078NullPath();
+			var label = expression switch
+			{
+				"coalescing" => page.CoalescingLabel,
+				"ternary" => page.TernaryLabel,
+				"cast" => page.CastLabel,
+				_ => throw new ArgumentOutOfRangeException(nameof(expression)),
+			};
+			label.BindingContext = new Maui22078NullPathModel { UsePrimary = true };
+			Assert.Null(label.Text);
+
+			var child = new Maui22078ViewModel();
+			label.BindingContext = new Maui22078NullPathModel { Child = child, UsePrimary = true };
+			Assert.Equal("value", label.Text);
+
+			child.ThrowFromGetter = true;
+			var ex = Assert.Throws<NullReferenceException>(() =>
+				label.BindingContext = new Maui22078NullPathModel { Child = child, UsePrimary = true });
+			Assert.Equal("boom", ex.Message);
 		}
 
 		[Theory]
