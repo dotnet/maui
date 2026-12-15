@@ -571,11 +571,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		public async Task AdaptiveTabsDoNotReconcileDuringInteractivePop(bool useShellHandlerHierarchy, bool useMore)
+		[InlineData(false, false, false, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(false, true, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(false, true, true, false)]
+		[InlineData(true, true, true, false)]
+		[InlineData(false, true, true, true)]
+		[InlineData(true, true, true, true)]
+		public async Task AdaptiveTabsRespectInteractivePopCompletion(bool useShellHandlerHierarchy, bool useMore, bool finish, bool toRoot)
 		{
 			if (useMore
 				? !OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone
@@ -624,6 +628,12 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => navigation.TopViewController == nativeRoot &&
 					nativeRoot.View.Window is not null);
 				var rootStack = navigation.ViewControllers;
+				if (toRoot)
+				{
+					var intermediate = new ContentPage();
+					Shell.SetNavBarIsVisible(intermediate, false);
+					await root.Navigation.PushAsync(intermediate, false);
+				}
 				var detail = new ContentPage();
 				Shell.SetNavBarIsVisible(detail, false);
 				await root.Navigation.PushAsync(detail, false);
@@ -635,12 +645,22 @@ namespace Microsoft.Maui.DeviceTests
 				var request = new NavigationTransitionRequest(NavigationTransitionKind.Pop, detail, root, transition,
 					isInteractive: true, isBack: true, FlowDirection.LeftToRight);
 				using var animator = new PageTransitionAnimator(request, transition, []);
-				using var driver = new PausedPopDelegate(animator, interaction);
-				var previousDelegate = navigation.Delegate;
-				navigation.Delegate = driver;
+				var previousDelegate = navigation.WeakDelegate;
+				if (useMore)
+				{
+					if (useShellHandlerHierarchy)
+						Assert.IsType<ShellItemHandler.MoreNavigationDelegate>(previousDelegate);
+					else
+						Assert.IsAssignableFrom<ShellItemRenderer>(previousDelegate);
+				}
+				using var driver = new PausedPopDelegate(animator, interaction, useMore ? previousDelegate : null);
+				navigation.WeakDelegate = driver;
 				try
 				{
-					Assert.Same(nativeDetail, navigation.PopViewController(true));
+					if (toRoot)
+						Assert.Contains(nativeDetail, navigation.PopToViewController(nativeRoot, true));
+					else
+						Assert.Same(nativeDetail, navigation.PopViewController(true));
 					await AssertEventually(() => navigation.GetTransitionCoordinator()?.IsInteractive == true);
 					if (useMore)
 						Assert.Null(sectionNavigation.GetTransitionCoordinator());
@@ -652,18 +672,35 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.False(Controls.Platform.TabBarDisplayModeExtensions.ReconcileMoreNavigationStack(
 						controller, sectionNavigation, nativeRoot, section.Stack, useMore));
 					Assert.Equal(rootStack, navigation.ViewControllers);
+
+					if (finish)
+					{
+						interaction.FinishInteractiveTransition();
+						await AssertEventually(() => navigation.GetTransitionCoordinator() is null);
+					}
 				}
 				finally
 				{
-					interaction.CancelInteractiveTransition();
 					try
 					{
+						if (navigation.GetTransitionCoordinator()?.IsInteractive == true)
+							interaction.CancelInteractiveTransition();
 						await AssertEventually(() => navigation.GetTransitionCoordinator() is null);
 					}
 					finally
 					{
-						navigation.Delegate = previousDelegate;
+						navigation.WeakDelegate = previousDelegate;
 					}
+				}
+
+				if (finish)
+				{
+					controller.View.SetNeedsLayout();
+					controller.View.LayoutIfNeeded();
+					Assert.Equal(rootStack, navigation.ViewControllers);
+					Assert.Single(section.Stack);
+					Assert.Same(root, shell.CurrentPage);
+					return;
 				}
 
 				UIViewController[] expectedStack = [.. rootStack, nativeDetail];
@@ -674,17 +711,32 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class PausedPopDelegate(PageTransitionAnimator animator, UIPercentDrivenInteractiveTransition interaction)
+		sealed class PausedPopDelegate(PageTransitionAnimator animator, UIPercentDrivenInteractiveTransition interaction, NSObject previous)
 			: UINavigationControllerDelegate
 		{
 			[Export("navigationController:animationControllerForOperation:fromViewController:toViewController:")]
 			public new IUIViewControllerAnimatedTransitioning GetAnimationControllerForOperation(
 				UINavigationController controller, UINavigationControllerOperation operation,
-				UIViewController from, UIViewController to) => animator;
+				UIViewController from, UIViewController to)
+			{
+				if (previous is ShellItemHandler.MoreNavigationDelegate handler)
+					handler.GetAnimationControllerForOperation(controller, operation, from, to);
+				else if (previous is ShellItemRenderer renderer)
+					renderer.MoreGetAnimationControllerForOperation(controller, operation, from, to);
+				return animator;
+			}
 
 			[Export("navigationController:interactionControllerForAnimationController:")]
 			public new IUIViewControllerInteractiveTransitioning GetInteractionControllerForAnimationController(
 				UINavigationController controller, IUIViewControllerAnimatedTransitioning animationController) => interaction;
+
+			public override void DidShowViewController(UINavigationController controller, [Transient] UIViewController shown, bool animated)
+			{
+				if (previous is ShellItemHandler.MoreNavigationDelegate handler)
+					handler.DidShowViewController(controller, shown, animated);
+				else if (previous is ShellItemRenderer renderer)
+					renderer.DidShowViewController(controller, shown, animated);
+			}
 		}
 
 		[Theory]

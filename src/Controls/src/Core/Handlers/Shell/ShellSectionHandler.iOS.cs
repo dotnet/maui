@@ -1700,6 +1700,19 @@ namespace Microsoft.Maui.Controls.Handlers
             }
         }
 
+        internal void OnMoreNavigationCompleted(UINavigationController more, UIViewController popped, UIViewController shown)
+        {
+            if (!_reconcilingMoreStack && _rootViewController is { } root &&
+                ((IElementHandler)this).VirtualView is ShellSection section &&
+                more.DidPopMorePage(popped, shown, root, section.Stack))
+            {
+                if (shown == root && section.Stack.Count > 2)
+                    ReconcileNativePopToRoot();
+                else
+                    SendPoppedOnCompletion(Task.CompletedTask);
+            }
+        }
+
         internal bool ReconcileMoreNavigationStack(UITabBarController controller, bool useMore)
         {
             if (_reconcilingMoreStack || (!_isInMoreTab && !_transferredStackToMore) ||

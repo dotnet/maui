@@ -82,6 +82,19 @@ namespace Microsoft.Maui.Controls.Platform
 			return TransferStack(more, section, destination, root, pages, useMore);
 		}
 
+		internal static bool DidPopMorePage(this UINavigationController more, UIViewController popped, UIViewController shown,
+			UIViewController root, IReadOnlyList<Page> pages)
+		{
+			if (pages.Count < 2 ||
+				(pages[^1]?.Handler as IPlatformViewHandler)?.ViewController != popped)
+				return false;
+
+			var expected = pages.Count == 2 ? root : (pages[^2]?.Handler as IPlatformViewHandler)?.ViewController;
+			var nativeStack = more.ViewControllers;
+			return (shown == expected || shown == root) && more.TopViewController == shown && nativeStack is not null &&
+				Array.IndexOf(nativeStack, root) >= 0 && Array.IndexOf(nativeStack, popped) < 0;
+		}
+
 		static bool TransferStack(UINavigationController more, UINavigationController section,
 			UINavigationController destination, UIViewController root, IReadOnlyList<Page> pages, bool useMore)
 		{

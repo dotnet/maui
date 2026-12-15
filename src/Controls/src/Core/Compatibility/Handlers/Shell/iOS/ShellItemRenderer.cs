@@ -174,6 +174,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		}
 
 		Microsoft.Maui.Platform.NavigationTransitionDriver _moreTransitionDriver;
+		UIViewController _morePopSource;
 
 		// The overflow ("More") tab's navigation controller pushes the section's pages itself, with this renderer as
 		// its delegate, so page transitions are resolved here for it.
@@ -183,6 +184,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		{
 			if (_disposed || !ReferenceEquals(navigationController, MoreNavigationController))
 				return null;
+
+			_morePopSource = _hasUsedAdaptiveTabs && operation == UINavigationControllerOperation.Pop
+				? fromViewController : null;
 
 			EnsureMoreTransitionDriver();
 			var section = (CurrentRenderer as ShellSectionRenderer)?.ShellSection;
@@ -240,6 +244,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (_disposed || _disconnected)
 				return;
 
+			var popSource = _morePopSource;
+			_morePopSource = null;
+
 			if (ReferenceEquals(navigationController, MoreNavigationController))
 				_moreTransitionDriver?.TransitionEnded();
 
@@ -249,6 +256,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				ShellItem.SetValueFromRenderer(ShellItem.CurrentItemProperty, renderer.ShellSection);
 				CurrentRenderer = renderer;
 			}
+
+			if (popSource is not null && ReferenceEquals(navigationController, MoreNavigationController) &&
+				ShellItem?.CurrentItem is { } current && RendererForShellContent(current) is ShellSectionRenderer section)
+				section.OnMoreNavigationCompleted(navigationController, popSource, viewController);
+
 			UpdateMoreCellsEnabled();
 		}
 
@@ -416,6 +428,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return;
 
 			_disconnected = true;
+			_morePopSource = null;
 			_nativeSubscriptionWatcher?.Dispose();
 			_nativeSubscriptionWatcher = null;
 			_nativeTabBarRegistrations.Clear();

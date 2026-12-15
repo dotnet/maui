@@ -957,6 +957,28 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				controller.NavigationItem.BackAction = UIAction.Create((e) => SendPop(ActiveNavigationController().TopViewController));
 		}
 
+		internal void OnMoreNavigationCompleted(UINavigationController more, UIViewController popped, UIViewController shown)
+		{
+			if (_disposed || _reconcilingMoreStack || _renderer?.ViewController is not { } root ||
+				_shellSection is not { } section || !more.DidPopMorePage(popped, shown, root, section.Stack))
+				return;
+
+			var stack = section.Stack;
+			if (shown == root && stack.Count > 2)
+			{
+				for (int i = stack.Count - 1; i >= 1; i--)
+				{
+					if (_trackers.Remove(stack[i], out var tracker))
+						tracker.Dispose();
+				}
+				((IShellSectionController)section).SendPoppingToRoot(Task.CompletedTask);
+			}
+			else
+			{
+				SendPoppedOnCompletion(Task.CompletedTask);
+			}
+		}
+
 		internal bool ReconcileMoreNavigationStack(UITabBarController controller, bool useMore)
 		{
 			if (_reconcilingMoreStack || (!_isInMoreTab && !_transferredStackToMore) || _renderer?.ViewController is not { } root)

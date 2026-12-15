@@ -443,6 +443,7 @@ namespace Microsoft.Maui.Controls.Handlers
             }
 
             Microsoft.Maui.Platform.NavigationTransitionDriver? _transitionDriver;
+            UIViewController? _morePopSource;
 
             /// <summary>Whether the More controller's current push or pop runs a page transition (set while UIKit asks for
             /// the animator, so it is known as soon as PushViewController/PopViewController returns).</summary>
@@ -451,7 +452,11 @@ namespace Microsoft.Maui.Controls.Handlers
             internal void ResetPageTransition() => RunsPageTransition = false;
 
             /// <summary>Stops following the More controller's swipe-back. Call when the delegate is dropped.</summary>
-            internal void Detach() => _transitionDriver?.Detach();
+            internal void Detach()
+            {
+                _morePopSource = null;
+                _transitionDriver?.Detach();
+            }
 
             // The More controller pushes the overflow section's pages itself, so page transitions are resolved here.
             [Export("navigationController:animationControllerForOperation:fromViewController:toViewController:")]
@@ -462,6 +467,9 @@ namespace Microsoft.Maui.Controls.Handlers
                 {
                     return null!;
                 }
+
+                _morePopSource = handler._hasUsedAdaptiveTabs && operation == UINavigationControllerOperation.Pop
+                    ? fromViewController : null;
 
                 if (_transitionDriver is null)
                 {
@@ -512,6 +520,8 @@ namespace Microsoft.Maui.Controls.Handlers
 
             public override void DidShowViewController(UINavigationController navigationController, [Transient] UIViewController viewController, bool animated)
             {
+                var popSource = _morePopSource;
+                _morePopSource = null;
                 _transitionDriver?.TransitionEnded();
 
                 if (!_handlerRef.TryGetTarget(out var handler))
@@ -539,6 +549,14 @@ namespace Microsoft.Maui.Controls.Handlers
                 {
                     handler.VirtualView.SetValueFromRenderer(ShellItem.CurrentItemProperty, renderer.ShellSection);
                     handler.CurrentRenderer = renderer;
+                }
+
+                if (popSource is not null &&
+                    ((IElementHandler)handler).VirtualView is ShellItem { CurrentItem: { } current } &&
+                    ReferenceEquals(navigationController, handler._tabBarController.MoreNavigationController) &&
+                    handler.RendererForShellContent(current) is ShellSectionHandler.ShellSectionHandlerAdapter section)
+                {
+                    section.Handler.OnMoreNavigationCompleted(navigationController, popSource, viewController);
                 }
 
                 handler.UpdateMoreCellsEnabled();
