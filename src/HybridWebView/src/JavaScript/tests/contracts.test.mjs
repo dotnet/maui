@@ -187,12 +187,18 @@ test('malformed envelopes, response identity/version and transport failures are 
   const host = mock(() => ({ accepted: true }))
   const client = new NativeClient(host.bridge)
   try {
-    for (const output of [
-      true, '{bad json', JSON.stringify({ version: 2, session: client.session, id: 'wrong', status: 'success', result: true, error: null }),
-      JSON.stringify({ version: 1, session: 'obsolete', id: 'wrong', status: 'success', result: true, error: null }),
-    ]) {
+    assert.equal(await client.invoke('custom.command', {}, ack), true)
+    for (const output of [true, '{bad json']) {
       host.bridge.InvokeDotNet = async () => output
       await assert.rejects(() => client.invoke('custom.command', {}, ack), error => error instanceof NativeError)
+    }
+    for (const mismatch of [{ version: 2 }, { session: 'obsolete' }, { id: 'wrong' }]) {
+      host.bridge.InvokeDotNet = async (_, [wire]) => {
+        const { session, id } = JSON.parse(wire)
+        return JSON.stringify({ version: 1, session, id, status: 'success', result: { accepted: true }, error: null, ...mismatch })
+      }
+      await assert.rejects(() => client.invoke('custom.command', {}, ack),
+        error => error.code === 'invalid_response' && error.message.includes('identity/version'))
     }
     host.bridge.InvokeDotNet = async (_, [wire]) => {
       const request = JSON.parse(wire)
