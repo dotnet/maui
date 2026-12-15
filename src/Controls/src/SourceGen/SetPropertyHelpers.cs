@@ -2076,8 +2076,8 @@ static class SetPropertyHelpers
 			if (model?.GetTypeInfo(node).Type is not { TypeKind: not (TypeKind.Error or TypeKind.Dynamic), IsAnonymousType: false } resultType
 				|| !node.WhenNotNull.DescendantNodesAndSelf().OfType<ExpressionSyntax>().Any(access => access switch
 				{
-					MemberAccessExpressionSyntax member => ConditionalOwner(member.Expression) == node && CanCheckReceiver(member.Expression),
-					ElementAccessExpressionSyntax element => ConditionalOwner(element.Expression) == node && CanCheckReceiver(element.Expression),
+					MemberAccessExpressionSyntax member => DependsOnConditionalReceiver(member.Expression, node) && CanCheckReceiver(member.Expression),
+					ElementAccessExpressionSyntax element => DependsOnConditionalReceiver(element.Expression, node) && CanCheckReceiver(element.Expression),
 					_ => false,
 				}))
 				return base.VisitConditionalAccessExpression(node)!;
@@ -2108,6 +2108,17 @@ static class SetPropertyHelpers
 
 		string? FindConditionalLocal(ExpressionSyntax node)
 			=> ConditionalOwner(node) is { } owner && _conditionalReceivers?.TryGetValue(owner, out var local) == true ? local : null;
+
+		static bool DependsOnConditionalReceiver(ExpressionSyntax expression, ConditionalAccessExpressionSyntax conditional)
+		{
+			while (ConditionalOwner(expression) is { } owner)
+			{
+				if (owner == conditional)
+					return true;
+				expression = owner.Expression;
+			}
+			return false;
+		}
 
 		static ConditionalAccessExpressionSyntax? ConditionalOwner(ExpressionSyntax expression)
 		{

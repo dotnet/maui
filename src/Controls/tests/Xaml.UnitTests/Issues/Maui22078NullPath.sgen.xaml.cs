@@ -105,6 +105,18 @@ public partial class Maui22078NullPath : ContentPage
 			Assert.Equal("value", label.Text);
 		}
 
+		[Fact]
+		public void NestedConditionalsShortCircuitAndRecover()
+		{
+			var label = new Maui22078NullPath().NestedConditionalLabel;
+			label.BindingContext = new Maui22078NullPathModel();
+			Assert.Null(label.Text);
+			label.BindingContext = new Maui22078NullPathModel { Child = new() };
+			Assert.Null(label.Text);
+			label.BindingContext = new Maui22078NullPathModel { Child = new() { Child = new() } };
+			Assert.Equal("5", label.Text);
+		}
+
 		[Theory]
 		[InlineData("coalescing")]
 		[InlineData("ternary")]
