@@ -5328,28 +5328,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false, false)]
 		[InlineData(false, true, true, true)]
 		[InlineData(false, true, false, true)]
+		[InlineData(false, false, false, true, BindingMode.OneWayToSource)]
+		[InlineData(false, false, false, false, BindingMode.OneWay)]
+		[InlineData(false, false, true, false, BindingMode.TwoWay, true)]
 		public void SharedItemsRemovalReconcilesTwoWayIndexWithIndependentItem(bool bindSelf, bool leaveExtraItem,
-			bool bindItems = true, bool bindAncestor = false)
+			bool bindItems = true, bool bindAncestor = false, BindingMode itemMode = BindingMode.TwoWay,
+			bool bindAncestorContext = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			if (leaveExtraItem)
 				items.Add("C");
 			var picker = new SelfSelectionPicker { Choice = "B" };
 			var explicitItem = new PickerSelectionContext(null, "B");
-			var ancestor = bindAncestor ? new ContentView { Content = picker, StyleId = "B" } : null;
+			var ancestor = bindAncestor || bindAncestorContext
+				? new ContentView { Content = picker, StyleId = "B", BindingContext = explicitItem }
+				: null;
 			if (bindItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
-			else if (!bindSelf)
+			else if (!bindSelf && itemMode == BindingMode.TwoWay)
 				picker.ItemsSource = items;
 			picker.SetBinding(Picker.SelectedItemProperty, bindSelf
-				? new Binding(nameof(SelfSelectionPicker.Choice), BindingMode.TwoWay, source: RelativeBindingSource.Self)
+				? new Binding(nameof(SelfSelectionPicker.Choice), itemMode, source: RelativeBindingSource.Self)
 				: bindAncestor
-					? new Binding(nameof(Element.StyleId), BindingMode.TwoWay,
+					? new Binding(nameof(Element.StyleId), itemMode,
 						source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentView)))
-					: new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay, source: explicitItem));
+					: bindAncestorContext
+						? new TypedBinding<PickerSelectionContext, string>(model => (model.SelectedItem, true),
+							(model, item) => model.SelectedItem = item, null)
+						{
+							Mode = itemMode,
+							Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext,
+								typeof(PickerSelectionContext))
+						}
+						: new Binding(nameof(PickerSelectionContext.SelectedItem), itemMode, source: explicitItem));
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
-			if (!bindItems && bindSelf)
+			if (!bindItems && (bindSelf || itemMode != BindingMode.TwoWay))
 				picker.ItemsSource = items;
 			var previous = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "First" };
 			picker.BindingContext = previous;
@@ -5379,6 +5393,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(previousIndexWrites, previous.IndexWrites);
 			Assert.Equal(explicitItemWrites, explicitItem.ItemWrites);
 			Assert.Equal(1, next.IndexWrites);
+			GC.KeepAlive(ancestor);
 		}
 
 		[Fact]
