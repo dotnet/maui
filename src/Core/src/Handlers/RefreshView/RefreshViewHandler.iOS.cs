@@ -56,7 +56,22 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapContent(IRefreshViewHandler handler, IRefreshView refreshView)
 		{
-			UpdateContent(handler);
+			if (handler.PlatformView is not { } platformView || handler.VirtualView is not { } owner)
+				return;
+
+			var content = GetContent(owner);
+			var context = handler.MauiContext;
+			var nativeContent = content is not null && context is not null ? content.ToPlatform(context) : null;
+
+			// Child mappings can replace content or disconnect this handler during conversion.
+			if (platformView.Handle == IntPtr.Zero
+				|| !ReferenceEquals(((IElementHandler)handler).PlatformView, platformView)
+				|| !ReferenceEquals(((IElementHandler)handler).VirtualView, owner)
+				|| !ReferenceEquals(handler.MauiContext, context)
+				|| !ReferenceEquals(GetContent(owner), content))
+				return;
+
+			platformView.UpdatePlatformContent(nativeContent);
 			Platform.SemanticExtensions.ContentMapped(handler);
 		}
 
@@ -75,18 +90,8 @@ namespace Microsoft.Maui.Handlers
 			ViewHandler.MapIsEnabled(handler, refreshView);
 		}
 
-		static void UpdateContent(IRefreshViewHandler handler)
-		{
-			if (handler.VirtualView is IContentView cv && cv.PresentedContent is IView view)
-			{
-				handler.PlatformView.UpdateContent(view, handler.MauiContext);
-			}
-			else
-			{
-				handler.PlatformView.UpdateContent(handler.VirtualView.Content, handler.MauiContext);
-			}
-
-		}
+		static IView? GetContent(IRefreshView view) =>
+			(view as IContentView)?.PresentedContent ?? view.Content;
 
 		static void UpdateRefreshColor(IRefreshViewHandler handler)
 		{

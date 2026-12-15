@@ -786,6 +786,28 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task RefreshViewInitialContentMappingKeepsReentrantContent(bool clearContent) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new ReentrantSemanticsContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(child, "Child");
+			var refreshView = new RefreshView { Content = child };
+			var replacement = clearContent ? null : new BoxView();
+			RegisterPostBulkChildSemantics(() => refreshView.Content = replacement);
+
+			var native = CreateHandler<RefreshViewHandler>(refreshView).PlatformView;
+
+			Assert.Same(replacement, refreshView.Content);
+			Assert.Null(Assert.IsAssignableFrom<UIView>(child.Handler?.PlatformView).Superview);
+			if (replacement is null)
+				Assert.Empty(native.Subviews);
+			else
+				Assert.Same(Assert.IsAssignableFrom<UIView>(replacement.Handler?.PlatformView), Assert.Single(native.Subviews));
+		});
+
 	[Fact]
 	public Task CoreRefreshViewRefreshesAncestorAfterContentAppend() =>
 		InvokeOnMainThreadAsync(() =>

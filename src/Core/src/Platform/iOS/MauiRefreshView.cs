@@ -78,19 +78,35 @@ namespace Microsoft.Maui.Platform
 
 		public void UpdateContent(IView? content, IMauiContext? mauiContext)
 		{
+			RemoveContent();
+			if (content is not null && mauiContext is not null)
+				AttachContent(content.ToPlatform(mauiContext));
+		}
+
+		internal void UpdatePlatformContent(UIView? content)
+		{
+			RemoveContent();
+			if (content is not null)
+				AttachContent(content);
+		}
+
+		void RemoveContent()
+		{
 			if (_refreshControlParent is not null)
 			{
 				TryRemoveRefresh(_refreshControlParent);
 			}
 
-			_contentView?.RemoveFromSuperview();
+			var oldContent = _contentView;
+			_contentView = null;
+			oldContent?.RemoveFromSuperview();
+		}
 
-			if (content is not null && mauiContext is not null)
-			{
-				_contentView = content.ToPlatform(mauiContext);
-				AddSubview(_contentView);
-				TryInsertRefresh(_contentView);
-			}
+		void AttachContent(UIView content)
+		{
+			_contentView = content;
+			AddSubview(content);
+			TryInsertRefresh(content);
 		}
 
 		bool TryOffsetRefresh(UIView view, bool refreshing)
