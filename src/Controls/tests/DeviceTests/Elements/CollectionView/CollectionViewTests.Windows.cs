@@ -3858,7 +3858,12 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task OnlyDataRowsExposeInvokeInTemplatedGroups()
 		{
 			SetupBuilderCollectionView2();
-			var template = new DataTemplate(() => new Label { Text = "Content", HeightRequest = 32 });
+			var template = new DataTemplate(() =>
+			{
+				var label = new Label { Text = "Content", HeightRequest = 32 };
+				SemanticProperties.SetDescription(label, "Group or item content");
+				return label;
+			});
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
@@ -3879,38 +3884,37 @@ namespace Microsoft.Maui.DeviceTests
 
 				var repeater = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemsRepeater>(
 					handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ItemsRepeater>());
-				var header = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(0));
-				var item = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(1));
-				var footer = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(2));
+				var header = Assert.IsType<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(0));
+				var item = Assert.IsType<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(1));
+				var footer = Assert.IsType<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(2));
 				var itemPeer = GetPeer(item);
-				var headerPeer = GetPeer(header);
-				var footerPeer = GetPeer(footer);
-
-				Assert.IsAssignableFrom<IInvokeProvider>(headerPeer.GetPattern(PatternInterface.Invoke));
-				Assert.IsAssignableFrom<IInvokeProvider>(footerPeer.GetPattern(PatternInterface.Invoke));
+				AssertExposed(header);
+				AssertExposed(footer);
 
 				collectionView.ItemTappedCommand = new Command(() => { });
-				Assert.Null(headerPeer.GetPattern(PatternInterface.Invoke));
+				AssertContentExposed(header);
 				Assert.IsAssignableFrom<IInvokeProvider>(itemPeer.GetPattern(PatternInterface.Invoke));
-				Assert.Null(footerPeer.GetPattern(PatternInterface.Invoke));
+				AssertContentExposed(footer);
 
-				// Simulate the role change that occurs when the factory rebinds a cached container.
-				var wrapper = Assert.IsType<ElementWrapper>(item.Child);
-				try
-				{
-					wrapper.IsHeaderOrFooter = true;
-					Assert.Null(itemPeer.GetPattern(PatternInterface.Invoke));
-				}
-				finally
-				{
-					wrapper.IsHeaderOrFooter = false;
-				}
-
-				Assert.IsAssignableFrom<IInvokeProvider>(itemPeer.GetPattern(PatternInterface.Invoke));
 				collectionView.ItemTappedCommand = null;
-				Assert.IsAssignableFrom<IInvokeProvider>(headerPeer.GetPattern(PatternInterface.Invoke));
-				Assert.IsAssignableFrom<IInvokeProvider>(footerPeer.GetPattern(PatternInterface.Invoke));
+				AssertExposed(header);
+				AssertExposed(footer);
 			});
+
+			static void AssertExposed(UI.Xaml.Controls.ItemContainer container)
+			{
+				Assert.NotEqual(AccessibilityView.Raw, UI.Xaml.Automation.AutomationProperties.GetAccessibilityView(container));
+				Assert.IsAssignableFrom<IInvokeProvider>(GetPeer(container).GetPattern(PatternInterface.Invoke));
+			}
+
+			static void AssertContentExposed(UI.Xaml.Controls.ItemContainer container)
+			{
+				Assert.Equal(AccessibilityView.Raw, UI.Xaml.Automation.AutomationProperties.GetAccessibilityView(container));
+				var wrapper = Assert.IsType<ElementWrapper>(container.Child);
+				var content = Assert.IsAssignableFrom<FrameworkElement>(wrapper.Content);
+				Assert.NotEqual(AccessibilityView.Raw, UI.Xaml.Automation.AutomationProperties.GetAccessibilityView(content));
+				Assert.Equal("Group or item content", UI.Xaml.Automation.AutomationProperties.GetName(content));
+			}
 
 			static AutomationPeer GetPeer(FrameworkElement element) =>
 				Assert.IsAssignableFrom<AutomationPeer>(FrameworkElementAutomationPeer.CreatePeerForElement(element));

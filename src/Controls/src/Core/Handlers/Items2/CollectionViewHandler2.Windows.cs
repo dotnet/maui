@@ -129,6 +129,15 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 
 		handler.UpdateItemInvokedEnabled();
+		if (handler.PlatformView is MauiItemsView { ItemsRepeaterControl: ItemsRepeater repeater })
+		{
+			var childCount = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(repeater);
+			for (var i = 0; i < childCount; i++)
+			{
+				if (Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(repeater, i) is ItemContainer { Child: ElementWrapper wrapper } container)
+					wrapper.UpdateSupplementaryAccessibility(container, itemsView.IsItemTapEnabled);
+			}
+		}
 	}
 
 	public static void MapSelectionMode(CollectionViewHandler2 handler, SelectableItemsView itemsView)

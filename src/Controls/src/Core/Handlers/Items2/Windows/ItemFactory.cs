@@ -4,7 +4,6 @@ using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using WAccessibilityView = Microsoft.UI.Xaml.Automation.Peers.AccessibilityView;
 using WAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
@@ -147,7 +146,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 
 			}
 
-			container ??= new TemplatedItemContainer(_view)
+			container ??= new ItemContainer()
 			{
 				Child = wrapper,
 				VerticalAlignment = VerticalAlignment.Stretch,
@@ -195,6 +194,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 				// refreshing, the wrapper keeps its original role, causing incorrect template or
 				// selectability behavior.
 				wrapper.IsHeaderOrFooter = isHeaderOrFooter;
+				wrapper.UpdateSupplementaryAccessibility(container, itemsView is SelectableItemsView { IsItemTapEnabled: true });
 				if (isHeaderOrFooter)
 				{
 					// Cache the default template once for later restoration
@@ -334,23 +334,6 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 	}
 }
 
-internal sealed partial class TemplatedItemContainer(WeakReference<ItemsView> view) : ItemContainer
-{
-	internal bool SuppressSupplementaryInvoke =>
-		Child is ElementWrapper { IsHeaderOrFooter: true } &&
-		view.TryGetTarget(out var owner) && owner is SelectableItemsView { IsItemTapEnabled: true };
-
-	protected override AutomationPeer OnCreateAutomationPeer() => new TemplatedItemContainerAutomationPeer(this);
-}
-
-internal sealed partial class TemplatedItemContainerAutomationPeer(ItemContainer owner) : ItemContainerAutomationPeer(owner)
-{
-	protected override object? GetPatternCore(PatternInterface patternInterface) =>
-		patternInterface == PatternInterface.Invoke && Owner is TemplatedItemContainer { SuppressSupplementaryInvoke: true }
-			? null
-			: base.GetPatternCore(patternInterface);
-}
-
 /// <summary>
 /// A <see cref="ContentControl"/> wrapper that hosts a MAUI <see cref="IView"/> inside a WinUI element tree.
 /// Handles MeasureFirstItem optimization by caching the first measured size.
@@ -369,6 +352,7 @@ internal partial class ElementWrapper : ContentControl
 	FrameworkElement? _observedContent;
 	Microsoft.UI.Xaml.Media.RectangleGeometry? _uniformSizeClip;
 	WAccessibilityView? _defaultAccessibilityView;
+	bool _isSupplementaryContentExposed;
 	bool _semanticsRefreshAttached;
 
 	/// <summary>
@@ -455,12 +439,30 @@ internal partial class ElementWrapper : ContentControl
 		}
 
 		var semantics = VirtualView.Semantics;
-		var accessibilityView = !string.IsNullOrWhiteSpace(semantics?.Description) ||
-			!string.IsNullOrWhiteSpace(semantics?.Hint)
+		var accessibilityView = !_isSupplementaryContentExposed &&
+			(!string.IsNullOrWhiteSpace(semantics?.Description) ||
+			!string.IsNullOrWhiteSpace(semantics?.Hint))
 				? WAccessibilityView.Raw
 				: _defaultAccessibilityView;
 
 		platformView.SetAutomationPropertiesAccessibilityView(element, accessibilityView);
+	}
+
+	internal void UpdateSupplementaryAccessibility(ItemContainer container, bool itemTapEnabled)
+	{
+		var exposeContent = IsHeaderOrFooter && itemTapEnabled;
+		if (_isSupplementaryContentExposed == exposeContent)
+			return;
+
+		_isSupplementaryContentExposed = exposeContent;
+		// WinUI advertises Invoke on the native container. Expose the supplementary content
+		// instead of the container in the accessibility tree, leaving its children operable.
+		if (exposeContent)
+			WAutomationProperties.SetAccessibilityView(container, WAccessibilityView.Raw);
+		else
+			container.ClearValue(WAutomationProperties.AccessibilityViewProperty);
+
+		UpdateAccessibilityView();
 	}
 
 	void OnLoadedCreatePlatformView(object sender, RoutedEventArgs e)
