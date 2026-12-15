@@ -1359,7 +1359,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			!snapshot.IsGroupedRoot &&
 			!_deliveringBackgroundChange && !_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null &&
 			_pendingMainThreadChangeCount == 0 && _pending.Count == _pendingChangeCount &&
-			_indexedSuffixCount != _pending.Count && GetIndexedBacklog().HasOnlyMovesAndReplacementsBefore(snapshot, index);
+			_indexedSuffixCount != _pending.Count &&
+			(GetIndexedBacklog().HasOnlyMovesAndReplacementsBefore(snapshot, index) ||
+			 (_collectionView.IsGrouped && GroupedSource is { } grouped &&
+			  GetIndexedBacklog().HasOnlyOtherChildMovesAndReplacements(grouped, snapshot)));
 
 		static bool IsSynchronousAppendEnabled() =>
 			AppContext.TryGetSwitch(SynchronousAppendSwitch, out var enabled) && enabled;

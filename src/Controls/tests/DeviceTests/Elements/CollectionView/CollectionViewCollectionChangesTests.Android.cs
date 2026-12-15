@@ -3372,6 +3372,56 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task GroupedAppendCompatibilitySwitchOvertakesIndependentChildMove(bool synchronous)
+		{
+			var sibling = new ObservableCollection<string> { "a", "b", "c" };
+			var items = new ObservableCollection<string> { "d", "e" };
+			var view = CreateCollectionView(new[] { sibling, items });
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => sibling.Move(0, 1)).GetAwaiter().GetResult();
+					Assert.Empty(observer.Events);
+
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+					AppContext.TryGetSwitch(switchName, out var originalValue);
+					try
+					{
+						AppContext.SetSwitch(switchName, synchronous);
+						items.Add("f");
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
+
+					Assert.Equal(synchronous ? 6 : 5, adapter.ItemCount);
+					Assert.Equal(synchronous ? 5 : -1, adapter.GetPositionForItem("f"));
+					Assert.Equal(synchronous ? new[] { "insert:5:1|a,b,c,d,e,f" } : Array.Empty<string>(), observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(synchronous ? new[] { "insert:5:1|a,b,c,d,e,f", "move:0:1:1|b,a,c,d,e,f" } :
+						new[] { "move:0:1:1|b,a,c,d,e", "insert:5:1|b,a,c,d,e,f" }, observer.Events);
+					Assert.Equal(5, adapter.GetPositionForItem("f"));
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public Task GroupedAppendWithReplacementsInMultipleSiblings(bool synchronous)
 		{
 			var items = new ObservableCollection<string> { "a", "b" };
