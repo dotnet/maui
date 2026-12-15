@@ -101,7 +101,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (!_creatingItemsSource)
 			{
-				if (!_disposed && (_createdGroupedSource != null || _groupedSourceWrapper is ObservableGroupedSource))
+				if (!_disposed)
 				{
 					var replacements = _replacementGroupedSources ??= new();
 					for (int i = replacements.Count - 1; i >= 0; i--)

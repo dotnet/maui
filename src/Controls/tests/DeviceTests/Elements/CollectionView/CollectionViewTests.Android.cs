@@ -3161,6 +3161,40 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ForwardingGroupedAdapterTracksSourceRecreatedFromNull()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView { IsGrouped = true };
+				using var adapter = new ForwardingGroupedAdapter(view, temporaryFirst: false);
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var observer = new RemovalObserver();
+				var first = new List<string> { "First" };
+				var groups = new ObservableCollection<List<string>> { first, new() { "Survivor" } };
+				view.ItemsSource = groups;
+				adapter.RecreateItemsSource(createBeforeDispose: false, refreshBeforeDispose: false);
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					first.Add("Added before refresh");
+					adapter.NotifyDataSetChanged();
+					groups.RemoveAt(0);
+					Assert.Equal((0, 2), Assert.Single(observer.Removals));
+					Assert.Equal(1, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		sealed class ForwardingGroupedAdapter(GroupableItemsView view, bool temporaryFirst) : GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>(view)
 		{
 			public void RecreateItemsSource(bool createBeforeDispose, bool refreshBeforeDispose)
