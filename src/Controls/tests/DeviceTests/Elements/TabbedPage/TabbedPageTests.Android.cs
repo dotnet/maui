@@ -35,6 +35,47 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class TabbedPageTests : ControlsHandlerTestBase
 	{
 		[Fact]
+		public async Task SidebarKeepsNewerIconWhenSameStreamSourceFinishesOutOfOrder()
+		{
+			using var stale = new ColorDrawable(global::Android.Graphics.Color.Red);
+			using var latest = new ColorDrawable(global::Android.Graphics.Color.Blue);
+			var service = new OverlappingSidebarIconService(latest);
+			SetupBuilder(builder => builder.ConfigureImageSources(services =>
+				services.AddService<IStreamImageSource>(_ => service)));
+
+			var page = CreateBasicTabbedPage();
+			page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			var source = new StreamImageSource { Stream = _ => Task.FromResult<System.IO.Stream>(System.IO.Stream.Null) };
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is not null);
+				var item = layout.GetFirstChildOfType<NavigationView>().Menu.FindItem(1);
+
+				page.Children[0].IconImageSource = source;
+				Assert.Equal(1, service.Requests);
+				source.Stream = _ => Task.FromResult<System.IO.Stream>(new System.IO.MemoryStream());
+				Assert.Equal(2, service.Requests);
+				Assert.Same(latest, item.Icon);
+
+				service.FirstRequest.SetResult(new ImageSourceServiceResult(stale));
+				await Task.Yield();
+				Assert.Same(latest, item.Icon);
+			});
+		}
+
+		sealed class OverlappingSidebarIconService(Drawable latest) : ImageSourceService, IImageSourceService<IStreamImageSource>
+		{
+			internal int Requests { get; private set; }
+			internal TaskCompletionSource<IImageSourceServiceResult<Drawable>> FirstRequest { get; } = new();
+
+			public override Task<IImageSourceServiceResult<Drawable>> GetDrawableAsync(
+				IImageSource imageSource, Context context, System.Threading.CancellationToken cancellationToken = default) =>
+				++Requests == 1 ? FirstRequest.Task :
+					Task.FromResult<IImageSourceServiceResult<Drawable>>(new ImageSourceServiceResult(latest));
+		}
+
+		[Fact]
 		public async Task SidebarIconLoadingCanDisconnectTabbedPage()
 		{
 			SetupBuilder();

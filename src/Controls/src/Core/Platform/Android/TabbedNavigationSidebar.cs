@@ -34,6 +34,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 	readonly Func<ITabbedViewSource?> _getSource;
 	readonly Action<int> _selected;
 	readonly List<BindableObject?> _badgeSources = new();
+	readonly Dictionary<int, int> _iconRequests = new();
 	NavigationView? _view;
 	RecyclerView? _menuView;
 	AView? _content;
@@ -149,6 +150,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 	internal void Detach()
 	{
 		_generation++;
+		_iconRequests.Clear();
 		ClearBadgeSources();
 		if (_flowOwner is not null)
 			_flowOwner.PropertyChanged -= OnOwnerPropertyChanged;
@@ -234,6 +236,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 			return;
 
 		int generation = ++_generation;
+		_iconRequests.Clear();
 		ClearBadgeSources();
 		var menu = _view.Menu;
 		menu.Clear();
@@ -435,8 +438,10 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 	void UpdateIcon(IMenuItem item, ImageSource? image, Element? owner)
 	{
 		int generation = _generation;
+		int id = item.ItemId;
+		int request = _iconRequests[id] = _iconRequests.GetValueOrDefault(id) + 1;
 		BottomNavigationViewUtils.SetMenuItemIcon(item, image,
-			_context, () => _view is not null && generation == _generation,
+			_context, () => _view is not null && generation == _generation && _iconRequests.GetValueOrDefault(id) == request,
 			loaded => TintIcon(loaded, image is FontImageSource { Color: not null }))
 			.FireAndForget(owner?.Handler);
 	}
