@@ -452,7 +452,26 @@ internal struct CompiledBindingMarkup
 		if (IsParentContextBinding)
 			AppendParentContextGetter(code, binding);
 		else
-			code.WriteLine($"getter: source => ({GenerateGetterExpression(binding, sourceVariableName: "source", targetNullValueExpression)}, true),");
+		{
+			var argumentGuard = new MethodArgumentGuard("source");
+			var expression = GenerateGetterExpression(binding, "source", targetNullValueExpression, argumentGuard);
+			if (argumentGuard.HasChecks)
+			{
+				code.WriteLine("getter: source =>");
+				code.WriteLine("{");
+				code.Indent++;
+				foreach (var line in MethodArgumentGuard.Setup.Split('\n'))
+					code.WriteLine(line);
+				code.WriteLine($"try {{ return ({expression}, true); }}");
+				code.WriteLine($"{MethodArgumentGuard.Catch} {{ return (default!, false); }}");
+				code.Indent--;
+				code.WriteLine("},");
+			}
+			else
+			{
+				code.WriteLine($"getter: source => ({expression}, true),");
+			}
+		}
 		code.WriteLine("setter,");
 		if (isOneTime)
 		{
@@ -1139,7 +1158,8 @@ internal struct CompiledBindingMarkup
 	string GenerateGetterExpression(
 		BindingInvocationDescription binding,
 		string sourceVariableName,
-		string? targetNullValueExpression = null)
+		string? targetNullValueExpression = null,
+		MethodArgumentGuard? argumentGuard = null)
 	{
 		string expression = sourceVariableName;
 		bool forceConditionalAccessToNextPart = false;
@@ -1149,7 +1169,8 @@ internal struct CompiledBindingMarkup
 		{
 			// Note: AccessExpressionBuilder will happily call unsafe accessors and it expects them to be available.
 			// By calling BindingCodeWriter.GenerateBindingMethod(...), we are ensuring that the unsafe accessors are available.
-			expression = AccessExpressionBuilder.ExtendExpression(expression, MaybeWrapInConditionalAccess(part, forceConditionalAccessToNextPart));
+			var access = MaybeWrapInConditionalAccess(part, forceConditionalAccessToNextPart);
+			expression = argumentGuard?.Extend(expression, access) ?? AccessExpressionBuilder.ExtendExpression(expression, access);
 			forceConditionalAccessToNextPart = part is Cast;
 			hasConditionalAccess |= forceConditionalAccessToNextPart || part is ConditionalAccess;
 		}

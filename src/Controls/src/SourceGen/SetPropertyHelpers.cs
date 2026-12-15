@@ -1425,7 +1425,7 @@ static class SetPropertyHelpers
 		var getterExpression = GetBindBackGetterExpression(analysis.TransformedExpression, setterType, compilation);
 		if ((getterExpression.Contains("?.") || getterExpression.Contains("?[")) && !getterExpression.EndsWith("!", StringComparison.Ordinal))
 			getterExpression += "!";
-		WriteExpressionBindingGetter(writer, inferGetterType, sourceTypeName, getterExpression, expressionType);
+		WriteExpressionBindingGetter(writer, inferGetterType, sourceTypeName, getterExpression, expressionType, dataTypeSymbol, null, compilation);
 
 		// UC intentionally skips the ExpressionNotSettable diagnostic (Descriptors.ExpressionNotSettable)
 		// that IC emits for TwoWay-default BPs with non-settable expressions. During hot reload,
@@ -1660,7 +1660,7 @@ static class SetPropertyHelpers
 			var getterExpression = GetBindBackGetterExpression(analysis.TransformedExpression, setterType, context.Compilation);
 			if ((getterExpression.Contains("?.") || getterExpression.Contains("?[")) && !getterExpression.EndsWith("!", StringComparison.Ordinal))
 				getterExpression += "!";
-			WriteExpressionBindingGetter(writer, inferGetterType, sourceTypeName, getterExpression, expressionType);
+			WriteExpressionBindingGetter(writer, inferGetterType, sourceTypeName, getterExpression, expressionType, dataTypeSymbol, context, context.Compilation);
 
 			// Generate setter if expression is a simple property chain AND the terminal property is writable
 			var writeInfo = GetExpressionWriteInfo(transformedExpression, dataTypeSymbol, context);
@@ -1974,15 +1974,31 @@ static class SetPropertyHelpers
 			? "__CreateBinding("
 			: $"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {propertyTypeName}>(");
 
-	static void WriteExpressionBindingGetter(IndentedTextWriter writer, bool inferGetterType, string sourceTypeName, string getterExpression, ITypeSymbol? type)
+	static void WriteExpressionBindingGetter(IndentedTextWriter writer, bool inferGetterType, string sourceTypeName, string getterExpression,
+		ITypeSymbol? type, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation)
 	{
 		var parameter = inferGetterType ? $"({sourceTypeName} __source)" : "__source";
 		// Null-conditional access lifts a non-nullable value result; don't turn a missing owner into a successful default.
 		if (type is { IsValueType: true } && !IsNullableValueType(type)
 			&& (getterExpression.Contains("?.") || getterExpression.Contains("?[")))
 			writer.WriteLine($"{parameter} => ({getterExpression}) is {{ }} __result ? (__result, true) : (default, false),");
+		else if (UnwrapBindBackGetter(SyntaxFactory.ParseExpression(getterExpression)) is MemberAccessExpressionSyntax member
+			&& IsPlainSourcePath(member.Expression)
+			&& TryGetOwnerExpression(member.Expression.ToString(), dataType, context, compilation, out var owner, out var ownerType)
+			&& (ownerType is { IsReferenceType: true } || owner.Contains("?.")))
+		{
+			var probe = new Getter([$"{owner} is {{ }}"], 0);
+			writer.WriteLine($"{parameter} => {probe.ToLambdaBody(getterExpression)},");
+		}
 		else
 			writer.WriteLine($"{parameter} => ({getterExpression}, true),");
+
+		static bool IsPlainSourcePath(ExpressionSyntax expression) => expression switch
+		{
+			IdentifierNameSyntax identifier => identifier.Identifier.ValueText == "__source",
+			MemberAccessExpressionSyntax access when access.IsKind(SyntaxKind.SimpleMemberAccessExpression) => IsPlainSourcePath(access.Expression),
+			_ => false,
+		};
 	}
 
 	/// <summary>
