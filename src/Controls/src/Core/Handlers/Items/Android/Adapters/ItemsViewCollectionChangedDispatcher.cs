@@ -1373,7 +1373,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_pendingMainThreadChangeCount != 0 || _pending.Count != _pendingChangeCount || _indexedSuffixCount == _pending.Count)
 				return false;
 
-			if (_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset, Position: >= 0 } carousel)
+			if (_carouselView is { Loop: false,
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView,
+				Position: >= 0 } carousel)
 				return _recyclerView is MauiCarouselRecyclerView { IsInitialized: true } && carousel.Position < index &&
 					_pendingSelectionCount == 0 && GetIndexedBacklog().HasOnlyMovesAndReplacementsBefore(snapshot, carousel.Position);
 

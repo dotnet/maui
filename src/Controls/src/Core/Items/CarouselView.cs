@@ -34,9 +34,10 @@ namespace Microsoft.Maui.Controls
 	/// restores immediate insertion outside native layout when only indexed background replacements in the same
 	/// collection are queued and the insertion is at the end or after every queued replacement range.
 	/// The insertion notification then precedes those replacement notifications.
-	/// With the same settings, the switch also lets a tail append to an <see cref="IList"/> source run immediately
-	/// after initialization if queued indexed moves and replacements are confined to items before the selected
-	/// position and there is no pending selection or scroll.
+	/// In a nonlooping carousel with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or
+	/// <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, the switch also lets a tail append to an
+	/// <see cref="IList"/> source run immediately after initialization if queued indexed moves and replacements
+	/// are confined to items before the selected position and there is no pending selection or scroll.
 	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, the switch
 	/// also restores immediate tail appends, including before first layout, when only indexed background replacements are
 	/// pending and there is no queued selection or scroll. Without the switch, the count and lookup still reflect

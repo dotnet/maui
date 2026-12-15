@@ -1377,7 +1377,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, 1, false, false)]
 		[InlineData(0, 1, true, true)]
 		[InlineData(1, 2, true, false)]
-		public async Task NonloopingTailAppendSwitchOvertakesMoveBeforeSelection(int from, int to, bool synchronous, bool inline)
+		[InlineData(0, 1, false, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(0, 1, true, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(1, 2, true, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		public async Task NonloopingTailAppendSwitchOvertakesMoveBeforeSelection(int from, int to, bool synchronous, bool inline,
+			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<object> { "A", "B", "C", "D", "E" };
@@ -1387,7 +1391,7 @@ namespace Microsoft.Maui.DeviceTests
 				Loop = false,
 				Position = 2,
 				CurrentItem = "C",
-				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemsUpdatingScrollMode = scrollMode,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
@@ -1425,8 +1429,11 @@ namespace Microsoft.Maui.DeviceTests
 					for (var i = 0; i < items.Count; i++)
 						Assert.Equal(i, adapter.GetPositionForItem(items[i]));
 					if (to < 2)
-						await AssertEventually(() => carousel.Position == 2 && GetPlatformPosition(handler) == 2 &&
-							Equals(carousel.CurrentItem, "C"));
+					{
+						var expectedPosition = scrollMode == ItemsUpdatingScrollMode.KeepItemsInView ? 0 : 2;
+						await AssertEventually(() => carousel.Position == expectedPosition && GetPlatformPosition(handler) == expectedPosition &&
+							Equals(carousel.CurrentItem, items[expectedPosition]));
+					}
 				}
 				finally
 				{
