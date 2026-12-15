@@ -851,13 +851,13 @@ namespace Microsoft.Maui.Controls
 			}
 
 			// User code throws its own exception rather than a TargetInvocationException, as it does from a compiled binding.
-			static object Invoke(MethodInfo method, object source, object[] arguments)
+			object Invoke(MethodInfo method, object source, object[] arguments)
 			{
 				try
 				{
 					return method.Invoke(source, BindingFlags.DoNotWrapExceptions, null, arguments, null);
 				}
-				catch (TargetInvocationException ex) when (ex.InnerException is not null)
+				catch (TargetInvocationException ex) when (UsesCustomReflection && ex.InnerException is not null)
 				{
 					// A custom MethodInfo (IReflectableType) can ignore DoNotWrapExceptions.
 					ExceptionDispatchInfo.Capture(ex.InnerException).Throw();

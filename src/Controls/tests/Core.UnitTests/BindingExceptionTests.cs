@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
@@ -37,6 +38,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				yield return new object[] { kind, typeof(NullReferenceException) };
 				yield return new object[] { kind, typeof(InvalidOperationException) };
+				yield return new object[] { kind, typeof(TargetInvocationException) };
 			}
 		}
 
@@ -116,7 +118,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			_ => throw new ArgumentOutOfRangeException(nameof(kind)),
 		};
 
-		static Exception CreateException(Type type) => (Exception)Activator.CreateInstance(type, "boom")!;
+		static Exception CreateException(Type type) => type == typeof(TargetInvocationException)
+			? new TargetInvocationException("boom", new InvalidOperationException("inner"))
+			: (Exception)Activator.CreateInstance(type, "boom")!;
 
 		[Theory, MemberData(nameof(KindsAndExceptions))]
 		public void GetterExceptionIsThrownAndReported(Kind kind, Type exceptionType)
