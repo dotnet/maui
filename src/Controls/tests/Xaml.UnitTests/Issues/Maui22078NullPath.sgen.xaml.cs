@@ -1,11 +1,14 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Xaml.UnitTests;
 
 public class Maui22078NullPathModel
 {
+	int _marginReads;
+
 	public Maui22078ViewModel Child { get; set; } = null!;
 
 	public Maui22078ViewModel Secondary { get; set; } = null!;
@@ -13,6 +16,12 @@ public class Maui22078NullPathModel
 	public bool UsePrimary { get; set; }
 
 	public object SelectedItem => Child;
+
+	public IList<Thickness> FirstMargins { get; } = new[] { new Thickness(1) };
+
+	public IList<Thickness> SecondMargins { get; } = new[] { new Thickness(2) };
+
+	public IList<Thickness> Margins => _marginReads++ % 2 == 0 ? FirstMargins : SecondMargins;
 
 	public Maui22078ViewModel[] Items { get; } = [null!];
 
@@ -194,6 +203,25 @@ public partial class Maui22078NullPath : ContentPage
 			source.Items[0] = child;
 			entry.Text = "written";
 			Assert.Equal("written", child.Value);
+		}
+
+		[Fact]
+		public void StructWritebackReevaluatesTheCollection()
+		{
+			var slider = new Maui22078NullPath().MarginSlider;
+			slider.Maximum = 10;
+			var source = new Maui22078NullPathModel();
+			slider.BindingContext = source;
+			source.FirstMargins[0] = new Thickness(1);
+			source.SecondMargins[0] = new Thickness(2);
+
+			slider.Value = 3;
+
+			Assert.Contains((source.FirstMargins[0], source.SecondMargins[0]), new[]
+			{
+				(new Thickness(1), new Thickness(1, 3, 1, 1)),
+				(new Thickness(2, 3, 2, 2), new Thickness(2)),
+			});
 		}
 	}
 }

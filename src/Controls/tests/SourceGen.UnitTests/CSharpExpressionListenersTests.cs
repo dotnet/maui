@@ -484,8 +484,8 @@ namespace Test
 	{
 		var (result, output) = RunGenerator(CreateXaml("Margins[0].Top", "Entry"), CodeBehind);
 		Assert.Empty(result.Diagnostics);
-		Assert.Contains("if (__source.Margins is not { } __owner1) return;", output, StringComparison.Ordinal);
-		Assert.Contains("var __t0 = __owner1[0]; __t0.Top = __value; __owner1[0] = __t0;", output, StringComparison.Ordinal);
+		const string receiver = "__MauiCheckArgumentReceiver(__source.Margins, ref __mauiArgumentUnavailable)";
+		Assert.Contains($"var __t0 = {receiver}[0]; __t0.Top = __value; {receiver}[0] = __t0;", output, StringComparison.Ordinal);
 	}
 
 	[Theory]

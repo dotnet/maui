@@ -1436,7 +1436,7 @@ static class SetPropertyHelpers
 		else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
 			WriteExpressionBindingSetter(writer, analysis.TransformedExpression, dataTypeSymbol, null, compilation);
 		else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.StructCopyWriteback)
-			WriteStructCopyWritebackSetter(writer, writeInfo.Chain!);
+			WriteChainBindingSetter(writer, writeInfo.Chain!);
 		else
 			writer.WriteLine("null,");
 
@@ -1675,7 +1675,7 @@ static class SetPropertyHelpers
 			}
 			else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.StructCopyWriteback)
 			{
-				WriteStructCopyWritebackSetter(writer, writeInfo.Chain!);
+				WriteChainBindingSetter(writer, writeInfo.Chain!);
 			}
 			else
 			{
@@ -2568,10 +2568,9 @@ static class SetPropertyHelpers
 	{
 		public ExpressionWriteKind Kind { get; init; }
 		/// <summary>
-		/// For StructCopyWriteback: the chain of property names from root to terminal.
-		/// Each bool indicates whether that property is a value-type intermediate requiring writeback.
+		/// Property chain for a struct write-back or a conditional assignment with additional receiver checks.
 		/// </summary>
-		public (string Name, bool IsStructIntermediate, bool GuardReceiver)[]? Chain { get; init; }
+		public (string Name, bool IsStructIntermediate, bool IsConditional, bool GuardReceiver)[]? Chain { get; init; }
 	}
 
 	/// <summary>
@@ -2588,7 +2587,7 @@ static class SetPropertyHelpers
 
 		// Walk the dot-separated property chain (also handle ?. null-conditional access)
 		var currentType = dataType;
-		var chain = new (string Name, bool IsStructIntermediate, bool GuardReceiver)[parts.Length];
+		var chain = new (string Name, bool IsStructIntermediate, bool IsConditional, bool GuardReceiver)[parts.Length];
 		bool hasStructIntermediate = false;
 		bool hasUnsettableStructIntermediate = false;
 		bool terminalWritable = false;
@@ -2600,20 +2599,20 @@ static class SetPropertyHelpers
 			if (!TryResolveChainMember(currentType, memberName, context, compilation, out var memberType, out var isWritable, out var isField))
 				return notWritable;
 
-			var guardReceiver = isConditional || (i > 0 && currentType is { IsReferenceType: true, TypeKind: not TypeKind.Dynamic });
+			var guardReceiver = !isConditional && i > 0 && currentType is { IsReferenceType: true, TypeKind: not TypeKind.Dynamic };
 			currentType = memberType;
 
 			if (isField)
 			{
 				if (!isWritable)
 					return notWritable;
-				chain[i] = (MemberAccessor(memberName), false, guardReceiver); // Fields don't need writeback
+				chain[i] = (MemberAccessor(memberName), false, isConditional, guardReceiver); // Fields don't need writeback
 				terminalWritable = true;
 			}
 			else
 			{
 				bool isStructIntermediate = i < parts.Length - 1 && currentType.IsValueType;
-				chain[i] = (MemberAccessor(memberName), isStructIntermediate, guardReceiver);
+				chain[i] = (MemberAccessor(memberName), isStructIntermediate, isConditional, guardReceiver);
 
 				if (isStructIntermediate && !isWritable)
 					hasUnsettableStructIntermediate = true;
@@ -2642,24 +2641,49 @@ static class SetPropertyHelpers
 	/// For example, {Margin.Top} generates:
 	/// <c>(__source, __value) =&gt; { var __t0 = __source.Margin; __t0.Top = __value; __source.Margin = __t0; },</c>
 	/// </summary>
-	static void WriteStructCopyWritebackSetter(IndentedTextWriter writer, (string Name, bool IsStructIntermediate, bool GuardReceiver)[] chain)
+	static void WriteChainBindingSetter(IndentedTextWriter writer,
+		(string Name, bool IsStructIntermediate, bool IsConditional, bool GuardReceiver)[] chain)
 	{
-		writer.Write("(__source, __value) => { ");
+		var guard = new MethodArgumentGuard("__source");
+		var guarded = chain.Any(part => part.GuardReceiver);
+		if (guarded)
+		{
+			writer.WriteLine("(__source, __value) =>");
+			writer.WriteLine("{");
+			writer.Indent++;
+			foreach (var line in MethodArgumentGuard.Setup.Split('\n'))
+				writer.WriteLine(line);
+			writer.Write("try { ");
+		}
+		else
+		{
+			writer.Write("(__source, __value) => { ");
+		}
 
 		string currentAccessor = "__source";
 		var structStack = new System.Collections.Generic.List<(string TempVar, string ParentAccessor, string PropertyName)>();
 		int tempIndex = 0;
 
-		// Process non-terminal parts
-		for (int i = 0; i < chain.Length - 1; i++)
+		for (int i = 0; i < chain.Length; i++)
 		{
-			var (name, isStruct, guardReceiver) = chain[i];
-			if (guardReceiver)
+			var (name, isStruct, isConditional, guardReceiver) = chain[i];
+			if (isConditional)
 			{
 				var owner = $"__owner{i}";
 				writer.Write($"if ({currentAccessor} is not {{ }} {owner}) return; ");
 				currentAccessor = owner;
 			}
+			else if (guardReceiver)
+			{
+				currentAccessor = guard.CheckReceiver(currentAccessor);
+			}
+
+			if (i == chain.Length - 1)
+			{
+				writer.Write($"{currentAccessor}{name} = __value; ");
+				break;
+			}
+
 			if (isStruct)
 			{
 				var tempVar = $"__t{tempIndex++}";
@@ -2673,12 +2697,6 @@ static class SetPropertyHelpers
 			}
 		}
 
-		// Terminal assignment
-		var terminal = chain[chain.Length - 1];
-		if (terminal.GuardReceiver)
-			writer.Write($"if ({currentAccessor} is not {{ }} __owner) return; ");
-		writer.Write($"{(terminal.GuardReceiver ? "__owner" : currentAccessor)}{terminal.Name} = __value; ");
-
 		// Write back struct copies in reverse order
 		for (int i = structStack.Count - 1; i >= 0; i--)
 		{
@@ -2686,6 +2704,12 @@ static class SetPropertyHelpers
 			writer.Write($"{parent}{propName} = {tempVar}; ");
 		}
 
+		if (guarded)
+		{
+			writer.WriteLine("}");
+			writer.WriteLine($"{MethodArgumentGuard.Catch} {{ }}");
+			writer.Indent--;
+		}
 		writer.WriteLine("},");
 	}
 

@@ -21,5 +21,6 @@
         <Entry x:Name="ExpressionEntry" Text="{Child.Value}" />
         <Entry x:Name="MethodEntry" Text="{Binding Path='Pick(Child.Value).Value', Mode=TwoWay}" />
         <Entry x:Name="IndexedEntry" Text="{= Items[0].Value}" />
+        <Slider x:Name="MarginSlider" Value="{= Margins[0].Top}" />
     </VerticalStackLayout>
 </ContentPage>
