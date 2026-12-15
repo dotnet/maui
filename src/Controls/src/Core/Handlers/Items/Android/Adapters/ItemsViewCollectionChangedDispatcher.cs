@@ -857,7 +857,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						(changes ??= new()).Add(change);
 
 			// The tracked index already includes the edit that triggered the rebuild.
-			return MapIndexThroughChanges(target.Index, target.Item, changes, 0, CaptureBeforeSnapshot(snapshot, changes, 0));
+			return MapIndexThroughChanges(target.Index, target.Item, changes, 0,
+				CaptureBeforeSnapshot(snapshot, changes, 0, includeGenuineReset: true), mapGenuineReset: true);
 		}
 
 		void CompleteIndexScroll()
@@ -1866,7 +1867,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						if (_indexScroll is { Index: >= 0 } scroll && pending.Change is { } change &&
 							pending.Snapshot is { } snapshot && ReferenceEquals(scroll.Snapshot, snapshot))
 						{
-							if (_collectionView is not null &&
+							if ((_collectionView is not null || _carouselView is { Loop: true }) &&
 								change is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs { OriginalChange: null } reset)
 								scroll.Index = MapUniqueIndexAcrossReset(scroll.Index, scroll.Item, snapshot, reset.Items);
 							else

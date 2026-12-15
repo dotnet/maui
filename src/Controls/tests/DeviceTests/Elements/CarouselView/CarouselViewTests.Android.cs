@@ -1457,7 +1457,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true, false, false)]
 		[InlineData(false, false, true, false)]
 		[InlineData(false, false, false, true)]
-		public async Task QueuedScrollSurvivesLoopingRebuildAfterReplay(bool repeatsTarget, bool prependAfterRemoval, bool removeTarget, bool scrollToItem)
+		[InlineData(false, false, false, false, 1)]
+		[InlineData(false, false, false, false, 2)]
+		[InlineData(true, false, false, false, 1)]
+		public async Task QueuedScrollSurvivesLoopingRebuildAfterReplay(bool repeatsTarget, bool prependAfterRemoval, bool removeTarget,
+			bool scrollToItem, int resetRemovals = 0)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1465,7 +1469,7 @@ namespace Microsoft.Maui.DeviceTests
 				handlers.AddHandler<Label, LabelHandler>();
 			}));
 			var third = repeatsTarget ? "D" : "C";
-			var items = new ObservableCollection<string> { "A", "B", third };
+			var items = new LoopingReplayItems { "A", "B", third };
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
@@ -1493,7 +1497,11 @@ namespace Microsoft.Maui.DeviceTests
 
 				handler.OnNextInsertion = () =>
 				{
-					items.RemoveAt(removeTarget ? 3 : 0);
+					if (resetRemovals == 0)
+						items.RemoveAt(removeTarget ? 3 : 0);
+					else
+						for (var i = 0; i < resetRemovals; i++)
+							items.RemoveWithReset(0);
 					if (prependAfterRemoval)
 						items.Insert(0, "X");
 				};
@@ -1526,15 +1534,18 @@ namespace Microsoft.Maui.DeviceTests
 					return;
 				}
 
-				var expectedPosition = prependAfterRemoval ? 3 : 2;
+				var ambiguousReset = resetRemovals > 0 && repeatsTarget;
+				var expectedItem = ambiguousReset ? "R" : "D";
+				var expectedPosition = ambiguousReset ? 0 : resetRemovals == 2 ? 1 : prependAfterRemoval ? 3 : 2;
 				await AssertEventually(() =>
 				{
 					var cell = recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f) as ItemContentView;
-					return recycler.GetAdapter() != adapter && cell?.View is Label { Text: "D" } &&
+					return recycler.GetAdapter() != adapter && cell?.View is Label label && label.Text == expectedItem &&
 						recycler.GetChildAdapterPosition(cell) % items.Count == expectedPosition &&
-						(repeatsTarget || carousel.Position == expectedPosition) && Equals(carousel.CurrentItem, "D");
+						((repeatsTarget && !ambiguousReset) || carousel.Position == expectedPosition) &&
+						Equals(carousel.CurrentItem, expectedItem);
 				});
-				Assert.Equal(scrollToItem ? new[] { "R", third, "D", "E" } :
+				Assert.Equal(resetRemovals == 2 ? new[] { third, "D" } : scrollToItem ? new[] { "R", third, "D", "E" } :
 					prependAfterRemoval ? new[] { "X", "R", third, "D" } : new[] { "R", third, "D" }, items);
 			});
 		}
