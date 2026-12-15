@@ -1203,7 +1203,8 @@ namespace Microsoft.Maui.Controls
 			if (binding?.GetRealizedMode(SelectedIndexProperty) != BindingMode.TwoWay ||
 				(itemBinding is not null && !((itemsBinding is null || HasAppliedExplicitSource(itemsBinding) ||
 					 HasAppliedSelfSource(itemsBinding) || HasAppliedAncestorElementSource(itemsBinding)) &&
-				 binding is TypedBindingBase && itemBinding.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
+				 binding is TypedBindingBase &&
+				 itemBinding.GetRealizedMode(SelectedItemProperty) is (BindingMode.TwoWay or BindingMode.OneWay) &&
 				 (HasAppliedExplicitSource(itemBinding) || HasAppliedSelfSource(itemBinding) ||
 				  HasAppliedAncestorElementSource(itemBinding)))) ||
 				(itemsBinding is not null && !HasOnlyIndependentSources(itemsBinding, this) &&

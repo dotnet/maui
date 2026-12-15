@@ -6767,8 +6767,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Ancestor)]
 		[InlineData(SelectionItemsSource.Self, SelectionItemSource.Explicit)]
 		[InlineData(SelectionItemsSource.Ancestor, SelectionItemSource.Ancestor)]
+		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Explicit, false, BindingMode.OneWay)]
+		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Self, false, BindingMode.OneWay)]
+		[InlineData(SelectionItemsSource.Inline, SelectionItemSource.Ancestor, false, BindingMode.OneWay)]
 		public void TypedAncestorIndexWithIndependentSelectedItemPreservesNotificationOrder(
-			SelectionItemsSource itemsSource, SelectionItemSource itemSource, bool attachHandler = false)
+			SelectionItemsSource itemsSource, SelectionItemSource itemSource, bool attachHandler = false,
+			BindingMode itemMode = BindingMode.TwoWay)
 		{
 			var previous = new PickerSelectionContext(null, selectedIndex: 0);
 			var next = new PickerSelectionContext(null, selectedIndex: 1);
@@ -6805,10 +6809,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				new IndependentPickerHandler(new PropertyMapper<IPicker, IViewHandler>()).SetVirtualView(picker);
 			picker.SetBinding(Picker.SelectedItemProperty, itemSource switch
 			{
-				SelectionItemSource.Self => new Binding(nameof(SelfSelectionPicker.Choice), BindingMode.TwoWay, source: RelativeBindingSource.Self),
-				SelectionItemSource.Ancestor => new Binding(nameof(PickerOptionsHost.Choice), BindingMode.TwoWay,
+				SelectionItemSource.Self => new Binding(nameof(SelfSelectionPicker.Choice), itemMode, source: RelativeBindingSource.Self),
+				SelectionItemSource.Ancestor => new Binding(nameof(PickerOptionsHost.Choice), itemMode,
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))),
-				_ => new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay, source: itemOwner)
+				_ => new Binding(nameof(PickerSelectionContext.SelectedItem), itemMode, source: itemOwner)
 			});
 			string ReadItem() => itemSource switch
 			{
@@ -6830,7 +6834,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			parent.BindingContext = next;
 
 			Assert.Equal((0, (object)"A", "A"), Assert.Single(observed));
-			Assert.Equal((1, (object)"B", "B"), (picker.SelectedIndex, picker.SelectedItem, ReadItem()));
+			Assert.Equal((1, (object)"B", itemMode == BindingMode.OneWay ? "A" : "B"),
+				(picker.SelectedIndex, picker.SelectedItem, ReadItem()));
 			if (itemsSource == SelectionItemsSource.Self)
 				Assert.Same(selfOptions, picker.ItemsSource);
 			else if (itemsSource == SelectionItemsSource.Ancestor)
@@ -6840,7 +6845,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, previous.SelectedIndex);
 			Assert.Equal(outgoingIndexWrites, previous.IndexWrites);
 			if (itemSource == SelectionItemSource.Explicit)
-				Assert.Equal(explicitItemWrites + 1, itemOwner.ItemWrites);
+				Assert.Equal(explicitItemWrites + (itemMode == BindingMode.OneWay ? 0 : 1), itemOwner.ItemWrites);
 			Assert.Equal(1, next.SelectedIndex);
 		}
 
