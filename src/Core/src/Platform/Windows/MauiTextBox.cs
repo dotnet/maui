@@ -37,10 +37,20 @@ namespace Microsoft.Maui.Platform
 
 		readonly record struct ButtonPropertyState(object LocalValue, Binding? Binding, object AppliedValue, bool AppliedBinding)
 		{
-			public static ButtonPropertyState Capture(Button button, DependencyProperty property)
+			public static ButtonPropertyState Capture(Button button, DependencyProperty property, bool preferLocalValue = false)
 			{
-				var binding = button.GetBindingExpression(property)?.ParentBinding;
-				var localValue = binding is null ? button.ReadLocalValue(property) : DependencyProperty.UnsetValue;
+				var localValue = button.ReadLocalValue(property);
+				// A scalar written from a ClearValue callback can be visible before WinUI retires
+				// the outgoing expression returned by GetBindingExpression.
+				var binding = localValue switch
+				{
+					BindingExpression expression => expression.ParentBinding,
+					bool or UI.Xaml.Visibility or int when preferLocalValue => null,
+					_ => button.GetBindingExpression(property)?.ParentBinding,
+				};
+				if (binding is not null)
+					localValue = DependencyProperty.UnsetValue;
+
 				// The untyped WinUI property API can return a projected native box for Visibility.
 				if (property == UIElement.VisibilityProperty && !object.Equals(localValue, DependencyProperty.UnsetValue))
 					localValue = localValue switch
@@ -380,7 +390,7 @@ namespace Microsoft.Maui.Platform
 						return;
 
 					// Clearing a binding can synchronously install a new value source.
-					var replacement = ButtonPropertyState.Capture(button, property);
+					var replacement = ButtonPropertyState.Capture(button, property, preferLocalValue: true);
 					if (!object.Equals(replacement.LocalValue, DependencyProperty.UnsetValue) || replacement.Binding is not null)
 						snapshot = replacement;
 				}

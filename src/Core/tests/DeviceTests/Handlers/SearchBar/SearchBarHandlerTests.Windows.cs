@@ -855,6 +855,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false, false)]
+		[InlineData(false, true)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
 		public async Task ClearingNativeDeleteButtonBindingsPreservesCallbackValues(bool useBindings, bool disconnect)
