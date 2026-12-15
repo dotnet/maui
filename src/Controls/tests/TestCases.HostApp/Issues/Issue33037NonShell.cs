@@ -31,7 +31,7 @@ class Issue33037MenuPage : ContentPage
 #if IOS
 			"AppScrollHost", "InsetScrollHost", "AppRegisteredList", "RemoveDuringInset", "NestedDynamic", "CustomInsetRefresh", "AppSafeAreaList",
 			"RemoveDuringSize", "AppAlwaysList",
-			"OptOutDuringSize",
+			"OptOutDuringSize", "AppScrollableAxesList",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -89,7 +89,7 @@ class Issue33037ListPage : ContentPage
 		}
 		else
 		{
-			scroller = CreateList(scenario is "Nested" or "FullHeightWrappers" ? 60 : 19);
+			scroller = CreateList(scenario is "Nested" or "FullHeightWrappers" or "AppScrollableAxesList" ? 60 : 19);
 #if IOS
 			if (scenario is "CustomList" or "InsetScrollHost" or "RemoveDuringInset")
 				scroller = new Issue33037CustomList { SendScrolledOnInsetChange = scenario != "CustomList" };
@@ -148,9 +148,14 @@ class Issue33037ListPage : ContentPage
 			return;
 		}
 
-		if (scenario is ("AppSafeAreaList" or "AppAlwaysList") && scroller is ListView appSafeAreaList)
+		if (scenario is ("AppSafeAreaList" or "AppAlwaysList" or "AppScrollableAxesList") && scroller is ListView appSafeAreaList)
 		{
-			Content = CreateAppSafeAreaListLayout(appSafeAreaList, close, scenario == "AppAlwaysList");
+			Content = CreateAppSafeAreaListLayout(appSafeAreaList, close, scenario switch
+			{
+				"AppAlwaysList" => UIScrollViewContentInsetAdjustmentBehavior.Always,
+				"AppScrollableAxesList" => UIScrollViewContentInsetAdjustmentBehavior.ScrollableAxes,
+				_ => null
+			});
 			return;
 		}
 
@@ -687,10 +692,12 @@ class Issue33037ListPage : ContentPage
 		return grid;
 	}
 
-	Grid CreateAppSafeAreaListLayout(ListView list, Button close, bool alwaysOnly)
+	Grid CreateAppSafeAreaListLayout(ListView list, Button close, UIScrollViewContentInsetAdjustmentBehavior? overlapBehavior)
 	{
+		var overlapsBar = overlapBehavior.HasValue;
+		var behavior = overlapBehavior ?? UIScrollViewContentInsetAdjustmentBehavior.Always;
 		var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
-		if (alwaysOnly)
+		if (overlapsBar)
 			grid.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
 		else
 			list.IsVisible = false;
@@ -712,11 +719,11 @@ class Issue33037ListPage : ContentPage
 
 			pageController.AddChildViewController(controller);
 			controller.DidMoveToParentViewController(pageController);
-			if (!alwaysOnly)
+			if (!overlapsBar)
 				controller.AdditionalSafeAreaInsets = new UIEdgeInsets(40, 0, 0, 0);
-			table.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
+			table.ContentInsetAdjustmentBehavior = behavior;
 			owner.SetContentScrollView(table, NSDirectionalRectEdge.Top);
-			if (alwaysOnly)
+			if (overlapsBar)
 			{
 				// Overlap the bar in UIKit without changing the list's MAUI layout bounds.
 				list.TranslationY = -40;
@@ -745,8 +752,8 @@ class Issue33037ListPage : ContentPage
 					ViewController: UITableViewController controller,
 					PlatformView: UITableView { Source: { } source } table
 				} ||
-				table.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always ||
-				controller.AdditionalSafeAreaInsets.Top != (alwaysOnly ? 0 : 40) ||
+				table.ContentInsetAdjustmentBehavior != behavior ||
+				controller.AdditionalSafeAreaInsets.Top != (overlapsBar ? 0 : 40) ||
 				table.AdjustedContentInset.Top - table.ContentInset.Top <= 30 ||
 				Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } ||
 				owner.GetContentScrollView(NSDirectionalRectEdge.Top) != table)

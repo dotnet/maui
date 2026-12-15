@@ -454,6 +454,7 @@ public class Issue33037NonShell : _IssuesUITest
 
 	[TestCase("AppSafeAreaList")]
 	[TestCase("AppAlwaysList")]
+	[TestCase("AppScrollableAxesList")]
 	[Category(UITestCategories.Navigation)]
 	public void ListScrolledPreservesAnAppOwnedSafeAreaInset(string scenario)
 	{

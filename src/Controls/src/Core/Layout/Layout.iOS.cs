@@ -87,7 +87,7 @@ namespace Microsoft.Maui.Controls
 			// Check the controller too: UIKit may not have calculated the adjusted inset before the first arrange.
 			return (host.Handler is IPlatformViewHandler { ViewController: { ParentViewController: not null } controller } &&
 					controller.AdditionalSafeAreaInsets.Top != 0) ||
-				(behavior == UIScrollViewContentInsetAdjustmentBehavior.Always &&
+				((behavior is UIScrollViewContentInsetAdjustmentBehavior.Always or UIScrollViewContentInsetAdjustmentBehavior.ScrollableAxes) &&
 					scrollView.AdjustedContentInset.Top != scrollView.ContentInset.Top);
 		}
 
