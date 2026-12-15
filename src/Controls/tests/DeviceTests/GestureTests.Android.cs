@@ -83,6 +83,68 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SwipeOnScrollViewChildDoesNotCarryOverToParentPan()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<Grid, LayoutHandler>();
+					handlers.AddHandler<ScrollView, ScrollViewHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var scrollView = new ScrollView
+			{
+				WidthRequest = 120,
+				HorizontalOptions = LayoutOptions.Start,
+				Content = new Label { Text = "Scroll content", HeightRequest = 1000 },
+			};
+			var layout = new Grid { WidthRequest = 300, HeightRequest = 300, Children = { scrollView } };
+			var swipeCount = 0;
+			var swipe = new SwipeGestureRecognizer { Direction = SwipeDirection.Up, Threshold = 40 };
+			swipe.Swiped += (_, _) => swipeCount++;
+			layout.GestureRecognizers.Add(swipe);
+			var panCompleted = false;
+			var pan = new PanGestureRecognizer();
+			pan.PanUpdated += (_, e) => panCompleted |= e.StatusType == GestureStatus.Completed;
+			layout.GestureRecognizers.Add(pan);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				var (platformLayout, x, y) = await GetDispatchTarget(layout);
+				var distance = platformLayout.Context.ToPixels(70);
+				var downTime = global::Android.OS.SystemClock.UptimeMillis();
+				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, x, y - distance);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, x, y - distance);
+
+				Assert.True(scrollView.ScrollY > 0);
+				Assert.Equal(1, swipeCount);
+				Assert.False(panCompleted);
+
+				var parentX = platformLayout.Width - platformLayout.Context.ToPixels(20);
+				downTime += 100;
+				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, parentX, y);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, parentX - distance, y);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, parentX - distance, y);
+
+				Assert.True(panCompleted);
+				Assert.Equal(1, swipeCount);
+
+				panCompleted = false;
+				downTime += 100;
+				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, parentX, y);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 40, MotionEventActions.Move, parentX, y - distance);
+				DispatchTouchEvent(platformLayout, downTime, downTime + 80, MotionEventActions.Up, parentX, y - distance);
+
+				Assert.True(panCompleted);
+				Assert.Equal(1, swipeCount);
+			});
+		}
+
+		[Fact]
 		public async Task SwipeRaisesOnlyTheInnermostMatchingRecognizer()
 		{
 			EnsureHandlerCreated(builder =>
