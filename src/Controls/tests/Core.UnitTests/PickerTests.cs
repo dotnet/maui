@@ -6136,12 +6136,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(BindingMode.TwoWay)]
 		[InlineData(BindingMode.Default)]
-		public void WritableTypedAncestorItemWithExplicitWritableAuxiliaryPreservesObserverOrder(BindingMode auxiliaryMode)
+		[InlineData(BindingMode.Default, true)]
+		public void WritableTypedAncestorItemWithIndependentWritableAuxiliaryPreservesObserverOrder(
+			BindingMode auxiliaryMode, bool useSelf = false)
 		{
 			var previous = new PickerSelectionContext(null, "A");
 			var next = new PickerSelectionContext(null, "B");
 			var auxiliary = new PickerSelectionContext(null, "Auxiliary");
-			var picker = new Picker { Items = { "A", "B" } };
+			var picker = new Picker { Items = { "A", "B" }, Title = "Auxiliary" };
 			var parent = new ContentView { Content = picker, BindingContext = previous };
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
@@ -6155,7 +6157,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 						Mode = BindingMode.TwoWay,
 						Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
 					},
-					new Binding(nameof(PickerSelectionContext.SelectedItem), auxiliaryMode, source: auxiliary)
+					useSelf ? new Binding(nameof(Picker.Title), auxiliaryMode, source: RelativeBindingSource.Self)
+						: new Binding(nameof(PickerSelectionContext.SelectedItem), auxiliaryMode, source: auxiliary)
 				],
 				Mode = BindingMode.TwoWay,
 				Converter = new PickerItemConverter(skipOtherSources: true)
@@ -6171,6 +6174,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(previousWrites, previous.ItemWrites);
 			Assert.Equal(0, next.ChangedItemWrites);
 			Assert.Equal(auxiliaryWrites, auxiliary.ItemWrites);
+			Assert.Equal("Auxiliary", picker.Title);
 		}
 
 		[Theory]
