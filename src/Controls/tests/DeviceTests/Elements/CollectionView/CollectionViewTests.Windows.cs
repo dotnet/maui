@@ -3089,6 +3089,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task UntemplatedGroupingKeepsSelectedAliasBeforeLoading(bool removeSelectedSibling)
+		{
+			SetupBuilderCollectionView2();
+			var saved = new CountingSelectionRow(1, () => { });
+			var displayed = new CountingSelectionRow(1, () => { });
+			var removed = new object();
+			var sibling = new ObservableCollection<object> { removed };
+			var selection = new Collection<object> { saved };
+			if (removeSelectedSibling)
+				selection.Add(removed);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new IEnumerable[] { new[] { displayed }, sibling },
+				SelectedItems = selection
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
+				Assert.False(handler.PlatformView.IsLoaded);
+				var selectionChanges = 0;
+				collectionView.SelectionChanged += (_, _) => selectionChanges++;
+
+				sibling.Clear();
+
+				Assert.Same(saved, Assert.Single(selection));
+				Assert.Same(saved, Assert.Single(collectionView.SelectedItems));
+				Assert.Equal(removeSelectedSibling ? 1 : 0, selectionChanges);
+			});
+		}
+
 		sealed class ValueSelectionList : List<object> { }
 
 		[Fact]

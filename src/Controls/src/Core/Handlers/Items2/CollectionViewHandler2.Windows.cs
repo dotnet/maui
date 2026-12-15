@@ -853,6 +853,12 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		var pendingSelection = platformView.IsLoaded && _platformSelectionUpdateQueued
 			? CapturePendingPlatformSelection()
 			: null;
+		var selectionAliases = !platformView.IsLoaded && HasUntemplatedGroupedRows &&
+			itemsView.SelectionMode == SelectionMode.Multiple &&
+			itemsView.SelectedItems is { Count: > 0 } selection &&
+			selection is not SelectionList { UsesDefaultContains: true }
+				? FindSelectionAliases(selection, rows)
+				: null;
 		var pendingFromNative = _platformSelectionUpdateFromNative;
 		_ignorePlatformSelectionChange = true;
 		try
@@ -880,12 +886,25 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			{
 				_selectionDirty = true;
 				if (HasUntemplatedGroupedRows)
-					PruneUnloadedGroupedSelection(itemsView, rows);
+					PruneUnloadedGroupedSelection(itemsView, rows,
+						managedSelectionVersion == _managedSelectionVersion ? selectionAliases : null);
 			}
 		}
 	}
 
-	static void PruneUnloadedGroupedSelection(SelectableItemsView itemsView, GroupedItemTemplateCollection2 rows)
+	static HashSet<object> FindSelectionAliases(IList<object> selection, GroupedItemTemplateCollection2 rows)
+	{
+		// Distinguish application-supplied aliases from selected row instances that the edit might remove.
+		var aliases = new HashSet<object>(PendingRowComparer.Instance);
+		for (var i = 0; i < selection.Count; i++)
+			aliases.Add(selection[i]);
+		for (var i = 0; i < rows.Count && aliases.Count > 0; i++)
+			aliases.Remove(rows[i]!);
+		return aliases;
+	}
+
+	static void PruneUnloadedGroupedSelection(SelectableItemsView itemsView, GroupedItemTemplateCollection2 rows,
+		HashSet<object>? selectionAliases)
 	{
 		// Native selection cannot be applied until Loaded; remove stale managed items now.
 		switch (itemsView.SelectionMode)
@@ -908,17 +927,25 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				else
 				{
 					var survivingRows = new HashSet<object>(PendingRowComparer.Instance);
-					foreach (var row in rows)
+					var aliasValues = selectionAliases is { Count: > 0 } ? new HashSet<object>(selectionAliases) : null;
+					HashSet<object>? survivingAliasValues = null;
+					for (var i = 0; i < rows.Count; i++)
 					{
-						if (selectedItems.Contains(row!))
-							survivingRows.Add(row!);
+						var row = rows[i]!;
+						if (selectedItems.Contains(row))
+						{
+							survivingRows.Add(row);
+							if (aliasValues?.Contains(row) == true)
+								(survivingAliasValues ??= new()).Add(row);
+						}
 					}
 
 					survivingItems = new List<object>(selectedItems.Count);
 					for (var i = 0; i < selectedItems.Count; i++)
 					{
 						var item = selectedItems[i];
-						if (survivingRows.Remove(item))
+						if (survivingRows.Remove(item) ||
+							(selectionAliases?.Contains(item) == true && survivingAliasValues?.Contains(item) == true))
 							survivingItems.Add(item);
 					}
 
@@ -926,7 +953,11 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 						break;
 
 					// A custom list can also accept a surviving row by key rather than by reference.
-					survivingItems.AddRange(survivingRows);
+					foreach (var row in survivingRows)
+					{
+						if (survivingAliasValues?.Contains(row) != true)
+							survivingItems.Add(row);
+					}
 					itemsView.UpdateSelectedItems(survivingItems);
 					break;
 				}
