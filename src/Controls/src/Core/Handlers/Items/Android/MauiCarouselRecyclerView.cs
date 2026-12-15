@@ -373,6 +373,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ApplyScrollTo(ScrollToRequestEventArgs args, int position)
 		{
+			if ((uint)position < (uint)ItemsViewAdapter.ItemCount &&
+				(args is SelectionReplayScrollRequest || (args is not ItemsUpdateScrollRequest && !_isInternalPositionUpdate)))
+				ScrollHelper.CancelPendingOffsetAdjustment();
+
 			if (args.IsAnimated)
 			{
 				if (_gotoPosition == -1 && _initialized)

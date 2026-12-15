@@ -730,6 +730,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (animate)
 			{
+				if (isTarget && requestId != 0)
+					ScrollHelper.CancelPendingOffsetAdjustment();
 				_animatingRequestedScroll = true;
 
 				// A jump an earlier request made scrolls in the next layout. RecyclerView's smooth scroller takes its first step
@@ -756,6 +758,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 				}
 
+				if (isTarget && requestId != 0)
+					ScrollHelper.CancelPendingOffsetAdjustment();
 				ScrollHelper.JumpScrollToPosition(position, jumpPosition);
 			}
 
@@ -1543,12 +1547,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			_animatingRequestedScroll |= animate;
+			_scrollHelper?.CancelPendingOffsetAdjustment();
 			return true;
 		}
 
 		long AcceptEdgeScroll()
 		{
 			_lastAcceptedScrollRequest = ++_nextScrollRequest;
+			_scrollHelper?.CancelPendingOffsetAdjustment();
 			return ++_scrollGeneration;
 		}
 
