@@ -74,7 +74,9 @@ namespace Microsoft.Maui.Handlers
 			bool needsRoleRefresh = true;
 			if (child?.ToPlatform() is PlatformView childView)
 			{
-				needsRoleRefresh = !RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				bool useContentHierarchy = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
+				bool wasOwnedByLayout = useContentHierarchy && ReferenceEquals(child.Parent, layout);
+				needsRoleRefresh = !useContentHierarchy
 					|| GetType() != typeof(LayoutHandler) || platformView.GetType() != typeof(LayoutView)
 					|| !IsStockDecorativeCandidate(child, childView)
 					|| Platform.SemanticExtensions.ChildCanChangeContentRole(platformView, childView);
@@ -82,7 +84,9 @@ namespace Microsoft.Maui.Handlers
 				if (!StillOwnsLayout(platformView, layout, context) || !ReferenceEquals(layout.Handler, owner))
 					return;
 
-				if (childView.Handle != IntPtr.Zero && ReferenceEquals(childView.Superview, platformView))
+				// The provider can reinsert the child without changing its native superview.
+				if (childView.Handle != IntPtr.Zero && ReferenceEquals(childView.Superview, platformView)
+					&& !(useContentHierarchy && !wasOwnedByLayout && ReferenceEquals(child.Parent, layout) && layout.Contains(child)))
 					childView.RemoveFromSuperview();
 			}
 

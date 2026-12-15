@@ -9145,8 +9145,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
-	[Fact]
-	public Task LayoutRemovalDoesNotDetachChildReparentedByIndexedProvider() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task LayoutRemovalDoesNotDetachChildReattachedByIndexedProvider(bool reinsertInSameLayout) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var child = new ContentView();
@@ -9161,14 +9163,29 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			native.SetValueForKey(elements, key);
 			try
 			{
-				provider.OnIndexedCount = () => destination.Content = child;
+				provider.OnIndexedCount = () =>
+				{
+					if (reinsertInSameLayout)
+						layout.Add(child);
+					else
+						destination.Content = child;
+				};
 
 				Assert.True(layout.Remove(child));
 
 				Assert.Same(sourceHandler, layout.Handler);
-				Assert.Empty(sourceHandler.PlatformView.Subviews);
-				Assert.Same(child, ((IContentView)destination).PresentedContent);
-				Assert.Same(destinationHandler.PlatformView, native.Superview);
+				if (reinsertInSameLayout)
+				{
+					Assert.Same(child, Assert.Single(layout));
+					Assert.Same(native, Assert.Single(sourceHandler.PlatformView.Subviews));
+					Assert.Same(sourceHandler.PlatformView, native.Superview);
+				}
+				else
+				{
+					Assert.Empty(sourceHandler.PlatformView.Subviews);
+					Assert.Same(child, ((IContentView)destination).PresentedContent);
+					Assert.Same(destinationHandler.PlatformView, native.Superview);
+				}
 			}
 			finally
 			{
