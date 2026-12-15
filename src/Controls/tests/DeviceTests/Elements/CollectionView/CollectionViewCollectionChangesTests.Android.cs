@@ -4479,6 +4479,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, 1, 4, false, true, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
 		[InlineData(0, 1, 4, true, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
 		[InlineData(0, 4, 4, false, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
+		[InlineData(0, 1, 4, false, true, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End)]
+		[InlineData(0, 1, 4, true, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End)]
+		[InlineData(0, 4, 4, false, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End)]
 		public Task MainThreadRemovalOvertakesOnlyEarlierBackgroundMove(int from, int to, int removeAt, bool duringLayout, bool inline,
 			bool appendAfterMove = false, bool grouped = false, ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset,
 			ScrollAnchorMode anchor = ScrollAnchorMode.None)
