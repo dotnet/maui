@@ -23,6 +23,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(".example.test", "sub.example.test", true)]
 		[InlineData(".example.test", "notexample.test", false)]
 		[InlineData(".sub.example.test", "example.test", false)]
+		[InlineData("", "example.test", false)]
+		[InlineData(".", "example.test", false)]
 		public void AppleCookieScopeMatchesOnlyItsHostOrDomain(string cookieDomain, string host, bool matches)
 		{
 			Assert.Equal(matches, WebViewHandler.CookieMatchesHost(cookieDomain, host));
