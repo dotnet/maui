@@ -9535,6 +9535,57 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(131, false)]
+		[InlineData(132, false)]
+		[InlineData(132, true)]
+		public async Task FullNativeChangeAfterOverlappingMoveRecoversDiscardedCoverage(int changedRows, bool silentlyGrow)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = Enumerable.Range(0, 131).ToList();
+				var second = new List<int> { 131 };
+				var groups = new ObservableCollection<List<int>> { first, second };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					second.AddRange(first.GetRange(1, 130));
+					first.RemoveRange(1, 130);
+					for (var position = 1; position < 130; position += 2)
+						adapter.NotifyItemChanged(position);
+					(second[1], second[2]) = (second[2], second[1]);
+					adapter.NotifyItemMoved(2, 3);
+					if (silentlyGrow)
+						second.Add(132);
+					adapter.NotifyItemRangeChanged(0, changedRows);
+
+					groups.RemoveAt(0);
+
+					if (changedRows == 132 && !silentlyGrow)
+					{
+						Assert.Equal((0, 1), Assert.Single(observer.Removals));
+						Assert.Equal(0, observer.ResetCount);
+					}
+					else
+					{
+						Assert.Empty(observer.Removals);
+						Assert.Equal(1, observer.ResetCount);
+					}
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		sealed class IndexReadCountingNativeRanges(IList<(int Start, long End)> ranges)
 			: Collection<(int Start, long End)>(ranges), IReadOnlyList<(int Start, long End)>
 		{

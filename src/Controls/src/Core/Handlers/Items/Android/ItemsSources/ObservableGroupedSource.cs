@@ -45,6 +45,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		(int Group, int Offset) _nativeRangeLookup;
 		NativeGroupCountIndex _nativeChangeGroupEnds;
 		bool _nativeGroupCountsUncertain;
+		bool _canRecoverDiscardedMoveCoverage;
 		bool _checkNativeMoveCounts;
 		(int Start, long End, long Change, bool Mixed, bool RequiresFullReplay, List<(int Position, int Change)> Operations)? _unreconciledNativeCountChange;
 		bool _pendingSnapshotRefresh;
@@ -358,6 +359,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ReconcileNativeGroupMove(int fromPosition, int toPosition, int count)
 		{
+			if (count != 1)
+				_canRecoverDiscardedMoveCoverage = false;
 			if (fromPosition != toPosition)
 				_pendingInsertionBetweenChanges = null;
 			if (fromPosition != toPosition && _overflowNativeRangeChanges is { Count: > 0 } overflow
@@ -365,6 +368,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					|| OverlapsOverflowNativeRanges(overflow, Math.Min(fromPosition, toPosition), Math.Max(fromPosition, toPosition))))
 			{
 				DiscardOverflowNativeRanges();
+				_canRecoverDiscardedMoveCoverage = count == 1 && !_nativeGroupCountsUncertain && !_pendingSnapshotRefresh
+					&& _pendingNativeGrowth == null && _unreconciledNativeCountChange == null
+					&& _pendingNativeInsertion == null && _pendingNativeMove == null;
 				_nativeGroupCountsUncertain = true;
 			}
 
@@ -811,6 +817,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_pendingNativeRangeChanges?.Clear();
 			_unreconciledNativeCountChange = null;
 			_nativeGroupCountsUncertain = false;
+			_canRecoverDiscardedMoveCoverage = false;
 			_checkNativeMoveCounts = false;
 			// A full adapter refresh publishes live data, including unobserved group changes.
 			for (int n = 0; n < _groups.Count; n++)
@@ -829,6 +836,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (change == 0)
 				return;
 
+			_canRecoverDiscardedMoveCoverage = false;
 			_pendingInsertionBetweenChanges = null;
 			var managedChange = _notifier is AdapterNotifier notifier && notifier.TryConsumeItemCountChange(position, change);
 			if (change > 0 && _overflowNativeRangeChanges is { Count: > 0 } overflow
@@ -1317,6 +1325,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (count <= 0)
 				return;
 
+			if (_canRecoverDiscardedMoveCoverage && position == 0 && TryRecoverDiscardedMoveCoverage(count))
+				return;
+
 			if (_pendingInsertionBetweenChanges is { } insertion)
 			{
 				_pendingInsertionBetweenChanges = null;
@@ -1438,6 +1449,34 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (CanReconcileNativeCount(_groups[n]))
 					SetPublishedGroupCount(n, _groups[n].Count);
 			}
+		}
+
+		bool TryRecoverDiscardedMoveCoverage(int count)
+		{
+			long publishedCount = (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
+			var liveCount = publishedCount;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				publishedCount += _groupCounts[n];
+				liveCount += CanReconcileNativeCount(_groups[n]) ? _groups[n].Count : _groupCounts[n];
+			}
+
+			if (count != publishedCount || count != liveCount)
+				return false;
+
+			// The callback republishes every row, without any intervening structural edits.
+			_nativeRangeLookup = default;
+			_nativeChangeGroupEnds = null;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				if (CanReconcileNativeCount(_groups[n]))
+					_groupCounts[n] = _groups[n].Count;
+			}
+
+			_canRecoverDiscardedMoveCoverage = false;
+			_nativeGroupCountsUncertain = false;
+			_checkNativeMoveCounts = false;
+			return true;
 		}
 
 		bool TryCompleteInsertionBetweenChanges((int Start, int Position, int Count) insertion, long coverageEnd)
@@ -2131,6 +2170,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_pendingNativeMove = null;
 			_unreconciledNativeCountChange = null;
 			_nativeGroupCountsUncertain = false;
+			_canRecoverDiscardedMoveCoverage = false;
 			_checkNativeMoveCounts = false;
 			_pendingNativeRangeChanges?.Clear();
 			for (int n = _groups.Count - 1; n >= 0; n--)
