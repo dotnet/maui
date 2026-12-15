@@ -88,33 +88,44 @@ namespace Microsoft.Maui.Handlers
 
 		void InsertChild(IView child, int? index)
 		{
-			_ = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
-			_ = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
-			_ = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
+			var platformView = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
+			var layout = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
+			var context = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
 
-			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
 			bool useContentHierarchy = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
 			int callbackVersion = useContentHierarchy ? Platform.SemanticExtensions.HandlerLifecycleCallbackVersion : 0;
-			var childPlatformView = child.ToPlatform(MauiContext);
+			var childPlatformView = child.ToPlatform(context);
+			// A child conversion can synchronously disconnect or reuse this handler, or remove the
+			// pending child from the layout. Do not resume the insertion against stale ownership.
+			if (platformView.Handle == IntPtr.Zero
+				|| !ReferenceEquals(((IElementHandler)this).PlatformView, platformView)
+				|| !ReferenceEquals(((IElementHandler)this).VirtualView, layout)
+				|| !ReferenceEquals(MauiContext, context))
+				return;
+
+			var targetIndex = layout.GetLayoutHandlerIndex(child);
+			if (targetIndex < 0)
+				return;
+
 			// Handler lifecycle callbacks can mutate an already attached branch during ToPlatform.
 			bool canSkipDecorativeInsertion = useContentHierarchy
 				&& callbackVersion == Platform.SemanticExtensions.HandlerLifecycleCallbackVersion
-				&& (uint)targetIndex < (uint)VirtualView.Count
-				&& (index.HasValue ? targetIndex == index.Value : targetIndex == VirtualView.Count - 1)
-				&& ReferenceEquals(VirtualView[targetIndex], child)
+				&& (uint)targetIndex < (uint)layout.Count
+				&& (index.HasValue ? targetIndex == index.Value : targetIndex == layout.Count - 1)
+				&& ReferenceEquals(layout[targetIndex], child)
 				&& GetType() == typeof(LayoutHandler) && childPlatformView.Superview is null
-				&& PlatformView.GetType() == typeof(LayoutView)
+				&& platformView.GetType() == typeof(LayoutView)
 				&& IsStockDecorativeCandidate(child, childPlatformView);
-			PlatformView.InsertSubview(childPlatformView, targetIndex);
+			platformView.InsertSubview(childPlatformView, targetIndex);
 
 			if (child.FlowDirection == FlowDirection.MatchParent)
 			{
 				childPlatformView.UpdateFlowDirection(child);
 			}
 
-			PlatformView.InvalidateAncestorsMeasures();
-			if (!canSkipDecorativeInsertion || Platform.SemanticExtensions.ChildCanChangeContentRole(PlatformView, childPlatformView))
-				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
+			platformView.InvalidateAncestorsMeasures();
+			if (!canSkipDecorativeInsertion || Platform.SemanticExtensions.ChildCanChangeContentRole(platformView, childPlatformView))
+				Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
 		}
 
 		static bool IsStockDecorativeCandidate(IView child, PlatformView childPlatformView)

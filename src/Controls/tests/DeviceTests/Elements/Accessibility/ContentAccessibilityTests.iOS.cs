@@ -8527,6 +8527,50 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task LayoutInsertionStopsWhenChildSemanticsInvalidatesInsertion(bool disconnectHandler) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var layout = new Grid();
+			var child = new ReentrantSemanticsContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(child, "Actions");
+			bool insertionInvalidated = false;
+			LayoutHandler? layoutHandler = null;
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) =>
+			{
+				if (!insertionInvalidated && !handler.IsMappingProperties())
+				{
+					insertionInvalidated = true;
+					if (disconnectHandler)
+						layoutHandler!.DisconnectHandler();
+					else
+						layout.Remove(child);
+				}
+			});
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<ReentrantSemanticsContentView>(_ => new ContentViewHandler(mapper))));
+			layoutHandler = CreateHandler<LayoutHandler>(layout);
+
+			layout.Add(child);
+
+			Assert.True(insertionInvalidated);
+			if (disconnectHandler)
+			{
+				Assert.Null(((IElementHandler)layoutHandler).PlatformView);
+				Assert.Null(((IElementHandler)layoutHandler).VirtualView);
+				Assert.Null(layout.Handler);
+			}
+			else
+			{
+				Assert.Empty(layout);
+				Assert.Same(layoutHandler, layout.Handler);
+				Assert.Empty(layoutHandler.PlatformView.Subviews);
+			}
+		});
+
 	sealed class ReentrantSemanticsContentView : ContentView
 	{
 	}
