@@ -26,11 +26,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _tapFeedbackEnabled;
 		bool _ownsForeground;
 
-		protected SelectableViewHolder(global::Android.Views.View itemView, bool isSelectionEnabled = true) : base(itemView)
+		protected SelectableViewHolder(global::Android.Views.View itemView, bool isSelectionEnabled = true)
+			: this(itemView, isSelectionEnabled, tapOnly: false)
 		{
-			// A holder constructed with selection disabled has always cleared native row clicks.
-			UpdateClickListener(isSelectionEnabled, clearSelectionListener: !isSelectionEnabled,
-				refreshSelectionListener: isSelectionEnabled);
+		}
+
+		private protected SelectableViewHolder(global::Android.Views.View itemView, bool isSelectionEnabled, bool tapOnly) : base(itemView)
+		{
+			// Tap-only observation doesn't take ownership of an app-installed row listener.
+			UpdateClickListener(isSelectionEnabled, clearSelectionListener: !tapOnly && !isSelectionEnabled,
+				refreshSelectionListener: !tapOnly && isSelectionEnabled);
 		}
 
 		internal bool UsesAdapterClickPolicy { get; init; }

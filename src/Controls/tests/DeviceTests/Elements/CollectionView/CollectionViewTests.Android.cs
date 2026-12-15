@@ -2251,6 +2251,47 @@ namespace Microsoft.Maui.DeviceTests
 				view.SetOnClickListener(null);
 			});
 
+		[Fact]
+		public Task TapOnlyConstructionPreservesAnAppListenersClickOptOut()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, InitiallyNonClickableRowCollectionViewHandler>();
+			}));
+
+			var collection = new CollectionView
+			{
+				ItemsSource = new[] { "Row" },
+				ItemTemplate = new DataTemplate(() => new Label()),
+				ItemTappedCommand = new Command(() => { })
+			};
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<InitiallyNonClickableRowCollectionViewHandler>(collection);
+				var row = Assert.IsType<ItemContentView>(LayoutAndGetViewHolder(handler.PlatformView).ItemView);
+				var listener = Assert.IsType<TestRowClickListener>(row.ClickListener);
+				Assert.False(row.Clickable);
+
+				collection.ItemTappedCommand = null;
+
+				Assert.False(row.Clickable);
+				Assert.Same(listener, row.ClickListener);
+			});
+		}
+
+		class InitiallyNonClickableRowCollectionViewHandler : CollectionViewHandler
+		{
+			protected override ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> CreateAdapter() =>
+				new(VirtualView, (_, context) =>
+				{
+					var row = new ItemContentView(context);
+					row.SetOnClickListener(new TestRowClickListener());
+					row.Clickable = false;
+					return row;
+				});
+		}
+
 		sealed class TestSelectableHolder(global::Android.Views.View view, bool isSelectionEnabled = false) : SelectableViewHolder(view, isSelectionEnabled)
 		{
 		}

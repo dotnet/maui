@@ -112,14 +112,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var itemContentView = _createItemContentView.Invoke(ItemsView, context);
+			var tapOnly = ItemsView is SelectableItemsView { SelectionMode: SelectionMode.None, IsItemTapEnabled: true };
 
 			// See if our cached templates have a match
-			if (_viewTypeDataTemplates.TryGetValue(viewType, out var dataTemplate))
-			{
-				return new TemplatedItemViewHolder(itemContentView, dataTemplate, IsSelectionEnabled(parent, viewType)) { UsesAdapterClickPolicy = true };
-			}
-
-			return new TemplatedItemViewHolder(itemContentView, ItemsView.ItemTemplate, IsSelectionEnabled(parent, viewType)) { UsesAdapterClickPolicy = true };
+			var template = _viewTypeDataTemplates.TryGetValue(viewType, out var dataTemplate) ? dataTemplate : ItemsView.ItemTemplate;
+			return new TemplatedItemViewHolder(itemContentView, template, IsSelectionEnabled(parent, viewType), tapOnly) { UsesAdapterClickPolicy = true };
 		}
 
 		public override int ItemCount => ItemsSource.Count;

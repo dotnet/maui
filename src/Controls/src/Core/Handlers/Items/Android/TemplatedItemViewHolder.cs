@@ -15,7 +15,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public View View { get; private set; }
 
 		public TemplatedItemViewHolder(ItemContentView itemContentView, DataTemplate template,
-			bool isSelectionEnabled = true) : base(itemContentView, isSelectionEnabled)
+			bool isSelectionEnabled = true) : this(itemContentView, template, isSelectionEnabled, tapOnly: false)
+		{
+		}
+
+		internal TemplatedItemViewHolder(ItemContentView itemContentView, DataTemplate template,
+			bool isSelectionEnabled, bool tapOnly) : base(itemContentView, isSelectionEnabled, tapOnly)
 		{
 			_itemContentView = itemContentView;
 			_template = template;
