@@ -101,8 +101,10 @@ namespace Microsoft.Maui.Controls
 	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> and no anchor, an adapter observer can remove a later
 	/// range from an ungrouped <c>IList</c> during an indexed background replacement if the current and queued replacements
 	/// are all before the removal. Register the observer before attaching the adapter so RecyclerView sees the original notification first.
-	/// A removal from a uniquely occurring <c>IList</c> group can also update the adapter count and lookup immediately
-	/// outside native layout when only indexed moves and replacements in other uniquely occurring groups are queued.
+	/// With no anchor and <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or
+	/// <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, a removal from a uniquely occurring <c>IList</c>
+	/// group can also update the adapter count and lookup immediately outside native layout when only indexed
+	/// moves and replacements in other uniquely occurring groups are queued.
 	/// The removal notification then precedes those notifications. A pending selection or scroll can still defer it.
 	/// Other removals may wait behind pending changes,
 	/// delaying adapter lookup updates and removal notifications until delivery.

@@ -1524,8 +1524,13 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, true)]
 		[InlineData(false, false, true)]
 		[InlineData(false, false, false, true)]
+		[InlineData(false, false, false, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, false, false, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(false, true, false, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(false, false, false, true, ItemsUpdatingScrollMode.KeepItemsInView)]
 		public Task MainThreadGroupRemovalOvertakesOnlyIndependentBackgroundMove(bool removalFirst, bool duringLayout,
-			bool shiftAfterMove = false, bool repeatedSibling = false)
+			bool shiftAfterMove = false, bool repeatedSibling = false,
+			ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset)
 		{
 			var moving = new ObservableCollection<object> { "a", "b", "c" };
 			var removing = new ObservableCollection<object> { "d", "e" };
@@ -1534,7 +1539,7 @@ namespace Microsoft.Maui.DeviceTests
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
 			view.AnchorMode = ScrollAnchorMode.None;
-			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			view.ItemsUpdatingScrollMode = mode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
