@@ -109,11 +109,9 @@ namespace Microsoft.Maui.Controls
 			{
 				if (_visualDiagnosticsOverlay is null)
 				{
-#pragma warning disable CA1416 // TODO: VisualDiagnosticsOverlay is supported on android 23.0 and above
 					_visualDiagnosticsOverlay = RuntimeFeature.EnableMauiDiagnostics
 						? new VisualDiagnosticsOverlay(this)
 						: new DisabledVisualDiagnosticsOverlay(this);
-#pragma warning restore CA1416
 				}
 
 				return _visualDiagnosticsOverlay;
