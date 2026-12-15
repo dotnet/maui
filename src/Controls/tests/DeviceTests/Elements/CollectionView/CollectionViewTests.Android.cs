@@ -4824,6 +4824,62 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		sealed class EqualSingleRowGroup(string row) : List<string>([row])
+		{
+			public override bool Equals(object obj) => obj is EqualSingleRowGroup;
+			public override int GetHashCode() => typeof(EqualSingleRowGroup).GetHashCode();
+		}
+
+		[Theory]
+		[InlineData(false, false, true, 1)]
+		[InlineData(true, false, true, 0)]
+		[InlineData(true, false, false, 1)]
+		[InlineData(true, true, true, -1)]
+		public async Task IndexlessReplacementOfDistinctEqualGroupsKeepsLegacyCallbackOnlyForAnUnchangedRow(
+			bool legacy, bool strict, bool shareRow, int changedPosition)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
+				const string strictSwitch = "Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh";
+				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
+				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
+				var row = "Shared";
+				var replacementRow = shareRow ? row : "Replacement";
+				var groups = new IndexlessGroupCollection { new EqualSingleRowGroup(row), new EqualSingleRowGroup(row) };
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				var source = (IGroupableItemsViewSource)((IItemsViewAdapter)adapter).ItemsSource;
+				var firstGroupSource = source.GetGroupItemsViewSource(0);
+				using var observer = new ChangeObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					System.AppContext.SetSwitch(legacySwitch, legacy);
+					System.AppContext.SetSwitch(strictSwitch, strict);
+					groups.ReplaceWithoutIndex(1, new EqualSingleRowGroup(replacementRow));
+
+					if (changedPosition == -1)
+						Assert.Empty(observer.Changes);
+					else
+						Assert.Equal((changedPosition, 1), Assert.Single(observer.Changes));
+					Assert.Equal(strict ? 1 : 0, observer.ResetCount);
+					Assert.Equal(2, adapter.ItemCount);
+					if (!strict)
+						Assert.Same(firstGroupSource, source.GetGroupItemsViewSource(0));
+					Assert.Same(row, source.GetItem(0));
+					Assert.Same(replacementRow, source.GetItem(1));
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
+					System.AppContext.SetSwitch(strictSwitch, previousStrict);
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(true, false, false, false, false, false, 1, 0)]
 		[InlineData(false, false, false, false, false, false, 2, 0)]

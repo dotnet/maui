@@ -18,6 +18,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// be verified from the callbacks. Apps must publish the whole native move
 		// batch before any other collection mutation or adapter notification.
 		const string LegacyAmbiguousGroupMoveCountsSwitch = "Microsoft.Maui.Controls.Android.UseLegacyAmbiguousGroupMoveCounts";
+		// Indexless changes use the replaced group's position by default for distinct
+		// equal groups. Opt in to the historical first match when the row is unchanged.
 		const string LegacyIndexlessGroupRefreshSwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
 		// Opt in to longer synchronous replay rather than resetting on an oversized native batch.
 		const string ReplayLargeNativeGroupBatchesSwitch = "Microsoft.Maui.Controls.Android.ReplayLargeNativeGroupBatches";
@@ -2392,6 +2394,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var previousCount = CountItemsInGroups(start, groupCount);
+			var equalityAlias = !indexed && groupCount == 1 && previousCount == 1 && start > 0
+				&& !_hasGroupHeaders && !_hasGroupFooters && _groupableItemsView.ItemTemplate == null
+				&& _groupItems[start] is IList && _groups[start] is ListSource { Count: 1 }
+				&& AppContext.TryGetSwitch(LegacyIndexlessGroupRefreshSwitch, out var keepLegacyIndex) && keepLegacyIndex
+				? FindLegacyEqualityAlias(start, args.OldItems[0], args.NewItems[0]) : -1;
+			var previousEqualityRow = equalityAlias >= 0 ? _groups[start].GetItem(0) : null;
 			var previousSnapshot = groupCount == 1 && previousCount == 1
 				&& !_hasGroupHeaders && !_hasGroupFooters && _groupItems[start] is not IList
 				? _groups[start] as ListSource : null;
@@ -2468,6 +2476,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var allowEqualText = _groupableItemsView.ItemTemplate == null;
+			// With UseLegacyIndexlessGroupRefresh, preserve the old IList.IndexOf
+			// callback for distinct equal groups only if no rendered row needs rebinding.
+			if (equalityAlias >= 0 && snapshotEnd == 0 && _groupItems[start] is IList && _groups[start] is ListSource
+				&& ReferenceEquals(previousEqualityRow, _groups[start].GetItem(0))
+				&& ReferenceEquals(previousEqualityRow, _groups[equalityAlias].GetItem(0)))
+			{
+				_notifier.NotifyItemChanged(this, GetAbsolutePosition(_groups[equalityAlias], 0));
+				MoveChildSubscriptionsToEnd();
+				return;
+			}
+
 			if (count == 1 && groupCount == 1 && aliasStart >= 0 && aliasStart < start && snapshotEnd == 0
 				&& !_hasGroupHeaders && !_hasGroupFooters
 				&& _groups[aliasStart] is ListSource && _groups[start] is ListSource
@@ -2543,6 +2562,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			|| allowEqualText && (alias is string && replacement is string
 				|| alias is ValueType && alias.GetType() == replacement?.GetType() && alias.Equals(replacement))
 				&& string.Equals(alias.ToString(), replacement.ToString(), StringComparison.Ordinal);
+
+		int FindLegacyEqualityAlias(int start, object oldGroup, object newGroup)
+		{
+			var alias = _groupSource.IndexOf(newGroup);
+			return (uint)alias < (uint)start && _groupSource.IndexOf(oldGroup) == alias
+				&& !SameGroup(_groupItems[alias], oldGroup)
+				&& _groupItems[alias] is IList && _groups[alias] is ListSource && _groupCounts[alias] == 1
+				? alias : -1;
+		}
 
 		static bool ContainsSameGroup(IList groups, object group)
 		{
