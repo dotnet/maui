@@ -292,6 +292,48 @@ namespace Test
 	}
 
 	[Fact]
+	public void InstanceCallPerformsImplicitUserConversionBeforeCheckingNullReceiver()
+	{
+		const string code = """
+			#nullable enable
+			using System;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class ArgumentBase
+			{
+				public bool Throw { get; init; }
+				public static implicit operator string(ArgumentBase value)
+					=> value.Throw ? throw new InvalidOperationException("conversion") : "converted";
+			}
+			public class Argument : ArgumentBase
+			{
+				public static explicit operator string(Argument value) => "wrong conversion";
+			}
+			public class Model
+			{
+				public Model? Child { get; init; }
+				public Argument Value { get; init; } = new();
+				public string Format(string value) => value;
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model { Child = new() } };
+					var present = ((Label)page.Content).Text;
+					page.BindingContext = new Model();
+					var fallback = ((Label)page.Content).Text;
+					try { page.BindingContext = new Model { Value = new Argument { Throw = true } }; }
+					catch (InvalidOperationException ex) { return [present, fallback, ex.Message]; }
+					return [present, fallback, "exception was swallowed"];
+				}
+			}
+			""";
+		Assert.Equal(["converted", null, "conversion"], RunGeneratedScenario(BindingXaml("{= Child.Format(Value)}"), code));
+	}
+
+	[Fact]
 	public void InstanceCallEvaluatesArgumentsBeforeCheckingNullReceiver()
 	{
 		const string code = """

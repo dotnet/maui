@@ -2083,8 +2083,9 @@ static class SetPropertyHelpers
 				// Capture only the receiver: the element itself can be a variable, such as a mutable struct in an array.
 				var receiver = SyntaxFactory.ParseExpression($"({rewritten.Expression.WithoutTrivia()} is var {local} ? {local}! : default!)")
 					.WithTriviaFrom(rewritten.Expression);
+				var convertImplicitly = model!.GetConversion(node.ArgumentList.Arguments.Last().Expression).IsUserDefined;
 				return rewritten.WithExpression(receiver)
-					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(arguments, argumentType!, local)));
+					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(arguments, argumentType!, local, convertImplicitly)));
 			}
 			return rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression));
 		}
@@ -2186,8 +2187,9 @@ static class SetPropertyHelpers
 				// Capture the receiver without enclosing the call in a scope that hides out variables.
 				var captured = SyntaxFactory.ParseExpression($"({receiver.WithoutTrivia()} is var {local} ? {local}! : default!)")
 					.WithTriviaFrom(receiver);
+				var convertImplicitly = model!.GetConversion(node.ArgumentList.Arguments.Last().Expression).IsUserDefined;
 				return rewritten.WithExpression(member?.WithExpression(captured) ?? captured)
-					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(rewritten.ArgumentList.Arguments, type, local)));
+					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(rewritten.ArgumentList.Arguments, type, local, convertImplicitly)));
 			}
 		}
 
@@ -2210,8 +2212,7 @@ static class SetPropertyHelpers
 		{
 			argumentType = null;
 			if (model is not null && arguments.Count > 0 && arguments.Last() is { } last && last.RefKindKeyword.IsKind(SyntaxKind.None)
-				&& model.GetTypeInfo(last.Expression).ConvertedType is { IsAnonymousType: false, TypeKind: not (TypeKind.Dynamic or TypeKind.Error) } type
-				&& model.GetConversion(last.Expression) is { IsUserDefined: false })
+				&& model.GetTypeInfo(last.Expression).ConvertedType is { IsAnonymousType: false, TypeKind: not (TypeKind.Dynamic or TypeKind.Error) } type)
 			{
 				argumentType = type.ToFQDisplayString();
 				return true;
@@ -2228,10 +2229,13 @@ static class SetPropertyHelpers
 			return local;
 		}
 
-		SeparatedSyntaxList<ArgumentSyntax> DeferReceiverCheck(SeparatedSyntaxList<ArgumentSyntax> arguments, string argumentType, string local)
+		SeparatedSyntaxList<ArgumentSyntax> DeferReceiverCheck(SeparatedSyntaxList<ArgumentSyntax> arguments, string argumentType, string local, bool convertImplicitly)
 		{
 			var last = arguments.Last();
-			var checkedArgument = guard.CheckAfterArgument(local, $"({argumentType})({last.Expression.WithoutTrivia()})");
+			var expression = last.Expression.WithoutTrivia().ToFullString();
+			var checkedArgument = convertImplicitly
+				? guard.CheckAfterImplicitConversion(local, expression, argumentType)
+				: guard.CheckAfterArgument(local, $"({argumentType})({expression})");
 			return arguments.Replace(last, last.WithExpression(SyntaxFactory.ParseExpression(checkedArgument)));
 		}
 

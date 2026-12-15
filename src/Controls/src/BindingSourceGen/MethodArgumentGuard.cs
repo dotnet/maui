@@ -7,6 +7,7 @@ public sealed class MethodArgumentGuard(string source)
 	int _nextLocal;
 	bool _hasThrowCheck;
 	bool _hasGenericCheck;
+	Dictionary<string, string>? _convertedArgumentChecks;
 
 	public bool HasChecks => _checks > 0;
 
@@ -38,7 +39,10 @@ public sealed class MethodArgumentGuard(string source)
 
 	public string GetSetup(IReadOnlyList<string>? statements = null) => UnavailableFlag
 		+ (_hasGenericCheck && Uses("__MauiCheckArgumentReceiver(", statements) ? "\n" + GenericCheck : string.Empty)
-		+ (_hasThrowCheck && Uses("__MauiMissingTypeReceiver(", statements) ? "\n" + ThrowCheck : string.Empty);
+		+ (_hasThrowCheck && Uses("__MauiMissingTypeReceiver(", statements) ? "\n" + ThrowCheck : string.Empty)
+		+ (_convertedArgumentChecks is null ? string.Empty : string.Concat(_convertedArgumentChecks.Select(check =>
+			$"\nstatic {check.Key} {check.Value}({check.Key} argument, object? receiver, ref bool unavailable)"
+			+ "\n{\n\tif (receiver is null) throw __MauiMissingTypeReceiver(ref unavailable);\n\treturn argument;\n}")));
 
 	static bool Uses(string name, IReadOnlyList<string>? statements)
 		=> statements is null || statements.Any(statement => statement.IndexOf(name, StringComparison.Ordinal) >= 0);
@@ -69,6 +73,21 @@ public sealed class MethodArgumentGuard(string source)
 	{
 		var local = $"__mauiArg{_nextLocal++}";
 		return $"({argument} switch {{ var {local} when {receiver} is null => {ThrowMissingReceiver()}, var {local} => {local} }})";
+	}
+
+	/// <summary>Checks the receiver after the argument implicitly converts to the original parameter type.</summary>
+	public string CheckAfterImplicitConversion(string receiver, string argument, string type)
+	{
+		var checks = _convertedArgumentChecks ??= new();
+		if (!checks.TryGetValue(type, out var check))
+		{
+			check = $"__MauiCheckConvertedArgument{checks.Count}";
+			checks.Add(type, check);
+			_checks++;
+			_hasThrowCheck = true;
+		}
+
+		return $"{check}({argument}, {receiver}, ref __mauiArgumentUnavailable)";
 	}
 
 	string ThrowMissingReceiver()
