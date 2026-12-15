@@ -37,7 +37,7 @@ namespace Microsoft.Maui.Controls.Handlers
 		readonly HashSet<ShellSection> _trackedShellSections = new();
 		ItemsRepeater? _overflowMenuItemsHost;
 		readonly HashSet<ShellSection> _badgeTrackedSections = new();
-		(bool ToggleVisible, bool IsOpen)? _paneBeforeOptIn;
+		TabBarDisplayModeExtensions.PaneSnapshot? _paneBeforeOptIn;
 		TabBarDisplayModeExtensions.SidebarAppearanceSnapshot? _sidebarAppearanceBeforeOptIn;
 		(WGrid Pane, Color? Selected, Color? Unselected, Color? Indicator, Color? Disabled)? _sidebarForeground;
 		(WGrid Pane, Color? Color)? _sidebarBackground;
@@ -944,7 +944,7 @@ namespace Microsoft.Maui.Controls.Handlers
 			}
 
 			if (displayedMode != TabBarDisplayMode.Default)
-				_paneBeforeOptIn ??= (mauiNavView.IsPaneToggleButtonVisible, mauiNavView.IsPaneOpen);
+				_paneBeforeOptIn ??= new(mauiNavView, previousMode);
 
 			// Changing the pin can synchronously invoke callbacks that remap the presentation.
 			mauiNavView.PinPaneDisplayModeTo = targetMode;
@@ -953,7 +953,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			if (displayedMode != TabBarDisplayMode.Default)
 			{
-				mauiNavView.IsPaneToggleButtonVisible = false;
+				_paneBeforeOptIn?.HideToggle();
 				if (!StillApplyingPinnedMode())
 					return;
 				bool open = targetMode == NavigationViewPaneDisplayMode.Left;
@@ -962,11 +962,12 @@ namespace Microsoft.Maui.Controls.Handlers
 			}
 			else if (showTabs && _paneBeforeOptIn is { } pane)
 			{
-				_paneBeforeOptIn = null;
-				mauiNavView.IsPaneToggleButtonVisible = pane.ToggleVisible;
-				if (!StillApplyingPinnedMode())
+				pane.RestoreToggle();
+				if (!StillApplyingPinnedMode() || !ReferenceEquals(_paneBeforeOptIn, pane))
 					return;
-				mauiNavView.IsPaneOpen = pane.IsOpen;
+				pane.RestoreOpen();
+				if (StillApplyingPinnedMode() && ReferenceEquals(_paneBeforeOptIn, pane))
+					_paneBeforeOptIn = null;
 			}
 
 			if (previousMode != targetMode && _shellAppearanceElement is { } appearance && StillApplyingPinnedMode())

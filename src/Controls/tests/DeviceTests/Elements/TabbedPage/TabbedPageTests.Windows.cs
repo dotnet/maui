@@ -1401,6 +1401,45 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReturningToDefaultRestoresPaneToggleLocalState(bool useBinding)
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				var source = new UI.Xaml.Controls.ToggleSwitch { IsOn = true };
+				var property = UI.Xaml.Controls.NavigationView.IsPaneToggleButtonVisibleProperty;
+				var binding = new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.IsOn)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay,
+				};
+				if (useBinding)
+					nav.SetBinding(property, binding);
+				else
+					nav.ClearValue(property);
+
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				Assert.False(nav.IsPaneToggleButtonVisible);
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+				if (useBinding)
+				{
+					Assert.Same(binding, nav.GetBindingExpression(property)?.ParentBinding);
+					Assert.True(nav.IsPaneToggleButtonVisible);
+					source.IsOn = false;
+					Assert.False(nav.IsPaneToggleButtonVisible);
+				}
+				else
+					Assert.Same(UI.Xaml.DependencyProperty.UnsetValue, nav.ReadLocalValue(property));
+				return Task.CompletedTask;
+			});
+		}
+
 		[Fact]
 		public async Task DefaultTabsWithNativeItemsReceiveAppearanceUpdatesAndHideOnPush()
 		{

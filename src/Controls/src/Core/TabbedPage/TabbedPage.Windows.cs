@@ -39,7 +39,7 @@ namespace Microsoft.Maui.Controls
 		(StackPanel Area, string Property, Dictionary<string, object?> Resources)? _pendingTabText;
 		(StackPanel Area, object? Value, WBinding? Binding,
 			TabBarDisplayModeExtensions.BackgroundSnapshot Background)? _pendingTabBackground;
-		(NavigationViewPaneDisplayMode Mode, bool ToggleVisible, bool IsOpen)? _paneBeforeOptIn;
+		TabBarDisplayModeExtensions.PaneSnapshot? _paneBeforeOptIn;
 		TabBarDisplayModeExtensions.SidebarAppearanceSnapshot? _sidebarAppearanceBeforeOptIn;
 		(StackPanel Area, TabBarDisplayModeExtensions.BackgroundSnapshot Background, Brush? Paint, Color? Color)? _topBackgroundBeforeOptIn;
 		(StackPanel Area, TabBarDisplayModeExtensions.ForegroundSnapshot Foreground)? _topForegroundBeforeOptIn;
@@ -321,9 +321,9 @@ namespace Microsoft.Maui.Controls
 				navigationView.PaneDisplayMode = NavigationViewPaneDisplayMode.LeftMinimal;
 				if (!HasTabOwner() && paneBeforeOptIn is { } pane)
 				{
-					navigationView.IsPaneToggleButtonVisible = pane.ToggleVisible;
+					pane.RestoreToggle();
 					if (!HasTabOwner())
-						navigationView.IsPaneOpen = false;
+						pane.RestoreOpen(closeForNavigation: true);
 				}
 
 				bool HasTabOwner() => s_tabOwners.TryGetValue(navigationView, out _);
@@ -1070,10 +1070,10 @@ namespace Microsoft.Maui.Controls
 				navigationView.PaneDisplayMode = pane.Mode;
 				if (!StillRestoring())
 					return;
-				navigationView.IsPaneToggleButtonVisible = pane.ToggleVisible;
+				pane.RestoreToggle();
 				if (!StillRestoring())
 					return;
-				navigationView.IsPaneOpen = pane.IsOpen;
+				pane.RestoreOpen();
 				if (StillRestoring())
 					_paneBeforeOptIn = null;
 				return;
@@ -1082,8 +1082,8 @@ namespace Microsoft.Maui.Controls
 			}
 
 			bool alreadyOwnsView = OwnsNavigationView(navigationView);
-			_paneBeforeOptIn ??= (alreadyOwnsView ? navigationView.PaneDisplayMode : NavigationViewPaneDisplayMode.Top,
-				navigationView.IsPaneToggleButtonVisible, navigationView.IsPaneOpen);
+			_paneBeforeOptIn ??= new(navigationView,
+				alreadyOwnsView ? navigationView.PaneDisplayMode : NavigationViewPaneDisplayMode.Top);
 			if (!alreadyOwnsView)
 				s_tabOwners.AddOrUpdate(navigationView, this);
 			if (navigationView.TopNavArea is { } top && !ReferenceEquals(_topBackgroundBeforeOptIn?.Area, top))
@@ -1107,7 +1107,7 @@ namespace Microsoft.Maui.Controls
 			if (!StillApplying() || navigationView.PinPaneDisplayModeTo != displayMode)
 				return;
 
-			navigationView.IsPaneToggleButtonVisible = false;
+			_paneBeforeOptIn?.HideToggle();
 			if (StillApplying() && navigationView.PinPaneDisplayModeTo == displayMode &&
 				navigationView.IsPaneOpen != (displayMode == NavigationViewPaneDisplayMode.Left))
 				navigationView.IsPaneOpen = displayMode == NavigationViewPaneDisplayMode.Left;

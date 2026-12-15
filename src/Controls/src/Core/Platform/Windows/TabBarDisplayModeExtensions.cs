@@ -159,6 +159,59 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
+		internal readonly struct LocalValueSnapshot(FrameworkElement target, DependencyProperty property)
+		{
+			readonly object? _value = target.ReadLocalValue(property);
+			readonly WBinding? _binding = target.GetBindingExpression(property)?.ParentBinding;
+
+			internal bool WasBound => _binding is not null;
+			internal bool WasUnset => ReferenceEquals(_value, DependencyProperty.UnsetValue);
+
+			internal void Restore(FrameworkElement target, DependencyProperty property)
+			{
+				if (target.GetBindingExpression(property)?.ParentBinding is { } current &&
+					!ReferenceEquals(current, _binding))
+					return;
+				if (_binding is not null)
+					target.SetBinding(property, _binding);
+				else if (ReferenceEquals(_value, DependencyProperty.UnsetValue))
+					target.ClearValue(property);
+				else
+					target.SetValue(property, _value);
+			}
+		}
+
+		internal sealed class PaneSnapshot(MauiNavigationView view, NavigationViewPaneDisplayMode mode)
+		{
+			readonly LocalValueSnapshot _toggle = new(view, NavigationView.IsPaneToggleButtonVisibleProperty);
+			readonly LocalValueSnapshot _open = new(view, NavigationView.IsPaneOpenProperty);
+			bool _overrodeToggle;
+
+			internal NavigationViewPaneDisplayMode Mode { get; } = mode;
+
+			internal void HideToggle()
+			{
+				_overrodeToggle = true;
+				view.IsPaneToggleButtonVisible = false;
+			}
+
+			internal void RestoreToggle()
+			{
+				var property = NavigationView.IsPaneToggleButtonVisibleProperty;
+				if (!_overrodeToggle || Equals(view.ReadLocalValue(property), false))
+					_toggle.Restore(view, property);
+			}
+
+			internal void RestoreOpen(bool closeForNavigation = false)
+			{
+				if (closeForNavigation && !_open.WasBound && !_open.WasUnset &&
+					view.GetBindingExpression(NavigationView.IsPaneOpenProperty) is null)
+					view.IsPaneOpen = false;
+				else
+					_open.Restore(view, NavigationView.IsPaneOpenProperty);
+			}
+		}
+
 		internal sealed class BackgroundSnapshot(FrameworkElement target, DependencyProperty property)
 		{
 			object? _localBackground = target.ReadLocalValue(property);

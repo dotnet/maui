@@ -283,6 +283,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReturningToDefaultRestoresShellPaneToggleLocalState(bool useBinding)
+		{
+			await RunShellTabBarTests(_ => { }, shell =>
+			{
+				var nav = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+				var source = new UI.Xaml.Controls.ToggleSwitch { IsOn = true };
+				var property = NavigationView.IsPaneToggleButtonVisibleProperty;
+				var binding = new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.IsOn)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay,
+				};
+				if (useBinding)
+					nav.SetBinding(property, binding);
+				else
+					nav.ClearValue(property);
+
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				Assert.False(nav.IsPaneToggleButtonVisible);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Default);
+				if (useBinding)
+				{
+					Assert.Same(binding, nav.GetBindingExpression(property)?.ParentBinding);
+					Assert.True(nav.IsPaneToggleButtonVisible);
+					source.IsOn = false;
+					Assert.False(nav.IsPaneToggleButtonVisible);
+				}
+				else
+					Assert.Same(UI.Xaml.DependencyProperty.UnsetValue, nav.ReadLocalValue(property));
+				return Task.CompletedTask;
+			});
+		}
+
 		[Fact]
 		public async Task DefaultTabBarVisibilityRefreshDoesNotResetNativePane()
 		{
