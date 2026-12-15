@@ -3103,11 +3103,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		public async Task RemovingGroupAfterNativeRefreshThroughForwardingSourceUsesPublishedCount(bool attach, bool temporaryFirst)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		public async Task RemovingGroupAfterNativeRefreshThroughForwardingSourceUsesPublishedCount(bool attach, bool temporaryFirst, bool recreate)
 		{
 			SetupBuilder();
 
@@ -3124,6 +3126,9 @@ namespace Microsoft.Maui.DeviceTests
 
 				try
 				{
+					if (recreate)
+						adapter.RecreateItemsSource();
+
 					first.Add("Added before refresh");
 					adapter.NotifyDataSetChanged();
 					Assert.Equal(3, adapter.ItemCount);
@@ -3144,6 +3149,12 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class ForwardingGroupedAdapter(GroupableItemsView view, bool temporaryFirst) : GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>(view)
 		{
+			public void RecreateItemsSource()
+			{
+				ItemsSource.Dispose();
+				ItemsSource = CreateItemsSource();
+			}
+
 			protected override IGroupableItemsViewSource CreateItemsSource()
 			{
 				if (temporaryFirst)

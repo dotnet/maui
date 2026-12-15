@@ -23,6 +23,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly Func<View, Context, ItemContentView> _createItemContentView;
 		ObservableGroupedSource _createdGroupedSource;
 		List<ObservableGroupedSource> _additionalCreatedGroupedSources;
+		List<WeakReference<ObservableGroupedSource>> _replacementGroupedSources;
 		TItemsViewSource _groupedSourceWrapper;
 		bool _creatingItemsSource;
 		GroupCountObserver _groupCountObserver;
@@ -69,8 +70,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_createdGroupedSource = null;
 			_additionalCreatedGroupedSources = null;
 
-			if (_createdGroupedSource != null)
-				_groupedSourceWrapper = ItemsSource;
+			_groupedSourceWrapper = ItemsSource;
 
 			if (_createItemContentView == null)
 			{
@@ -86,8 +86,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		private protected void RecordCreatedGroupedSource(IGroupableItemsViewSource source)
 		{
 			// The initial override may wrap the built-in source or dispose it in favor of its own.
-			if (!_creatingItemsSource || source is not ObservableGroupedSource grouped)
+			if (source is not ObservableGroupedSource grouped)
 				return;
+
+			if (!_creatingItemsSource)
+			{
+				if (!_disposed && (_createdGroupedSource is { IsDisposed: true }
+					|| _groupedSourceWrapper is ObservableGroupedSource { IsDisposed: true }))
+				{
+					var replacements = _replacementGroupedSources ??= new();
+					for (int i = replacements.Count - 1; i >= 0; i--)
+					{
+						if (!replacements[i].TryGetTarget(out var candidate) || candidate.IsDisposed)
+							replacements.RemoveAt(i);
+					}
+					replacements.Add(new(grouped));
+				}
+				return;
+			}
 
 			if (_createdGroupedSource is not { IsDisposed: false })
 				_createdGroupedSource = grouped;
@@ -112,9 +128,36 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return survivor;
 		}
 
-		ObservableGroupedSource GroupedSource => ItemsSource is ObservableGroupedSource grouped ? grouped
-			: _createdGroupedSource is { IsDisposed: false } created && ReferenceEquals(ItemsSource, _groupedSourceWrapper)
-				? created : null;
+		ObservableGroupedSource GroupedSource
+		{
+			get
+			{
+				if (!ReferenceEquals(ItemsSource, _groupedSourceWrapper))
+				{
+					_groupedSourceWrapper = ItemsSource;
+					_createdGroupedSource = null;
+					// A subclass can recreate a forwarding source by assigning the protected field.
+					if (ItemsSource is not null and not ObservableGroupedSource && _replacementGroupedSources is { } replacements)
+					{
+						foreach (var replacement in replacements)
+						{
+							if (!replacement.TryGetTarget(out var candidate) || candidate.IsDisposed)
+								continue;
+							if (_createdGroupedSource != null)
+							{
+								_createdGroupedSource = null;
+								break;
+							}
+							_createdGroupedSource = candidate;
+						}
+					}
+					_replacementGroupedSources = null;
+				}
+
+				return ItemsSource is ObservableGroupedSource { IsDisposed: false } grouped ? grouped
+					: _createdGroupedSource is { IsDisposed: false } created ? created : null;
+			}
+		}
 
 		public override void RegisterAdapterDataObserver(RecyclerView.AdapterDataObserver observer)
 		{
@@ -376,6 +419,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					ItemsSource?.Dispose();
 					_createdGroupedSource = null;
+					_replacementGroupedSources = null;
 					_groupedSourceWrapper = default;
 					ItemsView.PropertyChanged -= ItemsViewPropertyChanged;
 
