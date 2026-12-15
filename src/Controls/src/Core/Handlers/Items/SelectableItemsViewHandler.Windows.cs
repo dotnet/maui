@@ -170,9 +170,38 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				case WASDKListViewSelectionMode.Single:
 					if (platformView.SelectedItem is GroupFooterItemTemplateContext)
 					{
-						// Group footers are native items; restore the MAUI selection without blocking footer input.
-						UpdatePlatformSelection();
-						return;
+						// Restore the exact native row; equal data items can belong to different groups.
+						var removedRow = args.RemovedItems.Count > 0 ? args.RemovedItems[0] as ItemTemplateContext : null;
+						ItemTemplateContext previousRow = null;
+						if (removedRow is not null and not GroupFooterItemTemplateContext)
+						{
+							var items = platformView.Items;
+							for (int i = 0; i < items.Count; i++)
+							{
+								if (ReferenceEquals(items[i], removedRow))
+								{
+									previousRow = removedRow;
+									break;
+								}
+							}
+						}
+
+						_ignorePlatformSelectionChange = true;
+						try
+						{
+							platformView.SelectedItem = previousRow;
+						}
+						finally
+						{
+							_ignorePlatformSelectionChange = false;
+						}
+
+						if (previousRow is not null ||
+							!ReferenceEquals(((IElementHandler)this).PlatformView, platformView) ||
+							((IElementHandler)this).VirtualView is null)
+						{
+							return;
+						}
 					}
 
 					UpdateVirtualSingleSelection(platformView);

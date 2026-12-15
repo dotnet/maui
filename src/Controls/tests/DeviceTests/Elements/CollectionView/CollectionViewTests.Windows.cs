@@ -1909,7 +1909,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsLayout = useGridLayout
 					? new GridItemsLayout(1, ItemsLayoutOrientation.Vertical)
 					: new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
-				ItemsSource = new[] { new[] { animal } },
+				ItemsSource = new[] { new[] { animal }, new[] { animal } },
 				SelectionMode = selectionMode,
 				ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "Animal" }),
 				GroupFooterTemplate = new Controls.DataTemplate(() => new Button { Text = "Footer button" })
@@ -1923,7 +1923,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				await AssertEventually(() =>
 				{
-					footer = list.Items.OfType<GroupFooterItemTemplateContext>().FirstOrDefault();
+					footer = list.Items.OfType<GroupFooterItemTemplateContext>().LastOrDefault();
 					footerContainer = footer is null ? null : list.ContainerFromItem(footer) as UIElement;
 					return footerContainer is not null;
 				});
@@ -1932,9 +1932,14 @@ namespace Microsoft.Maui.DeviceTests
 				if (selectionMode == SelectionMode.None)
 					return;
 
-				var row = list.Items.OfType<ItemTemplateContext>().First(item => item is not GroupFooterItemTemplateContext);
+				var rows = list.Items.OfType<ItemTemplateContext>().Where(item => item is not GroupFooterItemTemplateContext).ToArray();
+				Assert.Equal(2, rows.Length);
+				var row = rows[1];
 				if (selectionMode == SelectionMode.Single)
+				{
 					list.SelectedItem = row;
+					Assert.Same(row, list.SelectedItem);
+				}
 				else
 					list.SelectedItems.Add(row);
 
