@@ -20,7 +20,10 @@ namespace Microsoft.Maui.Handlers
 			var retainedPlatformView = handler.PlatformView as MauiSearchBar;
 			var replacing = !ReferenceEquals(handler.VirtualView, view);
 			if (replacing && retainedPlatformView is not null)
+			{
 				retainedPlatformView.AttachmentVersion++;
+				_proxy.SubscribeToActions(retainedPlatformView);
+			}
 
 			base.SetVirtualView(view);
 
@@ -258,6 +261,7 @@ namespace Microsoft.Maui.Handlers
 		class MauiSearchBarProxy
 		{
 			WeakReference<SearchBarHandler>? _handler;
+			ActionSubscription? _actions;
 
 			ISearchBar? VirtualView => Handler is SearchBarHandler handler
 				? ((IViewHandler)handler).VirtualView as ISearchBar
@@ -269,8 +273,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				_handler = new(handler);
 
-				platformView.CancelButtonClicked += OnCancelClicked;
-				platformView.SearchButtonClicked += OnSearchButtonClicked;
+				SubscribeToActions(platformView);
 				platformView.TextSetOrChanged += OnTextPropertySet;
 				platformView.OnMovedToWindow += OnMovedToWindow;
 				platformView.ShouldChangeTextInRange += ShouldChangeText;
@@ -286,8 +289,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				_handler = null;
 
-				platformView.CancelButtonClicked -= OnCancelClicked;
-				platformView.SearchButtonClicked -= OnSearchButtonClicked;
+				UnsubscribeFromActions(platformView);
 				platformView.TextSetOrChanged -= OnTextPropertySet;
 				platformView.ShouldChangeTextInRange -= ShouldChangeText;
 				platformView.OnMovedToWindow -= OnMovedToWindow;
@@ -312,15 +314,44 @@ namespace Microsoft.Maui.Handlers
 				}
 			}
 
-			void OnCancelClicked(object? sender, EventArgs args)
+			public void SubscribeToActions(MauiSearchBar platformView)
 			{
-				if (VirtualView is ISearchBar virtualView)
-					virtualView.Text = string.Empty;
+				UnsubscribeFromActions(platformView);
+
+				// An earlier native subscriber can replace the attachment while the outgoing delegate is in flight.
+				_actions = new(this);
+				platformView.CancelButtonClicked += _actions.OnCancelClicked;
+				platformView.SearchButtonClicked += _actions.OnSearchButtonClicked;
 			}
 
-			void OnSearchButtonClicked(object? sender, EventArgs e)
+			void UnsubscribeFromActions(MauiSearchBar platformView)
 			{
-				VirtualView?.SearchButtonPressed();
+				if (_actions is not { } actions)
+					return;
+
+				_actions = null;
+				platformView.CancelButtonClicked -= actions.OnCancelClicked;
+				platformView.SearchButtonClicked -= actions.OnSearchButtonClicked;
+			}
+
+			sealed class ActionSubscription(MauiSearchBarProxy proxy)
+			{
+				ISearchBar? GetVirtualView(object? sender) =>
+					ReferenceEquals(proxy._actions, this) &&
+					sender is MauiSearchBar platformView &&
+					proxy.Handler is SearchBarHandler handler &&
+					ReferenceEquals(((IElementHandler)handler).PlatformView, platformView)
+						? ((IViewHandler)handler).VirtualView as ISearchBar
+						: null;
+
+				public void OnCancelClicked(object? sender, EventArgs args)
+				{
+					if (GetVirtualView(sender) is ISearchBar virtualView)
+						virtualView.Text = string.Empty;
+				}
+
+				public void OnSearchButtonClicked(object? sender, EventArgs args) =>
+					GetVirtualView(sender)?.SearchButtonPressed();
 			}
 
 			void OnTextPropertySet(object? sender, UISearchBarTextChangedEventArgs a)

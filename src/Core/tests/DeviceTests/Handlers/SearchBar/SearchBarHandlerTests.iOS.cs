@@ -548,6 +548,83 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public Task EarlierNativeActionSubscriberCannotDeliverToReplacement(bool cancel) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				int nativeActions = 0;
+				int originalSearches = 0;
+				int replacementSearches = 0;
+				var original = new Controls.SearchBar
+				{
+					Text = "original",
+					SearchCommand = new Controls.Command(() => originalSearches++),
+				};
+				var replacement = new Controls.SearchBar
+				{
+					Text = "replacement",
+					SearchCommand = new Controls.Command(() => replacementSearches++),
+				};
+				var handler = new SearchBarHandler();
+				using var platformView = new MauiSearchBar();
+				var selector = new Selector(cancel ? "searchBarCancelButtonClicked:" : "searchBarSearchButtonClicked:");
+				if (cancel)
+					platformView.CancelButtonClicked += ReplaceOnFirstAction;
+				else
+					platformView.SearchButtonClicked += ReplaceOnFirstAction;
+				try
+				{
+					var previousFactory = SearchBarHandler.PlatformViewFactory;
+					try
+					{
+						SearchBarHandler.PlatformViewFactory = _ => platformView;
+						InitializeViewHandler(original, handler);
+					}
+					finally
+					{
+						SearchBarHandler.PlatformViewFactory = previousFactory;
+					}
+
+					InvokeAction();
+					await AssertEventually(() => nativeActions == 1);
+
+					Assert.Same(replacement, handler.VirtualView);
+					Assert.Equal("original", original.Text);
+					Assert.Equal(0, originalSearches);
+					Assert.Equal("replacement", replacement.Text);
+					Assert.Equal(0, replacementSearches);
+
+					InvokeAction();
+					await AssertEventually(() => nativeActions == 2);
+
+					Assert.Equal(cancel ? string.Empty : "replacement", replacement.Text);
+					Assert.Equal(cancel ? 0 : 1, replacementSearches);
+				}
+				finally
+				{
+					if (cancel)
+						platformView.CancelButtonClicked -= ReplaceOnFirstAction;
+					else
+						platformView.SearchButtonClicked -= ReplaceOnFirstAction;
+					((IElementHandler)handler).DisconnectHandler();
+				}
+
+				void ReplaceOnFirstAction(object? sender, EventArgs args)
+				{
+					if (++nativeActions == 1)
+						handler.SetVirtualView(replacement);
+				}
+
+				void InvokeAction()
+				{
+					var nativeDelegate = Assert.IsAssignableFrom<NSObject>(platformView.WeakDelegate);
+					Assert.True(nativeDelegate.RespondsToSelector(selector));
+					nativeDelegate.PerformSelector(selector, platformView, 0);
+				}
+			});
+
 		[Fact]
 		public Task EarlierNativeFocusSubscriberCanReplaceAndBlurSearchBar() =>
 			InvokeOnMainThreadAsync(async () =>
