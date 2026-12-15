@@ -126,23 +126,23 @@ namespace Microsoft.Maui.Controls
 
 		static void RemoveContentChildren(IControlTemplated self, SwipeView swipeView = null)
 		{
-			for (int i = self.InternalChildren.Count - 1; i >= 0;)
+			for (int childIndex = self.InternalChildren.Count - 1; childIndex >= 0;)
 			{
-				var child = self.InternalChildren[i];
+				var child = self.InternalChildren[childIndex];
 
 				// Keep attached flyouts parented so their items inherit the owner's binding context.
 				if (child is FlyoutBase ||
-					(swipeView != null &&
-					 (child == swipeView.RightItems || child == swipeView.LeftItems ||
-					  child == swipeView.TopItems || child == swipeView.BottomItems)))
+					(swipeView is not null &&
+					 (child is swipeView.RightItems || child is swipeView.LeftItems ||
+					  child is swipeView.TopItems || child is swipeView.BottomItems)))
 				{
-					i--;
+					childIndex--;
 					continue;
 				}
 
-				self.RemoveAt(i);
+				self.RemoveAt(childIndex);
 				// ChildRemoved handlers can change the logical children synchronously.
-				i = self.InternalChildren.Count - 1;
+				childIndex = self.InternalChildren.Count - 1;
 			}
 		}
 
