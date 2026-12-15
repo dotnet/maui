@@ -1252,7 +1252,16 @@ internal struct CompiledBindingMarkup
 			}
 		}
 
-		var setter = Setter.From(binding.Path, "source", assignedValueExpression);
+		var argumentGuard = new MethodArgumentGuard("source");
+		var setter = Setter.From(binding.Path, "source", assignedValueExpression, guardDereferences: true, argumentGuard);
+		if (argumentGuard.HasChecks)
+		{
+			foreach (var line in MethodArgumentGuard.Setup.Split('\n'))
+				code.WriteLine(line);
+			code.WriteLine("try");
+			code.WriteLine("{");
+			code.Indent++;
+		}
 		if (setter.PatternMatchingExpressions.Length > 0)
 		{
 			code.Write("if (");
@@ -1287,6 +1296,12 @@ internal struct CompiledBindingMarkup
 			}
 		}
 
+		if (argumentGuard.HasChecks)
+		{
+			code.Indent--;
+			code.WriteLine("}");
+			code.WriteLine($"{MethodArgumentGuard.Catch} {{ }}");
+		}
 		code.Indent--;
 		code.WriteLine("};");
 	}

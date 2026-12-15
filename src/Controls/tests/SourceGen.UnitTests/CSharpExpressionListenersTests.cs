@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Maui.Controls.SourceGen.UnitTests.HotReload;
@@ -475,7 +476,7 @@ namespace Test
 		var (result, output) = RunGenerator(CreateXaml(expression, "Entry"), CodeBehind);
 		Assert.Empty(result.Diagnostics);
 		Assert.Contains($"TypedBinding<global::Test.ViewModel, {type}>", output, StringComparison.Ordinal);
-		Assert.Contains($"(__source, __value) => {accessor} = __value,", output, StringComparison.Ordinal);
+		Assert.Equal(accessor, GetAssignedPath(output));
 	}
 
 	[Fact]
@@ -483,7 +484,8 @@ namespace Test
 	{
 		var (result, output) = RunGenerator(CreateXaml("Margins[0].Top", "Entry"), CodeBehind);
 		Assert.Empty(result.Diagnostics);
-		Assert.Contains("var __t0 = __source.Margins[0]; __t0.Top = __value; __source.Margins[0] = __t0;", output, StringComparison.Ordinal);
+		Assert.Contains("if (__source.Margins is not { } __owner1) return;", output, StringComparison.Ordinal);
+		Assert.Contains("var __t0 = __owner1[0]; __t0.Top = __value; __owner1[0] = __t0;", output, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -503,8 +505,29 @@ namespace Test
 		var generations = harness.Generate(CreateXaml("Name", "Entry"), CreateXaml("Lookup['first'].Name", "Entry"));
 		var update = generations[1].UpdateComponentSource;
 		Assert.Contains("TypedBinding<global::Test.ViewModel, string>", update, StringComparison.Ordinal);
-		Assert.Contains("(__source, __value) => __source.Lookup[\"first\"].Name = __value,", update, StringComparison.Ordinal);
+		Assert.Equal("__source.Lookup[\"first\"].Name", GetAssignedPath(update));
+		Assert.Contains("when (__mauiArgumentUnavailable)", update, StringComparison.Ordinal);
 		Assert.Contains("\"Item[first]\"", update, StringComparison.Ordinal);
+	}
+
+	static string GetAssignedPath(string? generated)
+	{
+		Assert.NotNull(generated);
+		var assignments = CSharpSyntaxTree.ParseText(generated).GetRoot().DescendantNodes()
+			.OfType<AssignmentExpressionSyntax>().Where(assignment => assignment.Right.ToString() == "__value");
+		var assignment = Assert.Single(assignments);
+		ExpressionSyntax target = assignment;
+		while (target.Parent is ConditionalAccessExpressionSyntax conditional && conditional.WhenNotNull == target)
+			target = conditional;
+		return new RemoveReceiverGuards().Visit(target.ReplaceNode(assignment, assignment.Left))!.ToString();
+	}
+
+	sealed class RemoveReceiverGuards : CSharpSyntaxRewriter
+	{
+		public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
+			=> node.Expression is IdentifierNameSyntax { Identifier.ValueText: "__MauiCheckArgumentReceiver" }
+				? Visit(node.ArgumentList.Arguments[0].Expression)!.WithTriviaFrom(node)
+				: base.VisitInvocationExpression(node);
 	}
 
 	[Fact]
@@ -658,7 +681,7 @@ namespace Test
 		var (result, output) = RunGenerator(CreateXaml("Names[0]", "Entry"), code);
 		Assert.Empty(result.Diagnostics);
 		Assert.Contains("TypedBinding<global::Test.ViewModel, int>", output, StringComparison.Ordinal);
-		Assert.Contains("__source.Names[0] = __value", output, StringComparison.Ordinal);
+		Assert.Equal("__source.Names[0]", GetAssignedPath(output));
 		Assert.Contains("\"Number[0]\"", output, StringComparison.Ordinal);
 	}
 

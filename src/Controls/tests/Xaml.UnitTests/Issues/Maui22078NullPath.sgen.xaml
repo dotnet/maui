@@ -10,5 +10,8 @@
         <Label x:Name="IndexedLabel" Text="{= Items[0].Value}" />
         <Label x:Name="CompoundLabel" Text="{= Child.Count + 1}" />
         <Label x:Name="OrderedLabel" Text="{= Items[0].Value + Child.Value}" />
+        <Entry x:Name="ExpressionEntry" Text="{Child.Value}" />
+        <Entry x:Name="MethodEntry" Text="{Binding Path='Pick(Child.Value).Value', Mode=TwoWay}" />
+        <Entry x:Name="IndexedEntry" Text="{= Items[0].Value}" />
     </VerticalStackLayout>
 </ContentPage>

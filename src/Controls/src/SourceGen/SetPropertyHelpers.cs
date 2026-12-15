@@ -1434,7 +1434,7 @@ static class SetPropertyHelpers
 		if (bindBack is not null)
 			WriteBindBackSetter(writer, bindBack);
 		else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
-			writer.WriteLine($"(__source, __value) => {analysis.TransformedExpression} = __value,");
+			WriteExpressionBindingSetter(writer, analysis.TransformedExpression, dataTypeSymbol, null, compilation);
 		else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.StructCopyWriteback)
 			WriteStructCopyWritebackSetter(writer, writeInfo.Chain!);
 		else
@@ -1670,7 +1670,7 @@ static class SetPropertyHelpers
 			}
 			else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
 			{
-				writer.WriteLine($"(__source, __value) => {analysis.TransformedExpression} = __value,");
+				WriteExpressionBindingSetter(writer, analysis.TransformedExpression, dataTypeSymbol, context, context.Compilation);
 			}
 			else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.StructCopyWriteback)
 			{
@@ -2426,7 +2426,7 @@ static class SetPropertyHelpers
 		/// For StructCopyWriteback: the chain of property names from root to terminal.
 		/// Each bool indicates whether that property is a value-type intermediate requiring writeback.
 		/// </summary>
-		public (string Name, bool IsStructIntermediate, bool IsConditional)[]? Chain { get; init; }
+		public (string Name, bool IsStructIntermediate, bool GuardReceiver)[]? Chain { get; init; }
 	}
 
 	/// <summary>
@@ -2443,7 +2443,7 @@ static class SetPropertyHelpers
 
 		// Walk the dot-separated property chain (also handle ?. null-conditional access)
 		var currentType = dataType;
-		var chain = new (string Name, bool IsStructIntermediate, bool IsConditional)[parts.Length];
+		var chain = new (string Name, bool IsStructIntermediate, bool GuardReceiver)[parts.Length];
 		bool hasStructIntermediate = false;
 		bool hasUnsettableStructIntermediate = false;
 		bool terminalWritable = false;
@@ -2455,19 +2455,20 @@ static class SetPropertyHelpers
 			if (!TryResolveChainMember(currentType, memberName, context, compilation, out var memberType, out var isWritable, out var isField))
 				return notWritable;
 
+			var guardReceiver = isConditional || (i > 0 && currentType is { IsReferenceType: true, TypeKind: not TypeKind.Dynamic });
 			currentType = memberType;
 
 			if (isField)
 			{
 				if (!isWritable)
 					return notWritable;
-				chain[i] = (MemberAccessor(memberName), false, isConditional); // Fields don't need writeback
+				chain[i] = (MemberAccessor(memberName), false, guardReceiver); // Fields don't need writeback
 				terminalWritable = true;
 			}
 			else
 			{
 				bool isStructIntermediate = i < parts.Length - 1 && currentType.IsValueType;
-				chain[i] = (MemberAccessor(memberName), isStructIntermediate, isConditional);
+				chain[i] = (MemberAccessor(memberName), isStructIntermediate, guardReceiver);
 
 				if (isStructIntermediate && !isWritable)
 					hasUnsettableStructIntermediate = true;
@@ -2496,7 +2497,7 @@ static class SetPropertyHelpers
 	/// For example, {Margin.Top} generates:
 	/// <c>(__source, __value) =&gt; { var __t0 = __source.Margin; __t0.Top = __value; __source.Margin = __t0; },</c>
 	/// </summary>
-	static void WriteStructCopyWritebackSetter(IndentedTextWriter writer, (string Name, bool IsStructIntermediate, bool IsConditional)[] chain)
+	static void WriteStructCopyWritebackSetter(IndentedTextWriter writer, (string Name, bool IsStructIntermediate, bool GuardReceiver)[] chain)
 	{
 		writer.Write("(__source, __value) => { ");
 
@@ -2507,8 +2508,8 @@ static class SetPropertyHelpers
 		// Process non-terminal parts
 		for (int i = 0; i < chain.Length - 1; i++)
 		{
-			var (name, isStruct, isConditional) = chain[i];
-			if (isConditional)
+			var (name, isStruct, guardReceiver) = chain[i];
+			if (guardReceiver)
 			{
 				var owner = $"__owner{i}";
 				writer.Write($"if ({currentAccessor} is not {{ }} {owner}) return; ");
@@ -2529,9 +2530,9 @@ static class SetPropertyHelpers
 
 		// Terminal assignment
 		var terminal = chain[chain.Length - 1];
-		if (terminal.IsConditional)
+		if (terminal.GuardReceiver)
 			writer.Write($"if ({currentAccessor} is not {{ }} __owner) return; ");
-		writer.Write($"{(terminal.IsConditional ? "__owner" : currentAccessor)}{terminal.Name} = __value; ");
+		writer.Write($"{(terminal.GuardReceiver ? "__owner" : currentAccessor)}{terminal.Name} = __value; ");
 
 		// Write back struct copies in reverse order
 		for (int i = structStack.Count - 1; i >= 0; i--)

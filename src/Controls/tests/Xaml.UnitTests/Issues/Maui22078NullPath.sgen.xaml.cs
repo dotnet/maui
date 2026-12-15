@@ -6,11 +6,13 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests;
 
 public class Maui22078NullPathModel
 {
-	public Maui22078ViewModel Child { get; init; } = null!;
+	public Maui22078ViewModel Child { get; set; } = null!;
 
 	public Maui22078ViewModel[] Items { get; } = [null!];
 
 	public string Format(string value) => $"formatted {value}";
+
+	public Maui22078ViewModel Pick(string _) => Child;
 }
 
 public partial class Maui22078NullPath : ContentPage
@@ -67,6 +69,37 @@ public partial class Maui22078NullPath : ContentPage
 
 			var ex = Assert.Throws<NullReferenceException>(() => page.OrderedLabel.BindingContext = source);
 			Assert.Equal("boom", ex.Message);
+		}
+
+		[Theory]
+		[InlineData("expression")]
+		[InlineData("markup")]
+		[InlineData("indexed")]
+		public void CompiledSettersSkipNullReceiversAndRecover(string binding)
+		{
+			var page = new Maui22078NullPath();
+			var entry = binding switch
+			{
+				"expression" => page.ExpressionEntry,
+				"markup" => page.MethodEntry,
+				"indexed" => page.IndexedEntry,
+				_ => throw new ArgumentOutOfRangeException(nameof(binding)),
+			};
+			var child = new Maui22078ViewModel();
+			var source = new Maui22078NullPathModel { Child = child };
+			source.Items[0] = child;
+			entry.BindingContext = source;
+			Assert.Equal("value", entry.Text);
+
+			source.Child = null!;
+			source.Items[0] = null!;
+			entry.Text = "ignored";
+			Assert.Equal("value", child.Value);
+
+			source.Child = child;
+			source.Items[0] = child;
+			entry.Text = "written";
+			Assert.Equal("written", child.Value);
 		}
 	}
 }

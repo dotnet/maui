@@ -13,7 +13,7 @@ public sealed record Setter(
 		string assignedValueExpression = "value")
 		=> From(path, sourceVariableName, assignedValueExpression, guardDereferences: false);
 
-	internal static Setter From(
+	public static Setter From(
 		IEnumerable<IPathPart> path,
 		string sourceVariableName,
 		string assignedValueExpression,
