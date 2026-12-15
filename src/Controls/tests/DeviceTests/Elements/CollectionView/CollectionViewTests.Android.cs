@@ -5396,6 +5396,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, false, true, false, false, 2, 0)]
 		[InlineData(true, false, false, true, true, false, 2, 0)]
 		[InlineData(true, false, true, true, false, false, 1, 0)]
+		[InlineData(true, false, false, false, false, true, 6, 0)]
+		[InlineData(true, true, false, false, false, true, 0, 1)]
 		[InlineData(true, false, false, true, false, true, 6, 0)]
 		public async Task IndexlessReplacementOfSingleRowAliasPreservesSharedIdentity(
 			bool shareRow, bool strict, bool templated, bool snapshot, bool priorSnapshotsDiffer, bool decorated, int changedRows, int resetCount)
@@ -5432,7 +5434,7 @@ namespace Microsoft.Maui.DeviceTests
 				adapter.RegisterAdapterDataObserver(observer);
 				try
 				{
-					System.AppContext.SetSwitch(legacySwitch, true);
+					System.AppContext.SetSwitch(legacySwitch, !decorated);
 					System.AppContext.SetSwitch(strictSwitch, strict);
 					var firstItemIndex = decorated ? 1 : 0;
 					var secondItemIndex = decorated ? 4 : 1;
