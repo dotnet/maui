@@ -6555,15 +6555,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false, false, false, false, BindingMode.OneWay, false, false, false, false, true)]
 		[InlineData(false, false, false, false, false, BindingMode.OneWay, false, false, false, false, false, true)]
 		[InlineData(false, false, false, false, false, BindingMode.OneWay, false, false, true, false, false, false, false, true)]
+		[InlineData(false, false, false, false, false, BindingMode.OneWay, false, false, true, false, false, false, true, false, BindingMode.TwoWay)]
 		public void MixedTypedAncestorSelectionPreservesObserverOrderWithFixedItems(bool indexFirst, bool assignItemsSource,
 			bool bindExplicitItems = false, bool bindSelfItems = false, bool bindImplicitItems = false,
 			BindingMode indexMode = BindingMode.OneWay, bool bindTemplatedItems = false, bool bindItemsLast = false,
 			bool compositeIndex = false, bool bindAncestorItems = false, bool bindCompositeItems = false, bool bindAncestorContextItems = false,
-			bool indexAuxiliary = false, bool twoAncestorInputs = false)
+			bool indexAuxiliary = false, bool twoAncestorInputs = false, BindingMode auxiliaryMode = BindingMode.OneWay)
 		{
 			string[] sharedItems = ["A", "B"];
 			var previous = new PickerSelectionContext(sharedItems, "A", selectedIndex: 0);
 			var next = new PickerSelectionContext(sharedItems, "B", selectedIndex: 1);
+			var offset = new PickerSelectionContext(null, selectedIndex: 0);
 			var picker = bindSelfItems
 				? new SelfSelectionPicker { Options = new ObservableCollection<string> { "A", "B" } }
 				: new Picker();
@@ -6627,9 +6629,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					? new MultiBinding
 					{
 						Bindings = twoAncestorInputs ? [index, CreateIndex()] :
-							indexAuxiliary ? [index, new Binding(".", BindingMode.OneWay, source: sharedItems)] : [index],
+							indexAuxiliary ? [index, new Binding(nameof(PickerSelectionContext.SelectedIndex), auxiliaryMode,
+								source: offset)] : [index],
 						Mode = indexMode,
-						Converter = new PickerItemConverter()
+						Converter = indexAuxiliary ? new IndexOffsetConverter() : new PickerItemConverter()
 					}
 					: index);
 			}
@@ -6646,6 +6649,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			if (bindImplicitItems && bindItemsLast)
 				BindItems();
 			var outgoingWrites = previous.ItemWrites;
+			var offsetWrites = offset.IndexWrites;
 
 			parent.BindingContext = next;
 
@@ -6653,7 +6657,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 			Assert.Equal(outgoingWrites, previous.ItemWrites);
 			Assert.Equal("B", next.SelectedItem);
+			Assert.Equal(0, offset.SelectedIndex);
+			Assert.Equal(offsetWrites, offset.IndexWrites);
 			GC.KeepAlive(optionsOwner);
+		}
+
+		sealed class IndexOffsetConverter : IMultiValueConverter
+		{
+			public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture) =>
+				(int)values[0] + (int)values[1];
+
+			public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
+				throw new NotSupportedException();
 		}
 
 		[Theory]

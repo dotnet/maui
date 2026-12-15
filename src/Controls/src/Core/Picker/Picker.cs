@@ -1166,7 +1166,8 @@ namespace Microsoft.Maui.Controls
 					hasTypedAncestor = true;
 					hasOutputAncestor = !inputOnly;
 				}
-				else if (!inputOnly || !HasOnlyAppliedIndependentSources(child))
+				// The enclosing input-only MultiBinding never fans target changes back to an independent child.
+				else if (child.Mode == BindingMode.OneWayToSource || !HasOnlyAppliedIndependentSources(child))
 					return false;
 			}
 			return hasTypedAncestor;
