@@ -382,13 +382,14 @@ public class Issue33037NonShell : _IssuesUITest
 
 			var x = list.CenterX();
 			var y = expanded.Bottom + (list.Bottom - expanded.Bottom) / 2;
-			App.DragCoordinates(x, y, x, y - 60);
+			DragWithoutFling(x, y, y - 60);
 			App.WaitForElement(
 				() => App.FindElements("RefreshInsetTravel").FirstOrDefault(e => e.GetText() == "Scrolled within inset"),
 				"The forward drag must move the list while its native offset is still inside the large-title inset.");
 			Assert.That(App.WaitForElement("RefreshCount").GetText(), Is.EqualTo("Refreshes: 0"));
 
-			App.DragCoordinates(x, expanded.Bottom + 50, x, list.Bottom - 50);
+			var bottom = Math.Min(list.Bottom, App.WaitForElement("CloseScenario").GetRect().Top);
+			DragWithoutFling(x, expanded.Bottom + 24, bottom - 24);
 			App.WaitForElement(
 				() => App.FindElements("RefreshCount").FirstOrDefault(e => e.GetText() == "Refreshes: 1"),
 				"Pulling past the resting top should execute the refresh command.");
