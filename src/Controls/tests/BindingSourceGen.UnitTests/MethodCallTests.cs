@@ -549,6 +549,44 @@ public class MethodCallTests
 		Assert.Equal(["True"], values);
 	}
 
+	[Theory]
+	[InlineData("class")]
+	[InlineData("struct")]
+	public void GuardedConditionalArgumentCanAppearInMultipleSubscriberPrefixes(string resultKind)
+	{
+		var values = RunScenario($$"""
+			#nullable enable
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public Node? Optional { get; set; }
+				public Node Child { get; set; } = null!;
+				public string Name { get; set; } = "";
+				public Result Pick(string? name) => new Result { Child = new Leaf { Name = name ?? "missing" } };
+			}
+			public {{resultKind}} Result
+			{
+				public Leaf Child { get; set; }
+			}
+			public {{resultKind}} Leaf
+			{
+				public string Name { get; set; }
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var source = new Node { Optional = new Node { Child = new Node { Name = "expected" } } };
+					var label = new Label { BindingContext = source };
+					label.SetBinding(Label.TextProperty, static (Node p) => p.Pick(p.Optional?.Child.Name).Child.Name,
+						BindingMode.OneWay, fallbackValue: "fallback");
+					return [label.Text];
+				}
+			}
+			""");
+		Assert.Equal(["expected"], values);
+	}
+
 	[Fact]
 	public void NullPathProbeRunsAfterTheThrowingGetterUnwinds()
 	{

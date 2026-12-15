@@ -155,6 +155,10 @@ public static class BindingCodeWriter
 					prefixLength = Math.Max(prefixLength, position.PrefixLength);
 				}
 				usesGuard[group] |= position.UsesGuard;
+				// Guarded prefixes can repeat; keep their pattern locals in separate scopes.
+				if (position.UsesGuard)
+					groupStatements.Add("{");
+
 				if (position.Listen && position.Kind == ValueKind.Value)
 				{
 					groupStatements.Add($"listeners.Listen({position.Expression}, \"{position.PropertyName}\");");
@@ -173,6 +177,8 @@ public static class BindingCodeWriter
 				{
 					groupStatements.Add($"if ({NullableExpression(position)} is null) return;");
 				}
+				if (position.UsesGuard)
+					groupStatements.Add("}");
 			}
 		}
 
@@ -260,7 +266,11 @@ public static class BindingCodeWriter
 			}
 			foreach (var statement in group)
 			{
+				if (statement == "}")
+					writer.Indent--;
 				writer.WriteLine(statement);
+				if (statement == "{")
+					writer.Indent++;
 			}
 			if (usesGuard)
 			{
