@@ -47,61 +47,44 @@ namespace Microsoft.Maui.Controls.Platform
 		}
 
 		internal static Dictionary<string, object?>? GetChangedTopTextResources(FrameworkElement area,
-			(object? Value, WColor? Color, double? Opacity)[] before, int clearedKeys)
+			(object? Value, WColor? Color, double? Opacity)[] before,
+			(object? Value, WColor? Color, double? Opacity)[]? original)
 		{
 			var after = CaptureTopTextResources(area);
 			Dictionary<string, object?>? changes = null;
 			for (int i = 0; i < before.Length; i++)
 			{
 				string key = s_topForegroundKeys[i];
-				if ((clearedKeys & (1 << i)) != 0)
-				{
-					if (!ReferenceEquals(after[i].Value, DependencyProperty.UnsetValue))
-						(changes ??= new())[key] = after[i].Value;
-					else
-					{
-						var original = before[i].Value;
-						area.Resources[key] = original;
-						if (before[i].Color != (original as WSolidColorBrush)?.Color ||
-							before[i].Opacity != (original as WBrush)?.Opacity)
-							(changes ??= new())[key] = original;
-					}
-					continue;
-				}
 				if (!ReferenceEquals(before[i].Value, after[i].Value) ||
 					before[i].Color != after[i].Color || before[i].Opacity != after[i].Opacity)
 					(changes ??= new())[key] = after[i].Value;
+				else if (original is not null)
+				{
+					var saved = original[i];
+					if (saved.Color != (saved.Value as WSolidColorBrush)?.Color ||
+						saved.Opacity != (saved.Value as WBrush)?.Opacity)
+						(changes ??= new())[key] = saved.Value;
+				}
+				if (original is not null && !ReferenceEquals(original[i].Value, after[i].Value) &&
+					(ReferenceEquals(before[i].Value, after[i].Value) || !ReferenceEquals(original[i].Value, DependencyProperty.UnsetValue)))
+					SetTopTextResource(area, key, original[i].Value);
 			}
 			return changes;
-		}
-
-		internal static int ClearRepeatedTopTextResources(FrameworkElement area,
-			Dictionary<string, object?> previous, (object? Value, WColor? Color, double? Opacity)[] before)
-		{
-			int clearedKeys = 0;
-			for (int i = 0; i < before.Length; i++)
-			{
-				string key = s_topForegroundKeys[i];
-				if (previous.TryGetValue(key, out var value) && ReferenceEquals(value, before[i].Value) &&
-					!ReferenceEquals(value, DependencyProperty.UnsetValue))
-				{
-					area.Resources.Remove(key);
-					clearedKeys |= 1 << i;
-				}
-			}
-			return clearedKeys;
 		}
 
 		internal static void RestoreTopTextResources(FrameworkElement area, Dictionary<string, object?> resources)
 		{
 			foreach (var (key, value) in resources)
-			{
-				if (ReferenceEquals(value, DependencyProperty.UnsetValue))
-					area.Resources.Remove(key);
-				else
-					area.Resources[key] = value;
-			}
+				SetTopTextResource(area, key, value);
 			area.RefreshThemeResources();
+		}
+
+		static void SetTopTextResource(FrameworkElement area, string key, object? value)
+		{
+			if (ReferenceEquals(value, DependencyProperty.UnsetValue))
+				area.Resources.Remove(key);
+			else
+				area.Resources[key] = value;
 		}
 
 		internal static NavigationViewPaneDisplayMode GetTabPaneDisplayMode(TabBarDisplayMode mode, double width, bool visible = true) =>
@@ -183,7 +166,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		internal sealed class PaneSnapshot(MauiNavigationView view, bool restoreLocalMode = true)
 		{
-			readonly LocalValueSnapshot _mode = new(view, NavigationView.PaneDisplayModeProperty);
+				readonly LocalValueSnapshot _mode = new(view, NavigationView.PaneDisplayModeProperty);
 			readonly LocalValueSnapshot _toggle = new(view, NavigationView.IsPaneToggleButtonVisibleProperty);
 			readonly LocalValueSnapshot _open = new(view, NavigationView.IsPaneOpenProperty);
 			bool _overrodeToggle;

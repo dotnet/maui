@@ -1621,9 +1621,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ReturningToCoveredDefaultTabbedPagePreservesMutatedMappedBrush(bool replaceBrush)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task ReturningToCoveredDefaultTabbedPagePreservesMutatedMappedBrush(bool replaceBrush, bool activeBinding)
 		{
 			var covered = CreateBasicTabbedPage();
 			int mapped = 0;
@@ -1661,9 +1663,16 @@ namespace Microsoft.Maui.DeviceTests
 
 				var green = Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Background);
 				Assert.Equal(Colors.Green.ToWindowsColor(), green.Color);
+				var property = UI.Xaml.Controls.StackPanel.BackgroundProperty;
+				var activeBrush = activeBinding ? new WSolidColorBrush(Colors.Brown.ToWindowsColor()) : green;
+				var binding = new UI.Xaml.Data.Binding { Source = activeBrush };
+				if (activeBinding)
+					nav.TopNavArea.SetBinding(property, binding);
 				covered.BarBackgroundColor = Colors.Orange;
-				Assert.Same(green, nav.TopNavArea.Background);
-				Assert.Equal(1, green.Opacity);
+				Assert.Same(activeBrush, nav.TopNavArea.Background);
+				if (activeBinding)
+					Assert.Same(binding, nav.TopNavArea.GetBindingExpression(property)?.ParentBinding);
+				Assert.Equal(1, activeBrush.Opacity);
 				await navigation.PopAsync(false);
 
 				var background = Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Background);
@@ -1712,6 +1721,73 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.IsType<UI.Xaml.Controls.NavigationViewItem>(nav.SelectedItem);
 				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
 				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Background).Color);
+			});
+		}
+
+		[Theory]
+		[InlineData(nameof(TabbedPage.SelectedTabColor), "NavigationViewSelectionIndicatorForeground", false, false)]
+		[InlineData(nameof(TabbedPage.BarTextColor), "TopNavigationViewItemForegroundSelected", false, false)]
+		[InlineData(nameof(TabbedPage.BarTextColor), "TopNavigationViewItemForegroundSelected", true, true)]
+		[InlineData(nameof(TabbedPage.BarTextColor), "TopNavigationViewItemForegroundSelected", true, false)]
+		public async Task CoveredDefaultTabbedPageRunsForegroundMapperAfterFramework(string property, string key, bool replace, bool alreadyInstalled)
+		{
+			var covered = CreateBasicTabbedPage();
+			var active = CreateBasicTabbedPage();
+			active.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			active.SelectedTabColor = Colors.Green;
+			active.BarTextColor = Colors.Green;
+			WSolidColorBrush? custom = null;
+			bool customize = false;
+			int mapped = 0;
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(property, (handler, view) =>
+					{
+						if (!customize || !ReferenceEquals(view, covered))
+							return;
+						mapped++;
+						var resources = GetMauiNavigationView(handler.MauiContext).TopNavArea.Resources;
+						var brush = Assert.IsType<WSolidColorBrush>(resources[key]);
+						Assert.Equal(Colors.Orange.ToWindowsColor(), brush.Color);
+						if (replace)
+							resources[key] = custom;
+						else
+							brush.Opacity = 0.5;
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var navigation = new NavigationPage(covered);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				await navigation.PushAsync(active, false);
+				custom = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				if (alreadyInstalled)
+					nav.TopNavArea.Resources[key] = custom;
+				var activeBrush = Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[key]);
+				customize = true;
+				if (property == nameof(TabbedPage.SelectedTabColor))
+					covered.SelectedTabColor = Colors.Orange;
+				else
+					covered.BarTextColor = Colors.Orange;
+				Assert.Same(activeBrush, nav.TopNavArea.Resources[key]);
+				Assert.Equal(1, activeBrush.Opacity);
+				await navigation.PopAsync(false);
+
+				var restored = Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[key]);
+				if (replace)
+					Assert.Same(custom, restored);
+				else
+				{
+					Assert.Equal(Colors.Orange.ToWindowsColor(), restored.Color);
+					Assert.Equal(0.5, restored.Opacity);
+				}
+				Assert.Equal(1, mapped);
 			});
 		}
 
