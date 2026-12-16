@@ -1,7 +1,7 @@
 namespace Microsoft.Maui.Controls.BindingSourceGen;
 
 /// <summary>Emits checks at the point a binding argument dereferences a possibly null receiver.</summary>
-public sealed class MethodArgumentGuard(string source, string unavailableFlag = "__mauiArgumentUnavailable")
+public sealed class MethodArgumentGuard(string source, string unavailableFlag = "__mauiArgumentUnavailable", Func<string, string>? makeUnusedIdentifier = null)
 {
 	int _checks;
 	int _nextLocal;
@@ -66,7 +66,7 @@ public sealed class MethodArgumentGuard(string source, string unavailableFlag = 
 
 		if (checkCallReceiver && part is MethodCall { Arguments.Length: > 0 } method)
 		{
-			var local = $"__mauiArg{_nextLocal++}";
+			var local = NewLocal();
 			var arguments = method.Arguments.Select(Format).ToArray();
 			arguments[arguments.Length - 1] = CheckAfterArgument(local, arguments[arguments.Length - 1]);
 			return $"({receiver} switch {{ var {local} => {local}!.{method.MethodName}{method.TypeArguments}({string.Join(", ", arguments)}) }})";
@@ -86,8 +86,14 @@ public sealed class MethodArgumentGuard(string source, string unavailableFlag = 
 
 	public string CheckAfterArgument(string receiver, string argument)
 	{
-		var local = $"__mauiArg{_nextLocal++}";
+		var local = NewLocal();
 		return $"({argument} switch {{ var {local} when {receiver} is null => {ThrowMissingReceiver()}, var {local} => {local} }})";
+	}
+
+	string NewLocal()
+	{
+		var name = $"__mauiArg{_nextLocal++}";
+		return makeUnusedIdentifier?.Invoke(name) ?? name;
 	}
 
 	/// <summary>Checks the receiver after a by-reference argument is evaluated, preserving its reference and annotation.</summary>
@@ -149,7 +155,7 @@ public sealed class MethodArgumentGuard(string source, string unavailableFlag = 
 
 	string ReadConditional(string receiver, IPathPart[] parts, int index, int end, ConditionalAccess conditional, string resultType)
 	{
-		var local = $"__mauiArg{_nextLocal++}";
+		var local = NewLocal();
 		var rest = ReadPath(Extend(local, conditional.Part), parts, index + 1, end, conditional.Part, resultType);
 		var missing = conditional.ResultIsDereferenced ? ThrowMissingReceiver() : $"default({resultType})!";
 		return $"({receiver} switch {{ {{ }} {local} => {rest}, _ => {missing} }})";

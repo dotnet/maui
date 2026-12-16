@@ -471,6 +471,8 @@ namespace Test
 	[InlineData("text")]
 	[InlineData("__mauiArgumentUnavailable")]
 	[InlineData("@__mauiArgumentUnavailable")]
+	[InlineData("__mauiArg0")]
+	[InlineData("@__mauiArg0")]
 	public void InstanceCallPreservesOutVariableScope(string local)
 	{
 		const string code = """

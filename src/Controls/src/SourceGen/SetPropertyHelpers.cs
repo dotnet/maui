@@ -1980,8 +1980,8 @@ static class SetPropertyHelpers
 	{
 		var parameter = inferGetterType ? $"({sourceTypeName} __source)" : "__source";
 		var syntax = SyntaxFactory.ParseExpression(getterExpression);
-		var guard = new MethodArgumentGuard("__source", UnusedExpressionIdentifier(syntax, "__mauiArgumentUnavailable"));
 		var model = BindExpressionReceivers(ref syntax, sourceTypeName, rootType, compilation, captures);
+		var guard = CreateExpressionGuard(syntax);
 		var rewriter = new ExpressionReceiverRewriter(dataType, context, compilation, guard, model);
 		var expression = rewriter.Visit(syntax)!.ToFullString();
 		// Null-conditional access lifts a non-nullable value result; don't turn a missing owner into a successful default.
@@ -1996,7 +1996,7 @@ static class SetPropertyHelpers
 		SourceGenContext? context, Compilation compilation)
 	{
 		var syntax = SyntaxFactory.ParseExpression(setterExpression);
-		var guard = new MethodArgumentGuard("__source", UnusedExpressionIdentifier(syntax, "__mauiArgumentUnavailable"));
+		var guard = CreateExpressionGuard(syntax);
 		var rewriter = new ExpressionReceiverRewriter(dataType, context, compilation, guard);
 		var expression = rewriter.Visit(syntax)!.ToFullString();
 		WriteGuardedExpression(writer, "(__source, __value)", $"{expression} = __value", getter: false, guard);
@@ -2020,6 +2020,10 @@ static class SetPropertyHelpers
 		writer.Indent--;
 		writer.WriteLine("},");
 	}
+
+	static MethodArgumentGuard CreateExpressionGuard(ExpressionSyntax expression)
+		=> new("__source", UnusedExpressionIdentifier(expression, "__mauiArgumentUnavailable"),
+			name => UnusedExpressionIdentifier(expression, name));
 
 	static string UnusedExpressionIdentifier(SyntaxNode expression, string name)
 	{
