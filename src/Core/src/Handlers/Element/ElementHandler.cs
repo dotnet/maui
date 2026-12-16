@@ -423,6 +423,12 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 			}
 
+			if (handler.IsStockProgressBar(native) && handler is IViewHandler progressBar)
+			{
+				return IsHiddenStockLeaf(progressBar, native)
+					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
+			}
+
 			if (handlerType == typeof(SwitchHandler)
 				&& handler is SwitchHandler { UsedPlatformViewFactory: false } toggle
 				&& native.GetType() == typeof(UIKit.UISwitch))
@@ -565,8 +571,7 @@ namespace Microsoft.Maui.Handlers
 					&& GetType() == typeof(TimePickerHandler) && view.GetType() == typeof(NativeTimePicker))
 				|| (this is SliderHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(SliderHandler) && view.GetType() == typeof(UIKit.UISlider))
-				|| (this is ProgressBarHandler { UsedPlatformViewFactory: false }
-					&& GetType() == typeof(ProgressBarHandler) && view.GetType() == typeof(UIKit.UIProgressView))
+				|| IsStockProgressBar(view)
 				|| (this is ActivityIndicatorHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(ActivityIndicatorHandler) && view.GetType() == typeof(Platform.MauiActivityIndicator))
 				|| (this is SwitchHandler { UsedPlatformViewFactory: false }
@@ -593,6 +598,10 @@ namespace Microsoft.Maui.Handlers
 		bool IsStockEntry(UIKit.UIView view) =>
 			this is EntryHandler { UsedPlatformViewFactory: false } && GetType() == typeof(EntryHandler)
 				&& view.GetType() == typeof(Platform.MauiTextField);
+
+		bool IsStockProgressBar(UIKit.UIView view) =>
+			this is ProgressBarHandler { UsedPlatformViewFactory: false } && GetType() == typeof(ProgressBarHandler)
+				&& view.GetType() == typeof(UIKit.UIProgressView);
 
 		void RefreshAncestorContentRoles()
 		{

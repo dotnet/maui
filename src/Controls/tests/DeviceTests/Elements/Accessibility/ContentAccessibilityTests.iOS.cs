@@ -6400,6 +6400,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Entry")]
 	[InlineData("Editor")]
 	[InlineData("ClippedEditor")]
+	[InlineData("ProgressBar")]
 	[InlineData("Slider")]
 	[InlineData("ClippedSlider")]
 	[InlineData("Switch")]
@@ -6415,6 +6416,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"CheckBox" => new CheckBox(),
 					"Entry" => new Entry { Text = "Action" },
 					"Editor" or "ClippedEditor" => new Editor { Text = "Action" },
+					"ProgressBar" => new ProgressBar(),
 					"Slider" or "ClippedSlider" => new Slider(),
 					"Switch" => new Switch(),
 					_ => new Image()
