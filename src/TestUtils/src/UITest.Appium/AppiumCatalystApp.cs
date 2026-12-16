@@ -1,3 +1,4 @@
+using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
 using OpenQA.Selenium.Appium.Enums;
 using OpenQA.Selenium.Appium.Mac;
@@ -48,6 +49,61 @@ namespace UITest.Appium
 				{
 					return ApplicationState.Unknown;
 				}
+			}
+		}
+
+		internal static void DismissScreenshotTipsAlert(Uri remoteAddress)
+		{
+			const string title = "Learn how to take a screenshot";
+			const string tip = $"//*[@label='{title}' or @value='{title}']";
+			const string alert = $"//*[@identifier='AXNotificationCenterAlert' or self::XCUIElementTypeWindow][.{tip}]";
+			const string close = $"{alert}//*[self::XCUIElementTypeButton or self::XCUIElementTypeMenuButton]"
+				+ "[@label='Close' or @label='Close Notification' or @label='Dismiss' or @identifier='close' or @identifier='xmark']";
+			var notificationCenter = new Dictionary<string, object> { ["bundleId"] = "com.apple.notificationcenterui" };
+
+			// A separate session keeps Notification Center out of the HostApp's lifecycle.
+			var options = new AppiumOptions { PlatformName = "mac", AutomationName = "mac2" };
+			options.AddAdditionalAppiumOption("skipAppKill", true);
+			options.AddAdditionalAppiumOption("showServerLogs", true);
+
+			try
+			{
+				using var driver = new MacDriver(remoteAddress, options);
+				if (Convert.ToInt32(driver.ExecuteScript("macos: queryAppState", notificationCenter)) is not (2 or 3 or 4))
+				{
+					Console.WriteLine("Catalyst Tips cleanup: Notification Center is not running.");
+					return;
+				}
+
+				driver.ExecuteScript("macos: activateApp", notificationCenter);
+				var tipLabel = driver.FindElements(By.XPath($"{alert}{tip}")).FirstOrDefault();
+				if (tipLabel is null)
+				{
+					Console.WriteLine("Catalyst Tips cleanup: screenshot tip not found.");
+					return;
+				}
+
+				driver.ExecuteScript("macos: hover", new Dictionary<string, object> { ["elementId"] = tipLabel.Id });
+				var buttons = driver.FindElements(By.XPath(close));
+				if (buttons.Count != 1)
+				{
+					Console.WriteLine($"Catalyst Tips cleanup: expected one close button, found {buttons.Count}.");
+					return;
+				}
+
+				buttons[0].Click();
+				if (driver.FindElements(By.XPath($"{alert}{tip}")).Count == 0)
+				{
+					Console.WriteLine("Catalyst Tips cleanup: screenshot tip dismissed (verified in Notification Center).");
+				}
+				else
+				{
+					Console.WriteLine("Catalyst Tips cleanup: screenshot tip is still present after clicking Close.");
+				}
+			}
+			catch (WebDriverException ex)
+			{
+				Console.WriteLine($"Catalyst Tips cleanup failed: {ex.Message}");
 			}
 		}
 
