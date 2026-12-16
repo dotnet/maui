@@ -9737,6 +9737,41 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
+	[Fact]
+	public Task LayoutReplacementInsertsPendingChildWhenIndexedProviderMovesOutgoingChild() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new ContentView();
+			var layout = new Grid { child };
+			var destination = new ContentView();
+			var root = CreateHandler<LayoutHandler>(new Grid { layout, destination });
+			var nativeLayout = Assert.IsType<LayoutView>(layout.Handler!.PlatformView);
+			var nativeDestination = Assert.IsType<Microsoft.Maui.Platform.ContentView>(destination.Handler!.PlatformView);
+			var native = Assert.IsType<Microsoft.Maui.Platform.ContentView>(child.Handler!.PlatformView);
+			using var provider = new IndexedAccessibilityContainer("Indexed");
+			using var key = new NSString("accessibilityElements");
+			using var elements = NSArray.FromNSObjects(provider);
+			native.SetValueForKey(elements, key);
+			try
+			{
+				provider.OnIndexedCount = () => destination.Content = child;
+				var replacement = new BoxView();
+				layout[0] = replacement;
+
+				Assert.Same(root.PlatformView, nativeDestination.Superview);
+				Assert.Same(child, destination.Content);
+				Assert.Same(nativeDestination, native.Superview);
+				Assert.Same(native, Assert.Single(nativeDestination.Subviews));
+				Assert.Same(replacement, Assert.Single(layout));
+				Assert.Same(replacement.Handler!.PlatformView, Assert.Single(nativeLayout.Subviews));
+			}
+			finally
+			{
+				if (native.Handle != IntPtr.Zero)
+					native.SetValueForKey(null, key);
+			}
+		});
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]

@@ -460,18 +460,18 @@ namespace Microsoft.Maui.Handlers
 				&& platformView.GetType() == typeof(LayoutView)
 				&& IsReplacementDecoration(existing);
 			bool removedDecoration = probeRemoval && !Platform.SemanticExtensions.ChildCanChangeContentRole(platformView, existing);
-			if (!StillOwnsLayout(platformView, layout, context) || !ReferenceEquals(layout.Handler, owner)
-				|| !ReferenceEquals(existing.Superview, platformView))
+			if (!StillOwnsLayout(platformView, layout, context) || !ReferenceEquals(layout.Handler, owner))
 				return;
 
-			// A provider can reinsert the old child elsewhere while leaving the replacement pending.
+			bool stillOwnsExisting = ReferenceEquals(existing.Superview, platformView);
+			// A provider can reparent or reinsert the old child while leaving the replacement pending.
 			IView? retainedChild = null;
-			if (insertionVersion != _childInsertionVersion)
+			if (!stillOwnsExisting || insertionVersion != _childInsertionVersion)
 			{
 				if (!layout.Contains(child))
 					return;
 
-				for (int i = 0; i < layout.Count; i++)
+				for (int i = 0; stillOwnsExisting && i < layout.Count; i++)
 				{
 					var candidate = layout[i];
 					if (ReferenceEquals(GetNativeRoot(candidate), existing))
@@ -482,7 +482,7 @@ namespace Microsoft.Maui.Handlers
 				}
 			}
 
-			if (retainedChild is null)
+			if (stillOwnsExisting && retainedChild is null)
 				existing.RemoveFromSuperview();
 			if (!StillOwnsLayout(platformView, layout, context))
 				return;
@@ -495,7 +495,7 @@ namespace Microsoft.Maui.Handlers
 			if (targetIndex < 0)
 				return;
 
-			bool addsDecoration = retainedChild is null && removedDecoration && targetIndex == index
+			bool addsDecoration = stillOwnsExisting && retainedChild is null && removedDecoration && targetIndex == index
 				&& (uint)index < (uint)layout.Count && ReferenceEquals(layout[index], child)
 				&& nativeChild.Superview is null && IsReplacementDecoration(nativeChild, child);
 			_childInsertionVersion++;
