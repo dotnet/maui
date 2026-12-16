@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Handlers
 	public partial class LayoutHandler : ViewHandler<ILayout, LayoutView>
 	{
 		const int MaxDecorativeProbeDepth = 32;
+		int _childInsertionVersion;
 
 		protected override LayoutView CreatePlatformView()
 		{
@@ -55,7 +56,10 @@ namespace Microsoft.Maui.Handlers
 				// The sorted snapshot can still contain a child removed or attached by its mapper.
 				if (!ReferenceEquals(childPlatformView.Superview, platformView)
 					&& (ReferenceEquals(child.Parent, layout) || layout.Contains(child)))
+				{
+					_childInsertionVersion++;
 					platformView.AddSubview(childPlatformView);
+				}
 			}
 
 			platformView.InvalidateAncestorsMeasures();
@@ -135,6 +139,7 @@ namespace Microsoft.Maui.Handlers
 				&& GetType() == typeof(LayoutHandler) && childPlatformView.Superview is null
 				&& platformView.GetType() == typeof(LayoutView)
 				&& IsStockDecorativeCandidate(child, childPlatformView);
+			_childInsertionVersion++;
 			platformView.InsertSubview(childPlatformView, targetIndex);
 
 			if (child.FlowDirection == FlowDirection.MatchParent)
@@ -450,22 +455,35 @@ namespace Microsoft.Maui.Handlers
 			bool useContentHierarchy = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
 			int callbackVersion = useContentHierarchy ? Platform.SemanticExtensions.HandlerLifecycleCallbackVersion : 0;
 			int imageLoadVersion = useContentHierarchy ? ImageSourcePartExtensions.SourceLoadVersion : 0;
+			int insertionVersion = _childInsertionVersion;
 			bool probeRemoval = useContentHierarchy && GetType() == typeof(LayoutHandler)
 				&& platformView.GetType() == typeof(LayoutView)
 				&& IsReplacementDecoration(existing);
-			var slotBeforeProbe = probeRemoval && (uint)index < (uint)layout.Count ? layout[index] : null;
 			bool removedDecoration = probeRemoval && !Platform.SemanticExtensions.ChildCanChangeContentRole(platformView, existing);
 			if (!StillOwnsLayout(platformView, layout, context) || !ReferenceEquals(layout.Handler, owner)
 				|| !ReferenceEquals(existing.Superview, platformView))
 				return;
 
-			// A provider queried by the probe can restore the original child to this slot.
-			if (probeRemoval && (uint)index < (uint)layout.Count
-				&& layout[index] is { } current && !ReferenceEquals(current, slotBeforeProbe)
-				&& ReferenceEquals(GetNativeRoot(current), existing))
-				return;
+			// A provider can reinsert the old child elsewhere while leaving the replacement pending.
+			IView? retainedChild = null;
+			if (insertionVersion != _childInsertionVersion)
+			{
+				if (!layout.Contains(child))
+					return;
 
-			existing.RemoveFromSuperview();
+				for (int i = 0; i < layout.Count; i++)
+				{
+					var candidate = layout[i];
+					if (ReferenceEquals(GetNativeRoot(candidate), existing))
+					{
+						retainedChild = candidate;
+						break;
+					}
+				}
+			}
+
+			if (retainedChild is null)
+				existing.RemoveFromSuperview();
 			if (!StillOwnsLayout(platformView, layout, context))
 				return;
 
@@ -477,12 +495,27 @@ namespace Microsoft.Maui.Handlers
 			if (targetIndex < 0)
 				return;
 
-			bool addsDecoration = removedDecoration && targetIndex == index
+			bool addsDecoration = retainedChild is null && removedDecoration && targetIndex == index
 				&& (uint)index < (uint)layout.Count && ReferenceEquals(layout[index], child)
 				&& nativeChild.Superview is null && IsReplacementDecoration(nativeChild, child);
+			_childInsertionVersion++;
 			platformView.InsertSubview(nativeChild, targetIndex);
 			if (!StillOwnsLayout(platformView, layout, context))
 				return;
+
+			// The nested insertion ordered this child before the pending replacement was attached.
+			if (retainedChild is not null && ReferenceEquals(existing.Superview, platformView)
+				&& ReferenceEquals(GetNativeRoot(retainedChild), existing))
+			{
+				int retainedIndex = layout.GetLayoutHandlerIndex(retainedChild);
+				var subviews = platformView.Subviews;
+				if ((uint)retainedIndex < (uint)subviews.Length && !ReferenceEquals(subviews[retainedIndex], existing))
+				{
+					platformView.InsertSubview(existing, retainedIndex);
+					if (!StillOwnsLayout(platformView, layout, context))
+						return;
+				}
+			}
 
 			platformView.SetNeedsLayout();
 			platformView.InvalidateAncestorsMeasures();

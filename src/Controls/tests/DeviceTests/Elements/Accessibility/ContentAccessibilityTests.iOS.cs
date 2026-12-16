@@ -9376,14 +9376,20 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false, "Indexed")]
-	[InlineData(true, "Indexed")]
-	[InlineData(true, "IndexedEmpty")]
-	public Task LayoutReplacementDoesNotRemoveChildReattachedByIndexedProvider(bool sameLayout, string providerMode) =>
+	[InlineData(false, "Indexed", 0, false)]
+	[InlineData(true, "Indexed", 0, false)]
+	[InlineData(true, "IndexedEmpty", 0, false)]
+	[InlineData(true, "Indexed", 1, false)]
+	[InlineData(true, "Indexed", 1, true)]
+	public Task LayoutReplacementDoesNotRemoveChildReattachedByIndexedProvider(
+		bool sameLayout, string providerMode, int targetIndex, bool insert) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var child = new ContentView();
 			var layout = new Grid { child };
+			var sibling = new BoxView();
+			if (targetIndex != 0)
+				layout.Add(sibling);
 			var replacement = new Grid();
 			var handler = CreateHandler<LayoutHandler>(layout);
 			var nativeLayout = handler.PlatformView;
@@ -9396,8 +9402,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			{
 				provider.OnIndexedCount = () =>
 				{
-					if (sameLayout)
-						layout[0] = child;
+					if (insert)
+						layout.Insert(targetIndex, child);
+					else if (sameLayout)
+						layout[targetIndex] = child;
 					else
 					{
 						replacement.Add(child);
@@ -9405,12 +9413,23 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					}
 				};
 
-				layout[0] = new BoxView();
+				var newChild = new BoxView();
+				layout[0] = newChild;
 
 				var expectedLayout = sameLayout ? layout : replacement;
 				Assert.Same(expectedLayout, handler.VirtualView);
-				Assert.Same(child, expectedLayout[0]);
-				Assert.Same(native, Assert.Single(nativeLayout.Subviews));
+				Assert.Same(child, expectedLayout[targetIndex]);
+				if (targetIndex != 0)
+				{
+					var subviews = nativeLayout.Subviews;
+					Assert.Equal(insert ? 3 : 2, subviews.Length);
+					Assert.Same(newChild.Handler!.PlatformView, subviews[0]);
+					Assert.Same(native, subviews[1]);
+					if (insert)
+						Assert.Same(sibling.Handler!.PlatformView, subviews[2]);
+				}
+				else
+					Assert.Same(native, Assert.Single(nativeLayout.Subviews));
 				Assert.Same(nativeLayout, native.Superview);
 			}
 			finally
