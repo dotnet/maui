@@ -55,8 +55,8 @@ namespace UITest.Appium
 		internal static void DismissScreenshotTipsAlert(Uri remoteAddress)
 		{
 			const string title = "Learn how to take a screenshot";
-			const string tip = $"//*[@label='{title}' or @value='{title}']";
-			const string alert = $"//*[@identifier='AXNotificationCenterAlert' or self::XCUIElementTypeWindow][.{tip}]";
+			const string tip = $"//*[contains(@label,'{title}') or contains(@value,'{title}')]";
+			const string alert = $"{tip}/ancestor-or-self::*[@identifier='AXNotificationCenterAlert' or self::XCUIElementTypeWindow][1]";
 			const string close = $"{alert}//*[self::XCUIElementTypeButton or self::XCUIElementTypeMenuButton]"
 				+ "[@label='Close' or @label='Close Notification' or @label='Dismiss' or @identifier='close' or @identifier='xmark']";
 			var notificationCenter = new Dictionary<string, object> { ["bundleId"] = "com.apple.notificationcenterui" };
@@ -76,7 +76,7 @@ namespace UITest.Appium
 				}
 
 				driver.ExecuteScript("macos: activateApp", notificationCenter);
-				var tipLabel = driver.FindElements(By.XPath($"{alert}{tip}")).FirstOrDefault();
+				var tipLabel = driver.FindElements(By.XPath(tip)).LastOrDefault();
 				if (tipLabel is null)
 				{
 					Console.WriteLine("Catalyst Tips cleanup: screenshot tip not found.");
@@ -92,7 +92,7 @@ namespace UITest.Appium
 				}
 
 				buttons[0].Click();
-				if (driver.FindElements(By.XPath($"{alert}{tip}")).Count == 0)
+				if (driver.FindElements(By.XPath(tip)).Count == 0)
 				{
 					Console.WriteLine("Catalyst Tips cleanup: screenshot tip dismissed (verified in Notification Center).");
 				}
