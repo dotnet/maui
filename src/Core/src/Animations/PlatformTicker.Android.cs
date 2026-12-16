@@ -1,6 +1,8 @@
 ﻿using System;
+using System.Runtime.Versioning;
 using Android.Animation;
 using Java.Interop;
+using Microsoft.Maui.ApplicationModel;
 using AApplication = Android.App.Application;
 using GlobalSettings = Android.Provider.Settings.Global;
 
@@ -13,7 +15,7 @@ namespace Microsoft.Maui.Animations
 		readonly ValueAnimator _val;
 		readonly Func<bool>? _isLegacyAnimatorScaleEnabled;
 		bool _animatorCanceled;
-		bool _finishingLegacyAnimations;
+		bool _finishingAnimations;
 		bool _disposedValue;
 		readonly DurationScaleListener? _durationScaleListener;
 
@@ -40,11 +42,8 @@ namespace Microsoft.Maui.Animations
 			_val.SetIntValues(0, 100); // avoid crash
 			_val.RepeatCount = ValueAnimator.Infinite;
 			_val.Update += (s, e) => Fire?.Invoke();
-			if (_isLegacyAnimatorScaleEnabled is not null)
-			{
-				_val.AnimationCancel += (_, _) => _animatorCanceled = true;
-				_val.AnimationEnd += OnLegacyAnimatorEnd;
-			}
+			_val.AnimationCancel += (_, _) => _animatorCanceled = true;
+			_val.AnimationEnd += OnAnimatorEnd;
 
 			CheckAnimationEnabledStatus();
 
@@ -52,7 +51,7 @@ namespace Microsoft.Maui.Animations
 
 			if (_isLegacyAnimatorScaleEnabled is null && OperatingSystem.IsAndroidVersionAtLeast(33))
 			{
-				_durationScaleListener = new DurationScaleListener(CheckAnimationEnabledStatus);
+				_durationScaleListener = new DurationScaleListener(OnAnimatorDurationScaleChanged);
 				ValueAnimator.RegisterDurationScaleChangeListener(_durationScaleListener);
 			}
 		}
@@ -63,18 +62,44 @@ namespace Microsoft.Maui.Animations
 		/// <inheritdoc/>
 		public override bool SystemEnabled
 		{
-			get => base.SystemEnabled && (_isLegacyAnimatorScaleEnabled is null ||
-				(!_finishingLegacyAnimations && (IsRunning || _isLegacyAnimatorScaleEnabled())));
+			get
+			{
+				if (_finishingAnimations)
+				{
+					return false;
+				}
+
+				if (_isLegacyAnimatorScaleEnabled is not null)
+				{
+					return base.SystemEnabled && (IsRunning || _isLegacyAnimatorScaleEnabled());
+				}
+
+				// Android 8–12 have no duration-scale listener to keep the cached value current.
+				if (NeedsAnimatorScaleRefresh() && !IsRunning)
+				{
+					return ValueAnimator.AreAnimatorsEnabled();
+				}
+
+				return base.SystemEnabled;
+			}
 			protected set => base.SystemEnabled = value;
 		}
 
 		/// <inheritdoc/>
-		public override void Start() => _val.Start();
+		public override void Start()
+		{
+			if (NeedsAnimatorScaleRefresh())
+			{
+				CheckAnimationEnabledStatus();
+			}
+
+			_val.Start();
+		}
 
 		/// <inheritdoc/>
 		public override void Stop() => _val.Cancel();
 
-		void OnLegacyAnimatorEnd(object? sender, EventArgs args)
+		void OnAnimatorEnd(object? sender, EventArgs args)
 		{
 			if (_animatorCanceled)
 			{
@@ -82,16 +107,21 @@ namespace Microsoft.Maui.Animations
 				return;
 			}
 
-			_finishingLegacyAnimations = true;
+			// A zero duration scale can end even an infinite native animator.
+			_finishingAnimations = true;
 			try
 			{
 				Fire?.Invoke();
 			}
 			finally
 			{
-				_finishingLegacyAnimations = false;
+				_finishingAnimations = false;
 			}
 		}
+
+		[SupportedOSPlatformGuard("android26.0")]
+		static bool NeedsAnimatorScaleRefresh() =>
+			OperatingSystem.IsAndroidVersionAtLeast(26) && !OperatingSystem.IsAndroidVersionAtLeast(33);
 
 		/// <inheritdoc/>
 		protected virtual void Dispose(bool disposing)
@@ -129,6 +159,18 @@ namespace Microsoft.Maui.Animations
 		internal void CheckAnimationEnabledStatus()
 		{
 			SystemEnabled = AreAnimationsEnabled();
+		}
+
+		void OnAnimatorDurationScaleChanged()
+		{
+			// Android can deliver this notification on a Binder thread.
+			MainThread.BeginInvokeOnMainThread(() =>
+			{
+				if (!_disposedValue)
+				{
+					CheckAnimationEnabledStatus();
+				}
+			});
 		}
 
 		bool AreAnimationsEnabled()
