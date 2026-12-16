@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Controls.Platform
 		IViewHandler _handler;
 		DataTemplate _currentTemplate;
 		bool _isMeasureInvalidationPending;
+		object _templateContextItem;
 
 		public ItemContentControl()
 		{
@@ -34,7 +35,15 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
 		{
-			if (args.NewValue is not ItemTemplateContext { RefreshBindingsAfterReset: true, Item: { } item } context)
+			var item = (args.NewValue as ItemTemplateContext)?.Item;
+
+			if (!ReferenceEquals(item, _templateContextItem))
+			{
+				_templateContextItem = item;
+				Realize();
+			}
+
+			if (args.NewValue is not ItemTemplateContext { RefreshBindingsAfterReset: true, Item: { } resetItem } context)
 			{
 				return;
 			}
@@ -43,12 +52,12 @@ namespace Microsoft.Maui.Controls.Platform
 			if (_visualElement is not { } element ||
 				!ReferenceEquals(context.Container, FormsContainer) ||
 				!ReferenceEquals(context.FormsDataTemplate, FormsDataTemplate) ||
-				!ReferenceEquals(item, element.BindingContext))
+				!ReferenceEquals(resetItem, element.BindingContext))
 			{
 				return;
 			}
 
-			RefreshItemBindings(element, item);
+			RefreshItemBindings(element, resetItem);
 		}
 
 		static void RefreshItemBindings(Element element, object item)
@@ -92,6 +101,8 @@ namespace Microsoft.Maui.Controls.Platform
 				RefreshItemBindings(formattedText, item);
 			}
 		}
+
+		internal object ItemDataContext => FormsDataContext ?? _templateContextItem;
 
 		public static readonly DependencyProperty MauiContextProperty = DependencyProperty.Register(
 			nameof(MauiContext), typeof(IMauiContext), typeof(ItemContentControl),
@@ -227,7 +238,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		internal void Realize()
 		{
-			var dataContext = FormsDataContext;
+			var dataContext = ItemDataContext;
 			var dataTemplate = FormsDataTemplate;
 			var container = FormsContainer;
 			var mauiContext = MauiContext;
@@ -299,9 +310,9 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				bool isSelected = false;
 				if (selectableItemsView.SelectionMode == SelectionMode.Single)
-					isSelected = object.Equals(selectableItemsView.SelectedItem, FormsDataContext);
+					isSelected = object.Equals(selectableItemsView.SelectedItem, dataContext);
 				else
-					isSelected = selectableItemsView.SelectedItems.Contains(FormsDataContext);
+					isSelected = selectableItemsView.SelectedItems.Contains(dataContext);
 
 				if (isSelected)
 					UpdateIsSelected(isSelected);

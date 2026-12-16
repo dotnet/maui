@@ -2278,6 +2278,55 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "CollectionView Renders KeyValuePair Items With Composite Values")]
+		public async Task CollectionViewRendersKeyValuePairItemsWithCompositeValues()
+		{
+			SetupBuilder();
+
+			var items = new List<KeyValuePair<string, KeyValuePairItemModel>>
+			{
+				new("first", new KeyValuePairItemModel { Name = "First Model" }),
+				new("second", new KeyValuePairItemModel { Name = "Second Model" }),
+			};
+
+			var collectionView = new CollectionView
+			{
+				ItemTemplate = new Controls.DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, new Binding("Value.Name"));
+					return label;
+				}),
+				ItemsSource = items,
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				bool itemsRendered()
+				{
+					var texts = handler.PlatformView.GetChildren<UI.Xaml.Controls.TextBlock>()
+						.Select(textBlock => textBlock.Text)
+						.ToList();
+
+					return texts.Contains("First Model") && texts.Contains("Second Model");
+				}
+
+				await AssertEventually(itemsRendered, timeout: 5000);
+
+				var boundItems = handler.PlatformView.GetChildren<ItemContentControl>()
+					.Select(control => control.GetVisualElement()?.BindingContext)
+					.ToList();
+
+				Assert.Contains(items[0], boundItems);
+				Assert.Contains(items[1], boundItems);
+			});
+		}
+
+		class KeyValuePairItemModel
+		{
+			public string Name { get; set; } = string.Empty;
+		}
+
 		[Fact(DisplayName = "CollectionView Disconnects Correctly")]
 		public async Task CollectionViewHandlerDisconnects()
 		{
