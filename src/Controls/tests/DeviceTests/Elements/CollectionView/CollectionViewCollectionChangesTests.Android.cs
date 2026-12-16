@@ -4763,14 +4763,17 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ScrollAnchorMode.End, true)]
 		[InlineData(ScrollAnchorMode.Start | ScrollAnchorMode.End, false)]
 		[InlineData(ScrollAnchorMode.Start | ScrollAnchorMode.End, true)]
-		public Task AnchoredGroupedTailRemovalOvertakesSiblingMoveOnlyWithSwitch(ScrollAnchorMode anchorMode, bool synchronous)
+		[InlineData(ScrollAnchorMode.Start, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(ScrollAnchorMode.Start, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		public Task AnchoredGroupedTailRemovalOvertakesSiblingMoveOnlyWithSwitch(ScrollAnchorMode anchorMode, bool synchronous,
+			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset)
 		{
 			var sibling = new ObservableCollection<object> { "a", "b", "c" };
 			var items = new ObservableCollection<object> { "d", "e" };
 			var view = CreateCollectionView(new[] { sibling, items });
 			view.IsGrouped = true;
 			view.AnchorMode = anchorMode;
-			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
