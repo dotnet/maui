@@ -38,11 +38,8 @@ public class Issue33037NonShell : _IssuesUITest
 			var bottom = fullHeightWrappers ? Math.Min(list.Bottom, App.WaitForElement("CloseScenario").GetRect().Top) : list.Bottom;
 			if (fullHeightWrappers)
 			{
-				// The narrow wrapper can sit beside empty content, so use confirmed
-				// visible cells rather than inferring an x/y from the list allocation.
-				var visibleRow = App.WaitForElement("Item 3").GetRect();
-				Assert.That(visibleRow.Bottom, Is.LessThan(bottom));
-				App.DragCoordinates(x, visibleRow.CenterY(), x, firstRow.CenterY());
+				// Start well inside the narrow list and drag past the collapse threshold without a fling.
+				Drag(Math.Min(firstRowY + 250, bottom - 24), firstRow.CenterY());
 			}
 			else
 			{
