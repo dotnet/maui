@@ -42,7 +42,7 @@ namespace Microsoft.Maui.Controls
 							rootView.SetNeedsLayout();
 					}
 				}
-				else if (root.Parent is ContentPage page && page.Content == root &&
+				else if (root.Parent is ContentPage page && ((IContentView)page).PresentedContent == root &&
 					root.Handler?.PlatformView is UIView pageContentView)
 				{
 					// Clearing the default can opt back in, even without an existing registration.

@@ -33,7 +33,7 @@ class Issue33037MenuPage : ContentPage
 			"RemoveDuringSize", "AppAlwaysList",
 			"OptOutDuringSize", "AppScrollableAxesList", "AppAutomaticList", "CustomInsetRefreshEnd",
 			"CustomScrollList", "AppChangesInset", "AppRemovesChangedInset",
-			"TemplateRefresh", "ManagedRefresh",
+			"TemplateRefresh", "ManagedRefresh", "TemplateSafeArea",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -191,6 +191,21 @@ class Issue33037ListPage : ContentPage
 			root.Add(wrapper);
 			root.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, toggle } }, 0, 1);
 			Content = root;
+			return;
+		}
+
+		if (scenario == "TemplateSafeArea")
+		{
+			var grid = new Grid
+			{
+				SafeAreaEdges = SafeAreaEdges.Container,
+				RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) }
+			};
+			var clear = new Button { Text = "Clear safe area", AutomationId = "ClearTemplateSafeArea" };
+			clear.Clicked += (_, _) => grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
+			grid.Add(scroller);
+			grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, clear } }, 0, 1);
+			ControlTemplate = new ControlTemplate(() => grid);
 			return;
 		}
 #endif

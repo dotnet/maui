@@ -259,6 +259,31 @@ public class Issue33037NonShell : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.Navigation)]
+	public void ClearingTemplateRootSafeAreaRestoresLargeTitleScrolling()
+	{
+		Open("TemplateSafeArea", scrollMenu: true);
+		try
+		{
+			var expanded = GetTitle(expanded: true);
+			Assert.That(App.WaitForElement("Scroller").GetRect().Y, Is.GreaterThanOrEqualTo(expanded.Bottom - 2));
+
+			App.WaitForElement("ClearTemplateSafeArea").Click();
+			App.WaitForElement(
+				() => App.FindElements("Scroller").FirstOrDefault(e => e.GetRect().Y <= 2),
+				"Clearing the template root's explicit default must restore the list under the large title.");
+			Assert.That(App.WaitForElement("Item 0").GetRect().Y, Is.InRange(expanded.Bottom - 2, expanded.Bottom + 50));
+
+			App.ScrollDown("Scroller", ScrollStrategy.Gesture, swipePercentage: 0.3, withInertia: false);
+			GetTitle(expanded: false);
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
+	[Test]
+	[Category(UITestCategories.Navigation)]
 	public void RevealingAListWithoutRelayoutAllowsTheLargeTitleToCollapse()
 	{
 		Open("RevealList", waitForScroller: false);
