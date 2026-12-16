@@ -1067,12 +1067,14 @@ public class MethodCallTests
 	[Theory]
 	[InlineData("", "")]
 	[InlineData("int offset", "0")]
-	public void FileLocalExtensionResultUsesFallbackWithoutSwallowingUserExceptions(string parameters, string arguments)
+	[InlineData("string key", "p.Name")]
+	[InlineData("string key", "p.Name", "Microsoft.Maui.Controls")]
+	public void FileLocalExtensionResultUsesFallbackWithoutSwallowingUserExceptions(string parameters, string arguments, string extensionNamespace = "Extensions")
 	{
 		var values = RunScenario($$"""
 			#nullable enable
 			using System;
-			using Extensions;
+			{{(extensionNamespace == "Extensions" ? "using Extensions;" : "")}}
 			using Microsoft.Maui.Controls;
 			public class Node
 			{
@@ -1081,7 +1083,7 @@ public class MethodCallTests
 				public NullReferenceException? Error { get; init; }
 				public string Name => "live";
 			}
-			namespace Extensions
+			namespace {{extensionNamespace}}
 			{
 				public static class NodeExtensions
 				{

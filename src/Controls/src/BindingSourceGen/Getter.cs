@@ -96,7 +96,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 		=> (part is ConditionalAccess conditional ? conditional.Part : part) is MethodCall { Arguments.Length: > 0 } method
 			&& method.Arguments.Any(RequiresCallerScope);
 
-	static bool RequiresCallerScope(MethodArgument argument)
+	internal static bool RequiresCallerScope(MethodArgument argument)
 		=> argument.RequiresCallerScope || HasRestrictedPathPart(argument);
 
 	static bool HasRestrictedPathPart(MethodArgument argument)
@@ -291,14 +291,15 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 
 		string Extend(string expression, IPathPart part, List<string> patterns)
 		{
-			if (part is MethodCall { FileLocalExtensionType: { } type, ExtensionIsGloballyImported: false } extension)
-				return AccessExpressionBuilder.QualifiedExtensionExpression(type, extension, expression, sourceVariableName);
-
-			if (part is not MethodCall { Arguments.Length: > 0 } method)
+			if (part is not MethodCall method)
 				return AccessExpressionBuilder.ExtendExpression(expression, part, sourceVariableName);
 
-			expression = CaptureCallReceiver(expression, patterns);
-			return $"{expression}.{method.MethodName}{method.TypeArguments}({string.Join(", ", ReadArguments(method, patterns))})";
+			if (method.Arguments.Length > 0)
+				expression = CaptureCallReceiver(expression, patterns);
+			var arguments = ReadArguments(method, patterns);
+			return method is { FileLocalExtensionType: { } type, ExtensionIsGloballyImported: false }
+				? AccessExpressionBuilder.QualifiedExtensionExpression(type, method, expression, arguments)
+				: $"{expression}.{method.MethodName}{method.TypeArguments}({string.Join(", ", arguments)})";
 		}
 
 		string CaptureCallReceiver(string expression, List<string> patterns)

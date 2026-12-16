@@ -62,7 +62,7 @@ public sealed class MethodArgumentGuard(string source)
 	public string Extend(string receiver, IPathPart part, bool checkCallReceiver = false)
 	{
 		if (part is MethodCall { FileLocalExtensionType: { } type, ExtensionIsGloballyImported: false } extension)
-			return AccessExpressionBuilder.QualifiedExtensionExpression(type, extension, receiver, source);
+			return AccessExpressionBuilder.QualifiedExtensionExpression(type, extension, receiver, extension.Arguments.Select(Format));
 
 		if (checkCallReceiver && part is MethodCall { Arguments.Length: > 0 } method)
 		{

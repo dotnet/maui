@@ -340,14 +340,16 @@ public class PathParser
 	string? GetQualifiedExtensionType(IMethodSymbol method, InvocationExpressionSyntax invocation, List<MethodArgument> arguments)
 	{
 		if (method.ContainingType is not { IsExtension: true, ContainingType: { IsFileLocal: false } container }
-			|| method.IsGenericMethod || arguments.Any(static argument => argument.Constant is null)
+			|| method.IsGenericMethod || arguments.Any(Getter.RequiresCallerScope)
 			|| invocation.Expression is not MemberAccessExpressionSyntax access
 			|| RequiresScope(method))
 			return null;
 
 		var typeName = container.ToDisplayString(TypeFormat);
-		var qualifiedArguments = arguments.Select(argument =>
-			SyntaxFactory.Argument(SyntaxFactory.ParseExpression(AccessExpressionBuilder.ArgumentExpression(argument, ""))))
+		var qualifiedArguments = arguments.Select((argument, i) =>
+			SyntaxFactory.Argument(SyntaxFactory.ParseExpression(argument.Constant is not null
+				? AccessExpressionBuilder.ArgumentExpression(argument, "")
+				: $"({argument.ParameterType})({invocation.ArgumentList.Arguments[i].Expression})")))
 			.Prepend(SyntaxFactory.Argument(access.Expression));
 		var qualified = SyntaxFactory.InvocationExpression(
 			SyntaxFactory.ParseExpression($"{typeName}.{access.Name}"),
