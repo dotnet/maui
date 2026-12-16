@@ -17,6 +17,8 @@ namespace Microsoft.Maui.Handlers
 	{
 		const int MaxDecorativeProbeDepth = 32;
 		int _childInsertionVersion;
+		ILayout? _populatingLayout;
+		int _populationVersion;
 
 		protected override LayoutView CreatePlatformView()
 		{
@@ -44,22 +46,43 @@ namespace Microsoft.Maui.Handlers
 			platformView.View = view;
 			platformView.CrossPlatformLayout = layout;
 
-			platformView.ClearSubviews();
-
-			foreach (var child in layout.OrderByZIndex())
+			var previousPopulation = _populatingLayout;
+			_populatingLayout = RuntimeFeature.IsAccessibilityContentHierarchyEnabled ? layout : null;
+			try
 			{
-				var childPlatformView = child.ToPlatform(context);
-				// The child's mappings can disconnect or reassign this handler.
-				if (!StillOwnsLayout(platformView, layout, context))
-					return;
-
-				// The sorted snapshot can still contain a child removed or attached by its mapper.
-				if (!ReferenceEquals(childPlatformView.Superview, platformView)
-					&& (ReferenceEquals(child.Parent, layout) || layout.Contains(child)))
+				int version;
+				do
 				{
-					_childInsertionVersion++;
-					platformView.AddSubview(childPlatformView);
-				}
+					version = _populationVersion;
+					platformView.ClearSubviews();
+					if (!StillOwnsLayout(platformView, layout, context))
+						return;
+
+					foreach (var child in layout.OrderByZIndex())
+					{
+						var childPlatformView = child.ToPlatform(context);
+						if (!StillOwnsLayout(platformView, layout, context))
+							return;
+						if (version != _populationVersion)
+							break;
+
+						// The sorted snapshot can still contain a child removed or attached by its mapper.
+						if (!ReferenceEquals(childPlatformView.Superview, platformView)
+							&& (ReferenceEquals(child.Parent, layout) || layout.Contains(child)))
+						{
+							_childInsertionVersion++;
+							platformView.AddSubview(childPlatformView);
+							if (!StillOwnsLayout(platformView, layout, context))
+								return;
+							if (version != _populationVersion)
+								break;
+						}
+					}
+				} while (version != _populationVersion);
+			}
+			finally
+			{
+				_populatingLayout = previousPopulation;
 			}
 
 			platformView.InvalidateAncestorsMeasures();
@@ -449,6 +472,13 @@ namespace Microsoft.Maui.Handlers
 			var platformView = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
 			var layout = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
 			var context = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
+
+			// Replacement indices refer to the final order, not the partially attached native children.
+			if (ReferenceEquals(_populatingLayout, layout))
+			{
+				_populationVersion++;
+				return;
+			}
 
 			var existing = platformView.Subviews[index];
 			var owner = layout.Handler;

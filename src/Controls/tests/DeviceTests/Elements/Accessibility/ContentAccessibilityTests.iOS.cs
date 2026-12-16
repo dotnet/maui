@@ -9944,16 +9944,16 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Same(reparent ? destinationHandler.PlatformView : null, childNative.Superview);
 		});
 
-	void RegisterPostBulkChildSemantics(Action callback)
+	void RegisterPostBulkChildSemantics(Action callback, int invocationLimit = 1)
 	{
 		var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
-		bool invoked = false;
+		int invocations = 0;
 		mapper.AppendToMapping(nameof(IView.Semantics), (handler, _) =>
 		{
-			if (invoked || handler.IsMappingProperties())
+			if (invocations == invocationLimit || handler.IsMappingProperties())
 				return;
 
-			invoked = true;
+			invocations++;
 			callback();
 		});
 		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
@@ -9963,6 +9963,37 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	sealed class ReentrantSemanticsContentView : ContentView
 	{
 	}
+
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	public Task InitialLayoutPopulationUsesReplacementInsteadOfStaleSibling(bool replaceAttachedSibling, bool replaceAgain) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new ReentrantSemanticsContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(child, "Child");
+			var sibling = new BoxView();
+			var replacement = new Button { Text = "Replacement" };
+			var intermediate = new ReentrantSemanticsContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(intermediate, "Intermediate");
+			var layout = replaceAttachedSibling ? new Grid { sibling, child } : new Grid { child, sibling };
+			int index = replaceAttachedSibling ? 0 : 1;
+			int replacements = 0;
+			RegisterPostBulkChildSemantics(
+				() => layout[index] = ++replacements == 1 && replaceAgain ? intermediate : replacement,
+				invocationLimit: replaceAgain ? 2 : 1);
+
+			var handler = CreateHandler<LayoutHandler>(layout);
+
+			Assert.Equal(replaceAgain ? 2 : 1, replacements);
+			var subviews = handler.PlatformView.Subviews;
+			Assert.Equal(2, subviews.Length);
+			Assert.Same(replacement.Handler!.PlatformView, subviews[index]);
+			Assert.Same(child.Handler!.PlatformView, subviews[1 - index]);
+			Assert.Null((sibling.Handler?.PlatformView as UIView)?.Superview);
+			Assert.Null((intermediate.Handler?.PlatformView as UIView)?.Superview);
+		});
 
 	[Theory]
 	[InlineData(false)]
