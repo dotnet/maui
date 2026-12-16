@@ -333,7 +333,7 @@ namespace Microsoft.Maui.Handlers
 				bool skipRefresh = UsesOnlyFrameworkMappings && native is { Handle: var handle } && handle != IntPtr.Zero
 					&& (IsStockButton(native) || IsStockSlider(native)
 						|| ((IsStockLabel(native) || IsStockEntry(native) || IsStockCheckBox(native) || IsStockEditor(native)
-							|| IsStockPicker(native) || IsStockDateOrTimePicker(native) || IsStockProgressBar(native))
+							|| IsStockPicker(native) || IsStockDateOrTimePicker(native) || IsStockProgressBar(native) || IsStockSwitch(native))
 							&& IsHiddenStockLeaf(automationHandler, native)))
 					&& CanSkipDecorativeRoleRefresh();
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
@@ -431,11 +431,9 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 			}
 
-			if (handlerType == typeof(SwitchHandler)
-				&& handler is SwitchHandler { UsedPlatformViewFactory: false } toggle
-				&& native.GetType() == typeof(UIKit.UISwitch))
+			if (handler.IsStockSwitch(native) && handler is IViewHandler toggle)
 			{
-				return (native.Hidden || ((IViewHandler)toggle).ContainerView is Platform.WrapperView { Hidden: true })
+				return IsHiddenStockLeaf(toggle, native)
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 			}
 
@@ -582,8 +580,7 @@ namespace Microsoft.Maui.Handlers
 				|| IsStockProgressBar(view)
 				|| (this is ActivityIndicatorHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(ActivityIndicatorHandler) && view.GetType() == typeof(Platform.MauiActivityIndicator))
-				|| (this is SwitchHandler { UsedPlatformViewFactory: false }
-					&& GetType() == typeof(SwitchHandler) && view.GetType() == typeof(UIKit.UISwitch))
+				|| IsStockSwitch(view)
 				|| IsStockSearchBar(view))
 			&& (!Platform.SemanticExtensions.IsAccessibleBranch(view)
 				|| (handler.ContainerView is Platform.WrapperView container && container.GetType() == typeof(Platform.WrapperView)
@@ -617,6 +614,10 @@ namespace Microsoft.Maui.Handlers
 		bool IsStockProgressBar(UIKit.UIView view) =>
 			this is ProgressBarHandler { UsedPlatformViewFactory: false } && GetType() == typeof(ProgressBarHandler)
 				&& view.GetType() == typeof(UIKit.UIProgressView);
+
+		bool IsStockSwitch(UIKit.UIView view) =>
+			this is SwitchHandler { UsedPlatformViewFactory: false } && GetType() == typeof(SwitchHandler)
+				&& view.GetType() == typeof(UIKit.UISwitch);
 
 		bool IsStockPicker(UIKit.UIView view) =>
 			this is PickerHandler { UsedPlatformViewFactory: false } && GetType() == typeof(PickerHandler)

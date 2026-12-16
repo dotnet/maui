@@ -6529,6 +6529,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("ProgressBar")]
 	[InlineData("Slider")]
 	[InlineData("ClippedSlider")]
+	[InlineData("Switch")]
 	public Task AutomationRoleChangesOnHiddenStockLeavesDoNotRescanParent(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -6546,6 +6547,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"TimePicker" => new TimePicker(),
 					"ProgressBar" => new ProgressBar(),
 					"Slider" or "ClippedSlider" => new Slider(),
+					"Switch" => new Switch(),
 					_ => new Label { Text = "Action" },
 				};
 				if (control is "ClippedLabel" or "ClippedSlider")
@@ -6579,9 +6581,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 #endif
 					"ProgressBar" => Assert.IsType<UIProgressView>(viewHandler.PlatformView),
 					"Slider" or "ClippedSlider" => Assert.IsType<UISlider>(viewHandler.PlatformView),
+					"Switch" => Assert.IsType<UISwitch>(viewHandler.PlatformView),
 					_ => Assert.IsType<MauiLabel>(viewHandler.PlatformView),
 				};
-				if (control is "ClippedLabel" or "ClippedSlider")
+				if (control is "ClippedLabel" or "ClippedSlider" or "Switch")
 				{
 					Assert.True(Assert.IsType<WrapperView>(viewHandler.ContainerView).Hidden);
 					native.Hidden = false;
@@ -6598,7 +6601,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
 			var first = Assert.IsAssignableFrom<View>(layout[0]);
-			if (control is "Picker" or "DatePicker" or "TimePicker" or "ProgressBar")
+			if (control is "Picker" or "DatePicker" or "TimePicker" or "ProgressBar" or "Switch")
 			{
 				var native = Assert.IsAssignableFrom<UIView>(first.Handler!.PlatformView);
 				using var provider = new IndexedAccessibilityContainer("Indexed");
