@@ -94,7 +94,7 @@ namespace UITest.Appium
 				{
 					// The hovering close control may not appear in the accessibility tree.
 					gesture["direction"] = "right";
-					driver.ExecuteScript("mobile: swipe", gesture);
+					driver.ExecuteScript("macos: swipe", gesture);
 				}
 
 				var wait = new OpenQA.Selenium.Support.UI.WebDriverWait(driver, TimeSpan.FromSeconds(2));
