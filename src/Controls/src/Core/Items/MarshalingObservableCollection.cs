@@ -143,7 +143,7 @@ namespace Microsoft.Maui.Controls
 				if (start < 0)
 					return;
 
-				Dictionary<(object Before, object After), int> displacedRows = null;
+				Dictionary<(object Before, object After), (int Remaining, int First, List<int> Additional)> displacedRows = null;
 				for (var n = 0; n < count; n++)
 				{
 					var index = start + n;
@@ -151,21 +151,26 @@ namespace Microsoft.Maui.Controls
 					var after = args.NewItems[n];
 					// A reentrant change may already have published a newer value, including
 					// the original value. Do not overwrite it with the retired event's value.
-					if (MatchesReplacement(index, before, after))
-						this[index] = after;
-					else if (Count == _internalCollection.Count && !SameItem(before, after))
+					if (!TryApplyReplacement(index, before, after)
+						&& Count == _internalCollection.Count && !SameItem(before, after))
 					{
-						// A structural edit can shift the row. Only repair a uniquely
-						// identifiable discrepancy in the now-aligned lists.
-						int shiftedIndex;
 						if (count == 1)
-							shiftedIndex = FindDisplacedRow(before, after);
-						else if (!(displacedRows ??= IndexDisplacedRows()).TryGetValue((before, after), out shiftedIndex))
-							continue;
-						if (MatchesReplacement(shiftedIndex, before, after))
-							this[shiftedIndex] = after;
+						{
+							var shiftedIndex = FindDisplacedRow(before, after);
+							TryApplyReplacement(shiftedIndex, before, after);
+						}
+						else
+						{
+							displacedRows ??= new(ReplacementComparer.Instance);
+							var pair = (before, after);
+							displacedRows.TryGetValue(pair, out var matches);
+							displacedRows[pair] = (matches.Remaining + 1, -1, null);
+						}
 					}
 				}
+
+				if (displacedRows != null && Count == _internalCollection.Count)
+					ApplyDisplacedRows(displacedRows);
 			});
 		}
 
@@ -183,20 +188,58 @@ namespace Microsoft.Maui.Controls
 			return match;
 		}
 
-		Dictionary<(object Before, object After), int> IndexDisplacedRows()
+		void ApplyDisplacedRows(Dictionary<(object Before, object After), (int Remaining, int First, List<int> Additional)> rows)
 		{
-			var rows = new Dictionary<(object Before, object After), int>(ReplacementComparer.Instance);
+			// Direct matches are already applied. More discrepancies than remaining
+			// occurrences of a pair means we cannot identify its displaced rows.
 			for (int i = 0; i < Count && i < _internalCollection.Count; i++)
 			{
 				var before = this[i];
 				var after = _internalCollection[i];
-				if (!SameItem(before, after))
+				var pair = (before, after);
+				if (rows.TryGetValue(pair, out var matches) && matches.Remaining >= 0)
 				{
-					var pair = (before, after);
-					rows[pair] = rows.ContainsKey(pair) ? -1 : i;
+					if (matches.Remaining == 0)
+						rows[pair] = (-1, -1, null);
+					else if (matches.First < 0)
+						rows[pair] = (matches.Remaining - 1, i, null);
+					else
+					{
+						(matches.Additional ??= new()).Add(i);
+						rows[pair] = (matches.Remaining - 1, matches.First, matches.Additional);
+					}
 				}
 			}
-			return rows;
+
+			foreach (var entry in rows)
+			{
+				var pair = entry.Key;
+				var matches = entry.Value;
+				if (matches.First < 0)
+					continue;
+
+				TryApplyReplacement(matches.First, pair.Before, pair.After);
+				if (matches.Additional != null)
+				{
+					foreach (var index in matches.Additional)
+						TryApplyReplacement(index, pair.Before, pair.After);
+				}
+			}
+		}
+
+		bool TryApplyReplacement(int index, object before, object after)
+		{
+			if ((uint)index < (uint)Count && (uint)index < (uint)_internalCollection.Count && SameItem(before, this[index]))
+			{
+				var current = _internalCollection[index];
+				if (SameItem(after, current))
+				{
+					this[index] = current;
+					return true;
+				}
+			}
+
+			return false;
 		}
 
 		bool MatchesReplacement(int index, object before, object after) =>
