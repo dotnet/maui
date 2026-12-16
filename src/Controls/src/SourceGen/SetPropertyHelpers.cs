@@ -2382,9 +2382,12 @@ static class SetPropertyHelpers
 		{
 			argumentType = null;
 			if (model is not null && argument is not null && argument.RefKindKeyword.IsKind(SyntaxKind.None)
-				&& model.GetTypeInfo(argument.Expression).ConvertedType is { IsAnonymousType: false, TypeKind: not (TypeKind.Dynamic or TypeKind.Error) } type)
+				&& model.GetTypeInfo(argument.Expression).ConvertedType is { TypeKind: not (TypeKind.Dynamic or TypeKind.Error) } type)
 			{
-				argumentType = type.ToFQDisplayString();
+				// An anonymous type cannot be named in a cast. With an identity conversion the switch can infer it.
+				if (type.IsAnonymousType && !model.GetConversion(argument.Expression).IsIdentity)
+					return false;
+				argumentType = type.IsAnonymousType ? "" : type.ToFQDisplayString();
 				return true;
 			}
 			return false;
@@ -2427,7 +2430,7 @@ static class SetPropertyHelpers
 				: !dynamicArgument && conversion.IsUserDefined
 				? guard.CheckAfterImplicitConversion(local, expression, argumentType,
 					conversion.MethodSymbol is { } method ? GetAccessedMembers(method.GetReturnTypeAttributes()) : null)
-				: guard.CheckAfterArgument(local, $"({argumentType})({expression})");
+				: guard.CheckAfterArgument(local, argumentType.Length == 0 ? $"({expression})" : $"({argumentType})({expression})");
 			return arguments.Replace(argument, argument.WithExpression(SyntaxFactory.ParseExpression(checkedArgument)));
 		}
 

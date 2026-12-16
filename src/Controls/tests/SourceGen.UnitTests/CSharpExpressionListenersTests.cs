@@ -611,6 +611,40 @@ namespace Test
 	}
 
 	[Fact]
+	public void InstanceCallEvaluatesAnonymousArgumentBeforeCheckingNullReceiver()
+	{
+		const string code = """
+			#nullable enable
+			using System;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model
+			{
+				public Model? Child { get; init; }
+				public bool Throw { get; init; }
+				public string Argument => Throw ? throw new InvalidOperationException("argument") : "value";
+				public string Read<T>(T value) => typeof(T) == typeof(object) ? "inference lost" : value!.ToString()!;
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model { Child = new() } };
+					var present = ((Label)page.Content).Text;
+					page.BindingContext = new Model();
+					var fallback = ((Label)page.Content).Text;
+					try { page.BindingContext = new Model { Throw = true }; }
+					catch (InvalidOperationException ex) { return [present, fallback, ex.Message]; }
+					return [present, fallback, "exception was swallowed"];
+				}
+			}
+			""";
+		Assert.Equal(["{ Text = value }", null, "argument"],
+			RunGeneratedScenario(BindingXaml("{= Child.Read(new { Text = Argument })}"), code));
+	}
+
+	[Fact]
 	public void InstanceCallPerformsImplicitUserConversionBeforeCheckingNullReceiver()
 	{
 		const string code = """
