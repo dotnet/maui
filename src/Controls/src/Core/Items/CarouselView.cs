@@ -72,7 +72,8 @@ namespace Microsoft.Maui.Controls
 	/// In an initialized nonlooping carousel with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> and an <see cref="IList"/> source,
 	/// set <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousMoveEnabled", true)</c>
 	/// to also restore immediate lookup and notification when only disjoint indexed background moves and replacements are queued.
-	/// With <see cref="Loop"/> enabled and <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, the same switch
+	/// With <see cref="Loop"/> enabled and <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>
+	/// or <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, the same switch
 	/// allows a move ahead of disjoint indexed background replacements in an <see cref="IList"/> when neither edit
 	/// affects the selected index and the initialized carousel is idle with no pending selection or indexed scroll.
 	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, a disjoint move

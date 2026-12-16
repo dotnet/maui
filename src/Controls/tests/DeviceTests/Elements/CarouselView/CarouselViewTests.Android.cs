@@ -624,7 +624,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, 4, false)]
 		[InlineData(true, 4, true)]
 		[InlineData(true, 2, false)]
-		public async Task LoopingMoveSwitchOvertakesOnlyDisjointBackgroundReplacements(bool synchronous, int replacementIndex, bool inline)
+		[InlineData(false, 4, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, 4, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, 2, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		public async Task LoopingMoveSwitchOvertakesOnlyDisjointBackgroundReplacements(bool synchronous, int replacementIndex, bool inline,
+			ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<object> { "A", "B", "C", "D", "E" };
@@ -633,7 +637,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsSource = items,
 				Loop = true,
 				CurrentItem = items[0],
-				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemsUpdatingScrollMode = mode,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
