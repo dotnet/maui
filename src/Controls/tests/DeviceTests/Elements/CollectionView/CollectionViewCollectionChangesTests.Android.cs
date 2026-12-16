@@ -3313,9 +3313,17 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, 3, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.Start | ScrollAnchorMode.End)]
 		[InlineData(true, 3, true, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.Start | ScrollAnchorMode.End)]
 		[InlineData(true, 1, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.Start | ScrollAnchorMode.End)]
+		[InlineData(false, 3, false, ItemsUpdatingScrollMode.KeepItemsInView, false, ScrollAnchorMode.Start)]
+		[InlineData(true, 3, true, ItemsUpdatingScrollMode.KeepItemsInView, false, ScrollAnchorMode.Start)]
+		[InlineData(true, 1, false, ItemsUpdatingScrollMode.KeepItemsInView, false, ScrollAnchorMode.Start)]
+		[InlineData(true, 3, false, ItemsUpdatingScrollMode.KeepItemsInView, true, ScrollAnchorMode.Start)]
+		[InlineData(true, 3, false, ItemsUpdatingScrollMode.KeepItemsInView, false, ScrollAnchorMode.Start, true)]
+		[InlineData(true, 3, false, ItemsUpdatingScrollMode.KeepItemsInView, false, ScrollAnchorMode.Start, false, true)]
 		public Task SynchronousAppendSwitchOvertakesBackgroundMoveOnlyAtTail(bool synchronous, int index, bool inline,
-			ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset, bool grouped = false, ScrollAnchorMode anchorMode = ScrollAnchorMode.None)
-			=> VerifySynchronousInsertion(synchronous, grouped, mode, index, inline, anchorMode: anchorMode, pendingMove: true);
+			ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset, bool grouped = false,
+			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool hasHeader = false, bool hasFooter = false)
+			=> VerifySynchronousInsertion(synchronous, grouped, mode, index, inline, anchorMode, pendingMove: true,
+				hasHeader: hasHeader, hasFooter: hasFooter);
 
 		[Theory]
 		[InlineData(false, ScrollAnchorMode.Start)]
@@ -3544,13 +3552,19 @@ namespace Microsoft.Maui.DeviceTests
 			=> VerifySynchronousInsertion(synchronous, true, ItemsUpdatingScrollMode.KeepLastItemInView, index, inline: synchronous && index > 0);
 
 		Task VerifySynchronousInsertion(bool synchronous, bool grouped, ItemsUpdatingScrollMode scrollMode, int index, bool inline,
-			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool pendingMove = false)
+			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool pendingMove = false, bool hasHeader = false, bool hasFooter = false)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c" };
 			var view = CreateCollectionView(grouped ? new[] { items } : items);
 			view.IsGrouped = grouped;
 			view.AnchorMode = anchorMode;
 			view.ItemsUpdatingScrollMode = scrollMode;
+			if (hasHeader)
+				view.Header = new Label { Text = "Header" };
+			if (hasFooter)
+				view.Footer = new Label { Text = "Footer" };
+			var headerOffset = hasHeader ? 1 : 0;
+			var supplementaryCount = headerOffset + (hasFooter ? 1 : 0);
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
@@ -3580,15 +3594,17 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					var beforeBackgroundChange = new List<string> { "a", "b", "c" };
 					beforeBackgroundChange.Insert(index, "d");
-					var inlineInsert = $"insert:{index}:1|{string.Join(",", beforeBackgroundChange)}";
-					Assert.Equal(inline ? 4 : 3, adapter.ItemCount);
-					Assert.Equal(inline ? index : -1, adapter.GetPositionForItem("d"));
+					var adapterIndex = index + headerOffset;
+					var inlineInsert = $"insert:{adapterIndex}:1|{string.Join(",", beforeBackgroundChange)}";
+					Assert.Equal((inline ? 4 : 3) + supplementaryCount, adapter.ItemCount);
+					Assert.Equal(inline ? adapterIndex : -1, adapter.GetPositionForItem("d"));
 					Assert.Equal(inline ? new[] { inlineInsert } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
 					var final = string.Join(",", items);
-					var (backgroundNotification, afterBackgroundChange) = pendingMove ? ("move:0:1:1", "b,a,c") : ("change:0:1", "x,b,c");
+					var (backgroundNotification, afterBackgroundChange) = pendingMove
+						? ($"move:{headerOffset}:{headerOffset + 1}:1", "b,a,c") : ($"change:{headerOffset}:1", "x,b,c");
 					Assert.Equal(inline ? new[] { inlineInsert, $"{backgroundNotification}|{final}" } :
-						new[] { $"{backgroundNotification}|{afterBackgroundChange}", $"insert:{index}:1|{final}" }, observer.Events);
+						new[] { $"{backgroundNotification}|{afterBackgroundChange}", $"insert:{adapterIndex}:1|{final}" }, observer.Events);
 					Layout(recycler);
 					Assert.False(observer.NotifiedDuringLayout);
 				}

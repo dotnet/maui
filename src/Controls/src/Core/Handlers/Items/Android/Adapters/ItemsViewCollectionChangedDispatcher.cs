@@ -1401,9 +1401,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				} &&
 				(_collectionView is not
 				{
-					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset,
 					Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null
-				} anchored || !HasScrollAnchor(anchored)))
+				} anchored || !HasScrollAnchor(anchored) ||
+				 (anchored.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepScrollOffset &&
+				  anchored is not { IsGrouped: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView })))
 				return false;
 
 			var backlog = GetIndexedBacklog();
