@@ -1587,7 +1587,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			Math.Max(change.OldStartingIndex, change.NewStartingIndex) <= snapshot.Count - change.NewItems!.Count &&
 			_collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None,
 				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView,
-				HeaderTemplate: null, Footer: null, FooterTemplate: null } &&
+				HeaderTemplate: null, FooterTemplate: null } &&
 			!_deliveringBackgroundChange && !_deliveringMainThreadChange && !IsReorderingAhead &&
 			_indexScroll is null && _pendingSelectionCount == 0 &&
 			AppContext.TryGetSwitch(SynchronousMoveSwitch, out var enabled) && enabled &&

@@ -4923,9 +4923,15 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, true)]
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, true)]
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, true)]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, true)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, true)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, true)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepItemsInView, false, false, false, true)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, true, true)]
 		public Task SynchronousMoveSwitchOnlyOvertakesCountPreservingChildChange(bool synchronous, bool insert,
 			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
-			bool groupHeader = false, bool groupFooter = false, bool header = false)
+			bool groupHeader = false, bool groupFooter = false, bool header = false, bool footer = false,
+			bool templatedFooter = false)
 		{
 			var first = new ObservableCollection<string> { "a", "b" };
 			var second = new ObservableCollection<string> { "c", "d" };
@@ -4936,6 +4942,10 @@ namespace Microsoft.Maui.DeviceTests
 			view.ItemsUpdatingScrollMode = scrollMode;
 			if (header)
 				view.Header = new Label { Text = "Header" };
+			if (footer)
+				view.Footer = new Label { Text = "Footer" };
+			if (templatedFooter)
+				view.FooterTemplate = new DataTemplate(() => new Label { Text = "Footer" });
 			if (groupHeader)
 				view.GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 20 });
 			if (groupFooter)
@@ -4974,9 +4984,11 @@ namespace Microsoft.Maui.DeviceTests
 						AppContext.SetSwitch(switchName, previous);
 					}
 
-					var inline = synchronous && !insert;
+					var inline = synchronous && !insert && !templatedFooter;
 					Assert.Equal(inline ? secondGroupFirstItem : firstGroupFirstItem, adapter.GetPositionForItem("a"));
 					Assert.Equal(inline ? new[] { $"change:{firstGroupStart}:{groupedItemCount}|c,d,a,b" } : Array.Empty<string>(), observer.Events);
+					if (footer)
+						Assert.True(adapter.ItemsSource.IsFooter(firstGroupStart + groupedItemCount));
 					await DispatchBarrier(view);
 					Assert.Equal(insert
 						? new[] { $"insert:{secondGroupFirstItem}:1|a,b,x,c,d", $"change:{firstGroupStart}:{groupedItemCount + 1}|x,c,d,a,b" }
@@ -4984,6 +4996,8 @@ namespace Microsoft.Maui.DeviceTests
 							? new[] { $"change:{firstGroupStart}:{groupedItemCount}|c,d,a,b", $"change:{firstGroupFirstItem}:1|x,d,a,b" }
 							: new[] { $"change:{secondGroupFirstItem}:1|a,b,x,d", $"change:{firstGroupStart}:{groupedItemCount}|x,d,a,b" }, observer.Events);
 					Assert.Equal(secondGroupFirstItem + (insert ? 1 : 0), adapter.GetPositionForItem("a"));
+					if (footer)
+						Assert.True(adapter.ItemsSource.IsFooter(firstGroupStart + groupedItemCount + (insert ? 1 : 0)));
 					Layout(recycler);
 					Assert.False(observer.NotifiedDuringLayout);
 				}
