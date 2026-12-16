@@ -311,6 +311,23 @@ public class Issue33037NonShell : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.Navigation)]
+	public void RegistrationPreservesAListOffsetRequestedByAScrolledSubscriber()
+	{
+		Open("RegistrationOffset", waitForScroller: false, scrollMenu: true);
+		try
+		{
+			GetTitle(expanded: true);
+			App.WaitForElement("SampleRegistrationOffset").Click();
+			Assert.That(App.WaitForElement("SampleRegistrationOffset").GetText(), Is.EqualTo("Requested offset survived"));
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
+	[Test]
+	[Category(UITestCategories.Navigation)]
 	public void RevealingAListWithoutRelayoutAllowsTheLargeTitleToCollapse()
 	{
 		Open("RevealList", waitForScroller: false);

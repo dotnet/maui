@@ -36,7 +36,7 @@ class Issue33037MenuPage : ContentPage
 			"TemplateRefresh", "ManagedRefresh", "TemplateSafeArea", "ReenterDuringSize",
 			"PresenterRefresh",
 			"PushDuringSize",
-			"PresenterSafeArea",
+			"PresenterSafeArea", "RegistrationOffset",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -98,7 +98,7 @@ class Issue33037ListPage : ContentPage
 #if IOS
 			if (scenario is "CustomList" or "CustomScrollList")
 				scroller = new Issue33037CustomList { UseScrollView = scenario == "CustomScrollList" };
-			else if (scenario is "InsetScrollHost" or "RemoveDuringInset")
+			else if (scenario is "InsetScrollHost" or "RemoveDuringInset" or "RegistrationOffset")
 				scroller = new Issue33037InsetProbeTable();
 #endif
 		}
@@ -147,6 +147,12 @@ class Issue33037ListPage : ContentPage
 		if (scenario == "RemoveDuringInset" && scroller is Issue33037InsetProbeTable removedList)
 		{
 			Content = CreateRemoveDuringInsetLayout(removedList, close);
+			return;
+		}
+
+		if (scenario == "RegistrationOffset" && scroller is Issue33037InsetProbeTable offsetList)
+		{
+			Content = CreateRegistrationOffsetLayout(offsetList, close);
 			return;
 		}
 
@@ -832,6 +838,73 @@ class Issue33037ListPage : ContentPage
 		grid.Add(list);
 		var actions = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, showList } };
 		grid.Add(new VerticalStackLayout { Children = { actions, status } }, 0, 1);
+		return grid;
+	}
+
+	Grid CreateRegistrationOffsetLayout(Issue33037InsetProbeTable list, Button close)
+	{
+		const double requestedY = 17;
+		var grid = new Grid
+		{
+			SafeAreaEdges = SafeAreaEdges.Container,
+			RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) },
+			Children = { list }
+		};
+		var sample = new Button { AutomationId = "SampleRegistrationOffset", Text = "Sample offset" };
+		sample.Clicked += (_, _) =>
+		{
+			if (grid.Handler?.PlatformView is not UIView nativeGrid ||
+				list.Handler?.PlatformView is not UIScrollView scroll ||
+				Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner })
+			{
+				sample.Text = "Native scroll host unavailable";
+				return;
+			}
+
+			scroll.ContentSize = new CoreGraphics.CGSize(scroll.Bounds.Width, scroll.Bounds.Height + 600);
+			scroll.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
+			nativeGrid.LayoutIfNeeded();
+			var initialInset = scroll.AdjustedContentInset.Top;
+			scroll.SetContentOffset(new CoreGraphics.CGPoint(scroll.ContentOffset.X, -initialInset), false);
+			if (Math.Abs((double)(scroll.ContentOffset.Y + initialInset)) > 1 || scroll.Dragging || scroll.Decelerating)
+			{
+				sample.Text = "Expected an initially resting scroller";
+				return;
+			}
+
+			// Deliver Scrolled inline even when UIKit's inset adjustment leaves the offset unchanged.
+			void OnInsetChanged() => list.ReportNativeScroll(scroll);
+
+			var requestedDuringRegistration = false;
+			void OnScrolled(object sender, ScrolledEventArgs args)
+			{
+				if (requestedDuringRegistration)
+					return;
+
+				requestedDuringRegistration = true;
+				scroll.SetContentOffset(new CoreGraphics.CGPoint(scroll.ContentOffset.X, requestedY), false);
+			}
+
+			list.InsetChanged += OnInsetChanged;
+			list.Scrolled += OnScrolled;
+			try
+			{
+				grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
+				nativeGrid.LayoutIfNeeded();
+			}
+			finally
+			{
+				list.Scrolled -= OnScrolled;
+				list.InsetChanged -= OnInsetChanged;
+			}
+
+			sample.Text = requestedDuringRegistration && scroll.AdjustedContentInset.Top > initialInset &&
+				owner.GetContentScrollView(NSDirectionalRectEdge.Top) == scroll &&
+				Math.Abs((double)scroll.ContentOffset.Y - requestedY) <= 1
+				? "Requested offset survived"
+				: $"Callback: {requestedDuringRegistration}; inset: {initialInset} -> {scroll.AdjustedContentInset.Top}; Y: {scroll.ContentOffset.Y}";
+		};
+		grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, sample } }, 0, 1);
 		return grid;
 	}
 
@@ -1548,8 +1621,12 @@ sealed class Issue33037CustomList : ListView
 sealed class Issue33037InsetProbeTable : TableView
 {
 	public event Action InsetChanged;
+	public event EventHandler<ScrolledEventArgs> Scrolled;
 
 	public void SendInsetChanged() => InsetChanged?.Invoke();
+
+	public void ReportNativeScroll(UIScrollView scroll) =>
+		Scrolled?.Invoke(this, new ScrolledEventArgs(scroll.ContentOffset.X, scroll.ContentOffset.Y));
 }
 
 sealed class Issue33037InsetCallbackScrollView(Issue33037InsetProbeTable table) : UIScrollView
