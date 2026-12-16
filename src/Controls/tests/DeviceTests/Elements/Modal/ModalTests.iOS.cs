@@ -8,6 +8,10 @@ using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
+#if IOS
+using ObjCRuntime;
+using Foundation;
+#endif
 using UIKit;
 using Xunit;
 using MauiModalPresentationStyle = Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific.UIModalPresentationStyle;
@@ -18,9 +22,10 @@ namespace Microsoft.Maui.DeviceTests
 	{
 #if IOS
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task DismissingSheetNotifiesModalPagePresentationDelegate(bool navigationPage)
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		public async Task DismissingSheetNotifiesModalPagePresentationDelegate(bool navigationPage, bool handlesDismiss)
 		{
 			SetupBuilder();
 			var root = new ContentPage();
@@ -46,20 +51,32 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.NotSame(presentation, pagePresentation);
 				int dismissCount = 0;
 				UIPresentationController observedPresentation = null;
-				var observer = new DismissTrackingDelegate(dismissedPresentation =>
-				{
-					dismissCount++;
-					observedPresentation = dismissedPresentation;
-				});
+				IUIAdaptivePresentationControllerDelegate observer = handlesDismiss
+					? new DismissTrackingDelegate(dismissedPresentation =>
+					{
+						dismissCount++;
+						observedPresentation = dismissedPresentation;
+					})
+					: new AdaptiveStyleOnlyDelegate();
 				pagePresentation.Delegate = observer;
+
+				Assert.Equal(handlesDismiss, pagePresentation.WeakDelegate.RespondsToSelector(new Selector("presentationControllerDidDismiss:")));
 
 				// UIKit calls the wrapper's delegate when the sheet is swiped away.
 				wrapper.DidDismiss(presentation);
 
-				Assert.Equal(1, dismissCount);
-				Assert.Same(presentation, observedPresentation);
+				Assert.Equal(handlesDismiss ? 1 : 0, dismissCount);
+				if (handlesDismiss)
+					Assert.Same(presentation, observedPresentation);
 				await AssertHelpers.AssertEventually(() => window.Navigation.ModalStack.Count == 0);
 			});
+		}
+
+		sealed class AdaptiveStyleOnlyDelegate : NSObject, IUIAdaptivePresentationControllerDelegate
+		{
+			[Export("adaptivePresentationStyleForPresentationController:")]
+			public UIKit.UIModalPresentationStyle GetAdaptivePresentationStyle(UIPresentationController presentationController)
+				=> UIKit.UIModalPresentationStyle.PageSheet;
 		}
 
 		sealed class DismissTrackingDelegate : UIAdaptivePresentationControllerDelegate

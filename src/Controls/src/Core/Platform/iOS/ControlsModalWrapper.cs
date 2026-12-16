@@ -5,6 +5,9 @@ using System.Diagnostics.CodeAnalysis;
 using Foundation;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
 using Microsoft.Maui.Graphics;
+#if IOS
+using ObjCRuntime;
+#endif
 using UIKit;
 
 namespace Microsoft.Maui.Controls.Platform
@@ -91,7 +94,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 			// PageSheet swipe dismissal is an iOS gesture.
 #if IOS
-			var pagePresentationDelegate = _modal.ViewController?.PresentationController?.Delegate;
+			var pagePresentation = _modal.ViewController?.PresentationController;
+			var pagePresentationDelegate = pagePresentation?.Delegate;
 #endif
 			var window = (_modal?.VirtualView as Page)?.Window;
 			if (window?.Page is Shell shell)
@@ -115,7 +119,9 @@ namespace Microsoft.Maui.Controls.Platform
 				Page.Navigation.PopModalAsync(false).FireAndForget();
 
 #if IOS
-			if (pagePresentationDelegate is not null && pagePresentationDelegate != this)
+			if (pagePresentationDelegate is not null &&
+				pagePresentationDelegate != this &&
+				pagePresentation?.WeakDelegate?.RespondsToSelector(new Selector("presentationControllerDidDismiss:")) == true)
 			{
 				pagePresentationDelegate.DidDismiss(presentationController);
 			}
