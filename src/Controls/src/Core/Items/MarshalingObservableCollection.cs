@@ -283,9 +283,15 @@ namespace Microsoft.Maui.Controls
 
 		static bool SameItem(object expected, object actual) =>
 			ReferenceEquals(expected, actual)
-			|| (expected is decimal value
-				? actual is decimal other && SameDecimalRepresentation(value, other)
-				: expected is ValueType && expected.Equals(actual));
+			|| expected switch
+			{
+				decimal value => actual is decimal other && SameDecimalRepresentation(value, other),
+				DateTime value => actual is DateTime other && value.Ticks == other.Ticks
+					&& value.Kind == other.Kind && value.ToBinary() == other.ToBinary(),
+				DateTimeOffset value => actual is DateTimeOffset other && value.EqualsExact(other),
+				ValueType value => value.Equals(actual),
+				_ => false,
+			};
 
 		static bool SameDecimalRepresentation(decimal first, decimal second)
 		{

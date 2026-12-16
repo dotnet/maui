@@ -136,14 +136,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		});
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task MovedSubscriptionRepairsNestedOrScaleChangingDisplacedReplacements(bool useDecimal) => DispatcherTest.Run(() =>
+		[InlineData("reference")]
+		[InlineData("decimal")]
+		[InlineData("dateTimeUnspecified")]
+		[InlineData("dateTimeLocal")]
+		[InlineData("dateTimeOffset")]
+		public Task MovedSubscriptionRepairsDisplacedReplacements(string itemType) => DispatcherTest.Run(() =>
 		{
 			var dispatcher = Dispatcher.GetForCurrentThread();
-			object before = useDecimal ? 1.0m : new object();
-			object after = useDecimal ? 1.00m : new object();
-			var source = new ReentrantReplacementCollection { before, useDecimal ? "B" : before };
+			var utc = new DateTime(2026, 12, 16, 0, 0, 0, DateTimeKind.Utc);
+			var utcOffset = new DateTimeOffset(utc);
+			(object before, object after) = itemType switch
+			{
+				"decimal" => (1.0m, 1.00m),
+				"dateTimeUnspecified" => (utc, DateTime.SpecifyKind(utc, DateTimeKind.Unspecified)),
+				"dateTimeLocal" => (utc, DateTime.SpecifyKind(utc, DateTimeKind.Local)),
+				"dateTimeOffset" => (utcOffset, utcOffset.ToOffset(TimeSpan.FromHours(2))),
+				_ => (new object(), new object()),
+			};
+			var nested = itemType == "reference";
+			var source = new ReentrantReplacementCollection { before, nested ? before : "B" };
 			MarshalingObservableCollection snapshot = null;
 			source.CollectionChanged += (_, args) =>
 			{
@@ -151,7 +163,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					return;
 
 				snapshot.MoveCollectionChangedSubscriptionToEnd(suppressInFlightReplacement: true);
-				if (!useDecimal && args.NewStartingIndex == 0)
+				if (nested && args.NewStartingIndex == 0)
 					source[1] = after;
 				else
 				{
