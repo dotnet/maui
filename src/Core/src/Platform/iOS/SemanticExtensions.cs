@@ -1105,7 +1105,7 @@ namespace Microsoft.Maui.Platform
 				// around: app mappings can change visibility or reorder any subview.
 				for (nuint scanned = 0; scanned < count; scanned++)
 				{
-					if (subviews.GetItem<UIView>(index) is { } child && HasAccessibleBranch(child, depth, ref scan))
+					if (subviews.GetItem<UIView>(index) is { } child && HasAccessibleSubviewBranch(platformView, child, depth, ref scan))
 					{
 						if (position is not null)
 							position.Index = index;
@@ -1124,12 +1124,16 @@ namespace Microsoft.Maui.Platform
 			var children = platformView.Subviews;
 			foreach (var child in children)
 			{
-				if (HasAccessibleBranch(child, depth, ref scan))
+				if (HasAccessibleSubviewBranch(platformView, child, depth, ref scan))
 					return true;
 			}
 
 			return false;
 		}
+
+		static bool HasAccessibleSubviewBranch(UIView parent, UIView child, int depth, ref AccessibilityScan scan) =>
+			HasAccessibleBranch(child, depth, ref scan) && child.Handle != IntPtr.Zero
+				&& ReferenceEquals(child.Superview, parent);
 
 		static bool HasAccessibleBranch(UIView view, int parentDepth, ref AccessibilityScan scan) =>
 			IsAccessibleBranch(view) && (view.IsAccessibilityElement
