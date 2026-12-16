@@ -515,6 +515,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_pendingNativeInsertion != null || count != 1)
 			{
+				if (count == 1 && _pendingNativeInsertion is { } insertion
+					&& Math.Min(fromPosition, toPosition) >= (long)insertion.Position + insertion.Count
+					&& IsCountNeutralNativeMove(fromPosition - insertion.Count, toPosition - insertion.Count,
+						minimumGroupIndex: insertion.LastGroup + 1))
+					return;
+
 				_pendingNativeInsertion = null;
 				_nativeGroupCountsUncertain = true;
 				return;
@@ -660,7 +666,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return true;
 		}
 
-		bool IsCountNeutralNativeMove(int fromPosition, int toPosition, long minimumGroupStart = -1)
+		bool IsCountNeutralNativeMove(int fromPosition, int toPosition, long minimumGroupStart = -1, int minimumGroupIndex = 0)
 		{
 			var header = HasHeader ? 1 : 0;
 			var start = Math.Min(fromPosition, toPosition);
@@ -670,7 +676,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var position = start - header + 1;
 			var (index, relativeOffset) =
 				FindNativeChangeGroup(_groupCounts, position, _nativeRangeLookup, ref _nativeChangeGroupEnds);
-			if (index >= _groups.Count)
+			if (index < minimumGroupIndex || index >= _groups.Count)
 				return false;
 
 			var group = _groups[index];

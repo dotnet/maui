@@ -2175,15 +2175,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task RemovingGroupAfterSuffixMoveDuringNativeGrowthRequiresCompletePublication(bool publishLastInsertion)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task RemovingGroupAfterSuffixMoveDuringNativeGrowthRequiresCompletePublication(bool publishLastInsertion, bool splitGrowth)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var groups = new ObservableCollection<List<string>> { new() { "A" }, new() { "B" }, new() { "C" }, new() { "D", "E" } };
+				if (!splitGrowth)
+					groups.RemoveAt(2);
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
 				using var observer = new RemovalObserver();
@@ -2193,13 +2197,16 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					groups[0].Add("x");
 					groups[1].Add("y");
-					groups[2].Add("z");
+					if (splitGrowth)
+						groups[2].Add("z");
 					adapter.NotifyItemInserted(1);
-					adapter.NotifyItemInserted(3);
-					groups[3].Reverse();
-					adapter.NotifyItemMoved(6, 5);
+					if (splitGrowth)
+						adapter.NotifyItemInserted(3);
+					groups[^1].Reverse();
+					var lastInsertionPosition = splitGrowth ? 5 : 3;
+					adapter.NotifyItemMoved(lastInsertionPosition + 1, lastInsertionPosition);
 					if (publishLastInsertion)
-						adapter.NotifyItemInserted(5);
+						adapter.NotifyItemInserted(lastInsertionPosition);
 
 					groups.RemoveAt(0);
 					if (publishLastInsertion)
@@ -2207,7 +2214,7 @@ namespace Microsoft.Maui.DeviceTests
 					else
 						Assert.Empty(observer.Removals);
 					Assert.Equal(publishLastInsertion ? 0 : 1, observer.ResetCount);
-					Assert.Equal(6, adapter.ItemCount);
+					Assert.Equal(splitGrowth ? 6 : 4, adapter.ItemCount);
 				}
 				finally
 				{
