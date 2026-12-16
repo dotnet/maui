@@ -2066,7 +2066,8 @@ static class SetPropertyHelpers
 			var rewritten = (MemberAccessExpressionSyntax)base.VisitMemberAccessExpression(node)!;
 			if (node.Parent is InvocationExpressionSyntax { ArgumentList.Arguments.Count: > 0 } invocation
 				&& invocation.Expression == node
-				&& model?.GetSymbolInfo(invocation).Symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary }
+				&& (model?.GetSymbolInfo(invocation).Symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary }
+					|| IsDynamicReceiver(node.Expression))
 				&& TryGetDeferredArgumentType(invocation, out _, out _))
 				return rewritten;
 			return rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression));
@@ -2199,6 +2200,29 @@ static class SetPropertyHelpers
 			argumentType = null;
 			var arguments = node.ArgumentList.Arguments;
 			argumentIndex = arguments.Count - 1;
+			var dynamicCall = node.Expression is MemberAccessExpressionSyntax member && IsDynamicReceiver(member.Expression);
+			if (dynamicCall)
+			{
+				// The dynamic binder uses constant arguments in overload resolution. Leave them unchanged.
+				while (argumentIndex >= 0 && IsInertDynamicArgument(arguments[argumentIndex]))
+					argumentIndex--;
+				if (argumentIndex < 0)
+					return false;
+
+				var dynamicArgument = arguments[argumentIndex];
+				var keyword = dynamicArgument.RefKindKeyword.Kind();
+				if (model?.GetTypeInfo(dynamicArgument.Expression).Type is not { IsAnonymousType: false, TypeKind: not TypeKind.Error } type)
+					return false;
+				if (keyword != SyntaxKind.None && !(keyword is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword
+					&& !type.IsRefLikeType && type.TypeKind is not (TypeKind.Dynamic or TypeKind.Pointer or TypeKind.FunctionPointer)
+					&& model.GetOperation(dynamicArgument.Expression) is Microsoft.CodeAnalysis.Operations.IArrayElementReferenceOperation
+						or Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation { Property.ReturnsByRef: true }))
+					return false;
+
+				argumentType = type.ToFQDisplayString();
+				return true;
+			}
+
 			if (model?.GetSymbolInfo(node).Symbol is not IMethodSymbol
 				{ MethodKind: MethodKind.Ordinary or MethodKind.DelegateInvoke, IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false } method)
 				return false;
@@ -2225,6 +2249,13 @@ static class SetPropertyHelpers
 			}
 			return parameter is { RefKind: RefKind.None or RefKind.In } && TryGetDeferredArgumentType(argument, out argumentType);
 		}
+
+		bool IsDynamicReceiver(ExpressionSyntax expression)
+			=> model?.GetTypeInfo(expression).Type?.TypeKind == TypeKind.Dynamic;
+
+		bool IsInertDynamicArgument(ArgumentSyntax argument)
+			=> IsInertByRefArgument(argument)
+				|| (argument.RefKindKeyword.IsKind(SyntaxKind.None) && model?.GetConstantValue(argument.Expression).HasValue == true);
 
 		bool TryGetDeferredArgumentType(SeparatedSyntaxList<ArgumentSyntax> arguments, out string? argumentType)
 			=> TryGetDeferredArgumentType(arguments.LastOrDefault(), out argumentType);
@@ -2260,8 +2291,9 @@ static class SetPropertyHelpers
 		{
 			var argument = arguments[argumentIndex];
 			var expression = argument.Expression.WithoutTrivia().ToFullString();
-			if (argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword))
-				return arguments.Replace(argument, argument.WithExpression(SyntaxFactory.ParseExpression(guard.CheckAfterRefArgument(local, expression))));
+			if (argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword)
+				return arguments.Replace(argument, argument.WithExpression(SyntaxFactory.ParseExpression(
+					guard.CheckAfterRefArgument($"(object?){local}", expression))));
 
 			var accessedMembers = conversion.MethodSymbol?.GetReturnTypeAttributes().FirstOrDefault(attribute =>
 				attribute.AttributeClass?.ToFQDisplayString() == "global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute");
@@ -2323,7 +2355,8 @@ static class SetPropertyHelpers
 			if (original.Parent is MemberAccessExpressionSyntax member && member.Parent is InvocationExpressionSyntax invocation
 				&& invocation.Expression == member
 				&& model?.GetSymbolInfo(invocation).Symbol is not IMethodSymbol { IsStatic: false, MethodKind: MethodKind.Ordinary or MethodKind.DelegateInvoke }
-				&& !(invocation.ArgumentList.Arguments.Count == 0 && model?.GetTypeInfo(original).Type?.TypeKind == TypeKind.Dynamic))
+				&& !(IsDynamicReceiver(original) && (invocation.ArgumentList.Arguments.All(IsInertDynamicArgument)
+					|| TryGetDeferredArgumentType(invocation, out _, out _))))
 				return null; // A reduced extension call passes the receiver as an argument.
 
 			if (original.Parent is MemberAccessExpressionSyntax propertyAccess

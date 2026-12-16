@@ -132,6 +132,11 @@ namespace Test
 	[InlineData("Dynamic.Name")]
 	[InlineData("Child?.Dynamic.Name")]
 	[InlineData("Dynamic.GetName()")]
+	[InlineData("Dynamic.GetName(0)")]
+	[InlineData("Dynamic.GetByteName(0)")]
+	[InlineData("Dynamic.GetNullableName(null)")]
+	[InlineData("Dynamic.GetName(Argument)")]
+	[InlineData("Child?.Dynamic.GetName(Argument)")]
 	public void DynamicMemberUsesFallbackOnlyWhenItsReceiverIsNull(string expression)
 	{
 		const string code = """
@@ -143,12 +148,17 @@ namespace Test
 			{
 				public Model Child => this;
 				public dynamic? Dynamic { get; init; }
+				public int Argument => FailArgument ? throw new InvalidOperationException("argument") : 0;
+				public bool FailArgument { get; init; }
 			}
 			public class Item
 			{
 				public bool Throw { get; init; }
 				public string Name => Throw ? throw new InvalidOperationException("accessor") : "live";
 				public string GetName() => Name;
+				public string GetName(int value) => Name;
+				public string GetByteName(byte value) => Name;
+				public string GetNullableName(string? value) => Name;
 			}
 			public partial class TestPage : ContentPage
 			{
@@ -161,12 +171,57 @@ namespace Test
 					page.BindingContext = new Model { Dynamic = new Item() };
 					var present = label.Text;
 					try { page.BindingContext = new Model { Dynamic = new Item { Throw = true } }; }
-					catch (InvalidOperationException ex) { return [missing, present, ex.Message]; }
+					catch (InvalidOperationException ex)
+					{
+						try { page.BindingContext = new Model { FailArgument = true }; }
+						catch (InvalidOperationException argument) { return [missing, present, ex.Message, argument.Message]; }
+						return [missing, present, ex.Message];
+					}
 					return [missing, present, "exception was swallowed"];
 				}
 			}
 			""";
-		Assert.Equal([null, "live", "accessor"], RunGeneratedScenario(BindingXaml($"{{= {expression}}}"), code, usesDynamic: true));
+		string?[] expected = expression.Contains("Argument", StringComparison.Ordinal)
+			? [null, "live", "accessor", "argument"]
+			: [null, "live", "accessor"];
+		Assert.Equal(expected, RunGeneratedScenario(BindingXaml($"{{= {expression}}}"), code, usesDynamic: true));
+	}
+
+	[Theory]
+	[InlineData("ref")]
+	[InlineData("out")]
+	public void DynamicCallEvaluatesComputedReferenceBeforeCheckingNullReceiver(string modifier)
+	{
+		var code = $$"""
+			using System;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model
+			{
+				public dynamic Dynamic { get; init; }
+				public int[] Values { get; } = [0];
+				public bool Throw { get; init; }
+				public int Index => Throw ? throw new InvalidOperationException("index") : 0;
+				public string Store({{modifier}} int value) { value = 7; return "live"; }
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model() };
+					var missing = ((Label)page.Content).Text;
+					var source = new Model { Dynamic = new Model() };
+					page.BindingContext = source;
+					var live = ((Label)page.Content).Text;
+					try { page.BindingContext = new Model { Throw = true }; }
+					catch (InvalidOperationException ex) { return [missing, live, source.Values[0].ToString(), ex.Message]; }
+					return [missing, live, source.Values[0].ToString(), "exception was swallowed"];
+				}
+			}
+			""";
+		Assert.Equal([null, "live", "7", "index"],
+			RunGeneratedScenario(BindingXaml($"{{= Dynamic.Store({modifier} Values[Index])}}"), code, usesDynamic: true));
 	}
 
 	[Fact]
