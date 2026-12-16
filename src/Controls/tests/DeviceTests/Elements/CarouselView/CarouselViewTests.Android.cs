@@ -1040,9 +1040,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task LoopingElementScrollWaitsForQueuedAppendBeforeFirstGlobalLayout(bool targetAlreadyPresent)
+		[InlineData(ScrollToMode.Element, false)]
+		[InlineData(ScrollToMode.Element, true)]
+		[InlineData(ScrollToMode.Position, false)]
+		[InlineData(ScrollToMode.Position, true)]
+		public async Task LoopingScrollWaitsForQueuedAppendBeforeFirstGlobalLayout(ScrollToMode mode, bool targetAlreadyPresent)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1068,7 +1070,9 @@ namespace Microsoft.Maui.DeviceTests
 				var recycler = Assert.IsType<AdapterTrackingCarouselRecyclerView>(handler.PlatformView);
 				carousel.ScrollToRequested += (_, args) =>
 				{
-					if (ReferenceEquals(args.Item, target))
+					if (mode == ScrollToMode.Position
+						? args.Mode == mode && args.Index == targetIndex
+						: ReferenceEquals(args.Item, target))
 						recycler.TrackedScrollRequest = args;
 				};
 				recycler.AfterLayout = () =>
@@ -1083,7 +1087,10 @@ namespace Microsoft.Maui.DeviceTests
 						Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
 						items.Add(targetAlreadyPresent ? new object() : target);
 						Assert.Equal(targetAlreadyPresent ? targetIndex : -1, adapter.GetPositionForItem(target));
-						carousel.ScrollTo(target, position: ScrollToPosition.Center, animate: false);
+						if (mode == ScrollToMode.Position)
+							carousel.ScrollTo(targetIndex, position: ScrollToPosition.Center, animate: false);
+						else
+							carousel.ScrollTo(target, position: ScrollToPosition.Center, animate: false);
 						Assert.NotNull(recycler.TrackedScrollRequest);
 						Assert.Equal(0, recycler.TrackedPlatformScrolls);
 					}
