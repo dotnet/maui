@@ -9351,6 +9351,40 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		}
 	}
 
+	[Fact]
+	public Task ClearingStockCompatibilityLayoutHintRestoresAncestorFocus() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new Grid();
+			SemanticProperties.SetHint(child, "Child hint");
+			var renderer = CreateHandler<StockGridRenderer>(child);
+			var parent = new ContentView { Content = child };
+			SemanticProperties.SetDescription(parent, "Actions");
+			var handler = CreateHandler<ContentViewHandler>(parent);
+			var native = Assert.IsType<UIView>(((IElementHandler)renderer).PlatformView);
+			Assert.Same(native, renderer.Control);
+			Assert.Same(renderer, native.Superview);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			child.ClearValue(SemanticProperties.HintProperty);
+
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class StockGridRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.ViewRenderer<Grid, UIView>
+	{
+		protected override void OnElementChanged(ElementChangedEventArgs<Grid> e)
+		{
+			base.OnElementChanged(e);
+			if (e.NewElement is not null && Control is null)
+				SetNativeControl(new UIView());
+		}
+	}
+
 	sealed class ExcludedContentViewHandler : ContentViewHandler
 	{
 		public ExcludedContentViewHandler() : base(CreateMapper())
