@@ -6401,6 +6401,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Editor")]
 	[InlineData("ClippedEditor")]
 	[InlineData("Picker")]
+	[InlineData("DatePicker")]
+	[InlineData("TimePicker")]
 	[InlineData("ProgressBar")]
 	[InlineData("Slider")]
 	[InlineData("ClippedSlider")]
@@ -6418,6 +6420,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"Entry" => new Entry { Text = "Action" },
 					"Editor" or "ClippedEditor" => new Editor { Text = "Action" },
 					"Picker" => new Picker { Title = "Action" },
+					"DatePicker" => new DatePicker(),
+					"TimePicker" => new TimePicker(),
 					"ProgressBar" => new ProgressBar(),
 					"Slider" or "ClippedSlider" => new Slider(),
 					"Switch" => new Switch(),
@@ -6480,7 +6484,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				customNative.SetValueForKey(null, key);
 			}
 
-			if (customElement is Image or Picker)
+			if (customElement is Image or Picker
+				|| (customNative is NoCaretField && customElement is (DatePicker or TimePicker)))
 			{
 				var lifecycle = Assert.IsAssignableFrom<IUIViewLifeCycleEvents>(customNative);
 				EventHandler movedToWindow = static (_, _) => { };

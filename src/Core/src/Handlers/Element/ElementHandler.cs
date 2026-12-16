@@ -450,12 +450,12 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.HasCustomTextViewAccessibilityProvider(textView);
 			}
 
-			if (handlerType == typeof(PickerHandler) && handler is PickerHandler { UsedPlatformViewFactory: false } pickerHandler
-				&& native is Platform.MauiPicker { HasMovedToWindowListeners: false } picker
-				&& picker.GetType() == typeof(Platform.MauiPicker))
+			if (handler is IViewHandler pickerHandler
+				&& (handler.IsStockPicker(native) || handler.IsStockDateOrTimePicker(native))
+				&& native is not Platform.NoCaretField { HasMovedToWindowListeners: true })
 			{
-				return IsHiddenStockLeaf(pickerHandler, picker)
-					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(picker, checkElementRole: false);
+				return IsHiddenStockLeaf(pickerHandler, native)
+					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 			}
 
 			if (handler.IsStockCheckBox(native) && handler is IViewHandler checkBox)
@@ -567,12 +567,8 @@ namespace Microsoft.Maui.Handlers
 					&& GetType() == typeof(EntryHandler) && view.GetType() == typeof(Platform.MauiTextField))
 				|| (this is EditorHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(EditorHandler) && view.GetType() == typeof(Platform.MauiTextView))
-				|| (this is PickerHandler { UsedPlatformViewFactory: false }
-					&& GetType() == typeof(PickerHandler) && view.GetType() == typeof(Platform.MauiPicker))
-				|| (this is DatePickerHandler { UsedPlatformViewFactory: false }
-					&& GetType() == typeof(DatePickerHandler) && view.GetType() == typeof(NativeDatePicker))
-				|| (this is TimePickerHandler { UsedPlatformViewFactory: false }
-					&& GetType() == typeof(TimePickerHandler) && view.GetType() == typeof(NativeTimePicker))
+				|| IsStockPicker(view)
+				|| IsStockDateOrTimePicker(view)
 				|| (this is SliderHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(SliderHandler) && view.GetType() == typeof(UIKit.UISlider))
 				|| IsStockProgressBar(view)
@@ -610,6 +606,16 @@ namespace Microsoft.Maui.Handlers
 		bool IsStockProgressBar(UIKit.UIView view) =>
 			this is ProgressBarHandler { UsedPlatformViewFactory: false } && GetType() == typeof(ProgressBarHandler)
 				&& view.GetType() == typeof(UIKit.UIProgressView);
+
+		bool IsStockPicker(UIKit.UIView view) =>
+			this is PickerHandler { UsedPlatformViewFactory: false } && GetType() == typeof(PickerHandler)
+				&& view.GetType() == typeof(Platform.MauiPicker);
+
+		bool IsStockDateOrTimePicker(UIKit.UIView view) =>
+			(this is DatePickerHandler { UsedPlatformViewFactory: false }
+				&& GetType() == typeof(DatePickerHandler) && view.GetType() == typeof(NativeDatePicker))
+			|| (this is TimePickerHandler { UsedPlatformViewFactory: false }
+				&& GetType() == typeof(TimePickerHandler) && view.GetType() == typeof(NativeTimePicker));
 
 		bool IsStockCheckBox(UIKit.UIView view) =>
 			this is CheckBoxHandler { UsedPlatformViewFactory: false } && GetType() == typeof(CheckBoxHandler)
