@@ -667,11 +667,20 @@ namespace Microsoft.Maui.Controls
 
 			_root.Width = !double.IsPositiveInfinity((width)) ? (float)width : 0;
 			_root.Height = !double.IsPositiveInfinity((height)) ? (float)height : 0;
-			_root.Layout(InMeasureMode);
+			var wrap = _root.Wrap;
+			var vertical = Direction == FlexDirection.Column || Direction == FlexDirection.ColumnReverse;
+			if (double.IsPositiveInfinity(vertical ? height : width))
+				_root.Wrap = Flex.Wrap.NoWrap;
 
-			if (useMeasureHack)
+			try
 			{
-				RestoreValues();
+				_root.Layout(InMeasureMode);
+			}
+			finally
+			{
+				_root.Wrap = wrap;
+				if (useMeasureHack)
+					RestoreValues();
 			}
 		}
 
