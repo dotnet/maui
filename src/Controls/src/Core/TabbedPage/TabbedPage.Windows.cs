@@ -606,21 +606,22 @@ namespace Microsoft.Maui.Controls
 				for (int i = 0; i < items.Count; i++)
 				{
 					var item = items[i];
-					if (replaying && snapshots?.TryGetValue(item, out var snapshot) == true)
-						snapshot.RecordAppliedValue(part, brush);
+					var value = snapshots?.TryGetValue(item, out var snapshot) == true
+						? snapshot.GetValueToApply(item, part, brush, replaying)
+						: brush;
 					switch (part)
 					{
 						case TopTabForeground.UnselectedText:
-							item.UnselectedTitleColor = brush;
+							item.UnselectedTitleColor = value;
 							break;
 						case TopTabForeground.SelectedText:
-							item.SelectedTitleColor = brush;
+							item.SelectedTitleColor = value;
 							break;
 						case TopTabForeground.Selected:
-							item.SelectedForeground = brush;
+							item.SelectedForeground = value;
 							break;
 						case TopTabForeground.Unselected:
-							item.UnselectedForeground = brush;
+							item.UnselectedForeground = value;
 							break;
 					}
 					if (!StillUpdating() || !ReferenceEquals(navigationView.MenuItemsSource, items))
@@ -641,15 +642,16 @@ namespace Microsoft.Maui.Controls
 		sealed class IconForegroundSnapshot
 		{
 			readonly WeakReference<object>? _data;
-			readonly WBrush? _selected;
-			readonly WBrush? _unselected;
-			readonly WBrush? _selectedTitle;
-			readonly WBrush? _unselectedTitle;
+			WBrush? _selected;
+			WBrush? _unselected;
+			WBrush? _selectedTitle;
+			WBrush? _unselectedTitle;
 			TabBarDisplayModeExtensions.AppliedValue _appliedSelected;
 			TabBarDisplayModeExtensions.AppliedValue _appliedUnselected;
 			TabBarDisplayModeExtensions.AppliedValue _appliedSelectedTitle;
 			TabBarDisplayModeExtensions.AppliedValue _appliedUnselectedTitle;
 			bool _hasAppliedValues;
+			int _replayedMask;
 
 			internal IconForegroundSnapshot(NavigationViewItemViewModel item, IconForegroundSnapshot? prior)
 			{
@@ -664,6 +666,7 @@ namespace Microsoft.Maui.Controls
 					prior._appliedSelectedTitle.Matches(item.SelectedTitleColor) ? prior._selectedTitle : item.SelectedTitleColor;
 				_unselectedTitle = prior is not null &&
 					prior._appliedUnselectedTitle.Matches(item.UnselectedTitleColor) ? prior._unselectedTitle : item.UnselectedTitleColor;
+				_replayedMask = prior?._replayedMask ?? 0;
 				_appliedSelected = new(item.SelectedForeground);
 				_appliedUnselected = new(item.UnselectedForeground);
 				_appliedSelectedTitle = new(item.SelectedTitleColor);
@@ -679,24 +682,37 @@ namespace Microsoft.Maui.Controls
 				_hasAppliedValues = true;
 			}
 
-			internal void RecordAppliedValue(TopTabForeground part, WBrush? value)
+			internal WBrush? GetValueToApply(NavigationViewItemViewModel item, TopTabForeground part, WBrush? value, bool replaying)
 			{
-				switch (part)
-				{
-					case TopTabForeground.UnselectedText:
-						_appliedUnselectedTitle = new(value);
-						break;
-					case TopTabForeground.SelectedText:
-						_appliedSelectedTitle = new(value);
-						break;
-					case TopTabForeground.Selected:
-						_appliedSelected = new(value);
-						break;
-					case TopTabForeground.Unselected:
-						_appliedUnselected = new(value);
-						break;
-				}
+				int bit = 1 << (int)part;
+				if ((!replaying && (_replayedMask & bit) == 0) || !IsFor(item.DataReference))
+					return value;
+
+				// Once replayed, a slot keeps its native fallback across live updates and repeated clears.
+				_replayedMask |= bit;
 				_hasAppliedValues = true;
+
+				return part switch
+				{
+					TopTabForeground.UnselectedText =>
+						GetValue(item.UnselectedTitleColor, ref _unselectedTitle, ref _appliedUnselectedTitle, value, replaying),
+					TopTabForeground.SelectedText =>
+						GetValue(item.SelectedTitleColor, ref _selectedTitle, ref _appliedSelectedTitle, value, replaying),
+					TopTabForeground.Selected =>
+						GetValue(item.SelectedForeground, ref _selected, ref _appliedSelected, value, replaying),
+					_ => GetValue(item.UnselectedForeground, ref _unselected, ref _appliedUnselected, value, replaying)
+				};
+
+				static WBrush? GetValue(WBrush? current, ref WBrush? native, ref TabBarDisplayModeExtensions.AppliedValue applied, WBrush? value, bool replaying)
+				{
+					if (value is null)
+						return applied.Matches(current) ? native : current;
+
+					if (!replaying && !applied.Matches(current))
+						native = current;
+					applied = new(value);
+					return value;
+				}
 			}
 
 			internal void Restore(NavigationViewItemViewModel item, Func<bool> stillRestoring)

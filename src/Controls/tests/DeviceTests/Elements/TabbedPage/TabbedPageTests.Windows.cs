@@ -867,11 +867,12 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task ClearingReplayedTopTabColorsRestoresNativeResources(bool replaceIndicatorAfterReplay)
+		public async Task ClearingReplayedTopTabColorsRestoresNativeForegrounds(bool replaceAfterReplay)
 		{
 			SetupBuilder();
 			var tabs = CreateBasicTabbedPage();
 			tabs.SelectedTabColor = Colors.Orange;
+			tabs.UnselectedTabColor = Colors.Red;
 			tabs.BarTextColor = Colors.Blue;
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
 			{
@@ -879,34 +880,57 @@ namespace Microsoft.Maui.DeviceTests
 				const string selectedKey = "TopNavigationViewItemForegroundSelected";
 				const string unselectedKey = "TopNavigationViewItemForeground";
 				var nav = GetMauiNavigationView(handler.MauiContext);
-				await AssertEventually(() => nav.TopNavArea is not null);
+				await AssertEventually(() => nav.TopNavArea is not null && nav.SelectedItem is NavigationViewItemViewModel);
+				var item = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem);
 				var resources = nav.TopNavArea.Resources;
 				var indicator = new WSolidColorBrush(Colors.Green.ToWindowsColor());
 				var selected = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
 				var unselected = new WSolidColorBrush(Colors.Pink.ToWindowsColor());
+				var selectedIcon = new WSolidColorBrush(Colors.Brown.ToWindowsColor());
+				var unselectedIcon = new WSolidColorBrush(Colors.Gray.ToWindowsColor());
 				resources[indicatorKey] = indicator;
 				resources[selectedKey] = selected;
 				resources[unselectedKey] = unselected;
+				item.SelectedTitleColor = selected;
+				item.UnselectedTitleColor = unselected;
+				item.SelectedForeground = selectedIcon;
+				item.UnselectedForeground = unselectedIcon;
 
 				tabs.TabBarDisplayMode = TabBarDisplayMode.TabBar;
 				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(resources[indicatorKey]).Color);
 				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(resources[selectedKey]).Color);
 				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(resources[unselectedKey]).Color);
+				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(item.SelectedTitleColor).Color);
+				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(item.UnselectedTitleColor).Color);
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(item.SelectedForeground).Color);
+				Assert.Equal(Colors.Red.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(item.UnselectedForeground).Color);
 
-				if (replaceIndicatorAfterReplay)
+				if (replaceAfterReplay)
+				{
 					resources[indicatorKey] = indicator = new WSolidColorBrush(Colors.Red.ToWindowsColor());
+					item.SelectedForeground = selectedIcon = new WSolidColorBrush(Colors.Green.ToWindowsColor());
+				}
 				tabs.SelectedTabColor = null;
+				tabs.UnselectedTabColor = Colors.Teal;
+				Assert.Equal(Colors.Teal.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(item.UnselectedForeground).Color);
+				tabs.UnselectedTabColor = null;
+				Assert.Same(unselectedIcon, item.UnselectedForeground);
+				tabs.Handler.UpdateValue(nameof(TabbedPage.UnselectedTabColor));
 				tabs.BarTextColor = null;
 				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
-				AssertNativeResources();
+				AssertNativeForegrounds();
 				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
-				AssertNativeResources();
+				AssertNativeForegrounds();
 
-				void AssertNativeResources()
+				void AssertNativeForegrounds()
 				{
 					Assert.Same(indicator, resources[indicatorKey]);
 					Assert.Same(selected, resources[selectedKey]);
 					Assert.Same(unselected, resources[unselectedKey]);
+					Assert.Same(selected, item.SelectedTitleColor);
+					Assert.Same(unselected, item.UnselectedTitleColor);
+					Assert.Same(selectedIcon, item.SelectedForeground);
+					Assert.Same(unselectedIcon, item.UnselectedForeground);
 				}
 			});
 		}
