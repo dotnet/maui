@@ -39,6 +39,15 @@ runtime metadata-update support; it is not supported with NativeAOT.
 Defaults are resolved after `Directory.Build.targets` so overrides there (including
 `Optimize`, `PublishAot`, and `TrimMode`) agree with the generated runtime switch.
 
+## Apple attribute trimming
+
+MAUI Controls defaults the Apple SDK's `MobileAggressiveAttributeTrimming`
+property to `false` on iOS, Mac Catalyst, and macOS. String-path bindings to
+named tuple elements use `TupleElementNamesAttribute` at runtime, and the SDK's
+aggressive attribute trimming removes that metadata even in partial-trim builds.
+An explicit property value is honored. This default does not disable managed
+trimming or trim analysis.
+
 ## Android Java trimming
 
 For Android apps with `PublishAot=true`, or with `PublishTrimmed=true` and
