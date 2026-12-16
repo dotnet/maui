@@ -6530,6 +6530,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Slider")]
 	[InlineData("ClippedSlider")]
 	[InlineData("Switch")]
+	[InlineData("SearchBar")]
 	public Task AutomationRoleChangesOnHiddenStockLeavesDoNotRescanParent(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -6548,6 +6549,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"ProgressBar" => new ProgressBar(),
 					"Slider" or "ClippedSlider" => new Slider(),
 					"Switch" => new Switch(),
+					"SearchBar" => new SearchBar(),
 					_ => new Label { Text = "Action" },
 				};
 				if (control is "ClippedLabel" or "ClippedSlider")
@@ -6582,6 +6584,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"ProgressBar" => Assert.IsType<UIProgressView>(viewHandler.PlatformView),
 					"Slider" or "ClippedSlider" => Assert.IsType<UISlider>(viewHandler.PlatformView),
 					"Switch" => Assert.IsType<UISwitch>(viewHandler.PlatformView),
+					"SearchBar" => Assert.IsType<MauiSearchBar>(viewHandler.PlatformView),
 					_ => Assert.IsType<MauiLabel>(viewHandler.PlatformView),
 				};
 				if (control is "ClippedLabel" or "ClippedSlider" or "Switch")
@@ -6601,7 +6604,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
 			var first = Assert.IsAssignableFrom<View>(layout[0]);
-			if (control is "Picker" or "DatePicker" or "TimePicker" or "ProgressBar" or "Switch")
+			if (control is "Picker" or "DatePicker" or "TimePicker" or "ProgressBar" or "Switch" or "SearchBar")
 			{
 				var native = Assert.IsAssignableFrom<UIView>(first.Handler!.PlatformView);
 				using var provider = new IndexedAccessibilityContainer("Indexed");
@@ -6622,7 +6625,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 
 			first.IsVisible = true;
-			if (control != "Editor")
+			if (control is not ("Editor" or "SearchBar"))
 				Assert.True(handler.PlatformView.IsAccessibilityElement);
 			int beforeVisibleRoleChange = handler.SemanticsUpdates;
 			AutomationProperties.SetIsInAccessibleTree(first, true);
