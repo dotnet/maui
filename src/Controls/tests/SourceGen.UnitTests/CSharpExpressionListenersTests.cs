@@ -467,8 +467,11 @@ namespace Test
 		Assert.Equal(["A:en", "B:en", "B:fr", ":fr", ":de", "C:de", "C:de", "C:de"], RunGeneratedScenario(xaml, code));
 	}
 
-	[Fact]
-	public void InstanceCallPreservesOutVariableScope()
+	[Theory]
+	[InlineData("text")]
+	[InlineData("__mauiArgumentUnavailable")]
+	[InlineData("@__mauiArgumentUnavailable")]
+	public void InstanceCallPreservesOutVariableScope(string local)
 	{
 		const string code = """
 			using Microsoft.Maui.Controls;
@@ -494,7 +497,7 @@ namespace Test
 				}
 			}
 			""";
-		Assert.Equal([null, "0out"], RunGeneratedScenario(BindingXaml("{= Child.Format(out var text, 0) + text}"), code));
+		Assert.Equal([null, "0out"], RunGeneratedScenario(BindingXaml($"{{= Child.Format(out var {local}, 0) + {local}}}"), code));
 	}
 
 	[Fact]

@@ -1,7 +1,7 @@
 namespace Microsoft.Maui.Controls.BindingSourceGen;
 
 /// <summary>Emits checks at the point a binding argument dereferences a possibly null receiver.</summary>
-public sealed class MethodArgumentGuard(string source)
+public sealed class MethodArgumentGuard(string source, string unavailableFlag = "__mauiArgumentUnavailable")
 {
 	int _checks;
 	int _nextLocal;
@@ -11,8 +11,6 @@ public sealed class MethodArgumentGuard(string source)
 	Dictionary<(string Type, string Annotation), string>? _convertedArgumentChecks;
 
 	public bool HasChecks => _checks > 0;
-
-	const string UnavailableFlag = "bool __mauiArgumentUnavailable = false;";
 
 	const string GenericCheck = """
 		static T __MauiCheckArgumentReceiver<T>(T receiver, ref bool unavailable)
@@ -36,9 +34,11 @@ public sealed class MethodArgumentGuard(string source)
 
 	public const string Catch = "catch (global::System.NullReferenceException) when (__mauiArgumentUnavailable)";
 
-	public const string Setup = UnavailableFlag + "\n" + GenericCheck;
+	public const string Setup = "bool __mauiArgumentUnavailable = false;\n" + GenericCheck;
 
-	public string GetSetup(IReadOnlyList<string>? statements = null) => UnavailableFlag
+	public string GetCatch() => $"catch (global::System.NullReferenceException) when ({unavailableFlag})";
+
+	public string GetSetup(IReadOnlyList<string>? statements = null) => $"bool {unavailableFlag} = false;"
 		+ (_hasGenericCheck && Uses("__MauiCheckArgumentReceiver(", statements) ? "\n" + GenericCheck : string.Empty)
 		+ (_hasThrowCheck && (_refArgumentChecks is not null || Uses("__MauiMissingTypeReceiver(", statements)) ? "\n" + ThrowCheck : string.Empty)
 		+ (_refArgumentChecks is null ? string.Empty : string.Concat(_refArgumentChecks.Select(check =>
@@ -81,7 +81,7 @@ public sealed class MethodArgumentGuard(string source)
 
 		_checks++;
 		_hasGenericCheck = true;
-		return $"__MauiCheckArgumentReceiver({receiver}, ref __mauiArgumentUnavailable)";
+		return $"__MauiCheckArgumentReceiver({receiver}, ref {unavailableFlag})";
 	}
 
 	public string CheckAfterArgument(string receiver, string argument)
@@ -102,7 +102,7 @@ public sealed class MethodArgumentGuard(string source)
 			check = $"__MauiCheckRefArgument{checks.Count}";
 			checks.Add(key, check);
 		}
-		return $"{check}({(readOnly ? "in" : "ref")} {argument}, {receiver}, ref __mauiArgumentUnavailable)";
+		return $"{check}({(readOnly ? "in" : "ref")} {argument}, {receiver}, ref {unavailableFlag})";
 	}
 
 	/// <summary>Checks the receiver after the argument implicitly converts to the original parameter type.</summary>
@@ -118,7 +118,7 @@ public sealed class MethodArgumentGuard(string source)
 			_hasThrowCheck = true;
 		}
 
-		return $"{check}({argument}, {receiver}, ref __mauiArgumentUnavailable)";
+		return $"{check}({argument}, {receiver}, ref {unavailableFlag})";
 	}
 
 	internal static string AccessedMembersAnnotation(int? accessedMembers)
@@ -130,7 +130,7 @@ public sealed class MethodArgumentGuard(string source)
 	{
 		_checks++;
 		_hasThrowCheck = true;
-		return "throw __MauiMissingTypeReceiver(ref __mauiArgumentUnavailable)";
+		return $"throw __MauiMissingTypeReceiver(ref {unavailableFlag})";
 	}
 
 	string Format(MethodArgument argument)

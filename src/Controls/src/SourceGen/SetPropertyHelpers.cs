@@ -1979,8 +1979,8 @@ static class SetPropertyHelpers
 		ITypeSymbol? type, ITypeSymbol dataType, INamedTypeSymbol? rootType, SourceGenContext? context, Compilation compilation, List<LocalCapture> captures)
 	{
 		var parameter = inferGetterType ? $"({sourceTypeName} __source)" : "__source";
-		var guard = new MethodArgumentGuard("__source");
 		var syntax = SyntaxFactory.ParseExpression(getterExpression);
+		var guard = new MethodArgumentGuard("__source", UnusedExpressionIdentifier(syntax, "__mauiArgumentUnavailable"));
 		var model = BindExpressionReceivers(ref syntax, sourceTypeName, rootType, compilation, captures);
 		var rewriter = new ExpressionReceiverRewriter(dataType, context, compilation, guard, model);
 		var expression = rewriter.Visit(syntax)!.ToFullString();
@@ -1995,9 +1995,10 @@ static class SetPropertyHelpers
 	static void WriteExpressionBindingSetter(IndentedTextWriter writer, string setterExpression, ITypeSymbol dataType,
 		SourceGenContext? context, Compilation compilation)
 	{
-		var guard = new MethodArgumentGuard("__source");
+		var syntax = SyntaxFactory.ParseExpression(setterExpression);
+		var guard = new MethodArgumentGuard("__source", UnusedExpressionIdentifier(syntax, "__mauiArgumentUnavailable"));
 		var rewriter = new ExpressionReceiverRewriter(dataType, context, compilation, guard);
-		var expression = rewriter.Visit(SyntaxFactory.ParseExpression(setterExpression))!.ToFullString();
+		var expression = rewriter.Visit(syntax)!.ToFullString();
 		WriteGuardedExpression(writer, "(__source, __value)", $"{expression} = __value", getter: false, guard);
 	}
 
@@ -2015,9 +2016,16 @@ static class SetPropertyHelpers
 		foreach (var line in guard.GetSetup().Split('\n'))
 			writer.WriteLine(line);
 		writer.WriteLine($"try {{ {(getter ? "return " : "")}{value}; }}");
-		writer.WriteLine($"{MethodArgumentGuard.Catch} {{ {(getter ? "return (default!, false); " : "")}}}");
+		writer.WriteLine($"{guard.GetCatch()} {{ {(getter ? "return (default!, false); " : "")}}}");
 		writer.Indent--;
 		writer.WriteLine("},");
+	}
+
+	static string UnusedExpressionIdentifier(SyntaxNode expression, string name)
+	{
+		while (expression.DescendantTokens().Any(token => token.ValueText == name))
+			name += "_";
+		return name;
 	}
 
 	static SemanticModel? BindExpressionReceivers(ref ExpressionSyntax syntax, string sourceTypeName, INamedTypeSymbol? rootType,
@@ -2319,11 +2327,8 @@ static class SetPropertyHelpers
 
 		string NewReceiverLocal(ExpressionSyntax node)
 		{
-			var local = $"__mauiBindingReceiver{_nextLocal++}";
 			var root = node.Ancestors().TakeWhile(ancestor => ancestor is ExpressionSyntax).LastOrDefault() ?? node;
-			while (root.DescendantTokens().Any(token => token.ValueText == local))
-				local += "_";
-			return local;
+			return UnusedExpressionIdentifier(root, $"__mauiBindingReceiver{_nextLocal++}");
 		}
 
 		SeparatedSyntaxList<ArgumentSyntax> DeferReceiverCheck(SeparatedSyntaxList<ArgumentSyntax> arguments, int argumentIndex, string argumentType, string local, ArgumentSyntax original, bool omittedIn = false, bool dynamicArgument = false)
