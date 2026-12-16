@@ -48,11 +48,10 @@
         </DataTemplate>
 
         <DataTemplate x:Key="GroupHeaderTemplate" x:DataType="local:GroupTemplateContext">
-                <!-- DataContext is rebound to the group's header ItemTemplateContext, which the remaining bindings use. -->
                 <local:ItemContentControl
                         x:Name="ItemContentControl"
-                        x:DataType="local:ItemTemplateContext"
                         DataContext="{Binding HeaderItemTemplateContext}"
+                        x:DataType="local:ItemTemplateContext"
                         MauiContext="{Binding MauiContext}"
                         FormsDataTemplate="{Binding FormsDataTemplate}"
                         FormsDataContext="{Binding Item}"
@@ -89,9 +88,6 @@
                         Background="{TemplateBinding Background}"
                         BorderThickness="{TemplateBinding BorderThickness}">
                         <Grid>
-                                <ContentControl x:Name="EmptyViewContentControl"
-                                                HorizontalContentAlignment="Stretch"
-                                                VerticalContentAlignment="Stretch"/>
                                 <ScrollViewer x:Name="ScrollViewer"
                                               TabNavigation="{TemplateBinding TabNavigation}"
                                               HorizontalScrollMode="{TemplateBinding ScrollViewer.HorizontalScrollMode}"
@@ -114,6 +110,9 @@
                                                         FooterTransitions="{TemplateBinding FooterTransitions}"
                                                         Padding="{TemplateBinding Padding}"/>
                                 </ScrollViewer>
+                                <ContentControl x:Name="EmptyViewContentControl"
+                                                HorizontalContentAlignment="Stretch"
+                                                VerticalContentAlignment="Stretch"/>
                         </Grid>
                 </Border>
         </ControlTemplate>
