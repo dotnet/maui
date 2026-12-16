@@ -8790,6 +8790,45 @@ namespace Microsoft.Maui.DeviceTests
 			public override string ToString() => text;
 		}
 
+		[Fact]
+		public async Task IndexlessReplacementOfTemplatedTimeSpanAliasPreservesSingleRowCallback()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var value = System.TimeSpan.FromMinutes(1);
+				var shared = new List<System.TimeSpan> { value };
+				var groups = new IndexlessGroupCollection { shared, shared };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView
+				{
+					IsGrouped = true,
+					ItemTemplate = new DataTemplate(static () =>
+					{
+						var label = new Label();
+						label.SetBinding(Label.TextProperty, ".");
+						return label;
+					}),
+					ItemsSource = groups,
+				});
+				using var observer = new ChangeObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					groups.ReplaceWithoutIndex(1, new List<System.TimeSpan> { value });
+					Assert.Equal((0, 1), Assert.Single(observer.Changes));
+					Assert.Equal(0, observer.ResetCount);
+					Assert.Equal(2, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(System.DateTimeKind.Utc, 1)]
 		[InlineData(System.DateTimeKind.Unspecified, 2)]

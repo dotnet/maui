@@ -2913,6 +2913,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			decimal value => second is decimal other && HaveSameDecimalRepresentation(value, other),
 			DateTime value => second is DateTime other && value.Ticks == other.Ticks
 				&& value.Kind == other.Kind && value.ToBinary() == other.ToBinary(),
+			TimeSpan value => second is TimeSpan other && value.Ticks == other.Ticks,
 			_ => false,
 		};
 
