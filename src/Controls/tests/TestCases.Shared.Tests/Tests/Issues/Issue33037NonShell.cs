@@ -417,11 +417,25 @@ public class Issue33037NonShell : _IssuesUITest
 				App.WaitForElement("ChangeListInsetMode").Click();
 				var status = App.WaitForElement(
 					() => App.FindElements("InsetModeStatus").FirstOrDefault(e =>
+						e.GetText()?.StartsWith("Expected ", StringComparison.Ordinal) == true ||
 						e.GetText() == $"Safe layout {pass}" || e.GetText() == $"Unsafe layout {pass}"),
 					$"The native host must report layout pass {pass} after the app changes the inset mode.");
 				Assert.That(status.GetText(), Is.EqualTo($"Safe layout {pass}"));
 				Assert.That(App.WaitForElement("Item 0").GetRect().Y, Is.GreaterThanOrEqualTo(GetTitle().Bottom - 2));
 			}
+
+			App.WaitForElement("ChangeListInsetMode").Click();
+			var restored = App.WaitForElement(
+				() => App.FindElements("InsetModeStatus").FirstOrDefault(e =>
+					e.GetText()?.StartsWith("Expected ", StringComparison.Ordinal) == true ||
+					e.GetText() is "List registered again" or "List not registered again"),
+				"The native host must report whether the original list was registered again.");
+			Assert.That(restored.GetText(), Is.EqualTo("List registered again"));
+
+			var expanded = GetTitle(expanded: true);
+			var list = App.WaitForElement("Scroller").GetRect();
+			DragWithoutFling(list.CenterX(), list.Bottom - 30, Math.Max(list.Top, expanded.Bottom) + 30);
+			GetTitle(expanded: false);
 		}
 		finally
 		{

@@ -629,6 +629,7 @@ class Issue33037ListPage : ContentPage
 		};
 		var change = new Button { AutomationId = "ChangeListInsetMode", Text = "Disable native inset" };
 		var status = new Label { AutomationId = "InsetModeStatus" };
+		UITableView originalTable = null;
 		var pass = 0;
 		change.Clicked += (_, _) =>
 		{
@@ -649,15 +650,39 @@ class Issue33037ListPage : ContentPage
 					return;
 				}
 
+				originalTable = table;
 				table.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
 				table.SetContentOffset(CoreGraphics.CGPoint.Empty, false);
 				change.Text = "Arrange again";
 			}
+			else if (!ReferenceEquals(table, originalTable))
+			{
+				status.Text = "Expected the same native table after the inset change";
+				return;
+			}
 
 			var currentPass = ++pass;
+			var restore = currentPass == 3;
+			if (currentPass == 2)
+				change.Text = "Restore native inset";
+			else if (restore)
+			{
+				table.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
+				change.IsEnabled = false;
+			}
+
 			status.Text = $"Waiting for layout {currentPass}";
 			grid.AfterArrange = () =>
 			{
+				if (restore)
+				{
+					var registered = ReferenceEquals(list.Handler?.PlatformView, originalTable) &&
+						table.ContentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentBehavior.Always &&
+						owner.GetContentScrollView(NSDirectionalRectEdge.Top) == originalTable;
+					Dispatcher.Dispatch(() => status.Text = registered ? "List registered again" : "List not registered again");
+					return;
+				}
+
 				var safe = table.ContentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentBehavior.Never &&
 					owner.GetContentScrollView(NSDirectionalRectEdge.Top) != table &&
 					wrapper.Y >= root.SafeAreaInsets.Top - 1;
