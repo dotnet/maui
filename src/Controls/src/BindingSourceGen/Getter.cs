@@ -85,7 +85,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 				=> member.MemberType,
 			IndexAccess index when index.NamedArgumentExpression is not null || index.Index is int or string or EnumIndex => index.ResultType,
 			Cast { TargetType.IsValueType: false } cast => cast.TargetType,
-			MethodCall method when !method.IsExtension || method.ExtensionIsGloballyImported => method.ResultType,
+			MethodCall method when !method.IsExtension || method.ExtensionIsGloballyImported || method.FileLocalExtensionType is not null => method.ResultType,
 			ConditionalAccess conditional => conditional.Part is MemberAccess { IsExtension: false } bound
 				? bound.MemberType : GetResultType(conditional.Part),
 			_ => null,
@@ -186,7 +186,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 			for (int i = 0; i < path.Count; i++)
 			{
 				var part = path[i];
-				if (IsFileLocalExtension(part))
+				if (IsFileLocalExtension(part) && part is not MethodCall { FileLocalExtensionType: not null })
 					return;
 
 				if (part is ConditionalAccess { DeferredReceiverIsReplayable: true } deferred
@@ -288,6 +288,9 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 
 		string Extend(string expression, IPathPart part, List<string> patterns)
 		{
+			if (part is MethodCall { FileLocalExtensionType: { } type, ExtensionIsGloballyImported: false } extension)
+				return $"{type}.{extension.MethodName}({expression})";
+
 			if (part is not MethodCall { Arguments.Length: > 0 } method)
 				return AccessExpressionBuilder.ExtendExpression(expression, part, sourceVariableName);
 

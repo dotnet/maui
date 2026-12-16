@@ -149,6 +149,8 @@ public sealed record MethodCall(
 	internal bool IsExtension { get; init; }
 	internal bool ExtensionIsGloballyImported { get; init; }
 
+	internal string? FileLocalExtensionType { get; init; }
+
 	public bool Equals(IPathPart other) => other is MethodCall method && Equals(method);
 }
 

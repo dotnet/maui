@@ -61,6 +61,9 @@ public sealed class MethodArgumentGuard(string source)
 
 	public string Extend(string receiver, IPathPart part, bool checkCallReceiver = false)
 	{
+		if (part is MethodCall { FileLocalExtensionType: { } type, ExtensionIsGloballyImported: false } extension)
+			return $"{type}.{extension.MethodName}({receiver})";
+
 		if (checkCallReceiver && part is MethodCall { Arguments.Length: > 0 } method)
 		{
 			var local = $"__mauiArg{_nextLocal++}";

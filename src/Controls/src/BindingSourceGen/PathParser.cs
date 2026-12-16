@@ -317,10 +317,31 @@ public class PathParser
 		{
 			IsExtension = method.ContainingType.IsExtension,
 			ExtensionIsGloballyImported = IsGloballyImportedExtension(method, invocation),
+			FileLocalExtensionType = GetQualifiedExtensionType(method, invocation),
 		};
 		TrackUnsafeMember(method, part, invocation);
 		result.Value.Add(invocation.Expression is MemberBindingExpressionSyntax ? new ConditionalAccess(part) : part);
 		return Result<List<IPathPart>>.Success(result.Value);
+	}
+
+	string? GetQualifiedExtensionType(IMethodSymbol method, InvocationExpressionSyntax invocation)
+	{
+		if (method.ContainingType is not { IsExtension: true, ContainingType: { IsFileLocal: false } container }
+			|| method.IsGenericMethod || method.Parameters.Length != 0
+			|| invocation.Expression is not MemberAccessExpressionSyntax access
+			|| RequiresScope(method))
+			return null;
+
+		var typeName = container.ToDisplayString(TypeFormat);
+		var qualified = SyntaxFactory.InvocationExpression(
+			SyntaxFactory.ParseExpression($"{typeName}.{access.Name}"),
+			SyntaxFactory.ArgumentList(SyntaxFactory.SingletonSeparatedList(SyntaxFactory.Argument(access.Expression))));
+		// The static form is only usable when it binds to the same extension, not a competing overload.
+		var direct = _semanticModel.GetSpeculativeSymbolInfo(invocation.SpanStart, qualified, SpeculativeBindingOption.BindAsExpression).Symbol;
+		return SymbolEqualityComparer.Default.Equals(direct, method)
+			|| (direct is IMethodSymbol { IsStatic: true } implementation
+				&& implementation.Locations.Any(location => location.IsInSource && method.Locations.Contains(location)))
+			? typeName : null;
 	}
 
 	private static string FormatConstant(object? value, ITypeSymbol? type)

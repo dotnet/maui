@@ -1026,6 +1026,54 @@ public class MethodCallTests
 		Assert.Equal([chained ? "argument" : "extension:argument"], values);
 	}
 
+	[Fact]
+	public void FileLocalExtensionResultUsesFallbackWithoutSwallowingUserExceptions()
+	{
+		var values = RunScenario("""
+			#nullable enable
+			using System;
+			using Extensions;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public Node Child => this;
+				public Node? Result { get; init; }
+				public NullReferenceException? Error { get; init; }
+				public string Name => "live";
+			}
+			namespace Extensions
+			{
+				public static class NodeExtensions
+				{
+					extension(Node node)
+					{
+						public Node ReadNode() => node.Error is { } error ? throw error : node.Result!;
+					}
+				}
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var label = new Label { BindingContext = new Node() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p.Child.ReadNode().Name,
+						BindingMode.OneTime, fallbackValue: "fallback"));
+					var fallback = label.Text;
+					label.BindingContext = new Node { Result = new Node() };
+					var recovered = label.Text;
+					var error = new NullReferenceException("extension body");
+					try { label.BindingContext = new Node { Error = error }; }
+					catch (NullReferenceException ex) when (ReferenceEquals(ex, error))
+					{
+						return [fallback, recovered, ex.Message];
+					}
+					return [fallback, recovered, label.Text];
+				}
+			}
+			""");
+		Assert.Equal(["fallback", "live", "extension body"], values);
+	}
+
 	[Theory]
 	[InlineData("Key.Child")]
 	[InlineData("key: Key.Other")]
