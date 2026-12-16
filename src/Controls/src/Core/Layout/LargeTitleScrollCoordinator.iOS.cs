@@ -131,6 +131,8 @@ sealed class LargeTitleScrollCoordinator
 		var registration = _scrollView = new WeakReference<UIScrollView>(scrollView);
 		_previousBehavior = scrollView.ContentInsetAdjustmentBehavior;
 		_owner = new(owner);
+		var initialOffset = scrollView.ContentOffset;
+		var initialInset = scrollView.AdjustedContentInset.Top;
 
 		// A UITableViewController needs containment to inherit the page's safe area.
 		if (host.Handler is IPlatformViewHandler { ViewController: { ParentViewController: null } child })
@@ -163,6 +165,15 @@ sealed class LargeTitleScrollCoordinator
 		{
 			Reset();
 			root.SetNeedsLayout();
+		}
+
+		// UIKit may leave the old resting offset in place when a laid-out list first extends under the bar.
+		// Do not reposition a list that was already scrolled or an offset updated by UIKit or the app.
+		if (_scrollView == registration && !scrollView.Dragging && !scrollView.Decelerating &&
+			Math.Abs((double)(initialOffset.Y + initialInset)) <= 1 && scrollView.ContentOffset == initialOffset &&
+			scrollView.AdjustedContentInset.Top > initialInset)
+		{
+			scrollView.SetContentOffset(new CoreGraphics.CGPoint(initialOffset.X, -scrollView.AdjustedContentInset.Top), false);
 		}
 	}
 

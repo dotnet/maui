@@ -202,7 +202,22 @@ class Issue33037ListPage : ContentPage
 				RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) }
 			};
 			var clear = new Button { Text = "Clear safe area", AutomationId = "ClearTemplateSafeArea" };
-			clear.Clicked += (_, _) => grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
+			clear.Clicked += (_, _) =>
+			{
+				grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
+				if (grid.Handler?.PlatformView is not UIView nativeGrid ||
+					scroller.Handler?.PlatformView is not UITableView table)
+				{
+					clear.Text = "Native list unavailable";
+					return;
+				}
+
+				nativeGrid.LayoutIfNeeded();
+				clear.Text = table.AdjustedContentInset.Top > 0 &&
+					Math.Abs((double)(table.ContentOffset.Y + table.AdjustedContentInset.Top)) <= 2
+					? "List at adjusted top"
+					: $"Inset: {table.AdjustedContentInset.Top}; offset: {table.ContentOffset.Y}";
+			};
 			grid.Add(scroller);
 			grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, clear } }, 0, 1);
 			ControlTemplate = new ControlTemplate(() => grid);

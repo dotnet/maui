@@ -265,10 +265,14 @@ public class Issue33037NonShell : _IssuesUITest
 			Assert.That(App.WaitForElement("Scroller").GetRect().Y, Is.GreaterThanOrEqualTo(expanded.Bottom - 2));
 
 			App.WaitForElement("ClearTemplateSafeArea").Click();
+			Assert.That(App.WaitForElement("ClearTemplateSafeArea").GetText(), Is.EqualTo("List at adjusted top"));
 			App.WaitForElement(
 				() => App.FindElements("Scroller").FirstOrDefault(e => e.GetRect().Y <= 2),
 				"Clearing the template root's explicit default must restore the list under the large title.");
-			Assert.That(App.WaitForElement("Item 0").GetRect().Y, Is.InRange(expanded.Bottom - 2, expanded.Bottom + 50));
+			App.WaitForElement(
+				() => App.FindElements("Item 0").FirstOrDefault(e => e.GetRect().Y >= expanded.Bottom - 2 &&
+					e.GetRect().Y <= expanded.Bottom + 50),
+				"After UIKit adjusts the table inset, the first row must rest below the expanded title.");
 
 			App.ScrollDown("Scroller", ScrollStrategy.Gesture, swipePercentage: 0.3, withInertia: false);
 			GetTitle(expanded: false);
