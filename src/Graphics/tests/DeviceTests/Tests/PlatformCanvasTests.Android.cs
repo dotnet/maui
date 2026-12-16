@@ -116,6 +116,54 @@ public class PlatformCanvasTests
 		Assert.Equal(Transparent, bitmap.GetPixel(3, 14));
 	}
 
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public void AbsoluteTransformRescalesActiveGradientWithoutChangingSavedGradient(bool radial, bool reset)
+	{
+		using var bitmap = Bitmap.CreateBitmap(36, 24, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var platformCanvas = new PlatformCanvas { Canvas = androidCanvas };
+		var canvas = new ScalingCanvas(platformCanvas);
+		using var referenceBitmap = Bitmap.CreateBitmap(36, 24, Bitmap.Config.Argb8888);
+		using var referenceAndroidCanvas = new Canvas(referenceBitmap);
+		using var referencePlatformCanvas = new PlatformCanvas { Canvas = referenceAndroidCanvas };
+		var reference = new ScalingCanvas(referencePlatformCanvas);
+		GradientPaint gradient = radial
+			? new RadialGradientPaint(new Point(0, 0.5), 1)
+			: new LinearGradientPaint(new Point(0, 0), new Point(1, 0));
+		gradient.StartColor = Colors.Red;
+		gradient.EndColor = Colors.Blue;
+		var bounds = new RectF(2, 2, 6, 6);
+
+		canvas.Scale(2, 1);
+		platformCanvas.CaptureBaseTransform();
+		canvas.CaptureBaseTransform();
+		canvas.Scale(2, 3);
+		canvas.SetFillPaint(gradient, bounds);
+		canvas.SaveState();
+		if (reset)
+			canvas.ResetTransform();
+		else
+			canvas.SetTransform(Matrix3x2.Identity);
+		canvas.FillRectangle(bounds);
+
+		reference.Scale(2, 1);
+		reference.SetFillPaint(gradient, bounds);
+		reference.FillRectangle(bounds);
+		Assert.Equal(referenceBitmap.GetPixel(13, 5), bitmap.GetPixel(13, 5));
+
+		Assert.True(canvas.RestoreState());
+		canvas.FillRectangle(bounds);
+
+		reference.Scale(2, 3);
+		reference.SetFillPaint(gradient, bounds);
+		reference.FillRectangle(bounds);
+		Assert.Equal(referenceBitmap.GetPixel(26, 15), bitmap.GetPixel(26, 15));
+	}
+
 	[Fact]
 	public void SavingRestoringAndResettingStatesReusesThem()
 	{

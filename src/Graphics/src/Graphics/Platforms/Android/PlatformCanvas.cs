@@ -253,79 +253,26 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (paint == null)
 				paint = Colors.White.AsPaint();
 
-			if (_shader != null)
-			{
-				CurrentState.SetFillPaintShader(null);
-				_shader.Dispose();
-				_shader = null;
-			}
+			CurrentState.ClearFillPaintShader();
+			_shader?.Dispose();
+			_shader = null;
 
 			if (paint is SolidPaint solidPaint)
 			{
 				FillColor = solidPaint.Color;
 			}
-			else if (paint is LinearGradientPaint linearGradientPaint)
+			else if (paint is GradientPaint gradientPaint && paint is (LinearGradientPaint or RadialGradientPaint))
 			{
-				var colors = new int[linearGradientPaint.GradientStops.Length];
-				var stops = new float[colors.Length];
-
-				PaintGradientStop[] vStops = linearGradientPaint.GetSortedStops();
-
-				for (int i = 0; i < vStops.Length; i++)
-				{
-					colors[i] = vStops[i].Color.MultiplyAlpha(CurrentState.Alpha).ToInt();
-					stops[i] = vStops[i].Offset;
-				}
-
+				var gradient = new PlatformCanvasState.FillGradient(gradientPaint, rectangle, CurrentState.Alpha, CurrentState.ScaleX, CurrentState.ScaleY);
 				try
 				{
 					CurrentState.FillColor = Colors.White;
-
-					float x1 = (float)(linearGradientPaint.StartPoint.X * rectangle.Width) + rectangle.X;
-					float y1 = (float)(linearGradientPaint.StartPoint.Y * rectangle.Height) + rectangle.Y;
-
-					float x2 = (float)(linearGradientPaint.EndPoint.X * rectangle.Width) + rectangle.X;
-					float y2 = (float)(linearGradientPaint.EndPoint.Y * rectangle.Height) + rectangle.Y;
-
-					_shader = new LinearGradient(x1, y1, x2, y2, colors, stops, Shader.TileMode.Clamp);
-					CurrentState.SetFillPaintShader(_shader);
+					CurrentState.SetFillGradient(gradient);
 				}
-				catch (Exception exc)
+				catch (Java.Lang.IllegalArgumentException exc)
 				{
 					System.Diagnostics.Debug.WriteLine(exc);
-					FillColor = linearGradientPaint.BlendStartAndEndColors();
-				}
-			}
-			else if (paint is RadialGradientPaint radialGradientPaint)
-			{
-				var colors = new int[radialGradientPaint.GradientStops.Length];
-				var stops = new float[colors.Length];
-
-				PaintGradientStop[] vStops = radialGradientPaint.GetSortedStops();
-
-				for (int i = 0; i < vStops.Length; i++)
-				{
-					colors[i] = vStops[i].Color.MultiplyAlpha(CurrentState.Alpha).ToInt();
-					stops[i] = vStops[i].Offset;
-				}
-
-				float centerX = (float)(radialGradientPaint.Center.X * rectangle.Width) + rectangle.X;
-				float centerY = (float)(radialGradientPaint.Center.Y * rectangle.Height) + rectangle.Y;
-				float radius = (float)radialGradientPaint.Radius * Math.Max(rectangle.Height, rectangle.Width);
-
-				if (radius == 0)
-					radius = GeometryUtil.GetDistance(rectangle.Left, rectangle.Top, rectangle.Right, rectangle.Bottom);
-
-				try
-				{
-					CurrentState.FillColor = Colors.White;
-					_shader = new RadialGradient(centerX, centerY, radius, colors, stops, Shader.TileMode.Clamp);
-					CurrentState.SetFillPaintShader(_shader);
-				}
-				catch (Exception exc)
-				{
-					System.Diagnostics.Debug.WriteLine(exc);
-					FillColor = radialGradientPaint.BlendStartAndEndColors();
+					FillColor = gradientPaint.BlendStartAndEndColors();
 				}
 			}
 			else if (paint is PatternPaint patternPaint)
