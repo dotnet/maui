@@ -210,6 +210,10 @@ namespace Microsoft.Maui.Resizetizer
 
 		void Save(string destination, SKBitmap tempBitmap)
 		{
+			var extension = Path.GetExtension(destination);
+			var format = extension.Equals(".jpg", StringComparison.OrdinalIgnoreCase) ||
+				extension.Equals(".jpeg", StringComparison.OrdinalIgnoreCase)
+				? SKEncodedImageFormat.Jpeg : SKEncodedImageFormat.Png;
 			int attempt = 0;
 			int attempts = GetFileWriteRetryAttempts();
 			int delay = GetFileWriteRetryDelay();
@@ -218,7 +222,7 @@ namespace Microsoft.Maui.Resizetizer
 				try
 				{
 					using var stream = File.Create(destination);
-					tempBitmap.Encode(stream, SKEncodedImageFormat.Png, 100);
+					tempBitmap.Encode(stream, format, 100);
 					return;
 				}
 				catch (Exception ex)
