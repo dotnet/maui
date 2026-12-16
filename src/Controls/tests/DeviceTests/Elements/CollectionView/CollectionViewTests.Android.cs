@@ -1736,6 +1736,45 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task GroupedFirstBindDuringQueuedInsertionUsesPreEditSnapshot()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ProjectingNotifyingGroup();
+				var view = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new[] { group },
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+					SelectionMode = SelectionMode.Multiple
+				};
+				view.ItemTapped += (_, _) => { };
+
+				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var adapter = platform.GetAdapter();
+				var source = Assert.IsType<ObservableGroupedSource>(Assert.IsAssignableFrom<IItemsViewAdapter>(adapter).ItemsSource);
+				var child = Assert.IsType<ObservableItemsSource>(source.GetGroupItemsViewSource(0));
+				var worker = new System.Threading.Thread(() => group.InsertFirst(2));
+				worker.Start();
+				Assert.True(worker.Join(System.TimeSpan.FromSeconds(10)));
+
+				Assert.True(child.HasQueuedDeferredChanges);
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var displayed = holder.View.BindingContext;
+				Assert.Equal("Item 0", displayed.ToString());
+				await AssertEventually(() => !child.HasQueuedDeferredChanges);
+
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Same(displayed, Assert.Single(view.SelectedItems));
+				adapter.OnViewRecycled(holder);
+				adapter.OnBindViewHolder(holder, 1);
+				Assert.Same(displayed, holder.View.BindingContext);
+				Assert.True(holder.IsSelected);
+			});
+		}
+
+		[Fact]
 		public async Task TapOptInDuringQueuedRemovalPreservesSurvivingHolderOnRebind()
 		{
 			SetupBuilder();

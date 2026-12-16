@@ -46,6 +46,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal event Action<int, int> ItemsInvalidating;
 		internal event Action<ObservableItemsSource> DeferredChangesDrained;
 
+		internal void InitializeDeferredItems()
+		{
+			var groups = _groups;
+			for (int i = 0; i < groups.Count && ReferenceEquals(groups, _groups); i++)
+			{
+				if (groups[i] is ObservableItemsSource { HasDeferredItems: true } observable)
+					observable.InitializeDeferredItems();
+			}
+		}
+
 		internal bool HasQueuedDeferredChanges =>
 			Volatile.Read(ref _queuedOuterChanges) != 0 ||
 			_groups.Exists(static source => source is ObservableItemsSource { HasQueuedDeferredChanges: true });

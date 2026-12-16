@@ -41,6 +41,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				grouped.ItemsInvalidating += ItemsInvalidating;
 				grouped.DeferredChangesDrained += SeedGroupedDeferredSnapshotAfterDrain;
+				// Grouped rows can also bind before their queued changes reach RecyclerView.
+				if (_itemTapWasEnabled)
+					grouped.InitializeDeferredItems();
 			}
 		}
 
