@@ -1145,12 +1145,15 @@ namespace Microsoft.Maui.Platform
 
 			public bool InvokedIndexedProvider { get; set; }
 
+			public int ProviderInvocationVersion { get; set; }
+
 			public bool BeginCustomProvider(NSObject provider)
 			{
 				if (_remainingCustomVisits == 0 || !(_customProviders ??= new(ReferenceEqualityComparer.Instance)).Add(provider))
 					return false;
 
 				_remainingCustomVisits--;
+				ProviderInvocationVersion++;
 				return true;
 			}
 
@@ -1280,6 +1283,7 @@ namespace Microsoft.Maui.Platform
 			if (handle == IntPtr.Zero)
 				return true;
 			scan.InvokedIndexedProvider = true;
+			scan.ProviderInvocationVersion++;
 			nint count = SendAccessibilityElementCount(handle, s_accessibilityElementCountSelector.Handle);
 			if (container.Handle != handle)
 			{
@@ -1302,8 +1306,10 @@ namespace Microsoft.Maui.Platform
 			}
 			else
 			{
-				for (nint i = 0; i < count && scan.TryReadIndexedEntry(); i++)
+				nint i = 0;
+				while (i < count && scan.TryReadIndexedEntry())
 				{
+					int providerVersion = scan.ProviderInvocationVersion;
 					var entryHandle = SendAccessibilityElementAtIndex(handle, s_accessibilityElementAtIndexSelector.Handle, i);
 					if (container.Handle != handle)
 					{
@@ -1311,14 +1317,16 @@ namespace Microsoft.Maui.Platform
 						break;
 					}
 
-					bool isAccessible = IsAccessibleEntry(Runtime.GetNSObject(entryHandle), depth, ref scan);
+					var entry = Runtime.GetNSObject(entryHandle);
+					bool isAccessible = IsAccessibleEntry(entry, depth, ref scan);
 					if (container.Handle != handle)
 					{
 						scan.IsInconclusive = true;
 						break;
 					}
 
-					if (isAccessible || i + 1 < count)
+					bool recheckEntry = isAccessible || providerVersion != scan.ProviderInvocationVersion;
+					if (recheckEntry || i + 1 < count)
 					{
 						// A nested provider can remove this entry or invalidate the next index.
 						var currentCount = SendAccessibilityElementCount(handle, s_accessibilityElementCountSelector.Handle);
@@ -1333,11 +1341,30 @@ namespace Microsoft.Maui.Platform
 							count = currentCount;
 					}
 
+					if (recheckEntry)
+					{
+						// A provider can replace an entry without changing its count.
+						if (!scan.TryReadIndexedEntry())
+							break;
+						var currentEntry = SendAccessibilityElementAtIndex(handle, s_accessibilityElementAtIndexSelector.Handle, i);
+						if (container.Handle != handle)
+						{
+							scan.IsInconclusive = true;
+							break;
+						}
+						bool sameEntry = currentEntry == entryHandle && entry is not null && entry.Handle == entryHandle;
+						GC.KeepAlive(entry);
+						if (!sameEntry)
+							continue;
+					}
+
 					if (isAccessible)
 					{
 						hasAccessibleChild = true;
 						break;
 					}
+
+					i++;
 				}
 			}
 

@@ -7041,7 +7041,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			int expectedReads = mode switch
 			{
 				"IndexedAtBudget" => 512,
-				"IndexedBeyondBudget" or "IndexedDecorativeBeyondBudget" => 513,
+				"IndexedBeyondBudget" => 514,
+				"IndexedDecorativeBeyondBudget" => 513,
 				"IndexedLargeDecorative" => 1025,
 				"IndexedUninspectedAction" => 4096,
 				_ => 0,
@@ -7170,6 +7171,41 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(1, outer.IndexedEntryReads);
 			Assert.True(nativeHost.IsAccessibilityElement);
 			Assert.False(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task IndexedTraversalRechecksEntryReplacedByNestedProvider(bool replacementIsAccessible) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var host = new ContentView();
+			SemanticProperties.SetDescription(host, "Chart");
+			using var nativeHost = new UIView();
+			using var entries = new NSMutableArray();
+			using var outer = new MutableIndexedAccessibilityHost(entries);
+			using var nested = new IndexedAccessibilityContainer(replacementIsAccessible ? "IndexedEmpty" : "Indexed")
+			{
+				IsAccessibilityElement = false,
+			};
+			using var replacement = new UIView
+			{
+				IsAccessibilityElement = replacementIsAccessible,
+				Hidden = !replacementIsAccessible,
+			};
+			entries.Add(nested);
+			nativeHost.AddSubview(outer);
+			nested.OnIndexedCount = () =>
+			{
+				entries.RemoveAllObjects();
+				entries.Add(replacement);
+			};
+
+			Microsoft.Maui.Platform.SemanticExtensions.UpdateSemantics(nativeHost, (IView)host);
+
+			Assert.Same(replacement, entries.GetItem<NSObject>(0));
+			Assert.Equal(!replacementIsAccessible, nativeHost.IsAccessibilityElement);
+			Assert.Equal(replacementIsAccessible, nativeHost.ShouldGroupAccessibilityChildren);
 		});
 
 	sealed class MutableIndexedAccessibilityHost : UIView
