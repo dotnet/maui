@@ -48,6 +48,9 @@ stages:
             }
             Write-Host "##vso[task.setvariable variable=ANDROID_NDK_ROOT]$ndk"
           displayName: Provision Android NDK for template integration tests
+          env:
+            # This branch's MAUI CLI targets .NET 10, but the preview .NET SDK on PATH here only has .NET 11.
+            DOTNET_ROLL_FORWARD: Major
 
       - template: /eng/pipelines/common/run-dotnet-preview.yml
         parameters:
