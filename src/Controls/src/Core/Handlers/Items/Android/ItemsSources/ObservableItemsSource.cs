@@ -9,6 +9,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	internal class ObservableItemsSource : IItemsViewSource, IObservableItemsViewSource
 	{
+		const int Observing = 0;
+		const int ObservationPaused = 1;
+		const int ObservationPausedWithChanges = 2;
+
 		readonly IEnumerable _itemsSource;
 		readonly bool _disposeItemsSource;
 		readonly BindableObject _container;
@@ -17,6 +21,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _disposed;
 		volatile List<object> _deferredItems;
 		int _queuedDeferredChanges;
+		int _observationState;
+		int _snapshotVersion;
 
 		~ObservableItemsSource() => _subscription?.Detach(_itemsSource);
 
@@ -41,7 +47,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public bool HasHeader { get; set; }
 		public bool HasFooter { get; set; }
 
-		public bool ObserveChanges { get; set; } = true;
+		public bool ObserveChanges
+		{
+			get => Volatile.Read(ref _observationState) == Observing;
+			set
+			{
+				if (!value)
+				{
+					Interlocked.CompareExchange(ref _observationState, ObservationPaused, Observing);
+					return;
+				}
+
+				if (Interlocked.Exchange(ref _observationState, Observing) == ObservationPausedWithChanges)
+				{
+					Interlocked.Increment(ref _snapshotVersion);
+					ReleaseDeferredItems();
+				}
+			}
+		}
 
 		internal bool HasLiveCount => _itemsSource is not MarshalingObservableCollection;
 		internal bool HasDeferredItems => _itemsSource is not IList;
@@ -162,15 +185,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CollectionChanged(ChangeSubscription subscription, NotifyCollectionChangedEventArgs args)
 		{
-			if (_disposed || !ObserveChanges)
-			{
+			var snapshotVersion = Volatile.Read(ref _snapshotVersion);
+			var deferred = HasDeferredItems;
+			if (_disposed || (!ObserveChanges && (!deferred ||
+				Interlocked.CompareExchange(ref _observationState, ObservationPausedWithChanges, ObservationPaused) != Observing)))
 				return;
-			}
 
 			var dispatcher = _container.Dispatcher;
 			if (dispatcher.IsDispatchRequired || HasQueuedDeferredChanges)
 			{
-				var deferred = HasDeferredItems;
 				if (deferred)
 					Interlocked.Increment(ref _queuedDeferredChanges);
 				var dispatched = false;
@@ -184,7 +207,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					{
 						try
 						{
-							CollectionChanged(args, captured, overlappingSnapshot);
+							if (!_disposed && snapshotVersion == _snapshotVersion)
+								CollectionChanged(args, captured, overlappingSnapshot);
+							else if (!_disposed && Volatile.Read(ref _queuedDeferredChanges) == 1)
+								_notifier.NotifyDataSetChanged();
 						}
 						finally
 						{

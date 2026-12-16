@@ -1792,6 +1792,39 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task NativeRefreshReadsDeferredReplacementAfterNotificationsResume()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var items = new ProjectingNotifyingGroup();
+				var view = new CollectionView
+				{
+					ItemsSource = items,
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" })
+				};
+				var taps = new List<ItemTappedEventArgs>();
+				view.ItemTapped += (_, args) => taps.Add(args);
+				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var adapter = platform.GetAdapter();
+				var source = Assert.IsType<UngroupedItemsSource>(Assert.IsAssignableFrom<IItemsViewAdapter>(adapter).ItemsSource);
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				Assert.Equal("Item 0", holder.View.BindingContext.ToString());
+
+				source.DeferredItemsSource.ObserveChanges = false;
+				items.ReplaceFirstItem(2);
+				source.DeferredItemsSource.ObserveChanges = true;
+				adapter.NotifyDataSetChanged();
+				holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var displayed = holder.View.BindingContext;
+				Assert.Equal("Item 2", displayed.ToString());
+				Assert.True(holder.ItemView.PerformClick());
+				await AssertEventually(() => taps.Count > 0);
+				Assert.Same(displayed, Assert.Single(taps).Item);
+			});
+		}
+
+		[Fact]
 		public async Task TapOptInDuringQueuedRemovalPreservesSurvivingHolderOnRebind()
 		{
 			SetupBuilder();
