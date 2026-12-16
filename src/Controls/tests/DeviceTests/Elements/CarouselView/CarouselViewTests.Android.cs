@@ -1026,6 +1026,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task LoopingPositionScrollsBeforeFirstGlobalLayout()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, AdapterTrackingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+			var items = new ObservableCollection<object> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+			var host = new ContentView();
+			await CreateHandlerAndAddToWindow(host, async () =>
+			{
+				var handler = CreateHandler<AdapterTrackingCarouselHandler>(carousel);
+				var recycler = Assert.IsType<AdapterTrackingCarouselRecyclerView>(handler.PlatformView);
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				recycler.AfterLayout = () =>
+				{
+					Assert.False(recycler.IsInitialized);
+					Assert.False(adapter.CollectionChangedDispatcher.HasPendingChanges);
+					Assert.Equal("A", (recycler.GetCenteredView() as ItemContentView)?.View is Label label ? label.BindingContext : null);
+					carousel.Position = 2;
+					Assert.Contains(recycler.AppliedScrolls, scroll => scroll.Index == 2);
+				};
+
+				host.Content = carousel;
+				await AssertEventually(() => recycler.IsInitialized &&
+					(recycler.GetCenteredView() as ItemContentView)?.View is Label label && Equals(label.BindingContext, items[2]));
+				Assert.Null(recycler.AfterLayout);
+				Assert.Equal(2, carousel.Position);
+				Assert.Same(items[2], carousel.CurrentItem);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -2981,6 +3021,18 @@ namespace Microsoft.Maui.DeviceTests
 			public int TrackedRequestHooks { get; private set; }
 			public List<(int Index, int Position)> AppliedScrolls { get; } = new();
 			public Action<ScrollToRequestEventArgs> ScrollApplied { get; set; }
+			public Action AfterLayout { get; set; }
+
+			protected override void OnLayout(bool changed, int l, int t, int r, int b)
+			{
+				base.OnLayout(changed, l, t, r, b);
+				var callback = AfterLayout;
+				if (callback is null || this.GetCenteredView() is not ItemContentView { View: Label })
+					return;
+
+				AfterLayout = null;
+				callback();
+			}
 
 			public override void ScrollTo(ScrollToRequestEventArgs args)
 			{

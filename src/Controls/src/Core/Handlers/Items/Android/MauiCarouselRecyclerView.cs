@@ -1746,12 +1746,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var centerPosition = GetCarouselViewCurrentIndex(carouselPosition);
 			var scroll = _gotoPosition == -1 && !Carousel.IsDragging && !Carousel.IsScrolling && centerPosition != carouselPosition;
-			// Before first layout the looping position already has a pending startup scroll.
-			if (scroll && (_initialized || !Carousel.Loop))
+			// A realized center cell can supply the loop index before the first global layout callback.
+			if (scroll && (_initialized || !Carousel.Loop || centerPosition >= 0))
 			{
 				if (_initialized)
 				{
 					_gotoPosition = carouselPosition;
+				}
+				else if (Carousel.Loop)
+				{
+					_carouselViewLoopManager.RemovePendingStartupPositions();
 				}
 
 				ScrollToItemPosition(carouselPosition, Carousel.AnimatePositionChanges, replayingPosition);
