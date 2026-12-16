@@ -1586,15 +1586,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			snapshot.OriginalCollection is IList &&
 			Math.Max(change.OldStartingIndex, change.NewStartingIndex) <= snapshot.Count - change.NewItems!.Count &&
 			_collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None,
-				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset,
-				Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null,
-				GroupHeaderTemplate: null, GroupFooterTemplate: null } &&
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView,
+				Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null } &&
 			!_deliveringBackgroundChange && !_deliveringMainThreadChange && !IsReorderingAhead &&
 			_indexScroll is null && _pendingSelectionCount == 0 &&
 			AppContext.TryGetSwitch(SynchronousMoveSwitch, out var enabled) && enabled &&
 			_pending.Count != 0 && _pending.Count == _pendingChangeCount &&
 			_indexedSuffixSnapshot is { IsGroupedRoot: false } child &&
-			// A count-preserving replacement resolves its flattened offset against the moved group at delivery.
+			// The replacement resolves its offset after the move, including any group header/footer slots.
 			HasOnlyBackgroundReplacements(child) &&
 			GroupedSource is { HasOnlyGroupedItems: true } grouped && grouped.IsUniqueGroupSnapshot(child) &&
 			MatchesStagedRootMove(snapshot, change);

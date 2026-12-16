@@ -4914,7 +4914,15 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
-		public Task SynchronousMoveSwitchOnlyOvertakesCountPreservingChildChange(bool synchronous, bool insert)
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset, true)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, true)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepItemsInView, true, true)]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepItemsInView, true, true)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepItemsInView, true, true)]
+		public Task SynchronousMoveSwitchOnlyOvertakesCountPreservingChildChange(bool synchronous, bool insert,
+			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+			bool groupHeader = false, bool groupFooter = false)
 		{
 			var first = new ObservableCollection<string> { "a", "b" };
 			var second = new ObservableCollection<string> { "c", "d" };
@@ -4922,7 +4930,15 @@ namespace Microsoft.Maui.DeviceTests
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
 			view.AnchorMode = ScrollAnchorMode.None;
-			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			view.ItemsUpdatingScrollMode = scrollMode;
+			if (groupHeader)
+				view.GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 20 });
+			if (groupFooter)
+				view.GroupFooterTemplate = new DataTemplate(() => new Label { HeightRequest = 20 });
+			var headerCount = groupHeader ? 1 : 0;
+			var groupSize = 2 + headerCount + (groupFooter ? 1 : 0);
+			var totalCount = 2 * groupSize;
+			var secondGroupFirstItem = groupSize + headerCount;
 
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
@@ -4953,15 +4969,15 @@ namespace Microsoft.Maui.DeviceTests
 					}
 
 					var inline = synchronous && !insert;
-					Assert.Equal(inline ? 2 : 0, adapter.GetPositionForItem("a"));
-					Assert.Equal(inline ? new[] { "change:0:4|c,d,a,b" } : Array.Empty<string>(), observer.Events);
+					Assert.Equal(inline ? secondGroupFirstItem : headerCount, adapter.GetPositionForItem("a"));
+					Assert.Equal(inline ? new[] { $"change:0:{totalCount}|c,d,a,b" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
 					Assert.Equal(insert
-						? new[] { "insert:2:1|a,b,x,c,d", "change:0:5|x,c,d,a,b" }
+						? new[] { $"insert:{secondGroupFirstItem}:1|a,b,x,c,d", $"change:0:{totalCount + 1}|x,c,d,a,b" }
 						: inline
-							? new[] { "change:0:4|c,d,a,b", "change:0:1|x,d,a,b" }
-							: new[] { "change:2:1|a,b,x,d", "change:0:4|x,d,a,b" }, observer.Events);
-					Assert.Equal(insert ? 3 : 2, adapter.GetPositionForItem("a"));
+							? new[] { $"change:0:{totalCount}|c,d,a,b", $"change:{headerCount}:1|x,d,a,b" }
+							: new[] { $"change:{secondGroupFirstItem}:1|a,b,x,d", $"change:0:{totalCount}|x,d,a,b" }, observer.Events);
+					Assert.Equal(secondGroupFirstItem + (insert ? 1 : 0), adapter.GetPositionForItem("a"));
 					Layout(recycler);
 					Assert.False(observer.NotifiedDuringLayout);
 				}
