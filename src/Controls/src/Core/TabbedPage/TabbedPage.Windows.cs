@@ -582,8 +582,13 @@ namespace Microsoft.Maui.Controls
 				{
 					if (replaying && brush is not null)
 						foreground!.SetReplayedResource(i, brush);
-					else
+					else if (brush is not null || !ReferenceEquals(_topForegroundBeforeOptIn?.Area, area) ||
+						foreground?.ReleaseReplayedResource(i) != true)
+					{
+						if (brush is not null && ReferenceEquals(_topForegroundBeforeOptIn?.Area, area))
+							foreground?.MarkLiveResourceMapping(i);
 						TabBarDisplayModeExtensions.SetTopForegroundResource(area, i, brush);
+					}
 					if (!StillUpdating())
 						return false;
 					if (!StillCurrentColor())

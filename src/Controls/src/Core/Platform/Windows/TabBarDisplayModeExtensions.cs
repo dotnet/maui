@@ -325,6 +325,7 @@ namespace Microsoft.Maui.Controls.Platform
 			readonly Dictionary<string, object?> _resources = new();
 			AppliedValue[]? _appliedResources;
 			int _appliedMask;
+			int _liveMappingMask;
 
 			internal ForegroundSnapshot(FrameworkElement target, bool top = false)
 			{
@@ -352,7 +353,25 @@ namespace Microsoft.Maui.Controls.Platform
 				// A native notification can restore the snapshot before the write returns.
 				(_appliedResources ??= new AppliedValue[_keys.Length])[index] = new(brush);
 				_appliedMask |= 1 << index;
+				_liveMappingMask &= ~(1 << index);
 				_target.Resources[_keys[index]] = brush;
+			}
+
+			internal void MarkLiveResourceMapping(int index) => _liveMappingMask |= 1 << index;
+
+			internal bool ReleaseReplayedResource(int index)
+			{
+				int bit = 1 << index;
+				if ((_appliedMask & bit) == 0 || (_liveMappingMask & bit) != 0 || _appliedResources is not { } applied)
+					return false;
+
+				string key = _keys[index];
+				bool ownsValue = applied[index].Matches(GetResource(key));
+				_appliedMask &= ~bit;
+				applied[index] = default;
+				if (ownsValue)
+					RestoreResource(key);
+				return true;
 			}
 
 			object? GetResource(string key)
@@ -424,6 +443,11 @@ namespace Microsoft.Maui.Controls.Platform
 					_appliedResources is not { } applied || !applied[index].Matches(GetResource(key)))
 					return;
 
+				RestoreResource(key);
+			}
+
+			void RestoreResource(string key)
+			{
 				if (_resources.TryGetValue(key, out var resource))
 					_target.Resources[key] = resource;
 				else

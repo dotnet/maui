@@ -867,6 +867,53 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task ClearingReplayedTopTabColorsRestoresNativeResources(bool replaceIndicatorAfterReplay)
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.SelectedTabColor = Colors.Orange;
+			tabs.BarTextColor = Colors.Blue;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				const string indicatorKey = "NavigationViewSelectionIndicatorForeground";
+				const string selectedKey = "TopNavigationViewItemForegroundSelected";
+				const string unselectedKey = "TopNavigationViewItemForeground";
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				var resources = nav.TopNavArea.Resources;
+				var indicator = new WSolidColorBrush(Colors.Green.ToWindowsColor());
+				var selected = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				var unselected = new WSolidColorBrush(Colors.Pink.ToWindowsColor());
+				resources[indicatorKey] = indicator;
+				resources[selectedKey] = selected;
+				resources[unselectedKey] = unselected;
+
+				tabs.TabBarDisplayMode = TabBarDisplayMode.TabBar;
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(resources[indicatorKey]).Color);
+				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(resources[selectedKey]).Color);
+				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(resources[unselectedKey]).Color);
+
+				if (replaceIndicatorAfterReplay)
+					resources[indicatorKey] = indicator = new WSolidColorBrush(Colors.Red.ToWindowsColor());
+				tabs.SelectedTabColor = null;
+				tabs.BarTextColor = null;
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
+				AssertNativeResources();
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+				AssertNativeResources();
+
+				void AssertNativeResources()
+				{
+					Assert.Same(indicator, resources[indicatorKey]);
+					Assert.Same(selected, resources[selectedKey]);
+					Assert.Same(unselected, resources[unselectedKey]);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task ClearingSelectedTabColorRestoresNativeSidebarIndicator(bool hadNativeIndicator)
 		{
 			SetupBuilder();
