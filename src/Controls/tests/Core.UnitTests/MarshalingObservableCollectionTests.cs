@@ -194,6 +194,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 		});
 
+		[Fact]
+		public Task SuccessivelyMovedSubscriptionKeepsLatestReplacement() => DispatcherTest.Run(() =>
+		{
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			var source = new ReentrantReplacementCollection { "A" };
+			MarshalingObservableCollection snapshot = null;
+			source.CollectionChanged += (_, args) =>
+			{
+				snapshot.MoveCollectionChangedSubscriptionToEnd(suppressInFlightReplacement: true);
+				if (Equals(args.NewItems[0], "B"))
+					source[0] = "C";
+			};
+			snapshot = new MarshalingObservableCollection(source);
+			var actions = new List<NotifyCollectionChangedAction>();
+			snapshot.CollectionChanged += (_, args) => actions.Add(args.Action);
+
+			return dispatcher.DispatchAsync(() =>
+			{
+				source[0] = "B";
+
+				Assert.Empty(actions);
+				Assert.Equal("C", Assert.Single(snapshot));
+			});
+		});
+
 		[Theory]
 		[InlineData("reference")]
 		[InlineData("decimal")]

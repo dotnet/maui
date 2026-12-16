@@ -27,9 +27,10 @@ namespace Microsoft.Maui.Controls
 		readonly IDispatcher _dispatcher;
 		WeakNotifyCollectionChangedProxy _proxy;
 		readonly NotifyCollectionChangedEventHandler _internalCollectionChanged;
-		NotifyCollectionChangedEventHandler _inFlightReplacement;
+		Action<NotifyCollectionChangedEventArgs, int> _inFlightReplacement;
 		List<NotifyCollectionChangedEventArgs> _deferredInFlightReplacements;
 		int _queuedCollectionChanges;
+		int _structuralVersion;
 		bool _hasUnpublishedStructureAtMove;
 
 		/// <param name="list">The list parameter.</param>
@@ -105,6 +106,11 @@ namespace Microsoft.Maui.Controls
 
 		void HandleCollectionChange(NotifyCollectionChangedEventArgs args)
 		{
+			var isReplacement = args.Action == NotifyCollectionChangedAction.Replace
+				&& args.OldItems.Count == args.NewItems.Count;
+			if (!isReplacement)
+				_structuralVersion++;
+
 			if (_hasUnpublishedStructureAtMove)
 			{
 				_hasUnpublishedStructureAtMove = false;
@@ -177,7 +183,7 @@ namespace Microsoft.Maui.Controls
 			OnCollectionChanged(args);
 		}
 
-		void ApplyInFlightReplacement(object sender, NotifyCollectionChangedEventArgs args)
+		void ApplyInFlightReplacement(NotifyCollectionChangedEventArgs args, int snapshotVersion)
 		{
 			_dispatcher.DispatchIfRequired(() =>
 			{
@@ -186,11 +192,11 @@ namespace Microsoft.Maui.Controls
 				if (Volatile.Read(ref _queuedCollectionChanges) != 0 || Count != _internalCollection.Count)
 					(_deferredInFlightReplacements ??= new()).Add(args);
 				else
-					RepairInFlightReplacement(args);
+					RepairInFlightReplacement(args, snapshotVersion == _structuralVersion);
 			});
 		}
 
-		void RepairInFlightReplacement(NotifyCollectionChangedEventArgs args)
+		void RepairInFlightReplacement(NotifyCollectionChangedEventArgs args, bool unchangedStructure = false)
 		{
 			var start = args.NewStartingIndex;
 			var count = args.NewItems.Count;
@@ -203,6 +209,14 @@ namespace Microsoft.Maui.Controls
 				var index = start + n;
 				var before = args.OldItems[n];
 				var after = args.NewItems[n];
+				// Successive moves can retire a newer replacement before the previous
+				// one has reached the snapshot. Its index is still usable if no rows shifted.
+				if (unchangedStructure && (uint)index < (uint)Count && SameItem(after, _internalCollection[index]))
+				{
+					this[index] = _internalCollection[index];
+					continue;
+				}
+
 				// A reentrant change may already have published a newer value, including
 				// the original value. Do not overwrite it with the retired event's value.
 				if (!TryApplyReplacement(index, before, after)
@@ -369,7 +383,7 @@ namespace Microsoft.Maui.Controls
 			if (suppressInFlightReplacement)
 			{
 				_hasUnpublishedStructureAtMove = Volatile.Read(ref _queuedCollectionChanges) == 0 && Count != _internalCollection.Count;
-				_proxy = _proxy.MoveToEnd(_inFlightReplacement ??= ApplyInFlightReplacement);
+				_proxy = _proxy.MoveToEnd(_inFlightReplacement ??= ApplyInFlightReplacement, _structuralVersion);
 			}
 			else
 			{

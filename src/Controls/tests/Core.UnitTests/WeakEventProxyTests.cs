@@ -84,7 +84,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var source = new ReplacementSource();
 			var notifications = new ObservableCollection<NotifyCollectionChangedEventArgs>();
 			NotifyCollectionChangedEventHandler handler = (_, args) => notifications.Add(args);
-			NotifyCollectionChangedEventHandler retiredHandler = (_, _) => Assert.Fail("The size-changing replacement must be forwarded.");
+			Action<NotifyCollectionChangedEventArgs, int> retiredHandler = (_, _) => Assert.Fail("The size-changing replacement must be forwarded.");
 			var proxy = new WeakNotifyCollectionChangedProxy();
 			source.CollectionChanged += (_, _) => proxy = proxy.MoveToEnd(retiredHandler);
 			proxy.Subscribe(source, handler);
@@ -114,7 +114,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			var notifications = new ObservableCollection<NotifyCollectionChangedAction>();
 			NotifyCollectionChangedEventHandler handler = (_, args) => notifications.Add(args.Action);
-			NotifyCollectionChangedEventHandler retiredHandler = (_, _) => Assert.Fail("The worker replacement must not be suppressed.");
+			Action<NotifyCollectionChangedEventArgs, int> retiredHandler = (_, _) => Assert.Fail("The worker replacement must not be suppressed.");
 			var proxy = new WeakNotifyCollectionChangedProxy(list, handler);
 			var replace = Task.Run(() => list[0] = "After");
 			try

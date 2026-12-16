@@ -75,7 +75,8 @@ namespace Microsoft.Maui.Controls
 		}
 
 		MoveLifetime? _moveLifetime;
-		WeakReference<NotifyCollectionChangedEventHandler>? _inFlightReplacementHandler;
+		WeakReference<Action<NotifyCollectionChangedEventArgs, int>>? _inFlightReplacementHandler;
+		int _snapshotVersion;
 		int _moveThreadId;
 
 		public WeakNotifyCollectionChangedProxy() { }
@@ -94,7 +95,7 @@ namespace Microsoft.Maui.Controls
 				&& e.Action == NotifyCollectionChangedAction.Replace && e.NewItems?.Count == e.OldItems?.Count)
 			{
 				if (_inFlightReplacementHandler is not null && _inFlightReplacementHandler.TryGetTarget(out var replacementHandler))
-					replacementHandler(sender, e);
+					replacementHandler(e, _snapshotVersion);
 				return;
 			}
 
@@ -110,13 +111,15 @@ namespace Microsoft.Maui.Controls
 
 		// Only suppress reentrant replacements on the thread moving the subscription.
 		// Grouped tracking still needs structural edits to advance its published counts.
-		internal WeakNotifyCollectionChangedProxy MoveToEnd(NotifyCollectionChangedEventHandler? inFlightReplacementHandler = null)
+		internal WeakNotifyCollectionChangedProxy MoveToEnd(
+			Action<NotifyCollectionChangedEventArgs, int>? inFlightReplacementHandler = null, int snapshotVersion = 0)
 		{
 			if (!TryGetSource(out var source) || !TryGetHandler(out var handler))
 				return this;
 
 			if (inFlightReplacementHandler is not null)
 				_inFlightReplacementHandler = new(inFlightReplacementHandler);
+			_snapshotVersion = snapshotVersion;
 			var lifetime = _moveLifetime ??= new MoveLifetime();
 			_moveThreadId = Environment.CurrentManagedThreadId;
 			source.CollectionChanged -= OnCollectionChanged;
