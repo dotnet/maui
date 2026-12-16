@@ -400,6 +400,11 @@ public static class BindingCodeWriter
 			{
 				AppendInterceptorAttribute(binding.InterceptableLocation);
 			}
+			// The getter reads these members directly, so the caller's annotations cover the generated binding.
+			foreach (var requirement in binding.Requirements)
+			{
+				AppendLine(requirement);
+			}
 			AppendMethodName(binding, methodName);
 			if (binding.SourceType.IsGenericParameter && binding.PropertyType.IsGenericParameter)
 			{

@@ -276,6 +276,9 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			? TargetTypedBinding.Describe(invocation, lambdaReturnTypeResult.Value, context.SemanticModel, t)
 			: null;
 
+		var requirements = PathParser.RequiresCallerScope(lambdaResult.Value.ExpressionBody!, context.SemanticModel, t)
+			? PathParser.GetInheritableRequirements(lambdaResult.Value.ExpressionBody!, context.SemanticModel, t)
+			: new EquatableArray<string>([]);
 		var binding = new BindingInvocationDescription(
 			InterceptableLocation: new InterceptableLocationRecord(interceptableLocation.Version, interceptableLocation.Data),
 			SimpleLocation: sourceCodeLocation.ToSimpleLocation(),
@@ -292,7 +295,11 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			HasReadOnlySetterMarker: !setterOptions.IsWritable && !hasBindBack
 				&& context.SemanticModel.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.TypedBinding`2")
 					?.GetMembers("ReadOnlySetter").Length > 0,
-			GetterIsParameterMemberChain: !pathParser.HasUnsafeReads && IsParameterMemberChain(lambdaResult.Value, context.SemanticModel, t));
+			GetterIsParameterMemberChain: !pathParser.HasUnsafeReads && requirements is not null
+				&& IsParameterMemberChain(lambdaResult.Value, context.SemanticModel, t))
+		{
+			Requirements = requirements ?? new EquatableArray<string>([]),
+		};
 
 		if (pathParser.ValidateUnsafeMembers(binding) is { } unsafeMemberDiagnostic)
 		{
@@ -333,8 +340,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 						expression = parenthesized.Expression;
 						break;
 					case IdentifierNameSyntax identifier when model.GetSymbolInfo(identifier, cancellationToken).Symbol is IParameterSymbol parameter:
-						return lambda.Span.Contains(parameter.DeclaringSyntaxReferences[0].Span)
-							&& !PathParser.RequiresCallerScope(lambda.ExpressionBody!, model, cancellationToken);
+						return lambda.Span.Contains(parameter.DeclaringSyntaxReferences[0].Span);
 					default:
 						return false;
 				}

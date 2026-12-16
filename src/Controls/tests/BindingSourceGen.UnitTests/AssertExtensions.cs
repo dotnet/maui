@@ -68,7 +68,7 @@ internal static class AssertExtensions
 	}
 
 	private static IEnumerable<string> SplitCode(string code)
-		=> code.Split(Environment.NewLine)
+		=> code.Split('\n')
 			.Select(static line => line.Trim())
 			.Where(static line => !string.IsNullOrWhiteSpace(line));
 

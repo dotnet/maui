@@ -19,7 +19,14 @@ public sealed record BindingInvocationDescription(
 	bool HasBindBack = false,
 	TargetTypedBindingDescription? TargetTypedBinding = null,
 	bool HasReadOnlySetterMarker = false,
-	bool GetterIsParameterMemberChain = false);
+	bool GetterIsParameterMemberChain = false)
+{
+	/// <summary>
+	/// The trimming and AOT requirement attributes that the generated binding method declares, because its getter reads
+	/// members that have them.
+	/// </summary>
+	public EquatableArray<string> Requirements { get; init; } = new([]);
+}
 
 /// <summary>
 /// How generated <c>UnsafeAccessor</c> extern methods are declared.

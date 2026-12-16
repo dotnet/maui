@@ -1561,7 +1561,7 @@ public class MethodCallTests
 	[Theory]
 	[InlineData("Read()", "[RequiresUnreferencedCode(\"trim\"), RequiresDynamicCode(\"AOT\")] public string Read() => \"live\";")]
 	[InlineData("Read", "public string Read { [RequiresUnreferencedCode(\"trim\"), RequiresDynamicCode(\"AOT\")] get => \"live\"; }")]
-	public void GeneratedBindingKeepsAnnotatedTerminalReadInCallerScope(string access, string member)
+	public void GeneratedBindingDeclaresRequirementsOfAnnotatedTerminalRead(string access, string member)
 	{
 		var values = RunScenario($$"""
 			using System.Diagnostics.CodeAnalysis;
@@ -1583,15 +1583,23 @@ public class MethodCallTests
 					return [label.Text];
 				}
 			}
-			""", generatedCode => Assert.DoesNotContain($".{access}, true)", generatedCode, StringComparison.Ordinal));
+			""", generatedCode =>
+			{
+				Assert.Contains($".{access}, true)", generatedCode, StringComparison.Ordinal);
+				Assert.Contains("[global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode(\"trim\")]", generatedCode, StringComparison.Ordinal);
+				Assert.Contains("[global::System.Diagnostics.CodeAnalysis.RequiresDynamicCode(\"AOT\")]", generatedCode, StringComparison.Ordinal);
+			});
 		Assert.Equal(["live"], values);
 	}
 
+	// The getter reads each receiver once, so a receiver that changes between reads can't turn the missing
+	// receiver the binding saw into an exception.
 	[Theory]
-	[InlineData(true, true, "live", "2")]
-	[InlineData(true, false, "fallback", "2")]
-	[InlineData(false, false, "fallback", "4")]
-	public void AnnotatedGetterPreservesFallbackAndSkipsReplayWithCompatibilitySwitch(bool swallow, bool alternating, string second, string reads)
+	[InlineData(true, true, "live")]
+	[InlineData(true, false, "fallback")]
+	[InlineData(false, true, "live")]
+	[InlineData(false, false, "fallback")]
+	public void AnnotatedGetterReadsMissingReceiverOnce(bool swallow, bool alternating, string second)
 	{
 		var values = RunScenario($$"""
 			#nullable enable
@@ -1627,7 +1635,7 @@ public class MethodCallTests
 				}
 			}
 			""");
-		Assert.Equal(["fallback", second, reads], values);
+		Assert.Equal(["fallback", second, "2"], values);
 	}
 
 	[Fact]
@@ -1660,6 +1668,52 @@ public class MethodCallTests
 		Assert.Equal(["fallback", "live"], values);
 	}
 
+	[Theory]
+	[InlineData(false, "user exception")]
+	[InlineData(true, "fallback")]
+	public void AnnotatedGetterPropagatesUserException(bool swallow, string expected)
+	{
+		var values = RunScenario($$"""
+			#nullable enable
+			using System;
+			using System.Diagnostics.CodeAnalysis;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public Node Child { get; set; } = null!;
+				public NullReferenceException Failure { get; } = new("user exception");
+				public string Name { [RequiresUnreferencedCode("trim")] get => throw Failure; }
+			}
+			public static class Scenario
+			{
+				[RequiresUnreferencedCode("trim")]
+				public static string?[] Run()
+				{
+					const string key = "Microsoft.Maui.Controls.SwallowCompiledBindingExceptions";
+					AppContext.TryGetSwitch(key, out var previous);
+					AppContext.SetSwitch(key, {{(swallow ? "true" : "false")}});
+					try
+					{
+						var child = new Node();
+						var label = new Label { BindingContext = new Node { Child = child } };
+						try
+						{
+							label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p.Child.Name,
+								BindingMode.OneTime, fallbackValue: "fallback"));
+						}
+						catch (NullReferenceException ex) when (ReferenceEquals(ex, child.Failure))
+						{
+							return [ex.Message];
+						}
+						return [label.Text];
+					}
+					finally { AppContext.SetSwitch(key, previous); }
+				}
+			}
+			""");
+		Assert.Equal([expected], values);
+	}
+
 	[Fact]
 	public void GeneratedGetterPropagatesUserExceptionAfterUnwinding()
 	{
@@ -1672,6 +1726,7 @@ public class MethodCallTests
 			{
 				public Node Child { get; set; } = null!;
 				public Node this[int key] => Child;
+				public string Pick(string value) => value;
 				public Func<string> Read { get; set; } = () => "";
 				public string Name { [RequiresUnreferencedCode("use the caller getter")] get => Read(); }
 			}
@@ -1699,7 +1754,7 @@ public class MethodCallTests
 					var label = new Label { BindingContext = source };
 					try
 					{
-						label.SetBinding(Label.TextProperty, static (Node p) => p[key: 0].Name,
+						label.SetBinding(Label.TextProperty, static (Node p) => p.Pick(p[key: 0].Name),
 							BindingMode.OneTime, fallbackValue: "fallback");
 					}
 					catch (NullReferenceException ex) when (ReferenceEquals(failure, ex))

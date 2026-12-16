@@ -818,6 +818,59 @@ public class PathParser
 				or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax)
 			&& RequiresScope(model.GetSymbolInfo(node, cancellationToken).Symbol));
 
+	/// <summary>
+	/// Returns the trimming and AOT requirement attributes of the members that a binding path reads outside method and
+	/// indexer arguments, so the generated binding can declare them and read the path once, like a reflection binding.
+	/// Returns <see langword="null"/> when a requirement can't be carried by the generated binding: the read then stays
+	/// in the caller's getter lambda.
+	/// </summary>
+	internal static EquatableArray<string>? GetInheritableRequirements(ExpressionSyntax expression, SemanticModel model, CancellationToken cancellationToken = default)
+	{
+		var unreferencedCode = new List<string>();
+		var dynamicCode = new List<string>();
+		foreach (var node in expression.DescendantNodesAndSelf())
+		{
+			if (node is not (MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or InvocationExpressionSyntax
+				or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax))
+				continue;
+
+			var symbol = model.GetSymbolInfo(node, cancellationToken).Symbol;
+			if (!RequiresScope(symbol))
+				continue;
+
+			// A requirement of the containing type applies to its static members, and an argument is evaluated in its
+			// own caller-scoped guard.
+			if (!HasRequirement(symbol) && !HasRequirement((symbol as IPropertySymbol)?.GetMethod)
+				|| HasRequirement(symbol?.ContainingType)
+				|| node.Ancestors().TakeWhile(ancestor => ancestor != expression.Parent)
+					.Any(static ancestor => ancestor is BaseArgumentListSyntax))
+				return null;
+
+			foreach (var attribute in symbol!.GetAttributes().Concat((symbol as IPropertySymbol)?.GetMethod?.GetAttributes() ?? []))
+			{
+				var messages = attribute.AttributeClass?.ToDisplayString() switch
+				{
+					"System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute" => unreferencedCode,
+					"System.Diagnostics.CodeAnalysis.RequiresDynamicCodeAttribute" => dynamicCode,
+					_ => null,
+				};
+				if (messages is null)
+					continue;
+				if (attribute.ConstructorArguments.Length != 1 || attribute.ConstructorArguments[0].Value is not string message)
+					return null;
+				if (!messages.Contains(message))
+					messages.Add(message);
+			}
+		}
+
+		var requirements = new List<string>();
+		if (unreferencedCode.Count > 0)
+			requirements.Add($"[global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode({SymbolDisplay.FormatLiteral(string.Join(" ", unreferencedCode), quote: true)})]");
+		if (dynamicCode.Count > 0)
+			requirements.Add($"[global::System.Diagnostics.CodeAnalysis.RequiresDynamicCode({SymbolDisplay.FormatLiteral(string.Join(" ", dynamicCode), quote: true)})]");
+		return new EquatableArray<string>(requirements.ToArray());
+	}
+
 	static bool RequiresScope(ISymbol? symbol)
 		=> HasRequirement(symbol) || HasRequirement((symbol as IPropertySymbol)?.GetMethod)
 			|| HasRequirement(symbol?.ContainingType);
