@@ -1133,6 +1133,68 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task LegacyRowRebindRealizesFromOneTemplateContext()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView();
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var listView = Assert.IsType<FormsListView>(handler.PlatformView);
+				var firstItem = "First item";
+				var secondItem = new ResetBindingItem { Text = "Second item" };
+				var firstTemplate = new Controls.DataTemplate(() => new Label());
+				var secondTemplate = new RecordingTemplateSelector(new Controls.DataTemplate(() => new Label()));
+				var secondContainer = new CollectionView();
+				var secondMauiContext = new MauiContext(handler.MauiContext.Services);
+				var nativeRow = new ItemContentControl();
+
+				static void Bind(ItemContentControl row, DependencyProperty property, string path) =>
+					row.SetBinding(property, new UI.Xaml.Data.Binding { Path = new PropertyPath(path) });
+
+				Bind(nativeRow, ItemContentControl.FormsDataTemplateProperty, nameof(ItemTemplateContext.FormsDataTemplate));
+				Bind(nativeRow, ItemContentControl.FormsContainerProperty, nameof(ItemTemplateContext.Container));
+				Bind(nativeRow, ItemContentControl.MauiContextProperty, nameof(ItemTemplateContext.MauiContext));
+				nativeRow.DataContext = new ItemTemplateContext(firstTemplate, firstItem, collectionView, mauiContext: handler.MauiContext);
+
+				listView.Header = nativeRow;
+				try
+				{
+					await AssertEventually(() => nativeRow.IsLoaded && ReferenceEquals(nativeRow.FormsDataTemplate, firstTemplate));
+					var firstView = nativeRow.GetVisualElement();
+					Assert.Same(firstItem, firstView.BindingContext);
+
+					nativeRow.DataContext = new ItemTemplateContext(secondTemplate, secondItem, secondContainer, mauiContext: secondMauiContext);
+
+					var selection = Assert.Single(secondTemplate.Selections);
+					Assert.Same(secondItem, selection.Item);
+					Assert.Same(secondContainer, selection.Container);
+					var secondView = nativeRow.GetVisualElement();
+					Assert.NotSame(firstView, secondView);
+					Assert.Same(secondItem, secondView.BindingContext);
+					Assert.Same(secondContainer, secondView.Parent);
+					Assert.Same(secondMauiContext, secondView.Handler.MauiContext);
+					Assert.Null(firstView.Parent);
+				}
+				finally
+				{
+					listView.Header = null;
+				}
+			});
+		}
+
+		sealed class RecordingTemplateSelector(Controls.DataTemplate template) : Controls.DataTemplateSelector
+		{
+			public List<(object Item, BindableObject Container)> Selections { get; } = new();
+
+			protected override Controls.DataTemplate OnSelectTemplate(object item, BindableObject container)
+			{
+				Selections.Add((item, container));
+				return template;
+			}
+		}
+
+		[Fact]
 		public async Task LegacyCollectionResetRefreshesRetainedRowWithoutReapplyingOneTimeOrSourceOnlyBindings()
 		{
 			SetupBuilder();
@@ -1156,13 +1218,9 @@ namespace Microsoft.Maui.DeviceTests
 
 				var row = new VerticalStackLayout { Children = { live, once, sourceOnly, formatted } };
 				var template = new Controls.DataTemplate(() => row);
-				using var contexts = new ObservableItemTemplateCollection(items, template, collectionView);
+				using var contexts = new ObservableItemTemplateCollection(items, template, collectionView, mauiContext: handler.MauiContext);
 				var nativeRow = new ItemContentControl
 				{
-					MauiContext = handler.MauiContext,
-					FormsContainer = collectionView,
-					FormsDataTemplate = template,
-					FormsDataContext = item,
 					DataContext = contexts[0],
 				};
 				var retainedContent = nativeRow.Content;
