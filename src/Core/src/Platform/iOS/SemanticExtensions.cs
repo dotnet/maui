@@ -72,6 +72,8 @@ namespace Microsoft.Maui.Platform
 		[ThreadStatic]
 		static int s_handlerLifecycleCallbackVersion;
 		[ThreadStatic]
+		static int s_contentRoleProviderCallbackVersion;
+		[ThreadStatic]
 		static HashSet<IViewHandler>? s_refreshingContentSemantics;
 		[ThreadStatic]
 		static IViewHandler? s_preservingContentMappedRole;
@@ -139,6 +141,8 @@ namespace Microsoft.Maui.Platform
 		}
 
 		internal static int HandlerLifecycleCallbackVersion => s_handlerLifecycleCallbackVersion;
+
+		internal static int ContentRoleProviderCallbackVersion => s_contentRoleProviderCallbackVersion;
 
 		internal static void NotifyHandlerLifecycleCallback() => s_handlerLifecycleCallbackVersion++;
 
@@ -1227,7 +1231,13 @@ namespace Microsoft.Maui.Platform
 
 			public void InvalidateTraversal() => IsInconclusive = TraversalChanged = true;
 
-			public int ProviderInvocationVersion { get; set; }
+			public int ProviderInvocationVersion { get; private set; }
+
+			public void RecordProviderInvocation()
+			{
+				ProviderInvocationVersion++;
+				s_contentRoleProviderCallbackVersion++;
+			}
 
 			public bool BeginCustomProvider(NSObject provider)
 			{
@@ -1235,7 +1245,7 @@ namespace Microsoft.Maui.Platform
 					return false;
 
 				_remainingCustomVisits--;
-				ProviderInvocationVersion++;
+				RecordProviderInvocation();
 				return true;
 			}
 
@@ -1409,7 +1419,7 @@ namespace Microsoft.Maui.Platform
 			var handle = container.Handle;
 			if (handle == IntPtr.Zero)
 				return true;
-			scan.ProviderInvocationVersion++;
+			scan.RecordProviderInvocation();
 			nint count = SendAccessibilityElementCount(handle, s_accessibilityElementCountSelector.Handle);
 			if (container.Handle != handle)
 			{

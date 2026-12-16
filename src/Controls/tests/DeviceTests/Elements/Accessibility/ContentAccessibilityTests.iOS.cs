@@ -2457,6 +2457,37 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
+	[Fact]
+	public Task HiddenContentHostWithIndexedProviderStillRefreshesAncestor() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView;
+			var hidden = new ContentView { IsVisible = false };
+			SemanticProperties.SetDescription(hidden, "Initial");
+			var host = new ContentView { Content = new Grid { sibling, hidden } };
+			SemanticProperties.SetDescription(host, "Items");
+			var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+			var nativeHidden = Assert.IsType<ContentViewHandler>(hidden.Handler).PlatformView;
+			using var provider = new IndexedAccessibilityContainer("IndexedEmpty");
+			nativeHidden.AddSubview(provider);
+			Assert.True(nativeHidden.Hidden);
+			Assert.True(nativeHost.IsAccessibilityElement);
+			int callbacks = 0;
+			provider.OnIndexedCount = () =>
+			{
+				callbacks++;
+				nativeSibling.IsAccessibilityElement = true;
+			};
+
+			SemanticProperties.SetDescription(hidden, "Updated");
+
+			Assert.Equal(1, callbacks);
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.False(nativeHost.IsAccessibilityElement);
+			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]

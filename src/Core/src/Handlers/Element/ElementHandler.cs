@@ -178,11 +178,13 @@ namespace Microsoft.Maui.Handlers
 				&& this is IViewHandler handler && PlatformView is UIKit.UIView platformView)
 			{
 				bool canSkipRefresh = UsesOnlyFrameworkMappings;
+				int providerVersion = Platform.SemanticExtensions.ContentRoleProviderCallbackVersion;
 				bool wasAccessibleLeaf = canSkipRefresh && Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView);
 				bool wasExcludedStockControl = canSkipRefresh && !wasAccessibleLeaf && IsStockControlOutsideAccessibleBranch(handler, platformView);
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
 				// App mappings and custom providers can change other branches without changing this leaf's role.
 				if (!ReferenceEquals(platformView, PlatformView)
+					|| providerVersion != Platform.SemanticExtensions.ContentRoleProviderCallbackVersion
 					|| !((wasAccessibleLeaf && Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView))
 						|| (wasExcludedStockControl && IsStockControlOutsideAccessibleBranch(handler, platformView)))
 					|| Platform.SemanticExtensions.HasCustomContentRoleProvider(platformView.Superview))
