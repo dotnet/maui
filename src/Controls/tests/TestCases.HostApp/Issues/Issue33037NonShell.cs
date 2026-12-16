@@ -902,16 +902,24 @@ class Issue33037ListPage : ContentPage
 			owner.SetContentScrollView(table, NSDirectionalRectEdge.Top);
 			if (!overlapsBar)
 				list.IsVisible = true;
+			nativeGrid.SetNeedsLayout();
 			nativeGrid.LayoutIfNeeded();
-			ExtendTableUnderBar(table);
-			if (table.AdjustedContentInset.Top - table.ContentInset.Top <= 30)
+			var hasInset = false;
+			WithTableInNativeSafeArea(owner, table, () =>
+			{
+				hasInset = table.AdjustedContentInset.Top - table.ContentInset.Top > 30;
+				if (hasInset)
+				{
+					grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
+					nativeGrid.SetNeedsLayout();
+					nativeGrid.LayoutIfNeeded();
+				}
+			});
+			if (!hasInset)
 			{
 				show.Text = $"Expected a UIKit top inset for {behavior}";
 				return;
 			}
-			grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
-			nativeGrid.SetNeedsLayout();
-			nativeGrid.LayoutIfNeeded();
 			sample.IsEnabled = true;
 			show.IsEnabled = false;
 			show.Text = "List ready";
@@ -939,25 +947,33 @@ class Issue33037ListPage : ContentPage
 				return;
 			}
 
-			ExtendTableUnderBar(table);
-			if (table.AdjustedContentInset.Top - table.ContentInset.Top <= 30)
+			WithTableInNativeSafeArea(owner, table, () =>
 			{
-				sample.Text = "App list has no UIKit inset";
-				return;
-			}
+				if (table.AdjustedContentInset.Top - table.ContentInset.Top <= 30)
+				{
+					sample.Text = "App list has no UIKit inset";
+					return;
+				}
 
-			table.SetContentOffset(new CoreGraphics.CGPoint(0, 20 - table.AdjustedContentInset.Top), false);
-			var nativeOffset = table.ContentOffset;
-			ScrolledEventArgs reported = null;
-			void RecordScroll(object sender, ScrolledEventArgs args) => reported = args;
-			list.Scrolled += RecordScroll;
-			source.Scrolled(table);
-			list.Scrolled -= RecordScroll;
-			sample.Text = nativeOffset.Y < -10 && reported is not null &&
-				Math.Abs(reported.ScrollX - (double)nativeOffset.X) < 0.5 &&
-				Math.Abs(reported.ScrollY - (double)nativeOffset.Y) < 0.5
-				? "Preserved native offset"
-				: $"Native Y: {nativeOffset.Y}; reported Y: {reported?.ScrollY}";
+				table.SetContentOffset(new CoreGraphics.CGPoint(0, 20 - table.AdjustedContentInset.Top), false);
+				var nativeOffset = table.ContentOffset;
+				ScrolledEventArgs reported = null;
+				void RecordScroll(object sender, ScrolledEventArgs args) => reported = args;
+				list.Scrolled += RecordScroll;
+				try
+				{
+					source.Scrolled(table);
+				}
+				finally
+				{
+					list.Scrolled -= RecordScroll;
+				}
+				sample.Text = nativeOffset.Y < -10 && reported is not null &&
+					Math.Abs(reported.ScrollX - (double)nativeOffset.X) < 0.5 &&
+					Math.Abs(reported.ScrollY - (double)nativeOffset.Y) < 0.5
+					? "Preserved native offset"
+					: $"Native Y: {nativeOffset.Y}; reported Y: {reported?.ScrollY}";
+			});
 		};
 		grid.Add(list);
 		grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, show, sample } }, 0, 1);
@@ -1117,6 +1133,45 @@ class Issue33037ListPage : ContentPage
 		grid.Add(list);
 		grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Spacing = 12, Children = { close, complete, sample, status } }, 0, 1);
 		return grid;
+	}
+
+	static void WithTableInNativeSafeArea(UIViewController owner, UITableView table, Action sample, UITableViewController uncontainedTableController = null)
+	{
+		var renderer = table.Superview ?? throw new InvalidOperationException("Expected an embedded native table.");
+		var parent = renderer.Superview ?? throw new InvalidOperationException("Expected an attached list renderer.");
+		var frame = renderer.Frame;
+		var offset = table.ContentOffset;
+		var index = Array.IndexOf(parent.Subviews, renderer);
+		using var probe = new UIViewController { AdditionalSafeAreaInsets = new UIEdgeInsets(40, 0, 0, 0) };
+
+		// A renderer below the grid's safe-area edge may inherit no top inset even at the grid's origin.
+		owner.AddChildViewController(probe);
+		probe.View.Frame = owner.View.Bounds;
+		owner.View.AddSubview(probe.View);
+		probe.DidMoveToParentViewController(owner);
+		try
+		{
+			if (uncontainedTableController is not null)
+				probe.AddChildViewController(uncontainedTableController);
+			renderer.Frame = probe.View.Bounds;
+			probe.View.AddSubview(renderer);
+			uncontainedTableController?.DidMoveToParentViewController(probe);
+			probe.View.LayoutIfNeeded();
+			renderer.LayoutIfNeeded();
+			table.LayoutIfNeeded();
+			sample();
+		}
+		finally
+		{
+			uncontainedTableController?.WillMoveToParentViewController(null);
+			parent.InsertSubview(renderer, index);
+			renderer.Frame = frame;
+			uncontainedTableController?.RemoveFromParentViewController();
+			table.SetContentOffset(offset, false);
+			probe.WillMoveToParentViewController(null);
+			probe.View.RemoveFromSuperview();
+			probe.RemoveFromParentViewController();
+		}
 	}
 
 	static void ExtendTableUnderBar(UITableView table)
