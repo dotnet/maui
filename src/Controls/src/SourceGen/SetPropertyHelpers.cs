@@ -2198,7 +2198,8 @@ static class SetPropertyHelpers
 			omittedIn = false;
 			var arguments = node.ArgumentList.Arguments;
 			argumentIndex = arguments.Count - 1;
-			var dynamicCall = node.Expression is MemberAccessExpressionSyntax member && IsDynamicReceiver(member.Expression);
+			var dynamicCall = IsDynamicReceiver(node.Expression)
+				|| (node.Expression is MemberAccessExpressionSyntax member && IsDynamicReceiver(member.Expression));
 			if (dynamicCall)
 			{
 				// The dynamic binder uses constant arguments in overload resolution. Leave them unchanged.
@@ -2347,7 +2348,11 @@ static class SetPropertyHelpers
 		bool CanCheckDelegateReceiver(InvocationExpressionSyntax node)
 		{
 			if (model is not null)
-				return model.GetSymbolInfo(node).Symbol is IMethodSymbol { MethodKind: MethodKind.DelegateInvoke }
+				return (model.GetSymbolInfo(node).Symbol is IMethodSymbol { MethodKind: MethodKind.DelegateInvoke }
+						|| (IsDynamicReceiver(node.Expression)
+							&& (node.Expression is not MemberAccessExpressionSyntax member || !IsDynamicReceiver(member.Expression))
+							&& (node.ArgumentList.Arguments.All(IsInertDynamicArgument)
+								|| TryGetDeferredArgumentType(node, out _, out _, out _))))
 					&& CanCheckReceiver(node.Expression);
 
 			// A direct source member does not need a semantic probe. Ordinary methods are not chain members.
@@ -2357,7 +2362,7 @@ static class SetPropertyHelpers
 					Name: IdentifierNameSyntax name,
 				}
 				&& TryResolveChainMember(dataType, name.Identifier.ValueText, context, compilation, out var type, out _, out _)
-				&& type.TypeKind == TypeKind.Delegate;
+				&& type.TypeKind is TypeKind.Delegate or TypeKind.Dynamic;
 		}
 
 		ExpressionSyntax CheckReceiver(ExpressionSyntax original, ExpressionSyntax rewritten, bool nonNullResult = false)
@@ -2368,7 +2373,8 @@ static class SetPropertyHelpers
 				var check = type.TypeKind == TypeKind.Dynamic
 					? $"((dynamic){guard.CheckReceiver($"(object?)({receiver})")}!)"
 					: guard.CheckReceiver(receiver, preserveDataflow: IsReflectionType(type));
-				return SyntaxFactory.ParseExpression(nonNullResult ? check + "!" : check).WithTriviaFrom(rewritten);
+				return SyntaxFactory.ParseExpression(nonNullResult && type.TypeKind != TypeKind.Dynamic ? check + "!" : check)
+					.WithTriviaFrom(rewritten);
 			}
 			return rewritten;
 		}

@@ -138,9 +138,12 @@ namespace Test
 	[InlineData("Dynamic.GetNullableName(null)")]
 	[InlineData("Dynamic.GetName(Argument)")]
 	[InlineData("Child?.Dynamic.GetName(Argument)")]
+	[InlineData("Callback()")]
+	[InlineData("Callback(Argument)")]
 	public void DynamicMemberUsesFallbackOnlyWhenItsReceiverIsNull(string expression)
 	{
 		var checkMissingChild = expression == "Dynamic?.Child.Name" ? "true" : "false";
+		var callbackType = expression == "Callback(Argument)" ? "Func<int, string>" : "Func<string>";
 		var code = $$"""
 			#nullable enable
 			using System;
@@ -150,6 +153,7 @@ namespace Test
 			{
 				public Model Child => this;
 				public dynamic? Dynamic { get; init; }
+				public dynamic? Callback => Dynamic is Item item ? ({{callbackType}})item.GetName : null;
 				public int Argument => FailArgument ? throw new InvalidOperationException("argument") : 0;
 				public bool FailArgument { get; init; }
 			}
