@@ -639,6 +639,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// A retired child will not signal its drain, even if a callback was queued.
 			ReleaseChildSnapshotsAfterDrain();
 			DeferredChangesDrained?.Invoke(null);
+
+			// Child enumeration can notify another change. Seed only after the outer change is applied.
+			if (HasDeferredItems && _groupableItemsView.IsItemTapEnabled)
+				InitializeDeferredItems();
 		}
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args, IList groups)
