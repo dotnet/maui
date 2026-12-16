@@ -1042,7 +1042,7 @@ namespace Microsoft.Maui.DeviceTests
 				});
 				var tabHandler = new TabbedViewHandler(mapper);
 				tabHandler.SetMauiContext(context);
-				var tabs = CreateBasicTabbedPage();
+				var tabs = CreateBasicTabbedPage(pages: [new ContentPage { Title = "First" }, new ContentPage { Title = "Second" }]);
 				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
 				try
 				{
