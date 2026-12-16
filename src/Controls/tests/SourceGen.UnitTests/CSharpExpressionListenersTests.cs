@@ -468,6 +468,53 @@ namespace Test
 	}
 
 	[Theory]
+	[InlineData("ref", false)]
+	[InlineData("ref", true)]
+	[InlineData("in", false)]
+	public void InstanceCallPreservesByRefDataflowAnnotations(string modifier, bool annotateProperty)
+	{
+		var code = $$"""
+			using System;
+			using System.Diagnostics.CodeAnalysis;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Slots
+			{
+				[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+				static Type type = typeof(Model);
+				{{(annotateProperty ? "[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]" : "")}}
+				public ref Type this[int index]
+				{
+					{{(annotateProperty ? "" : "[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]")}}
+					get => ref type;
+				}
+			}
+			public class Model
+			{
+				public Model Child { get; init; }
+				public Slots Values { get; } = new();
+				public string Describe([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] {{modifier}} Type type) => type.Name;
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string[] Run()
+					=> [((Label)new TestPage { BindingContext = new Model { Child = new Model() } }.Content).Text];
+			}
+			""";
+		var values = RunGeneratedScenario(BindingXaml($"{{= Child.Describe({modifier} Values[0])}}"), code, tree =>
+		{
+			var helper = Assert.Single(tree.GetRoot().DescendantNodes().OfType<LocalFunctionStatementSyntax>(),
+				local => local.Identifier.ValueText.StartsWith("__MauiCheckRefArgument", StringComparison.Ordinal));
+			var returnAnnotation = Assert.Single(helper.AttributeLists, list => list.Target?.Identifier.ValueText == "return");
+			var parameterAnnotation = Assert.Single(helper.ParameterList.Parameters[0].AttributeLists);
+			Assert.Contains("DynamicallyAccessedMemberTypes)512", returnAnnotation.ToString(), StringComparison.Ordinal);
+			Assert.Equal(Assert.Single(returnAnnotation.Attributes).ToString(), Assert.Single(parameterAnnotation.Attributes).ToString());
+		});
+		Assert.Equal(["Model"], values);
+	}
+
+	[Theory]
 	[InlineData("Child.Format(Value)", "", "", "value", "0")]
 	[InlineData("Child.Format(Value, out _)", ", out string text", "text = value;", "value", "0")]
 	[InlineData("Child.Format(Value, out var text) + text", ", out string text", "text = value;", "valuevalue", "0")]

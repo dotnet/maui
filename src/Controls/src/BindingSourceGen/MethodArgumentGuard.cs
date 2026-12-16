@@ -7,8 +7,7 @@ public sealed class MethodArgumentGuard(string source)
 	int _nextLocal;
 	bool _hasThrowCheck;
 	bool _hasGenericCheck;
-	bool _hasRefCheck;
-	bool _hasInCheck;
+	Dictionary<(string Type, string Annotation, bool ReadOnly), string>? _refArgumentChecks;
 	Dictionary<(string Type, string Annotation), string>? _convertedArgumentChecks;
 
 	public bool HasChecks => _checks > 0;
@@ -35,31 +34,23 @@ public sealed class MethodArgumentGuard(string source)
 		}
 		""";
 
-	const string RefCheck = """
-		static ref T __MauiCheckRefArgument<T>(ref T argument, object? receiver, scoped ref bool unavailable)
-		{
-			if (receiver is null) throw __MauiMissingTypeReceiver(ref unavailable);
-			return ref argument;
-		}
-		""";
-
-	const string InCheck = """
-		static ref readonly T __MauiCheckInArgument<T>(in T argument, object? receiver, scoped ref bool unavailable)
-		{
-			if (receiver is null) throw __MauiMissingTypeReceiver(ref unavailable);
-			return ref argument;
-		}
-		""";
-
 	public const string Catch = "catch (global::System.NullReferenceException) when (__mauiArgumentUnavailable)";
 
 	public const string Setup = UnavailableFlag + "\n" + GenericCheck;
 
 	public string GetSetup(IReadOnlyList<string>? statements = null) => UnavailableFlag
 		+ (_hasGenericCheck && Uses("__MauiCheckArgumentReceiver(", statements) ? "\n" + GenericCheck : string.Empty)
-		+ (_hasThrowCheck && (_hasRefCheck || _hasInCheck || Uses("__MauiMissingTypeReceiver(", statements)) ? "\n" + ThrowCheck : string.Empty)
-		+ (_hasRefCheck ? "\n" + RefCheck : string.Empty)
-		+ (_hasInCheck ? "\n" + InCheck : string.Empty)
+		+ (_hasThrowCheck && (_refArgumentChecks is not null || Uses("__MauiMissingTypeReceiver(", statements)) ? "\n" + ThrowCheck : string.Empty)
+		+ (_refArgumentChecks is null ? string.Empty : string.Concat(_refArgumentChecks.Select(check =>
+		{
+			var (type, annotation, readOnly) = check.Key;
+			var generic = type.Length == 0 ? "<T>" : "";
+			var parameterType = type.Length == 0 ? "T" : type;
+			return $"\n{(annotation.Length == 0 ? "" : $"[return: {annotation}]\n")}"
+				+ $"static ref {(readOnly ? "readonly " : "")}{parameterType} {check.Value}{generic}("
+				+ $"{(annotation.Length == 0 ? "" : $"[{annotation}] ")}{(readOnly ? "in" : "ref")} {parameterType} argument, object? receiver, scoped ref bool unavailable)"
+				+ "\n{\n\tif (receiver is null) throw __MauiMissingTypeReceiver(ref unavailable);\n\treturn ref argument;\n}";
+		})))
 		+ (_convertedArgumentChecks is null ? string.Empty : string.Concat(_convertedArgumentChecks.Select(check =>
 			$"\n{(check.Key.Annotation.Length == 0 ? "" : $"[return: {check.Key.Annotation}]\n")}"
 			+ $"static {check.Key.Type} {check.Value}({(check.Key.Annotation.Length == 0 ? "" : $"[{check.Key.Annotation}] ")}{check.Key.Type} argument, object? receiver, ref bool unavailable)"
@@ -96,32 +87,26 @@ public sealed class MethodArgumentGuard(string source)
 		return $"({argument} switch {{ var {local} when {receiver} is null => {ThrowMissingReceiver()}, var {local} => {local} }})";
 	}
 
-	/// <summary>Checks the receiver after a writable reference is evaluated, preserving the reference.</summary>
-	public string CheckAfterRefArgument(string receiver, string argument)
+	/// <summary>Checks the receiver after a by-reference argument is evaluated, preserving its reference and annotation.</summary>
+	public string CheckAfterRefArgument(string receiver, string argument, string type, bool readOnly, int? accessedMembers)
 	{
 		_checks++;
 		_hasThrowCheck = true;
-		_hasRefCheck = true;
-		return $"__MauiCheckRefArgument(ref {argument}, {receiver}, ref __mauiArgumentUnavailable)";
-	}
-
-	/// <summary>Checks the receiver after a readonly reference is evaluated, preserving the reference.</summary>
-	public string CheckAfterInArgument(string receiver, string argument)
-	{
-		_checks++;
-		_hasThrowCheck = true;
-		_hasInCheck = true;
-		return $"__MauiCheckInArgument(in {argument}, {receiver}, ref __mauiArgumentUnavailable)";
+		var checks = _refArgumentChecks ??= new();
+		var key = (accessedMembers is null ? "" : type, AccessedMembersAnnotation(accessedMembers), readOnly);
+		if (!checks.TryGetValue(key, out var check))
+		{
+			check = $"__MauiCheckRefArgument{checks.Count}";
+			checks.Add(key, check);
+		}
+		return $"{check}({(readOnly ? "in" : "ref")} {argument}, {receiver}, ref __mauiArgumentUnavailable)";
 	}
 
 	/// <summary>Checks the receiver after the argument implicitly converts to the original parameter type.</summary>
 	public string CheckAfterImplicitConversion(string receiver, string argument, string type, int? accessedMembers)
 	{
 		var checks = _convertedArgumentChecks ??= new();
-		var annotation = accessedMembers is { } members
-			? $"global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes){members.ToString(System.Globalization.CultureInfo.InvariantCulture)})"
-			: "";
-		var key = (type, annotation);
+		var key = (type, AccessedMembersAnnotation(accessedMembers));
 		if (!checks.TryGetValue(key, out var check))
 		{
 			check = $"__MauiCheckConvertedArgument{checks.Count}";
@@ -132,6 +117,11 @@ public sealed class MethodArgumentGuard(string source)
 
 		return $"{check}({argument}, {receiver}, ref __mauiArgumentUnavailable)";
 	}
+
+	static string AccessedMembersAnnotation(int? accessedMembers)
+		=> accessedMembers is { } members
+			? $"global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes){members.ToString(System.Globalization.CultureInfo.InvariantCulture)})"
+			: "";
 
 	string ThrowMissingReceiver()
 	{

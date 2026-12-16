@@ -2084,9 +2084,8 @@ static class SetPropertyHelpers
 				// Capture only the receiver: the element itself can be a variable, such as a mutable struct in an array.
 				var receiver = SyntaxFactory.ParseExpression($"({rewritten.Expression.WithoutTrivia()} is var {local} ? {local}! : default!)")
 					.WithTriviaFrom(rewritten.Expression);
-				var conversion = model!.GetConversion(node.ArgumentList.Arguments.Last().Expression);
 				return rewritten.WithExpression(receiver)
-					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(arguments, arguments.Count - 1, argumentType!, local, conversion)));
+					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(arguments, arguments.Count - 1, argumentType!, local, node.ArgumentList.Arguments.Last())));
 			}
 			return rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression));
 		}
@@ -2189,9 +2188,8 @@ static class SetPropertyHelpers
 				// Capture the receiver without enclosing the call in a scope that hides out variables.
 				var captured = SyntaxFactory.ParseExpression($"({receiver.WithoutTrivia()} is var {local} ? {local}! : default!)")
 					.WithTriviaFrom(receiver);
-				var conversion = model!.GetConversion(node.ArgumentList.Arguments[argumentIndex].Expression);
 				return rewritten.WithExpression(member?.WithExpression(captured) ?? captured)
-					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(rewritten.ArgumentList.Arguments, argumentIndex, type, local, conversion)));
+					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(rewritten.ArgumentList.Arguments, argumentIndex, type, local, node.ArgumentList.Arguments[argumentIndex])));
 			}
 		}
 
@@ -2289,23 +2287,35 @@ static class SetPropertyHelpers
 			return local;
 		}
 
-		SeparatedSyntaxList<ArgumentSyntax> DeferReceiverCheck(SeparatedSyntaxList<ArgumentSyntax> arguments, int argumentIndex, string argumentType, string local, Conversion conversion)
+		SeparatedSyntaxList<ArgumentSyntax> DeferReceiverCheck(SeparatedSyntaxList<ArgumentSyntax> arguments, int argumentIndex, string argumentType, string local, ArgumentSyntax original)
 		{
 			var argument = arguments[argumentIndex];
 			var expression = argument.Expression.WithoutTrivia().ToFullString();
-			if (argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword)
+			if (argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword or SyntaxKind.InKeyword)
+			{
+				var members = model!.GetSymbolInfo(UnwrapBindBackGetter(original.Expression)).Symbol switch
+				{
+					IPropertySymbol { GetMethod: { } getter } property
+						=> GetAccessedMembers(getter.GetReturnTypeAttributes()) ?? GetAccessedMembers(property.GetAttributes()),
+					ISymbol symbol => GetAccessedMembers(symbol.GetAttributes()),
+					_ => null,
+				};
 				return arguments.Replace(argument, argument.WithExpression(SyntaxFactory.ParseExpression(
-					guard.CheckAfterRefArgument($"(object?){local}", expression))));
-			if (argument.RefKindKeyword.IsKind(SyntaxKind.InKeyword))
-				return arguments.Replace(argument, argument.WithExpression(SyntaxFactory.ParseExpression(guard.CheckAfterInArgument(local, expression))));
+					guard.CheckAfterRefArgument($"(object?){local}", expression, argumentType, argument.RefKindKeyword.IsKind(SyntaxKind.InKeyword), members))));
+			}
 
-			var accessedMembers = conversion.MethodSymbol?.GetReturnTypeAttributes().FirstOrDefault(attribute =>
-				attribute.AttributeClass?.ToFQDisplayString() == "global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute");
+			var conversion = model!.GetConversion(original.Expression);
 			var checkedArgument = conversion.IsUserDefined
-				? guard.CheckAfterImplicitConversion(local, expression, argumentType, accessedMembers?.ConstructorArguments[0].Value as int?)
+				? guard.CheckAfterImplicitConversion(local, expression, argumentType,
+					conversion.MethodSymbol is { } method ? GetAccessedMembers(method.GetReturnTypeAttributes()) : null)
 				: guard.CheckAfterArgument(local, $"({argumentType})({expression})");
 			return arguments.Replace(argument, argument.WithExpression(SyntaxFactory.ParseExpression(checkedArgument)));
 		}
+
+		static int? GetAccessedMembers(System.Collections.Immutable.ImmutableArray<AttributeData> attributes)
+			=> attributes.FirstOrDefault(attribute =>
+				attribute.AttributeClass?.ToFQDisplayString() == "global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute")
+				?.ConstructorArguments[0].Value as int?;
 
 		bool IsInActiveConditionalBranch(ExpressionSyntax original)
 			=> ConditionalOwner(original) is not { } owner || _conditionalReceivers?.ContainsKey(owner) == true;
