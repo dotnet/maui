@@ -544,6 +544,7 @@ namespace Test
 
 	[Theory]
 	[InlineData("Child.Format(Value)", "", "", "value", "0")]
+	[InlineData("Child.FormatByRef(Value)", "", "", "value", "0")]
 	[InlineData("Child.Format(Value, out _)", ", out string text", "text = value;", "value", "0")]
 	[InlineData("Child.Format(Value, out var text) + text", ", out string text", "text = value;", "valuevalue", "0")]
 	[InlineData("Child.Format(Value, 0)", ", in int flags", "", "value", "0")]
@@ -571,6 +572,8 @@ namespace Test
 				public bool Throw { get; init; }
 				public string Value => Throw ? throw new InvalidOperationException("argument") : "value";
 				public string Format(string value{{parameter}}) { {{assignment}} return value; }
+				string _text = "";
+				public ref string FormatByRef(string value) { _text = value; return ref _text; }
 			}
 			public class ReferenceArray(int[] values)
 			{

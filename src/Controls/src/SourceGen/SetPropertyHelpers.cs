@@ -2222,7 +2222,7 @@ static class SetPropertyHelpers
 			}
 
 			if (model?.GetSymbolInfo(node).Symbol is not IMethodSymbol
-				{ MethodKind: MethodKind.Ordinary or MethodKind.DelegateInvoke, IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false } method)
+				{ MethodKind: MethodKind.Ordinary or MethodKind.DelegateInvoke, IsStatic: false } method)
 				return false;
 
 			// Taking the address of a local or parameter (or creating an out variable) cannot
@@ -2236,7 +2236,8 @@ static class SetPropertyHelpers
 			var parameter = argument.NameColon is { } named
 				? method.Parameters.FirstOrDefault(p => p.Name == named.Name.Identifier.ValueText)
 				: method.Parameters.ElementAtOrDefault(argumentIndex) ?? method.Parameters.LastOrDefault(p => p.IsParams);
-			if (parameter is { RefKind: RefKind.Ref or RefKind.In or RefKind.Out, Type.IsRefLikeType: false }
+			if (!method.ReturnsByRef && !method.ReturnsByRefReadonly
+				&& parameter is { RefKind: RefKind.Ref or RefKind.In or RefKind.Out, Type.IsRefLikeType: false }
 				&& parameter.Type.TypeKind is not (TypeKind.TypeParameter or TypeKind.Dynamic or TypeKind.Pointer or TypeKind.FunctionPointer)
 				&& argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.InKeyword or SyntaxKind.OutKeyword
 				&& model.GetOperation(argument.Expression) is Microsoft.CodeAnalysis.Operations.IArrayElementReferenceOperation
