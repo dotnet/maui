@@ -416,10 +416,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ReconcileCountForReload()
 		{
-			if (_itemsSource is not IList)
-				RefreshChangeSubscription();
-			else
-				InvalidateQueuedChanges();
+			RefreshChangeSubscription();
 			Count = ItemsCount();
 		}
 

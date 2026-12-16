@@ -2673,6 +2673,62 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task GroupedTapPolicyReloadDoesNotReplayPendingListAdd(bool useItems2)
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var list = new ObservableCollection<string> { "A" };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new IEnumerable[] { new ObservableGeneratingGroup(), list }
+			};
+			UICollectionView platform = null!;
+			list.CollectionChanged += (_, _) =>
+			{
+				if (collectionView.ItemTappedCommand is not null)
+					return;
+
+				collectionView.ItemTappedCommand = new Command(() => { });
+				platform.LayoutIfNeeded();
+				Assert.Equal(2, (int)platform.NumberOfItemsInSection(1));
+			};
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, handler =>
+			{
+				platform = useItems2
+					? ((CollectionViewHandler2)handler).Controller.CollectionView
+					: ((CollectionViewHandler)handler).Controller.CollectionView;
+				var source = useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+#pragma warning restore CS0618
+				using var index = NSIndexPath.FromItemSection(1, 1);
+				var child = Assert.IsType<ObservableItemsSource>(source.GroupItemsViewSource(index));
+				Assert.Equal(1, child.Count);
+
+				list.Add("B");
+				Assert.Equal(2, child.Count);
+				Assert.Equal("B", source[index]);
+				Assert.Equal(2, (int)platform.NumberOfItemsInSection(1));
+
+				list.Add("C");
+				Assert.Equal(3, child.Count);
+				Assert.Equal(3, (int)platform.NumberOfItemsInSection(1));
+				return Task.CompletedTask;
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task VisibilityReloadRetiresReplacedDeferredGroupSnapshot(bool useItems2)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
