@@ -940,6 +940,9 @@ class Issue33037ListPage : ContentPage
 
 			// Give the embedded table a UIKit safe-area inset without registering it or moving the grid.
 			var previousSafeAreaInsets = controller.AdditionalSafeAreaInsets;
+			var previousBehavior = table.ContentInsetAdjustmentBehavior;
+			var previousContentInset = table.ContentInset;
+			var previousFrame = table.Frame;
 			pageController.AddChildViewController(controller);
 			controller.DidMoveToParentViewController(pageController);
 			try
@@ -947,7 +950,7 @@ class Issue33037ListPage : ContentPage
 				controller.AdditionalSafeAreaInsets = new UIEdgeInsets(40, 0, 0, 0);
 				table.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
 				table.ContentInset = new UIEdgeInsets(40, 0, 0, 0);
-				table.LayoutIfNeeded();
+				ExtendTableUnderBar(table);
 				table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -20), false);
 				if (owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table)
 				{
@@ -979,6 +982,9 @@ class Issue33037ListPage : ContentPage
 			finally
 			{
 				controller.AdditionalSafeAreaInsets = previousSafeAreaInsets;
+				table.ContentInsetAdjustmentBehavior = previousBehavior;
+				table.ContentInset = previousContentInset;
+				table.Frame = previousFrame;
 				controller.WillMoveToParentViewController(null);
 				controller.RemoveFromParentViewController();
 			}
@@ -1000,6 +1006,9 @@ class Issue33037ListPage : ContentPage
 			}
 
 			var previousSafeAreaInsets = controller.AdditionalSafeAreaInsets;
+			var previousBehavior = table.ContentInsetAdjustmentBehavior;
+			var previousContentInset = table.ContentInset;
+			var previousFrame = table.Frame;
 			pageController.AddChildViewController(controller);
 			controller.DidMoveToParentViewController(pageController);
 			try
@@ -1012,7 +1021,7 @@ class Issue33037ListPage : ContentPage
 					refresh.BeginRefreshing();
 					list.BeginRefresh();
 					table.ContentInset = new UIEdgeInsets(40, 0, 0, 0);
-					table.LayoutIfNeeded();
+					ExtendTableUnderBar(table);
 					double? reportedY = null;
 					void RecordScroll(object sender, ScrolledEventArgs args) => reportedY = args.ScrollY;
 
@@ -1043,6 +1052,9 @@ class Issue33037ListPage : ContentPage
 			finally
 			{
 				controller.AdditionalSafeAreaInsets = previousSafeAreaInsets;
+				table.ContentInsetAdjustmentBehavior = previousBehavior;
+				table.ContentInset = previousContentInset;
+				table.Frame = previousFrame;
 				controller.WillMoveToParentViewController(null);
 				controller.RemoveFromParentViewController();
 			}
@@ -1057,6 +1069,19 @@ class Issue33037ListPage : ContentPage
 		grid.Add(list);
 		grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Spacing = 12, Children = { close, complete, sample, status } }, 0, 1);
 		return grid;
+	}
+
+	static void ExtendTableUnderBar(UITableView table)
+	{
+		if (table.Superview is not { } parent)
+			return;
+
+		// UIKit computes the automatic inset from the native frame, not the MAUI allocation.
+		var frame = table.Frame;
+		var overlap = Math.Max(0, (double)(frame.Y - parent.Bounds.Y));
+		table.Frame = new CoreGraphics.CGRect((double)frame.X, (double)frame.Y - overlap,
+			(double)frame.Width, (double)frame.Height + overlap);
+		table.LayoutIfNeeded();
 	}
 #endif
 
