@@ -1030,15 +1030,17 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false)]
 		[InlineData(true)]
 		[InlineData(true, true)]
-		public async Task IndexedStartupScrollTracksYoungerPrependBeforeFirstLayout(bool prependAfterDrain, bool removeTarget = false)
+		[InlineData(true, false, true)]
+		public async Task IndexedStartupScrollTracksYoungerPrependBeforeFirstLayout(bool prependAfterDrain, bool removeTarget = false,
+			bool prependWithReset = false)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				handlers.AddHandler<CarouselView, AdapterTrackingCarouselHandler>();
 				handlers.AddHandler<Label, LabelHandler>();
 			}));
-			var items = new ObservableCollection<object> { "A", "B", "C" };
-			var target = new object();
+			var items = new LoopingReplayItems { "A", "B", "C" };
+			const string target = "D";
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
@@ -1074,7 +1076,9 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges &&
 					adapter.GetPositionForItem(target) == (prependAfterDrain ? 3 : 4));
 				Assert.False(recycler.IsInitialized);
-				if (prependAfterDrain)
+				if (prependWithReset)
+					items.PrependWithReset("X");
+				else if (prependAfterDrain)
 					items.Insert(0, "X");
 				if (removeTarget)
 					items.RemoveAt(4);

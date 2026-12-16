@@ -2042,7 +2042,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				snapshot is null || !ReferenceEquals(scroll.Snapshot, snapshot))
 				return;
 
-			if ((_collectionView is not null || _carouselView is { Loop: true }) &&
+			if ((_collectionView is not null || _carouselView is not null) &&
 				change is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs { OriginalChange: null } reset)
 				scroll.Index = MapUniqueIndexAcrossReset(scroll.Index, scroll.Item, snapshot, reset.Items);
 			else
