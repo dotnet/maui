@@ -28,17 +28,21 @@ public class Issue33037NonShell : _IssuesUITest
 			var expanded = GetTitle(expanded: true);
 			var list = App.WaitForElement("Scroller").GetRect();
 			Assert.That(list.Y, Is.LessThan(expanded.Y));
-			var firstRowY = App.WaitForElement("Item 0").GetRect().Y;
+			var firstRow = App.WaitForElement("Item 0").GetRect();
+			var firstRowY = firstRow.Y;
 			Assert.That(firstRowY, Is.InRange(expanded.Bottom - 2, expanded.Bottom + 50));
 
-			var x = list.CenterX();
-			var y = expanded.Bottom + 50;
 			var fullHeightWrappers = scenario == "FullHeightWrappers";
+			var x = fullHeightWrappers ? firstRow.CenterX() : list.CenterX();
+			var y = expanded.Bottom + 50;
 			var bottom = fullHeightWrappers ? Math.Min(list.Bottom, App.WaitForElement("CloseScenario").GetRect().Top) : list.Bottom;
 			if (fullHeightWrappers)
 			{
-				var visibleHeight = bottom - expanded.Bottom;
-				DragWithoutFling(x, expanded.Bottom + visibleHeight * 4 / 5, expanded.Bottom + visibleHeight / 5);
+				// The narrow wrapper can sit beside empty content, so use confirmed
+				// visible cells rather than inferring an x/y from the list allocation.
+				var visibleRow = App.WaitForElement("Item 3").GetRect();
+				Assert.That(visibleRow.Bottom, Is.LessThan(bottom));
+				App.DragCoordinates(x, visibleRow.CenterY(), x, firstRow.CenterY());
 			}
 			else
 			{
