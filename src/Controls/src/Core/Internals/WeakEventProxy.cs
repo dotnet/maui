@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Threading;
 using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Devices;
 
@@ -68,6 +69,12 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	class WeakNotifyCollectionChangedProxy : WeakEventProxy<INotifyCollectionChanged, NotifyCollectionChangedEventHandler>
 	{
+		sealed class MoveLifetime
+		{
+			public bool Invalidated;
+		}
+
+		MoveLifetime? _moveLifetime;
 		WeakReference<NotifyCollectionChangedEventHandler>? _inFlightReplacementHandler;
 		int _moveThreadId;
 
@@ -80,6 +87,9 @@ namespace Microsoft.Maui.Controls
 
 		void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
 		{
+			if (_moveLifetime is { } lifetime && Volatile.Read(ref lifetime.Invalidated))
+				return;
+
 			if (_moveThreadId != 0 && _moveThreadId == Environment.CurrentManagedThreadId
 				&& e.Action == NotifyCollectionChangedAction.Replace && e.NewItems?.Count == e.OldItems?.Count)
 			{
@@ -92,7 +102,7 @@ namespace Microsoft.Maui.Controls
 			{
 				handler(sender, e);
 			}
-			else
+			else if (_moveThreadId == 0)
 			{
 				Unsubscribe();
 			}
@@ -107,9 +117,10 @@ namespace Microsoft.Maui.Controls
 
 			if (inFlightReplacementHandler is not null)
 				_inFlightReplacementHandler = new(inFlightReplacementHandler);
+			var lifetime = _moveLifetime ??= new MoveLifetime();
 			_moveThreadId = Environment.CurrentManagedThreadId;
 			source.CollectionChanged -= OnCollectionChanged;
-			return new(source, handler);
+			return new(source, handler) { _moveLifetime = lifetime };
 		}
 
 		public override void Subscribe(INotifyCollectionChanged source, NotifyCollectionChangedEventHandler handler)
@@ -125,11 +136,17 @@ namespace Microsoft.Maui.Controls
 
 		public override void Unsubscribe()
 		{
+			// Removing the current listener also invalidates retired listeners which
+			// may still appear in an event invocation already under way.
+			if (_moveLifetime is { } lifetime)
+				Volatile.Write(ref lifetime.Invalidated, true);
+
 			if (TryGetSource(out var s))
 			{
 				s.CollectionChanged -= OnCollectionChanged;
 			}
 			base.Unsubscribe();
+			_moveLifetime = null;
 		}
 	}
 

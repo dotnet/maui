@@ -44,6 +44,39 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(fired);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void MovingSubscriptionPreservesInFlightAddUnlessUnsubscribed(bool unsubscribe)
+		{
+			var list = new ObservableCollection<string>();
+			var proxy = new WeakNotifyCollectionChangedProxy();
+			int notifications = 0;
+			NotifyCollectionChangedEventHandler handler = (_, _) => notifications++;
+
+			list.CollectionChanged += (_, _) =>
+			{
+				if (list.Count != 1)
+					return;
+
+				proxy = proxy.MoveToEnd();
+				proxy = proxy.MoveToEnd();
+				if (unsubscribe)
+				{
+					proxy.Unsubscribe();
+					proxy = new(list, handler);
+				}
+			};
+			proxy.Subscribe(list, handler);
+
+			list.Add("In flight");
+			Assert.Equal(unsubscribe ? 0 : 1, notifications);
+
+			list.Add("Later");
+			Assert.Equal(unsubscribe ? 1 : 2, notifications);
+			GC.KeepAlive(handler);
+		}
+
 		class Subscriber
 		{
 			public void OnCollectionChanged(object sender, NotifyCollectionChangedEventArgs e) { }
