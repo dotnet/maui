@@ -116,17 +116,16 @@ namespace Microsoft.Maui.Controls
 #pragma warning restore CS0618
 				return false;
 
-			var behavior = scrollView.ContentInsetAdjustmentBehavior;
-			if (behavior == UIScrollViewContentInsetAdjustmentBehavior.Never)
-				return false;
-
 			var controller = (host.Handler as IPlatformViewHandler)?.ViewController;
 			var alreadyContained = controller?.ParentViewController is not null;
 			// Check the controller too: UIKit may not have calculated the adjusted inset before the first arrange.
-			return (alreadyContained && controller.AdditionalSafeAreaInsets.Top != 0) ||
-				((behavior is UIScrollViewContentInsetAdjustmentBehavior.Always or UIScrollViewContentInsetAdjustmentBehavior.ScrollableAxes ||
-					(alreadyContained && behavior == UIScrollViewContentInsetAdjustmentBehavior.Automatic)) &&
-					scrollView.AdjustedContentInset.Top != scrollView.ContentInset.Top);
+			if (alreadyContained && controller.AdditionalSafeAreaInsets.Top != 0)
+				return true;
+
+			var behavior = scrollView.ContentInsetAdjustmentBehavior;
+			return (behavior is UIScrollViewContentInsetAdjustmentBehavior.Always or UIScrollViewContentInsetAdjustmentBehavior.ScrollableAxes ||
+				(alreadyContained && behavior == UIScrollViewContentInsetAdjustmentBehavior.Automatic)) &&
+				scrollView.AdjustedContentInset.Top != scrollView.ContentInset.Top;
 		}
 
 		internal void AdjustLargeTitleScrollBounds(IView child, ref Rect bounds) =>

@@ -36,7 +36,7 @@ class Issue33037MenuPage : ContentPage
 			"TemplateRefresh", "ManagedRefresh", "TemplateSafeArea", "ReenterDuringSize",
 			"PresenterRefresh",
 			"PushDuringSize",
-			"PresenterSafeArea", "RegistrationOffset", "NestedPresenterSafeArea",
+			"PresenterSafeArea", "RegistrationOffset", "NestedPresenterSafeArea", "AppSafeAreaListNever",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -186,7 +186,8 @@ class Issue33037ListPage : ContentPage
 			return;
 		}
 
-		if (scenario is ("AppSafeAreaList" or "AppAlwaysList" or "AppScrollableAxesList" or "AppAutomaticList") && scroller is ListView appSafeAreaList)
+		if (scenario is ("AppSafeAreaList" or "AppAlwaysList" or "AppScrollableAxesList" or "AppAutomaticList" or "AppSafeAreaListNever") &&
+			scroller is ListView appSafeAreaList)
 		{
 			Content = CreateAppSafeAreaListLayout(appSafeAreaList, close, scenario switch
 			{
@@ -194,7 +195,7 @@ class Issue33037ListPage : ContentPage
 				"AppScrollableAxesList" => UIScrollViewContentInsetAdjustmentBehavior.ScrollableAxes,
 				"AppAutomaticList" => UIScrollViewContentInsetAdjustmentBehavior.Automatic,
 				_ => null
-			});
+			}, disableAdjustment: scenario == "AppSafeAreaListNever");
 			return;
 		}
 
@@ -1302,10 +1303,11 @@ class Issue33037ListPage : ContentPage
 		return grid;
 	}
 
-	Grid CreateAppSafeAreaListLayout(ListView list, Button close, UIScrollViewContentInsetAdjustmentBehavior? overlapBehavior)
+	Grid CreateAppSafeAreaListLayout(ListView list, Button close, UIScrollViewContentInsetAdjustmentBehavior? overlapBehavior, bool disableAdjustment)
 	{
 		var overlapsBar = overlapBehavior.HasValue;
-		var behavior = overlapBehavior ?? UIScrollViewContentInsetAdjustmentBehavior.Always;
+		var behavior = disableAdjustment ? UIScrollViewContentInsetAdjustmentBehavior.Never :
+			overlapBehavior ?? UIScrollViewContentInsetAdjustmentBehavior.Always;
 		var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
 		grid.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
 		if (!overlapsBar)
@@ -1337,21 +1339,29 @@ class Issue33037ListPage : ContentPage
 				list.IsVisible = true;
 			nativeGrid.SetNeedsLayout();
 			nativeGrid.LayoutIfNeeded();
-			var hasInset = false;
-			WithTableInNativeSafeArea(table, () =>
+			if (disableAdjustment)
 			{
-				hasInset = table.AdjustedContentInset.Top - table.ContentInset.Top > 30;
-				if (hasInset)
+				grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
+				nativeGrid.LayoutIfNeeded();
+			}
+			else
+			{
+				var hasInset = false;
+				WithTableInNativeSafeArea(table, () =>
 				{
-					grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
-					nativeGrid.SetNeedsLayout();
-					nativeGrid.LayoutIfNeeded();
+					hasInset = table.AdjustedContentInset.Top - table.ContentInset.Top > 30;
+					if (hasInset)
+					{
+						grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
+						nativeGrid.SetNeedsLayout();
+						nativeGrid.LayoutIfNeeded();
+					}
+				});
+				if (!hasInset)
+				{
+					show.Text = $"Expected a UIKit top inset for {behavior}; safe area {table.SafeAreaInsets.Top}";
+					return;
 				}
-			});
-			if (!hasInset)
-			{
-				show.Text = $"Expected a UIKit top inset for {behavior}; safe area {table.SafeAreaInsets.Top}";
-				return;
 			}
 			sample.IsEnabled = true;
 			show.IsEnabled = false;
@@ -1377,6 +1387,14 @@ class Issue33037ListPage : ContentPage
 				root.SafeAreaInsets.Top <= 1 || Math.Abs(list.Y - (double)root.SafeAreaInsets.Top) > 1)
 			{
 				sample.Text = "List did not keep its safe-area bounds";
+				return;
+			}
+
+			if (disableAdjustment)
+			{
+				sample.Text = table.AdjustedContentInset.Top == 0 && table.ContentInset.Top == 0
+					? "Preserved disabled adjustment"
+					: $"Unexpected top inset: {table.AdjustedContentInset.Top}";
 				return;
 			}
 
