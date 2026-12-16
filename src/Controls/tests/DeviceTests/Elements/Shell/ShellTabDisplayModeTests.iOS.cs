@@ -318,17 +318,18 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false, false)]
-		[InlineData(true, false, false, false)]
-		[InlineData(false, true, false, false)]
-		[InlineData(true, true, false, false)]
-		[InlineData(false, false, true, false)]
-		[InlineData(true, false, true, false)]
-		[InlineData(false, true, true, false)]
-		[InlineData(true, true, true, false)]
-		[InlineData(false, false, false, true)]
-		[InlineData(true, false, false, true)]
-		public async Task AdaptiveSidebarOverflowSectionKeepsOwnNavigationStack(bool useShellHandlerHierarchy, bool resizeAutomatic, bool returnWithRootOnly, bool popToMoreList)
+		[InlineData(false, false, false, false, false)]
+		[InlineData(true, false, false, false, false)]
+		[InlineData(false, true, false, false, false)]
+		[InlineData(true, true, false, false, false)]
+		[InlineData(false, false, true, false, false)]
+		[InlineData(true, false, true, false, false)]
+		[InlineData(false, true, true, false, false)]
+		[InlineData(true, true, true, false, false)]
+		[InlineData(false, false, false, true, false)]
+		[InlineData(true, false, false, true, false)]
+		[InlineData(true, false, false, true, true)]
+		public async Task AdaptiveSidebarOverflowSectionKeepsOwnNavigationStack(bool useShellHandlerHierarchy, bool resizeAutomatic, bool returnWithRootOnly, bool popToMoreList, bool disconnectDuringPop)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
 				return;
@@ -382,6 +383,31 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					var list = more.ViewControllers[0];
 					Assert.NotSame(nativeRoot, list);
+					if (disconnectDuringPop)
+					{
+						var itemHandler = Assert.IsType<ShellItemHandler>(shell.CurrentItem.Handler);
+						var shellHandler = Assert.IsAssignableFrom<IElementHandler>(shell.Handler);
+						shell.PropertyChanged += DisconnectOnCurrentStateChange;
+						try
+						{
+							Assert.Contains(nativeDetail, more.PopToRootViewController(true));
+							await AssertEventually(() => ((IElementHandler)itemHandler).VirtualView is null);
+						}
+						finally
+						{
+							shell.PropertyChanged -= DisconnectOnCurrentStateChange;
+						}
+						return;
+
+						void DisconnectOnCurrentStateChange(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+						{
+							if (args.PropertyName == nameof(Shell.CurrentState))
+							{
+								shell.PropertyChanged -= DisconnectOnCurrentStateChange;
+								shellHandler.DisconnectHandler();
+							}
+						}
+					}
 					Assert.Contains(nativeDetail, more.PopToRootViewController(true));
 					await AssertEventually(() => section.Stack.Count == 1);
 					controller.View.SetNeedsLayout();

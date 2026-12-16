@@ -524,7 +524,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 _morePopSource = null;
                 _transitionDriver?.TransitionEnded();
 
-                if (!_handlerRef.TryGetTarget(out var handler))
+                if (!_handlerRef.TryGetTarget(out var handler) || !IsCurrentDelegate(handler))
                 {
                     return;
                 }
@@ -548,10 +548,13 @@ namespace Microsoft.Maui.Controls.Handlers
                 if (renderer is not null)
                 {
                     handler.VirtualView.SetValueFromRenderer(ShellItem.CurrentItemProperty, renderer.ShellSection);
+                    if (!IsCurrentDelegate(handler))
+                        return;
                     handler.CurrentRenderer = renderer;
                 }
 
                 if (popSource is not null &&
+                    IsCurrentDelegate(handler) &&
                     ((IElementHandler)handler).VirtualView is ShellItem { CurrentItem: { } current } &&
                     ReferenceEquals(navigationController, handler._tabBarController.MoreNavigationController) &&
                     handler.RendererForShellContent(current) is ShellSectionHandler.ShellSectionHandlerAdapter section)
@@ -559,8 +562,12 @@ namespace Microsoft.Maui.Controls.Handlers
                     section.Handler.OnMoreNavigationCompleted(navigationController, popSource, viewController);
                 }
 
-                handler.UpdateMoreCellsEnabled();
+                if (IsCurrentDelegate(handler))
+                    handler.UpdateMoreCellsEnabled();
             }
+
+            bool IsCurrentDelegate(ShellItemHandler handler) =>
+                ReferenceEquals(handler._moreNavigationDelegate, this) && handler._tabBarController.Handle != IntPtr.Zero;
         }
 
         #endregion
