@@ -41,6 +41,7 @@ namespace Microsoft.Maui.DeviceTests
 			handlers.AddHandler<Page, PageHandler>();
 			handlers.AddHandler<Window, WindowHandlerStub>();
 			handlers.AddHandler<VerticalStackLayout, LayoutHandler>();
+			handlers.AddHandler<HorizontalStackLayout, LayoutHandler>();
 			handlers.AddHandler<Grid, LayoutHandler>();
 			handlers.AddHandler<ContentView, ContentViewHandler>();
 			handlers.AddHandler<Label, LabelHandler>();
