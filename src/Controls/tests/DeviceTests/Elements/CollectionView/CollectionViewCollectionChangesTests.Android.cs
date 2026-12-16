@@ -6421,12 +6421,14 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task MixedRootIndexlessMoveUsesFullRootToPreserveUntouchedRepeatedGroup()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MixedRootIndexlessMoveUsesFullRootToPreserveUntouchedRepeatedGroup(bool moveReboxedScalar)
 		{
 			var repeated = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
 			var other = new ObservableCollection<string> { "other" };
-			var groups = new RangeObservableCollection<object> { repeated, "marker", repeated, other };
+			var groups = new RangeObservableCollection<object> { repeated, 7, repeated, other };
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
 			view.AnchorMode = ScrollAnchorMode.None;
@@ -6438,8 +6440,19 @@ namespace Microsoft.Maui.DeviceTests
 				var source = (ObservableGroupedSource)adapter.ItemsSource;
 				var moved = source.GetGroupItemsViewSource(0);
 				var retained = source.GetGroupItemsViewSource(1);
+				var originalScalar = groups[1];
 				using var observer = new RecordingObserver(recycler, source, 3, recordItems: false,
-					onFirstInsert: _ => groups.MoveWithoutOldIndex(0, 2));
+					onFirstInsert: _ =>
+					{
+						if (moveReboxedScalar)
+						{
+							object reportedScalar = 7;
+							Assert.NotSame(originalScalar, reportedScalar);
+							groups.MoveRangeWithoutOldIndex(0, 2, repeated, reportedScalar);
+						}
+						else
+							groups.MoveWithoutOldIndex(0, 2);
+					});
 				recycler.SetAdapter(null);
 				adapter.RegisterAdapterDataObserver(observer);
 				try
@@ -6453,7 +6466,7 @@ namespace Microsoft.Maui.DeviceTests
 					await DispatchBarrier(view);
 					Assert.Equal(new[] { "change:200:1|count=201", "insert:201:1|count=202", "reset|count=202" }, observer.Events);
 					Assert.Same(retained, source.GetGroupItemsViewSource(0));
-					Assert.Same(moved, source.GetGroupItemsViewSource(1));
+					Assert.Same(moved, source.GetGroupItemsViewSource(moveReboxedScalar ? 2 : 1));
 					Layout(recycler);
 					Assert.Equal(60, Assert.IsAssignableFrom<LinearLayoutManager>(
 						recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
@@ -8022,6 +8035,17 @@ namespace Microsoft.Maui.DeviceTests
 				Items.RemoveAt(from);
 				Items.Insert(to, moved);
 				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, moved, to, -1));
+			}
+
+			public void MoveRangeWithoutOldIndex(int from, int to, params T[] reportedItems)
+			{
+				CheckReentrancy();
+				var moved = this.Skip(from).Take(reportedItems.Length).ToArray();
+				for (var i = 0; i < moved.Length; i++)
+					Items.RemoveAt(from);
+				for (var i = 0; i < moved.Length; i++)
+					Items.Insert(to + i, moved[i]);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, reportedItems, to, -1));
 			}
 		}
 
