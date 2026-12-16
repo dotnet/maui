@@ -68,9 +68,10 @@ namespace Microsoft.Maui.Controls
 	/// ungrouped indexed replacement precede a disjoint background tail insertion when no scroll is pending.
 	/// In an ungrouped <c>IList</c> with no header or footer, it also lets the replacement precede
 	/// queued indexed removals after the replaced range and disjoint indexed replacements.
-	/// With either or both anchors, it also lets the replacement precede a queue containing only disjoint
-	/// indexed moves and replacements when no selection is pending. Without the switch, the replacement waits
-	/// behind queued moves in these anchored configurations.
+	/// With either or both anchors, it also lets an indexed replacement in an ungrouped <c>IList</c> or a uniquely
+	/// occurring <c>IList</c> group precede disjoint indexed moves and replacements in the same list with
+	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, no header or footer, and no pending selection or scroll.
+	/// Without the switch, the replacement waits behind queued moves in these anchored configurations.
 	/// In either scroll mode, an ungrouped UI-thread move can also precede indexed background replacements and
 	/// insertions that don't affect the moved range. In <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>,
 	/// a move in an ungrouped <c>IList</c> or within a uniquely occurring <c>IList</c> group can also precede
