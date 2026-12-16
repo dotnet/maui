@@ -406,6 +406,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public override string ToString() => text;
 		}
 
+		[Fact]
+		public Task MovedSubscriptionRepairsDisplacedRangeOfEqualRows() => DispatcherTest.Run(() =>
+		{
+			var source = new ReentrantReplacementCollection { new DisplayRow(1, "old0"), new DisplayRow(1, "old1") };
+			MarshalingObservableCollection snapshot = null;
+			source.CollectionChanged += (_, args) =>
+			{
+				if (args.Action == NotifyCollectionChangedAction.Replace)
+				{
+					snapshot.MoveCollectionChangedSubscriptionToEnd(suppressInFlightReplacement: true);
+					source.Insert(0, new DisplayRow(1, "prefix"));
+				}
+			};
+			snapshot = new MarshalingObservableCollection(source);
+
+			return Dispatcher.GetForCurrentThread().DispatchAsync(() =>
+			{
+				source.ReplaceBoth(new DisplayRow(1, "new0"), new DisplayRow(1, "new1"));
+				Assert.Equal(source.Count, snapshot.Count);
+				for (int index = 0; index < source.Count; index++)
+					Assert.Same(source[index], snapshot[index]);
+			});
+		});
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

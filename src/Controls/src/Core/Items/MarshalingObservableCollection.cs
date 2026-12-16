@@ -249,6 +249,7 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			Dictionary<(object Before, object After), (int Remaining, int First, List<int> Additional)> displacedRows = null;
+			Dictionary<(object Before, object After), (int First, Queue<int> Additional)> exactRows = null;
 			for (var n = 0; n < count; n++)
 			{
 				var index = start + n;
@@ -264,10 +265,30 @@ namespace Microsoft.Maui.Controls
 
 				// Value equality can hide different row data, including at the old index.
 				// Prefer a displaced row with exact boxed values to an equal positional match.
-				if (count == 1 && !unchangedStructure && !ReferenceEquals(before, after)
-					&& SameItem(before, after) && Count == _internalCollection.Count
-					&& TryApplyReplacement(FindDisplacedRowByReference(before, after), before, after))
-					continue;
+				if (!unchangedStructure && !ReferenceEquals(before, after)
+					&& SameItem(before, after) && Count == _internalCollection.Count)
+				{
+					int shiftedIndex;
+					if (count == 1)
+						shiftedIndex = FindDisplacedRowByReference(before, after);
+					else
+					{
+						exactRows ??= IndexDisplacedRowsByReference();
+						var pair = (before, after);
+						shiftedIndex = -1;
+						if (exactRows.TryGetValue(pair, out var matches))
+						{
+							shiftedIndex = matches.First;
+							if (matches.Additional is { Count: > 0 } additional)
+								exactRows[pair] = (additional.Dequeue(), additional);
+							else
+								exactRows.Remove(pair);
+						}
+					}
+
+					if (TryApplyReplacement(shiftedIndex, before, after))
+						continue;
+				}
 
 				// A reentrant change may already have published a newer value, including
 				// the original value. Do not overwrite it with the retired event's value.
@@ -307,6 +328,25 @@ namespace Microsoft.Maui.Controls
 					return i;
 			}
 			return -1;
+		}
+
+		Dictionary<(object Before, object After), (int First, Queue<int> Additional)> IndexDisplacedRowsByReference()
+		{
+			Dictionary<(object Before, object After), (int First, Queue<int> Additional)> rows = new(ReplacementComparer.ByReference);
+			for (int index = 0; index < Count; index++)
+			{
+				var row = (this[index], _internalCollection[index]);
+				if (ReferenceEquals(row.Item1, row.Item2))
+					continue;
+				if (rows.TryGetValue(row, out var matches))
+				{
+					(matches.Additional ??= new()).Enqueue(index);
+					rows[row] = matches;
+				}
+				else
+					rows.Add(row, (index, null));
+			}
+			return rows;
 		}
 
 		int FindDisplacedRow(object before, object after)
@@ -425,18 +465,20 @@ namespace Microsoft.Maui.Controls
 #endif
 		}
 
-		sealed class ReplacementComparer : IEqualityComparer<(object Before, object After)>
+		sealed class ReplacementComparer(bool byReference = false) : IEqualityComparer<(object Before, object After)>
 		{
 			internal static readonly ReplacementComparer Instance = new();
+			internal static readonly ReplacementComparer ByReference = new(byReference: true);
 
 			public bool Equals((object Before, object After) x, (object Before, object After) y) =>
-				SameItem(x.Before, y.Before) && SameItem(x.After, y.After);
+				byReference ? ReferenceEquals(x.Before, y.Before) && ReferenceEquals(x.After, y.After)
+					: SameItem(x.Before, y.Before) && SameItem(x.After, y.After);
 
 			public int GetHashCode((object Before, object After) row) =>
 				unchecked(ItemHashCode(row.Before) * 397 ^ ItemHashCode(row.After));
 
-			static int ItemHashCode(object item) =>
-				item is ValueType ? item.GetHashCode() : RuntimeHelpers.GetHashCode(item);
+			int ItemHashCode(object item) =>
+				!byReference && item is ValueType ? item.GetHashCode() : RuntimeHelpers.GetHashCode(item);
 		}
 
 		void Add(NotifyCollectionChangedEventArgs args)
