@@ -494,6 +494,37 @@ public class Issue33037NonShell : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.Navigation)]
+	public void SynchronouslyEndedManagedRefreshDoesNotScrollAfterCancellation()
+	{
+		App.SetOrientationPortrait();
+		Open("ManagedRefresh", scrollMenu: true);
+		try
+		{
+			var firstRowY = App.WaitForElement("Item 0").GetRect().Y;
+			App.WaitForElement("QuickManagedRefresh").Click();
+			CheckQuickRefresh("Inactive at rest");
+			Assert.That(App.WaitForElement("Item 0").GetRect().Y, Is.EqualTo(firstRowY).Within(2));
+
+			App.WaitForElement("QuickManagedRefresh").Click();
+			CheckQuickRefresh("No deferred scroll");
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+
+		void CheckQuickRefresh(string expected)
+		{
+			var status = App.WaitForElement(
+				() => App.FindElements("ManagedRefreshStatus").FirstOrDefault(e => e.GetText() == expected ||
+					e.GetText() is "Cancelled startup changed the list" or "Expected an idle delegated list"),
+				"The app should sample the list after the deferred startup.");
+			Assert.That(status.GetText(), Is.EqualTo(expected));
+		}
+	}
+
+	[Test]
+	[Category(UITestCategories.Navigation)]
 	public void ListScrolledReportsForwardTravelFromBelowTheLargeTitle()
 	{
 		Open("Refresh");

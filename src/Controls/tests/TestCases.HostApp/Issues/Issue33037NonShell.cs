@@ -809,7 +809,9 @@ class Issue33037ListPage : ContentPage
 		var status = new Label { AutomationId = "ManagedRefreshStatus", Text = "Ready" };
 		var start = new Button { AutomationId = "StartManagedRefresh", Text = "Start" };
 		var finish = new Button { AutomationId = "FinishManagedRefresh", Text = "Finish", IsEnabled = false };
+		var quick = new Button { AutomationId = "QuickManagedRefresh", Text = "Quick" };
 		var initialInset = 0d;
+		var checkForLateScroll = false;
 		list.IsPullToRefreshEnabled = true;
 
 		start.Clicked += (_, _) =>
@@ -860,12 +862,53 @@ class Issue33037ListPage : ContentPage
 					settled => status.Text = settled ? "Rested at the new inset" : "Refresh did not settle at the new inset");
 			});
 		};
+		quick.Clicked += (_, _) =>
+		{
+			if (list.Handler is not IPlatformViewHandler
+				{
+					ViewController: UITableViewController { RefreshControl: { } refresh },
+					PlatformView: UITableView { ContentInsetAdjustmentBehavior: UIScrollViewContentInsetAdjustmentBehavior.Always } table
+				} || refresh.Refreshing || table.AdjustedContentInset.Top <= 30)
+			{
+				status.Text = "Expected an idle delegated list";
+				return;
+			}
+
+			var commands = 0;
+			var endedBeforeNativeStart = false;
+			var probe = checkForLateScroll;
+			checkForLateScroll = true;
+			status.Text = "Waiting for cancelled startup";
+			quick.IsEnabled = false;
+			list.RefreshCommand = new Command(() =>
+			{
+				commands++;
+				endedBeforeNativeStart = list.IsRefreshing && !refresh.Refreshing;
+				list.EndRefresh();
+			});
+			list.BeginRefresh();
+			list.RefreshCommand = null;
+			const int probeOffset = 150;
+			// First check natural restoration. On the second run, make a stale scroll-to-origin observable.
+			if (probe)
+				table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, probeOffset), false);
+
+			Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(750), () =>
+			{
+				quick.IsEnabled = true;
+				var target = probe ? probeOffset : -(double)table.AdjustedContentInset.Top;
+				status.Text = commands == 1 && endedBeforeNativeStart && !list.IsRefreshing && !refresh.Refreshing &&
+					Math.Abs((double)table.ContentOffset.Y - target) <= 2
+					? (probe ? "No deferred scroll" : "Inactive at rest")
+					: "Cancelled startup changed the list";
+			});
+		};
 
 		var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
 		grid.Add(list);
 		grid.Add(new VerticalStackLayout
 		{
-			Children = { new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, start, finish } }, status }
+			Children = { new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, start, finish, quick } }, status }
 		}, 0, 1);
 		return grid;
 
