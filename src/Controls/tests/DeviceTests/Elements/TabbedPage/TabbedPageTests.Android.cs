@@ -266,6 +266,49 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task RemovingSidebarCanDisconnectTabbedPage()
+		{
+			SetupBuilder();
+			var page = CreateBasicTabbedPage();
+			page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is not null);
+				var sidebar = layout.GetFirstChildOfType<NavigationView>();
+				var disconnected = false;
+				using var listener = new SidebarRemovalListener(child =>
+				{
+					if (!disconnected && ReferenceEquals(sidebar, child))
+					{
+						disconnected = true;
+						page.Handler = null;
+					}
+				});
+				layout.SetOnHierarchyChangeListener(listener);
+				try
+				{
+					page.TabBarDisplayMode = TabBarDisplayMode.Default;
+					Assert.True(disconnected);
+					Assert.Null(page.Handler);
+					Assert.Null(layout.GetFirstChildOfType<NavigationView>());
+				}
+				finally
+				{
+					layout.SetOnHierarchyChangeListener(null);
+				}
+			});
+		}
+
+		sealed class SidebarRemovalListener(Action<global::Android.Views.View> onRemoved)
+			: Java.Lang.Object, global::Android.Views.ViewGroup.IOnHierarchyChangeListener
+		{
+			public void OnChildViewAdded(global::Android.Views.View parent, global::Android.Views.View child) { }
+			public void OnChildViewRemoved(global::Android.Views.View parent, global::Android.Views.View child) => onRemoved(child);
+		}
+
+		[Fact]
 		public async Task AttachedSidebarUpdatesTabColors()
 		{
 			SetupBuilder();

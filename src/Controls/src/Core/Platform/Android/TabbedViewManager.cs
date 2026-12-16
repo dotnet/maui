@@ -582,7 +582,11 @@ internal class TabbedViewManager
             return;
         }
 
+        var elementBeforeDetach = Element;
         _sidebar?.Detach();
+        if (!ReferenceEquals(Element, elementBeforeDetach) || !_tabsVisible || IsSidebarVisible)
+            return;
+
         _pendingTabAttachment?.Dispose();
         _pendingTabAttachment = null;
 

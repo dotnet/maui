@@ -193,13 +193,13 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 			menuView.ChildViewAttachedToWindow -= OnMenuChildAttached;
 			_menuView = null;
 		}
-		if (_view is not null)
+		if (_view is { } view)
 		{
-			_view.NavigationItemSelected -= OnNavigationItemSelected;
-			if (_view.Parent is ViewGroup parent)
-				parent.RemoveView(_view);
-			_view.Dispose();
 			_view = null;
+			view.NavigationItemSelected -= OnNavigationItemSelected;
+			if (view.Parent is ViewGroup parent)
+				parent.RemoveView(view);
+			view.Dispose();
 		}
 
 		if (_content?.LayoutParameters is ViewGroup.MarginLayoutParams margins)
