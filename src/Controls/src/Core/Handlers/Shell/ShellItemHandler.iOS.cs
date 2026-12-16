@@ -1182,7 +1182,11 @@ namespace Microsoft.Maui.Controls.Handlers
 
             if (shellItem.CurrentItem is { IsManagedPopPending: true } section)
             {
-                section.DeferTabBarDisplayModeUpdate(UpdateTabBarDisplayMode);
+                section.DeferTabBarDisplayModeUpdate(() =>
+                {
+                    if (_tabManager is not null && ReferenceEquals(((IElementHandler)this).VirtualView, shellItem))
+                        UpdateValue(Shell.TabBarDisplayModeProperty.PropertyName);
+                });
                 return;
             }
 

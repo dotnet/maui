@@ -414,6 +414,67 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task DeferredDisplayModeRetainsSidebarMapperOverride()
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
+				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
+				return;
+
+			SetupShellHandlerHierarchy();
+			var root = new ContentPage();
+			var tabs = new ClosedNativeSidebarTabBar
+			{
+				Items = { new ShellContent { Content = root }, new ShellContent { Content = new ContentPage() } },
+			};
+			var shell = await CreateShellAsync(shell => shell.Items.Add(tabs));
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(root);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+				controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Regular;
+				await AssertEventually(() => controller.TraitCollection.HorizontalSizeClass == UIUserInterfaceSizeClass.Regular);
+				var detail = new ContentPage();
+				await root.Navigation.PushAsync(detail, false);
+				root.Appearing += OnRootAppearing;
+				try
+				{
+					Assert.Same(detail, await detail.Navigation.PopAsync(false));
+				}
+				finally
+				{
+					root.Appearing -= OnRootAppearing;
+				}
+
+				await AssertEventually(() => tabs.AppliedSidebarOverrides > 0);
+				Assert.True(controller.Sidebar.Hidden);
+
+				void OnRootAppearing(object? sender, EventArgs e) => Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
+			});
+		}
+
+		sealed class ClosedNativeSidebarTabBar : TabBar, IPropertyMapperView
+		{
+			public int AppliedSidebarOverrides { get; private set; }
+
+			PropertyMapper IPropertyMapperView.GetPropertyMapperOverrides()
+			{
+				var mapper = new PropertyMapper<ShellItem, ShellItemHandler>(ShellItemHandler.Mapper);
+				mapper.AppendToMapping(Shell.TabBarDisplayModeProperty.PropertyName, (handler, _) =>
+				{
+					if ((OperatingSystem.IsIOSVersionAtLeast(18) || OperatingSystem.IsMacCatalystVersionAtLeast(18)) &&
+						CurrentItem is { IsManagedPopPending: false } &&
+						Shell.GetEffectiveTabBarDisplayMode(this) == TabBarDisplayMode.Sidebar &&
+						handler.PlatformView.NextResponder is UITabBarController { Mode: UITabBarControllerMode.TabSidebar } controller)
+					{
+						AppliedSidebarOverrides++;
+						controller.Sidebar.Hidden = true;
+					}
+				});
+				return mapper;
+			}
+		}
+
 		[Theory]
 		[InlineData(false, false, false, false, false)]
 		[InlineData(true, false, false, false, false)]
