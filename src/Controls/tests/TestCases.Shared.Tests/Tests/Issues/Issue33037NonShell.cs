@@ -465,6 +465,35 @@ public class Issue33037NonShell : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.Navigation)]
+	public void ManagedRefreshReturnsToTheRotatedInset()
+	{
+		App.SetOrientationPortrait();
+		Open("ManagedRefresh", scrollMenu: true);
+		try
+		{
+			var portraitWidth = App.WaitForElement("Scroller").GetRect().Width;
+			App.WaitForElement("StartManagedRefresh").Click();
+			App.WaitForElement(
+				() => App.FindElements("ManagedRefreshStatus").FirstOrDefault(e => e.GetText() == "Refreshing"),
+				"The native refresh should start before rotating.");
+			App.SetOrientationLandscape();
+			App.WaitForElement(
+				() => App.FindElements("Scroller").FirstOrDefault(e => e.GetRect().Width > portraitWidth),
+				"The list should complete its landscape layout before refresh ends.");
+			App.WaitForElement("FinishManagedRefresh").Click();
+			Assert.That(App.WaitForElement(
+				() => App.FindElements("ManagedRefreshStatus").FirstOrDefault(e => e.GetText() != "Refreshing"),
+				"The app should report the end of refresh.").GetText(), Is.EqualTo("Rested at the new inset"));
+		}
+		finally
+		{
+			App.SetOrientationPortrait();
+			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
+	[Test]
+	[Category(UITestCategories.Navigation)]
 	public void ListScrolledReportsForwardTravelFromBelowTheLargeTitle()
 	{
 		Open("Refresh");

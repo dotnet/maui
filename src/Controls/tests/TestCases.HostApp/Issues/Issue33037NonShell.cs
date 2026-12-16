@@ -33,7 +33,7 @@ class Issue33037MenuPage : ContentPage
 			"RemoveDuringSize", "AppAlwaysList",
 			"OptOutDuringSize", "AppScrollableAxesList", "AppAutomaticList", "CustomInsetRefreshEnd",
 			"CustomScrollList", "AppChangesInset", "AppRemovesChangedInset",
-			"TemplateRefresh",
+			"TemplateRefresh", "ManagedRefresh",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -162,6 +162,12 @@ class Issue33037ListPage : ContentPage
 		if (scenario == "CustomInsetRefreshEnd" && scroller is ListView customInsetEndList)
 		{
 			Content = CreateCustomInsetRefreshEndLayout(customInsetEndList, close);
+			return;
+		}
+
+		if (scenario == "ManagedRefresh" && scroller is ListView managedRefreshList)
+		{
+			Content = CreateManagedRefreshLayout(managedRefreshList, close);
 			return;
 		}
 
@@ -796,6 +802,82 @@ class Issue33037ListPage : ContentPage
 		grid.Add(list);
 		grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, sample } }, 0, 1);
 		return grid;
+	}
+
+	Grid CreateManagedRefreshLayout(ListView list, Button close)
+	{
+		var status = new Label { AutomationId = "ManagedRefreshStatus", Text = "Ready" };
+		var start = new Button { AutomationId = "StartManagedRefresh", Text = "Start" };
+		var finish = new Button { AutomationId = "FinishManagedRefresh", Text = "Finish", IsEnabled = false };
+		var initialInset = 0d;
+		list.IsPullToRefreshEnabled = true;
+
+		start.Clicked += (_, _) =>
+		{
+			if (list.Handler is not IPlatformViewHandler
+				{
+					ViewController: UITableViewController { RefreshControl: { } refresh },
+					PlatformView: UITableView { ContentInsetAdjustmentBehavior: UIScrollViewContentInsetAdjustmentBehavior.Always } table
+				} || table.ContentInset.Top != 0 || table.AdjustedContentInset.Top <= 30 || refresh.Refreshing)
+			{
+				status.Text = "Expected an idle delegated list";
+				return;
+			}
+
+			initialInset = (double)table.AdjustedContentInset.Top;
+			start.IsEnabled = false;
+			list.BeginRefresh();
+			WaitFor(() => list.IsRefreshing && refresh.Refreshing, started =>
+			{
+				finish.IsEnabled = started;
+				status.Text = started ? "Refreshing" : "Refresh did not start";
+			});
+		};
+		finish.Clicked += (_, _) =>
+		{
+			if (list.Handler is not IPlatformViewHandler
+				{
+					ViewController: UITableViewController { RefreshControl: { } refresh },
+					PlatformView: UITableView { ContentInsetAdjustmentBehavior: UIScrollViewContentInsetAdjustmentBehavior.Always } table
+				} || !list.IsRefreshing)
+			{
+				status.Text = "Expected an active delegated list";
+				return;
+			}
+
+			finish.IsEnabled = false;
+			WaitFor(() => Math.Abs((double)(table.AdjustedContentInset.Top - table.ContentInset.Top) - initialInset) > 2, insetChanged =>
+			{
+				if (!insetChanged || !list.IsRefreshing)
+				{
+					status.Text = "Expected the active list inset to change";
+					return;
+				}
+
+				list.EndRefresh();
+				WaitFor(() => !list.IsRefreshing && !refresh.Refreshing && table.ContentInset.Top == 0 &&
+					Math.Abs((double)(table.ContentOffset.Y + table.AdjustedContentInset.Top)) <= 2,
+					settled => status.Text = settled ? "Rested at the new inset" : "Refresh did not settle at the new inset");
+			});
+		};
+
+		var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
+		grid.Add(list);
+		grid.Add(new VerticalStackLayout
+		{
+			Children = { new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, start, finish } }, status }
+		}, 0, 1);
+		return grid;
+
+		void WaitFor(Func<bool> condition, Action<bool> completed, int remaining = 30)
+		{
+			if (condition())
+				completed(true);
+			else if (remaining == 0)
+				completed(false);
+			else
+				Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(100), () => WaitFor(condition, completed, remaining - 1));
+		}
 	}
 
 	Grid CreateCustomInsetRefreshEndLayout(ListView list, Button close)

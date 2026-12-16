@@ -1693,9 +1693,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		internal bool _usingLargeTitles;
 		bool _isRefreshing;
 		bool _isStartRefreshingPending;
-#if IOS
-		nfloat? _largeTitleRefreshRestingOffset;
-#endif
 
 #pragma warning disable CS0618 // Type or member is obsolete
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "Refresh control ValueChanged subscription is removed in FormsUITableViewController.Dispose(bool).")]
@@ -1728,15 +1725,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				{
 #if IOS
 					_list.TryGetTarget(out var list);
-					var table = TableView;
-					var isLargeTitleHost = IsLargeTitleScrollHost(list, table);
-					if (isLargeTitleHost)
-					{
-						if (_isStartRefreshingPending)
-							return;
-
-						_largeTitleRefreshRestingOffset = table.ContentInset.Top == 0 ? -table.AdjustedContentInset.Top : null;
-					}
+					var isLargeTitleHost = IsLargeTitleScrollHost(list, TableView);
+					if (isLargeTitleHost && _isStartRefreshingPending)
+						return;
 #endif
 					_isStartRefreshingPending = true;
 					//hack: On iOS11 with large titles we need to adjust the scroll offset manually
@@ -1776,8 +1767,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				nfloat offset = -1;
 #if IOS
 				var table = TableView;
-				var restingOffset = _largeTitleRefreshRestingOffset;
-				_largeTitleRefreshRestingOffset = null;
 				if (IsLargeTitleScrollHost(list, table))
 				{
 					var appInset = table.ContentInset.Top;
@@ -1785,7 +1774,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					if (appInset == 0)
 					{
 						// Use UIKit's scrolling animation to settle the registered table after ending refresh.
-						table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, restingOffset ?? -table.AdjustedContentInset.Top), true);
+						table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -table.AdjustedContentInset.Top), true);
 					}
 					else
 					{
