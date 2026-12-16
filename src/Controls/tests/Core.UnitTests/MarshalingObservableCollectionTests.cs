@@ -255,6 +255,47 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		});
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task SuccessivelyMovedSubscriptionKeepsLatestReplacementAfterInsertion(bool anotherPendingRow) => DispatcherTest.Run(() =>
+		{
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			var source = new ReentrantReplacementCollection { "A" };
+			if (anotherPendingRow)
+				source.Add("A");
+			MarshalingObservableCollection snapshot = null;
+			source.CollectionChanged += (_, args) =>
+			{
+				if (args.Action != NotifyCollectionChangedAction.Replace)
+					return;
+
+				snapshot.MoveCollectionChangedSubscriptionToEnd(suppressInFlightReplacement: true);
+				switch (args.NewItems[0])
+				{
+					case "D":
+						source[0] = "B";
+						break;
+					case "B":
+						source[0] = "C";
+						break;
+					case "C":
+						source.Insert(0, "Y");
+						break;
+				}
+			};
+			snapshot = new MarshalingObservableCollection(source);
+
+			return dispatcher.DispatchAsync(() =>
+			{
+				if (anotherPendingRow)
+					source[1] = "D";
+				else
+					source[0] = "B";
+				Assert.Equal<object>(source, snapshot);
+			});
+		});
+
+		[Theory]
 		[InlineData("reference")]
 		[InlineData("decimal")]
 		[InlineData("dateTimeUnspecified")]

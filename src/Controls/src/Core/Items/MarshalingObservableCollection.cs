@@ -203,7 +203,7 @@ namespace Microsoft.Maui.Controls
 				if (Volatile.Read(ref _queuedCollectionChanges) != 0 || Count != _internalCollection.Count)
 					(_deferredInFlightReplacements ??= new()).Add(args);
 				else
-					RepairInFlightReplacement(args, snapshotVersion == _structuralVersion);
+					RepairInFlightReplacement(args, snapshotVersion == _structuralVersion, allowReset: true);
 			});
 		}
 
@@ -265,7 +265,14 @@ namespace Microsoft.Maui.Controls
 					if (count == 1)
 					{
 						var shiftedIndex = FindDisplacedRow(before, after);
-						TryApplyReplacement(shiftedIndex, before, after);
+						if (!TryApplyReplacement(shiftedIndex, before, after) && allowReset && !unchangedStructure
+							&& HasDisplacedUnrepairedRow(before))
+						{
+							// A newer retired replacement may have superseded this one.
+							// Rebind from a coherent snapshot rather than guessing which row changed.
+							ResetAfterRetiredChange();
+							return;
+						}
 					}
 					else
 					{
@@ -291,6 +298,16 @@ namespace Microsoft.Maui.Controls
 					return i;
 			}
 			return -1;
+		}
+
+		bool HasDisplacedUnrepairedRow(object before)
+		{
+			for (int i = 0; i < Count; i++)
+			{
+				if (SameItem(before, this[i]) && !SameItem(this[i], _internalCollection[i]))
+					return true;
+			}
+			return false;
 		}
 
 		void ApplyDisplacedRows(Dictionary<(object Before, object After), (int Remaining, int First, List<int> Additional)> rows)
