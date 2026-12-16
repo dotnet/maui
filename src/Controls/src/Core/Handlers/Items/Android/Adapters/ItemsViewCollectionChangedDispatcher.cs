@@ -1512,7 +1512,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				HasOnlyBackgroundReplacements(other);
 			if (_collectionView is null)
 			{
-				if (!canOvertakeMoves && !UsesSynchronousCarouselStructuralCompatibility(snapshot,
+				var optedIntoLoopingMove = snapshot.OriginalCollection is IList &&
+					_carouselView is { Loop: true, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset, Position: var selected } &&
+					(uint)selected < (uint)snapshot.Count && (selected < start || selected >= end) &&
+					_recyclerView is MauiCarouselRecyclerView { IsInitialized: true, ScrollState: RecyclerView.ScrollStateIdle } &&
+					!_deliveringMainThreadChange && !_deliveringBackgroundChange && !IsReorderingAhead &&
+					_indexScroll is null && _pendingSelectionCount == 0 &&
+					AppContext.TryGetSwitch(SynchronousMoveSwitch, out var loopingEnabled) && loopingEnabled &&
+					HasOnlyBackgroundReplacements(snapshot) && CanOvertake(snapshot, selected, selected + 1);
+				if (!optedIntoLoopingMove && !canOvertakeMoves && !UsesSynchronousCarouselStructuralCompatibility(snapshot,
 					allowKeepItemsInView: _carouselView is { Position: >= 0 } carousel &&
 						start > carousel.Position,
 					allowKeepLastItemInView: snapshot.OriginalCollection is IList &&
