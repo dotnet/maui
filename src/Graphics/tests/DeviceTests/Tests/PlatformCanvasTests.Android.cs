@@ -165,6 +165,36 @@ public class PlatformCanvasTests
 	}
 
 	[Fact]
+	public void DeferredSetAndResetTransformApplyTargetTranslationOnlyOnce()
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(29))
+			return;
+
+		using var bitmap = Bitmap.CreateBitmap(24, 16, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		androidCanvas.Translate(7, 3);
+		using var canvas = new PlatformCanvas();
+		canvas.BeginDraw(androidCanvas, 16, 12);
+
+		canvas.Translate(2, 0);
+		canvas.SetTransform(Matrix3x2.CreateTranslation(4, 2));
+		canvas.FillColor = Colors.Red;
+		canvas.FillRectangle(1, 1, 2, 2);
+		canvas.ResetTransform();
+		canvas.FillColor = Colors.Blue;
+		canvas.FillRectangle(1, 1, 2, 2);
+
+		Assert.Equal(Transparent, bitmap.GetPixel(12, 6));
+		Assert.Equal(Transparent, bitmap.GetPixel(8, 4));
+		canvas.Canvas = null;
+
+		Assert.Equal(Red, bitmap.GetPixel(12, 6));
+		Assert.Equal(Blue, bitmap.GetPixel(8, 4));
+		Assert.Equal(Transparent, bitmap.GetPixel(19, 9));
+		Assert.Equal(Transparent, bitmap.GetPixel(15, 7));
+	}
+
+	[Fact]
 	public void SavingRestoringAndResettingStatesReusesThem()
 	{
 		using var bitmap = Bitmap.CreateBitmap(1, 1, Bitmap.Config.Argb8888);
