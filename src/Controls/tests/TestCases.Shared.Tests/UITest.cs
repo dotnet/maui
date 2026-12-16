@@ -287,7 +287,6 @@ namespace Microsoft.Maui.TestCases.Tests
 #if MACUITEST || WINTEST
 			, bool includeTitleBar = false
 #endif
-			, bool publishActual = false
 		)
 		{
 			retryDelay ??= TimeSpan.FromMilliseconds(500);
@@ -607,13 +606,6 @@ namespace Microsoft.Maui.TestCases.Tests
 							"Then run the tests targeting the new simulator.",
 							ex);
 					}
-				}
-
-				if (publishActual && Environment.GetEnvironmentVariable("BUILD_ARTIFACTSTAGINGDIRECTORY") is { Length: > 0 } artifactDirectory)
-				{
-					var snapshotDirectory = Path.Combine(artifactDirectory, "verified-snapshots", environmentName);
-					Directory.CreateDirectory(snapshotDirectory);
-					actualImage.Save(snapshotDirectory, name!);
 				}
 			}
 		}
