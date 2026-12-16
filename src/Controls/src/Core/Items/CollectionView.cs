@@ -76,7 +76,8 @@ namespace Microsoft.Maui.Controls
 	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, no header or footer, and no pending selection or scroll.
 	/// An ungrouped list with <see cref="ScrollAnchorMode.Start"/> or <see cref="ScrollAnchorMode.End"/> and
 	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> may have a fixed collection header without a header template.
-	/// The same opt-in applies to an ungrouped anchored list in <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>.
+	/// The same opt-in applies to an ungrouped anchored list in <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
+	/// and a start-anchored list in that mode may also have a fixed collection header without a header template.
 	/// Without the switch, the replacement waits behind queued moves in these anchored configurations.
 	/// In either scroll mode, an ungrouped UI-thread move can also precede indexed background replacements and
 	/// insertions that don't affect the moved range. In <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>,
