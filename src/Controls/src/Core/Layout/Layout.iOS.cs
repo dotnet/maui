@@ -56,9 +56,20 @@ namespace Microsoft.Maui.Controls
 		static bool IsPresentedPageContent(ContentPage page, Layout root)
 		{
 			var presented = ((IContentView)page).PresentedContent;
-			return presented == root ||
-				(page.Content == root && presented is ContentPresenter presenter &&
-					root.RealParent == presenter && presenter.Content == root);
+			if (presented == root)
+				return true;
+
+			if (presented is not Element templateRoot || page.Content != root ||
+				root.RealParent is not ContentPresenter presenter || presenter.Content != root)
+				return false;
+
+			for (Element ancestor = presenter; ancestor is not null && ancestor != page; ancestor = ancestor.RealParent)
+			{
+				if (ancestor == templateRoot)
+					return true;
+			}
+
+			return false;
 		}
 
 		Size ArrangeWithLargeTitleScroll(Rect bounds)
