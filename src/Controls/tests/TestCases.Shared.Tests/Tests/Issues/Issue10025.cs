@@ -25,3 +25,4 @@ public class Issue10025 : _IssuesUITest
 	}
 }
 #endif
+// Readiness gate validation: no functional change.
