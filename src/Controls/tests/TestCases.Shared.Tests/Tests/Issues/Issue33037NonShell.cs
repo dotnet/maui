@@ -421,7 +421,9 @@ public class Issue33037NonShell : _IssuesUITest
 
 			var x = list.CenterX();
 			var y = expanded.Bottom + (list.Bottom - expanded.Bottom) / 2;
-			DragWithoutFling(x, y, y - 60);
+			App.WaitForElement("RefreshInsetTravel").Click();
+			Assert.That(App.WaitForElement("RefreshInsetTravel").GetText(), Is.EqualTo("Armed for scroll"));
+			DragWithoutFling(x, y, y - 30);
 			App.WaitForElement(
 				() => App.FindElements("RefreshInsetTravel").FirstOrDefault(e => e.GetText() == "Scrolled within inset"),
 				"The forward drag must move the list while its native offset is still inside the large-title inset.");

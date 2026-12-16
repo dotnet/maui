@@ -209,12 +209,22 @@ class Issue33037ListPage : ContentPage
 			var footer = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Spacing = 12, Children = { close, status, finish } };
 #if IOS
 			footer.Add(CreateScrollSampleButton(refreshList));
-			var travel = new Label { AutomationId = "RefreshInsetTravel", Text = "Waiting for scroll" };
+			var travel = new Button { AutomationId = "RefreshInsetTravel", Text = "Arm travel" };
+			double? travelStart = null;
+			travel.Clicked += (_, _) =>
+			{
+				travelStart = refreshList.Handler?.PlatformView is UIScrollView table ? table.ContentOffset.Y : null;
+				travel.Text = travelStart.HasValue ? "Armed for scroll" : "Native list unavailable";
+			};
 			refreshList.Scrolled += (_, _) =>
 			{
-				if (refreshList.Handler?.PlatformView is UIScrollView { Dragging: true } table &&
+				if (refreshList.Handler?.PlatformView is UIScrollView table &&
+					travelStart is double start && (double)table.ContentOffset.Y >= start + 5 &&
 					table.ContentOffset.Y < -10 && table.ContentOffset.Y + table.AdjustedContentInset.Top > 5)
+				{
 					travel.Text = "Scrolled within inset";
+					travelStart = null;
+				}
 			};
 			grid.Add(new VerticalStackLayout { Children = { footer, travel } }, 0, 1);
 #else
