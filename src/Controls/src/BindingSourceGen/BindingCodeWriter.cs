@@ -783,7 +783,7 @@ public static class BindingCodeWriter
 					if (needsGetter || isWritable)
 					{
 						AppendBlankLine();
-						AppendUnsafeFieldAccessor(binding.UnsafeAccessorMode, member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
+						AppendUnsafeFieldAccessor(binding.UnsafeAccessorMode, member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName, member.GetterAccessedMembers);
 					}
 				}
 				else if (member.Kind == AccessorKind.Property)
@@ -808,9 +808,11 @@ public static class BindingCodeWriter
 			}
 		}
 
-		private void AppendUnsafeFieldAccessor(UnsafeAccessorDeclarationMode mode, string fieldName, string memberType, string containingType)
+		private void AppendUnsafeFieldAccessor(UnsafeAccessorDeclarationMode mode, string fieldName, string memberType, string containingType, int? accessedMembers)
 		{
 			AppendUnsafeAccessorSafetyComment(mode);
+			if (accessedMembers is not null)
+				AppendLines($"[return: {MethodArgumentGuard.AccessedMembersAnnotation(accessedMembers)}]");
 			AppendLines($$"""
 				[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "{{fieldName}}")]
 				static {{GetExternModifiers(mode)}} ref {{memberType}} {{CreateUnsafeFieldAccessorMethodName(fieldName)}}({{containingType}} source);

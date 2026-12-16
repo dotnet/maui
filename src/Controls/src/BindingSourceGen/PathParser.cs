@@ -494,9 +494,14 @@ public class PathParser
 		{
 			IsExtension = symbol.ContainingType.IsExtension,
 			ExtensionIsGloballyImported = IsGloballyImportedExtension(symbol, memberAccess),
-			GetterAccessedMembers = !isGetterAccessible && symbol is IPropertySymbol property
-				? GetAccessedMembers(property.GetMethod?.GetReturnTypeAttributes() ?? [])
-					?? GetAccessedMembers(property.GetAttributes())
+			GetterAccessedMembers = !isGetterAccessible
+				? symbol switch
+				{
+					IPropertySymbol property => GetAccessedMembers(property.GetMethod?.GetReturnTypeAttributes() ?? [])
+						?? GetAccessedMembers(property.GetAttributes()),
+					IFieldSymbol field => GetAccessedMembers(field.GetAttributes()),
+					_ => null,
+				}
 				: null,
 		};
 

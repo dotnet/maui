@@ -1533,9 +1533,10 @@ public class MethodCallTests
 	}
 
 	[Theory]
-	[InlineData("[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] private System.Type ReflectedType => typeof(Model);")]
-	[InlineData("private System.Type ReflectedType { [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] get => typeof(Model); }")]
-	public void GeneratedUnsafeGetterPreservesAnnotatedReflectionReceiverDataflow(string property)
+	[InlineData("[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] private System.Type ReflectedType => typeof(Model);", "Property")]
+	[InlineData("private System.Type ReflectedType { [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] get => typeof(Model); }", "Property")]
+	[InlineData("[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] private readonly System.Type ReflectedType = typeof(Model);", "Field")]
+	public void GeneratedUnsafeGetterPreservesAnnotatedReflectionReceiverDataflow(string member, string accessor)
 	{
 		var result = SourceGenHelpers.Run($$"""
 			using System.Diagnostics.CodeAnalysis;
@@ -1545,7 +1546,7 @@ public class MethodCallTests
 
 			public class Model
 			{
-				{{property}}
+				{{member}}
 
 				public static BindingBase CreateBinding() =>
 					Binding.Create(static (Model p) => p.ReflectedType.GetProperties().Length, BindingMode.OneTime);
@@ -1554,7 +1555,7 @@ public class MethodCallTests
 		AssertExtensions.AssertNoDiagnostics(result);
 		var code = SourceGenHelpers.GetGeneratedBindingSource(result);
 		Assert.Contains("[return: global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)512)]", code, StringComparison.Ordinal);
-		Assert.Contains("(GetUnsafeProperty_ReflectedType(source) ?? throw __MauiMissingTypeReceiver(ref __mauiArgumentUnavailable)).GetProperties()", code, StringComparison.Ordinal);
+		Assert.Contains($"(GetUnsafe{accessor}_ReflectedType(source) ?? throw __MauiMissingTypeReceiver(ref __mauiArgumentUnavailable)).GetProperties()", code, StringComparison.Ordinal);
 	}
 
 	[Theory]
