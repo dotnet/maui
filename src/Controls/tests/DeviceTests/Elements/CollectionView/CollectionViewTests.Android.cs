@@ -7699,6 +7699,50 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]
+		public async Task AddingGroupOnlyNotifiesRematerializedTextWhenNeeded(bool templated, bool changeText)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var text = 'A';
+				var groups = new ObservableCollection<IEnumerable<string>> { Snapshot() };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+				};
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+				var original = source.GetItem(0);
+
+				if (changeText)
+					text = 'B';
+				groups.Add(new List<string> { "New group" });
+
+				Assert.NotSame(original, source.GetItem(0));
+				Assert.Equal(changeText ? "B" : "A", source.GetItem(0));
+				Assert.Contains(("Insert", 1, 1), notifier.Changes);
+				if (templated || changeText)
+				{
+					Assert.Contains(("Change", 0, 1), notifier.Changes);
+					Assert.Equal(2, notifier.Changes.Count);
+				}
+				else
+					Assert.Single(notifier.Changes);
+
+				IEnumerable<string> Snapshot()
+				{
+					yield return new string(text, 1);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
 		[InlineData(true, true)]
 		public async Task RemovingMultipleMutatedGroupsPreservesReportedCounts(bool initiallyPopulated, bool reinsertFirstGroup)
 		{

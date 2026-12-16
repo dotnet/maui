@@ -3190,6 +3190,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool RefreshGroupSnapshots(int skipStart, int skipCount, ref int start, ref int end)
 		{
 			var needsReset = false;
+			var compareText = _groupableItemsView.ItemTemplate == null;
 			for (int n = 0; n < _groups.Count; n++)
 			{
 				// Newly inserted groups already have their current snapshot.
@@ -3203,7 +3204,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					var source = CreateGroupSource(group);
 					var previous = _groups[n];
 					var sizeChanged = source.Count != _groupCounts[n];
-					var rowsChanged = sizeChanged || SnapshotRowsChanged(previous, source);
+					var rowsChanged = sizeChanged || SnapshotRowsChanged(previous, source, compareText);
 					previous.Dispose();
 					_groups[n] = source;
 					_groupItems[n] = group;
@@ -3225,14 +3226,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return needsReset;
 		}
 
-		static bool SnapshotRowsChanged(IItemsViewSource previous, IItemsViewSource current)
+		static bool SnapshotRowsChanged(IItemsViewSource previous, IItemsViewSource current, bool compareText)
 		{
 			var end = current.Count - (current.HasFooter ? 1 : 0);
 			for (int index = current.HasHeader ? 1 : 0; index < end; index++)
 			{
 				var oldItem = previous.GetItem(index);
 				var newItem = current.GetItem(index);
-				if (!ReferenceEquals(oldItem, newItem) && !(newItem is ValueType && newItem.Equals(oldItem)))
+				if (!ReferenceEquals(oldItem, newItem) && !(newItem is ValueType && newItem.Equals(oldItem))
+					&& !(compareText && oldItem is string oldText && newItem is string newText
+						&& string.Equals(oldText, newText, StringComparison.Ordinal)))
 					return true;
 			}
 
