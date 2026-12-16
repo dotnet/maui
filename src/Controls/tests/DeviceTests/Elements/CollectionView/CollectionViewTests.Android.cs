@@ -1742,6 +1742,60 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LateTapOptInCannotSeedFirstBindFromQueuedProjectedInsertion(bool optOutBeforeDrain)
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var items = new ProjectingNotifyingGroup();
+				var view = new CollectionView
+				{
+					ItemsSource = items,
+					ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 80, Text = "Row" })
+				};
+				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var adapter = Assert.IsAssignableFrom<IItemsViewAdapter>(platform.GetAdapter());
+				var source = Assert.IsType<ObservableItemsSource>(Assert.IsType<UngroupedItemsSource>(adapter.ItemsSource).DeferredItemsSource);
+
+				var worker = new System.Threading.Thread(() => items.InsertFirst(2));
+				worker.Start();
+				Assert.True(worker.Join(System.TimeSpan.FromSeconds(10)));
+				Assert.True(source.HasQueuedDeferredChanges);
+
+				var taps = new List<ItemTappedEventArgs>();
+				void OnItemTapped(object sender, ItemTappedEventArgs args) => taps.Add(args);
+				view.ItemTapped += OnItemTapped;
+				var firstBind = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				Assert.Equal("Item 2", firstBind.View.BindingContext.ToString());
+				if (optOutBeforeDrain)
+					view.ItemTapped -= OnItemTapped;
+
+				await AssertEventually(() => !source.HasQueuedDeferredChanges);
+				if (optOutBeforeDrain)
+					view.ItemTapped += OnItemTapped;
+				LayoutAndGetViewHolder(platform);
+
+				Assert.Equal("Item 2", source.GetItem(0).ToString());
+				Assert.Equal("Item 0", source.GetItem(1).ToString());
+				Assert.Equal("Item 1", source.GetItem(2).ToString());
+				for (var position = 0; position < 3; position++)
+				{
+					var holder = Assert.IsType<TemplatedItemViewHolder>(platform.FindViewHolderForAdapterPosition(position));
+					Assert.Same(source.GetItem(position), holder.View.BindingContext);
+				}
+
+				var shifted = Assert.IsType<TemplatedItemViewHolder>(platform.FindViewHolderForAdapterPosition(1));
+				Assert.True(shifted.ItemView.PerformClick());
+				await AssertEventually(() => taps.Count > 0);
+				var tap = Assert.Single(taps);
+				Assert.Same(shifted.View.BindingContext, tap.Item);
+				Assert.Equal(1, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(false, true)]

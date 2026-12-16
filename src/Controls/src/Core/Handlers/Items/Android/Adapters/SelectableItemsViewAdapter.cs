@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _hasUsedDeferredTapIdentity;
 		bool _itemTapWasEnabled;
 		bool _seedDeferredSnapshotAfterDrain;
+		bool _refreshUngroupedBindingsAfterDrain;
 		bool _refreshGroupedBindingsAfterDrain;
 		HashSet<ObservableItemsSource> _pendingGroupedSnapshotSeeds;
 		SelectableViewHolder _clickedDeferredHolder;
@@ -50,10 +51,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void OnUngroupedDeferredChangesDrained()
 		{
+			var refreshBindings = _refreshUngroupedBindingsAfterDrain;
+			_refreshUngroupedBindingsAfterDrain = false;
 			if (!ItemsView.IsItemTapEnabled)
+			{
 				ReleaseUnusedUngroupedSnapshot();
-			else if (_seedDeferredSnapshotAfterDrain && UngroupedDeferredSource is { } source)
+				if (refreshBindings)
+					NotifyDataSetChanged();
+				return;
+			}
+
+			if (UngroupedDeferredSource is not { } source)
+				return;
+
+			if (_seedDeferredSnapshotAfterDrain)
 				SeedDeferredSnapshot(source);
+
+			if (refreshBindings)
+			{
+				source.InitializeDeferredItems();
+				NotifyDataSetChanged();
+			}
 		}
 
 		void ReseedUngroupedSnapshot()
@@ -196,8 +214,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return item;
 			}
 
-			isDeferred = HasUngroupedDeferredItems;
-			return ItemsSource.GetItem(position);
+			var ungrouped = UngroupedDeferredSource;
+			var ungroupedItem = ItemsSource.GetItem(position);
+			isDeferred = ungrouped is not null;
+			if (ungrouped is { HasQueuedDeferredPositionChanges: true, DeferredGroupSnapshot: null })
+			{
+				// This row came from the already-mutated live projection, not the snapshot
+				// RecyclerView is about to apply. It cannot seed that snapshot.
+				isDeferred = false;
+				_refreshUngroupedBindingsAfterDrain = true;
+			}
+			return ungroupedItem;
 		}
 
 		private protected override void OnItemBound(RecyclerView.ViewHolder holder, object item, bool isDeferred)
@@ -456,6 +483,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_recyclerView = null;
 			_clickedDeferredHolder = null;
 			_seedDeferredSnapshotAfterDrain = false;
+			_refreshUngroupedBindingsAfterDrain = false;
 			_refreshGroupedBindingsAfterDrain = false;
 			_pendingGroupedSnapshotSeeds = null;
 			base.OnDetachedFromRecyclerView(recyclerView);
