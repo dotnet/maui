@@ -2318,6 +2318,63 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ReturningToCoveredDefaultTabbedPageKeepsBackgroundMappersTextOverride()
+		{
+			const string selectedKey = "TopNavigationViewItemForegroundSelected";
+			const string unselectedKey = "TopNavigationViewItemForeground";
+			var covered = CreateBasicTabbedPage();
+			bool customize = false;
+			bool writeSelectedText = true;
+			int calls = 0;
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.BarTextColor), (handler, view) =>
+					{
+						if (customize && ReferenceEquals(view, covered))
+							GetMauiNavigationView(handler.MauiContext)
+								.UpdateTopNavigationViewItemTextColor(new SolidPaint(Colors.Green));
+					});
+					mapper.AppendToMapping(nameof(TabbedPage.BarBackgroundColor), (handler, view) =>
+					{
+						if (customize && ReferenceEquals(view, covered))
+						{
+							calls++;
+							if (writeSelectedText)
+								GetMauiNavigationView(handler.MauiContext)
+									.UpdateTopNavigationViewItemTextSelectedColor(new SolidPaint(Colors.Purple));
+						}
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var sidebar = CreateBasicTabbedPage();
+			sidebar.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			var navigation = new NavigationPage(covered);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				await navigation.PushAsync(sidebar, false);
+				customize = true;
+				covered.BarTextColor = Colors.Orange;
+				covered.BarBackgroundColor = Colors.Blue;
+				writeSelectedText = false;
+				covered.BarBackgroundColor = Colors.Red;
+				Assert.Equal(2, calls);
+				Assert.Equal(Colors.Purple.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[selectedKey]).Color);
+
+				await navigation.PopAsync(false);
+
+				Assert.Equal(2, calls);
+				Assert.Equal(Colors.Purple.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[selectedKey]).Color);
+				Assert.Equal(Colors.Green.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[unselectedKey]).Color);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

@@ -781,7 +781,7 @@ namespace Microsoft.Maui.Controls
 			if (_navigationView?.TopNavArea is { } area && Handler is { } handler)
 			{
 				// Observe app writes during the covered page's mapping, not writes by the active page before pop.
-				var textBefore = textMapping ? TabBarDisplayModeExtensions.CaptureTopTextResources(area) : null;
+				var textBefore = TabBarDisplayModeExtensions.CaptureTopTextResources(area);
 				var textBaseline = textBefore;
 				var before = observeIndicator ? ReadLocalSelectionIndicator(area) : null;
 				var indicatorColorBefore = (before as WSolidColorBrush)?.Color;
@@ -812,9 +812,8 @@ namespace Microsoft.Maui.Controls
 						_pendingTabAppearanceMappings?.Contains(property) != true)
 						return;
 
-					var changes = textBaseline is not null
-						? TabBarDisplayModeExtensions.GetChangedTopTextResources(area, textBaseline,
-							ReferenceEquals(textBefore, textBaseline) ? null : textBefore) : null;
+					var changes = TabBarDisplayModeExtensions.GetChangedTopTextResources(area, textBaseline,
+						ReferenceEquals(textBefore, textBaseline) ? null : textBefore);
 					bool backgroundChanged = false;
 					if (backgroundMapping)
 					{
@@ -838,8 +837,22 @@ namespace Microsoft.Maui.Controls
 					if (_hasDisappeared && TabBarDisplayMode == TabBarDisplayMode.Default &&
 						ReferenceEquals(Handler, handler) && ReferenceEquals(_navigationView?.TopNavArea, area))
 					{
-						if (textBefore is not null && _pendingTabAppearanceMappings?.Contains(property) == true)
-							_pendingTabText = changes is not null ? (area, property, changes) : null;
+						if (_pendingTabAppearanceMappings?.Contains(property) == true)
+						{
+							if (textMapping)
+								_pendingTabText = changes is not null ? (area, property, changes) : null;
+							else if (changes is not null)
+							{
+								// Background mappings do not reset text, so retain any earlier text overrides.
+								if (_pendingTabText is { } previousText && ReferenceEquals(previousText.Area, area))
+								{
+									foreach (var (key, value) in changes)
+										previousText.Resources[key] = value;
+									changes = previousText.Resources;
+								}
+								_pendingTabText = (area, property, changes);
+							}
+						}
 
 						if (observeIndicator && _pendingTabAppearanceMappings?.Contains(nameof(SelectedTabColor)) == true)
 						{
