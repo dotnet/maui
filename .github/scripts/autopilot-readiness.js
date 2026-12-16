@@ -256,16 +256,22 @@ module.exports = async ({ github, context, core }) => {
     const files = await github.paginate(github.rest.pulls.listFiles, { ...repo, pull_number: number, per_page: 100 });
     const skip = await ineligible(pr, files);
     const autopilot = labels.some(l => l === 's/autopilot-running' || l === 's/autopilot-queued');
+    // Why an automatic run can't start on this head yet ('' when it can).
+    const notYet = async () => {
+      const { data: commit } = await github.rest.repos.getCommit({ ...repo, ref: head });
+      const pushedAt = commit.commit?.committer?.date || commit.commit?.author?.date;
+      if (pushedAt && minutesSince(pushedAt) < quietMinutes) return `waiting for the ${quietMinutes}-minute quiet period`;
+      const ci = await mauiPrCheck(pr);
+      if (ci && ci.status !== 'completed') return 'waiting for maui-pr';
+      if (!(await trustedForAutomaticRun(pr))) return 'fork PR without a maui-pr run; waiting for /review readiness';
+      return '';
+    };
     if (!tracked && !force) {
       // Cheap checks first: most PRs stop here without reading their comments.
       if (skip) return core.info(`#${number}: skipped (${skip}).`);
       if (autopilot) return core.info(`#${number}: Autopilot is already running.`);
-      const { data: commit } = await github.rest.repos.getCommit({ ...repo, ref: head });
-      const pushedAt = commit.commit?.committer?.date || commit.commit?.author?.date;
-      if (pushedAt && minutesSince(pushedAt) < quietMinutes) return core.info(`#${number}: waiting for the ${quietMinutes}-minute quiet period.`);
-      const ci = await mauiPrCheck(pr);
-      if (ci && ci.status !== 'completed') return core.info(`#${number}: waiting for maui-pr.`);
-      if (!(await trustedForAutomaticRun(pr))) return core.info(`#${number}: fork PR without a maui-pr run; waiting for /review readiness.`);
+      const wait = await notYet();
+      if (wait) return core.info(`#${number}: ${wait}.`);
     }
 
     const comments = await listComments(number);
@@ -318,6 +324,7 @@ module.exports = async ({ github, context, core }) => {
       return checkTests(number, pr, { ...next, comment: written, at: new Date(0).toISOString() }, comments);
     }
     if (!force) {
+      if (tracked) { const wait = await notYet(); if (wait) return core.info(`#${number}: ${wait}.`); }
       if (dispatched >= maxDispatch) return core.info(`#${number}: dispatch cap reached for this sweep.`);
       if ((await countInFlight()) >= maxInFlight) return core.info(`#${number}: ${maxInFlight} readiness runs already in flight.`);
     }

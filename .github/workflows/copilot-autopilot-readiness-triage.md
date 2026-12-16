@@ -127,6 +127,8 @@ steps:
       wc -c /tmp/gh-aw/readiness/*
 
 safe-outputs:
+  # The verdict comment links Azure DevOps builds and logs; other URLs are redacted.
+  allowed-domains: [defaults, github, dev.azure.com]
   report-failure-as-issue: false
   report-failed-jobs: false
   missing-tool:
