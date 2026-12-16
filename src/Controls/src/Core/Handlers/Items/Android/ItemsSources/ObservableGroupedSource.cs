@@ -128,13 +128,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			// Framework collection views forward SyncRoot to their backing list.
 			return exposed is IList view && original is IList list
-				&& view.GetType() is { IsGenericType: true } viewType
-				&& viewType.GetGenericTypeDefinition() == typeof(System.Collections.ObjectModel.ReadOnlyCollection<>)
-				&& HasFrameworkListBase(list.GetType())
+				&& (HasGenericListBase(view.GetType(), readOnlyOnly: true) || view.GetType() == ReadOnlyArrayList.Type)
+				&& (HasGenericListBase(list.GetType()) || list is ArrayList)
 				&& ReferenceEquals(view.SyncRoot, list.SyncRoot);
 		}
 
-		static bool HasFrameworkListBase(Type type)
+		static class ReadOnlyArrayList
+		{
+			internal static readonly Type Type = ArrayList.ReadOnly((IList)new ArrayList()).GetType();
+		}
+
+		static bool HasGenericListBase(Type type, bool readOnlyOnly = false)
 		{
 			for (; type != null; type = type.BaseType)
 			{
@@ -142,8 +146,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					continue;
 
 				var definition = type.GetGenericTypeDefinition();
-				if (definition == typeof(List<>) || definition == typeof(System.Collections.ObjectModel.Collection<>)
-					|| definition == typeof(System.Collections.ObjectModel.ReadOnlyCollection<>))
+				if (definition == typeof(System.Collections.ObjectModel.ReadOnlyCollection<>)
+					|| !readOnlyOnly && (definition == typeof(List<>) || definition == typeof(System.Collections.ObjectModel.Collection<>)))
 					return true;
 			}
 
