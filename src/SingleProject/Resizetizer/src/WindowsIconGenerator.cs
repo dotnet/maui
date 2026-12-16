@@ -1,6 +1,5 @@
 ﻿using System;
 using System.IO;
-using Microsoft.Build.Framework;
 using SkiaSharp;
 
 namespace Microsoft.Maui.Resizetizer
@@ -29,7 +28,7 @@ namespace Microsoft.Maui.Resizetizer
 
 			string fileName = Path.GetFileNameWithoutExtension(Info.OutputName);
 			string destination = Path.Combine(destinationFolder, $"{fileName}.ico");
-			Directory.CreateDirectory(new AbsolutePath(destinationFolder));
+			Directory.CreateDirectory(destinationFolder);
 
 			Logger.Log($"Generating ICO: {destination}");
 
@@ -38,7 +37,7 @@ namespace Microsoft.Maui.Resizetizer
 
 			if (Resizer.IsUpToDate(new[] { Info.Filename, Info.ForegroundFilename }, destination, InputsFile, Logger, Info.ItemSpec))
 			{
-				return new ResizedImageInfo { Dpi = dpi, Filename = destination, WasUpToDate = true };
+				return new ResizedImageInfo { Dpi = dpi, Filename = destination };
 			}
 
 			using MemoryStream memoryStream = new MemoryStream();
@@ -46,7 +45,7 @@ namespace Microsoft.Maui.Resizetizer
 			memoryStream.Position = 0;
 
 			int numberOfImages = 1;
-			using BinaryWriter writer = new BinaryWriter(File.Create(new AbsolutePath(destination)));
+			using BinaryWriter writer = new BinaryWriter(File.Create(destination));
 			writer.Write((short)0x0); // Reserved. Must always be 0.
 			writer.Write((short)0x1); // Specifies image type: 1 for icon (.ICO) image
 			writer.Write((short)numberOfImages); // Specifies number of images in the file.
