@@ -251,7 +251,10 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			return Result<BindingInvocationDescription>.Failure(lambdaReturnTypeResult.Diagnostics);
 		}
 
-		var pathParser = new PathParser(context, enabledNullable);
+		var requirements = PathParser.RequiresCallerScope(lambdaResult.Value.ExpressionBody!, context.SemanticModel, t)
+			? PathParser.GetInheritableRequirements(lambdaResult.Value.ExpressionBody!, context.SemanticModel, t)
+			: new EquatableArray<string>([]);
+		var pathParser = new PathParser(context, enabledNullable) { ArgumentsInheritRequirements = requirements is not null };
 		var pathParseResult = pathParser.ParsePath(lambdaResult.Value.ExpressionBody);
 		if (pathParseResult.HasDiagnostics)
 		{
@@ -288,11 +291,89 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			IsPublic: true,
 			AcceptsUnsafeContextObligations: pathParser.AcceptsUnsafeContextObligations,
 			HasBindBack: hasBindBack,
-			TargetTypedBinding: targetTypedBinding);
+			TargetTypedBinding: targetTypedBinding,
+			HasReadOnlySetterMarker: !setterOptions.IsWritable && !hasBindBack
+				&& context.SemanticModel.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.TypedBinding`2")
+					?.GetMembers("ReadOnlySetter").Length > 0,
+			GetterIsParameterMemberChain: !pathParser.HasUnsafeReads && requirements is not null
+				&& IsParameterMemberChain(lambdaResult.Value, context.SemanticModel, t))
+		{
+			Requirements = requirements ?? new EquatableArray<string>([]),
+		};
 
 		if (pathParser.ValidateUnsafeMembers(binding) is { } unsafeMemberDiagnostic)
 		{
 			return Result<BindingInvocationDescription>.Failure(unsafeMemberDiagnostic);
+		}
+
+		static bool IsParameterMemberChain(LambdaExpressionSyntax lambda, SemanticModel model, CancellationToken cancellationToken)
+		{
+			var expression = lambda.ExpressionBody;
+			while (true)
+			{
+				switch (expression)
+				{
+					case MemberAccessExpressionSyntax member:
+						expression = member.Expression;
+						break;
+					case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax call }:
+						expression = call.Expression;
+						break;
+					case ElementAccessExpressionSyntax element when IsSupportedIndex(element, element.Expression, element.ArgumentList.Arguments):
+						expression = element.Expression;
+						break;
+					case CastExpressionSyntax cast when model.GetTypeInfo(cast.Type, cancellationToken).Type is { IsReferenceType: true } target
+						&& model.ClassifyConversion(cast.Expression, target) is { IsUserDefined: false } conversion
+						&& (conversion.IsReference || conversion.IsIdentity):
+						expression = cast.Expression;
+						break;
+					case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AsExpression)
+						&& model.GetTypeInfo(binary, cancellationToken).Type is { IsReferenceType: true }:
+						expression = binary.Left;
+						break;
+					case ConditionalAccessExpressionSyntax conditional when IsSupportedConditionalBranch(conditional.WhenNotNull):
+						expression = conditional.Expression;
+						break;
+					case ParenthesizedExpressionSyntax parenthesized when
+						parenthesized.Expression is not ConditionalAccessExpressionSyntax grouped || parenthesized.Parent == lambda
+						|| PathParser.IsDereferencedConditionalResult(grouped, model):
+						expression = parenthesized.Expression;
+						break;
+					case IdentifierNameSyntax identifier when model.GetSymbolInfo(identifier, cancellationToken).Symbol is IParameterSymbol parameter:
+						return lambda.Span.Contains(parameter.DeclaringSyntaxReferences[0].Span);
+					default:
+						return false;
+				}
+
+				bool IsSupportedConditionalBranch(ExpressionSyntax branch) => branch switch
+				{
+					MemberBindingExpressionSyntax binding => model.GetSymbolInfo(binding, cancellationToken).Symbol
+						is { ContainingType.IsExtension: false } symbol && symbol.IsGetterAccessible(),
+					ElementBindingExpressionSyntax binding => PathParser.GetConditionalBindingReceiver(binding) is { } receiver
+						&& IsSupportedIndex(binding, receiver, binding.ArgumentList.Arguments),
+					MemberAccessExpressionSyntax member => IsSupportedConditionalBranch(member.Expression),
+					InvocationExpressionSyntax call => call.Expression is MemberBindingExpressionSyntax
+						|| call.Expression is MemberAccessExpressionSyntax access && IsSupportedConditionalBranch(access.Expression),
+					ConditionalAccessExpressionSyntax nested => IsSupportedConditionalBranch(nested.Expression)
+						&& IsSupportedConditionalBranch(nested.WhenNotNull),
+					_ => false,
+				};
+
+				bool IsSupportedIndex(ExpressionSyntax element, ExpressionSyntax receiver, SeparatedSyntaxList<ArgumentSyntax> arguments)
+				{
+					if (arguments.Count != 1)
+						return false;
+
+					var indexType = model.GetTypeInfo(arguments[0].Expression, cancellationToken);
+					if (arguments[0].NameColon is null && indexType.ConvertedType?.TypeKind != TypeKind.Enum &&
+						indexType.Type?.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_String))
+						return false;
+
+					return model.GetTypeInfo(receiver, cancellationToken).Type is IArrayTypeSymbol ||
+						model.GetSymbolInfo(element, cancellationToken).Symbol is IPropertySymbol { ContainingType.IsExtension: false } indexer &&
+						indexer.IsGetterAccessible();
+				}
+			}
 		}
 
 		return Result<BindingInvocationDescription>.Success(binding);
