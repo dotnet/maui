@@ -1772,9 +1772,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_pending.Count != _pendingChangeCount || _indexedSuffixCount == _pending.Count ||
 				_collectionView is not
 				{
-					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset,
+					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView,
 					Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null
 				} view || !HasScrollAnchor(view) ||
+				(view.IsGrouped && view.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepScrollOffset) ||
 				snapshot.IsGroupedRoot || (view.IsGrouped && GroupedSource?.IsUniqueGroupSnapshot(snapshot) != true) ||
 				snapshot.OriginalCollection is not IList || !IsSynchronousAppendEnabled() ||
 				!GetIndexedBacklog().HasOnlyMovesAndReplacements(snapshot))
