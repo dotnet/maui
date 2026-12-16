@@ -828,16 +828,16 @@ class Issue33037ListPage : ContentPage
 		var overlapsBar = overlapBehavior.HasValue;
 		var behavior = overlapBehavior ?? UIScrollViewContentInsetAdjustmentBehavior.Always;
 		var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
-		if (overlapsBar)
-			grid.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
-		else
+		grid.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
+		if (!overlapsBar)
 			list.IsVisible = false;
 
 		var show = new Button { AutomationId = "ShowAppSafeAreaList", Text = "Show list" };
 		var sample = new Button { AutomationId = "SampleAppSafeAreaScroll", Text = "Sample scroll", IsEnabled = false };
 		show.Clicked += (_, _) =>
 		{
-			if (Handler is not IPlatformViewHandler { ViewController: { NavigationController.TopViewController: { } owner } pageController } ||
+			if (grid.Handler?.PlatformView is not UIView nativeGrid ||
+				Handler is not IPlatformViewHandler { ViewController: { NavigationController.TopViewController: { } owner } pageController } ||
 				list.Handler is not IPlatformViewHandler
 				{
 					ViewController: UITableViewController { ParentViewController: null } controller,
@@ -854,24 +854,18 @@ class Issue33037ListPage : ContentPage
 				controller.AdditionalSafeAreaInsets = new UIEdgeInsets(40, 0, 0, 0);
 			table.ContentInsetAdjustmentBehavior = behavior;
 			owner.SetContentScrollView(table, NSDirectionalRectEdge.Top);
-			if (overlapsBar)
-			{
-				// Overlap the bar in UIKit without changing the list's MAUI layout bounds.
-				list.TranslationY = -40;
-				table.LayoutIfNeeded();
-				if (grid.Handler?.PlatformView is not UIView nativeGrid ||
-					controller.AdditionalSafeAreaInsets.Top != 0 ||
-					table.AdjustedContentInset.Top - table.ContentInset.Top <= 30)
-				{
-					show.Text = "Expected a UIKit top inset without additional controller insets";
-					return;
-				}
-				grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
-				nativeGrid.SetNeedsLayout();
-				nativeGrid.LayoutIfNeeded();
-			}
-			else
+			if (!overlapsBar)
 				list.IsVisible = true;
+			nativeGrid.LayoutIfNeeded();
+			ExtendTableUnderBar(table);
+			if (table.AdjustedContentInset.Top - table.ContentInset.Top <= 30)
+			{
+				show.Text = $"Expected a UIKit top inset for {behavior}";
+				return;
+			}
+			grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
+			nativeGrid.SetNeedsLayout();
+			nativeGrid.LayoutIfNeeded();
 			sample.IsEnabled = true;
 			show.IsEnabled = false;
 			show.Text = "List ready";
@@ -885,7 +879,6 @@ class Issue33037ListPage : ContentPage
 				} ||
 				table.ContentInsetAdjustmentBehavior != behavior ||
 				controller.AdditionalSafeAreaInsets.Top != (overlapsBar ? 0 : 40) ||
-				table.AdjustedContentInset.Top - table.ContentInset.Top <= 30 ||
 				Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } ||
 				owner.GetContentScrollView(NSDirectionalRectEdge.Top) != table)
 			{
@@ -897,6 +890,13 @@ class Issue33037ListPage : ContentPage
 				root.SafeAreaInsets.Top <= 1 || Math.Abs(list.Y - (double)root.SafeAreaInsets.Top) > 1)
 			{
 				sample.Text = "List did not keep its safe-area bounds";
+				return;
+			}
+
+			ExtendTableUnderBar(table);
+			if (table.AdjustedContentInset.Top - table.ContentInset.Top <= 30)
+			{
+				sample.Text = "App list has no UIKit inset";
 				return;
 			}
 
