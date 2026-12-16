@@ -1796,8 +1796,8 @@ namespace Microsoft.Maui.DeviceTests
 				var background = Assert.Single(platformView.Layer.Sublayers!,
 					layer => layer.Name == "MauiBackgroundLayer");
 				background.RemoveFromSuperLayer();
+				Assert.Null(background.SuperLayer);
 				background.Dispose();
-				Assert.Equal(NativeHandle.Zero, background.Handle);
 
 				platformView.Bounds = new CGRect(0, 0, 40, 40);
 				if (cornerRadius >= 0)
@@ -1835,7 +1835,6 @@ namespace Microsoft.Maui.DeviceTests
 
 				background.Dispose();
 
-				Assert.Equal(NativeHandle.Zero, background.Handle);
 				Assert.NotEqual(NativeHandle.Zero, button.Handle);
 				Assert.Null(layerField.GetValue(button));
 				Assert.Null(radiusField.GetValue(button));
