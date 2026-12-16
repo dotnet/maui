@@ -2075,7 +2075,7 @@ static class SetPropertyHelpers
 			if (node.Parent is InvocationExpressionSyntax { ArgumentList.Arguments.Count: > 0 } invocation
 				&& invocation.Expression == node
 				&& (GetInstanceMethod(invocation) is not null
-					|| IsDynamicReceiver(node.Expression))
+					|| IsDynamicMemberCall(invocation))
 				&& TryGetDeferredArgumentType(invocation, out _, out _, out _))
 				return rewritten;
 			return rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression));
@@ -2211,7 +2211,8 @@ static class SetPropertyHelpers
 				var captured = SyntaxFactory.ParseExpression($"({receiver.WithoutTrivia()} is var {local} ? {local}! : default!)")
 					.WithTriviaFrom(receiver);
 				return rewritten.WithExpression(member?.WithExpression(captured) ?? captured)
-					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(rewritten.ArgumentList.Arguments, argumentIndex, type, local, node.ArgumentList.Arguments[argumentIndex], omittedIn)));
+					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(rewritten.ArgumentList.Arguments, argumentIndex, type, local,
+						node.ArgumentList.Arguments[argumentIndex], omittedIn, IsDynamicReceiver(node.Expression) || IsDynamicMemberCall(node))));
 			}
 		}
 
@@ -2221,8 +2222,7 @@ static class SetPropertyHelpers
 			omittedIn = false;
 			var arguments = node.ArgumentList.Arguments;
 			argumentIndex = arguments.Count - 1;
-			var dynamicCall = IsDynamicReceiver(node.Expression)
-				|| (node.Expression is MemberAccessExpressionSyntax member && IsDynamicReceiver(member.Expression));
+			var dynamicCall = IsDynamicReceiver(node.Expression) || IsDynamicMemberCall(node);
 			if (dynamicCall)
 			{
 				// The dynamic binder uses constant arguments in overload resolution. Leave them unchanged.
@@ -2294,6 +2294,12 @@ static class SetPropertyHelpers
 
 		bool IsDynamicReceiver(ExpressionSyntax expression)
 			=> model?.GetTypeInfo(expression).Type?.TypeKind == TypeKind.Dynamic;
+
+		bool IsDynamicMemberCall(InvocationExpressionSyntax node)
+			=> model?.GetOperation(node) is Microsoft.CodeAnalysis.Operations.IDynamicInvocationOperation
+			{
+				Operation: Microsoft.CodeAnalysis.Operations.IDynamicMemberReferenceOperation { Instance: not null },
+			};
 
 		IMethodSymbol? GetInstanceMethod(InvocationExpressionSyntax node)
 			=> model?.GetSymbolInfo(node).Symbol is IMethodSymbol { IsStatic: false, MethodKind: MethodKind.Ordinary or MethodKind.DelegateInvoke } method
@@ -2422,7 +2428,7 @@ static class SetPropertyHelpers
 			if (original.Parent is MemberAccessExpressionSyntax member && member.Parent is InvocationExpressionSyntax invocation
 				&& invocation.Expression == member
 				&& GetInstanceMethod(invocation) is null
-				&& !(IsDynamicReceiver(original) && (invocation.ArgumentList.Arguments.All(IsInertDynamicArgument)
+				&& !(IsDynamicMemberCall(invocation) && (invocation.ArgumentList.Arguments.All(IsInertDynamicArgument)
 					|| TryGetDeferredArgumentType(invocation, out _, out _, out _))))
 				return null; // A reduced extension call passes the receiver as an argument.
 

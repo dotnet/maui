@@ -501,6 +501,40 @@ namespace Test
 	}
 
 	[Fact]
+	public void LateBoundInstanceCallChecksStaticReceiverAfterArguments()
+	{
+		const string code = """
+			#nullable enable
+			using System;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model
+			{
+				public Model? Child { get; init; }
+				public bool Throw { get; init; }
+				public dynamic Argument => Throw ? throw new NullReferenceException("argument") : "value";
+				public string Format(string value, int suffix) => value + suffix;
+				public string Format(object value, int suffix) => "wrong overload";
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model { Child = new Model() } };
+					var present = ((Label)page.Content).Text;
+					page.BindingContext = new Model();
+					var fallback = ((Label)page.Content).Text;
+					try { page.BindingContext = new Model { Throw = true }; }
+					catch (NullReferenceException ex) { return [present, fallback, ex.Message]; }
+					return [present, fallback, "exception was swallowed"];
+				}
+			}
+			""";
+		Assert.Equal(["value0", null, "argument"], RunGeneratedScenario(BindingXaml("{= Child.Format(Argument, 0)}"), code, usesDynamic: true));
+	}
+
+	[Fact]
 	public void InstanceCallPerformsImplicitUserConversionBeforeCheckingNullReceiver()
 	{
 		const string code = """
