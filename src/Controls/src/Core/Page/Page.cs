@@ -21,6 +21,9 @@ namespace Microsoft.Maui.Controls
 	/// <remarks><see cref = "Page" /> is primarily a base class for more useful derived types. Objects that are derived from the <see cref="Page"/> class are most prominently used as the top level UI element in .NET MAUI applications. In addition to their role as the main pages of applications, <see cref="Page"/> objects and their descendants can be used with navigation classes, such as <see cref="NavigationPage"/> or <see cref="FlyoutPage"/>, among others, to provide rich user experiences that conform to the expected behaviors on each platform.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
+#if WINDOWS
+	[WinRT.GeneratedBindableCustomProperty(new[] { nameof(Title) }, new Type[] { })]
+#endif
 	public partial class Page : VisualElement, ILayout, IPageController, IElementConfiguration<Page>, IPaddingElement, ISafeAreaView2, IView, ITitledElement, IToolbarElement, ISafeAreaView, IConstrainedView
 #if IOS
 	,IiOSPageSpecifics
@@ -931,6 +934,13 @@ namespace Microsoft.Maui.Controls
 			if (args.NavigationType == NavigationType.Pop ||
 				args.NavigationType == NavigationType.PopToRoot)
 			{
+				// The root page of a ShellContent is never popped and isn't listed in ShellSection.Stack.
+				// It gets here when a pop completes after another page was pushed on top of it.
+				if (Parent is ShellContent)
+				{
+					return;
+				}
+
 #if IOS
 				// Don't dispose Handlers too early on iOS!
 				// iOS aggressively cleans up page Handlers during navigation, but if the page

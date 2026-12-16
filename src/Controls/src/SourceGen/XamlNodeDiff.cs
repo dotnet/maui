@@ -21,7 +21,7 @@ enum PropertyDiffKind
 /// <summary>
 /// Describes a change to a single property on an element node.
 /// </summary>
-readonly struct PropertyDiff(XmlName propertyName, PropertyDiffKind kind, string? newValue, INode? newNode = null, string? oldValue = null)
+readonly struct PropertyDiff(XmlName propertyName, PropertyDiffKind kind, string? newValue, INode? newNode = null, string? oldValue = null, ValueNode? sourceValue = null)
 {
 	/// <summary>The XAML attribute name of the changed property (e.g. <c>Text</c>, <c>TextColor</c>).</summary>
 	public XmlName PropertyName { get; } = propertyName;
@@ -35,6 +35,8 @@ readonly struct PropertyDiff(XmlName propertyName, PropertyDiffKind kind, string
 	/// or the new value is a complex node (see <see cref="NewNode"/>).
 	/// </summary>
 	public string? NewValue { get; } = newValue;
+
+	public ValueNode? SourceValue { get; } = sourceValue;
 
 	/// <summary>
 	/// The full XAML node for complex property changes (markup extensions, nested elements).
@@ -701,7 +703,7 @@ static class XamlNodeDiff
 				if (!StringEquals(oldVal.Value?.ToString(), newVal.Value?.ToString()))
 				{
 					var contentName = new XmlName("", "__MAUI_Content__");
-					var contentDiff = new PropertyDiff(contentName, PropertyDiffKind.Set, newVal.Value?.ToString());
+					var contentDiff = new PropertyDiff(contentName, PropertyDiffKind.Set, newVal.Value?.ToString(), sourceValue: newVal);
 					nodeChanges.Add(new NodeDiff(parentNodeId, new[] { contentDiff }, newNode.XmlType, newNode));
 				}
 			}
@@ -1028,7 +1030,7 @@ static class XamlNodeDiff
 					{
 						// New is a simple value (regardless of what old was: value, binding, etc.)
 						var oldVal = oldPropNode is ValueNode ov ? ov.Value?.ToString() : null;
-						diffs.Add(new PropertyDiff(name, PropertyDiffKind.Set, newVal.Value?.ToString(), oldValue: oldVal));
+						diffs.Add(new PropertyDiff(name, PropertyDiffKind.Set, newVal.Value?.ToString(), oldValue: oldVal, sourceValue: newVal));
 					}
 					else
 					{
@@ -1080,7 +1082,7 @@ static class XamlNodeDiff
 				var newPropNode = kvp.Value;
 				if (newPropNode is ValueNode newVal)
 				{
-					diffs.Add(new PropertyDiff(kvp.Key, PropertyDiffKind.Set, newVal.Value?.ToString()));
+					diffs.Add(new PropertyDiff(kvp.Key, PropertyDiffKind.Set, newVal.Value?.ToString(), sourceValue: newVal));
 				}
 				else
 				{

@@ -1034,14 +1034,14 @@ static class UpdateComponentCodeWriter
 				var propName = kvp.Key.LocalName;
 				var rawValue = valueNode.Value?.ToString() ?? string.Empty;
 
-				if (TryEmitExtensionPropertyChange(codeWriter, new PropertyDiff(kvp.Key, PropertyDiffKind.Set, rawValue),
+				if (TryEmitExtensionPropertyChange(codeWriter, new PropertyDiff(kvp.Key, PropertyDiffKind.Set, rawValue, sourceValue: valueNode),
 					typeSymbol, varName, element, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
 					continue;
 
 				if (propName.Contains('.'))
 				{
 					// Attached property on a new element — use SetValue pattern
-					var syntheticDiff = new PropertyDiff(kvp.Key, PropertyDiffKind.Set, rawValue);
+					var syntheticDiff = new PropertyDiff(kvp.Key, PropertyDiffKind.Set, rawValue, sourceValue: valueNode);
 					TryEmitAttachedPropertyChange(codeWriter, syntheticDiff, varName, typeSymbol, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
 				}
 				else if (!propName.Contains('.')
@@ -1060,7 +1060,7 @@ static class UpdateComponentCodeWriter
 				}
 				else
 				{
-					var valueExpr = BuildValueExpression(rawValue, typeSymbol, propName, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+					var valueExpr = BuildValueExpression(rawValue, typeSymbol, propName, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, valueNode);
 					if (valueExpr != null)
 						codeWriter.WriteLine($"{varName}.{propName} = {valueExpr};");
 				}
@@ -2124,7 +2124,7 @@ static class UpdateComponentCodeWriter
 		}
 
 		var rawValue = propDiff.NewValue ?? string.Empty;
-		var valueExpr = BuildValueExpression(rawValue, rootType, propName, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+		var valueExpr = BuildValueExpression(rawValue, rootType, propName, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, propDiff.SourceValue);
 
 		if (valueExpr == null)
 		{
@@ -2216,7 +2216,7 @@ static class UpdateComponentCodeWriter
 		}
 
 		var rawValue = propDiff.NewValue ?? string.Empty;
-		var valueExpr = BuildValueExpression(rawValue, nodeType, propName, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+		var valueExpr = BuildValueExpression(rawValue, nodeType, propName, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, propDiff.SourceValue);
 
 		if (valueExpr == null)
 		{
@@ -2247,7 +2247,7 @@ static class UpdateComponentCodeWriter
 			return false;
 
 		var context = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem, codeWriter);
-		var valueNode = new ValueNode(propDiff.NewValue ?? string.Empty, element.NamespaceResolver, -1, -1) { Parent = element };
+		var valueNode = CreateConversionValueNode(propDiff.NewValue ?? string.Empty, propDiff.SourceValue, element);
 		var accessors = SetPropertyHelpers.FindExtensionPropertyAccessors(nodeType, propDiff.PropertyName, valueNode, context);
 		if (accessors == null)
 			return false;
@@ -2374,12 +2374,12 @@ static class UpdateComponentCodeWriter
 
 		// Simple value — try BuildValueExpression first (works if declaring type has a CLR property)
 		var rawValue = propDiff.NewValue ?? string.Empty;
-		var valueExpr = BuildValueExpression(rawValue, declaringType, attachedPropName, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+		var valueExpr = BuildValueExpression(rawValue, declaringType, attachedPropName, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, propDiff.SourceValue);
 
 		if (valueExpr == null)
 		{
 			// No CLR property — try resolving type from the BP's static getter (e.g., Grid.GetRow)
-			valueExpr = BuildAttachedValueExpression(rawValue, declaringType, attachedPropName, bpField, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+			valueExpr = BuildAttachedValueExpression(rawValue, declaringType, attachedPropName, bpField, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, propDiff.SourceValue);
 		}
 
 		if (valueExpr == null)
@@ -2409,7 +2409,8 @@ static class UpdateComponentCodeWriter
 		IDictionary<XmlType, INamedTypeSymbol> typeCache,
 		INamedTypeSymbol rootType,
 		SourceProductionContext sourceProductionContext,
-		ProjectItem? projectItem)
+		ProjectItem? projectItem,
+		ValueNode? sourceValue)
 	{
 		// Find the static getter: Grid.GetRow(BindableObject) → int
 		var getterName = $"Get{attachedPropName}";
@@ -2439,7 +2440,7 @@ static class UpdateComponentCodeWriter
 		// Try IC's ConvertTo with a synthetic property-like context
 		var ctx = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem);
 
-		var valueNode = new ValueNode(rawValue, null, -1, -1);
+		var valueNode = CreateConversionValueNode(rawValue, sourceValue);
 		try
 		{
 			var result = valueNode.ConvertTo(targetType, ctx.Writer, ctx);
@@ -2933,7 +2934,8 @@ static class UpdateComponentCodeWriter
 		IDictionary<XmlType, INamedTypeSymbol> typeCache,
 		INamedTypeSymbol rootType,
 		SourceProductionContext sourceProductionContext,
-		ProjectItem? projectItem)
+		ProjectItem? projectItem,
+		ValueNode? sourceValue)
 	{
 		if (nodeType == null)
 			return null;
@@ -2945,8 +2947,7 @@ static class UpdateComponentCodeWriter
 		// Build a lightweight SourceGenContext for the converter pipeline
 		var ctx = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem);
 
-		// Create a synthetic ValueNode to feed into IC's ConvertTo
-		var valueNode = new ValueNode(rawXamlValue, null, -1, -1);
+		var valueNode = CreateConversionValueNode(rawXamlValue, sourceValue);
 
 		// Use the IC's full conversion: TypeConverterAttribute lookup → known SG converters → ValueForLanguagePrimitive
 		try
@@ -2965,6 +2966,13 @@ static class UpdateComponentCodeWriter
 		var fqName = property.Type.ToFQDisplayString();
 		return BuildTypeDescriptorExpression(rawXamlValue, fqName);
 	}
+
+	static ValueNode CreateConversionValueNode(string value, ValueNode? sourceValue, ElementNode? parent = null)
+		=> new(value, parent?.NamespaceResolver, sourceValue?.LineNumber ?? -1, sourceValue?.LinePosition ?? -1)
+		{
+			Parent = parent,
+			AttributeNameLength = sourceValue?.AttributeNameLength ?? 0,
+		};
 
 	static string BuildTypeDescriptorExpression(string rawValue, string? fqTypeName)
 	{

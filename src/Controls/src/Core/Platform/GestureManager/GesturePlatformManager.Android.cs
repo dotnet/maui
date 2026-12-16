@@ -29,6 +29,8 @@ namespace Microsoft.Maui.Controls.Platform
 		bool? _focusableDefaultValue;
 		bool? _contextClickableDefaultValue;
 		GestureItemTouchListener? _recyclerViewTouchListener;
+		readonly SwipeGestureHandler _childSwipeHandler;
+		(float X, float Y)? _childSwipeStart;
 		protected virtual VisualElement? Element => _handler?.VirtualView as VisualElement;
 
 		View? View => Element as View;
@@ -43,6 +45,7 @@ namespace Microsoft.Maui.Controls.Platform
 			_scaleDetector = new Lazy<ScaleGestureDetector>(InitializeScaleDetector);
 			_dragAndDropGestureHandler = new Lazy<DragAndDropGestureHandler>(InitializeDragAndDropHandler);
 			_pointerGestureHandler = new Lazy<PointerGestureHandler>(InitializePointerHandler);
+			_childSwipeHandler = new SwipeGestureHandler(() => View);
 			SetupElement(null, Element);
 		}
 
@@ -194,6 +197,7 @@ namespace Microsoft.Maui.Controls.Platform
 			if (platformView == null)
 				return;
 
+			_childSwipeStart = null;
 			bool shouldAddTouchEvent = false;
 
 			// This change is probably not 100 percent correct.
@@ -225,10 +229,19 @@ namespace Microsoft.Maui.Controls.Platform
 			ClearRecyclerViewTouchListener(platformView);
 			platformView.Touch -= OnPlatformViewTouched;
 			platformView.KeyPress -= OnKeyPress;
+			if (platformView is LayoutViewGroup layoutViewGroup)
+			{
+				layoutViewGroup.ChildTouch = null;
+			}
 
 
 			if (shouldAddTouchEvent)
 			{
+				if (platformView is LayoutViewGroup layout && HasRecognizer<SwipeGestureRecognizer>(View.GestureRecognizers))
+				{
+					layout.ChildTouch = OnChildTouched;
+				}
+
 				// For RecyclerView-based views (e.g., CollectionView), use AddOnItemTouchListener
 				// instead of the Touch event. Child item views (made clickable by SelectableViewHolder's
 				// SetOnClickListener) consume touch events, preventing them from reaching the
@@ -341,6 +354,16 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnPlatformViewTouched(object? sender, AView.TouchEventArgs e)
 		{
+			if (sender is LayoutViewGroup layout)
+			{
+				layout.TouchReceived = true;
+			}
+
+			if (e.Event?.ActionMasked is MotionEventActions.Down or MotionEventActions.Up or MotionEventActions.PointerDown or MotionEventActions.PointerUp or MotionEventActions.Cancel)
+			{
+				_childSwipeStart = null;
+			}
+
 			if (_disposed)
 			{
 				var platformView = Control;
@@ -352,6 +375,32 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (e.Event != null)
 				e.Handled = OnTouchEvent(e.Event);
+		}
+
+		void OnChildTouched(MotionEvent e)
+		{
+			if (_disposed || !_isEnabled || _inputTransparent)
+			{
+				return;
+			}
+
+			switch (e.ActionMasked)
+			{
+				case MotionEventActions.Down:
+					_childSwipeStart = (e.RawX, e.RawY);
+					break;
+				case MotionEventActions.Up when _childSwipeStart is { } endStart:
+					_childSwipeStart = null;
+					if (!LayoutViewGroup.SwipeRecognized &&
+						_childSwipeHandler.CompleteSwipe(e.RawX - endStart.X, e.RawY - endStart.Y))
+					{
+						LayoutViewGroup.NotifySwipeRecognized(e);
+					}
+					break;
+				case MotionEventActions.PointerDown or MotionEventActions.PointerUp or MotionEventActions.Cancel:
+					_childSwipeStart = null;
+					break;
+			}
 		}
 
 		void SetupElement(VisualElement? oldElement, VisualElement? newElement)
@@ -366,8 +415,13 @@ namespace Microsoft.Maui.Controls.Platform
 				ClearRecyclerViewTouchListener(platformView);
 				platformView.Touch -= OnPlatformViewTouched;
 				platformView.KeyPress -= OnKeyPress;
+				if (platformView is LayoutViewGroup layout)
+				{
+					layout.ChildTouch = null;
+				}
 			}
 
+			_childSwipeStart = null;
 			_handler = null;
 			if (_subscribeToElementChanges && oldElement != null)
 			{

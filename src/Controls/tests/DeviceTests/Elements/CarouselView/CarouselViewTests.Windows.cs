@@ -27,6 +27,47 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CarouselViewTests
 	{
 		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		[InlineData(2)]
+		public async Task TemplatedSourcesCrossWinRTBoundary(int sourceKind)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "First", "Second" };
+			IEnumerable source = sourceKind switch
+			{
+				0 => items,
+				1 => new[] { "First", "Second" },
+				_ => items.Where(static _ => true)
+			};
+			var carousel = new CarouselView
+			{
+				ItemsSource = source,
+				Loop = false,
+				WidthRequest = 320,
+				HeightRequest = 240,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, static (string item) => item);
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.GetChildren<UI.Xaml.Controls.TextBlock>()
+					.Any(block => block.Text == "First"));
+				if (sourceKind == 0)
+				{
+					items[0] = "Replaced";
+					await AssertEventually(() => handler.PlatformView.GetChildren<UI.Xaml.Controls.TextBlock>()
+						.Any(block => block.Text == "Replaced"));
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(ItemsLayoutOrientation.Horizontal)]
 		[InlineData(ItemsLayoutOrientation.Vertical)]
 		public async Task LoopingCarouselUsesDefaultSizeForUnrealizedItems(ItemsLayoutOrientation orientation)
@@ -1476,10 +1517,13 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(sharedItem, carouselView.CurrentItem);
 
 				items.RemoveAt(2);
-				await DrainDispatcherQueueAsync(scrollViewer);
+				// Recentering is queued only after the native ViewChanged that follows the removal,
+				// so a single dispatcher drain can observe the pre-recenter offset.
+				var centeredPhysicalPosition = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 1);
 
 				Assert.Equal(1, carouselView.Position);
 				Assert.Same(sharedItem, carouselView.CurrentItem);
+				Assert.Equal(initialPhysicalPosition + 1, centeredPhysicalPosition);
 				Assert.InRange(GetHorizontalCenterError(handler, scrollViewer, initialPhysicalPosition + 1), 0, 1);
 			});
 		}

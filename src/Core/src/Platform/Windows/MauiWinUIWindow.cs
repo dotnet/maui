@@ -17,6 +17,10 @@ namespace Microsoft.Maui
 		static readonly SizeInt32 DefaultMinimumSize = new SizeInt32(0, 0);
 		static readonly SizeInt32 DefaultMaximumSize = new SizeInt32(int.MaxValue, int.MaxValue);
 
+		const int MF_POPUP = 0x0010;
+		const int MF_SYSMENU = 0x2000;
+		const int MNC_CLOSE = 1;
+
 		readonly WindowMessageManager _windowManager;
 
 		IntPtr _windowIcon;
@@ -184,9 +188,16 @@ namespace Microsoft.Maui
 					var rootManager = Window?.Handler?.MauiContext?.GetNavigationRootManager();
 					if (rootManager is not null)
 					{
-						rootManager?.SetTitleBarVisibility(hasTitleBar);
+						rootManager.SetTitleBarVisibility(hasTitleBar && this.GetAppWindow()?.TitleBar.ExtendsContentIntoTitleBar == true);
 					}
 				}
+			}
+			else if (e.MessageId == PlatformMethods.MessageIds.WM_MENUCHAR &&
+				((e.WParam.ToInt64() >> 16) & (MF_SYSMENU | MF_POPUP)) == MF_SYSMENU)
+			{
+				// An unmatched Alt shortcut can fall through to the native system menu even when it isn't open.
+				e.Result = new IntPtr(MNC_CLOSE << 16);
+				e.Handled = true;
 			}
 
 			Services?.InvokeLifecycleEvents<WindowsLifecycle.OnPlatformMessage>(
