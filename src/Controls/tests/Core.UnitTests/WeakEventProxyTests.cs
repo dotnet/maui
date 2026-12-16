@@ -79,6 +79,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void MovingSubscriptionForwardsInFlightUnequalReplacementOnSameThread()
+		{
+			var source = new ReplacementSource();
+			var notifications = new ObservableCollection<NotifyCollectionChangedEventArgs>();
+			NotifyCollectionChangedEventHandler handler = (_, args) => notifications.Add(args);
+			NotifyCollectionChangedEventHandler retiredHandler = (_, _) => Assert.Fail("The size-changing replacement must be forwarded.");
+			var proxy = new WeakNotifyCollectionChangedProxy();
+			source.CollectionChanged += (_, _) => proxy = proxy.MoveToEnd(retiredHandler);
+			proxy.Subscribe(source, handler);
+
+			var replacement = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace,
+				new[] { "After", "Added" }, new[] { "Before" }, 0);
+			source.Raise(replacement);
+
+			Assert.Same(replacement, Assert.Single(notifications));
+			proxy.Unsubscribe();
+			GC.KeepAlive(handler);
+			GC.KeepAlive(retiredHandler);
+		}
+
+		[Fact]
 		public async Task MovingSubscriptionDoesNotSuppressInFlightReplacementOnAnotherThread()
 		{
 			var list = new ObservableCollection<string> { "Before" };
@@ -111,6 +132,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 
 			Assert.Equal(NotifyCollectionChangedAction.Replace, Assert.Single(notifications));
+		}
+
+		sealed class ReplacementSource : INotifyCollectionChanged
+		{
+			public event NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public void Raise(NotifyCollectionChangedEventArgs args) => CollectionChanged?.Invoke(this, args);
 		}
 
 		class Subscriber
