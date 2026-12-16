@@ -37,6 +37,28 @@ stages:
           # All other tests may build or run iOS/macOS targets and need Xcode
           skipXcode: ${{ eq(job.testCategory, 'RunOnAndroid') }}
 
+      - ${{ if eq(job.testCategory, 'RunOnAndroid') }}:
+        - pwsh: |
+            # Match the .NET Android workload's default NDK revision.
+            $version = '27.2.12479018'
+            $ndk = Join-Path $env:ANDROID_SDK_ROOT "ndk/$version"
+            if (!(Test-Path -LiteralPath (Join-Path $ndk 'source.properties') -PathType Leaf)) {
+              & "${{ parameters.mauiSourcePath }}/eng/scripts/Install-AndroidSdkPackage.ps1" -Package "ndk;$version"
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+            Write-Host "##vso[task.setvariable variable=ANDROID_NDK_ROOT]$ndk"
+
+            # The DotNetPrevious template tests target an older API level than the provisioned default.
+            $platform = 'android-35'
+            if (!(Test-Path -LiteralPath (Join-Path $env:ANDROID_SDK_ROOT "platforms/$platform/android.jar") -PathType Leaf)) {
+              & "${{ parameters.mauiSourcePath }}/eng/scripts/Install-AndroidSdkPackage.ps1" -Package "platforms;$platform"
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          displayName: Provision Android NDK and previous .NET platform for template integration tests
+          env:
+            # This branch's MAUI CLI targets .NET 10, but the preview .NET SDK on PATH here only has .NET 11.
+            DOTNET_ROLL_FORWARD: Major
+
       - template: /eng/pipelines/common/run-dotnet-preview.yml
         parameters:
           displayName: Run Integration Tests - $(testIdentifier) ${{ job.pool.os }}
