@@ -38,7 +38,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _replacementMaxEnd;
 		Dictionary<int, int>? _pendingReplacementIndices;
 		IndexedBacklog? _indexedBacklog;
-		(MarshalingObservableCollection? Snapshot, int Index, object? Item, Action<int> Apply, bool ReportMissing)? _indexScroll;
+		(MarshalingObservableCollection? Snapshot, int Index, object? Item, Action<int> Apply, bool ReportMissing, bool WaitForLayout)? _indexScroll;
 		RecyclerView? _recyclerView;
 		internal ObservableGroupedSource? GroupedSource { get; set; }
 		internal Action<RecyclerView.Adapter>? NotifyItemsInsertedWithReset { get; set; }
@@ -846,13 +846,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal void TrackIndexScroll(MarshalingObservableCollection? snapshot, int index, object? item, Action<int> apply,
-			bool reportMissing = false)
+			bool reportMissing = false, bool waitForLayout = false)
 		{
 			// A resolved request replaces the previous one; track just that occurrence as changes are delivered.
-			var queueCompletion = _indexScroll is null;
-			_indexScroll = (snapshot, index, item, apply, reportMissing);
-			if (queueCompletion)
+			var queueCompletion = _indexScroll is null or { WaitForLayout: true };
+			_indexScroll = (snapshot, index, item, apply, reportMissing, waitForLayout);
+			if (queueCompletion && !waitForLayout)
 				CompleteIndexScroll();
+		}
+
+		internal void ReleaseLayoutIndexScroll()
+		{
+			if (_indexScroll is not { WaitForLayout: true } scroll)
+				return;
+
+			scroll.WaitForLayout = false;
+			_indexScroll = scroll;
+			CompleteIndexScroll();
+		}
+
+		internal void CancelLayoutIndexScroll()
+		{
+			if (_indexScroll is { WaitForLayout: true })
+				_indexScroll = null;
 		}
 
 		internal int GetTrackedIndexAfterPendingChanges(MarshalingObservableCollection snapshot)
@@ -873,7 +889,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CompleteIndexScroll()
 		{
-			if (TryDispatchAfterPendingChanges(CompleteIndexScroll, ordersSelection: true))
+			if (_indexScroll is { WaitForLayout: true } ||
+				TryDispatchAfterPendingChanges(CompleteIndexScroll, ordersSelection: true))
 				return;
 
 			var scroll = _indexScroll;
@@ -1137,6 +1154,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public bool Dispatch(Action action) => DispatchChange(action, preservesIndices: false, null, null);
 
+		void MarshalingObservableCollection.ICollectionChangeDispatcher.BeforeSynchronousChange(
+			MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
+		{
+			if (_indexScroll is { WaitForLayout: true })
+				MapTrackedIndex(snapshot, change);
+		}
+
 		void MarshalingObservableCollection.ICollectionChangeDispatcher.DispatchChange(Action action, bool preservesIndices,
 			NotifyCollectionChangedEventArgs change, MarshalingObservableCollection snapshot)
 			=> DispatchChange(action, preservesIndices, change, snapshot);
@@ -1255,6 +1279,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (deliverInline)
 			{
+				if (_indexScroll is { WaitForLayout: true })
+					MapTrackedIndex(snapshot, change);
 				reorderRemoval?.Invoke();
 				if (_backgroundReplacementSnapshot is { } backgroundReplacement)
 				{
@@ -1979,16 +2005,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						}
 						_deliveringMainThreadChange = pending.Kind is PendingKind.MainThreadChange or PendingKind.ReentrantReplacement;
 						_deliveringSelection = pending.Kind == PendingKind.Selection;
-						if (_indexScroll is { Index: >= 0 } scroll && pending.Change is { } change &&
-							pending.Snapshot is { } snapshot && ReferenceEquals(scroll.Snapshot, snapshot))
-						{
-							if ((_collectionView is not null || _carouselView is { Loop: true }) &&
-								change is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs { OriginalChange: null } reset)
-								scroll.Index = MapUniqueIndexAcrossReset(scroll.Index, scroll.Item, snapshot, reset.Items);
-							else
-								scroll.Index = MapIndex(scroll.Index, scroll.Item, change, snapshot);
-							_indexScroll = scroll;
-						}
+						MapTrackedIndex(pending.Snapshot, pending.Change);
 						pending.Action();
 					}
 					finally
@@ -2017,6 +2034,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Dispose();
 				throw;
 			}
+		}
+
+		void MapTrackedIndex(MarshalingObservableCollection? snapshot, NotifyCollectionChangedEventArgs? change)
+		{
+			if (_indexScroll is not { Index: >= 0 } scroll || change is null ||
+				snapshot is null || !ReferenceEquals(scroll.Snapshot, snapshot))
+				return;
+
+			if ((_collectionView is not null || _carouselView is { Loop: true }) &&
+				change is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs { OriginalChange: null } reset)
+				scroll.Index = MapUniqueIndexAcrossReset(scroll.Index, scroll.Item, snapshot, reset.Items);
+			else
+				scroll.Index = MapIndex(scroll.Index, scroll.Item, change, snapshot);
+			_indexScroll = scroll;
 		}
 
 		public bool DispatchDelayed(TimeSpan delay, Action action) => _dispatcher.DispatchDelayed(delay, action);

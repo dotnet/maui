@@ -337,6 +337,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (applicationRequest && position >= 0 && position < ItemsViewAdapter.ItemCount)
 			{
 				_applicationScrollCounter++;
+				CancelStartupIndexScroll();
 				_pendingItemRequest = null;
 			}
 
@@ -1145,6 +1146,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			_currentItemUpdateCounter++;
+			CancelStartupIndexScroll();
 			_pendingItemRequest = null;
 
 			if (TryQueueCurrentItem(Carousel.CurrentItem))
@@ -1175,6 +1177,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var itemCount = adapter?.ItemsSource.Count ?? 0;
 			_pendingPosition = null;
 			var request = ++_positionRequest;
+			CancelStartupIndexScroll();
 
 			if (carouselPosition >= 0 &&
 				adapter?.CollectionChangedDispatcher is { HasPendingChanges: true } dispatcher &&
@@ -1300,6 +1303,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ordersSelection: scroll == null || scroll.Mode == ScrollToMode.Position || Carousel.Loop))
 				return false;
 
+			CancelStartupIndexScroll();
 			_pendingPosition = null;
 			_applicationScrollCounter = scrollCounter;
 			_pendingItemRequest = request;
@@ -1330,6 +1334,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{ CorrectingReplay: true } or { TracksReplayedIndex: true }) &&
 			HasPendingItemRequest();
 
+		void CancelStartupIndexScroll()
+		{
+			if (_pendingItemRequest is { AwaitingFirstLayout: true, TracksReplayedIndex: true })
+			{
+				ItemsViewAdapter?.CollectionChangedDispatcher.CancelLayoutIndexScroll();
+				_pendingItemRequest = null;
+			}
+		}
+
 		void ReplayPendingItemRequest(bool rebuiltAdapter, int rebuiltScrollIndex = -1)
 		{
 			var hasPendingRequest = HasPendingItemRequest();
@@ -1344,6 +1357,36 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!_initialized && !Carousel.Loop && pending.Scroll is not null)
 			{
 				pending.AwaitingFirstLayout = true;
+				if (pending.Scroll.Mode == ScrollToMode.Position &&
+					ItemsViewAdapter.ItemsSource is ObservableItemsSource { Snapshot: { } snapshot })
+				{
+					var index = pending.Scroll.Index;
+					if ((uint)index >= (uint)snapshot.Count ||
+						!ItemsViewCollectionChangedDispatcher.SameSnapshotItem(snapshot[index], pending.Item))
+					{
+						_pendingItemRequest = null;
+						return;
+					}
+
+					pending.TracksReplayedIndex = true;
+					pending.TrackedItem = pending.Item;
+					ItemsViewAdapter.CollectionChangedDispatcher.TrackIndexScroll(snapshot, index, pending.Item, mapped =>
+					{
+						if (!ReferenceEquals(_pendingItemRequest, pending))
+							return;
+
+						if ((uint)mapped >= (uint)snapshot.Count ||
+							!ItemsViewCollectionChangedDispatcher.SameSnapshotItem(snapshot[mapped], pending.Item))
+						{
+							_pendingItemRequest = null;
+							return;
+						}
+
+						pending.AwaitingFirstLayout = false;
+						pending.TracksReplayedIndex = false;
+						ReplayPendingItemRequest(rebuiltAdapter: false, mapped);
+					}, reportMissing: true, waitForLayout: true);
+				}
 				return;
 			}
 
@@ -1767,7 +1810,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			UpdatePositionFromVisibilityChanges();
 			UpdateVisualStates();
-			if (_pendingItemRequest is { AwaitingFirstLayout: true })
+			ItemsViewAdapter?.CollectionChangedDispatcher.ReleaseLayoutIndexScroll();
+			if (_pendingItemRequest is { AwaitingFirstLayout: true, TracksReplayedIndex: false })
 				ReplayPendingItemRequest(rebuiltAdapter: false);
 		}
 

@@ -65,6 +65,7 @@ namespace Microsoft.Maui.Controls
 		internal interface ICollectionChangeDispatcher
 		{
 			void DispatchChange(Action action, bool preservesIndices, NotifyCollectionChangedEventArgs change, MarshalingObservableCollection snapshot);
+			void BeforeSynchronousChange(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) { }
 		}
 
 		// Android item sources own these snapshots and normally dispose them with their adapters.
@@ -146,7 +147,10 @@ namespace Microsoft.Maui.Controls
 					dispatcher.DispatchChange(deliver, preservesIndices, args, this);
 				}
 				else
+				{
+					dispatcher.BeforeSynchronousChange(this, args);
 					deliver();
+				}
 			}
 			else
 			{
