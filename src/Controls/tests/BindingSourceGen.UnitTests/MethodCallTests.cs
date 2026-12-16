@@ -1367,6 +1367,49 @@ public class MethodCallTests
 		Assert.Equal(["live"], values);
 	}
 
+	[Theory]
+	[InlineData(true, true, "live", "2")]
+	[InlineData(true, false, "fallback", "2")]
+	[InlineData(false, false, "fallback", "4")]
+	public void AnnotatedGetterPreservesFallbackAndSkipsReplayWithCompatibilitySwitch(bool swallow, bool alternating, string second, string reads)
+	{
+		var values = RunScenario($$"""
+			#nullable enable
+			using System;
+			using System.Diagnostics.CodeAnalysis;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public int Reads;
+				public Node Child => ++Reads % 2 == 0 && {{(alternating ? "true" : "false")}} ? this : null!;
+				public string Name { [RequiresUnreferencedCode("trim")] get => "live"; }
+			}
+			public static class Scenario
+			{
+				[RequiresUnreferencedCode("trim")]
+				public static string?[] Run()
+				{
+					const string key = "Microsoft.Maui.Controls.SwallowCompiledBindingExceptions";
+					AppContext.TryGetSwitch(key, out var previous);
+					AppContext.SetSwitch(key, {{(swallow ? "true" : "false")}});
+					try
+					{
+						var source = new Node();
+						var label = new Label { BindingContext = source };
+						label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p.Child.Name,
+							BindingMode.OneTime, fallbackValue: "fallback"));
+						var first = label.Text;
+						label.BindingContext = null;
+						label.BindingContext = source;
+						return [first, label.Text, source.Reads.ToString()];
+					}
+					finally { AppContext.SetSwitch(key, previous); }
+				}
+			}
+			""");
+		Assert.Equal(["fallback", second, reads], values);
+	}
+
 	[Fact]
 	public void GeneratedBindingKeepsAnnotatedArgumentReadInCallerScope()
 	{

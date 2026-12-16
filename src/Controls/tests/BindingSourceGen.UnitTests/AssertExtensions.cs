@@ -23,6 +23,9 @@ internal static class AssertExtensions
 			}
 			catch (global::System.NullReferenceException)
 			{
+				if (global::System.AppContext.TryGetSwitch("Microsoft.Maui.Controls.SwallowCompiledBindingExceptions", out var swallow) && swallow)
+					return (default!, false);
+
 				try
 				{
 					throw;

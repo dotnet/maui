@@ -7,6 +7,7 @@ namespace Microsoft.Maui.Controls.BindingSourceGen;
 /// Simple chains check each receiver as it is read. Other expressions keep the caller's evaluation and probe only
 /// after its getter throws a <see cref="System.NullReferenceException"/>. The probe does not read the final value,
 /// and a null-conditional access that short-circuits does not establish an unavailable path.
+/// The compiled binding exception compatibility switch skips the probe and applies the fallback directly.
 /// </remarks>
 /// <param name="PatternMatchingExpressions">The patterns that read the objects of the path, which all have to match.</param>
 /// <param name="ReadPrefixLength">The number of parts at the start of the path that the patterns read.</param>
@@ -145,6 +146,9 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 					}
 					catch (global::System.NullReferenceException)
 					{
+						if (global::System.AppContext.TryGetSwitch("Microsoft.Maui.Controls.SwallowCompiledBindingExceptions", out var swallow) && swallow)
+							return (default!, false);
+
 						try
 						{
 							throw;
