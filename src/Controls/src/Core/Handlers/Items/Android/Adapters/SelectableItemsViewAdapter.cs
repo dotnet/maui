@@ -33,6 +33,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				source.ItemsInvalidating += ItemsInvalidating;
 				source.DeferredChangesDrained += OnUngroupedDeferredChangesDrained;
 				source.DeferredSnapshotNeedsSeeding += ReseedUngroupedSnapshot;
+				// The first bind can occur before a queued change reaches RecyclerView.
+				if (_itemTapWasEnabled)
+					source.InitializeDeferredItems();
 			}
 			else if (ItemsSource is ObservableGroupedSource grouped)
 			{

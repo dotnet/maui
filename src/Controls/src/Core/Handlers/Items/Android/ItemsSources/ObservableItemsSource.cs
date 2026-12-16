@@ -51,6 +51,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool ShouldMaterializeItems => _container is SelectableItemsView { IsItemTapEnabled: true };
 
+		internal void InitializeDeferredItems() => GetOrCreateDeferredItems();
+
 		internal void KeepDisplayedItem(int position, object item)
 		{
 			var snapshot = GetOrCreateDeferredItems();
