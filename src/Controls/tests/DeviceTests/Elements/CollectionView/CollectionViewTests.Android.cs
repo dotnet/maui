@@ -8867,6 +8867,51 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(0, 1)]
+		[InlineData(2, 2)]
+		public async Task IndexlessReplacementOfTemplatedDateTimeOffsetAliasPreservesRangeForIdenticalRepresentation(
+			int replacementOffsetHours, int changedRows)
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var value = new System.DateTimeOffset(2026, 12, 16, 0, 0, 0, System.TimeSpan.Zero);
+				var shared = new List<System.DateTimeOffset> { value };
+				var groups = new IndexlessGroupCollection { shared, shared };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView
+				{
+					IsGrouped = true,
+					ItemTemplate = new DataTemplate(static () =>
+					{
+						var label = new Label();
+						label.SetBinding(Label.TextProperty, ".");
+						return label;
+					}),
+					ItemsSource = groups,
+				});
+				using var observer = new ChangeObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					groups.ReplaceWithoutIndex(1, new List<System.DateTimeOffset>
+					{
+						value.ToOffset(System.TimeSpan.FromHours(replacementOffsetHours)),
+					});
+					Assert.Equal((0, changedRows), Assert.Single(observer.Changes));
+					Assert.Equal(0, observer.ResetCount);
+					Assert.Equal(2, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(System.DateTimeKind.Utc, 1)]
 		[InlineData(System.DateTimeKind.Unspecified, 2)]
 		public async Task IndexlessReplacementOfTemplatedDateTimeAliasPreservesRangeForIdenticalRepresentation(
