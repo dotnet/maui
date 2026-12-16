@@ -95,8 +95,9 @@ namespace Microsoft.Maui.Controls
 	/// With <see cref="ScrollAnchorMode.None"/> and <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or
 	/// <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, the same switch restores immediate root order for
 	/// lookup outside native layout when the root contains only groups and the queue contains only indexed
-	/// background replacements in one uniquely occurring group. Group header and footer templates are supported,
-	/// but there must be no collection-level header or footer, pending selection, or pending scroll.
+	/// background replacements in one uniquely occurring group. A collection-level header without a template
+	/// and group header and footer templates are supported. There must be no collection-level footer,
+	/// pending selection, or pending scroll.
 	/// The child replacements still arrive separately.
 	/// With a start or end anchor enabled in any of the three scroll modes, a move in an ungrouped <c>IList</c>
 	/// or a uniquely occurring <c>IList</c> group normally waits behind background moves in the same list.

@@ -1587,13 +1587,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			Math.Max(change.OldStartingIndex, change.NewStartingIndex) <= snapshot.Count - change.NewItems!.Count &&
 			_collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None,
 				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView,
-				Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null } &&
+				HeaderTemplate: null, Footer: null, FooterTemplate: null } &&
 			!_deliveringBackgroundChange && !_deliveringMainThreadChange && !IsReorderingAhead &&
 			_indexScroll is null && _pendingSelectionCount == 0 &&
 			AppContext.TryGetSwitch(SynchronousMoveSwitch, out var enabled) && enabled &&
 			_pending.Count != 0 && _pending.Count == _pendingChangeCount &&
 			_indexedSuffixSnapshot is { IsGroupedRoot: false } child &&
-			// The replacement resolves its offset after the move, including any group header/footer slots.
+			// The replacement resolves its offset after the move, including header and group decoration slots.
 			HasOnlyBackgroundReplacements(child) &&
 			GroupedSource is { HasOnlyGroupedItems: true } grouped && grouped.IsUniqueGroupSnapshot(child) &&
 			MatchesStagedRootMove(snapshot, change);
