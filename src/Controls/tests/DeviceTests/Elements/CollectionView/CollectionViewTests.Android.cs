@@ -1155,9 +1155,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(View.Margin), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(View.Margin), false, typeof(ContentView))]
 		[InlineData(null, nameof(View.Margin), false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
-		[InlineData(0, null, false)]
-		[InlineData(0, null, true)]
-		[InlineData(48, null, false)]
+		[InlineData(0d, null, false)]
+		[InlineData(0d, null, true)]
+		[InlineData(48d, null, false)]
 		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding, bool bindDescendantHeight, Type footerType = null, bool addEmptyChild = false, bool addPaintOnlyTrigger = false, bool bindZeroHeight = false, int additionalEmptyChildren = 0, bool addAutoRow = false, Type emptyChildType = null)
 		{
 			SetupBuilder();
@@ -1198,7 +1198,7 @@ namespace Microsoft.Maui.DeviceTests
 						: footerType == typeof(FooterGrid) ? new FooterGrid()
 						: new Grid();
 					if (addAutoRow)
-						Assert.IsType<Grid>(footer).RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+						((Grid)footer).RowDefinitions.Add(new RowDefinition(GridLength.Auto));
 					if (footerHeight is double height)
 						footer.HeightRequest = height;
 					if (bindZeroHeight)
@@ -1207,7 +1207,7 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						var child = new Grid();
 						child.SetBinding(VisualElement.HeightRequestProperty, ".");
-						Assert.IsAssignableFrom<Layout>(footer).Add(child);
+						((Layout)footer).Add(child);
 					}
 					else if (addEmptyChild)
 					{
@@ -1216,7 +1216,7 @@ namespace Microsoft.Maui.DeviceTests
 								: emptyChildType == typeof(HorizontalStackLayout) ? new HorizontalStackLayout() : new Grid();
 						else
 						{
-							var layout = Assert.IsAssignableFrom<Layout>(footer);
+							var layout = (Layout)footer;
 							for (int i = 0; i <= additionalEmptyChildren; i++)
 								layout.Add(new Grid());
 						}
@@ -1229,15 +1229,12 @@ namespace Microsoft.Maui.DeviceTests
 							Value = 0.5d,
 							Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Red } }
 						});
-						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".") { FallbackValue = 1d });
+						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".") { TargetNullValue = 1d });
 					}
 					else if (footerBinding == nameof(VisualElement.TranslationX))
 						footer.SetBinding(VisualElement.TranslationXProperty, new Binding(".", source: 0d));
 					else if (footerBinding == ContextBoundFooterTranslationX)
-					{
-						footer.SetBinding(VisualElement.TranslationXProperty, new Binding(".") { FallbackValue = 1d });
-						Assert.Equal(1d, footer.TranslationX);
-					}
+						footer.SetBinding(VisualElement.TranslationXProperty, new Binding(".") { TargetNullValue = 1d });
 					else if (footerBinding == nameof(VisualElement.TranslationY))
 						footer.SetBinding(VisualElement.TranslationYProperty, new Binding(".", source: 0d));
 					else if (footerBinding == nameof(VisualElement.AnchorX))
@@ -1254,7 +1251,6 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						var property = footerBinding == ContextBoundFooterRotationX ? VisualElement.RotationXProperty : VisualElement.RotationYProperty;
 						footer.SetBinding(property, ".");
-						Assert.True(footer.GetIsBound(property));
 					}
 					else if (footerBinding == nameof(VisualElement.Rotation))
 						footer.SetBinding(VisualElement.RotationProperty, new Binding(".", source: 0d));
@@ -1273,16 +1269,11 @@ namespace Microsoft.Maui.DeviceTests
 					else if (footerBinding == ContextBoundFooterOpacity)
 						footer.SetBinding(VisualElement.OpacityProperty, ".");
 					else if (footerBinding == ContextBoundFooterInputTransparent)
-					{
 						footer.SetBinding(VisualElement.InputTransparentProperty, ".");
-						Assert.True(footer.GetIsBound(VisualElement.InputTransparentProperty));
-					}
 					else if (footerBinding == nameof(VisualElement.InputTransparent))
 					{
 						bool inputTransparent = addEmptyChild && emptyChildType is null;
 						footer.SetBinding(VisualElement.InputTransparentProperty, new Binding(".", source: inputTransparent));
-						Assert.True(footer.GetIsBound(VisualElement.InputTransparentProperty));
-						Assert.Equal(inputTransparent, footer.InputTransparent);
 					}
 					else if (footerBinding == nameof(VisualElement.IsEnabled))
 						footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(".", source: true));
@@ -1291,10 +1282,7 @@ namespace Microsoft.Maui.DeviceTests
 					else if (footerBinding == LiteralTrueFooterVisibility)
 						footer.SetBinding(VisualElement.IsVisibleProperty, new Binding(".", source: true));
 					else if (footerBinding == nameof(VisualElement.BackgroundColor))
-					{
 						footer.SetBinding(VisualElement.BackgroundColorProperty, new Binding(".", source: Colors.Red));
-						Assert.Equal(Colors.Red, footer.BackgroundColor);
-					}
 					else if (footerBinding == ContextBoundFooterBackgroundColor)
 						footer.SetBinding(VisualElement.BackgroundColorProperty, ".");
 					else if (footerBinding == nameof(VisualElement.Background))
@@ -1318,15 +1306,9 @@ namespace Microsoft.Maui.DeviceTests
 					else if (footerBinding == nameof(VisualElement.HeightRequest))
 						footer.SetBinding(VisualElement.HeightRequestProperty, new Binding(".", source: 0d));
 					else if (footerBinding == nameof(VisualElement.MinimumHeightRequest))
-					{
 						footer.SetBinding(VisualElement.MinimumHeightRequestProperty, new Binding(".", source: 0d));
-						Assert.Equal(0d, footer.MinimumHeightRequest);
-					}
 					else if (footerBinding == nameof(VisualElement.WidthRequest))
-					{
 						footer.SetBinding(VisualElement.WidthRequestProperty, new Binding(".", source: 100d));
-						Assert.Equal(100d, footer.WidthRequest);
-					}
 					else if (footerBinding == nameof(SemanticProperties.DescriptionProperty))
 						footer.SetBinding(SemanticProperties.DescriptionProperty, new Binding(".", source: "footer"));
 					else if (footerBinding == ContextBoundFooterDescription)
@@ -1345,21 +1327,18 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						var direction = footerBinding == RightToLeftFooterFlowDirection ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
 						footer.SetBinding(VisualElement.FlowDirectionProperty, new Binding(".", source: direction));
-						Assert.Equal(direction, footer.FlowDirection);
 					}
 					else if (footerBinding == nameof(Layout.Padding))
 					{
-						var layout = Assert.IsAssignableFrom<Layout>(footer);
+						var layout = (Layout)footer;
 						layout.Padding = new Thickness(1);
 						layout.SetBinding(Layout.PaddingProperty, new Binding(".", source: new Thickness(0)));
-						Assert.True(layout.Padding.IsEmpty);
 					}
 					else if (footerBinding == nameof(RowDefinition.HeightProperty))
 					{
 						var row = new RowDefinition();
 						row.SetBinding(RowDefinition.HeightProperty, new Binding(".", source: new GridLength(0)));
-						Assert.IsType<Grid>(footer).RowDefinitions.Add(row);
-						Assert.Equal(new GridLength(0), row.Height);
+						((Grid)footer).RowDefinitions.Add(row);
 					}
 					else if (footerBinding == nameof(BindableObject.BindingContext))
 						footer.SetBinding(BindableObject.BindingContextProperty, new Binding(".", source: new object()));
@@ -1367,7 +1346,6 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						footer.Margin = new Thickness(1);
 						footer.SetBinding(View.MarginProperty, new Binding(".", source: new Thickness(0)));
-						Assert.True(footer.Margin.IsEmpty);
 					}
 					return footer;
 				}),
@@ -1383,6 +1361,48 @@ namespace Microsoft.Maui.DeviceTests
 					(footerHeight.GetValueOrDefault() == 0 || recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView.Height > 0));
 				var expectedHeight = recyclerView.Context.FromPixels(recyclerView.Height - footerPixels);
 				Assert.InRange(allocatedHeights[0], expectedHeight - 1, expectedHeight + 1);
+				// Check the unbound state without running assertions during native measurement.
+				var footer = Assert.IsAssignableFrom<View>(collectionView.FooterTemplate.CreateContent());
+				switch (footerBinding)
+				{
+					case ContextBoundFooterTranslationX:
+						Assert.Equal(1d, footer.TranslationX);
+						break;
+					case ContextBoundFooterRotationX:
+					case ContextBoundFooterRotationY:
+						Assert.True(footer.GetIsBound(footerBinding == ContextBoundFooterRotationX
+							? VisualElement.RotationXProperty : VisualElement.RotationYProperty));
+						break;
+					case nameof(VisualElement.InputTransparent):
+					case ContextBoundFooterInputTransparent:
+						Assert.True(footer.GetIsBound(VisualElement.InputTransparentProperty));
+						if (footerBinding == nameof(VisualElement.InputTransparent))
+							Assert.Equal(addEmptyChild && emptyChildType is null, footer.InputTransparent);
+						break;
+					case nameof(VisualElement.BackgroundColor):
+						Assert.Equal(Colors.Red, footer.BackgroundColor);
+						break;
+					case nameof(VisualElement.MinimumHeightRequest):
+						Assert.Equal(0d, footer.MinimumHeightRequest);
+						break;
+					case nameof(VisualElement.WidthRequest):
+						Assert.Equal(100d, footer.WidthRequest);
+						break;
+					case nameof(VisualElement.FlowDirection):
+					case RightToLeftFooterFlowDirection:
+						Assert.Equal(footerBinding == RightToLeftFooterFlowDirection ? FlowDirection.RightToLeft : FlowDirection.LeftToRight, footer.FlowDirection);
+						break;
+					case nameof(Layout.Padding):
+						Assert.True(Assert.IsAssignableFrom<Layout>(footer).Padding.IsEmpty);
+						break;
+					case nameof(RowDefinition.HeightProperty):
+						Assert.Equal(new GridLength(0), Assert.IsType<Grid>(footer).RowDefinitions[^1].Height);
+						break;
+					case nameof(View.Margin):
+						Assert.True(footer.Margin.IsEmpty);
+						break;
+				}
+
 				if (footerBinding is MemberBoundFooterClassId or ContextBoundFooterClassId or ContextBoundFooterOpacity or
 					ContextBoundFooterAutomationId or ContextBoundFooterBackgroundColor or ContextBoundFooterDescription or ContextBoundFooterZIndex or
 					ContextBoundFooterHeadingLevel or ContextBoundFooterTranslationX or
@@ -1390,7 +1410,6 @@ namespace Microsoft.Maui.DeviceTests
 					ContextBoundFooterRotationX or ContextBoundFooterRotationY)
 				{
 					// The zero-height footer may sit outside the first viewport.
-					var footer = Assert.IsAssignableFrom<View>(collectionView.FooterTemplate.CreateContent());
 					footer.BindingContext = collectionView.Footer;
 					if (footerBinding is ContextBoundFooterClassId or MemberBoundFooterClassId)
 						Assert.Equal("footer", footer.ClassId);
@@ -1519,13 +1538,15 @@ namespace Microsoft.Maui.DeviceTests
 						: footerType == typeof(HorizontalStackLayout) ? new HorizontalStackLayout()
 						: new Grid();
 					if (addAutoRow)
-						Assert.IsType<Grid>(footer).RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+						((Grid)footer).RowDefinitions.Add(new RowDefinition(GridLength.Auto));
 					footer.SetBinding(SemanticProperties.HintProperty, ".");
-					Assert.Null(SemanticProperties.GetHint(footer));
-					Assert.Equal(-1d, footer.HeightRequest);
 					return footer;
 				})
 			};
+
+			var unboundFooter = Assert.IsAssignableFrom<View>(collectionView.FooterTemplate.CreateContent());
+			Assert.Null(SemanticProperties.GetHint(unboundFooter));
+			Assert.Equal(-1d, unboundFooter.HeightRequest);
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
 			{
@@ -1575,11 +1596,12 @@ namespace Microsoft.Maui.DeviceTests
 				FooterTemplate = new DataTemplate(() =>
 				{
 					var footer = new Grid();
-					footer.SetBinding(VisualElement.MinimumHeightRequestProperty, new Binding(".") { FallbackValue = 0d });
-					Assert.Equal(0d, footer.MinimumHeightRequest);
+					footer.SetBinding(VisualElement.MinimumHeightRequestProperty, new Binding(".") { TargetNullValue = 0d });
 					return footer;
 				})
 			};
+
+			Assert.Equal(0d, Assert.IsType<Grid>(collectionView.FooterTemplate.CreateContent()).MinimumHeightRequest);
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
 			{
@@ -1628,11 +1650,12 @@ namespace Microsoft.Maui.DeviceTests
 						: footerType == typeof(HorizontalStackLayout) ? new HorizontalStackLayout()
 						: footerType == typeof(ContentView) ? new ContentView { Content = wrapEmptyStack ? new HorizontalStackLayout() : null }
 						: new Grid();
-					footer.SetBinding(View.MarginProperty, new Binding(".") { FallbackValue = new Thickness(0) });
-					Assert.True(footer.Margin.IsEmpty);
+					footer.SetBinding(View.MarginProperty, new Binding(".") { TargetNullValue = new Thickness(0) });
 					return footer;
 				})
 			};
+
+			Assert.True(Assert.IsAssignableFrom<View>(collectionView.FooterTemplate.CreateContent()).Margin.IsEmpty);
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
 			{
@@ -1670,6 +1693,7 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task VerticalEmptyViewWaitsForContextBoundFooterGridRow(Type footerType, bool addEmptySibling = false, bool rowOnRoot = false, string leafBinding = null, bool definitionOnly = false, bool explicitMutableSource = false)
 		{
 			SetupBuilder();
+			GridLength initialRowHeight = GridLength.Auto;
 			var empty = new Grid();
 			double? firstHeight = null;
 			empty.SizeChanged += (_, _) => firstHeight ??= empty.Height;
@@ -1703,7 +1727,7 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						row.SetBinding(RowDefinition.HeightProperty, new Binding(nameof(RowDefinition.Height)) { FallbackValue = new GridLength(0) });
 					}
-					Assert.Equal(new GridLength(0), row.Height);
+					initialRowHeight = row.Height;
 					View footer;
 					if (rowOnRoot)
 					{
@@ -1730,10 +1754,7 @@ namespace Microsoft.Maui.DeviceTests
 						}
 					}
 					if (leafBinding == nameof(VisualElement.WidthRequest))
-					{
 						footer.SetBinding(VisualElement.WidthRequestProperty, new Binding(".", source: 100d));
-						Assert.Equal(100d, footer.WidthRequest);
-					}
 					else if (leafBinding == nameof(SemanticProperties.DescriptionProperty))
 						footer.SetBinding(SemanticProperties.DescriptionProperty, new Binding(".", source: "footer"));
 					else if (!definitionOnly && rowOnRoot && !addEmptySibling && footerType != typeof(FooterGrid))
@@ -1743,6 +1764,11 @@ namespace Microsoft.Maui.DeviceTests
 					return footer;
 				})
 			};
+
+			var unboundFooter = Assert.IsAssignableFrom<View>(collectionView.FooterTemplate.CreateContent());
+			Assert.Equal(new GridLength(0), initialRowHeight);
+			if (leafBinding == nameof(VisualElement.WidthRequest))
+				Assert.Equal(100d, unboundFooter.WidthRequest);
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
 			{
@@ -1802,12 +1828,14 @@ namespace Microsoft.Maui.DeviceTests
 						Value = 1d,
 						Setters = { new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d } }
 					});
-					Assert.Equal(0d, footer.TranslationX);
-					Assert.Equal(-1d, footer.HeightRequest);
 					return footer;
 				}),
 				EmptyView = empty
 			};
+
+			var unboundFooter = Assert.IsType<Grid>(collectionView.FooterTemplate.CreateContent());
+			Assert.Equal(0d, unboundFooter.TranslationX);
+			Assert.Equal(-1d, unboundFooter.HeightRequest);
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
 			{
@@ -1870,6 +1898,7 @@ namespace Microsoft.Maui.DeviceTests
 			bool useBoundScale = footerType == typeof(VerticalFooterStackWithDisabledHeight);
 			bool useBoundRotation = footerType == typeof(FooterGridWithDisabledHeight);
 			var triggerSetter = useBoundZeroHeight ? VisualElement.MinimumHeightRequestProperty : VisualElement.HeightRequestProperty;
+			(bool IsEnabled, double HeightRequest) initialTarget = default;
 			var empty = new Grid();
 			double? firstHeight = null;
 			empty.SizeChanged += (_, _) => firstHeight ??= empty.Height;
@@ -1894,17 +1923,17 @@ namespace Microsoft.Maui.DeviceTests
 						: footerType == typeof(Grid) ? new Grid()
 						: new ContentView();
 					if (addEmptyChild)
-						Assert.IsType<VerticalFooterStackWithDisabledHeight>(footer).Add(new Grid());
+						((VerticalFooterStackWithDisabledHeight)footer).Add(new Grid());
 					View triggerTarget = footer;
 					if (triggerOnChild)
 					{
 						triggerTarget = new Grid();
-						Assert.IsType<ContentView>(footer).Content = triggerTarget;
+						((ContentView)footer).Content = triggerTarget;
 					}
 					else if (addCustomGridChild)
 					{
 						triggerTarget = new FooterGridWithDisabledHeight();
-						var grid = Assert.IsType<Grid>(footer);
+						var grid = (Grid)footer;
 						if (addEmptyGridSibling)
 							grid.Add(new Grid());
 						grid.Add(triggerTarget);
@@ -1912,7 +1941,7 @@ namespace Microsoft.Maui.DeviceTests
 					else if (addCustomStackChild)
 					{
 						triggerTarget = new HorizontalFooterStackWithDisabledHeight();
-						Assert.IsType<ContentView>(footer).Content = triggerTarget;
+						((ContentView)footer).Content = triggerTarget;
 					}
 					if (!bindBackground && !bindIsEnabled && !useBoundTranslation && !useBoundScale &&
 						!useBoundRotation && !addCustomGridChild && !addCustomStackChild)
@@ -1938,16 +1967,19 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(VisualElement.TranslationXProperty, new Binding(".", source: 0d));
 					else
 						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
-					Assert.True(footer.IsEnabled);
-					if (triggerOnChild || addCustomGridChild || addCustomStackChild)
-						Assert.True(triggerTarget.IsEnabled);
-					Assert.Equal(useBoundZeroHeight ? 0d : -1d, triggerTarget.HeightRequest);
-					if (useBoundZeroHeight)
-						Assert.Equal(-1d, footer.MinimumHeightRequest);
+					initialTarget = (triggerTarget.IsEnabled, triggerTarget.HeightRequest);
 					return footer;
 				}),
 				EmptyView = empty
 			};
+
+			var unboundFooter = Assert.IsAssignableFrom<View>(collectionView.FooterTemplate.CreateContent());
+			Assert.True(unboundFooter.IsEnabled);
+			if (triggerOnChild || addCustomGridChild || addCustomStackChild)
+				Assert.True(initialTarget.IsEnabled);
+			Assert.Equal(useBoundZeroHeight ? 0d : -1d, initialTarget.HeightRequest);
+			if (useBoundZeroHeight)
+				Assert.Equal(-1d, unboundFooter.MinimumHeightRequest);
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
 			{
@@ -2114,6 +2146,7 @@ namespace Microsoft.Maui.DeviceTests
 			bool normalConstrainsHeight = disabledState == FooterDisabledState.ClearsNormalHeightCap;
 			bool paintOnly = disabledState is FooterDisabledState.PaintOnly or FooterDisabledState.PaintOnlyOpacity;
 			bool bindPaintOnlyIsEnabled = useVisualState && !inheritDisabled && paintOnly;
+			(bool IsEnabled, double HeightRequest, double MaximumHeightRequest) initialSizing = default;
 			var empty = new Grid();
 			double? firstHeight = null;
 			empty.SizeChanged += (_, _) => firstHeight ??= empty.Height;
@@ -2150,7 +2183,7 @@ namespace Microsoft.Maui.DeviceTests
 						if (footer is ContentView contentView)
 							contentView.Content = sizingView;
 						else
-							Assert.IsAssignableFrom<Layout>(footer).Add(sizingView);
+							((Layout)footer).Add(sizingView);
 					}
 
 					if (useVisualState)
@@ -2158,7 +2191,7 @@ namespace Microsoft.Maui.DeviceTests
 						var normal = new VisualState { Name = VisualStateManager.CommonStates.Normal };
 						if (normalConstrainsHeight)
 						{
-							Assert.IsType<Grid>(sizingView).Add(new BoxView { HeightRequest = 48 });
+							((Grid)sizingView).Add(new BoxView { HeightRequest = 48 });
 							normal.Setters.Add(new Setter { Property = VisualElement.MaximumHeightRequestProperty, Value = 0d });
 						}
 
@@ -2188,14 +2221,9 @@ namespace Microsoft.Maui.DeviceTests
 						if (inheritDisabled)
 							footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
 						else if (bindPaintOnlyIsEnabled)
-							footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(".") { FallbackValue = true });
+							footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(".") { TargetNullValue = true });
 						else
 							footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(nameof(FooterLayout.IsEnabled)) { FallbackValue = true });
-						Assert.True(footer.IsEnabled);
-						Assert.True(sizingView.IsEnabled);
-						Assert.Equal(-1d, sizingView.HeightRequest);
-						if (normalConstrainsHeight)
-							Assert.Equal(0d, sizingView.MaximumHeightRequest);
 					}
 					else if (useAutomationId)
 					{
@@ -2220,9 +2248,6 @@ namespace Microsoft.Maui.DeviceTests
 							});
 						}
 						footer.SetBinding(Element.AutomationIdProperty, ".");
-						Assert.Null(footer.AutomationId);
-						Assert.True(footer.IsEnabled);
-						Assert.Equal(-1d, footer.HeightRequest);
 					}
 					else if (useTranslationX)
 					{
@@ -2232,9 +2257,7 @@ namespace Microsoft.Maui.DeviceTests
 							Value = 1d,
 							Setters = { new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d } }
 						});
-						footer.SetBinding(VisualElement.TranslationXProperty, new Binding(".") { FallbackValue = 0d });
-						Assert.Equal(0d, footer.TranslationX);
-						Assert.Equal(-1d, footer.HeightRequest);
+						footer.SetBinding(VisualElement.TranslationXProperty, new Binding(".") { TargetNullValue = 0d });
 					}
 					else if (triggerProperty is not null)
 					{
@@ -2253,17 +2276,10 @@ namespace Microsoft.Maui.DeviceTests
 								? new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Red }
 								: new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d });
 						footer.Triggers.Add(trigger);
-						footer.SetBinding(property, new Binding(useOpacity || useZIndex ? "." : nameof(FooterLayout.IsEnabled))
-						{
-							FallbackValue = useOpacity ? (object)(useExitAction ? 0.5d : 1d) : useZIndex ? (object)0 : true
-						});
-						if (useOpacity)
-							Assert.Equal(useExitAction ? 0.5d : 1d, footer.Opacity);
-						else if (useZIndex)
-							Assert.Equal(0, footer.ZIndex);
-						else
-							Assert.True(footer.IsEnabled);
-						Assert.Equal(-1d, footer.HeightRequest);
+						footer.SetBinding(property, useOpacity
+							? new Binding(".") { TargetNullValue = useExitAction ? 0.5d : 1d }
+							: useZIndex ? new Binding(".") { TargetNullValue = 0 }
+							: new Binding(nameof(FooterLayout.IsEnabled)) { FallbackValue = true });
 					}
 					else
 					{
@@ -2277,12 +2293,45 @@ namespace Microsoft.Maui.DeviceTests
 						else if (useDescendant)
 							footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
 						sizingView.SetBinding(VisualElement.HeightRequestProperty, binding);
-						Assert.Equal(0d, sizingView.HeightRequest);
 					}
+					initialSizing = (sizingView.IsEnabled, sizingView.HeightRequest, sizingView.MaximumHeightRequest);
 					return footer;
 				}),
 				EmptyView = empty
 			};
+
+			var unboundFooter = Assert.IsAssignableFrom<View>(collectionView.FooterTemplate.CreateContent());
+			if (useVisualState)
+			{
+				Assert.True(unboundFooter.IsEnabled);
+				Assert.True(initialSizing.IsEnabled);
+				Assert.Equal(-1d, initialSizing.HeightRequest);
+				if (normalConstrainsHeight)
+					Assert.Equal(0d, initialSizing.MaximumHeightRequest);
+			}
+			else if (useAutomationId)
+			{
+				Assert.Null(unboundFooter.AutomationId);
+				Assert.True(unboundFooter.IsEnabled);
+				Assert.Equal(-1d, unboundFooter.HeightRequest);
+			}
+			else if (useTranslationX)
+			{
+				Assert.Equal(0d, unboundFooter.TranslationX);
+				Assert.Equal(-1d, unboundFooter.HeightRequest);
+			}
+			else if (triggerProperty is not null)
+			{
+				if (useOpacity)
+					Assert.Equal(useExitAction ? 0.5d : 1d, unboundFooter.Opacity);
+				else if (useZIndex)
+					Assert.Equal(0, unboundFooter.ZIndex);
+				else
+					Assert.True(unboundFooter.IsEnabled);
+				Assert.Equal(-1d, unboundFooter.HeightRequest);
+			}
+			else
+				Assert.Equal(0d, initialSizing.HeightRequest);
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
 			{
@@ -2875,15 +2924,15 @@ namespace Microsoft.Maui.DeviceTests
 					int logicalChildCount = logicalChildren.Count;
 					Assert.Equal(1, container.ChildCount);
 					var nativeChild = container.GetChildAt(0);
-					Assert.Contains(side, logicalChildren);
+					Assert.Contains(logicalChildren, child => ReferenceEquals(child, side));
 
 					adapter.OnViewRecycled(holder);
 					Assert.Null(side.Parent);
-					Assert.DoesNotContain(side, logicalChildren);
+					Assert.DoesNotContain(logicalChildren, child => ReferenceEquals(child, side));
 					nativeChild.Alpha = 1;
 					adapter.OnBindViewHolder(holder, position);
 					Assert.Equal(0.5f, nativeChild.Alpha);
-					Assert.Equal(restoreLogicalChild, logicalChildren.Contains(side));
+					Assert.Equal(restoreLogicalChild, logicalChildren.Any(child => ReferenceEquals(child, side)));
 					container.RequestLayout();
 					container.Measure(
 						AView.MeasureSpec.MakeMeasureSpec(container.Width, global::Android.Views.MeasureSpecMode.Exactly),
@@ -2893,7 +2942,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(1, container.ChildCount);
 					Assert.Same(nativeChild, container.GetChildAt(0));
 					Assert.Same(adapter.SideContext, side.BindingContext);
-					Assert.Contains(side, logicalChildren);
+					Assert.Contains(logicalChildren, child => ReferenceEquals(child, side));
 					Assert.Equal(logicalChildCount, logicalChildren.Count);
 
 					side.WidthRequest = 70;
@@ -2902,7 +2951,7 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertHorizontalEmptyViewLayout(recycler, !useFooter, useFooter, 0);
 
 					adapter.OnViewRecycled(holder);
-					Assert.DoesNotContain(side, logicalChildren);
+					Assert.DoesNotContain(logicalChildren, child => ReferenceEquals(child, side));
 				}
 				finally
 				{
@@ -3071,17 +3120,17 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(1, container.ChildCount);
 				var nativeChild = container.GetChildAt(0);
 				Assert.Same(collectionView, side.Parent);
-				Assert.Contains(side, logicalChildren);
+				Assert.Contains(logicalChildren, child => ReferenceEquals(child, side));
 
 				adapter.OnViewRecycled(holder);
 				Assert.Equal(0, container.ChildCount);
 				Assert.Null(side.Parent);
-				Assert.DoesNotContain(side, logicalChildren);
+				Assert.DoesNotContain(logicalChildren, child => ReferenceEquals(child, side));
 				adapter.OnBindViewHolder(holder, position);
 				Assert.Equal(1, container.ChildCount);
 				Assert.Same(nativeChild, container.GetChildAt(0));
 				Assert.Same(collectionView, side.Parent);
-				Assert.Contains(side, logicalChildren);
+				Assert.Contains(logicalChildren, child => ReferenceEquals(child, side));
 				Assert.Equal(logicalChildCount, logicalChildren.Count);
 
 				side.WidthRequest = 70;
@@ -3121,9 +3170,26 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		static Task AssertHorizontalEmptyViewLayout(RecyclerView recyclerView, bool hasHeader, bool hasFooter, double spacing)
+		static async Task AssertHorizontalEmptyViewLayout(RecyclerView recyclerView, bool hasHeader, bool hasFooter, double spacing,
+			[System.Runtime.CompilerServices.CallerLineNumber] int callerLine = 0)
 		{
-			return AssertEventually(() =>
+			try
+			{
+				await AssertEventually(FitsViewport, timeout: 5000, message: "The EmptyView and header/footer did not fit inside the horizontal viewport.");
+			}
+			catch (Xunit.Sdk.XunitException ex)
+			{
+				var adapter = recyclerView.GetAdapter();
+				string Describe(AView view) => view is null ? "not realized" : $"[{view.Left},{view.Right}] height={view.Height} measuredWidth={view.MeasuredWidth}";
+				string DescribePosition(int position) => Describe(recyclerView.FindViewHolderForAdapterPosition(position)?.ItemView);
+				throw new Xunit.Sdk.XunitException(
+					$"{ex.Message} (line {callerLine}, width={recyclerView.Width}, height={recyclerView.Height}, spacing={spacing}, " +
+					$"canScroll={recyclerView.CanScrollHorizontally(-1)}/{recyclerView.CanScrollHorizontally(1)}, " +
+					$"header={(hasHeader ? DescribePosition(0) : "none")}, empty={DescribePosition(hasHeader ? 1 : 0)}, " +
+					$"footer={(hasFooter ? DescribePosition((adapter?.ItemCount ?? 0) - 1) : "none")}).");
+			}
+
+			bool FitsViewport()
 			{
 				int expectedCount = 1 + (hasHeader ? 1 : 0) + (hasFooter ? 1 : 0);
 				if (recyclerView.GetAdapter() is not EmptyViewAdapter adapter || adapter.ItemCount != expectedCount)
@@ -3160,7 +3226,7 @@ namespace Microsoft.Maui.DeviceTests
 				return nextLeft <= viewportRight && Math.Abs(nextLeft - viewportRight) <= 2 &&
 					Math.Abs(empty.Height - (recyclerView.Height - recyclerView.PaddingTop - recyclerView.PaddingBottom)) <= 2 &&
 					!recyclerView.CanScrollHorizontally(-1) && !recyclerView.CanScrollHorizontally(1);
-			}, timeout: 5000, message: "The EmptyView and header/footer did not fit inside the horizontal viewport.");
+			}
 		}
 
 		[Theory]
@@ -3416,7 +3482,6 @@ namespace Microsoft.Maui.DeviceTests
 				RegisterCommonHandlers(handlers);
 				handlers.AddHandler<CollectionView, CollectionViewHandler>();
 				handlers.AddHandler<ScrollView, ScrollViewHandler>();
-				handlers.AddHandler<BoxView, Microsoft.Maui.Controls.Handlers.BoxViewHandler>();
 			}));
 
 			var photos = new ObservableCollection<string>();

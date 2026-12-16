@@ -218,6 +218,18 @@ namespace UITest.Appium
 		/// <param name="elementId">The id of the element to locate and measure.</param>
 		/// <param name="timeout">Optional timeout for each wait operation. Default is null, which uses the default timeout.</param>
 		public static Rectangle WaitForElementAndGetRect(this IApp app, string elementId, TimeSpan? timeout = null)
+			=> GetRectWithRefresh(() => app.WaitForElement(elementId, timeout: timeout));
+
+		/// <summary>
+		/// Waits for the queried element and reads its rectangle, re-querying if the reference becomes stale.
+		/// </summary>
+		/// <param name="app">The app to query.</param>
+		/// <param name="query">The query used to locate the element.</param>
+		/// <param name="timeout">Optional timeout for each wait operation.</param>
+		public static Rectangle WaitForElementAndGetRect(this IApp app, IQuery query, TimeSpan? timeout = null)
+			=> GetRectWithRefresh(() => app.WaitForElement(query, timeout: timeout));
+
+		static Rectangle GetRectWithRefresh(Func<IUIElement> findElement)
 		{
 			StaleElementReferenceException? lastStale = null;
 
@@ -225,7 +237,7 @@ namespace UITest.Appium
 			{
 				try
 				{
-					return app.WaitForElement(elementId, timeout: timeout).GetRect();
+					return findElement().GetRect();
 				}
 				catch (StaleElementReferenceException ex)
 				{
