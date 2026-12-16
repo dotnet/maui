@@ -2907,6 +2907,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			float value => second is float other && BitConverter.SingleToInt32Bits(value) == BitConverter.SingleToInt32Bits(other),
 			double value => second is double other && BitConverter.DoubleToInt64Bits(value) == BitConverter.DoubleToInt64Bits(other),
 			decimal value => second is decimal other && HaveSameDecimalRepresentation(value, other),
+			DateTime value => second is DateTime other && value.Ticks == other.Ticks
+				&& value.Kind == other.Kind && value.ToBinary() == other.ToBinary(),
 			_ => false,
 		};
 

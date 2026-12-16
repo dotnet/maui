@@ -8739,6 +8739,33 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(System.DateTimeKind.Utc, 1)]
+		[InlineData(System.DateTimeKind.Unspecified, 2)]
+		public async Task IndexlessReplacementOfTemplatedDateTimeAliasPreservesRangeForIdenticalRepresentation(
+			System.DateTimeKind replacementKind, int changedRows)
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var date = new System.DateTime(2026, 12, 16, 0, 0, 0, System.DateTimeKind.Utc);
+				var shared = new List<System.DateTime> { date };
+				var groups = new IndexlessGroupCollection { shared, shared };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView
+				{
+					IsGrouped = true,
+					ItemTemplate = new DataTemplate(static () => new Label()),
+					ItemsSource = groups,
+				}, notifier);
+
+				groups.ReplaceWithoutIndex(1, new List<System.DateTime> { System.DateTime.SpecifyKind(date, replacementKind) });
+
+				Assert.Equal(("Change", 0, changedRows), Assert.Single(notifier.Changes));
+				Assert.Equal(2, source.Count);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false, false)]
 		[InlineData(true, false, false)]
 		[InlineData(false, true, false)]
