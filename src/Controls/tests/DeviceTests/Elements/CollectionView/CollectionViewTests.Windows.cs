@@ -4065,6 +4065,64 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SyntheticItemTapRequiresInvokeOnTheRealizedRow()
+		{
+			SetupBuilderCollectionView2();
+			var collectionView = new CollectionView { ItemsSource = new[] { "Row" } };
+			var events = new List<object>();
+			var commands = 0;
+			collectionView.ItemTapped += (_, args) => events.Add(args.Item);
+			collectionView.ItemTappedCommand = new Command(() => commands++);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = Assert.IsType<MauiItemsView>(handler.PlatformView);
+				platform.ItemTemplate = new SyntheticTapItemFactory();
+				await AssertEventually(() => platform.ItemsRepeaterControl?.TryGetElement(0) is SyntheticTapItemContainer);
+				var row = Assert.IsType<SyntheticTapItemContainer>(platform.ItemsRepeaterControl!.TryGetElement(0));
+				var peer = Assert.IsAssignableFrom<AutomationPeer>(FrameworkElementAutomationPeer.CreatePeerForElement(row));
+				Assert.True(platform.IsItemInvokedEnabled);
+				Assert.Null(peer.GetPattern(PatternInterface.Invoke));
+
+				handler.ReportSyntheticItemTapped(row);
+				var drained = new TaskCompletionSource();
+				Assert.True(platform.DispatcherQueue.TryEnqueue(
+					Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => drained.SetResult()));
+				await drained.Task;
+				Assert.Empty(events);
+				Assert.Equal(0, commands);
+
+				row.ExposeInvoke = true;
+				Assert.IsAssignableFrom<IInvokeProvider>(peer.GetPattern(PatternInterface.Invoke));
+				handler.ReportSyntheticItemTapped(row);
+				await AssertEventually(() => events.Count == 1);
+				Assert.Equal("Row", Assert.Single(events));
+				Assert.Equal(1, commands);
+			});
+		}
+
+		sealed partial class SyntheticTapItemFactory : UI.Xaml.Controls.IElementFactory
+		{
+			public UIElement GetElement(UI.Xaml.Controls.ElementFactoryGetArgs args) =>
+				new SyntheticTapItemContainer { Child = new UI.Xaml.Controls.TextBlock { Text = (string)args.Data } };
+
+			public void RecycleElement(UI.Xaml.Controls.ElementFactoryRecycleArgs args) { }
+		}
+
+		sealed partial class SyntheticTapItemContainer : UI.Xaml.Controls.ItemContainer
+		{
+			public bool ExposeInvoke { get; set; }
+
+			protected override AutomationPeer OnCreateAutomationPeer() => new SyntheticTapItemPeer(this);
+		}
+
+		sealed partial class SyntheticTapItemPeer(SyntheticTapItemContainer owner) : ItemContainerAutomationPeer(owner)
+		{
+			protected override object? GetPatternCore(PatternInterface patternInterface) =>
+				patternInterface == PatternInterface.Invoke && !owner.ExposeInvoke ? null : base.GetPatternCore(patternInterface);
+		}
+
+		[Fact]
 		public async Task TogglingItemTapPreservesSupplementaryContentAccessibilityBinding()
 		{
 			SetupBuilderCollectionView2();
