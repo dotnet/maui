@@ -237,7 +237,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (captured.Replacement is { } replacement)
 			{
-				_deferredItems = ShouldMaterializeItems ? replacement : null;
+				_deferredItems = _deferredItems is not null || ShouldMaterializeItems ? replacement : null;
 				_notifier.NotifyDataSetChanged();
 				CollectionItemsSourceChanged?.Invoke(this, args);
 				return;

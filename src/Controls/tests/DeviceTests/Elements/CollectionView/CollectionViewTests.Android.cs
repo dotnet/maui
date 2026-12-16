@@ -3456,6 +3456,55 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task UngroupedTapOptOutKeepsAppliedRowsUntilQueuedChangesDrain(bool resetFirst)
+		{
+			SetupBuilder();
+			var items = new ProjectingNotifyingGroup();
+			var collection = new CollectionView
+			{
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+				ItemTappedCommand = new Command(() => { })
+			};
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collection).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var source = Assert.IsType<UngroupedItemsSource>(
+					Assert.IsAssignableFrom<IItemsViewAdapter>(platform.GetAdapter()).ItemsSource).DeferredItemsSource;
+				var displayed = holder.View.BindingContext;
+				Assert.Same(displayed, source.GetItem(0));
+				var appliedCounts = new List<int>();
+				source.CollectionItemsSourceChanged += (_, _) => appliedCounts.Add(source.Count);
+
+				var worker = new System.Threading.Thread(() =>
+				{
+					if (resetFirst)
+						items.Clear();
+					else
+						items.InsertFirst(2);
+					items.InsertFirst(3);
+				});
+				worker.Start();
+				Assert.True(worker.Join(System.TimeSpan.FromSeconds(10)));
+				Assert.True(source.HasQueuedDeferredChanges);
+
+				collection.ItemTappedCommand = null;
+				Assert.Equal(2, source.Count);
+				Assert.Same(displayed, source.GetItem(0));
+
+				await AssertEventually(() => !source.HasQueuedDeferredChanges);
+				Assert.Equal(resetFirst ? new[] { 0, 1 } : new[] { 3, 4 }, appliedCounts);
+				Assert.Null(source.DeferredGroupSnapshot);
+				Assert.Equal(resetFirst ? 1 : 4, source.Count);
+				Assert.Equal("Item 3", source.GetItem(0).ToString());
+			});
+		}
+
 		[Fact]
 		public async Task RemovingGroupsBetweenChildDrainsDoesNotRetainTheRetiredSource()
 		{

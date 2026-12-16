@@ -31,7 +31,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (UngroupedDeferredSource is { } source)
 			{
 				source.ItemsInvalidating += ItemsInvalidating;
-				source.DeferredChangesDrained += SeedDeferredSnapshotAfterDrain;
+				source.DeferredChangesDrained += OnUngroupedDeferredChangesDrained;
 				source.DeferredSnapshotNeedsSeeding += ReseedUngroupedSnapshot;
 			}
 			else if (ItemsSource is ObservableGroupedSource grouped)
@@ -41,9 +41,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		void SeedDeferredSnapshotAfterDrain()
+		void OnUngroupedDeferredChangesDrained()
 		{
-			if (_seedDeferredSnapshotAfterDrain && ItemsView.IsItemTapEnabled && UngroupedDeferredSource is { } source)
+			if (!ItemsView.IsItemTapEnabled)
+				ReleaseUnusedUngroupedSnapshot();
+			else if (_seedDeferredSnapshotAfterDrain && UngroupedDeferredSource is { } source)
 				SeedDeferredSnapshot(source);
 		}
 
@@ -477,7 +479,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ReleaseUnusedUngroupedSnapshot()
 		{
-			if (ItemsView.IsItemTapEnabled || UngroupedDeferredSource is not { } source)
+			if (ItemsView.IsItemTapEnabled || UngroupedDeferredSource is not { HasQueuedDeferredChanges: false } source)
 				return;
 
 			var hasSelection = ItemsView.SelectionMode switch
