@@ -269,16 +269,6 @@
            Text="The %24(TargetFrameworkVersion) for $(ProjectName) ($(TargetFrameworkVersion)) is less than the minimum required %24(TargetFrameworkVersion) for Microsoft.Maui ($(MinTargetFrameworkVersionForMaui)). You need to increase the %24(TargetFrameworkVersion) for $(ProjectName)."   />
   </Target>
 
-  <Target Name="_MauiPreserveAppleAttributeMetadata"
-          BeforeTargets="_ComputeLinkerInputs"
-          Condition="'$(TargetPlatformIdentifier)' == 'ios' or '$(TargetPlatformIdentifier)' == 'maccatalyst' or '$(TargetPlatformIdentifier)' == 'macos'">
-    <PropertyGroup>
-      <!-- Reflection bindings use TupleElementNamesAttribute to resolve named tuple elements.
-           The Apple SDK's aggressive attribute trimming removes its instances, even with partial trimming. -->
-      <MobileAggressiveAttributeTrimming Condition="'$(MobileAggressiveAttributeTrimming)' == ''">false</MobileAggressiveAttributeTrimming>
-    </PropertyGroup>
-  </Target>
-
   <Target Name="_MauiPrepareForILLink" BeforeTargets="_PrepareTrimConfiguration;_GenerateRuntimeConfigurationFilesInputCache">
     <PropertyGroup>
       <MauiEnableIVisualAssemblyScanning Condition="'$(MauiEnableIVisualAssemblyScanning)' == ''">false</MauiEnableIVisualAssemblyScanning>
