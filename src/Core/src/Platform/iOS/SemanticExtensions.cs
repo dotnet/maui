@@ -1074,11 +1074,10 @@ namespace Microsoft.Maui.Platform
 		{
 			var scan = new AccessibilityScan();
 			var found = HasAccessibleSubview(platformView, 0, ref scan);
-			if (!scan.ExplicitArrayChanged)
+			if (!scan.TraversalChanged)
 				return found || scan.IsInconclusive;
 
-			// A provider replaced its array while we were in a callback. Retry from the
-			// host once so the new provider (or UIKit's default traversal) can take over.
+			// A provider changed the traversal inputs. Retry from the host once.
 			scan = new AccessibilityScan();
 			return (platformView.Handle != IntPtr.Zero && HasAccessibleSubview(platformView, 0, ref scan))
 				|| scan.IsInconclusive;
@@ -1099,6 +1098,7 @@ namespace Microsoft.Maui.Platform
 			if (platformView.ValueForKey(s_subviewsKey) is NSArray subviews)
 			{
 				var count = subviews.Count;
+				int providerVersion = scan.ProviderInvocationVersion;
 				s_subviewScanPositions.TryGetValue(platformView, out var position);
 				nuint index = position is not null && position.Index < count ? position.Index : 0;
 				// Start at the last successful index, but re-read native state and wrap
@@ -1118,14 +1118,41 @@ namespace Microsoft.Maui.Platform
 						index = 0;
 				}
 
+				if (providerVersion != scan.ProviderInvocationVersion && platformView.Handle != IntPtr.Zero
+					&& platformView.ValueForKey(s_subviewsKey) is NSArray current
+					&& SubviewSnapshotChanged(subviews, current, count))
+					scan.InvalidateTraversal();
+
 				return false;
 			}
 
 			var children = platformView.Subviews;
+			int fallbackProviderVersion = scan.ProviderInvocationVersion;
 			foreach (var child in children)
 			{
 				if (HasAccessibleSubviewBranch(platformView, child, depth, ref scan))
 					return true;
+			}
+
+			if (fallbackProviderVersion != scan.ProviderInvocationVersion && platformView.Handle != IntPtr.Zero
+				&& !children.AsSpan().SequenceEqual(platformView.Subviews, ReferenceEqualityComparer.Instance))
+				scan.InvalidateTraversal();
+
+			return false;
+		}
+
+		static bool SubviewSnapshotChanged(NSArray snapshot, NSArray current, nuint count)
+		{
+			if (current.Count != count)
+				return true;
+
+			if (current.Handle != snapshot.Handle)
+			{
+				for (nuint i = 0; i < count; i++)
+				{
+					if (current.GetItem<UIView>(i)?.Handle != snapshot.GetItem<UIView>(i)?.Handle)
+						return true;
+				}
 			}
 
 			return false;
@@ -1164,9 +1191,9 @@ namespace Microsoft.Maui.Platform
 
 			public bool IsInconclusive { get; set; }
 
-			public bool ExplicitArrayChanged { get; private set; }
+			public bool TraversalChanged { get; private set; }
 
-			public void InvalidateExplicitArray() => IsInconclusive = ExplicitArrayChanged = true;
+			public void InvalidateTraversal() => IsInconclusive = TraversalChanged = true;
 
 			public int ProviderInvocationVersion { get; set; }
 
@@ -1273,7 +1300,7 @@ namespace Microsoft.Maui.Platform
 							&& entry is { Handle: var liveHandle } && liveHandle != IntPtr.Zero && liveHandle == entryHandle)
 							return true;
 
-						scan.InvalidateExplicitArray();
+						scan.InvalidateTraversal();
 						return false;
 					}
 				}

@@ -7372,6 +7372,35 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task SubviewAddedByIndexedProviderCallbackRemainsAccessible(bool replaceSibling) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var host = new ContentView();
+			SemanticProperties.SetDescription(host, "Actions");
+			using var nativeHost = new UIView();
+			using var provider = new IndexedAccessibilityContainer("IndexedEmpty");
+			using var decoration = new UIView { IsAccessibilityElement = false };
+			using var button = new UIButton { IsAccessibilityElement = true };
+			nativeHost.AddSubview(provider);
+			if (replaceSibling)
+				nativeHost.AddSubview(decoration);
+			provider.OnIndexedCount = () =>
+			{
+				if (replaceSibling)
+					decoration.RemoveFromSuperview();
+				nativeHost.AddSubview(button);
+			};
+
+			Microsoft.Maui.Platform.SemanticExtensions.UpdateSemantics(nativeHost, (IView)host);
+
+			Assert.Same(nativeHost, button.Superview);
+			Assert.False(nativeHost.IsAccessibilityElement);
+			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
+	[Theory]
 	[InlineData("Hidden")]
 	[InlineData("Transparent")]
 	[InlineData("Excluded")]
