@@ -53,6 +53,12 @@ public class PathParser
 
 	internal bool HasUnsafeReads => _unsafeReads.Count != 0;
 
+	/// <summary>
+	/// Whether the generated binding declares the trimming and AOT requirements of every member the path reads, so
+	/// annotated reads in method arguments don't have to stay in the caller's getter lambda.
+	/// </summary>
+	internal bool ArgumentsInheritRequirements { get; init; }
+
 	// Generated getters, setters and UnsafeAccessors run outside the caller's unsafe context, so they would
 	// silently discharge the obligations of members marked unsafe. Legacy rules do not enforce these obligations.
 	// A member inside an unsafe(...) expression in the getter lambda is an explicit opt-in: the caller accepts its
@@ -279,7 +285,7 @@ public class PathParser
 
 			arguments.Add(new MethodArgument(parameterType, new EquatableArray<IPathPart>(argumentPath.Value.ToArray()))
 			{
-				RequiresCallerScope = RequiresCallerScope(argument.Expression, _semanticModel),
+				RequiresCallerScope = !ArgumentsInheritRequirements && RequiresCallerScope(argument.Expression, _semanticModel),
 				CanProbeReceiverBeforeCallerScopedRead = CanProbeReceiver(argument.Expression),
 			});
 		}
@@ -819,8 +825,8 @@ public class PathParser
 			&& RequiresScope(model.GetSymbolInfo(node, cancellationToken).Symbol));
 
 	/// <summary>
-	/// Returns the trimming and AOT requirement attributes of the members that a binding path reads outside method and
-	/// indexer arguments, so the generated binding can declare them and read the path once, like a reflection binding.
+	/// Returns the trimming and AOT requirement attributes of the members that a binding path reads, including in method
+	/// arguments, so the generated binding can declare them and read the path once, like a reflection binding.
 	/// Returns <see langword="null"/> when a requirement can't be carried by the generated binding: the read then stays
 	/// in the caller's getter lambda.
 	/// </summary>
@@ -838,12 +844,9 @@ public class PathParser
 			if (!RequiresScope(symbol))
 				continue;
 
-			// A requirement of the containing type applies to its static members, and an argument is evaluated in its
-			// own caller-scoped guard.
+			// A requirement of the containing type applies to its static members.
 			if (!HasRequirement(symbol) && !HasRequirement((symbol as IPropertySymbol)?.GetMethod)
-				|| HasRequirement(symbol?.ContainingType)
-				|| node.Ancestors().TakeWhile(ancestor => ancestor != expression.Parent)
-					.Any(static ancestor => ancestor is BaseArgumentListSyntax))
+				|| HasRequirement(symbol?.ContainingType))
 				return null;
 
 			foreach (var attribute in symbol!.GetAttributes().Concat((symbol as IPropertySymbol)?.GetMethod?.GetAttributes() ?? []))

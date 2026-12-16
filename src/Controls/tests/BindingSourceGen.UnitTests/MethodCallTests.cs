@@ -1639,7 +1639,7 @@ public class MethodCallTests
 	}
 
 	[Fact]
-	public void GeneratedBindingKeepsAnnotatedArgumentReadInCallerScope()
+	public void GeneratedBindingDeclaresRequirementsOfAnnotatedArgumentRead()
 	{
 		var values = RunScenario("""
 			using System.Diagnostics.CodeAnalysis;
@@ -1664,8 +1664,113 @@ public class MethodCallTests
 					return [missing, label.Text];
 				}
 			}
-			""", generatedCode => Assert.DoesNotContain(".Read()", generatedCode, StringComparison.Ordinal));
+			""", generatedCode =>
+			{
+				Assert.Contains(".Read())", generatedCode, StringComparison.Ordinal);
+				Assert.Contains("[global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode(\"trim\")]", generatedCode, StringComparison.Ordinal);
+				Assert.Contains("[global::System.Diagnostics.CodeAnalysis.RequiresDynamicCode(\"AOT\")]", generatedCode, StringComparison.Ordinal);
+			});
 		Assert.Equal(["fallback", "live"], values);
+	}
+
+	// An annotated read in a method argument is read once too, so a receiver that changes between reads can't turn
+	// the missing receiver the binding saw into an exception.
+	[Theory]
+	[InlineData(true, true, "p.Pick(p.Child.Name)", "live")]
+	[InlineData(true, false, "p.Pick(p.Child.Name)", "fallback")]
+	[InlineData(false, true, "p.Pick(p.Child.Name)", "live")]
+	[InlineData(false, false, "p.Pick(p.Child.Name)", "fallback")]
+	[InlineData(false, true, "p.Wrap(p.Child.Name).Name", "live")]
+	[InlineData(false, false, "p.Wrap(p.Child.Name).Name", "fallback")]
+	public void AnnotatedArgumentReadsMissingReceiverOnce(bool swallow, bool alternating, string path, string second)
+	{
+		var values = RunScenario($$"""
+			#nullable enable
+			using System;
+			using System.Diagnostics.CodeAnalysis;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public int Reads;
+				public Node Child => ++Reads % 2 == 0 && {{(alternating ? "true" : "false")}} ? this : null!;
+				public string Name { [RequiresUnreferencedCode("trim")] get => "live"; }
+				public string Pick(string value) => value;
+				public Node Wrap(string value) => this;
+			}
+			public static class Scenario
+			{
+				[RequiresUnreferencedCode("trim")]
+				public static string?[] Run()
+				{
+					const string key = "Microsoft.Maui.Controls.SwallowCompiledBindingExceptions";
+					AppContext.TryGetSwitch(key, out var previous);
+					AppContext.SetSwitch(key, {{(swallow ? "true" : "false")}});
+					try
+					{
+						var source = new Node();
+						var label = new Label { BindingContext = source };
+						label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => {{path}},
+							BindingMode.OneTime, fallbackValue: "fallback"));
+						var first = label.Text;
+						label.BindingContext = null;
+						label.BindingContext = source;
+						return [first, label.Text, source.Reads.ToString()];
+					}
+					finally { AppContext.SetSwitch(key, previous); }
+				}
+			}
+			""");
+		Assert.Equal(["fallback", second, "2"], values);
+	}
+
+	[Theory]
+	[InlineData(false, "p.Pick(p.Child.Name)", "user exception")]
+	[InlineData(true, "p.Pick(p.Child.Name)", "fallback")]
+	[InlineData(false, "p.Wrap(p.Child.Name).Name", "user exception")]
+	[InlineData(true, "p.Wrap(p.Child.Name).Name", "fallback")]
+	public void AnnotatedArgumentPropagatesUserException(bool swallow, string path, string expected)
+	{
+		var values = RunScenario($$"""
+			#nullable enable
+			using System;
+			using System.Diagnostics.CodeAnalysis;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public Node Child { get; set; } = null!;
+				public NullReferenceException Failure { get; } = new("user exception");
+				public string Name { [RequiresUnreferencedCode("trim")] get => throw Failure; }
+				public string Pick(string value) => value;
+				public Node Wrap(string value) => this;
+			}
+			public static class Scenario
+			{
+				[RequiresUnreferencedCode("trim")]
+				public static string?[] Run()
+				{
+					const string key = "Microsoft.Maui.Controls.SwallowCompiledBindingExceptions";
+					AppContext.TryGetSwitch(key, out var previous);
+					AppContext.SetSwitch(key, {{(swallow ? "true" : "false")}});
+					try
+					{
+						var child = new Node();
+						var label = new Label { BindingContext = new Node { Child = child } };
+						try
+						{
+							label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => {{path}},
+								BindingMode.OneTime, fallbackValue: "fallback"));
+						}
+						catch (NullReferenceException ex) when (ReferenceEquals(ex, child.Failure))
+						{
+							return [ex.Message];
+						}
+						return [label.Text];
+					}
+					finally { AppContext.SetSwitch(key, previous); }
+				}
+			}
+			""");
+		Assert.Equal([expected], values);
 	}
 
 	[Theory]
@@ -1720,19 +1825,23 @@ public class MethodCallTests
 		var values = RunScenario("""
 			#nullable enable
 			using System;
-			using System.Diagnostics.CodeAnalysis;
 			using Microsoft.Maui.Controls;
 			public class Node
 			{
 				public Node Child { get; set; } = null!;
-				public Node this[int key] => Child;
-				public string Pick(string value) => value;
 				public Func<string> Read { get; set; } = () => "";
-				public string Name { [RequiresUnreferencedCode("use the caller getter")] get => Read(); }
+				public string Name => Read();
+			}
+			public static class NodeExtensions
+			{
+				extension(Node node)
+				{
+					public Node Next => node.Child;
+				}
 			}
 			public static class Scenario
 			{
-				[RequiresUnreferencedCode("use the caller getter")]
+				// An extension property keeps the caller's getter, which the probe classifies after it unwinds.
 				public static string?[] Run()
 				{
 					var source = new Node();
@@ -1754,7 +1863,7 @@ public class MethodCallTests
 					var label = new Label { BindingContext = source };
 					try
 					{
-						label.SetBinding(Label.TextProperty, static (Node p) => p.Pick(p[key: 0].Name),
+						label.SetBinding(Label.TextProperty, static (Node p) => p.Next.Name,
 							BindingMode.OneTime, fallbackValue: "fallback");
 					}
 					catch (NullReferenceException ex) when (ReferenceEquals(failure, ex))
@@ -1765,7 +1874,7 @@ public class MethodCallTests
 				}
 			}
 			""", generatedCode => Assert.Contains(
-				"catch (global::System.NullReferenceException) when (!(source[key: 0] is {} p0))",
+				"catch (global::System.NullReferenceException) when (!(source.Next is {} p0))",
 				generatedCode, StringComparison.Ordinal));
 		Assert.Equal(["user exception"], values);
 	}

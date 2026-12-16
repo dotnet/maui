@@ -251,7 +251,10 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			return Result<BindingInvocationDescription>.Failure(lambdaReturnTypeResult.Diagnostics);
 		}
 
-		var pathParser = new PathParser(context, enabledNullable);
+		var requirements = PathParser.RequiresCallerScope(lambdaResult.Value.ExpressionBody!, context.SemanticModel, t)
+			? PathParser.GetInheritableRequirements(lambdaResult.Value.ExpressionBody!, context.SemanticModel, t)
+			: new EquatableArray<string>([]);
+		var pathParser = new PathParser(context, enabledNullable) { ArgumentsInheritRequirements = requirements is not null };
 		var pathParseResult = pathParser.ParsePath(lambdaResult.Value.ExpressionBody);
 		if (pathParseResult.HasDiagnostics)
 		{
@@ -276,9 +279,6 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			? TargetTypedBinding.Describe(invocation, lambdaReturnTypeResult.Value, context.SemanticModel, t)
 			: null;
 
-		var requirements = PathParser.RequiresCallerScope(lambdaResult.Value.ExpressionBody!, context.SemanticModel, t)
-			? PathParser.GetInheritableRequirements(lambdaResult.Value.ExpressionBody!, context.SemanticModel, t)
-			: new EquatableArray<string>([]);
 		var binding = new BindingInvocationDescription(
 			InterceptableLocation: new InterceptableLocationRecord(interceptableLocation.Version, interceptableLocation.Data),
 			SimpleLocation: sourceCodeLocation.ToSimpleLocation(),
