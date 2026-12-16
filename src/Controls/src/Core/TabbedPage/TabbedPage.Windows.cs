@@ -814,15 +814,13 @@ namespace Microsoft.Maui.Controls
 				var backgroundBefore = area.ReadLocalValue(StackPanel.BackgroundProperty);
 				var bindingBefore = area.GetBindingExpression(StackPanel.BackgroundProperty)?.ParentBinding;
 				var originalBrush = area.Background;
-				var originalColor = (originalBrush as WSolidColorBrush)?.Color;
-				var originalOpacity = originalBrush?.Opacity;
+				var originalValue = new TabBarDisplayModeExtensions.AppliedValue(originalBrush);
 				bool hadBackgroundBinding = bindingBefore is not null;
 				TabBarDisplayModeExtensions.BackgroundSnapshot? backgroundProbe = null;
 				TabbedPage? probeOwner = null;
 				WBrush? probeOwnerBrush = null;
 				bool restoreBackground = false;
-				var baselineColorBefore = originalColor;
-				var baselineOpacityBefore = originalOpacity;
+				var baselineBrush = originalValue;
 				var previousMapping = _stageCoveredTabAppearance;
 				_stageCoveredTabAppearance = StageFrameworkAppearance;
 				try
@@ -839,13 +837,12 @@ namespace Microsoft.Maui.Controls
 					var bindingAfter = area.GetBindingExpression(StackPanel.BackgroundProperty)?.ParentBinding;
 					var currentBrush = area.Background;
 					bool backgroundChanged = !ReferenceEquals(backgroundBefore, backgroundAfter) || !ReferenceEquals(bindingBefore, bindingAfter) ||
-						baselineColorBefore != (currentBrush as WSolidColorBrush)?.Color || baselineOpacityBefore != currentBrush?.Opacity;
+						!baselineBrush.Matches(currentBrush);
 					if (backgroundProbe is not null)
 					{
 						restoreBackground = hadBackgroundBinding || probeOwnerBrush is not null ||
 							(ReferenceEquals(backgroundBefore, backgroundAfter) && ReferenceEquals(bindingBefore, bindingAfter));
-						if (!backgroundChanged && restoreBackground && (originalColor != (originalBrush as WSolidColorBrush)?.Color ||
-							originalOpacity != originalBrush?.Opacity))
+						if (!backgroundChanged && restoreBackground && !originalValue.Matches(originalBrush))
 						{
 							backgroundProbe.Restore(force: true);
 							restoreBackground = false;
@@ -947,14 +944,10 @@ namespace Microsoft.Maui.Controls
 					restoreBackground = true;
 					backgroundBefore = (object?)mappedBrush ?? DependencyProperty.UnsetValue;
 					bindingBefore = null;
-					baselineColorBefore = (mappedBrush as WSolidColorBrush)?.Color;
-					baselineOpacityBefore = mappedBrush?.Opacity;
+					baselineBrush = new(mappedBrush);
 					backgroundProbe.SetOverride(mappedBrush);
 					if (mappedBrush is null)
-					{
-						baselineColorBefore = (area.Background as WSolidColorBrush)?.Color;
-						baselineOpacityBefore = area.Background?.Opacity;
-					}
+						baselineBrush = new(area.Background);
 				}
 			}
 

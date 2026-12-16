@@ -2302,6 +2302,53 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ReturningToCoveredDefaultTabbedPagePreservesAppendedGradientStopEdit()
+		{
+			var covered = CreateBasicTabbedPage();
+			int mapperUpdates = 0;
+			bool customize = false;
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.BarBackground), (handler, view) =>
+					{
+						if (customize && ReferenceEquals(view, covered))
+						{
+							var top = GetMauiNavigationView(handler.MauiContext).TopNavArea;
+							Assert.IsType<UI.Xaml.Media.LinearGradientBrush>(top.Background).GradientStops[0].Color =
+								Colors.Purple.ToWindowsColor();
+							mapperUpdates++;
+						}
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var sidebar = CreateBasicTabbedPage();
+			sidebar.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			sidebar.BarBackgroundColor = Colors.Green;
+			var navigation = new NavigationPage(covered);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				await navigation.PushAsync(sidebar, false);
+				var sidebarBrush = nav.TopNavArea.Background;
+				Assert.Equal(Colors.Green.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(sidebarBrush).Color);
+
+				customize = true;
+				covered.BarBackground = new LinearGradientBrush(new GradientStopCollection { new(Colors.Blue, 0), new(Colors.Red, 1) });
+				Assert.Same(sidebarBrush, nav.TopNavArea.Background);
+				await navigation.PopAsync(false);
+
+				var gradient = Assert.IsType<UI.Xaml.Media.LinearGradientBrush>(nav.TopNavArea.Background);
+				Assert.Equal(Colors.Purple.ToWindowsColor(), gradient.GradientStops[0].Color);
+				Assert.Equal(1, mapperUpdates);
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
