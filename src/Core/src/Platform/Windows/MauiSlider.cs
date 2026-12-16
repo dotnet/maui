@@ -8,7 +8,6 @@ using WImageSource = Microsoft.UI.Xaml.Media.ImageSource;
 
 namespace Microsoft.Maui.Platform
 {
-	[Microsoft.UI.Xaml.Data.Bindable]
 	public partial class MauiSlider : Slider
 	{
 		Thumb _thumb;
