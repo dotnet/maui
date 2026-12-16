@@ -1020,6 +1020,7 @@ namespace Microsoft.Maui.Platform
 			// Custom providers can use the child to produce other entries.
 			var scan = new AccessibilityScan();
 			return !ReferenceEquals(child.Superview, layout) || HasAccessibleBranch(child, 0, ref scan) || scan.IsInconclusive
+				|| scan.InvokedIndexedProvider
 				|| HasCustomContentRoleProvider(layout);
 		}
 
@@ -1141,6 +1142,8 @@ namespace Microsoft.Maui.Platform
 			public bool CustomVisitBudgetExhausted => _remainingCustomVisits == 0;
 
 			public bool IsInconclusive { get; set; }
+
+			public bool InvokedIndexedProvider { get; set; }
 
 			public bool BeginCustomProvider(NSObject provider)
 			{
@@ -1276,6 +1279,7 @@ namespace Microsoft.Maui.Platform
 			var handle = container.Handle;
 			if (handle == IntPtr.Zero)
 				return true;
+			scan.InvokedIndexedProvider = true;
 			nint count = SendAccessibilityElementCount(handle, s_accessibilityElementCountSelector.Handle);
 			if (container.Handle != handle)
 			{

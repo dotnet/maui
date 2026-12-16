@@ -9342,6 +9342,47 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public Task LayoutRemovalRefreshesAncestorAfterEmptyIndexedProviderExposesSibling(bool nestedProvider) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var providerOwner = new ContentView();
+			var outgoing = nestedProvider ? new ContentView { Content = providerOwner } : providerOwner;
+			var sibling = new BoxView();
+			var layout = new Grid { outgoing, sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Actions");
+			var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+			var nativeOutgoing = Assert.IsAssignableFrom<UIView>(outgoing.Handler!.PlatformView);
+			var nativeProviderOwner = Assert.IsType<Microsoft.Maui.Platform.ContentView>(providerOwner.Handler!.PlatformView);
+			var nativeSibling = Assert.IsAssignableFrom<UIView>(sibling.Handler!.PlatformView);
+			Assert.True(nativeHost.IsAccessibilityElement);
+			Assert.False(nativeSibling.IsAccessibilityElement);
+
+			using var provider = new IndexedAccessibilityContainer("IndexedEmpty");
+			using var key = new NSString("accessibilityElements");
+			using var elements = NSArray.FromNSObjects(provider);
+			nativeProviderOwner.SetValueForKey(elements, key);
+			try
+			{
+				provider.OnIndexedCount = () => nativeSibling.IsAccessibilityElement = true;
+
+				Assert.True(layout.Remove(outgoing));
+
+				Assert.Null(nativeOutgoing.Superview);
+				Assert.True(nativeSibling.IsAccessibilityElement);
+				Assert.False(nativeHost.IsAccessibilityElement);
+				Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				if (nativeProviderOwner.Handle != IntPtr.Zero)
+					nativeProviderOwner.SetValueForKey(null, key);
+			}
+		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public Task LayoutRemovalDoesNotDetachChildReattachedByIndexedProvider(bool reinsertInSameLayout) =>
 		InvokeOnMainThreadAsync(() =>
 		{
