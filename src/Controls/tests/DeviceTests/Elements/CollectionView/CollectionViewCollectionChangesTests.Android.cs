@@ -3171,9 +3171,14 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, 3, 4, 0, true, false, ScrollAnchorMode.End, true, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, 3, 4, 0, false, false, ScrollAnchorMode.End, false, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, 1, 3, 2, false, false, ScrollAnchorMode.End, true, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, 3, 4, 0, true, false, ScrollAnchorMode.Start, true, false, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, 3, 4, 0, false, false, ScrollAnchorMode.Start, false, false, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, 1, 3, 2, false, false, ScrollAnchorMode.Start, true, false, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, 3, 4, 0, false, false, ScrollAnchorMode.Start, true, false, true, true)]
 		public Task MainThreadReplacementOvertakesOnlyDisjointBackgroundMove(ItemsUpdatingScrollMode scrollMode,
 			int moveFrom, int moveTo, int replacedIndex, bool inline, bool grouped = false,
-			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool synchronous = false, bool hasHeader = false)
+			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool synchronous = false, bool hasHeader = false,
+			bool hasFooter = false, bool hasFooterTemplate = false)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c", "d", "e" };
 			var view = CreateCollectionView(grouped ? new[] { items } : items);
@@ -3182,6 +3187,10 @@ namespace Microsoft.Maui.DeviceTests
 			view.ItemsUpdatingScrollMode = scrollMode;
 			if (hasHeader)
 				view.Header = new Label { Text = "Header" };
+			if (hasFooter)
+				view.Footer = new Label { Text = "Footer" };
+			if (hasFooterTemplate)
+				view.FooterTemplate = new DataTemplate(() => new Label());
 			var headerOffset = hasHeader ? 1 : 0;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{

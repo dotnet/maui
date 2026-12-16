@@ -1780,9 +1780,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_collectionView is not
 				{
 					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView,
-					HeaderTemplate: null, Footer: null, FooterTemplate: null
+					HeaderTemplate: null, FooterTemplate: null
 				} view || !HasScrollAnchor(view) ||
-				(view.Header is not null && view is not
+				((view.Header is not null || view.Footer is not null) && view is not
 				{
 					IsGrouped: false, AnchorMode: ScrollAnchorMode.Start or ScrollAnchorMode.End
 				}) ||
