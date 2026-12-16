@@ -140,6 +140,7 @@ namespace Test
 	[InlineData("Child?.Dynamic.GetName(Argument)")]
 	[InlineData("Callback()")]
 	[InlineData("Callback(Argument)")]
+	[InlineData("TypedCallback.Invoke(Argument)")]
 	public void DynamicMemberUsesFallbackOnlyWhenItsReceiverIsNull(string expression)
 	{
 		var checkMissingChild = expression == "Dynamic?.Child.Name" ? "true" : "false";
@@ -154,6 +155,7 @@ namespace Test
 				public Model Child => this;
 				public dynamic? Dynamic { get; init; }
 				public dynamic? Callback => Dynamic is Item item ? ({{callbackType}})item.GetName : null;
+				public Func<int, string>? TypedCallback => Dynamic is Item item ? item.GetName : null;
 				public int Argument => FailArgument ? throw new InvalidOperationException("argument") : 0;
 				public bool FailArgument { get; init; }
 			}

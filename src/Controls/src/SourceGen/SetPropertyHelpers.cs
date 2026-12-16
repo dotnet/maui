@@ -2066,7 +2066,7 @@ static class SetPropertyHelpers
 			var rewritten = (MemberAccessExpressionSyntax)base.VisitMemberAccessExpression(node)!;
 			if (node.Parent is InvocationExpressionSyntax { ArgumentList.Arguments.Count: > 0 } invocation
 				&& invocation.Expression == node
-				&& (model?.GetSymbolInfo(invocation).Symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary }
+				&& (model?.GetSymbolInfo(invocation).Symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.DelegateInvoke }
 					|| IsDynamicReceiver(node.Expression))
 				&& TryGetDeferredArgumentType(invocation, out _, out _, out _))
 				return rewritten;
