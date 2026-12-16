@@ -34,6 +34,29 @@ public class HybridHostPageRendererTests
 	}
 
 	[Fact]
+	public async Task InteractiveBoundaryInTableBodyIsRejected()
+	{
+		using var services = new ServiceCollection().BuildServiceProvider();
+
+		var exception = await Assert.ThrowsAsync<NotSupportedException>(
+			() => HybridHostPageRenderer.RenderAsync(services, typeof(HostWithTableBodyBoundary)));
+
+		Assert.Contains($"'{typeof(LiveBoundary).FullName}'", exception.Message, StringComparison.Ordinal);
+		Assert.Contains("<tbody>", exception.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task InteractiveBoundaryInTableCellKeepsItsMount()
+	{
+		using var services = new ServiceCollection().BuildServiceProvider();
+
+		var result = await HybridHostPageRenderer.RenderAsync(services, typeof(HostWithTableCellBoundary));
+
+		Assert.Equal("<table><tbody><tr><td><div id=\"app\"></div></td></tr></tbody></table>", result.Html);
+		Assert.Equal("#app", Assert.Single(result.Registrations).Selector);
+	}
+
+	[Fact]
 	public async Task AsyncHostRegistersOnlySurvivingInteractiveBoundaries()
 	{
 		var gate = new RenderGate();
@@ -106,6 +129,36 @@ public class HybridHostPageRendererTests
 			builder.OpenComponent<LiveBoundary>(0);
 			builder.AddComponentRenderMode(new CustomRenderMode());
 			builder.CloseComponent();
+		}
+	}
+
+	private sealed class HostWithTableBodyBoundary : ComponentBase
+	{
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenElement(0, "table");
+			builder.OpenElement(1, "tbody");
+			builder.OpenComponent<HostWithCustomRenderMode>(2);
+			builder.CloseComponent();
+			builder.CloseElement();
+			builder.CloseElement();
+		}
+	}
+
+	private sealed class HostWithTableCellBoundary : ComponentBase
+	{
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenElement(0, "table");
+			builder.OpenElement(1, "tbody");
+			builder.OpenElement(2, "tr");
+			builder.OpenElement(3, "td");
+			builder.OpenComponent<HostWithCustomRenderMode>(4);
+			builder.CloseComponent();
+			builder.CloseElement();
+			builder.CloseElement();
+			builder.CloseElement();
+			builder.CloseElement();
 		}
 	}
 

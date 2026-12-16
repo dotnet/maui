@@ -79,6 +79,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// <c>&lt;Routes @rendermode="InteractiveAuto" /&gt;</c> or
 		/// <c>&lt;HeadOutlet @rendermode="InteractiveAuto" /&gt;</c>) are automatically attached to the
 		/// live document, so an explicit <see cref="RootComponents"/> entry is not required either.
+		/// Interactive boundaries that render table structure, such as rows, must instead enclose
+		/// the table; boundaries for cell content can be placed inside a table cell.
 		/// </para>
 		/// <para>The value can be changed before startup or after the handler disconnects, not while a WebView is running.</para>
 		/// <para>

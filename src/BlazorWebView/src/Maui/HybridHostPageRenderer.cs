@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components.HtmlRendering.Infrastructure;
 using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -59,6 +61,52 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// (declared as <c>protected</c> here because the override is in a different assembly).
 		/// </summary>
 		protected override ResourceAssetCollection Assets => _assets;
+
+		protected override void WriteComponentHtml(int componentId, TextWriter output)
+		{
+			if (_mountElementCount > 0)
+			{
+				var frames = GetCurrentRenderTreeFrames(componentId);
+				ValidateMountPlacement(frames.Array.AsSpan(0, frames.Count), parentElement: null);
+			}
+
+			base.WriteComponentHtml(componentId, output);
+		}
+
+		private void ValidateMountPlacement(ReadOnlySpan<RenderTreeFrame> frames, string? parentElement)
+		{
+			for (var i = 0; i < frames.Length;)
+			{
+				ref readonly var frame = ref frames[i];
+				switch (frame.FrameType)
+				{
+					case RenderTreeFrameType.Element:
+						ValidateMountPlacement(frames.Slice(i + 1, frame.ElementSubtreeLength - 1), frame.ElementName);
+						i += frame.ElementSubtreeLength;
+						break;
+					case RenderTreeFrameType.Region:
+						ValidateMountPlacement(frames.Slice(i + 1, frame.RegionSubtreeLength - 1), parentElement);
+						i += frame.RegionSubtreeLength;
+						break;
+					case RenderTreeFrameType.Component:
+						if (frame.Component is HybridMountPlaceholder mount)
+						{
+							mount.ValidatePlacement(parentElement);
+						}
+						else
+						{
+							var componentFrames = GetCurrentRenderTreeFrames(frame.ComponentId);
+							ValidateMountPlacement(componentFrames.Array.AsSpan(0, componentFrames.Count), parentElement);
+						}
+
+						i += frame.ComponentSubtreeLength;
+						break;
+					default:
+						i++;
+						break;
+				}
+			}
+		}
 
 		/// <summary>
 		/// Asynchronously renders <paramref name="appComponentType"/> to a full HTML document and returns
@@ -154,6 +202,27 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			}
 
 			public void Attach(RenderHandle renderHandle) => _renderHandle = renderHandle;
+
+			public void ValidatePlacement(string? parentElement)
+			{
+				if (_elementId is null)
+				{
+					return;
+				}
+
+				// These table elements cannot contain a div; HTML parsing would not leave it in place.
+				var tag = parentElement.AsSpan();
+				if (tag.Equals("table", StringComparison.OrdinalIgnoreCase) ||
+					tag.Equals("thead", StringComparison.OrdinalIgnoreCase) ||
+					tag.Equals("tbody", StringComparison.OrdinalIgnoreCase) ||
+					tag.Equals("tfoot", StringComparison.OrdinalIgnoreCase) ||
+					tag.Equals("tr", StringComparison.OrdinalIgnoreCase) ||
+					tag.Equals("colgroup", StringComparison.OrdinalIgnoreCase))
+				{
+					throw new NotSupportedException(
+						$"The interactive component '{_registration.Value.ComponentType.FullName}' declared in the {nameof(BlazorWebView.AppType)} host document cannot be mounted inside <{parentElement}>. Move the interactive boundary into a table cell or around the table.");
+				}
+			}
 
 			public Task SetParametersAsync(ParameterView parameters)
 			{
