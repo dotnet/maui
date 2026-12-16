@@ -7387,15 +7387,18 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false, false, false)]
-		[InlineData(false, true, false, false, false)]
-		[InlineData(true, false, false, false, false)]
-		[InlineData(true, true, false, false, false)]
-		[InlineData(true, false, true, false, false)]
-		[InlineData(true, false, true, true, false)]
-		[InlineData(true, false, true, false, true)]
+		[InlineData(false, false, false, false, false, false)]
+		[InlineData(false, true, false, false, false, false)]
+		[InlineData(true, false, false, false, false, false)]
+		[InlineData(true, true, false, false, false, false)]
+		[InlineData(true, false, true, false, false, false)]
+		[InlineData(true, false, true, true, false, false)]
+		[InlineData(true, false, true, false, true, false)]
+		[InlineData(true, false, true, false, true, true)]
+		[InlineData(true, false, false, false, true, true)]
 		public async Task DetachedGroupedAdapterDisposesSynchronouslyWithoutPossibleTraversal(
-			bool notify, bool assumeNoReentrancy, bool registerBeforeAttach, bool disposeInLastCallback, bool removeOtherObserver)
+			bool notify, bool assumeNoReentrancy, bool registerBeforeAttach, bool disposeInLastCallback, bool removeOtherObserver,
+			bool removeInsideCallback)
 		{
 			SetupBuilder();
 
@@ -7426,6 +7429,8 @@ namespace Microsoft.Maui.DeviceTests
 						System.AppContext.SetSwitch(switchName, assumeNoReentrancy);
 						if (disposeInLastCallback)
 							observer.AfterChange = DetachAndDispose;
+						if (removeInsideCallback)
+							otherObserver.AfterChange = () => adapter.UnregisterAdapterDataObserver(otherObserver);
 						if (notify)
 						{
 							adapter.NotifyItemChanged(0);
@@ -7436,7 +7441,8 @@ namespace Microsoft.Maui.DeviceTests
 							if (otherObserver != null)
 							{
 								Assert.Equal((0, 1), Assert.Single(otherObserver.Changes));
-								adapter.UnregisterAdapterDataObserver(otherObserver);
+								if (!removeInsideCallback)
+									adapter.UnregisterAdapterDataObserver(otherObserver);
 							}
 							DetachAndDispose();
 						}

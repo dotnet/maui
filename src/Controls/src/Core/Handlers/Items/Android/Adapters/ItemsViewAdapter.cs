@@ -725,6 +725,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					adapter._groupNotificationDepth--;
 					adapter._atLastGroupNotificationObserver = adapter._groupNotificationDepth == 0
 						&& adapter._observerBelowGroupNotificationTail != null;
+					if (adapter._groupNotificationDepth == 0 && adapter._synchronousGroupDetachment)
+					{
+						// Any observer above the tail that removed itself has returned.
+						// Only slot zero can still run, and cleanup cannot shift it.
+						adapter._otherObserverRemoved = false;
+					}
 					if (finishDetachedCleanup && adapter._groupNotificationDepth == 0
 						&& !adapter._atLastGroupNotificationObserver
 						&& !adapter._disposed && adapter._attachedRecyclerViews == 0
