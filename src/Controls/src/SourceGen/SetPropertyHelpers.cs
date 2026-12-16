@@ -2321,6 +2321,8 @@ static class SetPropertyHelpers
 				{
 					IPropertySymbol { GetMethod: { } getter } property
 						=> GetAccessedMembers(getter.GetReturnTypeAttributes()) ?? GetAccessedMembers(property.GetAttributes()),
+					IMethodSymbol refMethod
+						=> GetAccessedMembers(refMethod.GetReturnTypeAttributes()) ?? GetAccessedMembers(refMethod.GetAttributes()),
 					ISymbol symbol => GetAccessedMembers(symbol.GetAttributes()),
 					_ => null,
 				};

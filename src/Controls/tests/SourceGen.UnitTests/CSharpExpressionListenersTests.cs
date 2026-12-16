@@ -535,10 +535,11 @@ namespace Test
 	}
 
 	[Theory]
-	[InlineData("ref", false)]
-	[InlineData("ref", true)]
-	[InlineData("in", false)]
-	public void InstanceCallPreservesByRefDataflowAnnotations(string modifier, bool annotateProperty)
+	[InlineData("ref", false, "Values[0]")]
+	[InlineData("ref", true, "Values[0]")]
+	[InlineData("in", false, "Values[0]")]
+	[InlineData("ref", false, "Values.Read()")]
+	public void InstanceCallPreservesByRefDataflowAnnotations(string modifier, bool annotateProperty, string argument)
 	{
 		var code = $$"""
 			using System;
@@ -555,6 +556,8 @@ namespace Test
 					{{(annotateProperty ? "" : "[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]")}}
 					get => ref type;
 				}
+				[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+				public ref Type Read() => ref type;
 			}
 			public class Model
 			{
@@ -569,7 +572,7 @@ namespace Test
 					=> [((Label)new TestPage { BindingContext = new Model { Child = new Model() } }.Content).Text];
 			}
 			""";
-		var values = RunGeneratedScenario(BindingXaml($"{{= Child.Describe({modifier} Values[0])}}"), code, tree =>
+		var values = RunGeneratedScenario(BindingXaml($"{{= Child.Describe({modifier} {argument})}}"), code, tree =>
 		{
 			var helper = Assert.Single(tree.GetRoot().DescendantNodes().OfType<LocalFunctionStatementSyntax>(),
 				local => local.Identifier.ValueText.StartsWith("__MauiCheckRefArgument", StringComparison.Ordinal));
