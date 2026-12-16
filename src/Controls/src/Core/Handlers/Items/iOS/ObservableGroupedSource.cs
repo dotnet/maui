@@ -290,6 +290,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void InvalidateDeferredGroup(int index) => _deferredGroups?.Remove(index);
 
+		internal bool InvalidateDeferredGroup(int index, IEnumerable group) =>
+			_deferredGroups?.TryGetValue(index, out var snapshot) == true &&
+			IsSameGroup(snapshot.Group, group) && _deferredGroups.Remove(index);
+
 		internal bool DeferredGroupNeedsReload(int index, IEnumerable group, NotifyCollectionChangedEventArgs change,
 			DeferredItemsSnapshot.CapturedChange captured)
 		{

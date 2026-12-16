@@ -2671,6 +2671,59 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task NativeReloadReadsDeferredReplacementAfterNotificationsResume(bool useItems2, bool grouped)
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var items = new NonListObservableSource();
+			items.Items.Add("A");
+			var collectionView = new CollectionView
+			{
+				IsGrouped = grouped,
+				ItemsSource = grouped ? new[] { items } : items,
+				ItemTappedCommand = new Command(() => { })
+			};
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, handler =>
+			{
+				var platform = useItems2
+					? ((CollectionViewHandler2)handler).Controller.CollectionView
+					: ((CollectionViewHandler)handler).Controller.CollectionView;
+				var source = useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+#pragma warning restore CS0618
+				using var index = NSIndexPath.FromItemSection(0, 0);
+				var observedSource = Assert.IsAssignableFrom<IObservableItemsViewSource>(
+					grouped ? source.GroupItemsViewSource(index) : source);
+				Assert.Equal("A", source[index]);
+
+				observedSource.ObserveChanges = false;
+				items.Items[0] = "B";
+				observedSource.ObserveChanges = true;
+				platform.ReloadData();
+				platform.LayoutIfNeeded();
+
+				Assert.Equal("B", source[index]);
+				Assert.Equal(1, (int)platform.NumberOfItemsInSection(0));
+				items.Items.Add("C");
+				Assert.Equal(2, (int)platform.NumberOfItemsInSection(0));
+				return Task.CompletedTask;
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task GroupedTapPolicyReloadDoesNotReplayPendingListAdd(bool useItems2)

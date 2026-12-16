@@ -12,6 +12,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	internal class ObservableItemsSource : IObservableItemsViewSource
 	{
+		const int Observing = 0;
+		const int ObservationPaused = 1;
+		const int ObservationPausedWithChanges = 2;
+
 		readonly WeakReference<UICollectionViewController> _collectionViewController;
 		readonly bool _grouped;
 		int _section;
@@ -24,6 +28,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		volatile List<object> _deferredItems;
 		int _snapshotVersion;
 		int _queuedDeferredChanges;
+		int _observationState;
 
 		public ObservableItemsSource(IEnumerable itemSource, UICollectionViewController collectionViewController, int group = -1,
 			WeakReference<ObservableGroupedSource> groupedSource = null, bool materializeDeferredItems = false)
@@ -121,7 +126,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int ItemCount => Count;
 
-		public bool ObserveChanges { get; set; } = true;
+		public bool ObserveChanges
+		{
+			get => Volatile.Read(ref _observationState) == Observing;
+			set
+			{
+				if (!value)
+				{
+					Interlocked.CompareExchange(ref _observationState, ObservationPaused, Observing);
+					return;
+				}
+
+				if (Interlocked.Exchange(ref _observationState, Observing) == ObservationPausedWithChanges && !_disposed)
+					RefreshAfterSuppressedChanges();
+			}
+		}
 
 		public object this[NSIndexPath indexPath]
 		{
@@ -138,14 +157,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
 		{
-			if (!ObserveChanges)
-			{
-				return;
-			}
-
 			var snapshotVersion = Volatile.Read(ref _snapshotVersion);
-			var onMainThread = ApplicationModel.MainThread.IsMainThread;
 			var deferred = _itemsSource is not IList;
+			// A worker must mark the snapshot dirty before the UI thread can resume observation.
+			if (!ObserveChanges && (!deferred ||
+				Interlocked.CompareExchange(ref _observationState, ObservationPausedWithChanges, ObservationPaused) != Observing))
+				return;
+
+			var onMainThread = ApplicationModel.MainThread.IsMainThread;
 			if (!onMainThread || Volatile.Read(ref _queuedDeferredChanges) != 0)
 			{
 				if (deferred)
@@ -417,6 +436,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal void ReconcileCountForReload()
 		{
 			RefreshChangeSubscription();
+			Count = ItemsCount();
+		}
+
+		void RefreshAfterSuppressedChanges()
+		{
+			var materialized = _deferredItems is not null;
+			var groupedSnapshot = _groupedSource?.TryGetTarget(out var grouped) == true &&
+				grouped.InvalidateDeferredGroup(_section, _itemsSource);
+			if (!materialized && !groupedSnapshot)
+				return;
+
+			// The caller owns the native reload, but it must see the current projection.
+			RefreshChangeSubscription();
+			if (materialized)
+				_deferredItems = MaterializeItems();
 			Count = ItemsCount();
 		}
 
