@@ -2110,12 +2110,23 @@ static class SetPropertyHelpers
 					// Capture only the receiver: the element itself can be a variable, such as a mutable struct in an array.
 					var receiver = SyntaxFactory.ParseExpression($"({rewritten.Expression.WithoutTrivia()} is var {local} ? {local}! : default!)")
 						.WithTriviaFrom(rewritten.Expression);
-					return rewritten.WithExpression(receiver)
+					rewritten = rewritten.WithExpression(receiver)
 						.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(arguments, argumentIndex, argumentType, local, original, dynamicArgument: dynamicIndex)));
+					return PreserveIndexerCallerArgumentExpressions(node, rewritten);
 				}
 			}
-			return rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression));
+			return PreserveIndexerCallerArgumentExpressions(node, rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression)));
 		}
+
+		ElementAccessExpressionSyntax PreserveIndexerCallerArgumentExpressions(ElementAccessExpressionSyntax original, ElementAccessExpressionSyntax rewritten)
+			=> rewritten.WithArgumentList(PreserveIndexerArguments(original, original.ArgumentList, rewritten.ArgumentList));
+
+		BracketedArgumentListSyntax PreserveIndexerArguments(ExpressionSyntax original, BracketedArgumentListSyntax originalArguments,
+			BracketedArgumentListSyntax rewrittenArguments)
+			=> !originalArguments.IsEquivalentTo(rewrittenArguments)
+				&& model?.GetOperation(original) is Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation { Property.IsIndexer: true } property
+				? rewrittenArguments.WithArguments(PreserveCallerArgumentExpressions(property.Arguments, originalArguments.Arguments, rewrittenArguments.Arguments))
+				: rewrittenArguments;
 
 		public override SyntaxNode VisitConditionalAccessExpression(ConditionalAccessExpressionSyntax node)
 		{
@@ -2145,10 +2156,13 @@ static class SetPropertyHelpers
 				: base.VisitMemberBindingExpression(node)!;
 
 		public override SyntaxNode VisitElementBindingExpression(ElementBindingExpressionSyntax node)
-			=> FindConditionalLocal(node) is { } local
-				? SyntaxFactory.ElementAccessExpression(SyntaxFactory.IdentifierName(local),
-					(BracketedArgumentListSyntax)Visit(node.ArgumentList)!).WithTriviaFrom(node)
-				: base.VisitElementBindingExpression(node)!;
+		{
+			var rewritten = (ElementBindingExpressionSyntax)base.VisitElementBindingExpression(node)!;
+			var arguments = PreserveIndexerArguments(node, node.ArgumentList, rewritten.ArgumentList);
+			return FindConditionalLocal(node) is { } local
+				? SyntaxFactory.ElementAccessExpression(SyntaxFactory.IdentifierName(local), arguments).WithTriviaFrom(node)
+				: rewritten.WithArgumentList(arguments);
+		}
 
 		string? FindConditionalLocal(ExpressionSyntax node)
 			=> ConditionalOwner(node) is { } owner && _conditionalReceivers?.TryGetValue(owner, out var local) == true ? local : null;
@@ -2226,8 +2240,16 @@ static class SetPropertyHelpers
 				|| model?.GetOperation(original) is not Microsoft.CodeAnalysis.Operations.IInvocationOperation call)
 				return rewritten;
 
-			var arguments = rewritten.ArgumentList.Arguments;
-			foreach (var argument in call.Arguments)
+			var arguments = PreserveCallerArgumentExpressions(call.Arguments, original.ArgumentList.Arguments, rewritten.ArgumentList.Arguments,
+				call.TargetMethod.IsExtensionMethod && !original.Expression.IsEquivalentTo(rewritten.Expression));
+			return rewritten.WithArgumentList(rewritten.ArgumentList.WithArguments(arguments));
+		}
+
+		static SeparatedSyntaxList<ArgumentSyntax> PreserveCallerArgumentExpressions(
+			System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.Operations.IArgumentOperation> boundArguments,
+			SeparatedSyntaxList<ArgumentSyntax> original, SeparatedSyntaxList<ArgumentSyntax> arguments, bool extensionReceiverChanged = false)
+		{
+			foreach (var argument in boundArguments)
 			{
 				if (argument is not { IsImplicit: true, Parameter: { } parameter }
 					|| parameter.GetAttributes().FirstOrDefault(attribute => attribute.AttributeClass?.ToFQDisplayString()
@@ -2236,15 +2258,15 @@ static class SetPropertyHelpers
 					|| attributeArguments[0].Value is not string capturedParameter)
 					continue;
 
-				var captured = call.Arguments.FirstOrDefault(arg => arg.Parameter?.Name == capturedParameter);
+				var captured = boundArguments.FirstOrDefault(arg => arg.Parameter?.Name == capturedParameter);
 				if (captured is { IsImplicit: false, Syntax: ArgumentSyntax capturedSyntax })
 				{
-					var index = original.ArgumentList.Arguments.IndexOf(capturedSyntax);
-					if (index < 0 || original.ArgumentList.Arguments[index].Expression.IsEquivalentTo(arguments[index].Expression))
+					var index = original.IndexOf(capturedSyntax);
+					if (index < 0 || original[index].Expression.IsEquivalentTo(arguments[index].Expression))
 						continue;
 				}
 				else if (captured is not { IsImplicit: true, ArgumentKind: Microsoft.CodeAnalysis.Operations.ArgumentKind.Explicit }
-					|| !call.TargetMethod.IsExtensionMethod || original.Expression.IsEquivalentTo(rewritten.Expression))
+					|| !extensionReceiverChanged)
 					continue;
 
 				var value = argument.Value is Microsoft.CodeAnalysis.Operations.IConversionOperation conversion ? conversion.Operand : argument.Value;
@@ -2256,7 +2278,7 @@ static class SetPropertyHelpers
 					literal = SyntaxFactory.CastExpression(SyntaxFactory.ParseTypeName(parameter.Type.ToFQDisplayString()), literal);
 				arguments = arguments.Add(SyntaxFactory.Argument(name, default, literal));
 			}
-			return rewritten.WithArgumentList(rewritten.ArgumentList.WithArguments(arguments));
+			return arguments;
 		}
 
 		bool TryGetDeferredArgumentType(InvocationExpressionSyntax node, out string? argumentType, out int argumentIndex, out bool omittedIn)

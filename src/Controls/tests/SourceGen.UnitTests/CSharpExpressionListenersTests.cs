@@ -537,6 +537,45 @@ namespace Test
 		Assert.Equal([expected, null], RunGeneratedScenario(BindingXaml($"{{= {expression}}}"), code));
 	}
 
+	[Theory]
+	[InlineData("Items[0]", "0")]
+	[InlineData("Items[index: 0L]", "0L")]
+	[InlineData("Items[0, expression: 'explicit']", "explicit")]
+	[InlineData("Items?[Child.Index]", "__source.Child.Index")]
+	public void IndexerPreservesCallerArgumentExpression(string expression, string expected)
+	{
+		const string code = """
+			#nullable enable
+			using System.Runtime.CompilerServices;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Indexer
+			{
+				public string this[int index, [CallerArgumentExpression("index")] string expression = ""] => expression;
+				public string this[long index, [CallerArgumentExpression("index")] object? expression = null] => (string)expression!;
+				public string this[long index, string expression] => "wrong overload";
+			}
+			public class Model
+			{
+				public Indexer? Items { get; init; }
+				public Model? Child { get; init; }
+				public int Index => 0;
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model { Items = new(), Child = new() } };
+					var present = ((Label)page.Content).Text;
+					page.BindingContext = new Model();
+					return [present, ((Label)page.Content).Text];
+				}
+			}
+			""";
+		Assert.Equal([expected, null], RunGeneratedScenario(BindingXaml($"{{= {expression}}}"), code));
+	}
+
 	[Fact]
 	public void LateBoundInstanceCallChecksStaticReceiverAfterArguments()
 	{
