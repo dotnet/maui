@@ -186,14 +186,19 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task CompatibilitySidebarSynchronizesDisabledOverflowTab()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SidebarSynchronizesDisabledOverflowTab(bool useShellHandlerHierarchy)
 		{
 			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
 				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
 				return;
 
-			SetupBuilder();
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
 			var shell = await CreateShellAsync(shell =>
 			{
 				var tabs = new TabBar();
@@ -205,7 +210,7 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow(shell, async () =>
 			{
 				await OnNavigatedToAsync(shell.CurrentPage);
-				var controller = Assert.IsAssignableFrom<ShellItemRenderer>(GetTabControllerBackingView(shell).NextResponder);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
 				var overflow = shell.CurrentItem.Items[6];
 				Assert.True(controller.ViewControllers[6].TabBarItem.Enabled);
 				Assert.True(controller.TabBar.Items.Length < controller.ViewControllers.Length);
@@ -220,6 +225,12 @@ namespace Microsoft.Maui.DeviceTests
 				overflow.Title = "Renamed disabled destination";
 				await AssertEventually(() => controller.ViewControllers[6].TabBarItem is { } replacement &&
 					replacement != disabledItem && replacement.Title == overflow.Title);
+				Assert.False(controller.ViewControllers[6].TabBarItem.Enabled);
+
+				var renamedItem = controller.ViewControllers[6].TabBarItem;
+				overflow.Icon = new FontImageSource { Glyph = "7" };
+				await AssertEventually(() => controller.ViewControllers[6].TabBarItem is { Image: not null } replacement &&
+					replacement != renamedItem);
 				Assert.False(controller.ViewControllers[6].TabBarItem.Enabled);
 
 				overflow.IsEnabled = true;
