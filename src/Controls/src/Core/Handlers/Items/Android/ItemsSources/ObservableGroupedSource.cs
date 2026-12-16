@@ -191,12 +191,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return -1;
 		}
 
-		public object GetItem(int position) => GetItem(position, out _);
+		public object GetItem(int position) => GetItem(position, out _, out _);
 
-		internal object GetItem(int position, out bool isDeferred)
+		internal object GetItem(int position, out bool isDeferred, out bool fromUnappliedRows)
 		{
 			var (group, inGroup) = GetGroupAndIndex(position);
 			var source = _groups[group];
+			fromUnappliedRows = false;
 
 			if (!IsHeader(position) && !IsFooter(position) &&
 				(source.IsFooter(inGroup) || source.IsHeader(inGroup)))
@@ -206,6 +207,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			isDeferred = source is ObservableItemsSource { HasDeferredItems: true } or ListSource { HasDeferredItems: true };
+			fromUnappliedRows = source is ObservableItemsSource { HasQueuedDeferredPositionChanges: true, DeferredGroupSnapshot: null };
 			return source.GetItem(inGroup);
 		}
 

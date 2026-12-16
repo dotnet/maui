@@ -1742,9 +1742,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task GroupedFirstBindDuringQueuedInsertionUsesPreEditSnapshot(bool appendAfterHandlerCreation)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task GroupedFirstBindDuringQueuedInsertionUsesPreEditSnapshot(bool appendAfterHandlerCreation, bool lateOptIn)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(async () =>
@@ -1760,9 +1761,12 @@ namespace Microsoft.Maui.DeviceTests
 					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
 					SelectionMode = SelectionMode.Multiple
 				};
-				view.ItemTapped += (_, _) => { };
+				if (!lateOptIn)
+					view.ItemTapped += (_, _) => { };
 
 				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				if (lateOptIn)
+					view.ItemTapped += (_, _) => { };
 				if (appendAfterHandlerCreation)
 					groups.Add(group);
 
@@ -1788,6 +1792,45 @@ namespace Microsoft.Maui.DeviceTests
 				adapter.OnBindViewHolder(holder, 1);
 				Assert.Same(displayed, holder.View.BindingContext);
 				Assert.True(holder.IsSelected);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task GroupedFirstBindAfterQueuedInsertionDoesNotOverwriteSnapshot(bool optInAfterBinding)
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ProjectingNotifyingGroup();
+				var view = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new[] { group },
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" })
+				};
+				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var adapter = platform.GetAdapter();
+				var source = Assert.IsType<ObservableGroupedSource>(Assert.IsAssignableFrom<IItemsViewAdapter>(adapter).ItemsSource);
+				var child = Assert.IsType<ObservableItemsSource>(source.GetGroupItemsViewSource(0));
+				var worker = new System.Threading.Thread(() => group.InsertFirst(2));
+				worker.Start();
+				Assert.True(worker.Join(System.TimeSpan.FromSeconds(10)));
+
+				if (!optInAfterBinding)
+					view.ItemTapped += (_, _) => { };
+				Assert.True(child.HasQueuedDeferredChanges);
+				LayoutAndGetViewHolder(platform);
+				if (optInAfterBinding)
+					view.ItemTapped += (_, _) => { };
+				await AssertEventually(() => !child.HasQueuedDeferredChanges);
+
+				Assert.Equal("Item 2", child.GetItem(0).ToString());
+				Assert.Equal("Item 0", child.GetItem(1).ToString());
+				Assert.Equal("Item 1", child.GetItem(2).ToString());
+				var rebound = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				Assert.Same(child.GetItem(0), rebound.View.BindingContext);
 			});
 		}
 

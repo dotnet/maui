@@ -21,6 +21,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _disposed;
 		volatile List<object> _deferredItems;
 		int _queuedDeferredChanges;
+		int _queuedDeferredPositionChanges;
 		int _observationState;
 		int _snapshotVersion;
 
@@ -69,6 +70,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal bool HasLiveCount => _itemsSource is not MarshalingObservableCollection;
 		internal bool HasDeferredItems => _itemsSource is not IList;
 		internal bool HasQueuedDeferredChanges => Volatile.Read(ref _queuedDeferredChanges) != 0;
+		internal bool HasQueuedDeferredPositionChanges => Volatile.Read(ref _queuedDeferredPositionChanges) != 0;
 		internal bool IsDisposed => _disposed;
 		internal IList DeferredGroupSnapshot => _deferredItems;
 
@@ -194,8 +196,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var dispatcher = _container.Dispatcher;
 			if (dispatcher.IsDispatchRequired || HasQueuedDeferredChanges)
 			{
+				var positionsChange = deferred &&
+					(args.Action != NotifyCollectionChangedAction.Replace || IsUnequalReplace(args));
 				if (deferred)
 					Interlocked.Increment(ref _queuedDeferredChanges);
+				if (positionsChange)
+					Interlocked.Increment(ref _queuedDeferredPositionChanges);
 				var dispatched = false;
 				try
 				{
@@ -214,6 +220,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						}
 						finally
 						{
+							if (positionsChange)
+								Interlocked.Decrement(ref _queuedDeferredPositionChanges);
 							if (deferred)
 								Interlocked.Decrement(ref _queuedDeferredChanges);
 						}
@@ -228,8 +236,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 				finally
 				{
-					if (deferred && !dispatched)
-						Interlocked.Decrement(ref _queuedDeferredChanges);
+					if (!dispatched)
+					{
+						if (positionsChange)
+							Interlocked.Decrement(ref _queuedDeferredPositionChanges);
+						if (deferred)
+							Interlocked.Decrement(ref _queuedDeferredChanges);
+					}
 				}
 			}
 			else
