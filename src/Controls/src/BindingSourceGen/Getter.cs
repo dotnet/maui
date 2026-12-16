@@ -189,19 +189,22 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 				if (IsFileLocalExtension(part) && part is not MethodCall { FileLocalExtensionType: not null })
 					return;
 
-				if (part is ConditionalAccess { DeferredReceiverIsReplayable: true } deferred
+				if (part is ConditionalAccess { DeferredReceiverLength: > 0 } deferred
 					&& i + deferred.DeferredReceiverLength == path.Count - 1
 					&& path[path.Count - 1] is MethodCall { Arguments.Length: > 0 } outer
 					&& outer.Arguments.All(static argument => argument.Constant is not null))
 				{
 					var end = i + deferred.DeferredReceiverLength;
 					var grouped = TrimNullForgiving(expression);
-					for (int j = i; j < end; j++)
-						grouped = AccessExpressionBuilder.ExtendExpression(grouped, path[j], sourceVariableName);
+					if (deferred.DeferredReceiverIsReplayable)
+					{
+						for (int j = i; j < end; j++)
+							grouped = AccessExpressionBuilder.ExtendExpression(grouped, path[j], sourceVariableName);
+					}
 
-					// The conditional produces the receiver of the outer call, not the value of the whole binding.
+					// A null input makes the grouped receiver null. Don't replay a method to inspect its result.
 					patterns.Add($"({grouped}) is not null");
-					Read(end + pathOffset);
+					Read((deferred.DeferredReceiverIsReplayable ? end : i) + pathOffset);
 					return;
 				}
 

@@ -984,6 +984,44 @@ public class MethodCallTests
 		Assert.Equal(["fallback", "fallback", "live", "call body"], values);
 	}
 
+	[Fact]
+	public void GroupedConditionalAnnotatedCallDoesNotReplayMethodReceiver()
+	{
+		var values = RunScenario("""
+			using System;
+			using System.Diagnostics.CodeAnalysis;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public Node Parent { get; init; }
+				public int Reads;
+				public NullReferenceException Failure { get; } = new("user exception");
+				public Node ReadChild() { Reads++; return this; }
+				[RequiresUnreferencedCode("trim")]
+				public string Read(string value) => throw Failure;
+			}
+			public static class Scenario
+			{
+				[RequiresUnreferencedCode("trim")]
+				public static string[] Run()
+				{
+					var label = new Label { BindingContext = new Node() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => (p.Parent?.ReadChild()).Read("live"),
+						BindingMode.OneTime, fallbackValue: "fallback"));
+					var fallback = label.Text;
+					var parent = new Node();
+					try { label.BindingContext = new Node { Parent = parent }; }
+					catch (NullReferenceException ex) when (ReferenceEquals(ex, parent.Failure))
+					{
+						return [fallback, parent.Reads.ToString(), ex.Message];
+					}
+					return [fallback, parent.Reads.ToString(), label.Text];
+				}
+			}
+			""");
+		Assert.Equal(["fallback", "1", "user exception"], values);
+	}
+
 	[Theory]
 	[InlineData("global ", "(p.Parent?.Child)")]
 	[InlineData("global ", "p.Child")]
