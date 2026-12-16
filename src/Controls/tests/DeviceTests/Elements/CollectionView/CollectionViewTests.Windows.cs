@@ -4198,12 +4198,19 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(rows[0], rows[1]);
 
 				var platform = handler.PlatformView;
-				await AssertEventually(() => platform.GetFirstDescendant<UI.Xaml.Controls.ItemsRepeater>()?.TryGetElement(1)
-					is UI.Xaml.Controls.ItemContainer);
+				await AssertEventually(() =>
+				{
+					var realizedRepeater = platform.GetFirstDescendant<UI.Xaml.Controls.ItemsRepeater>();
+					return realizedRepeater?.TryGetElement(0) is UI.Xaml.Controls.ItemContainer &&
+						realizedRepeater.TryGetElement(1) is UI.Xaml.Controls.ItemContainer;
+				});
 				var repeater = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemsRepeater>(
 					platform.GetFirstDescendant<UI.Xaml.Controls.ItemsRepeater>());
+				var firstRow = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(0));
 				var secondRow = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(1));
-				Assert.True(secondRow.Focus(FocusState.Programmatic));
+				// WinUI updates the current item for keyboard focus and can redirect focus entering the repeater.
+				Assert.True(firstRow.Focus(FocusState.Keyboard));
+				Assert.True(secondRow.Focus(FocusState.Keyboard));
 				await AssertEventually(() => platform.CurrentItemIndex == 1);
 				var peer = Assert.IsAssignableFrom<AutomationPeer>(FrameworkElementAutomationPeer.CreatePeerForElement(secondRow));
 				Assert.IsAssignableFrom<IInvokeProvider>(peer.GetPattern(PatternInterface.Invoke)).Invoke();

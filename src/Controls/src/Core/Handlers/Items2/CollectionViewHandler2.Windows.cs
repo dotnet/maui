@@ -174,8 +174,8 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 		var index = -1;
 
-		// Without an item template the items themselves are shown, so prefer the invoked row, which WinUI makes current;
-		// item contexts are unique per row, so matching them is exact even when the items repeat
+		// WinUI sends the item, not its container. Prefer the current row when it matches;
+		// templated rows have unique contexts even when the items repeat.
 		var current = sender.CurrentItemIndex;
 		if (current >= 0 && current < rows.Count && IsSameRow(rows[current], args.InvokedItem))
 		{
