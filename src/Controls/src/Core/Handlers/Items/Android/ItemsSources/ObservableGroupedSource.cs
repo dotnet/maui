@@ -2761,7 +2761,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				&& RowsMatchForLegacyAlias(_groups[aliasStart].GetItem(0), _groups[start].GetItem(0), allowEqualText))
 			{
 				// The historical callback reports only the first alias, even across intervening groups,
-				// when the row is shared or the same text is rendered without a template.
+				// when the row is shared, has the same scalar value, or renders the same untemplated text.
 				// Edits to other live rows still require their own notification.
 				_notifier.NotifyItemChanged(this, GetAbsolutePosition(_groups[aliasStart], 0));
 				MoveChildSubscriptionsToEnd();
@@ -2826,9 +2826,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool RowsMatchForLegacyAlias(object alias, object replacement, bool allowEqualText) =>
 			ReferenceEquals(alias, replacement)
+			|| HaveSameScalarRepresentation(alias, replacement)
 			|| allowEqualText && (alias is string && replacement is string
 				|| alias is ValueType && alias.GetType() == replacement?.GetType() && alias.Equals(replacement))
 				&& string.Equals(alias.ToString(), replacement.ToString(), StringComparison.Ordinal);
+
+		static bool HaveSameScalarRepresentation(object first, object second) => first switch
+		{
+			sbyte or byte or short or ushort or int or uint or long or ulong or bool or char or Guid or Enum => first.Equals(second),
+			float value => second is float other && BitConverter.SingleToInt32Bits(value) == BitConverter.SingleToInt32Bits(other),
+			double value => second is double other && BitConverter.DoubleToInt64Bits(value) == BitConverter.DoubleToInt64Bits(other),
+			decimal value => second is decimal other && HaveSameDecimalRepresentation(value, other),
+			_ => false,
+		};
+
+		static bool HaveSameDecimalRepresentation(decimal first, decimal second)
+		{
+			// Value equality alone does not compare decimal scale or signed zero.
+			Span<int> firstBits = stackalloc int[4];
+			Span<int> secondBits = stackalloc int[4];
+			decimal.GetBits(first, firstBits);
+			decimal.GetBits(second, secondBits);
+			return firstBits.SequenceEqual(secondBits);
+		}
 
 		int FindLegacyEqualityAlias(int start, object oldGroup, IList newGroup, ListSource oldRows, int count, bool allowEqualText)
 		{

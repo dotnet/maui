@@ -5694,7 +5694,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false, 0, 4)]
-		[InlineData(true, 2, 2)]
+		[InlineData(true, 0, 4)]
 		public async Task IndexlessReplacementOfDistinctEqualGroupsKeepsLegacyRangeForUnchangedValueText(
 			bool templated, int start, int count)
 		{
@@ -5896,18 +5896,22 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(1, false, false, false, true, false, 1)]
-		[InlineData(2, false, false, false, true, false, 2)]
-		[InlineData(1, true, false, false, true, false, 2)]
-		[InlineData(1, false, true, false, true, false, 2)]
-		[InlineData(1, false, false, true, true, false, 1)]
-		[InlineData(2, false, false, true, true, false, 2)]
-		[InlineData(1, true, false, true, true, false, 2)]
-		[InlineData(1, false, true, true, true, false, 2)]
-		[InlineData(1, false, false, true, false, false, 1)]
-		[InlineData(1, false, false, true, true, true, 0)]
-		public async Task LegacyIndexlessReplacementOfValueTypeAliasRequiresAnUnchangedUntemplatedRow(
-			int replacement, bool templated, bool differentDecimalScale, bool snapshot, bool legacy, bool strict, int changedRows)
+		[InlineData(1, false, null, false, true, false, 1)]
+		[InlineData(2, false, null, false, true, false, 2)]
+		[InlineData(1, true, null, false, true, false, 1)]
+		[InlineData(1, true, null, false, false, false, 1)]
+		[InlineData(2, true, null, false, true, false, 2)]
+		[InlineData(1, true, 1, false, true, false, 1)]
+		[InlineData(1, true, 2, false, true, false, 2)]
+		[InlineData(1, false, 2, false, true, false, 2)]
+		[InlineData(1, false, null, true, true, false, 1)]
+		[InlineData(2, false, null, true, true, false, 2)]
+		[InlineData(1, true, null, true, true, false, 1)]
+		[InlineData(1, false, 2, true, true, false, 2)]
+		[InlineData(1, false, null, true, false, false, 1)]
+		[InlineData(1, false, null, true, true, true, 0)]
+		public async Task LegacyIndexlessReplacementOfValueTypeAliasRequiresAnUnchangedRow(
+			int replacement, bool templated, int? decimalScale, bool snapshot, bool legacy, bool strict, int changedRows)
 		{
 			SetupBuilder();
 
@@ -5917,8 +5921,10 @@ namespace Microsoft.Maui.DeviceTests
 				const string strictSwitch = "Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh";
 				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
 				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
-				IEnumerable shared = differentDecimalScale ? CreateGroup(1.0m, snapshot) : CreateGroup(1, snapshot);
-				IEnumerable replacementGroup = differentDecimalScale ? CreateGroup(1.00m, snapshot) : CreateGroup(replacement, snapshot);
+				IEnumerable shared = decimalScale.HasValue ? CreateGroup(1.0m, snapshot) : CreateGroup(1, snapshot);
+				IEnumerable replacementGroup = decimalScale.HasValue
+					? CreateGroup(decimalScale == 1 ? 1.0m : 1.00m, snapshot)
+					: CreateGroup(replacement, snapshot);
 				var groups = new IndexlessGroupCollection { shared, shared };
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(new CollectionView
