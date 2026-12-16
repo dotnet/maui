@@ -1026,10 +1026,12 @@ public class MethodCallTests
 		Assert.Equal([chained ? "argument" : "extension:argument"], values);
 	}
 
-	[Fact]
-	public void FileLocalExtensionResultUsesFallbackWithoutSwallowingUserExceptions()
+	[Theory]
+	[InlineData("", "")]
+	[InlineData("int offset", "0")]
+	public void FileLocalExtensionResultUsesFallbackWithoutSwallowingUserExceptions(string parameters, string arguments)
 	{
-		var values = RunScenario("""
+		var values = RunScenario($$"""
 			#nullable enable
 			using System;
 			using Extensions;
@@ -1047,7 +1049,7 @@ public class MethodCallTests
 				{
 					extension(Node node)
 					{
-						public Node ReadNode() => node.Error is { } error ? throw error : node.Result!;
+						public Node ReadNode({{parameters}}) => node.Error is { } error ? throw error : node.Result!;
 					}
 				}
 			}
@@ -1056,7 +1058,7 @@ public class MethodCallTests
 				public static string?[] Run()
 				{
 					var label = new Label { BindingContext = new Node() };
-					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p.Child.ReadNode().Name,
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p.Child.ReadNode({{arguments}}).Name,
 						BindingMode.OneTime, fallbackValue: "fallback"));
 					var fallback = label.Text;
 					label.BindingContext = new Node { Result = new Node() };

@@ -37,6 +37,9 @@ public static class AccessExpressionBuilder
 		return index.ArgumentName is { } name ? $"{receiver}[{name}: {value}]" : $"{receiver}[{value}]";
 	}
 
+	internal static string QualifiedExtensionExpression(string type, MethodCall method, string receiver, string source)
+		=> $"{type}.{method.MethodName}({string.Join(", ", method.Arguments.Select(argument => ArgumentExpression(argument, source)).Prepend(receiver))})";
+
 	internal static string ArgumentExpression(MethodArgument argument, string sourceExpression)
 	{
 		var expression = argument.Constant ?? argument.Path.Aggregate(sourceExpression,

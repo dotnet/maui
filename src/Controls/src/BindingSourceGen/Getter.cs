@@ -289,7 +289,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 		string Extend(string expression, IPathPart part, List<string> patterns)
 		{
 			if (part is MethodCall { FileLocalExtensionType: { } type, ExtensionIsGloballyImported: false } extension)
-				return $"{type}.{extension.MethodName}({expression})";
+				return AccessExpressionBuilder.QualifiedExtensionExpression(type, extension, expression, sourceVariableName);
 
 			if (part is not MethodCall { Arguments.Length: > 0 } method)
 				return AccessExpressionBuilder.ExtendExpression(expression, part, sourceVariableName);

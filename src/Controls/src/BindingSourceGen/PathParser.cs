@@ -317,25 +317,28 @@ public class PathParser
 		{
 			IsExtension = method.ContainingType.IsExtension,
 			ExtensionIsGloballyImported = IsGloballyImportedExtension(method, invocation),
-			FileLocalExtensionType = GetQualifiedExtensionType(method, invocation),
+			FileLocalExtensionType = GetQualifiedExtensionType(method, invocation, arguments),
 		};
 		TrackUnsafeMember(method, part, invocation);
 		result.Value.Add(invocation.Expression is MemberBindingExpressionSyntax ? new ConditionalAccess(part) : part);
 		return Result<List<IPathPart>>.Success(result.Value);
 	}
 
-	string? GetQualifiedExtensionType(IMethodSymbol method, InvocationExpressionSyntax invocation)
+	string? GetQualifiedExtensionType(IMethodSymbol method, InvocationExpressionSyntax invocation, List<MethodArgument> arguments)
 	{
 		if (method.ContainingType is not { IsExtension: true, ContainingType: { IsFileLocal: false } container }
-			|| method.IsGenericMethod || method.Parameters.Length != 0
+			|| method.IsGenericMethod || arguments.Any(static argument => argument.Constant is null)
 			|| invocation.Expression is not MemberAccessExpressionSyntax access
 			|| RequiresScope(method))
 			return null;
 
 		var typeName = container.ToDisplayString(TypeFormat);
+		var qualifiedArguments = arguments.Select(argument =>
+			SyntaxFactory.Argument(SyntaxFactory.ParseExpression(AccessExpressionBuilder.ArgumentExpression(argument, ""))))
+			.Prepend(SyntaxFactory.Argument(access.Expression));
 		var qualified = SyntaxFactory.InvocationExpression(
 			SyntaxFactory.ParseExpression($"{typeName}.{access.Name}"),
-			SyntaxFactory.ArgumentList(SyntaxFactory.SingletonSeparatedList(SyntaxFactory.Argument(access.Expression))));
+			SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(qualifiedArguments)));
 		// The static form is only usable when it binds to the same extension, not a competing overload.
 		var direct = _semanticModel.GetSpeculativeSymbolInfo(invocation.SpanStart, qualified, SpeculativeBindingOption.BindAsExpression).Symbol;
 		return SymbolEqualityComparer.Default.Equals(direct, method)
