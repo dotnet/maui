@@ -1131,15 +1131,24 @@ internal class TabbedViewManager
     internal virtual void UpdateTabIcons()
     {
         TabLayout tabs = _tabLayout;
+        var element = Element;
 
-        if (tabs.TabCount != Element.Tabs.Count)
+        if (tabs is null || element is null || tabs.TabCount != element.Tabs.Count)
         {
             return;
         }
 
-        for (var i = 0; i < Element.Tabs.Count; i++)
+        for (var i = 0; ReferenceEquals(Element, element) && ReferenceEquals(_tabLayout, tabs) && i < element.Tabs.Count; i++)
         {
-            ITab child = Element.Tabs[i];
+            if (IsSidebarVisible)
+            {
+                var deferred = _deferredTabIconUpdates ??= new();
+                for (int j = i, count = element.Tabs.Count; j < count; j++)
+                    deferred.Add(j);
+                return;
+            }
+
+            ITab child = element.Tabs[i];
             TabLayout.Tab tab = tabs.GetTabAt(i);
             SetTabIconImageSource(child, tab);
         }

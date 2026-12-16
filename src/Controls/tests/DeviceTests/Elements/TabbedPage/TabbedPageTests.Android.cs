@@ -413,13 +413,22 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task SwitchingToSidebarDuringBottomMenuPopulationKeepsTheNextIconLoad()
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task SwitchingToSidebarDuringTabPopulationKeepsTheRemainingIconLoads(bool bottomTabs)
 		{
 			SetupBuilder();
 			var first = new ContentPage { Title = "First" };
-			var page = CreateBasicTabbedPage(bottomTabs: true, pages: [first]);
+			var page = CreateBasicTabbedPage(bottomTabs, pages: [first]);
 			bool switchOnLoad = false;
+			bool trackRequests = false;
+			var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var requests = new int[3];
+			var sidebarTokens = new System.Threading.CancellationToken[requests.Length];
+			var remaining = Enumerable.Range(0, requests.Length).Select(CreatePage).ToArray();
+			page.Children.Add(remaining[0]);
+			page.Children.Add(remaining[1]);
 			first.IconImageSource = ImageSource.FromStream(_ =>
 			{
 				if (switchOnLoad)
@@ -433,41 +442,48 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
 			{
 				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
-				await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>()?.Menu.FindItem(0)?.Icon is not null);
-				var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-				int requests = 0;
-				System.Threading.CancellationToken sidebarToken = default;
-				var next = new ContentPage
-				{
-					Title = "Next",
-					IconImageSource = ImageSource.FromStream(async token =>
-					{
-						if (++requests == 1)
-							sidebarToken = token;
-						await release.Task.WaitAsync(token);
-						return GetType().Assembly.GetManifestResourceStream("red-embedded.png");
-					}),
-				};
+				await AssertEventually(() => HasTabIcon(0) && HasTabIcon(1) && HasTabIcon(2));
 
 				switchOnLoad = true;
+				trackRequests = true;
 				try
 				{
-					page.Children.Add(next);
+					page.Children.Add(remaining[2]);
 					var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
-					Assert.Equal(1, requests);
-					Assert.False(sidebarToken.IsCancellationRequested);
+					Assert.All(requests, count => Assert.Equal(1, count));
+					Assert.All(sidebarTokens, token => Assert.False(token.IsCancellationRequested));
 					release.TrySetResult();
-					await AssertEventually(() => sidebar.Menu.FindItem(2)?.Icon is not null);
+					await AssertEventually(() => Enumerable.Range(2, requests.Length)
+						.All(id => sidebar.Menu.FindItem(id)?.Icon is not null));
 
 					page.TabBarDisplayMode = TabBarDisplayMode.Default;
-					await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>()?.Menu.FindItem(1)?.Icon is not null);
-					Assert.Equal(2, requests);
+					await AssertEventually(() => Enumerable.Range(1, requests.Length).All(HasTabIcon));
+					Assert.All(requests, count => Assert.Equal(2, count));
 				}
 				finally
 				{
 					release.TrySetResult();
 				}
+
+				bool HasTabIcon(int index) => bottomTabs
+					? layout.GetFirstChildOfType<BottomNavigationView>()?.Menu.FindItem(index)?.Icon is not null
+					: layout.GetFirstChildOfType<TabLayout>()?.GetTabAt(index)?.Icon is not null;
 			});
+
+			ContentPage CreatePage(int index) => new()
+			{
+				Title = $"Tab {index + 2}",
+				IconImageSource = ImageSource.FromStream(async token =>
+				{
+					if (trackRequests)
+					{
+						if (++requests[index] == 1)
+							sidebarTokens[index] = token;
+						await release.Task.WaitAsync(token);
+					}
+					return GetType().Assembly.GetManifestResourceStream("red-embedded.png");
+				}),
+			};
 		}
 
 		[Theory]
