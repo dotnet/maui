@@ -3316,7 +3316,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, 3, false, ItemsUpdatingScrollMode.KeepItemsInView, false, ScrollAnchorMode.Start)]
 		[InlineData(true, 3, true, ItemsUpdatingScrollMode.KeepItemsInView, false, ScrollAnchorMode.Start)]
 		[InlineData(true, 1, false, ItemsUpdatingScrollMode.KeepItemsInView, false, ScrollAnchorMode.Start)]
-		[InlineData(true, 3, false, ItemsUpdatingScrollMode.KeepItemsInView, true, ScrollAnchorMode.Start)]
+		[InlineData(false, 3, false, ItemsUpdatingScrollMode.KeepItemsInView, true, ScrollAnchorMode.Start)]
+		[InlineData(true, 3, true, ItemsUpdatingScrollMode.KeepItemsInView, true, ScrollAnchorMode.Start)]
+		[InlineData(true, 1, false, ItemsUpdatingScrollMode.KeepItemsInView, true, ScrollAnchorMode.Start)]
 		[InlineData(true, 3, false, ItemsUpdatingScrollMode.KeepItemsInView, false, ScrollAnchorMode.Start, true)]
 		[InlineData(true, 3, false, ItemsUpdatingScrollMode.KeepItemsInView, false, ScrollAnchorMode.Start, false, true)]
 		public Task SynchronousAppendSwitchOvertakesBackgroundMoveOnlyAtTail(bool synchronous, int index, bool inline,
@@ -3431,6 +3433,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		[InlineData(false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
 		[InlineData(true, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
+		[InlineData(false, ItemsUpdatingScrollMode.KeepItemsInView, ScrollAnchorMode.Start)]
+		[InlineData(true, ItemsUpdatingScrollMode.KeepItemsInView, ScrollAnchorMode.Start)]
 		public Task GroupedAppendCompatibilitySwitchOvertakesIndependentChildMove(bool synchronous,
 			ItemsUpdatingScrollMode mode, ScrollAnchorMode anchor = ScrollAnchorMode.None)
 		{

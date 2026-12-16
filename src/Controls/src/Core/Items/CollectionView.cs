@@ -41,15 +41,14 @@ namespace Microsoft.Maui.Controls
 	/// This also applies to an ungrouped <c>IList</c> or a uniquely occurring <c>IList</c> group with
 	/// <see cref="ScrollAnchorMode.Start"/>, <see cref="ScrollAnchorMode.End"/>, or both,
 	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, and no header or footer.
-	/// For an ungrouped <c>IList</c> with the same anchors and no header or footer, this also works with
-	/// <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>.
+	/// This also works with <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/> under the same conditions.
 	/// An append to a uniquely occurring group can also precede indexed background replacements in other
 	/// uniquely occurring groups when no other changes are pending. This also applies with a start or end anchor enabled
 	/// in all three scroll modes.
 	/// With no anchor in any of the three scroll modes, a tail append to a uniquely occurring <c>IList</c> group
 	/// can precede pending indexed moves and replacements confined to other uniquely occurring groups.
-	/// This also applies with a start or end anchor, <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>,
-	/// and no header or footer.
+	/// This also applies with a start or end anchor, no header or footer, and either
+	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>.
 	/// In all three scroll modes with this anchor mode, the switch also lets an append of new list groups to the root precede indexed
 	/// background replacements in one or more uniquely occurring child groups, provided the append does not repeat
 	/// any of those groups.

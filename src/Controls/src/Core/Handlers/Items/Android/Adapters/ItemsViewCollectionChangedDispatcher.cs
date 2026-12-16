@@ -1403,8 +1403,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null
 				} anchored || !HasScrollAnchor(anchored) ||
-				 (anchored.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepScrollOffset &&
-				  anchored is not { IsGrouped: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView })))
+				 anchored.ItemsUpdatingScrollMode is not (ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView)))
 				return false;
 
 			var backlog = GetIndexedBacklog();
