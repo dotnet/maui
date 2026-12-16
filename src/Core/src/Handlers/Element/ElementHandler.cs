@@ -332,7 +332,8 @@ namespace Microsoft.Maui.Handlers
 				var native = PlatformView as UIKit.UIView;
 				bool skipRefresh = UsesOnlyFrameworkMappings && native is { Handle: var handle } && handle != IntPtr.Zero
 					&& (IsStockButton(native) || IsStockSlider(native)
-						|| ((IsStockLabel(native) || IsStockEntry(native)) && IsHiddenStockLeaf(automationHandler, native)))
+						|| ((IsStockLabel(native) || IsStockEntry(native) || IsStockCheckBox(native))
+							&& IsHiddenStockLeaf(automationHandler, native)))
 					&& CanSkipDecorativeRoleRefresh();
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
 				if (!skipRefresh || !ReferenceEquals(native, PlatformView))
@@ -451,9 +452,7 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.HasCustomTextViewAccessibilityProvider(textView);
 			}
 
-			if (handlerType == typeof(CheckBoxHandler)
-				&& handler is CheckBoxHandler { UsedPlatformViewFactory: false } checkBox
-				&& native.GetType() == typeof(Platform.MauiCheckBox))
+			if (handler.IsStockCheckBox(native) && handler is IViewHandler checkBox)
 			{
 				return IsHiddenStockLeaf(checkBox, native)
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
@@ -555,8 +554,7 @@ namespace Microsoft.Maui.Handlers
 					&& GetType() == typeof(ImageButtonHandler) && view.GetType() == typeof(UIKit.UIButton))
 				|| (this is StepperHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(StepperHandler) && view.GetType() == typeof(UIKit.UIStepper))
-				|| (this is CheckBoxHandler { UsedPlatformViewFactory: false }
-					&& GetType() == typeof(CheckBoxHandler) && view.GetType() == typeof(Platform.MauiCheckBox))
+				|| IsStockCheckBox(view)
 				|| (this is ImageHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(ImageHandler) && view.GetType() == typeof(Platform.MauiImageView))
 				|| (this is EntryHandler { UsedPlatformViewFactory: false }
@@ -602,6 +600,10 @@ namespace Microsoft.Maui.Handlers
 		bool IsStockProgressBar(UIKit.UIView view) =>
 			this is ProgressBarHandler { UsedPlatformViewFactory: false } && GetType() == typeof(ProgressBarHandler)
 				&& view.GetType() == typeof(UIKit.UIProgressView);
+
+		bool IsStockCheckBox(UIKit.UIView view) =>
+			this is CheckBoxHandler { UsedPlatformViewFactory: false } && GetType() == typeof(CheckBoxHandler)
+				&& view.GetType() == typeof(Platform.MauiCheckBox);
 
 		void RefreshAncestorContentRoles()
 		{
