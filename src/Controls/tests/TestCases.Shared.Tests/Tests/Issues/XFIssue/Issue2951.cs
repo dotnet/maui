@@ -62,12 +62,23 @@ public class Issue2951 : _IssuesUITest
 		VerifyScreenshot();
 	}
 
-	// Keep the same row when a stale element must be reacquired during a Catalyst click.
-	void ClickChangeStatusButton(string automationId) =>
+	void ClickChangeStatusButton(string automationId)
+	{
+		if (Device is TestDevice.Mac)
+		{
+			// Catalyst element clicks can return without changing the row. Use a native click at its center.
+			var bounds = App.WaitForElementAndGetRect(automationId);
+			Assert.That(bounds.Width, Is.Positive);
+			Assert.That(bounds.Height, Is.Positive);
+			App.TapCoordinates(bounds.CenterX(), bounds.CenterY());
+			return;
+		}
+
 		UtilExtensions.RetryAssert(App, () =>
 		{
 			var button = App.FindElement(automationId);
 			Assert.That(button, Is.Not.Null, $"Could not find '{automationId}'.");
 			button!.Click();
 		});
+	}
 }
