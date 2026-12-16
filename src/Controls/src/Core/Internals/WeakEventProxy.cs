@@ -68,6 +68,9 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	class WeakNotifyCollectionChangedProxy : WeakEventProxy<INotifyCollectionChanged, NotifyCollectionChangedEventHandler>
 	{
+		WeakReference<NotifyCollectionChangedEventHandler>? _inFlightReplacementHandler;
+		int _moveThreadId;
+
 		public WeakNotifyCollectionChangedProxy() { }
 
 		public WeakNotifyCollectionChangedProxy(INotifyCollectionChanged source, NotifyCollectionChangedEventHandler handler)
@@ -77,6 +80,14 @@ namespace Microsoft.Maui.Controls
 
 		void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
 		{
+			if (_moveThreadId != 0 && _moveThreadId == Environment.CurrentManagedThreadId
+				&& e.Action == NotifyCollectionChangedAction.Replace && e.NewItems?.Count == e.OldItems?.Count)
+			{
+				if (_inFlightReplacementHandler is not null && _inFlightReplacementHandler.TryGetTarget(out var replacementHandler))
+					replacementHandler(sender, e);
+				return;
+			}
+
 			if (TryGetHandler(out var handler))
 			{
 				handler(sender, e);
@@ -85,6 +96,20 @@ namespace Microsoft.Maui.Controls
 			{
 				Unsubscribe();
 			}
+		}
+
+		// Only suppress reentrant replacements on the thread moving the subscription.
+		// Grouped tracking still needs structural edits to advance its published counts.
+		internal WeakNotifyCollectionChangedProxy MoveToEnd(NotifyCollectionChangedEventHandler? inFlightReplacementHandler = null)
+		{
+			if (!TryGetSource(out var source) || !TryGetHandler(out var handler))
+				return this;
+
+			if (inFlightReplacementHandler is not null)
+				_inFlightReplacementHandler = new(inFlightReplacementHandler);
+			_moveThreadId = Environment.CurrentManagedThreadId;
+			source.CollectionChanged -= OnCollectionChanged;
+			return new(source, handler);
 		}
 
 		public override void Subscribe(INotifyCollectionChanged source, NotifyCollectionChangedEventHandler handler)

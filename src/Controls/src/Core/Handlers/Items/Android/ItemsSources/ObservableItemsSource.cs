@@ -42,10 +42,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal event NotifyCollectionChangedEventHandler CollectionItemsSourceChanged;
 
-		internal void MoveCollectionChangedSubscriptionToEnd()
+		internal void MoveCollectionChangedSubscriptionToEnd(bool suppressInFlightReplacement)
 		{
 			if (_disposeItemsSource && _itemsSource is MarshalingObservableCollection marshaled)
-				marshaled.MoveCollectionChangedSubscriptionToEnd();
+				marshaled.MoveCollectionChangedSubscriptionToEnd(suppressInFlightReplacement);
+			else if (suppressInFlightReplacement)
+				_proxy = _proxy.MoveToEnd();
 			else
 				_proxy.Subscribe((INotifyCollectionChanged)_itemsSource, _collectionChanged);
 		}

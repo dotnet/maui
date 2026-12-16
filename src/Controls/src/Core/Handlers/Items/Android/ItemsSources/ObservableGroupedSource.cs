@@ -2363,7 +2363,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// Add used to rebuild tracking before notifying the adapter. Reattach in group order
 			// so existing application listeners still run first, including for shared children.
-			MoveChildSubscriptionsToEnd();
+			MoveChildSubscriptionsToEnd(suppressInFlightReplacement: true);
 
 			var refreshStart = _groups.Count;
 			var refreshEnd = 0;
@@ -3144,12 +3144,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			MoveChildSubscriptionsToEnd();
 		}
 
-		void MoveChildSubscriptionsToEnd()
+		void MoveChildSubscriptionsToEnd(bool suppressInFlightReplacement = false)
 		{
 			for (int n = 0; n < _groups.Count; n++)
 			{
 				if (_groups[n] is ObservableItemsSource observable)
-					observable.MoveCollectionChangedSubscriptionToEnd();
+					observable.MoveCollectionChangedSubscriptionToEnd(suppressInFlightReplacement);
 			}
 		}
 

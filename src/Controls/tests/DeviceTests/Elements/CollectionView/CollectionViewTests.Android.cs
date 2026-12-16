@@ -6496,6 +6496,92 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData("First")]
+		[InlineData("Replacement")]
+		public async Task AddingAnOuterGroupFromAChildReplacementDoesNotPublishTheInFlightReplacement(string replacement)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var child = new ObservableCollection<string> { "First" };
+				var groups = new ObservableCollection<ObservableCollection<string>> { child };
+				child.CollectionChanged += (_, args) =>
+				{
+					if (args.Action == NotifyCollectionChangedAction.Replace && groups.Count == 1)
+						groups.Add(new ObservableCollection<string> { "Added" });
+				};
+
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var changes = new ChangeObserver();
+				using var insertions = new InsertionObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(changes);
+				adapter.RegisterAdapterDataObserver(insertions);
+				try
+				{
+					child[0] = replacement;
+
+					Assert.Equal((1, 1), Assert.Single(insertions.Insertions));
+					Assert.Empty(changes.Changes);
+					Assert.Equal(0, changes.ResetCount);
+					Assert.Equal(2, adapter.ItemCount);
+					Assert.Equal(replacement, adapter.ItemsSource.GetItem(0));
+					Assert.Equal("Added", adapter.ItemsSource.GetItem(1));
+
+					child[0] = "Later";
+
+					Assert.Equal((0, 1), Assert.Single(changes.Changes));
+					Assert.Equal("Later", adapter.ItemsSource.GetItem(0));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(insertions);
+					adapter.UnregisterAdapterDataObserver(changes);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task AddingAnOuterGroupFromAChildInsertionPublishesBothInsertions()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var child = new ObservableCollection<string> { "First" };
+				var groups = new ObservableCollection<ObservableCollection<string>> { child };
+				child.CollectionChanged += (_, args) =>
+				{
+					if (args.Action == NotifyCollectionChangedAction.Add && groups.Count == 1)
+						groups.Add(new ObservableCollection<string> { "Group row" });
+				};
+
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var insertions = new InsertionObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(insertions);
+				try
+				{
+					child.Add("Child row");
+
+					Assert.Equal(new[] { (1, 1), (1, 1) }, insertions.Insertions);
+					Assert.Equal(3, adapter.ItemCount);
+					Assert.Equal("Child row", adapter.ItemsSource.GetItem(1));
+					Assert.Equal("Group row", adapter.ItemsSource.GetItem(2));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(insertions);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(0, false)]
 		[InlineData(1, true)]
 		[InlineData(2, false)]

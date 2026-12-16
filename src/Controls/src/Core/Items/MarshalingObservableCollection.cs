@@ -23,8 +23,9 @@ namespace Microsoft.Maui.Controls
 	{
 		readonly IList _internalCollection;
 		readonly IDispatcher _dispatcher;
-		readonly WeakNotifyCollectionChangedProxy _proxy;
+		WeakNotifyCollectionChangedProxy _proxy;
 		readonly NotifyCollectionChangedEventHandler _internalCollectionChanged;
+		NotifyCollectionChangedEventHandler _inFlightReplacement;
 
 		/// <param name="list">The list parameter.</param>
 		public MarshalingObservableCollection(IList list)
@@ -120,7 +121,7 @@ namespace Microsoft.Maui.Controls
 			OnCollectionChanged(args);
 		}
 
-		void Replace(NotifyCollectionChangedEventArgs args)
+		void Replace(NotifyCollectionChangedEventArgs args, bool notify = true)
 		{
 			var startIndex = args.NewStartingIndex;
 			foreach (var item in args.NewItems)
@@ -129,8 +130,12 @@ namespace Microsoft.Maui.Controls
 				startIndex += 1;
 			}
 
-			OnCollectionChanged(args);
+			if (notify)
+				OnCollectionChanged(args);
 		}
+
+		void ApplyInFlightReplacement(object sender, NotifyCollectionChangedEventArgs args) =>
+			_dispatcher.DispatchIfRequired(() => Replace(args, notify: false));
 
 		void Add(NotifyCollectionChangedEventArgs args)
 		{
@@ -160,8 +165,13 @@ namespace Microsoft.Maui.Controls
 			OnCollectionChanged(args);
 		}
 
-		internal void MoveCollectionChangedSubscriptionToEnd() =>
-			_proxy.Subscribe((INotifyCollectionChanged)_internalCollection, _internalCollectionChanged);
+		internal void MoveCollectionChangedSubscriptionToEnd(bool suppressInFlightReplacement)
+		{
+			if (suppressInFlightReplacement)
+				_proxy = _proxy.MoveToEnd(_inFlightReplacement ??= ApplyInFlightReplacement);
+			else
+				_proxy.Subscribe((INotifyCollectionChanged)_internalCollection, _internalCollectionChanged);
+		}
 
 		internal void Dispose()
 		{
