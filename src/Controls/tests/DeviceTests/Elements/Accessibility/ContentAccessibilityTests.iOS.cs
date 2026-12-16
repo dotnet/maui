@@ -7096,14 +7096,17 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			native.OnIndexedCount = null;
 		});
 
-	[Fact]
-	public Task ExplicitAccessibilityArrayCanBeClearedByIndexedProviderCallback() =>
+	[Theory]
+	[InlineData("IndexedEmpty", false)]
+	[InlineData("Indexed", false)]
+	[InlineData("Indexed", true)]
+	public Task ExplicitAccessibilityArrayCanBeClearedByIndexedProviderCallback(string providerMode, bool keepLaterEntry) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var host = new ContentView();
 			SemanticProperties.SetDescription(host, "Chart");
 			using var nativeHost = new MutableExplicitAccessibilityHost();
-			using var provider = new IndexedAccessibilityContainer("IndexedEmpty");
+			using var provider = new IndexedAccessibilityContainer(providerMode);
 			using var laterEntry = new UIAccessibilityElement(nativeHost)
 			{
 				AccessibilityLabel = "Later entry",
@@ -7113,13 +7116,18 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			elements.Add(provider);
 			elements.Add(laterEntry);
 			nativeHost.Entries = elements;
-			provider.OnIndexedCount = elements.RemoveAllObjects;
+			provider.OnIndexedCount = () =>
+			{
+				elements.RemoveAllObjects();
+				if (keepLaterEntry)
+					elements.Add(laterEntry);
+			};
 
 			Microsoft.Maui.Platform.SemanticExtensions.UpdateSemantics(nativeHost, (IView)host);
 
-			Assert.Equal((nuint)0, elements.Count);
-			Assert.True(nativeHost.IsAccessibilityElement);
-			Assert.False(nativeHost.ShouldGroupAccessibilityChildren);
+			Assert.Equal((nuint)(keepLaterEntry ? 1 : 0), elements.Count);
+			Assert.Equal(!keepLaterEntry, nativeHost.IsAccessibilityElement);
+			Assert.Equal(keepLaterEntry, nativeHost.ShouldGroupAccessibilityChildren);
 		});
 
 	sealed class MutableExplicitAccessibilityHost : UIView

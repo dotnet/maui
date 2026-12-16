@@ -1205,12 +1205,29 @@ namespace Microsoft.Maui.Platform
 
 			// Charge the provider once, and recheck bounds after callbacks that can mutate the array.
 			var count = elements.Count;
-			for (nuint i = 0; i < count && elements.Handle != IntPtr.Zero
-				&& (i == 0 || i < elements.Count); i++)
+			nuint i = 0;
+			for (nuint reads = 0; reads < count && elements.Handle != IntPtr.Zero
+				&& (reads == 0 || i < elements.Count); reads++)
 			{
-				if (IsAccessibleEntry(elements.GetItem<NSObject>(i), depth, ref scan))
+				var entry = elements.GetItem<NSObject>(i);
+				if (!IsAccessibleEntry(entry, depth, ref scan))
+				{
+					i++;
+					continue;
+				}
+
+				if (elements.Handle == IntPtr.Zero || i >= elements.Count)
+					return false;
+
+				if (entry is { Handle: var handle } && handle != IntPtr.Zero
+					&& elements.GetItem<NSObject>(i)?.Handle == handle)
 					return true;
+
+				// The old entry was removed or moved. Retry its position within the original read budget.
 			}
+
+			if (i < count && elements.Handle != IntPtr.Zero && i < elements.Count)
+				scan.IsInconclusive = true;
 
 			return false;
 		}
