@@ -131,9 +131,16 @@ namespace Microsoft.Maui.Platform
 
 		protected override void OnLayout(bool changed, int left, int top, int right, int bottom)
 		{
-			if (CrossPlatformLayout is null)
+			var layout = CrossPlatformLayout;
+			if (layout is null)
 			{
 				return;
+			}
+
+			if (layout is IView { Handler: IPageHandler } page)
+			{
+				this.UpdateAnchorX(page);
+				this.UpdateAnchorY(page);
 			}
 
 			var destination = _context.ToCrossPlatformRectInReferenceFrame(left, top, right, bottom);

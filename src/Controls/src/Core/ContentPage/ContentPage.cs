@@ -121,7 +121,7 @@ namespace Microsoft.Maui.Controls
 		Size ICrossPlatformLayout.CrossPlatformArrange(Rect bounds)
 		{
 			Frame = bounds;
-#if ANDROID || IOS || MACCATALYST
+#if IOS || MACCATALYST
 			// Native-driven layout bypasses PlatformArrange, which normally updates transforms and anchors.
 			Handler?.Invoke(nameof(IView.Frame), bounds);
 #endif
