@@ -539,13 +539,24 @@ public class PathParser
 			return whenNotNullResult;
 		}
 
-		if (IsDereferencedConditionalResult(conditionalAccess, _semanticModel) && whenNotNullResult.Value.All(part =>
+		if (IsDereferencedConditionalResult(conditionalAccess, _semanticModel, out var defer) && whenNotNullResult.Value.All(part =>
 			(part is ConditionalAccess optional ? optional.Part : part) is MemberAccess { IsExtension: false } or MethodCall or IndexAccess))
 		{
-			for (int i = 0; i < whenNotNullResult.Value.Count; i++)
+			if (defer && whenNotNullResult.Value[0] is ConditionalAccess start)
 			{
-				if (whenNotNullResult.Value[i] is ConditionalAccess optional)
-					whenNotNullResult.Value[i] = optional with { ResultIsDereferenced = true };
+				whenNotNullResult.Value[0] = start with
+				{
+					DeferredReceiverLength = whenNotNullResult.Value.Count,
+					DeferredReceiverType = _semanticModel.GetTypeInfo(conditionalAccess).Type!.CreateTypeDescription(_enabledNullable).GlobalName,
+				};
+			}
+			else if (!defer)
+			{
+				for (int i = 0; i < whenNotNullResult.Value.Count; i++)
+				{
+					if (whenNotNullResult.Value[i] is ConditionalAccess { DeferredReceiverLength: 0 } optional)
+						whenNotNullResult.Value[i] = optional with { ResultIsDereferenced = true };
+				}
 			}
 		}
 
@@ -555,7 +566,11 @@ public class PathParser
 	}
 
 	internal static bool IsDereferencedConditionalResult(ConditionalAccessExpressionSyntax conditional, SemanticModel model)
+		=> IsDereferencedConditionalResult(conditional, model, out _);
+
+	static bool IsDereferencedConditionalResult(ConditionalAccessExpressionSyntax conditional, SemanticModel model, out bool defer)
 	{
+		defer = false;
 		SyntaxNode receiver = conditional;
 		while (receiver.Parent is ParenthesizedExpressionSyntax parenthesized)
 			receiver = parenthesized;
@@ -567,13 +582,19 @@ public class PathParser
 			return receiverType is IArrayTypeSymbol
 				|| model.GetSymbolInfo(element).Symbol is IPropertySymbol { IsStatic: false, ContainingType.IsExtension: false };
 
-		return receiver.Parent is MemberAccessExpressionSyntax member && member.Expression == receiver
-			&& (model.GetSymbolInfo(member).Symbol is { IsStatic: false, ContainingType.IsExtension: false }
-				and (IFieldSymbol or IPropertySymbol)
-				|| member.Parent is InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0 } invocation
-				&& invocation.Expression == member
-				&& model.GetSymbolInfo(invocation).Symbol is IMethodSymbol
-					{ IsStatic: false, ContainingType.IsExtension: false, MethodKind: MethodKind.Ordinary });
+		if (receiver.Parent is not MemberAccessExpressionSyntax member || member.Expression != receiver)
+			return false;
+
+		if (member.Parent is InvocationExpressionSyntax invocation && invocation.Expression == member
+			&& model.GetSymbolInfo(invocation).Symbol is IMethodSymbol
+				{ IsStatic: false, ContainingType.IsExtension: false, MethodKind: MethodKind.Ordinary })
+		{
+			defer = invocation.ArgumentList.Arguments.Count > 0;
+			return true;
+		}
+
+		return model.GetSymbolInfo(member).Symbol is { IsStatic: false, ContainingType.IsExtension: false }
+			and (IFieldSymbol or IPropertySymbol);
 	}
 
 	private Result<List<IPathPart>> HandleMemberBindingExpression(MemberBindingExpressionSyntax memberBinding)

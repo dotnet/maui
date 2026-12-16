@@ -858,6 +858,9 @@ public class MethodCallTests
 	[InlineData("(p.Parent?.Child?.Next).Name")]
 	[InlineData("(p.Parent?.ReadChild()).Name")]
 	[InlineData("(p.Parent?.Child).Read()")]
+	[InlineData("(p.Parent?.Child).Read(\"live\")")]
+	[InlineData("(p.Parent?.Child?.Next).Read(\"live\")")]
+	[InlineData("p.Format((p.Parent?.Child).Read(\"live\"))")]
 	[InlineData("(p.Parent?[0])[0].Name")]
 	[InlineData("p.Format((p.Parent?.Child).Name)")]
 	public void ParenthesizedConditionalResultFallsBackWhenDereferenced(string getter)
@@ -873,6 +876,7 @@ public class MethodCallTests
 				public string Name => "live";
 				public Node ReadChild() => Child;
 				public string Read() => Name;
+				public string Read(string value) => value;
 				public string Format(string value) => value ?? "received null";
 			}
 			public static class Scenario
@@ -891,6 +895,83 @@ public class MethodCallTests
 			}
 			""");
 		Assert.Equal(["fallback", "fallback", "live"], values);
+	}
+
+	[Theory]
+	[InlineData("(p.Parent?.Child).Read(p.Argument)")]
+	[InlineData("(p.Parent?.Child?.Next).Read(p.Argument)")]
+	[InlineData("p.Read((p.Parent?.Child).Read(p.Argument))")]
+	public void GroupedConditionalCallEvaluatesArgumentsBeforeCheckingNullReceiver(string getter)
+	{
+		var values = RunScenario($$"""
+			using System;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public Node Parent => null;
+				public Node Child => this;
+				public Node Next => this;
+				public int Reads;
+				public string Argument
+				{
+					get { Reads++; return Throw ? throw new NullReferenceException("argument") : "live"; }
+				}
+				public bool Throw { get; init; }
+				public string Read(string value) => value;
+			}
+			public static class Scenario
+			{
+				public static string[] Run()
+				{
+					var source = new Node();
+					var label = new Label { BindingContext = source };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => {{getter}},
+						BindingMode.OneTime, fallbackValue: "fallback"));
+					var missing = label.Text;
+					try { label.BindingContext = new Node { Throw = true }; }
+					catch (NullReferenceException ex) { return [missing, source.Reads.ToString(), ex.Message]; }
+					return [missing, source.Reads.ToString(), "exception was swallowed"];
+				}
+			}
+			""");
+		Assert.Equal(["fallback", "1", "argument"], values);
+	}
+
+	[Fact]
+	public void GroupedConditionalResultPassesNullToExtensionCall()
+	{
+		var values = RunScenario("""
+			#nullable enable
+			global using Extensions;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public Node? Parent { get; init; }
+				public Node? Child { get; init; }
+				public string Name => "argument";
+			}
+			namespace Extensions
+			{
+				public static class NodeExtensions
+				{
+					extension(Node? node)
+					{
+						public string Read(string value) => node is null ? $"extension:{value}" : node.Name;
+					}
+				}
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var label = new Label { BindingContext = new Node() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => (p.Parent?.Child).Read(p.Name),
+						BindingMode.OneTime, fallbackValue: "fallback"));
+					return [label.Text];
+				}
+			}
+			""");
+		Assert.Equal(["extension:argument"], values);
 	}
 
 	[Theory]

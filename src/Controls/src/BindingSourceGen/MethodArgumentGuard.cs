@@ -137,33 +137,46 @@ public sealed class MethodArgumentGuard(string source)
 
 		var checksBefore = _checks;
 		var parts = argument.Path.ToArray();
-		var parameterType = argument.ParameterType;
-		var expression = Read(source, 0, previous: null);
+		var expression = ReadPath(source, parts, 0, parts.Length, previous: null, argument.ParameterType);
 		return _checks == checksBefore ? AccessExpressionBuilder.ArgumentExpression(argument, source) : expression;
+	}
 
-		string Read(string receiver, int index, IPathPart? previous)
+	internal string ReadDeferredReceiver(string receiver, IPathPart[] parts, int index, ConditionalAccess conditional)
+		=> ReadConditional(receiver, parts, index, index + conditional.DeferredReceiverLength, conditional, conditional.DeferredReceiverType!);
+
+	string ReadConditional(string receiver, IPathPart[] parts, int index, int end, ConditionalAccess conditional, string resultType)
+	{
+		var local = $"__mauiArg{_nextLocal++}";
+		var rest = ReadPath(Extend(local, conditional.Part), parts, index + 1, end, conditional.Part, resultType);
+		var missing = conditional.ResultIsDereferenced ? ThrowMissingReceiver() : $"default({resultType})!";
+		return $"({receiver} switch {{ {{ }} {local} => {rest}, _ => {missing} }})";
+	}
+
+	string ReadPath(string receiver, IPathPart[] parts, int index, int end, IPathPart? previous, string resultType)
+	{
+		for (; index < end; index++)
 		{
-			for (; index < parts.Length; index++)
+			var part = parts[index];
+			if (part is ConditionalAccess { DeferredReceiverLength: > 0 } deferred)
 			{
-				var part = parts[index];
-				if (part is ConditionalAccess { Part: var inner, ResultIsDereferenced: var dereferenced })
-				{
-					var local = $"__mauiArg{_nextLocal++}";
-					var rest = Read(Extend(local, inner), index + 1, inner);
-					var missing = dereferenced ? ThrowMissingReceiver() : $"default({parameterType})!";
-					return $"({receiver} switch {{ {{ }} {local} => {rest}, _ => {missing} }})";
-				}
-
-				var check = previous is not null && Getter.CanBeNull(previous) && part is not Cast && Getter.DereferencesReceiver(part);
-				var checkCall = check && part is MethodCall { Arguments.Length: > 0 };
-				if (check && !checkCall)
-					receiver = CheckReceiver(receiver, preserveDataflow: IsTypeReceiver(previous!));
-				receiver = Extend(receiver, part, checkCall);
-				previous = part;
+				receiver = ReadDeferredReceiver(receiver, parts, index, deferred);
+				index += deferred.DeferredReceiverLength - 1;
+				previous = parts[index] is ConditionalAccess optional ? optional.Part : parts[index];
+				continue;
 			}
 
-			return $"({parameterType})({receiver})";
+			if (part is ConditionalAccess conditional)
+				return ReadConditional(receiver, parts, index, end, conditional, resultType);
+
+			var check = previous is not null && Getter.CanBeNull(previous) && part is not Cast && Getter.DereferencesReceiver(part);
+			var checkCall = check && part is MethodCall { Arguments.Length: > 0 };
+			if (check && !checkCall)
+				receiver = CheckReceiver(receiver, preserveDataflow: IsTypeReceiver(previous!));
+			receiver = Extend(receiver, part, checkCall);
+			previous = part;
 		}
+
+		return $"({resultType})({receiver})";
 	}
 
 	static bool IsTypeReceiver(IPathPart part) => (part switch

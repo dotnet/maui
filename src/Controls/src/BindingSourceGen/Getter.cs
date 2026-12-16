@@ -20,7 +20,8 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 		var source = binding.SourceType is { IsValueType: false, IsNullable: true } ? "source!" : "source";
 		var path = binding.Path.ToArray();
 		var getter = From(path, source);
-		if (getter.PatternMatchingExpressions.Length == 0 || !binding.GetterIsParameterMemberChain ||
+		if ((getter.PatternMatchingExpressions.Length == 0 && !path.Any(static part => part is ConditionalAccess { DeferredReceiverLength: > 0 }))
+			|| !binding.GetterIsParameterMemberChain ||
 			binding.SourceType.IsGenericParameter ||
 			(binding.SourceType.IsValueType && (path[0] is not MemberAccess { MemberType.IsValueType: false }
 				|| path.Any(static part => part is not MemberAccess))) ||
@@ -44,6 +45,13 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 				readPrefixLength = Math.Max(readPrefixLength, i + 1);
 
 			var conditional = part as ConditionalAccess;
+			if (conditional is { DeferredReceiverLength: > 0 })
+			{
+				receiver = guard.ReadDeferredReceiver(receiver, path, i, conditional);
+				i += conditional.DeferredReceiverLength - 1;
+				continue;
+			}
+
 			var checkReceiver = i > 0 && part is not Cast
 				&& CanBeNull(path[i - 1] is ConditionalAccess { Part: var previous } ? previous : path[i - 1]);
 			if (conditional is null && checkReceiver && part is not MethodCall { Arguments.Length: > 0 }
