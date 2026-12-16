@@ -49,6 +49,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_groupCount = GroupsCount();
 			ResetGroupTracking();
+
+			if (_appliedGroupSource is not null && _collectionView is ReloadAwareCollectionView collectionView)
+				collectionView.GroupedSource = _weakSelf ??= new(this);
 		}
 
 		public object this[NSIndexPath indexPath]
@@ -87,12 +90,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 
 				if (value && _ignoredOuterChanges && !_disposed)
-					RefreshAfterSuppressedChanges();
+					RefreshAppliedGroupsForReload();
 				_observeChanges = value;
 			}
 		}
 
-		void RefreshAfterSuppressedChanges()
+		void RefreshAppliedGroupsForReload()
 		{
 			// The caller owns the native reload. Keep any unchanged deferred rows
 			// while replacing child subscriptions for groups that changed.
@@ -101,6 +104,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ReconcileDeferredGroups();
 			ResetGroupTracking(keepUnchangedSections: true);
 			_groupCount = GroupsCount();
+		}
+
+		internal void ReconcileOuterGroupsForReload()
+		{
+			// A reload while notifications are queued must still use the applied section order.
+			if (_disposed || _ignoredOuterChanges || _appliedGroupSource is not { } applied ||
+				Volatile.Read(ref _queuedOuterChanges) != 0)
+				return;
+
+			if (applied.Count == _liveGroupSource.Count)
+			{
+				var index = 0;
+				while (index < applied.Count && IsSameGroup(applied[index], _liveGroupSource[index]))
+					index++;
+
+				if (index == applied.Count)
+					return;
+			}
+
+			RefreshAppliedGroupsForReload();
 		}
 
 		public NSIndexPath GetIndexForItem(object item)
@@ -252,11 +275,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			Dictionary<int, ObservableItemsSource> retained = null;
-			// Keep the child that owns pending notifications for a retained section snapshot.
+			// Preserve the child that owns pending notifications when its section survives.
 			foreach (var (oldSection, previous) in _groups)
 			{
 				var section = change is not null ? MoveGroupIndex(oldSection, change) : keepUnchangedSections ? oldSection : -1;
-				if (section >= 0 && _deferredGroups?.ContainsKey(section) == true)
+				if (section >= 0 && (keepUnchangedSections || _deferredGroups?.ContainsKey(section) == true))
 					(retained ??= new()).Add(section, previous);
 				else
 					previous.Dispose();
@@ -271,7 +294,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					if (retained?.Remove(n, out var previous) == true)
 					{
-						if (previous.TryReuseDeferredGroup(list, n))
+						if (previous.TryReuseGroup(list, n, keepUnchangedSections))
 						{
 							_groups.Add(n, previous);
 							continue;

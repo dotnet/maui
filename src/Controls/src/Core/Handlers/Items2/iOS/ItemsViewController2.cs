@@ -258,7 +258,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		public override void LoadView()
 		{
 			base.LoadView();
-			var collectionView = new Items.MauiCollectionView(CGRect.Empty, ItemsViewLayout);
+			var collectionView = new ReloadAwareCollectionView(CGRect.Empty, ItemsViewLayout);
 			((IUIViewLifeCycleEvents)collectionView).MovedToWindow += MovedToWindow;
 			CollectionView = collectionView;
 		}

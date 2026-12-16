@@ -59,9 +59,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int Section => _section;
 
-		internal bool TryReuseDeferredGroup(IEnumerable group, int section)
+		internal bool TryReuseGroup(IEnumerable group, int section, bool keepUnchangedSections)
 		{
-			if (!_grouped || _itemsSource is IList || !ObservableGroupedSource.IsSameGroup(_itemsSource, group))
+			if (!_grouped || (!keepUnchangedSections && _itemsSource is IList) ||
+				!ObservableGroupedSource.IsSameGroup(_itemsSource, group))
 				return false;
 
 			_section = section;

@@ -233,7 +233,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public override void LoadView()
 		{
 			base.LoadView();
-			var collectionView = new MauiCollectionView(CGRect.Empty, ItemsViewLayout);
+			var collectionView = new ReloadAwareCollectionView(CGRect.Empty, ItemsViewLayout);
 			((IUIViewLifeCycleEvents)collectionView).MovedToWindow += MovedToWindow;
 			CollectionView = collectionView;
 		}

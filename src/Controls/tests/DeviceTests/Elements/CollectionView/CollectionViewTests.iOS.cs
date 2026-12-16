@@ -2621,6 +2621,61 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task GroupedNativeReloadReadsReplacementWithoutOuterNotification(bool useItems2)
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var groups = new SuppressibleGroupCollection { new[] { "A" } };
+			var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, handler =>
+			{
+				var platform = useItems2
+					? ((CollectionViewHandler2)handler).Controller.CollectionView
+					: ((CollectionViewHandler)handler).Controller.CollectionView;
+				var source = useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+#pragma warning restore CS0618
+				using var index = NSIndexPath.FromItemSection(0, 0);
+				Assert.Equal("A", source[index]);
+
+				var replacement = new ObservableCollection<string> { "B" };
+				groups.SuppressNotifications = true;
+				groups[0] = replacement;
+				groups.SuppressNotifications = false;
+				platform.ReloadData();
+				platform.LayoutIfNeeded();
+
+				Assert.Same(replacement, source.Group(index));
+				Assert.Equal("B", source[index]);
+				Assert.Equal(1, (int)platform.NumberOfItemsInSection(0));
+				replacement.Add("C");
+				Assert.Equal(2, (int)platform.NumberOfItemsInSection(0));
+				return Task.CompletedTask;
+			});
+		}
+
+		sealed class SuppressibleGroupCollection : ObservableCollection<IEnumerable>
+		{
+			public bool SuppressNotifications { get; set; }
+
+			protected override void OnCollectionChanged(NotifyCollectionChangedEventArgs e)
+			{
+				if (!SuppressNotifications)
+					base.OnCollectionChanged(e);
+			}
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(false, true)]
