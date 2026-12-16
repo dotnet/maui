@@ -1,5 +1,6 @@
 #nullable enable annotations
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -1248,6 +1249,7 @@ namespace Microsoft.Maui.DeviceTests
 				var button = handler.PlatformView;
 				button.Bounds = new CGRect(0, 0, 50, 50);
 				backgroundCalls = 0;
+				mapper.RadiiSeen.Clear();
 				if (invokeDirectly)
 					mapper.GetProperty(nameof(IView.Background))!(handler, imageButton);
 				else
@@ -1255,7 +1257,9 @@ namespace Microsoft.Maui.DeviceTests
 
 				var gradient = Assert.Single(button.Layer.Sublayers!, layer => layer.Name == "MauiBackgroundLayer");
 				Assert.Equal(appendBackgroundMapping ? 1 : 0, backgroundCalls);
-				Assert.Equal(100, mapper.RadiusSeen, Precision);
+				// Append captures the override as well as running it around the registered mapping.
+				// The outer callback observes the inner callback's customization, not a stock radius.
+				Assert.Equal(appendBackgroundMapping ? new[] { 100d, 25d } : new[] { 100d }, mapper.RadiiSeen);
 				Assert.Equal(invokeDirectly && !customizeRadius ? 100 : 25, (double)gradient.CornerRadius, Precision);
 				button.Bounds = new CGRect(0, 0, 80, 80);
 				Assert.Equal(customizeRadius ? 25 : invokeDirectly ? 100 : 40, (double)gradient.CornerRadius, Precision);
@@ -1267,7 +1271,7 @@ namespace Microsoft.Maui.DeviceTests
 		sealed class WrappingBackgroundMapper(bool customizeRadius)
 			: PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper)
 		{
-			public double RadiusSeen { get; private set; }
+			public List<double> RadiiSeen { get; } = new();
 
 			public override Action<IElementHandler, IElement>? GetProperty(string key)
 			{
@@ -1280,8 +1284,9 @@ namespace Microsoft.Maui.DeviceTests
 					mapping(handler, view);
 					var button = ((IImageButtonHandler)handler).PlatformView;
 					var gradient = Assert.Single(button.Layer.Sublayers!, layer => layer.Name == "MauiBackgroundLayer");
-					RadiusSeen = (double)gradient.CornerRadius;
-					if (customizeRadius && RadiusSeen != 25)
+					var radius = (double)gradient.CornerRadius;
+					RadiiSeen.Add(radius);
+					if (customizeRadius && radius != 25)
 						gradient.CornerRadius = 25;
 				};
 			}
