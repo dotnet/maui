@@ -1181,13 +1181,25 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 		HashSet<object>? equalSelectedRows = null;
 		HashSet<object>? retainedEqualRows = null;
+		HashSet<object>? keyedSelectionAliases = null;
+		HashSet<object>? keyedSelectedRows = null;
 		if (comparer is not null)
 		{
 			foreach (var item in currentPlatformSelection)
 			{
 				// The list can consider a different displayed instance selected even when the
 				// native snapshot needs reference identity to distinguish equal rows.
-				if (!previousSelection.Contains(item) && selectedItems.Contains(item))
+				if (previousSelection.Contains(item) || !selectedItems.Contains(item))
+					continue;
+
+				// A Contains-only custom list identifies the alias only when it has a single member.
+				var index = selectedItems.Count == 1 ? 0 : selectedItems.IndexOf(item);
+				if (index >= 0)
+				{
+					(keyedSelectionAliases ??= new(comparer)).Add(selectedItems[index]);
+					(keyedSelectedRows ??= new(comparer)).Add(item);
+				}
+				else
 					(equalSelectedRows ??= new()).Add(item);
 			}
 		}
@@ -1196,7 +1208,8 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		foreach (var existingItem in selectedItems)
 		{
 			var matchesEqualRow = equalSelectedRows?.Contains(existingItem) == true;
-			if (currentPlatformSelection.Contains(existingItem) || matchesEqualRow)
+			if (currentPlatformSelection.Contains(existingItem) || matchesEqualRow ||
+				keyedSelectionAliases?.Contains(existingItem) == true)
 			{
 				newSelection.Add(existingItem);
 				addedToSelection.Add(existingItem);
@@ -1209,6 +1222,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		foreach (var item in currentPlatformSelection)
 		{
 			if (!previousSelection.Contains(item) && !addedToSelection.Contains(item) &&
+				keyedSelectedRows?.Contains(item) != true &&
 				(retainedEqualRows?.Contains(item) != true || !selectedItems.Contains(item)))
 			{
 				newSelection.Add(item);
