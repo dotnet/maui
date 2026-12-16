@@ -303,6 +303,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData("dateTimeOffset")]
 		[InlineData("single")]
 		[InlineData("double")]
+		[InlineData("row")]
+		[InlineData("duplicateRow")]
 		public Task MovedSubscriptionRepairsDisplacedReplacements(string itemType) => DispatcherTest.Run(() =>
 		{
 			var dispatcher = Dispatcher.GetForCurrentThread();
@@ -316,6 +318,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				"dateTimeOffset" => (utcOffset, utcOffset.ToOffset(TimeSpan.FromHours(2))),
 				"single" => (BitConverter.Int32BitsToSingle(int.MinValue), 0f),
 				"double" => (BitConverter.Int64BitsToDouble(long.MinValue), 0d),
+				"row" or "duplicateRow" => (new DisplayRow(1, "old"), new DisplayRow(1, "new")),
 				_ => (new object(), new object()),
 			};
 			var nested = itemType == "reference";
@@ -332,7 +335,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				else
 				{
 					source.Insert(0, new object());
-					source.Insert(0, new object());
+					source.Insert(0, itemType == "duplicateRow" ? new DisplayRow(1, "prefix") : new object());
 				}
 			};
 			snapshot = new MarshalingObservableCollection(source);
@@ -346,6 +349,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					Assert.Same(source[index], snapshot[index]);
 			});
 		});
+
+		readonly struct DisplayRow(int id, string text)
+		{
+			int Id { get; } = id;
+			public override bool Equals(object obj) => obj is DisplayRow row && row.Id == Id;
+			public override int GetHashCode() => Id;
+			public override string ToString() => text;
+		}
 
 		[Theory]
 		[InlineData(false)]

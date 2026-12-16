@@ -257,10 +257,16 @@ namespace Microsoft.Maui.Controls
 					continue;
 				}
 
+				// Value equality can hide different row data, including at the old index.
+				// Prefer a displaced row with exact boxed values to an equal positional match.
+				if (count == 1 && !unchangedStructure && !ReferenceEquals(before, after)
+					&& SameItem(before, after) && Count == _internalCollection.Count
+					&& TryApplyReplacement(FindDisplacedRowByReference(before, after), before, after))
+					continue;
+
 				// A reentrant change may already have published a newer value, including
 				// the original value. Do not overwrite it with the retired event's value.
-				if (!TryApplyReplacement(index, before, after)
-					&& Count == _internalCollection.Count && !SameItem(before, after))
+				if (!TryApplyReplacement(index, before, after) && Count == _internalCollection.Count)
 				{
 					if (count == 1)
 					{
@@ -286,6 +292,16 @@ namespace Microsoft.Maui.Controls
 
 			if (displacedRows != null && Count == _internalCollection.Count)
 				ApplyDisplacedRows(displacedRows);
+		}
+
+		int FindDisplacedRowByReference(object before, object after)
+		{
+			for (int i = 0; i < Count; i++)
+			{
+				if (ReferenceEquals(before, this[i]) && ReferenceEquals(after, _internalCollection[i]))
+					return i;
+			}
+			return -1;
 		}
 
 		int FindDisplacedRow(object before, object after)
