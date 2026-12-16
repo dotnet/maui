@@ -2068,7 +2068,7 @@ static class SetPropertyHelpers
 				&& invocation.Expression == node
 				&& (model?.GetSymbolInfo(invocation).Symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary }
 					|| IsDynamicReceiver(node.Expression))
-				&& TryGetDeferredArgumentType(invocation, out _, out _))
+				&& TryGetDeferredArgumentType(invocation, out _, out _, out _))
 				return rewritten;
 			return rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression));
 		}
@@ -2166,7 +2166,7 @@ static class SetPropertyHelpers
 
 			var rewritten = (InvocationExpressionSyntax)base.VisitInvocationExpression(node)!;
 			if (node.ArgumentList.Arguments.Count > 0
-				&& TryGetDeferredArgumentType(node, out var argumentType, out var argumentIndex))
+				&& TryGetDeferredArgumentType(node, out var argumentType, out var argumentIndex, out var omittedIn))
 			{
 				if (CanCheckDelegateReceiver(node) && IsInActiveConditionalBranch(node.Expression))
 					return DeferInvocation(rewritten.Expression, argumentType!, member: null);
@@ -2188,13 +2188,14 @@ static class SetPropertyHelpers
 				var captured = SyntaxFactory.ParseExpression($"({receiver.WithoutTrivia()} is var {local} ? {local}! : default!)")
 					.WithTriviaFrom(receiver);
 				return rewritten.WithExpression(member?.WithExpression(captured) ?? captured)
-					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(rewritten.ArgumentList.Arguments, argumentIndex, type, local, node.ArgumentList.Arguments[argumentIndex])));
+					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(rewritten.ArgumentList.Arguments, argumentIndex, type, local, node.ArgumentList.Arguments[argumentIndex], omittedIn)));
 			}
 		}
 
-		bool TryGetDeferredArgumentType(InvocationExpressionSyntax node, out string? argumentType, out int argumentIndex)
+		bool TryGetDeferredArgumentType(InvocationExpressionSyntax node, out string? argumentType, out int argumentIndex, out bool omittedIn)
 		{
 			argumentType = null;
+			omittedIn = false;
 			var arguments = node.ArgumentList.Arguments;
 			argumentIndex = arguments.Count - 1;
 			var dynamicCall = node.Expression is MemberAccessExpressionSyntax member && IsDynamicReceiver(member.Expression);
@@ -2236,19 +2237,37 @@ static class SetPropertyHelpers
 			var parameter = argument.NameColon is { } named
 				? method.Parameters.FirstOrDefault(p => p.Name == named.Name.Identifier.ValueText)
 				: method.Parameters.ElementAtOrDefault(argumentIndex) ?? method.Parameters.LastOrDefault(p => p.IsParams);
+			var operation = model.GetOperation(argument.Expression);
+			omittedIn = argument.RefKindKeyword.IsKind(SyntaxKind.None)
+				&& parameter is { RefKind: RefKind.In }
+				&& model.GetConversion(argument.Expression).IsIdentity
+				&& IsReferenceLocation(operation, includeLocals: true);
 			if (!method.ReturnsByRef && !method.ReturnsByRefReadonly
 				&& parameter is { RefKind: RefKind.Ref or RefKind.In or RefKind.Out, Type.IsRefLikeType: false }
 				&& parameter.Type.TypeKind is not (TypeKind.TypeParameter or TypeKind.Dynamic or TypeKind.Pointer or TypeKind.FunctionPointer)
-				&& argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.InKeyword or SyntaxKind.OutKeyword
-				&& model.GetOperation(argument.Expression) is Microsoft.CodeAnalysis.Operations.IArrayElementReferenceOperation
-					or Microsoft.CodeAnalysis.Operations.IFieldReferenceOperation
-					or Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation { Property.ReturnsByRef: true }
-					or Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation { Property.ReturnsByRefReadonly: true })
+				&& (omittedIn || argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.InKeyword or SyntaxKind.OutKeyword)
+				&& IsReferenceLocation(operation, includeLocals: omittedIn))
 			{
 				argumentType = parameter.Type.ToFQDisplayString();
 				return true;
 			}
+			if (omittedIn)
+				return false;
 			return parameter is { RefKind: RefKind.None or RefKind.In } && TryGetDeferredArgumentType(argument, out argumentType);
+
+			static bool IsReferenceLocation(IOperation? operation, bool includeLocals) => operation switch
+			{
+				Microsoft.CodeAnalysis.Operations.IFieldReferenceOperation { Field.IsConst: false } field =>
+					field.Instance?.Type?.IsValueType != true || IsReferenceLocation(field.Instance, includeLocals: true),
+				Microsoft.CodeAnalysis.Operations.IArrayElementReferenceOperation
+					or Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation { Property.ReturnsByRef: true }
+					or Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation { Property.ReturnsByRefReadonly: true }
+					or Microsoft.CodeAnalysis.Operations.IInvocationOperation { TargetMethod.ReturnsByRef: true }
+					or Microsoft.CodeAnalysis.Operations.IInvocationOperation { TargetMethod.ReturnsByRefReadonly: true } => true,
+				Microsoft.CodeAnalysis.Operations.ILocalReferenceOperation { Local.IsConst: false }
+					or Microsoft.CodeAnalysis.Operations.IParameterReferenceOperation => includeLocals,
+				_ => false,
+			};
 		}
 
 		bool IsDynamicReceiver(ExpressionSyntax expression)
@@ -2292,11 +2311,11 @@ static class SetPropertyHelpers
 			return local;
 		}
 
-		SeparatedSyntaxList<ArgumentSyntax> DeferReceiverCheck(SeparatedSyntaxList<ArgumentSyntax> arguments, int argumentIndex, string argumentType, string local, ArgumentSyntax original)
+		SeparatedSyntaxList<ArgumentSyntax> DeferReceiverCheck(SeparatedSyntaxList<ArgumentSyntax> arguments, int argumentIndex, string argumentType, string local, ArgumentSyntax original, bool omittedIn = false)
 		{
 			var argument = arguments[argumentIndex];
 			var expression = argument.Expression.WithoutTrivia().ToFullString();
-			if (argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword or SyntaxKind.InKeyword)
+			if (omittedIn || argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword or SyntaxKind.InKeyword)
 			{
 				var members = model!.GetSymbolInfo(UnwrapBindBackGetter(original.Expression)).Symbol switch
 				{
@@ -2306,7 +2325,7 @@ static class SetPropertyHelpers
 					_ => null,
 				};
 				return arguments.Replace(argument, argument.WithExpression(SyntaxFactory.ParseExpression(
-					guard.CheckAfterRefArgument($"(object?){local}", expression, argumentType, argument.RefKindKeyword.IsKind(SyntaxKind.InKeyword), members))));
+					guard.CheckAfterRefArgument($"(object?){local}", expression, argumentType, omittedIn || argument.RefKindKeyword.IsKind(SyntaxKind.InKeyword), members))));
 			}
 
 			var conversion = model!.GetConversion(original.Expression);
@@ -2375,7 +2394,7 @@ static class SetPropertyHelpers
 				&& invocation.Expression == member
 				&& model?.GetSymbolInfo(invocation).Symbol is not IMethodSymbol { IsStatic: false, MethodKind: MethodKind.Ordinary or MethodKind.DelegateInvoke }
 				&& !(IsDynamicReceiver(original) && (invocation.ArgumentList.Arguments.All(IsInertDynamicArgument)
-					|| TryGetDeferredArgumentType(invocation, out _, out _))))
+					|| TryGetDeferredArgumentType(invocation, out _, out _, out _))))
 				return null; // A reduced extension call passes the receiver as an argument.
 
 			if (original.Parent is MemberAccessExpressionSyntax propertyAccess

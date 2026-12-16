@@ -579,6 +579,7 @@ namespace Test
 	[InlineData("Child.Format(Value, out _)", ", out string text", "text = value;", "value", "0")]
 	[InlineData("Child.Format(Value, out var text) + text", ", out string text", "text = value;", "valuevalue", "0")]
 	[InlineData("Child.Format(Value, 0)", ", in int flags", "", "value", "0")]
+	[InlineData("Child.Format(Value, Flags)", ", in int flags", "Flags = 2; value += flags;", "value2", "0")]
 	[InlineData("Child.Format(Value, in Values[0])", ", in int flags", "", "value", "0")]
 	[InlineData("Child.Format(Value, in Flags)", ", in int flags", "", "value", "0")]
 	[InlineData("Child.Format(Value, ref Values[0])", ", ref int flags", "flags++;", "value", "1")]
