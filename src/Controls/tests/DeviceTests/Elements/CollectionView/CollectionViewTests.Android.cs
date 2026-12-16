@@ -23,6 +23,7 @@ using AView = Android.Views.View;
 using MotionEvent = Android.Views.MotionEvent;
 using MotionEventActions = Android.Views.MotionEventActions;
 using ScrollView = Microsoft.Maui.Controls.ScrollView;
+using ViewConfiguration = Android.Views.ViewConfiguration;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -165,14 +166,17 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(1, SelectionMode.Multiple, 2, "DragOut")]
 		[InlineData(2, SelectionMode.Multiple, 2, "DragBack")]
 		[InlineData(2, SelectionMode.Multiple, 2, "ReleaseOutside")]
-		public async Task TemplateRootTapPreservesSelection(int requiredTaps, SelectionMode selectionMode, int tapCount, string secondPress = "")
+		[InlineData(1, SelectionMode.Multiple, 1, "FirstReleaseOutside")]
+		[InlineData(2, SelectionMode.Multiple, 2, "LongPress")]
+		public async Task TemplateRootTapPreservesSelection(int requiredTaps, SelectionMode selectionMode, int tapCount, string pressScenario = "")
 		{
 			SetupBuilder();
 
 			var item = new object();
 			int selectionChanges = 0;
 			int taps = 0;
-			var items = secondPress.Length == 0 ? new[] { item } : Enumerable.Range(0, 100).Select(_ => new object()).Prepend(item).ToArray();
+			int longPresses = 0;
+			var items = pressScenario.Length == 0 ? new[] { item } : Enumerable.Range(0, 100).Select(_ => new object()).Prepend(item).ToArray();
 			var collectionView = new CollectionView
 			{
 				SelectionMode = selectionMode,
@@ -207,6 +211,12 @@ namespace Microsoft.Maui.DeviceTests
 						gesture.Tapped += (_, _) => taps++;
 						root.GestureRecognizers.Add(gesture);
 					}
+					if (pressScenario == "LongPress")
+					{
+						var gesture = new LongPressGestureRecognizer();
+						gesture.LongPressed += (_, _) => longPresses++;
+						root.GestureRecognizers.Add(gesture);
+					}
 					return root;
 				})
 			};
@@ -221,11 +231,11 @@ namespace Microsoft.Maui.DeviceTests
 				float x = holder.ItemView.Left + holder.ItemView.Width / 2f;
 				float y = holder.ItemView.Top + holder.ItemView.Height / 2f;
 				float outsideX = holder.ItemView.Right + 1;
-				if (secondPress.Length != 0)
+				if (pressScenario.Length != 0)
 				{
 					Assert.True(recyclerView.CanScrollVertically(1));
 					Assert.False(recyclerView.CanScrollHorizontally(1));
-					if (secondPress == "ReleaseOutside")
+					if (pressScenario is "ReleaseOutside" or "FirstReleaseOutside")
 						x = holder.ItemView.Right - 1;
 				}
 
@@ -234,20 +244,28 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					long tapTime = downTime + i * 100;
 					bool isSecondPress = i == 1;
-					float releaseX = isSecondPress && secondPress is ("DragOut" or "ReleaseOutside") ? outsideX : x;
+					float releaseX = pressScenario == "FirstReleaseOutside" ||
+						(isSecondPress && pressScenario is ("DragOut" or "ReleaseOutside")) ? outsideX : x;
 					using var down = MotionEvent.Obtain(tapTime, tapTime, MotionEventActions.Down, x, y, 0);
 					recyclerView.DispatchTouchEvent(down);
-					if (isSecondPress && secondPress is ("DragOut" or "DragBack"))
+					if (isSecondPress && pressScenario is ("DragOut" or "DragBack"))
 					{
 						using var move = MotionEvent.Obtain(tapTime, tapTime + 25, MotionEventActions.Move, outsideX, y, 0);
 						recyclerView.DispatchTouchEvent(move);
 					}
-					using var up = MotionEvent.Obtain(tapTime, tapTime + 50, MotionEventActions.Up, releaseX, y, 0);
+					long releaseTime = tapTime + 50;
+					if (isSecondPress && pressScenario == "LongPress")
+					{
+						await AssertEventually(() => longPresses == 1, timeout: ViewConfiguration.LongPressTimeout + 1500);
+						releaseTime = global::Android.OS.SystemClock.UptimeMillis();
+					}
+					using var up = MotionEvent.Obtain(tapTime, releaseTime, MotionEventActions.Up, releaseX, y, 0);
 					recyclerView.DispatchTouchEvent(up);
 				}
 
-				int expectedChanges = selectionMode == SelectionMode.None ? 0 : secondPress.Length != 0 ? 1 : tapCount;
-				if (selectionMode != SelectionMode.None)
+				int expectedChanges = selectionMode == SelectionMode.None || pressScenario == "FirstReleaseOutside"
+					? 0 : pressScenario.Length != 0 ? 1 : tapCount;
+				if (expectedChanges > 0)
 					await AssertEventually(() => selectionChanges >= expectedChanges);
 
 				Assert.Equal(expectedChanges, selectionChanges);

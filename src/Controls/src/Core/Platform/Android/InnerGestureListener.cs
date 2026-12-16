@@ -204,6 +204,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void GestureDetector.IOnGestureListener.OnLongPress(MotionEvent e)
 		{
+			_secondTapWithinSlop = false;
 			SetStartingPosition(e);
 			_dragAndDropGestureHandler.OnLongPress(e);
 			_longPressGestureHandler.OnLongPress(e);
@@ -230,7 +231,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (!_isSecondaryTap)
 			{
-				_tapGestureHandler.OnSingleTapUp();
+				_tapGestureHandler.OnSingleTapUp(e);
 			}
 
 			if (_disposed)

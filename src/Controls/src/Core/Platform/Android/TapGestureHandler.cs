@@ -19,30 +19,27 @@ namespace Microsoft.Maui.Controls.Platform
 		Func<IList<GestureElement>> GetChildElements { get; }
 		Func<View?> GetView { get; }
 
-		public void OnSingleTapUp(MotionEvent? boundedRelease = null)
+		public void OnSingleTapUp(MotionEvent release)
 		{
 			if (GetView() is not View { Parent: SelectableItemsView { IsEnabled: true, SelectionMode: not SelectionMode.None } } view ||
 				view is ItemsView ||
 				view.Handler is not IPlatformViewHandler handler ||
-				handler.PlatformView is { Clickable: true } ||
+				handler.PlatformView is not { Clickable: false } platformView ||
 				!HasAnyGestures())
 			{
 				return;
 			}
 
-			if (boundedRelease != null)
+			var touchTarget = handler.ContainerView ?? platformView;
+			float x = release.GetX();
+			float y = release.GetY();
+			if (x < 0 || y < 0 || x >= touchTarget.Width || y >= touchTarget.Height)
 			{
-				float x = boundedRelease.GetX();
-				float y = boundedRelease.GetY();
-				if (handler.PlatformView is not { } platformView ||
-					x < 0 || y < 0 || x >= platformView.Width || y >= platformView.Height)
-				{
-					return;
-				}
+				return;
 			}
 
 			// A gesture on the template root consumes the touch before the item's native click listener.
-			if ((handler.ContainerView ?? handler.PlatformView)?.Parent is ItemContentView { Clickable: true } itemContent)
+			if (touchTarget.Parent is ItemContentView { Clickable: true } itemContent)
 			{
 				itemContent.ClickOn();
 			}
