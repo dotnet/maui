@@ -8800,18 +8800,25 @@ namespace Microsoft.Maui.DeviceTests
 				var date = new System.DateTime(2026, 12, 16, 0, 0, 0, System.DateTimeKind.Utc);
 				var shared = new List<System.DateTime> { date };
 				var groups = new IndexlessGroupCollection { shared, shared };
-				var notifier = new MockCollectionChangedNotifier();
-				using var source = new ObservableGroupedSource(new CollectionView
+				using var adapter = new StableIdGroupedAdapter(new CollectionView
 				{
 					IsGrouped = true,
 					ItemTemplate = new DataTemplate(static () => new Label()),
 					ItemsSource = groups,
-				}, notifier);
-
-				groups.ReplaceWithoutIndex(1, new List<System.DateTime> { System.DateTime.SpecifyKind(date, replacementKind) });
-
-				Assert.Equal(("Change", 0, changedRows), Assert.Single(notifier.Changes));
-				Assert.Equal(2, source.Count);
+				});
+				using var observer = new ChangeObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					groups.ReplaceWithoutIndex(1, new List<System.DateTime> { System.DateTime.SpecifyKind(date, replacementKind) });
+					Assert.Equal((0, changedRows), Assert.Single(observer.Changes));
+					Assert.Equal(0, observer.ResetCount);
+					Assert.Equal(2, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
 			});
 		}
 
