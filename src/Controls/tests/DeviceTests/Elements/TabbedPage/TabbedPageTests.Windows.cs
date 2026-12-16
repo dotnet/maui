@@ -87,6 +87,58 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CoveredDefaultTabsNotifyNativeCollectionObservers(bool secondTabbedPage)
+		{
+			SetupBuilder();
+			var first = CreateBasicTabbedPage();
+			var tabs = secondTabbedPage ? CreateBasicTabbedPage() : first;
+			var navigation = new NavigationPage(first);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				if (secondTabbedPage)
+					await navigation.PushAsync(tabs, false);
+
+				await AssertEventually(() => nav.MenuItemsSource is INotifyCollectionChanged);
+				var source = Assert.IsAssignableFrom<INotifyCollectionChanged>(nav.MenuItemsSource);
+				var changes = new List<NotifyCollectionChangedAction>();
+				NotifyCollectionChangedEventHandler changed = (_, args) => changes.Add(args.Action);
+				source.CollectionChanged += changed;
+				try
+				{
+					await navigation.PushAsync(new ContentPage(), false);
+					var selectedTab = tabs.CurrentPage;
+					changes.Clear();
+					if (secondTabbedPage)
+					{
+						first.Children.Add(new ContentPage());
+						Assert.Empty(changes);
+					}
+
+					var child = new ContentPage();
+					tabs.Children.Add(child);
+					Assert.Equal(new[] { NotifyCollectionChangedAction.Add }, changes);
+					tabs.Children.Remove(child);
+					Assert.Equal(new[] { NotifyCollectionChangedAction.Add, NotifyCollectionChangedAction.Remove }, changes);
+					Assert.Same(source, nav.MenuItemsSource);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
+					Assert.False(nav.IsPaneOpen);
+					Assert.Null(nav.SelectedItem);
+
+					await navigation.PopAsync(false);
+					Assert.Same(source, nav.MenuItemsSource);
+					Assert.Same(selectedTab, Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem).Data);
+				}
+				finally
+				{
+					source.CollectionChanged -= changed;
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]

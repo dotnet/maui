@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Controls
 	{
 		const string SelectionIndicatorForegroundKey = "NavigationViewSelectionIndicatorForeground";
 		static readonly ConditionalWeakTable<MauiNavigationView, TabbedPage> s_tabOwners = new();
+		static readonly ConditionalWeakTable<MauiNavigationView, TabbedPage> s_coveredTabItemsOwners = new();
 
 		MauiNavigationView? _navigationView;
 		NavigationRootManager? _navigationRootManager;
@@ -201,6 +202,9 @@ namespace Microsoft.Maui.Controls
 				_navigationView.SelectionChanged -= OnSelectedMenuItemChanged;
 
 			OnTabbedPageDisappearing(this, EventArgs.Empty);
+			if (_navigationView is { } navigationView &&
+				s_coveredTabItemsOwners.TryGetValue(navigationView, out var coveredOwner) && ReferenceEquals(coveredOwner, this))
+				s_coveredTabItemsOwners.Remove(navigationView);
 			_hasDisappeared = false;
 			_waitingForNavigationTemplate = false;
 
@@ -300,6 +304,7 @@ namespace Microsoft.Maui.Controls
 			// The view is shared, and app mappers can replace its items with any source.
 			// Track which page mapped the view rather than inferring ownership from those items.
 			s_tabOwners.AddOrUpdate(navigationView, this);
+			s_coveredTabItemsOwners.Remove(navigationView);
 			handler.UpdateValue(nameof(TabbedPage.ItemsSource));
 		}
 
@@ -312,6 +317,11 @@ namespace Microsoft.Maui.Controls
 			if (_navigationView is { } navigationView && OwnsNavigationView(navigationView))
 			{
 				var paneBeforeOptIn = _paneBeforeOptIn;
+				if (TabBarDisplayMode == TabBarDisplayMode.Default && _tabItems is not null &&
+					ReferenceEquals(navigationView.MenuItemsSource, _tabItems))
+					s_coveredTabItemsOwners.AddOrUpdate(navigationView, this);
+				else
+					s_coveredTabItemsOwners.Remove(navigationView);
 				s_tabOwners.Remove(navigationView);
 				// Clear stale selection so the NavigationView does not ghost-show this
 				// TabbedPage's selected tab when another TabbedPage takes over the view.
@@ -1512,36 +1522,49 @@ namespace Microsoft.Maui.Controls
 
 		internal static void MapItemsSource(ITabbedViewHandler handler, TabbedPage view)
 		{
-			if (view.GetActiveTabNavigationView() is { } navigationView)
+			var navigationView = view.GetActiveTabNavigationView();
+			ObservableCollection<NavigationViewItemViewModel> items;
+			if (navigationView is not null)
 			{
 				// Preserve collection observers across pages. Ownership is tracked separately
 				// so a covered or popped page cannot change the active page's tabs.
-				var items = navigationView.MenuItemsSource as ObservableCollection<NavigationViewItemViewModel>
+				items = navigationView.MenuItemsSource as ObservableCollection<NavigationViewItemViewModel>
 					?? view._tabItems ?? new ObservableCollection<NavigationViewItemViewModel>();
 				view._tabItems = items;
 				if (!ReferenceEquals(navigationView.MenuItemsSource, items))
 					navigationView.MenuItemsSource = items;
-
-				items.SyncItems(view.Children,
-					(vm, page) =>
-					{
-						vm.Icon = page.IconImageSource?.ToIconSource(handler.MauiContext!)?.CreateIconElement();
-						vm.IconColor = (page.IconImageSource as FontImageSource)?.Color?.AsPaint()?.ToPlatform();
-						vm.Content = page.Title;
-						vm.Data = page;
-						vm.BadgeText = GetBadgeText(page);
-						vm.BadgeBackground = GetBadgeColor(page)?.ToPlatform();
-						vm.BadgeForeground = GetBadgeTextColor(page)?.ToPlatform();
-						vm.SelectedTitleColor = view.BarTextColor?.AsPaint()?.ToPlatform();
-						vm.UnselectedTitleColor = view.BarTextColor?.AsPaint()?.ToPlatform();
-						vm.SelectedForeground = view.SelectedTabColor?.AsPaint()?.ToPlatform();
-						vm.UnselectedForeground = view.UnselectedTabColor?.AsPaint()?.ToPlatform();
-						vm.IsSelected = page == view.CurrentPage;
-						vm.IsEnabled = page.IsEnabled;
-					});
-
-				handler.UpdateValue(nameof(TabbedPage.CurrentPage));
 			}
+			else if (view._hasDisappeared && view.TabBarDisplayMode == TabBarDisplayMode.Default &&
+				view._navigationView is { } coveredView && !s_tabOwners.TryGetValue(coveredView, out _) &&
+				s_coveredTabItemsOwners.TryGetValue(coveredView, out var owner) && ReferenceEquals(owner, view) &&
+				view._tabItems is { } coveredItems && ReferenceEquals(coveredView.MenuItemsSource, coveredItems))
+			{
+				// A ContentPage can leave this collection attached to the hidden pane.
+				items = coveredItems;
+			}
+			else
+				return;
+
+			items.SyncItems(view.Children,
+				(vm, page) =>
+				{
+					vm.Icon = page.IconImageSource?.ToIconSource(handler.MauiContext!)?.CreateIconElement();
+					vm.IconColor = (page.IconImageSource as FontImageSource)?.Color?.AsPaint()?.ToPlatform();
+					vm.Content = page.Title;
+					vm.Data = page;
+					vm.BadgeText = GetBadgeText(page);
+					vm.BadgeBackground = GetBadgeColor(page)?.ToPlatform();
+					vm.BadgeForeground = GetBadgeTextColor(page)?.ToPlatform();
+					vm.SelectedTitleColor = view.BarTextColor?.AsPaint()?.ToPlatform();
+					vm.UnselectedTitleColor = view.BarTextColor?.AsPaint()?.ToPlatform();
+					vm.SelectedForeground = view.SelectedTabColor?.AsPaint()?.ToPlatform();
+					vm.UnselectedForeground = view.UnselectedTabColor?.AsPaint()?.ToPlatform();
+					vm.IsSelected = navigationView is not null && page == view.CurrentPage;
+					vm.IsEnabled = page.IsEnabled;
+				});
+
+			if (navigationView is not null && view.GetActiveTabNavigationView() == navigationView)
+				handler.UpdateValue(nameof(TabbedPage.CurrentPage));
 		}
 
 		internal static void MapItemTemplate(ITabbedViewHandler handler, TabbedPage view)
