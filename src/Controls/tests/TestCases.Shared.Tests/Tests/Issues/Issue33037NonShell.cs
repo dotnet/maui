@@ -257,6 +257,7 @@ public class Issue33037NonShell : _IssuesUITest
 	[TestCase("TemplateSafeArea")]
 	[TestCase("PresenterSafeArea")]
 	[TestCase("NestedPresenterSafeArea")]
+	[TestCase("DirectPresenterSafeArea")]
 	[Category(UITestCategories.Navigation)]
 	public void ClearingTemplateRootSafeAreaRestoresLargeTitleScrolling(string scenario)
 	{

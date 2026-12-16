@@ -59,7 +59,7 @@ namespace Microsoft.Maui.Controls
 			if (presented == root)
 				return true;
 
-			if (presented is not Element templateRoot || page.Content != root ||
+			if (presented is not Element templateRoot ||
 				root.RealParent is not ContentPresenter presenter || presenter.Content != root)
 				return false;
 

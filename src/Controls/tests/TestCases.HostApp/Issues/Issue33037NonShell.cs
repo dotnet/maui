@@ -39,6 +39,7 @@ class Issue33037MenuPage : ContentPage
 			"PresenterSafeArea", "RegistrationOffset", "NestedPresenterSafeArea", "AppSafeAreaListNever",
 			"AppBottomInsetListNever", "AppLeftInsetListNever", "AppRightInsetListNever", "UncontainedInsetListNever",
 			"AppTopInsetTableNever",
+			"DirectPresenterSafeArea",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -106,7 +107,8 @@ class Issue33037ListPage : ContentPage
 		}
 		else
 		{
-			scroller = CreateList(scenario is "Nested" or "FullHeightWrappers" or "AppScrollableAxesList" or "AppAutomaticList" or "TemplateSafeArea" or "PresenterSafeArea" or "NestedPresenterSafeArea" ? 60 : 19);
+			scroller = CreateList(scenario is "Nested" or "FullHeightWrappers" or "AppScrollableAxesList" or "AppAutomaticList" or
+				"TemplateSafeArea" or "PresenterSafeArea" or "NestedPresenterSafeArea" or "DirectPresenterSafeArea" ? 60 : 19);
 #if IOS
 			if (scenario is "CustomList" or "CustomScrollList")
 				scroller = new Issue33037CustomList { UseScrollView = scenario == "CustomScrollList" };
@@ -216,7 +218,7 @@ class Issue33037ListPage : ContentPage
 			return;
 		}
 
-		if (scenario is "TemplateSafeArea" or "PresenterSafeArea" or "NestedPresenterSafeArea")
+		if (scenario is "TemplateSafeArea" or "PresenterSafeArea" or "NestedPresenterSafeArea" or "DirectPresenterSafeArea")
 		{
 			var grid = new Grid
 			{
@@ -260,7 +262,17 @@ class Issue33037ListPage : ContentPage
 			};
 			grid.Add(scroller);
 			grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, clear } }, 0, 1);
-			if (scenario is "PresenterSafeArea" or "NestedPresenterSafeArea")
+			if (scenario == "DirectPresenterSafeArea")
+			{
+				ControlTemplate = new ControlTemplate(() =>
+				{
+					var presenter = new ContentPresenter();
+					presenter.RemoveBinding(ContentPresenter.ContentProperty);
+					presenter.Content = grid;
+					return presenter;
+				});
+			}
+			else if (scenario is "PresenterSafeArea" or "NestedPresenterSafeArea")
 			{
 				Content = grid;
 				ControlTemplate = new ControlTemplate(() => scenario == "NestedPresenterSafeArea"
