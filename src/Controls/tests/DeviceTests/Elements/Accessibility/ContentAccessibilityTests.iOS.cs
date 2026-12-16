@@ -6504,6 +6504,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 	[Theory]
 	[InlineData("Button")]
+	[InlineData("Entry")]
 	[InlineData("Label")]
 	[InlineData("ClippedLabel")]
 	[InlineData("Slider")]
@@ -6517,6 +6518,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				View child = control switch
 				{
 					"Button" => new Button { Text = "Action" },
+					"Entry" => new Entry { Text = "Action" },
 					"Slider" or "ClippedSlider" => new Slider(),
 					_ => new Label { Text = "Action" },
 				};
@@ -6539,6 +6541,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				UIView native = control switch
 				{
 					"Button" => Assert.IsType<UIButton>(viewHandler.PlatformView),
+					"Entry" => Assert.IsType<MauiTextField>(viewHandler.PlatformView),
 					"Slider" or "ClippedSlider" => Assert.IsType<UISlider>(viewHandler.PlatformView),
 					_ => Assert.IsType<MauiLabel>(viewHandler.PlatformView),
 				};

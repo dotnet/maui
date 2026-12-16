@@ -332,7 +332,7 @@ namespace Microsoft.Maui.Handlers
 				var native = PlatformView as UIKit.UIView;
 				bool skipRefresh = UsesOnlyFrameworkMappings && native is { Handle: var handle } && handle != IntPtr.Zero
 					&& (IsStockButton(native) || IsStockSlider(native)
-						|| (IsStockLabel(native) && IsHiddenStockLeaf(automationHandler, native)))
+						|| ((IsStockLabel(native) || IsStockEntry(native)) && IsHiddenStockLeaf(automationHandler, native)))
 					&& CanSkipDecorativeRoleRefresh();
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
 				if (!skipRefresh || !ReferenceEquals(native, PlatformView))
@@ -431,11 +431,9 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 			}
 
-			if (handlerType == typeof(EntryHandler)
-				&& handler is EntryHandler { UsedPlatformViewFactory: false } entry
-				&& native.GetType() == typeof(Platform.MauiTextField))
+			if (handler.IsStockEntry(native) && handler is IViewHandler entry)
 			{
-				return (native.Hidden || ((IViewHandler)entry).ContainerView is Platform.WrapperView { Hidden: true })
+				return IsHiddenStockLeaf(entry, native)
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 			}
 
@@ -591,6 +589,10 @@ namespace Microsoft.Maui.Handlers
 		bool IsStockSlider(UIKit.UIView view) =>
 			this is SliderHandler { UsedPlatformViewFactory: false } && GetType() == typeof(SliderHandler)
 				&& view.GetType() == typeof(UIKit.UISlider);
+
+		bool IsStockEntry(UIKit.UIView view) =>
+			this is EntryHandler { UsedPlatformViewFactory: false } && GetType() == typeof(EntryHandler)
+				&& view.GetType() == typeof(Platform.MauiTextField);
 
 		void RefreshAncestorContentRoles()
 		{
