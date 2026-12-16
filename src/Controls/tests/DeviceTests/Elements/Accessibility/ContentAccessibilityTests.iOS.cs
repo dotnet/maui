@@ -6394,6 +6394,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 	[Theory]
 	[InlineData("Button")]
+	[InlineData("CheckBox")]
 	[InlineData("Image")]
 	[InlineData("ClippedImage")]
 	[InlineData("Entry")]
@@ -6411,6 +6412,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				View child = control switch
 				{
 					"Button" => new Button { Text = "Action" },
+					"CheckBox" => new CheckBox(),
 					"Entry" => new Entry { Text = "Action" },
 					"Editor" or "ClippedEditor" => new Editor { Text = "Action" },
 					"Slider" or "ClippedSlider" => new Slider(),

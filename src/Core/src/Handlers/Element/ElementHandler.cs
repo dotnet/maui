@@ -447,6 +447,14 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.HasCustomTextViewAccessibilityProvider(textView);
 			}
 
+			if (handlerType == typeof(CheckBoxHandler)
+				&& handler is CheckBoxHandler { UsedPlatformViewFactory: false } checkBox
+				&& native.GetType() == typeof(Platform.MauiCheckBox))
+			{
+				return IsHiddenStockLeaf(checkBox, native)
+					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
+			}
+
 			if (handlerType == typeof(LayoutHandler) && handler is LayoutHandler { UsedPlatformViewFactory: false }
 				&& native.GetType() == typeof(Platform.LayoutView) && !native.IsAccessibilityElement
 				&& handler.VirtualView is ILayout layout)
