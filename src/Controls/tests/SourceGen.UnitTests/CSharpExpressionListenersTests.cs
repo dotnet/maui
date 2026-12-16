@@ -188,20 +188,33 @@ namespace Test
 	}
 
 	[Theory]
-	[InlineData("ref")]
-	[InlineData("out")]
-	public void DynamicCallEvaluatesComputedReferenceBeforeCheckingNullReceiver(string modifier)
+	[InlineData("ref", "Values[Index]")]
+	[InlineData("out", "Values[Index]")]
+	[InlineData("ref", "Owner.Value")]
+	[InlineData("out", "Owner.Value")]
+	public void DynamicCallEvaluatesComputedReferenceBeforeCheckingNullReceiver(string modifier, string location)
 	{
+		var storedLocation = location == "Values[Index]" ? "Values[0]" : "Value";
 		var code = $$"""
 			using System;
 			using Microsoft.Maui.Controls;
 			namespace Test;
 			public class Model
 			{
-				public dynamic Dynamic { get; init; }
+				// Count the location reads after capturing the receiver, not the subscription walk.
+				public dynamic Dynamic { get { LocationReads = 0; return field; } init; }
 				public int[] Values { get; } = [0];
+				public int Value;
+				public int LocationReads;
 				public bool Throw { get; init; }
-				public int Index => Throw ? throw new InvalidOperationException("index") : 0;
+				public int Index { get { ReadLocation(); return 0; } }
+				public Model Owner { get { ReadLocation(); return this; } }
+				void ReadLocation()
+				{
+					LocationReads++;
+					if (Throw)
+						throw new InvalidOperationException("location");
+				}
 				public string Store({{modifier}} int value) { value = 7; return "live"; }
 			}
 			public partial class TestPage : ContentPage
@@ -209,19 +222,25 @@ namespace Test
 				public TestPage() => InitializeComponent();
 				public static string[] Run()
 				{
-					var page = new TestPage { BindingContext = new Model() };
+					var missingSource = new Model();
+					var page = new TestPage { BindingContext = missingSource };
 					var missing = ((Label)page.Content).Text;
 					var source = new Model { Dynamic = new Model() };
 					page.BindingContext = source;
 					var live = ((Label)page.Content).Text;
+					var stored = source.{{storedLocation}};
 					try { page.BindingContext = new Model { Throw = true }; }
-					catch (InvalidOperationException ex) { return [missing, live, source.Values[0].ToString(), ex.Message]; }
-					return [missing, live, source.Values[0].ToString(), "exception was swallowed"];
+					catch (InvalidOperationException ex)
+					{
+						return [missing, live, stored.ToString(), ex.Message,
+							missingSource.LocationReads.ToString(), source.LocationReads.ToString()];
+					}
+					return [missing, live, stored.ToString(), "exception was swallowed"];
 				}
 			}
 			""";
-		Assert.Equal([null, "live", "7", "index"],
-			RunGeneratedScenario(BindingXaml($"{{= Dynamic.Store({modifier} Values[Index])}}"), code, usesDynamic: true));
+		Assert.Equal([null, "live", "7", "location", "1", "1"],
+			RunGeneratedScenario(BindingXaml($"{{= Dynamic.Store({modifier} {location})}}"), code, usesDynamic: true));
 	}
 
 	[Fact]
