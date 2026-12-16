@@ -6,7 +6,6 @@ using Foundation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.LifecycleEvents;
-using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 
@@ -105,16 +104,16 @@ namespace Microsoft.Maui
 				bool isEnabled = menuElement.IsEnabled;
 
 				// Check if the parent MenuBarItem is disabled
-				if (menuElement is IElement element)
+				if (isEnabled && menuElement is IElement element)
 				{
-					if (isEnabled && element.Parent is IMenuBarItem menuBarItem && !menuBarItem.IsEnabled)
+					var parent = element.Parent;
+					if (parent is IMenuBarItem menuBarItem && !menuBarItem.IsEnabled)
 						isEnabled = false;
-
-					if (element.Handler?.PlatformView is UIMenuElement platformMenuElement)
-						command.Image = platformMenuElement.Image;
 				}
 
-				command.Attributes = menuElement.ToUIMenuElementAttributes(isEnabled);
+				command.Attributes = isEnabled
+					? (UIMenuElementAttributes)0
+					: UIMenuElementAttributes.Disabled;
 				return;
 			}
 

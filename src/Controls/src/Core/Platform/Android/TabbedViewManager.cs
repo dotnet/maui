@@ -107,8 +107,6 @@ internal class TabbedViewManager
     /// </summary>
     public Action<int> OnTabReselected { get; set; }
 
-    internal Func<bool> ShouldReselectMoreTab { get; set; }
-
     /// <summary>
     /// Delegate for creating a custom "More" bottom sheet when 5+ tabs overflow.
     /// Receives the select callback and tab items list; returns the configured BottomSheetDialog.
@@ -1136,7 +1134,7 @@ internal class TabbedViewManager
 
         if (barItemColor is null && barSelectedItemColor is null)
         {
-            return IsBottomTabPlacement ? _bottomNavigationView.ItemIconTintList : _originalTabIconColors;
+            return _originalTabIconColors;
         }
 
         if (_newTabIconColors is not null)
@@ -1198,14 +1196,11 @@ internal class TabbedViewManager
 
     void OnMoreSheetDismissedInternal(BottomSheetDialog dialog)
     {
-        if (Element is not { CurrentTabIndex: var index } || index < 0)
-        {
-            return;
-        }
+        var index = Element.CurrentTabIndex;
 
         var menu = _bottomNavigationView?.Menu;
 
-        if (menu is null)
+        if (menu is null || index < 0)
         {
             return;
         }
@@ -1222,18 +1217,9 @@ internal class TabbedViewManager
 
     void OnMoreItemSelectedInternal(int selectedIndex, BottomSheetDialog dialog)
     {
-        if (selectedIndex >= 0 && Element.Tabs.Count > selectedIndex)
+        if (selectedIndex >= 0 && _bottomNavigationView.SelectedItemId != selectedIndex && Element.Tabs.Count > selectedIndex)
         {
-            if (OnTabReselected is { } reselect &&
-                selectedIndex == Element.CurrentTabIndex &&
-                ShouldReselectMoreTab?.Invoke() == true)
-            {
-                reselect(selectedIndex);
-            }
-            else if (_bottomNavigationView.SelectedItemId != selectedIndex)
-            {
-                Element.CurrentTab = Element.Tabs[selectedIndex];
-            }
+            Element.CurrentTab = Element.Tabs[selectedIndex];
         }
 
         OnMoreItemSelected?.Invoke(selectedIndex, dialog);

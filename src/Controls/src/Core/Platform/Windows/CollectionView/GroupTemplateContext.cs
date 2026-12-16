@@ -4,8 +4,7 @@ using System.Collections.Generic;
 
 namespace Microsoft.Maui.Controls.Platform
 {
-	[WinRT.GeneratedBindableCustomProperty]
-	internal partial class GroupTemplateContext
+	internal class GroupTemplateContext
 	{
 		public ItemTemplateContext HeaderItemTemplateContext { get; }
 		public ItemTemplateContext FooterItemTemplateContext { get; }

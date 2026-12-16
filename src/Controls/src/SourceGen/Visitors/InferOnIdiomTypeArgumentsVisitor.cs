@@ -9,9 +9,8 @@ namespace Microsoft.Maui.Controls.SourceGen;
 
 class InferOnIdiomTypeArgumentsVisitor(SourceGenContext context) : IXamlNodeVisitor
 {
-	internal const string InferredTypeArgumentNamespace = "urn:microsoft-maui-sourcegen";
 	static readonly XmlName DefaultProperty = new("", "Default");
-	internal static readonly HashSet<string> ValueProperties =
+	static readonly HashSet<string> ValueProperties =
 	[
 		"Default",
 		"Phone",
@@ -27,10 +26,8 @@ class InferOnIdiomTypeArgumentsVisitor(SourceGenContext context) : IXamlNodeVisi
 	public bool StopOnDataTemplate => false;
 	public bool StopOnResourceDictionary => false;
 	public bool VisitNodeOnDataTemplate => true;
-	public bool StopOnStyle => false;
 	public bool SkipChildren(INode node, INode parentNode) => false;
 	public bool IsResourceDictionary(ElementNode node) => node.IsResourceDictionary(Context);
-	public bool IsStyle(ElementNode node) => false;
 
 	public void Visit(ValueNode node, INode parentNode)
 	{
@@ -45,7 +42,7 @@ class InferOnIdiomTypeArgumentsVisitor(SourceGenContext context) : IXamlNodeVisi
 		if (parentNode is not ElementNode parentElement
 			|| !node.TryGetPropertyName(parentElement, out var propertyName)
 			|| !IsOnIdiomExtension(node)
-			|| !TryGetTargetType(parentElement, propertyName, node, out var targetType, out var targetConverter)
+			|| !TryGetTargetType(parentElement, propertyName, out var targetType, out var targetConverter)
 			|| !CanUseGenericOnIdiom(node, targetType, targetConverter))
 		{
 			return;
@@ -57,7 +54,7 @@ class InferOnIdiomTypeArgumentsVisitor(SourceGenContext context) : IXamlNodeVisi
 
 		// The constructed symbol is authoritative; the synthetic argument only gives the cache key stable identity.
 		var typeArgument = new XmlType(
-			InferredTypeArgumentNamespace,
+			"urn:microsoft-maui-sourcegen",
 			$"{targetType.ToFQDisplayString()},{targetType.ContainingAssembly?.Identity}",
 			null);
 		var genericXmlType = new XmlType(XamlParser.MauiUri, "OnIdiom", [typeArgument]);
@@ -107,7 +104,7 @@ class InferOnIdiomTypeArgumentsVisitor(SourceGenContext context) : IXamlNodeVisi
 			Context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.OnIdiomExtension"));
 	}
 
-	bool TryGetTargetType(ElementNode parent, XmlName propertyName, ElementNode valueNode, out ITypeSymbol targetType, out ITypeSymbol? targetConverter)
+	bool TryGetTargetType(ElementNode parent, XmlName propertyName, out ITypeSymbol targetType, out ITypeSymbol? targetConverter)
 	{
 		targetType = null!;
 		targetConverter = null;
@@ -134,12 +131,7 @@ class InferOnIdiomTypeArgumentsVisitor(SourceGenContext context) : IXamlNodeVisi
 			return false;
 		}
 
-		var localName = propertyName.LocalName;
-		var bindablePropertyField = parentType.GetBindableProperty(propertyName.NamespaceURI, ref localName, out _, Context, null);
-		var extensionProperty = bindablePropertyField is null
-			? SetPropertyHelpers.FindExtensionProperty(parentType, propertyName, valueNode, Context)
-			: null;
-		var property = extensionProperty ?? parentType.GetAllProperties(propertyName.LocalName, Context)
+		var property = parentType.GetAllProperties(propertyName.LocalName, Context)
 			.FirstOrDefault(property => Context.Compilation.IsSymbolAccessibleWithin(property, Context.RootType));
 		if (property is not null)
 		{
@@ -151,6 +143,8 @@ class InferOnIdiomTypeArgumentsVisitor(SourceGenContext context) : IXamlNodeVisi
 			return true;
 		}
 
+		var localName = propertyName.LocalName;
+		var bindablePropertyField = parentType.GetBindableProperty(propertyName.NamespaceURI, ref localName, out _, Context, null);
 		if (bindablePropertyField is not null
 			&& Context.Compilation.IsSymbolAccessibleWithin(bindablePropertyField, Context.RootType)
 			&& bindablePropertyField.GetBPTypeAndConverter(Context) is { } bindablePropertyInfo)

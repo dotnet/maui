@@ -47,7 +47,7 @@ namespace Microsoft.Maui.Platform
 				_fillColor = solidPaint?.ToPlatform();
 			if (_indicatorView?.SelectedIndicatorColor is SolidPaint selectedSolidPaint)
 				_selectedColor = selectedSolidPaint.ToPlatform();
-			var position = GetIndexFromPosition();
+			var position = _indicatorView?.Position;
 			int i = 0;
 			foreach (var item in Items)
 			{

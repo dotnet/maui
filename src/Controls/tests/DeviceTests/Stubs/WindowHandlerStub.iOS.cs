@@ -10,8 +10,8 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 {
 	public class WindowHandlerStub : ElementHandler<IWindow, UIWindow>, IWindowHandler
 	{
-		Task _finishedDisconnecting = Task.CompletedTask;
-		public Task FinishedDisconnecting => _finishedDisconnecting;
+		TaskCompletionSource _finishedDisconnecting = new TaskCompletionSource();
+		public Task FinishedDisconnecting => _finishedDisconnecting.Task;
 		IView _currentView;
 		WorkspaceViewController _workSpace;
 		public bool IsDisconnected { get; private set; }
@@ -85,11 +85,15 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 			}
 		}
 
-		async Task DisconnectAsync(IView view, UIWindow platformView)
+		async void Disconnect(IView view, UIWindow platformView, Action finishedClosing)
 		{
-			var virtualView = VirtualView;
+			if (view == null)
+			{
+				finishedClosing?.Invoke();
+				return;
+			}
 
-			if (view is not null && _workSpace is not null)
+			if (_workSpace is not null)
 			{
 				for (int i = _workSpace.ChildViewControllers.Length - 1; i >= 0; i--)
 				{
@@ -98,23 +102,29 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 				}
 			}
 
+			var vc = (view.Handler as IPlatformViewHandler).ViewController;
+			var virtualView = VirtualView;
 			var pvc = platformView?.RootViewController?.PresentedViewController;
 
-			if (view is not null && pvc is not null && _workSpace is not null)
+			// This means shell never got to the point of being preesented
+			if (pvc is null || _workSpace is null)
 			{
-				FireWindowEvent(virtualView, (window) => window.IsActivated, () => virtualView.Deactivated());
+				finishedClosing?.Invoke();
+				return;
+			}
 
-				// Cleanup any modal pages left over from the test
-				while (pvc.PresentedViewController is ModalWrapper mw)
-				{
-					await mw.DismissViewControllerAsync(false);
-					await Task.Yield();
-				}
+			FireWindowEvent(virtualView, (window) => window.IsActivated, () => virtualView.Deactivated());
 
-				await pvc.PresentingViewController.DismissViewControllerAsync(false);
+			// Cleanup any modal pages left over from the test
+			while (pvc.PresentedViewController is ModalWrapper mw)
+			{
+				await mw.DismissViewControllerAsync(false);
 				await Task.Yield();
 			}
 
+			await pvc.PresentingViewController.DismissViewControllerAsync(false);
+			await Task.Yield();
+			finishedClosing.Invoke();
 			FireWindowEvent(virtualView, (window) => !window.IsDestroyed, () => virtualView.Destroying());
 		}
 
@@ -138,9 +148,9 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 
 		protected override void DisconnectHandler(UIWindow platformView)
 		{
-			IsDisconnected = true;
-			_finishedDisconnecting = DisconnectAsync(VirtualView.Content, platformView);
+			Disconnect(VirtualView.Content, platformView, () => _finishedDisconnecting.TrySetResult());
 			base.DisconnectHandler(platformView);
+			IsDisconnected = true;
 		}
 
 		public WindowHandlerStub()

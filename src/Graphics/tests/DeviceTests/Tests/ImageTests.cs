@@ -7,9 +7,7 @@ using Foundation;
 using UIKit;
 #endif
 using Microsoft.Maui.Graphics.Platform;
-using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Storage;
-using Microsoft.Maui.TestUtils.DeviceTests.Runners;
 using Xunit;
 
 namespace Microsoft.Maui.Graphics.DeviceTests;
@@ -61,8 +59,7 @@ public class ImageTests
 	[InlineData(1f)]
 	[InlineData(2f)]
 	[InlineData(3f)]
-	public Task ScaleImageUsesOneXBackingScale(float sourceScale) =>
-		TestDispatcher.Current.DispatchAsync(() =>
+	public void ScaleImageUsesOneXBackingScale(float sourceScale)
 	{
 		var sourceSize = new CGSize(30, 20);
 		using var sourceRenderer = new UIGraphicsImageRenderer(sourceSize, new UIGraphicsImageRendererFormat
@@ -85,7 +82,7 @@ public class ImageTests
 		Assert.NotNull(scaled.CGImage);
 		Assert.Equal(10, (int)scaled.CGImage.Width);
 		Assert.Equal(5, (int)scaled.CGImage.Height);
-	});
+	}
 
 	[Theory]
 	[InlineData(0, 10)]
@@ -109,20 +106,17 @@ public class ImageTests
 	[Fact]
 	public async Task ScaleImageCanRunOnBackgroundThread()
 	{
-		using var source = await TestDispatcher.Current.DispatchAsync(() =>
+		var sourceSize = new CGSize(30, 20);
+		using var sourceRenderer = new UIGraphicsImageRenderer(sourceSize, new UIGraphicsImageRendererFormat
 		{
-			var sourceSize = new CGSize(30, 20);
-			using var sourceRenderer = new UIGraphicsImageRenderer(sourceSize, new UIGraphicsImageRendererFormat
-			{
-				Opaque = false,
-				Scale = 2,
-			});
+			Opaque = false,
+			Scale = 2,
+		});
 
-			return sourceRenderer.CreateImage(context =>
-			{
-				UIColor.Red.SetFill();
-				context.FillRect(new CGRect(CGPoint.Empty, sourceSize));
-			});
+		using var source = sourceRenderer.CreateImage(context =>
+		{
+			UIColor.Red.SetFill();
+			context.FillRect(new CGRect(CGPoint.Empty, sourceSize));
 		});
 
 		using var scaled = await Task.Run(() => source.ScaleImage(new CGSize(10, 5)));

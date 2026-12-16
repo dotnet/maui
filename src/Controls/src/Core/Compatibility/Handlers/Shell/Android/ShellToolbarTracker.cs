@@ -57,6 +57,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		bool _disposed;
 		DrawerLayout _drawerLayout;
 		ActionBarDrawerToggle _drawerToggle;
+		Task _drawerToggleInitializationTask;
 		FlyoutBehavior _flyoutBehavior = FlyoutBehavior.Flyout;
 		Page _page;
 		SearchHandler _searchHandler;
@@ -237,12 +238,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			base.Dispose(disposing);
 		}
 
-		internal static Func<Context, IShellContext, IShellSearchView> SearchViewFactory { get; set; }
-
 		protected virtual IShellSearchView GetSearchView(Context context)
 		{
-			var factory = SearchViewFactory ?? throw new InvalidOperationException("A SearchHandler must be created before its search view.");
-			return factory(context, ShellContext);
+			return new ShellSearchView(context, ShellContext);
 		}
 
 		protected async virtual void OnNavigateBack()
@@ -300,10 +298,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					newPage == _shell.GetCurrentShellPage())
 				{
 					shellToolbar.ApplyChanges();
-
-					// The page can become current without any properties on the shared toolbar changing.
-					if (_toolbar is Toolbar toolbar)
-						ApplyToolbarChanges(shellToolbar, toolbar);
 				}
 			}
 		}
@@ -402,9 +396,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		protected virtual void OnSearchHandlerPropertyChanged(object sender, PropertyChangedEventArgs e)
 		{
-			// Reading the bindable properties would root SearchHandler's static constructor.
-			if (e.PropertyName == nameof(SearchHandler.SearchBoxVisibility) ||
-				e.PropertyName == nameof(SearchHandler.IsSearchEnabled))
+			if (e.PropertyName == SearchHandler.SearchBoxVisibilityProperty.PropertyName ||
+				e.PropertyName == SearchHandler.IsSearchEnabledProperty.PropertyName)
 			{
 				UpdateToolbarItems();
 			}
@@ -441,13 +434,13 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				{
 					ToolbarNavigationClickListener = this,
 				};
-				if (!_disposed)
-				{
-					_drawerToggle.DrawerSlideAnimationEnabled = false;
-					drawerLayout.AddDrawerListener(_drawerToggle);
-				}
+				_drawerToggleInitializationTask = InitializeDrawerToggleAsync(context, drawerLayout);
 			}
 
+			if (_drawerToggleInitializationTask is not null)
+				await _drawerToggleInitializationTask;
+
+			// Fragment or page might have changed while we were awaiting initialization.
 			if (_disposed ||
 				registrationGeneration != _navigationRegistrationGeneration ||
 				!ReferenceEquals(Page, page))
@@ -597,6 +590,20 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				registrationGeneration);
 		}
 
+		async Task InitializeDrawerToggleAsync(Context context, DrawerLayout drawerLayout)
+		{
+			// TODO: Obsolete and Remove `UpdateDrawerArrowFromFlyoutIcon`
+			// Its original purpose was to set the icon from the FlyoutIcon which is now handled by GetFlyoutIcon below.
+			// See: https://github.com/xamarin/Xamarin.Forms/pull/6762
+			await UpdateDrawerArrowFromFlyoutIcon(context, _drawerToggle);
+
+			if (_disposed)
+				return;
+
+			_drawerToggle.DrawerSlideAnimationEnabled = false;
+			drawerLayout.AddDrawerListener(_drawerToggle);
+		}
+
 		void RegisterNavigationButton(
 			AToolbar toolbar,
 			Page page,
@@ -703,6 +710,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		}
 
 		protected virtual Task UpdateDrawerArrowFromBackButtonBehavior(Context context, AToolbar toolbar, DrawerLayout drawerLayout, BackButtonBehavior backButtonHandler)
+		{
+			return Task.CompletedTask;
+		}
+
+		protected virtual Task UpdateDrawerArrowFromFlyoutIcon(Context context, ActionBarDrawerToggle actionBarDrawerToggle)
 		{
 			return Task.CompletedTask;
 		}

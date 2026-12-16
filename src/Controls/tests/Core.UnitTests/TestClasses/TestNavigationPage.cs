@@ -55,9 +55,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public NavigationRequest CurrentNavigationRequest { get; private set; }
 
 		TaskCompletionSource _navigationSource;
-		volatile Task _navigatingTask = Task.CompletedTask;
 
-		public Task NavigatingTask => _navigatingTask;
+		public Task NavigatingTask => _navigationSource?.Task ?? Task.CompletedTask;
 
 		public async void CompleteCurrentNavigation()
 		{
@@ -68,7 +67,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			CurrentNavigationRequest = null;
 
 			var source = _navigationSource;
-			// Allow another request inline without hiding the pending task from late waiters.
 			_navigationSource = null;
 
 			if ((this as IElementHandler).VirtualView is IStackNavigation sn)
@@ -87,7 +85,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			_navigationSource = new TaskCompletionSource();
 			CurrentNavigationRequest = navigationRequest;
-			_navigatingTask = _navigationSource.Task;
 
 			await Task.Delay(10);
 			CompleteCurrentNavigation();

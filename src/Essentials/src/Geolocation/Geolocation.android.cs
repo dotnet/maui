@@ -2,14 +2,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
 using Android.Locations;
 using Android.OS;
-using AndroidX.Core.OS;
 using Microsoft.Maui.ApplicationModel;
 using AndroidLocation = Android.Locations.Location;
 using LocationPower = Android.Locations.Power;
@@ -95,15 +93,15 @@ namespace Microsoft.Maui.Devices.Sensors
 			var listener = new SingleLocationListener(LocationManager, providerInfo.Accuracy, providers);
 			listener.LocationHandler = HandleLocation;
 
-			using var timeoutTokenSource = Utils.TimeoutTokenSource(cancellationToken, request.Timeout);
-			using var cancellationRegistration = timeoutTokenSource.Token.Register(Cancel);
+			cancellationToken = Utils.TimeoutToken(cancellationToken, request.Timeout);
+			cancellationToken.Register(Cancel);
 
 			// start getting location updates
 			// make sure to use a thread with a looper
 			var looper = Looper.MyLooper() ?? Looper.MainLooper;
 
 			foreach (var provider in providers)
-				RequestLocationUpdates(LocationManager, provider, 0, 0, request.DesiredAccuracy, listener, looper);
+				LocationManager.RequestLocationUpdates(provider, 0, 0, listener, looper);
 
 			var androidLocation = await tcs.Task;
 
@@ -184,7 +182,7 @@ namespace Microsoft.Maui.Devices.Sensors
 			var minTimeMilliseconds = (long)request.MinimumTime.TotalMilliseconds;
 
 			foreach (var provider in listeningProviders)
-				RequestLocationUpdates(LocationManager, provider, minTimeMilliseconds, (float)request.MinimumDistance, request.DesiredAccuracy, continuousListener, looper);
+				LocationManager.RequestLocationUpdates(provider, minTimeMilliseconds, (float)request.MinimumDistance, continuousListener, looper);
 
 			return true;
 
@@ -274,16 +272,13 @@ namespace Microsoft.Maui.Devices.Sensors
 			return (provider, accuracyDistance);
 		}
 
-		// LocationManager.FusedProvider is annotated as API 31+, but some older devices already expose the "fused" provider.
-		const string FusedProvider = "fused";
-
 		internal static string? SelectProvider(IList<string>? enabledProviders, GeolocationAccuracy accuracy)
 		{
 			if (enabledProviders is null)
 				return null;
 
-			if (enabledProviders.Contains(FusedProvider))
-				return FusedProvider;
+			if (enabledProviders.Contains(LocationManager.FusedProvider))
+				return LocationManager.FusedProvider;
 
 			var preferredProvider = accuracy switch
 			{
@@ -320,34 +315,6 @@ namespace Microsoft.Maui.Devices.Sensors
 				providers.Add(selectedProvider);
 
 			return providers;
-		}
-
-		static void RequestLocationUpdates(LocationManager locationManager, string provider, long minTimeMs, float minDistanceMeters, GeolocationAccuracy accuracy, ILocationListener listener, Looper? looper)
-		{
-			// The legacy overload registers every provider except gps as BALANCED, so the fused provider would never turn on GPS.
-			if (OperatingSystem.IsAndroidVersionAtLeast(34) && looper is not null &&
-				ExecutorCompat.Create(new Handler(looper)) is { } executor)
-				locationManager.RequestLocationUpdates(provider, CreateLocationRequest(minTimeMs, minDistanceMeters, accuracy), executor, listener);
-			else
-				locationManager.RequestLocationUpdates(provider, minTimeMs, minDistanceMeters, listener, looper);
-		}
-
-		[SupportedOSPlatform("android31.0")]
-		internal static LocationRequest CreateLocationRequest(long minTimeMs, float minDistanceMeters, GeolocationAccuracy accuracy)
-		{
-			var quality = accuracy switch
-			{
-				GeolocationAccuracy.Lowest or GeolocationAccuracy.Low => LocationRequestQuality.LowPower,
-				GeolocationAccuracy.High or GeolocationAccuracy.Best => LocationRequestQuality.HighAccuracy,
-				_ => LocationRequestQuality.BalancedPowerAccuracy,
-			};
-
-			// Same min update interval as the legacy overload, so updates don't arrive faster than minTimeMs.
-			return new LocationRequest.Builder(minTimeMs)
-				.SetQuality((int)quality)
-				.SetMinUpdateIntervalMillis(minTimeMs)
-				.SetMinUpdateDistanceMeters(minDistanceMeters)
-				.Build();
 		}
 
 		internal static float GetAccuracyDistance(GeolocationAccuracy accuracy) =>

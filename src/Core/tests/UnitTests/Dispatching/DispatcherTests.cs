@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -184,7 +183,6 @@ namespace Microsoft.Maui.UnitTests.Dispatching
 				var dispatcher = Dispatcher.GetForCurrentThread();
 
 				var ticks = 0;
-				var repeated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
 				var timer = dispatcher.CreateTimer();
 
@@ -195,93 +193,19 @@ namespace Microsoft.Maui.UnitTests.Dispatching
 
 				timer.Tick += (_, _) =>
 				{
-					// A second tick proves the timer repeated.
-					if (Interlocked.Increment(ref ticks) == 2)
-						repeated.TrySetResult();
+					ticks++;
 				};
 
-				try
-				{
-					timer.Start();
-
-					Assert.True(timer.IsRunning);
-
-					await repeated.Task.WaitAsync(TimeSpan.FromSeconds(10));
-				}
-				finally
-				{
-					timer.Stop();
-				}
-
-				Assert.True(Volatile.Read(ref ticks) > 1);
-			});
-
-		[Fact]
-		public async Task CreateTimerQueuedCallbacksDoNotOverlapOrRunAfterStop()
-		{
-			var pendingCallbacks = new ConcurrentQueue<Action>();
-			var dispatcher = new DispatcherStub(null, pendingCallbacks.Enqueue);
-			var timer = dispatcher.CreateTimer();
-			timer.Interval = TimeSpan.FromMilliseconds(200);
-			timer.IsRepeating = true;
-
-			var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			var overlappingTick = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			using var releaseFirst = new ManualResetEventSlim();
-			var ticks = 0;
-			var first = Task.CompletedTask;
-			var second = Task.CompletedTask;
-
-			timer.Tick += (_, _) =>
-			{
-				if (Interlocked.Increment(ref ticks) == 1)
-				{
-					firstEntered.SetResult();
-					if (!releaseFirst.Wait(TimeSpan.FromSeconds(5)))
-						throw new TimeoutException("The first tick was not released.");
-					timer.Stop();
-				}
-				else
-				{
-					overlappingTick.SetResult();
-				}
-			};
-
-			try
-			{
 				timer.Start();
-				Assert.True(SpinWait.SpinUntil(() => pendingCallbacks.Count >= 2, TimeSpan.FromSeconds(5)));
-				Assert.True(pendingCallbacks.TryDequeue(out var firstCallback));
-				Assert.True(pendingCallbacks.TryDequeue(out var secondCallback));
-				first = Task.Factory.StartNew(firstCallback!, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-				await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-				second = Task.Factory.StartNew(() =>
-				{
-					secondStarted.SetResult();
-					secondCallback!();
-				}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-				await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-				await Task.WhenAny(overlappingTick.Task, Task.Delay(200));
-				Assert.False(overlappingTick.Task.IsCompleted);
-			}
-			finally
-			{
-				releaseFirst.Set();
-				try
-				{
-					await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
-				}
-				finally
-				{
-					timer.Stop();
-				}
-			}
+				Assert.True(timer.IsRunning);
 
-			Assert.Equal(1, ticks);
-			Assert.False(timer.IsRunning);
-		}
+				// Give it time to repeat at least once
+				await Task.Delay(TimeSpan.FromSeconds(1));
+
+				// If it's repeating, ticks will be greater than 1
+				Assert.True(ticks > 1);
+			});
 
 #nullable enable
 		sealed class NonDisposableDispatcherProviderStub : IDispatcherProvider

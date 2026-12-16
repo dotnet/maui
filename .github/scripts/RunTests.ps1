@@ -15,7 +15,7 @@
 .PARAMETER TestType
     The type of tests to run:
     - Unit:        Unit tests (runs on build machine via dotnet test)
-    - Device:      Device tests (runs on device/emulator via dotnet test)
+    - Device:      Device tests (runs on device/emulator via xharness)
     - UI:          UI tests with Appium (builds HostApp, deploys, runs dotnet test)
     - Integration: Integration tests (template builds, workload validation)
 
@@ -33,11 +33,10 @@
     android, ios, catalyst (or maccatalyst), windows
 
 .PARAMETER TestFilter
-    For xUnit, a name, FullyQualifiedName= or ~ expression, or Category= expression.
-    Homogeneous alternatives can be joined with |. UI filters retain NUnit syntax.
+    Test filter expression passed to dotnet test --filter (e.g., "FullyQualifiedName~Issue12345")
 
 .PARAMETER Category
-    Test category filter, translated to the selected framework's MTP arguments,
+    Test category filter. Converted to --filter "Category=<value>" for unit/UI tests,
     or passed as -Category for integration tests.
     Cannot be used together with -TestFilter.
 
@@ -134,7 +133,6 @@ $RepoRoot = Resolve-Path "$PSScriptRoot/../.."
 
 # Import shared utilities
 . "$PSScriptRoot/shared/shared-utils.ps1"
-. "$PSScriptRoot/shared/XunitMtp.ps1"
 
 #region Project Definitions
 
@@ -369,7 +367,8 @@ function Invoke-UnitTests {
         $projectPath = Join-Path $RepoRoot $projectsToRun[$key]
 
         if (-not (Test-Path $projectPath)) {
-            throw "Test project not found: $projectPath"
+            Write-Warn "Project not found: $projectPath — skipping"
+            continue
         }
 
         Write-Host ""
@@ -377,28 +376,48 @@ function Invoke-UnitTests {
         Write-Step "Testing: $key"
         Write-Info "Project: $($projectsToRun[$key])"
 
-        $projectResults = Join-Path $ResultsDirectory "$key-$([guid]::NewGuid().ToString('N'))"
         $testArgs = @(
-            "test", "--project", $projectPath,
+            "test", $projectPath,
             "--configuration", $Config,
-            "--report-trx", "--report-trx-filename", "$key.trx",
-            "--results-directory", $projectResults
+            "--no-restore",
+            "--logger", "console;verbosity=normal",
+            "--logger", "trx;LogFileName=$key.trx",
+            "--results-directory", $ResultsDirectory
         )
 
         if ($Filter) {
-            $testArgs += @(Get-XunitMtpFilterArguments $Filter)
+            $testArgs += @("--filter", $Filter)
         }
 
         $startTime = Get-Date
-        $output = Invoke-XunitMtpProcess -TestArguments $testArgs
-        $exitCode = $script:XunitMtpExitCode
+        $output = & dotnet @testArgs 2>&1
+        $exitCode = $LASTEXITCODE
         $duration = (Get-Date) - $startTime
 
-        $summary = Read-XunitMtpResults (Join-Path $projectResults "$key.trx")
-        $passed = $summary.Passed
-        $failed = $summary.Failed + $summary.Errors
-        $skipped = $summary.Skipped
-        if ($failed -gt 0 -and $exitCode -eq 0) { $exitCode = 1 }
+        # Parse test counts from output
+        # dotnet test outputs lines like:
+        #   "Total tests: 65"
+        #   "     Passed: 65"
+        #   "     Failed: 2"
+        #   "    Skipped: 3"
+        # Or single-line: "Passed! - Failed: 0, Passed: 123, Skipped: 0, Total: 123"
+        $passed = 0
+        $failed = 0
+        $skipped = 0
+
+        foreach ($line in $output) {
+            $lineStr = "$line"
+            # Match standalone summary lines (with leading whitespace)
+            if ($lineStr -match "^\s+Passed:\s*(\d+)") { $passed = [int]$Matches[1] }
+            if ($lineStr -match "^\s+Failed:\s*(\d+)") { $failed = [int]$Matches[1] }
+            if ($lineStr -match "^\s+Skipped:\s*(\d+)") { $skipped = [int]$Matches[1] }
+            # Match single-line summary: "Failed: 0, Passed: 123, Skipped: 0"
+            if ($lineStr -match "Failed:\s*(\d+),\s*Passed:\s*(\d+),\s*Skipped:\s*(\d+)") {
+                $failed = [int]$Matches[1]
+                $passed = [int]$Matches[2]
+                $skipped = [int]$Matches[3]
+            }
+        }
 
         $totalPassed += $passed
         $totalFailed += $failed

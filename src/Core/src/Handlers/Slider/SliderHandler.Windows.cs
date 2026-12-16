@@ -38,9 +38,6 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(Slider platformView)
 		{
-			if (platformView is MauiSlider mauiSlider)
-				mauiSlider.InvalidateThumbImageSource();
-
 			platformView.Loaded -= OnPlatformViewLoaded;
 			platformView.ValueChanged -= OnPlatformValueChanged;
 
@@ -134,7 +131,5 @@ namespace Microsoft.Maui.Handlers
 		{
 			VirtualView?.DragCompleted();
 		}
-
-		internal override bool PreventGestureBubbling => true;
 	}
 }

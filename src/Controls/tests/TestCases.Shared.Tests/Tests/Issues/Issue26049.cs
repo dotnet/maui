@@ -50,8 +50,8 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		void TabNavigationViewItemIfWindows()
 		{
 #if WINDOWS
-			App.WaitForElement("tabbar");
-			App.Tap("tabbar");
+			App.WaitForElement("navViewItem");
+			App.Tap("navViewItem");
 #endif
 		}
 	}

@@ -7,9 +7,9 @@ namespace Microsoft.Maui.TestUtils.DeviceTests.Runners
 	public class TestOptions
 	{
 		/// <summary>
-		/// The executable assembly containing this application's tests.
+		/// The list of assemblies that contain tests.
 		/// </summary>
-		public Assembly TestAssembly { get; set; } = null!;
+		public List<Assembly> Assemblies { get; set; } = new List<Assembly>();
 
 		/// <summary>
 		/// The list of categories to skip in the form:

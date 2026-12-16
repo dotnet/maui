@@ -11,12 +11,16 @@ namespace Microsoft.Maui.TestUtils.DeviceTests.Sample
 			appBuilder
 				.ConfigureTests(new TestOptions
 				{
-					TestAssembly = typeof(MauiProgram).Assembly,
+					Assemblies =
+					{
+						typeof(MauiProgram).Assembly
+					},
 				})
 				.UseHeadlessRunner(new HeadlessRunnerOptions
 				{
 					RequiresUIContext = true,
-				});
+				})
+				.UseVisualRunner();
 
 			return appBuilder.Build();
 		}

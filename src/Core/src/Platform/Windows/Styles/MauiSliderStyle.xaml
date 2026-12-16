@@ -7,7 +7,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Thumb">
-                    <Image Name="ThumbImage" uwp:SliderThumbImage.BindSource="True" />
+                    <Image Name="ThumbImage" Source="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"  />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

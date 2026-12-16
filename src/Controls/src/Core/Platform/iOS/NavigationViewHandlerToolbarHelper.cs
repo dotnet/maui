@@ -218,39 +218,12 @@ namespace Microsoft.Maui.Controls
             base.ViewWillAppear(animated);
         }
 
-        public override void ViewDidAppear(bool animated)
-        {
-            base.ViewDidAppear(animated);
-            TabbedPage.OnNavigationChildAppeared(Child, this);
-        }
-
         public override void ViewWillLayoutSubviews()
         {
             base.ViewWillLayoutSubviews();
 
             var childView = (Child?.Handler as IPlatformViewHandler)?.ViewController?.View;
-            var bounds = View!.Bounds;
-
-            // iOS 26 can start this view under an opaque bar in iPhone landscape, reporting the overlap only as a safe area inset (#39210).
-            if (!EdgesForExtendedLayout.HasFlag(UIRectEdge.Top) && View.Window is not null && NavigationController is { NavigationBarHidden: false } navigationController)
-            {
-                var overlap = navigationController.NavigationBar.ConvertRectToView(navigationController.NavigationBar.Bounds, View).Bottom - bounds.Top;
-                if (overlap > 0.5)
-                {
-                    bounds = new UIEdgeInsets(overlap, 0, 0, 0).InsetRect(bounds);
-                }
-            }
-
-            childView?.Frame = bounds;
-        }
-
-        public override void ViewSafeAreaInsetsDidChange()
-        {
-            base.ViewSafeAreaInsetsDidChange();
-
-            // After rotating, iOS 26 can move the bar down without laying this view out again,
-            // reporting the new overlap only as a safe area change. Recheck it.
-            View?.SetNeedsLayout();
+            childView?.Frame = View!.Bounds;
         }
 
         public override void ViewDidDisappear(bool animated)
@@ -817,11 +790,9 @@ namespace Microsoft.Maui.Controls
 
         void OnToolbarItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == ToolbarItem.IsVisibleProperty.PropertyName ||
-                (sender is ToolbarItem { IsVisible: true } &&
-                    (e.PropertyName == MenuItem.IsEnabledProperty.PropertyName ||
-                     e.PropertyName == MenuItem.TextProperty.PropertyName ||
-                     e.PropertyName == MenuItem.IconImageSourceProperty.PropertyName)))
+            if (e.PropertyName == MenuItem.IsEnabledProperty.PropertyName ||
+                e.PropertyName == MenuItem.TextProperty.PropertyName ||
+                e.PropertyName == MenuItem.IconImageSourceProperty.PropertyName)
             {
                 if (!_toolbarUpdatePending)
                 {
@@ -878,8 +849,6 @@ namespace Microsoft.Maui.Controls
             {
                 item.PropertyChanged += OnToolbarItemPropertyChanged;
                 _trackedToolbarItems.Add(item);
-                if (!item.IsVisible)
-                    continue;
 
                 if (item.Order == ToolbarItemOrder.Secondary)
                 {
@@ -1004,8 +973,7 @@ namespace Microsoft.Maui.Controls
 
                 if (frame != CGRect.Empty)
                 {
-                    // The bar can be taller than UIKit's title area; only use it for the initial width.
-                    Frame = new RectangleF(0, 0, frame.Width, ToolbarHeight);
+                    Frame = new RectangleF(0, 0, frame.Width, frame.Height);
                 }
             }
             else if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsMacCatalystVersionAtLeast(11))

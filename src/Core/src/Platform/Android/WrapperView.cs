@@ -25,7 +25,6 @@ namespace Microsoft.Maui.Platform
 		bool _invalidateClip;
 
 		AView _borderView;
-		ContentViewGroup _wrappedBorder;
 
 		public bool InputTransparent { get; set; }
 
@@ -174,9 +173,6 @@ namespace Microsoft.Maui.Platform
 			containerView ??= new WrapperView(context);
 			setWrapperView.Invoke(containerView);
 
-			if (containerView is WrapperView wrapper && platformView is ContentViewGroup { CrossPlatformLayout: IBorderView } border)
-				wrapper._wrappedBorder = border;
-
 			// Transfer any existing transforms from the inner view to the wrapper
 			// This handles the case where transforms were set before Shadow was added
 			TransferTransformsPropertyValues(platformView, containerView, resetSource: true);
@@ -212,12 +208,6 @@ namespace Microsoft.Maui.Platform
 
 			void CleanupContainerView(AView containerView, Action clearWrapperView)
 			{
-				if (containerView is WrapperView wrapper)
-				{
-					wrapper._wrappedBorder?.SetTranslucentWrapper(false);
-					wrapper._wrappedBorder = null;
-				}
-
 				if (containerView is ViewGroup vg)
 					vg.RemoveAllViews();
 
@@ -225,16 +215,9 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		internal void UpdateBorderOpacityLayer(float opacity)
-		{
-			// Group the Border's fill and stroke without clipping the wrapper's overflowing shadow.
-			_wrappedBorder?.SetTranslucentWrapper(opacity > 0 && opacity < 1);
-		}
-
 		internal void ScheduleInvalidate()
 		{
-			// Unlike Post(Action), this creates no managed Runnable peer (and its JNI global reference) per call.
-			PostInvalidateOnAnimation();
+			Post(() => Invalidate());
 		}
 
 		static void TransferTransformsPropertyValues(AView sourceView, AView targetView, bool resetSource)

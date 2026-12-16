@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
-using Xunit.Sdk;
+using Xunit.Abstractions;
 
 namespace Microsoft.Maui.DeviceTests
 {

@@ -24,10 +24,8 @@ namespace Microsoft.Maui.LifecycleEvents
 					})
 					.WillTerminate(app =>
 					{
-						// SceneDidDisconnect may have destroyed the window already (which disconnects its handler),
-						// and Application keeps a destroyed MainPage window in Windows
-						if (app.GetWindow() is { Handler: not null } window)
-							window.Destroying();
+						// By this point if we were a multi window app, the GetWindow would be null anyway
+						app.GetWindow()?.Destroying();
 						KeyboardAutoManagerScroll.Disconnect();
 					})
 					.WillEnterForeground(app =>

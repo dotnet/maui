@@ -1,5 +1,4 @@
 #nullable disable
-using System;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Devices;
 
@@ -10,16 +9,11 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	public sealed class OrientationStateTrigger : StateTriggerBase
 	{
-		readonly WeakDisplayInfoChangedProxy _displayInfoProxy = new();
-		// The proxy holds the handler weakly, so the trigger keeps it alive.
-		readonly EventHandler<DisplayInfoChangedEventArgs> _displayInfoChanged;
-
 		/// <summary>
 		/// Initializes a new instance of the <see cref="OrientationStateTrigger"/> class.
 		/// </summary>
 		public OrientationStateTrigger()
 		{
-			_displayInfoChanged = OnInfoPropertyChanged;
 			UpdateState();
 		}
 
@@ -28,16 +22,16 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public DisplayOrientation Orientation
 		{
-			get => GetValue((BindableProperty<DisplayOrientation>)OrientationProperty);
-			set => SetValue((BindableProperty<DisplayOrientation>)OrientationProperty, value);
+			get => (DisplayOrientation)GetValue(OrientationProperty);
+			set => SetValue(OrientationProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="Orientation"/>.</summary>
 		public static readonly BindableProperty OrientationProperty =
-			BindableProperty<DisplayOrientation>.CreateCompatible(nameof(Orientation), typeof(OrientationStateTrigger), DisplayOrientation.Unknown,
+			BindableProperty.Create(nameof(Orientation), typeof(DisplayOrientation), typeof(OrientationStateTrigger), DisplayOrientation.Unknown,
 				propertyChanged: OnOrientationChanged);
 
-		static void OnOrientationChanged(BindableObject bindable, DisplayOrientation oldvalue, DisplayOrientation newvalue)
+		static void OnOrientationChanged(BindableObject bindable, object oldvalue, object newvalue)
 		{
 			((OrientationStateTrigger)bindable).UpdateState();
 		}
@@ -49,7 +43,7 @@ namespace Microsoft.Maui.Controls
 			if (!DesignMode.IsDesignModeEnabled)
 			{
 				UpdateState();
-				_displayInfoProxy.Subscribe(DeviceDisplay.Current, _displayInfoChanged);
+				DeviceDisplay.MainDisplayInfoChanged += OnInfoPropertyChanged;
 			}
 		}
 
@@ -57,7 +51,7 @@ namespace Microsoft.Maui.Controls
 		{
 			base.OnDetached();
 
-			_displayInfoProxy.Unsubscribe();
+			DeviceDisplay.MainDisplayInfoChanged -= OnInfoPropertyChanged;
 		}
 
 		void OnInfoPropertyChanged(object sender, DisplayInfoChangedEventArgs e) =>

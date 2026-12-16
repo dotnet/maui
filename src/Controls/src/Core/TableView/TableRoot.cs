@@ -10,10 +10,7 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// The root element of a <see cref="TableView"/> that contains <see cref="TableSection"/> items.
 	/// </summary>
-#if WINDOWS
-	[WinRT.GeneratedBindableCustomProperty(["Title"], [])]
-#endif
-	public sealed partial class TableRoot : TableSectionBase<TableSection>
+	public sealed class TableRoot : TableSectionBase<TableSection>
 	{
 		readonly WeakEventManager _weakEventManager = new();
 		SectionSubscriptions _sectionSubscriptions;

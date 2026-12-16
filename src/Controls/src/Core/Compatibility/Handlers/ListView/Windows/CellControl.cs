@@ -5,8 +5,6 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Internals;
-using Microsoft.Maui.Platform;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
@@ -16,7 +14,6 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Foundation;
 using Windows.UI.Input;
-using WBinding = Microsoft.UI.Xaml.Data.Binding;
 using WBrush = Microsoft.UI.Xaml.Media.Brush;
 using WFlyoutBase = Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase;
 using WMenuFlyout = Microsoft.UI.Xaml.Controls.MenuFlyout;
@@ -36,16 +33,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		public static readonly DependencyProperty IsGroupHeaderProperty = DependencyProperty.Register("IsGroupHeader", typeof(bool), typeof(CellControl), null);
 
 #pragma warning disable CS0618 // Type or member is obsolete
-		internal static readonly BindableProperty MeasuredEstimateProperty = BindableProperty<double>.CreateCompatible("MeasuredEstimate", typeof(ListView), -1d);
+		internal static readonly BindableProperty MeasuredEstimateProperty = BindableProperty.Create("MeasuredEstimate", typeof(double), typeof(ListView), -1d);
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
 		readonly Lazy<ListView> _listView;
 #pragma warning restore CS0618 // Type or member is obsolete
 		readonly PropertyChangedEventHandler _propertyChangedHandler;
-		readonly DispatcherQueue _dispatcher;
-		bool _useRenderHeight;
-		bool _renderHeightOverridden;
-		WBinding _renderHeightBinding;
 		WBrush _defaultOnColor;
 
 		IList<MenuItem> _contextActions;
@@ -55,7 +48,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		public CellControl()
 		{
-			_dispatcher = DispatcherQueue;
 #pragma warning disable CS0618 // Type or member is obsolete
 			_listView = new Lazy<ListView>(GetListView);
 #pragma warning restore CS0618 // Type or member is obsolete
@@ -77,12 +69,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			// make sure we do not subscribe twice (because this could happen in SetSource(Cell oldCell, Cell newCell))
 			Cell.PropertyChanged -= _propertyChangedHandler;
 			Cell.PropertyChanged += _propertyChangedHandler;
-			UpdateHeight();
 		}
 
 		void OnUnloaded(object sender, RoutedEventArgs e)
 		{
-			if (IsLoaded || Cell == null)
+			if (Cell == null)
 				return;
 
 			Cell.SendDisappearing();
@@ -137,7 +128,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				{
 					if (lv.HasUnevenRows)
 					{
-						var estimate = lv.GetValue((BindableProperty<double>)MeasuredEstimateProperty);
+						var estimate = (double)lv.GetValue(MeasuredEstimateProperty);
 						if (estimate > -1)
 							return new global::Windows.Foundation.Size(availableSize.Width, estimate);
 					}
@@ -157,7 +148,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			// Children still need measure called on them
 			global::Windows.Foundation.Size result = base.MeasureOverride(availableSize);
 
-			lv?.SetValue((BindableProperty<double>)MeasuredEstimateProperty, result.Height);
+			lv?.SetValue(MeasuredEstimateProperty, result.Height);
 
 			SetDefaultSwitchColor();
 
@@ -196,19 +187,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (e.PropertyName == "HasContextActions")
 			{
 				SetupContextMenu();
-			}
-			else if (e.PropertyName == nameof(Cell.RenderHeight))
-			{
-				if (_dispatcher.HasThreadAccess)
-					UpdateCurrentHeight();
-				else
-					_dispatcher.TryEnqueue(UpdateCurrentHeight);
-
-				void UpdateCurrentHeight()
-				{
-					if (IsLoaded && ReferenceEquals(sender, Cell))
-						UpdateHeight();
-				}
 			}
 #pragma warning disable CS0618 // Type or member is obsolete
 			else if (e.PropertyName == VisualElement.FlowDirectionProperty.PropertyName)
@@ -500,8 +478,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				newCell.PropertyChanged -= _propertyChangedHandler;
 				newCell.PropertyChanged += _propertyChangedHandler;
 			}
-
-			UpdateHeight();
 		}
 
 
@@ -559,36 +535,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			return new FrameworkElementAutomationPeer(this);
 		}
 
-		internal void SetUseRenderHeight(bool value)
-		{
-			_useRenderHeight = value;
-			UpdateHeight();
-		}
-
-		void UpdateHeight()
-		{
-			if (!_useRenderHeight || IsGroupHeader || _renderHeightOverridden)
-				return;
-
-			var currentBinding = GetBindingExpression(HeightProperty)?.ParentBinding;
-			if (!ReferenceEquals(currentBinding, _renderHeightBinding) ||
-				(currentBinding is null && ReadLocalValue(HeightProperty) != DependencyProperty.UnsetValue))
-			{
-				_renderHeightOverridden = true;
-				_renderHeightBinding = null;
-				return;
-			}
-
-			var renderHeight = Cell?.RenderHeight ?? 0;
-			var height = renderHeight > 0 ? renderHeight : double.NaN;
-			if (_renderHeightBinding?.Source is double previousHeight && previousHeight.Equals(height))
-				return;
-
-			// A local assignment replaces the binding even when it writes the same height.
-			_renderHeightBinding = new WBinding { Source = height, Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay };
-			SetBinding(HeightProperty, _renderHeightBinding);
-		}
-
 #pragma warning disable CS0618 // Type or member is obsolete
 		void UpdateFlowDirection(Cell newCell)
 #pragma warning restore CS0618 // Type or member is obsolete
@@ -600,16 +546,5 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			this.UpdateFlowDirection(newCell.Parent as VisualElement);
 		}
-	}
-
-	internal sealed partial class CellTemplateSizing : DependencyObject
-	{
-		public static readonly DependencyProperty UseRenderHeightProperty =
-			DependencyProperty.RegisterAttached("UseRenderHeight", typeof(bool), typeof(CellTemplateSizing),
-				new PropertyMetadata(false, (target, args) => ((CellControl)target).SetUseRenderHeight((bool)args.NewValue)));
-
-		public static bool GetUseRenderHeight(DependencyObject target) => (bool)target.GetValue(UseRenderHeightProperty);
-
-		public static void SetUseRenderHeight(DependencyObject target, bool value) => target.SetValue(UseRenderHeightProperty, value);
 	}
 }

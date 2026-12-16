@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,8 +29,6 @@ namespace Microsoft.Maui.DeviceTests
 		IServiceProvider _servicesProvider;
 		IMauiContext _mauiContext;
 		bool _isCreated;
-		// Collection assertions must be able to release views before fixture teardown.
-		readonly List<(WeakReference<IElementHandler> Handler, WeakReference<object> PlatformView)> _initializedHandlers = new();
 
 		public void EnsureHandlerCreated(Action<MauiAppBuilder> additionalCreationActions = null)
 		{
@@ -105,17 +102,8 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			mauiContext ??= MauiContext;
 			handler.SetMauiContext(mauiContext);
-			var initializedHandler = (Handler: new WeakReference<IElementHandler>(handler), PlatformView: new WeakReference<object>(null));
-			_initializedHandlers.Add(initializedHandler);
-			try
-			{
-				element.Handler = handler;
-				handler.SetVirtualView(element);
-			}
-			finally
-			{
-				initializedHandler.PlatformView.SetTarget(handler.PlatformView);
-			}
+			element.Handler = handler;
+			handler.SetVirtualView(element);
 
 			if (element is IView view && handler is IViewHandler viewHandler)
 			{
@@ -329,66 +317,14 @@ namespace Microsoft.Maui.DeviceTests
 
 		public async ValueTask DisposeAsync()
 		{
-			try
+			if (_mauiApp != null)
 			{
-				if (_mauiApp != null)
-				{
-					await InvokeOnMainThreadAsync(async () =>
-					{
-						try
-						{
-							foreach (var (reference, platformViewReference) in _initializedHandlers)
-							{
-								if (!reference.TryGetTarget(out var handler) || handler.VirtualView is null)
-									continue;
-
-#if ANDROID
-								// A handler can survive in a finalizing peer's object graph. Recover the
-								// peer through its own short weak reference before calling native methods.
-								if (!platformViewReference.TryGetTarget(out var platformView) ||
-									platformView is global::Java.Lang.Object nativeView && nativeView.Handle == IntPtr.Zero)
-									continue;
-#endif
-
-								try
-								{
-									if (handler.VirtualView is IWindow window)
-										window.Content?.DisconnectHandlers();
-
-									if (handler.VirtualView is IView view)
-										view.DisconnectHandlers();
-									else
-										handler.DisconnectHandler();
-								}
-								finally
-								{
-#if ANDROID
-									GC.KeepAlive(platformView);
-#endif
-								}
-							}
-						}
-						finally
-						{
-							_initializedHandlers.Clear();
-							try
-							{
-								(_mauiContext as IDisposable)?.Dispose();
-							}
-							finally
-							{
-								await ((IAsyncDisposable)_mauiApp).DisposeAsync();
-							}
-						}
-					});
-				}
+				await ((IAsyncDisposable)_mauiApp).DisposeAsync();
 			}
-			finally
-			{
-				_mauiApp = null;
-				_servicesProvider = null;
-				_mauiContext = null;
-			}
+
+			_mauiApp = null;
+			_servicesProvider = null;
+			_mauiContext = null;
 		}
 	}
 }

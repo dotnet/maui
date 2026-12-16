@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Linq;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -10,7 +9,7 @@ using Microsoft.Maui.TestUtils.DeviceTests.Runners;
 
 namespace Microsoft.Maui.DeviceTests.Stubs
 {
-	public class ContextStub : IMauiContext, IServiceProvider, IDisposable
+	public class ContextStub : IMauiContext, IServiceProvider
 	{
 		IServiceProvider _services;
 		IAnimationManager _manager;
@@ -24,7 +23,6 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 
 #if WINDOWS
 		UI.Xaml.Window _window;
-		bool _ownsWindow;
 #endif
 
 		public ContextStub(IServiceProvider services)
@@ -56,22 +54,7 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 				return _windowManager ??= new NavigationRootManager(this);
 #elif IOS || MACCATALYST
 			if (serviceType == typeof(UIKit.UIWindow))
-#if MACCATALYST
-			{
-				// A destroyed scene can still contribute a key window with no root controller.
-				return UIKit.UIApplication.SharedApplication.ConnectedScenes
-					.OfType<UIKit.UIWindowScene>()
-					.Where(scene => scene.ActivationState == UIKit.UISceneActivationState.ForegroundActive ||
-						scene.ActivationState == UIKit.UISceneActivationState.ForegroundInactive)
-					.SelectMany(scene => scene.Windows)
-					.Where(window => !window.Hidden && window.RootViewController is not null)
-					.OrderByDescending(window => window.IsKeyWindow)
-					.FirstOrDefault()
-					?? throw new InvalidOperationException("No live foreground window is available for the device-test fixture.");
-			}
-#else
 				return UIKit.UIApplication.SharedApplication.GetKeyWindow();
-#endif
 #elif WINDOWS
 			if (serviceType == typeof(NavigationRootManager))
 				return _windowManager ??= new NavigationRootManager((UI.Xaml.Window)this.GetService(typeof(UI.Xaml.Window)));
@@ -81,9 +64,7 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 				if (_window is not null)
 					return _window;
 
-				_window = _services.GetService<UI.Xaml.Window>();
-				_ownsWindow = _window is null;
-				_window ??= new UI.Xaml.Window();
+				_window = (_services.GetService<UI.Xaml.Window>() ?? new UI.Xaml.Window());
 
 				// If a single test needs to open multiple windows then we need to clear the window
 				// once it's closed. This way, the next request will get a new window instead of
@@ -126,33 +107,8 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 				w.Closed -= OnWindowClosed;
 
 			_window = null;
-			_ownsWindow = false;
-			_windowManager = null;
 		}
 #endif
-
-		public void Dispose()
-		{
-#if WINDOWS
-			var window = _window;
-			var ownsWindow = _ownsWindow;
-			var windowManager = _windowManager;
-			_window = null;
-			_ownsWindow = false;
-			_windowManager = null;
-			if (window is not null)
-				window.Closed -= OnWindowClosed;
-			try
-			{
-				windowManager?.Disconnect();
-			}
-			finally
-			{
-				if (ownsWindow)
-					window?.Close();
-			}
-#endif
-		}
 
 		public IMauiHandlersFactory Handlers =>
 			Services.GetRequiredService<IMauiHandlersFactory>();

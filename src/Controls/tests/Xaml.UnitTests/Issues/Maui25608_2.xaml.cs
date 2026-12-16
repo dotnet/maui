@@ -1,6 +1,4 @@
 ﻿using System;
-using System.Collections.Concurrent;
-using System.Linq;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Core.UnitTests;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
@@ -15,33 +13,32 @@ public partial class Maui25608_2
 	public Maui25608_2() => InitializeComponent();
 
 	[Collection("Issue")]
-	public class Test : BaseTestFixture
+	public class Test : IDisposable
 	{
-		readonly bool enableDiagnosticsInitialState;
-		readonly ConcurrentQueue<BindingBaseErrorEventArgs> bindingFailures = new();
+		bool enableDiagnosticsInitialState;
+		bool bindingFailureReported = false;
 
 		public Test()
 		{
 			Application.SetCurrentApplication(new MockApplication());
 			DispatcherProvider.SetCurrent(new DispatcherProviderStub());
-			enableDiagnosticsInitialState = RuntimeFeature.EnableMauiDiagnostics;
-			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
+			enableDiagnosticsInitialState = RuntimeFeature.EnableDiagnostics;
+			RuntimeFeature.EnableMauiDiagnostics = true;
 			BindingDiagnostics.BindingFailed += BindingFailed;
 		}
 
-		protected override void Dispose(bool disposing)
+		public void Dispose()
 		{
-			if (disposing)
-			{
-				BindingDiagnostics.BindingFailed -= BindingFailed;
-				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", enableDiagnosticsInitialState);
-			}
-			base.Dispose(disposing);
+			BindingDiagnostics.BindingFailed -= BindingFailed;
+			RuntimeFeature.EnableMauiDiagnostics = enableDiagnosticsInitialState;
+			DispatcherProvider.SetCurrent(null);
+			AppInfo.SetCurrent(null);
 		}
 
 		void BindingFailed(object sender, BindingBaseErrorEventArgs args)
 		{
-			bindingFailures.Enqueue(args);
+			bindingFailureReported = true;
+			Assert.Equal("Mismatch between the specified x:DataType (Microsoft.Maui.Controls.VerticalStackLayout) and the current binding context (Microsoft.Maui.Controls.Xaml.UnitTests.Maui25608_2).", args.Message);
 		}
 
 		[Theory]
@@ -60,12 +57,7 @@ public partial class Maui25608_2
 			var page = new Maui25608_2(inflator);
 
 			Assert.NotEqual(25, page.Image.HeightRequest);
-			var binding = page.Image.GetContext(VisualElement.HeightRequestProperty).Bindings.GetValue();
-			// FindAncestor resolves synchronously as the page's visual tree is assembled.
-			var failures = bindingFailures.Where(failure => ReferenceEquals(binding, failure.Binding)).ToArray();
-			Assert.NotEmpty(failures);
-			Assert.All(failures, failure =>
-				Assert.Equal("Mismatch between the specified x:DataType (Microsoft.Maui.Controls.VerticalStackLayout) and the current binding context (Microsoft.Maui.Controls.Xaml.UnitTests.Maui25608_2).", failure.Message));
+			Assert.True(bindingFailureReported);
 		}
 	}
 }

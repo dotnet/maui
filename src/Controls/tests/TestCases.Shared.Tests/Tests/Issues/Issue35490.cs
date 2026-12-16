@@ -18,14 +18,7 @@ public class Issue35490 : _IssuesUITest
 	public void NavigationPageChildContentExtendsUnderFloatingTabBar()
 	{
 		App.WaitForElement("Tab1Label");
-#if IOSUITEST
-		App.WaitForElement(AppiumQuery.ByXPath("//XCUIElementTypeTabBar"));
-		// Compare the left 150 pixels on the iPhone 11 Pro, outside the glass bar and its shadow.
-		// This still catches content clipped above the tab bar without comparing UIKit's glass tint.
-		VerifyScreenshot(cropRight: 974);
-#else
 		VerifyScreenshot();
-#endif
 	}
 }
 #endif

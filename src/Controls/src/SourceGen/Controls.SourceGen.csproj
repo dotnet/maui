@@ -1,7 +1,6 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <MemorySafetyRulesVersion>2</MemorySafetyRulesVersion>
     <TargetFramework>netstandard2.0</TargetFramework>
     <Nullable>enable</Nullable>
     <AssemblyName>Microsoft.Maui.Controls.SourceGen</AssemblyName>
@@ -21,17 +20,11 @@
 
   <ItemGroup>
     <Compile Include="..\Core\Internals\INameScope.cs" Link="INameScope.cs" />
-    <Compile Include="..\..\..\Core\src\Animations\EasingSyntax.cs" Link="EasingSyntax.cs" />
     <Compile Include="..\Core\IXmlLineInfoProvider.cs" Link="IXmlLineInfoProvider.cs" />
     <Compile Include="..\Core\XamlParseException.cs" Link="XamlParseException.cs" />
     <Compile Include="..\Core\XmlLineInfo.cs" Link="XmlLineInfo.cs" />
     <Compile Include="..\Core\XmlnsDefinitionAttribute.cs" Link="XmlnsDefinitionAttribute.cs" />
     <Compile Include="..\Core\XmlnsPrefixAttribute.cs" Link="XmlnsPrefixAttribute.cs" />
-    <Compile Include="..\Core\StyleSheets\CharExtensions.cs" Link="Css\CharExtensions.cs" />
-    <Compile Include="..\Core\StyleSheets\CssReader.cs" Link="Css\CssReader.cs" />
-    <Compile Include="..\Core\StyleSheets\CssSheetParser.cs" Link="Css\CssSheetParser.cs" />
-    <Compile Include="..\Core\StyleSheets\Selector.cs" Link="Css\Selector.cs" />
-    <Compile Include="..\Core\StyleSheets\TextReaderExtensions.cs" Link="Css\TextReaderExtensions.cs" />
     <Compile Include="..\Core\AllowImplicitXmlnsDeclarationAttribute.cs" Link="AllowImplicitXmlnsDeclarationAttribute.cs" />
     <Compile Include="..\Xaml\IDictionaryExtensions.cs" Link="IDictionaryExtensions.cs" />
     <Compile Include="..\Xaml\IExpressionParser.cs" Link="IExpressionParser.cs" />
@@ -51,7 +44,6 @@
     <Compile Include="..\Xaml\XamlParser.Namespaces.cs" Link="XamlParser.Namespaces.cs" />
     <Compile Include="..\Xaml\XmlName.cs" Link="XmlName.cs" />
     <Compile Include="..\Xaml\XmlType.cs" Link="XmlType.cs" />
-    <Compile Include="..\Xaml\XmlTypeXamlExtensions.cs" Link="XmlTypeXamlExtensions.cs" />
     <Compile Include="..\Xaml\XmlnsHelper.cs" Link="XmlnsHelper.cs" />
     <Compile Include="..\..\..\Core\src\Services\Crc64.cs">
       <Link>Crc64.cs</Link>
@@ -64,7 +56,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0-1.26523.103" PrivateAssets="All" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.12.0" PrivateAssets="All" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,6 +1,8 @@
 #nullable disable
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Controls.Handlers.Items;
@@ -14,17 +16,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		where TViewController : ItemsViewController2<TItemsView>
 	{
 		readonly WeakReference<TViewController> _viewController;
-		bool _notifyingThreshold;
-		int? _notifyingScrolledRequest;
 
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		public UICollectionViewLayout ItemsViewLayout { get; }
 		public TViewController ViewController => _viewController.TryGetTarget(out var vc) ? vc : null;
 
 		protected float PreviousHorizontalOffset, PreviousVerticalOffset;
-
-		// Only known delegators without visible-item overrides can skip the virtual hooks.
-		internal virtual bool CanSkipVisibleItems => GetType() == typeof(ItemsViewDelegator2<TItemsView, TViewController>);
 
 		public ItemsViewDelegator2(UICollectionViewLayout itemsViewLayout, TViewController ItemsViewController2)
 		{
@@ -40,16 +37,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override void Scrolled(UIScrollView scrollView)
 		{
-			if (scrollView is UICollectionView scrolledCollectionView && ViewController is { } controller)
-			{
-				controller.NativeScrolled(_notifyingScrolledRequest == controller.CurrentScrollRequest);
-				controller.ScrollAnchor?.Scrolled(scrolledCollectionView, controller.ItemsView as StructuredItemsView,
-					controller.GetScrollDirection() == UICollectionViewScrollDirection.Vertical);
-			}
-
-			if (TrackScrollWithoutVisibleItems(scrollView))
-				return;
-
 			var (visibleItems, firstVisibleItemIndex, centerItemIndex, lastVisibleItemIndex) = GetVisibleItemsIndex();
 
 			var contentInset = scrollView.ContentInset;
@@ -73,102 +60,40 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			var itemsView = viewController.ItemsView;
 			var source = viewController.ItemsSource;
-			if (itemsView is null || source is null)
+			itemsView.SendScrolled(itemsViewScrolledEventArgs);
+
+			PreviousHorizontalOffset = (float)contentOffsetX;
+			PreviousVerticalOffset = (float)contentOffsetY;
+
+			if (!visibleItems)
+			{
 				return;
+			}
 
-			var previousNotifyingRequest = _notifyingScrolledRequest;
-			_notifyingScrolledRequest = viewController.CurrentScrollRequest;
-			viewController.ScrolledNotificationDepth++;
-			try
+			switch (itemsView.RemainingItemsThreshold)
 			{
-				itemsView.SendScrolled(itemsViewScrolledEventArgs);
-
-				PreviousHorizontalOffset = (float)contentOffsetX;
-				PreviousVerticalOffset = (float)contentOffsetY;
-
-				if (!visibleItems || viewController.ItemsSource != source || _notifyingThreshold)
+				case -1:
 					return;
-
-				// Collection updates can synchronously scroll and reach the threshold again.
-				_notifyingThreshold = true;
-				try
-				{
-					switch (itemsView.RemainingItemsThreshold)
-					{
-						case -1:
-							return;
-						case 0:
-							if (lastVisibleItemIndex == source.ItemCount - 1)
-								itemsView.SendRemainingItemsThresholdReached();
-							break;
-						default:
-							if (source.ItemCount - 1 - lastVisibleItemIndex <= itemsView.RemainingItemsThreshold)
-								itemsView.SendRemainingItemsThresholdReached();
-							break;
-					}
-				}
-				finally
-				{
-					_notifyingThreshold = false;
-				}
-			}
-			finally
-			{
-				viewController.ScrolledNotificationDepth--;
-				_notifyingScrolledRequest = previousNotifyingRequest;
+				case 0:
+					if (lastVisibleItemIndex == source.ItemCount - 1)
+						itemsView.SendRemainingItemsThresholdReached();
+					break;
+				default:
+					if (source.ItemCount - 1 - lastVisibleItemIndex <= itemsView.RemainingItemsThreshold)
+						itemsView.SendRemainingItemsThresholdReached();
+					break;
 			}
 		}
 
-		// Finding the visible items on every scroll is expensive, and only the Scrolled event (its handlers and overrides of
-		// ItemsView.OnScrolled) and the remaining items threshold use them in built-in delegators. When neither does,
-		// Scrolled skips them and only tracks the offsets that the deltas of the next Scrolled event are measured from.
-		bool TrackScrollWithoutVisibleItems(UIScrollView scrollView)
-		{
-			if (!CanSkipVisibleItems
-				|| ViewController is not { ItemsView: { } itemsView, ItemsSource: not null } viewController
-				|| itemsView.RemainingItemsThreshold != -1 || itemsView.HasScrolledObservers)
-			{
-				return false;
-			}
-
-			// Scrolled reports offsets of 0 while no item is visible. VisibleCells has a cell for each of
-			// IndexPathsForVisibleItems and is cheaper: the cells have managed peers already, the index paths would need new ones.
-			bool visibleItems = viewController.CollectionView?.VisibleCells.Length > 0;
-			var contentInset = scrollView.ContentInset;
-			var contentOffset = scrollView.ContentOffset;
-			PreviousHorizontalOffset = !visibleItems ? 0 : (float)(contentOffset.X + contentInset.Left);
-			PreviousVerticalOffset = !visibleItems ? 0 : (float)(contentOffset.Y + contentInset.Top);
-			return true;
-		}
-
+#if MACCATALYST
 		public override void DraggingStarted(UIScrollView scrollView)
 		{
-#if MACCATALYST
 			if (scrollView is MauiCollectionView mauiCV)
 			{
 				mauiCV.ClearPendingScrollRestore();
 			}
+		}
 #endif
-
-			// The user takes over: an animated scroll a drag stops never reports ending, so nothing waits for it to.
-			ViewController?.ScrollingToEdge(null);
-		}
-
-		public override void DraggingEnded(UIScrollView scrollView, bool willDecelerate)
-		{
-			if (!willDecelerate && scrollView is UICollectionView collectionView)
-			{
-				ViewController?.ScrollAnchor?.UserScrollEnded(collectionView);
-			}
-		}
-
-		public override void DecelerationEnded(UIScrollView scrollView)
-		{
-			if (scrollView is UICollectionView collectionView)
-			{
-				ViewController?.ScrollAnchor?.UserScrollEnded(collectionView);
-			}
-		}
 
 		public override UIEdgeInsets GetInsetForSection(UICollectionView collectionView, UICollectionViewLayout layout,
 			nint section)
@@ -214,45 +139,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (collectionView is null)
 				return default;
 
-			var indexPathsForVisibleItems = collectionView.IndexPathsForVisibleItems;
-			if (indexPathsForVisibleItems.Length == 0)
-				return default;
+			// Sort visible item index paths by section and then by row for consistent order in both grouped and ungrouped sources
+			var indexPathsForVisibleItems = collectionView.IndexPathsForVisibleItems.OrderBy(x => x.Section).ThenBy(x => x.Row).ToList();
 
-			// IndexPathsForVisibleItems isn't sorted. Find the first and the last by section and then by row, for grouped
-			// and ungrouped sources alike, and the first by row alone, which the center falls back to. On ties, keep the
-			// ones a stable sort would put first and last.
-			NSIndexPath first = null, last = null, firstByRow = null;
-			nint firstSection = 0, firstRow = 0, lastSection = 0, lastRow = 0, firstByRowRow = 0;
-			foreach (var indexPath in indexPathsForVisibleItems)
+			var visibleItems = indexPathsForVisibleItems.Count > 0;
+			NSIndexPath firstVisibleItemIndex = null, centerItemIndex = null, lastVisibleItemIndex = null;
+
+			if (visibleItems)
 			{
-				var section = indexPath.Section;
-				var row = indexPath.Row;
-
-				if (first is null || section < firstSection || (section == firstSection && row < firstRow))
-				{
-					first = indexPath;
-					firstSection = section;
-					firstRow = row;
-				}
-
-				if (last is null || section > lastSection || (section == lastSection && row >= lastRow))
-				{
-					last = indexPath;
-					lastSection = section;
-					lastRow = row;
-				}
-
-				if (firstByRow is null || row < firstByRowRow)
-				{
-					firstByRow = indexPath;
-					firstByRowRow = row;
-				}
+				firstVisibleItemIndex = GetFirstVisibleIndexPathUsingLayoutAttributes(collectionView, indexPathsForVisibleItems);
+				centerItemIndex = GetCenteredIndexPath(collectionView);
+				lastVisibleItemIndex = indexPathsForVisibleItems.Last();
 			}
 
-			var (firstVisibleItemIndex, lastVisibleItemIndex) = GetVisibleIndexPathsUsingLayoutAttributes(collectionView, first, last);
-			var centerItemIndex = GetCenteredIndexPath(collectionView, firstByRow);
-
-			return (true, firstVisibleItemIndex, centerItemIndex, lastVisibleItemIndex);
+			return (visibleItems, firstVisibleItemIndex, centerItemIndex, lastVisibleItemIndex);
 		}
 
 		protected virtual (bool VisibleItems, int First, int Center, int Last) GetVisibleItemsIndex()
@@ -285,23 +185,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			return index;
 		}
 
-		static (NSIndexPath First, NSIndexPath Last) GetVisibleIndexPathsUsingLayoutAttributes(UICollectionView collectionView, NSIndexPath firstVisibleItem, NSIndexPath lastVisibleItem)
+		static NSIndexPath GetFirstVisibleIndexPathUsingLayoutAttributes(UICollectionView collectionView, IEnumerable<NSIndexPath> indexPathsForVisibleItems)
 		{
+			if (!indexPathsForVisibleItems.Any())
+				return null;
+
 			var layout = collectionView.CollectionViewLayout;
 			if (layout is null)
-				return (firstVisibleItem, lastVisibleItem);
+				return indexPathsForVisibleItems.First();
 
 			var visibleRect = new CGRect(collectionView.ContentOffset, collectionView.Bounds.Size);
 			var layoutAttributes = layout.LayoutAttributesForElementsInRect(visibleRect);
 			if (layoutAttributes is null || layoutAttributes.Length == 0)
-				return (firstVisibleItem, lastVisibleItem);
+				return indexPathsForVisibleItems.First();
 
 			var flowLayout = layout as UICollectionViewFlowLayout;
 			bool isVertical = flowLayout?.ScrollDirection != UICollectionViewScrollDirection.Horizontal;
 			// Find the first visible cell (not headers/footers) based on scroll direction
-			NSIndexPath firstVisibleIndexPath = null, lastVisibleIndexPath = null;
+			NSIndexPath firstVisibleIndexPath = null;
 			nfloat minPosition = nfloat.MaxValue;
-			nint lastSection = 0, lastItem = 0;
 
 			for (int i = 0; i < layoutAttributes.Length; i++)
 			{
@@ -311,40 +213,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					continue;
 
 				// Skip items that don't intersect with visible rect
-				var frame = attr.Frame;
-				if (!frame.IntersectsWith(visibleRect))
+				if (!attr.Frame.IntersectsWith(visibleRect))
 					continue;
 
-				var indexPath = attr.IndexPath;
-				nfloat position = isVertical ? frame.Y : frame.X;
+				nfloat position = isVertical ? attr.Frame.Y : attr.Frame.X;
 				if (position < minPosition)
 				{
 					minPosition = position;
-					firstVisibleIndexPath = indexPath;
-				}
-
-				// The native visible-cell cache can lag behind the current viewport during Scrolled.
-				var section = indexPath.Section;
-				var item = indexPath.Item;
-				if (lastVisibleIndexPath is null
-					|| section > lastSection
-					|| (section == lastSection && item > lastItem))
-				{
-					lastVisibleIndexPath = indexPath;
-					lastSection = section;
-					lastItem = item;
+					firstVisibleIndexPath = attr.IndexPath;
 				}
 			}
 
-			return (firstVisibleIndexPath ?? firstVisibleItem, lastVisibleIndexPath ?? lastVisibleItem);
+			return firstVisibleIndexPath ?? indexPathsForVisibleItems.First();
 		}
 
-		static NSIndexPath GetCenteredIndexPath(UICollectionView collectionView, NSIndexPath firstVisibleItem)
+		static NSIndexPath GetCenteredIndexPath(UICollectionView collectionView)
 		{
-			var center = collectionView.Center;
-			var contentOffset = collectionView.ContentOffset;
-			var centerPoint = new CGPoint(center.X + contentOffset.X, center.Y + contentOffset.Y);
-			return collectionView.IndexPathForItemAtPoint(centerPoint) ?? firstVisibleItem;
+			NSIndexPath centerItemIndex = null;
+
+			var indexPathsForVisibleItems = collectionView.IndexPathsForVisibleItems.OrderBy(x => x.Row).ToList();
+
+			if (indexPathsForVisibleItems.Count == 0)
+				return centerItemIndex;
+
+			var firstVisibleItemIndex = indexPathsForVisibleItems.First();
+
+			var centerPoint = new CGPoint(collectionView.Center.X + collectionView.ContentOffset.X, collectionView.Center.Y + collectionView.ContentOffset.Y);
+			var centerIndexPath = collectionView.IndexPathForItemAtPoint(centerPoint);
+			centerItemIndex = centerIndexPath ?? firstVisibleItemIndex;
+			return centerItemIndex;
 		}
 
 		// public override CGSize GetSizeForItem(UICollectionView collectionView, UICollectionViewLayout layout, NSIndexPath indexPath)

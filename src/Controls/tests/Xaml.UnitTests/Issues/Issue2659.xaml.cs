@@ -49,10 +49,8 @@ public partial class Issue2659 : ContentPage
 	}
 
 	[Collection("Issue")]
-	public class Tests : BaseTestFixture
+	public class Tests
 	{
-		public Tests() => Application.Current = null;
-
 		void AssertStyleApplied(Button button)
 		{
 			Assert.Equal(LayoutOptions.Center, button.HorizontalOptions);

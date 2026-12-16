@@ -359,7 +359,7 @@ namespace Microsoft.Maui.Controls
 				// If the Ticker has been disabled (e.g., by power save mode), then don't repeat the animation
 				var animationsEnabled = info.AnimationManager.Ticker.SystemEnabled;
 
-				if (owner != null && info.Repeat != null && animationsEnabled)
+				if (info.Repeat != null && animationsEnabled)
 				{
 					repeat = info.Repeat();
 				}
