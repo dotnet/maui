@@ -1836,10 +1836,10 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				list?.Handler?.PlatformView != scrollView)
 				return false;
 
-			for (var parent = list.RealParent; !Application.IsApplicationOrNull(parent); parent = parent.RealParent)
+			for (var parent = list.RealParent; parent is Controls.Layout layout; parent = parent.RealParent)
 			{
-				if (parent is ContentPage page)
-					return ((IContentView)page).PresentedContent is Layout layout && layout.IsLargeTitleScrollHost(list);
+				if (layout.IsLargeTitleScrollHost(list))
+					return true;
 			}
 
 			return false;

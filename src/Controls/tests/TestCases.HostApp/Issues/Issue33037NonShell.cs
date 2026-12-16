@@ -34,6 +34,7 @@ class Issue33037MenuPage : ContentPage
 			"OptOutDuringSize", "AppScrollableAxesList", "AppAutomaticList", "CustomInsetRefreshEnd",
 			"CustomScrollList", "AppChangesInset", "AppRemovesChangedInset", "KeepListAfterInsetChange",
 			"TemplateRefresh", "ManagedRefresh", "TemplateSafeArea", "ReenterDuringSize",
+			"PresenterRefresh",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -249,8 +250,9 @@ class Issue33037ListPage : ContentPage
 		}
 #endif
 
-		if (scenario is ("Refresh" or "TemplateRefresh") && scroller is ListView refreshList)
+		if (scenario is ("Refresh" or "TemplateRefresh" or "PresenterRefresh") && scroller is ListView refreshList)
 		{
+			var templated = scenario is "TemplateRefresh" or "PresenterRefresh";
 			var count = 0;
 			var status = new Label { AutomationId = "RefreshCount", Text = "Refreshes: 0", VerticalOptions = LayoutOptions.Center };
 			var finish = new Button { AutomationId = "FinishRefresh", Text = "Finish", IsEnabled = false };
@@ -292,7 +294,7 @@ class Issue33037ListPage : ContentPage
 				try
 				{
 					table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, target), false);
-					if (scenario == "TemplateRefresh")
+					if (templated)
 						source.Scrolled(table);
 				}
 				finally
@@ -305,7 +307,7 @@ class Issue33037ListPage : ContentPage
 					: "Expected a forward scroll event within the inset";
 			};
 			var probes = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { travel } };
-			if (scenario == "TemplateRefresh")
+			if (templated)
 			{
 				var pull = new Button { AutomationId = "TemplateRefreshPull", Text = "Sample pull" };
 				pull.Clicked += (_, _) =>
@@ -339,6 +341,11 @@ class Issue33037ListPage : ContentPage
 #endif
 			if (scenario == "TemplateRefresh")
 				ControlTemplate = new ControlTemplate(() => grid);
+			else if (scenario == "PresenterRefresh")
+			{
+				Content = grid;
+				ControlTemplate = new ControlTemplate(() => new ContentPresenter());
+			}
 			else
 				Content = grid;
 			return;

@@ -526,6 +526,7 @@ public class Issue33037NonShell : _IssuesUITest
 
 	[TestCase("Refresh", false)]
 	[TestCase("TemplateRefresh", true)]
+	[TestCase("PresenterRefresh", true)]
 	[Category(UITestCategories.Navigation)]
 	public void ListRefreshRequiresPullingPastAndReturnsToTheLargeTitleInset(string scenario, bool scrollMenu)
 	{
@@ -545,7 +546,7 @@ public class Issue33037NonShell : _IssuesUITest
 			Assert.That(App.WaitForElement("RefreshInsetTravel").GetText(), Is.EqualTo("Scrolled within inset"));
 			Assert.That(App.WaitForElement("RefreshCount").GetText(), Is.EqualTo("Refreshes: 0"));
 
-			if (scenario == "TemplateRefresh")
+			if (scenario is "TemplateRefresh" or "PresenterRefresh")
 				App.WaitForElement("TemplateRefreshPull").Click();
 			else
 			{
