@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
@@ -87,9 +88,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task CoveredDefaultTabsNotifyNativeCollectionObservers(bool secondTabbedPage)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task CoveredDefaultTabsNotifyNativeCollectionObservers(bool secondTabbedPage, bool replaceItemsSource)
 		{
 			SetupBuilder();
 			var first = CreateBasicTabbedPage();
@@ -101,8 +104,13 @@ namespace Microsoft.Maui.DeviceTests
 				if (secondTabbedPage)
 					await navigation.PushAsync(tabs, false);
 
-				await AssertEventually(() => nav.MenuItemsSource is INotifyCollectionChanged);
-				var source = Assert.IsAssignableFrom<INotifyCollectionChanged>(nav.MenuItemsSource);
+				await AssertEventually(() => nav.MenuItemsSource is ObservableCollection<NavigationViewItemViewModel>);
+				var source = Assert.IsAssignableFrom<ObservableCollection<NavigationViewItemViewModel>>(nav.MenuItemsSource);
+				if (replaceItemsSource)
+				{
+					source = new ObservableCollection<NavigationViewItemViewModel>(source);
+					nav.MenuItemsSource = source;
+				}
 				var changes = new List<NotifyCollectionChangedAction>();
 				NotifyCollectionChangedEventHandler changed = (_, args) => changes.Add(args.Action);
 				source.CollectionChanged += changed;

@@ -317,9 +317,12 @@ namespace Microsoft.Maui.Controls
 			if (_navigationView is { } navigationView && OwnsNavigationView(navigationView))
 			{
 				var paneBeforeOptIn = _paneBeforeOptIn;
-				if (TabBarDisplayMode == TabBarDisplayMode.Default && _tabItems is not null &&
-					ReferenceEquals(navigationView.MenuItemsSource, _tabItems))
+				if (TabBarDisplayMode == TabBarDisplayMode.Default &&
+					navigationView.MenuItemsSource is ObservableCollection<NavigationViewItemViewModel> items)
+				{
+					_tabItems = items;
 					s_coveredTabItemsOwners.AddOrUpdate(navigationView, this);
+				}
 				else
 					s_coveredTabItemsOwners.Remove(navigationView);
 				s_tabOwners.Remove(navigationView);
