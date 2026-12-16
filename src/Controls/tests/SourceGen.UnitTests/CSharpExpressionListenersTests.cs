@@ -236,7 +236,9 @@ namespace Test
 	[InlineData("out", "Values[Index]")]
 	[InlineData("ref", "Owner.Value")]
 	[InlineData("out", "Owner.Value")]
-	public void DynamicCallEvaluatesComputedReferenceBeforeCheckingNullReceiver(string modifier, string location)
+	[InlineData("ref", "Owner.Value", "dynamic", "object")]
+	[InlineData("out", "Owner.Value", "dynamic", "object")]
+	public void DynamicCallEvaluatesComputedReferenceBeforeCheckingNullReceiver(string modifier, string location, string fieldType = "int", string parameterType = "int")
 	{
 		var storedLocation = location == "Values[Index]" ? "Values[0]" : "Value";
 		var code = $$"""
@@ -248,7 +250,7 @@ namespace Test
 				// Count the location reads after capturing the receiver, not the subscription walk.
 				public dynamic Dynamic { get { LocationReads = 0; return field; } init; }
 				public int[] Values { get; } = [0];
-				public int Value;
+				public {{fieldType}} Value;
 				public int LocationReads;
 				public bool Throw { get; init; }
 				public int Index { get { ReadLocation(); return 0; } }
@@ -259,7 +261,7 @@ namespace Test
 					if (Throw)
 						throw new InvalidOperationException("location");
 				}
-				public string Store({{modifier}} int value) { value = 7; return "live"; }
+				public string Store({{modifier}} {{parameterType}} value) { value = 7; return "live"; }
 			}
 			public partial class TestPage : ContentPage
 			{
@@ -276,10 +278,10 @@ namespace Test
 					try { page.BindingContext = new Model { Throw = true }; }
 					catch (InvalidOperationException ex)
 					{
-						return [missing, live, stored.ToString(), ex.Message,
+						return [missing, live, ((object)stored).ToString(), ex.Message,
 							missingSource.LocationReads.ToString(), source.LocationReads.ToString()];
 					}
-					return [missing, live, stored.ToString(), "exception was swallowed"];
+					return [missing, live, ((object)stored).ToString(), "exception was swallowed"];
 				}
 			}
 			""";

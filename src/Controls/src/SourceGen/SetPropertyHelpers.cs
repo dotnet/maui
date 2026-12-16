@@ -2213,7 +2213,7 @@ static class SetPropertyHelpers
 				if (model?.GetTypeInfo(dynamicArgument.Expression).Type is not { IsAnonymousType: false, TypeKind: not TypeKind.Error } type)
 					return false;
 				if (keyword != SyntaxKind.None && !(keyword is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword
-					&& !type.IsRefLikeType && type.TypeKind is not (TypeKind.Dynamic or TypeKind.Pointer or TypeKind.FunctionPointer)
+					&& !type.IsRefLikeType && type.TypeKind is not (TypeKind.Pointer or TypeKind.FunctionPointer)
 					&& model.GetOperation(dynamicArgument.Expression) is Microsoft.CodeAnalysis.Operations.IArrayElementReferenceOperation
 						or Microsoft.CodeAnalysis.Operations.IFieldReferenceOperation
 						or Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation { Property.ReturnsByRef: true }))
