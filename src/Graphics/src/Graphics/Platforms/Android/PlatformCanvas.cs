@@ -742,6 +742,10 @@ namespace Microsoft.Maui.Graphics.Platform
 #pragma warning disable CS0618 // getMatrix() method deprecated in API 16 https://developer.android.com/reference/android/graphics/Canvas#getMatrix()
 			var matrix = new Matrix(_canvas.Matrix);
 #pragma warning restore CS0618 // getMatrix() method deprecated
+			// The display density is tracked in CurrentState rather than applied to the native canvas,
+			// so convert the translation to pixels like PlatformTranslate does.
+			transform.M31 *= CurrentState.ScaleX;
+			transform.M32 *= CurrentState.ScaleY;
 			matrix.PostConcat(transform.AsMatrix());
 			_canvas.Matrix = matrix;
 		}
