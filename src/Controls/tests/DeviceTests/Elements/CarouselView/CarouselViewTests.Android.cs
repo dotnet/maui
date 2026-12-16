@@ -957,9 +957,10 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(ScrollToMode.Element, false)]
+		[InlineData(ScrollToMode.Element, false, true)]
 		[InlineData(ScrollToMode.Position, false)]
 		[InlineData(ScrollToMode.Position, true)]
-		public async Task ScrollToWaitsForQueuedChangeBeforeFirstLayout(ScrollToMode mode, bool replaceTarget)
+		public async Task ScrollToWaitsForQueuedChangeBeforeFirstLayout(ScrollToMode mode, bool replaceTarget, bool targetAlreadyPresent = false)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -967,8 +968,8 @@ namespace Microsoft.Maui.DeviceTests
 				handlers.AddHandler<Label, LabelHandler>();
 			}));
 			var items = new ObservableCollection<object> { "A", "B", "C" };
-			var target = new object();
-			var targetIndex = replaceTarget ? 1 : 3;
+			var target = targetAlreadyPresent ? items[2] : new object();
+			var targetIndex = targetAlreadyPresent ? 2 : replaceTarget ? 1 : 3;
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
@@ -1001,15 +1002,15 @@ namespace Microsoft.Maui.DeviceTests
 					AppContext.SetSwitch(switchName, false);
 					Task.Run(() => items[1] = replaceTarget ? target : "replacement").GetAwaiter().GetResult();
 					if (!replaceTarget)
-						items.Add(target);
+						items.Add(targetAlreadyPresent ? "D" : target);
 					Assert.Equal(3, adapter.ItemCount);
-					Assert.Equal(-1, adapter.GetPositionForItem(target));
+					Assert.Equal(targetAlreadyPresent ? targetIndex : -1, adapter.GetPositionForItem(target));
 					if (mode == ScrollToMode.Position)
 						carousel.ScrollTo(targetIndex, position: ScrollToPosition.Center, animate: false);
 					else
 						carousel.ScrollTo(target, position: ScrollToPosition.Center, animate: false);
 					Assert.NotNull(recycler.TrackedScrollRequest);
-					Assert.DoesNotContain(recycler.AppliedScrolls, scroll => scroll == (targetIndex, targetIndex));
+					Assert.DoesNotContain(recycler.AppliedScrolls, scroll => scroll.Position == targetIndex);
 					Assert.Equal(0, recycler.TrackedRequestHooks);
 					Assert.Equal(0, recycler.TrackedPlatformScrolls);
 				}

@@ -359,8 +359,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var position = DetermineTargetPosition(args);
 			var resolved = position >= 0 && position < adapter.ItemCount;
-			// A valid index can still name a stale item in the startup snapshot.
-			if (resolved && (_initialized ? !dispatcher.HasPendingMainThreadChanges : args.Mode == ScrollToMode.Element))
+			// Even a resolved target must follow queued main-thread edits; a startup index can also name a stale item.
+			if (resolved && !dispatcher.HasPendingMainThreadChanges && (_initialized || args.Mode == ScrollToMode.Element))
 				return false;
 
 			var item = args.Item;
