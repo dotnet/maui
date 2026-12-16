@@ -1,0 +1,113 @@
+# MAUI Autopilot readiness gate: runs `/review run-tests` on the latest commit of PRs that are ready for
+# review and labels them `s/ready-for-autopilot-run` when the tests pass, or when AI triage
+# (copilot-autopilot-readiness-triage) shows every failure is unrelated to the PR (flaky, already failing
+# on main, infrastructure). A new commit stops the run for the previous one. Maintainers still start
+# `/review autopilot` themselves. See .github/docs/maui-expert-autopilot.md.
+#
+# Deterministic: no PR code is checked out or executed here; the logic is .github/scripts/autopilot-readiness.js
+# from the default branch. `pull_request_target` runs currently fail at startup repo-wide, so a scheduled sweep
+# picks up new PRs and new commits instead.
+
+name: Autopilot readiness
+
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Check only this PR (empty sweeps every open PR)
+        required: false
+        type: string
+      force:
+        description: Stop the run for older commits and test the latest commit now (like /review readiness)
+        required: false
+        type: boolean
+        default: false
+      dry_run:
+        description: Log what would happen without dispatching, labelling or commenting
+        required: false
+        type: boolean
+        default: false
+      # Set by copilot-autopilot-readiness-triage and review-run-tests-results.yml.
+      head_sha:
+        description: Internal (triage verdict) head SHA
+        required: false
+        type: string
+      verdict:
+        description: Internal (triage verdict) ready-unrelated, not-ready, blocked-base or incomplete
+        required: false
+        type: string
+      summary:
+        description: Internal (triage verdict) markdown summary
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  # One evaluation per PR at a time; sweeps never overlap each other.
+  group: autopilot-readiness-${{ github.event.issue.number || inputs.pr_number || 'sweep' }}
+  cancel-in-progress: false
+
+jobs:
+  readiness:
+    if: >-
+      (github.repository == 'dotnet/maui' || vars.AUTOPILOT_READINESS_TEST_REPO == github.repository) &&
+      vars.AUTOPILOT_READINESS_DISABLED != 'true' &&
+      (github.event_name != 'schedule' || vars.AUTOPILOT_READINESS_ENABLED == 'true') &&
+      (github.event_name != 'issue_comment' ||
+       (github.event.issue.pull_request && startsWith(github.event.comment.body, '/review readiness')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      # Dispatches /review run-tests and the triage workflow, and cancels runs for superseded commits.
+      actions: write
+      checks: read
+      # Deletes superseded run-tests/* dispatch branches.
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Authorize /review readiness
+        id: command
+        if: github.event_name == 'issue_comment'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            core.setOutput('authorized', 'false');
+            if (!/^\s*\/review\s+readiness\s*$/i.test(context.payload.comment?.body || '')) return;
+            const username = context.payload.comment.user?.login || '';
+            const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ ...context.repo, username }).catch(() => ({ data: {} }));
+            if (!['admin', 'maintain', 'write'].includes(data.permission)) return core.info(`${username} needs write access.`);
+            await github.rest.reactions.createForIssueComment({ ...context.repo, comment_id: context.payload.comment.id, content: 'eyes' }).catch(() => {});
+            core.setOutput('authorized', 'true');
+
+      - name: Checkout trusted scripts
+        if: github.event_name != 'issue_comment' || steps.command.outputs.authorized == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Evaluate
+        if: github.event_name != 'issue_comment' || steps.command.outputs.authorized == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          MODE: ${{ github.event_name == 'issue_comment' && 'command' || (inputs.verdict != '' && 'verdict') || (inputs.pr_number != '' && 'pr') || 'sweep' }}
+          PR_NUMBER: ${{ github.event.issue.number || inputs.pr_number }}
+          FORCE: ${{ github.event_name == 'issue_comment' || inputs.force }}
+          REQUESTER: ${{ github.event.comment.user.login }}
+          DRY_RUN: ${{ inputs.dry_run || vars.AUTOPILOT_READINESS_DRY_RUN == 'true' }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          VERDICT: ${{ inputs.verdict }}
+          SUMMARY: ${{ inputs.summary }}
+          MAX_DISPATCH: ${{ vars.AUTOPILOT_READINESS_MAX_DISPATCH || '5' }}
+          MAX_IN_FLIGHT: ${{ vars.AUTOPILOT_READINESS_MAX_IN_FLIGHT || '10' }}
+          QUIET_MINUTES: ${{ vars.AUTOPILOT_READINESS_QUIET_MINUTES || '120' }}
+        with:
+          script: |
+            await require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/autopilot-readiness.js`)({ github, context, core });
