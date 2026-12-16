@@ -32,7 +32,7 @@ class Issue33037MenuPage : ContentPage
 			"AppScrollHost", "InsetScrollHost", "AppRegisteredList", "RemoveDuringInset", "NestedDynamic", "CustomInsetRefresh", "AppSafeAreaList",
 			"RemoveDuringSize", "AppAlwaysList",
 			"OptOutDuringSize", "AppScrollableAxesList", "AppAutomaticList", "CustomInsetRefreshEnd",
-			"CustomScrollList",
+			"CustomScrollList", "AppChangesInset", "AppRemovesChangedInset",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -127,9 +127,10 @@ class Issue33037ListPage : ContentPage
 			return;
 		}
 
-		if (scenario == "AppRegisteredList" && scroller is ListView registeredList)
+		if (scenario is ("AppRegisteredList" or "AppChangesInset" or "AppRemovesChangedInset") && scroller is ListView registeredList)
 		{
-			Content = CreateAppRegisteredListLayout(registeredList, close);
+			Content = CreateAppRegisteredListLayout(registeredList, close,
+				changeInset: scenario != "AppRegisteredList", remove: scenario == "AppRemovesChangedInset");
 			return;
 		}
 
@@ -458,12 +459,12 @@ class Issue33037ListPage : ContentPage
 		return grid;
 	}
 
-	Grid CreateAppRegisteredListLayout(ListView list, Button close)
+	Grid CreateAppRegisteredListLayout(ListView list, Button close, bool changeInset, bool remove)
 	{
 		list.IsVisible = false;
 		var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
 		var register = new Button { Text = "Register", AutomationId = "RegisterList" };
-		var optOut = new Button { Text = "Opt out", AutomationId = "OptOutOfDelegation" };
+		var optOut = new Button { Text = remove ? "Remove" : "Opt out", AutomationId = "OptOutOfDelegation" };
 		var check = new Button { Text = "Check", AutomationId = "CheckScrollHost" };
 		var status = new Label { AutomationId = "RegisteredListStatus", HorizontalTextAlignment = TextAlignment.Center };
 		register.Clicked += (_, _) =>
@@ -487,7 +488,28 @@ class Issue33037ListPage : ContentPage
 			register.IsEnabled = false;
 			list.IsVisible = true;
 		};
-		optOut.Clicked += (_, _) => grid.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
+		optOut.Clicked += (_, _) =>
+		{
+			if (changeInset)
+			{
+				if (list.Handler?.PlatformView is not UIScrollView nativeList)
+				{
+					status.Text = "Native list unavailable";
+					return;
+				}
+
+				nativeList.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.ScrollableAxes;
+				if (remove)
+				{
+					status.Text = grid.Remove(list) && nativeList.Handle != IntPtr.Zero
+						? nativeList.ContentInsetAdjustmentBehavior.ToString()
+						: "Native list unavailable after removal";
+					return;
+				}
+			}
+
+			grid.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
+		};
 		check.Clicked += (_, _) =>
 		{
 			status.Text = Handler is IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } &&

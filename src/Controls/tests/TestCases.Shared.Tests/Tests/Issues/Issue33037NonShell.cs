@@ -305,11 +305,13 @@ public class Issue33037NonShell : _IssuesUITest
 		}
 	}
 
-	[Test]
+	[TestCase("AppRegisteredList", "Never")]
+	[TestCase("AppChangesInset", "ScrollableAxes")]
+	[TestCase("AppRemovesChangedInset", "ScrollableAxes")]
 	[Category(UITestCategories.Navigation)]
-	public void ListKeepsItsAppRegistrationWhenExplicitSafeAreaDisablesDelegation()
+	public void ListPreservesAppInsetModeWhenDelegationEnds(string scenario, string expectedBehavior)
 	{
-		Open("AppRegisteredList", waitForScroller: false, scrollMenu: true);
+		Open(scenario, waitForScroller: false, scrollMenu: true);
 		try
 		{
 			var expanded = GetTitle(expanded: true);
@@ -321,11 +323,18 @@ public class Issue33037NonShell : _IssuesUITest
 			CheckHost("Always");
 
 			App.WaitForElement("OptOutOfDelegation").Click();
+			if (scenario == "AppRemovesChangedInset")
+			{
+				App.WaitForNoElement("Scroller");
+				Assert.That(App.WaitForElement("RegisteredListStatus").GetText(), Is.EqualTo(expectedBehavior));
+				return;
+			}
+
 			App.WaitForElement(
 				() => App.FindElements("Scroller").FirstOrDefault(e => e.GetRect().Y >= expanded.Bottom - 2),
 				"Explicit safe area must move the list below the large title.");
 
-			CheckHost("Never");
+			CheckHost(expectedBehavior);
 		}
 		finally
 		{

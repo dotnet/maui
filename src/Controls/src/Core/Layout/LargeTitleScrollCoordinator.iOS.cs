@@ -217,7 +217,8 @@ sealed class LargeTitleScrollCoordinator
 		_layout = null;
 		_registeredHost = null;
 
-		if (_scrollView?.TryGetTarget(out var scrollView) == true && scrollView.Handle != IntPtr.Zero)
+		if (_scrollView?.TryGetTarget(out var scrollView) == true && scrollView.Handle != IntPtr.Zero &&
+			scrollView.ContentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentBehavior.Always)
 			scrollView.ContentInsetAdjustmentBehavior = _previousBehavior;
 
 		if (_ownsContentScrollView && _owner?.TryGetTarget(out var owner) == true && owner.Handle != IntPtr.Zero &&
