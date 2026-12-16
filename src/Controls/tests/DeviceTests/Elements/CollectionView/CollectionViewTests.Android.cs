@@ -10739,7 +10739,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.NotSame(original, source.GetItem(0));
 				Assert.Equal(changeText ? "B" : "A", source.GetItem(0).ToString());
 				Assert.Contains(("Insert", 1, 1), notifier.Changes);
-				if (templated && customRow || changeText)
+				if (changeText)
 				{
 					Assert.Contains(("Change", 0, 1), notifier.Changes);
 					Assert.Equal(2, notifier.Changes.Count);

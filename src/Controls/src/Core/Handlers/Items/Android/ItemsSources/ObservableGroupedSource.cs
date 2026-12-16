@@ -24,6 +24,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// Mixed-batch replay is bounded only when explicitly requested.
 		const string BoundedNativeGroupBatchesSwitch = "Microsoft.Maui.Controls.Android.UseBoundedNativeGroupBatches";
 
+		// Opt in to rebinding existing templates when an outer edit rematerializes their reference rows.
+		const string RefreshRematerializedTemplatedRowsSwitch = "Microsoft.Maui.Controls.Android.RefreshRematerializedTemplatedGroupRows";
+
 		static bool UseBoundedNativeGroupGrowth() =>
 			AppContext.TryGetSwitch(BoundedNativeGroupGrowthSwitch, out var bounded) && bounded;
 
@@ -3300,6 +3303,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			var needsReset = false;
 			var compareText = _groupableItemsView.ItemTemplate == null;
+			var rebindTemplatedReferences = !compareText
+				&& AppContext.TryGetSwitch(RefreshRematerializedTemplatedRowsSwitch, out var rebind) && rebind;
 			for (int n = 0; n < _groups.Count; n++)
 			{
 				// Newly inserted groups already have their current snapshot.
@@ -3313,7 +3318,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					var source = CreateGroupSource(group);
 					var previous = _groups[n];
 					var sizeChanged = source.Count != _groupCounts[n];
-					var rowsChanged = sizeChanged || SnapshotRowsChanged(previous, source, compareText);
+					var rowsChanged = sizeChanged || SnapshotRowsChanged(previous, source, compareText, rebindTemplatedReferences);
 					previous.Dispose();
 					_groups[n] = source;
 					_groupItems[n] = group;
@@ -3335,7 +3340,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return needsReset;
 		}
 
-		static bool SnapshotRowsChanged(IItemsViewSource previous, IItemsViewSource current, bool compareText)
+		static bool SnapshotRowsChanged(IItemsViewSource previous, IItemsViewSource current, bool compareText, bool rebindTemplatedReferences)
 		{
 			var end = current.Count - (current.HasFooter ? 1 : 0);
 			for (int index = current.HasHeader ? 1 : 0; index < end; index++)
@@ -3343,6 +3348,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var oldItem = previous.GetItem(index);
 				var newItem = current.GetItem(index);
 				if (ReferenceEquals(oldItem, newItem))
+					continue;
+
+				if (!compareText && !rebindTemplatedReferences && oldItem is not (null or string or ValueType)
+					&& newItem is not (null or string or ValueType) && oldItem.GetType() == newItem.GetType())
 					continue;
 
 				var sameValue = newItem is (float or double or decimal)
