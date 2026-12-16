@@ -180,7 +180,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 						_mapper.UpdateProperty(this, element, e.PropertyName);
 					exclusionRole = roleWrite.Role;
 				}
-				frameContent.Complete(contentChange ? element as IContentView : null);
+				if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled && contentChange)
+					frameContent.Complete((IContentView)element);
 				if (e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
 					&& s_rendererMappingAutomationRole?.TryGetTarget(out var rendererMappingAutomationRole) == true
 					&& ReferenceEquals(rendererMappingAutomationRole, this)
