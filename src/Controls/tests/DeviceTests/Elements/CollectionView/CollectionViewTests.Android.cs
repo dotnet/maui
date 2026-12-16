@@ -11607,6 +11607,66 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task NativeMoveInSurvivingPrefixPreservesPendingContentCoverage(bool completeCoverage, bool unpublishedTransfer)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "a", "b", "c", "d" };
+				var second = new List<string> { "e" };
+				var groups = new ObservableCollection<List<string>> { first, second };
+				if (unpublishedTransfer)
+				{
+					groups.Add(["f", "g"]);
+					groups.Add(["h"]);
+				}
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					second.AddRange(first.GetRange(2, 2));
+					first.RemoveRange(2, 2);
+					first.Reverse();
+					adapter.NotifyItemChanged(2);
+					adapter.NotifyItemMoved(0, 1);
+					if (completeCoverage)
+						adapter.NotifyItemRangeChanged(3, 2);
+					if (unpublishedTransfer)
+					{
+						groups[3].Add(groups[2][1]);
+						groups[2].RemoveAt(1);
+					}
+
+					groups.RemoveAt(0);
+
+					if (completeCoverage && !unpublishedTransfer)
+					{
+						Assert.Equal((0, 2), Assert.Single(observer.Removals));
+						Assert.Equal(0, observer.ResetCount);
+					}
+					else
+					{
+						Assert.Empty(observer.Removals);
+						Assert.Equal(1, observer.ResetCount);
+					}
+					Assert.Equal(unpublishedTransfer ? 6 : 3, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task NativeMoveWithinUnchangedSuffixPreservesUnfinishedStructuralBatch(bool hasSeparator)

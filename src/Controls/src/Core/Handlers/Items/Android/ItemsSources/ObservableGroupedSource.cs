@@ -566,6 +566,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			if (!_hasGroupHeaders && !_hasGroupFooters && _pendingNativeRangeChanges is { Count: > 0 } pendingRanges
+				&& Math.Max(fromPosition, toPosition) < pendingRanges[0].Start
+				&& IsMoveInsideSurvivingGroupPrefix(fromPosition, toPosition))
+			{
+				// The move does not publish the shifted boundary; keep waiting for content coverage.
+				_checkNativeMoveCounts = true;
+				return;
+			}
+
 			// Start at or before both endpoints, including any group ending at
 			// the destination. Counts before this cursor are unchanged by the move.
 			_pendingNativeRangeChanges?.Clear();
@@ -692,6 +701,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_nativeRangeLookup = (index, relativeOffset);
 			return true;
+		}
+
+		bool IsMoveInsideSurvivingGroupPrefix(int fromPosition, int toPosition)
+		{
+			var start = Math.Min(fromPosition, toPosition);
+			var end = Math.Max(fromPosition, toPosition);
+			long offset = HasHeader ? 1 : 0;
+			for (int n = 0; n < _groups.Count && offset <= start; n++)
+			{
+				var group = _groups[n];
+				var published = _groupCounts[n];
+				var live = CanReconcileNativeCount(group) ? group.Count : published;
+				var publishedEnd = offset + published;
+				var liveEnd = offset + live;
+				if (live < published && end < liveEnd)
+					return true;
+
+				// A shifted earlier boundary would put the live and published offsets
+				// in different coordinate systems.
+				if (live != published || end < publishedEnd)
+					return false;
+				offset = publishedEnd;
+			}
+
+			return false;
 		}
 
 		bool IsMoveInUnchangedGrowthSuffix(List<(int Start, long End)> growth, int from, int to)
