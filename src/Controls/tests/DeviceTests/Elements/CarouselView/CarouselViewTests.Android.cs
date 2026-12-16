@@ -1030,8 +1030,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task LoopingPositionScrollsBeforeFirstGlobalLayout()
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task LoopingPositionScrollsBeforeFirstGlobalLayout(bool useItemTemplate)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1044,26 +1046,32 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsSource = items,
 				Loop = true,
 				IsScrollAnimated = false,
-				ItemTemplate = new DataTemplate(() => new Label())
+				ItemTemplate = useItemTemplate ? new DataTemplate(() => new Label()) : null
 			};
 			var host = new ContentView();
 			await CreateHandlerAndAddToWindow(host, async () =>
 			{
-				var handler = CreateHandler<AdapterTrackingCarouselHandler>(carousel);
+				var handler = useItemTemplate
+					? CreateHandler<AdapterTrackingCarouselHandler>(carousel)
+					: CreateHandler<TextCellTrackingCarouselHandler>(carousel);
 				var recycler = Assert.IsType<AdapterTrackingCarouselRecyclerView>(handler.PlatformView);
 				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
 				recycler.AfterLayout = () =>
 				{
 					Assert.False(recycler.IsInitialized);
 					Assert.False(adapter.CollectionChangedDispatcher.HasPendingChanges);
-					Assert.Equal("A", (recycler.GetCenteredView() as ItemContentView)?.View is Label label ? label.BindingContext : null);
+					if (useItemTemplate)
+						Assert.Equal("A", (recycler.GetCenteredView() as ItemContentView)?.View is Label label ? label.BindingContext : null);
+					else
+						Assert.Equal("A", Assert.IsAssignableFrom<TextView>(recycler.GetCenteredView()).Text);
 					carousel.Position = 2;
 					Assert.Contains(recycler.AppliedScrolls, scroll => scroll.Index == 2);
 				};
 
 				host.Content = carousel;
-				await AssertEventually(() => recycler.IsInitialized &&
-					(recycler.GetCenteredView() as ItemContentView)?.View is Label label && Equals(label.BindingContext, items[2]));
+				await AssertEventually(() => recycler.IsInitialized && (useItemTemplate
+					? (recycler.GetCenteredView() as ItemContentView)?.View is Label label && Equals(label.BindingContext, items[2])
+					: recycler.GetCenteredView() is TextView { Text: "C" }));
 				Assert.Null(recycler.AfterLayout);
 				Assert.Equal(2, carousel.Position);
 				Assert.Same(items[2], carousel.CurrentItem);
@@ -3003,10 +3011,27 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		sealed class AdapterTrackingCarouselHandler : CarouselViewHandler
+		class AdapterTrackingCarouselHandler : CarouselViewHandler
 		{
 			protected override RecyclerView CreatePlatformView() =>
 				new AdapterTrackingCarouselRecyclerView(Context, GetItemsLayout, CreateAdapter);
+		}
+
+		sealed class TextCellTrackingCarouselHandler : AdapterTrackingCarouselHandler
+		{
+			protected override ItemsViewAdapter<CarouselView, IItemsViewSource> CreateAdapter() =>
+				new FullPageTextCarouselAdapter(VirtualView);
+		}
+
+		sealed class FullPageTextCarouselAdapter(CarouselView carousel) : CarouselViewAdapter<CarouselView, IItemsViewSource>(carousel)
+		{
+			public override RecyclerView.ViewHolder OnCreateViewHolder(ViewGroup parent, int viewType)
+			{
+				var holder = base.OnCreateViewHolder(parent, viewType);
+				holder.ItemView.LayoutParameters = new RecyclerView.LayoutParams(
+					RecyclerView.LayoutParams.MatchParent, RecyclerView.LayoutParams.MatchParent);
+				return holder;
+			}
 		}
 
 		sealed class AdapterTrackingCarouselRecyclerView(
@@ -3031,7 +3056,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				base.OnLayout(changed, l, t, r, b);
 				var callback = AfterLayout;
-				if (callback is null || this.GetCenteredView() is not ItemContentView { View: Label })
+				if (callback is null || this.GetCenteredView() is not (ItemContentView { View: Label } or TextView))
 					return;
 
 				AfterLayout = null;

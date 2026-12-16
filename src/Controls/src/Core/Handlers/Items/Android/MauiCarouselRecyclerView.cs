@@ -1747,7 +1747,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var centerPosition = GetCarouselViewCurrentIndex(carouselPosition);
 			var scroll = _gotoPosition == -1 && !Carousel.IsDragging && !Carousel.IsScrolling && centerPosition != carouselPosition;
 			// A realized center cell can supply the loop index before the first global layout callback.
-			if (scroll && (_initialized || !Carousel.Loop || centerPosition >= 0))
+			if (scroll && (_initialized || !Carousel.Loop || centerPosition >= 0 || this.GetCenteredView() is not null))
 			{
 				if (_initialized)
 				{
