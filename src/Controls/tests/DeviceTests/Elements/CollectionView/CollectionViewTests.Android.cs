@@ -6197,7 +6197,8 @@ namespace Microsoft.Maui.DeviceTests
 			public bool IsFooter(int position) => inner.IsFooter(position);
 			public (int group, int index) GetGroupAndIndex(int position) => inner.GetGroupAndIndex(position);
 			public object GetGroup(int groupIndex) =>
-				readOnlyGroups && inner.GetGroup(groupIndex) is List<string> group ? group.AsReadOnly() : inner.GetGroup(groupIndex);
+				readOnlyGroups && inner.GetGroup(groupIndex) is IList<string> group
+					? new ReadOnlyCollection<string>(group) : inner.GetGroup(groupIndex);
 			public IItemsViewSource GetGroupItemsViewSource(int groupIndex)
 			{
 				var group = inner.GetGroupItemsViewSource(groupIndex);
@@ -6221,22 +6222,31 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false, false, false, false)]
-		[InlineData(false, true, false, false, false, false)]
-		[InlineData(true, true, false, false, false, false)]
-		[InlineData(false, false, true, false, false, false)]
-		[InlineData(false, false, false, true, false, false)]
-		[InlineData(false, false, false, true, true, false)]
-		[InlineData(false, false, false, true, false, true)]
+		[InlineData(false, false, false, false, false, false, 0)]
+		[InlineData(false, true, false, false, false, false, 0)]
+		[InlineData(true, true, false, false, false, false, 0)]
+		[InlineData(false, false, true, false, false, false, 0)]
+		[InlineData(false, false, false, true, false, false, 0)]
+		[InlineData(false, false, false, true, true, false, 0)]
+		[InlineData(false, false, false, true, false, true, 0)]
+		[InlineData(false, false, false, true, false, true, 1)]
+		[InlineData(false, false, false, true, false, true, 2)]
 		public async Task RemovingGroupAfterNativeRefreshThroughInstalledSourceWrapperUsesPublishedCount(
-			bool emptyFirstGroup, bool emptyLastGroup, bool initiallyEmpty, bool decorateChildren, bool groupTemplates, bool readOnlyGroups)
+			bool emptyFirstGroup, bool emptyLastGroup, bool initiallyEmpty, bool decorateChildren, bool groupTemplates, bool readOnlyGroups, int listKind)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var first = emptyFirstGroup ? new List<string>() : new List<string> { "First" };
+				IList<string> first = listKind switch
+				{
+					1 => new Collection<string>(),
+					2 => new StringList(),
+					_ => new List<string>(),
+				};
+				if (!emptyFirstGroup)
+					first.Add("First");
 				List<string> last = emptyLastGroup ? new() : new() { "Survivor" };
-				ObservableCollection<List<string>> groups = initiallyEmpty ? new() : new() { first, last };
+				ObservableCollection<IList<string>> groups = initiallyEmpty ? new() : new() { first, last };
 				var view = new CollectionView
 				{
 					IsGrouped = true,
@@ -6268,6 +6278,8 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 		}
+
+		sealed class StringList : List<string> { }
 
 		[Fact]
 		public async Task ForwardingChildDecoratorTracksObservableNonListGroup()

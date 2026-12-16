@@ -123,13 +123,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool IsReadOnlyListView(object exposed, object original)
 		{
-			// The framework's ReadOnlyCollection<T> forwards SyncRoot to its backing List<T>.
+			// Framework collection views forward SyncRoot to their backing list.
 			return exposed is IList view && original is IList list
 				&& view.GetType() is { IsGenericType: true } viewType
 				&& viewType.GetGenericTypeDefinition() == typeof(System.Collections.ObjectModel.ReadOnlyCollection<>)
-				&& list.GetType() is { IsGenericType: true } listType
-				&& listType.GetGenericTypeDefinition() == typeof(List<>)
+				&& HasFrameworkListBase(list.GetType())
 				&& ReferenceEquals(view.SyncRoot, list.SyncRoot);
+		}
+
+		static bool HasFrameworkListBase(Type type)
+		{
+			for (; type != null; type = type.BaseType)
+			{
+				if (!type.IsGenericType)
+					continue;
+
+				var definition = type.GetGenericTypeDefinition();
+				if (definition == typeof(List<>) || definition == typeof(System.Collections.ObjectModel.Collection<>))
+					return true;
+			}
+
+			return false;
 		}
 
 		static IItemsViewSource GetForwardedGroup(IGroupableItemsViewSource source, int index, int lastVisibleGroup)
