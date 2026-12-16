@@ -213,16 +213,14 @@ namespace Microsoft.Maui.Controls
 
 		int FindDisplacedRow(object before, object after)
 		{
-			var match = -1;
 			for (int i = 0; i < Count; i++)
 			{
-				if (!MatchesReplacement(i, before, after))
-					continue;
-				if (match >= 0)
-					return -1;
-				match = i;
+				// For repeated matches, consume just one discrepancy per retired
+				// event. Each discrepancy already has this replacement in the live list.
+				if (MatchesReplacement(i, before, after))
+					return i;
 			}
-			return match;
+			return -1;
 		}
 
 		void ApplyDisplacedRows(Dictionary<(object Before, object After), (int Remaining, int First, List<int> Additional)> rows)
@@ -284,7 +282,23 @@ namespace Microsoft.Maui.Controls
 				&& SameItem(before, this[index]) && SameItem(after, _internalCollection[index]);
 
 		static bool SameItem(object expected, object actual) =>
-			ReferenceEquals(expected, actual) || (expected is ValueType && expected.Equals(actual));
+			ReferenceEquals(expected, actual)
+			|| (expected is decimal value
+				? actual is decimal other && SameDecimalRepresentation(value, other)
+				: expected is ValueType && expected.Equals(actual));
+
+		static bool SameDecimalRepresentation(decimal first, decimal second)
+		{
+#if NET
+			Span<int> firstBits = stackalloc int[4];
+			Span<int> secondBits = stackalloc int[4];
+			decimal.GetBits(first, firstBits);
+			decimal.GetBits(second, secondBits);
+			return firstBits.SequenceEqual(secondBits);
+#else
+			return first == second && decimal.GetBits(first)[3] == decimal.GetBits(second)[3];
+#endif
+		}
 
 		sealed class ReplacementComparer : IEqualityComparer<(object Before, object After)>
 		{

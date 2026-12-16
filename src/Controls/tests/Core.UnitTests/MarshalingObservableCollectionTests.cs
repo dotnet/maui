@@ -138,6 +138,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task MovedSubscriptionRepairsNestedOrScaleChangingDisplacedReplacements(bool useDecimal) => DispatcherTest.Run(() =>
+		{
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			object before = useDecimal ? 1.0m : new object();
+			object after = useDecimal ? 1.00m : new object();
+			var source = new ReentrantReplacementCollection { before, useDecimal ? "B" : before };
+			MarshalingObservableCollection snapshot = null;
+			source.CollectionChanged += (_, args) =>
+			{
+				if (args.Action != NotifyCollectionChangedAction.Replace)
+					return;
+
+				snapshot.MoveCollectionChangedSubscriptionToEnd(suppressInFlightReplacement: true);
+				if (!useDecimal && args.NewStartingIndex == 0)
+					source[1] = after;
+				else
+				{
+					source.Insert(0, new object());
+					source.Insert(0, new object());
+				}
+			};
+			snapshot = new MarshalingObservableCollection(source);
+
+			return dispatcher.DispatchAsync(() =>
+			{
+				source[0] = after;
+
+				Assert.Equal(source.Count, snapshot.Count);
+				for (var index = 0; index < source.Count; index++)
+					Assert.Same(source[index], snapshot[index]);
+			});
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public Task MovedSubscriptionKeepsReplacementWhenWorkerInsertIsQueued(bool moveAfterInsert) => DispatcherTest.Run(async () =>
 		{
 			var dispatcher = Dispatcher.GetForCurrentThread();
