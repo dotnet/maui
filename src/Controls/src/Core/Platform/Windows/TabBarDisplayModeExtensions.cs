@@ -214,6 +214,7 @@ namespace Microsoft.Maui.Controls.Platform
 			readonly object? _value = value;
 			readonly double? _opacity = (value as WBrush)?.Opacity;
 			readonly WColor? _color = (value as WSolidColorBrush)?.Color;
+			readonly Microsoft.UI.Xaml.Media.GradientSpreadMethod? _spreadMethod = GetSpreadMethod(value);
 			readonly (double Offset, WColor Color)[]? _gradientStops = CaptureGradientStops(value);
 			readonly (WPoint Start, WPoint End, double RadiusX, double RadiusY, WBrushMappingMode MappingMode)? _gradientGeometry =
 				GetGradientGeometry(value);
@@ -221,7 +222,15 @@ namespace Microsoft.Maui.Controls.Platform
 			internal bool Matches(object? current) =>
 				ReferenceEquals(_value, current) && _opacity == (current as WBrush)?.Opacity &&
 				_color == (current as WSolidColorBrush)?.Color &&
+				_spreadMethod == GetSpreadMethod(current) &&
 				System.Nullable.Equals(_gradientGeometry, GetGradientGeometry(current)) && GradientStopsMatch(current);
+
+			static Microsoft.UI.Xaml.Media.GradientSpreadMethod? GetSpreadMethod(object? value) => value switch
+			{
+				Microsoft.UI.Xaml.Media.LinearGradientBrush linear => linear.SpreadMethod,
+				Microsoft.UI.Xaml.Media.RadialGradientBrush radial => radial.SpreadMethod,
+				_ => null,
+			};
 
 			static (WPoint Start, WPoint End, double RadiusX, double RadiusY, WBrushMappingMode MappingMode)? GetGradientGeometry(object? value) => value switch
 			{

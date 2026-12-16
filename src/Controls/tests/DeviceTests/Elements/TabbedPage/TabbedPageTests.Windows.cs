@@ -1610,6 +1610,8 @@ namespace Microsoft.Maui.DeviceTests
 			EndPoint,
 			MappingMode,
 			RadialCenter,
+			SpreadMethod,
+			RadialSpreadMethod,
 		}
 
 		[Theory]
@@ -1621,12 +1623,18 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, GradientEdit.MappingMode)]
 		[InlineData(false, GradientEdit.RadialCenter)]
 		[InlineData(true, GradientEdit.RadialCenter)]
+		[InlineData(false, GradientEdit.SpreadMethod)]
+		[InlineData(true, GradientEdit.SpreadMethod)]
+		[InlineData(false, GradientEdit.RadialSpreadMethod)]
+		[InlineData(true, GradientEdit.RadialSpreadMethod)]
 		public async Task ReturningToDefaultPreservesEditedTopGradient(bool replayAtAutomaticBreakpoint, GradientEdit edit)
 		{
 			SetupBuilder();
 			var tabs = CreateBasicTabbedPage();
 			var stops = new GradientStopCollection { new(Colors.Blue, 0), new(Colors.Red, 1) };
-			tabs.BarBackground = edit == GradientEdit.RadialCenter ? new RadialGradientBrush(stops) : new LinearGradientBrush(stops);
+			tabs.BarBackground = edit is GradientEdit.RadialCenter or GradientEdit.RadialSpreadMethod
+				? new RadialGradientBrush(stops)
+				: new LinearGradientBrush(stops);
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
 			{
 				var nav = GetMauiNavigationView(handler.MauiContext);
@@ -1653,6 +1661,12 @@ namespace Microsoft.Maui.DeviceTests
 						break;
 					case GradientEdit.RadialCenter:
 						Assert.IsType<UI.Xaml.Media.RadialGradientBrush>(gradient).Center = point;
+						break;
+					case GradientEdit.SpreadMethod:
+						Assert.IsType<UI.Xaml.Media.LinearGradientBrush>(gradient).SpreadMethod = UI.Xaml.Media.GradientSpreadMethod.Reflect;
+						break;
+					case GradientEdit.RadialSpreadMethod:
+						Assert.IsType<UI.Xaml.Media.RadialGradientBrush>(gradient).SpreadMethod = UI.Xaml.Media.GradientSpreadMethod.Reflect;
 						break;
 				}
 				if (replayAtAutomaticBreakpoint)
