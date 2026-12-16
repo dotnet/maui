@@ -6,3 +6,13 @@ steps:
     sudo udevadm trigger --name-match=kvm
   displayName: Enable KVM
   condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'))
+
+# 1ESPT-Ubuntu24.04 does not preinstall the X11/audio libraries the emulator loads, even with -no-window.
+- bash: |
+    sudo apt-get update || true
+    sudo apt-get install -y --no-install-recommends \
+      libx11-xcb1 libxkbfile1 libxcomposite1 libxcursor1 libxdamage1 libxi6 libxrandr2 libxtst6 \
+      libgl1 libnss3 libpulse0 libasound2t64
+  displayName: Install Android emulator dependencies
+  condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'))
+  retryCountOnTaskFailure: 2
