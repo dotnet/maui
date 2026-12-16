@@ -9460,6 +9460,62 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
+	[Fact]
+	public Task LayoutRemovalRefreshesAncestorAfterExplicitEntryExposesSibling() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var outgoing = new ContentView();
+			var sibling = new BoxView();
+			var layout = new Grid { outgoing, sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Actions");
+			var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+			var nativeOutgoing = Assert.IsAssignableFrom<UIView>(outgoing.Handler!.PlatformView);
+			var nativeSibling = Assert.IsAssignableFrom<UIView>(sibling.Handler!.PlatformView);
+			Assert.True(nativeHost.IsAccessibilityElement);
+			Assert.False(nativeSibling.IsAccessibilityElement);
+
+			bool invokedGetter = false;
+			using var entry = new DecorativeAccessibilityEntry
+			{
+				OnReadRole = () =>
+				{
+					invokedGetter = true;
+					nativeSibling.IsAccessibilityElement = true;
+				}
+			};
+			using var key = new NSString("accessibilityElements");
+			using var elements = NSArray.FromNSObjects(entry);
+			nativeOutgoing.SetValueForKey(elements, key);
+			try
+			{
+				Assert.False(invokedGetter);
+				Assert.True(layout.Remove(outgoing));
+				Assert.Null(nativeOutgoing.Superview);
+				Assert.True(invokedGetter);
+				Assert.True(nativeSibling.IsAccessibilityElement);
+				Assert.False(nativeHost.IsAccessibilityElement);
+				Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				if (nativeOutgoing.Handle != IntPtr.Zero)
+					nativeOutgoing.SetValueForKey(null, key);
+			}
+		});
+
+	sealed class DecorativeAccessibilityEntry : NSObject
+	{
+		public Action? OnReadRole { get; init; }
+
+		[Export("isAccessibilityElement")]
+		public bool ReadAccessibilityRole()
+		{
+			OnReadRole?.Invoke();
+			return false;
+		}
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
