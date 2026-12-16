@@ -1693,6 +1693,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		internal bool _usingLargeTitles;
 		bool _isRefreshing;
 		bool _isStartRefreshingPending;
+#if IOS
+		int _refreshStartVersion;
+#endif
 
 #pragma warning disable CS0618 // Type or member is obsolete
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "Refresh control ValueChanged subscription is removed in FormsUITableViewController.Dispose(bool).")]
@@ -1725,9 +1728,11 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				{
 #if IOS
 					_list.TryGetTarget(out var list);
-					var isLargeTitleHost = IsLargeTitleScrollHost(list, TableView);
-					if (isLargeTitleHost && _isStartRefreshingPending)
+					if (IsLargeTitleScrollHost(list, TableView))
+					{
+						QueueLargeTitleRefresh(list);
 						return;
+					}
 #endif
 					_isStartRefreshingPending = true;
 					//hack: On iOS11 with large titles we need to adjust the scroll offset manually
@@ -1739,10 +1744,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 						if (_refresh == null || _disposed)
 							return;
 
-#if IOS
-						if (isLargeTitleHost && !_isStartRefreshingPending)
-							return;
-#endif
 						if (_isStartRefreshingPending)
 							StartRefreshing();
 
@@ -1761,13 +1762,17 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				if (RefreshControl == null)
 					return;
 
-				EndRefreshing();
-
 				_list.TryGetTarget(out var list);
 				nfloat offset = -1;
 #if IOS
 				var table = TableView;
-				if (IsLargeTitleScrollHost(list, table))
+				var isLargeTitleHost = IsLargeTitleScrollHost(list, table);
+				var cancelledStartup = isLargeTitleHost && _isStartRefreshingPending && !_refresh.Refreshing;
+				_refreshStartVersion++;
+#endif
+				EndRefreshing();
+#if IOS
+				if (isLargeTitleHost && !cancelledStartup)
 				{
 					var appInset = table.ContentInset.Top;
 					// Keep the default resting position; with an app inset, translate the legacy -1 by only UIKit's contribution.
@@ -1781,7 +1786,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 						UpdateContentOffset(offset - (table.AdjustedContentInset.Top - appInset));
 					}
 				}
-				else
+				else if (!cancelledStartup)
 #endif
 					UpdateContentOffset(offset);
 
@@ -1793,6 +1798,38 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 #if IOS
 #pragma warning disable CS0618 // Type or member is obsolete
+		void QueueLargeTitleRefresh(ListView list)
+		{
+			if (_isStartRefreshingPending)
+				return;
+
+			_isStartRefreshingPending = true;
+			var version = ++_refreshStartVersion;
+			// Refreshing handlers can end a managed refresh synchronously before any native scroll.
+			list.Dispatcher.Dispatch(() =>
+			{
+				if (_disposed || version != _refreshStartVersion || !_isStartRefreshingPending)
+					return;
+
+				if (!_list.TryGetTarget(out var current) ||
+					current.Handler is not IPlatformViewHandler { ViewController: { } controller } || controller != this ||
+					!current.IsRefreshing)
+				{
+					_isStartRefreshingPending = false;
+					_isRefreshing = false;
+					return;
+				}
+
+				StartRefreshing();
+				if (_disposed || version != _refreshStartVersion || !_refresh.Refreshing ||
+					!IsLargeTitleScrollHost(current, TableView))
+					return;
+
+				CheckContentSize();
+				TableView.ScrollRectToVisible(new CoreGraphics.CGRect(0, 0, _refresh.Bounds.Width, _refresh.Bounds.Height), true);
+			});
+		}
+
 		internal static bool IsLargeTitleScrollHost(ListView list, UIScrollView scrollView)
 		{
 			if (scrollView.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always ||
