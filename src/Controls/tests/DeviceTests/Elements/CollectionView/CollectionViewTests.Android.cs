@@ -7886,17 +7886,20 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
-		public async Task AddingGroupOnlyNotifiesRematerializedTextWhenNeeded(bool templated, bool changeText)
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, false, true)]
+		[InlineData(false, true, true)]
+		[InlineData(true, false, true)]
+		public async Task AddingGroupOnlyNotifiesRematerializedTextWhenNeeded(bool templated, bool changeText, bool customRow)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var text = 'A';
-				var groups = new ObservableCollection<IEnumerable<string>> { Snapshot() };
+				var groups = new ObservableCollection<IEnumerable<object>> { Snapshot() };
 				var collectionView = new CollectionView
 				{
 					IsGrouped = true,
@@ -7912,7 +7915,7 @@ namespace Microsoft.Maui.DeviceTests
 				groups.Add(new List<string> { "New group" });
 
 				Assert.NotSame(original, source.GetItem(0));
-				Assert.Equal(changeText ? "B" : "A", source.GetItem(0));
+				Assert.Equal(changeText ? "B" : "A", source.GetItem(0).ToString());
 				Assert.Contains(("Insert", 1, 1), notifier.Changes);
 				if (templated || changeText)
 				{
@@ -7922,11 +7925,16 @@ namespace Microsoft.Maui.DeviceTests
 				else
 					Assert.Single(notifier.Changes);
 
-				IEnumerable<string> Snapshot()
+				IEnumerable<object> Snapshot()
 				{
-					yield return new string(text, 1);
+					yield return customRow ? new SnapshotTextRow(text) : new string(text, 1);
 				}
 			});
+		}
+
+		sealed class SnapshotTextRow(char text)
+		{
+			public override string ToString() => text.ToString();
 		}
 
 		[Theory]

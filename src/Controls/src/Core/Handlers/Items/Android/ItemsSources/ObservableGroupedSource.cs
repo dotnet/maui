@@ -3243,8 +3243,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var oldItem = previous.GetItem(index);
 				var newItem = current.GetItem(index);
 				if (!ReferenceEquals(oldItem, newItem) && !(newItem is ValueType && newItem.Equals(oldItem))
-					&& !(compareText && oldItem is string oldText && newItem is string newText
-						&& string.Equals(oldText, newText, StringComparison.Ordinal)))
+					&& !(compareText && oldItem != null && newItem != null
+						&& string.Equals(oldItem.ToString(), newItem.ToString(), StringComparison.Ordinal)))
 					return true;
 			}
 
