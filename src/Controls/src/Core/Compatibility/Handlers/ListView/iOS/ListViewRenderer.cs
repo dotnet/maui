@@ -1693,6 +1693,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		internal bool _usingLargeTitles;
 		bool _isRefreshing;
 		bool _isStartRefreshingPending;
+#if IOS
+		nfloat? _largeTitleRefreshRestingOffset;
+#endif
 
 #pragma warning disable CS0618 // Type or member is obsolete
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "Refresh control ValueChanged subscription is removed in FormsUITableViewController.Dispose(bool).")]
@@ -1723,6 +1726,18 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 				if (!_refresh.Refreshing)
 				{
+#if IOS
+					_list.TryGetTarget(out var list);
+					var table = TableView;
+					var isLargeTitleHost = IsLargeTitleScrollHost(list, table);
+					if (isLargeTitleHost)
+					{
+						if (_isStartRefreshingPending)
+							return;
+
+						_largeTitleRefreshRestingOffset = table.ContentInset.Top == 0 ? -table.AdjustedContentInset.Top : null;
+					}
+#endif
 					_isStartRefreshingPending = true;
 					//hack: On iOS11 with large titles we need to adjust the scroll offset manually
 					//since our UITableView is not the first child of the UINavigationController
@@ -1733,6 +1748,10 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 						if (_refresh == null || _disposed)
 							return;
 
+#if IOS
+						if (isLargeTitleHost && !_isStartRefreshingPending)
+							return;
+#endif
 						if (_isStartRefreshingPending)
 							StartRefreshing();
 
@@ -1757,14 +1776,25 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				nfloat offset = -1;
 #if IOS
 				var table = TableView;
+				var restingOffset = _largeTitleRefreshRestingOffset;
+				_largeTitleRefreshRestingOffset = null;
 				if (IsLargeTitleScrollHost(list, table))
 				{
 					var appInset = table.ContentInset.Top;
 					// Keep the default resting position; with an app inset, translate the legacy -1 by only UIKit's contribution.
-					offset = appInset == 0 ? -table.AdjustedContentInset.Top : offset - (table.AdjustedContentInset.Top - appInset);
+					if (appInset == 0)
+					{
+						// Use UIKit's scrolling animation to settle the registered table after ending refresh.
+						table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, restingOffset ?? -table.AdjustedContentInset.Top), true);
+					}
+					else
+					{
+						UpdateContentOffset(offset - (table.AdjustedContentInset.Top - appInset));
+					}
 				}
+				else
 #endif
-				UpdateContentOffset(offset);
+					UpdateContentOffset(offset);
 
 				_isRefreshing = false;
 				if (list is not null && !list.IsPullToRefreshEnabled)
@@ -1840,6 +1870,14 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (!_refresh.Refreshing && !_isRefreshing)
 			{
 				_isRefreshing = true;
+#if IOS
+				if (IsLargeTitleScrollHost(list, TableView))
+				{
+					// Sending the event starts the registered host's refresh through UpdateIsRefreshing.
+					list.SendRefreshing();
+					return;
+				}
+#endif
 #pragma warning disable CS0618 // Type or member is obsolete
 				UpdateContentOffset(TableView.ContentOffset.Y - _refresh.Frame.Height, StartRefreshing);
 #pragma warning restore CS0618 // Type or member is obsolete
