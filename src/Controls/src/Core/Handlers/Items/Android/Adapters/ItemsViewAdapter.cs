@@ -71,8 +71,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool CanObserveGroupCounts(ObservableGroupedSource grouped) => grouped != null
 			|| ItemsSource is IGroupableItemsViewSource && ItemsView is GroupableItemsView view
 				&& (view.IsGrouped && (_installedWithoutGroupedItems || view.ItemsSource == null)
-					|| (!view.IsGrouped || ItemsSource is UngroupedItemsSource)
+					|| (!view.IsGrouped || _initiallyUngrouped || ItemsSource is UngroupedItemsSource)
 						&& GetType().Assembly != typeof(ItemsViewAdapter<TItemsView, TItemsViewSource>).Assembly);
+		readonly bool _initiallyUngrouped;
 		bool _usingItemTemplate = false;
 		DataTemplateSelector _itemTemplateSelector = null;
 
@@ -80,6 +81,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			ItemsView = itemsView ?? throw new ArgumentNullException(nameof(itemsView));
 			_installedWithoutGroupedItems = ItemsView is GroupableItemsView { IsGrouped: true, ItemsSource: null };
+			_initiallyUngrouped = ItemsView is GroupableItemsView { IsGrouped: false };
 
 			UpdateUsingItemTemplate();
 

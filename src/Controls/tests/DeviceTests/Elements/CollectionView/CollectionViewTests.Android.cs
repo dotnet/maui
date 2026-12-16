@@ -5975,14 +5975,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false, true)]
-		[InlineData(true, false, false, true)]
-		[InlineData(true, true, false, true)]
-		[InlineData(true, false, true, true)]
-		[InlineData(true, true, true, true)]
-		[InlineData(true, false, true, false)]
+		[InlineData(false, false, false, true, false)]
+		[InlineData(true, false, false, true, false)]
+		[InlineData(true, true, false, true, false)]
+		[InlineData(true, false, true, true, false)]
+		[InlineData(true, true, true, true, false)]
+		[InlineData(true, false, true, false, false)]
+		[InlineData(true, false, true, false, true)]
 		public async Task ForwardingGroupedAdapterTracksSourceRecreatedFromUngroupedOrNull(
-			bool attachBeforeRecreating, bool registerBeforeAttach, bool assignBeforeAttach, bool initiallyGrouped)
+			bool attachBeforeRecreating, bool registerBeforeAttach, bool assignBeforeAttach, bool initiallyGrouped, bool groupBeforeAttach)
 		{
 			SetupBuilder();
 
@@ -5996,6 +5997,8 @@ namespace Microsoft.Maui.DeviceTests
 				using var observer = new RemovalObserver();
 				if (assignBeforeAttach)
 					view.ItemsSource = groups;
+				if (groupBeforeAttach)
+					view.IsGrouped = true;
 				if (!attachBeforeRecreating)
 					RecreateSource();
 				if (registerBeforeAttach)
