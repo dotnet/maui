@@ -185,11 +185,23 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 	internal int GetMaterializedGroupCount(object group, int groupIndex)
 	{
-		if ((uint)groupIndex < (uint)_groupEntries.Count && IsSameGroup(_groupEntries[groupIndex].Group, group))
+		if ((uint)groupIndex < (uint)_groupEntries.Count &&
+			CanMatchGroup(_groupEntries[groupIndex].Group, group) &&
+			IsSameGroup(_groupEntries[groupIndex].Group, group))
 			return _groupEntries[groupIndex].ItemCount;
 
 		var groups = group.GetType().IsValueType ? _materializedValueGroups : _materializedReferenceGroups;
 		return groups is not null && groups.TryGetValue(group, out var entry) ? entry.ItemCount : -1;
+	}
+
+	static bool CanMatchGroup(object displayed, object candidate)
+	{
+		if (ReferenceEquals(displayed, candidate))
+			return true;
+
+		return candidate.GetType().IsValueType &&
+			displayed.GetType() == candidate.GetType() &&
+			displayed.GetHashCode() == candidate.GetHashCode();
 	}
 
 	internal int GetDisplayedGroupCount(object candidate, int groupIndex, int sourceIndex)
