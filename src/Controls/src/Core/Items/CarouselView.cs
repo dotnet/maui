@@ -76,6 +76,7 @@ namespace Microsoft.Maui.Controls
 	/// or <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, the same switch
 	/// allows a move ahead of disjoint indexed background replacements in an <see cref="IList"/> when neither edit
 	/// affects the selected index and the initialized carousel is idle with no pending selection or indexed scroll.
+	/// With <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, this also applies if the last item is selected.
 	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, a disjoint move
 	/// or removal wholly after the selected position can also run immediately.
 	/// In that mode, the synchronous move switch also lets a move or tail removal precede queued indexed moves

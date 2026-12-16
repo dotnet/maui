@@ -627,8 +627,13 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, 4, false, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(true, 4, true, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(true, 2, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(false, 0, false, ItemsUpdatingScrollMode.KeepLastItemInView, 4)]
+		[InlineData(true, 0, true, ItemsUpdatingScrollMode.KeepLastItemInView, 4)]
+		[InlineData(true, 2, false, ItemsUpdatingScrollMode.KeepLastItemInView, 4)]
+		[InlineData(true, 4, false, ItemsUpdatingScrollMode.KeepLastItemInView, 4)]
+		[InlineData(true, 0, false, ItemsUpdatingScrollMode.KeepLastItemInView, 1)]
 		public async Task LoopingMoveSwitchOvertakesOnlyDisjointBackgroundReplacements(bool synchronous, int replacementIndex, bool inline,
-			ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset)
+			ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset, int selectedIndex = 0)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<object> { "A", "B", "C", "D", "E" };
@@ -636,7 +641,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				ItemsSource = items,
 				Loop = true,
-				CurrentItem = items[0],
+				CurrentItem = items[selectedIndex],
 				ItemsUpdatingScrollMode = mode,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
@@ -645,8 +650,9 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
 			{
 				var recycler = Assert.IsType<MauiCarouselRecyclerView>(handler.PlatformView);
-				await AssertEventually(() => recycler.IsInitialized && GetPlatformPosition(handler) > 0 &&
-					GetPlatformPosition(handler) % items.Count == 0 && recycler.ScrollState == RecyclerView.ScrollStateIdle);
+				await AssertEventually(() => recycler.IsInitialized && carousel.Position == selectedIndex &&
+					ReferenceEquals(carousel.CurrentItem, items[selectedIndex]) && GetPlatformPosition(handler) > 0 &&
+					GetPlatformPosition(handler) % items.Count == selectedIndex && recycler.ScrollState == RecyclerView.ScrollStateIdle);
 				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
 				using var observer = new ReplacementObserver();
 				adapter.RegisterAdapterDataObserver(observer);
@@ -657,7 +663,9 @@ namespace Microsoft.Maui.DeviceTests
 					try
 					{
 						AppContext.SetSwitch(switchName, synchronous);
-						Task.Run(() => items[replacementIndex] = "X").GetAwaiter().GetResult();
+						// A replacement at the selected index should block overtaking even if it keeps the same item.
+						var replacement = replacementIndex == selectedIndex ? items[selectedIndex] : "X";
+						Task.Run(() => items[replacementIndex] = replacement).GetAwaiter().GetResult();
 						items.Move(2, 3);
 					}
 					finally
@@ -674,8 +682,9 @@ namespace Microsoft.Maui.DeviceTests
 						observer.Events.Where(change => change == move || change == replace));
 					for (var i = 0; i < items.Count; i++)
 						Assert.Equal(i, adapter.GetPositionForItem(items[i]));
-					await AssertEventually(() => carousel.Position == 0 && Equals(carousel.CurrentItem, "A") &&
-						GetPlatformPosition(handler) > 0 && GetPlatformPosition(handler) % items.Count == 0);
+					var expectedPosition = mode == ItemsUpdatingScrollMode.KeepLastItemInView ? items.Count - 1 : selectedIndex;
+					await AssertEventually(() => carousel.Position == expectedPosition && Equals(carousel.CurrentItem, items[expectedPosition]) &&
+						GetPlatformPosition(handler) > 0 && GetPlatformPosition(handler) % items.Count == expectedPosition);
 				}
 				finally
 				{

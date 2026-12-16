@@ -1537,7 +1537,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				var optedIntoLoopingMove = snapshot.OriginalCollection is IList &&
 					_carouselView is { Loop: true, Position: var selected,
-						ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } &&
+						ItemsUpdatingScrollMode: var scrollMode } &&
+					(scrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView ||
+					 (scrollMode == ItemsUpdatingScrollMode.KeepLastItemInView && selected == snapshot.Count - 1)) &&
 					(uint)selected < (uint)snapshot.Count && (selected < start || selected >= end) &&
 					_recyclerView is MauiCarouselRecyclerView { IsInitialized: true, ScrollState: RecyclerView.ScrollStateIdle } &&
 					!_deliveringMainThreadChange && !_deliveringBackgroundChange && !IsReorderingAhead &&
