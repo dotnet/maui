@@ -49,6 +49,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 			page.PropertyChanged += OnPagePropertyChanged;
 			page.MeasureInvalidated += OnPageMeasureInvalidated;
+			page.DescendantAdded += OnPageDescendantChanged;
+			page.DescendantRemoved += OnPageDescendantChanged;
 
 			Apply(animated: false);
 		}
@@ -126,6 +128,8 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				_page.PropertyChanged -= OnPagePropertyChanged;
 				_page.MeasureInvalidated -= OnPageMeasureInvalidated;
+				_page.DescendantAdded -= OnPageDescendantChanged;
+				_page.DescendantRemoved -= OnPageDescendantChanged;
 				_page = null;
 			}
 		}
@@ -144,7 +148,13 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		void OnPageMeasureInvalidated(object? sender, EventArgs e)
+		void OnPageMeasureInvalidated(object? sender, EventArgs e) => OnContentChanged();
+
+		// Adding or removing a view in a layout only invalidates the native views, so the page doesn't raise MeasureInvalidated
+		// unless the view's handler is created then.
+		void OnPageDescendantChanged(object? sender, ElementEventArgs e) => OnContentChanged();
+
+		void OnContentChanged()
 		{
 			if (!HasFitContent)
 			{

@@ -1,5 +1,4 @@
-﻿using System;
-using Microsoft.Maui.Controls.Internals;
+﻿using Microsoft.Maui.Controls.Internals;
 
 namespace Microsoft.Maui.Controls.Platform
 {
@@ -17,9 +16,6 @@ namespace Microsoft.Maui.Controls.Platform
 			public partial void OnAlertRequested(Page sender, AlertArguments arguments) { }
 
 			public partial void OnPromptRequested(Page sender, PromptArguments arguments) { }
-
-			// TODO: Remove this obsolete method in a future release.
-			public partial void OnPageBusy(Page sender, bool enabled) { }
 		}
 	}
 }

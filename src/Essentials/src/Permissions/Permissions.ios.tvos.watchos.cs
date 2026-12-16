@@ -207,7 +207,6 @@ namespace Microsoft.Maui.ApplicationModel
 									}
 									catch (Exception ex)
 									{
-										// TODO change this to Logger?
 										Debug.WriteLine($"Exception processing location permission: {ex.Message}");
 										tcs?.TrySetException(ex);
 									}

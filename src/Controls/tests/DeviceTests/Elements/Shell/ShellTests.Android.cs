@@ -1609,8 +1609,13 @@ namespace Microsoft.Maui.DeviceTests
 			var flyoutView = GetFlyoutPlatformView(shellContext);
 			var drawerLayout = GetDrawerLayout(shellContext);
 
-			if (drawerLayout is ShellFlyoutRenderer sfr && !sfr.FlyoutFirstDrawPassFinished)
-				await Task.Delay(10);
+			// Opening the drawer before its first draw pass confuses DrawerLayout. The renderer raises no
+			// event for that pass, so wait for the flag it sets once the flyout content has been drawn.
+			if (drawerLayout is ShellFlyoutRenderer sfr)
+			{
+				await AssertEventually(() => sfr.FlyoutFirstDrawPassFinished, timeout: 2000, interval: 16,
+					message: "The Shell flyout did not finish its first draw pass.");
+			}
 
 			var hamburger =
 				GetPlatformToolbar((IPlatformViewHandler)shellContext).GetChildrenOfType<AppCompatImageButton>().FirstOrDefault() ??
