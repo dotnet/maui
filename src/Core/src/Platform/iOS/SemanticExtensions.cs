@@ -1092,7 +1092,7 @@ namespace Microsoft.Maui.Platform
 		{
 			var scan = new AccessibilityScan();
 			var found = HasAccessibleSubview(platformView, 0, ref scan);
-			if (!scan.TraversalChanged)
+			if (!scan.TraversalChanged && (found || !scan.RecheckSubviewParticipation))
 				return found || scan.IsInconclusive;
 
 			// A provider changed the traversal inputs. Retry from the host once.
@@ -1123,6 +1123,7 @@ namespace Microsoft.Maui.Platform
 				// around: app mappings can change visibility or reorder any subview.
 				for (nuint scanned = 0; scanned < count; scanned++)
 				{
+					int branchProviderVersion = scan.ProviderInvocationVersion;
 					if (subviews.GetItem<UIView>(index) is { } child && HasAccessibleSubviewBranch(platformView, child, depth, ref scan))
 					{
 						if (position is not null)
@@ -1132,6 +1133,9 @@ namespace Microsoft.Maui.Platform
 						return true;
 					}
 
+					// Later provider callbacks can change the role of an already checked sibling.
+					if (scanned != 0 && branchProviderVersion != scan.ProviderInvocationVersion)
+						scan.RecheckSubviewParticipation = true;
 					if (++index == count)
 						index = 0;
 				}
@@ -1146,10 +1150,13 @@ namespace Microsoft.Maui.Platform
 
 			var children = platformView.Subviews;
 			int fallbackProviderVersion = scan.ProviderInvocationVersion;
-			foreach (var child in children)
+			for (int i = 0; i < children.Length; i++)
 			{
-				if (HasAccessibleSubviewBranch(platformView, child, depth, ref scan))
+				int branchProviderVersion = scan.ProviderInvocationVersion;
+				if (HasAccessibleSubviewBranch(platformView, children[i], depth, ref scan))
 					return true;
+				if (i != 0 && branchProviderVersion != scan.ProviderInvocationVersion)
+					scan.RecheckSubviewParticipation = true;
 			}
 
 			if (fallbackProviderVersion != scan.ProviderInvocationVersion && platformView.Handle != IntPtr.Zero
@@ -1187,8 +1194,13 @@ namespace Microsoft.Maui.Platform
 			if (view.IsAccessibilityElement)
 				return view.Handle != IntPtr.Zero && IsAccessibleBranch(view);
 
+			int providerVersion = scan.ProviderInvocationVersion;
 			bool found = parentDepth < MaxAccessibleSubviewDepth ? HasAccessibleSubview(view, parentDepth + 1, ref scan)
 				: scan.ScanDeep(view);
+			// A provider may promote its own view after the initial leaf check.
+			if (!found && providerVersion != scan.ProviderInvocationVersion && view.Handle != IntPtr.Zero)
+				found = view.IsAccessibilityElement;
+
 			// An accessibility provider can hide or exclude its own branch while being queried.
 			return found && view.Handle != IntPtr.Zero && IsAccessibleBranch(view);
 		}
@@ -1210,6 +1222,8 @@ namespace Microsoft.Maui.Platform
 			public bool IsInconclusive { get; set; }
 
 			public bool TraversalChanged { get; private set; }
+
+			public bool RecheckSubviewParticipation { get; set; }
 
 			public void InvalidateTraversal() => IsInconclusive = TraversalChanged = true;
 
