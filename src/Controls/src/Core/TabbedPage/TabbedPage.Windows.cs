@@ -623,10 +623,8 @@ namespace Microsoft.Maui.Controls
 							item.SelectedTitleColor = value;
 							break;
 						case TopTabForeground.Selected:
-							item.SelectedForeground = value;
-							break;
 						case TopTabForeground.Unselected:
-							item.UnselectedForeground = value;
+							item.SetTabForegroundAndNotify(part == TopTabForeground.Selected, value);
 							break;
 					}
 					if (!StillUpdating() || !ReferenceEquals(navigationView.MenuItemsSource, items))
@@ -635,6 +633,12 @@ namespace Microsoft.Maui.Controls
 						return true;
 					if (iconMapping)
 					{
+						// A Foreground notification can leave adaptive mode before the native write.
+						item.UpdateIconForeground();
+						if (!StillUpdating() || !ReferenceEquals(navigationView.MenuItemsSource, items))
+							return false;
+						if (!StillCurrentColor())
+							return true;
 						snapshot?.CompleteNativeIconMapping(item, item.IsSelected ? SelectedTabColor : UnselectedTabColor);
 						if (!StillUpdating() || !ReferenceEquals(navigationView.MenuItemsSource, items))
 							return false;

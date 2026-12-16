@@ -250,7 +250,20 @@ namespace Microsoft.Maui.Platform
 		void UpdateForeground()
 		{
 			OnPropertyChanged(nameof(Foreground));
+			UpdateIconForeground();
+		}
 
+		internal void SetTabForegroundAndNotify(bool selected, WBrush? value)
+		{
+			if (selected)
+				_selectedForeground = value;
+			else
+				_unselectedForeground = value;
+			OnPropertyChanged(nameof(Foreground));
+		}
+
+		internal void UpdateIconForeground()
+		{
 			if (Icon is WIconElement bi)
 			{
 				if (Foreground is null)

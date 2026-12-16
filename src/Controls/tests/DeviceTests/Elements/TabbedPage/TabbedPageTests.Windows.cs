@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -864,8 +865,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task NativeIconForegroundBindingSurvivesReentrantAdaptiveTabExit()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeIconForegroundBindingSurvivesReentrantAdaptiveTabExit(bool exitFromItemNotification)
 		{
 			SetupBuilder();
 			var tabs = CreateBasicTabbedPage();
@@ -875,7 +878,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var nav = GetMauiNavigationView(handler.MauiContext);
 				await AssertEventually(() => nav.TopNavArea is not null && nav.SelectedItem is NavigationViewItemViewModel { Icon: not null });
-				var icon = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem).Icon!;
+				var item = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem);
+				var icon = item.Icon!;
 				var property = UI.Xaml.Controls.IconElement.ForegroundProperty;
 				var native = new WSolidColorBrush(Colors.Green.ToWindowsColor());
 				var source = new UI.Xaml.Controls.StackPanel { Background = native };
@@ -888,13 +892,28 @@ namespace Microsoft.Maui.DeviceTests
 				icon.SetBinding(property, binding);
 				await AssertEventually(() => ReferenceEquals(native, icon.Foreground));
 				bool exited = false;
-				long token = icon.RegisterPropertyChangedCallback(property, (_, _) =>
+				long token = 0;
+				if (exitFromItemNotification)
+					item.PropertyChanged += OnItemPropertyChanged;
+				else
+					token = icon.RegisterPropertyChangedCallback(property, (_, _) => ExitOnOrange(icon.Foreground));
+
+				void OnItemPropertyChanged(object? sender, PropertyChangedEventArgs args)
 				{
-					if (exited || icon.Foreground is not WSolidColorBrush brush || brush.Color != Colors.Orange.ToWindowsColor())
+					if (args.PropertyName == nameof(item.Foreground))
+						ExitOnOrange(item.Foreground);
+				}
+
+				void ExitOnOrange(UI.Xaml.Media.Brush? foreground)
+				{
+					if (exited || foreground is not WSolidColorBrush brush || brush.Color != Colors.Orange.ToWindowsColor())
 						return;
+					if (exitFromItemNotification)
+						Assert.Same(binding, icon.GetBindingExpression(property)?.ParentBinding);
 					exited = true;
 					tabs.ClearValue(TabbedPage.TabBarDisplayModeProperty);
-				});
+				}
+
 				try
 				{
 					tabs.TabBarDisplayMode = TabBarDisplayMode.TabBar;
@@ -910,7 +929,10 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					icon.UnregisterPropertyChangedCallback(property, token);
+					if (exitFromItemNotification)
+						item.PropertyChanged -= OnItemPropertyChanged;
+					else
+						icon.UnregisterPropertyChangedCallback(property, token);
 				}
 			});
 		}
