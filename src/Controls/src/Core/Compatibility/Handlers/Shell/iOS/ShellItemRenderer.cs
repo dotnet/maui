@@ -175,6 +175,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		Microsoft.Maui.Platform.NavigationTransitionDriver _moreTransitionDriver;
 		UIViewController _morePopSource;
+		WeakReference<UIViewController> _lastShownMoreController;
 
 		// The overflow ("More") tab's navigation controller pushes the section's pages itself, with this renderer as
 		// its delegate, so page transitions are resolved here for it.
@@ -247,8 +248,21 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			var popSource = _morePopSource;
 			_morePopSource = null;
 
-			if (ReferenceEquals(navigationController, MoreNavigationController))
+			bool isMore = ReferenceEquals(navigationController, MoreNavigationController);
+			if (isMore)
+			{
 				_moreTransitionDriver?.TransitionEnded();
+
+				if (_hasUsedAdaptiveTabs)
+				{
+					// UIKit does not ask for an animator for unanimated pops.
+					if (!animated && _lastShownMoreController?.TryGetTarget(out var previous) == true &&
+						(previous.NavigationController is not { } owner || owner == navigationController))
+						popSource ??= previous;
+
+					(_lastShownMoreController ??= new(viewController)).SetTarget(viewController);
+				}
+			}
 
 			var renderer = RendererForViewController(this.SelectedViewController);
 			if (renderer != null)
@@ -257,7 +271,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				CurrentRenderer = renderer;
 			}
 
-			if (popSource is not null && ReferenceEquals(navigationController, MoreNavigationController) &&
+			if (popSource is not null && isMore &&
 				ShellItem?.CurrentItem is { } current && RendererForShellContent(current) is ShellSectionRenderer section)
 				section.OnMoreNavigationCompleted(navigationController, popSource, viewController);
 
@@ -429,6 +443,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			_disconnected = true;
 			_morePopSource = null;
+			_lastShownMoreController = null;
 			_nativeSubscriptionWatcher?.Dispose();
 			_nativeSubscriptionWatcher = null;
 			_nativeTabBarRegistrations.Clear();

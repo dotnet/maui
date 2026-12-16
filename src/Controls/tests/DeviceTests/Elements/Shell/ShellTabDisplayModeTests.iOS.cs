@@ -618,6 +618,27 @@ namespace Microsoft.Maui.DeviceTests
 					more.TopViewController == insertedController);
 				await inserted.Navigation.PopToRootAsync(false);
 				await AssertEventually(() => shell.CurrentPage == root && more.TopViewController == nativeRoot);
+
+				var destination = new ContentPage();
+				var intermediate = new ContentPage();
+				var top = new ContentPage();
+				await root.Navigation.PushAsync(destination, false);
+				await root.Navigation.PushAsync(intermediate, false);
+				await root.Navigation.PushAsync(top, false);
+				var nativeDestination = Assert.IsAssignableFrom<IPlatformViewHandler>(destination.Handler).ViewController;
+				var nativeTop = Assert.IsAssignableFrom<IPlatformViewHandler>(top.Handler).ViewController;
+				await AssertEventually(() => more.TopViewController == nativeTop && nativeTop.View.Window is not null);
+				var retainedStack = more.ViewControllers[..^2];
+				Assert.Contains(nativeTop, more.PopToViewController(nativeDestination, false));
+
+				var section = shell.CurrentItem.CurrentItem;
+				await AssertEventually(() => section.Stack.Count == 2 && section.Stack[1] == destination);
+				controller.View.SetNeedsLayout();
+				controller.View.LayoutIfNeeded();
+				Assert.Equal(retainedStack, more.ViewControllers);
+				Assert.Same(destination, shell.CurrentPage);
+				Assert.Null(intermediate.Handler);
+				Assert.Null(top.Handler);
 			});
 		}
 

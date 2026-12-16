@@ -444,6 +444,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
             Microsoft.Maui.Platform.NavigationTransitionDriver? _transitionDriver;
             UIViewController? _morePopSource;
+            WeakReference<UIViewController>? _lastShownMoreController;
 
             /// <summary>Whether the More controller's current push or pop runs a page transition (set while UIKit asks for
             /// the animator, so it is known as soon as PushViewController/PopViewController returns).</summary>
@@ -455,6 +456,7 @@ namespace Microsoft.Maui.Controls.Handlers
             internal void Detach()
             {
                 _morePopSource = null;
+                _lastShownMoreController = null;
                 _transitionDriver?.Detach();
             }
 
@@ -539,6 +541,17 @@ namespace Microsoft.Maui.Controls.Handlers
                     return;
                 }
 
+                bool isMore = ReferenceEquals(navigationController, handler._tabBarController.MoreNavigationController);
+                if (isMore && handler._hasUsedAdaptiveTabs)
+                {
+                    // UIKit does not ask for an animator for unanimated pops.
+                    if (!animated && _lastShownMoreController?.TryGetTarget(out var previous) == true &&
+                        (previous.NavigationController is not { } owner || owner == navigationController))
+                        popSource ??= previous;
+
+                    (_lastShownMoreController ??= new(viewController)).SetTarget(viewController);
+                }
+
                 // UIKit bypasses our SelectedViewController override for More-item picks;
                 // read SelectedVC here — it is already updated to the section's nav controller.
                 var renderer = handler._tabBarController.SelectedViewController is { } selectedVC
@@ -553,10 +566,9 @@ namespace Microsoft.Maui.Controls.Handlers
                     handler.CurrentRenderer = renderer;
                 }
 
-                if (popSource is not null &&
+                if (popSource is not null && isMore &&
                     IsCurrentDelegate(handler) &&
                     ((IElementHandler)handler).VirtualView is ShellItem { CurrentItem: { } current } &&
-                    ReferenceEquals(navigationController, handler._tabBarController.MoreNavigationController) &&
                     handler.RendererForShellContent(current) is ShellSectionHandler.ShellSectionHandlerAdapter section)
                 {
                     section.Handler.OnMoreNavigationCompleted(navigationController, popSource, viewController);
