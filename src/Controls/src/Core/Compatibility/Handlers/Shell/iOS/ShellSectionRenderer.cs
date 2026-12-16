@@ -1003,7 +1003,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return;
 
 			int destination = navigation.GetNativePopDestinationIndex(shown, root, section.Stack);
-			if (destination >= 0 && destination < section.Stack.Count - 2)
+			if (destination >= 0)
 				CompleteNativePop(section, destination);
 		}
 

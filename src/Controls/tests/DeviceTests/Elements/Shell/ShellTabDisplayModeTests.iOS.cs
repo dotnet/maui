@@ -649,9 +649,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task AdaptiveSidebarSynchronizesCompletedIntermediateNativePop(bool useShellHandlerHierarchy)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task AdaptiveSidebarSynchronizesCompletedIntermediateNativePop(bool useShellHandlerHierarchy, bool popOnePage)
 		{
 			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
 				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
@@ -702,22 +704,27 @@ namespace Microsoft.Maui.DeviceTests
 				await root.Navigation.PushAsync(temporary, false);
 				Assert.Same(temporary, await root.Navigation.PopAsync(false));
 				await root.Navigation.PushAsync(detail, false);
-				var nativeDestination = Assert.IsAssignableFrom<IPlatformViewHandler>(destination.Handler).ViewController;
+				var target = popOnePage ? removed : destination;
+				var nativeDestination = Assert.IsAssignableFrom<IPlatformViewHandler>(target.Handler).ViewController;
 				var nativeDetail = Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController;
-				UIViewController[] retainedStack = [nativeRoot, nativeDestination];
 				Assert.Equal(4, navigation.ViewControllers.Length);
 				Assert.Same(nativeDetail, navigation.TopViewController);
+				int retainedCount = popOnePage ? 3 : 2;
+				var retainedStack = navigation.ViewControllers[..retainedCount];
+				Assert.Same(nativeRoot, retainedStack[0]);
+				Assert.Same(nativeDestination, retainedStack[^1]);
 
 				Assert.Contains(nativeDetail, navigation.PopToViewController(nativeDestination, false));
 
-				await AssertEventually(() => section.Stack.Count == 2 && ReferenceEquals(section.Stack[1], destination));
+				await AssertEventually(() => section.Stack.Count == retainedCount && ReferenceEquals(section.Stack[^1], target));
 				controller.View.SetNeedsLayout();
 				controller.View.LayoutIfNeeded();
 				Assert.Equal(retainedStack, navigation.ViewControllers);
-				Assert.Equal(2, section.Stack.Count);
-				Assert.Same(destination, section.Stack[1]);
-				Assert.Same(destination, shell.CurrentPage);
-				Assert.Null(removed.Handler);
+				Assert.Equal(retainedCount, section.Stack.Count);
+				Assert.Same(target, section.Stack[^1]);
+				Assert.Same(target, shell.CurrentPage);
+				if (!popOnePage)
+					Assert.Null(removed.Handler);
 				Assert.Null(detail.Handler);
 			});
 		}
