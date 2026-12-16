@@ -33,6 +33,7 @@ class Issue33037MenuPage : ContentPage
 			"RemoveDuringSize", "AppAlwaysList",
 			"OptOutDuringSize", "AppScrollableAxesList", "AppAutomaticList", "CustomInsetRefreshEnd",
 			"CustomScrollList", "AppChangesInset", "AppRemovesChangedInset",
+			"TemplateRefresh",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -188,7 +189,7 @@ class Issue33037ListPage : ContentPage
 		}
 #endif
 
-		if (scenario == "Refresh" && scroller is ListView refreshList)
+		if (scenario is ("Refresh" or "TemplateRefresh") && scroller is ListView refreshList)
 		{
 			var count = 0;
 			var status = new Label { AutomationId = "RefreshCount", Text = "Refreshes: 0", VerticalOptions = LayoutOptions.Center };
@@ -245,7 +246,10 @@ class Issue33037ListPage : ContentPage
 #else
 			grid.Add(footer, 0, 1);
 #endif
-			Content = grid;
+			if (scenario == "TemplateRefresh")
+				ControlTemplate = new ControlTemplate(() => grid);
+			else
+				Content = grid;
 			return;
 		}
 

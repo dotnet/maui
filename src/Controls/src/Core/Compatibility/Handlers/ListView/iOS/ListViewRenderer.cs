@@ -1813,7 +1813,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			for (var parent = list.RealParent; !Application.IsApplicationOrNull(parent); parent = parent.RealParent)
 			{
 				if (parent is ContentPage page)
-					return page.Content is Layout layout && layout.IsLargeTitleScrollHost(list);
+					return ((IContentView)page).PresentedContent is Layout layout && layout.IsLargeTitleScrollHost(list);
 			}
 
 			return false;

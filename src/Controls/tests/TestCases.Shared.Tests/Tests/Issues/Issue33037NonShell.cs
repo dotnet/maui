@@ -425,12 +425,13 @@ public class Issue33037NonShell : _IssuesUITest
 		}
 	}
 
-	[Test]
+	[TestCase("Refresh", false)]
+	[TestCase("TemplateRefresh", true)]
 	[Category(UITestCategories.Navigation)]
-	public void ListRefreshRequiresPullingPastAndReturnsToTheLargeTitleInset()
+	public void ListRefreshRequiresPullingPastAndReturnsToTheLargeTitleInset(string scenario, bool scrollMenu)
 	{
 		App.SetOrientationPortrait();
-		Open("Refresh");
+		Open(scenario, scrollMenu: scrollMenu);
 		try
 		{
 			var expanded = GetTitle(expanded: true);
