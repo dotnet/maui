@@ -3507,10 +3507,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task GroupedResetKeepsPendingNativeReplacementByAnEqualReference(bool templated, bool wrapSelection)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		public async Task GroupedResetKeepsPendingNativeReplacementByAnEqualReference(bool templated, bool wrapSelection, bool removeObserver)
 		{
 			SetupBuilderCollectionView2();
 			var first = new CountingSelectionRow(1, () => { });
@@ -3527,7 +3528,8 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null,
 				SelectedItems = wrapSelection ? new Collection<object>(selection) : selection
 			};
-			collectionView.ItemTapped += (_, _) => { };
+			EventHandler<ItemTappedEventArgs> observer = (_, _) => { };
+			collectionView.ItemTapped += observer;
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
@@ -3560,7 +3562,10 @@ namespace Microsoft.Maui.DeviceTests
 
 					sender.SelectionChanged -= OnNativeSelectionChanged;
 					Assert.False(collectionView.SelectedItems.Contains(replacement));
-					firstSibling.Clear();
+					if (removeObserver)
+						collectionView.ItemTapped -= observer;
+					else
+						firstSibling.Clear();
 					reset = true;
 				}
 

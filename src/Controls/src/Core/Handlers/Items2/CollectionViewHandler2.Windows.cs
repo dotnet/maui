@@ -50,6 +50,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	bool _selectionUpdateQueued;
 	bool _platformSelectionUpdateQueued;
 	bool _platformSelectionUpdateFromNative;
+	IEqualityComparer<object>? _pendingNativeSelectionComparer;
 	(HashSet<object> Aliases, HashSet<object> Rows)? _pendingGroupedContainsOnlySelection;
 	int _managedSelectionVersion;
 	int _itemTapConnection;
@@ -784,6 +785,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		_selectionUpdateQueued = false;
 		_platformSelectionUpdateQueued = false;
 		_platformSelectionUpdateFromNative = false;
+		_pendingNativeSelectionComparer = null;
 		_pendingGroupedContainsOnlySelection = null;
 
 		if (ItemsView is not null)
@@ -835,6 +837,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	{
 		_managedSelectionVersion++;
 		_platformSelectionUpdateFromNative = false;
+		_pendingNativeSelectionComparer = null;
 		_pendingGroupedContainsOnlySelection = null;
 		UpdatePlatformSelection();
 	}
@@ -849,6 +852,8 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			return;
 
 		_platformSelectionUpdateFromNative = true;
+		// The tap observer can be removed before this native selection is synchronized.
+		_pendingNativeSelectionComparer ??= GetGroupedSelectionComparer();
 		_pendingGroupedContainsOnlySelection = null;
 		QueuePlatformSelectionUpdate(sender);
 	}
@@ -863,16 +868,19 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		{
 			_platformSelectionUpdateQueued = false;
 			_platformSelectionUpdateFromNative = false;
+			var comparer = _pendingNativeSelectionComparer;
+			_pendingNativeSelectionComparer = null;
 			var containsOnly = _pendingGroupedContainsOnlySelection;
 			_pendingGroupedContainsOnlySelection = null;
 			if (ReferenceEquals(((IElementHandler)this).PlatformView, sender))
 			{
-				UpdateVirtualSelection(sender, containsOnly);
+				UpdateVirtualSelection(sender, containsOnly, comparer);
 			}
 		}))
 		{
 			_platformSelectionUpdateQueued = false;
 			_platformSelectionUpdateFromNative = false;
+			_pendingNativeSelectionComparer = null;
 			_pendingGroupedContainsOnlySelection = null;
 		}
 	}
@@ -1075,7 +1083,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	/// Reads the current platform selection state and updates the virtual (MAUI) selection accordingly.
 	/// </summary>
 	void UpdateVirtualSelection(WItemsView platformView,
-		(HashSet<object> Aliases, HashSet<object> Rows)? containsOnly)
+		(HashSet<object> Aliases, HashSet<object> Rows)? containsOnly, IEqualityComparer<object>? pendingComparer)
 	{
 		if (_ignorePlatformSelectionChange ||
 			!ReferenceEquals(((IElementHandler)this).PlatformView, platformView) ||
@@ -1090,7 +1098,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				UpdateVirtualSingleSelection();
 				break;
 			case ItemsViewSelectionMode.Multiple:
-				UpdateVirtualMultipleSelection(containsOnly);
+				UpdateVirtualMultipleSelection(containsOnly, pendingComparer ?? GetGroupedSelectionComparer());
 				break;
 			case ItemsViewSelectionMode.None:
 			default:
@@ -1166,14 +1174,14 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 	}
 
-	void UpdateVirtualMultipleSelection((HashSet<object> Aliases, HashSet<object> Rows)? containsOnly)
+	void UpdateVirtualMultipleSelection((HashSet<object> Aliases, HashSet<object> Rows)? containsOnly,
+		IEqualityComparer<object>? comparer)
 	{
 		if (PlatformView is null || ItemsView is null)
 			return;
 
 		ItemsView.SelectionChanged -= VirtualSelectionChanged;
 
-		var comparer = GetGroupedSelectionComparer();
 		var newSelection = ComputeNewMultipleSelection(comparer, containsOnly);
 		if (!SelectionListsAreEqual(newSelection, ItemsView.SelectedItems, comparer))
 		{
@@ -1302,7 +1310,9 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	HashSet<object> CapturePendingPlatformSelection()
 	{
 		return ExtractPlatformSelectedItems(_platformSelectionUpdateFromNative &&
-			PlatformView.SelectionMode == ItemsViewSelectionMode.Multiple ? GetGroupedSelectionComparer() : null);
+			PlatformView.SelectionMode == ItemsViewSelectionMode.Multiple
+				? _pendingNativeSelectionComparer ?? GetGroupedSelectionComparer()
+				: null);
 	}
 
 	IEqualityComparer<object>? GetGroupedSelectionComparer() =>
