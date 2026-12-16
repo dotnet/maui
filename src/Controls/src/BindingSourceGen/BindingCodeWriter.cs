@@ -8,6 +8,8 @@ namespace Microsoft.Maui.Controls.BindingSourceGen;
 
 public static class BindingCodeWriter
 {
+	internal const string GeneratedNamespace = "Microsoft.Maui.Controls.Generated";
+
 	private static readonly string NewLine = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "\r\n" : "\n";
 
 	public static string GeneratedCodeAttribute => $"[global::System.CodeDom.Compiler.GeneratedCodeAttribute(\"{typeof(BindingCodeWriter).Assembly.FullName}\", \"{typeof(BindingCodeWriter).Assembly.GetName().Version}\")]";
@@ -23,7 +25,7 @@ public static class BindingCodeWriter
 		//------------------------------------------------------------------------------
 		#nullable enable
 
-		namespace Microsoft.Maui.Controls.Generated
+		namespace {{GeneratedNamespace}}
 		{
 			{{GeneratedCodeAttribute}}
 			internal static partial class GeneratedBindingInterceptors
@@ -72,7 +74,7 @@ public static class BindingCodeWriter
 			}
 		}
 
-		namespace Microsoft.Maui.Controls.Generated
+		namespace {{GeneratedNamespace}}
 		{
 			internal static partial class GeneratedBindingInterceptors
 			{

@@ -320,11 +320,21 @@ public class PathParser
 			FileLocalExtensionType = GetQualifiedExtensionType(method, invocation, arguments),
 			ExtensionIsInGeneratedNamespace = method.ContainingType is { IsExtension: true, ContainingType.IsFileLocal: false }
 				&& !RequiresScope(method)
-				&& method.ContainingNamespace.ToDisplayString() is "Microsoft.Maui.Controls" or "Microsoft.Maui.Controls.Generated",
+				&& IsVisibleFromGeneratedNamespace(method.ContainingNamespace),
 		};
 		TrackUnsafeMember(method, part, invocation);
 		result.Value.Add(invocation.Expression is MemberBindingExpressionSyntax ? new ConditionalAccess(part) : part);
 		return Result<List<IPathPart>>.Success(result.Value);
+	}
+
+	static bool IsVisibleFromGeneratedNamespace(INamespaceSymbol extensionNamespace)
+	{
+		if (extensionNamespace.IsGlobalNamespace)
+			return true;
+
+		var name = extensionNamespace.ToDisplayString();
+		return BindingCodeWriter.GeneratedNamespace.Equals(name, StringComparison.Ordinal)
+			|| BindingCodeWriter.GeneratedNamespace.StartsWith(name + ".", StringComparison.Ordinal);
 	}
 
 	string? GetQualifiedExtensionType(IMethodSymbol method, InvocationExpressionSyntax invocation, List<MethodArgument> arguments)

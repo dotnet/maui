@@ -1077,24 +1077,28 @@ public class MethodCallTests
 	}
 
 	[Theory]
-	[InlineData("enable")]
-	[InlineData("disable")]
-	public void OneWayBindingObservesPropertyAfterNamespaceVisibleExtension(string nullable)
+	[InlineData("enable", "Microsoft.Maui.Controls", ".", "")]
+	[InlineData("disable", "Microsoft.Maui.Controls", ".", "")]
+	[InlineData("enable", "Microsoft.Maui", "?.", "using Microsoft.Maui;")]
+	[InlineData("disable", "Microsoft.Maui", "?.", "using Microsoft.Maui;")]
+	[InlineData("enable", "Microsoft", "?.", "using Microsoft;")]
+	[InlineData("enable", "", "?.", "")]
+	public void OneWayBindingObservesPropertyAfterNamespaceVisibleExtension(string nullable, string extensionNamespace, string access, string extensionImport)
 	{
 		var values = RunScenario($$"""
 			#nullable {{nullable}}
 			using Microsoft.Maui.Controls;
+			{{extensionImport}}
 
-			namespace Microsoft.Maui.Controls
+			{{(extensionNamespace.Length == 0 ? "" : $"namespace {extensionNamespace} {{")}}
+			public static class NodeExtensions
 			{
-				public static class NodeExtensions
+				extension(Node node)
 				{
-					extension(Node node)
-					{
-						public Node ReadNode() => node.Child;
-					}
+					public Node ReadNode() => node.Child;
 				}
 			}
+			{{(extensionNamespace.Length == 0 ? "" : "}")}}
 
 			public class Node : BindableObject
 			{
@@ -1114,7 +1118,7 @@ public class MethodCallTests
 					var result = new Node();
 					var child = new Node { Child = result };
 					var label = new Label { BindingContext = new Node { Child = child } };
-					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p.Child.ReadNode().Name, BindingMode.OneWay));
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p.Child{{access}}ReadNode().Name, BindingMode.OneWay));
 					var initial = label.Text;
 					result.Rename("updated");
 					return [initial, label.Text];
