@@ -24,12 +24,13 @@ sealed class LargeTitleScrollCoordinator
 	WeakReference<VisualElement> _registeredHost;
 	UIScrollViewContentInsetAdjustmentBehavior _previousBehavior;
 
-	internal struct ArrangeState(IView host, IView topChild, Rect safeBounds, int version)
+	internal struct ArrangeState(IView host, IView topChild, Rect safeBounds, int version, UIViewController owner)
 	{
 		public readonly IView Host = host;
 		public readonly IView TopChild = topChild;
 		public readonly Rect SafeBounds = safeBounds;
 		public readonly int Version = version;
+		public readonly UIViewController Owner = owner;
 		public bool Adjusted;
 	}
 
@@ -71,13 +72,13 @@ sealed class LargeTitleScrollCoordinator
 				? top : null;
 	}
 
-	public void Prepare(Layout layout, Rect bounds, IView host)
+	public void Prepare(Layout layout, Rect bounds, IView host, UIViewController owner)
 	{
 		var topChild = host;
 		while (topChild.Parent is IView parent && parent != layout)
 			topChild = parent;
 
-		_arrange = new(host, topChild, bounds, _arrangeVersion);
+		_arrange = new(host, topChild, bounds, _arrangeVersion, owner);
 	}
 
 	internal static bool HasAppInsetOverride(LargeTitleScrollCoordinator coordinator, UIScrollView scrollView)
@@ -128,13 +129,14 @@ sealed class LargeTitleScrollCoordinator
 		var state = SuspendArrange();
 		var host = state.Host;
 		var topChild = state.TopChild;
+		var owner = state.Owner;
 		if (host is null)
 			return;
 
 		if (!state.Adjusted || GetSupportedScrollView(host) is not { } scrollView ||
 			layout.Handler?.PlatformView is not UIView root ||
 			root.FindResponder<UIViewController>() is not { } pageController ||
-			pageController.NavigationController?.TopViewController is not { } owner)
+			!IsCurrentOwner(root, pageController, owner))
 		{
 			ResetRegistration();
 			return;
@@ -165,7 +167,7 @@ sealed class LargeTitleScrollCoordinator
 		ResetRegistration();
 		// Restoring the previous inset can synchronously call application code.
 		if (state.Version != _arrangeVersion || GetSupportedScrollView(host) != scrollView || layout.Handler?.PlatformView != root ||
-			pageController.NavigationController?.TopViewController != owner)
+			!IsCurrentOwner(root, pageController, owner))
 			return;
 
 		if (!IsInPreparedBranch(host, topChild, layout) ||
@@ -212,6 +214,12 @@ sealed class LargeTitleScrollCoordinator
 		if (_scrollView != registration)
 			return;
 
+		if (!IsCurrentOwner(root, pageController, owner))
+		{
+			ResetRegistration();
+			return;
+		}
+
 		if (HasAppInsetOverride(this, scrollView))
 		{
 			ResetRegistration();
@@ -224,6 +232,15 @@ sealed class LargeTitleScrollCoordinator
 		{
 			_ownsContentScrollView = true;
 			owner.SetContentScrollView(scrollView, NSDirectionalRectEdge.Top);
+
+			// A callback during selection can navigate or replace this registration.
+			if (_scrollView != registration)
+				return;
+			if (!IsCurrentOwner(root, pageController, owner))
+			{
+				ResetRegistration();
+				return;
+			}
 		}
 		else if (selection != scrollView)
 		{
@@ -240,6 +257,10 @@ sealed class LargeTitleScrollCoordinator
 			scrollView.SetContentOffset(new CoreGraphics.CGPoint(initialOffset.X, -scrollView.AdjustedContentInset.Top), false);
 		}
 	}
+
+	static bool IsCurrentOwner(UIView root, UIViewController pageController, UIViewController owner) =>
+		pageController.NavigationController?.TopViewController == owner &&
+		owner.ViewIfLoaded is { } pageView && root.IsDescendantOfView(pageView);
 
 	static bool IsInPreparedBranch(IView host, IView topChild, Layout layout)
 	{

@@ -87,7 +87,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			(_largeTitleScrollCoordinator ??= new()).Prepare(this, bounds, scrollHost);
+			(_largeTitleScrollCoordinator ??= new()).Prepare(this, bounds, scrollHost, owner);
 		}
 
 		static bool HasAppOwnedListInset(IView host, UIScrollView scrollView)

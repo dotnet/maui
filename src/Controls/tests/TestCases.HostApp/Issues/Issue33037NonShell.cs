@@ -35,6 +35,7 @@ class Issue33037MenuPage : ContentPage
 			"CustomScrollList", "AppChangesInset", "AppRemovesChangedInset", "KeepListAfterInsetChange",
 			"TemplateRefresh", "ManagedRefresh", "TemplateSafeArea", "ReenterDuringSize",
 			"PresenterRefresh",
+			"PushDuringSize",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -148,7 +149,7 @@ class Issue33037ListPage : ContentPage
 			return;
 		}
 
-		if (scenario is ("RemoveDuringSize" or "OptOutDuringSize" or "ReenterDuringSize") && scroller is ListView resizedList)
+		if (scenario is ("RemoveDuringSize" or "OptOutDuringSize" or "ReenterDuringSize" or "PushDuringSize") && scroller is ListView resizedList)
 		{
 			Content = CreateChangeDuringSizeLayout(resizedList, close, scenario);
 			return;
@@ -849,7 +850,7 @@ class Issue33037ListPage : ContentPage
 		}, 0, 1);
 		return root;
 
-		void OnWrapperSizeChanged(object sender, EventArgs args)
+		async void OnWrapperSizeChanged(object sender, EventArgs args)
 		{
 			if (!wrapper.IsVisible || wrapper.Height <= 0 || wrapper.Y > 1 ||
 				root.Handler?.PlatformView is not UIView nativeRoot || nativeRoot.SafeAreaInsets.Top <= 1)
@@ -881,6 +882,37 @@ class Issue33037ListPage : ContentPage
 						table.ContentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentBehavior.Always;
 					Dispatcher.Dispatch(() => status.Text = registered ? "List stayed registered" : "Outer arrange reset registration");
 				};
+				return;
+			}
+
+			if (scenario == "PushDuringSize")
+			{
+				var result = new Label { AutomationId = "PushDuringSizeStatus", Text = "Waiting for outgoing arrange" };
+				var dismiss = new Button { AutomationId = "CloseScenario", Text = "Close" };
+				var next = new ContentPage
+				{
+					Title = "Pushed during arrange",
+					Content = new VerticalStackLayout { Children = { result, dismiss } }
+				};
+				dismiss.Clicked += async (_, _) => await next.Navigation.PopModalAsync();
+				var navigation = pageController.NavigationController;
+				var push = Navigation.PushAsync(next, animated: false);
+				if (navigation.TopViewController is not { } incoming || incoming == owner ||
+					incoming.GetContentScrollView(NSDirectionalRectEdge.Top) is not null)
+				{
+					result.Text = "Expected a new top controller without a scroll host";
+				}
+				else
+				{
+					root.AfterArrange = () =>
+					{
+						var rejected = incoming.GetContentScrollView(NSDirectionalRectEdge.Top) != table &&
+							controller.ParentViewController is null;
+						Dispatcher.Dispatch(() => result.Text = rejected
+							? "Outgoing list was not registered" : "Outgoing list was registered");
+					};
+				}
+				await push;
 				return;
 			}
 

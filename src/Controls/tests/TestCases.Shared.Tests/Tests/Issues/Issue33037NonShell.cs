@@ -502,6 +502,26 @@ public class Issue33037NonShell : _IssuesUITest
 	public void ListRemainsRegisteredAfterReentrantArrange() =>
 		CheckListRegistrationDuringArrange("ReenterDuringSize", "List stayed registered");
 
+	[Test]
+	[Category(UITestCategories.Navigation)]
+	public void OutgoingListIsNotRegisteredOnPagePushedDuringArrange()
+	{
+		Open("PushDuringSize", waitForScroller: false, scrollMenu: true);
+		try
+		{
+			GetTitle(expanded: true);
+			App.WaitForElement("ShowList").Click();
+			var status = App.WaitForElement(
+				() => App.FindElements("PushDuringSizeStatus").FirstOrDefault(e => e.GetText() != "Waiting for outgoing arrange"),
+				"The next page must be pushed synchronously during the outgoing arrange.");
+			Assert.That(status.GetText(), Is.EqualTo("Outgoing list was not registered"));
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
 	void CheckListRegistrationDuringArrange(string scenario, string expectedStatus)
 	{
 		Open(scenario, waitForScroller: false, scrollMenu: true);
