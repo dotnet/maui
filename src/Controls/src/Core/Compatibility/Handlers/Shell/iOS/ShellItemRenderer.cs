@@ -174,7 +174,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		}
 
 		Microsoft.Maui.Platform.NavigationTransitionDriver _moreTransitionDriver;
-		UIViewController _morePopSource;
+		WeakReference<UIViewController> _morePopSource;
 		WeakReference<UIViewController> _lastShownMoreController;
 
 		// The overflow ("More") tab's navigation controller pushes the section's pages itself, with this renderer as
@@ -187,7 +187,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return null;
 
 			_morePopSource = _hasUsedAdaptiveTabs && operation == UINavigationControllerOperation.Pop
-				? fromViewController : null;
+				? new(fromViewController) : null;
 
 			EnsureMoreTransitionDriver();
 			var section = (CurrentRenderer as ShellSectionRenderer)?.ShellSection;
@@ -245,7 +245,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (_disposed || _disconnected)
 				return;
 
-			var popSource = _morePopSource;
+			UIViewController popSource = null;
+			_morePopSource?.TryGetTarget(out popSource);
 			_morePopSource = null;
 
 			bool isMore = ReferenceEquals(navigationController, MoreNavigationController);

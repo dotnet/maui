@@ -443,7 +443,7 @@ namespace Microsoft.Maui.Controls.Handlers
             }
 
             Microsoft.Maui.Platform.NavigationTransitionDriver? _transitionDriver;
-            UIViewController? _morePopSource;
+            WeakReference<UIViewController>? _morePopSource;
             WeakReference<UIViewController>? _lastShownMoreController;
 
             /// <summary>Whether the More controller's current push or pop runs a page transition (set while UIKit asks for
@@ -471,7 +471,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 }
 
                 _morePopSource = handler._hasUsedAdaptiveTabs && operation == UINavigationControllerOperation.Pop
-                    ? fromViewController : null;
+                    ? new(fromViewController) : null;
 
                 if (_transitionDriver is null)
                 {
@@ -522,7 +522,8 @@ namespace Microsoft.Maui.Controls.Handlers
 
             public override void DidShowViewController(UINavigationController navigationController, [Transient] UIViewController viewController, bool animated)
             {
-                var popSource = _morePopSource;
+                UIViewController? popSource = null;
+                _morePopSource?.TryGetTarget(out popSource);
                 _morePopSource = null;
                 _transitionDriver?.TransitionEnded();
 
