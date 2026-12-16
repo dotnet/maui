@@ -135,9 +135,56 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 		});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MovedSubscriptionKeepsReplacementWhenWorkerInsertIsQueued(bool moveAfterInsert) => DispatcherTest.Run(async () =>
+		{
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			var source = new ReentrantReplacementCollection { "First", "Second" };
+			MarshalingObservableCollection snapshot = null;
+			source.CollectionChanged += (_, args) =>
+			{
+				if (args.Action != NotifyCollectionChangedAction.Replace)
+					return;
+
+				snapshot.MoveCollectionChangedSubscriptionToEnd(suppressInFlightReplacement: true);
+				var worker = new Thread(() =>
+				{
+					source.Insert(0, "Inserted");
+					if (moveAfterInsert)
+						source.Move(1, 2);
+				});
+				worker.Start();
+				worker.Join();
+			};
+			snapshot = new MarshalingObservableCollection(source);
+			var valuesDuringLastChange = new List<object>();
+			snapshot.CollectionChanged += (_, args) =>
+			{
+				if (args.Action == (moveAfterInsert ? NotifyCollectionChangedAction.Move : NotifyCollectionChangedAction.Add))
+					valuesDuringLastChange.AddRange(snapshot);
+			};
+
+			await dispatcher.DispatchAsync(() => source[0] = "Outer");
+			await dispatcher.DispatchAsync(() =>
+			{
+				Assert.Equal<object>(source, valuesDuringLastChange);
+				Assert.Equal<object>(source, snapshot);
+			});
+		});
+
 		sealed class ReentrantReplacementCollection : Collection<object>, INotifyCollectionChanged
 		{
 			public event NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public void Move(int from, int to)
+			{
+				var item = this[from];
+				base.RemoveItem(from);
+				base.InsertItem(to, item);
+				CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Move, item, to, from));
+			}
 
 			public void ReplaceBoth(object first, object second)
 			{

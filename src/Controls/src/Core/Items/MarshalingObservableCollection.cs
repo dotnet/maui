@@ -4,6 +4,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using Microsoft.Maui.Dispatching;
 
 namespace Microsoft.Maui.Controls
@@ -27,6 +28,8 @@ namespace Microsoft.Maui.Controls
 		WeakNotifyCollectionChangedProxy _proxy;
 		readonly NotifyCollectionChangedEventHandler _internalCollectionChanged;
 		NotifyCollectionChangedEventHandler _inFlightReplacement;
+		List<NotifyCollectionChangedEventArgs> _deferredInFlightReplacements;
+		int _queuedCollectionChanges;
 
 		/// <param name="list">The list parameter.</param>
 		public MarshalingObservableCollection(IList list)
@@ -56,6 +59,18 @@ namespace Microsoft.Maui.Controls
 
 		void OnCollectionChanged(NotifyCollectionChangedEventArgs args)
 		{
+			if (_deferredInFlightReplacements != null && (args.Action == NotifyCollectionChangedAction.Reset
+				|| Volatile.Read(ref _queuedCollectionChanges) == 0 && Count == _internalCollection.Count))
+			{
+				var replacements = _deferredInFlightReplacements;
+				_deferredInFlightReplacements = null;
+				if (args.Action != NotifyCollectionChangedAction.Reset)
+				{
+					foreach (var replacement in replacements)
+						RepairInFlightReplacement(replacement);
+				}
+			}
+
 			CollectionChanged?.Invoke(this, args);
 		}
 
@@ -72,7 +87,19 @@ namespace Microsoft.Maui.Controls
 				args = new ResetNotifyCollectionChangedEventArgs(items);
 			}
 
-			_dispatcher.DispatchIfRequired(() => HandleCollectionChange(args));
+			if (_dispatcher is null || !_dispatcher.IsDispatchRequired)
+			{
+				_dispatcher.DispatchIfRequired(() => HandleCollectionChange(args));
+				return;
+			}
+
+			Interlocked.Increment(ref _queuedCollectionChanges);
+			if (!_dispatcher.Dispatch(() =>
+			{
+				Interlocked.Decrement(ref _queuedCollectionChanges);
+				HandleCollectionChange(args);
+			}))
+				Interlocked.Decrement(ref _queuedCollectionChanges);
 		}
 
 		void HandleCollectionChange(NotifyCollectionChangedEventArgs args)
@@ -138,40 +165,50 @@ namespace Microsoft.Maui.Controls
 		{
 			_dispatcher.DispatchIfRequired(() =>
 			{
-				var start = args.NewStartingIndex;
-				var count = args.NewItems.Count;
-				if (start < 0)
-					return;
+				// A structural change already queued to the UI can shift the live rows
+				// before it shifts this snapshot. Repair when those counts line up.
+				if (Volatile.Read(ref _queuedCollectionChanges) != 0 || Count != _internalCollection.Count)
+					(_deferredInFlightReplacements ??= new()).Add(args);
+				else
+					RepairInFlightReplacement(args);
+			});
+		}
 
-				Dictionary<(object Before, object After), (int Remaining, int First, List<int> Additional)> displacedRows = null;
-				for (var n = 0; n < count; n++)
+		void RepairInFlightReplacement(NotifyCollectionChangedEventArgs args)
+		{
+			var start = args.NewStartingIndex;
+			var count = args.NewItems.Count;
+			if (start < 0)
+				return;
+
+			Dictionary<(object Before, object After), (int Remaining, int First, List<int> Additional)> displacedRows = null;
+			for (var n = 0; n < count; n++)
+			{
+				var index = start + n;
+				var before = args.OldItems[n];
+				var after = args.NewItems[n];
+				// A reentrant change may already have published a newer value, including
+				// the original value. Do not overwrite it with the retired event's value.
+				if (!TryApplyReplacement(index, before, after)
+					&& Count == _internalCollection.Count && !SameItem(before, after))
 				{
-					var index = start + n;
-					var before = args.OldItems[n];
-					var after = args.NewItems[n];
-					// A reentrant change may already have published a newer value, including
-					// the original value. Do not overwrite it with the retired event's value.
-					if (!TryApplyReplacement(index, before, after)
-						&& Count == _internalCollection.Count && !SameItem(before, after))
+					if (count == 1)
 					{
-						if (count == 1)
-						{
-							var shiftedIndex = FindDisplacedRow(before, after);
-							TryApplyReplacement(shiftedIndex, before, after);
-						}
-						else
-						{
-							displacedRows ??= new(ReplacementComparer.Instance);
-							var pair = (before, after);
-							displacedRows.TryGetValue(pair, out var matches);
-							displacedRows[pair] = (matches.Remaining + 1, -1, null);
-						}
+						var shiftedIndex = FindDisplacedRow(before, after);
+						TryApplyReplacement(shiftedIndex, before, after);
+					}
+					else
+					{
+						displacedRows ??= new(ReplacementComparer.Instance);
+						var pair = (before, after);
+						displacedRows.TryGetValue(pair, out var matches);
+						displacedRows[pair] = (matches.Remaining + 1, -1, null);
 					}
 				}
+			}
 
-				if (displacedRows != null && Count == _internalCollection.Count)
-					ApplyDisplacedRows(displacedRows);
-			});
+			if (displacedRows != null && Count == _internalCollection.Count)
+				ApplyDisplacedRows(displacedRows);
 		}
 
 		int FindDisplacedRow(object before, object after)
