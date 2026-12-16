@@ -1488,8 +1488,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool CanDeliverMoveInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
 		{
-			if (snapshot.IsGroupedRoot || !IsIndexedMove(change))
+			if (!IsIndexedMove(change))
 				return false;
+			if (snapshot.IsGroupedRoot)
+				return CanDeliverRootMoveInline(snapshot, change);
+
 			var unanchoredListOffset = snapshot.OriginalCollection is IList &&
 				_collectionView is { AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset };
 			var optedIntoSynchronousMoves = !unanchoredListOffset &&
@@ -1577,6 +1580,32 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return count > 0 && end <= snapshot.Count &&
 				CanOvertake(snapshot, start, end, allowOtherGroups: canOvertakeOtherGroup, allowOtherGroupShifts: false,
 					replaceAcrossMoves: canOvertakeMoves);
+		}
+
+		bool CanDeliverRootMoveInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) =>
+			snapshot.OriginalCollection is IList &&
+			Math.Max(change.OldStartingIndex, change.NewStartingIndex) <= snapshot.Count - change.NewItems!.Count &&
+			_collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset,
+				Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null,
+				GroupHeaderTemplate: null, GroupFooterTemplate: null } &&
+			!_deliveringBackgroundChange && !_deliveringMainThreadChange && !IsReorderingAhead &&
+			_indexScroll is null && _pendingSelectionCount == 0 &&
+			AppContext.TryGetSwitch(SynchronousMoveSwitch, out var enabled) && enabled &&
+			_pending.Count != 0 && _pending.Count == _pendingChangeCount &&
+			_indexedSuffixSnapshot is { IsGroupedRoot: false } child &&
+			// A count-preserving replacement resolves its flattened offset against the moved group at delivery.
+			HasOnlyBackgroundReplacements(child) &&
+			GroupedSource is { HasOnlyGroupedItems: true } grouped && grouped.IsUniqueGroupSnapshot(child) &&
+			MatchesStagedRootMove(snapshot, change);
+
+		static bool MatchesStagedRootMove(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
+		{
+			var moved = change.NewItems!;
+			for (var i = 0; i < moved.Count; i++)
+				if (!ReferenceEquals(snapshot[change.OldStartingIndex + i], moved[i]))
+					return false;
+			return true;
 		}
 
 		bool UsesSynchronousCollectionMoveCompatibility(MarshalingObservableCollection snapshot) =>

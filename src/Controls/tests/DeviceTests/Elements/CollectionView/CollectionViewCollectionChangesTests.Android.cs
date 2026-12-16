@@ -4911,6 +4911,68 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task SynchronousMoveSwitchOnlyOvertakesCountPreservingChildChange(bool synchronous, bool insert)
+		{
+			var first = new ObservableCollection<string> { "a", "b" };
+			var second = new ObservableCollection<string> { "c", "d" };
+			var groups = new ObservableCollection<ObservableCollection<string>> { first, second };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						if (insert)
+							second.Insert(0, "x");
+						else
+							second[0] = "x";
+					}).GetAwaiter().GetResult();
+
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousMoveSwitch;
+					AppContext.TryGetSwitch(switchName, out var previous);
+					AppContext.SetSwitch(switchName, synchronous);
+					try
+					{
+						groups.Move(1, 0);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, previous);
+					}
+
+					var inline = synchronous && !insert;
+					Assert.Equal(inline ? 2 : 0, adapter.GetPositionForItem("a"));
+					Assert.Equal(inline ? new[] { "change:0:4|c,d,a,b" } : Array.Empty<string>(), observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(insert
+						? new[] { "insert:2:1|a,b,x,c,d", "change:0:5|x,c,d,a,b" }
+						: inline
+							? new[] { "change:0:4|c,d,a,b", "change:0:1|x,d,a,b" }
+							: new[] { "change:2:1|a,b,x,d", "change:0:4|x,d,a,b" }, observer.Events);
+					Assert.Equal(insert ? 3 : 2, adapter.GetPositionForItem("a"));
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, false)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, true)]
