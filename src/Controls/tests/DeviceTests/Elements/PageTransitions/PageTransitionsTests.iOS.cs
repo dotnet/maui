@@ -333,6 +333,81 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Shared-element target snapshot holds the target drawn before it is hidden for the flight")]
+		public async Task SharedElementTargetSnapshotIsNotBlank()
+		{
+			SetupBuilder();
+			var source = new BoxView { Color = Graphics.Colors.Blue, HeightRequest = 80 };
+			var target = new BoxView { Color = Graphics.Colors.Red, HeightRequest = 200 };
+			SharedTransition.SetName(source, "photo");
+			SharedTransition.SetName(target, "photo");
+			var layout = new VerticalStackLayout { source };
+			var page = new ContentPage { BackgroundColor = Graphics.Colors.White, Content = layout };
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(new Window(page), async (_) =>
+			{
+				await OnLoadedAsync(source);
+				var container = (page.Handler as IPlatformViewHandler).PlatformView;
+
+				// Like a pushed page's element, the target is laid out but has never been drawn when the flight is prepared.
+				layout.Add(target);
+				container.SetNeedsLayout();
+				container.LayoutIfNeeded();
+				var flights = PageTransitionAnimator.HeroFlight.Prepare(container, new List<(VisualElement From, VisualElement To)> { (source, target) });
+				var flight = Assert.Single(flights);
+				try
+				{
+					// The target is hidden for the flight, so its snapshot must hold its own pixels, drawn before the target was
+					// hidden. This checks that eager capture, not what the compositor shows: a snapshot view taken after screen
+					// updates (which flew empty) has no layer contents to read here.
+					flight.Apply(1);
+					Assert.False(NativeShown(target));
+					var toSnapshot = container.Subviews[^1];
+					var image = new UIGraphicsImageRenderer(toSnapshot.Bounds.Size).CreateImage(context => toSnapshot.Layer.RenderInContext(context.CGContext));
+
+					// Tolerance for the colour-space conversion of the capture; an empty snapshot is transparent.
+					image.AssertColorAtPoint(UIColor.Red, (int)(image.Size.Width * image.CurrentScale / 2), (int)(image.Size.Height * image.CurrentScale / 2), tolerance: 0.3);
+				}
+				finally
+				{
+					flight.Land();
+				}
+			});
+		}
+
+		[Theory(DisplayName = "Shared-element target is rendered from its bounds origin")]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task SharedElementTargetRenderHonorsBoundsOrigin(bool inWindow)
+		{
+			SetupBuilder();
+			var page = new ContentPage { BackgroundColor = Graphics.Colors.White };
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(new Window(page), async (_) =>
+			{
+				await OnLoadedAsync(page);
+
+				// Scrolled by 100: only the red view below the white one is in view.
+				var view = new UIView(new CGRect(0, 0, 100, 100)) { BackgroundColor = UIColor.White };
+				view.AddSubview(new UIView(new CGRect(0, 100, 100, 100)) { BackgroundColor = UIColor.Red });
+				view.Bounds = new CGRect(0, 100, 100, 100);
+				if (inWindow)
+				{
+					(page.Handler as IPlatformViewHandler).PlatformView.AddSubview(view);
+				}
+
+				try
+				{
+					var image = PageTransitionAnimator.HeroFlight.Render(view).Image;
+					image.AssertColorAtPoint(UIColor.Red, (int)(image.Size.Width * image.CurrentScale / 2), (int)(image.Size.Height * image.CurrentScale / 2), tolerance: 0.3);
+				}
+				finally
+				{
+					view.RemoveFromSuperview();
+				}
+			});
+		}
+
 		// ---- Shell's More tab ----
 
 		static Shell ShellWithMoreTab(ContentPage overflowRoot)
