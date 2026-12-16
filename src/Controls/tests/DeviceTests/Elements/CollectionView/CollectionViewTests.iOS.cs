@@ -2621,6 +2621,56 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task GroupedNativeReloadReadsReplacementAfterNotificationsWereSuppressed(bool useItems2, bool reloadWhileSuppressed)
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var groups = new ObservableCollection<IEnumerable> { new[] { "A" } };
+			var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, handler =>
+			{
+				var platform = useItems2
+					? ((CollectionViewHandler2)handler).Controller.CollectionView
+					: ((CollectionViewHandler)handler).Controller.CollectionView;
+				var source = Assert.IsAssignableFrom<IObservableItemsViewSource>(useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource);
+#pragma warning restore CS0618
+				using var index = NSIndexPath.FromItemSection(0, 0);
+				Assert.Equal("A", source[index]);
+
+				var replacement = new ObservableCollection<string> { "B" };
+				source.ObserveChanges = false;
+				groups[0] = replacement;
+				if (!reloadWhileSuppressed)
+					source.ObserveChanges = true;
+				platform.ReloadData();
+				platform.LayoutIfNeeded();
+				Assert.Same(replacement, source.Group(index));
+				Assert.Equal("B", source[index]);
+				Assert.Equal(1, (int)platform.NumberOfItemsInSection(0));
+
+				source.ObserveChanges = true;
+				collectionView.ItemTappedCommand = new Command(() => { });
+				Assert.Same(replacement, source.Group(index));
+				replacement.Add("C");
+				Assert.Equal(2, (int)platform.NumberOfItemsInSection(0));
+				return Task.CompletedTask;
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task VisibilityReloadRetiresReplacedDeferredGroupSnapshot(bool useItems2)

@@ -17,7 +17,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// Native reloads use the displayed section order until this source applies an outer notification.
 		IList _appliedGroupSource;
 		int _queuedOuterChanges;
-		IList _groupSource => _appliedGroupSource ?? _liveGroupSource;
+		int _outerSnapshotVersion;
+		volatile bool _observeChanges = true;
+		volatile bool _ignoredOuterChanges;
+		IList _groupSource => _ignoredOuterChanges ? _liveGroupSource : _appliedGroupSource ?? _liveGroupSource;
 		WeakReference<ObservableGroupedSource> _weakSelf;
 		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
@@ -58,7 +61,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		int _groupCount = 0;
 
-		public int GroupCount => _groupCount;
+		public int GroupCount => _ignoredOuterChanges ? GroupsCount() : _groupCount;
 
 		public int ItemCount
 		{
@@ -75,7 +78,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		public bool ObserveChanges { get; set; } = true;
+		public bool ObserveChanges
+		{
+			get => _observeChanges;
+			set
+			{
+				if (_observeChanges == value)
+					return;
+
+				if (value && _ignoredOuterChanges && !_disposed)
+					RefreshAfterSuppressedChanges();
+				_observeChanges = value;
+			}
+		}
+
+		void RefreshAfterSuppressedChanges()
+		{
+			// The caller owns the native reload. Keep any unchanged deferred rows
+			// while replacing child subscriptions for groups that changed.
+			_appliedGroupSource = new ArrayList(_liveGroupSource);
+			_ignoredOuterChanges = false;
+			ReconcileDeferredGroups();
+			ResetGroupTracking(keepUnchangedSections: true);
+			_groupCount = GroupsCount();
+		}
 
 		public NSIndexPath GetIndexForItem(object item)
 		{
@@ -217,7 +243,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return false;
 		}
 
-		void ResetGroupTracking(NotifyCollectionChangedEventArgs change = null)
+		void ResetGroupTracking(NotifyCollectionChangedEventArgs change = null, bool keepUnchangedSections = false)
 		{
 			if (!_collectionViewController.TryGetTarget(out var controller))
 				return;
@@ -226,7 +252,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Keep the child that owns pending notifications for a retained section snapshot.
 			foreach (var (oldSection, previous) in _groups)
 			{
-				var section = change is not null ? MoveGroupIndex(oldSection, change) : -1;
+				var section = change is not null ? MoveGroupIndex(oldSection, change) : keepUnchangedSections ? oldSection : -1;
 				if (section >= 0 && _deferredGroups?.ContainsKey(section) == true)
 					(retained ??= new()).Add(section, previous);
 				else
@@ -285,9 +311,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (!ObserveChanges)
 			{
+				// The caller can reload against the live groups even before re-enabling
+				// observation. Queued edits must not replay against that source.
+				Interlocked.Increment(ref _outerSnapshotVersion);
+				_ignoredOuterChanges = true;
 				return;
 			}
 
+			var snapshotVersion = Volatile.Read(ref _outerSnapshotVersion);
 			var onMainThread = ApplicationModel.MainThread.IsMainThread;
 			var outerChangePending = Volatile.Read(ref _queuedOuterChanges) != 0;
 			if (!onMainThread || outerChangePending)
@@ -299,7 +330,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					// The child adapters must be reconciled against the sections this edit produced.
 					var groups = new ArrayList(_liveGroupSource);
 					// Queue later UI-thread edits behind snapshots already awaiting dispatch.
-					NSRunLoop.Main.BeginInvokeOnMainThread(() => ApplyDispatchedChange(args, groups));
+					NSRunLoop.Main.BeginInvokeOnMainThread(() => ApplyDispatchedChange(args, groups, snapshotVersion));
 					dispatched = true;
 				}
 				finally
@@ -316,11 +347,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		void ApplyDispatchedChange(NotifyCollectionChangedEventArgs args, IList groups)
+		void ApplyDispatchedChange(NotifyCollectionChangedEventArgs args, IList groups, int snapshotVersion)
 		{
 			try
 			{
-				if (_disposed)
+				if (_disposed || snapshotVersion != _outerSnapshotVersion)
 					return;
 
 				_appliedGroupSource = groups;
