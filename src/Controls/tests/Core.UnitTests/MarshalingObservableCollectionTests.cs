@@ -65,6 +65,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 		});
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task MovedSubscriptionKeepsReplacementAfterReentrantInsert(bool replaceRange, bool splitRange) => DispatcherTest.Run(() =>
+		{
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			var source = new ReentrantReplacementCollection { "First", "Second" };
+			MarshalingObservableCollection snapshot = null;
+			source.CollectionChanged += (_, args) =>
+			{
+				if (args.Action != NotifyCollectionChangedAction.Replace)
+					return;
+
+				snapshot.MoveCollectionChangedSubscriptionToEnd(suppressInFlightReplacement: true);
+				source.Insert(0, "Inserted");
+				if (splitRange)
+					source.Insert(2, "Between");
+			};
+			snapshot = new MarshalingObservableCollection(source);
+			var actions = new List<NotifyCollectionChangedAction>();
+			snapshot.CollectionChanged += (_, args) => actions.Add(args.Action);
+
+			return dispatcher.DispatchAsync(() =>
+			{
+				if (replaceRange)
+					source.ReplaceBoth("Outer", "Other outer");
+				else
+					source[0] = "Outer";
+
+				Assert.Equal(splitRange ? 2 : 1, actions.Count);
+				Assert.All(actions, action => Assert.Equal(NotifyCollectionChangedAction.Add, action));
+				Assert.Equal<object>(source, snapshot);
+			});
+		});
+
 		sealed class ReentrantReplacementCollection : Collection<string>, INotifyCollectionChanged
 		{
 			public event NotifyCollectionChangedEventHandler CollectionChanged;
@@ -82,6 +118,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				var previous = this[index];
 				base.SetItem(index, item);
 				CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Replace, item, previous, index));
+			}
+
+			protected override void InsertItem(int index, string item)
+			{
+				base.InsertItem(index, item);
+				CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Add, item, index));
 			}
 		}
 

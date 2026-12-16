@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Dispatching;
 
 namespace Microsoft.Maui.Controls
@@ -139,9 +140,10 @@ namespace Microsoft.Maui.Controls
 			{
 				var start = args.NewStartingIndex;
 				var count = args.NewItems.Count;
-				if (start < 0 || start > Count - count || start > _internalCollection.Count - count)
+				if (start < 0)
 					return;
 
+				Dictionary<(object Before, object After), int> displacedRows = null;
 				for (var n = 0; n < count; n++)
 				{
 					var index = start + n;
@@ -149,14 +151,74 @@ namespace Microsoft.Maui.Controls
 					var after = args.NewItems[n];
 					// A reentrant change may already have published a newer value, including
 					// the original value. Do not overwrite it with the retired event's value.
-					if (SameItem(before, this[index]) && SameItem(after, _internalCollection[index]))
+					if (MatchesReplacement(index, before, after))
 						this[index] = after;
+					else if (Count == _internalCollection.Count && !SameItem(before, after))
+					{
+						// A structural edit can shift the row. Only repair a uniquely
+						// identifiable discrepancy in the now-aligned lists.
+						int shiftedIndex;
+						if (count == 1)
+							shiftedIndex = FindDisplacedRow(before, after);
+						else if (!(displacedRows ??= IndexDisplacedRows()).TryGetValue((before, after), out shiftedIndex))
+							continue;
+						if (MatchesReplacement(shiftedIndex, before, after))
+							this[shiftedIndex] = after;
+					}
 				}
 			});
 		}
 
+		int FindDisplacedRow(object before, object after)
+		{
+			var match = -1;
+			for (int i = 0; i < Count; i++)
+			{
+				if (!MatchesReplacement(i, before, after))
+					continue;
+				if (match >= 0)
+					return -1;
+				match = i;
+			}
+			return match;
+		}
+
+		Dictionary<(object Before, object After), int> IndexDisplacedRows()
+		{
+			var rows = new Dictionary<(object Before, object After), int>(ReplacementComparer.Instance);
+			for (int i = 0; i < Count && i < _internalCollection.Count; i++)
+			{
+				var before = this[i];
+				var after = _internalCollection[i];
+				if (!SameItem(before, after))
+				{
+					var pair = (before, after);
+					rows[pair] = rows.ContainsKey(pair) ? -1 : i;
+				}
+			}
+			return rows;
+		}
+
+		bool MatchesReplacement(int index, object before, object after) =>
+			(uint)index < (uint)Count && (uint)index < (uint)_internalCollection.Count
+				&& SameItem(before, this[index]) && SameItem(after, _internalCollection[index]);
+
 		static bool SameItem(object expected, object actual) =>
 			ReferenceEquals(expected, actual) || (expected is ValueType && expected.Equals(actual));
+
+		sealed class ReplacementComparer : IEqualityComparer<(object Before, object After)>
+		{
+			internal static readonly ReplacementComparer Instance = new();
+
+			public bool Equals((object Before, object After) x, (object Before, object After) y) =>
+				SameItem(x.Before, y.Before) && SameItem(x.After, y.After);
+
+			public int GetHashCode((object Before, object After) row) =>
+				unchecked(ItemHashCode(row.Before) * 397 ^ ItemHashCode(row.After));
+
+			static int ItemHashCode(object item) =>
+				item is ValueType ? item.GetHashCode() : RuntimeHelpers.GetHashCode(item);
+		}
 
 		void Add(NotifyCollectionChangedEventArgs args)
 		{
