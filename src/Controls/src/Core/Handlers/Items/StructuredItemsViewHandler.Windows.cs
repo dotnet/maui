@@ -141,6 +141,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var oldListViewBase = PlatformView;
 
 			OnDisconnectHandler(oldListViewBase);
+			ReleaseScrollViewer();
 
 			// Release content that is reassigned to the new control; a UIElement can have only one parent.
 			oldListViewBase.ItemsSource = null;
@@ -163,9 +164,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ReplaceInParent(oldListViewBase, newListViewBase);
 			}
 
-			// The cached defaults belong to the old control; reusing them would override the new control's own defaults.
+			// Capture the new control's native defaults before the replay applies explicit scrollbar overrides;
+			// the cached defaults belong to the old control and the ItemsLayout mapping would recapture overridden values.
+			var horizontalDefault = ScrollViewer.GetHorizontalScrollBarVisibility(newListViewBase);
+			var verticalDefault = ScrollViewer.GetVerticalScrollBarVisibility(newListViewBase);
 			ResetDefaultScrollBarVisibility();
 			_mapper.UpdateProperties(this, VirtualView);
+			RestoreDefaultScrollBarVisibility(horizontalDefault, verticalDefault);
 		}
 
 		static void ReplaceInParent(FrameworkElement oldView, FrameworkElement newView)

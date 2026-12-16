@@ -1891,6 +1891,123 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Legacy CollectionView Restores Native ScrollBar Default After Orientation Change")]
+		public async Task LegacyOrientationChangeRestoresNativeScrollBarDefault()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = Enumerable.Range(0, 30).Select(i => $"Item {i}").ToArray(),
+				HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
+			};
+			var layout = new Grid { WidthRequest = 400, HeightRequest = 400, Children = { collectionView } };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				var handler = (CollectionViewHandler)collectionView.Handler;
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+
+				collectionView.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal);
+				var horizontalList = Assert.IsType<FormsListView>(handler.PlatformView);
+				Assert.Equal(UI.Xaml.Controls.ScrollBarVisibility.Hidden, UI.Xaml.Controls.ScrollViewer.GetHorizontalScrollBarVisibility(horizontalList));
+
+				collectionView.HorizontalScrollBarVisibility = ScrollBarVisibility.Default;
+				Assert.Equal(UI.Xaml.Controls.ScrollBarVisibility.Auto, UI.Xaml.Controls.ScrollViewer.GetHorizontalScrollBarVisibility(horizontalList));
+			});
+		}
+
+		[Theory(DisplayName = "Legacy CollectionView Restores Native ScrollBar Defaults After Switching To Grid")]
+		[InlineData(ItemsLayoutOrientation.Vertical)]
+		[InlineData(ItemsLayoutOrientation.Horizontal)]
+		public async Task LegacyLinearToGridRestoresNativeScrollBarDefaults(ItemsLayoutOrientation gridOrientation)
+		{
+			SetupBuilder();
+
+			var items = Enumerable.Range(0, 30).Select(i => $"Item {i}").ToArray();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = items,
+				HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
+				VerticalScrollBarVisibility = ScrollBarVisibility.Never,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
+			};
+			var reference = new CollectionView
+			{
+				ItemsSource = items,
+				ItemsLayout = new GridItemsLayout(2, gridOrientation)
+			};
+			var layout = new Grid
+			{
+				WidthRequest = 400,
+				HeightRequest = 400,
+				RowDefinitions = new RowDefinitionCollection(new RowDefinition(), new RowDefinition()),
+				Children = { collectionView, reference }
+			};
+			Grid.SetRow(reference, 1);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				var handler = (CollectionViewHandler)collectionView.Handler;
+				var referenceView = ((CollectionViewHandler)reference.Handler).PlatformView;
+				await AssertEventually(() => handler.PlatformView.IsLoaded && referenceView.IsLoaded);
+
+				collectionView.ItemsLayout = new GridItemsLayout(2, gridOrientation);
+				var gridView = Assert.IsType<FormsGridView>(handler.PlatformView);
+				Assert.Equal(UI.Xaml.Controls.ScrollBarVisibility.Hidden, UI.Xaml.Controls.ScrollViewer.GetHorizontalScrollBarVisibility(gridView));
+				Assert.Equal(UI.Xaml.Controls.ScrollBarVisibility.Hidden, UI.Xaml.Controls.ScrollViewer.GetVerticalScrollBarVisibility(gridView));
+
+				collectionView.HorizontalScrollBarVisibility = ScrollBarVisibility.Default;
+				collectionView.VerticalScrollBarVisibility = ScrollBarVisibility.Default;
+
+				Assert.Equal(UI.Xaml.Controls.ScrollViewer.GetHorizontalScrollBarVisibility(referenceView), UI.Xaml.Controls.ScrollViewer.GetHorizontalScrollBarVisibility(gridView));
+				Assert.Equal(UI.Xaml.Controls.ScrollViewer.GetVerticalScrollBarVisibility(referenceView), UI.Xaml.Controls.ScrollViewer.GetVerticalScrollBarVisibility(gridView));
+			});
+		}
+
+		[Fact(DisplayName = "Legacy CollectionView Scroll Deltas Start From New View After Orientation Change")]
+		public async Task LegacyOrientationChangeResetsScrollDeltaBaseline()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = Enumerable.Range(0, 50).Select(i => $"Item {i}").ToArray(),
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemTemplate = new Controls.DataTemplate(() =>
+				{
+					var label = new Label { WidthRequest = 100, HeightRequest = 40 };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+			var layout = new Grid { WidthRequest = 400, HeightRequest = 400, Children = { collectionView } };
+			var scrolledEvents = new List<ItemsViewScrolledEventArgs>();
+			collectionView.Scrolled += (_, e) => scrolledEvents.Add(e);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				var handler = (CollectionViewHandler)collectionView.Handler;
+				var verticalList = handler.PlatformView;
+				await AssertEventually(() => verticalList.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>() is { ScrollableHeight: > 500 });
+				var verticalScrollViewer = verticalList.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>();
+				verticalScrollViewer.ChangeView(null, 500, null, true);
+				await AssertEventually(() => verticalScrollViewer.VerticalOffset > 400 && scrolledEvents.Count > 0 && scrolledEvents[^1].VerticalOffset > 400);
+
+				collectionView.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal);
+				var horizontalList = handler.PlatformView;
+				await AssertEventually(() => horizontalList.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>() is { ScrollableWidth: > 100 });
+				scrolledEvents.Clear();
+
+				horizontalList.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>().ChangeView(100, null, null, true);
+				await AssertEventually(() => scrolledEvents.Count > 0);
+
+				Assert.Equal(0, scrolledEvents[0].VerticalDelta);
+				Assert.Equal(scrolledEvents[0].HorizontalOffset, scrolledEvents[0].HorizontalDelta);
+			});
+		}
+
 		[Fact(DisplayName = "Legacy CollectionView Keeps EmptyView When Layout Kind Changes")]
 		public async Task LegacyLayoutKindChangeKeepsEmptyView()
 		{
