@@ -58,6 +58,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 			Assert.Equal(1, counter.Changing);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void NonOptedInPropertyCoercesOnlyBeforePropertyChanging(bool animate)
+		{
+			int maximum = 5;
+			int coercions = 0;
+			var property = BindableProperty.Create("Value", typeof(int), typeof(Label), 0,
+				coerceValue: (_, value) =>
+				{
+					coercions++;
+					return System.Math.Min((int)value, maximum);
+				},
+				propertyChanging: (_, _, _) => maximum = 2);
+			var label = new Label();
+			if (animate)
+				Assert.Equal(AnimationWriteResult.Written, label.SetAnimationValue(property, 9, new TestOwner()));
+			else
+				label.SetValue(property, 9);
+
+			Assert.Equal(2, maximum);
+			Assert.Equal(5, label.GetValue(property));
+			Assert.Equal(1, coercions);
+		}
+
 		[Fact]
 		public void LowerWritesDuringHoldAreStoredWithoutNotification()
 		{
@@ -493,6 +518,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 		{
 			var label = new Label { Opacity = 0.9 };
 			var owner = new TestOwner();
+			var counter = new ChangeCounter(label, nameof(Label.Opacity));
 			var stopped = false;
 			label.PropertyChanging += (_, e) =>
 			{
@@ -507,7 +533,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 
 			Assert.Equal(AnimationWriteResult.Lost, result);
 			Assert.False(label.HasAnimationValue(VisualElement.OpacityProperty));
+			Assert.Null(label.GetAnimationOwner(VisualElement.OpacityProperty));
 			Assert.Equal(0.9, label.Opacity);
+			Assert.Equal(1, counter.Changing);
+			Assert.Equal(1, counter.Changed);
 
 			label.Opacity = 0.5;
 			Assert.Equal(0.5, label.Opacity);
