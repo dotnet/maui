@@ -53,11 +53,17 @@ namespace Microsoft.Maui.Handlers
 				title.LineBreakMode = UILineBreakMode.WordWrap;
 			}
 
+			var hadViewContent = ContainerView is CheckBoxContentHost { HasContent: true };
 			UpdateValue(nameof(IViewHandler.ContainerView));
 			if (ContainerView is CheckBoxContentHost host)
 			{
 				var child = content as IView;
 				host.SetContent(child, child?.ToPlatform(MauiContext ?? throw new InvalidOperationException("CheckBox content requires a MAUI context.")));
+			}
+
+			if (hadViewContent != (ContainerView is CheckBoxContentHost { HasContent: true }))
+			{
+				UpdateValue(nameof(ICheckBox.Background));
 			}
 
 			native.InvalidateMeasure();
@@ -89,11 +95,43 @@ namespace Microsoft.Maui.Handlers
 
 		static void MapBackground(ICheckBoxHandler handler, ICheckBox check)
 		{
+			if (handler.PlatformView is not { } native)
+			{
+				return;
+			}
+
+			var paint = check.Background;
+			if (handler.ContainerView is CheckBoxContentHost host)
+			{
+				if (host.HasContent && paint is not ImageSourcePaint)
+				{
+					ClearBackground(native);
+					if (paint.IsNullOrEmpty())
+					{
+						ClearBackground(host);
+					}
+					else
+					{
+						host.UpdateBackground(paint);
+					}
+
+					return;
+				}
+
+				ClearBackground(host);
+			}
+
 			ViewHandler.MapBackground(handler, check);
-			if (handler.PlatformView is { } native && check.Background.IsNullOrEmpty())
+			if (paint.IsNullOrEmpty())
 			{
 				native.BackgroundColor = null;
 			}
+		}
+
+		static void ClearBackground(UIView view)
+		{
+			view.RemoveBackgroundLayer();
+			view.BackgroundColor = null;
 		}
 
 		public static partial void MapIsChecked(ICheckBoxHandler handler, ICheckBox check)
@@ -157,6 +195,8 @@ namespace Microsoft.Maui.Handlers
 			UIView? _nativeContent;
 			[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The host removes and disposes the recognizer when the content is cleared or the handler disconnects.")]
 			UITapGestureRecognizer? _tap;
+
+			public bool HasContent => _nativeContent is not null;
 
 			MauiCheckBox? Glyph => Subviews is [MauiCheckBox glyph, ..] ? glyph : null;
 

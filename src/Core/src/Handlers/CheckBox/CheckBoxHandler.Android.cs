@@ -30,6 +30,7 @@ namespace Microsoft.Maui.Handlers
 			if (ContainerView is CheckBoxContentHost host)
 			{
 				host.SetContent(null, null);
+				ClearBackground(host);
 			}
 
 			base.RemoveContainer();
@@ -49,6 +50,7 @@ namespace Microsoft.Maui.Handlers
 				native.SetTextSize(fontSize.Unit, fontSize.Value);
 			}
 
+			var hadViewContent = ContainerView is CheckBoxContentHost { HasContent: true };
 			native.Text = text ?? string.Empty;
 			UpdateValue(nameof(IViewHandler.ContainerView));
 
@@ -56,6 +58,11 @@ namespace Microsoft.Maui.Handlers
 			{
 				var child = content as IView;
 				host.SetContent(child, child?.ToPlatform(MauiContext ?? throw new InvalidOperationException("CheckBox content requires a MAUI context.")));
+			}
+
+			if (hadViewContent != (ContainerView is CheckBoxContentHost { HasContent: true }))
+			{
+				UpdateValue(nameof(ICheckBox.Background));
 			}
 		}
 
@@ -83,7 +90,43 @@ namespace Microsoft.Maui.Handlers
 		// This is an Android-specific mapping
 		public static partial void MapBackground(ICheckBoxHandler handler, ICheckBox check)
 		{
-			handler.PlatformView?.UpdateBackground(check);
+			if (handler.PlatformView is not { } native)
+			{
+				return;
+			}
+
+			if (handler.ContainerView is CheckBoxContentHost host)
+			{
+				if (host.HasContent)
+				{
+					ClearBackground(native);
+					var paint = check.Background;
+					if (paint.IsNullOrEmpty())
+					{
+						ClearBackground(host);
+					}
+					else
+					{
+						host.UpdateBackground(paint);
+					}
+
+					return;
+				}
+
+				ClearBackground(host);
+			}
+
+			native.UpdateBackground(check);
+		}
+
+		static void ClearBackground(AView view)
+		{
+			var background = view.Background;
+			if (background is not null)
+			{
+				view.Background = null;
+				(background as MauiDrawable)?.Dispose();
+			}
 		}
 
 		public static partial void MapIsChecked(ICheckBoxHandler handler, ICheckBox check)
@@ -107,6 +150,8 @@ namespace Microsoft.Maui.Handlers
 			IView? _content;
 			AView? _nativeContent;
 			Size _glyph;
+
+			public bool HasContent => _nativeContent is not null;
 
 			public void SetContent(IView? content, AView? nativeContent)
 			{
