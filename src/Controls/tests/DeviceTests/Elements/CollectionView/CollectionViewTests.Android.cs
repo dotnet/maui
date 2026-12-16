@@ -12323,6 +12323,50 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task IdenticalNestedNativeChangePublishesShiftedGroupBoundary()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "A", "B" };
+				var middle = new ObservableCollection<string> { "M" };
+				var last = new List<string> { "C" };
+				var groups = new ObservableCollection<IList<string>> { first, middle, last };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var changes = new ChangeObserver();
+				using var removals = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(changes);
+				adapter.RegisterAdapterDataObserver(removals);
+				try
+				{
+					changes.AfterChange = () =>
+					{
+						changes.AfterChange = null;
+						last.Add(first[1]);
+						first.RemoveAt(1);
+						adapter.NotifyItemRangeChanged(2, 1);
+					};
+					middle[0] = "Replacement";
+					adapter.NotifyItemChanged(1);
+
+					groups.RemoveAt(0);
+
+					Assert.Equal((0, 1), Assert.Single(removals.Removals));
+					Assert.Equal(0, removals.ResetCount);
+					Assert.Equal(3, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(removals);
+					adapter.UnregisterAdapterDataObserver(changes);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData("managed replacement", false)]
 		[InlineData("managed replacement", true)]
