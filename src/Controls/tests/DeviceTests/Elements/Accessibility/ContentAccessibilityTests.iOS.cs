@@ -7147,6 +7147,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 	[Theory]
 	[InlineData("IndexedEmpty", false)]
+	[InlineData("IndexedEmpty", true)]
 	[InlineData("Indexed", false)]
 	[InlineData("Indexed", true)]
 	public Task ExplicitAccessibilityArrayCanBeClearedByIndexedProviderCallback(string providerMode, bool keepLaterEntry) =>

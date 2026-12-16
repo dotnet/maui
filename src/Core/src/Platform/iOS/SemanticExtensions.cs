@@ -1216,20 +1216,24 @@ namespace Microsoft.Maui.Platform
 				&& (reads == 0 || i < elements.Count); reads++)
 			{
 				var entry = elements.GetItem<NSObject>(i);
-				if (!IsAccessibleEntry(entry, depth, ref scan))
+				var entryHandle = entry?.Handle;
+				int providerVersion = scan.ProviderInvocationVersion;
+				bool isAccessible = IsAccessibleEntry(entry, depth, ref scan);
+
+				if (isAccessible || providerVersion != scan.ProviderInvocationVersion || elements is NSMutableArray)
 				{
-					i++;
-					continue;
+					if (elements.Handle == IntPtr.Zero || i >= elements.Count)
+						return false;
+
+					// Retry this position if a callback moved or removed the entry.
+					if (elements.GetItem<NSObject>(i)?.Handle != entryHandle)
+						continue;
 				}
 
-				if (elements.Handle == IntPtr.Zero || i >= elements.Count)
-					return false;
-
-				if (entry is { Handle: var handle } && handle != IntPtr.Zero
-					&& elements.GetItem<NSObject>(i)?.Handle == handle)
+				if (isAccessible && entry is { Handle: var handle } && handle != IntPtr.Zero && handle == entryHandle)
 					return true;
 
-				// The old entry was removed or moved. Retry its position within the original read budget.
+				i++;
 			}
 
 			if (i < count && elements.Handle != IntPtr.Zero && i < elements.Count)
