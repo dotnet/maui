@@ -2192,19 +2192,19 @@ static class SetPropertyHelpers
 				&& TryGetDeferredArgumentType(node, out var argumentType, out var argumentIndex, out var omittedIn))
 			{
 				if (CanCheckDelegateReceiver(node) && IsInActiveConditionalBranch(node.Expression))
-					return DeferInvocation(rewritten.Expression, argumentType!, member: null);
+					return PreserveCallerArgumentExpressions(node, DeferInvocation(rewritten.Expression, argumentType!, member: null));
 
 				if (node.Expression is MemberAccessExpressionSyntax member
 					&& rewritten.Expression is MemberAccessExpressionSyntax rewrittenMember
 					&& GetCheckableReceiverType(member.Expression) is not null
 					&& IsInActiveConditionalBranch(member.Expression))
-					return DeferInvocation(rewrittenMember.Expression, argumentType!, rewrittenMember);
+					return PreserveCallerArgumentExpressions(node, DeferInvocation(rewrittenMember.Expression, argumentType!, rewrittenMember));
 			}
-			return CanCheckDelegateReceiver(node)
+			return PreserveCallerArgumentExpressions(node, CanCheckDelegateReceiver(node)
 				? rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression, nonNullResult: true))
-				: rewritten;
+				: rewritten);
 
-			SyntaxNode DeferInvocation(ExpressionSyntax receiver, string type, MemberAccessExpressionSyntax? member)
+			InvocationExpressionSyntax DeferInvocation(ExpressionSyntax receiver, string type, MemberAccessExpressionSyntax? member)
 			{
 				var local = NewReceiverLocal(node);
 				// Capture the receiver without enclosing the call in a scope that hides out variables.
@@ -2214,6 +2214,45 @@ static class SetPropertyHelpers
 					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(rewritten.ArgumentList.Arguments, argumentIndex, type, local,
 						node.ArgumentList.Arguments[argumentIndex], omittedIn, IsDynamicReceiver(node.Expression) || IsDynamicMemberCall(node))));
 			}
+		}
+
+		InvocationExpressionSyntax PreserveCallerArgumentExpressions(InvocationExpressionSyntax original, InvocationExpressionSyntax rewritten)
+		{
+			if (original.IsEquivalentTo(rewritten)
+				|| model?.GetOperation(original) is not Microsoft.CodeAnalysis.Operations.IInvocationOperation call)
+				return rewritten;
+
+			var arguments = rewritten.ArgumentList.Arguments;
+			foreach (var argument in call.Arguments)
+			{
+				if (argument is not { IsImplicit: true, Parameter: { } parameter }
+					|| parameter.GetAttributes().FirstOrDefault(attribute => attribute.AttributeClass?.ToFQDisplayString()
+						== "global::System.Runtime.CompilerServices.CallerArgumentExpressionAttribute")
+						?.ConstructorArguments is not { Length: 1 } attributeArguments
+					|| attributeArguments[0].Value is not string capturedParameter)
+					continue;
+
+				var captured = call.Arguments.FirstOrDefault(arg => arg.Parameter?.Name == capturedParameter);
+				if (captured is { IsImplicit: false, Syntax: ArgumentSyntax capturedSyntax })
+				{
+					var index = original.ArgumentList.Arguments.IndexOf(capturedSyntax);
+					if (index < 0 || original.ArgumentList.Arguments[index].Expression.IsEquivalentTo(arguments[index].Expression))
+						continue;
+				}
+				else if (captured is not { IsImplicit: true, ArgumentKind: Microsoft.CodeAnalysis.Operations.ArgumentKind.Explicit }
+					|| !call.TargetMethod.IsExtensionMethod || original.Expression.IsEquivalentTo(rewritten.Expression))
+					continue;
+
+				var value = argument.Value is Microsoft.CodeAnalysis.Operations.IConversionOperation conversion ? conversion.Operand : argument.Value;
+				if (value.ConstantValue is not { HasValue: true, Value: string text })
+					continue;
+				var name = SyntaxFactory.NameColon(SyntaxFactory.IdentifierName("@" + parameter.Name));
+				ExpressionSyntax literal = SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(text));
+				if (parameter.Type.SpecialType != SpecialType.System_String)
+					literal = SyntaxFactory.CastExpression(SyntaxFactory.ParseTypeName(parameter.Type.ToFQDisplayString()), literal);
+				arguments = arguments.Add(SyntaxFactory.Argument(name, default, literal));
+			}
+			return rewritten.WithArgumentList(rewritten.ArgumentList.WithArguments(arguments));
 		}
 
 		bool TryGetDeferredArgumentType(InvocationExpressionSyntax node, out string? argumentType, out int argumentIndex, out bool omittedIn)

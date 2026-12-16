@@ -500,6 +500,41 @@ namespace Test
 		Assert.Equal([null, "0out"], RunGeneratedScenario(BindingXaml($"{{= Child.Format(out var {local}, 0) + {local}}}"), code));
 	}
 
+	[Theory]
+	[InlineData("Child.Describe(Name)", "__source.Name")]
+	[InlineData("Child.Describe(value: Name)", "__source.Name")]
+	[InlineData("Child.Describe(Name, expression: 'explicit')", "explicit")]
+	[InlineData("Child.DescribeOverload(Name)", "__source.Name")]
+	public void InstanceCallPreservesCallerArgumentExpression(string expression, string expected)
+	{
+		const string code = """
+			#nullable enable
+			using System.Runtime.CompilerServices;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model
+			{
+				public Model? Child { get; init; }
+				public string Name => "value";
+				public string Describe(string value, [CallerArgumentExpression("value")] string expression = "") => expression;
+				public string DescribeOverload(string value, [CallerArgumentExpression("value")] object? expression = null) => (string)expression!;
+				public string DescribeOverload(object value, string expression) => "wrong overload";
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model { Child = new Model() } };
+					var present = ((Label)page.Content).Text;
+					page.BindingContext = new Model();
+					return [present, ((Label)page.Content).Text];
+				}
+			}
+			""";
+		Assert.Equal([expected, null], RunGeneratedScenario(BindingXaml($"{{= {expression}}}"), code));
+	}
+
 	[Fact]
 	public void LateBoundInstanceCallChecksStaticReceiverAfterArguments()
 	{
