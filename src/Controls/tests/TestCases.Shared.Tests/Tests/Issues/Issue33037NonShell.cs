@@ -285,6 +285,31 @@ public class Issue33037NonShell : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.Navigation)]
+	public void ClearingTemplateRootSafeAreaDoesNotResetAScrolledList()
+	{
+		Open("TemplateSafeArea", scrollMenu: true);
+		try
+		{
+			var expanded = GetTitle(expanded: true);
+			var list = App.WaitForElement("Scroller").GetRect();
+			var firstRow = App.WaitForElement("Item 0").GetRect();
+			Assert.That(list.Y, Is.GreaterThanOrEqualTo(expanded.Bottom - 2));
+
+			DragWithoutFling(list.CenterX(), list.Bottom - 24, firstRow.CenterY());
+			App.WaitForElement("ClearTemplateSafeArea").Click();
+			Assert.That(App.WaitForElement("ClearTemplateSafeArea").GetText(), Is.EqualTo("List stayed scrolled"));
+			App.WaitForElement(
+				() => App.FindElements("Scroller").FirstOrDefault(e => e.GetRect().Y <= 2),
+				"Clearing the template root's explicit default must restore the list under the large title without resetting its position.");
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
+	[Test]
+	[Category(UITestCategories.Navigation)]
 	public void RevealingAListWithoutRelayoutAllowsTheLargeTitleToCollapse()
 	{
 		Open("RevealList", waitForScroller: false);

@@ -91,7 +91,7 @@ class Issue33037ListPage : ContentPage
 		}
 		else
 		{
-			scroller = CreateList(scenario is "Nested" or "FullHeightWrappers" or "AppScrollableAxesList" or "AppAutomaticList" ? 60 : 19);
+			scroller = CreateList(scenario is "Nested" or "FullHeightWrappers" or "AppScrollableAxesList" or "AppAutomaticList" or "TemplateSafeArea" ? 60 : 19);
 #if IOS
 			if (scenario is "CustomList" or "CustomScrollList")
 				scroller = new Issue33037CustomList { UseScrollView = scenario == "CustomScrollList" };
@@ -204,7 +204,6 @@ class Issue33037ListPage : ContentPage
 			var clear = new Button { Text = "Clear safe area", AutomationId = "ClearTemplateSafeArea" };
 			clear.Clicked += (_, _) =>
 			{
-				grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
 				if (grid.Handler?.PlatformView is not UIView nativeGrid ||
 					scroller.Handler?.PlatformView is not UITableView table)
 				{
@@ -212,11 +211,30 @@ class Issue33037ListPage : ContentPage
 					return;
 				}
 
+				var initialInset = table.AdjustedContentInset.Top;
+				var initialDistanceFromTop = (double)(table.ContentOffset.Y + initialInset);
+				if (table.Dragging || table.Decelerating)
+				{
+					clear.Text = "List was still scrolling before clearing";
+					return;
+				}
+
+				grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
 				nativeGrid.LayoutIfNeeded();
-				clear.Text = table.AdjustedContentInset.Top > 0 &&
-					Math.Abs((double)(table.ContentOffset.Y + table.AdjustedContentInset.Top)) <= 2
-					? "List at adjusted top"
-					: $"Inset: {table.AdjustedContentInset.Top}; offset: {table.ContentOffset.Y}";
+				var adjustedInset = table.AdjustedContentInset.Top;
+				var distanceFromTop = (double)(table.ContentOffset.Y + adjustedInset);
+				if (Math.Abs(initialDistanceFromTop) <= 2 && adjustedInset > 0 && Math.Abs(distanceFromTop) <= 2)
+				{
+					clear.Text = "List at adjusted top";
+					return;
+				}
+
+				// Sample before another UIKit layout can move the offset again.
+				clear.Text = initialDistanceFromTop > 100 && distanceFromTop > 100 && adjustedInset > initialInset &&
+					Handler is IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } &&
+					owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table
+					? "List stayed scrolled"
+					: $"Inset: {initialInset} -> {adjustedInset}; distance from top: {initialDistanceFromTop} -> {distanceFromTop}";
 			};
 			grid.Add(scroller);
 			grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, clear } }, 0, 1);
