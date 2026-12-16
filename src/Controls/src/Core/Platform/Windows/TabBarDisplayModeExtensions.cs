@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using WBinding = Microsoft.UI.Xaml.Data.Binding;
 using WBrush = Microsoft.UI.Xaml.Media.Brush;
 using WColor = Windows.UI.Color;
+using WGradientStops = Microsoft.UI.Xaml.Media.GradientStopCollection;
 using WGrid = Microsoft.UI.Xaml.Controls.Grid;
 using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
 
@@ -211,10 +212,49 @@ namespace Microsoft.Maui.Controls.Platform
 			readonly object? _value = value;
 			readonly double? _opacity = (value as WBrush)?.Opacity;
 			readonly WColor? _color = (value as WSolidColorBrush)?.Color;
+			readonly (double Offset, WColor Color)[]? _gradientStops = CaptureGradientStops(value);
 
 			internal bool Matches(object? current) =>
 				ReferenceEquals(_value, current) && _opacity == (current as WBrush)?.Opacity &&
-				_color == (current as WSolidColorBrush)?.Color;
+				_color == (current as WSolidColorBrush)?.Color && GradientStopsMatch(current);
+
+			static WGradientStops? GetGradientStops(object? value) => value switch
+			{
+				Microsoft.UI.Xaml.Media.LinearGradientBrush linear => linear.GradientStops,
+				Microsoft.UI.Xaml.Media.RadialGradientBrush radial => radial.GradientStops,
+				_ => null,
+			};
+
+			static (double Offset, WColor Color)[]? CaptureGradientStops(object? value)
+			{
+				if (GetGradientStops(value) is not { } stops)
+					return null;
+
+				var result = new (double, WColor)[stops.Count];
+				for (int i = 0; i < result.Length; i++)
+				{
+					var stop = stops[i];
+					result[i] = (stop.Offset, stop.Color);
+				}
+				return result;
+			}
+
+			bool GradientStopsMatch(object? current)
+			{
+				var stops = GetGradientStops(current);
+				if (_gradientStops is not { } saved)
+					return stops is null;
+				if (stops is null || saved.Length != stops.Count)
+					return false;
+
+				for (int i = 0; i < saved.Length; i++)
+				{
+					var stop = stops[i];
+					if (saved[i] != (stop.Offset, stop.Color))
+						return false;
+				}
+				return true;
+			}
 		}
 
 		internal sealed class BackgroundSnapshot(FrameworkElement target, DependencyProperty property)

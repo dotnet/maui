@@ -1517,6 +1517,41 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReturningToDefaultPreservesEditedTopGradient(bool replayAtAutomaticBreakpoint)
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.BarBackground = new LinearGradientBrush(
+				new GradientStopCollection { new(Colors.Blue, 0), new(Colors.Red, 1) });
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				if (replayAtAutomaticBreakpoint)
+					nav.Width = nav.MinWidth = nav.MaxWidth = 900;
+				await AssertEventually(() => nav.TopNavArea is not null && (!replayAtAutomaticBreakpoint || nav.ActualWidth == 900));
+				var top = nav.TopNavArea;
+				top.Background = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+
+				tabs.TabBarDisplayMode = replayAtAutomaticBreakpoint ? TabBarDisplayMode.Automatic : TabBarDisplayMode.Sidebar;
+				await AssertEventually(() => nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left);
+				var gradient = Assert.IsType<UI.Xaml.Media.LinearGradientBrush>(top.Background);
+				gradient.GradientStops[0].Color = Colors.Pink.ToWindowsColor();
+				if (replayAtAutomaticBreakpoint)
+				{
+					nav.Width = nav.MinWidth = nav.MaxWidth = 800;
+					await AssertEventually(() => nav.ActualWidth == 800 && nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top);
+					Assert.NotSame(gradient, top.Background);
+				}
+
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+				Assert.Same(gradient, nav.TopNavArea.Background);
+				Assert.Equal(Colors.Pink.ToWindowsColor(), gradient.GradientStops[0].Color);
+			});
+		}
+
 		[Fact]
 		public async Task ReturningToDefaultPreservesInPlaceTopForegroundAfterReplay()
 		{
