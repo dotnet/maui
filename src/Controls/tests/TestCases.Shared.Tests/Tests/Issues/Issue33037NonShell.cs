@@ -254,11 +254,12 @@ public class Issue33037NonShell : _IssuesUITest
 		}
 	}
 
-	[Test]
+	[TestCase("TemplateSafeArea")]
+	[TestCase("PresenterSafeArea")]
 	[Category(UITestCategories.Navigation)]
-	public void ClearingTemplateRootSafeAreaRestoresLargeTitleScrolling()
+	public void ClearingTemplateRootSafeAreaRestoresLargeTitleScrolling(string scenario)
 	{
-		Open("TemplateSafeArea", scrollMenu: true);
+		Open(scenario, scrollMenu: true);
 		try
 		{
 			var expanded = GetTitle(expanded: true);

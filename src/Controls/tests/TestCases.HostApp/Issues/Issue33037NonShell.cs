@@ -36,6 +36,7 @@ class Issue33037MenuPage : ContentPage
 			"TemplateRefresh", "ManagedRefresh", "TemplateSafeArea", "ReenterDuringSize",
 			"PresenterRefresh",
 			"PushDuringSize",
+			"PresenterSafeArea",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -93,7 +94,7 @@ class Issue33037ListPage : ContentPage
 		}
 		else
 		{
-			scroller = CreateList(scenario is "Nested" or "FullHeightWrappers" or "AppScrollableAxesList" or "AppAutomaticList" or "TemplateSafeArea" ? 60 : 19);
+			scroller = CreateList(scenario is "Nested" or "FullHeightWrappers" or "AppScrollableAxesList" or "AppAutomaticList" or "TemplateSafeArea" or "PresenterSafeArea" ? 60 : 19);
 #if IOS
 			if (scenario is "CustomList" or "CustomScrollList")
 				scroller = new Issue33037CustomList { UseScrollView = scenario == "CustomScrollList" };
@@ -202,7 +203,7 @@ class Issue33037ListPage : ContentPage
 			return;
 		}
 
-		if (scenario == "TemplateSafeArea")
+		if (scenario is "TemplateSafeArea" or "PresenterSafeArea")
 		{
 			var grid = new Grid
 			{
@@ -246,7 +247,13 @@ class Issue33037ListPage : ContentPage
 			};
 			grid.Add(scroller);
 			grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, clear } }, 0, 1);
-			ControlTemplate = new ControlTemplate(() => grid);
+			if (scenario == "PresenterSafeArea")
+			{
+				Content = grid;
+				ControlTemplate = new ControlTemplate(() => new ContentPresenter());
+			}
+			else
+				ControlTemplate = new ControlTemplate(() => grid);
 			return;
 		}
 #endif

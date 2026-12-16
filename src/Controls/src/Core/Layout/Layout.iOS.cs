@@ -42,7 +42,7 @@ namespace Microsoft.Maui.Controls
 							rootView.SetNeedsLayout();
 					}
 				}
-				else if (root.Parent is ContentPage page && ((IContentView)page).PresentedContent == root &&
+				else if (root.Parent is ContentPage page && IsPresentedPageContent(page, root) &&
 					root.Handler?.PlatformView is UIView pageContentView)
 				{
 					// Clearing the default can opt back in, even without an existing registration.
@@ -51,6 +51,14 @@ namespace Microsoft.Maui.Controls
 			}
 
 			base.UpdateHandlerValue(property, valueChanged);
+		}
+
+		static bool IsPresentedPageContent(ContentPage page, Layout root)
+		{
+			var presented = ((IContentView)page).PresentedContent;
+			return presented == root ||
+				(page.Content == root && presented is ContentPresenter presenter &&
+					root.RealParent == presenter && presenter.Content == root);
 		}
 
 		Size ArrangeWithLargeTitleScroll(Rect bounds)
