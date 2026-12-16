@@ -1766,6 +1766,73 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(ItemsLayoutOrientation.Vertical)]
+		[InlineData(ItemsLayoutOrientation.Horizontal)]
+		public async Task LegacyCustomItemsPanelDoesNotReplaceMatchingList(ItemsLayoutOrientation initialOrientation)
+		{
+			var mappingCount = 0;
+			var mapper = new PropertyMapper<CollectionView, CollectionViewHandler>(CollectionViewHandler.Mapper);
+			mapper.AppendToMapping(nameof(CollectionView.ItemsSource), (handler, view) =>
+			{
+				// Stop a faulty replay before it can overflow the test process's stack.
+				if (++mappingCount > 8)
+					throw new InvalidOperationException("ItemsSource mapping repeatedly replayed for a matching custom panel.");
+
+				if (view.ItemsLayout is LinearItemsLayout linearLayout)
+				{
+					handler.PlatformView.ItemsPanel = (UI.Xaml.Controls.ItemsPanelTemplate)UI.Xaml.Markup.XamlReader.Load(
+						$"<ItemsPanelTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><ItemsStackPanel Orientation=\"{linearLayout.Orientation}\" /></ItemsPanelTemplate>");
+				}
+			});
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView>(_ => new CollectionViewHandler(mapper));
+			}));
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = Enumerable.Range(0, 30).ToArray(),
+				ItemsLayout = new LinearItemsLayout(initialOrientation)
+			};
+			var layout = new Grid { WidthRequest = 400, HeightRequest = 400, Children = { collectionView } };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				var handler = (CollectionViewHandler)collectionView.Handler;
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+
+				async Task AssertMatchingList(ItemsLayoutOrientation orientation)
+				{
+					var list = Assert.IsType<FormsListView>(handler.PlatformView);
+					await AssertEventually(() => list.ItemsPanelRoot is UI.Xaml.Controls.ItemsStackPanel panel &&
+						panel.Orientation == (orientation == ItemsLayoutOrientation.Horizontal
+							? UI.Xaml.Controls.Orientation.Horizontal : UI.Xaml.Controls.Orientation.Vertical));
+					var count = mappingCount;
+					handler.UpdateValue(nameof(CollectionView.ItemsLayout));
+					Assert.Same(list, handler.PlatformView);
+					Assert.Equal(count, mappingCount);
+				}
+
+				await AssertMatchingList(initialOrientation);
+				var oppositeOrientation = initialOrientation == ItemsLayoutOrientation.Vertical
+					? ItemsLayoutOrientation.Horizontal : ItemsLayoutOrientation.Vertical;
+				var originalList = handler.PlatformView;
+				collectionView.ItemsLayout = new LinearItemsLayout(oppositeOrientation);
+				Assert.NotSame(originalList, handler.PlatformView);
+				await AssertMatchingList(oppositeOrientation);
+
+				foreach (var orientation in new[] { ItemsLayoutOrientation.Horizontal, ItemsLayoutOrientation.Vertical })
+				{
+					collectionView.ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical);
+					Assert.IsType<FormsGridView>(handler.PlatformView);
+					collectionView.ItemsLayout = new LinearItemsLayout(orientation);
+					await AssertMatchingList(orientation);
+				}
+			});
+		}
+
 		[Fact(DisplayName = "Legacy CollectionView Replaces Platform View When Layout Kind Changes")]
 		public async Task LegacyLayoutKindChangeReplacesPlatformView()
 		{

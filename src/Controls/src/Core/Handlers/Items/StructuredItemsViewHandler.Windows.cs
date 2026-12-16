@@ -20,6 +20,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		View _currentFooter;
 		WeakNotifyPropertyChangedProxy _layoutPropertyChangedProxy;
 		PropertyChangedEventHandler _layoutPropertyChanged;
+		ItemsLayoutOrientation _listViewOrientation;
 		const string ListViewItemStyleKey = "DefaultListViewItemStyle";
 		const string GridViewItemStyleKey = "DefaultGridViewItemStyle";
 		static WStyle _listViewItemStyle;
@@ -31,6 +32,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override void ConnectHandler(ListViewBase platformView)
 		{
+			if (Layout is LinearItemsLayout linearLayout)
+				_listViewOrientation = linearLayout.Orientation;
+
 			base.ConnectHandler(platformView);
 			UpdateItemsLayoutSubscription();
 		}
@@ -128,13 +132,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				(FormsGridView, LinearItemsLayout) => true,
 				(FormsListView, GridItemsLayout) => true,
-				(FormsListView listView, LinearItemsLayout linearLayout) =>
-					IsHorizontalListView(listView) != (linearLayout.Orientation == ItemsLayoutOrientation.Horizontal),
+				(FormsListView, LinearItemsLayout linearLayout) => _listViewOrientation != linearLayout.Orientation,
 				_ => false
 			};
-
-		static bool IsHorizontalListView(ListViewBase listView) =>
-			ReferenceEquals(listView.ItemsPanel, WASDKApp.Current.Resources["HorizontalListItemsPanel"]);
 
 		void ReplaceListViewBase()
 		{
