@@ -1385,7 +1385,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							return;
 						}
 
-						pending.AwaitingFirstLayout = false;
 						pending.TracksReplayedIndex = false;
 						ReplayPendingItemRequest(rebuiltAdapter: false, mapped);
 					}, reportMissing: true, waitForLayout: true);
@@ -1395,6 +1394,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_pendingItemRequest = null;
 
+			var replayingAfterFirstLayout = pending.AwaitingFirstLayout;
+			pending.AwaitingFirstLayout = false;
 			var scroll = pending.Scroll;
 			var positionRequest = scroll;
 			if (rebuiltScrollIndex >= 0 && (scroll.Mode == ScrollToMode.Element || scroll.Index != rebuiltScrollIndex))
@@ -1418,7 +1419,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				// Native selection reporting belongs to the explicit scroll from this point on.
 				_isInternalPositionUpdate = false;
-				if (rebuiltAdapter)
+				if (rebuiltAdapter || replayingAfterFirstLayout)
 				{
 					// Queue edits from the application scroll hooks until the replay target can be tracked.
 					var replay = (Scroll: scroll, Position: position, pending.Entry);

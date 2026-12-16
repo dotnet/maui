@@ -1162,8 +1162,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, false, true)]
 		[InlineData(true, true)]
 		[InlineData(true, false, true)]
+		[InlineData(true, false, false, false, true)]
 		public async Task IndexedStartupScrollTracksYoungerPrependBeforeFirstLayout(bool prependAfterDrain, bool removeTarget = false,
-			bool prependWithReset = false, bool rebuild = false)
+			bool prependWithReset = false, bool rebuild = false, bool prependInScrollHook = false)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1209,7 +1210,16 @@ namespace Microsoft.Maui.DeviceTests
 					(!rebuild || !ReferenceEquals(adapter, current)) &&
 					current.GetPositionForItem(target) == (prependAfterDrain ? 3 : 4));
 				Assert.False(recycler.IsInitialized);
-				if (prependWithReset)
+				int positionAfterHookEdit = -1;
+				if (prependInScrollHook)
+				{
+					recycler.ScrollApplied = _ =>
+					{
+						items.Insert(0, "X");
+						positionAfterHookEdit = adapter.GetPositionForItem(target);
+					};
+				}
+				else if (prependWithReset)
 					items.PrependWithReset("X");
 				else if (prependAfterDrain)
 					items.Insert(0, "X");
@@ -1221,7 +1231,13 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => recycler.IsInitialized &&
 					(removeTarget || (carousel.Position == 4 && ReferenceEquals(carousel.CurrentItem, target) &&
 						GetPlatformPosition(handler) % items.Count == 4)));
-				Assert.DoesNotContain(recycler.AppliedScrolls, scroll => scroll.Index == 3);
+				if (prependInScrollHook)
+				{
+					Assert.Equal(3, positionAfterHookEdit);
+					Assert.Contains((3, 3), recycler.AppliedScrolls);
+				}
+				else
+					Assert.DoesNotContain(recycler.AppliedScrolls, scroll => scroll.Index == 3);
 				if (!removeTarget)
 					Assert.Contains(recycler.AppliedScrolls, scroll => scroll.Index == 4 && scroll.Position % items.Count == 4);
 			});
