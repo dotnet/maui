@@ -137,6 +137,9 @@ namespace Test
 	[InlineData("Dynamic.GetByteName(0)")]
 	[InlineData("Dynamic.GetNullableName(null)")]
 	[InlineData("Dynamic.GetName(Argument)")]
+	[InlineData("Dynamic[0]")]
+	[InlineData("Dynamic[DynamicArgument]")]
+	[InlineData("Dynamic[DynamicArgument, 0]")]
 	[InlineData("Child?.Dynamic.GetName(Argument)")]
 	[InlineData("Callback()")]
 	[InlineData("Callback(Argument)")]
@@ -157,6 +160,7 @@ namespace Test
 				public dynamic? Callback => Dynamic is Item item ? ({{callbackType}})item.GetName : null;
 				public Func<int, string>? TypedCallback => Dynamic is Item item ? item.GetName : null;
 				public int Argument => FailArgument ? throw new InvalidOperationException("argument") : 0;
+				public dynamic DynamicArgument => FailArgument ? throw new InvalidOperationException("argument") : (byte)0;
 				public bool FailArgument { get; init; }
 			}
 			public class Item
@@ -169,6 +173,10 @@ namespace Test
 				public string GetName(int value) => Name;
 				public string GetByteName(byte value) => Name;
 				public string GetNullableName(string? value) => Name;
+				public string this[byte index] => Name;
+				public string this[long index] => "wrong overload";
+				public string this[byte index, byte other] => Name;
+				public string this[byte index, long other] => "wrong overload";
 			}
 			public partial class TestPage : ContentPage
 			{

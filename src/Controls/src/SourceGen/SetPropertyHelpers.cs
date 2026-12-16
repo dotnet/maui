@@ -2077,15 +2077,30 @@ static class SetPropertyHelpers
 		{
 			var rewritten = (ElementAccessExpressionSyntax)base.VisitElementAccessExpression(node)!;
 			var arguments = rewritten.ArgumentList.Arguments;
-			if (GetCheckableReceiverType(node.Expression) is not null && IsInActiveConditionalBranch(node.Expression)
-				&& TryGetDeferredArgumentType(node.ArgumentList.Arguments, out var argumentType))
+			var dynamicIndex = model?.GetOperation(node) is Microsoft.CodeAnalysis.Operations.IDynamicIndexerAccessOperation;
+			var argumentIndex = arguments.Count - 1;
+			if (dynamicIndex)
 			{
-				var local = NewReceiverLocal(node);
-				// Capture only the receiver: the element itself can be a variable, such as a mutable struct in an array.
-				var receiver = SyntaxFactory.ParseExpression($"({rewritten.Expression.WithoutTrivia()} is var {local} ? {local}! : default!)")
-					.WithTriviaFrom(rewritten.Expression);
-				return rewritten.WithExpression(receiver)
-					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(arguments, arguments.Count - 1, argumentType!, local, node.ArgumentList.Arguments.Last())));
+				// The dynamic binder uses constant arguments in overload resolution.
+				while (argumentIndex >= 0 && IsInertDynamicArgument(node.ArgumentList.Arguments[argumentIndex]))
+					argumentIndex--;
+			}
+			if (GetCheckableReceiverType(node.Expression) is not null && IsInActiveConditionalBranch(node.Expression)
+				&& argumentIndex >= 0)
+			{
+				var original = node.ArgumentList.Arguments[argumentIndex];
+				var argumentType = dynamicIndex
+					? model!.GetTypeInfo(original.Expression).Type is { IsAnonymousType: false, TypeKind: not TypeKind.Error } type ? type.ToFQDisplayString() : null
+					: TryGetDeferredArgumentType(original, out var convertedType) ? convertedType : null;
+				if (argumentType is not null)
+				{
+					var local = NewReceiverLocal(node);
+					// Capture only the receiver: the element itself can be a variable, such as a mutable struct in an array.
+					var receiver = SyntaxFactory.ParseExpression($"({rewritten.Expression.WithoutTrivia()} is var {local} ? {local}! : default!)")
+						.WithTriviaFrom(rewritten.Expression);
+					return rewritten.WithExpression(receiver)
+						.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(arguments, argumentIndex, argumentType, local, original, dynamicArgument: dynamicIndex)));
+				}
 			}
 			return rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression));
 		}
@@ -2284,9 +2299,6 @@ static class SetPropertyHelpers
 					&& model?.GetSymbolInfo(field).Symbol is IFieldSymbol { IsStatic: false })
 				|| (argument.RefKindKeyword.IsKind(SyntaxKind.None) && model?.GetConstantValue(argument.Expression).HasValue == true);
 
-		bool TryGetDeferredArgumentType(SeparatedSyntaxList<ArgumentSyntax> arguments, out string? argumentType)
-			=> TryGetDeferredArgumentType(arguments.LastOrDefault(), out argumentType);
-
 		bool TryGetDeferredArgumentType(ArgumentSyntax? argument, out string? argumentType)
 		{
 			argumentType = null;
@@ -2314,7 +2326,7 @@ static class SetPropertyHelpers
 			return local;
 		}
 
-		SeparatedSyntaxList<ArgumentSyntax> DeferReceiverCheck(SeparatedSyntaxList<ArgumentSyntax> arguments, int argumentIndex, string argumentType, string local, ArgumentSyntax original, bool omittedIn = false)
+		SeparatedSyntaxList<ArgumentSyntax> DeferReceiverCheck(SeparatedSyntaxList<ArgumentSyntax> arguments, int argumentIndex, string argumentType, string local, ArgumentSyntax original, bool omittedIn = false, bool dynamicArgument = false)
 		{
 			var argument = arguments[argumentIndex];
 			var expression = argument.Expression.WithoutTrivia().ToFullString();
@@ -2334,7 +2346,9 @@ static class SetPropertyHelpers
 			}
 
 			var conversion = model!.GetConversion(original.Expression);
-			var checkedArgument = conversion.IsUserDefined
+			var checkedArgument = dynamicArgument && argumentType == "dynamic"
+				? $"((dynamic){guard.CheckAfterArgument(local, $"(object?)({expression})")}!)"
+				: !dynamicArgument && conversion.IsUserDefined
 				? guard.CheckAfterImplicitConversion(local, expression, argumentType,
 					conversion.MethodSymbol is { } method ? GetAccessedMembers(method.GetReturnTypeAttributes()) : null)
 				: guard.CheckAfterArgument(local, $"({argumentType})({expression})");
