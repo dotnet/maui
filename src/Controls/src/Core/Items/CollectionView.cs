@@ -75,11 +75,10 @@ namespace Microsoft.Maui.Controls
 	/// queued indexed removals after the replaced range and disjoint indexed replacements.
 	/// With either or both anchors, it also lets an indexed replacement in an ungrouped <c>IList</c> or a uniquely
 	/// occurring <c>IList</c> group precede disjoint indexed moves and replacements in the same list with
-	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, no header or footer, and no pending selection or scroll.
-	/// An ungrouped list with <see cref="ScrollAnchorMode.Start"/> or <see cref="ScrollAnchorMode.End"/> and
-	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> may have a fixed collection header without a header template.
-	/// The same opt-in applies to an ungrouped anchored list in <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
-	/// and a start-anchored list in that mode may also have a fixed collection header without a header template.
+	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
+	/// no header or footer, and no pending selection or scroll. An ungrouped list with only
+	/// <see cref="ScrollAnchorMode.Start"/> or only <see cref="ScrollAnchorMode.End"/> may have a fixed
+	/// collection header without a header template in either scroll mode.
 	/// Without the switch, the replacement waits behind queued moves in these anchored configurations.
 	/// In either scroll mode, an ungrouped UI-thread move can also precede indexed background replacements and
 	/// insertions that don't affect the moved range. In <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>,

@@ -3165,6 +3165,12 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, 3, 4, 0, true, false, ScrollAnchorMode.Start, true, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, 3, 4, 0, false, false, ScrollAnchorMode.Start, false, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, 1, 3, 2, false, false, ScrollAnchorMode.Start, true, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, 3, 4, 0, true, true, ScrollAnchorMode.Start, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, 3, 4, 0, false, true, ScrollAnchorMode.Start, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, 1, 3, 2, false, true, ScrollAnchorMode.Start, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, 3, 4, 0, true, false, ScrollAnchorMode.End, true, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, 3, 4, 0, false, false, ScrollAnchorMode.End, false, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, 1, 3, 2, false, false, ScrollAnchorMode.End, true, true)]
 		public Task MainThreadReplacementOvertakesOnlyDisjointBackgroundMove(ItemsUpdatingScrollMode scrollMode,
 			int moveFrom, int moveTo, int replacedIndex, bool inline, bool grouped = false,
 			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool synchronous = false, bool hasHeader = false)
