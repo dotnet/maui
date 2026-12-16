@@ -445,11 +445,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_defaultVerticalScrollVisibility = null;
 		}
 
-		private protected void RestoreDefaultScrollBarVisibility(WASDKScrollBarVisibility horizontal, WASDKScrollBarVisibility vertical)
+		// Updates only the cached defaults; the control keeps the values the mapper applied last.
+		private protected void SetDefaultScrollBarVisibility(WASDKScrollBarVisibility horizontal, WASDKScrollBarVisibility vertical)
 		{
 			_defaultHorizontalScrollVisibility = horizontal;
 			_defaultVerticalScrollVisibility = vertical;
-			UpdateScrollBarVisibility();
 		}
 
 		private protected void ReleaseScrollViewer()

@@ -170,7 +170,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var verticalDefault = ScrollViewer.GetVerticalScrollBarVisibility(newListViewBase);
 			ResetDefaultScrollBarVisibility();
 			_mapper.UpdateProperties(this, VirtualView);
-			RestoreDefaultScrollBarVisibility(horizontalDefault, verticalDefault);
+			SetDefaultScrollBarVisibility(horizontalDefault, verticalDefault);
 		}
 
 		static void ReplaceInParent(FrameworkElement oldView, FrameworkElement newView)

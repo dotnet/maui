@@ -1766,6 +1766,37 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Legacy CollectionView Keeps Custom ScrollBar Mapping After Orientation Change")]
+		public async Task LegacyOrientationChangeKeepsCustomScrollBarMapping()
+		{
+			var mapper = new PropertyMapper<CollectionView, CollectionViewHandler>(CollectionViewHandler.Mapper);
+			mapper.AppendToMapping(nameof(CollectionView.HorizontalScrollBarVisibility), (handler, view) =>
+				UI.Xaml.Controls.ScrollViewer.SetHorizontalScrollBarVisibility(handler.PlatformView, UI.Xaml.Controls.ScrollBarVisibility.Hidden));
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView>(_ => new CollectionViewHandler(mapper));
+			}));
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = Enumerable.Range(0, 30).ToArray(),
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
+			};
+			var layout = new Grid { WidthRequest = 400, HeightRequest = 400, Children = { collectionView } };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				var handler = (CollectionViewHandler)collectionView.Handler;
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+
+				collectionView.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal);
+
+				var horizontalList = Assert.IsType<FormsListView>(handler.PlatformView);
+				Assert.Equal(UI.Xaml.Controls.ScrollBarVisibility.Hidden, UI.Xaml.Controls.ScrollViewer.GetHorizontalScrollBarVisibility(horizontalList));
+			});
+		}
+
 		[Theory]
 		[InlineData(ItemsLayoutOrientation.Vertical)]
 		[InlineData(ItemsLayoutOrientation.Horizontal)]
