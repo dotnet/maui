@@ -1073,7 +1073,15 @@ namespace Microsoft.Maui.Platform
 		static bool HasAccessibleSubview(UIView platformView)
 		{
 			var scan = new AccessibilityScan();
-			return HasAccessibleSubview(platformView, 0, ref scan) || scan.IsInconclusive;
+			var found = HasAccessibleSubview(platformView, 0, ref scan);
+			if (!scan.ExplicitArrayChanged)
+				return found || scan.IsInconclusive;
+
+			// A provider replaced its array while we were in a callback. Retry from the
+			// host once so the new provider (or UIKit's default traversal) can take over.
+			scan = new AccessibilityScan();
+			return (platformView.Handle != IntPtr.Zero && HasAccessibleSubview(platformView, 0, ref scan))
+				|| scan.IsInconclusive;
 		}
 
 		static bool HasAccessibleSubview(UIView platformView, int depth, ref AccessibilityScan scan)
@@ -1142,6 +1150,10 @@ namespace Microsoft.Maui.Platform
 			public bool CustomVisitBudgetExhausted => _remainingCustomVisits == 0;
 
 			public bool IsInconclusive { get; set; }
+
+			public bool ExplicitArrayChanged { get; private set; }
+
+			public void InvalidateExplicitArray() => IsInconclusive = ExplicitArrayChanged = true;
 
 			public int ProviderInvocationVersion { get; set; }
 
@@ -1218,7 +1230,24 @@ namespace Microsoft.Maui.Platform
 				int providerVersion = scan.ProviderInvocationVersion;
 				bool isAccessible = IsAccessibleEntry(entry, depth, ref scan);
 
-				if (isAccessible || providerVersion != scan.ProviderInvocationVersion || elements is NSMutableArray)
+				bool providerInvoked = providerVersion != scan.ProviderInvocationVersion;
+				if (isAccessible || providerInvoked)
+				{
+					var current = container.Handle == IntPtr.Zero ? null : GetExplicitAccessibilityElements(container);
+					if (current is null || current.Handle == IntPtr.Zero || current.Handle != elements.Handle)
+					{
+						// A provider can return a fresh array for the same entries.
+						if (isAccessible && current is { Handle: var currentHandle } && currentHandle != IntPtr.Zero
+							&& i < current.Count && current.GetItem<NSObject>(i)?.Handle == entryHandle
+							&& entry is { Handle: var liveHandle } && liveHandle != IntPtr.Zero && liveHandle == entryHandle)
+							return true;
+
+						scan.InvalidateExplicitArray();
+						return false;
+					}
+				}
+
+				if (isAccessible || providerInvoked || elements is NSMutableArray)
 				{
 					if (elements.Handle == IntPtr.Zero || i >= elements.Count)
 						return false;

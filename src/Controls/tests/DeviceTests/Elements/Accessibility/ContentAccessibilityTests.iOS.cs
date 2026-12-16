@@ -7206,6 +7206,69 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public Task ExplicitAccessibilityArrayCanBeReplacedByIndexedProviderCallback(bool replacementIsAccessible) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var host = new ContentView();
+			SemanticProperties.SetDescription(host, "Chart");
+			using var nativeHost = new MutableExplicitAccessibilityHost();
+			using var original = new NSMutableArray();
+			using var replacement = new NSMutableArray();
+			using var provider = new IndexedAccessibilityContainer(replacementIsAccessible ? "IndexedEmpty" : "Indexed");
+			using var entry = new UIButton { IsAccessibilityElement = true };
+			original.Add(provider);
+			if (replacementIsAccessible)
+				replacement.Add(entry);
+			nativeHost.Entries = original;
+			provider.OnIndexedCount = () => nativeHost.Entries = replacement;
+
+			Microsoft.Maui.Platform.SemanticExtensions.UpdateSemantics(nativeHost, (IView)host);
+
+			Assert.Same(replacement, nativeHost.Entries);
+			Assert.Equal((nuint)1, original.Count);
+			Assert.Equal(!replacementIsAccessible, nativeHost.IsAccessibilityElement);
+			Assert.Equal(replacementIsAccessible, nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
+	[Fact]
+	public Task ExplicitAccessibilityArrayCanBeReplacedByRoleGetter() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var host = new ContentView();
+			SemanticProperties.SetDescription(host, "Chart");
+			using var nativeHost = new MutableExplicitAccessibilityHost();
+			using var original = new NSMutableArray();
+			using var replacement = new NSMutableArray();
+			using var entry = new AccessibilityRoleCallbackView();
+			original.Add(entry);
+			nativeHost.Entries = original;
+			entry.OnRoleRead = () => nativeHost.Entries = replacement;
+
+			Microsoft.Maui.Platform.SemanticExtensions.UpdateSemantics(nativeHost, (IView)host);
+
+			Assert.Same(replacement, nativeHost.Entries);
+			Assert.True(nativeHost.IsAccessibilityElement);
+			Assert.False(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class AccessibilityRoleCallbackView : UIView
+	{
+		public Action? OnRoleRead { get; set; }
+
+		public override bool IsAccessibilityElement
+		{
+			get
+			{
+				OnRoleRead?.Invoke();
+				return true;
+			}
+			set => base.IsAccessibilityElement = value;
+		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public Task IndexedTraversalStopsWhenNestedProviderShrinksOuterProvider(bool removedEntryIsAccessible) =>
 		InvokeOnMainThreadAsync(() =>
 		{
