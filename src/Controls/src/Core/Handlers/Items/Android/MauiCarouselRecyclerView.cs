@@ -852,7 +852,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 								// We must NOT ScrollToPosition here: the logical index maps to
 								// the start of the virtual range, which would jump the loop
 								// carousel away from its current location.
-								SetCurrentItem(carouselPosition);
+								// A preceding append can have moved KeepLastItemInView to the new end by now.
+								SetCurrentItem(Carousel.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView
+									? Carousel.Position : carouselPosition);
 							}
 
 							UpdateVisualStates();

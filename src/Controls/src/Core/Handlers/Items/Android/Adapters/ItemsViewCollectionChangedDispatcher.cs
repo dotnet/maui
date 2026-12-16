@@ -1330,7 +1330,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			 (_collectionView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView ||
 			  snapshot.OriginalCollection is IList || grouped.IsUniqueGroupSnapshot(snapshot)));
 
-		bool UsesSynchronousInsertionCompatibilityMode(bool append) =>
+		bool UsesSynchronousInsertionCompatibilityMode(MarshalingObservableCollection snapshot, bool append) =>
 			_collectionView is { AnchorMode: ScrollAnchorMode.None,
 				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } ||
 			_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } ||
@@ -1340,7 +1340,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				 _pendingSelectionCount == 0) ||
 				((_carouselView is { Loop: true, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } ||
 				  (_carouselView is { Loop: true, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView, Position: 0 } &&
-				   _replacementMinStart > 0)) &&
+				   _replacementMinStart > 0) ||
+				  (_carouselView is { Loop: true, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView, Position: >= 0 } carousel &&
+				   snapshot.OriginalCollection is IList && carousel.Position == snapshot.Count - 1 &&
+				   _replacementMaxEnd <= carousel.Position)) &&
 				 _recyclerView is MauiCarouselRecyclerView { IsInitialized: true, ScrollState: RecyclerView.ScrollStateIdle } &&
 				 _pendingSelectionCount == 0) ||
 				(_collectionView is { } collectionView && HasScrollAnchor(collectionView) &&
@@ -1371,7 +1374,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			 (change.NewStartingIndex < snapshot.Count && _replacementMaxEnd <= change.NewStartingIndex &&
 			  !_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null)) &&
 			IsSynchronousAppendEnabled() &&
-			UsesSynchronousInsertionCompatibilityMode(change.NewStartingIndex == snapshot.Count) &&
+			UsesSynchronousInsertionCompatibilityMode(snapshot, change.NewStartingIndex == snapshot.Count) &&
 			(_carouselView is not null || _collectionView is { IsGrouped: false } ||
 			 (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true)) &&
 			(HasOnlyBackgroundReplacements(snapshot) || CanAppendAheadOfGroupedReplacements(snapshot, change.NewStartingIndex) ||

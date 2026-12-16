@@ -1464,8 +1464,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(true, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(true, ItemsUpdatingScrollMode.KeepItemsInView, 1)]
+		[InlineData(false, ItemsUpdatingScrollMode.KeepLastItemInView, 2)]
+		[InlineData(true, ItemsUpdatingScrollMode.KeepLastItemInView, 2)]
+		[InlineData(true, ItemsUpdatingScrollMode.KeepLastItemInView, 2, true)]
 		public async Task LoopingAppendSwitchControlsImmediatePositionLookup(bool synchronous, ItemsUpdatingScrollMode scrollMode,
-			int initialPosition = 0)
+			int initialPosition = 0, bool replacesCurrentItem = false)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<object> { "A", "B", "C" };
@@ -1491,8 +1494,10 @@ namespace Microsoft.Maui.DeviceTests
 				adapter.RegisterAdapterDataObserver(observer);
 				const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
 				AppContext.TryGetSwitch(switchName, out var originalValue);
-				var inline = synchronous && initialPosition == 0;
-				var replacementPosition = initialPosition + 1;
+				var keepLast = scrollMode == ItemsUpdatingScrollMode.KeepLastItemInView;
+				var inline = synchronous && (keepLast ? !replacesCurrentItem : initialPosition == 0);
+				var replacementPosition = replacesCurrentItem ? initialPosition : keepLast ? 1 : initialPosition + 1;
+				var finalPosition = keepLast ? 3 : 0;
 				try
 				{
 					Task.Run(() => items[replacementPosition] = "replacement").GetAwaiter().GetResult();
@@ -1509,8 +1514,8 @@ namespace Microsoft.Maui.DeviceTests
 					}
 
 					await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges &&
-						carousel.Position == 0 && Equals(carousel.CurrentItem, "A") &&
-						GetPlatformPosition(handler) > 0 && GetPlatformPosition(handler) % items.Count == 0);
+						carousel.Position == finalPosition && Equals(carousel.CurrentItem, items[finalPosition]) &&
+						GetPlatformPosition(handler) > 0 && GetPlatformPosition(handler) % items.Count == finalPosition);
 					var insertion = observer.Events.IndexOf("insert:3:1");
 					var replacement = observer.Events.IndexOf($"change:{replacementPosition}:1");
 					Assert.True(insertion >= 0 && replacement >= 0);

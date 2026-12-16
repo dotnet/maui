@@ -39,6 +39,8 @@ namespace Microsoft.Maui.Controls
 	/// and the carousel is idle with no pending selection or indexed scroll.
 	/// The same conditions apply with <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/> when the first
 	/// item is selected and all queued replacements are after it.
+	/// With <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, they apply to an <see cref="IList"/> source
+	/// when the last item is selected and all queued replacements are before it.
 	/// In a nonlooping carousel with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, the switch also lets
 	/// a tail append to an <see cref="IList"/> source run immediately after initialization if queued indexed moves
 	/// and replacements leave the selected position untouched and there is no pending selection or scroll.
