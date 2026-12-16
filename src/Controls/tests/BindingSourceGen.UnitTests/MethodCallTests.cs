@@ -676,6 +676,8 @@ public class MethodCallTests
 	[InlineData("enable", "(p.BoxedSelf as Node)?.Child.Name", true)]
 	[InlineData("enable", "p.PrivateChild.Name", false)]
 	[InlineData("enable", "p.PrivateChild.Name", true)]
+	[InlineData("enable", "(p.AlternatingParent?.Children)[0].Name", false)]
+	[InlineData("enable", "(p.AlternatingParent?.Children)[0].Name", true)]
 	[InlineData("enable", "(p.Parent?.Child).Name", false)]
 	[InlineData("enable", "(p.Parent?.Child).Name", true)]
 	[InlineData("enable", "p.ReadChild().Name", false)]
@@ -702,6 +704,8 @@ public class MethodCallTests
 				public object BoxedChild => Child;
 				public object BoxedSelf => this;
 				Node PrivateChild => Child;
+				public Node[] Children => [this];
+				public Node AlternatingParent => Child;
 				public static BindingBase CreateBinding() => Binding.Create(static (Node p) => {{path}},
 					BindingMode.OneTime, fallbackValue: "fallback", targetNullValue: "short circuit");
 				public Holder StructHolder => new(this);
@@ -854,6 +858,7 @@ public class MethodCallTests
 	[InlineData("(p.Parent?.Child?.Next).Name")]
 	[InlineData("(p.Parent?.ReadChild()).Name")]
 	[InlineData("(p.Parent?.Child).Read()")]
+	[InlineData("(p.Parent?[0])[0].Name")]
 	[InlineData("p.Format((p.Parent?.Child).Name)")]
 	public void ParenthesizedConditionalResultFallsBackWhenDereferenced(string getter)
 	{
@@ -863,6 +868,7 @@ public class MethodCallTests
 			{
 				public Node Parent { get; init; }
 				public Node Child { get; init; }
+				public Node[] this[int index] => [Child];
 				public Node Next => this;
 				public string Name => "live";
 				public Node ReadChild() => Child;

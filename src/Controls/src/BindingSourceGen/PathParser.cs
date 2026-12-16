@@ -540,7 +540,7 @@ public class PathParser
 		}
 
 		if (IsDereferencedConditionalResult(conditionalAccess, _semanticModel) && whenNotNullResult.Value.All(part =>
-			(part is ConditionalAccess optional ? optional.Part : part) is MemberAccess { IsExtension: false } or MethodCall))
+			(part is ConditionalAccess optional ? optional.Part : part) is MemberAccess { IsExtension: false } or MethodCall or IndexAccess))
 		{
 			for (int i = 0; i < whenNotNullResult.Value.Count; i++)
 			{
@@ -560,8 +560,14 @@ public class PathParser
 		while (receiver.Parent is ParenthesizedExpressionSyntax parenthesized)
 			receiver = parenthesized;
 
-		return receiver != conditional && model.GetTypeInfo(conditional).Type is { IsReferenceType: true }
-			&& receiver.Parent is MemberAccessExpressionSyntax member && member.Expression == receiver
+		if (receiver == conditional || model.GetTypeInfo(conditional).Type is not { IsReferenceType: true } receiverType)
+			return false;
+
+		if (receiver.Parent is ElementAccessExpressionSyntax element && element.Expression == receiver)
+			return receiverType is IArrayTypeSymbol
+				|| model.GetSymbolInfo(element).Symbol is IPropertySymbol { IsStatic: false, ContainingType.IsExtension: false };
+
+		return receiver.Parent is MemberAccessExpressionSyntax member && member.Expression == receiver
 			&& (model.GetSymbolInfo(member).Symbol is { IsStatic: false, ContainingType.IsExtension: false }
 				and (IFieldSymbol or IPropertySymbol)
 				|| member.Parent is InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0 } invocation
