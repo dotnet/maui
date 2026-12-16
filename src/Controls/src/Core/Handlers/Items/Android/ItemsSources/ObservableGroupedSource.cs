@@ -3262,7 +3262,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				var oldItem = previous.GetItem(index);
 				var newItem = current.GetItem(index);
-				if (!ReferenceEquals(oldItem, newItem) && !(newItem is ValueType && newItem.Equals(oldItem))
+				if (ReferenceEquals(oldItem, newItem))
+					continue;
+
+				var sameValue = newItem is (float or double or decimal)
+					? HaveSameScalarRepresentation(newItem, oldItem)
+					: newItem is ValueType && newItem.Equals(oldItem);
+				if (!sameValue
+					&& !(oldItem is string oldText && newItem is string newText
+						&& string.Equals(oldText, newText, StringComparison.Ordinal))
 					&& !(compareText && oldItem != null && newItem != null
 						&& string.Equals(oldItem.ToString(), newItem.ToString(), StringComparison.Ordinal)))
 					return true;

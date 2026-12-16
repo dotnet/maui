@@ -7895,6 +7895,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, false)]
 		[InlineData(false, true, false)]
 		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
 		[InlineData(false, false, true)]
 		[InlineData(false, true, true)]
 		[InlineData(true, false, true)]
@@ -7923,7 +7924,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.NotSame(original, source.GetItem(0));
 				Assert.Equal(changeText ? "B" : "A", source.GetItem(0).ToString());
 				Assert.Contains(("Insert", 1, 1), notifier.Changes);
-				if (templated || changeText)
+				if (templated && customRow || changeText)
 				{
 					Assert.Contains(("Change", 0, 1), notifier.Changes);
 					Assert.Equal(2, notifier.Changes.Count);
@@ -7941,6 +7942,38 @@ namespace Microsoft.Maui.DeviceTests
 		sealed class SnapshotTextRow(char text)
 		{
 			public override string ToString() => text.ToString();
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AddingGroupNotifiesTemplatedDecimalOnlyWhenItsRepresentationChanges(bool changeScale)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var row = 1.0m;
+				var groups = new ObservableCollection<IEnumerable<object>> { Snapshot() };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					ItemTemplate = new DataTemplate(static () => new Label()),
+				}, notifier);
+
+				if (changeScale)
+					row = 1.00m;
+				groups.Add(new[] { "New group" });
+
+				Assert.Equal(changeScale ? [("Insert", 1, 1), ("Change", 0, 1)] : new[] { ("Insert", 1, 1) }, notifier.Changes);
+
+				IEnumerable<object> Snapshot()
+				{
+					yield return row;
+				}
+			});
 		}
 
 		[Theory]
