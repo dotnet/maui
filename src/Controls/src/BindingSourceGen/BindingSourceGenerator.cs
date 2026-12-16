@@ -349,7 +349,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 				{
 					MemberBindingExpressionSyntax binding => model.GetSymbolInfo(binding, cancellationToken).Symbol
 						is { ContainingType.IsExtension: false } symbol && symbol.IsGetterAccessible(),
-					ElementBindingExpressionSyntax binding => PathParser.GetElementBindingReceiver(binding) is { } receiver
+					ElementBindingExpressionSyntax binding => PathParser.GetConditionalBindingReceiver(binding) is { } receiver
 						&& IsSupportedIndex(binding, receiver, binding.ArgumentList.Arguments),
 					MemberAccessExpressionSyntax member => IsSupportedConditionalBranch(member.Expression),
 					InvocationExpressionSyntax call => call.Expression is MemberBindingExpressionSyntax

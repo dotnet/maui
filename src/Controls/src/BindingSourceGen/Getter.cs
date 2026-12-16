@@ -21,7 +21,8 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 		var source = binding.SourceType is { IsValueType: false, IsNullable: true } ? "source!" : "source";
 		var path = binding.Path.ToArray();
 		var getter = From(path, source);
-		if ((getter.PatternMatchingExpressions.Length == 0 && !path.Any(static part => part is ConditionalAccess { DeferredReceiverLength: > 0 }))
+		if ((getter.PatternMatchingExpressions.Length == 0 && !path.Any(static part =>
+				part is ConditionalAccess { DeferredReceiverLength: > 0 } || IsNewSingleReadExtension(part)))
 			|| !binding.GetterIsParameterMemberChain ||
 			binding.SourceType.IsGenericParameter ||
 			(binding.SourceType.IsValueType && (path[0] is not MemberAccess { MemberType.IsValueType: false }
@@ -129,6 +130,11 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 			=> (part is ConditionalAccess conditional ? conditional.Part : part) is
 				MethodCall { IsExtension: true, ExtensionIsGloballyImported: false };
 
+	// These qualified calls can be generated for a single evaluation, but should not add reads to the exception probe.
+	static bool IsNewSingleReadExtension(IPathPart part) => part is
+		ConditionalAccess { Part: MethodCall { FileLocalExtensionType: not null, ExtensionIsGloballyImported: false } }
+		or MethodCall { FileLocalExtensionType: not null, ExtensionIsGloballyImported: false, TypeArguments.Length: > 0 };
+
 	string ToSingleReadBody(Func<string, string> returnValue, string returnNull)
 	{
 		var (checks, value, guard) = SingleRead!.Value;
@@ -186,7 +192,8 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 			for (int i = 0; i < path.Count; i++)
 			{
 				var part = path[i];
-				if (IsFileLocalExtension(part) && part is not MethodCall { FileLocalExtensionType: not null })
+				if (IsFileLocalExtension(part)
+					&& (part is not MethodCall { FileLocalExtensionType: not null } || IsNewSingleReadExtension(part)))
 					return;
 
 				if (part is ConditionalAccess { DeferredReceiverLength: > 0 } deferred

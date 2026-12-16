@@ -1069,7 +1069,10 @@ public class MethodCallTests
 	[InlineData("int offset", "0")]
 	[InlineData("string key", "p.Name")]
 	[InlineData("string key", "p.Name", "Microsoft.Maui.Controls")]
-	public void FileLocalExtensionResultUsesFallbackWithoutSwallowingUserExceptions(string parameters, string arguments, string extensionNamespace = "Extensions")
+	[InlineData("", "", "Microsoft.Maui.Controls", ".", "<T>", "<int>")]
+	[InlineData("", "", "Microsoft.Maui.Controls", "?.")]
+	public void FileLocalExtensionResultUsesFallbackWithoutSwallowingUserExceptions(
+		string parameters, string arguments, string extensionNamespace = "Extensions", string access = ".", string typeParameters = "", string typeArguments = "")
 	{
 		var values = RunScenario($$"""
 			#nullable enable
@@ -1078,7 +1081,8 @@ public class MethodCallTests
 			using Microsoft.Maui.Controls;
 			public class Node
 			{
-				public Node Child => this;
+				public bool MissingChild { get; init; }
+				public Node Child => MissingChild ? null! : this;
 				public Node? Result { get; init; }
 				public NullReferenceException? Error { get; init; }
 				public string Name => "live";
@@ -1089,7 +1093,7 @@ public class MethodCallTests
 				{
 					extension(Node node)
 					{
-						public Node ReadNode({{parameters}}) => node.Error is { } error ? throw error : node.Result!;
+						public Node ReadNode{{typeParameters}}({{parameters}}) => node.Error is { } error ? throw error : node.Result!;
 					}
 				}
 			}
@@ -1098,11 +1102,17 @@ public class MethodCallTests
 				public static string?[] Run()
 				{
 					var label = new Label { BindingContext = new Node() };
-					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p.Child.ReadNode({{arguments}}).Name,
-						BindingMode.OneTime, fallbackValue: "fallback"));
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p.Child{{access}}ReadNode{{typeArguments}}({{arguments}}).Name,
+						BindingMode.OneTime, fallbackValue: "fallback", targetNullValue: "null"));
 					var fallback = label.Text;
 					label.BindingContext = new Node { Result = new Node() };
 					var recovered = label.Text;
+					if ({{(access == "?." ? "true" : "false")}})
+					{
+						label.BindingContext = new Node { MissingChild = true };
+						if (label.Text != "null")
+							throw new InvalidOperationException("Expected conditional access to short-circuit successfully");
+					}
 					var error = new NullReferenceException("extension body");
 					try { label.BindingContext = new Node { Error = error }; }
 					catch (NullReferenceException ex) when (ReferenceEquals(ex, error))

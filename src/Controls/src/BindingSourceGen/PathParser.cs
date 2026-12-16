@@ -315,6 +315,9 @@ public class PathParser
 		var typeArguments = method.IsGenericMethod
 			? $"<{string.Join(", ", method.TypeArguments.Select(static t => t.ToDisplayString(TypeFormat)))}>"
 			: string.Empty;
+		var extensionIsInGeneratedNamespace = method.ContainingType is { IsExtension: true, ContainingType.IsFileLocal: false }
+			&& !RequiresScope(method)
+			&& IsVisibleFromGeneratedNamespace(method.ContainingNamespace);
 		var part = new MethodCall(
 			name,
 			method.ReturnType.CreateTypeDescription(_enabledNullable),
@@ -323,10 +326,9 @@ public class PathParser
 		{
 			IsExtension = method.ContainingType.IsExtension,
 			ExtensionIsGloballyImported = IsGloballyImportedExtension(method, invocation),
-			FileLocalExtensionType = GetQualifiedExtensionType(method, invocation, arguments),
-			ExtensionIsInGeneratedNamespace = method.ContainingType is { IsExtension: true, ContainingType.IsFileLocal: false }
-				&& !RequiresScope(method)
-				&& IsVisibleFromGeneratedNamespace(method.ContainingNamespace),
+			FileLocalExtensionType = extensionIsInGeneratedNamespace || (!method.IsGenericMethod && invocation.Expression is MemberAccessExpressionSyntax)
+				? GetQualifiedExtensionType(method, invocation, arguments, name + typeArguments) : null,
+			ExtensionIsInGeneratedNamespace = extensionIsInGeneratedNamespace,
 		};
 		TrackUnsafeMember(method, part, invocation);
 		result.Value.Add(invocation.Expression is MemberBindingExpressionSyntax ? new ConditionalAccess(part) : part);
@@ -343,12 +345,20 @@ public class PathParser
 			|| BindingCodeWriter.GeneratedNamespace.StartsWith(name + ".", StringComparison.Ordinal);
 	}
 
-	string? GetQualifiedExtensionType(IMethodSymbol method, InvocationExpressionSyntax invocation, List<MethodArgument> arguments)
+	string? GetQualifiedExtensionType(IMethodSymbol method, InvocationExpressionSyntax invocation, List<MethodArgument> arguments, string methodName)
 	{
 		if (method.ContainingType is not { IsExtension: true, ContainingType: { IsFileLocal: false } container }
-			|| method.IsGenericMethod || arguments.Any(Getter.RequiresCallerScope)
-			|| invocation.Expression is not MemberAccessExpressionSyntax access
+			|| arguments.Any(Getter.RequiresCallerScope)
 			|| RequiresScope(method))
+			return null;
+
+		var receiver = invocation.Expression switch
+		{
+			MemberAccessExpressionSyntax access => access.Expression,
+			MemberBindingExpressionSyntax binding => GetConditionalBindingReceiver(binding),
+			_ => null,
+		};
+		if (receiver is null)
 			return null;
 
 		var typeName = container.ToDisplayString(TypeFormat);
@@ -356,9 +366,9 @@ public class PathParser
 			SyntaxFactory.Argument(SyntaxFactory.ParseExpression(argument.Constant is not null
 				? AccessExpressionBuilder.ArgumentExpression(argument, "")
 				: $"({argument.ParameterType})({invocation.ArgumentList.Arguments[i].Expression})")))
-			.Prepend(SyntaxFactory.Argument(access.Expression));
+			.Prepend(SyntaxFactory.Argument(receiver));
 		var qualified = SyntaxFactory.InvocationExpression(
-			SyntaxFactory.ParseExpression($"{typeName}.{access.Name}"),
+			SyntaxFactory.ParseExpression($"{typeName}.{methodName}"),
 			SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(qualifiedArguments)));
 		// The static form is only usable when it binds to the same extension, not a competing overload.
 		var direct = _semanticModel.GetSpeculativeSymbolInfo(invocation.SpanStart, qualified, SpeculativeBindingOption.BindAsExpression).Symbol;
@@ -705,7 +715,7 @@ public class PathParser
 	{
 		var elementAccessSymbol = _semanticModel.GetSymbolInfo(elementBinding).Symbol;
 		var elementType = _semanticModel.GetTypeInfo(elementBinding).Type;
-		var receiverType = GetElementBindingReceiver(elementBinding) is { } receiver
+		var receiverType = GetConditionalBindingReceiver(elementBinding) is { } receiver
 			? _semanticModel.GetTypeInfo(receiver).Type
 			: null;
 
@@ -720,7 +730,7 @@ public class PathParser
 		return Result<List<IPathPart>>.Success(elementAccessResult.Value);
 	}
 
-	internal static ExpressionSyntax? GetElementBindingReceiver(ElementBindingExpressionSyntax binding)
+	internal static ExpressionSyntax? GetConditionalBindingReceiver(ExpressionSyntax binding)
 	{
 		for (SyntaxNode? current = binding; current?.Parent is ExpressionSyntax parent; current = parent)
 			if (parent is ConditionalAccessExpressionSyntax owner && owner.WhenNotNull == current)

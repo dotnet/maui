@@ -38,7 +38,7 @@ public static class AccessExpressionBuilder
 	}
 
 	internal static string QualifiedExtensionExpression(string type, MethodCall method, string receiver, IEnumerable<string> arguments)
-		=> $"{type}.{method.MethodName}({string.Join(", ", arguments.Prepend(receiver))})";
+		=> $"{type}.{method.MethodName}{method.TypeArguments}({string.Join(", ", arguments.Prepend(receiver))})";
 
 	internal static string ArgumentExpression(MethodArgument argument, string sourceExpression)
 	{
