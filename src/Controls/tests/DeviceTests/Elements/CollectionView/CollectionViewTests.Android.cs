@@ -8550,6 +8550,36 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, 0, 4)]
+		[InlineData(true, 4, 2)]
+		public async Task IndexlessReplacementOfDistinctEqualGroupsWithHeadersOnlyUsesLegacyRangeWhenItCoversReplacement(
+			bool interveningGroup, int position, int count)
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var groups = new IndexlessGroupCollection { new EqualSingleRowGroup("Shared") };
+				if (interveningGroup)
+					groups.Add(new List<string> { "Intervening" });
+				groups.Add(new EqualSingleRowGroup("Shared"));
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = new DataTemplate(static () => new Label()),
+				}, notifier);
+				var replacement = new EqualSingleRowGroup("Shared");
+
+				groups.ReplaceWithoutIndex(groups.Count - 1, replacement);
+
+				Assert.Equal(("Change", position, count), Assert.Single(notifier.Changes));
+				Assert.Same(replacement, source.GetItem(source.Count - 2));
+				Assert.Same("Shared", source.GetItem(source.Count - 1));
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false, null, false, 0)]
 		[InlineData(true, false, null, false, 0)]
 		[InlineData(true, false, "Replacement", false, 1)]

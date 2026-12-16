@@ -2732,7 +2732,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var previousCount = CountItemsInGroups(start, groupCount);
 			var allowEqualText = _groupableItemsView.ItemTemplate == null;
 			var equalityAlias = !indexed && groupCount == 1 && previousCount > 0 && start > 0
-				&& !_hasGroupHeaders && !_hasGroupFooters
 				&& _groupItems[start] is IList && _groups[start] is ListSource previousRows
 				&& args.NewItems[0] is IList replacementRows
 				? FindLegacyEqualityAlias(start, args.OldItems[0], replacementRows, previousRows, previousCount, allowEqualText) : -1;
@@ -2813,6 +2812,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// The legacy callback targets the first equal group rather than the replaced group.
 			if (equalityAlias >= 0 && snapshotEnd == 0 && _groupItems[start] is IList && _groups[start] is ListSource
+				&& (!_hasGroupHeaders && !_hasGroupFooters || count > 1 && LegacyAliasRangeCoversReplacement(equalityAlias, start, 1, count))
 				&& TryNotifyLegacyEqualityAlias(equalityAlias, count))
 			{
 				MoveChildSubscriptionsToEnd();
@@ -2928,17 +2928,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int FindLegacyEqualityAlias(int start, object oldGroup, IList newGroup, ListSource oldRows, int count, bool allowEqualText)
 		{
 			var alias = _groupSource.IndexOf(newGroup);
+			var firstRow = _hasGroupHeaders ? 1 : 0;
+			var itemCount = count - firstRow - (_hasGroupFooters ? 1 : 0);
 			if ((uint)alias >= (uint)start || _groupSource.IndexOf(oldGroup) != alias
 				|| SameGroup(_groupItems[alias], oldGroup) || _groupItems[alias] is not IList
 				|| _groups[alias] is not ListSource aliasRows || _groupCounts[alias] != count
-				|| oldRows.Count != count || newGroup.Count != count)
+				|| oldRows.Count != count || newGroup.Count != itemCount)
 				return -1;
 
-			for (int n = 0; n < count; n++)
+			for (int n = 0; n < itemCount; n++)
 			{
-				var row = oldRows.GetItem(n);
+				var row = oldRows.GetItem(firstRow + n);
 				if (!RowsMatchForLegacyAlias(row, newGroup[n], allowEqualText)
-					|| !RowsMatchForLegacyAlias(row, aliasRows.GetItem(n), allowEqualText))
+					|| !RowsMatchForLegacyAlias(row, aliasRows.GetItem(firstRow + n), allowEqualText))
 					return -1;
 			}
 
