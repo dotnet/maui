@@ -1630,7 +1630,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView,
 					Header: null, HeaderTemplate: null, Footer: null, FooterTemplate: null } ||
 				 !HasScrollAnchor(view) || index != snapshot.Count - count ||
-				 (view.IsGrouped && view.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepScrollOffset) ||
 				 ((view.IsGrouped || view.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView) &&
 				  !(AppContext.TryGetSwitch(SynchronousMoveSwitch, out var enabled) && enabled))))
 				return false;
@@ -1645,7 +1644,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (backlog.HasOnlyMovesAndReplacementsBefore(snapshot, index))
 				return true;
 
-			return view.IsGrouped && GroupedSource is { } grouped &&
+			return view.IsGrouped &&
+				(view.AnchorMode == ScrollAnchorMode.None || view.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset) &&
+				GroupedSource is { } grouped &&
 				backlog.HasOnlyOtherChildMovesAndReplacements(grouped, snapshot);
 		}
 
