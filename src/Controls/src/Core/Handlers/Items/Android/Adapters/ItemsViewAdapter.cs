@@ -205,7 +205,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 
 				// A refresh can see two empty sources before their child identities differ.
-				if ((wrapperChanged || _verifyReplacementGroupedSources) && _replacementGroupedSources is { } replacements
+				if (_replacementGroupedSources is { } replacements
+					&& (wrapperChanged || _verifyReplacementGroupedSources || _groupedSourceDisposalState is { IsDisposed: true })
 					&& ItemsSource is IGroupableItemsViewSource replacementWrapper and not ObservableGroupedSource)
 					MatchReplacementGroupedSource(replacements, replacementWrapper, previousDisposed);
 

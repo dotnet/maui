@@ -3222,8 +3222,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ForwardingGroupedAdapterTracksReplacementInsideInstalledWrapper(bool refreshBeforeSwap)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First" };
+				var groups = new ObservableCollection<List<string>> { first, new() { "Survivor" } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new ForwardingGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups }, temporaryFirst: false);
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					adapter.ReplaceWrappedSource(refreshBeforeSwap);
+					first.Add("Added before refresh");
+					adapter.NotifyDataSetChanged();
+					Assert.Equal(3, adapter.ItemCount);
+
+					groups.RemoveAt(0);
+					Assert.Equal((0, 2), Assert.Single(observer.Removals));
+					Assert.Equal(1, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		sealed class ForwardingGroupedAdapter(GroupableItemsView view, bool temporaryFirst) : GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>(view)
 		{
+			public void ReplaceWrappedSource(bool refreshBeforeSwap)
+			{
+				var replacement = base.CreateItemsSource();
+				if (refreshBeforeSwap)
+					NotifyDataSetChanged();
+				((ForwardingGroupedSource)ItemsSource).ReplaceInner(replacement);
+			}
+
 			public void RecreateItemsSource(bool createBeforeDispose, bool refreshBeforeDispose)
 			{
 				var old = ItemsSource;
@@ -3326,6 +3370,13 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class ForwardingGroupedSource(IGroupableItemsViewSource inner, bool decorateChildren = false) : IGroupableItemsViewSource
 		{
+			public void ReplaceInner(IGroupableItemsViewSource replacement)
+			{
+				var previous = inner;
+				inner = replacement;
+				previous.Dispose();
+			}
+
 			public int Count => inner.Count;
 			public bool HasHeader { get => inner.HasHeader; set => inner.HasHeader = value; }
 			public bool HasFooter { get => inner.HasFooter; set => inner.HasFooter = value; }
