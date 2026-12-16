@@ -402,12 +402,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					|| OverlapsOverflowNativeRanges(overflow, Math.Min(fromPosition, toPosition), Math.Max(fromPosition, toPosition))))
 			{
 				DiscardOverflowNativeRanges();
-				_recoverableDiscardedMoveStart = count == 1 && !_nativeGroupCountsUncertain && !_pendingSnapshotRefresh
-					&& _pendingNativeGrowth == null && _unreconciledNativeCountChange == null
-					&& _pendingNativeInsertion == null && _pendingNativeMove == null
-					? Math.Min(overflow.Min.Start, Math.Min(fromPosition, toPosition))
-					: null;
-				_nativeGroupCountsUncertain = true;
+				MarkDiscardedMoveCoverage(count, Math.Min(overflow.Min.Start, Math.Min(fromPosition, toPosition)));
 			}
 
 			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemMove(fromPosition, toPosition))
@@ -423,9 +418,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					{
 						_pendingNativeRangeChanges = RebaseNativeRangesForMove(ranges, fromPosition, toPosition);
 						if (_pendingNativeRangeChanges == null)
-						{
-							_nativeGroupCountsUncertain = true;
-						}
+							MarkDiscardedMoveCoverage(count, Math.Min(ranges[0].Start, start));
 					}
 				}
 				return;
@@ -603,6 +596,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_checkNativeMoveCounts = true;
 				CheckDeferredNativeMoveCounts();
 			}
+		}
+
+		void MarkDiscardedMoveCoverage(int count, int firstAffectedPosition)
+		{
+			_recoverableDiscardedMoveStart = count == 1 && !_nativeGroupCountsUncertain && !_pendingSnapshotRefresh
+				&& _pendingNativeGrowth == null && _unreconciledNativeCountChange == null
+				&& _pendingNativeInsertion == null && _pendingNativeMove == null
+				? firstAffectedPosition
+				: null;
+			_nativeGroupCountsUncertain = true;
 		}
 
 		bool TryRebaseGrowthForInGroupMove(List<(int Start, long End)> growth, int from, int to)

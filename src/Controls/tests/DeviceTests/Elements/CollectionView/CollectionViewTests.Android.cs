@@ -9301,6 +9301,51 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RemovingGroupAfterReorderOverflowsCoverageRequiresCompleteRefresh(bool completeCoverage)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = Enumerable.Range(0, 131).ToList();
+				var second = new List<int> { 131 };
+				var groups = new ObservableCollection<List<int>> { first, second };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups, CanReorderItems = true };
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var adapter = handler.PlatformView.GetAdapter();
+				using var observer = new RemovalObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					second.AddRange(first.GetRange(1, 130));
+					first.RemoveRange(1, 130);
+					adapter.NotifyItemRangeChanged(1, 3);
+					for (var position = 5; position <= 129; position += 2)
+						adapter.NotifyItemChanged(position);
+
+					Assert.True(Assert.IsAssignableFrom<IItemTouchHelperAdapter>(adapter).OnItemMove(131, 2));
+					adapter.NotifyItemRangeChanged(0, completeCoverage ? 132 : 131);
+					groups.RemoveAt(0);
+
+					if (completeCoverage)
+						Assert.Equal((0, 1), Assert.Single(observer.Removals));
+					else
+						Assert.Empty(observer.Removals);
+					Assert.Equal(completeCoverage ? 0 : 1, observer.ResetCount);
+					Assert.Equal(131, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					collectionView.Handler = null;
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(0, true)]
 		[InlineData(1, true)]
 		[InlineData(1, false)]
