@@ -2066,7 +2066,7 @@ static class SetPropertyHelpers
 			var rewritten = (MemberAccessExpressionSyntax)base.VisitMemberAccessExpression(node)!;
 			if (node.Parent is InvocationExpressionSyntax { ArgumentList.Arguments.Count: > 0 } invocation
 				&& invocation.Expression == node
-				&& (model?.GetSymbolInfo(invocation).Symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.DelegateInvoke }
+				&& (GetInstanceMethod(invocation) is not null
 					|| IsDynamicReceiver(node.Expression))
 				&& TryGetDeferredArgumentType(invocation, out _, out _, out _))
 				return rewritten;
@@ -2223,8 +2223,7 @@ static class SetPropertyHelpers
 				return true;
 			}
 
-			if (model?.GetSymbolInfo(node).Symbol is not IMethodSymbol
-				{ MethodKind: MethodKind.Ordinary or MethodKind.DelegateInvoke, IsStatic: false } method)
+			if (GetInstanceMethod(node) is not { } method)
 				return false;
 
 			// Taking the address of a local or parameter (or creating an out variable) cannot
@@ -2238,7 +2237,7 @@ static class SetPropertyHelpers
 			var parameter = argument.NameColon is { } named
 				? method.Parameters.FirstOrDefault(p => p.Name == named.Name.Identifier.ValueText)
 				: method.Parameters.ElementAtOrDefault(argumentIndex) ?? method.Parameters.LastOrDefault(p => p.IsParams);
-			var operation = model.GetOperation(argument.Expression);
+			var operation = model!.GetOperation(argument.Expression);
 			omittedIn = argument.RefKindKeyword.IsKind(SyntaxKind.None)
 				&& parameter is { RefKind: RefKind.In }
 				&& model.GetConversion(argument.Expression).IsIdentity
@@ -2272,6 +2271,10 @@ static class SetPropertyHelpers
 
 		bool IsDynamicReceiver(ExpressionSyntax expression)
 			=> model?.GetTypeInfo(expression).Type?.TypeKind == TypeKind.Dynamic;
+
+		IMethodSymbol? GetInstanceMethod(InvocationExpressionSyntax node)
+			=> model?.GetSymbolInfo(node).Symbol is IMethodSymbol { IsStatic: false, MethodKind: MethodKind.Ordinary or MethodKind.DelegateInvoke } method
+				&& GetExtensionBlockReceiver(method.ContainingType) is null ? method : null;
 
 		bool IsInertDynamicArgument(ArgumentSyntax argument)
 			=> IsInertByRefArgument(argument)
@@ -2399,7 +2402,7 @@ static class SetPropertyHelpers
 
 			if (original.Parent is MemberAccessExpressionSyntax member && member.Parent is InvocationExpressionSyntax invocation
 				&& invocation.Expression == member
-				&& model?.GetSymbolInfo(invocation).Symbol is not IMethodSymbol { IsStatic: false, MethodKind: MethodKind.Ordinary or MethodKind.DelegateInvoke }
+				&& GetInstanceMethod(invocation) is null
 				&& !(IsDynamicReceiver(original) && (invocation.ArgumentList.Arguments.All(IsInertDynamicArgument)
 					|| TryGetDeferredArgumentType(invocation, out _, out _, out _))))
 				return null; // A reduced extension call passes the receiver as an argument.

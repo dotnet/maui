@@ -202,6 +202,41 @@ namespace Test
 		Assert.Equal(expected, RunGeneratedScenario(BindingXaml($"{{= {expression}}}"), code, usesDynamic: true));
 	}
 
+	[Fact]
+	public void ExtensionBlockMethodCanHandleNullReceiver()
+	{
+		var values = RunGeneratedScenario(BindingXaml("{= Child.Caption()}"), """
+			#nullable enable
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model
+			{
+				public Model? Child { get; init; }
+				public string Name => "live";
+			}
+			public static class ModelExtensions
+			{
+				extension(Model? child)
+				{
+					public string Caption() => child?.Name ?? "none";
+				}
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model() };
+					var label = (Label)page.Content;
+					var missing = label.Text;
+					page.BindingContext = new Model { Child = new Model() };
+					return [missing, label.Text];
+				}
+			}
+			""");
+		Assert.Equal(["none", "live"], values);
+	}
+
 	[Theory]
 	[InlineData("ref")]
 	[InlineData("out")]
