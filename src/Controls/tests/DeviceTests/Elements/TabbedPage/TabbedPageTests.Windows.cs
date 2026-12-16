@@ -867,6 +867,41 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task ReturningToDefaultRetainsLiveTabForegrounds(bool setBarTextColor)
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.Children[0].IconImageSource = new FontImageSource { Glyph = "A" };
+			tabs.SelectedTabColor = Colors.Blue;
+			tabs.UnselectedTabColor = Colors.Red;
+			if (setBarTextColor)
+				tabs.BarTextColor = Colors.Black;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.SelectedItem is NavigationViewItemViewModel { Icon: not null });
+				var item = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem);
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				tabs.SelectedTabColor = Colors.Orange;
+				tabs.UnselectedTabColor = Colors.Green;
+				if (setBarTextColor)
+					tabs.BarTextColor = Colors.Purple;
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+
+				AssertColor(Colors.Orange, item.SelectedForeground);
+				AssertColor(Colors.Orange, item.Icon!.Foreground);
+				AssertColor(Colors.Green, item.UnselectedForeground);
+				AssertColor(setBarTextColor ? Colors.Purple : Colors.Orange, item.SelectedTitleColor);
+				AssertColor(setBarTextColor ? Colors.Purple : Colors.Green, item.UnselectedTitleColor);
+			});
+
+			static void AssertColor(Color color, UI.Xaml.Media.Brush? brush) =>
+				Assert.Equal(color.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(brush).Color);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task ClearingReplayedTopTabColorsRestoresNativeForegrounds(bool replaceAfterReplay)
 		{
 			SetupBuilder();

@@ -652,6 +652,7 @@ namespace Microsoft.Maui.Controls
 			TabBarDisplayModeExtensions.AppliedValue _appliedUnselectedTitle;
 			bool _hasAppliedValues;
 			int _replayedMask;
+			int _liveMask;
 
 			internal IconForegroundSnapshot(NavigationViewItemViewModel item, IconForegroundSnapshot? prior)
 			{
@@ -667,6 +668,7 @@ namespace Microsoft.Maui.Controls
 				_unselectedTitle = prior is not null &&
 					prior._appliedUnselectedTitle.Matches(item.UnselectedTitleColor) ? prior._unselectedTitle : item.UnselectedTitleColor;
 				_replayedMask = prior?._replayedMask ?? 0;
+				_liveMask = prior?._liveMask ?? 0;
 				_appliedSelected = new(item.SelectedForeground);
 				_appliedUnselected = new(item.UnselectedForeground);
 				_appliedSelectedTitle = new(item.SelectedTitleColor);
@@ -685,7 +687,11 @@ namespace Microsoft.Maui.Controls
 			internal WBrush? GetValueToApply(NavigationViewItemViewModel item, TopTabForeground part, WBrush? value, bool replaying)
 			{
 				int bit = 1 << (int)part;
-				if ((!replaying && (_replayedMask & bit) == 0) || !IsFor(item.DataReference))
+				if (!IsFor(item.DataReference))
+					return value;
+				if (!replaying)
+					_liveMask = value is null ? _liveMask & ~bit : _liveMask | bit;
+				if (!replaying && (_replayedMask & bit) == 0)
 					return value;
 
 				// Once replayed, a slot keeps its native fallback across live updates and repeated clears.
@@ -719,21 +725,23 @@ namespace Microsoft.Maui.Controls
 			{
 				if (!_hasAppliedValues || !IsFor(item.DataReference))
 					return;
-				if (_appliedSelected.Matches(item.SelectedForeground))
+				if (!IsLive(TopTabForeground.Selected) && _appliedSelected.Matches(item.SelectedForeground))
 					item.SelectedForeground = _selected;
 				if (!stillRestoring())
 					return;
-				if (_appliedUnselected.Matches(item.UnselectedForeground))
+				if (!IsLive(TopTabForeground.Unselected) && _appliedUnselected.Matches(item.UnselectedForeground))
 					item.UnselectedForeground = _unselected;
 				if (!stillRestoring())
 					return;
-				if (_appliedSelectedTitle.Matches(item.SelectedTitleColor))
+				if (!IsLive(TopTabForeground.SelectedText) && _appliedSelectedTitle.Matches(item.SelectedTitleColor))
 					item.SelectedTitleColor = _selectedTitle;
 				if (!stillRestoring())
 					return;
-				if (_appliedUnselectedTitle.Matches(item.UnselectedTitleColor))
+				if (!IsLive(TopTabForeground.UnselectedText) && _appliedUnselectedTitle.Matches(item.UnselectedTitleColor))
 					item.UnselectedTitleColor = _unselectedTitle;
 			}
+
+			bool IsLive(TopTabForeground part) => (_liveMask & (1 << (int)part)) != 0;
 
 			bool IsFor(WeakReference<object>? data) => _data is null ? data is null :
 				_data.TryGetTarget(out var target) && ReferenceEquals(target, data?.GetTargetOrDefault());
