@@ -24,6 +24,61 @@ namespace Microsoft.Maui.UnitTests.Layouts
 		const string GridAbsoluteSizing = "GridAbsoluteSizing";
 		const string GridSpan = "GridSpan";
 
+		[Theory, Category(GridStarSizing)]
+		[InlineData(84)]
+		[InlineData(100)]
+		[InlineData(105)]
+		[InlineData(500)]
+		[InlineData(711)]
+		[InlineData(768)]
+		public void NestedStarRowsPreserveTheirProportionsAtDifferentHeights(double height)
+		{
+			var inner = CreateGridLayout(rows: "5*,1*,14*,1*,5*");
+			inner.VerticalLayoutAlignment.Returns(LayoutAlignment.Fill);
+			var rows = new[] { 0, 1, 3 };
+			var children = new IView[rows.Length];
+			var arranged = new Rect[rows.Length];
+			for (int i = 0; i < children.Length; i++)
+			{
+				var index = i;
+				var child = children[i] = CreateTestView();
+				child.Measure(Arg.Any<double>(), Arg.Any<double>()).Returns(call =>
+				{
+					var size = new Size(call.ArgAt<double>(0), call.ArgAt<double>(1));
+					child.DesiredSize.Returns(size);
+					return size;
+				});
+				child.When(view => view.Arrange(Arg.Any<Rect>())).Do(call => arranged[index] = call.Arg<Rect>());
+				SetLocation(inner, child, row: rows[i]);
+			}
+			SubstituteChildren(inner, children);
+
+			var innerManager = new GridLayoutManager(inner);
+			inner.Measure(Arg.Any<double>(), Arg.Any<double>()).Returns(call =>
+			{
+				var size = innerManager.Measure(call.ArgAt<double>(0), call.ArgAt<double>(1));
+				inner.DesiredSize.Returns(size);
+				return size;
+			});
+			inner.Arrange(Arg.Any<Rect>()).Returns(call => innerManager.ArrangeChildren(call.Arg<Rect>()));
+
+			var outer = CreateGridLayout(rows: "1*,100*", children: new[] { inner });
+			SetLocation(outer, inner, row: 1);
+			MeasureAndArrangeFixed(outer, 100, height);
+
+			var unit = height * 100 / 101 / 26;
+			var offset = height / 101;
+			var expectedY = new[] { offset, offset + 5 * unit, offset + 20 * unit };
+			var expectedHeights = new[] { 5 * unit, unit, unit };
+			for (int i = 0; i < arranged.Length; i++)
+			{
+				Assert.Equal(0, arranged[i].X, precision: 10);
+				Assert.Equal(100, arranged[i].Width, precision: 10);
+				Assert.Equal(expectedY[i], arranged[i].Y, precision: 10);
+				Assert.Equal(expectedHeights[i], arranged[i].Height, precision: 10);
+			}
+		}
+
 		IGridLayout CreateGridLayout(int rowSpacing = 0, int colSpacing = 0,
 			string rows = null, string columns = null, IList<IView> children = null)
 		{

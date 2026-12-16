@@ -10,7 +10,7 @@ using static Microsoft.Maui.Primitives.Dimension;
 
 namespace Microsoft.Maui.Platform
 {
-	public partial class WrapperView : UIView, IDisposable, IUIViewLifeCycleEvents, ICrossPlatformLayoutBacking, IPlatformMeasureInvalidationController
+	public partial class WrapperView : UIView, IUIViewLifeCycleEvents, ICrossPlatformLayoutBacking, IPlatformMeasureInvalidationController
 	{
 		bool _invalidateParentWhenMovedToWindow;
 		WeakReference<ICrossPlatformLayout>? _crossPlatformLayoutReference;
@@ -143,12 +143,13 @@ namespace Microsoft.Maui.Platform
 			_borderView?.RemoveFromSuperview();
 		}
 
-
-		// TODO obsolete or delete this for NET9
-		public new void Dispose()
+		/// <inheritdoc/>
+		protected override void Dispose(bool disposing)
 		{
-			Disconnect();
-			base.Dispose();
+			if (disposing && Handle != NativeHandle.Zero)
+				Disconnect();
+
+			base.Dispose(disposing);
 		}
 
 		public override CGSize SizeThatFits(CGSize size)

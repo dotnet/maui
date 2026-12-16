@@ -47,6 +47,18 @@ stages:
             installXcodePackage: false
             requirePinnedXcodeVersion: true
 
+      - ${{ if eq(job.testCategory, 'RunOnAndroid') }}:
+        - pwsh: |
+            # Match the .NET Android workload's default NDK revision.
+            $version = '27.2.12479018'
+            $ndk = Join-Path $env:ANDROID_SDK_ROOT "ndk/$version"
+            if (!(Test-Path -LiteralPath (Join-Path $ndk 'source.properties') -PathType Leaf)) {
+              & "${{ parameters.mauiSourcePath }}/eng/scripts/Install-AndroidSdkPackage.ps1" -Package "ndk;$version"
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+            Write-Host "##vso[task.setvariable variable=ANDROID_NDK_ROOT]$ndk"
+          displayName: Provision Android NDK for template integration tests
+
       - pwsh: |
           . "${{ parameters.mauiSourcePath }}/.github/scripts/shared/XunitMtp.ps1"
           $filterArguments = @(Get-XunitMtpFilterArguments -Filter $env:INTEGRATION_TEST_FILTER)

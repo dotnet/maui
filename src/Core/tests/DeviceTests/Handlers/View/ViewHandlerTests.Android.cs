@@ -1,10 +1,16 @@
-﻿using System.Threading.Tasks;
+﻿using System;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using Android.Content;
+using Android.OS;
 using Android.Views;
 using Android.Widget;
+using AndroidX.Core.View;
+using AndroidX.Core.View.Accessibility;
 using Java.Interop;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
 using Xunit;
 using AColor = Android.Graphics.Color;
 using AView = Android.Views.View;
@@ -13,6 +19,151 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ViewHandlerTests
 	{
+		[Fact]
+		public async Task SemanticsShareOneDelegateThatReadsEachViewsCurrentValues()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new StubBase { AutomationId = "first" };
+				first.Semantics.Description = "First";
+				first.Semantics.Hint = "First hint";
+				var second = new StubBase();
+				second.Semantics.Description = "Second";
+				var firstHandler = CreateHandler<StubBaseHandler>(first);
+				var secondHandler = CreateHandler<StubBaseHandler>(second);
+				var firstView = firstHandler.PlatformView;
+				var secondView = secondHandler.PlatformView;
+
+				var shared = Assert.IsType<SemanticAccessibilityDelegate>(ViewCompat.GetAccessibilityDelegate(firstView));
+				Assert.Same(shared, ViewCompat.GetAccessibilityDelegate(secondView));
+				using (var info = firstView.CreateAccessibilityNodeInfo())
+				{
+					Assert.Equal("First", info.ContentDescription);
+					Assert.Equal("First hint", info.HintText);
+					Assert.EndsWith(":id/first", info.ViewIdResourceName, StringComparison.Ordinal);
+				}
+
+				first.Semantics.Description = "Updated";
+				firstHandler.UpdateValue(nameof(IView.Semantics));
+				using (var info = firstView.CreateAccessibilityNodeInfo())
+					Assert.Equal("Updated", info.ContentDescription);
+				using (var info = secondView.CreateAccessibilityNodeInfo())
+					Assert.Equal("Second", info.ContentDescription);
+
+				((IElementHandler)firstHandler).DisconnectHandler();
+				Assert.False(ViewCompat.GetAccessibilityDelegate(firstView) is SemanticAccessibilityDelegate);
+				using (var info = secondView.CreateAccessibilityNodeInfo())
+					Assert.Equal("Second", info.ContentDescription);
+			});
+		}
+
+		[Fact]
+		public async Task SemanticsWrapAnExistingDelegateAndRestoreItWhenCleared()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new StubBase();
+				var handler = CreateHandler<StubBaseHandler>(view);
+				using var existing = new StateDescriptionAccessibilityDelegate();
+				ViewCompat.SetAccessibilityDelegate(handler.PlatformView, existing);
+
+				view.Semantics.Description = "Description";
+				handler.UpdateValue(nameof(IView.Semantics));
+				var wrapper = Assert.IsType<MauiAccessibilityDelegateCompat>(ViewCompat.GetAccessibilityDelegate(handler.PlatformView));
+				Assert.Same(existing, wrapper.WrappedDelegate);
+				using (var info = handler.PlatformView.CreateAccessibilityNodeInfo())
+				{
+					Assert.Equal("Description", info.ContentDescription);
+					Assert.Equal(StateDescriptionAccessibilityDelegate.State, info.StateDescription);
+				}
+				Assert.True(handler.PlatformView.PerformAccessibilityAction(
+					(global::Android.Views.Accessibility.Action)StateDescriptionAccessibilityDelegate.ActionId, null));
+
+				view.Semantics.Description = null;
+				handler.UpdateValue(nameof(IView.Semantics));
+				Assert.Same(existing, ViewCompat.GetAccessibilityDelegate(handler.PlatformView));
+				ViewCompat.SetAccessibilityDelegate(handler.PlatformView, null);
+			});
+		}
+
+		[Fact]
+		public async Task SemanticsDelegateWrappedByAnotherDelegateCanBeClearedAndSetAgain()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new StubBase();
+				view.Semantics.Description = "Description";
+				var handler = CreateHandler<StubBaseHandler>(view);
+				var platformView = handler.PlatformView;
+				using var outer = new AccessibilityDelegateCompatWrapper(ViewCompat.GetAccessibilityDelegate(platformView));
+				ViewCompat.SetAccessibilityDelegate(platformView, outer);
+
+				view.Semantics.Description = null;
+				handler.UpdateValue(nameof(IView.Semantics));
+				Assert.Same(outer, ViewCompat.GetAccessibilityDelegate(platformView));
+				using (var info = platformView.CreateAccessibilityNodeInfo())
+					Assert.Null(info.ContentDescription);
+
+				view.Semantics.Description = "Restored";
+				handler.UpdateValue(nameof(IView.Semantics));
+				Assert.Same(outer, ViewCompat.GetAccessibilityDelegate(platformView));
+				using (var info = platformView.CreateAccessibilityNodeInfo())
+					Assert.Equal("Restored", info.ContentDescription);
+
+				((IElementHandler)handler).DisconnectHandler();
+				using (var info = platformView.CreateAccessibilityNodeInfo())
+					Assert.Null(info.ContentDescription);
+				ViewCompat.SetAccessibilityDelegate(platformView, null);
+			});
+		}
+
+		[Fact]
+		public async Task SemanticsOfSearchBarUseADelegateOnItsTextField()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new SearchBarStub();
+				view.Semantics.Description = "Search";
+				var handler = CreateHandler<SearchBarHandler>(view);
+				var textField = handler.PlatformView.GetSemanticPlatformElement();
+				Assert.NotSame(handler.PlatformView, textField);
+
+				var installed = Assert.IsType<MauiAccessibilityDelegateCompat>(ViewCompat.GetAccessibilityDelegate(textField));
+				view.Semantics.Description = "Updated search";
+				handler.UpdateValue(nameof(IView.Semantics));
+				Assert.Same(installed, ViewCompat.GetAccessibilityDelegate(textField));
+				using (var info = textField.CreateAccessibilityNodeInfo())
+					Assert.Equal("Updated search", info.ContentDescription);
+
+				((IElementHandler)handler).DisconnectHandler();
+				Assert.Null(installed.Handler);
+				Assert.False(ViewCompat.GetAccessibilityDelegate(textField) is MauiAccessibilityDelegateCompat);
+			});
+		}
+
+		[Fact]
+		public async Task SharedSemanticsDelegateDoesNotRetainDisconnectedHandler()
+		{
+			var (handlerReference, platformView) = await InvokeOnMainThreadAsync(CreateAndDisconnectHandlerWithSemantics);
+
+			await AssertionExtensions.WaitForGC(handlerReference);
+			GC.KeepAlive(platformView);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		(WeakReference Handler, AView PlatformView) CreateAndDisconnectHandlerWithSemantics()
+		{
+			var view = new StubBase();
+			view.Semantics.Description = "Description";
+			var handler = CreateHandler<StubBaseHandler>(view);
+			var platformView = handler.PlatformView;
+			Assert.IsType<SemanticAccessibilityDelegate>(ViewCompat.GetAccessibilityDelegate(platformView));
+
+			((IElementHandler)handler).DisconnectHandler();
+
+			return (new WeakReference(handler), platformView);
+		}
+
 		[Fact]
 		public async Task ChildIsVisibleIfWrapperIsVisible()
 		{
@@ -102,6 +253,21 @@ namespace Microsoft.Maui.DeviceTests
 				InvalidateCount++;
 				base.Invalidate();
 			}
+		}
+
+		sealed class StateDescriptionAccessibilityDelegate : AccessibilityDelegateCompat
+		{
+			internal const string State = "Native state";
+			internal const int ActionId = 0x01020000;
+
+			public override void OnInitializeAccessibilityNodeInfo(AView host, AccessibilityNodeInfoCompat info)
+			{
+				base.OnInitializeAccessibilityNodeInfo(host, info);
+				info.StateDescription = State;
+			}
+
+			public override bool PerformAccessibilityAction(AView host, int action, Bundle args)
+				=> action == ActionId || base.PerformAccessibilityAction(host, action, args);
 		}
 	}
 }

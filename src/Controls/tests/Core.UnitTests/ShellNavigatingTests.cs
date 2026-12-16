@@ -205,34 +205,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var navigatingToShellContent = CreateShellContent();
 			shell.Items[0].Items[0].Items.Add(navigatingToShellContent);
 
-			bool executed = false;
 			TaskCompletionSource<object> taskCompletionSource = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-			ShellContent contentActiveBeforeCompletingDeferral = null;
-
-			shell.Navigating += async (_, args) =>
-			{
-				var deferral = args.GetDeferral();
-				await Task.Delay(100);
-
-				contentActiveBeforeCompletingDeferral = flyoutItem.Items[0].Items[0];
-				executed = true;
-				deferral.Complete();
-			};
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, args) => deferral = deferral ?? args.GetDeferral();
 
 			shell.Navigated += (_, args) =>
 			{
-				taskCompletionSource.SetResult(true);
+				taskCompletionSource.TrySetResult(true);
 			};
 
-			shell.Controller.ProposeNavigation(
+			bool result = shell.Controller.ProposeNavigation(
 				ShellNavigationSource.ShellContentChanged, flyoutItem, flyoutItem.Items[0], navigatingToShellContent, flyoutItem.Items[0].Stack, true);
 
-			await taskCompletionSource.Task;
-
-			Assert.True(executed);
+			// The navigation is parked on the deferral: nothing has changed yet.
+			Assert.False(result);
+			Assert.NotNull(deferral);
+			Assert.False(taskCompletionSource.Task.IsCompleted);
+			var contentActiveBeforeCompletingDeferral = flyoutItem.Items[0].CurrentItem;
 			Assert.NotEqual(contentActiveBeforeCompletingDeferral, navigatingToShellContent);
 			Assert.Equal(flyoutItem.Items[0].Items[0], contentActiveBeforeCompletingDeferral);
+
+			deferral.Complete();
+			await taskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
 			Assert.Equal(flyoutItem.Items[0].CurrentItem, navigatingToShellContent);
 		}
 
@@ -270,14 +266,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			await shell.Navigation.PushAsync(new ContentPage());
 			await shell.Navigation.PushAsync(new ContentPage());
 
-			ShellNavigatingDeferral _token = null;
-			shell.Navigating += async (_, args) =>
-			{
-				_token = args.GetDeferral();
-				await Task.Delay(500);
-				Assert.Equal(3, shell.Navigation.NavigationStack.Count);
-				_token.Complete();
-			};
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, args) => deferral = deferral ?? args.GetDeferral();
 
 			// Navigated is raised before Shell resets the implicit page routes. xUnit v3 has no async
 			// test synchronization context, so an inline continuation would let this test (and the
@@ -285,21 +275,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var source = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
 			shell.Navigated += (_, args) =>
 			{
-				source.SetResult(true);
+				source.TrySetResult(true);
 			};
 
+			var pop = testCase == "Pop"
+				? shell.Navigation.PopAsync()
+				: shell.Navigation.PopToRootAsync();
+
+			// The pop is parked on the deferral and has not touched the stack yet.
+			Assert.NotNull(deferral);
+			Assert.False(pop.IsCompleted);
+			Assert.False(source.Task.IsCompleted);
+			Assert.Equal(3, shell.Navigation.NavigationStack.Count);
+
+			deferral.Complete();
+			await pop.WaitAsync(TimeSpan.FromSeconds(10));
+			await source.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
 			if (testCase == "Pop")
-			{
-				await shell.Navigation.PopAsync();
-				await source.Task;
 				Assert.Equal(2, shell.Navigation.NavigationStack.Count);
-			}
 			else
-			{
-				await shell.Navigation.PopToRootAsync();
-				await source.Task;
 				Assert.Single(shell.Navigation.NavigationStack);
-			}
 		}
 
 		[Fact]
@@ -439,28 +435,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 
 			ShellNavigatingDeferral _token = null;
-			shell.Navigating += async (_, args) =>
+			shell.Navigating += (_, args) => _token = _token ?? args.GetDeferral();
+
+			Task navigation = testCase switch
 			{
-				_token = args.GetDeferral();
-				await Task.Delay(500);
-				_token.Complete();
+				"PopToRoot" => shell.Navigation.PopToRootAsync(),
+				"Pop" => shell.Navigation.PopAsync(),
+				"GoToAsync" => shell.GoToAsync(nameof(NavigationTaskCompletesAfterDeferralHasFinished)),
+				"Push" => shell.Navigation.PushAsync(new ContentPage()),
+				_ => throw new ArgumentOutOfRangeException(nameof(testCase)),
 			};
 
-			switch (testCase)
-			{
-				case "PopToRoot":
-					await shell.Navigation.PopToRootAsync();
-					break;
-				case "Pop":
-					await shell.Navigation.PopAsync();
-					break;
-				case "GoToAsync":
-					await shell.GoToAsync(nameof(NavigationTaskCompletesAfterDeferralHasFinished));
-					break;
-				case "Push":
-					await shell.Navigation.PushAsync(new ContentPage());
-					break;
-			}
+			// The navigation task must stay pending while the deferral is outstanding.
+			Assert.NotNull(_token);
+			Assert.False(navigation.IsCompleted);
+
+			_token.Complete();
+			await navigation.WaitAsync(TimeSpan.FromSeconds(10));
 
 			Assert.True(_token.IsCompleted);
 		}
