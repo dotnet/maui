@@ -50,6 +50,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	bool _selectionUpdateQueued;
 	bool _platformSelectionUpdateQueued;
 	bool _platformSelectionUpdateFromNative;
+	(HashSet<object> Aliases, HashSet<object> Rows)? _pendingGroupedContainsOnlySelection;
 	int _managedSelectionVersion;
 	int _itemTapConnection;
 	ItemActivationOverride _itemInvokedOverride;
@@ -759,6 +760,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		_selectionUpdateQueued = false;
 		_platformSelectionUpdateQueued = false;
 		_platformSelectionUpdateFromNative = false;
+		_pendingGroupedContainsOnlySelection = null;
 
 		if (ItemsView is not null)
 		{
@@ -809,6 +811,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	{
 		_managedSelectionVersion++;
 		_platformSelectionUpdateFromNative = false;
+		_pendingGroupedContainsOnlySelection = null;
 		UpdatePlatformSelection();
 	}
 
@@ -822,6 +825,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			return;
 
 		_platformSelectionUpdateFromNative = true;
+		_pendingGroupedContainsOnlySelection = null;
 		QueuePlatformSelectionUpdate(sender);
 	}
 
@@ -835,14 +839,17 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		{
 			_platformSelectionUpdateQueued = false;
 			_platformSelectionUpdateFromNative = false;
+			var containsOnly = _pendingGroupedContainsOnlySelection;
+			_pendingGroupedContainsOnlySelection = null;
 			if (ReferenceEquals(((IElementHandler)this).PlatformView, sender))
 			{
-				UpdateVirtualSelection(sender);
+				UpdateVirtualSelection(sender, containsOnly);
 			}
 		}))
 		{
 			_platformSelectionUpdateQueued = false;
 			_platformSelectionUpdateFromNative = false;
+			_pendingGroupedContainsOnlySelection = null;
 		}
 	}
 
@@ -863,10 +870,12 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			? CapturePendingPlatformSelection()
 			: null;
 		(HashSet<object> Aliases, HashSet<object> Rows)? containsOnly = null;
-		var selectionAliases = !platformView.IsLoaded && HasUntemplatedGroupedRows &&
+		var selectionAliases = HasUntemplatedGroupedRows &&
 			itemsView.SelectionMode == SelectionMode.Multiple &&
 			itemsView.SelectedItems is { Count: > 0 } selection &&
-			selection is not SelectionList { UsesDefaultContains: true }
+			selection is not SelectionList { UsesDefaultContains: true } &&
+			(!platformView.IsLoaded || (itemsView.IsItemTapEnabled && selection.Count > 1 &&
+				!_platformSelectionUpdateQueued && !_platformSelectionUpdateFromNative))
 				? FindSelectionAliases(selection, rows, out containsOnly)
 				: null;
 		var pendingFromNative = _platformSelectionUpdateFromNative;
@@ -890,6 +899,8 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				UpdatePlatformSelection(useSelectionSet: true,
 					pendingSelection: managedSelectionVersion == _managedSelectionVersion ? pendingSelection : null,
 					pendingFromNative: pendingFromNative);
+				if (managedSelectionVersion == _managedSelectionVersion && !_platformSelectionUpdateFromNative && containsOnly is not null)
+					_pendingGroupedContainsOnlySelection = containsOnly;
 				QueuePlatformSelectionUpdate(platformView);
 			}
 			else
@@ -1039,7 +1050,8 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	/// <summary>
 	/// Reads the current platform selection state and updates the virtual (MAUI) selection accordingly.
 	/// </summary>
-	void UpdateVirtualSelection(WItemsView platformView)
+	void UpdateVirtualSelection(WItemsView platformView,
+		(HashSet<object> Aliases, HashSet<object> Rows)? containsOnly)
 	{
 		if (_ignorePlatformSelectionChange ||
 			!ReferenceEquals(((IElementHandler)this).PlatformView, platformView) ||
@@ -1054,7 +1066,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				UpdateVirtualSingleSelection();
 				break;
 			case ItemsViewSelectionMode.Multiple:
-				UpdateVirtualMultipleSelection();
+				UpdateVirtualMultipleSelection(containsOnly);
 				break;
 			case ItemsViewSelectionMode.None:
 			default:
@@ -1130,7 +1142,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 	}
 
-	void UpdateVirtualMultipleSelection()
+	void UpdateVirtualMultipleSelection((HashSet<object> Aliases, HashSet<object> Rows)? containsOnly)
 	{
 		if (PlatformView is null || ItemsView is null)
 			return;
@@ -1138,7 +1150,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		ItemsView.SelectionChanged -= VirtualSelectionChanged;
 
 		var comparer = GetGroupedSelectionComparer();
-		var newSelection = ComputeNewMultipleSelection(comparer);
+		var newSelection = ComputeNewMultipleSelection(comparer, containsOnly);
 		if (!SelectionListsAreEqual(newSelection, ItemsView.SelectedItems, comparer))
 		{
 			ItemsView.UpdateSelectedItems(newSelection);
@@ -1170,7 +1182,8 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	/// with the existing virtual selection, preserving the order of previously selected items
 	/// and appending newly selected items at the end.
 	/// </summary>
-	List<object> ComputeNewMultipleSelection(IEqualityComparer<object>? comparer)
+	List<object> ComputeNewMultipleSelection(IEqualityComparer<object>? comparer,
+		(HashSet<object> Aliases, HashSet<object> Rows)? containsOnly)
 	{
 		// Extract actual items from platform selection (unwrapping ItemTemplateContext2)
 		var selectedItems = ItemsView.SelectedItems;
@@ -1183,6 +1196,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		HashSet<object>? retainedEqualRows = null;
 		HashSet<object>? keyedSelectionAliases = null;
 		HashSet<object>? keyedSelectedRows = null;
+		var matchingContainsOnlyRows = 0;
 		if (comparer is not null)
 		{
 			foreach (var item in currentPlatformSelection)
@@ -1200,16 +1214,28 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 					(keyedSelectedRows ??= new(comparer)).Add(item);
 				}
 				else
+				{
 					(equalSelectedRows ??= new()).Add(item);
+					if (containsOnly?.Rows.Contains(item) == true)
+						matchingContainsOnlyRows++;
+				}
 			}
 		}
+
+		// These aliases were not displayed rows before the edit. Keep them as a set
+		// only if none of the selected rows with an opaque key match was lost.
+		var retainedContainsOnly = containsOnly is { } matches &&
+			matchingContainsOnlyRows == matches.Rows.Count &&
+			(keyedSelectionAliases is null || !matches.Aliases.Overlaps(keyedSelectionAliases))
+				? containsOnly : null;
 
 		// Keep existing items that are still selected (maintains their order)
 		foreach (var existingItem in selectedItems)
 		{
 			var matchesEqualRow = equalSelectedRows?.Contains(existingItem) == true;
 			if (currentPlatformSelection.Contains(existingItem) || matchesEqualRow ||
-				keyedSelectionAliases?.Contains(existingItem) == true)
+				keyedSelectionAliases?.Contains(existingItem) == true ||
+				retainedContainsOnly?.Aliases.Contains(existingItem) == true)
 			{
 				newSelection.Add(existingItem);
 				addedToSelection.Add(existingItem);
@@ -1223,6 +1249,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		{
 			if (!previousSelection.Contains(item) && !addedToSelection.Contains(item) &&
 				keyedSelectedRows?.Contains(item) != true &&
+				retainedContainsOnly?.Rows.Contains(item) != true &&
 				(retainedEqualRows?.Contains(item) != true || !selectedItems.Contains(item)))
 			{
 				newSelection.Add(item);

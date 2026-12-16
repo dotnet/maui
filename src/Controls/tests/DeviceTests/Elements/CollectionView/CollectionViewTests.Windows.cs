@@ -3243,16 +3243,24 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, 1)]
-		[InlineData(true, 2)]
-		public async Task UntemplatedGroupingKeepsSelectedKeyAliasAfterLoading(bool useKeyIndex, int aliasCount)
+		[InlineData(false, 1, false)]
+		[InlineData(false, 2, false)]
+		[InlineData(true, 2, false)]
+		[InlineData(false, 2, true)]
+		public async Task UntemplatedGroupingKeepsSelectedKeyAliasAfterLoading(bool useKeyIndex, int aliasCount, bool removeSelectedSibling)
 		{
 			SetupBuilderCollectionView2();
 			var saved = Enumerable.Range(1, aliasCount).Select(id => new SelectionKeyRow(id)).ToArray();
-			var displayed = saved.Select(row => new SelectionKeyRow(row.Id)).ToArray();
-			var sibling = new ObservableCollection<object> { new SelectionKeyRow(aliasCount + 1) };
+			var displayed = saved.Select(row => new SelectionKeyRow(row.Id)).ToList();
+			var siblingRow = new SelectionKeyRow(aliasCount + 1);
+			var sibling = new ObservableCollection<object> { siblingRow };
 			var selection = new KeySelectionList(useKeyIndex);
 			selection.AddRange(saved);
+			if (removeSelectedSibling)
+			{
+				displayed.Add(new SelectionKeyRow(saved[0].Id));
+				selection.Add(siblingRow);
+			}
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
@@ -3265,8 +3273,11 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
 				var platform = handler.PlatformView;
-				await AssertEventually(() => platform.IsLoaded && platform.SelectedItems.Count() == aliasCount);
+				var initialNativeCount = displayed.Count + (removeSelectedSibling ? 1 : 0);
+				await AssertEventually(() => platform.IsLoaded && platform.SelectedItems.Count() == initialNativeCount);
 				Assert.All(displayed, row => Assert.Contains(row, platform.SelectedItems));
+				if (removeSelectedSibling)
+					Assert.Contains(siblingRow, platform.SelectedItems);
 				var selectionChanges = 0;
 				collectionView.SelectionChanged += (_, _) => selectionChanges++;
 
@@ -3276,11 +3287,11 @@ namespace Microsoft.Maui.DeviceTests
 					Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => drained.SetResult()));
 				await drained.Task;
 
-				Assert.Equal(aliasCount, platform.SelectedItems.Count());
+				Assert.Equal(displayed.Count, platform.SelectedItems.Count());
 				Assert.All(displayed, row => Assert.Contains(row, platform.SelectedItems));
 				Assert.Equal(saved, collectionView.SelectedItems.Cast<SelectionKeyRow>());
 				Assert.Equal(saved, selection.Cast<SelectionKeyRow>());
-				Assert.Equal(0, selectionChanges);
+				Assert.Equal(removeSelectedSibling ? 1 : 0, selectionChanges);
 			});
 		}
 
