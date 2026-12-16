@@ -13,10 +13,10 @@ namespace Microsoft.Maui.Platform
 			{
 				return assembly.GetCustomAttributes(attrType, true);
 			}
-			catch (FileNotFoundException)
+			catch (FileNotFoundException ex)
 			{
 				// Sometimes the previewer doesn't actually have everything required for these loads to work
-				// TODO: Register the exception in the Log when we have the Logger ported
+				System.Diagnostics.Debug.WriteLine($"Unable to read {attrType} attributes from {assembly.GetName().Name}: {ex.GetType().Name}");
 			}
 
 			return null;

@@ -25,7 +25,8 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IMenuElement.Source)] = MapSource,
 #endif
 #if MACCATALYST || IOS
-			// IsEnabled replaces native attributes before app Source mappings customize them.
+			// IsDestructive and IsEnabled set native attributes before app IsEnabled and Source mappings customize them.
+			[nameof(IDestructiveMenuElement.IsDestructive)] = MapIsDestructive,
 			[nameof(IMenuElement.IsEnabled)] = MapIsEnabled,
 			[nameof(IMenuElement.Source)] = MapSource,
 #endif

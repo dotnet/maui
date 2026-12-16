@@ -117,6 +117,47 @@ namespace Microsoft.Maui.DeviceTests
 				await page.Navigation.PopModalAsync(false);
 			});
 		}
+
+		[Fact]
+		public async Task FitContentSheetResizesWhenChildIsRemovedAndAddedAgain()
+		{
+#if IOS
+			if (!OperatingSystem.IsIOSVersionAtLeast(16))
+				return;
+#endif
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(page);
+			var sheet = CreateBottomSheet(BottomSheetDetent.FitContent);
+			// Both heights keep the sheet attached to the bottom edge, so they are measured the same way on iOS 26 and later.
+			var removed = new BoxView { HeightRequest = 100 };
+			var content = new VerticalStackLayout { new BoxView { HeightRequest = 200 }, removed };
+			sheet.Content = content;
+			BottomSheet.SetHasDragHandle(sheet, false);
+			BottomSheet.SetSelectedDetent(sheet, BottomSheetDetent.FitContent);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await page.Navigation.PushModalAsync(sheet, false);
+				await OnLoadedAsync(removed);
+				await AssertEventually(() => GetNativeBottomSheetSize(sheet) is { Width: > 0, Height: >= 299 and < 360 },
+					message: "The native sheet did not settle at the initial FitContent height.");
+				var initial = GetNativeBottomSheetSize(sheet);
+
+				// Removing a child, or adding one that already has a handler, raises no MeasureInvalidated on the page.
+				content.Remove(removed);
+				await AssertEventually(() => Math.Abs(initial.Height - GetNativeBottomSheetSize(sheet).Height - 100) <= 2,
+					message: "The native sheet did not shrink after a child was removed.");
+				Assert.Equal(BottomSheetDetent.FitContent, BottomSheet.GetSelectedDetent(sheet));
+
+				content.Add(removed);
+				await AssertEventually(() => Math.Abs(GetNativeBottomSheetSize(sheet).Height - initial.Height) <= 2,
+					message: "The native sheet did not grow after the child was added again.");
+				Assert.Equal(BottomSheetDetent.FitContent, BottomSheet.GetSelectedDetent(sheet));
+
+				await page.Navigation.PopModalAsync(false);
+			});
+		}
 #endif
 
 		[Fact]

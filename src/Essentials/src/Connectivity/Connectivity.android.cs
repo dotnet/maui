@@ -265,7 +265,6 @@ namespace Microsoft.Maui.Networking
 				}
 				catch (Exception e)
 				{
-					// TODO add Logging here
 					Debug.WriteLine("Unable to get connected state - do you have ACCESS_NETWORK_STATE permission? - error: {0}", e);
 					return NetworkAccess.Unknown;
 				}

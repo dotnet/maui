@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    x:Class="Maui.Controls.Sample.Pages.FitContentSheetPage"
+    BottomSheet.IsEnabled="True"
+    BottomSheet.Detents="FitContent">
+    <VerticalStackLayout Padding="24" Spacing="12">
+        <Label Text="Detents: FitContent" FontSize="20" FontAttributes="Bold" />
+        <Label Text="The sheet is as tall as its content. Add or remove lines to resize it." />
+        <HorizontalStackLayout Spacing="8">
+            <Button Text="Add line" Clicked="OnAddClicked" />
+            <Button Text="Remove line" Clicked="OnRemoveClicked" />
+        </HorizontalStackLayout>
+        <VerticalStackLayout x:Name="Lines" Spacing="4" />
+        <Button Text="Close" Clicked="OnCloseClicked" />
+    </VerticalStackLayout>
+</ContentPage>
