@@ -150,6 +150,7 @@ public sealed record MethodCall(
 	internal bool ExtensionIsGloballyImported { get; init; }
 
 	internal string? FileLocalExtensionType { get; init; }
+	internal bool ExtensionIsInGeneratedNamespace { get; init; }
 
 	public bool Equals(IPathPart other) => other is MethodCall method && Equals(method);
 }

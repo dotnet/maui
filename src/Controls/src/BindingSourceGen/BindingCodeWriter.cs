@@ -311,11 +311,17 @@ public static class BindingCodeWriter
 				positions.Add(new ListenerPosition(expression, i, kind, propertyName, listen, guard.HasChecks));
 			}
 
-			// The import is visible only to the caller's getter; the subscriber can observe the path up to the call.
-			if (Getter.IsFileLocalExtension(part))
-				break;
-
 			var nextPart = forceConditionalAccess && part is MemberAccess or IndexAccess or MethodCall ? new ConditionalAccess(part) : part;
+			if (Getter.IsFileLocalExtension(part) && (lifted || nextPart is not MethodCall { FileLocalExtensionType: not null }))
+			{
+				// A static call would end an active short-circuit region. Use extension syntax only
+				// when the extension's namespace is also visible from the generated subscriber.
+				if ((nextPart is ConditionalAccess optional ? optional.Part : nextPart) is not MethodCall { ExtensionIsInGeneratedNamespace: true })
+					break;
+				if (nextPart is MethodCall method)
+					nextPart = method with { FileLocalExtensionType = null };
+			}
+
 			expression = guard.Extend(expression, nextPart);
 			forceConditionalAccess = part is Cast;
 			(type, kind, lifted) = GetResult(nextPart, lifted);

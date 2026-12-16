@@ -318,6 +318,9 @@ public class PathParser
 			IsExtension = method.ContainingType.IsExtension,
 			ExtensionIsGloballyImported = IsGloballyImportedExtension(method, invocation),
 			FileLocalExtensionType = GetQualifiedExtensionType(method, invocation, arguments),
+			ExtensionIsInGeneratedNamespace = method.ContainingType is { IsExtension: true, ContainingType.IsFileLocal: false }
+				&& !RequiresScope(method)
+				&& method.ContainingNamespace.ToDisplayString() is "Microsoft.Maui.Controls" or "Microsoft.Maui.Controls.Generated",
 		};
 		TrackUnsafeMember(method, part, invocation);
 		result.Value.Add(invocation.Expression is MemberBindingExpressionSyntax ? new ConditionalAccess(part) : part);

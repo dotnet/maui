@@ -1077,6 +1077,54 @@ public class MethodCallTests
 	}
 
 	[Theory]
+	[InlineData("enable")]
+	[InlineData("disable")]
+	public void OneWayBindingObservesPropertyAfterNamespaceVisibleExtension(string nullable)
+	{
+		var values = RunScenario($$"""
+			#nullable {{nullable}}
+			using Microsoft.Maui.Controls;
+
+			namespace Microsoft.Maui.Controls
+			{
+				public static class NodeExtensions
+				{
+					extension(Node node)
+					{
+						public Node ReadNode() => node.Child;
+					}
+				}
+			}
+
+			public class Node : BindableObject
+			{
+				public Node Child { get; init; } = null!;
+				public string Name { get; set; } = "initial";
+				public void Rename(string name)
+				{
+					Name = name;
+					OnPropertyChanged(nameof(Name));
+				}
+			}
+
+			public static class Scenario
+			{
+				public static string[] Run()
+				{
+					var result = new Node();
+					var child = new Node { Child = result };
+					var label = new Label { BindingContext = new Node { Child = child } };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p.Child.ReadNode().Name, BindingMode.OneWay));
+					var initial = label.Text;
+					result.Rename("updated");
+					return [initial, label.Text];
+				}
+			}
+			""");
+		Assert.Equal(["initial", "updated"], values);
+	}
+
+	[Theory]
 	[InlineData("Key.Child")]
 	[InlineData("key: Key.Other")]
 	public void GeneratedBindingReadsEnumIndexerOncePerApplication(string index)
