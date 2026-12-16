@@ -627,6 +627,71 @@ namespace Microsoft.Maui.DeviceTests
 			return Assert.IsAssignableFrom<IShellSectionRootRenderer>(content.ParentViewController).ViewController;
 		}
 
+		[Fact]
+		public async Task AdaptiveSidebarSynchronizesCompletedIntermediateNativePop()
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
+				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
+				return;
+
+			SetupShellHandlerHierarchy();
+
+			var root = new ContentPage { Title = "Overflow" };
+			Shell.SetNavBarIsVisible(root, false);
+			var shell = await CreateShellAsync(shell =>
+			{
+				var tabs = new TabBar();
+				for (int i = 0; i < 6; i++)
+					tabs.Items.Add(new Tab { Title = $"Tab {i}", Items = { new ShellContent { Content = new ContentPage() } } });
+				var overflow = new Tab { Title = root.Title, Items = { new ShellContent { Content = root } } };
+				tabs.Items.Add(overflow);
+				shell.Items.Add(tabs);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(shell.CurrentPage);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+				controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Regular;
+				await AssertEventually(() => controller.TraitCollection.HorizontalSizeClass == UIUserInterfaceSizeClass.Regular);
+
+				var section = shell.CurrentItem.Items[6];
+				shell.CurrentItem.CurrentItem = section;
+				await OnNavigatedToAsync(root);
+				var navigation = Assert.IsAssignableFrom<UINavigationController>(controller.ViewControllers[6]);
+				Assert.Same(navigation, controller.SelectedViewController);
+				var nativeRoot = GetSectionRootController(root);
+				await AssertEventually(() => navigation.TopViewController == nativeRoot && nativeRoot.View.Window is not null);
+				var destination = new ContentPage();
+				var removed = new ContentPage();
+				var detail = new ContentPage();
+				Shell.SetNavBarIsVisible(destination, false);
+				Shell.SetNavBarIsVisible(removed, false);
+				Shell.SetNavBarIsVisible(detail, false);
+				await root.Navigation.PushAsync(destination, false);
+				await root.Navigation.PushAsync(removed, false);
+				await root.Navigation.PushAsync(detail, false);
+				var nativeDestination = Assert.IsAssignableFrom<IPlatformViewHandler>(destination.Handler).ViewController;
+				var nativeDetail = Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController;
+				UIViewController[] retainedStack = [nativeRoot, nativeDestination];
+				Assert.Equal(4, navigation.ViewControllers.Length);
+				Assert.Same(nativeDetail, navigation.TopViewController);
+
+				Assert.Contains(nativeDetail, navigation.PopToViewController(nativeDestination, false));
+
+				await AssertEventually(() => section.Stack.Count == 2 && ReferenceEquals(section.Stack[1], destination));
+				controller.View.SetNeedsLayout();
+				controller.View.LayoutIfNeeded();
+				Assert.Equal(retainedStack, navigation.ViewControllers);
+				Assert.Equal(2, section.Stack.Count);
+				Assert.Same(destination, section.Stack[1]);
+				Assert.Same(destination, shell.CurrentPage);
+				Assert.Null(removed.Handler);
+				Assert.Null(detail.Handler);
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false, false, 0)]
 		[InlineData(true, false, false, 0)]

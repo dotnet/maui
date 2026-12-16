@@ -334,9 +334,10 @@ namespace Microsoft.Maui.Controls.Handlers
             }
 
             var shellStack = VirtualView?.Stack;
+            var activeControllers = shellStack is null ? null : ActiveViewControllers();
 
             // Reset a possibly-stuck counter once the stacks are back in sync.
-            if (shellStack is not null && ActiveViewControllers().Length == shellStack.Count)
+            if (shellStack is not null && activeControllers?.Length == shellStack.Count)
             {
                 _pendingPushCount = 0;
             }
@@ -344,11 +345,18 @@ namespace Microsoft.Maui.Controls.Handlers
             if (!wasInteractivePop &&
                 _pendingPushCount == 0 &&
                 shellStack is { Count: > 1 } &&
-                ActiveViewControllers().Length < shellStack.Count)
+                activeControllers is { } &&
+                activeControllers.Length < shellStack.Count)
             {
-                if (ActiveViewControllers().Length == 1 && shellStack.Count > 2)
+                if (activeControllers.Length == 1 && shellStack.Count > 2)
                 {
                     ReconcileNativePop(0);
+                }
+                else if (activeControllers.Length > 1 && activeControllers.Length < shellStack.Count - 1 &&
+                    activeControllers[^1] == viewController && navigationController.TopViewController == viewController &&
+                    MatchesManagedStackPrefix(shellStack, activeControllers))
+                {
+                    ReconcileNativePop(activeControllers.Length - 1);
                 }
                 else
                 {
@@ -364,6 +372,20 @@ namespace Microsoft.Maui.Controls.Handlers
 
             (_navigationController.NavigationBar as MauiNavigationBar)?.RefreshIfNeeded();
             _appearanceTracker?.UpdateLayout(_navigationController);
+        }
+
+        bool MatchesManagedStackPrefix(IReadOnlyList<Page> shellStack, UIViewController[] activeControllers)
+        {
+            if (activeControllers[0] != _rootViewController)
+                return false;
+
+            for (int i = 1; i < activeControllers.Length; i++)
+            {
+                if ((shellStack[i]?.Handler as IPlatformViewHandler)?.ViewController != activeControllers[i])
+                    return false;
+            }
+
+            return true;
         }
 
         void INavigationManagerDelegate.OnWillShowViewController(
