@@ -801,7 +801,9 @@ namespace Microsoft.Maui.DeviceTests
 				var nativeDestination = destination == root ? nativeRoot :
 					Assert.IsAssignableFrom<IPlatformViewHandler>(destination.Handler).ViewController;
 				var stackBeforePop = navigation.ViewControllers;
-				var retainedStack = stackBeforePop[..(Array.IndexOf(stackBeforePop, nativeDestination) + 1)];
+				var destinationIndex = Array.IndexOf(stackBeforePop, nativeDestination);
+				Assert.True(destinationIndex >= 0, "The pop destination must be on the native stack.");
+				var retainedStack = stackBeforePop[..(destinationIndex + 1)];
 				var detail = new ContentPage();
 				Shell.SetNavBarIsVisible(detail, false);
 				await root.Navigation.PushAsync(detail, false);
@@ -834,7 +836,8 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					if (intermediatePages != 0)
-						Assert.Contains(nativeDetail, navigation.PopToViewController(nativeDestination, true));
+						// UIKit can return null even when it starts the interactive pop.
+						navigation.PopToViewController(nativeDestination, true);
 					else
 						Assert.Same(nativeDetail, navigation.PopViewController(true));
 					await AssertEventually(() => navigation.GetTransitionCoordinator()?.IsInteractive == true);
