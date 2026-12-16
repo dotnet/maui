@@ -312,7 +312,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 					case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax call }:
 						expression = call.Expression;
 						break;
-					case ElementAccessExpressionSyntax element when IsSupportedIndex(element):
+					case ElementAccessExpressionSyntax element when IsSupportedIndex(element, element.Expression, element.ArgumentList.Arguments):
 						expression = element.Expression;
 						break;
 					case CastExpressionSyntax cast when model.GetTypeInfo(cast.Type, cancellationToken).Type is { IsReferenceType: true } target
@@ -343,6 +343,8 @@ public class BindingSourceGenerator : IIncrementalGenerator
 				{
 					MemberBindingExpressionSyntax binding => model.GetSymbolInfo(binding, cancellationToken).Symbol
 						is { ContainingType.IsExtension: false } symbol && symbol.IsGetterAccessible(),
+					ElementBindingExpressionSyntax binding => PathParser.GetElementBindingReceiver(binding) is { } receiver
+						&& IsSupportedIndex(binding, receiver, binding.ArgumentList.Arguments),
 					MemberAccessExpressionSyntax member => IsSupportedConditionalBranch(member.Expression),
 					InvocationExpressionSyntax call => call.Expression is MemberBindingExpressionSyntax
 						|| call.Expression is MemberAccessExpressionSyntax access && IsSupportedConditionalBranch(access.Expression),
@@ -351,9 +353,8 @@ public class BindingSourceGenerator : IIncrementalGenerator
 					_ => false,
 				};
 
-				bool IsSupportedIndex(ElementAccessExpressionSyntax element)
+				bool IsSupportedIndex(ExpressionSyntax element, ExpressionSyntax receiver, SeparatedSyntaxList<ArgumentSyntax> arguments)
 				{
-					var arguments = element.ArgumentList.Arguments;
 					if (arguments.Count != 1)
 						return false;
 
@@ -362,7 +363,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 						indexType.Type?.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_String))
 						return false;
 
-					return model.GetTypeInfo(element.Expression, cancellationToken).Type is IArrayTypeSymbol ||
+					return model.GetTypeInfo(receiver, cancellationToken).Type is IArrayTypeSymbol ||
 						model.GetSymbolInfo(element, cancellationToken).Symbol is IPropertySymbol { ContainingType.IsExtension: false } indexer &&
 						indexer.IsGetterAccessible();
 				}

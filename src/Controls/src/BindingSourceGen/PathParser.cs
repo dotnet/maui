@@ -635,8 +635,8 @@ public class PathParser
 	{
 		var elementAccessSymbol = _semanticModel.GetSymbolInfo(elementBinding).Symbol;
 		var elementType = _semanticModel.GetTypeInfo(elementBinding).Type;
-		var receiverType = elementBinding.Parent is ConditionalAccessExpressionSyntax conditionalAccess
-			? _semanticModel.GetTypeInfo(conditionalAccess.Expression).Type
+		var receiverType = GetElementBindingReceiver(elementBinding) is { } receiver
+			? _semanticModel.GetTypeInfo(receiver).Type
 			: null;
 
 		var elementAccessResult = CreateIndexAccess(elementAccessSymbol, elementType, receiverType, elementBinding.ArgumentList.Arguments, elementBinding);
@@ -648,6 +648,15 @@ public class PathParser
 		elementAccessResult.Value[0] = new ConditionalAccess(elementAccessResult.Value[0]);
 
 		return Result<List<IPathPart>>.Success(elementAccessResult.Value);
+	}
+
+	internal static ExpressionSyntax? GetElementBindingReceiver(ElementBindingExpressionSyntax binding)
+	{
+		for (SyntaxNode? current = binding; current?.Parent is ExpressionSyntax parent; current = parent)
+			if (parent is ConditionalAccessExpressionSyntax owner && owner.WhenNotNull == current)
+				return owner.Expression;
+
+		return null;
 	}
 
 	private Result<List<IPathPart>> HandleBinaryExpression(BinaryExpressionSyntax asExpression)

@@ -690,6 +690,10 @@ public class MethodCallTests
 	[InlineData("enable", "(p.BoxedChild as Node).Name", true)]
 	[InlineData("enable", "p.StructHolder.Child.Name", false)]
 	[InlineData("enable", "p.StructHolder.Child.Name", true)]
+	[InlineData("enable", "p.Indexed?[0].Name", false)]
+	[InlineData("enable", "p.Indexed?[0].Name", true)]
+	[InlineData("enable", "p.IndexedArray?[0].Name", false)]
+	[InlineData("enable", "p.IndexedArray?[0].Name", true)]
 	public void GeneratedOneTimeBindingReadsAlternatingReceiversOnce(string nullable, string path, bool swallow)
 	{
 		var values = RunScenario($$"""
@@ -713,6 +717,8 @@ public class MethodCallTests
 				public Node ReadChild() => Child;
 				public Node ReadChild(int _) => Child;
 				public Node[] Items => Reads++ % 2 == 0 ? null! : [this];
+				public Node? Indexed => this;
+				public Node[]? IndexedArray => Reads++ % 2 == 0 ? [null!] : [this];
 				public Node this[int index] => Reads++ % 2 == 0 ? null! : this;
 			}
 			public readonly struct Holder(Node owner)
