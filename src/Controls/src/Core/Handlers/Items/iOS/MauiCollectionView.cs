@@ -197,15 +197,6 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 
 	public MauiCollectionView(CGRect frame, UICollectionViewLayout layout) : base(frame, layout)
 	{
-		// Preserve edge-to-edge defaults without overwriting later handler customizations.
-		if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsMacCatalystVersionAtLeast(11)
-#if TVOS
-			|| OperatingSystem.IsTvOSVersionAtLeast(11)
-#endif
-		)
-		{
-			ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
-		}
 	}
 
 	// With Never, the start is the origin (previous behavior). Otherwise it includes UIKit's adjusted insets.

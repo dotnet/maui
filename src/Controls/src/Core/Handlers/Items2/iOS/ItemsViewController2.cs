@@ -226,6 +226,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			base.LoadView();
 			var collectionView = new Items.MauiCollectionView(CGRect.Empty, ItemsViewLayout);
+			if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsMacCatalystVersionAtLeast(11)
+#if TVOS
+				|| OperatingSystem.IsTvOSVersionAtLeast(11)
+#endif
+			)
+			{
+				collectionView.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
+			}
 			((IUIViewLifeCycleEvents)collectionView).MovedToWindow += MovedToWindow;
 			CollectionView = collectionView;
 		}
