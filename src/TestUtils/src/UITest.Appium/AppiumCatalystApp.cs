@@ -39,8 +39,18 @@ namespace UITest.Appium
 				return;
 
 			const string dialog = "//XCUIElementTypeDialog[XCUIElementTypeStaticText[contains(@value,'unexpectedly quit while reopening windows')]]";
-			// AppKit identifies the "Don't Reopen" button as action-button--999.
-			var buttons = _driver.FindElements(By.XPath($"{dialog}/XCUIElementTypeButton[@identifier='action-button--999']"));
+			IReadOnlyList<IWebElement> buttons;
+			try
+			{
+				// AppKit identifies the "Don't Reopen" button as action-button--999.
+				buttons = _driver.FindElements(By.XPath($"{dialog}/XCUIElementTypeButton[@identifier='action-button--999']"));
+			}
+			catch (InvalidElementStateException) when (AppState == ApplicationState.NotRunning)
+			{
+				Console.WriteLine("Catalyst startup: HostApp exited before the window recovery dialog check.");
+				return;
+			}
+
 			if (buttons.Count == 0)
 				return;
 			if (buttons.Count != 1)
