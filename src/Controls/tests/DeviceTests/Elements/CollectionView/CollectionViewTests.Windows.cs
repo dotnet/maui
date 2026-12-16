@@ -2168,25 +2168,37 @@ namespace Microsoft.Maui.DeviceTests
 				WidthRequest = 300
 			};
 
-			var (nativeItem, child) = await InvokeOnMainThreadAsync(() =>
+			await InvokeOnMainThreadAsync(async () =>
 			{
 				var child = new UI.Xaml.Controls.Button { Content = "Native child" };
 				var nativeItem = new UI.Xaml.Controls.ItemContainer { Child = child };
-				var createdHandler = CreateHandler<CollectionViewHandler2>(collectionView);
-				Assert.Null(((MauiItemsView)createdHandler.PlatformView).ItemsRepeaterControl);
-				collectionView.ItemTemplate = null;
-				collectionView.ItemsSource = new[] { nativeItem };
-				Assert.Null(createdHandler.PlatformView.ItemTemplate);
-				return (nativeItem, child);
-			});
+				var handler = new CollectionViewHandler2();
+				handler.SetMauiContext(MauiContext);
 
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async windowHandler =>
-			{
-				await AssertEventually(() =>
-					windowHandler.PlatformView.GetChildren<UI.Xaml.Controls.ItemsRepeater>()
-						.FirstOrDefault()?.TryGetElement(0) is { } element &&
-					ReferenceEquals(nativeItem, element));
-				Assert.Same(child, nativeItem.Child);
+				try
+				{
+					// CreateHandler arranges the native view, which can apply its control template.
+					handler.SetVirtualView(collectionView);
+					var platformView = (MauiItemsView)handler.PlatformView;
+					Assert.Null(platformView.ItemsRepeaterControl);
+					Assert.IsType<ItemFactory>(platformView.ItemTemplate);
+					collectionView.ItemTemplate = null;
+					collectionView.ItemsSource = new[] { nativeItem };
+					Assert.Null(platformView.ItemTemplate);
+
+					await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async windowHandler =>
+					{
+						Assert.Same(platformView, windowHandler.PlatformView);
+						await AssertEventually(() =>
+							ReferenceEquals(nativeItem, platformView.GetChildren<UI.Xaml.Controls.ItemsRepeater>()
+								.FirstOrDefault()?.TryGetElement(0)));
+						Assert.Same(child, nativeItem.Child);
+					});
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
 			});
 		}
 
