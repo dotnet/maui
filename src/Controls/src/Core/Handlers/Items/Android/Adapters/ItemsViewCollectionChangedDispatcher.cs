@@ -1392,7 +1392,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			!_deliveringSelection &&
 			change is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0, NewItems.Count: > 0 } &&
 			(!_deliveringBackgroundChange ||
-			 (_deliveringBackgroundInsertion && change.NewStartingIndex == snapshot.Count &&
+			 ((_deliveringBackgroundInsertion ||
+			   (ReferenceEquals(_backgroundReplacementSnapshot, snapshot) && _backgroundReplacementEnd <= change.NewStartingIndex)) &&
+			  change.NewStartingIndex == snapshot.Count &&
 			  !IsReorderingAhead && _indexScroll is null &&
 			  _collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
 				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset })) &&

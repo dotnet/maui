@@ -33,8 +33,10 @@ namespace Microsoft.Maui.Controls
 	/// replacements in the same ungrouped collection or the same uniquely occurring group and the insertion is at the
 	/// end or after every queued replacement range.
 	/// In an ungrouped collection with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, this also applies
-	/// to a tail append from an adapter observer during a background insertion notification. Register the observer
-	/// before attaching the adapter so RecyclerView receives the original insertion before the nested notification.
+	/// to a tail append from an adapter observer during a background insertion or indexed replacement notification,
+	/// while the only pending changes are indexed replacements in the same collection.
+	/// Register the observer before attaching the adapter so RecyclerView receives the original notification
+	/// before the nested insertion.
 	/// With no anchor in any of the three scroll modes, this switch also lets a tail append
 	/// in an ungrouped <c>IList</c> or a uniquely occurring <c>IList</c> group precede pending indexed moves
 	/// and replacements in that list.

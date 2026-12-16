@@ -2404,7 +2404,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
-		public Task ObserverTailAppendCanOvertakeOnlyBackgroundReplacements(bool synchronous, bool pendingInsertion)
+		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
+		[InlineData(true, true, true)]
+		public Task ObserverTailAppendCanOvertakeOnlyBackgroundReplacements(bool synchronous, bool pendingInsertion, bool fromReplacement = false)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c" };
 			var view = CreateCollectionView(items);
@@ -2414,25 +2417,29 @@ namespace Microsoft.Maui.DeviceTests
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
-				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, onFirstInsert: _ =>
+				var countAfterFirstChange = fromReplacement ? 3 : 4;
+				void AppendFromObserver(RecordingObserver _)
 				{
-					Assert.Equal(4, adapter.ItemCount);
+					Assert.Equal(countAfterFirstChange, adapter.ItemCount);
 					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
 					AppContext.TryGetSwitch(switchName, out var originalValue);
 					try
 					{
 						AppContext.SetSwitch(switchName, synchronous);
 						items.Add("e");
-						Assert.Equal(inline ? 5 : 4, adapter.ItemCount);
-						Assert.Equal(inline ? 4 : -1, adapter.GetPositionForItem("e"));
+						Assert.Equal(countAfterFirstChange + (inline ? 1 : 0), adapter.ItemCount);
+						Assert.Equal(inline ? countAfterFirstChange : -1, adapter.GetPositionForItem("e"));
 					}
 					finally
 					{
 						AppContext.SetSwitch(switchName, originalValue);
 					}
-				});
+				}
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3,
+					onFirstInsert: fromReplacement ? null : AppendFromObserver,
+					onFirstChange: fromReplacement ? AppendFromObserver : null);
 				recycler.SetAdapter(null);
-				// RecyclerView must observe the original insertion before the nested one.
+				// RecyclerView must observe the original change before the nested insertion.
 				adapter.RegisterAdapterDataObserver(observer);
 				try
 				{
@@ -2440,7 +2447,10 @@ namespace Microsoft.Maui.DeviceTests
 					Layout(recycler);
 					Task.Run(() =>
 					{
-						items.Add("d");
+						if (fromReplacement)
+							items[2] = "d";
+						else
+							items.Add("d");
 						if (pendingInsertion)
 							items.Insert(0, "x");
 						else
@@ -2448,7 +2458,11 @@ namespace Microsoft.Maui.DeviceTests
 					}).GetAwaiter().GetResult();
 
 					await DispatchBarrier(view);
-					Assert.Equal(inline ? new[] { "insert:3:1|a,b,c,d", "insert:4:1|a,b,c,d,e", "change:0:1|x,b,c,d,e" } :
+					Assert.Equal(fromReplacement
+						? inline ? new[] { "change:2:1|a,b,d", "insert:3:1|a,b,d,e", "change:0:1|x,b,d,e" } :
+						pendingInsertion ? new[] { "change:2:1|a,b,d", "insert:0:1|x,a,b,d", "insert:4:1|x,a,b,d,e" } :
+						new[] { "change:2:1|a,b,d", "change:0:1|x,b,d", "insert:3:1|x,b,d,e" }
+						: inline ? new[] { "insert:3:1|a,b,c,d", "insert:4:1|a,b,c,d,e", "change:0:1|x,b,c,d,e" } :
 						pendingInsertion ? new[] { "insert:3:1|a,b,c,d", "insert:0:1|x,a,b,c,d", "insert:5:1|x,a,b,c,d,e" } :
 						new[] { "insert:3:1|a,b,c,d", "change:0:1|x,b,c,d", "insert:4:1|x,b,c,d,e" }, observer.Events);
 					Assert.Equal(items, Items(adapter.ItemsSource));
