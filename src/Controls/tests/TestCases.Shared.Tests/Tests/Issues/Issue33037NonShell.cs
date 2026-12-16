@@ -689,6 +689,11 @@ public class Issue33037NonShell : _IssuesUITest
 	[TestCase("AppScrollableAxesList")]
 	[TestCase("AppAutomaticList")]
 	[TestCase("AppSafeAreaListNever")]
+	[TestCase("AppBottomInsetListNever")]
+	[TestCase("AppLeftInsetListNever")]
+	[TestCase("AppRightInsetListNever")]
+	[TestCase("UncontainedInsetListNever")]
+	[TestCase("AppTopInsetTableNever")]
 	[Category(UITestCategories.Navigation)]
 	public void ListScrolledPreservesAnAppOwnedSafeAreaInset(string scenario)
 	{
@@ -701,7 +706,7 @@ public class Issue33037NonShell : _IssuesUITest
 			App.WaitForElement("Scroller");
 			App.WaitForElement("SampleAppSafeAreaScroll").Click();
 			Assert.That(App.WaitForElement("SampleAppSafeAreaScroll").GetText(),
-				Is.EqualTo(scenario == "AppSafeAreaListNever" ? "Preserved disabled adjustment" : "Preserved native offset"));
+				Is.EqualTo(scenario.EndsWith("Never", StringComparison.Ordinal) ? "Preserved disabled adjustment" : "Preserved native offset"));
 		}
 		finally
 		{

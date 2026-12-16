@@ -37,6 +37,8 @@ class Issue33037MenuPage : ContentPage
 			"PresenterRefresh",
 			"PushDuringSize",
 			"PresenterSafeArea", "RegistrationOffset", "NestedPresenterSafeArea", "AppSafeAreaListNever",
+			"AppBottomInsetListNever", "AppLeftInsetListNever", "AppRightInsetListNever", "UncontainedInsetListNever",
+			"AppTopInsetTableNever",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -85,12 +87,22 @@ class Issue33037ListPage : ContentPage
 			NavigationPage.SetHasNavigationBar(this, false);
 
 		View scroller;
-		if (scenario == "Table")
+		if (scenario is "Table" or "AppTopInsetTableNever")
 		{
 			var section = new TableSection();
 			for (var i = 0; i < 30; i++)
 				section.Add(new TextCell { Text = $"Item {i}" });
-			scroller = new TableView { Root = new TableRoot { section }, Intent = TableIntent.Menu, RowHeight = 50 };
+			TableView table;
+#if IOS
+			if (scenario == "AppTopInsetTableNever")
+				table = new Issue33037ControllerTable();
+			else
+#endif
+				table = new TableView();
+			table.Root = new TableRoot { section };
+			table.Intent = TableIntent.Menu;
+			table.RowHeight = 50;
+			scroller = table;
 		}
 		else
 		{
@@ -186,16 +198,10 @@ class Issue33037ListPage : ContentPage
 			return;
 		}
 
-		if (scenario is ("AppSafeAreaList" or "AppAlwaysList" or "AppScrollableAxesList" or "AppAutomaticList" or "AppSafeAreaListNever") &&
-			scroller is ListView appSafeAreaList)
+		if (scenario is "AppSafeAreaList" or "AppAlwaysList" or "AppScrollableAxesList" or "AppAutomaticList" or "AppSafeAreaListNever" or
+			"AppBottomInsetListNever" or "AppLeftInsetListNever" or "AppRightInsetListNever" or "UncontainedInsetListNever" or "AppTopInsetTableNever")
 		{
-			Content = CreateAppSafeAreaListLayout(appSafeAreaList, close, scenario switch
-			{
-				"AppAlwaysList" => UIScrollViewContentInsetAdjustmentBehavior.Always,
-				"AppScrollableAxesList" => UIScrollViewContentInsetAdjustmentBehavior.ScrollableAxes,
-				"AppAutomaticList" => UIScrollViewContentInsetAdjustmentBehavior.Automatic,
-				_ => null
-			}, disableAdjustment: scenario == "AppSafeAreaListNever");
+			Content = CreateAppSafeAreaListLayout(scroller, close, scenario);
 			return;
 		}
 
@@ -1303,11 +1309,24 @@ class Issue33037ListPage : ContentPage
 		return grid;
 	}
 
-	Grid CreateAppSafeAreaListLayout(ListView list, Button close, UIScrollViewContentInsetAdjustmentBehavior? overlapBehavior, bool disableAdjustment)
+	Grid CreateAppSafeAreaListLayout(View list, Button close, string scenario)
 	{
-		var overlapsBar = overlapBehavior.HasValue;
-		var behavior = disableAdjustment ? UIScrollViewContentInsetAdjustmentBehavior.Never :
-			overlapBehavior ?? UIScrollViewContentInsetAdjustmentBehavior.Always;
+		var behavior = scenario switch
+		{
+			"AppScrollableAxesList" => UIScrollViewContentInsetAdjustmentBehavior.ScrollableAxes,
+			"AppAutomaticList" => UIScrollViewContentInsetAdjustmentBehavior.Automatic,
+			"AppSafeAreaList" or "AppAlwaysList" => UIScrollViewContentInsetAdjustmentBehavior.Always,
+			_ => UIScrollViewContentInsetAdjustmentBehavior.Never
+		};
+		var overlapsBar = scenario is "AppAlwaysList" or "AppScrollableAxesList" or "AppAutomaticList";
+		var contain = scenario != "UncontainedInsetListNever";
+		var additionalInsets = scenario switch
+		{
+			"AppBottomInsetListNever" => new UIEdgeInsets(0, 0, 40, 0),
+			"AppLeftInsetListNever" => new UIEdgeInsets(0, 40, 0, 0),
+			"AppRightInsetListNever" => new UIEdgeInsets(0, 0, 0, 40),
+			_ => overlapsBar ? UIEdgeInsets.Zero : new UIEdgeInsets(40, 0, 0, 0)
+		};
 		var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
 		grid.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
 		if (!overlapsBar)
@@ -1329,17 +1348,19 @@ class Issue33037ListPage : ContentPage
 				return;
 			}
 
-			pageController.AddChildViewController(controller);
-			controller.DidMoveToParentViewController(pageController);
-			if (!overlapsBar)
-				controller.AdditionalSafeAreaInsets = new UIEdgeInsets(40, 0, 0, 0);
+			if (contain)
+			{
+				pageController.AddChildViewController(controller);
+				controller.DidMoveToParentViewController(pageController);
+			}
+			controller.AdditionalSafeAreaInsets = additionalInsets;
 			table.ContentInsetAdjustmentBehavior = behavior;
 			owner.SetContentScrollView(table, NSDirectionalRectEdge.Top);
 			if (!overlapsBar)
 				list.IsVisible = true;
 			nativeGrid.SetNeedsLayout();
 			nativeGrid.LayoutIfNeeded();
-			if (disableAdjustment)
+			if (behavior == UIScrollViewContentInsetAdjustmentBehavior.Never)
 			{
 				grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
 				nativeGrid.LayoutIfNeeded();
@@ -1372,10 +1393,11 @@ class Issue33037ListPage : ContentPage
 			if (list.Handler is not IPlatformViewHandler
 				{
 					ViewController: UITableViewController controller,
-					PlatformView: UITableView { Source: { } source } table
+					PlatformView: UITableView table
 				} ||
 				table.ContentInsetAdjustmentBehavior != behavior ||
-				controller.AdditionalSafeAreaInsets.Top != (overlapsBar ? 0 : 40) ||
+				controller.AdditionalSafeAreaInsets != additionalInsets ||
+				(controller.ParentViewController is not null) != contain ||
 				Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } ||
 				owner.GetContentScrollView(NSDirectionalRectEdge.Top) != table)
 			{
@@ -1390,11 +1412,17 @@ class Issue33037ListPage : ContentPage
 				return;
 			}
 
-			if (disableAdjustment)
+			if (behavior == UIScrollViewContentInsetAdjustmentBehavior.Never)
 			{
-				sample.Text = table.AdjustedContentInset.Top == 0 && table.ContentInset.Top == 0
+				sample.Text = table.AdjustedContentInset == UIEdgeInsets.Zero && table.ContentInset == UIEdgeInsets.Zero
 					? "Preserved disabled adjustment"
-					: $"Unexpected top inset: {table.AdjustedContentInset.Top}";
+					: $"Unexpected inset: {table.AdjustedContentInset}";
+				return;
+			}
+
+			if (list is not ListView managedList || table.Source is not { } source)
+			{
+				sample.Text = "Native list source unavailable";
 				return;
 			}
 
@@ -1410,14 +1438,14 @@ class Issue33037ListPage : ContentPage
 				var nativeOffset = table.ContentOffset;
 				ScrolledEventArgs reported = null;
 				void RecordScroll(object sender, ScrolledEventArgs args) => reported = args;
-				list.Scrolled += RecordScroll;
+				managedList.Scrolled += RecordScroll;
 				try
 				{
 					source.Scrolled(table);
 				}
 				finally
 				{
-					list.Scrolled -= RecordScroll;
+					managedList.Scrolled -= RecordScroll;
 				}
 				sample.Text = nativeOffset.Y < -10 && reported is not null &&
 					Math.Abs(reported.ScrollX - (double)nativeOffset.X) < 0.5 &&
@@ -1636,6 +1664,23 @@ sealed class Issue33037ArrangeProbeGrid : Grid, ICrossPlatformLayout
 sealed class Issue33037CustomList : ListView
 {
 	public bool UseScrollView { get; init; }
+}
+
+sealed class Issue33037ControllerTable : TableView
+{
+}
+
+sealed class Issue33037ControllerTableRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.TableViewRenderer
+{
+	UITableViewController _controller;
+
+	public override UIViewController ViewController => _controller;
+
+	protected override UITableView CreateNativeControl()
+	{
+		_controller = new UITableViewController(GetTableViewStyle(Element.Intent));
+		return _controller.TableView;
+	}
 }
 
 sealed class Issue33037InsetProbeTable : TableView

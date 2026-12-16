@@ -111,17 +111,17 @@ namespace Microsoft.Maui.Controls
 
 		static bool HasAppOwnedListInset(IView host, UIScrollView scrollView)
 		{
+			var controller = (host.Handler as IPlatformViewHandler)?.ViewController;
+			// A controller can have configured insets before UIKit contains it or calculates the adjusted inset.
+			if (controller is not null && controller.AdditionalSafeAreaInsets != UIEdgeInsets.Zero)
+				return true;
+
 #pragma warning disable CS0618 // Compatibility list controls remain supported.
 			if (host is not ListView)
 #pragma warning restore CS0618
 				return false;
 
-			var controller = (host.Handler as IPlatformViewHandler)?.ViewController;
 			var alreadyContained = controller?.ParentViewController is not null;
-			// Check the controller too: UIKit may not have calculated the adjusted inset before the first arrange.
-			if (alreadyContained && controller.AdditionalSafeAreaInsets.Top != 0)
-				return true;
-
 			var behavior = scrollView.ContentInsetAdjustmentBehavior;
 			return (behavior is UIScrollViewContentInsetAdjustmentBehavior.Always or UIScrollViewContentInsetAdjustmentBehavior.ScrollableAxes ||
 				(alreadyContained && behavior == UIScrollViewContentInsetAdjustmentBehavior.Automatic)) &&
