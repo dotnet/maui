@@ -1135,10 +1135,18 @@ namespace Microsoft.Maui.Platform
 			HasAccessibleBranch(child, depth, ref scan) && child.Handle != IntPtr.Zero
 				&& ReferenceEquals(child.Superview, parent);
 
-		static bool HasAccessibleBranch(UIView view, int parentDepth, ref AccessibilityScan scan) =>
-			IsAccessibleBranch(view) && (view.IsAccessibilityElement
-				|| (parentDepth < MaxAccessibleSubviewDepth ? HasAccessibleSubview(view, parentDepth + 1, ref scan)
-					: scan.ScanDeep(view)));
+		static bool HasAccessibleBranch(UIView view, int parentDepth, ref AccessibilityScan scan)
+		{
+			if (!IsAccessibleBranch(view))
+				return false;
+			if (view.IsAccessibilityElement)
+				return true;
+
+			bool found = parentDepth < MaxAccessibleSubviewDepth ? HasAccessibleSubview(view, parentDepth + 1, ref scan)
+				: scan.ScanDeep(view);
+			// An accessibility provider can hide or exclude its own branch while being queried.
+			return found && view.Handle != IntPtr.Zero && IsAccessibleBranch(view);
+		}
 
 		struct AccessibilityScan()
 		{

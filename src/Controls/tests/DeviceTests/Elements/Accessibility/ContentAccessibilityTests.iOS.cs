@@ -7297,6 +7297,37 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
+	[InlineData("Hidden")]
+	[InlineData("Transparent")]
+	[InlineData("Excluded")]
+	public Task SubviewMadeInaccessibleByIndexedProviderCallbackDoesNotCountAsAnAccessibleChild(string change) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var host = new ContentView();
+			SemanticProperties.SetDescription(host, "Chart");
+			using var nativeHost = new UIView();
+			using var provider = new IndexedAccessibilityContainer("Indexed") { IsAccessibilityElement = false };
+			nativeHost.AddSubview(provider);
+			Microsoft.Maui.Platform.SemanticExtensions.UpdateSemantics(nativeHost, (IView)host);
+			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+
+			provider.OnIndexedCount = () =>
+			{
+				switch (change)
+				{
+					case "Hidden": provider.Hidden = true; break;
+					case "Transparent": provider.Alpha = 0; break;
+					case "Excluded": provider.AccessibilityElementsHidden = true; break;
+				}
+			};
+
+			Microsoft.Maui.Platform.SemanticExtensions.UpdateSemantics(nativeHost, (IView)host);
+
+			Assert.True(nativeHost.IsAccessibilityElement);
+			Assert.False(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
+	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
 	public Task IndexedTraversalStopsWhenNestedProviderShrinksOuterProvider(bool removedEntryIsAccessible) =>
