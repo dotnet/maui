@@ -275,9 +275,7 @@ namespace Microsoft.Maui.Controls
 				_subscriptions.Remove(key);
 		}
 
-		// This is a bit gross; it only exists to support the unit tests in PageTests
-		// because the implementations of ActionSheet, Alert, and IsBusy are all very
-		// tightly coupled to the MessagingCenter singleton 
+		// Clears the singleton's subscriptions between tests.
 		internal static void ClearSubscribers()
 		{
 			(Instance as MessagingCenter)?._subscriptions.Clear();

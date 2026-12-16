@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Threading;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Microsoft.Maui.Hosting.Internal
@@ -14,12 +15,12 @@ namespace Microsoft.Maui.Hosting.Internal
 		protected IMauiServiceCollection InternalCollection => _collection;
 
 		// TODO: do this properly and support scopes
-		readonly ConcurrentDictionary<ServiceDescriptor, object?> _singletons;
+		readonly ConcurrentDictionary<ServiceDescriptor, Lazy<object?>> _singletons;
 
 		public MauiFactory(IMauiServiceCollection collection)
 		{
 			_collection = collection ?? throw new ArgumentNullException(nameof(collection));
-			_singletons = new ConcurrentDictionary<ServiceDescriptor, object?>();
+			_singletons = new ConcurrentDictionary<ServiceDescriptor, Lazy<object?>>();
 
 			// to make things easier, just add the provider
 			collection.AddSingleton<IServiceProvider>(this);
@@ -37,17 +38,37 @@ namespace Microsoft.Maui.Hosting.Internal
 				return null;
 
 			if (descriptor.Lifetime == ServiceLifetime.Singleton)
-			{
-				if (_singletons.TryGetValue(descriptor, out var singletonInstance))
-					return singletonInstance;
-			}
+				return GetSingleton(descriptor, implementationFactoryServiceProvider);
 
-			var typeInstance = CreateInstance(descriptor, implementationFactoryServiceProvider);
-			if (descriptor.Lifetime == ServiceLifetime.Singleton)
+			return CreateInstance(descriptor, implementationFactoryServiceProvider);
+		}
+
+		object? GetSingleton(ServiceDescriptor descriptor, IServiceProvider implementationFactoryServiceProvider)
+		{
+			if (_singletons.TryGetValue(descriptor, out var singleton))
+				return singleton.Value;
+
+			return CreateSingleton(descriptor, implementationFactoryServiceProvider);
+		}
+
+		object? CreateSingleton(ServiceDescriptor descriptor, IServiceProvider implementationFactoryServiceProvider)
+		{
+			var candidate = new Lazy<object?>(
+				() => CreateInstance(descriptor, implementationFactoryServiceProvider),
+				LazyThreadSafetyMode.ExecutionAndPublication);
+			var singleton = _singletons.GetOrAdd(descriptor, candidate);
+
+			try
 			{
-				_singletons[descriptor] = typeInstance;
+				return singleton.Value;
 			}
-			return typeInstance;
+			catch
+			{
+				// A failed creation is retried later, but a waiter must not remove a replacement lazy.
+				((ICollection<KeyValuePair<ServiceDescriptor, Lazy<object?>>>)_singletons)
+					.Remove(new KeyValuePair<ServiceDescriptor, Lazy<object?>>(descriptor, singleton));
+				throw;
+			}
 		}
 
 		protected virtual object? CreateInstance(ServiceDescriptor item, IServiceProvider implementationFactoryServiceProvider)

@@ -135,6 +135,7 @@ jobs:
   pre-activation:
     outputs:
       context_ready: ${{ steps.context.outputs.ready }}
+      context_unsupported: ${{ steps.context.outputs.unsupported }}
   autopilot_failed:
     # maui-expert-autopilot started this run; if it fails, retry once, then stop the loop visibly instead of stalling.
     needs: [pre_activation, activation]
@@ -151,6 +152,7 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.inputs.pr_number }}
           REQUESTED_BY: ${{ github.event.inputs.requested_by }}
+          UNSUPPORTED: ${{ needs.pre_activation.result == 'success' && needs.pre_activation.outputs.context_unsupported == 'true' }}
         with:
           script: |
             // Every error is reported on the PR, pinging the maintainer who started the loop.
@@ -204,6 +206,17 @@ jobs:
               // Removing s/autopilot-running stops the loop: clear the step labels it left behind.
               for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision', 's/autopilot-waiting-for-unblock-pr', 's/autopilot-paused', 's/autopilot-queued'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
               return;
+            }
+            if (process.env.UNSUPPORTED === 'true') {
+              // The PR's base can't run these tests (its pipeline doesn't build run-tests dispatches), so a retry would
+              // stop the same way. The review is done, so the loop finishes; the comment above says how to run them.
+              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-')))
+                await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-waiting-for-maintainer-review'] });
+              await github.rest.issues.createComment({ ...context.repo, issue_number: number, body: `## MAUI Autopilot \u2014 Ready for maintainer review\n\n` +
+                `<details><summary>Results</summary>\n\n| | |\n|---|---|\n| Expert review | No more findings on \`${pull.head.sha.slice(0, 7)}\` |\n` +
+                `| Tests | Can't run on PRs that target \`${pull.base.ref}\` yet; see the comment above |\n\n</details>\n\n<!-- maui-expert-autopilot-result -->` });
+              return core.info(`#${number}: tests can't run on ${pull.base.ref}; ready for maintainer review.`);
             }
             const errors = await collectErrors();
             // One automatic retry: a single flaky run should not end an autonomous loop.

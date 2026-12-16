@@ -260,8 +260,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var startingPage = new TestNavigationPage(true, new ContentPage());
 			window.Page = startingPage;
 			await startingPage.NavigatingTask;
+			var previousNavigation = startingPage.NavigatingTask;
 			startingPage.Navigation.InsertPageBefore(new ContentPage(), startingPage.RootPage);
-			await Task.Delay(50);
+			await WaitForNewNavigationAsync(startingPage, previousNavigation);
 			Assert.True(toolbarElement.Toolbar.BackButtonVisible);
 		}
 
@@ -276,9 +277,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			// stack sync can't drop the page pushed below.
 			await startingPage.NavigatingTask;
 			await startingPage.Navigation.PushAsync(new ContentPage());
+			var previousNavigation = startingPage.NavigatingTask;
 			startingPage.Navigation.RemovePage(startingPage.RootPage);
-			await Task.Delay(50);
+			await WaitForNewNavigationAsync(startingPage, previousNavigation);
 			Assert.False(toolbarElement.Toolbar.BackButtonVisible);
+		}
+
+		// InsertPageBefore and RemovePage are fire-and-forget; they send a new request to the handler
+		// synchronously. Wait for that request (not an earlier one) to finish, which happens after
+		// NavigationFinished syncs the stack and updates the toolbar.
+		static async Task WaitForNewNavigationAsync(TestNavigationPage navigationPage, Task previousNavigation)
+		{
+			var navigation = navigationPage.NavigatingTask;
+			// The handler completes requests on a timer, so the new request may already be done here;
+			// only its identity proves that an earlier, completed request isn't being awaited.
+			Assert.NotSame(previousNavigation, navigation);
+			await navigation.WaitAsync(TimeSpan.FromSeconds(5));
 		}
 
 		[Fact]

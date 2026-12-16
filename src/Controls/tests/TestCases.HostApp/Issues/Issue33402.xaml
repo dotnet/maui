@@ -63,6 +63,7 @@
                         <FlyoutBase.ContextFlyout>
                             <MenuFlyout>
                                 <MenuFlyoutItem Text="Delete"
+                                                IsDestructive="True"
                                                 Command="{Binding DeleteCommand, Source={RelativeSource AncestorType={x:Type local:Issue33402ViewModel}}, x:DataType=local:Issue33402ViewModel}"
                                                 CommandParameter="{Binding .}" />
                             </MenuFlyout>

@@ -204,9 +204,18 @@ function Initialize-DotNet {
 function Get-BootedAndroidDevice {
     # Helix Android queues boot one emulator per machine before the work item starts.
     $adb = Get-Adb
-    $devices = @((& $adb devices 2>$null) | Where-Object { $_ -match '^(\S+)\s+device$' } | ForEach-Object { ($_ -split '\s+')[0] })
-    if ($devices.Count -ne 1) { return $null }
+    # The emulator can still be reconnecting (listed as offline) when the work item starts.
     $deadline = [DateTime]::UtcNow.AddMinutes(5)
+    do {
+        $listed = @((& $adb devices 2>$null) | Where-Object { $_ -match '^emulator-\d+\s' })
+        $devices = @($listed | Where-Object { $_ -match '\sdevice$' } | ForEach-Object { ($_ -split '\s+')[0] })
+        if ($devices.Count -or !$listed.Count) { break }
+        Start-Sleep -Seconds 5
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if ($devices.Count -ne 1) {
+        Write-Host "No single online emulator: $($listed -join '; ')"
+        return $null
+    }
     while ([DateTime]::UtcNow -lt $deadline -and "$(& $adb -s $devices[0] shell getprop sys.boot_completed 2>$null)".Trim() -ne '1') {
         Start-Sleep -Seconds 5
     }

@@ -151,7 +151,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var first = new SolidColorBrush(Colors.Red);
 			var second = new SolidColorBrush(Colors.Green);
-			var label = CreateLabelWithAdaptiveStates(
+			var label = CreateLabelWithStates(
 				(new AdaptiveTrigger { MinWindowWidth = 300 }, first),
 				(new AdaptiveTrigger { MinWindowWidth = 300 }, second));
 
@@ -165,7 +165,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var small = new SolidColorBrush(Colors.Red);
 			var large = new SolidColorBrush(Colors.Green);
-			var label = CreateLabelWithAdaptiveStates(
+			var label = CreateLabelWithStates(
 				(new AdaptiveTrigger { MinWindowHeight = 100 }, small),
 				(new AdaptiveTrigger { MinWindowHeight = 200 }, large));
 
@@ -174,7 +174,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(large, label.Background);
 		}
 
-		static Label CreateLabelWithAdaptiveStates(params (AdaptiveTrigger Trigger, Brush Background)[] states)
+		[Fact]
+		public void AdaptiveTriggerWinsUntilTwoCustomTriggersAreActive()
+		{
+			var firstCustom = new SolidColorBrush(Colors.Red);
+			var adaptive = new SolidColorBrush(Colors.Green);
+			var secondCustom = new SolidColorBrush(Colors.Blue);
+			var trigger = new StateTrigger();
+			var label = CreateLabelWithStates(
+				(new StateTrigger { IsActive = true }, firstCustom),
+				(new AdaptiveTrigger { MinWindowWidth = 300 }, adaptive),
+				(trigger, secondCustom));
+
+			AttachToWindow(label, new Rect(0, 0, 500, 500));
+			Assert.Same(adaptive, label.Background);
+
+			trigger.IsActive = true;
+			Assert.Same(firstCustom, label.Background);
+		}
+
+		static Label CreateLabelWithStates(params (StateTriggerBase Trigger, Brush Background)[] states)
 		{
 			var label = new Label();
 			var group = new VisualStateGroup();
