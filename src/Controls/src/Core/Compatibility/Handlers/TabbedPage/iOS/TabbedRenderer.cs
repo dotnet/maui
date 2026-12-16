@@ -277,7 +277,10 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		UIViewController GetViewController(Page page)
 		{
-			return Tabbed?.GetViewController(page);
+			if (page?.Handler is not IPlatformViewHandler nvh)
+				return null;
+
+			return nvh.ViewController;
 		}
 
 		void HandleFinishedCustomizingViewControllers(object sender, UITabBarCustomizeChangeEventArgs e)
@@ -348,8 +351,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			if (e.PropertyName == nameof(TabbedPage.CurrentPage))
 			{
-				var tabbed = Tabbed;
-				var current = tabbed?.CurrentPage;
+				var current = Tabbed?.CurrentPage;
 				if (current == null)
 					return;
 
@@ -359,10 +361,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 				SetNeedsUpdateOfHomeIndicatorAutoHidden();
 				SetNeedsStatusBarAppearanceUpdate();
-				if (!tabbed.IsNativeTabSelected(this, controller))
-				{
-					SelectedViewController = controller;
-				}
+				SelectedViewController = controller;
 			}
 			else if (e.PropertyName == nameof(TabbedPage.FlowDirection))
 				UpdateFlowDirection();
@@ -464,7 +463,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			if (Tabbed is not TabbedPage tabbed)
 				return;
-			tabbed.ReleaseRemovedTabViewControllers();
 			var i = 0;
 			foreach (var page in tabbed.Children)
 				SetupPage(page, i++);
@@ -482,8 +480,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				var v = child as Page;
 				if (v == null)
 					continue;
-				if (tabbed.GetOrCreateTabViewController(v) is { } controller)
-					list.Add(controller);
+				if (GetViewController(v) != null)
+					list.Add(GetViewController(v));
 			}
 			ViewControllers = list.ToArray();
 
@@ -507,7 +505,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			_nativeVisibleTabRegistrations.UnregisterOwner(page);
 			_tabRegistrationGenerations.Remove(page);
 			page.PropertyChanged -= OnPagePropertyChanged;
-			Tabbed?.ReleaseTabViewController(page);
 
 			page.Handler?.DisconnectHandler();
 		}
@@ -723,7 +720,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					renderer.ViewController.TabBarItem,
 					NativeElementRoles.ShellTab,
 					NativeElementDiscriminators.TabBarItem);
-				Tabbed?.SyncTabBarItem(page);
 			}
 
 			icons?.Item1?.Dispose();

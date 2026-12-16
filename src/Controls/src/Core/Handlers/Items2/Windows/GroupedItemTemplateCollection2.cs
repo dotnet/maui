@@ -12,7 +12,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2;
 /// Holds its owner and source event subscriptions weakly so a long-lived group
 /// or WinUI projection cannot retain a removed CollectionView.
 /// </summary>
-internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplateContext2>
+internal partial class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplateContext2>
 {
 	readonly IEnumerable _itemsSource;
 	readonly DataTemplate _itemTemplate;
@@ -24,8 +24,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 	readonly Dictionary<object, (WeakNotifyCollectionChangedProxy Proxy, NotifyCollectionChangedEventHandler Handler)> _groupSubscriptions = new();
 	readonly WeakNotifyCollectionChangedProxy _groupsProxy = new();
 	readonly NotifyCollectionChangedEventHandler _groupsChanged;
-	readonly List<(object Group, int SourceIndex, int ItemCount)> _groupRanges = new();
 	bool _suppressNotifications;
+	(IList Group, int Index, ItemTemplateContext2 Context)? _reorderedItem;
 
 	~GroupedItemTemplateCollection2() => CleanUp();
 
@@ -133,12 +133,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 	void RebuildFlatList()
 	{
 		Items.Clear();
-		_groupRanges.Clear();
 
-		int sourceIndex = -1;
 		foreach (var group in _itemsSource)
 		{
-			sourceIndex++;
 			if (group is string || group is not IEnumerable itemsList)
 				continue;
 
@@ -148,12 +145,10 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 				Items.Add(header);
 			}
 
-			int itemStart = Items.Count;
 			foreach (var item in itemsList)
 			{
 				Items.Add(CreateItemContext(item));
 			}
-			_groupRanges.Add((group, sourceIndex, Items.Count - itemStart));
 
 			var footer = CreateFooterContext(group);
 			if (footer is not null)
@@ -201,50 +196,32 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 	/// Gets the flat index for the first item in a group by iterating through the source collection.
 	/// Returns the index after the group header (if present), pointing to where group items start.
 	/// </summary>
-	int GetFlatIndexForGroupItems(object targetGroup, out int rangeIndex)
+	int GetFlatIndexForGroupItems(object targetGroup)
 	{
 		int flatIndex = 0;
-		for (rangeIndex = 0; rangeIndex < _groupRanges.Count; rangeIndex++)
+
+		foreach (var group in _itemsSource)
 		{
-			var range = _groupRanges[rangeIndex];
-			if (ReferenceEquals(range.Group, targetGroup))
+			if (ReferenceEquals(group, targetGroup))
 			{
+				// Found the group - return index after header (if present)
 				return _groupHeaderTemplate is not null ? flatIndex + 1 : flatIndex;
 			}
 
-			flatIndex += range.ItemCount + GroupDecorationCount;
-		}
-
-		return -1;
-	}
-
-	int GroupDecorationCount => (_groupHeaderTemplate is null ? 0 : 1) + (_groupFooterTemplate is null ? 0 : 1);
-
-	internal int FindGroupHeaderIndex(int? groupIndex, object? group) =>
-		_groupHeaderTemplate is null ? -1 : FindItemIndex(groupIndex, null, group, null);
-
-	internal int FindItemIndex(int? groupIndex, int? itemIndex, object? group, object? item)
-	{
-		int start = 0;
-		foreach (var range in _groupRanges)
-		{
-			if (groupIndex is int index ? index == range.SourceIndex : Equals(range.Group, group))
+			if (group is IEnumerable items && group is not string)
 			{
-				int itemStart = start + (_groupHeaderTemplate is null ? 0 : 1);
-				if (itemIndex is int position)
-					return (uint)position < (uint)range.ItemCount ? itemStart + position : -1;
+				// Count header + items + footer for this group
+				if (_groupHeaderTemplate is not null)
+					flatIndex++;
 
-				if (item is null)
-					return _groupHeaderTemplate is not null || range.ItemCount > 0 ? start : -1;
+				if (group is ICollection collection)
+					flatIndex += collection.Count;
+				else
+					flatIndex += items.Cast<object>().Count();
 
-				for (int i = itemStart; i < itemStart + range.ItemCount; i++)
-					if (Equals(Items[i].Item, item))
-						return i;
-
-				return -1;
+				if (_groupFooterTemplate is not null)
+					flatIndex++;
 			}
-
-			start += range.ItemCount + GroupDecorationCount;
 		}
 
 		return -1;
@@ -252,7 +229,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 
 	void OnGroupItemsChanged(object group, NotifyCollectionChangedEventArgs e)
 	{
-		int flatIndex = GetFlatIndexForGroupItems(group, out int rangeIndex);
+		int flatIndex = GetFlatIndexForGroupItems(group);
 		if (flatIndex == -1)
 			return;
 
@@ -267,11 +244,11 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		switch (e.Action)
 		{
 			case NotifyCollectionChangedAction.Add:
-				HandleGroupItemsAdd(e, flatIndex, groupList, rangeIndex);
+				HandleGroupItemsAdd(e, flatIndex, groupList);
 				break;
 
 			case NotifyCollectionChangedAction.Remove:
-				HandleGroupItemsRemove(e, flatIndex, rangeIndex);
+				HandleGroupItemsRemove(e, flatIndex);
 				break;
 
 			case NotifyCollectionChangedAction.Replace:
@@ -288,7 +265,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		}
 	}
 
-	void HandleGroupItemsAdd(NotifyCollectionChangedEventArgs e, int flatIndex, IList groupList, int rangeIndex)
+	void HandleGroupItemsAdd(NotifyCollectionChangedEventArgs e, int flatIndex, IList groupList)
 	{
 		if (e.NewItems is null)
 			return;
@@ -305,18 +282,49 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		_suppressNotifications = true;
 		foreach (var item in e.NewItems)
 		{
-			var newItem = CreateItemContext(item);
+			ItemTemplateContext2 newItem;
+			if (_reorderedItem is { } move && ReferenceEquals(move.Group, groupList) &&
+				e.NewItems.Count == 1 && move.Index == e.NewStartingIndex && Equals(move.Context.Item, item))
+			{
+				newItem = move.Context;
+				_reorderedItem = null;
+			}
+			else
+			{
+				newItem = CreateItemContext(item);
+			}
 			newItems.Add(newItem);
 			Items.Insert(insertIndex++, newItem);
 		}
 		_suppressNotifications = false;
-		UpdateGroupItemCount(rangeIndex, newItems.Count);
 
 		OnCollectionChanged(new NotifyCollectionChangedEventArgs(
 			NotifyCollectionChangedAction.Add, newItems, insertIndex - newItems.Count));
 	}
 
-	void HandleGroupItemsRemove(NotifyCollectionChangedEventArgs e, int flatIndex, int rangeIndex)
+	internal void ReorderGroupWithRemoveAndInsert(IList group, int oldIndex, int newIndex)
+	{
+		var item = group[oldIndex];
+		int flatStart = GetFlatIndexForGroupItems(group);
+		int oldFlatIndex = flatStart + oldIndex;
+		var context = flatStart >= 0 && oldFlatIndex < Items.Count ? Items[oldFlatIndex] : null;
+		group.RemoveAt(oldIndex);
+		int insertIndex = Math.Clamp(newIndex, 0, group.Count);
+
+		// Only the adapter reuses the context; source subscribers still receive Remove and Add.
+		var previousReorderedItem = _reorderedItem;
+		_reorderedItem = context is not null ? (group, insertIndex, context) : null;
+		try
+		{
+			group.Insert(insertIndex, item);
+		}
+		finally
+		{
+			_reorderedItem = previousReorderedItem;
+		}
+	}
+
+	void HandleGroupItemsRemove(NotifyCollectionChangedEventArgs e, int flatIndex)
 	{
 		if (e.OldItems is null)
 			return;
@@ -336,16 +344,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 			Items.RemoveAt(removeIndex);
 		}
 		_suppressNotifications = false;
-		UpdateGroupItemCount(rangeIndex, -removedItems.Count);
 
 		OnCollectionChanged(new NotifyCollectionChangedEventArgs(
 			NotifyCollectionChangedAction.Remove, removedItems, removeIndex));
-	}
-
-	void UpdateGroupItemCount(int rangeIndex, int delta)
-	{
-		var range = _groupRanges[rangeIndex];
-		_groupRanges[rangeIndex] = (range.Group, range.SourceIndex, range.ItemCount + delta);
 	}
 
 	void HandleGroupItemsReplace(NotifyCollectionChangedEventArgs e, int flatIndex)

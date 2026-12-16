@@ -13,20 +13,20 @@ public partial class Gh10803 : ContentPage
 	[Collection("Issue")]
 	public class Tests : IDisposable
 	{
-		bool enableMauiDiagnosticsInitialState;
+		bool enableDiagnosticsInitialState;
 		int failures = 0;
 
 		public Tests()
 		{
 			DispatcherProvider.SetCurrent(new DispatcherProviderStub());
 			VisualDiagnostics.VisualTreeChanged += VTChanged;
-			enableMauiDiagnosticsInitialState = RuntimeFeature.EnableMauiDiagnostics;
-			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
+			enableDiagnosticsInitialState = RuntimeFeature.EnableDiagnostics;
+			RuntimeFeature.EnableMauiDiagnostics = true;
 		}
 
 		public void Dispose()
 		{
-			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", enableMauiDiagnosticsInitialState);
+			RuntimeFeature.EnableMauiDiagnostics = enableDiagnosticsInitialState;
 			DispatcherProvider.SetCurrent(null);
 			VisualDiagnostics.VisualTreeChanged -= VTChanged;
 			failures = 0;
