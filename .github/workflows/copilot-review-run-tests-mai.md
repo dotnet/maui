@@ -29,6 +29,10 @@ on:
         description: Maintainer who started maui-expert-autopilot (forwarded from copilot-review-run-tests)
         type: string
         required: false
+      origin:
+        description: readiness when the readiness gate requested the run (forwarded from copilot-review-run-tests)
+        type: string
+        required: false
   # The dispatching token is the run-tests workflow's own; the source run is verified below.
   roles: all
   status-comment: false
@@ -111,9 +115,10 @@ jobs:
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           REQUESTED_BY: ${{ inputs.requested_by }}
+          ORIGIN: ${{ inputs.origin }}
         run: |
           gh workflow run review-run-tests-dispatch.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" \
-            -f pr_number="$PR_NUMBER" -f source_run_id="$SOURCE_RUN_ID" -f second_run_id="$GITHUB_RUN_ID" -f requested_by="$REQUESTED_BY"
+            -f pr_number="$PR_NUMBER" -f source_run_id="$SOURCE_RUN_ID" -f second_run_id="$GITHUB_RUN_ID" -f requested_by="$REQUESTED_BY" -f origin="$ORIGIN"
 
 safe-outputs:
   report-failure-as-issue: false
@@ -202,9 +207,10 @@ safe-outputs:
             SOURCE_RUN_ID: ${{ github.event.inputs.source_run_id }}
             DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
             REQUESTED_BY: ${{ github.event.inputs.requested_by }}
+            ORIGIN: ${{ github.event.inputs.origin }}
           run: |
             gh workflow run review-run-tests-dispatch.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" \
-              -f pr_number="$PR_NUMBER" -f source_run_id="$SOURCE_RUN_ID" -f second_run_id="$GITHUB_RUN_ID" -f requested_by="$REQUESTED_BY"
+              -f pr_number="$PR_NUMBER" -f source_run_id="$SOURCE_RUN_ID" -f second_run_id="$GITHUB_RUN_ID" -f requested_by="$REQUESTED_BY" -f origin="$ORIGIN"
 
 tools:
   github:

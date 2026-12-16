@@ -274,11 +274,61 @@ emojis in these comments are ✅ and ❌.
 There are no footers, firewall notices, or "Commit pushed" comments. Commits are pushed unsigned with plain `git push`,
 so the SHA in each reply matches the commit on the PR.
 
+## Readiness gate: `s/ready-for-autopilot-run`
+
+Before a maintainer spends an Autopilot loop on a PR, the readiness gate (`autopilot-readiness.yml`, logic in
+`.github/scripts/autopilot-readiness.js`) checks that its tests pass. It never starts Autopilot: maintainers still
+comment `/review autopilot`, and the label tells them which PRs are ready for it.
+
+```mermaid
+flowchart TD
+    S["Sweep every 30 minutes<br/>or /review readiness"] --> E{"Eligible, latest commit<br/>quiet for 2 h, maui-pr done?"}
+    E -- "yes" --> T["/review run-tests on the latest commit<br/>(origin: readiness)"]
+    T -- "all passed" --> L["s/ready-for-autopilot-run"]
+    T -- "failures" --> A["AI triage<br/>GPT-6.2 Sol + GPT-6.1 Sol"]
+    A -- "every failure unrelated" --> L
+    A -- "a failure is the PR's" --> N["Comment for the author<br/>no label"]
+    A -- "base branch break" --> B["Comment: blocked<br/>no label"]
+    P["New commit"] -. "stops the old run,<br/>removes the label" .-> E
+```
+
+- **Which PRs:** open, not draft, changing files under `src/`, targeting a branch whose `maui-pr-uitests` pipeline
+  builds run-tests dispatches (today `main`). Bots, `[autopilot]` follow-ups and PRs by simonrozsival are skipped,
+  as are PRs Autopilot is already running on. A fork PR runs automatically only when its author has write access
+  or `maui-pr` already ran on its head; otherwise a maintainer comments `/review readiness`.
+- **Only the latest commit is tested.** The sweep waits until the head has been quiet for two hours and `maui-pr`
+  finished on it. When a new commit arrives, the next sweep removes `s/ready-for-autopilot-run`, cancels the
+  readiness runs for the old commit, deletes its `run-tests/*` dispatch branches, and tests the new commit once it
+  is quiet. An Azure DevOps build already running for the old commit is not cancelled (GitHub has no Azure DevOps
+  credentials), but its results are ignored.
+- **`/review readiness`** (maintainers) does the same immediately: stops the run for older commits and tests the
+  latest commit now, skipping the quiet period and the fork check.
+- **A `/review run-tests` comment that already exists for the head is reused**, so a maintainer's run isn't repeated.
+- **Green:** every suite `PASSED` or `NOTHING TO RUN` labels the PR without AI.
+- **Failures:** `copilot-autopilot-readiness-triage` gets the evidence Autopilot's test rounds use (failed jobs, error
+  lines, failed tests, comparison logs for trim diagnostics, screenshots) from
+  `.github/scripts/Get-RunTestsFailureEvidence.sh`, plus each failed test's history in the latest `main` builds and
+  other PRs' failed builds. GPT-6.2 Sol and GPT-6.1 Sol judge each failure independently; a failure is unrelated
+  only when both say so. Verdicts: `ready-unrelated` (label), `not-ready` (comment pinging the author),
+  `blocked-base` (comment), `incomplete` (comment; `/review readiness` retries).
+- **State** is one bot comment per PR with hidden `autopilot-readiness-*` markers (head SHA, state, run ids).
+  `s/readiness-testing` marks a PR with a check in flight; it and `s/ready-for-autopilot-run` stay outside
+  `s/autopilot-*` on purpose, because every Autopilot stop path removes those labels.
+- **Limits and switches:** at most 5 new runs per sweep (`vars.AUTOPILOT_READINESS_MAX_DISPATCH`) and 10 in flight
+  (`vars.AUTOPILOT_READINESS_MAX_IN_FLIGHT`); quiet period `vars.AUTOPILOT_READINESS_QUIET_MINUTES`. The schedule
+  only runs when `vars.AUTOPILOT_READINESS_ENABLED` is `true`; `vars.AUTOPILOT_READINESS_DISABLED` turns off
+  everything, and `vars.AUTOPILOT_READINESS_DRY_RUN` (or the `dry_run` dispatch input) logs decisions only.
+  Readiness runs count toward the run-tests workflows' daily AI credit caps.
+
 ## Security
 
 - Every step acts on behalf of the maintainer who commented `/review autopilot` (`requested_by`). maui-expert-autopilot, the expert
   reviewer (`Review-Expert.ps1`), and run-tests (`Invoke-RunTests.ps1`) each re-check that maintainer's write
   access. Only workflows in this repository can start a step as `github-actions[bot]`.
+- The readiness gate dispatches `/review run-tests` as `github-actions[bot]` with `origin: readiness` and no
+  requester, so no maintainer is checked or mentioned. Its own logic is deterministic and never checks out PR code;
+  the triage agent has read-only permissions, reads the PR as data from the trusted default-branch checkout, and
+  reports one verdict through a safe output that `autopilot-readiness.yml` applies only if the PR head is unchanged.
 - The agent job has read-only GitHub permissions. Pushes, PRs, and comments go through gh-aw safe outputs, or for
   fork commits and conflict merges through `publish_direct`, and target only the PR being driven. Threat detection
   checks the patch first. For follow-ups, it checks the current PR number and verified head ref from the workflow,
