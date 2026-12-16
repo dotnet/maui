@@ -468,19 +468,33 @@ namespace Test
 	}
 
 	[Theory]
-	[InlineData("text")]
-	[InlineData("__mauiArgumentUnavailable")]
-	[InlineData("@__mauiArgumentUnavailable")]
-	[InlineData("__mauiArg0")]
-	[InlineData("@__mauiArg0")]
-	public void InstanceCallPreservesOutVariableScope(string local)
+	[InlineData("text", "0")]
+	[InlineData("__mauiArgumentUnavailable", "0")]
+	[InlineData("@__mauiArgumentUnavailable", "0")]
+	[InlineData("__mauiArg0", "0")]
+	[InlineData("@__mauiArg0", "0")]
+	[InlineData("__MauiMissingTypeReceiver", "0")]
+	[InlineData("@__MauiMissingTypeReceiver", "0")]
+	[InlineData("__MauiCheckArgumentReceiver", "Child.Number")]
+	[InlineData("__MauiCheckRefArgument0", "ref Number")]
+	[InlineData("__MauiCheckConvertedArgument0", "Value")]
+	[InlineData("__MauiMissingTypeReceiver", "ref Number")]
+	[InlineData("__MauiMissingTypeReceiver", "Value")]
+	public void InstanceCallPreservesOutVariableScope(string local, string argument)
 	{
 		const string code = """
 			using Microsoft.Maui.Controls;
 			namespace Test;
+			public struct Token
+			{
+				public static implicit operator int(Token _) => 0;
+			}
 			public class Model
 			{
 				public Model Child { get; set; }
+				public int Number;
+				public Token Value => default;
+				public string Format(out string text, ref int value) => Format(out text, value);
 				public string Format(out string text, int value)
 				{
 					text = "out";
@@ -499,7 +513,7 @@ namespace Test
 				}
 			}
 			""";
-		Assert.Equal([null, "0out"], RunGeneratedScenario(BindingXaml($"{{= Child.Format(out var {local}, 0) + {local}}}"), code));
+		Assert.Equal([null, "0out"], RunGeneratedScenario(BindingXaml($"{{= Child.Format(out var {local}, {argument}) + {local}}}"), code));
 	}
 
 	[Theory]
