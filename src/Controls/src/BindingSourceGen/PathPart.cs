@@ -113,13 +113,15 @@ public sealed record ConditionalAccess(IPathPart Part) : IPathPart
 	// A grouped conditional receiver must produce null before the following call evaluates its arguments.
 	internal int DeferredReceiverLength { get; init; }
 	internal string? DeferredReceiverType { get; init; }
+	internal bool DeferredReceiverIsReplayable { get; init; }
 
 	public bool Equals(IPathPart other)
 	{
 		return other is ConditionalAccess conditionalAccess && Part.Equals(conditionalAccess.Part)
 			&& ResultIsDereferenced == conditionalAccess.ResultIsDereferenced
 			&& DeferredReceiverLength == conditionalAccess.DeferredReceiverLength
-			&& DeferredReceiverType == conditionalAccess.DeferredReceiverType;
+			&& DeferredReceiverType == conditionalAccess.DeferredReceiverType
+			&& DeferredReceiverIsReplayable == conditionalAccess.DeferredReceiverIsReplayable;
 	}
 }
 

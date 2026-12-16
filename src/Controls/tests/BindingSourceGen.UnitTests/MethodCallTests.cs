@@ -943,6 +943,47 @@ public class MethodCallTests
 		Assert.Equal(["fallback", "1", "argument"], values);
 	}
 
+	[Fact]
+	public void GroupedConditionalAnnotatedCallPreservesReceiverBoundary()
+	{
+		var values = RunScenario("""
+			using System;
+			using System.Diagnostics.CodeAnalysis;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public Node Parent { get; init; }
+				public Node Child { get; init; }
+				public NullReferenceException Error { get; init; }
+				[RequiresUnreferencedCode("trim")]
+				public string Read(string value) => Error is { } error ? throw error : value;
+			}
+			public static class Scenario
+			{
+				[RequiresUnreferencedCode("trim")]
+				public static string[] Run()
+				{
+					var label = new Label { BindingContext = new Node() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => (p.Parent?.Child).Read("live"),
+						BindingMode.OneTime, fallbackValue: "fallback"));
+					var missingParent = label.Text;
+					label.BindingContext = new Node { Parent = new Node() };
+					var missingChild = label.Text;
+					label.BindingContext = new Node { Parent = new Node { Child = new Node() } };
+					var current = label.Text;
+					var failure = new NullReferenceException("call body");
+					try { label.BindingContext = new Node { Parent = new Node { Child = new Node { Error = failure } } }; }
+					catch (NullReferenceException ex) when (ReferenceEquals(ex, failure))
+					{
+						return [missingParent, missingChild, current, ex.Message];
+					}
+					return [missingParent, missingChild, current, label.Text];
+				}
+			}
+			""");
+		Assert.Equal(["fallback", "fallback", "live", "call body"], values);
+	}
+
 	[Theory]
 	[InlineData("global ", "(p.Parent?.Child)")]
 	[InlineData("global ", "p.Child")]

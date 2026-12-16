@@ -189,6 +189,22 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 				if (IsFileLocalExtension(part))
 					return;
 
+				if (part is ConditionalAccess { DeferredReceiverIsReplayable: true } deferred
+					&& i + deferred.DeferredReceiverLength == path.Count - 1
+					&& path[path.Count - 1] is MethodCall { Arguments.Length: > 0 } outer
+					&& outer.Arguments.All(static argument => argument.Constant is not null))
+				{
+					var end = i + deferred.DeferredReceiverLength;
+					var grouped = TrimNullForgiving(expression);
+					for (int j = i; j < end; j++)
+						grouped = AccessExpressionBuilder.ExtendExpression(grouped, path[j], sourceVariableName);
+
+					// The conditional produces the receiver of the outer call, not the value of the whole binding.
+					patterns.Add($"({grouped}) is not null");
+					Read(end + pathOffset);
+					return;
+				}
+
 				var isLastPart = i == path.Count - 1;
 				if (part is ConditionalAccess { Part: var dereferencedPart, ResultIsDereferenced: true })
 				{

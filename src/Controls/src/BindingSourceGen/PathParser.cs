@@ -552,6 +552,9 @@ public class PathParser
 				{
 					DeferredReceiverLength = whenNotNullResult.Value.Count,
 					DeferredReceiverType = _semanticModel.GetTypeInfo(conditionalAccess).Type!.CreateTypeDescription(_enabledNullable).GlobalName,
+					DeferredReceiverIsReplayable = whenNotNullResult.Value.Count == 1
+						&& start.Part is MemberAccess { IsGetterAccessible: true }
+						&& !RequiresCallerScope(conditionalAccess, _semanticModel),
 				};
 			}
 			else if (!defer)
