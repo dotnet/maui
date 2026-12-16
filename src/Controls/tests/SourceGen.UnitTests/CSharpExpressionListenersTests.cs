@@ -587,6 +587,7 @@ namespace Test
 	[InlineData("Child.Format(Value, in Values[0])", ", in int flags", "", "value", "0")]
 	[InlineData("Child.Format(Value, in Flags)", ", in int flags", "", "value", "0")]
 	[InlineData("Child.Format(Value, ref Values[0])", ", ref int flags", "flags++;", "value", "1")]
+	[InlineData("Child.FormatByRef(Value, ref Values[0])", ", ref int flags", "flags++;", "value", "1")]
 	[InlineData("Child.Format(Value, ref ReferenceValues[0])", ", ref int flags", "flags++;", "value", "1")]
 	[InlineData("Child.Format(Value, out Values[0])", ", out int flags", "flags = 7;", "value", "7")]
 	[InlineData("Child.Format(Value, out ReferenceValues[0])", ", out int flags", "flags = 7;", "value", "7")]
@@ -609,7 +610,7 @@ namespace Test
 				public string Value => Throw ? throw new InvalidOperationException("argument") : "value";
 				public string Format(string value{{parameter}}) { {{assignment}} return value; }
 				string _text = "";
-				public ref string FormatByRef(string value) { _text = value; return ref _text; }
+				public ref string FormatByRef(string value{{parameter}}) { {{assignment}} _text = value; return ref _text; }
 			}
 			public class ReferenceArray(int[] values)
 			{

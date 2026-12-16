@@ -2243,8 +2243,7 @@ static class SetPropertyHelpers
 				&& parameter is { RefKind: RefKind.In }
 				&& model.GetConversion(argument.Expression).IsIdentity
 				&& IsReferenceLocation(operation, includeLocals: true);
-			if (!method.ReturnsByRef && !method.ReturnsByRefReadonly
-				&& parameter is { RefKind: RefKind.Ref or RefKind.In or RefKind.Out, Type.IsRefLikeType: false }
+			if (parameter is { RefKind: RefKind.Ref or RefKind.In or RefKind.Out, Type.IsRefLikeType: false }
 				&& parameter.Type.TypeKind is not (TypeKind.TypeParameter or TypeKind.Dynamic or TypeKind.Pointer or TypeKind.FunctionPointer)
 				&& (omittedIn || argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.InKeyword or SyntaxKind.OutKeyword)
 				&& IsReferenceLocation(operation, includeLocals: omittedIn))
