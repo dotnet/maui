@@ -319,9 +319,20 @@ namespace Microsoft.Maui.Controls
 				DateTime value => actual is DateTime other && value.Ticks == other.Ticks
 					&& value.Kind == other.Kind && value.ToBinary() == other.ToBinary(),
 				DateTimeOffset value => actual is DateTimeOffset other && value.EqualsExact(other),
+				float value => actual is float other && SingleBits(value) == SingleBits(other),
+				double value => actual is double other && BitConverter.DoubleToInt64Bits(value) == BitConverter.DoubleToInt64Bits(other),
 				ValueType value => value.Equals(actual),
 				_ => false,
 			};
+
+		static int SingleBits(float value)
+		{
+#if NET
+			return BitConverter.SingleToInt32Bits(value);
+#else
+			return BitConverter.ToInt32(BitConverter.GetBytes(value), 0);
+#endif
+		}
 
 		static bool SameDecimalRepresentation(decimal first, decimal second)
 		{

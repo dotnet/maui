@@ -225,6 +225,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData("dateTimeUnspecified")]
 		[InlineData("dateTimeLocal")]
 		[InlineData("dateTimeOffset")]
+		[InlineData("single")]
+		[InlineData("double")]
 		public Task MovedSubscriptionRepairsDisplacedReplacements(string itemType) => DispatcherTest.Run(() =>
 		{
 			var dispatcher = Dispatcher.GetForCurrentThread();
@@ -236,6 +238,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				"dateTimeUnspecified" => (utc, DateTime.SpecifyKind(utc, DateTimeKind.Unspecified)),
 				"dateTimeLocal" => (utc, DateTime.SpecifyKind(utc, DateTimeKind.Local)),
 				"dateTimeOffset" => (utcOffset, utcOffset.ToOffset(TimeSpan.FromHours(2))),
+				"single" => (BitConverter.Int32BitsToSingle(int.MinValue), 0f),
+				"double" => (BitConverter.Int64BitsToDouble(long.MinValue), 0d),
 				_ => (new object(), new object()),
 			};
 			var nested = itemType == "reference";
