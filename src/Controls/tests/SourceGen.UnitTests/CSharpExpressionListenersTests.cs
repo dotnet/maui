@@ -130,6 +130,7 @@ namespace Test
 
 	[Theory]
 	[InlineData("Dynamic.Name")]
+	[InlineData("Dynamic?.Child.Name")]
 	[InlineData("Child?.Dynamic.Name")]
 	[InlineData("Dynamic.GetName()")]
 	[InlineData("Dynamic.GetName(0)")]
@@ -139,7 +140,8 @@ namespace Test
 	[InlineData("Child?.Dynamic.GetName(Argument)")]
 	public void DynamicMemberUsesFallbackOnlyWhenItsReceiverIsNull(string expression)
 	{
-		const string code = """
+		var checkMissingChild = expression == "Dynamic?.Child.Name" ? "true" : "false";
+		var code = $$"""
 			#nullable enable
 			using System;
 			using Microsoft.Maui.Controls;
@@ -154,6 +156,8 @@ namespace Test
 			public class Item
 			{
 				public bool Throw { get; init; }
+				public Item? Child => MissingChild ? null : this;
+				public bool MissingChild { get; init; }
 				public string Name => Throw ? throw new InvalidOperationException("accessor") : "live";
 				public string GetName() => Name;
 				public string GetName(int value) => Name;
@@ -168,6 +172,11 @@ namespace Test
 					var page = new TestPage { BindingContext = new Model() };
 					var label = (Label)page.Content;
 					var missing = label.Text;
+					if ({{checkMissingChild}})
+					{
+						page.BindingContext = new Model { Dynamic = new Item { MissingChild = true } };
+						missing = label.Text;
+					}
 					page.BindingContext = new Model { Dynamic = new Item() };
 					var present = label.Text;
 					try { page.BindingContext = new Model { Dynamic = new Item { Throw = true } }; }
