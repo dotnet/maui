@@ -332,7 +332,7 @@ namespace Microsoft.Maui.Handlers
 				var native = PlatformView as UIKit.UIView;
 				bool skipRefresh = UsesOnlyFrameworkMappings && native is { Handle: var handle } && handle != IntPtr.Zero
 					&& (IsStockButton(native) || IsStockSlider(native)
-						|| ((IsStockLabel(native) || IsStockEntry(native) || IsStockCheckBox(native))
+						|| ((IsStockLabel(native) || IsStockEntry(native) || IsStockCheckBox(native) || IsStockEditor(native))
 							&& IsHiddenStockLeaf(automationHandler, native)))
 					&& CanSkipDecorativeRoleRefresh();
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
@@ -444,11 +444,9 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 			}
 
-			if (handlerType == typeof(EditorHandler)
-				&& handler is EditorHandler { UsedPlatformViewFactory: false } editor
-				&& native is Platform.MauiTextView textView && textView.GetType() == typeof(Platform.MauiTextView))
+			if (native is Platform.MauiTextView textView && handler.IsStockEditor(textView) && handler is IViewHandler editor)
 			{
-				return (native.Hidden || ((IViewHandler)editor).ContainerView is Platform.WrapperView { Hidden: true })
+				return IsHiddenStockLeaf(editor, textView)
 					&& !Platform.SemanticExtensions.HasCustomTextViewAccessibilityProvider(textView);
 			}
 
@@ -596,6 +594,10 @@ namespace Microsoft.Maui.Handlers
 		bool IsStockEntry(UIKit.UIView view) =>
 			this is EntryHandler { UsedPlatformViewFactory: false } && GetType() == typeof(EntryHandler)
 				&& view.GetType() == typeof(Platform.MauiTextField);
+
+		bool IsStockEditor(UIKit.UIView view) =>
+			this is EditorHandler { UsedPlatformViewFactory: false } && GetType() == typeof(EditorHandler)
+				&& view.GetType() == typeof(Platform.MauiTextView);
 
 		bool IsStockProgressBar(UIKit.UIView view) =>
 			this is ProgressBarHandler { UsedPlatformViewFactory: false } && GetType() == typeof(ProgressBarHandler)

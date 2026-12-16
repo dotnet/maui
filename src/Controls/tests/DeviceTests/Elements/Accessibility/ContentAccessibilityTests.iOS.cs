@@ -6508,6 +6508,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Button")]
 	[InlineData("CheckBox")]
 	[InlineData("Entry")]
+	[InlineData("Editor")]
 	[InlineData("Label")]
 	[InlineData("ClippedLabel")]
 	[InlineData("Slider")]
@@ -6523,6 +6524,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"Button" => new Button { Text = "Action" },
 					"CheckBox" => new CheckBox(),
 					"Entry" => new Entry { Text = "Action" },
+					"Editor" => new Editor { Text = "Action" },
 					"Slider" or "ClippedSlider" => new Slider(),
 					_ => new Label { Text = "Action" },
 				};
@@ -6547,6 +6549,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"Button" => Assert.IsType<UIButton>(viewHandler.PlatformView),
 					"CheckBox" => Assert.IsType<MauiCheckBox>(viewHandler.PlatformView),
 					"Entry" => Assert.IsType<MauiTextField>(viewHandler.PlatformView),
+					"Editor" => Assert.IsType<MauiTextView>(viewHandler.PlatformView),
 					"Slider" or "ClippedSlider" => Assert.IsType<UISlider>(viewHandler.PlatformView),
 					_ => Assert.IsType<MauiLabel>(viewHandler.PlatformView),
 				};
@@ -6568,8 +6571,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			var first = Assert.IsAssignableFrom<View>(layout[0]);
 			first.IsVisible = true;
-			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			if (control != "Editor")
+				Assert.True(handler.PlatformView.IsAccessibilityElement);
+			int beforeVisibleRoleChange = handler.SemanticsUpdates;
 			AutomationProperties.SetIsInAccessibleTree(first, true);
+			if (control == "Editor")
+				Assert.True(handler.SemanticsUpdates > beforeVisibleRoleChange);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
