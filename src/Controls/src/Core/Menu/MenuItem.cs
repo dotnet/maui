@@ -87,8 +87,13 @@ namespace Microsoft.Maui.Controls
 			set => SetValue((BindableProperty<ImageSource>)IconImageSourceProperty, value);
 		}
 
-		/// <summary>Gets or sets a value that indicates whether or not the menu item removes its associated UI element.</summary>
-		/// <remarks>The following example shows how to add a MenuItem with IsDestructive set to True.</remarks>
+		/// <summary>Gets or sets a value that indicates whether the menu item performs a destructive action, such as removing its associated UI element.</summary>
+		/// <remarks>
+		/// Destructive items use the platform's destructive style where one exists. On iOS and Mac Catalyst, a
+		/// <see cref="MenuFlyoutItem"/> is marked as destructive in its native menu, and context menus show it in
+		/// red while it is enabled. A <see cref="MenuFlyoutSubItem"/> doesn't use it. Android and Windows menus have
+		/// no destructive style, so the item is shown like any other.
+		/// </remarks>
 		public bool IsDestructive
 		{
 			get => GetValue((BindableProperty<bool>)IsDestructiveProperty);

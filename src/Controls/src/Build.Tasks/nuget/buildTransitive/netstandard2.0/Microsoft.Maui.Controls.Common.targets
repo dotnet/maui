@@ -12,6 +12,22 @@
 			$([MSBuild]::VersionLessThan($([MSBuild]::GetTargetFrameworkVersion('$(TargetFramework)')), 11.0))">True</UseInterpreter>
   </PropertyGroup>
 
+	<!--
+		The Apple SDKs enable the trim analyzer in every configuration and report trimmer warnings from all
+		assemblies in partial-trim builds (dotnet/macios#21351). MAUI apps are not yet warning-clean there:
+		feature switches that remove non-trim-safe MAUI paths only flip for full trimming and NativeAOT, and
+		ASP.NET Core, ObjCRuntime and common third-party libraries also warn. Keep the previous Apple behavior
+		until those are fixed; Android and Windows follow the SDK defaults.
+	-->
+	<PropertyGroup Condition=" '$(_MauiDoNotConfigureTrimAnalyzer)' != 'true' and '$(PublishAot)' != 'true' and '$(TrimMode)' != 'full' and
+		('$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'ios' or
+		'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'maccatalyst' or
+		'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'macos' or
+		'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'tvos') ">
+		<EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+		<SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+	</PropertyGroup>
+
 	<!-- Only NativeAOT removes the setters of styles whose target type is never instantiated; ILLink keeps them. -->
 	<PropertyGroup>
 		<MauiXamlTrimmableStyles Condition=" '$(MauiXamlTrimmableStyles)' == '' ">$(PublishAot)</MauiXamlTrimmableStyles>
@@ -36,6 +52,7 @@
 		<CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="LazyRD" />
 		<CompilerVisibleProperty Include="_MauiBindingInterceptorsSupport" />
     <CompilerVisibleProperty Include="MauiXamlTrimmableStyles" />
+    <CompilerVisibleProperty Include="MauiEnhancedCssEnabled" />
 		<CompilerVisibleProperty Include="MauiXamlInferDataTemplateDataType" />
 		<CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="TrimmableStyles" />
     <CompilerVisibleProperty Include="EnableMauiIncrementalHotReload" />

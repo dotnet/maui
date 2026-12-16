@@ -25,11 +25,13 @@ of the same loop still count replies posted during that loop.
 ```mermaid
 flowchart TD
     A["/review autopilot<br/>(maintainer)"] --> R["MAUI expert review<br/>copilot-review-expert"]
-    R -- "findings" --> F["Fix round<br/>GPT-6.2 Sol, MAI Code 2"]
+    R -- "findings" --> F["Fix round<br/>GPT-6.2 Sol, up to 6 rounds"]
     F -- "pushed" --> R
     R -- "no findings" --> T["/review run-tests<br/>GPT-6.2 Sol + MAI Code 2 select tests"]
     T -- "failing tests" --> F
-    T -- "pass" --> D["Done: ready for maintainer review"]
+    T -- "pass" --> FR["Full expert review<br/>(if the last one was a re-review)"]
+    FR -- "no findings" --> D["Done: ready for maintainer review"]
+    FR -- "findings" --> F
     F -- "nothing fixable" --> S["Stopped"]
 ```
 
@@ -39,11 +41,12 @@ head and does the next step:
 | State of the PR head | Next step |
 |---|---|
 | No `## Expert Review` | Request one from [`copilot-review-expert`](../workflows/copilot-review-expert.md), the same reviewer as `/review expert-review` |
-| Expert review has findings | **Fix round** |
+| Expert review has findings | **Fix round**. After 6 fix rounds the loop finishes as **Ready for maintainer review** instead, leaving the open threads and failing tests to a maintainer |
 | Expert review is clean, no test run yet | Request [`/review run-tests`](../workflows/copilot-review-run-tests.md). GPT-6.2 Sol and MAI Code 2 each select the relevant UI and device tests, and the union runs in `maui-pr-uitests` / `maui-pr-devicetests` |
 | Tests running | Wait |
-| Tests failed | **Fix round** for the failures this PR causes. When GPT-6.2 Sol and MAI Code 2 both judge every failure unrelated to the PR (and no base build break kept the tests from running), the loop finishes as **Ready for maintainer review** with the triage table. Otherwise, if it publishes nothing, the loop stops for a maintainer decision |
-| Tests passed (or nothing to run) | Done: comment, remove the label |
+| Tests failed | **Fix round** for the failures this PR causes. When GPT-6.2 Sol judges every failure unrelated, with concrete evidence for each to the PR (and no base build break kept the tests from running), the loop finishes as **Ready for maintainer review** with the triage table. Otherwise, if it publishes nothing, the loop stops for a maintainer decision |
+| Tests passed (or nothing to run), last review was a re-review | Request one full expert review of the whole PR |
+| Tests passed (or nothing to run), last review was full | Done: comment, remove the label |
 | Test run could not complete (nothing queued, error or canceled) | Request the tests again, for up to 3 hours after the loop started. Unverified tests never finish the loop as ready |
 | Test run still could not complete after 3 hours | Stop for a maintainer decision |
 | Tests on the current head fail after the loop finished as ready (for example a later `/review run-tests` after new commits) | The loop reopens: `s/autopilot-running` comes back and it fixes the failures |
@@ -86,7 +89,9 @@ the fix round; it waits 15 minutes and continues.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
 - **Stopped because the base branch is broken**: fix-round build failures and CI restore/build failures that
   prevent selected tests from running use the same triage. The round verifies the same causal diagnostic at the
-  merge base, then reports `MAUI_AUTOPILOT_BASE_BROKEN` and stops without a retry. The status comment links the
+  merge base. If the PR also has its own items (findings, threads, or failures caused by the PR), the round still
+  fixes and publishes those, so they don't wait for the base fix. Once only the break is left, the round reports
+  `MAUI_AUTOPILOT_BASE_BROKEN` and stops without a retry. The status comment links the
   existing fix or a fix PR that the workflow opens as `github-actions` from `autopilot/base-fix-pr-<n>` into `main`
   (or `net11` for .NET 11 servicing bases). The pull request safe output diffs against the same lane, so a `net11`
   fix isn't diffed against `main`. The branch is written with `AUTOPILOT_PUSH_TOKEN`: `GITHUB_TOKEN` can't create a
@@ -112,7 +117,7 @@ the loop moves:
 | Label | Meaning |
 |---|---|
 | `s/autopilot-reviewing` | The MAUI expert review is running |
-| `s/autopilot-fixing` | A fix round (GPT-6.2 Sol, MAI Code 2) is running |
+| `s/autopilot-fixing` | A fix round (GPT-6.2 Sol) is running |
 | `s/autopilot-testing` | `/review run-tests` is selecting or running the relevant tests |
 | `s/autopilot-waiting-for-maintainer-review` | Done: the expert review is clean and the tests passed. Waiting for a maintainer |
 | `s/autopilot-queued` | 20 loops were already running when `/review autopilot` was posted. The watchdog starts it when a slot frees up; remove the label to cancel |
@@ -125,21 +130,13 @@ the loop moves:
 Stopping the loop clears the running and in-progress labels. A new `/review autopilot` needs no manual cleanup
 of the previous result label. Missing labels are created automatically.
 
-### Fix rounds use two models
+### Fix rounds
 
-The main agent (GPT-6.2 Sol) writes down the items to fix. Then:
+GPT-6.2 Sol writes down the items, fixes them on the PR branch, then reviews its own change once as an adversary
+(bugs, missed cases, weak tests, changes beyond the item) and fixes what holds up. It runs the unit tests it can and
+commits one commit per item. Fix rounds used to run a second model (MAI Code 2) that proposed its own fix and
+critiqued the other; that roughly doubled each round's cost for little difference in the kept fix.
 
-1. **Propose.** GPT-6.2 Sol, in the main agent, and MAI Code 2, through the in-workflow `autopilot-mai-fixer`
-   agent, each fix the items independently in their own worktree. The main agent waits for the helper's completed
-   result; a timed-out wait reporting `Running` is not a finished candidate or a reason to abandon the round.
-2. **Cross-examine.** Each model reviews the other candidate as an adversary (bugs, missed cases, weak tests,
-   changes beyond the item), then revises its own candidate. It fixes what the other found and adopts a better idea
-   from the other candidate when there is one. There is one critique round.
-3. **Choose.** The main agent picks the best revised candidate per item. It considers correctness, whether
-   every critique was answered, regression tests, size, the repo guidance, and validation results. It then runs
-   the unit tests it can and commits one commit per item.
-
-The thread reply names the model whose fix was kept, and any idea it adopted from another model.
 Runner setup creates private .NET runtime and CLI-home directories under `/tmp/gh-aw/autopilot`, so first-run
 initialization does not depend on the host's `/run/user/<uid>` directory existing inside the agent container.
 Runner setup also provisions the Android workload into that SDK with the repository's own
@@ -167,10 +164,10 @@ The items come from:
 - **UI test screenshots**: for a screenshot failure (`Baseline snapshot not yet created` or `Snapshot different than
   baseline`) the round downloads the new screenshot from the build's `uitest-snapshot-results-*` artifact. If the PR
   causes the visual change, it commits the screenshot as the baseline,
-- failing tests the PR causes. Before fixing anything, GPT-6.2 Sol and MAI Code 2 each judge every
-  failure independently as `related`, `unrelated` (infrastructure, flaky, or already broken on the base branch) or
-  `unsure`, using the failed jobs and error lines collected from Azure DevOps. A failure is `unrelated` only when both
-  models say so; a split counts as `related`. Only related failures are fixed, and the round's comment shows each model's verdict per failure,
+- failing tests the PR causes. Before fixing anything, GPT-6.2 Sol judges every failure as `related`, `unrelated`
+  (infrastructure, flaky, or already broken on the base branch) or `unsure`, using the failed jobs and error lines
+  collected from Azure DevOps. An `unsure` with a credible link to the PR counts as `related`. Only related failures
+  are fixed, and the round's comment shows the verdict and evidence per failure,
 - **every earlier suggestion that's still open**, from maintainers, earlier MAUI expert reviews, MauiBot and Copilot
   code review, on any head, outdated or not. Each one is checked against the current code: it's fixed, answered
   "✅ Already addressed" or "✅ No longer applies" and resolved, or answered "❌ Not changed" with why and left
@@ -182,7 +179,8 @@ The items come from:
 
 How the fixes are published:
 
-- **Same-repository PRs:** the round pushes to the PR branch. If the PR already changes files outside `src/`, gh-aw's
+- **Same-repository PRs:** the round pushes to the PR branch. If the PR already changes files outside `src/`, or its history has a merge commit (which
+  can bring them in even when the net diff doesn't), gh-aw's
   push (which checks every file the branch changed since the base) would refuse it, so `publish_direct` pushes the
   round's commits instead, checking only those commits stay under `src/`.
 - **Fork PRs whose author allows edits by maintainers** (and whose branch isn't the fork's default branch): the round
@@ -206,9 +204,14 @@ How the fixes are published:
 - **Expert review cost:** the collector blames only the merge-base lines around each changed hunk (±15 lines,
   `--porcelain`, 256 KB in total) instead of whole files, and writes each routed dimension's rulebook slice to
   `rules/dimension-{id}.md`, so a dimension worker reads its own rules, not all 32. A re-review that Autopilot requests
-  after a fix round re-runs only the dimensions with findings in this loop plus those the changes since the previous
-  review route to (always including 5, 6 and 16); the review says which dimensions it re-checked. The first review
-  of a loop, and any review where that can't be worked out, covers every routed dimension.
+  after a fix round re-runs only the dimensions with findings in the previous review plus those the changes since it
+  route to (always including 5 and 6), and those workers review `delta.diff`, the change since the previous review,
+  not the whole PR again; the review says which dimensions it re-checked. The first review of a loop, the full review
+  before the loop finishes as ready, and any review where the scope can't be worked out cover every routed dimension
+  on the whole PR. Complexity Reduction (16) runs only when a PR adds 300 or more lines of shipped source, Trimming/AOT
+  (18) only for `[ElementHandler]`, reflection or trimming-annotation changes, Public API (7) only for `PublicAPI.*.txt`
+  changes, and Input and Path Correctness (31) only for its paths and diff patterns. Across 42 reviews (Dec 12–16,
+  2026) those four ran 159 times and found 5 issues.
 - **Platforms Linux can't build:** iOS, Mac Catalyst and Windows changes are reviewed statically and published; the
   next tests round validates them in CI. A missing local build for those platforms doesn't stop the round.
 - **Behind the base:** before an expert review, a test run, or any fix round (results from an older base say little
@@ -217,27 +220,32 @@ How the fixes are published:
   `AUTOPILOT_PUSH_TOKEN`. The loop then runs again on the new head and posts an Updated comment. This happens at most
   twice per `/review autopilot`, so a busy base doesn't keep restarting the review. Fork PRs are updated only when
   maintainers can modify them.
-- **Merge conflicts:** the round merges the base into the PR branch, the agent resolves the conflicts under `src/`
+- **Merge conflicts:** the round merges the base into the PR branch, the agent resolves the conflicts
   (`PublicAPI.Unshipped.txt` entries are combined automatically), and `publish_direct` pushes the merge commit to the PR,
   same-repository or fork. A merge brings in the base's workflow changes, which `GITHUB_TOKEN` can't push.
-  Conflicts outside `src/` (for example in `.github/`) are left for the author: the round publishes nothing and says
-  which files still conflict.
+  Conflicts outside `src/` (solution files, docs, build files) are resolved the same way. Files the round may not author
+  (`global.json`, `NuGet.Config`, `.github/`, `eng/common/`, `eng/Version.Details.xml` and the other protected files)
+  take the base's version, and `publish_direct` rejects the merge unless they match the base exactly and every other
+  file changed outside `src/` was one Git reported as conflicting.
 - **Any other fork PR**, or any PR when `AUTOPILOT_PUSH_TOKEN` is missing: the round opens an `[autopilot]` follow-up PR. That PR
   carries the contributor's changes, squashed into one commit with the same net change and a `Co-authored-by` trailer
   for each of their commit authors (publication re-creates commits under the push token's identity, and the patch may
   only change `src/` and `PublicAPI.Unshipped.txt`). The loop moves to it, and the original PR is closed with a
   **Superseded by** comment that credits its author. A conflicts round there applies
-  the PR's changes onto the base tip as one commit.
+  the PR's changes onto the base tip as one commit. `publish_direct` writes the `autopilot/pr-<n>` branch and opens
+  the PR, not gh-aw: the patch carries the contributor's whole change, and a UI-test PR's screenshot baselines
+  exceed gh-aw's 10 MB patch limit. Threat detection reviews that whole patch, and `publish_direct` publishes only
+  linear commits on the base whose regenerated patch matches it byte for byte and that change only `src/`.
 
 `AUTOPILOT_PUSH_TOKEN` is a secret in the `copilot-pat-pool` environment: a classic PAT of a maintainer with the
 `public_repo` and `workflow` scopes (fine-grained tokens can't write to other users' forks). Pushes made with it
 show that maintainer as the pusher. Only `pre_activation` (to know whether it exists, and to update a branch that
 is behind its base), `publish_direct` and the
-`safe_outputs` branch write of a follow-up or base-fix PR (after gh-aw's allowed-files and protected-files checks) use
+`safe_outputs` branch write of a base-fix PR (after gh-aw's allowed-files and protected-files checks) use
 it; the PR is still opened with `GITHUB_TOKEN`, and the agent job never sees the token. Before pushing, `publish_direct` requires that threat detection reviewed the change the
 agent authored and passed, and that this change only touches `src/` and no protected files: plain commits on the PR
 head, or exactly one merge of a base commit into the PR head whose files outside `src/` are what Git merges on its own.
-The push is never forced.
+The push to a PR's own branch is never forced; the follow-up branch is re-created on each publication.
 
 ### The conversation happens in the review threads
 
@@ -266,11 +274,61 @@ emojis in these comments are ✅ and ❌.
 There are no footers, firewall notices, or "Commit pushed" comments. Commits are pushed unsigned with plain `git push`,
 so the SHA in each reply matches the commit on the PR.
 
+## Readiness gate: `s/ready-for-autopilot-run`
+
+Before a maintainer spends an Autopilot loop on a PR, the readiness gate (`autopilot-readiness.yml`, logic in
+`.github/scripts/autopilot-readiness.js`) checks that its tests pass. It never starts Autopilot: maintainers still
+comment `/review autopilot`, and the label tells them which PRs are ready for it.
+
+```mermaid
+flowchart TD
+    S["Sweep every 30 minutes<br/>or /review readiness"] --> E{"Eligible, latest commit<br/>quiet for 2 h, maui-pr done?"}
+    E -- "yes" --> T["/review run-tests on the latest commit<br/>(origin: readiness)"]
+    T -- "all passed" --> L["s/ready-for-autopilot-run"]
+    T -- "failures" --> A["AI triage<br/>GPT-6.2 Sol + GPT-6.1 Sol"]
+    A -- "every failure unrelated" --> L
+    A -- "a failure is the PR's" --> N["Comment for the author<br/>no label"]
+    A -- "base branch break" --> B["Comment: blocked<br/>no label"]
+    P["New commit"] -. "stops the old run,<br/>removes the label" .-> E
+```
+
+- **Which PRs:** open, not draft, changing files under `src/`, targeting a branch whose `maui-pr-uitests` pipeline
+  builds run-tests dispatches (today `main`). Bots, `[autopilot]` follow-ups and PRs by simonrozsival are skipped,
+  as are PRs Autopilot is already running on. A fork PR runs automatically only when its author has write access
+  or `maui-pr` already ran on its head; otherwise a maintainer comments `/review readiness`.
+- **Only the latest commit is tested.** The sweep waits until the head has been quiet for two hours and `maui-pr`
+  finished on it. When a new commit arrives, the next sweep removes `s/ready-for-autopilot-run`, cancels the
+  readiness runs for the old commit, deletes its `run-tests/*` dispatch branches, and tests the new commit once it
+  is quiet. An Azure DevOps build already running for the old commit is not cancelled (GitHub has no Azure DevOps
+  credentials), but its results are ignored.
+- **`/review readiness`** (maintainers) does the same immediately: stops the run for older commits and tests the
+  latest commit now, skipping the quiet period and the fork check.
+- **A `/review run-tests` comment that already exists for the head is reused**, so a maintainer's run isn't repeated.
+- **Green:** every suite `PASSED` or `NOTHING TO RUN` labels the PR without AI.
+- **Failures:** `copilot-autopilot-readiness-triage` gets the evidence Autopilot's test rounds use (failed jobs, error
+  lines, failed tests, comparison logs for trim diagnostics, screenshots) from
+  `.github/scripts/Get-RunTestsFailureEvidence.sh`, plus each failed test's history in the latest `main` builds and
+  other PRs' failed builds. GPT-6.2 Sol and GPT-6.1 Sol judge each failure independently; a failure is unrelated
+  only when both say so. Verdicts: `ready-unrelated` (label), `not-ready` (comment pinging the author),
+  `blocked-base` (comment), `incomplete` (comment; `/review readiness` retries).
+- **State** is one bot comment per PR with hidden `autopilot-readiness-*` markers (head SHA, state, run ids).
+  `s/readiness-testing` marks a PR with a check in flight; it and `s/ready-for-autopilot-run` stay outside
+  `s/autopilot-*` on purpose, because every Autopilot stop path removes those labels.
+- **Limits and switches:** at most 5 new runs per sweep (`vars.AUTOPILOT_READINESS_MAX_DISPATCH`) and 10 in flight
+  (`vars.AUTOPILOT_READINESS_MAX_IN_FLIGHT`); quiet period `vars.AUTOPILOT_READINESS_QUIET_MINUTES`. The schedule
+  only runs when `vars.AUTOPILOT_READINESS_ENABLED` is `true`; `vars.AUTOPILOT_READINESS_DISABLED` turns off
+  everything, and `vars.AUTOPILOT_READINESS_DRY_RUN` (or the `dry_run` dispatch input) logs decisions only.
+  Readiness runs count toward the run-tests workflows' daily AI credit caps.
+
 ## Security
 
 - Every step acts on behalf of the maintainer who commented `/review autopilot` (`requested_by`). maui-expert-autopilot, the expert
   reviewer (`Review-Expert.ps1`), and run-tests (`Invoke-RunTests.ps1`) each re-check that maintainer's write
   access. Only workflows in this repository can start a step as `github-actions[bot]`.
+- The readiness gate dispatches `/review run-tests` as `github-actions[bot]` with `origin: readiness` and no
+  requester, so no maintainer is checked or mentioned. Its own logic is deterministic and never checks out PR code;
+  the triage agent has read-only permissions, reads the PR as data from the trusted default-branch checkout, and
+  reports one verdict through a safe output that `autopilot-readiness.yml` applies only if the PR head is unchanged.
 - The agent job has read-only GitHub permissions. Pushes, PRs, and comments go through gh-aw safe outputs, or for
   fork commits and conflict merges through `publish_direct`, and target only the PR being driven. Threat detection
   checks the patch first. For follow-ups, it checks the current PR number and verified head ref from the workflow,

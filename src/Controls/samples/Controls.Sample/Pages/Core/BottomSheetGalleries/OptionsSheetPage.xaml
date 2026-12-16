@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    x:Class="Maui.Controls.Sample.Pages.OptionsSheetPage"
+    BottomSheet.IsEnabled="True"
+    BottomSheet.Detents="Medium, Large">
+    <ScrollView>
+        <VerticalStackLayout Padding="24" Spacing="12">
+            <Label Text="Sheet options" FontSize="20" FontAttributes="Bold" />
+            <Label Text="Changes apply to this sheet while it is presented." />
+            <Button Text="Close" Clicked="OnCloseClicked" />
+
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="12">
+                <Label Text="HasDragHandle" VerticalOptions="Center" />
+                <Switch Grid.Column="1" IsToggled="True" Toggled="OnDragHandleToggled" />
+                <Label Grid.Row="1" Text="IsDismissible" VerticalOptions="Center" />
+                <Switch Grid.Row="1" Grid.Column="1" IsToggled="True" Toggled="OnDismissibleToggled" />
+            </Grid>
+
+            <Label x:Name="CornerRadiusLabel" Text="CornerRadius: -1 (platform default)" />
+            <Slider x:Name="CornerRadiusSlider" Minimum="0" Maximum="48" ValueChanged="OnCornerRadiusChanged" />
+            <Button Text="Use platform corner radius" Clicked="OnDefaultCornerRadiusClicked" />
+
+            <VerticalStackLayout IsVisible="{OnPlatform iOS=True, MacCatalyst=True, Default=False}" Spacing="12">
+                <Label Text="iOS" FontAttributes="Bold" />
+                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="12" ColumnSpacing="8">
+                    <Label Text="Prefers edge attached in compact height (landscape)" VerticalOptions="Center" />
+                    <Switch Grid.Column="1" Toggled="OnEdgeAttachedToggled" />
+                    <Label Grid.Row="1" Text="Prefers scrolling expands when scrolled to edge" VerticalOptions="Center" />
+                    <Switch Grid.Row="1" Grid.Column="1" IsToggled="True" Toggled="OnScrollingExpandsToggled" />
+                </Grid>
+            </VerticalStackLayout>
+
+            <Label Text="Scroll this content at the Medium detent: dragging up first expands the sheet. On iOS, turn off the scrolling option to scroll the content instead." />
+            <VerticalStackLayout x:Name="Filler" Spacing="8" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

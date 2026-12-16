@@ -53,7 +53,13 @@ on:
           // maui-expert-autopilot dispatches as github-actions[bot] (only workflows in this repository can)
           // on behalf of the maintainer who started it; check that maintainer's access instead.
           let actor = context.actor;
-          if (context.eventName === 'workflow_dispatch' && actor === 'github-actions[bot]' && context.payload.sender?.type === 'Bot') {
+          const bot = context.eventName === 'workflow_dispatch' && actor === 'github-actions[bot]' && context.payload.sender?.type === 'Bot';
+          // The readiness gate (autopilot-readiness.yml) runs the tests for itself, not for a maintainer.
+          if (bot && context.payload.inputs?.origin === 'readiness' && !context.payload.inputs?.requested_by) {
+            core.setOutput('authorized', 'true');
+            return;
+          }
+          if (bot) {
             actor = String(context.payload.inputs?.requested_by || '');
             if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(actor)) return;
           }
@@ -117,6 +123,10 @@ on:
         description: Maintainer who started maui-expert-autopilot (set by maui-expert-autopilot)
         type: string
         required: false
+      origin:
+        description: "readiness when the readiness gate (autopilot-readiness.yml) requests the run"
+        type: string
+        required: false
 
 if: needs.pre_activation.outputs.context_ready == 'true'
 
@@ -135,6 +145,7 @@ jobs:
   pre-activation:
     outputs:
       context_ready: ${{ steps.context.outputs.ready }}
+      context_unsupported: ${{ steps.context.outputs.unsupported }}
   autopilot_failed:
     # maui-expert-autopilot started this run; if it fails, retry once, then stop the loop visibly instead of stalling.
     needs: [pre_activation, activation]
@@ -151,6 +162,7 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.inputs.pr_number }}
           REQUESTED_BY: ${{ github.event.inputs.requested_by }}
+          UNSUPPORTED: ${{ needs.pre_activation.result == 'success' && needs.pre_activation.outputs.context_unsupported == 'true' }}
         with:
           script: |
             // Every error is reported on the PR, pinging the maintainer who started the loop.
@@ -202,8 +214,19 @@ jobs:
             const { data: pull } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
             if (!labels.some(l => l.name === 's/autopilot-running') || pull.state !== 'open') {
               // Removing s/autopilot-running stops the loop: clear the step labels it left behind.
-              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
+              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision', 's/autopilot-waiting-for-unblock-pr', 's/autopilot-paused', 's/autopilot-queued'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
               return;
+            }
+            if (process.env.UNSUPPORTED === 'true') {
+              // The PR's base can't run these tests (its pipeline doesn't build run-tests dispatches), so a retry would
+              // stop the same way. The review is done, so the loop finishes; the comment above says how to run them.
+              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-')))
+                await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-waiting-for-maintainer-review'] });
+              await github.rest.issues.createComment({ ...context.repo, issue_number: number, body: `## MAUI Autopilot \u2014 Ready for maintainer review\n\n` +
+                `<details><summary>Results</summary>\n\n| | |\n|---|---|\n| Expert review | No more findings on \`${pull.head.sha.slice(0, 7)}\` |\n` +
+                `| Tests | Can't run on PRs that target \`${pull.base.ref}\` yet; see the comment above |\n\n</details>\n\n<!-- maui-expert-autopilot-result -->` });
+              return core.info(`#${number}: tests can't run on ${pull.base.ref}; ready for maintainer review.`);
             }
             const errors = await collectErrors();
             // One automatic retry: a single flaky run should not end an autonomous loop.
@@ -239,9 +262,10 @@ jobs:
           PR_NUMBER: ${{ github.event.issue.number || inputs.pr_number }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           REQUESTED_BY: ${{ github.event.inputs.requested_by }}
+          ORIGIN: ${{ github.event.inputs.origin }}
         run: |
           gh workflow run copilot-review-run-tests-mai.lock.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" \
-            -f pr_number="$PR_NUMBER" -f source_run_id="$GITHUB_RUN_ID" -f requested_by="$REQUESTED_BY"
+            -f pr_number="$PR_NUMBER" -f source_run_id="$GITHUB_RUN_ID" -f requested_by="$REQUESTED_BY" -f origin="$ORIGIN"
 
 safe-outputs:
   report-failure-as-issue: false
@@ -327,9 +351,10 @@ safe-outputs:
             PR_NUMBER: ${{ github.event.issue.number || inputs.pr_number }}
             DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
             REQUESTED_BY: ${{ github.event.inputs.requested_by }}
+            ORIGIN: ${{ github.event.inputs.origin }}
           run: |
             gh workflow run copilot-review-run-tests-mai.lock.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" \
-              -f pr_number="$PR_NUMBER" -f source_run_id="$GITHUB_RUN_ID" -f requested_by="$REQUESTED_BY"
+              -f pr_number="$PR_NUMBER" -f source_run_id="$GITHUB_RUN_ID" -f requested_by="$REQUESTED_BY" -f origin="$ORIGIN"
 
 tools:
   github:
