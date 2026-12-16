@@ -2731,6 +2731,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true)]
 		public async Task VisibilityReloadRetiresReplacedDeferredGroupSnapshot(bool useItems2)
 		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				if (useItems2)
@@ -2754,6 +2755,7 @@ namespace Microsoft.Maui.DeviceTests
 				var source = useItems2
 					? ((CollectionViewHandler2)handler).Controller.ItemsSource
 					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+#pragma warning restore CS0618
 				using var index = NSIndexPath.FromItemSection(0, 0);
 				Assert.Equal("Original", source[index]);
 
