@@ -542,6 +542,8 @@ namespace Test
 	[InlineData("Child.Format(Value, in Flags)", ", in int flags", "", "value", "0")]
 	[InlineData("Child.Format(Value, ref Values[0])", ", ref int flags", "flags++;", "value", "1")]
 	[InlineData("Child.Format(Value, ref ReferenceValues[0])", ", ref int flags", "flags++;", "value", "1")]
+	[InlineData("Child.Format(Value, out Values[0])", ", out int flags", "flags = 7;", "value", "7")]
+	[InlineData("Child.Format(Value, out ReferenceValues[0])", ", out int flags", "flags = 7;", "value", "7")]
 	public void InstanceCallEvaluatesArgumentsBeforeCheckingNullReceiver(
 		string expression, string parameter, string assignment, string expectedText, string expectedElement)
 	{

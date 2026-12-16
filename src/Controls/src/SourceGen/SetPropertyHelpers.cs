@@ -2237,9 +2237,9 @@ static class SetPropertyHelpers
 			var parameter = argument.NameColon is { } named
 				? method.Parameters.FirstOrDefault(p => p.Name == named.Name.Identifier.ValueText)
 				: method.Parameters.ElementAtOrDefault(argumentIndex) ?? method.Parameters.LastOrDefault(p => p.IsParams);
-			if (parameter is { RefKind: RefKind.Ref or RefKind.In, Type.IsRefLikeType: false }
+			if (parameter is { RefKind: RefKind.Ref or RefKind.In or RefKind.Out, Type.IsRefLikeType: false }
 				&& parameter.Type.TypeKind is not (TypeKind.TypeParameter or TypeKind.Dynamic or TypeKind.Pointer or TypeKind.FunctionPointer)
-				&& argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.InKeyword
+				&& argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.InKeyword or SyntaxKind.OutKeyword
 				&& model.GetOperation(argument.Expression) is Microsoft.CodeAnalysis.Operations.IArrayElementReferenceOperation
 					or Microsoft.CodeAnalysis.Operations.IFieldReferenceOperation
 					or Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation { Property.ReturnsByRef: true }
