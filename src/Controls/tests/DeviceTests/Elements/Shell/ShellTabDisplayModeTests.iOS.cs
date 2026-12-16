@@ -331,9 +331,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ChangingOverflowTabModeFromAppearingKeepsPopDestination(bool useShellHandlerHierarchy)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task ChangingOverflowTabModeFromAppearingKeepsPopDestination(bool useShellHandlerHierarchy, bool rootDestination)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
 				return;
@@ -367,11 +369,15 @@ namespace Microsoft.Maui.DeviceTests
 				shell.CurrentItem.CurrentItem = section;
 				await OnNavigatedToAsync(root);
 				var navigation = Assert.IsAssignableFrom<UINavigationController>(controller.SelectedViewController);
-				var destination = new ContentPage { Title = "Destination" };
+				var destination = rootDestination ? root : new ContentPage { Title = "Destination" };
 				var popped = new ContentPage { Title = "Popped" };
-				await root.Navigation.PushAsync(destination, false);
+				if (!rootDestination)
+					await root.Navigation.PushAsync(destination, false);
 				await root.Navigation.PushAsync(popped, false);
-				var nativeDestination = Assert.IsAssignableFrom<IPlatformViewHandler>(destination.Handler).ViewController;
+				var nativeRoot = GetSectionRootController(root);
+				var nativeDestination = rootDestination
+					? nativeRoot
+					: Assert.IsAssignableFrom<IPlatformViewHandler>(destination.Handler).ViewController;
 				var nativePopped = Assert.IsAssignableFrom<IPlatformViewHandler>(popped.Handler).ViewController;
 				Assert.Same(nativePopped, navigation.TopViewController);
 
@@ -379,7 +385,7 @@ namespace Microsoft.Maui.DeviceTests
 				destination.Appearing += OnDestinationAppearing;
 				try
 				{
-					Assert.Same(popped, await popped.Navigation.PopAsync(false));
+					Assert.Same(popped, await popped.Navigation.PopAsync(false).WaitAsync(TimeSpan.FromSeconds(10)));
 				}
 				finally
 				{
@@ -387,16 +393,23 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				Assert.True(appeared);
 				Assert.Same(destination, shell.CurrentPage);
-				Assert.Equal(2, section.Stack.Count);
-				Assert.Same(destination, section.Stack[1]);
+				Assert.Equal(rootDestination ? 1 : 2, section.Stack.Count);
+				if (!rootDestination)
+					Assert.Same(destination, section.Stack[1]);
 				var more = controller.MoreNavigationController;
 				await AssertEventually(() => controller.SelectedViewController == more && more.TopViewController == nativeDestination);
 				Assert.DoesNotContain(nativePopped, more.ViewControllers);
+				Assert.DoesNotContain(nativePopped, navigation.ViewControllers);
 
 				void OnDestinationAppearing(object? sender, EventArgs e)
 				{
 					appeared = true;
 					Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Default);
+					if (rootDestination)
+					{
+						// Check routing before deferred reconciliation can repair the native stack.
+						Assert.False(controller.UsesMoreNavigationForStack(navigation, section, isMoreTabIndex: true, root: nativeRoot));
+					}
 				}
 			});
 		}
