@@ -445,6 +445,13 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 			}
 
+			if (handler.IsStockSearchBar(native) && handler is IViewHandler searchBar)
+			{
+				return IsHiddenStockLeaf(searchBar, native)
+					&& native is Platform.MauiSearchBar { HasMovedToWindowListeners: false }
+					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
+			}
+
 			if (native is Platform.MauiTextView textView && handler.IsStockEditor(textView) && handler is IViewHandler editor)
 			{
 				return IsHiddenStockLeaf(editor, textView)
@@ -577,8 +584,7 @@ namespace Microsoft.Maui.Handlers
 					&& GetType() == typeof(ActivityIndicatorHandler) && view.GetType() == typeof(Platform.MauiActivityIndicator))
 				|| (this is SwitchHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(SwitchHandler) && view.GetType() == typeof(UIKit.UISwitch))
-				|| (this is SearchBarHandler { UsedPlatformViewFactory: false }
-					&& GetType() == typeof(SearchBarHandler) && view.GetType() == typeof(Platform.MauiSearchBar)))
+				|| IsStockSearchBar(view))
 			&& (!Platform.SemanticExtensions.IsAccessibleBranch(view)
 				|| (handler.ContainerView is Platform.WrapperView container && container.GetType() == typeof(Platform.WrapperView)
 					&& ReferenceEquals(view.Superview, container)
@@ -603,6 +609,10 @@ namespace Microsoft.Maui.Handlers
 		bool IsStockEditor(UIKit.UIView view) =>
 			this is EditorHandler { UsedPlatformViewFactory: false } && GetType() == typeof(EditorHandler)
 				&& view.GetType() == typeof(Platform.MauiTextView);
+
+		bool IsStockSearchBar(UIKit.UIView view) =>
+			this is SearchBarHandler { UsedPlatformViewFactory: false } && GetType() == typeof(SearchBarHandler)
+				&& view.GetType() == typeof(Platform.MauiSearchBar);
 
 		bool IsStockProgressBar(UIKit.UIView view) =>
 			this is ProgressBarHandler { UsedPlatformViewFactory: false } && GetType() == typeof(ProgressBarHandler)

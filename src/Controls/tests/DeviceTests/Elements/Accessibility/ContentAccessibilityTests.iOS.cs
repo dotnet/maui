@@ -6407,6 +6407,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Slider")]
 	[InlineData("ClippedSlider")]
 	[InlineData("Switch")]
+	[InlineData("SearchBar")]
 	public Task ExclusionChangesOnHiddenStockLeavesDoNotRescanParent(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -6425,6 +6426,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"ProgressBar" => new ProgressBar(),
 					"Slider" or "ClippedSlider" => new Slider(),
 					"Switch" => new Switch(),
+					"SearchBar" => new SearchBar(),
 					_ => new Image()
 				};
 				child.IsVisible = false;
@@ -6484,7 +6486,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				customNative.SetValueForKey(null, key);
 			}
 
-			if (customElement is Image or Picker
+			if (customElement is Image or Picker or SearchBar
 				|| (customNative is NoCaretField && customElement is (DatePicker or TimePicker)))
 			{
 				var lifecycle = Assert.IsAssignableFrom<IUIViewLifeCycleEvents>(customNative);
