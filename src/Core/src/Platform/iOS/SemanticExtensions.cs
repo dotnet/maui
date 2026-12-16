@@ -1353,8 +1353,14 @@ namespace Microsoft.Maui.Platform
 				i++;
 			}
 
-			if (i < count && elements.Handle != IntPtr.Zero && i < elements.Count)
-				scan.IsInconclusive = true;
+			if (elements.Handle != IntPtr.Zero)
+			{
+				var currentCount = elements.Count;
+				if (currentCount > count)
+					scan.InvalidateTraversal();
+				else if (i < currentCount)
+					scan.IsInconclusive = true;
+			}
 
 			return false;
 		}

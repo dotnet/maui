@@ -7264,6 +7264,29 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(keepLaterEntry, nativeHost.ShouldGroupAccessibilityChildren);
 		});
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task ExplicitAccessibilityArrayIncludesEntriesAppendedByIndexedProvider(bool accessible) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var host = new ContentView();
+			SemanticProperties.SetDescription(host, "Chart");
+			using var nativeHost = new MutableExplicitAccessibilityHost();
+			using var entries = new NSMutableArray();
+			using var provider = new IndexedAccessibilityContainer("IndexedEmpty");
+			using var appended = new UIAccessibilityElement(nativeHost) { IsAccessibilityElement = accessible };
+			entries.Add(provider);
+			nativeHost.Entries = entries;
+			provider.OnIndexedCount = () => entries.Add(appended);
+
+			Microsoft.Maui.Platform.SemanticExtensions.UpdateSemantics(nativeHost, (IView)host);
+
+			Assert.Equal((nuint)2, entries.Count);
+			Assert.Equal(!accessible, nativeHost.IsAccessibilityElement);
+			Assert.Equal(accessible, nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
 	sealed class MutableExplicitAccessibilityHost : UIView
 	{
 		public Foundation.NSMutableArray Entries { get; set; } = null!;
