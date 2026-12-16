@@ -1172,24 +1172,35 @@ namespace Microsoft.Maui.Controls.Handlers
 
         internal static void MapTabBarDisplayMode(ShellItemHandler handler, ShellItem shellItem)
         {
-            if (handler._tabManager is null || ((IElementHandler)handler).VirtualView is null)
+            handler.UpdateTabBarDisplayMode();
+        }
+
+        void UpdateTabBarDisplayMode()
+        {
+            if (_tabManager is null || ((IElementHandler)this).VirtualView is not ShellItem shellItem)
                 return;
 
-            var displayMode = handler._tabManager.DisplayMode;
+            if (shellItem.CurrentItem is { IsManagedPopPending: true } section)
+            {
+                section.DeferTabBarDisplayModeUpdate(UpdateTabBarDisplayMode);
+                return;
+            }
+
+            var displayMode = _tabManager.DisplayMode;
             bool wasUsingAdaptiveTabs = displayMode.UsingAdaptiveTabs;
-            handler._tabBarController.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(shellItem), displayMode);
+            _tabBarController.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(shellItem), displayMode);
             if (!wasUsingAdaptiveTabs && !displayMode.UsingAdaptiveTabs)
                 return;
 
-            handler._hasUsedAdaptiveTabs |= displayMode.UsingAdaptiveTabs;
-            handler.ReconcileMoreNavigationStack();
-            handler.UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
+            _hasUsedAdaptiveTabs |= displayMode.UsingAdaptiveTabs;
+            ReconcileMoreNavigationStack();
+            UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
         }
 
         void ReconcileMoreNavigationStack()
         {
             if (!_hasUsedAdaptiveTabs ||
-                ((IElementHandler)this).VirtualView is not ShellItem { CurrentItem: { } current } item ||
+                ((IElementHandler)this).VirtualView is not ShellItem { CurrentItem: { IsManagedPopPending: false } current } item ||
                 RendererForShellContent(current) is not ShellSectionHandler.ShellSectionHandlerAdapter renderer)
                 return;
 

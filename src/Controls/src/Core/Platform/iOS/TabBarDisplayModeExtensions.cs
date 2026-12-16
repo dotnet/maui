@@ -44,6 +44,15 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 
+			// A managed pop may have removed every detail before asking UIKit to pop.
+			if (shellSection?.IsManagedPopPending == true && root?.NavigationController is { } pendingOwner)
+			{
+				if (pendingOwner == section)
+					return false;
+				if (pendingOwner == controller.MoreNavigationController)
+					return true;
+			}
+
 			return isMoreTabIndex
 				? controller.UsesLegacyMoreNavigation(shellSection?.Parent as ShellItem)
 				: root?.NavigationController is { } rootOwner && rootOwner == controller.MoreNavigationController;

@@ -558,6 +558,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (_disposed || _disconnected || ShellItem is null)
 				return;
 
+			if (ShellItem.CurrentItem is { IsManagedPopPending: true } section)
+			{
+				section.DeferTabBarDisplayModeUpdate(UpdateTabBarDisplayMode);
+				return;
+			}
+
 			this.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(ShellItem), _displayMode);
 			_hasUsedAdaptiveTabs |= _displayMode.UsingAdaptiveTabs;
 			if (_displayMode.UsingAdaptiveTabs)
@@ -573,7 +579,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		void ReconcileMoreNavigationStack()
 		{
 			if (_disposed || _disconnected || !_hasUsedAdaptiveTabs ||
-				ShellItem?.CurrentItem is not { } current ||
+				ShellItem?.CurrentItem is not { IsManagedPopPending: false } current ||
 				RendererForShellContent(current) is not ShellSectionRenderer renderer)
 				return;
 

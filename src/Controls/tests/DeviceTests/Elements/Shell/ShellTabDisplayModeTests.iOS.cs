@@ -331,6 +331,77 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ChangingOverflowTabModeFromAppearingKeepsPopDestination(bool useShellHandlerHierarchy)
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
+				return;
+
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var shell = await CreateShellAsync(shell =>
+			{
+				var tabs = new TabBar();
+				for (int i = 0; i < 7; i++)
+				{
+					var page = new ContentPage { Title = $"Page {i}" };
+					tabs.Items.Add(new Tab { Title = page.Title, Items = { new ShellContent { Content = page } } });
+				}
+				shell.Items.Add(tabs);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(shell.CurrentPage);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+				controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Regular;
+				await AssertEventually(() => controller.TraitCollection.HorizontalSizeClass == UIUserInterfaceSizeClass.Regular);
+
+				var section = shell.CurrentItem.Items[6];
+				var root = Assert.IsType<ContentPage>(section.Items[0].Content);
+				shell.CurrentItem.CurrentItem = section;
+				await OnNavigatedToAsync(root);
+				var navigation = Assert.IsAssignableFrom<UINavigationController>(controller.SelectedViewController);
+				var destination = new ContentPage { Title = "Destination" };
+				var popped = new ContentPage { Title = "Popped" };
+				await root.Navigation.PushAsync(destination, false);
+				await root.Navigation.PushAsync(popped, false);
+				var nativeDestination = Assert.IsAssignableFrom<IPlatformViewHandler>(destination.Handler).ViewController;
+				var nativePopped = Assert.IsAssignableFrom<IPlatformViewHandler>(popped.Handler).ViewController;
+				Assert.Same(nativePopped, navigation.TopViewController);
+
+				bool appeared = false;
+				destination.Appearing += OnDestinationAppearing;
+				try
+				{
+					Assert.Same(popped, await popped.Navigation.PopAsync(false));
+				}
+				finally
+				{
+					destination.Appearing -= OnDestinationAppearing;
+				}
+				Assert.True(appeared);
+				Assert.Same(destination, shell.CurrentPage);
+				Assert.Equal(2, section.Stack.Count);
+				Assert.Same(destination, section.Stack[1]);
+				var more = controller.MoreNavigationController;
+				await AssertEventually(() => controller.SelectedViewController == more && more.TopViewController == nativeDestination);
+				Assert.DoesNotContain(nativePopped, more.ViewControllers);
+
+				void OnDestinationAppearing(object? sender, EventArgs e)
+				{
+					appeared = true;
+					Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Default);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false, false, false, false)]
 		[InlineData(true, false, false, false, false)]
 		[InlineData(false, true, false, false, false)]
