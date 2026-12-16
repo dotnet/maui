@@ -23,6 +23,239 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Theory]
+		[InlineData("Background")]
+		[InlineData("Remove")]
+		[InlineData("Selected")]
+		[InlineData("Shadow")]
+		[InlineData("Clip")]
+		[InlineData("Image")]
+		[InlineData("Header")]
+		[InlineData("Footer")]
+		[InlineData("Empty")]
+		public async Task CollectionView2RetainsNonLayoutRootWhenContainerChanges(string scenario)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				handlers.AddHandler<Image, ImageHandler>();
+			}));
+
+			var label = new Label { Text = "Item", HeightRequest = 50 };
+			View root = label;
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 300,
+				WidthRequest = 300,
+				ItemsSource = new[] { "item" }
+			};
+
+			if (scenario == "Remove")
+				label.BackgroundColor = Colors.Red;
+			else if (scenario == "Selected")
+			{
+				var group = new Controls.VisualStateGroup { Name = "CommonStates" };
+				group.States.Add(new Controls.VisualState { Name = "Normal" });
+				var selected = new Controls.VisualState { Name = "Selected" };
+				selected.Setters.Add(new Controls.Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Red });
+				group.States.Add(selected);
+				Controls.VisualStateManager.SetVisualStateGroups(label, new VisualStateGroupList { group });
+				collectionView.SelectionMode = SelectionMode.Single;
+			}
+			else if (scenario == "Image")
+				root = new Image { HeightRequest = 50, WidthRequest = 50 };
+
+			switch (scenario)
+			{
+				case "Header":
+					collectionView.Header = root;
+					break;
+				case "Footer":
+					collectionView.Footer = root;
+					break;
+				case "Empty":
+					collectionView.ItemsSource = Array.Empty<string>();
+					collectionView.EmptyView = root;
+					break;
+				default:
+					collectionView.ItemTemplate = new Controls.DataTemplate(() => root);
+					break;
+			}
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => root.Handler?.PlatformView is FrameworkElement { IsLoaded: true });
+				var viewHandler = Assert.IsAssignableFrom<IViewHandler>(root.Handler);
+				var native = Assert.IsAssignableFrom<FrameworkElement>(viewHandler.PlatformView);
+				Assert.Equal(scenario == "Remove", viewHandler.ContainerView != null);
+
+				bool IsAttached()
+				{
+					if (!native.IsLoaded)
+						return false;
+					for (DependencyObject parent = native; parent != null; parent = UI.Xaml.Media.VisualTreeHelper.GetParent(parent))
+					{
+						if (ReferenceEquals(parent, handler.PlatformView))
+							return true;
+					}
+					return false;
+				}
+
+				Assert.True(IsAttached());
+				var templateProperty = scenario switch
+				{
+					"Header" => nameof(StructuredItemsView.HeaderTemplate),
+					"Footer" => nameof(StructuredItemsView.FooterTemplate),
+					"Empty" => nameof(ItemsView.EmptyViewTemplate),
+					_ => null
+				};
+				if (templateProperty is not null)
+				{
+					handler.UpdateValue(templateProperty);
+					await AssertEventually(() => viewHandler.ContainerView == null && IsAttached());
+				}
+
+				switch (scenario)
+				{
+					case "Remove":
+						label.BackgroundColor = null;
+						break;
+					case "Selected":
+						collectionView.SelectedItem = "item";
+						break;
+					case "Shadow":
+						label.Shadow = new Shadow { Brush = Brush.Black, Offset = new Point(2, 2), Radius = 4, Opacity = 1 };
+						break;
+					case "Clip":
+						label.Clip = new Controls.Shapes.RectangleGeometry { Rect = new Rect(0, 0, 20, 20) };
+						break;
+					case "Image":
+						((Image)root).Aspect = Aspect.AspectFill;
+						break;
+					default:
+						label.BackgroundColor = Colors.Red;
+						break;
+				}
+
+				await AssertEventually(() => (viewHandler.ContainerView != null) == (scenario != "Remove") && IsAttached());
+
+				if (templateProperty is not null)
+				{
+					handler.UpdateValue(templateProperty);
+					await AssertEventually(() => viewHandler.ContainerView != null && IsAttached());
+					label.BackgroundColor = null;
+					await AssertEventually(() => viewHandler.ContainerView == null && IsAttached());
+					handler.UpdateValue(templateProperty);
+					await AssertEventually(() => viewHandler.ContainerView == null && IsAttached());
+
+					var contentProperty = scenario switch
+					{
+						"Header" => StructuredItemsView.HeaderProperty,
+						"Footer" => StructuredItemsView.FooterProperty,
+						_ => ItemsView.EmptyViewProperty
+					};
+					collectionView.ClearValue(contentProperty);
+					await AssertEventually(() => UI.Xaml.Media.VisualTreeHelper.GetParent(native) is null);
+					collectionView.SetValue(contentProperty, root);
+					await AssertEventually(IsAttached);
+				}
+
+				if (scenario == "Background")
+				{
+					label.BackgroundColor = null;
+					await AssertEventually(() => viewHandler.ContainerView == null && IsAttached());
+					label.BackgroundColor = Colors.Red;
+					await AssertEventually(() => viewHandler.ContainerView != null && IsAttached());
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData("Empty", false, false)]
+		[InlineData("Empty", false, true)]
+		[InlineData("Empty", true, false)]
+		[InlineData("Empty", true, true)]
+		[InlineData("Header", false, false)]
+		[InlineData("Header", false, true)]
+		[InlineData("Header", true, false)]
+		[InlineData("Header", true, true)]
+		[InlineData("Footer", false, false)]
+		[InlineData("Footer", false, true)]
+		[InlineData("Footer", true, false)]
+		[InlineData("Footer", true, true)]
+		public async Task CollectionView2RetiredSupplementaryViewCanMoveToLayout(string location, bool replace, bool hasContainer)
+		{
+			SetupBuilderCollectionView2();
+
+			var label = new Label { Text = "Movable", HeightRequest = 50 };
+			if (hasContainer)
+				label.BackgroundColor = Colors.Red;
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				WidthRequest = 300,
+				ItemsSource = location == "Empty" ? Array.Empty<string>() : new[] { "item" }
+			};
+			void SetSupplementary(View view)
+			{
+				switch (location)
+				{
+					case "Empty":
+						collectionView.EmptyView = view;
+						break;
+					case "Header":
+						collectionView.Header = view;
+						break;
+					case "Footer":
+						collectionView.Footer = view;
+						break;
+				}
+			}
+
+			SetSupplementary(label);
+			var destination = new Grid { HeightRequest = 60 };
+			var layout = new VerticalStackLayout { Children = { collectionView, destination } };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				await AssertEventually(() => label.Handler?.PlatformView is FrameworkElement { IsLoaded: true });
+				var viewHandler = Assert.IsAssignableFrom<IViewHandler>(label.Handler);
+				var nativeLabel = Assert.IsAssignableFrom<FrameworkElement>(viewHandler.PlatformView);
+				var nativeRoot = Assert.IsAssignableFrom<FrameworkElement>(viewHandler.ContainerView ?? viewHandler.PlatformView);
+				var panel = UI.Xaml.Media.VisualTreeHelper.GetParent(nativeRoot);
+				Assert.NotNull(panel);
+				Assert.Equal(hasContainer, viewHandler.ContainerView != null);
+
+				var templateProperty = location switch
+				{
+					"Empty" => nameof(ItemsView.EmptyViewTemplate),
+					"Header" => nameof(StructuredItemsView.HeaderTemplate),
+					_ => nameof(StructuredItemsView.FooterTemplate)
+				};
+				collectionView.Handler.UpdateValue(templateProperty);
+				Assert.Same(nativeRoot, viewHandler.ContainerView ?? viewHandler.PlatformView);
+				Assert.Same(panel, UI.Xaml.Media.VisualTreeHelper.GetParent(nativeRoot));
+
+				SetSupplementary(replace ? new Label { Text = "Replacement" } : null);
+				Assert.Null(UI.Xaml.Media.VisualTreeHelper.GetParent(nativeRoot));
+
+				destination.Children.Add(label);
+				await AssertEventually(() =>
+				{
+					if (label.Handler?.PlatformView is not FrameworkElement { IsLoaded: true } native)
+						return false;
+					for (DependencyObject parent = native; parent != null; parent = UI.Xaml.Media.VisualTreeHelper.GetParent(parent))
+					{
+						if (ReferenceEquals(parent, destination.Handler?.PlatformView))
+							return true;
+					}
+					return false;
+				});
+				Assert.Same(nativeLabel, label.Handler.PlatformView);
+			});
+		}
+
 		[Fact]
 		public async Task LegacyHorizontalListKeepsItemWidthWhenRealized()
 		{
@@ -1203,6 +1436,243 @@ namespace Microsoft.Maui.DeviceTests
 				collectionView.SelectedItem = content;
 				await AssertEventually(() => FindLoadedLabel("Row")?.IsItemSelected == true);
 				AssertHeaderAndFooterNotSelected();
+			});
+		}
+
+		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		[InlineData(2)]
+		[InlineData(3)]
+		[InlineData(4)]
+		public async Task TemplatedSourcesCrossWinRTBoundary(int sourceKind)
+		{
+			CollectionView2MemoryTests.SetupHandlers(this);
+			var items = new ObservableCollection<string> { "First", "Second" };
+			System.Collections.IEnumerable source = sourceKind switch
+			{
+				0 => items,
+				1 => new[] { "First", "Second" },
+				2 or 4 => items.Where(static _ => true),
+				_ => new[] { items }
+			};
+			var collectionView = new CollectionView
+			{
+				ItemsSource = source,
+				IsGrouped = sourceKind == 3,
+				HeightRequest = 240,
+				ItemTemplate = sourceKind == 4 ? null : new Controls.DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = 40 };
+					label.SetBinding(Label.TextProperty, static (string item) => item);
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.GetChildren<UI.Xaml.Controls.TextBlock>()
+					.Any(block => block.Text == "First"));
+				collectionView.SelectionMode = SelectionMode.Single;
+				Assert.Equal(UI.Xaml.Controls.ItemsViewSelectionMode.Single, handler.PlatformView.SelectionMode);
+				handler.PlatformView.SelectionMode = UI.Xaml.Controls.ItemsViewSelectionMode.Multiple;
+				Assert.Equal(SelectionMode.Multiple, collectionView.SelectionMode);
+				if (sourceKind is 0 or 3)
+				{
+					items[0] = "Replaced";
+					await AssertEventually(() => handler.PlatformView.GetChildren<UI.Xaml.Controls.TextBlock>()
+						.Any(block => block.Text == "Replaced"));
+				}
+			});
+		}
+
+		[Fact]
+		public async Task CollectionView2PreservesNativeSelectionModeBinding()
+		{
+			CollectionView2MemoryTests.SetupHandlers(this);
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "First" },
+				SelectionMode = SelectionMode.Single,
+				ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "First", HeightRequest = 40 }),
+				HeightRequest = 120,
+				WidthRequest = 120
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = handler.PlatformView;
+				bool HasItemMargin(double left) => native.GetChildren<UI.Xaml.Controls.ItemContainer>()
+					.Any(container => container?.Child is ElementWrapper wrapper && wrapper.Margin.Left == left);
+
+				await AssertEventually(() => HasItemMargin(0), message: "The CollectionView item was not realized.");
+				native.SelectionMode = UI.Xaml.Controls.ItemsViewSelectionMode.Multiple;
+				Assert.Equal(SelectionMode.Multiple, collectionView.SelectionMode);
+				collectionView.SelectionMode = SelectionMode.Single;
+				Assert.Equal(UI.Xaml.Controls.ItemsViewSelectionMode.Single, native.SelectionMode);
+
+				var source = new CollectionViewSelectionModeSource
+				{
+					Value = UI.Xaml.Controls.ItemsViewSelectionMode.Single
+				};
+				var property = UI.Xaml.Controls.ItemsView.SelectionModeProperty;
+				native.SetBinding(property, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(CollectionViewSelectionModeSource.Value)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay
+				});
+
+				collectionView.ClearValue(SelectableItemsView.SelectionModeProperty);
+				Assert.Same(source, native.GetBindingExpression(property)?.ParentBinding.Source);
+				Assert.Equal(UI.Xaml.Controls.ItemsViewSelectionMode.Single, native.SelectionMode);
+				Assert.Equal(SelectionMode.None, collectionView.SelectionMode);
+
+				source.Value = UI.Xaml.Controls.ItemsViewSelectionMode.Multiple;
+				await AssertEventually(() => native.SelectionMode == UI.Xaml.Controls.ItemsViewSelectionMode.Multiple,
+					message: "The replacement binding did not update the native mode to Multiple.");
+				await AssertEventually(() => HasItemMargin(CollectionViewHandler2.MultiSelectContentMargin.Left),
+					message: "The realized item did not reserve space for the native selection checkbox.");
+				Assert.Equal(SelectionMode.None, collectionView.SelectionMode);
+
+				source.Value = UI.Xaml.Controls.ItemsViewSelectionMode.Single;
+				await AssertEventually(() => native.SelectionMode == UI.Xaml.Controls.ItemsViewSelectionMode.Single,
+					message: "The replacement binding did not update the native mode to Single.");
+				await AssertEventually(() => HasItemMargin(0),
+					message: "The realized item retained the selection checkbox margin in Single mode.");
+
+				((IElementHandler)handler).DisconnectHandler();
+				Assert.Same(source, native.GetBindingExpression(property)?.ParentBinding.Source);
+				Assert.Equal(UI.Xaml.Controls.ItemsViewSelectionMode.Single, native.SelectionMode);
+			});
+		}
+
+		[Theory]
+		[InlineData(UI.Xaml.Controls.ItemsViewSelectionMode.Single)]
+		[InlineData(UI.Xaml.Controls.ItemsViewSelectionMode.Multiple)]
+		public async Task CollectionView2PreservesNativeSelectionModeLiteral(UI.Xaml.Controls.ItemsViewSelectionMode nativeMode)
+		{
+			CollectionView2MemoryTests.SetupHandlers(this);
+			var collectionView = new CollectionView { SelectionMode = SelectionMode.Single };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				var native = handler.PlatformView;
+				var property = UI.Xaml.Controls.ItemsView.SelectionModeProperty;
+				native.ClearValue(property);
+				native.SelectionMode = nativeMode;
+				Assert.Equal(SelectionMode.Single, collectionView.SelectionMode);
+
+				collectionView.ClearValue(SelectableItemsView.SelectionModeProperty);
+				Assert.Equal(SelectionMode.None, collectionView.SelectionMode);
+				Assert.Equal(nativeMode, native.SelectionMode);
+
+				((IElementHandler)handler).DisconnectHandler();
+				Assert.NotEqual(DependencyProperty.UnsetValue, native.ReadLocalValue(property));
+				Assert.Equal(nativeMode, native.SelectionMode);
+			});
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task GroupedReorderRetainsContextAndSelection(bool enableReflectiveMove)
+		{
+			CollectionView2MemoryTests.SetupHandlers(this);
+			const string switchName = "Microsoft.Maui.RuntimeFeature.IsWindowsCollectionViewReflectiveMoveEnabled";
+			var hasPreviousValue = AppContext.TryGetSwitch(switchName, out var previousValue);
+			var group = new ObservableCollection<string> { "First", "Second", "Third" };
+			var groups = new[] { group };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				CanReorderItems = true,
+				ItemsSource = groups,
+				ItemTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 40 }),
+				SelectionMode = SelectionMode.Single,
+				HeightRequest = 240,
+				WidthRequest = 240
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = Assert.IsType<MauiItemsView>(handler.PlatformView);
+				var adapter = Assert.IsType<GroupedItemTemplateCollection2>(native.GroupedTemplateCollection);
+				var movedItem = group[0];
+				var originalContext = adapter[0];
+				collectionView.SelectedItem = movedItem;
+				await AssertEventually(() => native.SelectedItems.Count == 1 &&
+					ReferenceEquals(native.SelectedItems[0], originalContext));
+
+				var actions = new List<NotifyCollectionChangedAction>();
+				group.CollectionChanged += (_, e) => actions.Add(e.Action);
+				AppContext.SetSwitch(switchName, enableReflectiveMove);
+				try
+				{
+					Assert.True(native.PerformGroupedReorder(groups, movedItem, 3, insertAfter: true));
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, !hasPreviousValue || previousValue);
+				}
+
+				Assert.Equal(new[] { "Second", "Third", "First" }, group);
+				Assert.Equal(enableReflectiveMove
+					? new[] { NotifyCollectionChangedAction.Move }
+					: new[] { NotifyCollectionChangedAction.Remove, NotifyCollectionChangedAction.Add }, actions);
+				Assert.Same(originalContext, adapter[2]);
+				var drained = new TaskCompletionSource();
+				Assert.True(native.DispatcherQueue.TryEnqueue(() => drained.SetResult()));
+				await drained.Task;
+				Assert.Same(movedItem, collectionView.SelectedItem);
+				Assert.Same(originalContext, Assert.Single(native.SelectedItems));
+
+				group.Insert(2, movedItem);
+				Assert.NotSame(originalContext, adapter[2]);
+				Assert.Same(originalContext, adapter[3]);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, 1, true, true, 0, 1)]  // After the first group's only item.
+		[InlineData(false, 1, false, true, 1, 0)] // Before the second group's first item, at the same insertion slot.
+		[InlineData(true, 3, false, true, 1, 0)]  // Header of the second group.
+		[InlineData(true, 6, false, true, 1, 2)]  // Footer of the second group.
+		[InlineData(true, 8, true, true, 2, 0)]   // Header of the empty group.
+		[InlineData(false, 1, false, false, 1, 0)]
+		public async Task GroupedReorderUsesHoveredGroup(bool useGroupTemplates, int insertionIndex,
+			bool insertAfter, bool canMixGroups, int targetGroup, int targetIndex)
+		{
+			CollectionView2MemoryTests.SetupHandlers(this);
+			var expected = new List<string>[]
+			{
+				new() { "One" }, new() { "Two", "Three" }, new(), new() { "Moving", "Stay" }
+			};
+			var groups = expected.Select(group => new ObservableCollection<string>(group)).ToArray();
+			var template = new Controls.DataTemplate(() => new Label { HeightRequest = 40 });
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				CanReorderItems = true,
+				CanMixGroups = canMixGroups,
+				ItemsSource = groups,
+				ItemTemplate = template,
+				GroupHeaderTemplate = useGroupTemplates ? template : null,
+				GroupFooterTemplate = useGroupTemplates ? template : null,
+				HeightRequest = 300,
+				WidthRequest = 240
+			};
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				var native = Assert.IsType<MauiItemsView>(handler.PlatformView);
+				Assert.Equal(canMixGroups, native.PerformGroupedReorder(groups, "Moving", insertionIndex, insertAfter));
+				if (canMixGroups)
+				{
+					expected[3].RemoveAt(0);
+					expected[targetGroup].Insert(targetIndex, "Moving");
+				}
+				for (var i = 0; i < groups.Length; i++)
+					Assert.Equal(expected[i], groups[i]);
 			});
 		}
 

@@ -1097,6 +1097,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			// After pushing a second page the stack has > 1 entry — back can be consumed.
 			var nav = new TestNavigationPage(true, new ContentPage());
 			_ = new TestWindow(nav);
+			await nav.NavigatingTask;
 			await nav.PushAsync(new ContentPage());
 			Assert.True(Window.CanConsumeBackNavigation(nav));
 		}
@@ -1158,6 +1159,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				IsPlatformEnabled = true,
 			};
 			_ = new TestWindow(flyout);
+			await nav.NavigatingTask;
 			await nav.PushAsync(new ContentPage());
 			Assert.True(Window.CanConsumeBackNavigation(flyout));
 		}

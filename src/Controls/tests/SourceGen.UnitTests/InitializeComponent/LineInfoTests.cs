@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Text;
 using Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen;
 using Xunit;
 
@@ -10,6 +11,43 @@ namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
 public class LineInfoTests : SourceGenXamlInitializeComponentTestBase
 {
+	[Theory]
+	[InlineData("MainPage.xaml", "FontSize", "=\"!!!\"", "!!!", "\n")]
+	[InlineData("Linked/MainPage.xaml", "FontSize", " =\r\n        '!\r\n        &amp;!!'", "!\r\n        &amp;!!", "\r\n")]
+	[InlineData("Views/MainPage.xaml", "Opacity", "=\"invalid\"", "invalid", "\n")]
+	public void ConversionErrorPointsToPhysicalXamlAttributeValue(string relativePath, string property, string assignment, string rawValue, string newline)
+	{
+		var xaml = string.Join(newline,
+			"<ContentPage xmlns=\"http://schemas.microsoft.com/dotnet/2021/maui\"",
+			"             xmlns:x=\"http://schemas.microsoft.com/winfx/2009/xaml\"",
+			"             x:Class=\"Test.MainPage\">",
+			$"    <Label Text=\"!!!\" {property}{assignment} />",
+			"</ContentPage>");
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation()
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(
+				"namespace Test; public partial class MainPage : Microsoft.Maui.Controls.ContentPage { }",
+				cancellationToken: TestContext.Current.CancellationToken));
+		var physicalPath = Path.Combine(Environment.CurrentDirectory, "Source", "MainPage.xaml");
+		var before = new AdditionalXamlFile(physicalPath, xaml.Replace(assignment, "=\"1\"", StringComparison.Ordinal), RelativePath: relativePath, TargetPath: relativePath,
+			Lineinfo: "disable", EnableIncrementalHotReload: true);
+		var after = SourceGeneratorDriver.ToAdditionalText(physicalPath, xaml);
+		var (initial, result) = SourceGeneratorDriver.RunGeneratorWithChanges<XamlGenerator>(compilation,
+			(driver, current) => (driver.ReplaceAdditionalText(before.Text, after), current), before);
+		Assert.DoesNotContain(initial.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		var diagnostics = result.Diagnostics.Where(d => d.Id == "MAUIG1010").ToArray();
+		var expectedSpan = new TextSpan(xaml.IndexOf(rawValue, xaml.IndexOf(property, StringComparison.Ordinal), StringComparison.Ordinal), rawValue.Length);
+		var expectedLineSpan = SourceText.From(xaml).Lines.GetLinePositionSpan(expectedSpan);
+
+		Assert.NotEmpty(diagnostics);
+		Assert.All(diagnostics, diagnostic =>
+		{
+			var location = diagnostic.Location.GetLineSpan();
+			Assert.Equal(physicalPath, location.Path);
+			Assert.Equal(expectedSpan, diagnostic.Location.SourceSpan);
+			Assert.Equal(expectedLineSpan, location.Span);
+		});
+	}
+
 	[Fact]
 	public void EventHandlerErrorMapsToXamlByDefault()
 	{
@@ -84,6 +122,45 @@ public partial class TestPage : ContentPage
 
 		Assert.Equal(physicalPath, location.Path);
 		Assert.Equal(3, location.StartLinePosition.Line);
+	}
+
+	[Fact]
+	public void NamedFontSizeWarningsMapToTheXamlAttribute()
+	{
+		const string attribute = "FontSize=\"Large\"";
+		var xaml =
+$$"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Test.MainPage">
+    <Label Text="Hello, World!"
+           {{attribute}} />
+</ContentPage>
+""";
+		const string code = """
+namespace Test;
+public partial class MainPage : Microsoft.Maui.Controls.ContentPage { }
+""";
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation()
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		var physicalPath = Path.Combine(Environment.CurrentDirectory, "Source", "MainPage.xaml");
+		var xamlFile = new AdditionalXamlFile(physicalPath, xaml, RelativePath: "MainPage.xaml", TargetPath: "MainPage.xaml", Lineinfo: "default");
+		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation, xamlFile);
+		var warnings = compilation.AddSyntaxTrees(result.GeneratedTrees).GetDiagnostics(TestContext.Current.CancellationToken)
+			.Where(d => d.Id == "CS0612").ToArray();
+
+		Assert.Equal(3, warnings.Length);
+		var attributeLine = xaml.Split('\n')[4];
+		var attributeColumn = attributeLine.IndexOf(attribute, StringComparison.Ordinal);
+		Assert.All(warnings, warning =>
+		{
+			var location = warning.Location.GetMappedLineSpan();
+			Assert.Equal(physicalPath, location.Path);
+			Assert.Equal(4, location.StartLinePosition.Line);
+			Assert.Equal(4, location.EndLinePosition.Line);
+			Assert.Equal(attributeColumn, location.StartLinePosition.Character);
+			Assert.InRange(location.EndLinePosition.Character, attributeColumn + 1, attributeColumn + attribute.Length);
+		});
 	}
 
 	// https://github.com/dotnet/maui/issues/41613

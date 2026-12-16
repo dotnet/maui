@@ -124,6 +124,36 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			Assert.Contains($"DarkFiles={firstDarkFile}", output, StringComparison.Ordinal);
 		}
 
+		[Fact]
+		public void ProcessMauiAssetsDoesNotOptimizeRawAssetsOnAppleUnlessRequested()
+		{
+			var targetFile = GetTargetFile();
+			var appleAssetElements = GetAppleAssetElements(targetFile);
+			var projectFile = Path.Combine(DestinationDirectory, "AppleRawAssets.proj");
+			Directory.CreateDirectory(DestinationDirectory);
+
+			File.WriteAllText(projectFile,
+				$$"""
+				<Project>
+				  <PropertyGroup>
+				    <_ResizetizerIsiOSApp>True</_ResizetizerIsiOSApp>
+				  </PropertyGroup>
+				  <ItemGroup>
+				    <_MauiAssetItemWithMetadata Include="raw.png" Link="raw.png" />
+				    <_MauiAssetItemWithMetadata Include="optimized.png" Link="optimized.png" Optimize="true" />
+				  </ItemGroup>
+				  <Target Name="Validate">
+				{{appleAssetElements}}
+				    <Message Importance="high" Text="Content=@(Content->'%(Identity):%(Link):%(Optimize)', '|')" />
+				  </Target>
+				</Project>
+				""");
+
+			var output = RunDotnetMSBuild(projectFile);
+
+			Assert.Contains("Content=raw.png:raw.png:false|optimized.png:optimized.png:true", output, StringComparison.Ordinal);
+		}
+
 		static string GetSplashMetadataElements(string targetFile, bool includeWarnings = false)
 		{
 			var doc = XDocument.Load(targetFile);
@@ -158,6 +188,17 @@ namespace Microsoft.Maui.Resizetizer.Tests
 				e.Elements().Any(child => child.Name.LocalName == "_MauiSplashScreenDarkFile"));
 
 			return string.Join(Environment.NewLine, new[] { darkFileUpdate, firstDarkFileMetadata, darkFileHashItem }.Select(e => StripNamespace(e).ToString(SaveOptions.DisableFormatting)));
+		}
+
+		static string GetAppleAssetElements(string targetFile)
+		{
+			var doc = XDocument.Load(targetFile);
+			var processAssets = Assert.Single(doc.Root.Elements(), e => e.Name.LocalName == "Target" && e.Attribute("Name")?.Value == "ProcessMauiAssets");
+			var appleAssets = Assert.Single(processAssets.Elements(), e =>
+				e.Name.LocalName == "ItemGroup" &&
+				e.Elements().Any(child => child.Name.LocalName == "Content"));
+
+			return StripNamespace(appleAssets).ToString(SaveOptions.DisableFormatting);
 		}
 
 		static XElement StripNamespace(XElement element) =>

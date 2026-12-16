@@ -332,15 +332,7 @@ namespace Microsoft.Maui.Controls.Platform
 						alert.PopoverPresentationController is not null &&
 						platformView.RootViewController?.View is not null)
 					{
-						UIDevice.CurrentDevice.BeginGeneratingDeviceOrientationNotifications();
-						var observer = NSNotificationCenter.DefaultCenter.AddObserver(UIDevice.OrientationDidChangeNotification,
-							n => alert.PopoverPresentationController.SourceRect = new CGRect(0, 0, presenter.View.Bounds.Height, presenter.View.Bounds.Width));
-
-						arguments.Result.Task.ContinueWith(t =>
-						{
-							NSNotificationCenter.DefaultCenter.RemoveObserver(observer);
-							UIDevice.CurrentDevice.EndGeneratingDeviceOrientationNotifications();
-						}, TaskScheduler.FromCurrentSynchronizationContext());
+						registration.ObserveOrientationChanges(alert, presenter);
 
 						alert.PopoverPresentationController.SourceView = presenter.View;
 						alert.PopoverPresentationController.SourceRect = presenter.View.Bounds;
@@ -372,6 +364,7 @@ namespace Microsoft.Maui.Controls.Platform
 					new Dictionary<UIAlertAction, MenuItem>();
 				IReadOnlyDictionary<UIAlertAction, LogicalDialogAction> _logicalActions;
 				NSTimer _lifecycleTimer;
+				NSObject _orientationObserver;
 				IDisposable _nativeSubscriptionWatcher;
 				object _owner;
 				Window _window;
@@ -382,6 +375,16 @@ namespace Microsoft.Maui.Controls.Platform
 					completion?.ContinueWith(
 						_ => NSRunLoop.Main.BeginInvokeOnMainThread(Dispose),
 						TaskScheduler.Default);
+
+				public void ObserveOrientationChanges(UIAlertController alert, UIViewController presenter)
+				{
+					if (Volatile.Read(ref _disposed) != 0)
+						return;
+
+					UIDevice.CurrentDevice.BeginGeneratingDeviceOrientationNotifications();
+					_orientationObserver = NSNotificationCenter.DefaultCenter.AddObserver(UIDevice.OrientationDidChangeNotification,
+						n => alert.PopoverPresentationController.SourceRect = new CGRect(0, 0, presenter.View.Bounds.Height, presenter.View.Bounds.Width));
+				}
 
 				public void Register(
 					object owner,
@@ -645,6 +648,13 @@ namespace Microsoft.Maui.Controls.Platform
 					_lifecycleTimer?.Invalidate();
 					_lifecycleTimer?.Dispose();
 					_lifecycleTimer = null;
+					if (_orientationObserver is not null)
+					{
+						NSNotificationCenter.DefaultCenter.RemoveObserver(_orientationObserver);
+						_orientationObserver.Dispose();
+						_orientationObserver = null;
+						UIDevice.CurrentDevice.EndGeneratingDeviceOrientationNotifications();
+					}
 					_nativeSubscriptionWatcher?.Dispose();
 					_nativeSubscriptionWatcher = null;
 					_actionViewRegistrations.Dispose();

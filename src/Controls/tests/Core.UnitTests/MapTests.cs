@@ -1391,6 +1391,75 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void AppendingMapElementsUpdatesCustomHandler()
+		{
+			var map = new Map();
+			var handler = new UpdateValueTrackingHandlerStub();
+			map.Handler = handler;
+			handler.UpdatedProperties.Clear();
+			handler.InvokedCommands.Clear();
+
+			var circles = Enumerable.Range(0, 1000).Select(_ => new Circle()).ToArray();
+			foreach (var circle in circles)
+				map.MapElements.Add(circle);
+
+			Assert.Equal(circles.Length, handler.UpdatedProperties.Count);
+			Assert.All(handler.UpdatedProperties, property => Assert.Equal(nameof(IMap.Elements), property));
+			Assert.Empty(handler.InvokedCommands);
+		}
+
+		[Theory]
+		[InlineData("Insert")]
+		[InlineData("Remove")]
+		[InlineData("Replace")]
+		[InlineData("Clear")]
+		public void OtherMapElementCollectionChangesResynchronizeElements(string action)
+		{
+			var map = new Map();
+			map.MapElements.Add(new Circle());
+			map.MapElements.Add(new Circle());
+			var handler = new UpdateValueTrackingHandlerStub();
+			map.Handler = handler;
+			handler.UpdatedProperties.Clear();
+			handler.InvokedCommands.Clear();
+
+			switch (action)
+			{
+				case "Insert":
+					map.MapElements.Insert(0, new Circle());
+					break;
+				case "Remove":
+					map.MapElements.RemoveAt(0);
+					break;
+				case "Replace":
+					map.MapElements[0] = new Circle();
+					break;
+				case "Clear":
+					map.MapElements.Clear();
+					break;
+			}
+
+			Assert.Single(handler.UpdatedProperties, nameof(IMap.Elements));
+			Assert.Empty(handler.InvokedCommands);
+		}
+
+		[Fact]
+		public void EditingClearedMapElementDoesNotUpdateHandler()
+		{
+			var map = new Map();
+			var circle = new Circle();
+			map.MapElements.Add(circle);
+			var handler = new UpdateValueTrackingHandlerStub();
+			map.Handler = handler;
+			map.MapElements.Clear();
+			handler.InvokedCommands.Clear();
+
+			circle.StrokeColor = Colors.Red;
+
+			Assert.Empty(handler.InvokedCommands);
+		}
+
+		[Fact]
 		public void SettingItemsSourceUpdatesPinsOnce()
 		{
 			// The pins mapper rebuilds every native marker, so one update per created pin was quadratic.
@@ -1812,11 +1881,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	class UpdateValueTrackingHandlerStub : IViewHandler
 	{
 		public List<string> UpdatedProperties { get; } = new();
+		public List<(string Command, object? Args)> InvokedCommands { get; } = new();
 
 		public void SetMauiContext(IMauiContext mauiContext) { }
 		public void SetVirtualView(IElement view) { }
 		public void UpdateValue(string property) => UpdatedProperties.Add(property);
-		public void Invoke(string command, object? args = null) { }
+		public void Invoke(string command, object? args = null) => InvokedCommands.Add((command, args));
 		public void DisconnectHandler() { }
 		public object? PlatformView => null;
 		public IElement? VirtualView { get; set; }
