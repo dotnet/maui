@@ -6408,6 +6408,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("ClippedSlider")]
 	[InlineData("Switch")]
 	[InlineData("SearchBar")]
+	[InlineData("ActivityIndicator")]
 	public Task ExclusionChangesOnHiddenStockLeavesDoNotRescanParent(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -6427,6 +6428,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"Slider" or "ClippedSlider" => new Slider(),
 					"Switch" => new Switch(),
 					"SearchBar" => new SearchBar(),
+					"ActivityIndicator" => new ActivityIndicator { IsRunning = true },
 					_ => new Image()
 				};
 				child.IsVisible = false;
@@ -6486,7 +6488,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				customNative.SetValueForKey(null, key);
 			}
 
-			if (customElement is Image or Picker or SearchBar
+			if (customElement is ActivityIndicator or Image or Picker or SearchBar
 				|| (customNative is NoCaretField && customElement is (DatePicker or TimePicker)))
 			{
 				var lifecycle = Assert.IsAssignableFrom<IUIViewLifeCycleEvents>(customNative);
@@ -6531,6 +6533,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("ClippedSlider")]
 	[InlineData("Switch")]
 	[InlineData("SearchBar")]
+	[InlineData("Image")]
+	[InlineData("ClippedImage")]
 	public Task AutomationRoleChangesOnHiddenStockLeavesDoNotRescanParent(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -6550,9 +6554,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"Slider" or "ClippedSlider" => new Slider(),
 					"Switch" => new Switch(),
 					"SearchBar" => new SearchBar(),
+					"Image" or "ClippedImage" => new Image(),
 					_ => new Label { Text = "Action" },
 				};
-				if (control is "ClippedLabel" or "ClippedSlider")
+				if (control is "ClippedLabel" or "ClippedSlider" or "ClippedImage")
 					child.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) };
 				child.IsVisible = false;
 				layout.Add(child);
@@ -6585,9 +6590,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"Slider" or "ClippedSlider" => Assert.IsType<UISlider>(viewHandler.PlatformView),
 					"Switch" => Assert.IsType<UISwitch>(viewHandler.PlatformView),
 					"SearchBar" => Assert.IsType<MauiSearchBar>(viewHandler.PlatformView),
+					"Image" or "ClippedImage" => Assert.IsType<MauiImageView>(viewHandler.PlatformView),
 					_ => Assert.IsType<MauiLabel>(viewHandler.PlatformView),
 				};
-				if (control is "ClippedLabel" or "ClippedSlider" or "Switch")
+				if (control is "ClippedLabel" or "ClippedSlider" or "ClippedImage" or "Switch")
 				{
 					Assert.True(Assert.IsType<WrapperView>(viewHandler.ContainerView).Hidden);
 					native.Hidden = false;

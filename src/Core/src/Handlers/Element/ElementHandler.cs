@@ -334,7 +334,7 @@ namespace Microsoft.Maui.Handlers
 					&& (IsStockButton(native) || IsStockSlider(native)
 						|| ((IsStockLabel(native) || IsStockEntry(native) || IsStockCheckBox(native) || IsStockEditor(native)
 							|| IsStockPicker(native) || IsStockDateOrTimePicker(native) || IsStockProgressBar(native) || IsStockSwitch(native)
-							|| IsStockSearchBar(native))
+							|| IsStockSearchBar(native) || IsStockImage(native))
 							&& IsHiddenStockLeaf(automationHandler, native)))
 					&& CanSkipDecorativeRoleRefresh();
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
@@ -400,13 +400,19 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 
 			var handlerType = handler.GetType();
-			if (handlerType == typeof(ImageHandler) && handler is ImageHandler { UsedPlatformViewFactory: false } image
-				&& native.GetType() == typeof(Platform.MauiImageView)
+			if (handler.IsStockImage(native) && handler is IViewHandler image
 				&& native is Platform.MauiImageView { HasMovedToWindowListeners: false })
 			{
 				// AccessibilityElementsHidden is being toggled, so it cannot prove the image stays hidden.
 				return (native.Hidden || ((IViewHandler)image).ContainerView is Platform.WrapperView { Hidden: true })
 					&& native.Subviews.Length == 0
+					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
+			}
+
+			if (handler.IsStockActivityIndicator(native) && handler is IViewHandler indicator
+				&& native is Platform.MauiActivityIndicator { HasMovedToWindowListeners: false })
+			{
+				return IsHiddenStockLeaf(indicator, native)
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 			}
 
@@ -568,8 +574,7 @@ namespace Microsoft.Maui.Handlers
 				|| (this is StepperHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(StepperHandler) && view.GetType() == typeof(UIKit.UIStepper))
 				|| IsStockCheckBox(view)
-				|| (this is ImageHandler { UsedPlatformViewFactory: false }
-					&& GetType() == typeof(ImageHandler) && view.GetType() == typeof(Platform.MauiImageView))
+				|| IsStockImage(view)
 				|| (this is EntryHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(EntryHandler) && view.GetType() == typeof(Platform.MauiTextField))
 				|| (this is EditorHandler { UsedPlatformViewFactory: false }
@@ -579,8 +584,7 @@ namespace Microsoft.Maui.Handlers
 				|| (this is SliderHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(SliderHandler) && view.GetType() == typeof(UIKit.UISlider))
 				|| IsStockProgressBar(view)
-				|| (this is ActivityIndicatorHandler { UsedPlatformViewFactory: false }
-					&& GetType() == typeof(ActivityIndicatorHandler) && view.GetType() == typeof(Platform.MauiActivityIndicator))
+				|| IsStockActivityIndicator(view)
 				|| IsStockSwitch(view)
 				|| IsStockSearchBar(view))
 			&& (!Platform.SemanticExtensions.IsAccessibleBranch(view)
@@ -615,6 +619,14 @@ namespace Microsoft.Maui.Handlers
 		bool IsStockProgressBar(UIKit.UIView view) =>
 			this is ProgressBarHandler { UsedPlatformViewFactory: false } && GetType() == typeof(ProgressBarHandler)
 				&& view.GetType() == typeof(UIKit.UIProgressView);
+
+		bool IsStockImage(UIKit.UIView view) =>
+			this is ImageHandler { UsedPlatformViewFactory: false } && GetType() == typeof(ImageHandler)
+				&& view.GetType() == typeof(Platform.MauiImageView);
+
+		bool IsStockActivityIndicator(UIKit.UIView view) =>
+			this is ActivityIndicatorHandler { UsedPlatformViewFactory: false } && GetType() == typeof(ActivityIndicatorHandler)
+				&& view.GetType() == typeof(Platform.MauiActivityIndicator);
 
 		bool IsStockSwitch(UIKit.UIView view) =>
 			this is SwitchHandler { UsedPlatformViewFactory: false } && GetType() == typeof(SwitchHandler)
