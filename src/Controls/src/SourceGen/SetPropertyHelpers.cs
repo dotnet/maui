@@ -2256,6 +2256,10 @@ static class SetPropertyHelpers
 
 		bool IsInertDynamicArgument(ArgumentSyntax argument)
 			=> IsInertByRefArgument(argument)
+				|| (argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword
+					&& UnwrapBindBackGetter(argument.Expression) is MemberAccessExpressionSyntax
+						{ Expression: IdentifierNameSyntax { Identifier.ValueText: "__source" } } field
+					&& model?.GetSymbolInfo(field).Symbol is IFieldSymbol { IsStatic: false })
 				|| (argument.RefKindKeyword.IsKind(SyntaxKind.None) && model?.GetConstantValue(argument.Expression).HasValue == true);
 
 		bool TryGetDeferredArgumentType(SeparatedSyntaxList<ArgumentSyntax> arguments, out string? argumentType)

@@ -197,6 +197,37 @@ namespace Test
 	}
 
 	[Theory]
+	[InlineData("ref")]
+	[InlineData("out")]
+	public void DynamicCallAcceptsDynamicReferenceField(string modifier)
+	{
+		var values = RunGeneratedScenario(BindingXaml($"{{= Dynamic.Store({modifier} Value)}}"), $$"""
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model
+			{
+				public dynamic Dynamic { get; init; }
+				public dynamic Value;
+				public string Store({{modifier}} object value) { value = "updated"; return "live"; }
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model() };
+					var label = (Label)page.Content;
+					var fallback = label.Text;
+					var source = new Model { Dynamic = new Model() };
+					page.BindingContext = source;
+					return [fallback, label.Text, (string)source.Value];
+				}
+			}
+			""", usesDynamic: true);
+		Assert.Equal([null, "live", "updated"], values);
+	}
+
+	[Theory]
 	[InlineData("ref", "Values[Index]")]
 	[InlineData("out", "Values[Index]")]
 	[InlineData("ref", "Owner.Value")]
