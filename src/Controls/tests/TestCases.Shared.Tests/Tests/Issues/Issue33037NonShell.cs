@@ -454,7 +454,15 @@ public class Issue33037NonShell : _IssuesUITest
 	[TestCase("RemoveDuringSize")]
 	[TestCase("OptOutDuringSize")]
 	[Category(UITestCategories.Navigation)]
-	public void ListIsNotRegisteredWhenWrapperChangesDuringArrange(string scenario)
+	public void ListIsNotRegisteredWhenWrapperChangesDuringArrange(string scenario) =>
+		CheckListRegistrationDuringArrange(scenario, "List was not registered");
+
+	[Test]
+	[Category(UITestCategories.Navigation)]
+	public void ListRemainsRegisteredAfterReentrantArrange() =>
+		CheckListRegistrationDuringArrange("ReenterDuringSize", "List stayed registered");
+
+	void CheckListRegistrationDuringArrange(string scenario, string expectedStatus)
 	{
 		Open(scenario, waitForScroller: false, scrollMenu: true);
 		try
@@ -464,7 +472,7 @@ public class Issue33037NonShell : _IssuesUITest
 			var status = App.WaitForElement(
 				() => App.FindElements("SizeRemovalStatus").FirstOrDefault(e => e.GetText() != "Waiting for stretched wrapper"),
 				"The stretched wrapper's SizeChanged callback must run during the first eligible arrange.");
-			Assert.That(status.GetText(), Is.EqualTo("List was not registered"));
+			Assert.That(status.GetText(), Is.EqualTo(expectedStatus));
 			if (scenario == "OptOutDuringSize")
 				App.WaitForElement(
 					() => App.FindElements("Scroller").FirstOrDefault(e => e.GetRect().Y >= expanded.Bottom - 2),

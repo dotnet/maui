@@ -33,7 +33,7 @@ class Issue33037MenuPage : ContentPage
 			"RemoveDuringSize", "AppAlwaysList",
 			"OptOutDuringSize", "AppScrollableAxesList", "AppAutomaticList", "CustomInsetRefreshEnd",
 			"CustomScrollList", "AppChangesInset", "AppRemovesChangedInset",
-			"TemplateRefresh", "ManagedRefresh", "TemplateSafeArea",
+			"TemplateRefresh", "ManagedRefresh", "TemplateSafeArea", "ReenterDuringSize",
 #endif
 		];
 		for (var i = 0; i < scenarios.Length; i++)
@@ -141,9 +141,9 @@ class Issue33037ListPage : ContentPage
 			return;
 		}
 
-		if (scenario is ("RemoveDuringSize" or "OptOutDuringSize") && scroller is ListView resizedList)
+		if (scenario is ("RemoveDuringSize" or "OptOutDuringSize" or "ReenterDuringSize") && scroller is ListView resizedList)
 		{
-			Content = CreateChangeDuringSizeLayout(resizedList, close, optOut: scenario == "OptOutDuringSize");
+			Content = CreateChangeDuringSizeLayout(resizedList, close, scenario);
 			return;
 		}
 
@@ -736,7 +736,7 @@ class Issue33037ListPage : ContentPage
 		return grid;
 	}
 
-	Grid CreateChangeDuringSizeLayout(ListView list, Button close, bool optOut)
+	Grid CreateChangeDuringSizeLayout(ListView list, Button close, string scenario)
 	{
 		var wrapper = new Grid { IsVisible = false, Children = { list } };
 		var root = new Issue33037ArrangeProbeGrid
@@ -765,7 +765,7 @@ class Issue33037ListPage : ContentPage
 				return;
 
 			wrapper.SizeChanged -= OnWrapperSizeChanged;
-			if (Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } ||
+			if (Handler is not IPlatformViewHandler { ViewController: { NavigationController.TopViewController: { } owner } pageController } ||
 				list.Handler is not IPlatformViewHandler { ViewController: UITableViewController controller, PlatformView: UITableView table } ||
 				controller.ParentViewController is not null || owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table)
 			{
@@ -773,7 +773,27 @@ class Issue33037ListPage : ContentPage
 				return;
 			}
 
-			if (optOut)
+			if (scenario == "ReenterDuringSize")
+			{
+				// Enter with the same safe bounds, bypassing the outer arrange probe.
+				root.CrossPlatformArrange(root.ArrangeBounds);
+				if (controller.ParentViewController != pageController || owner.GetContentScrollView(NSDirectionalRectEdge.Top) != table)
+				{
+					Dispatcher.Dispatch(() => status.Text = "Nested arrange did not register the list");
+					return;
+				}
+
+				root.AfterArrange = () =>
+				{
+					var registered = controller.ParentViewController == pageController &&
+						owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table &&
+						table.ContentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentBehavior.Always;
+					Dispatcher.Dispatch(() => status.Text = registered ? "List stayed registered" : "Outer arrange reset registration");
+				};
+				return;
+			}
+
+			if (scenario == "OptOutDuringSize")
 				wrapper.SafeAreaEdges = SafeAreaEdges.Container;
 			else if (!wrapper.Remove(list) || list.Parent is not null)
 			{
@@ -1377,9 +1397,11 @@ class Issue33037ListPage : ContentPage
 sealed class Issue33037ArrangeProbeGrid : Grid, ICrossPlatformLayout
 {
 	public Action AfterArrange { get; set; }
+	public Rect ArrangeBounds { get; private set; }
 
 	Size ICrossPlatformLayout.CrossPlatformArrange(Rect bounds)
 	{
+		ArrangeBounds = bounds;
 		var size = base.CrossPlatformArrange(bounds);
 		var afterArrange = AfterArrange;
 		AfterArrange = null;

@@ -9,11 +9,8 @@ namespace Microsoft.Maui.Controls;
 
 sealed class LargeTitleScrollCoordinator
 {
-	IView _topChild;
-	IView _host;
-	Rect _safeBounds;
-	bool _arranging;
-	bool _adjusted;
+	ArrangeState _arrange;
+	int _arrangeVersion;
 	bool _ownsContentScrollView;
 	WeakReference<UIScrollView> _scrollView;
 	WeakReference<UIViewController> _owner;
@@ -21,6 +18,15 @@ sealed class LargeTitleScrollCoordinator
 	WeakReference<Layout> _layout;
 	WeakReference<VisualElement> _registeredHost;
 	UIScrollViewContentInsetAdjustmentBehavior _previousBehavior;
+
+	internal struct ArrangeState(IView host, IView topChild, Rect safeBounds, int version)
+	{
+		public readonly IView Host = host;
+		public readonly IView TopChild = topChild;
+		public readonly Rect SafeBounds = safeBounds;
+		public readonly int Version = version;
+		public bool Adjusted;
+	}
 
 	public static bool IsLargeTitleScroller(IView view) =>
 #pragma warning disable CS0618 // Compatibility list controls remain supported.
@@ -62,47 +68,55 @@ sealed class LargeTitleScrollCoordinator
 
 	public void Prepare(Layout layout, Rect bounds, IView host)
 	{
-		_host = host;
-		_topChild = host;
-		while (_topChild.Parent is IView parent && parent != layout)
-			_topChild = parent;
+		var topChild = host;
+		while (topChild.Parent is IView parent && parent != layout)
+			topChild = parent;
 
-		_safeBounds = bounds;
-		_adjusted = false;
-		_arranging = true;
+		_arrange = new(host, topChild, bounds, _arrangeVersion);
 	}
+
+	public ArrangeState SuspendArrange()
+	{
+		var state = _arrange;
+		_arrange = default;
+		return state;
+	}
+
+	public void RestoreArrange(ArrangeState state) =>
+		_arrange = state.Version == _arrangeVersion ? state : default;
 
 	public void AdjustBounds(IView child, ref Rect bounds)
 	{
-		if (!_arranging || child != _topChild ||
-			Math.Abs(bounds.Top - _safeBounds.Top) > 1 ||
-			bounds.Height < _safeBounds.Height / 2 || bounds.Height > _safeBounds.Height + 1 ||
-			GetSupportedScrollView(_host) is null)
+		if (child != _arrange.TopChild ||
+			Math.Abs(bounds.Top - _arrange.SafeBounds.Top) > 1 ||
+			bounds.Height < _arrange.SafeBounds.Height / 2 || bounds.Height > _arrange.SafeBounds.Height + 1 ||
+			GetSupportedScrollView(_arrange.Host) is null)
 			return;
 
-		bounds = new Rect(bounds.X, 0, bounds.Width, bounds.Height + _safeBounds.Top);
-		_adjusted = true;
+		bounds = new Rect(bounds.X, 0, bounds.Width, bounds.Height + _arrange.SafeBounds.Top);
+		_arrange.Adjusted = true;
 	}
 
 	public void CompleteArrange(Layout layout)
 	{
-		_arranging = false;
-		var host = _host;
-		var topChild = _topChild;
-		_host = null;
-		_topChild = null;
-		if (!_adjusted || GetSupportedScrollView(host) is not { } scrollView ||
+		var state = SuspendArrange();
+		var host = state.Host;
+		var topChild = state.TopChild;
+		if (host is null)
+			return;
+
+		if (!state.Adjusted || GetSupportedScrollView(host) is not { } scrollView ||
 			layout.Handler?.PlatformView is not UIView root ||
 			root.FindResponder<UIViewController>() is not { } pageController ||
 			pageController.NavigationController?.TopViewController is not { } owner)
 		{
-			Reset();
+			ResetRegistration();
 			return;
 		}
 
 		if (!IsInPreparedBranch(host, topChild, layout))
 		{
-			Reset();
+			ResetRegistration();
 			if (layout.Handler?.PlatformView == root)
 				root.SetNeedsLayout();
 			return;
@@ -115,9 +129,9 @@ sealed class LargeTitleScrollCoordinator
 			(owner.GetContentScrollView(NSDirectionalRectEdge.Top) is not { } currentSelection || currentSelection == scrollView))
 			return;
 
-		Reset();
+		ResetRegistration();
 		// Restoring the previous inset can synchronously call application code.
-		if (GetSupportedScrollView(host) != scrollView || layout.Handler?.PlatformView != root ||
+		if (state.Version != _arrangeVersion || GetSupportedScrollView(host) != scrollView || layout.Handler?.PlatformView != root ||
 			pageController.NavigationController?.TopViewController != owner)
 			return;
 
@@ -163,7 +177,7 @@ sealed class LargeTitleScrollCoordinator
 		}
 		else if (selection != scrollView)
 		{
-			Reset();
+			ResetRegistration();
 			root.SetNeedsLayout();
 		}
 
@@ -221,6 +235,14 @@ sealed class LargeTitleScrollCoordinator
 
 	public void Reset()
 	{
+		// A lifecycle reset also invalidates any passes suspended by reentrant arrangement.
+		_arrange = default;
+		_arrangeVersion++;
+		ResetRegistration();
+	}
+
+	public void ResetRegistration()
+	{
 		if (_layout?.TryGetTarget(out var layout) == true)
 			layout.DescendantRemoved -= OnDescendantRemoved;
 		if (_registeredHost?.TryGetTarget(out var host) == true)
@@ -249,8 +271,5 @@ sealed class LargeTitleScrollCoordinator
 		_owner = null;
 		_childController = null;
 		_ownsContentScrollView = false;
-		_host = null;
-		_topChild = null;
-		_arranging = false;
 	}
 }

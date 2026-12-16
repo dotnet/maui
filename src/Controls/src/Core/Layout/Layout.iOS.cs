@@ -53,6 +53,22 @@ namespace Microsoft.Maui.Controls
 			base.UpdateHandlerValue(property, valueChanged);
 		}
 
+		Size ArrangeWithLargeTitleScroll(Rect bounds)
+		{
+			var previous = _largeTitleScrollCoordinator?.SuspendArrange() ?? default;
+			try
+			{
+				PrepareLargeTitleScroll(bounds);
+				var size = LayoutManager.ArrangeChildren(bounds);
+				_largeTitleScrollCoordinator?.CompleteArrange(this);
+				return size;
+			}
+			finally
+			{
+				_largeTitleScrollCoordinator?.RestoreArrange(previous);
+			}
+		}
+
 		void PrepareLargeTitleScroll(Rect bounds)
 		{
 			IView scrollHost = null;
@@ -66,7 +82,7 @@ namespace Microsoft.Maui.Controls
 				(_largeTitleScrollCoordinator?.IsRegisteredHost(scrollHost as Element) != true &&
 					HasAppOwnedListInset(scrollHost, scrollView)))
 			{
-				_largeTitleScrollCoordinator?.Reset();
+				_largeTitleScrollCoordinator?.ResetRegistration();
 				return;
 			}
 
