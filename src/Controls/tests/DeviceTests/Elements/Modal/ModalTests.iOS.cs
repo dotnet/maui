@@ -22,10 +22,12 @@ namespace Microsoft.Maui.DeviceTests
 	{
 #if IOS
 		[Theory]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		[InlineData(false, false)]
-		public async Task DismissingSheetNotifiesModalPagePresentationDelegate(bool navigationPage, bool handlesDismiss)
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, false)]
+		[InlineData(false, true, true)]
+		[InlineData(false, false, true)]
+		public async Task DismissingSheetNotifiesModalPagePresentationDelegate(bool navigationPage, bool handlesDismiss, bool replaceDelegate)
 		{
 			SetupBuilder();
 			var root = new ContentPage();
@@ -62,9 +64,26 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(handlesDismiss, pagePresentation.WeakDelegate.RespondsToSelector(new Selector("presentationControllerDidDismiss:")));
 
+				int modalPoppingCount = 0;
+				int replacementDismissCount = 0;
+				if (replaceDelegate)
+				{
+					IUIAdaptivePresentationControllerDelegate replacement = handlesDismiss
+						? new AdaptiveStyleOnlyDelegate()
+						: new DismissTrackingDelegate(dismissedPresentation => replacementDismissCount++);
+					window.ModalPopping += (_, _) =>
+					{
+						pagePresentation.Delegate = replacement;
+						modalPoppingCount++;
+					};
+				}
+
 				// UIKit calls the wrapper's delegate when the sheet is swiped away.
 				wrapper.DidDismiss(presentation);
+				GC.KeepAlive(observer);
 
+				Assert.Equal(replaceDelegate ? 1 : 0, modalPoppingCount);
+				Assert.Equal(0, replacementDismissCount);
 				Assert.Equal(handlesDismiss ? 1 : 0, dismissCount);
 				if (handlesDismiss)
 					Assert.Same(presentation, observedPresentation);
