@@ -144,6 +144,9 @@ public sealed record MethodCall(
 	// Like WinUI x:Bind function bindings, a notification named after the method (or a null/empty name) refreshes the result.
 	public string PropertyName => MethodName;
 
+	internal bool IsExtension { get; init; }
+	internal bool ExtensionIsGloballyImported { get; init; }
+
 	public bool Equals(IPathPart other) => other is MethodCall method && Equals(method);
 }
 

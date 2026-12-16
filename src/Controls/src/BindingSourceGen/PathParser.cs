@@ -313,7 +313,11 @@ public class PathParser
 			name,
 			method.ReturnType.CreateTypeDescription(_enabledNullable),
 			typeArguments,
-			new EquatableArray<MethodArgument>(arguments.ToArray()));
+			new EquatableArray<MethodArgument>(arguments.ToArray()))
+		{
+			IsExtension = method.ContainingType.IsExtension,
+			ExtensionIsGloballyImported = IsGloballyImportedExtension(method, invocation),
+		};
 		TrackUnsafeMember(method, part, invocation);
 		result.Value.Add(invocation.Expression is MemberBindingExpressionSyntax ? new ConditionalAccess(part) : part);
 		return Result<List<IPathPart>>.Success(result.Value);

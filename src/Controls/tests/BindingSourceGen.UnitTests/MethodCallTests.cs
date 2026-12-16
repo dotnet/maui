@@ -937,14 +937,18 @@ public class MethodCallTests
 		Assert.Equal(["fallback", "1", "argument"], values);
 	}
 
-	[Fact]
-	public void GroupedConditionalResultPassesNullToExtensionCall()
+	[Theory]
+	[InlineData("global ", "(p.Parent?.Child)")]
+	[InlineData("global ", "p.Child")]
+	[InlineData("", "p.Child")]
+	[InlineData("", "p.Child", true)]
+	public void BindingPassesNullToExtensionCall(string import, string receiver, bool chained = false)
 	{
-		var values = RunScenario("""
+		var values = RunScenario($$"""
 			#nullable enable
-			global using Extensions;
+			{{import}}using Extensions;
 			using Microsoft.Maui.Controls;
-			public class Node
+			public class Node : BindableObject
 			{
 				public Node? Parent { get; init; }
 				public Node? Child { get; init; }
@@ -957,6 +961,7 @@ public class MethodCallTests
 					extension(Node? node)
 					{
 						public string Read(string value) => node is null ? $"extension:{value}" : node.Name;
+						public Node ReadNode() => node ?? new Node();
 					}
 				}
 			}
@@ -965,13 +970,13 @@ public class MethodCallTests
 				public static string?[] Run()
 				{
 					var label = new Label { BindingContext = new Node() };
-					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => (p.Parent?.Child).Read(p.Name),
-						BindingMode.OneTime, fallbackValue: "fallback"));
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => {{receiver}}{{(chained ? ".ReadNode().Name" : ".Read(p.Name)")}},
+						BindingMode.{{(chained ? "OneWay" : "OneTime")}}, fallbackValue: "fallback"));
 					return [label.Text];
 				}
 			}
 			""");
-		Assert.Equal(["extension:argument"], values);
+		Assert.Equal([chained ? "argument" : "extension:argument"], values);
 	}
 
 	[Theory]

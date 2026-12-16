@@ -311,6 +311,10 @@ public static class BindingCodeWriter
 				positions.Add(new ListenerPosition(expression, i, kind, propertyName, listen, guard.HasChecks));
 			}
 
+			// The import is visible only to the caller's getter; the subscriber can observe the path up to the call.
+			if (Getter.IsFileLocalExtension(part))
+				break;
+
 			var nextPart = forceConditionalAccess && part is MemberAccess or IndexAccess or MethodCall ? new ConditionalAccess(part) : part;
 			expression = guard.Extend(expression, nextPart);
 			forceConditionalAccess = part is Cast;

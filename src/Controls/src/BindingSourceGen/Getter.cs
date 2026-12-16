@@ -53,7 +53,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 				continue;
 			}
 
-			var checkReceiver = i > 0 && part is not Cast
+			var checkReceiver = i > 0 && part is not Cast && DereferencesReceiver(part)
 				&& CanBeNull(path[i - 1] is ConditionalAccess { Part: var previous } ? previous : path[i - 1]);
 			if (conditional is null && checkReceiver && part is not MethodCall { Arguments.Length: > 0 }
 				&& GetResultType(path[i - 1])?.IsReflectionType == true)
@@ -85,7 +85,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 				=> member.MemberType,
 			IndexAccess index when index.NamedArgumentExpression is not null || index.Index is int or string or EnumIndex => index.ResultType,
 			Cast { TargetType.IsValueType: false } cast => cast.TargetType,
-			MethodCall method => method.ResultType,
+			MethodCall method when !method.IsExtension || method.ExtensionIsGloballyImported => method.ResultType,
 			ConditionalAccess conditional => conditional.Part is MemberAccess { IsExtension: false } bound
 				? bound.MemberType : GetResultType(conditional.Part),
 			_ => null,
@@ -101,7 +101,8 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 
 	static bool HasRestrictedPathPart(MethodArgument argument)
 		=> argument.Constant is null && argument.Path.Any(part =>
-			(part is ConditionalAccess conditional ? conditional.Part : part) is MemberAccess { IsExtension: true, ExtensionIsGloballyImported: false }
+			(part is ConditionalAccess conditional ? conditional.Part : part) is
+				MemberAccess { IsExtension: true, ExtensionIsGloballyImported: false } or MethodCall { IsExtension: true, ExtensionIsGloballyImported: false }
 			|| HasArgumentRequiringCallerScope(part));
 
 	public static Getter From(IReadOnlyList<IPathPart> path, string sourceVariableName = "source")
@@ -123,6 +124,10 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 				value => $"{propertyType} bindingValue = {value};\n\treturn ({convertedValue.Replace("getter(source)", "bindingValue")}, true);",
 				$"return ({convertedValue.Replace("getter(source)", $"default({propertyType})!")}, true);")
 			: ToLambdaBody(convertedValue);
+
+	internal static bool IsFileLocalExtension(IPathPart part)
+			=> (part is ConditionalAccess conditional ? conditional.Part : part) is
+				MethodCall { IsExtension: true, ExtensionIsGloballyImported: false };
 
 	string ToSingleReadBody(Func<string, string> returnValue, string returnNull)
 	{
@@ -181,6 +186,9 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 			for (int i = 0; i < path.Count; i++)
 			{
 				var part = path[i];
+				if (IsFileLocalExtension(part))
+					return;
+
 				var isLastPart = i == path.Count - 1;
 				if (part is ConditionalAccess { Part: var dereferencedPart, ResultIsDereferenced: true })
 				{
@@ -326,7 +334,8 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 			=> expression.EndsWith("!", StringComparison.Ordinal) ? expression.Substring(0, expression.Length - 1) : expression;
 	}
 
-	internal static bool DereferencesReceiver(IPathPart part) => part is not (ConditionalAccess or MemberAccess { IsExtension: true });
+	internal static bool DereferencesReceiver(IPathPart part)
+		=> part is not (ConditionalAccess or MemberAccess { IsExtension: true } or MethodCall { IsExtension: true });
 
 	// A nullable value type isn't matched: its members, such as Value and HasValue, are read on the nullable value.
 	internal static bool CanBeNull(IPathPart part) => part switch
