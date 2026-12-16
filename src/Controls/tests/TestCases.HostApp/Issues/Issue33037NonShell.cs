@@ -1083,14 +1083,15 @@ class Issue33037ListPage : ContentPage
 
 	static void ExtendTableUnderBar(UITableView table)
 	{
-		if (table.Superview is not { } parent)
+		if (table.Superview is not { Superview: { } parent } renderer)
 			return;
 
-		// UIKit computes the automatic inset from the native frame, not the MAUI allocation.
-		var frame = table.Frame;
+		// ViewRenderer lays its table out at local Y = 0, so move the renderer itself.
+		var frame = renderer.Frame;
 		var overlap = Math.Max(0, (double)(frame.Y - parent.Bounds.Y));
-		table.Frame = new CoreGraphics.CGRect((double)frame.X, (double)frame.Y - overlap,
+		renderer.Frame = new CoreGraphics.CGRect((double)frame.X, (double)frame.Y - overlap,
 			(double)frame.Width, (double)frame.Height + overlap);
+		renderer.LayoutIfNeeded();
 		table.LayoutIfNeeded();
 	}
 #endif
