@@ -11981,6 +11981,43 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task UnequalNativeContentRangeDoesNotLeaveStaleGroupRemovalCount()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "A", "B" };
+				var second = new List<string> { "C" };
+				var last = new List<string> { "D" };
+				var groups = new ObservableCollection<List<string>> { first, second, last };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups, Footer = "Footer" });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					second.Add(first[1]);
+					first.RemoveAt(1);
+					last.Clear();
+					adapter.NotifyItemRangeChanged(1, 3);
+					adapter.NotifyItemRemoved(3);
+
+					groups.RemoveAt(0);
+					Assert.Equal((3, 1), Assert.Single(observer.Removals));
+					Assert.Equal(1, observer.ResetCount);
+					Assert.Equal(3, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ManagedReplacementAtShiftedBoundaryDoesNotPublishNativeRangeChange()
 		{
 			SetupBuilder();

@@ -1563,8 +1563,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (overflow is { Count: 0 })
 				_overflowNativeRangeChanges = null;
 
-			if (!shifted || publishedEnd != liveEnd)
+			if (!shifted)
 				return;
+
+			if (publishedEnd != liveEnd)
+			{
+				_nativeGroupCountsUncertain = true;
+				return;
+			}
 
 			for (int n = first; n < last; n++)
 			{
