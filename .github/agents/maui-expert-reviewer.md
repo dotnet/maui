@@ -608,14 +608,15 @@ Map each changed file against this table to determine which dimensions to activa
 
 ### Always-Active Dimensions
 
-These apply regardless of file paths: Logic and Correctness, Regression Prevention, Complexity Reduction.
+These apply regardless of file paths: Logic and Correctness, Regression Prevention.
 
 ### Conditional Dimensions
 
 | Dimension | Trigger |
 |---|---|
-| Public API Surface | Adds/removes `public` members or modifies `PublicAPI.Unshipped.txt` |
-| Trimming/AOT | Changes any `.cs` file (built-in handler declarations such as `[ElementHandler]` live on control classes); also uses reflection, `Type.GetType`, or `Activator.CreateInstance`; adds or changes `RequiresDynamicCode`, `RequiresUnreferencedCode`, `DynamicallyAccessedMembers`, `FeatureGuard`, `UnconditionalSuppressMessage`, or an IL20xx/IL30xx suppression |
+| Public API Surface | Modifies `PublicAPI.Shipped.txt` or `PublicAPI.Unshipped.txt` (the public API analyzers require it for every public member added or removed), or touches the Public API Surface paths above |
+| Complexity Reduction | Adds 300 or more lines to shipped source (`src/**/src/**`, excluding tests and samples) |
+| Trimming/AOT | Adds or changes a built-in handler declaration (`[ElementHandler]`); uses reflection, `Type.GetType`, or `Activator.CreateInstance`; adds or changes `RequiresDynamicCode`, `RequiresUnreferencedCode`, `DynamicallyAccessedMembers`, `FeatureGuard`, `UnconditionalSuppressMessage`, or an IL20xx/IL30xx suppression; or touches the Trimming/AOT paths above |
 | Backward Compatibility | Changes any `.cs` file, changes defaults, removes APIs, or touches Compatibility/ |
 | Input and Path Correctness | Diff extracts archives, constructs process arguments, builds file paths from external/caller input, deserializes external payloads, parses URIs/deep links, adds a high-confidence real token, key, connection string, or password — or touches the Input & Path Boundaries paths above. |
 
