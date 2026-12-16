@@ -350,14 +350,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			var adapter = ItemsViewAdapter;
 			if (args is ItemsUpdateScrollRequest or SelectionReplayScrollRequest ||
-				!_initialized || _carouselViewLoopManager == null || Carousel == null ||
+				_carouselViewLoopManager == null || Carousel == null ||
+				(!_initialized && (Carousel.Loop || args.Mode != ScrollToMode.Element)) ||
 				adapter?.CollectionChangedDispatcher is not { HasPendingChanges: true } dispatcher ||
 				adapter.ItemsSource is not ObservableItemsSource { OriginalCollection: { } items })
 				return false;
 
 			var position = DetermineTargetPosition(args);
 			var resolved = position >= 0 && position < adapter.ItemCount;
-			if (resolved && !dispatcher.HasPendingMainThreadChanges)
+			if (resolved && (!_initialized || !dispatcher.HasPendingMainThreadChanges))
 				return false;
 
 			var item = args.Item;
@@ -1322,16 +1323,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			(pending.Scroll != null || Equals(Carousel.CurrentItem, pending.Item));
 
 		bool HasProtectedSelectionReplay() => HasPendingPosition() ||
-			_pendingItemRequest is ({ Scroll: null } or { CorrectingReplay: true } or { TracksReplayedIndex: true }) &&
+			_pendingItemRequest is ({ Scroll: null } or { AwaitingFirstLayout: true } or
+				{ CorrectingReplay: true } or { TracksReplayedIndex: true }) &&
 			HasPendingItemRequest();
 
 		void ReplayPendingItemRequest(bool rebuiltAdapter, int rebuiltScrollIndex = -1)
 		{
 			var hasPendingRequest = HasPendingItemRequest();
 			var pending = _pendingItemRequest;
-			_pendingItemRequest = null;
 			if (!hasPendingRequest)
+			{
+				_pendingItemRequest = null;
 				return;
+			}
+
+			// A jump before the first layout can miss CarouselView's Scrolled subscription.
+			if (!_initialized && !Carousel.Loop && pending.Scroll?.Mode == ScrollToMode.Element)
+			{
+				pending.AwaitingFirstLayout = true;
+				return;
+			}
+
+			_pendingItemRequest = null;
 
 			var scroll = pending.Scroll;
 			var positionRequest = scroll;
@@ -1611,6 +1624,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			public int ScrollCounter { get; } = scrollCounter;
 			public int ItemCounter { get; } = itemCounter;
 			public ScrollEntry Entry { get; } = entry;
+			public bool AwaitingFirstLayout { get; set; }
 			public bool CorrectingReplay { get; set; }
 			public bool TracksReplayedIndex { get; set; }
 			public object TrackedItem { get; set; }
@@ -1750,6 +1764,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			UpdatePositionFromVisibilityChanges();
 			UpdateVisualStates();
+			if (_pendingItemRequest is { AwaitingFirstLayout: true })
+				ReplayPendingItemRequest(rebuiltAdapter: false);
 		}
 
 		void ClearLayoutListener()
