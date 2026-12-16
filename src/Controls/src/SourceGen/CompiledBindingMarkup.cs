@@ -699,8 +699,7 @@ internal struct CompiledBindingMarkup
 				if (!previousPartType.TryGetProperty(p, _context, out var property, out var currentPropertyType, out var isAssumedWritable)
 					|| currentPropertyType is null)
 				{
-					// Don't emit directly — let the caller decide whether to report this.
-					// For x:Reference bindings, the caller silently falls back to runtime.
+					// Let the caller decide whether the source is known well enough to report this.
 					propertyNotFoundDiagnostic = Diagnostic.Create(Descriptors.BindingPropertyNotFound, GetLocation(_node), p, previousPartType.ToFQDisplayString());
 					return false;
 				}
