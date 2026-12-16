@@ -37,8 +37,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public bool ObserveChanges { get; set; } = true;
 
-		internal bool HasLiveCount => _itemsSource is not MarshalingObservableCollection;
-
 		public void Dispose()
 		{
 			Dispose(true);
@@ -56,32 +54,36 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int GetPosition(object item)
 		{
-			if (_itemsSource is not IList)
+			if (_itemsSource is IList list)
 			{
-				int position = 0;
-				foreach (object candidate in _itemsSource)
+				var count = list.Count;
+				for (int n = 0; n < count; n++)
 				{
-					if (candidate == item || (candidate != null && item != null && candidate.Equals(item)))
-						return AdjustPositionForHeader(position);
-					position++;
+					if (IsSameItem(list[n], item))
+					{
+						return AdjustPositionForHeader(n);
+					}
 				}
 
 				return -1;
 			}
 
-			for (int n = 0; n < ItemsCount(); n++)
+			int index = 0;
+			foreach (var elementByIndex in _itemsSource)
 			{
-				var elementByIndex = ElementAt(n);
-				var isEqual = elementByIndex == item || (elementByIndex != null && item != null && elementByIndex.Equals(item));
-
-				if (isEqual)
+				if (IsSameItem(elementByIndex, item))
 				{
-					return AdjustPositionForHeader(n);
+					return AdjustPositionForHeader(index);
 				}
+
+				index++;
 			}
 
 			return -1;
 		}
+
+		static bool IsSameItem(object elementByIndex, object item) =>
+			elementByIndex == item || (elementByIndex != null && item != null && elementByIndex.Equals(item));
 
 		public object GetItem(int position)
 		{
@@ -242,21 +244,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal int ItemsCount()
 		{
-			if (_itemsSource is ICollection collection)
-				return collection.Count;
+			if (_itemsSource is IList list)
+				return list.Count;
 
-			// An earlier CollectionChanged subscriber can read the adapter's count before this proxy runs.
 			int count = 0;
-			var enumerator = _itemsSource.GetEnumerator();
-			try
-			{
-				while (enumerator.MoveNext())
-					count++;
-			}
-			finally
-			{
-				(enumerator as IDisposable)?.Dispose();
-			}
+			foreach (var item in _itemsSource)
+				count++;
 			return count;
 		}
 

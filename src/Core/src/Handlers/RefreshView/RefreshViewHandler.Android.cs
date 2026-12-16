@@ -23,19 +23,27 @@ namespace Microsoft.Maui.Handlers
 
 		void OnSwipeRefresh(object? sender, System.EventArgs e)
 		{
-			VirtualView.IsRefreshing = true;
+			var refreshView = VirtualView;
+			var platformView = PlatformView;
+			IElementHandler handler = this;
+			// SwipeRefreshLayout can notify while its parent's draw pass is still using the child list.
+			platformView.Post(() =>
+			{
+				if (ReferenceEquals(handler.VirtualView, refreshView) && ReferenceEquals(handler.PlatformView, platformView))
+					refreshView.IsRefreshing = true;
+			});
 		}
 
 		protected override void DisconnectHandler(MauiSwipeRefreshLayout platformView)
 		{
 			// If we're being disconnected from the xplat element, then we should no longer be managing its children
 			platformView.Refresh -= OnSwipeRefresh;
-			platformView.UpdateContentForHandler(null, null);
+			platformView.UpdateContent(null, null);
 			base.DisconnectHandler(platformView);
 		}
 
 		static void UpdateContent(IRefreshViewHandler handler) =>
-			handler.PlatformView.UpdateContentForHandler(handler.VirtualView.Content, handler.MauiContext);
+			handler.PlatformView.UpdateContent(handler.VirtualView.Content, handler.MauiContext);
 
 		static void UpdateRefreshColor(IRefreshViewHandler handler)
 		{

@@ -1,12 +1,10 @@
 namespace Maui.Controls.Sample.Issues;
 
-[Issue(IssueTracker.Github, 25599_1, "Shell Navigating event shows identical Current and Target on tab click", PlatformAffected.All)]
+[Issue(IssueTracker.Github, 25599_1, "Shell Navigating event shows identical Current and Target on tab click", PlatformAffected.iOS | PlatformAffected.macOS)]
 public class Issue25599_1 : Shell
 {
 	public Issue25599_1()
 	{
-		Routing.RegisterRoute("FirstReselectionRoute", typeof(FirstReselectionPage));
-		Routing.RegisterRoute("SecondReselectionRoute", typeof(SecondReselectionPage));
 		var tabBar = new TabBar();
 
 		var homeTab = new Tab
@@ -15,10 +13,7 @@ public class Issue25599_1 : Shell
 		};
 		var homeShellContent = new ShellContent
 		{
-			ContentTemplate = new DataTemplate(() => new ContentPage
-			{
-				Content = new Label { Text = "Home", AutomationId = "ReselectionHome" }
-			}),
+			ContentTemplate = new DataTemplate(() => new Issue25599_1MainPage()),
 			Route = "MainPage"
 		};
 		homeTab.Items.Add(homeShellContent);
@@ -26,36 +21,26 @@ public class Issue25599_1 : Shell
 
 		var settingsTab = new Tab
 		{
-			Title = "Settings",
-			AutomationId = "ReselectionSettingsTab"
+			Title = "Settings"
 		};
 		var settingsShellContent = new ShellContent
 		{
-			ContentTemplate = new DataTemplate(() => new Issue25599_1MainPage(this)),
-			Route = "SettingsPage"
+			ContentTemplate = new DataTemplate(() => new Issue25599_1DetailPage()),
+			Route = "DetailPage"
 		};
 		settingsTab.Items.Add(settingsShellContent);
-
 		tabBar.Items.Add(settingsTab);
 		Items.Add(tabBar);
-	}
-
-	public class FirstReselectionPage : ContentPage
-	{
-		public FirstReselectionPage() =>
-			Content = new Label { Text = "First detail", AutomationId = "FirstReselectionDetail" };
-	}
-
-	public class SecondReselectionPage : ContentPage
-	{
-		public SecondReselectionPage() =>
-			Content = new Label { Text = "Second detail", AutomationId = "SecondReselectionDetail" };
 	}
 }
 
 public class Issue25599_1MainPage : ContentPage
 {
-	public Issue25599_1MainPage(Issue25599_1 shell)
+	Label navigatedLabel;
+	Label navigatingCurrentLabel;
+	Label navigatingTargetLabel;
+
+	public Issue25599_1MainPage()
 	{
 		var layout = new StackLayout
 		{
@@ -68,31 +53,82 @@ public class Issue25599_1MainPage : ContentPage
 			Text = "Push Detail Page",
 			AutomationId = "PushButton"
 		};
-		var proposal = new Label { AutomationId = "ReselectionProposal", Text = "Not triggered" };
-		var result = new Label { AutomationId = "ReselectionResult", Text = "Not triggered" };
-		int sectionChanges = 0;
-		int pops = 0;
-		button.Clicked += async (_, _) =>
+		button.Clicked += async (s, e) =>
 		{
-			sectionChanges = 0;
-			pops = 0;
-			proposal.Text = "Not triggered";
-			result.Text = "Not triggered";
-			await shell.GoToAsync("FirstReselectionRoute/SecondReselectionRoute", animate: false);
+			await Navigation.PushAsync(new Issue25599_1DetailPage());
 		};
-		shell.Navigating += (_, args) =>
+
+		navigatingCurrentLabel = new Label
 		{
-			if (args.Source == ShellNavigationSource.ShellSectionChanged)
-				proposal.Text = $"{++sectionChanges}: {args.Current?.Location} -> {args.Target?.Location}";
+			Text = "Navigating Current: Not triggered",
+			AutomationId = "MainPageNavigatingCurrentLabel",
+			FontSize = 12,
+			LineBreakMode = LineBreakMode.WordWrap
 		};
-		shell.Navigated += (_, args) =>
+
+		navigatingTargetLabel = new Label
 		{
-			if (args.Source is ShellNavigationSource.PopToRoot or ShellNavigationSource.Pop)
-				result.Text = $"{++pops}: {args.Source}, stack {Navigation.NavigationStack.Count}";
+			Text = "Navigating Target: Not triggered",
+			AutomationId = "MainPageNavigatingTargetLabel",
+			FontSize = 12,
+			LineBreakMode = LineBreakMode.WordWrap
 		};
+
+		navigatedLabel = new Label
+		{
+			Text = "Navigated: Not triggered",
+			AutomationId = "MainPageNavigatedLabel",
+			FontSize = 12,
+			LineBreakMode = LineBreakMode.WordWrap
+		};
+
 		layout.Add(button);
-		layout.Add(proposal);
-		layout.Add(result);
+		layout.Add(navigatingCurrentLabel);
+		layout.Add(navigatingTargetLabel);
+		layout.Add(navigatedLabel);
+
 		Content = layout;
+		Title = "MainPage";
+
+		if (Application.Current?.MainPage is Issue25599_1 shell)
+		{
+			shell.Navigating += OnNavigating;
+			shell.Navigated += OnNavigated;
+		}
+	}
+
+	void OnNavigating(object sender, ShellNavigatingEventArgs e)
+	{
+		navigatingCurrentLabel.Text = $"{e.Current?.Location}";
+		navigatingTargetLabel.Text = $"{e.Target?.Location}";
+	}
+
+	void OnNavigated(object sender, ShellNavigatedEventArgs e)
+	{
+		navigatedLabel.Text = $"Navigated:\nPrevious: {e.Previous?.Location}\nCurrent: {e.Current?.Location}";
+	}
+}
+
+public class Issue25599_1DetailPage : ContentPage
+{
+	public Issue25599_1DetailPage()
+	{
+		var layout = new StackLayout
+		{
+			Padding = 20,
+			Spacing = 10,
+			HeightRequest = 100
+		};
+
+		var popButton = new Button
+		{
+			Text = "Pop",
+			AutomationId = "PopButton"
+		};
+
+		layout.Add(popButton);
+		Content = layout;
+		Title = "DetailPage";
+
 	}
 }
