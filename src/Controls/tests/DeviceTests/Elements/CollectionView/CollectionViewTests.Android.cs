@@ -1850,9 +1850,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task GroupedFirstBindAfterQueuedInsertionDoesNotOverwriteSnapshot(bool optInAfterBinding)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task GroupedFirstBindAfterQueuedInsertionDoesNotOverwriteSnapshot(bool optInAfterBinding, bool optOutBeforeDrain)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(async () =>
@@ -1872,19 +1873,44 @@ namespace Microsoft.Maui.DeviceTests
 				worker.Start();
 				Assert.True(worker.Join(System.TimeSpan.FromSeconds(10)));
 
+				System.EventHandler<ItemTappedEventArgs> observer = (_, _) => { };
 				if (!optInAfterBinding)
-					view.ItemTapped += (_, _) => { };
+					view.ItemTapped += observer;
 				Assert.True(child.HasQueuedDeferredChanges);
 				LayoutAndGetViewHolder(platform);
 				if (optInAfterBinding)
-					view.ItemTapped += (_, _) => { };
-				await AssertEventually(() => !child.HasQueuedDeferredChanges);
+					view.ItemTapped += observer;
+				if (optOutBeforeDrain)
+				{
+					view.ItemTapped -= observer;
+					var refreshed = false;
+					using var resetObserver = new PoolResetObserver(() => refreshed = true, _ => { });
+					adapter.RegisterAdapterDataObserver(resetObserver);
+					try
+					{
+						await AssertEventually(() => !child.HasQueuedDeferredChanges);
+						Assert.True(refreshed, "Rows bound before the queued insertion still need to be rebound after opting out.");
+					}
+					finally
+					{
+						adapter.UnregisterAdapterDataObserver(resetObserver);
+					}
+				}
+				else
+					await AssertEventually(() => !child.HasQueuedDeferredChanges);
 
 				Assert.Equal("Item 2", child.GetItem(0).ToString());
 				Assert.Equal("Item 0", child.GetItem(1).ToString());
 				Assert.Equal("Item 1", child.GetItem(2).ToString());
 				var rebound = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
-				Assert.Same(child.GetItem(0), rebound.View.BindingContext);
+				if (optOutBeforeDrain)
+				{
+					Assert.Equal("Item 2", rebound.View.BindingContext.ToString());
+					var shifted = Assert.IsType<TemplatedItemViewHolder>(platform.FindViewHolderForAdapterPosition(1));
+					Assert.Equal("Item 0", shifted.View.BindingContext.ToString());
+				}
+				else
+					Assert.Same(child.GetItem(0), rebound.View.BindingContext);
 			});
 		}
 

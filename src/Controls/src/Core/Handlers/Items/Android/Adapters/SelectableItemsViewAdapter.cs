@@ -110,7 +110,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!ItemsView.IsItemTapEnabled)
 			{
 				if (_refreshGroupedBindingsAfterDrain && !grouped.HasQueuedDeferredChanges)
+				{
 					_refreshGroupedBindingsAfterDrain = false;
+					NotifyDataSetChanged();
+				}
 				return;
 			}
 
