@@ -53,7 +53,13 @@ on:
           // maui-expert-autopilot dispatches as github-actions[bot] (only workflows in this repository can)
           // on behalf of the maintainer who started it; check that maintainer's access instead.
           let actor = context.actor;
-          if (context.eventName === 'workflow_dispatch' && actor === 'github-actions[bot]' && context.payload.sender?.type === 'Bot') {
+          const bot = context.eventName === 'workflow_dispatch' && actor === 'github-actions[bot]' && context.payload.sender?.type === 'Bot';
+          // The readiness gate (autopilot-readiness.yml) runs the tests for itself, not for a maintainer.
+          if (bot && context.payload.inputs?.origin === 'readiness' && !context.payload.inputs?.requested_by) {
+            core.setOutput('authorized', 'true');
+            return;
+          }
+          if (bot) {
             actor = String(context.payload.inputs?.requested_by || '');
             if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(actor)) return;
           }
@@ -115,6 +121,10 @@ on:
         required: false
       requested_by:
         description: Maintainer who started maui-expert-autopilot (set by maui-expert-autopilot)
+        type: string
+        required: false
+      origin:
+        description: "readiness when the readiness gate (autopilot-readiness.yml) requests the run"
         type: string
         required: false
 
@@ -252,9 +262,10 @@ jobs:
           PR_NUMBER: ${{ github.event.issue.number || inputs.pr_number }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           REQUESTED_BY: ${{ github.event.inputs.requested_by }}
+          ORIGIN: ${{ github.event.inputs.origin }}
         run: |
           gh workflow run copilot-review-run-tests-mai.lock.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" \
-            -f pr_number="$PR_NUMBER" -f source_run_id="$GITHUB_RUN_ID" -f requested_by="$REQUESTED_BY"
+            -f pr_number="$PR_NUMBER" -f source_run_id="$GITHUB_RUN_ID" -f requested_by="$REQUESTED_BY" -f origin="$ORIGIN"
 
 safe-outputs:
   report-failure-as-issue: false
@@ -340,9 +351,10 @@ safe-outputs:
             PR_NUMBER: ${{ github.event.issue.number || inputs.pr_number }}
             DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
             REQUESTED_BY: ${{ github.event.inputs.requested_by }}
+            ORIGIN: ${{ github.event.inputs.origin }}
           run: |
             gh workflow run copilot-review-run-tests-mai.lock.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" \
-              -f pr_number="$PR_NUMBER" -f source_run_id="$GITHUB_RUN_ID" -f requested_by="$REQUESTED_BY"
+              -f pr_number="$PR_NUMBER" -f source_run_id="$GITHUB_RUN_ID" -f requested_by="$REQUESTED_BY" -f origin="$ORIGIN"
 
 tools:
   github:
