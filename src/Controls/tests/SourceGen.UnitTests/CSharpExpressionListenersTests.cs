@@ -472,6 +472,8 @@ namespace Test
 	[InlineData("Child.Format(Value, out _)", ", out string text", "text = value;", "value", "0")]
 	[InlineData("Child.Format(Value, out var text) + text", ", out string text", "text = value;", "valuevalue", "0")]
 	[InlineData("Child.Format(Value, 0)", ", in int flags", "", "value", "0")]
+	[InlineData("Child.Format(Value, in Values[0])", ", in int flags", "", "value", "0")]
+	[InlineData("Child.Format(Value, in Flags)", ", in int flags", "", "value", "0")]
 	[InlineData("Child.Format(Value, ref Values[0])", ", ref int flags", "flags++;", "value", "1")]
 	[InlineData("Child.Format(Value, ref ReferenceValues[0])", ", ref int flags", "flags++;", "value", "1")]
 	public void InstanceCallEvaluatesArgumentsBeforeCheckingNullReceiver(
@@ -487,6 +489,7 @@ namespace Test
 				public bool HasChild { get; init; }
 				public Model? Child => HasChild ? this : null;
 				public int[] Values { get; } = [0];
+				public int Flags;
 				public ReferenceArray ReferenceValues => new(Values);
 				public bool Throw { get; init; }
 				public string Value => Throw ? throw new InvalidOperationException("argument") : "value";

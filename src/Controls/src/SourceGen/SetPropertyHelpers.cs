@@ -2238,11 +2238,13 @@ static class SetPropertyHelpers
 			var parameter = argument.NameColon is { } named
 				? method.Parameters.FirstOrDefault(p => p.Name == named.Name.Identifier.ValueText)
 				: method.Parameters.ElementAtOrDefault(argumentIndex) ?? method.Parameters.LastOrDefault(p => p.IsParams);
-			if (parameter is { RefKind: RefKind.Ref, Type.IsRefLikeType: false }
+			if (parameter is { RefKind: RefKind.Ref or RefKind.In, Type.IsRefLikeType: false }
 				&& parameter.Type.TypeKind is not (TypeKind.TypeParameter or TypeKind.Dynamic or TypeKind.Pointer or TypeKind.FunctionPointer)
-				&& argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword)
+				&& argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.InKeyword
 				&& model.GetOperation(argument.Expression) is Microsoft.CodeAnalysis.Operations.IArrayElementReferenceOperation
-					or Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation { Property.ReturnsByRef: true })
+					or Microsoft.CodeAnalysis.Operations.IFieldReferenceOperation
+					or Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation { Property.ReturnsByRef: true }
+					or Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation { Property.ReturnsByRefReadonly: true })
 			{
 				argumentType = parameter.Type.ToFQDisplayString();
 				return true;
@@ -2294,6 +2296,8 @@ static class SetPropertyHelpers
 			if (argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword)
 				return arguments.Replace(argument, argument.WithExpression(SyntaxFactory.ParseExpression(
 					guard.CheckAfterRefArgument($"(object?){local}", expression))));
+			if (argument.RefKindKeyword.IsKind(SyntaxKind.InKeyword))
+				return arguments.Replace(argument, argument.WithExpression(SyntaxFactory.ParseExpression(guard.CheckAfterInArgument(local, expression))));
 
 			var accessedMembers = conversion.MethodSymbol?.GetReturnTypeAttributes().FirstOrDefault(attribute =>
 				attribute.AttributeClass?.ToFQDisplayString() == "global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute");

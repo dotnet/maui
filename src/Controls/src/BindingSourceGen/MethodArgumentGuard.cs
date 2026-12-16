@@ -8,6 +8,7 @@ public sealed class MethodArgumentGuard(string source)
 	bool _hasThrowCheck;
 	bool _hasGenericCheck;
 	bool _hasRefCheck;
+	bool _hasInCheck;
 	Dictionary<(string Type, string Annotation), string>? _convertedArgumentChecks;
 
 	public bool HasChecks => _checks > 0;
@@ -42,14 +43,23 @@ public sealed class MethodArgumentGuard(string source)
 		}
 		""";
 
+	const string InCheck = """
+		static ref readonly T __MauiCheckInArgument<T>(in T argument, object? receiver, scoped ref bool unavailable)
+		{
+			if (receiver is null) throw __MauiMissingTypeReceiver(ref unavailable);
+			return ref argument;
+		}
+		""";
+
 	public const string Catch = "catch (global::System.NullReferenceException) when (__mauiArgumentUnavailable)";
 
 	public const string Setup = UnavailableFlag + "\n" + GenericCheck;
 
 	public string GetSetup(IReadOnlyList<string>? statements = null) => UnavailableFlag
 		+ (_hasGenericCheck && Uses("__MauiCheckArgumentReceiver(", statements) ? "\n" + GenericCheck : string.Empty)
-		+ (_hasThrowCheck && (_hasRefCheck || Uses("__MauiMissingTypeReceiver(", statements)) ? "\n" + ThrowCheck : string.Empty)
+		+ (_hasThrowCheck && (_hasRefCheck || _hasInCheck || Uses("__MauiMissingTypeReceiver(", statements)) ? "\n" + ThrowCheck : string.Empty)
 		+ (_hasRefCheck ? "\n" + RefCheck : string.Empty)
+		+ (_hasInCheck ? "\n" + InCheck : string.Empty)
 		+ (_convertedArgumentChecks is null ? string.Empty : string.Concat(_convertedArgumentChecks.Select(check =>
 			$"\n{(check.Key.Annotation.Length == 0 ? "" : $"[return: {check.Key.Annotation}]\n")}"
 			+ $"static {check.Key.Type} {check.Value}({(check.Key.Annotation.Length == 0 ? "" : $"[{check.Key.Annotation}] ")}{check.Key.Type} argument, object? receiver, ref bool unavailable)"
@@ -93,6 +103,15 @@ public sealed class MethodArgumentGuard(string source)
 		_hasThrowCheck = true;
 		_hasRefCheck = true;
 		return $"__MauiCheckRefArgument(ref {argument}, {receiver}, ref __mauiArgumentUnavailable)";
+	}
+
+	/// <summary>Checks the receiver after a readonly reference is evaluated, preserving the reference.</summary>
+	public string CheckAfterInArgument(string receiver, string argument)
+	{
+		_checks++;
+		_hasThrowCheck = true;
+		_hasInCheck = true;
+		return $"__MauiCheckInArgument(in {argument}, {receiver}, ref __mauiArgumentUnavailable)";
 	}
 
 	/// <summary>Checks the receiver after the argument implicitly converts to the original parameter type.</summary>
