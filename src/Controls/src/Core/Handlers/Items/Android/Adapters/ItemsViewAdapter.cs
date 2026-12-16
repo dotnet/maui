@@ -70,8 +70,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// A derived adapter can install grouped data without being recreated by the handler.
 		bool CanObserveGroupCounts(ObservableGroupedSource grouped) => grouped != null
 			|| ItemsSource is IGroupableItemsViewSource && ItemsView is GroupableItemsView view
-				&& (view.IsGrouped ? _installedWithoutGroupedItems || view.ItemsSource == null
-					: GetType().Assembly != typeof(ItemsViewAdapter<TItemsView, TItemsViewSource>).Assembly);
+				&& (view.IsGrouped && (_installedWithoutGroupedItems || view.ItemsSource == null)
+					|| (!view.IsGrouped || ItemsSource is UngroupedItemsSource)
+						&& GetType().Assembly != typeof(ItemsViewAdapter<TItemsView, TItemsViewSource>).Assembly);
 		bool _usingItemTemplate = false;
 		DataTemplateSelector _itemTemplateSelector = null;
 

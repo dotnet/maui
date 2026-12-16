@@ -3166,6 +3166,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task CustomAdapterStartsObservingCountsAfterGroupingBeforeAttachment()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First" };
+				var groups = new ObservableCollection<List<string>> { first, new() { "Survivor" } };
+				var view = new CollectionView { ItemsSource = groups };
+				using var adapter = new RecreatingGroupedAdapter(view);
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var observer = new RemovalObserver();
+
+				view.IsGrouped = true;
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					adapter.RecreateItemsSource();
+					first.Add("Added before refresh");
+					adapter.NotifyDataSetChanged();
+
+					groups.RemoveAt(0);
+					Assert.Equal((0, 2), Assert.Single(observer.Removals));
+					Assert.Equal(1, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		sealed class RecreatingGroupedAdapter(GroupableItemsView view)
+			: GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>(view)
+		{
+			public void RecreateItemsSource()
+			{
+				ItemsSource.Dispose();
+				ItemsSource = CreateItemsSource();
+				NotifyDataSetChanged();
+			}
+		}
+
 		[Theory]
 		[InlineData(false, false, false, true)]
 		[InlineData(true, false, false, true)]
