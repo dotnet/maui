@@ -142,7 +142,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					continue;
 
 				var definition = type.GetGenericTypeDefinition();
-				if (definition == typeof(List<>) || definition == typeof(System.Collections.ObjectModel.Collection<>))
+				if (definition == typeof(List<>) || definition == typeof(System.Collections.ObjectModel.Collection<>)
+					|| definition == typeof(System.Collections.ObjectModel.ReadOnlyCollection<>))
 					return true;
 			}
 

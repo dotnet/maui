@@ -6231,6 +6231,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, false, true, false, true, 0)]
 		[InlineData(false, false, false, true, false, true, 1)]
 		[InlineData(false, false, false, true, false, true, 2)]
+		[InlineData(false, false, false, true, false, true, 3)]
 		public async Task RemovingGroupAfterNativeRefreshThroughInstalledSourceWrapperUsesPublishedCount(
 			bool emptyFirstGroup, bool emptyLastGroup, bool initiallyEmpty, bool decorateChildren, bool groupTemplates, bool readOnlyGroups, int listKind)
 		{
@@ -6245,8 +6246,9 @@ namespace Microsoft.Maui.DeviceTests
 				};
 				if (!emptyFirstGroup)
 					first.Add("First");
+				var publishedFirst = listKind == 3 ? new ReadOnlyCollection<string>(first) : first;
 				List<string> last = emptyLastGroup ? new() : new() { "Survivor" };
-				ObservableCollection<IList<string>> groups = initiallyEmpty ? new() : new() { first, last };
+				ObservableCollection<IList<string>> groups = initiallyEmpty ? new() : new() { publishedFirst, last };
 				var view = new CollectionView
 				{
 					IsGrouped = true,
@@ -6262,7 +6264,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					if (initiallyEmpty)
 					{
-						groups.Add(first);
+						groups.Add(publishedFirst);
 						groups.Add(last);
 					}
 					first.Add("Added before refresh");
