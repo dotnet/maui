@@ -1363,7 +1363,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (pending.Scroll.Mode == ScrollToMode.Position &&
 					ItemsViewAdapter.ItemsSource is ObservableItemsSource { Snapshot: { } snapshot })
 				{
-					var index = pending.Scroll.Index;
+					var index = rebuiltScrollIndex >= 0 ? rebuiltScrollIndex : pending.Scroll.Index;
 					if ((uint)index >= (uint)snapshot.Count ||
 						!ItemsViewCollectionChangedDispatcher.SameSnapshotItem(snapshot[index], pending.Item))
 					{

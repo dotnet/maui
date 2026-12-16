@@ -1159,10 +1159,11 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		[InlineData(false, false, false, true)]
 		[InlineData(true, true)]
 		[InlineData(true, false, true)]
 		public async Task IndexedStartupScrollTracksYoungerPrependBeforeFirstLayout(bool prependAfterDrain, bool removeTarget = false,
-			bool prependWithReset = false)
+			bool prependWithReset = false, bool rebuild = false)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1174,7 +1175,7 @@ namespace Microsoft.Maui.DeviceTests
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
-				Loop = false,
+				Loop = rebuild,
 				CurrentItem = items[0],
 				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
 				IsScrollAnimated = false,
@@ -1191,7 +1192,7 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					AppContext.SetSwitch(switchName, false);
-					Task.Run(() => items[1] = "R").GetAwaiter().GetResult();
+					Task.Run(() => items[rebuild ? 0 : 1] = "R").GetAwaiter().GetResult();
 					items.Add(target);
 					Assert.Equal(-1, adapter.GetPositionForItem(target));
 					carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
@@ -1203,8 +1204,10 @@ namespace Microsoft.Maui.DeviceTests
 					AppContext.SetSwitch(switchName, originalValue);
 				}
 
-				await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges &&
-					adapter.GetPositionForItem(target) == (prependAfterDrain ? 3 : 4));
+				await AssertEventually(() => recycler.GetAdapter() is ItemsViewAdapter<CarouselView, IItemsViewSource> current &&
+					!current.CollectionChangedDispatcher.HasPendingChanges &&
+					(!rebuild || !ReferenceEquals(adapter, current)) &&
+					current.GetPositionForItem(target) == (prependAfterDrain ? 3 : 4));
 				Assert.False(recycler.IsInitialized);
 				if (prependWithReset)
 					items.PrependWithReset("X");
@@ -1217,10 +1220,10 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(handler, carousel.Handler);
 				await AssertEventually(() => recycler.IsInitialized &&
 					(removeTarget || (carousel.Position == 4 && ReferenceEquals(carousel.CurrentItem, target) &&
-						GetPlatformPosition(handler) == 4)));
-				Assert.DoesNotContain((3, 3), recycler.AppliedScrolls);
+						GetPlatformPosition(handler) % items.Count == 4)));
+				Assert.DoesNotContain(recycler.AppliedScrolls, scroll => scroll.Index == 3);
 				if (!removeTarget)
-					Assert.Contains((4, 4), recycler.AppliedScrolls);
+					Assert.Contains(recycler.AppliedScrolls, scroll => scroll.Index == 4 && scroll.Position % items.Count == 4);
 			});
 		}
 
