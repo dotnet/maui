@@ -136,6 +136,65 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		});
 
 		[Theory]
+		[InlineData(0)]
+		[InlineData(2)]
+		public Task MovedSubscriptionHandlesNestedInsertBeforeRetiredAdd(int nestedIndex) => DispatcherTest.Run(() =>
+		{
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			var source = new ReentrantReplacementCollection { "A" };
+			MarshalingObservableCollection snapshot = null;
+			source.CollectionChanged += (_, args) =>
+			{
+				if (Equals(args.NewItems[0], "B"))
+				{
+					snapshot.MoveCollectionChangedSubscriptionToEnd(suppressInFlightReplacement: true);
+					source.Insert(nestedIndex, "C");
+				}
+			};
+			snapshot = new MarshalingObservableCollection(source);
+			var actions = new List<NotifyCollectionChangedAction>();
+			snapshot.CollectionChanged += (_, args) => actions.Add(args.Action);
+
+			return dispatcher.DispatchAsync(() =>
+			{
+				source.Add("B");
+
+				Assert.Equal<object>(source, snapshot);
+				Assert.Equal(NotifyCollectionChangedAction.Reset, Assert.Single(actions));
+				source.Add("D");
+				Assert.Equal<object>(source, snapshot);
+				Assert.Equal(NotifyCollectionChangedAction.Add, actions[1]);
+			});
+		});
+
+		[Fact]
+		public Task MovedSubscriptionResetSupersedesRetiredAdd() => DispatcherTest.Run(() =>
+		{
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			var source = new ReentrantReplacementCollection { "A" };
+			MarshalingObservableCollection snapshot = null;
+			source.CollectionChanged += (_, args) =>
+			{
+				if (args.Action == NotifyCollectionChangedAction.Add && Equals(args.NewItems[0], "B"))
+				{
+					snapshot.MoveCollectionChangedSubscriptionToEnd(suppressInFlightReplacement: true);
+					source.Clear();
+				}
+			};
+			snapshot = new MarshalingObservableCollection(source);
+			var actions = new List<NotifyCollectionChangedAction>();
+			snapshot.CollectionChanged += (_, args) => actions.Add(args.Action);
+
+			return dispatcher.DispatchAsync(() =>
+			{
+				source.Add("B");
+
+				Assert.Empty(snapshot);
+				Assert.Equal(NotifyCollectionChangedAction.Reset, Assert.Single(actions));
+			});
+		});
+
+		[Theory]
 		[InlineData("reference")]
 		[InlineData("decimal")]
 		[InlineData("dateTimeUnspecified")]
@@ -225,6 +284,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		sealed class ReentrantReplacementCollection : Collection<object>, INotifyCollectionChanged
 		{
 			public event NotifyCollectionChangedEventHandler CollectionChanged;
+
+			protected override void ClearItems()
+			{
+				base.ClearItems();
+				CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Reset));
+			}
 
 			public void Move(int from, int to)
 			{

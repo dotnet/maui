@@ -30,6 +30,7 @@ namespace Microsoft.Maui.Controls
 		NotifyCollectionChangedEventHandler _inFlightReplacement;
 		List<NotifyCollectionChangedEventArgs> _deferredInFlightReplacements;
 		int _queuedCollectionChanges;
+		bool _hasUnpublishedStructureAtMove;
 
 		/// <param name="list">The list parameter.</param>
 		public MarshalingObservableCollection(IList list)
@@ -77,15 +78,7 @@ namespace Microsoft.Maui.Controls
 		void InternalCollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
 		{
 			if (args.Action == NotifyCollectionChangedAction.Reset)
-			{
-				var items = new List<object>();
-				for (int n = 0; n < _internalCollection.Count; n++)
-				{
-					items.Add(_internalCollection[n]);
-				}
-
-				args = new ResetNotifyCollectionChangedEventArgs(items);
-			}
+				args = CaptureReset();
 
 			if (_dispatcher is null || !_dispatcher.IsDispatchRequired)
 			{
@@ -102,8 +95,31 @@ namespace Microsoft.Maui.Controls
 				Interlocked.Decrement(ref _queuedCollectionChanges);
 		}
 
+		ResetNotifyCollectionChangedEventArgs CaptureReset()
+		{
+			var items = new List<object>();
+			for (int n = 0; n < _internalCollection.Count; n++)
+				items.Add(_internalCollection[n]);
+			return new(items);
+		}
+
 		void HandleCollectionChange(NotifyCollectionChangedEventArgs args)
 		{
+			if (_hasUnpublishedStructureAtMove)
+			{
+				_hasUnpublishedStructureAtMove = false;
+				if (Volatile.Read(ref _queuedCollectionChanges) == 0 && (args.Action == NotifyCollectionChangedAction.Reset
+					|| (long)Count + (args.NewItems?.Count ?? 0) - (args.OldItems?.Count ?? 0) != _internalCollection.Count))
+				{
+					// A nested callback arrived before the retired subscription could publish
+					// the earlier edit. Invalidate those callbacks before publishing the live snapshot.
+					_proxy.Unsubscribe();
+					_proxy.Subscribe((INotifyCollectionChanged)_internalCollection, _internalCollectionChanged);
+					if (args.Action != NotifyCollectionChangedAction.Reset)
+						args = CaptureReset();
+				}
+			}
+
 			switch (args.Action)
 			{
 				case NotifyCollectionChangedAction.Add:
@@ -351,9 +367,15 @@ namespace Microsoft.Maui.Controls
 		internal void MoveCollectionChangedSubscriptionToEnd(bool suppressInFlightReplacement)
 		{
 			if (suppressInFlightReplacement)
+			{
+				_hasUnpublishedStructureAtMove = Volatile.Read(ref _queuedCollectionChanges) == 0 && Count != _internalCollection.Count;
 				_proxy = _proxy.MoveToEnd(_inFlightReplacement ??= ApplyInFlightReplacement);
+			}
 			else
+			{
+				_hasUnpublishedStructureAtMove = false;
 				_proxy.Subscribe((INotifyCollectionChanged)_internalCollection, _internalCollectionChanged);
+			}
 		}
 
 		internal void Dispose()
