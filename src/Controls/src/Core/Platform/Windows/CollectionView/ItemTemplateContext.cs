@@ -3,7 +3,9 @@ using System;
 
 namespace Microsoft.Maui.Controls.Platform
 {
-	public class ItemTemplateContext
+	// XAML {Binding} on this .NET type needs CsWinRT-generated property metadata under NativeAOT.
+	[WinRT.GeneratedBindableCustomProperty]
+	public partial class ItemTemplateContext
 	{
 		readonly WeakReference<BindableObject> _container;
 
@@ -15,6 +17,7 @@ namespace Microsoft.Maui.Controls.Platform
 		public double ItemWidth { get; }
 		public Thickness ItemSpacing { get; }
 		internal bool IsHeaderOrFooter { get; }
+		internal bool RefreshBindingsAfterReset { get; set; }
 
 		internal ItemTemplateContext(DataTemplate formsDataTemplate, object item, BindableObject container,
 			double? height = null, double? width = null, Thickness? itemSpacing = null, IMauiContext mauiContext = null,

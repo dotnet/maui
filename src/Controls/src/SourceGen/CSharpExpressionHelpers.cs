@@ -97,10 +97,10 @@ static class CSharpExpressionHelpers
 		@"{\s*\w+\s*\(",
 		RegexOptions.Compiled);
 
-	// Pattern to detect member access: {Identifier.Identifier} (not a namespace-qualified markup extension)
+	// Pattern to detect member access: {Identifier.Identifier} or {Identifier .Identifier} (not a namespace-qualified markup extension)
 	// This distinguishes C# property access like {User.Name} from markup extensions like {local:MyExtension}
 	static readonly Regex MemberAccessPattern = new Regex(
-		@"^\{\s*\w+\.\w+",  // Must have letter.letter (not letter:letter which is namespace)
+		@"^\{\s*\w+(?:\.\w|\s*\.\s*[A-Za-z_@])",  // Must have letter.letter (not letter:letter which is namespace)
 		RegexOptions.Compiled);
 
 	/// <summary>
@@ -128,8 +128,12 @@ static class CSharpExpressionHelpers
 	/// Determines if the value is an implicit C# expression detected by unambiguous syntax.
 	/// </summary>
 	/// <param name="value">The markup string to check.</param>
-	/// <param name="canResolveMarkupExtension">Optional callback to check if a name resolves to a markup extension type.</param>
-	public static bool IsImplicitExpression(string? value, Func<string, bool>? canResolveMarkupExtension)
+	/// <param name="canResolveMarkupExtension">Optional callback to check if a name resolves to a type usable in markup syntax.</param>
+	/// <param name="acceptsPositionalMarkup">
+	/// Optional callback to check if a name resolves to a markup extension or a type with a XAML content property.
+	/// The positional argument of such a type is never classified as C# ({StaticResource ??}, {Asset /logo.png}).
+	/// </param>
+	public static bool IsImplicitExpression(string? value, Func<string, bool>? canResolveMarkupExtension, Func<string, bool>? acceptsPositionalMarkup = null)
 	{
 		if (string.IsNullOrEmpty(value))
 			return false;
@@ -144,7 +148,7 @@ static class CSharpExpressionHelpers
 
 		// If it looks like a markup extension call (starts with known or resolvable extension name), 
 		// don't treat it as an implicit expression even if it contains operators
-		if (StartsWithMarkupExtension(trimmed, canResolveMarkupExtension))
+		if (StartsWithMarkupExtension(trimmed, canResolveMarkupExtension, acceptsPositionalMarkup))
 			return false;
 
 		// Check for patterns at the start that are unambiguously C#
@@ -176,7 +180,7 @@ static class CSharpExpressionHelpers
 	/// <summary>
 	/// Checks if the markup string starts with a known or resolvable markup extension name.
 	/// </summary>
-	static bool StartsWithMarkupExtension(string trimmed, Func<string, bool>? canResolveMarkupExtension = null)
+	static bool StartsWithMarkupExtension(string trimmed, Func<string, bool>? canResolveMarkupExtension = null, Func<string, bool>? acceptsPositionalMarkup = null)
 	{
 		// Extract the first identifier after the opening brace
 		// Pattern: {Identifier or {Identifier ... or {prefix:Identifier
@@ -185,7 +189,7 @@ static class CSharpExpressionHelpers
 			start++;
 
 		int end = start;
-		while (end < trimmed.Length && (char.IsLetterOrDigit(trimmed[end]) || trimmed[end] == ':'))
+		while (end < trimmed.Length && (char.IsLetterOrDigit(trimmed[end]) || trimmed[end] is '_' or ':'))
 			end++;
 
 		if (end <= start)
@@ -206,13 +210,83 @@ static class CSharpExpressionHelpers
 			return true;
 		}
 
+		// A markup extension name is followed by whitespace, ',' or '}'. Anything else (member access,
+		// invocation, indexer, operator) means the identifier is the start of a C# expression, even if
+		// it also names a type (e.g. {Size==Size.Large}, {Trip?.IsCurrent}).
+		if (IsFollowedByCSharpSyntax(trimmed, end))
+			return false;
+
 		// Check known extensions first (fast path)
 		if (IsKnownMarkupExtensionName(identifier))
 			return true;
 
+		// Operator-like text can be positional markup content ({Asset /logo.png}, {FontImageSource ?}).
+		if (acceptsPositionalMarkup != null && acceptsPositionalMarkup(identifier))
+			return true;
+
+		// Without positional markup content, operators can indicate a same-named property ({Size > Size.Small}).
+		if (IsFollowedByCSharpOperator(trimmed, end))
+			return false;
+
 		// Check if the type can be resolved as a markup extension via semantic lookup
 		if (canResolveMarkupExtension != null && canResolveMarkupExtension(identifier))
 			return true;
+
+		return false;
+	}
+
+	static bool IsFollowedByCSharpSyntax(string trimmed, int end)
+	{
+		if (end >= trimmed.Length)
+			return false;
+
+		var next = trimmed[end];
+		return next != '}' && next != ',' && !char.IsWhiteSpace(next);
+	}
+
+	static readonly string[] CSharpOnlyBinaryOperators = { "==", "!=", "&&", "||", "??", "?.", "<=", ">=", "=>" };
+
+	// Single-character binary operators that can't start a positional argument.
+	// '+' and '-' are excluded here because they can start a signed number ({local:Offset -1}).
+	const string CSharpSingleCharBinaryOperators = "<>*/%&|^?";
+
+	static readonly string[] OperatorWordAliases = { "AND", "OR", "LT", "GT", "LTE", "GTE" };
+
+	static bool IsFollowedByCSharpOperator(string trimmed, int end)
+	{
+		while (end < trimmed.Length && char.IsWhiteSpace(trimmed[end]))
+			end++;
+		if (end >= trimmed.Length)
+			return false;
+
+		foreach (var op in CSharpOnlyBinaryOperators)
+		{
+			if (string.CompareOrdinal(trimmed, end, op, 0, op.Length) == 0)
+				return true;
+		}
+
+		var next = trimmed[end];
+		if (next == '.')
+		{
+			var afterDot = end + 1;
+			while (afterDot < trimmed.Length && char.IsWhiteSpace(trimmed[afterDot]))
+				afterDot++;
+			return afterDot < trimmed.Length && (char.IsLetter(trimmed[afterDot]) || trimmed[afterDot] == '_' || trimmed[afterDot] == '@');
+		}
+
+		if (CSharpSingleCharBinaryOperators.IndexOf(next) >= 0)
+			return true;
+
+		if ((next == '+' || next == '-') && end + 1 < trimmed.Length && char.IsWhiteSpace(trimmed[end + 1]))
+			return true;
+
+		foreach (var alias in OperatorWordAliases)
+		{
+			var aliasEnd = end + alias.Length;
+			if (aliasEnd < trimmed.Length && char.IsWhiteSpace(trimmed[aliasEnd])
+				&& string.Compare(trimmed, end, alias, 0, alias.Length, StringComparison.OrdinalIgnoreCase) == 0)
+				return true;
+		}
 
 		return false;
 	}
@@ -247,10 +321,13 @@ static class CSharpExpressionHelpers
 	/// Callback to check if a bare identifier can be resolved as a markup extension type.
 	/// Only called for non-prefixed bare identifiers that aren't known markup extensions.
 	/// </param>
+	/// <param name="acceptsPositionalMarkup">
+	/// Optional callback to check if a name resolves to a markup extension or a type with a XAML content property.
+	/// </param>
 	/// <returns>True if the markup should be treated as a C# expression, false for markup extension.</returns>
-	public static bool IsExpression(string? markupString, Func<string, bool> canResolveMarkupExtension)
+	public static bool IsExpression(string? markupString, Func<string, bool> canResolveMarkupExtension, Func<string, bool>? acceptsPositionalMarkup = null)
 	{
-		return ClassifyExpression(markupString, canResolveMarkupExtension, null).IsExpression;
+		return ClassifyExpression(markupString, canResolveMarkupExtension, null, acceptsPositionalMarkup).IsExpression;
 	}
 
 	/// <summary>
@@ -264,8 +341,11 @@ static class CSharpExpressionHelpers
 	/// Optional callback to check if a bare identifier can be resolved as a property.
 	/// Used for detecting ambiguity between markup extensions and properties.
 	/// </param>
+	/// <param name="acceptsPositionalMarkup">
+	/// Optional callback to check if a name resolves to a markup extension or a type with a XAML content property.
+	/// </param>
 	/// <returns>Classification result including ambiguity information.</returns>
-	public static BareIdentifierResult ClassifyExpression(string? markupString, Func<string, bool> canResolveMarkupExtension, Func<string, bool>? canResolveProperty)
+	public static BareIdentifierResult ClassifyExpression(string? markupString, Func<string, bool> canResolveMarkupExtension, Func<string, bool>? canResolveProperty, Func<string, bool>? acceptsPositionalMarkup = null)
 	{
 		if (string.IsNullOrEmpty(markupString))
 			return new BareIdentifierResult { IsExpression = false };
@@ -276,7 +356,7 @@ static class CSharpExpressionHelpers
 
 		// Unambiguous C# syntax (operators, method calls, etc.)
 		// Pass the resolver to handle custom markup extensions properly
-		if (IsImplicitExpression(markupString, canResolveMarkupExtension))
+		if (IsImplicitExpression(markupString, canResolveMarkupExtension, acceptsPositionalMarkup))
 			return new BareIdentifierResult { IsExpression = true };
 
 		// Bare identifiers need special handling
@@ -379,8 +459,11 @@ static class CSharpExpressionHelpers
 	/// Single-quoted strings are always transformed to double-quoted strings since C# doesn't support single-quoted strings.
 	/// </summary>
 	/// <param name="value">The raw XAML value including braces.</param>
+	/// <param name="compilation">The compilation used to check for shadowed contextual keywords.</param>
+	/// <param name="dataType">The binding source type, if known.</param>
+	/// <param name="rootType">The XAML root type, if known.</param>
 	/// <returns>The C# code ready to be emitted.</returns>
-	public static string GetExpressionCode(string value)
+	public static string GetExpressionCode(string value, Compilation? compilation = null, ITypeSymbol? dataType = null, ITypeSymbol? rootType = null)
 	{
 		var trimmed = value.Trim();
 
@@ -398,7 +481,7 @@ static class CSharpExpressionHelpers
 		}
 
 		// Transform operator aliases (AND -> &&, OR -> ||) to avoid XML escaping
-		code = TransformOperatorAliases(code);
+		code = TransformOperatorAliases(code, compilation, dataType, rootType);
 
 		// Parenthesize ternary expressions that sit directly inside a string
 		// interpolation hole. In C#, the first top-level ':' inside a hole starts the
@@ -418,14 +501,10 @@ static class CSharpExpressionHelpers
 	/// Transforms word-based operator aliases to C# operators.
 	/// Allows writing readable expressions without XML escaping.
 	/// </summary>
-	static string TransformOperatorAliases(string code)
+	static string TransformOperatorAliases(string code, Compilation? compilation, ITypeSymbol? dataType, ITypeSymbol? rootType)
 	{
 		// Replace word-based aliases with C# operators (case-insensitive, with spaces)
 		var result = code;
-
-		// Logical operators
-		result = ReplaceWordOperator(result, " AND ", " && ");
-		result = ReplaceWordOperator(result, " OR ", " || ");
 
 		// Comparison operators (must do multi-char first to avoid partial replacements)
 		result = ReplaceWordOperator(result, " LTE ", " <= ");
@@ -433,8 +512,290 @@ static class CSharpExpressionHelpers
 		result = ReplaceWordOperator(result, " LT ", " < ");
 		result = ReplaceWordOperator(result, " GT ", " > ");
 
-		return result;
+		if ((!result.Contains(" and ") && !result.Contains(" or ")) ||
+			(!result.Contains("is") && !result.Contains("switch")))
+			return ReplaceWordOperator(ReplaceWordOperator(result, " AND ", " && "), " OR ", " || ");
+
+		// Parse a shadow of the expression so aliases and xmlns prefixes don't obscure a pattern.
+		// Padding keeps Roslyn's token positions aligned with the original expression.
+		var aliases = new SortedDictionary<int, (string Keyword, string Operator)>();
+		CollectAliases("and", "&&");
+		CollectAliases("or", "||");
+		var shadow = new StringBuilder(result);
+		foreach (var entry in aliases)
+			shadow.Remove(entry.Key, entry.Value.Keyword.Length).Insert(entry.Key, entry.Value.Operator.PadRight(entry.Value.Keyword.Length));
+
+		var preserved = new HashSet<int>();
+		foreach (var entry in aliases)
+		{
+			var position = entry.Key;
+			var alias = entry.Value;
+			if (string.CompareOrdinal(result, position, alias.Keyword, 0, alias.Keyword.Length) != 0)
+				continue;
+
+			var legacyCode = shadow.ToString();
+			shadow.Remove(position, alias.Keyword.Length).Insert(position, alias.Keyword);
+			var codeWithPattern = shadow.ToString();
+			var token = FindPatternToken(codeWithPattern, position, out var normalized);
+			PatternSyntax? recoveredRight = null;
+			if (token.Parent is BinaryPatternSyntax incomplete &&
+				UnwrapPattern(incomplete.Right) is var incompleteRight &&
+				(incompleteRight is UnaryPatternSyntax ||
+				 incompleteRight is RecursivePatternSyntax or ListPatternSyntax && incompleteRight.ContainsDiagnostics))
+			{
+				// Legacy operators can interrupt an enclosing recursive, list or negated pattern.
+				// Retry with the later lowercase words in pattern form.
+				var nestedShadow = new StringBuilder(codeWithPattern);
+				foreach (var later in aliases)
+				{
+					var keyword = later.Value.Keyword;
+					if (later.Key > position && string.CompareOrdinal(result, later.Key, keyword, 0, keyword.Length) == 0)
+						nestedShadow.Remove(later.Key, keyword.Length).Insert(later.Key, keyword);
+				}
+
+				var nestedToken = FindPatternToken(nestedShadow.ToString(), position, out var normalizedNested);
+				if (nestedToken.SpanStart == position && nestedToken.Parent is BinaryPatternSyntax nested)
+				{
+					var operand = nested.Right;
+					// A trailing 'and' may have been parsed as a tighter combinator on this operand.
+					while (operand is BinaryPatternSyntax binary)
+						operand = binary.Left;
+					if (operand.SpanStart == incomplete.Right.SpanStart &&
+						UnwrapPattern(operand) is { ContainsDiagnostics: false } nestedRight &&
+						nestedRight.RawKind == incompleteRight.RawKind)
+					{
+						token = nestedToken;
+						normalized = normalizedNested;
+						recoveredRight = operand;
+					}
+				}
+			}
+
+			if (normalized && SyntaxFactory.ParseExpression(legacyCode).ContainsDiagnostics)
+				legacyCode = NormalizePatternXmlnsPrefixes(legacyCode);
+
+			// Keep the legacy logical operator whenever its right operand could be Boolean.
+			// In particular, an identifier or even 'false' may be valid in both interpretations.
+			if (token.SpanStart == position && token.Parent is BinaryPatternSyntax pattern &&
+				(pattern.Ancestors().Any(static node => node is PropertyPatternClauseSyntax or PositionalPatternClauseSyntax)
+					? !CanBeLegacyConstantPattern(legacyCode, position)
+					: IsUnambiguousPatternCombinator(recoveredRight ?? pattern.Right, legacyCode, position, compilation, dataType, rootType)))
+			{
+				preserved.Add(position);
+			}
+			else
+			{
+				shadow.Remove(position, alias.Keyword.Length).Insert(position, alias.Operator.PadRight(alias.Keyword.Length));
+			}
+		}
+
+		var expression = new StringBuilder(result);
+		foreach (var entry in aliases.Reverse())
+			if (!preserved.Contains(entry.Key))
+				expression.Remove(entry.Key, entry.Value.Keyword.Length).Insert(entry.Key, entry.Value.Operator);
+		return expression.ToString();
+
+		void CollectAliases(string keyword, string op)
+		{
+			ReplaceWordOperator(result, " " + keyword + " ", null,
+				position => aliases.Add(position + 1, (keyword, op)));
+		}
 	}
+
+	static SyntaxToken FindPatternToken(string code, int position, out bool normalized)
+	{
+		normalized = false;
+		var expression = SyntaxFactory.ParseExpression(code);
+		var token = expression.FindToken(position);
+		if (token.Parent is BinaryPatternSyntax && !expression.ContainsDiagnostics)
+			return token;
+
+		var withPrefixes = NormalizePatternXmlnsPrefixes(code);
+		if (withPrefixes == code)
+			return token;
+
+		var withPrefixesToken = SyntaxFactory.ParseExpression(withPrefixes).FindToken(position);
+		// Don't mistake an adjacent property name and subpattern for an xmlns prefix.
+		if (withPrefixesToken.SpanStart == position && withPrefixesToken.Parent is BinaryPatternSyntax normalizedPattern &&
+			(token.Parent is not BinaryPatternSyntax rawPattern ||
+			 normalizedPattern.Right is RecursivePatternSyntax { Type: not null } recursive &&
+			 (recursive.PropertyPatternClause is not null || recursive.PositionalPatternClause is not null) &&
+			 normalizedPattern.Right.Span.End > rawPattern.Right.Span.End))
+		{
+			normalized = true;
+			return withPrefixesToken;
+		}
+
+		return token;
+	}
+
+	static string NormalizePatternXmlnsPrefixes(string code)
+		=> ReplaceOutsideLiteralSegments(code, XmlnsPrefixPattern, match => match.Value.Replace(':', '.'));
+
+	static PatternSyntax UnwrapPattern(PatternSyntax pattern)
+	{
+		while (pattern is ParenthesizedPatternSyntax parenthesized)
+			pattern = parenthesized.Pattern;
+		return pattern;
+	}
+
+	static bool CanBeLegacyConstantPattern(string legacyCode, int position)
+	{
+		// Inside a property or positional pattern, parentheses can turn the legacy
+		// logical expression into a constant pattern instead of a pattern combinator.
+		var expression = SyntaxFactory.ParseExpression(legacyCode);
+		if (IsLegacyConstantPattern(expression))
+			return true;
+
+		// Roslyn can accept an xmlns colon as a positional subpattern label.
+		var normalized = ReplaceOutsideLiteralSegments(legacyCode, XmlnsPrefixPattern, match =>
+		{
+			var colon = expression.FindToken(match.Groups[1].Index + match.Groups[1].Length);
+			return colon.Parent?.Parent is SubpatternSyntax { Parent: PropertyPatternClauseSyntax }
+				? match.Value
+				: match.Value.Replace(':', '.');
+		});
+		return normalized != legacyCode && IsLegacyConstantPattern(SyntaxFactory.ParseExpression(normalized));
+
+		bool IsLegacyConstantPattern(ExpressionSyntax candidate)
+		{
+			var token = candidate.FindToken(position);
+			return token.SpanStart == position && token.Parent is BinaryExpressionSyntax logical && logical.OperatorToken == token &&
+				!CannotBeBoolean(logical) &&
+				logical.Ancestors().OfType<ConstantPatternSyntax>()
+					.Any(static constant => constant.Expression is ParenthesizedExpressionSyntax && !constant.ContainsDiagnostics);
+		}
+	}
+
+	static bool IsUnambiguousPatternCombinator(PatternSyntax right, string legacyCode, int position,
+		Compilation? compilation, ITypeSymbol? dataType, ITypeSymbol? rootType)
+	{
+		if (right is RelationalPatternSyntax)
+			return true;
+
+		// Later aliases still look like logical operators in the shadow. The opening
+		// subpattern can identify a parenthesized pattern even if its end did not parse.
+		var innerPattern = UnwrapPattern(right);
+
+		var legacyExpression = SyntaxFactory.ParseExpression(legacyCode);
+		var token = legacyExpression.FindToken(position);
+		if (token.SpanStart == position && token.Parent is BinaryExpressionSyntax logical && logical.OperatorToken == token)
+		{
+			var operand = logical.Right;
+			if (CannotBeBoolean(logical))
+				return true;
+
+			while (operand is ParenthesizedExpressionSyntax parenthesized)
+				operand = parenthesized.Expression;
+
+			var leadingOperand = GetLeadingLogicalOperand(operand);
+
+			// Like source qualification, treat a member in scope as potentially shadowing nameof.
+			if (innerPattern is ConstantPatternSyntax && compilation is not null &&
+				IsNameOfConstantString(leadingOperand, out var hasNameOf) && hasNameOf)
+			{
+				return true;
+			}
+
+			// A negated subpattern can look like a call to a Boolean method named "not".
+			if (innerPattern is UnaryPatternSyntax { ContainsDiagnostics: false } negation &&
+				UnwrapPattern(negation.Pattern) is BinaryPatternSyntax &&
+				leadingOperand is InvocationExpressionSyntax { Expression: IdentifierNameSyntax notName, ArgumentList.Arguments.Count: 1 } invocation &&
+				notName.Identifier.Text == "not" &&
+				(invocation.ContainsDiagnostics || CannotBeBoolean(invocation.ArgumentList.Arguments[0].Expression)))
+				return true;
+
+			// The logical parse may stop before a negated operand or a property
+			// clause. A complete Boolean operand takes precedence.
+			if (innerPattern is UnaryPatternSyntax or RecursivePatternSyntax { PropertyPatternClause: not null } &&
+				!innerPattern.ContainsDiagnostics && operand.Span.End < innerPattern.Span.End)
+				return true;
+
+			if (!operand.ContainsDiagnostics)
+				return innerPattern is ListPatternSyntax && operand is CollectionExpressionSyntax;
+		}
+
+		return innerPattern is RelationalPatternSyntax
+			|| innerPattern is RecursivePatternSyntax { Type: null, PropertyPatternClause: null, PositionalPatternClause: { Subpatterns.Count: > 0 } positional }
+				&& positional.Subpatterns[0].Pattern is RelationalPatternSyntax
+			|| innerPattern is ListPatternSyntax or RecursivePatternSyntax or TypePatternSyntax && !innerPattern.ContainsDiagnostics;
+
+		// A built-in nameof, alone or concatenated with quoted literals, is a constant string.
+		bool IsNameOfConstantString(ExpressionSyntax expression, out bool hasNameOf)
+		{
+			hasNameOf = false;
+			switch (expression)
+			{
+				case ParenthesizedExpressionSyntax parenthesized:
+					return IsNameOfConstantString(parenthesized.Expression, out hasNameOf);
+				case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AddExpression):
+					if (!IsNameOfConstantString(binary.Left, out var leftHasNameOf) ||
+						!IsNameOfConstantString(binary.Right, out var rightHasNameOf))
+						return false;
+					hasNameOf = leftHasNameOf || rightHasNameOf;
+					return true;
+				case InvocationExpressionSyntax { Expression: IdentifierNameSyntax name, ArgumentList.Arguments.Count: 1 }
+					when IsNameOfInvocation(name):
+					hasNameOf = !HasMemberInExpressionScope(legacyCode, name.SpanStart, "nameof", dataType, rootType, compilation!, includeMethods: true, syntaxRoot: legacyExpression);
+					return hasNameOf;
+				default:
+					return expression.Kind() is SyntaxKind.StringLiteralExpression or SyntaxKind.CharacterLiteralExpression or SyntaxKind.NullLiteralExpression;
+			}
+		}
+	}
+
+	static ExpressionSyntax GetLeadingLogicalOperand(ExpressionSyntax expression)
+	{
+		while (true)
+		{
+			if (expression is ParenthesizedExpressionSyntax parenthesized)
+				expression = parenthesized.Expression;
+			else if (expression is BinaryExpressionSyntax binary &&
+				binary.Kind() is SyntaxKind.LogicalAndExpression or SyntaxKind.LogicalOrExpression)
+				expression = binary.Left;
+			else
+				return expression;
+		}
+	}
+
+	static bool CannotBeBoolean(ExpressionSyntax expression) => expression switch
+	{
+		PredefinedTypeSyntax => true,
+		DefaultExpressionSyntax { Type: PredefinedTypeSyntax type } => !type.Keyword.IsKind(SyntaxKind.BoolKeyword),
+		ParenthesizedExpressionSyntax parenthesized => CannotBeBoolean(parenthesized.Expression),
+		BinaryExpressionSyntax binary when binary.Kind() is SyntaxKind.LogicalAndExpression or SyntaxKind.LogicalOrExpression
+			=> CannotBeBoolean(binary.Left) || CannotBeBoolean(binary.Right),
+		_ => expression.Kind() is SyntaxKind.StringLiteralExpression or SyntaxKind.CharacterLiteralExpression
+			or SyntaxKind.NullLiteralExpression || IsNumericConstantExpression(expression) || IsQuotedConcatenation(expression),
+	};
+
+	// The alias shadow still sees XAML single quotes as C# character literals.
+	static bool IsQuotedConcatenation(ExpressionSyntax expression) => expression switch
+	{
+		ParenthesizedExpressionSyntax parenthesized => IsQuotedConcatenation(parenthesized.Expression),
+		BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AddExpression)
+			=> IsQuotedConcatenation(binary.Left) && IsQuotedConcatenation(binary.Right),
+		_ => expression.Kind() is SyntaxKind.StringLiteralExpression or SyntaxKind.CharacterLiteralExpression or SyntaxKind.NullLiteralExpression,
+	};
+
+	static bool IsNumericConstantExpression(ExpressionSyntax expression) => expression switch
+	{
+		MemberAccessExpressionSyntax { Expression: PredefinedTypeSyntax type, Name: IdentifierNameSyntax name }
+			when type.Keyword.Kind() is SyntaxKind.ByteKeyword or SyntaxKind.SByteKeyword or SyntaxKind.ShortKeyword or SyntaxKind.UShortKeyword
+				or SyntaxKind.IntKeyword or SyntaxKind.UIntKeyword or SyntaxKind.LongKeyword or SyntaxKind.ULongKeyword
+				or SyntaxKind.FloatKeyword or SyntaxKind.DoubleKeyword or SyntaxKind.DecimalKeyword or SyntaxKind.CharKeyword
+			=> name.Identifier.ValueText is "MinValue" or "MaxValue" or "Epsilon" or "NaN" or "PositiveInfinity" or "NegativeInfinity",
+		ParenthesizedExpressionSyntax parenthesized => IsNumericConstantExpression(parenthesized.Expression),
+		PrefixUnaryExpressionSyntax unary when unary.Kind() is SyntaxKind.UnaryMinusExpression or SyntaxKind.UnaryPlusExpression
+			or SyntaxKind.BitwiseNotExpression
+			=> IsNumericConstantExpression(unary.Operand),
+		BinaryExpressionSyntax binary when binary.Kind() is SyntaxKind.AddExpression or SyntaxKind.SubtractExpression
+			or SyntaxKind.MultiplyExpression or SyntaxKind.DivideExpression or SyntaxKind.ModuloExpression
+			or SyntaxKind.LeftShiftExpression or SyntaxKind.RightShiftExpression or SyntaxKind.UnsignedRightShiftExpression
+			or SyntaxKind.BitwiseAndExpression or SyntaxKind.BitwiseOrExpression or SyntaxKind.ExclusiveOrExpression
+			=> IsNumericConstantExpression(binary.Left) && IsNumericConstantExpression(binary.Right),
+		_ => expression.IsKind(SyntaxKind.NumericLiteralExpression),
+	};
 
 	/// <summary>
 	/// Walks the expression and parenthesizes any ternary/conditional expression that
@@ -1246,7 +1607,7 @@ static class CSharpExpressionHelpers
 	/// <summary>
 	/// Replaces a word operator case-insensitively, but only outside of string literals.
 	/// </summary>
-	static string ReplaceWordOperator(string code, string word, string replacement)
+	static string ReplaceWordOperator(string code, string word, string? replacement, Action<int>? onMatch = null)
 	{
 		var result = new StringBuilder();
 		int i = 0;
@@ -1287,7 +1648,8 @@ static class CSharpExpressionHelpers
 				var segment = code.Substring(i, word.Length);
 				if (segment.Equals(word, StringComparison.OrdinalIgnoreCase))
 				{
-					result.Append(replacement);
+					onMatch?.Invoke(i);
+					result.Append(replacement ?? segment);
 					i += word.Length;
 					continue;
 				}
@@ -1754,11 +2116,10 @@ static class CSharpExpressionHelpers
 		ITypeSymbol? dataTypeSymbol = null,
 		ITypeSymbol? rootType = null)
 	{
-		// Re-run after parenthesizing global:: interpolation expressions so Roslyn re-parses
-		// nested calls/named arguments that initially fell inside an unparenthesized format clause.
-		const int maxPasses = 4;
+		// Each expansion can expose another xmlns reference initially parsed as format text.
+		// Resolve them all before parenthesizing, so a later prefix isn't kept as a format clause.
 		var current = code;
-		for (var pass = 0; pass < maxPasses; pass++)
+		while (true)
 		{
 			var next = ResolveXmlnsPrefixesPass(
 				current,
@@ -1768,13 +2129,12 @@ static class CSharpExpressionHelpers
 				typeCache,
 				dataTypeSymbol,
 				rootType);
-			next = ParenthesizeInterpolationGlobalAliases(next);
 			if (string.Equals(next, current, StringComparison.Ordinal))
 				break;
 			current = next;
 		}
 
-		return current;
+		return ParenthesizeInterpolationGlobalAliases(current);
 	}
 
 	static string ResolveXmlnsPrefixesPass(
@@ -1857,7 +2217,10 @@ static class CSharpExpressionHelpers
 
 			if (!string.IsNullOrEmpty(clrNamespace))
 			{
-				return $"global::{clrNamespace}.{typeName}";
+				// A malformed CLR namespace can reintroduce an xmlns prefix and make repeated expansion grow forever.
+				return clrNamespace!.IndexOf(':') >= 0
+					? match.Value
+					: $"global::{clrNamespace}.{typeName}";
 			}
 
 			return match.Value;
@@ -1886,10 +2249,12 @@ static class CSharpExpressionHelpers
 
 	public static bool TryGetStandaloneAttachedProperty(string code, Compilation compilation, out string attachedProperty)
 	{
+		ExpressionSyntax? syntax = null;
 		foreach (Match match in MatchesOutsideLiteralSegments(code, AttachedPropertyPattern))
 		{
 			if (!match.Groups["target"].Success
-				&& IsAttachedProperty(match.Groups["member"].Value, compilation))
+				&& IsAttachedProperty(match.Groups["member"].Value, compilation)
+				&& !IsInvocationArgumentList(code, match.Index, ref syntax))
 			{
 				attachedProperty = match.Value;
 				return true;
@@ -1898,6 +2263,27 @@ static class CSharpExpressionHelpers
 
 		attachedProperty = string.Empty;
 		return false;
+	}
+
+	// A '(' preceded by an identifier, ')', ']' or a generic argument list opens an argument list
+	// (e.g. String.IsNullOrEmpty(Entry.Text), Helper.Identity<string>(Entry.Text)), not the standalone
+	// attached property syntax (Grid.Row).
+	static bool IsInvocationArgumentList(string code, int openParenIndex, ref ExpressionSyntax? syntax)
+	{
+		var i = openParenIndex - 1;
+		while (i >= 0 && char.IsWhiteSpace(code[i]))
+			i--;
+		if (i < 0)
+			return false;
+		var c = code[i];
+		if (char.IsLetterOrDigit(c) || c is '_' or ')' or ']')
+			return true;
+
+		// Roslyn can distinguish generic calls (including comments) from comparisons.
+		syntax ??= SyntaxFactory.ParseExpression(code);
+		return syntax.FindToken(openParenIndex).Parent is ArgumentListSyntax args
+			&& args.OpenParenToken.SpanStart == openParenIndex
+			&& args.Parent is InvocationExpressionSyntax or ObjectCreationExpressionSyntax;
 	}
 
 	/// <summary>
@@ -2374,7 +2760,8 @@ static class CSharpExpressionHelpers
 
 		if (token.Parent is not NameColonSyntax nameColon
 			|| nameColon.Parent is not ArgumentSyntax argument
-			|| argument.Parent is not TupleExpressionSyntax)
+			|| argument.Parent is not TupleExpressionSyntax tuple
+			|| !tuple.Arguments.GetSeparators().Any(separator => !separator.IsMissing))
 		{
 			return false;
 		}
@@ -4532,7 +4919,12 @@ static class CSharpExpressionHelpers
 		if (matches.Length == 0)
 			return code;
 
-		var syntaxRoot = ParseExpressionSyntaxRoot(code);
+		// Mask alias colons only in interpolation expressions, keeping offsets intact.
+		// Otherwise Roslyn consumes the rest of the hole as format text after "global:".
+		var parseCode = allowInterpolationFormatClause && code.IndexOf("::", StringComparison.Ordinal) >= 0
+			? TransformInterpolationHoles(code, MaskAliasQualifiers)
+			: code;
+		var syntaxRoot = ParseExpressionSyntaxRoot(parseCode);
 		var literalSpans = GetLiteralSegmentSpans(syntaxRoot);
 		var result = new StringBuilder(code.Length);
 		var currentIndex = 0;

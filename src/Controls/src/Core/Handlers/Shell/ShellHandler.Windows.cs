@@ -26,6 +26,8 @@ namespace Microsoft.Maui.Controls.Handlers
 		double? _topAreaHeight = null;
 		double? _headerHeight = null;
 		double? _headerOffset = null;
+		Shell _toolbarShell;
+		EventHandler<ShellNavigatedEventArgs> _shellNavigatedHandler;
 
 		protected override ShellView CreatePlatformView()
 		{
@@ -58,6 +60,12 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		protected override void DisconnectHandler(ShellView platformView)
 		{
+			if (_toolbarShell != null)
+			{
+				_toolbarShell.Navigated -= _shellNavigatedHandler;
+				_toolbarShell = null;
+			}
+
 			base.DisconnectHandler(platformView);
 
 			if (platformView is MauiNavigationView mauiNavigationView)
@@ -115,10 +123,57 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		public override void SetVirtualView(IView view)
 		{
+			if (_toolbarShell != null)
+				_toolbarShell.Navigated -= _shellNavigatedHandler;
+
 			base.SetVirtualView(view);
+
+			_toolbarShell = (Shell)view;
+			_toolbarShell.Navigated += _shellNavigatedHandler ??= OnShellNavigated;
 
 			if (PlatformView.Element != view)
 				PlatformView.SetElement((Shell)view);
+		}
+
+		void OnShellNavigated(object sender, ShellNavigatedEventArgs args)
+		{
+			if (_toolbarShell is not Shell rootShell ||
+				!ReferenceEquals(sender, rootShell) ||
+				!ReferenceEquals(((IElementHandler)this).VirtualView, rootShell) ||
+				rootShell.RealParent is not { } parent ||
+				rootShell.Window == null ||
+				MauiContext is not { } context)
+				return;
+
+			for (; !Application.IsApplicationOrWindowOrNull(parent); parent = parent.RealParent)
+			{
+				if (parent is not Shell parentShell)
+					continue;
+
+				if (parentShell.CurrentPage != rootShell)
+					return;
+
+				// A modal Shell has its own navigation root.
+				if (parentShell.GetCurrentShellPage() != rootShell)
+					break;
+
+				rootShell = parentShell;
+			}
+
+			var visibleShell = rootShell;
+			while (visibleShell.GetCurrentShellPage() is Shell nestedShell && visibleShell.CurrentPage == nestedShell)
+				visibleShell = nestedShell;
+
+			var toolbar = ((IToolbarElement)visibleShell).Toolbar;
+			var navigationRoot = context.GetNavigationRootManager();
+			var platformToolbar = toolbar?.Handler?.PlatformView;
+			if (platformToolbar == null || !ReferenceEquals(platformToolbar, navigationRoot.Toolbar))
+				visibleShell.Handler?.UpdateValue(nameof(IToolbarElement.Toolbar));
+
+			// A retained child need not raise Navigated when its ancestor reveals it again.
+			if (visibleShell != sender && toolbar is ShellToolbar shellToolbar &&
+				shellToolbar.Handler?.PlatformView is { } installedToolbar && ReferenceEquals(installedToolbar, navigationRoot.Toolbar))
+				shellToolbar.ApplyChanges();
 		}
 
 		public static void MapFlyoutBackdrop(ShellHandler handler, Shell view)

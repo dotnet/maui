@@ -1,10 +1,14 @@
+using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Android.Graphics.Drawables;
 using AndroidX.AppCompat.Graphics.Drawable;
 using AndroidX.CoordinatorLayout.Widget;
+using AndroidX.Core.View;
 using AndroidX.DrawerLayout.Widget;
 using AndroidX.RecyclerView.Widget;
 using Google.Android.Material.AppBar;
+using Google.Android.Material.Shape;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Controls.Handlers.Items;
@@ -16,8 +20,10 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using AView = Android.Views.View;
 using AViewStates = Android.Views.ViewStates;
+using ImportantForAccessibility = Android.Views.ImportantForAccessibility;
 using NativeShellHandler = Microsoft.Maui.Controls.Handlers.ShellHandler;
 
 namespace Microsoft.Maui.DeviceTests
@@ -46,6 +52,65 @@ namespace Microsoft.Maui.DeviceTests
 	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellHandler)] // See RendererHandlerVariant.cs
 	public partial class ShellHandlerTests_Shell : ShellTests
 	{
+		[Fact]
+		public async Task ReattachingTopTabsPreservesShellBackgroundBrush()
+		{
+			if (!RuntimeFeature.UseMauiAndroidSystemBarBackgrounds || OperatingSystem.IsAndroidVersionAtLeast(35))
+				return;
+
+			SetupBuilder();
+
+			var firstContent = new ShellContent { Content = new ContentPage { Title = "First" } };
+			var secondContent = new ShellContent { Content = new ContentPage { Title = "Second" } };
+			var section = new ShellSection { Items = { firstContent, secondContent } };
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.CurrentItem = new FlyoutItem { Items = { section } };
+			});
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(shell, async handler =>
+			{
+				var window = handler.PlatformView.Window;
+				Assert.NotNull(window);
+				await AssertEventually(() => section.Handler is ShellSectionHandler { ContentTabLayout: { IsShown: true } });
+				var sectionHandler = Assert.IsType<ShellSectionHandler>(section.Handler);
+				var toolbar = GetPlatformToolbar(handler);
+				Assert.NotNull(toolbar);
+				var appBar = toolbar.Parent.GetParentOfType<AppBarLayout>();
+				Assert.NotNull(appBar);
+
+				var blue = Colors.Blue.ToPlatform().ToArgb();
+				int? AppBarColor() => ViewCompat.GetBackgroundTintList(appBar)?.DefaultColor
+					?? (appBar.Background as MaterialShapeDrawable)?.FillColor?.DefaultColor;
+
+#pragma warning disable CA1422 // Exercise the status bar API used by Android 14 and earlier.
+				var originalColor = window.StatusBarColor;
+				try
+				{
+					section.Items.Remove(secondContent);
+					await AssertEventually(() => sectionHandler.ContentTabLayout is { Parent: null, IsAttachedToWindow: false });
+
+					Shell.SetBackgroundColor(shell, Colors.Orange);
+					Shell.SetBackground(shell, new SolidColorBrush(Colors.Blue));
+					await AssertEventually(() => toolbar.IsShown && toolbar.Height > 0 &&
+						AppBarColor() == blue && window.StatusBarColor == blue,
+						message: "The visible toolbar did not apply the Shell background brush.");
+
+					section.Items.Add(secondContent);
+					await AssertEventually(() => sectionHandler.ContentTabLayout is { IsShown: true, Height: > 0 });
+
+					Assert.Same(firstContent, section.CurrentItem);
+					Assert.Equal(blue, AppBarColor());
+					Assert.Equal(blue, window.StatusBarColor);
+				}
+				finally
+				{
+					window.SetStatusBarColor(new global::Android.Graphics.Color(originalColor));
+				}
+#pragma warning restore CA1422
+			});
+		}
+
 		[Fact]
 		public async Task SinglePageShellCreatesTabInfrastructureOnlyWhenNeeded()
 		{
@@ -84,6 +149,10 @@ namespace Microsoft.Maui.DeviceTests
 				var shellHandler = Assert.IsType<StartupTrackingShellHandler>(shell.Handler);
 				var itemHandler = Assert.IsType<ShellItemHandler>(item.Handler);
 				var sectionHandler = Assert.IsType<ShellSectionHandler>(section.Handler);
+				var sectionPager = sectionHandler.ViewPager;
+				Assert.NotNull(sectionPager);
+				Assert.True(sectionPager.IsAttachedToWindow);
+				Assert.Equal(ImportantForAccessibility.No, sectionPager.ImportantForAccessibility);
 
 				Assert.Null(itemHandler._tabbedViewManager);
 				Assert.Null(itemHandler._shellItemAdapter);
@@ -98,6 +167,8 @@ namespace Microsoft.Maui.DeviceTests
 				item.Items.Add(secondSection);
 				section.Items.Add(secondContent);
 
+				Assert.Same(sectionPager, sectionHandler.ViewPager);
+				Assert.Equal(ImportantForAccessibility.Yes, sectionPager.ImportantForAccessibility);
 				Assert.NotNull(itemHandler._tabbedViewManager);
 				Assert.NotNull(sectionHandler.ContentTabLayout);
 				var bottomBackground = Assert.IsType<ColorChangeRevealDrawable>(itemHandler.BottomNavigationView.Background);
@@ -117,6 +188,8 @@ namespace Microsoft.Maui.DeviceTests
 
 				item.Items.Remove(secondSection);
 				section.Items.Remove(secondContent);
+				Assert.Same(sectionPager, sectionHandler.ViewPager);
+				Assert.Equal(ImportantForAccessibility.No, sectionPager.ImportantForAccessibility);
 				Assert.Equal(AViewStates.Gone, topTabsContainer.Visibility);
 				item.Items.Add(secondSection);
 				section.Items.Add(secondContent);
@@ -272,6 +345,50 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(2, shellHandler.BottomNavAppearanceTrackerCreationCount);
 				var background = Assert.IsType<ColorChangeRevealDrawable>(itemHandler.BottomNavigationView.Background);
 				Assert.Equal(expectedTabBackground.ToPlatform(), background.EndColor);
+			});
+		}
+
+		[Fact]
+		public async Task ShellContainersDoNotGroupPageContentForTalkBack()
+		{
+			SetupBuilder();
+
+			var label = new Label { Text = "First" };
+			var tapLayout = new VerticalStackLayout { new Label { Text = "Tap" } };
+			tapLayout.GestureRecognizers.Add(new TapGestureRecognizer());
+			var describedLayout = new VerticalStackLayout { new Label { Text = "Described" } };
+			SemanticProperties.SetDescription(describedLayout, "Group");
+			var page = new ContentPage
+			{
+				Content = new VerticalStackLayout
+				{
+					new VerticalStackLayout { label, new Label { Text = "Second" } },
+					tapLayout,
+					describedLayout
+				}
+			};
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ShellContent { Content = page }));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(page);
+
+				// TalkBack sees the navigation layout as a ScrollView and reads each of its important
+				// children as one item, so an important Shell container would swallow every Label (#36304).
+				var importantContainers = new List<string>();
+				for (var parent = ((AView)label.Handler.PlatformView).Parent as AView;
+					parent is not null && parent.Id != Resource.Id.navigation_layout;
+					parent = parent.Parent as AView)
+				{
+					if (parent.IsImportantForAccessibility)
+						importantContainers.Add(parent.GetType().Name);
+				}
+
+				Assert.Empty(importantContainers);
+
+				// Layouts with a gesture or a description stay a single TalkBack item.
+				Assert.True(((AView)tapLayout.Handler.PlatformView).IsImportantForAccessibility);
+				Assert.True(((AView)describedLayout.Handler.PlatformView).IsImportantForAccessibility);
 			});
 		}
 

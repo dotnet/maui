@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Android.Content.Res;
 using Android.Views;
 using Android.Views.Animations;
 using AndroidX.AppCompat.Widget;
@@ -26,6 +27,7 @@ using Xunit;
 using static Microsoft.Maui.Controls.Platform.Compatibility.ShellFlyoutTemplatedContentRenderer;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using AAnimation = Android.Views.Animations.Animation;
+using AColorDrawable = Android.Graphics.Drawables.ColorDrawable;
 using AFragment = AndroidX.Fragment.App.Fragment;
 using AFragmentManager = AndroidX.Fragment.App.FragmentManager;
 using AView = Android.Views.View;
@@ -885,6 +887,48 @@ namespace Microsoft.Maui.DeviceTests
 			return new global::Android.Graphics.Rect(left, top, right + 1, bottom + 1);
 		}
 
+		[Theory(DisplayName = "Shell flyout default background follows app theme changes on Material 3")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task FlyoutDefaultBackgroundFollowsAppThemeChangesOnMaterial3(bool setFlyoutBackgroundColor)
+		{
+			if (!RuntimeFeature.IsMaterial3Enabled)
+				return;
+
+			SetupBuilder();
+
+			// Shells left subscribed by other tests must not receive this theme change
+			var previousApplication = Application.Current;
+			var app = new Application();
+
+			try
+			{
+				var shell = await CreateShellAsync(shell =>
+				{
+					shell.Items.Add(new FlyoutItem { Items = { new ShellContent { Content = new ContentPage() } } });
+					if (setFlyoutBackgroundColor)
+						shell.FlyoutBackgroundColor = Colors.Orange;
+				});
+
+				await CreateHandlerAndAddToWindow(shell, async () =>
+				{
+					var flyout = GetFlyoutPlatformView((IShellContext)shell.Handler);
+					var background = Assert.IsType<global::Android.Graphics.Drawables.ColorDrawable>(flyout.Background);
+					var expected = setFlyoutBackgroundColor ? global::Android.Graphics.Color.Magenta : background.Color;
+					background.Color = global::Android.Graphics.Color.Magenta;
+
+					app.UserAppTheme = app.RequestedTheme == ApplicationModel.AppTheme.Dark ? ApplicationModel.AppTheme.Light : ApplicationModel.AppTheme.Dark;
+
+					Assert.Equal(expected, Assert.IsType<global::Android.Graphics.Drawables.ColorDrawable>(flyout.Background).Color);
+					await Task.CompletedTask;
+				});
+			}
+			finally
+			{
+				Application.Current = previousApplication;
+			}
+		}
+
 		[Fact(DisplayName = "Shell BackgroundColor preserves Material 3 AppBar lift-on-scroll styling")]
 		public async Task BackgroundColorPreservesMaterial3AppBarLiftOnScrollStyling()
 		{
@@ -920,6 +964,166 @@ namespace Microsoft.Maui.DeviceTests
 
 				await AssertEventually(() => GetAppBarBackgroundColor(appBar) == liftedColor.ToPlatform().ToArgb(),
 					message: "Shell AppBar did not apply the Material 3 lifted background color after Shell.BackgroundColor was customized.");
+			});
+		}
+
+		[Theory(DisplayName = "Hidden Shell navigation bar preserves the Android window status bar color")]
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		public async Task HiddenShellNavigationBarPreservesWindowStatusBarColor(bool transparent, bool appChangesColorWhileVisible)
+		{
+			// Newer Android versions can enforce transparency regardless of the requested color.
+			if (!RuntimeFeature.UseMauiAndroidSystemBarBackgrounds || OperatingSystem.IsAndroidVersionAtLeast(35))
+				return;
+
+			SetupBuilder();
+
+			var contentPage = new ContentPage { Title = "Shell Content" };
+			Shell.SetNavBarIsVisible(contentPage, false);
+
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.CurrentItem = new FlyoutItem { Items = { contentPage } };
+			});
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(shell, async handler =>
+			{
+				var platformWindow = handler.PlatformView.Window;
+				Assert.NotNull(platformWindow);
+				await AssertEventually(() => GetPlatformToolbar(handler)?.LayoutParameters?.Height == 0);
+
+#pragma warning disable CA1422 // Exercise the status bar API used by Android 14 and earlier.
+				var originalColor = platformWindow.StatusBarColor;
+				var appColor = transparent ? global::Android.Graphics.Color.Transparent : Colors.Purple.ToPlatform();
+				try
+				{
+					// The app can enable edge-to-edge after MAUI initializes the window.
+					platformWindow.SetStatusBarColor(appColor);
+					Shell.SetBackgroundColor(contentPage, Colors.Orange);
+					Assert.Equal(appColor.ToArgb(), platformWindow.StatusBarColor);
+
+					Shell.SetNavBarIsVisible(contentPage, true);
+					await AssertEventually(() =>
+						GetPlatformToolbar(handler)?.LayoutParameters?.Height > 0 &&
+						platformWindow.StatusBarColor == Colors.Orange.ToPlatform().ToArgb());
+
+					var expectedColor = appColor;
+					if (appChangesColorWhileVisible)
+					{
+						expectedColor = global::Android.Graphics.Color.Transparent;
+						platformWindow.SetStatusBarColor(expectedColor);
+					}
+
+					Shell.SetNavBarIsVisible(contentPage, false);
+					await AssertEventually(() =>
+						GetPlatformToolbar(handler)?.LayoutParameters?.Height == 0 &&
+						platformWindow.StatusBarColor == expectedColor.ToArgb(),
+						message: "Hiding the Shell toolbar did not preserve the expected app status bar color.");
+				}
+				finally
+				{
+					platformWindow.SetStatusBarColor(new global::Android.Graphics.Color(originalColor));
+				}
+#pragma warning restore CA1422
+			});
+		}
+
+		[Theory(DisplayName = "Removing and restoring Shell top tabs with hidden navigation bar updates the Android status bar color")]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task HiddenShellNavigationBarTopTabsChangesUpdateWindowStatusBarColor(bool transparent)
+		{
+			// Newer Android versions can enforce transparency regardless of the requested color.
+			if (!RuntimeFeature.UseMauiAndroidSystemBarBackgrounds || OperatingSystem.IsAndroidVersionAtLeast(35))
+				return;
+
+			SetupBuilder();
+
+			var firstPage = new ContentPage { Title = "First" };
+			var secondPage = new ContentPage { Title = "Second" };
+			Shell.SetNavBarIsVisible(firstPage, false);
+			Shell.SetNavBarIsVisible(secondPage, false);
+
+			var firstContent = new ShellContent { Title = "First", Content = firstPage };
+			var secondContent = new ShellContent { Title = "Second", Content = secondPage };
+			var section = new ShellSection
+			{
+				Items =
+				{
+					firstContent,
+					secondContent
+				}
+			};
+
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.CurrentItem = new FlyoutItem { Items = { section } };
+			});
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(shell, async handler =>
+			{
+				var platformWindow = handler.PlatformView.Window;
+				Assert.NotNull(platformWindow);
+				await AssertEventually(() => GetPlatformToolbar(handler)?.LayoutParameters?.Height == 0);
+
+				var appBar = GetPlatformToolbar(handler).Parent.GetParentOfType<AppBarLayout>();
+				Assert.NotNull(appBar);
+				bool TopTabsAreVisible() => appBar.GetChildrenOfType<Google.Android.Material.Tabs.TabLayout>().Any(t => t.IsShown && t.Height > 0);
+				await AssertEventually(TopTabsAreVisible,
+					message: "Shell top tabs were not shown for a section with two contents.");
+				Assert.Same(firstContent, section.CurrentItem);
+
+#pragma warning disable CA1422 // Exercise the status bar API used by Android 14 and earlier.
+				var originalColor = platformWindow.StatusBarColor;
+				var appColor = transparent ? global::Android.Graphics.Color.Transparent : Colors.Purple.ToPlatform();
+				bool selectionChanged = false;
+				System.ComponentModel.PropertyChangedEventHandler onSelectionChanged = (_, e) =>
+					selectionChanged |= e.PropertyName == nameof(ShellSection.CurrentItem);
+				section.PropertyChanged += onSelectionChanged;
+				try
+				{
+					platformWindow.SetStatusBarColor(appColor);
+					Shell.SetBackgroundColor(firstPage, Colors.Orange);
+
+					// The visible top tabs are top chrome, so they own the status bar color.
+					await AssertEventually(() => platformWindow.StatusBarColor == Colors.Orange.ToPlatform().ToArgb(),
+						message: "Visible Shell top tabs did not apply the Shell background to the status bar.");
+
+					// Neither the current page nor the toolbar visibility changes here; only the tab strip hides.
+					section.Items.Remove(secondContent);
+
+					await AssertEventually(() => !TopTabsAreVisible(),
+						message: "Shell top tabs did not hide after removing the unselected content.");
+					await AssertEventually(() => platformWindow.StatusBarColor == appColor.ToArgb(),
+						message: "Status bar kept the Shell background after the top tab strip was hidden.");
+					Assert.Same(firstContent, section.CurrentItem);
+					Assert.Equal(0, GetPlatformToolbar(handler).LayoutParameters?.Height);
+
+					var sectionHandler = section.Handler as Microsoft.Maui.Controls.Handlers.ShellSectionHandler;
+					if (sectionHandler is not null)
+					{
+						// Hiding the strip is synchronous, but the handler removes its fragment asynchronously.
+						await AssertEventually(() => sectionHandler.ContentTabLayout is { Parent: null, IsAttachedToWindow: false },
+							message: "The Shell handler did not detach the hidden top tabs before restoring the second content.");
+					}
+
+					section.Items.Add(secondContent);
+
+					await AssertEventually(TopTabsAreVisible,
+						message: "Shell top tabs did not reappear after restoring the second content.");
+					await AssertEventually(() => platformWindow.StatusBarColor == Colors.Orange.ToPlatform().ToArgb(),
+						message: "Status bar did not reapply the Shell background after the top tab strip reappeared.");
+					Assert.False(selectionChanged, "Changing the tab count should not change the selected content.");
+					Assert.Same(firstContent, section.CurrentItem);
+					Assert.Equal(0, GetPlatformToolbar(handler).LayoutParameters?.Height);
+				}
+				finally
+				{
+					section.PropertyChanged -= onSelectionChanged;
+					platformWindow.SetStatusBarColor(new global::Android.Graphics.Color(originalColor));
+				}
+#pragma warning restore CA1422
 			});
 		}
 
@@ -1737,6 +1941,100 @@ namespace Microsoft.Maui.DeviceTests
 			pagerParent.CurrentItem = shellSection.Items.IndexOf(shellContent);
 			await OnNavigatedToAsync(page);
 		}
+	}
+
+	[CollectionDefinition(nameof(Material3ShellFlyoutTests), DisableParallelization = true)]
+	public sealed class Material3ShellFlyoutTestCollection
+	{
+	}
+
+	[Category(TestCategory.Shell)]
+	[Collection(nameof(Material3ShellFlyoutTests))]
+	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellRenderer)]
+	public class Material3ShellFlyoutTests : ControlsHandlerTestBase
+	{
+		const string Material3Switch = "Microsoft.Maui.RuntimeFeature." + nameof(RuntimeFeature.IsMaterial3Enabled);
+
+		[Fact(DisplayName = "Open Shell flyout follows the native Android theme on Material 3")]
+		public Task OpenFlyoutBackgroundFollowsNativeThemeOnMaterial3() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(SetupShellHandlers));
+
+				// The test window belongs to a stub; the host application has the handler that changes Android night mode.
+				var app = Assert.IsAssignableFrom<Application>(IPlatformApplication.Current.Application);
+				Assert.NotNull(app.Handler);
+				var previousApplication = Application.Current;
+				var wasMaterial3Enabled = RuntimeFeature.IsMaterial3Enabled;
+				var activity = MauiContext.Context.GetActivity();
+				using var previousActivityTheme = activity.Resources.NewTheme();
+				previousActivityTheme.SetTo(activity.Theme);
+
+				try
+				{
+					Application.Current = app;
+					if (!wasMaterial3Enabled)
+					{
+						// Keep the temporary theme from seeding the process-wide action bar height cache.
+						_ = activity.GetActionBarHeight();
+						AppContext.SetSwitch(Material3Switch, true);
+						activity.SetTheme(Resource.Style.Maui_Material3_Theme_NoActionBar);
+					}
+
+					var shell = new Shell
+					{
+						Items = { new FlyoutItem { Items = { new ShellContent { Content = new ContentPage() } } } }
+					};
+
+					await CreateHandlerAndAddToWindow(shell, async () =>
+					{
+						var shellContext = (IShellContext)shell.Handler;
+						var drawer = shellContext.CurrentDrawerLayout;
+						var flyout = drawer.GetChildrenOfType<ShellFlyoutLayout>().First();
+						shell.FlyoutIsPresented = true;
+						await AssertEventually(() => drawer.IsDrawerOpen(flyout));
+
+						var context = shellContext.AndroidContext;
+						var initialColor = Assert.IsType<AColorDrawable>(flyout.Background).Color.ToArgb();
+						Assert.Equal(context.GetThemeAttrColor(Resource.Attribute.colorSurface), initialColor);
+						var initialMode = context.Resources.Configuration.UiMode & UiMode.NightMask;
+						var targetMode = initialMode == UiMode.NightYes ? UiMode.NightNo : UiMode.NightYes;
+						var initialTheme = app.UserAppTheme;
+
+						try
+						{
+							app.UserAppTheme = targetMode == UiMode.NightYes ? ApplicationModel.AppTheme.Dark : ApplicationModel.AppTheme.Light;
+							await AssertEventually(() => (context.Resources.Configuration.UiMode & UiMode.NightMask) == targetMode,
+								message: "Android did not apply the destination night mode.");
+
+							var expectedColor = context.GetThemeAttrColor(Resource.Attribute.colorSurface);
+							Assert.NotEqual(initialColor, expectedColor);
+							await AssertEventually(() => (flyout.Background as AColorDrawable)?.Color.ToArgb() == expectedColor,
+								message: "The open flyout did not adopt the destination colorSurface.");
+							var currentDrawer = ((IShellContext)shell.Handler).CurrentDrawerLayout;
+							Assert.Same(flyout, currentDrawer.GetChildrenOfType<ShellFlyoutLayout>().First());
+							Assert.True(currentDrawer.IsDrawerOpen(flyout));
+						}
+						finally
+						{
+							app.UserAppTheme = initialTheme;
+						}
+					});
+				}
+				finally
+				{
+					Application.Current = previousApplication;
+					if (!wasMaterial3Enabled)
+					{
+						AppContext.SetSwitch(Material3Switch, false);
+						activity.SetTheme(Resource.Style.Maui_MainTheme_NoActionBar);
+						activity.Theme.SetTo(previousActivityTheme);
+					}
+				}
+
+				if (!wasMaterial3Enabled)
+					Assert.Equal((int)activity.GetThemeAttributePixels(Resource.Attribute.actionBarSize), activity.GetActionBarHeight());
+			});
 	}
 
 	[Category(TestCategory.Shell)]

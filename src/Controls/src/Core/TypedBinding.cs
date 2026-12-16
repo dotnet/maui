@@ -43,7 +43,10 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 		}
 
-		/// <summary>Gets or sets the culture information used by the converter.</summary>
+		/// <summary>
+		/// Gets or sets the culture used by the converter. When there is no converter,
+		/// an explicitly set culture is used by <see cref="BindingBase.StringFormat"/>.
+		/// </summary>
 		[TypeConverter(typeof(CultureInfoConverter))]
 		public CultureInfo ConverterCulture
 		{
@@ -56,6 +59,8 @@ namespace Microsoft.Maui.Controls.Internals
 		}
 
 		internal CultureInfo ConverterCultureValue => _converterCulture;
+
+		internal override CultureInfo StringFormatCulture => _converter is null ? _converterCulture : null;
 
 		/// <summary>Gets or sets the source object for the binding.</summary>
 		public object Source
@@ -582,7 +587,8 @@ namespace Microsoft.Maui.Controls.Internals
 
 						//clear out previous subscription
 						Listener.Unsubscribe();
-						Listener.Subscribe(value, handler);
+						if (value != null)
+							Listener.Subscribe(value, handler);
 					}
 				}
 			}
@@ -622,17 +628,18 @@ namespace Microsoft.Maui.Controls.Internals
 					continue;
 				var part = _handlers[i].PartGetter(sourceObject);
 				if (part == null)
+				{
+					// Later getters in an ordered path may dereference the missing part.
+					Unsubscribe(i);
 					break;
-				var inpc = part as INotifyPropertyChanged;
-				if (inpc == null)
-					continue;
-				_handlers[i].Part = (inpc);
+				}
+				_handlers[i].Part = part as INotifyPropertyChanged;
 			}
 		}
 
-		void Unsubscribe()
+		void Unsubscribe(int startIndex = 0)
 		{
-			for (var i = 0; i < _handlers.Length; i++)
+			for (var i = startIndex; i < _handlers.Length; i++)
 				_handlers[i]?.Listener.Unsubscribe();
 		}
 	}

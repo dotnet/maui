@@ -10,6 +10,8 @@ namespace Microsoft.Maui.Platform
 		readonly WeakReference<Window> _platformWindow;
 		WindowRootView _rootView;
 		bool _disconnected = true;
+		bool? _titleBarVisible;
+		bool? _nativeTitleBarVisible;
 		internal event EventHandler? OnApplyTemplateFinished;
 
 		public NavigationRootManager(Window platformWindow)
@@ -31,6 +33,8 @@ namespace Microsoft.Maui.Platform
 			var platformWindow = _platformWindow.GetTargetOrDefault();
 			if (platformWindow is null)
 				return;
+
+			_titleBarVisible = isVisible;
 
 			// https://learn.microsoft.com/en-us/windows/apps/design/basics/titlebar-design
 			// Standard title bar height is 32px
@@ -55,6 +59,29 @@ namespace Microsoft.Maui.Platform
 					isVisible,
 					titlebarMargins
 				);
+		}
+
+		bool? GetNativeTitleBarVisibility()
+		{
+			if (_platformWindow.TryGetTarget(out var window) && window.GetAppWindow() is { } appWindow)
+			{
+				return appWindow.TitleBar.ExtendsContentIntoTitleBar &&
+					appWindow.Presenter is UI.Windowing.OverlappedPresenter { HasTitleBar: true };
+			}
+
+			return null;
+		}
+
+		void OnWindowSizeChanged(object sender, WindowSizeChangedEventArgs args)
+		{
+			// Only follow changes to the native title bar mode. An ordinary resize must not
+			// re-show a title bar the app hid, for example with TitleBar.IsVisible = false.
+			if (GetNativeTitleBarVisibility() is bool isVisible && _nativeTitleBarVisible != isVisible)
+			{
+				_nativeTitleBarVisible = isVisible;
+				if (_titleBarVisible != isVisible)
+					SetTitleBarVisibility(isVisible);
+			}
 		}
 
 		void WindowRootViewOnWindowTitleBarContentSizeChanged(object? sender, EventArgs e)
@@ -130,6 +157,8 @@ namespace Microsoft.Maui.Platform
 			if (_disconnected && _platformWindow.TryGetTarget(out var platformWindow))
 			{
 				platformWindow.Activated += OnWindowActivated;
+				platformWindow.SizeChanged += OnWindowSizeChanged;
+				_nativeTitleBarVisible = GetNativeTitleBarVisibility();
 				_disconnected = false;
 			}
 
@@ -143,6 +172,7 @@ namespace Microsoft.Maui.Platform
 			if (_platformWindow.TryGetTarget(out var platformWindow))
 			{
 				platformWindow.Activated -= OnWindowActivated;
+				platformWindow.SizeChanged -= OnWindowSizeChanged;
 			}
 
 			SetToolbar(null);

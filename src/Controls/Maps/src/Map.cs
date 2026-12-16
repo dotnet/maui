@@ -5,9 +5,11 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Devices.Sensors;
 using Microsoft.Maui.Maps;
+using Microsoft.Maui.Maps.Handlers;
 
 namespace Microsoft.Maui.Controls.Maps
 {
@@ -59,6 +61,7 @@ namespace Microsoft.Maui.Controls.Maps
 			propertyChanged: (b, o, n) => ((Map)b).OnRegionPropertyChanged((MapSpan?)n));
 
 		readonly ObservableCollection<Pin> _pins = new();
+		readonly Dictionary<Pin, int> _trackedPins = new(PinReferenceComparer.Instance);
 		int _pinsBatchDepth;
 		readonly ObservableCollection<MapElement> _mapElements = new();
 		MapSpan? _visibleRegion;
@@ -457,6 +460,8 @@ namespace Microsoft.Maui.Controls.Maps
 			{
 				foreach (Pin pin in e.NewItems)
 				{
+					_trackedPins.TryGetValue(pin, out int count);
+					_trackedPins[pin] = count + 1;
 					pin.Parent = this;
 				}
 			}
@@ -465,7 +470,35 @@ namespace Microsoft.Maui.Controls.Maps
 			{
 				foreach (Pin pin in e.OldItems)
 				{
-					pin.Parent = null;
+					if (_trackedPins.TryGetValue(pin, out int count))
+					{
+						if (count == 1)
+						{
+							_trackedPins.Remove(pin);
+							if (ReferenceEquals(pin.Parent, this))
+							{
+								pin.Parent = null;
+							}
+						}
+						else
+						{
+							_trackedPins[pin] = count - 1;
+						}
+					}
+				}
+			}
+
+			if (e.Action == NotifyCollectionChangedAction.Reset)
+			{
+				var trackedPins = _trackedPins.Keys.ToArray();
+				_trackedPins.Clear();
+
+				foreach (Pin pin in trackedPins)
+				{
+					if (!_trackedPins.ContainsKey(pin) && ReferenceEquals(pin.Parent, this))
+					{
+						pin.Parent = null;
+					}
 				}
 			}
 
@@ -473,6 +506,15 @@ namespace Microsoft.Maui.Controls.Maps
 			{
 				Handler?.UpdateValue(nameof(IMap.Pins));
 			}
+		}
+
+		sealed class PinReferenceComparer : IEqualityComparer<Pin>
+		{
+			public static readonly PinReferenceComparer Instance = new();
+
+			public bool Equals(Pin? x, Pin? y) => ReferenceEquals(x, y);
+
+			public int GetHashCode(Pin pin) => RuntimeHelpers.GetHashCode(pin);
 		}
 
 		// The pins mapper rebuilds every native marker, so a bulk change that updated it once per pin
@@ -497,7 +539,18 @@ namespace Microsoft.Maui.Controls.Maps
 
 		void MapElementsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
 		{
-			Handler?.UpdateValue(nameof(IMap.Elements));
+			// Append only the new overlays; other changes rebuild to preserve native drawing order.
+			if (e.Action == NotifyCollectionChangedAction.Add &&
+				e.NewItems is { } newItems &&
+				e.NewStartingIndex == _mapElements.Count - newItems.Count &&
+				Handler is MapHandler mapHandler)
+			{
+				mapHandler.UpdateMapElements(newItems);
+			}
+			else
+			{
+				Handler?.UpdateValue(nameof(IMap.Elements));
+			}
 			if (e.NewItems is not null)
 			{
 				foreach (MapElement item in e.NewItems)
@@ -520,6 +573,10 @@ namespace Microsoft.Maui.Controls.Maps
 			if (sender is MapElement mapElement)
 			{
 				var index = MapElements.IndexOf(mapElement);
+				// Reset notifications have no OldItems, so cleared elements may still raise events.
+				if (index < 0)
+					return;
+
 				var args = new Maui.Maps.Handlers.MapElementHandlerUpdate(index, mapElement);
 				Handler?.Invoke(nameof(Maui.Maps.Handlers.IMapHandler.UpdateMapElement), args);
 			}

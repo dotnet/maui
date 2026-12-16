@@ -43,6 +43,24 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets or sets the command to execute when the back button is pressed. This is a bindable property.
 		/// </summary>
+		/// <remarks>
+		/// On Windows, an enclosing Shell's Back command can handle Back before a nested Shell's root page.
+		/// To give that root page's explicit <see cref="BackButtonBehavior"/> precedence, set the
+		/// <c>Microsoft.Maui.Controls.Windows.PreferNestedShellRootBackBehavior</c> AppContext switch to
+		/// <see langword="true"/> before creating the Shell. This does not change dispatch for pushed detail pages.
+		/// A direct call to <see cref="Page.SendBackButtonPressed"/> on the nested Shell does not fall back
+		/// to an enclosing Shell's command unless <c>Microsoft.Maui.Controls.Windows.UseEnclosingShellBackCommandForDirectBack</c>
+		/// is set to <see langword="true"/>. Back that starts at the enclosing Shell can still run its command.
+		/// After an enclosing Shell forwards Back, the nested Shell does not recheck commands on Shells that
+		/// already forwarded the request. To allow one of those commands to handle the forwarded request,
+		/// set <c>Microsoft.Maui.Controls.Windows.RecheckEnclosingShellBackCommandForForwardedBack</c>
+		/// to <see langword="true"/>. This setting does not control toolbar visibility.
+		/// A pushed detail page in a nested Shell keeps its local Back button visibility and accessibility label
+		/// by default, even when an enclosing Shell handles Back. If no local behavior is set, apps can opt in
+		/// to using those settings from a command-bearing enclosing Shell by setting
+		/// <c>Microsoft.Maui.Controls.Windows.InheritEnclosingShellBackPresentationOnDetails</c>
+		/// to <see langword="true"/>. This switch does not affect command dispatch or nested roots.
+		/// </remarks>
 		public ICommand Command
 		{
 			get { return (ICommand)GetValue(CommandProperty); }

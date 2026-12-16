@@ -21,22 +21,45 @@ public class Issue2951 : _IssuesUITest
 		var initialButtonCount = App.FindElements("btnChangeStatus").Count();
 		Assert.That(initialButtonCount, Is.EqualTo(3));
 
-		var buttonToClick = App.FindElements("btnChangeStatus").ElementAt(1);
-		buttonToClick.Click();
+		ClickChangeStatusButton(1);
 
-		var updatedButton = App.FindElements("btnChangeStatus").ElementAt(1);
-		Assert.That(updatedButton.GetText(), Is.EqualTo("B"));
+		bool useTouch = Device is TestDevice.iOS;
+		System.Drawing.Rectangle updatedButtonBounds = default;
+		IUIElement? updatedButton = null;
+		UtilExtensions.RetryAssert(App, () =>
+		{
+			var buttons = App.FindElements("btnChangeStatus");
+			updatedButton = useTouch
+				? buttons.FirstOrDefault(button => button.GetText() == "B")
+				: buttons.ElementAtOrDefault(1);
+			Assert.That(updatedButton?.GetText(), Is.EqualTo("B"));
 
-		updatedButton.Click();
-		var updatedButtonCount = App.FindElements("btnChangeStatus").Count();
-		Assert.That(updatedButtonCount, Is.EqualTo(2));
+			if (useTouch)
+			{
+				updatedButtonBounds = updatedButton!.GetRect();
+				Assert.That(updatedButtonBounds.Width, Is.Positive);
+				Assert.That(updatedButtonBounds.Height, Is.Positive);
+			}
+		});
 
-		var newSecondButton = App.FindElements("btnChangeStatus").ElementAt(1);
-		newSecondButton.Click();
+		// Send the second touch to the started button instead of invoking it through accessibility.
+		if (useTouch)
+			App.TapCoordinates(updatedButtonBounds.CenterX(), updatedButtonBounds.CenterY());
+		else
+			ClickChangeStatusButton(1);
+		Assert.That(() => App.FindElements("btnChangeStatus").Count(),
+			Is.EqualTo(2).After(5000, 100));
+
+		ClickChangeStatusButton(1);
 
 		// Use VerifyScreenshot to ensure the button background color has been updated properly
 		// This screenshot is captured to visually confirm that the background color has changed as expected
 		VerifyScreenshot();
-
 	}
+
+	// ListView can re-render its rows after "Ready" appears, so a found button can go stale
+	// before the Catalyst click reads its identifier. That read happens before the click is
+	// dispatched, so re-querying and retrying cannot double-tap the button.
+	void ClickChangeStatusButton(int index) =>
+		UtilExtensions.RetryAssert(App, () => App.FindElements("btnChangeStatus").ElementAt(index).Click());
 }
