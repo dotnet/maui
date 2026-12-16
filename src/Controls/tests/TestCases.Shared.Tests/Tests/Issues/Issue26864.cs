@@ -19,7 +19,7 @@ public class Issue26864 : _IssuesUITest
 	{
 		App.WaitForElement("Settings");
 		App.EnterFullScreen();
-		VerifyScreenshot();
+		VerifyScreenshot(publishActual: true);
 	}
 }
 #endif
