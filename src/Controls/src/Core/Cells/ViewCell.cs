@@ -13,7 +13,10 @@ namespace Microsoft.Maui.Controls
 	[ElementHandler(typeof(Handlers.Compatibility.ViewCellRenderer))]
 #pragma warning restore CS0618 // Type or member is obsolete
 #endif
-	public class ViewCell : Cell
+#if WINDOWS
+	[WinRT.GeneratedBindableCustomProperty(["RenderHeight", "View"], [])]
+#endif
+	public partial class ViewCell : Cell
 	{
 		View _view;
 

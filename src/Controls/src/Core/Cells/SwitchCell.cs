@@ -12,7 +12,10 @@ namespace Microsoft.Maui.Controls
 	[ElementHandler(typeof(Handlers.Compatibility.SwitchCellRenderer))]
 #pragma warning restore CS0618 // Type or member is obsolete
 #endif
-	public class SwitchCell : Cell
+#if WINDOWS
+	[WinRT.GeneratedBindableCustomProperty(["AutomationId", "Text", "On", "IsEnabled"], [])]
+#endif
+	public partial class SwitchCell : Cell
 	{
 		/// <summary>Bindable property for <see cref="On"/>.</summary>
 		public static readonly BindableProperty OnProperty = BindableProperty<bool>.CreateCompatible(nameof(On), typeof(SwitchCell), false, propertyChanged: (obj, oldValue, newValue) =>

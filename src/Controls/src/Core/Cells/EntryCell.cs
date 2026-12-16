@@ -12,7 +12,10 @@ namespace Microsoft.Maui.Controls
 	[ElementHandler(typeof(Handlers.Compatibility.EntryCellRenderer))]
 #pragma warning restore CS0618 // Type or member is obsolete
 #endif
-	public class EntryCell : Cell, ITextAlignmentElement, IEntryCellController, ITextAlignment
+#if WINDOWS
+	[WinRT.GeneratedBindableCustomProperty(["AutomationId", "IsEnabled", "Text", "HorizontalTextAlignment", "Placeholder", "Keyboard", "Label", "LabelColor"], [])]
+#endif
+	public partial class EntryCell : Cell, ITextAlignmentElement, IEntryCellController, ITextAlignment
 	{
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
 		public static readonly BindableProperty TextProperty = BindableProperty<string>.CreateCompatible(nameof(Text), typeof(EntryCell), null, BindingMode.TwoWay);

@@ -59,7 +59,7 @@ namespace Microsoft.Maui.Platform
 				Close();
 		}
 
-		internal static void Show(IViewHandler handler, IView view)
+		internal static void Show(IViewHandler handler, IView view, bool forceFallback = false)
 		{
 			if (!NSThread.IsMain)
 				throw new InvalidOperationException("Context flyouts must be presented on the UI thread.");
@@ -97,7 +97,7 @@ namespace Microsoft.Maui.Platform
 			{
 				_nativeFlyout = new(flyout)
 			};
-			if (OperatingSystem.IsIOSVersionAtLeast(17, 4) || OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
+			if (!forceFallback && (OperatingSystem.IsIOSVersionAtLeast(17, 4) || OperatingSystem.IsMacCatalystVersionAtLeast(17, 4)))
 			{
 				presenter.ShowNative(target, flyout, sections, context);
 				return;
@@ -502,6 +502,9 @@ namespace Microsoft.Maui.Platform
 			internal bool IsEnabled => _enabled && Element.IsEnabled && (_parent?.IsEnabled ?? true) &&
 				(Element.Handler?.PlatformView is not UIAction action ||
 				 (action.Attributes & (UIMenuElementAttributes.Disabled | UIMenuElementAttributes.Hidden)) == 0);
+
+			internal bool IsDestructive => Element.Handler?.PlatformView is UIAction action &&
+				(action.Attributes & UIMenuElementAttributes.Destructive) != 0;
 		}
 
 		sealed class UnloadObserverView : UIView
@@ -732,7 +735,10 @@ namespace Microsoft.Maui.Platform
 				// Full-resolution file images must not determine self-sizing menu row dimensions.
 				content.ImageProperties.MaximumSize = new CGSize(24, 24);
 				content.ImageProperties.ReservedLayoutSize = new CGSize(24, 24);
-				content.TextProperties.Color = entry.IsEnabled ? UIColor.Label : UIColor.SecondaryLabel;
+				// Like native menus, destructive items are red while they can be selected
+				var destructive = entry.IsEnabled && entry.IsDestructive;
+				content.TextProperties.Color = !entry.IsEnabled ? UIColor.SecondaryLabel : destructive ? UIColor.SystemRed : UIColor.Label;
+				content.ImageProperties.TintColor = destructive ? UIColor.SystemRed : null;
 				content.TextProperties.NumberOfLines = 0;
 				cell.ContentConfiguration = content;
 				cell.Accessory = entry.Children is null ? UITableViewCellAccessory.None : UITableViewCellAccessory.DisclosureIndicator;
