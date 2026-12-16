@@ -1039,8 +1039,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task LoopingElementScrollWaitsForQueuedAppendBeforeFirstGlobalLayout()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LoopingElementScrollWaitsForQueuedAppendBeforeFirstGlobalLayout(bool targetAlreadyPresent)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1048,7 +1050,8 @@ namespace Microsoft.Maui.DeviceTests
 				handlers.AddHandler<Label, LabelHandler>();
 			}));
 			var items = new ObservableCollection<object> { "A", "B", "C" };
-			var target = new object();
+			var target = targetAlreadyPresent ? items[2] : new object();
+			var targetIndex = targetAlreadyPresent ? 2 : 3;
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
@@ -1078,8 +1081,8 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						AppContext.SetSwitch(switchName, false);
 						Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
-						items.Add(target);
-						Assert.Equal(-1, adapter.GetPositionForItem(target));
+						items.Add(targetAlreadyPresent ? new object() : target);
+						Assert.Equal(targetAlreadyPresent ? targetIndex : -1, adapter.GetPositionForItem(target));
 						carousel.ScrollTo(target, position: ScrollToPosition.Center, animate: false);
 						Assert.NotNull(recycler.TrackedScrollRequest);
 						Assert.Equal(0, recycler.TrackedPlatformScrolls);
@@ -1091,8 +1094,8 @@ namespace Microsoft.Maui.DeviceTests
 				};
 
 				host.Content = carousel;
-				await AssertEventually(() => recycler.IsInitialized && carousel.Position == 3 &&
-					ReferenceEquals(carousel.CurrentItem, target) && GetPlatformPosition(handler) % items.Count == 3);
+				await AssertEventually(() => recycler.IsInitialized && carousel.Position == targetIndex &&
+					ReferenceEquals(carousel.CurrentItem, target) && GetPlatformPosition(handler) % items.Count == targetIndex);
 				Assert.Null(recycler.AfterLayout);
 				Assert.Equal(1, recycler.TrackedPlatformScrolls);
 			});

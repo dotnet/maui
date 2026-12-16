@@ -359,10 +359,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var position = DetermineTargetPosition(args);
 			var resolved = position >= 0 && position < adapter.ItemCount;
-			// Before first layout, preserve immediate looping scrolls that already resolve.
-			if (resolved && !_initialized && Carousel.Loop)
-				return false;
-
 			// Even a resolved target must follow queued main-thread edits; a startup index can also name a stale item.
 			if (resolved && !dispatcher.HasPendingMainThreadChanges && (_initialized || args.Mode == ScrollToMode.Element))
 				return false;
