@@ -2186,14 +2186,13 @@ namespace Microsoft.Maui.DeviceTests
 					collectionView.ItemsSource = new[] { nativeItem };
 					Assert.Null(platformView.ItemTemplate);
 
-					await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async windowHandler =>
+					await platformView.AttachAndRun(async () =>
 					{
-						Assert.Same(platformView, windowHandler.PlatformView);
 						await AssertEventually(() =>
 							ReferenceEquals(nativeItem, platformView.GetChildren<UI.Xaml.Controls.ItemsRepeater>()
 								.FirstOrDefault()?.TryGetElement(0)));
 						Assert.Same(child, nativeItem.Child);
-					});
+					}, MauiContext);
 				}
 				finally
 				{
