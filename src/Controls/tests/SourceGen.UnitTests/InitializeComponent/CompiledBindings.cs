@@ -1280,7 +1280,7 @@ $$"""
 		Assert.Equal("MAUIG2046", Assert.Single(result.Diagnostics).Id);
 		Assert.NotNull(generated);
 		Assert.Contains("listeners.Listen(source, \"", generated, StringComparison.Ordinal);
-		Assert.Contains("Cannot set value on the source object.", generated, StringComparison.Ordinal);
+		Assert.Contains(".ReadOnlySetter;", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("= value", generated, StringComparison.Ordinal);
 	}
 

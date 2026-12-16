@@ -11,11 +11,23 @@ public sealed record Setter(
 		IEnumerable<IPathPart> path,
 		string sourceVariableName = "source",
 		string assignedValueExpression = "value")
+		=> From(path, sourceVariableName, assignedValueExpression, guardDereferences: false);
+
+	public static Setter From(
+		IEnumerable<IPathPart> path,
+		string sourceVariableName,
+		string assignedValueExpression,
+		bool guardDereferences,
+		MethodArgumentGuard? argumentGuard = null)
 	{
 		string accessAccumulator = sourceVariableName;
 		List<string> patternMatchingExpressions = new();
 		List<string> copyBackStatements = new();
 		bool skipNextConditionalAccess = false;
+		bool checkCallReceiver = false;
+
+		string Extend(string receiver, IPathPart part) => argumentGuard?.Extend(receiver, part, checkCallReceiver)
+			?? AccessExpressionBuilder.ExtendExpression(receiver, part, sourceVariableName);
 
 		void AddPatternMatchingExpression(string pattern)
 		{
@@ -25,6 +37,18 @@ public sealed record Setter(
 		}
 
 		var parts = path as IReadOnlyList<IPathPart> ?? path.ToArray();
+		var lastCopyBack = -1;
+		if (guardDereferences && argumentGuard is not null)
+		{
+			for (int i = parts.Count - 1; i >= 0; i--)
+			{
+				if (RequiresCopyBack(parts, i))
+				{
+					lastCopyBack = i;
+					break;
+				}
+			}
+		}
 
 		for (int i = 0; i < parts.Count; i++)
 		{
@@ -49,7 +73,7 @@ public sealed record Setter(
 				}
 
 				var copyBackTarget = accessAccumulator;
-				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, innerPart, sourceVariableName);
+				accessAccumulator = Extend(accessAccumulator, innerPart);
 
 				// A value-type member/indexer result accessed mid-path through a possibly-null receiver
 				// is an rvalue, so a following inline member/index assignment would fail with CS1612
@@ -65,17 +89,31 @@ public sealed record Setter(
 			else if (RequiresCopyBack(parts, i))
 			{
 				var copyBackTarget = accessAccumulator;
-				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, part, sourceVariableName);
+				accessAccumulator = Extend(accessAccumulator, part);
 				AddPatternMatchingExpression("{}");
 				copyBackStatements.Add(BuildAssignmentStatement(copyBackTarget, part, accessAccumulator));
 			}
 			else if (!isLastPart)
 			{
 				// For non-last parts, extend the expression using the getter path
-				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, part, sourceVariableName);
+				accessAccumulator = Extend(accessAccumulator, part);
 			}
 			// For the last part, we don't extend the expression here
 			// The assignment is handled by BuildAssignmentStatement
+
+			var valuePart = part is ConditionalAccess conditional ? conditional.Part : part;
+			checkCallReceiver = false;
+			if (guardDereferences && !isLastPart && valuePart is not Cast
+				&& parts[i + 1] is not Cast && Getter.DereferencesReceiver(parts[i + 1]) && Getter.CanBeNull(valuePart))
+			{
+				if (parts[i + 1] is MethodCall { Arguments.Length: > 0 } && argumentGuard is not null)
+					checkCallReceiver = true;
+				// A copy-back reevaluates its receiver. Check each read instead of sharing a pattern local.
+				else if (i < lastCopyBack && argumentGuard is not null)
+					accessAccumulator = argumentGuard.CheckReceiver(accessAccumulator) + "!";
+				else
+					AddPatternMatchingExpression("{}");
+			}
 		}
 
 		return new Setter(
@@ -107,13 +145,7 @@ public sealed record Setter(
 			MemberAccess { Kind: AccessorKind.Field, IsSetterAccessible: false } memberAccess => $"{CreateUnsafeFieldAccessorMethodName(memberAccess.MemberName)}({accessAccumulator}) = {assignedValueExpression};",
 			MemberAccess { Kind: AccessorKind.Property, IsSetterAccessible: false } memberAccess => $"{CreateUnsafePropertyAccessorSetMethodName(memberAccess.MemberName)}({accessAccumulator}, {assignedValueExpression});",
 			MemberAccess memberAccess => $"{accessAccumulator}.{memberAccess.MemberName} = {assignedValueExpression};",
-			IndexAccess indexAccess => indexAccess.Index switch
-			{
-				int numericIndex => $"{accessAccumulator}[{numericIndex}] = {assignedValueExpression};",
-				EnumIndex enumIndex => $"{accessAccumulator}[{enumIndex.FullyQualifiedEnumValue}] = {assignedValueExpression};",
-				string stringIndex => $"{accessAccumulator}[\"{stringIndex}\"] = {assignedValueExpression};",
-				_ => throw new NotSupportedException($"Unsupported index type: {indexAccess.Index.GetType()}"),
-			},
+			IndexAccess indexAccess => $"{AccessExpressionBuilder.ExtendExpression(accessAccumulator, indexAccess)} = {assignedValueExpression};",
 			_ => $"{accessAccumulator} = {assignedValueExpression};",
 		};
 }
