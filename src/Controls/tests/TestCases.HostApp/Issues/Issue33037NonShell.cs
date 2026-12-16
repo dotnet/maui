@@ -209,22 +209,36 @@ class Issue33037ListPage : ContentPage
 			var footer = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Spacing = 12, Children = { close, status, finish } };
 #if IOS
 			footer.Add(CreateScrollSampleButton(refreshList));
-			var travel = new Button { AutomationId = "RefreshInsetTravel", Text = "Arm travel" };
-			double? travelStart = null;
+			var travel = new Button { AutomationId = "RefreshInsetTravel", Text = "Sample forward scroll" };
 			travel.Clicked += (_, _) =>
 			{
-				travelStart = refreshList.Handler?.PlatformView is UIScrollView table ? table.ContentOffset.Y : null;
-				travel.Text = travelStart.HasValue ? "Armed for scroll" : "Native list unavailable";
-			};
-			refreshList.Scrolled += (_, _) =>
-			{
-				if (refreshList.Handler?.PlatformView is UIScrollView table &&
-					travelStart is double start && (double)table.ContentOffset.Y >= start + 5 &&
-					table.ContentOffset.Y < -10 && table.ContentOffset.Y + table.AdjustedContentInset.Top > 5)
+				if (refreshList.Handler?.PlatformView is not UITableView { Source: { } source } table ||
+					table.AdjustedContentInset.Top <= 30 || Math.Abs((double)(table.ContentOffset.Y + table.AdjustedContentInset.Top)) > 2)
 				{
-					travel.Text = "Scrolled within inset";
-					travelStart = null;
+					travel.Text = "Expected the list at the resting inset";
+					return;
 				}
+
+				var target = 20 - table.AdjustedContentInset.Top;
+				var observed = false;
+				void RecordScroll(object sender, ScrolledEventArgs args) =>
+					observed |= Math.Abs(args.ScrollY - (20 - (double)table.ContentInset.Top)) < 1;
+
+				// Drive the renderer's manual refresh threshold at a known forward offset.
+				refreshList.Scrolled += RecordScroll;
+				source.DraggingStarted(table);
+				try
+				{
+					table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, target), false);
+				}
+				finally
+				{
+					refreshList.Scrolled -= RecordScroll;
+					source.DraggingEnded(table, false);
+				}
+				travel.Text = observed && Math.Abs((double)(table.ContentOffset.Y - target)) < 1
+					? "Scrolled within inset"
+					: "Expected a forward scroll event within the inset";
 			};
 			grid.Add(new VerticalStackLayout { Children = { footer, travel } }, 0, 1);
 #else
