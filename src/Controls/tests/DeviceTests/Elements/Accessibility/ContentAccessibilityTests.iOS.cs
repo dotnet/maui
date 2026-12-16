@@ -7489,6 +7489,28 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.False(nativeHost.ShouldGroupAccessibilityChildren);
 		});
 
+	[Fact]
+	public Task IndexedTraversalIncludesAnEntryAppendedByNestedProvider() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var host = new ContentView();
+			SemanticProperties.SetDescription(host, "Chart");
+			using var nativeHost = new UIView();
+			using var entries = new NSMutableArray();
+			using var outer = new MutableIndexedAccessibilityHost(entries);
+			using var nested = new IndexedAccessibilityContainer("IndexedEmpty");
+			using var action = new UIButton { IsAccessibilityElement = true };
+			entries.Add(nested);
+			nativeHost.AddSubview(outer);
+			nested.OnIndexedCount = () => entries.Add(action);
+
+			Microsoft.Maui.Platform.SemanticExtensions.UpdateSemantics(nativeHost, (IView)host);
+
+			Assert.Equal((nuint)2, entries.Count);
+			Assert.False(nativeHost.IsAccessibilityElement);
+			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]

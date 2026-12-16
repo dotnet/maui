@@ -1457,8 +1457,7 @@ namespace Microsoft.Maui.Platform
 						}
 						if (i >= currentCount)
 							break;
-						if (currentCount < count)
-							count = currentCount;
+						count = currentCount;
 					}
 
 					if (recheckEntry)
