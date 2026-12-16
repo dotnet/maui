@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Dispatching;
@@ -25,6 +26,63 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			DispatcherProvider.SetCurrent(null);
 			_dispatcherProvider.StopAllDispatchers();
 			_dispatcherProvider = null;
+		}
+
+		[Theory]
+		[InlineData(0, "Nested", false)]
+		[InlineData(0, "First", false)]
+		[InlineData(1, "Nested", false)]
+		[InlineData(0, "Nested", true)]
+		public Task MovedSubscriptionKeepsNewerReplacement(int nestedIndex, string nestedValue, bool replaceRange) => DispatcherTest.Run(() =>
+		{
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			var source = new ReentrantReplacementCollection { "First", "Second" };
+			MarshalingObservableCollection snapshot = null;
+			var first = true;
+			source.CollectionChanged += (_, _) =>
+			{
+				if (!first)
+					return;
+
+				first = false;
+				snapshot.MoveCollectionChangedSubscriptionToEnd(suppressInFlightReplacement: true);
+				source[nestedIndex] = nestedValue;
+			};
+			snapshot = new MarshalingObservableCollection(source);
+			var updates = new List<int>();
+			snapshot.CollectionChanged += (_, args) => updates.Add(args.NewStartingIndex);
+
+			return dispatcher.DispatchAsync(() =>
+			{
+				if (replaceRange)
+					source.ReplaceBoth("Outer", "Other outer");
+				else
+					source[0] = "Outer";
+
+				Assert.Equal(nestedIndex, Assert.Single(updates));
+				Assert.Equal(source[0], snapshot[0]);
+				Assert.Equal(source[1], snapshot[1]);
+			});
+		});
+
+		sealed class ReentrantReplacementCollection : Collection<string>, INotifyCollectionChanged
+		{
+			public event NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public void ReplaceBoth(string first, string second)
+			{
+				var previous = new[] { this[0], this[1] };
+				base.SetItem(0, first);
+				base.SetItem(1, second);
+				CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Replace, new[] { first, second }, previous, 0));
+			}
+
+			protected override void SetItem(int index, string item)
+			{
+				var previous = this[index];
+				base.SetItem(index, item);
+				CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Replace, item, previous, index));
+			}
 		}
 
 		[Fact("Added items don't show up until they've been processed on the UI thread")]

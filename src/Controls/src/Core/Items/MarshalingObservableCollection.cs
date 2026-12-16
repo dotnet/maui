@@ -121,7 +121,7 @@ namespace Microsoft.Maui.Controls
 			OnCollectionChanged(args);
 		}
 
-		void Replace(NotifyCollectionChangedEventArgs args, bool notify = true)
+		void Replace(NotifyCollectionChangedEventArgs args)
 		{
 			var startIndex = args.NewStartingIndex;
 			foreach (var item in args.NewItems)
@@ -130,12 +130,33 @@ namespace Microsoft.Maui.Controls
 				startIndex += 1;
 			}
 
-			if (notify)
-				OnCollectionChanged(args);
+			OnCollectionChanged(args);
 		}
 
-		void ApplyInFlightReplacement(object sender, NotifyCollectionChangedEventArgs args) =>
-			_dispatcher.DispatchIfRequired(() => Replace(args, notify: false));
+		void ApplyInFlightReplacement(object sender, NotifyCollectionChangedEventArgs args)
+		{
+			_dispatcher.DispatchIfRequired(() =>
+			{
+				var start = args.NewStartingIndex;
+				var count = args.NewItems.Count;
+				if (start < 0 || start > Count - count || start > _internalCollection.Count - count)
+					return;
+
+				for (var n = 0; n < count; n++)
+				{
+					var index = start + n;
+					var before = args.OldItems[n];
+					var after = args.NewItems[n];
+					// A reentrant change may already have published a newer value, including
+					// the original value. Do not overwrite it with the retired event's value.
+					if (SameItem(before, this[index]) && SameItem(after, _internalCollection[index]))
+						this[index] = after;
+				}
+			});
+		}
+
+		static bool SameItem(object expected, object actual) =>
+			ReferenceEquals(expected, actual) || (expected is ValueType && expected.Equals(actual));
 
 		void Add(NotifyCollectionChangedEventArgs args)
 		{
