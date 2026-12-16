@@ -37,6 +37,41 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ResizingKeepsAnAppHiddenTitleBarHidden()
+		{
+			SetupBuilder();
+			await CreateHandlerAndAddToWindow<IWindowHandler>(new NavigationPage(new ContentPage()), async handler =>
+			{
+				var appWindow = handler.PlatformView.GetAppWindow();
+				if (appWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized } presenter)
+					presenter.Restore();
+
+				var root = GetWindowRootView(handler);
+				var rootManager = handler.MauiContext.GetNavigationRootManager();
+				rootManager.SetTitleBarVisibility(false);
+				Assert.Equal(Microsoft.UI.Xaml.Visibility.Collapsed, root.WindowTitleBarContentControlVisibility);
+
+				var resized = new TaskCompletionSource();
+				void OnSizeChanged(object sender, Microsoft.UI.Xaml.WindowSizeChangedEventArgs e) => resized.TrySetResult();
+				handler.PlatformView.SizeChanged += OnSizeChanged;
+				var size = appWindow.Size;
+				try
+				{
+					appWindow.Resize(new global::Windows.Graphics.SizeInt32(size.Width - 100, size.Height - 100));
+					await resized.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					await Task.Yield();
+					Assert.Equal(Microsoft.UI.Xaml.Visibility.Collapsed, root.WindowTitleBarContentControlVisibility);
+				}
+				finally
+				{
+					handler.PlatformView.SizeChanged -= OnSizeChanged;
+					appWindow.Resize(size);
+					rootManager.SetTitleBarVisibility(true);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
