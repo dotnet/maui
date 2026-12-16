@@ -1726,7 +1726,10 @@ public class IntegrationTests
                         }
 
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, string>(
-                            {{AssertExtensions.GuardedGetter("getter(source)", "GetUnsafeField__button(source) is {} p0")}}
+                            getter: source => {
+                                if (GetUnsafeField__button(source) is not { } receiver0) return (default!, false);
+                                return (receiver0.Text, true);
+                            },
                             setter,
                             listenerCount: 2,
                             subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
@@ -1859,7 +1862,10 @@ public class IntegrationTests
                         }
 
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, string>(
-                            {{AssertExtensions.GuardedGetter("getter(source)", "GetUnsafeProperty_Button(source) is {} p0")}}
+                            getter: source => {
+                                if (GetUnsafeProperty_Button(source) is not { } receiver0) return (default!, false);
+                                return (receiver0.Text, true);
+                            },
                             setter,
                             listenerCount: 2,
                             subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
@@ -2108,7 +2114,11 @@ public class IntegrationTests
                         if (bindableProperty.ReturnType == typeof(string) && global::Microsoft.Maui.Controls.Internals.TypedBindingBase.CanUseGeneratedConversion(bindableProperty) && !ShouldUseSetter(mode, bindableProperty))
                         {
                             var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, string?>(
-                                {{AssertExtensions.GuardedGetter("getter(source).ToString()", "GetUnsafeProperty_Text(source) is {} p0")}}
+                                getter: source => {
+                                    if (GetUnsafeProperty_Text(source) is not { } receiver0) return (default!, false);
+                                    int bindingValue = receiver0.Length;
+                                    return (bindingValue.ToString(), true);
+                                },
                                 setter: null,
                                 listenerCount: 2,
                                 subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
@@ -2132,7 +2142,10 @@ public class IntegrationTests
                         }
 
                         var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, int>(
-                            {{AssertExtensions.GuardedGetter("getter(source)", "GetUnsafeProperty_Text(source) is {} p0")}}
+                            getter: source => {
+                                if (GetUnsafeProperty_Text(source) is not { } receiver0) return (default!, false);
+                                return (receiver0.Length, true);
+                            },
                             setter,
                             listenerCount: 2,
                             subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>

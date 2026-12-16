@@ -670,6 +670,12 @@ public class MethodCallTests
 	[InlineData("disable", "p.Child.Name", true)]
 	[InlineData("enable", "p.Parent?.Child.Name", false)]
 	[InlineData("enable", "p.Parent?.Child.Name", true)]
+	[InlineData("enable", "((Node)p.BoxedSelf)?.Child.Name", false)]
+	[InlineData("enable", "((Node)p.BoxedSelf)?.Child.Name", true)]
+	[InlineData("enable", "(p.BoxedSelf as Node)?.Child.Name", false)]
+	[InlineData("enable", "(p.BoxedSelf as Node)?.Child.Name", true)]
+	[InlineData("enable", "p.PrivateChild.Name", false)]
+	[InlineData("enable", "p.PrivateChild.Name", true)]
 	[InlineData("enable", "(p.Parent?.Child).Name", false)]
 	[InlineData("enable", "(p.Parent?.Child).Name", true)]
 	[InlineData("enable", "p.ReadChild().Name", false)]
@@ -694,6 +700,10 @@ public class MethodCallTests
 				public string Name { get; } = "live";
 				public Node Child => Reads++ % 2 == 0 ? null! : this;
 				public object BoxedChild => Child;
+				public object BoxedSelf => this;
+				Node PrivateChild => Child;
+				public static BindingBase CreateBinding() => Binding.Create(static (Node p) => {{path}},
+					BindingMode.OneTime, fallbackValue: "fallback", targetNullValue: "short circuit");
 				public Holder StructHolder => new(this);
 				public Node? Parent => this;
 				public Node ReadChild() => Child;
@@ -716,8 +726,7 @@ public class MethodCallTests
 					{
 						var source = new Node();
 						var label = new Label { BindingContext = source };
-						label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => {{path}},
-							BindingMode.OneTime, fallbackValue: "fallback", targetNullValue: "short circuit"));
+						label.SetBinding(Label.TextProperty, Node.CreateBinding());
 						var first = label.Text;
 						label.BindingContext = null;
 						label.BindingContext = source;

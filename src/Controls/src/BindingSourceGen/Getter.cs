@@ -27,17 +27,22 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 			(path.Length == 1 && path[0] is not MethodCall { Arguments.Length: > 0 }) ||
 			path.Any(part => GetResultType(part) is null) ||
 			path.Take(path.Length - 1).Any(part => GetResultType(part) is not { IsGenericParameter: false, GlobalName: not "dynamic" }) ||
-			// Casts can end a conditional access and make a later dereference unconditional again.
-			(path.Any(static part => part is Cast) && path.Any(static part => part is ConditionalAccess)) ||
+			// A cast after an ungrouped conditional can end its short-circuit region.
+			path.SkipWhile(static part => part is not ConditionalAccess { ResultIsDereferenced: false }).Any(static part => part is Cast) ||
+			path[path.Length - 1] is MemberAccess { IsGetterAccessible: false } ||
 			path.Any(HasArgumentRequiringCallerScope))
 			return getter;
 
 		var checks = new List<(string, string, bool)>();
 		var guard = new MethodArgumentGuard("source");
 		var receiver = source;
+		var readPrefixLength = getter.ReadPrefixLength;
 		for (int i = 0; i < path.Length; i++)
 		{
 			var part = path[i];
+			if (part is MemberAccess { IsGetterAccessible: false })
+				readPrefixLength = Math.Max(readPrefixLength, i + 1);
+
 			var conditional = part as ConditionalAccess;
 			var checkReceiver = i > 0 && part is not Cast
 				&& CanBeNull(path[i - 1] is ConditionalAccess { Part: var previous } ? previous : path[i - 1]);
@@ -52,15 +57,23 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 				checks.Add((receiver, local, conditional is { ResultIsDereferenced: false }));
 				receiver = local;
 			}
-			receiver = part is Cast { IsExplicit: true, TargetType: var target }
-				? $"(({target})({receiver}))"
-				: guard.Extend(receiver, conditional?.Part ?? part, checkCallReceiver: checkReceiver && conditional is null);
+			if (part is Cast { IsExplicit: true, TargetType: var target })
+			{
+				var castType = i + 1 < path.Length && path[i + 1] is ConditionalAccess ? target.GlobalName + "?" : target.ToString();
+				receiver = $"(({castType})({receiver}))";
+			}
+			else
+			{
+				receiver = guard.Extend(receiver, conditional?.Part ?? part, checkCallReceiver: checkReceiver && conditional is null);
+			}
 		}
-		return getter with { SingleRead = (checks.ToArray(), receiver, guard) };
+		return getter with { ReadPrefixLength = readPrefixLength, SingleRead = (checks.ToArray(), receiver, guard) };
 
 		static TypeDescription? GetResultType(IPathPart part) => part switch
 		{
-			MemberAccess { Kind: not null, IsGetterAccessible: true, IsExtension: false } member => member.MemberType,
+			MemberAccess { Kind: not null, IsExtension: false } member
+				when member.IsGetterAccessible || member.ContainingType is { IsValueType: false, IsGenericParameter: false }
+				=> member.MemberType,
 			IndexAccess index when index.NamedArgumentExpression is not null || index.Index is int or string or EnumIndex => index.ResultType,
 			Cast { TargetType.IsValueType: false } cast => cast.TargetType,
 			MethodCall method => method.ResultType,
