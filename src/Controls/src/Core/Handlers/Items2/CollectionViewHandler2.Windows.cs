@@ -453,27 +453,15 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		// Use the displayed index within that group, but the live offset of the slot.
 		if (groups is not IList && projection is not null && groupCount == projection.GroupCount &&
 			groupAtSourceIndex is not null && groupAtSourceIndex.GetType() == group.Group.GetType() &&
-			!projection.HasDisplayedGroup(groupAtSourceIndex) &&
-			RematerializesGroup(groups, group.SourceIndex, groupAtSourceIndex, projection))
+			!projection.HasDisplayedGroup(groupAtSourceIndex))
 		{
-			if (uncountedBeforeSourceIndex > 0 && uncountedGroups is not null)
-				offsetAtSourceIndex += CountUnmatchedGroups(groups, projection, uncountedGroups, uncountedBeforeSourceIndex);
-
-			return offsetAtSourceIndex + snapshotIndex;
+			var precedingCount = CountUnmatchedGroups(groups, projection, uncountedGroups, uncountedBeforeSourceIndex,
+				(groupAtSourceIndex, group.SourceIndex));
+			if (precedingCount >= 0)
+				return offsetAtSourceIndex + precedingCount + snapshotIndex;
 		}
 
 		return -1;
-
-		static bool RematerializesGroup(IEnumerable source, int sourceIndex, object firstRead, GroupedItemTemplateCollection2 projection)
-		{
-			foreach (var candidate in source)
-			{
-				if (sourceIndex-- == 0)
-					return IsRegeneratedGroup(projection, firstRead, candidate);
-			}
-
-			return false;
-		}
 
 		// Don't mistake an equal replacement object for the row that was tapped.
 		static bool IsSameItem(object? current, object? item, bool isValueType) =>
@@ -502,40 +490,76 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		!GroupedItemTemplateCollection2.IsSameGroup(firstRead, candidate) && !projection.HasDisplayedGroup(candidate);
 
 	static int CountUnmatchedGroups(IEnumerable groups, GroupedItemTemplateCollection2? projection,
-		List<(IEnumerable Items, int SourceIndex, int DisplayedCount)> unmatched, int length)
+		List<(IEnumerable Items, int SourceIndex, int DisplayedCount)>? unmatched, int length,
+		(object Group, int Index)? target = null)
 	{
 		IEnumerator? repeatedRead = null;
 		var sourceIndex = -1;
 		var count = 0;
+		List<IEnumerable>? pendingLiveCounts = null;
 		try
 		{
-			for (var i = 0; i < length; i++)
+			for (var i = 0; unmatched is not null && i < length; i++)
 			{
 				var (items, index, displayedCount) = unmatched[i];
-				if (displayedCount >= 0 && projection is not null)
+				// Prefer a displayed count only when a second read confirms the group is regenerated.
+				if (displayedCount >= 0 && ConfirmsRegeneration(items, index))
 				{
-					// Prefer a displayed count only when a second read confirms the group is regenerated,
-					// not when a stable replacement occupies the same source position.
-					repeatedRead ??= groups.GetEnumerator();
-					while (sourceIndex < index && repeatedRead.MoveNext())
-						sourceIndex++;
-
-					if (sourceIndex == index && IsRegeneratedGroup(projection, items, repeatedRead.Current))
-					{
-						count += displayedCount;
-						continue;
-					}
+					count += displayedCount;
+					continue;
 				}
 
-				foreach (var _ in items)
-					count++;
+				if (target is not null)
+					(pendingLiveCounts ??= new()).Add(items);
+				else
+					count += CountItems(items);
 			}
+
+			// The preceding slots and tapped slot can be checked on the same forward-only pass.
+			if (target is { } slot && !ConfirmsRegeneration(slot.Group, slot.Index))
+				return -1;
+
+			// Don't enumerate replacement groups for a tap that failed identity validation.
+			if (pendingLiveCounts is not null)
+			{
+				foreach (var items in pendingLiveCounts)
+					count += CountItems(items);
+			}
+
+			return count;
 		}
 		finally
 		{
 			(repeatedRead as IDisposable)?.Dispose();
 		}
-		return count;
+
+		bool ConfirmsRegeneration(object firstRead, int index)
+		{
+			if (projection is null)
+				return false;
+
+			repeatedRead ??= groups.GetEnumerator();
+			while (sourceIndex < index)
+			{
+				if (!repeatedRead.MoveNext())
+				{
+					sourceIndex = int.MaxValue;
+					return false;
+				}
+
+				sourceIndex++;
+			}
+
+			return sourceIndex == index && IsRegeneratedGroup(projection, firstRead, repeatedRead.Current);
+		}
+
+		static int CountItems(IEnumerable items)
+		{
+			var count = 0;
+			foreach (var _ in items)
+				count++;
+			return count;
+		}
 	}
 
 	/// <summary>
