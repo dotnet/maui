@@ -70,7 +70,18 @@ namespace Microsoft.Maui.Platform
 
 #if IOS || WINDOWS
 				var scale = handler.MauiContext?.GetOptionalPlatformWindow()?.GetDisplayDensity() ?? 1.0f;
+#if IOS
+				bool isStockImageButton = RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+					&& handler is ImageButtonHandler { UsedPlatformViewFactory: false, UsesOnlyFrameworkMappings: true } button
+					&& button.GetType() == typeof(ImageButtonHandler)
+					&& button.IsConnectingHandler()
+					&& ReferenceEquals(this, button.SourceLoader)
+					&& platformView.GetType() == typeof(UIKit.UIButton)
+					&& (platformView.Superview is null or WrapperView { Superview: null });
+				var result = await imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, scale, token, isStockImageButton)
+#else
 				var result = await imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, scale, token)
+#endif
 					.ConfigureAwait(false);
 
 				SourceManager.CompleteLoad(result);

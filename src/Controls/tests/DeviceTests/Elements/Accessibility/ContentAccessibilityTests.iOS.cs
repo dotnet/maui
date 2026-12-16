@@ -1511,6 +1511,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("ClippedActivityIndicator", true)]
 	[InlineData("ImageButton", false)]
 	[InlineData("ImageButton", true)]
+	[InlineData("SourcedImageButton", false)]
+	[InlineData("SourcedImageButton", true)]
 	[InlineData("Stepper", false)]
 	[InlineData("Stepper", true)]
 	[InlineData("RefreshView", false)]
@@ -1581,6 +1583,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
 					},
 					"ImageButton" => new ImageButton(),
+					"SourcedImageButton" => new ImageButton { Source = "red.png" },
 					"Stepper" => new Stepper(),
 					"RefreshView" => new RefreshView { Content = new BoxView() },
 					"ClippedSlider" => new Slider
@@ -1621,6 +1624,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			{
 				var warmup = CreateHandler<ImageHandler>(new Image { Source = "red.png" });
 				Assert.NotNull(warmup.PlatformView.Image);
+			}
+			else if (control == "SourcedImageButton")
+			{
+				var warmup = CreateHandler<ImageButtonHandler>(new ImageButton { Source = "red.png" });
+				Assert.NotNull(warmup.PlatformView.ImageForState(UIControlState.Normal));
 			}
 
 			nativeSentinel.HiddenReads = 0;
@@ -1664,12 +1672,14 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"Slider" or "ClippedSlider" => Assert.IsType<UISlider>(Assert.IsType<SliderHandler>(itemHandler).PlatformView),
 				"ProgressBar" or "ClippedProgressBar" => Assert.IsType<UIProgressView>(Assert.IsType<ProgressBarHandler>(itemHandler).PlatformView),
 				"ActivityIndicator" or "ClippedActivityIndicator" => Assert.IsType<MauiActivityIndicator>(Assert.IsType<ActivityIndicatorHandler>(itemHandler).PlatformView),
-				"ImageButton" => Assert.IsType<UIButton>(Assert.IsType<ImageButtonHandler>(itemHandler).PlatformView),
+				"ImageButton" or "SourcedImageButton" => Assert.IsType<UIButton>(Assert.IsType<ImageButtonHandler>(itemHandler).PlatformView),
 				"Stepper" => Assert.IsType<UIStepper>(Assert.IsType<StepperHandler>(itemHandler).PlatformView),
 				"RefreshView" => Assert.IsType<MauiRefreshView>(Assert.IsType<RefreshViewHandler>(itemHandler).PlatformView),
 				_ => Assert.IsType<ButtonHandler>(itemHandler).PlatformView,
 			};
-			var nativeRoot = control is "Button" or "GridButton" or "ContentButton" or "BorderButton" or "Switch" or "ImageButton"
+			if (control == "SourcedImageButton")
+				Assert.NotNull(Assert.IsType<UIButton>(nativeItem).ImageForState(UIControlState.Normal));
+			var nativeRoot = control is "Button" or "GridButton" or "ContentButton" or "BorderButton" or "Switch" or "ImageButton" or "SourcedImageButton"
 				or "ClippedImage" or "ClippedEntry" or "ClippedSlider" or "ClippedCheckBox" or "ClippedProgressBar" or "ClippedDatePicker"
 				or "ClippedTimePicker" or "ClippedPicker" or "ClippedRadioButton" or "ClippedActivityIndicator"
 				|| ((control is "Editor" or "DatePicker" or "TimePicker" or "Picker") && itemHandler.HasContainer)
@@ -3189,6 +3199,33 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Null(image.Source);
 			var imageHandler = Assert.IsType<ImageHandler>(image.Handler);
 			Assert.True(imageHandler.PlatformView.Hidden || ((IViewHandler)imageHandler).ContainerView is UIView { Hidden: true });
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.False(nativeHost.IsAccessibilityElement);
+			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
+	[Fact]
+	public Task HiddenImageButtonAppendRefreshesRoleAfterLoadingObserver() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var warmup = CreateHandler<ImageButtonHandler>(new ImageButton { Source = "red.png" });
+			Assert.NotNull(warmup.PlatformView.ImageForState(UIControlState.Normal));
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView;
+			var layout = new Grid { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+			Assert.True(nativeHost.IsAccessibilityElement);
+
+			var button = new ImageButton { IsVisible = false, Source = "red.png" };
+			button.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(ImageButton.IsLoading) && button.IsLoading)
+					nativeSibling.IsAccessibilityElement = true;
+			};
+			layout.Add(button);
+
 			Assert.True(nativeSibling.IsAccessibilityElement);
 			Assert.False(nativeHost.IsAccessibilityElement);
 			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);

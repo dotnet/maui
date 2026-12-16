@@ -18,6 +18,9 @@ namespace Microsoft.Maui.Controls
 	/// It supports all standard button features including commands, events, borders, and visual states.
 	/// </remarks>
 	public partial class ImageButton : View, IImageController, IElementConfiguration<ImageButton>, IBorderElement, IButtonController, IViewController, IPaddingElement, IButtonElement, ICommandElement, IImageElement, IImageButton
+#if IOS || MACCATALYST
+		, Microsoft.Maui.Platform.IStockFileImageSourcePart
+#endif
 	{
 		const int DefaultCornerRadius = -1;
 
@@ -358,6 +361,12 @@ namespace Microsoft.Maui.Controls
 		bool IImageSourcePart.IsAnimationPlaying => false;
 
 		IImageSource IImageSourcePart.Source => Source;
+
+#if IOS || MACCATALYST
+		bool Microsoft.Maui.Platform.IStockFileImageSourcePart.CanLoadWithoutNotifications =>
+			GetType() == typeof(ImageButton) && Source?.GetType() == typeof(FileImageSource)
+			&& !HasPropertyChangeSubscribers && !HasPropertyChangedEffects && !GetIsBound(IsLoadingProperty);
+#endif
 
 		void IButton.Clicked()
 		{

@@ -23,12 +23,14 @@ namespace Microsoft.Maui.Platform
 			IImageSourceServiceProvider services,
 			Action<UIImage?> setImage,
 			float imageScale = 1.0f,
-			CancellationToken cancellationToken = default)
+			CancellationToken cancellationToken = default,
+			bool isStockImageButton = false)
 		{
 			bool useContentHierarchy = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
 			// Only skip the mutation guard for a stock file load with no loading observers
 			// and no service activation. Either can run app code during layout conversion.
-			var stockService = useContentHierarchy && destinationContext is MauiImageView { IsStockImageWithoutWindowActions: true }
+			var stockService = useContentHierarchy
+				&& (isStockImageButton || destinationContext is MauiImageView { IsStockImageWithoutWindowActions: true })
 				&& image is IStockFileImageSourcePart { CanLoadWithoutNotifications: true }
 				&& image.Source is IFileImageSource file
 				&& services is Hosting.ImageSourceServiceProvider provider
