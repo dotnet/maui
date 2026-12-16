@@ -58,7 +58,7 @@ namespace UITest.Appium
 			const string tip = $"//*[contains(@label,'{title}') or contains(@value,'{title}')]";
 			const string alert = $"{tip}/ancestor-or-self::*[@identifier='AXNotificationCenterAlert' or self::XCUIElementTypeWindow][1]";
 			const string close = $"{alert}//*[self::XCUIElementTypeButton or self::XCUIElementTypeMenuButton]"
-				+ "[@label='Close' or @label='Close Notification' or @label='Dismiss' or @identifier='close' or @identifier='xmark']";
+				+ "[@label='Close' or @label='Close Notification' or @label='Dismiss' or @identifier='close' or @identifier='close-button' or @identifier='xmark']";
 			var notificationCenter = new Dictionary<string, object> { ["bundleId"] = "com.apple.notificationcenterui" };
 
 			// A separate session keeps Notification Center out of the HostApp's lifecycle.
@@ -83,23 +83,29 @@ namespace UITest.Appium
 					return;
 				}
 
-				driver.ExecuteScript("macos: hover", new Dictionary<string, object> { ["elementId"] = tipLabel.Id });
+				var gesture = new Dictionary<string, object> { ["elementId"] = tipLabel.Id };
+				driver.ExecuteScript("macos: hover", gesture);
 				var buttons = driver.FindElements(By.XPath(close));
-				if (buttons.Count != 1)
+				if (buttons.Count == 1)
 				{
-					Console.WriteLine($"Catalyst Tips cleanup: expected one close button, found {buttons.Count}.");
-					return;
-				}
-
-				buttons[0].Click();
-				if (driver.FindElements(By.XPath(tip)).Count == 0)
-				{
-					Console.WriteLine("Catalyst Tips cleanup: screenshot tip dismissed (verified in Notification Center).");
+					buttons[0].Click();
 				}
 				else
 				{
-					Console.WriteLine("Catalyst Tips cleanup: screenshot tip is still present after clicking Close.");
+					// The hovering close control may not appear in the accessibility tree.
+					gesture["direction"] = "right";
+					driver.ExecuteScript("mobile: swipe", gesture);
 				}
+
+				var wait = new OpenQA.Selenium.Support.UI.WebDriverWait(driver, TimeSpan.FromSeconds(2));
+				if (wait.Until(d => d.FindElements(By.XPath(tip)).Count == 0))
+				{
+					Console.WriteLine("Catalyst Tips cleanup: screenshot tip dismissed (verified in Notification Center).");
+				}
+			}
+			catch (WebDriverTimeoutException)
+			{
+				Console.WriteLine("Catalyst Tips cleanup: timed out waiting for the screenshot tip to disappear.");
 			}
 			catch (WebDriverException ex)
 			{
