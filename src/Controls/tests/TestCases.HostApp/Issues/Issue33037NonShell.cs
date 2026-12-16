@@ -941,6 +941,7 @@ class Issue33037ListPage : ContentPage
 					ViewController: UITableViewController { ParentViewController: null } controller,
 					PlatformView: UITableView { Source: { } source } table
 				} ||
+				table.Superview is not { } renderer ||
 				Handler is not IPlatformViewHandler { ViewController: { } pageController } ||
 				pageController.NavigationController?.TopViewController is not { } owner)
 			{
@@ -952,7 +953,7 @@ class Issue33037ListPage : ContentPage
 			var previousSafeAreaInsets = controller.AdditionalSafeAreaInsets;
 			var previousBehavior = table.ContentInsetAdjustmentBehavior;
 			var previousContentInset = table.ContentInset;
-			var previousFrame = table.Frame;
+			var previousFrame = renderer.Frame;
 			pageController.AddChildViewController(controller);
 			controller.DidMoveToParentViewController(pageController);
 			try
@@ -994,7 +995,7 @@ class Issue33037ListPage : ContentPage
 				controller.AdditionalSafeAreaInsets = previousSafeAreaInsets;
 				table.ContentInsetAdjustmentBehavior = previousBehavior;
 				table.ContentInset = previousContentInset;
-				table.Frame = previousFrame;
+				renderer.Frame = previousFrame;
 				controller.WillMoveToParentViewController(null);
 				controller.RemoveFromParentViewController();
 			}
@@ -1008,6 +1009,7 @@ class Issue33037ListPage : ContentPage
 					ViewController: UITableViewController { ParentViewController: null, RefreshControl: { } refresh } controller,
 					PlatformView: UITableView table
 				} ||
+				table.Superview is not { } renderer ||
 				Handler is not IPlatformViewHandler { ViewController: { } pageController } ||
 				pageController.NavigationController?.TopViewController is not { } owner)
 			{
@@ -1018,7 +1020,7 @@ class Issue33037ListPage : ContentPage
 			var previousSafeAreaInsets = controller.AdditionalSafeAreaInsets;
 			var previousBehavior = table.ContentInsetAdjustmentBehavior;
 			var previousContentInset = table.ContentInset;
-			var previousFrame = table.Frame;
+			var previousFrame = renderer.Frame;
 			pageController.AddChildViewController(controller);
 			controller.DidMoveToParentViewController(pageController);
 			try
@@ -1064,7 +1066,7 @@ class Issue33037ListPage : ContentPage
 				controller.AdditionalSafeAreaInsets = previousSafeAreaInsets;
 				table.ContentInsetAdjustmentBehavior = previousBehavior;
 				table.ContentInset = previousContentInset;
-				table.Frame = previousFrame;
+				renderer.Frame = previousFrame;
 				controller.WillMoveToParentViewController(null);
 				controller.RemoveFromParentViewController();
 			}
