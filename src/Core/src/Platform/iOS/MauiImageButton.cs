@@ -85,8 +85,8 @@ internal sealed class MauiImageButton : UIButton
 		{
 			EnsureBoundsObservation();
 			_clampAfterMapping = true;
-			// A managed mapping historically assigned the radius even when unchanged,
-			// so native observers have an opportunity to apply their own radius.
+			// Preserve the historical native setter call, even when CALayer does not
+			// report a redundant assignment to its observers.
 			WriteButtonCornerRadius(Layer, radius, fromMapping: true);
 		}
 		else
@@ -347,8 +347,8 @@ internal sealed class MauiImageButton : UIButton
 			: requestedRadius;
 	}
 
-	// Consume the framework notification before after-change observers run. A
-	// subsequent assignment is native-owned even if it writes the same value.
+	// Consume the framework notification before after-change observers run.
+	// A subsequent notification indicates a native write.
 	void OnRadiusChanging()
 	{
 		if (_expectingButtonRadiusNotification)

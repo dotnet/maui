@@ -468,7 +468,8 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(3, false)]
 		[InlineData(10, false)] // Coincides with the default clamp at 20x20.
-		[InlineData(30, false)] // Coincides with the unclamped request.
+		[InlineData(29, false)] // Still exceeds the bounds without repeating the requested value.
+		[InlineData(30, false)] // Repeating the requested value does not take ownership.
 		[InlineData(10, true)] // A clamp before the app mapper would skip this write.
 		public async Task LayoutPreservesCustomCornerRadiusWithoutInvokingMapper(int customRadius, bool conditional)
 		{
@@ -507,7 +508,7 @@ namespace Microsoft.Maui.DeviceTests
 				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
 				Assert.Equal(20, (double)handler.PlatformView.Bounds.Width, Precision);
 				Assert.Equal(30, radiusAfterDefaultMapping, Precision);
-				Assert.Equal(customRadius, (double)handler.PlatformView.Layer.CornerRadius, Precision);
+				Assert.Equal(customRadius == 30 ? 10 : customRadius, (double)handler.PlatformView.Layer.CornerRadius, Precision);
 
 				var before = (mappingCalls, paddingCalls);
 				Assert.True(before.mappingCalls > 0);
@@ -521,7 +522,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(before, (mappingCalls, paddingCalls));
 				Assert.Equal(40, (double)handler.PlatformView.Bounds.Width, Precision);
-				Assert.Equal(customRadius, (double)handler.PlatformView.Layer.CornerRadius, Precision);
+				Assert.Equal(customRadius == 30 ? 20 : customRadius, (double)handler.PlatformView.Layer.CornerRadius, Precision);
 				return true;
 			});
 		}
@@ -1488,10 +1489,9 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public Task EqualManagedCornerRadiusWriteStillNotifiesNativeObserver(bool mapAgain, bool changeNestedRadius)
+		[InlineData(false, 11)]
+		[InlineData(true, 8)]
+		public Task ReapplyingManagedCornerRadiusStillAllowsClamping(bool changeNestedRadius, int expectedRadius)
 		{
 			var imageButton = new ImageButtonStub { CornerRadius = 10 };
 			return GetValueAsync(imageButton, handler =>
@@ -1500,35 +1500,29 @@ namespace Microsoft.Maui.DeviceTests
 				button.Bounds = new CGRect(0, 0, 50, 50);
 				var layer = button.Layer;
 				Assert.Equal(10, (double)layer.CornerRadius, Precision);
-				var equalNotifications = 0;
-				var notificationsAfterNestedUpdate = 0;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.Equal(10, (double)layer.CornerRadius, Precision);
+
+				var mappedAgain = false;
 				using var observation = KeyValueObservation.ObserveCornerRadius(layer, () =>
 				{
-					if (layer.CornerRadius != 10)
+					if (mappedAgain || layer.CornerRadius != 11)
 						return;
 
-					equalNotifications++;
-					if (mapAgain && equalNotifications == 1)
-					{
-						handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
-						notificationsAfterNestedUpdate = equalNotifications;
-					}
-					else if (!mapAgain)
-						layer.CornerRadius = 3;
-					else if (changeNestedRadius && equalNotifications == 2)
-					{
+					mappedAgain = true;
+					if (changeNestedRadius)
 						imageButton.CornerRadius = 8;
-						handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
-					}
+					handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
 				});
-
+				imageButton.CornerRadius = 11;
 				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
-				Assert.Equal(mapAgain ? 2 : 1, equalNotifications);
-				if (mapAgain)
-					Assert.Equal(2, notificationsAfterNestedUpdate);
-				Assert.Equal(changeNestedRadius ? 8 : mapAgain ? 10 : 3, (double)layer.CornerRadius, Precision);
+				Assert.True(mappedAgain);
+				Assert.Equal(expectedRadius, (double)layer.CornerRadius, Precision);
+
 				button.Bounds = new CGRect(0, 0, 12, 12);
-				Assert.Equal(mapAgain ? 6 : 3, (double)layer.CornerRadius, Precision);
+				Assert.Equal(6, (double)layer.CornerRadius, Precision);
+				button.Bounds = new CGRect(0, 0, 50, 50);
+				Assert.Equal(expectedRadius, (double)layer.CornerRadius, Precision);
 				return true;
 			});
 		}
@@ -1576,9 +1570,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ReentrantEqualCornerRadiusWriteSurvivesNativeResize(bool customizeGradient)
+		[InlineData(false, 10, 6)]
+		[InlineData(true, 10, 6)]
+		[InlineData(false, 11, 11)]
+		[InlineData(true, 11, 11)]
+		public async Task ReentrantNativeCornerRadiusWriteDuringMapping(bool customizeGradient, int nativeRadius, int resizedRadius)
 		{
 			var imageButton = new ImageButtonStub
 			{
@@ -1600,16 +1596,16 @@ namespace Microsoft.Maui.DeviceTests
 						return;
 
 					wroteRadius = true;
-					layer.CornerRadius = 10;
+					layer.CornerRadius = nativeRadius;
 				});
 
 				imageButton.CornerRadius = 10;
 				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
 				Assert.True(wroteRadius);
-				Assert.Equal(10, (double)layer.CornerRadius, Precision);
+				Assert.Equal(nativeRadius, (double)layer.CornerRadius, Precision);
 
 				button.Bounds = new CGRect(0, 0, 12, 12);
-				Assert.Equal(10, (double)layer.CornerRadius, Precision);
+				Assert.Equal(resizedRadius, (double)layer.CornerRadius, Precision);
 				Assert.Equal(6, (double)(customizeGradient ? button.Layer : gradient).CornerRadius, Precision);
 				return true;
 			});
@@ -1618,9 +1614,11 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false, 3)]
 		[InlineData(true, 3)]
+		[InlineData(false, 18)]
+		[InlineData(true, 18)]
 		[InlineData(false, 20)]
 		[InlineData(true, 20)]
-		public async Task ReentrantCornerRadiusWriteSurvivesNestedNativeResize(bool customizeGradient, int nativeRadius)
+		public async Task ReentrantNativeCornerRadiusWriteDuringNestedResize(bool customizeGradient, int nativeRadius)
 		{
 			var imageButton = new ImageButtonStub
 			{
@@ -1653,10 +1651,11 @@ namespace Microsoft.Maui.DeviceTests
 
 				button.Bounds = new CGRect(0, 0, 40, 40);
 				Assert.True(didResize);
-				Assert.Equal(nativeRadius, (double)customized.CornerRadius, Precision);
+				// Repeating the current clamp (20) does not take ownership.
+				Assert.Equal(nativeRadius == 20 ? 15 : nativeRadius, (double)customized.CornerRadius, Precision);
 
 				button.Bounds = new CGRect(0, 0, 20, 20);
-				Assert.Equal(nativeRadius, (double)customized.CornerRadius, Precision);
+				Assert.Equal(nativeRadius == 20 ? 10 : nativeRadius, (double)customized.CornerRadius, Precision);
 				Assert.Equal(10, (double)other.CornerRadius, Precision);
 				return true;
 			});
