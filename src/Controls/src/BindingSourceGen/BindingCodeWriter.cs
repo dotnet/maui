@@ -791,7 +791,7 @@ public static class BindingCodeWriter
 					if (!member.IsGetterAccessible && needsGetter)
 					{
 						AppendBlankLine();
-						AppendUnsafePropertyGetAccessors(binding.UnsafeAccessorMode, member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
+						AppendUnsafePropertyGetAccessors(binding.UnsafeAccessorMode, member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName, member.GetterAccessedMembers);
 					}
 
 					if (!member.IsSetterAccessible && isLastPart && isWritable)
@@ -817,9 +817,11 @@ public static class BindingCodeWriter
 				""");
 		}
 
-		private void AppendUnsafePropertyGetAccessors(UnsafeAccessorDeclarationMode mode, string propertyName, string memberType, string containingType)
+		private void AppendUnsafePropertyGetAccessors(UnsafeAccessorDeclarationMode mode, string propertyName, string memberType, string containingType, int? accessedMembers)
 		{
 			AppendUnsafeAccessorSafetyComment(mode);
+			if (accessedMembers is not null)
+				AppendLines($"[return: {MethodArgumentGuard.AccessedMembersAnnotation(accessedMembers)}]");
 			AppendLines($$"""
 				[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "get_{{propertyName}}")]
 				static {{GetExternModifiers(mode)}} {{memberType}} {{CreateUnsafePropertyAccessorGetMethodName(propertyName)}}({{containingType}} source);

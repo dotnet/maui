@@ -492,11 +492,28 @@ public class PathParser
 		{
 			IsExtension = symbol.ContainingType.IsExtension,
 			ExtensionIsGloballyImported = IsGloballyImportedExtension(symbol, memberAccess),
+			GetterAccessedMembers = !isGetterAccessible && symbol is IPropertySymbol property
+				? GetAccessedMembers(property.GetMethod?.GetReturnTypeAttributes() ?? [])
+					?? GetAccessedMembers(property.GetAttributes())
+				: null,
 		};
 
 		TrackUnsafeMember(symbol, part, memberAccess.Name);
 		result.Value.Add(part);
 		return Result<List<IPathPart>>.Success(result.Value);
+	}
+
+	static int? GetAccessedMembers(IEnumerable<AttributeData> attributes)
+	{
+		foreach (var attribute in attributes)
+		{
+			if (attribute.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute"
+				&& attribute.ConstructorArguments.Length == 1
+				&& attribute.ConstructorArguments[0].Value is int members)
+				return members;
+		}
+
+		return null;
 	}
 
 	private bool TryHandleSpecialCases(string memberName, ITypeSymbol expressionType, out IPathPart? pathPart)

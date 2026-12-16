@@ -121,7 +121,7 @@ public sealed class MethodArgumentGuard(string source)
 		return $"{check}({argument}, {receiver}, ref __mauiArgumentUnavailable)";
 	}
 
-	static string AccessedMembersAnnotation(int? accessedMembers)
+	internal static string AccessedMembersAnnotation(int? accessedMembers)
 		=> accessedMembers is { } members
 			? $"global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes){members.ToString(System.Globalization.CultureInfo.InvariantCulture)})"
 			: "";

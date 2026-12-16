@@ -1493,6 +1493,31 @@ public class MethodCallTests
 	}
 
 	[Theory]
+	[InlineData("[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] private System.Type ReflectedType => typeof(Model);")]
+	[InlineData("private System.Type ReflectedType { [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] get => typeof(Model); }")]
+	public void GeneratedUnsafeGetterPreservesAnnotatedReflectionReceiverDataflow(string property)
+	{
+		var result = SourceGenHelpers.Run($$"""
+			using System.Diagnostics.CodeAnalysis;
+			using Microsoft.Maui.Controls;
+
+			var binding = Model.CreateBinding();
+
+			public class Model
+			{
+				{{property}}
+
+				public static BindingBase CreateBinding() =>
+					Binding.Create(static (Model p) => p.ReflectedType.GetProperties().Length, BindingMode.OneTime);
+			}
+			""");
+		AssertExtensions.AssertNoDiagnostics(result);
+		var code = SourceGenHelpers.GetGeneratedBindingSource(result);
+		Assert.Contains("[return: global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)512)]", code, StringComparison.Ordinal);
+		Assert.Contains("(GetUnsafeProperty_ReflectedType(source) ?? throw __MauiMissingTypeReceiver(ref __mauiArgumentUnavailable)).GetProperties()", code, StringComparison.Ordinal);
+	}
+
+	[Theory]
 	[InlineData("Read()", "[RequiresUnreferencedCode(\"trim\"), RequiresDynamicCode(\"AOT\")] public string Read() => \"live\";")]
 	[InlineData("Read", "public string Read { [RequiresUnreferencedCode(\"trim\"), RequiresDynamicCode(\"AOT\")] get => \"live\"; }")]
 	public void GeneratedBindingKeepsAnnotatedTerminalReadInCallerScope(string access, string member)
