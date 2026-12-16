@@ -58,7 +58,7 @@ namespace Microsoft.Maui.Graphics
 			if (shape == null)
 				return;
 
-			PathF? path = GetPath(shape, rect);
+			PathF? path = shape.PathForBounds(rect);
 
 			if (path == null)
 				return;
@@ -70,27 +70,9 @@ namespace Microsoft.Maui.Graphics
 			DrawStrokePath(canvas, rect, path);
 		}
 
-#if WINDOWS
-		// Windows doesn't draw reusable paths, because its canvas keeps device-dependent geometry with the path it draws.
-		static PathF? GetPath(IShape shape, RectF bounds) => shape.PathForBounds(bounds);
-#else
-		PathF? GetPath(IShape shape, RectF bounds)
-		{
-			// A reusable path is only drawn, as long as there's no render transform to apply to it.
-			if (RenderTransform is null && shape is IShapeWithReusablePath shapeWithReusablePath)
-				return shapeWithReusablePath.GetReusablePathForBounds(bounds);
-
-			return shape.PathForBounds(bounds);
-		}
-#endif
-
 		void DrawStrokePath(ICanvas canvas, RectF dirtyRect, PathF path)
 		{
-			if (ShapeView == null || ShapeView.Shape == null || ShapeView.StrokeThickness <= 0)
-				return;
-
-			var stroke = ShapeView.Stroke;
-			if (stroke == null)
+			if (ShapeView == null || ShapeView.Shape == null || ShapeView.StrokeThickness <= 0 || ShapeView.Stroke == null)
 				return;
 
 			canvas.SaveState();
@@ -100,6 +82,8 @@ namespace Microsoft.Maui.Graphics
 			canvas.StrokeSize = strokeThickness;
 
 			// Set Stroke
+			var stroke = ShapeView.Stroke;
+
 			// TODO: Add Paint support for Stroke in Microsoft.Maui.Graphics for Windows
 			canvas.StrokeColor = stroke.ToColor();
 

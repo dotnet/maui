@@ -15,19 +15,19 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 #if __IOS__
 		[Fact]
 		[Trait(Traits.InteractionType, Traits.InteractionTypes.Machine)]
-		public Task GetCurrentUIWindow() => Utils.OnMainThread(() =>
+		public void GetCurrentUIWindow()
 		{
 			var window = WindowStateManager.Default.GetCurrentUIWindow();
 			Assert.NotNull(window);
-		});
+		}
 
 		[Fact]
 		[Trait(Traits.InteractionType, Traits.InteractionTypes.Machine)]
-		public Task GetCurrentUIViewController() => Utils.OnMainThread(() =>
+		public void GetCurrentUIViewController()
 		{
 			var viewController = WindowStateManager.Default.GetCurrentUIViewController();
 			Assert.NotNull(viewController);
-		});
+		}
 #endif
 	}
 }

@@ -20,15 +20,15 @@ namespace Microsoft.Maui.Controls
 		internal const string CannotConvertTypeErrorMessage = "'{0}' cannot be converted to type '{1}'";
 		internal const string ParseIndexErrorMessage = "'{0}' could not be parsed as an index for a '{1}'";
 		internal const string ApplyingRelativeSourceBindingErrorMessage = "Applying relative source binding ('{0}') failed due to {1}";
+		static readonly char[] ExpressionSplit = new[] { '.' };
 
 		readonly List<BindingExpressionPart> _parts = new List<BindingExpressionPart>();
 
 		BindableProperty _targetProperty;
 		WeakReference<object> _weakSource;
 		WeakReference<BindableObject> _weakTarget;
-		// Cleared wrappers are retained, so their presence no longer indicates an active binding.
-		bool _isApplied;
-		RelativeSourceAncestryChain _ancestryChain;
+		List<WeakReference<Element>> _ancestryChain;
+		bool _isBindingContextRelativeSource;
 		SetterSpecificity _specificity;
 
 		internal BindingExpression(BindingBase binding, string path)
@@ -48,16 +48,16 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal void Apply(bool fromTarget = false)
 		{
-			if (!_isApplied)
+			if (_weakSource == null || _weakTarget == null)
 				return;
 
-			if (_weakTarget?.TryGetTarget(out BindableObject target) != true)
+			if (!_weakTarget.TryGetTarget(out BindableObject target))
 			{
 				Unapply();
 				return;
 			}
 
-			if (_weakSource?.TryGetTarget(out var source) == true && _targetProperty != null)
+			if (_weakSource.TryGetTarget(out var source) && _targetProperty != null)
 				ApplyCore(source, target, _targetProperty, fromTarget, _specificity);
 		}
 
@@ -69,14 +69,17 @@ namespace Microsoft.Maui.Controls
 			if (Binding is Binding { Source: var source, DataType: Type dataType })
 			{
 				// Skip the type-mismatch check when an explicit concrete Source is provided (e.g. Source={x:Reference}).
-				// In a DataTemplate, x:DataType describes the item context - not the type of the referenced element.
-				// RelativeBindingSource is excluded: a mismatch against its source type must still be reported.
-				bool skipTypeMismatchCheck = source is not null && source is not RelativeBindingSource;
-				if (!skipTypeMismatchCheck && sourceObject != null && !dataType.IsAssignableFrom(sourceObject.GetType()))
+  				// In a DataTemplate, x:DataType describes the item context - not the type of the referenced element.
+   				// RelativeBindingSource is excluded: a mismatch against its source type must still be reported.
+				bool skipTypeMismatchCheck = (source is not null && source is not RelativeBindingSource)
+					|| !RuntimeFeature.IsXamlCBindingWithSourceCompilationEnabled;
+				if (!skipTypeMismatchCheck)
 				{
-					if (RuntimeFeature.EnableMauiDiagnostics)
+					if (sourceObject != null && !dataType.IsAssignableFrom(sourceObject.GetType()))
+					{
 						BindingDiagnostics.SendBindingFailure(Binding, "Binding", $"Mismatch between the specified x:DataType ({dataType}) and the current binding context ({sourceObject.GetType()}).");
-					sourceObject = null;
+						sourceObject = null;
+					}
 				}
 			}
 
@@ -89,27 +92,31 @@ namespace Microsoft.Maui.Controls
 			if (_weakSource != null && _weakSource.TryGetTarget(out var previousSource) && !ReferenceEquals(previousSource, sourceObject))
 				throw new InvalidOperationException("Binding instances cannot be reused");
 
-			WeakReferenceExtensions.SetWeakTarget(ref _weakSource, sourceObject);
-			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, target);
-			_isApplied = true;
+			_weakSource = new WeakReference<object>(sourceObject);
+			_weakTarget = new WeakReference<BindableObject>(target);
 
 			ApplyCore(sourceObject, target, property, false, specificity);
 		}
 
 		internal void Unapply()
 		{
-			DisconnectSource();
-			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, null);
-			_isApplied = false;
+			if (_weakSource != null && _weakSource.TryGetTarget(out var sourceObject))
+			{
+				for (var i = 0; i < _parts.Count - 1; i++)
+				{
+					BindingExpressionPart part = _parts[i];
+
+					if (!part.IsSelf)
+						part.TryGetValue(sourceObject, out sourceObject);
+
+					part.Unsubscribe();
+				}
+			}
+
+			_weakSource = null;
+			_weakTarget = null;
 
 			ClearAncestryChangeSubscriptions();
-		}
-
-		void DisconnectSource()
-		{
-			WeakReferenceExtensions.SetWeakTarget(ref _weakSource, null);
-			for (var i = 0; i < _parts.Count - 1; i++)
-				_parts[i].Unsubscribe();
 		}
 
 		/// <summary>
@@ -134,10 +141,9 @@ namespace Microsoft.Maui.Controls
 				if (!part.IsSelf && current != null)
 				{
 					// Allow the object instance itself to provide its own TypeInfo 
-					var reflectable = current as IReflectableType;
-					TypeInfo currentType = reflectable != null ? reflectable.GetTypeInfo() : current.GetType().GetTypeInfo();
+					TypeInfo currentType = current is IReflectableType reflectable ? reflectable.GetTypeInfo() : current.GetType().GetTypeInfo();
 					if (part.LastGetter == null || !part.LastGetter.DeclaringType.GetTypeInfo().IsAssignableFrom(currentType))
-						SetupPart(currentType, part, reflectable != null);
+						SetupPart(currentType, part);
 
 					if (i < _parts.Count - 1)
 						part.TryGetValue(current, out current);
@@ -148,8 +154,7 @@ namespace Microsoft.Maui.Controls
 					&& ((needsGetter && part.LastGetter == null)
 						|| (needsSetter && part.NextPart == null && part.LastSetter == null)))
 				{
-					if (RuntimeFeature.EnableMauiDiagnostics)
-						BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", PropertyNotFoundErrorMessage, part.Content, current, target.GetType(), property.PropertyName);
+					BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", PropertyNotFoundErrorMessage, part.Content, current, target.GetType(), property.PropertyName);
 					break;
 				}
 
@@ -169,14 +174,9 @@ namespace Microsoft.Maui.Controls
 				else
 					value = Binding.FallbackValue ?? property.GetDefaultValue(target);
 
-				// The converter returned Binding.DoNothing: don't update the target
-				if (ReferenceEquals(value, MultiBinding.DoNothing))
-					return;
-
 				if (!BindingExpressionHelper.TryConvert(ref value, property, property.ReturnType, true))
 				{
-					if (RuntimeFeature.EnableMauiDiagnostics)
-						BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, property.ReturnType);
+					BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, property.ReturnType);
 					return;
 				}
 
@@ -186,24 +186,35 @@ namespace Microsoft.Maui.Controls
 			{
 				object value = Binding.GetTargetValue(target.GetValue(property), part.SetterType);
 
-				// The converter returned Binding.DoNothing: don't update the source
-				if (ReferenceEquals(value, MultiBinding.DoNothing))
-					return;
-
 				if (!BindingExpressionHelper.TryConvert(ref value, property, part.SetterType, false))
 				{
-					if (RuntimeFeature.EnableMauiDiagnostics)
-						BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, part.SetterType);
+					BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, part.SetterType);
 					return;
 				}
 
-				part.InvokeSetter(current, value);
+				object[] args;
+				if (part.IsIndexer)
+				{
+					args = new object[part.Arguments.Length + 1];
+					part.Arguments.CopyTo(args, 0);
+					args[args.Length - 1] = value;
+				}
+				else if (part.IsBindablePropertySetter)
+				{
+					args = new[] { part.BindablePropertyField, value };
+				}
+				else
+				{
+					args = new[] { value };
+				}
+
+				part.LastSetter.Invoke(current, args);
 			}
 		}
 
 		void ParsePath()
 		{
-			ReadOnlySpan<char> p = Path.AsSpan().Trim();
+			string p = Path.Trim();
 
 			var last = new BindingExpressionPart(this, ".");
 			_parts.Add(last);
@@ -213,18 +224,19 @@ namespace Microsoft.Maui.Controls
 				if (p.Length == 1)
 					return;
 
-				p = p.Slice(1);
+				p = p.Substring(1);
 			}
 
-			foreach (Range range in p.Split('.'))
+			string[] pathParts = p.Split(ExpressionSplit);
+			for (var i = 0; i < pathParts.Length; i++)
 			{
-				ReadOnlySpan<char> part = p[range].Trim();
-				if (part.IsEmpty)
+				string part = pathParts[i].Trim();
+				if (part == string.Empty)
 					throw new FormatException("Path contains an empty part");
 
 				BindingExpressionPart indexer = null;
 
-				int lbIndex = part.IndexOf('[');
+				int lbIndex = part.IndexOf("[", StringComparison.Ordinal);
 				if (lbIndex != -1)
 				{
 					int rbIndex = part.Length - 1;
@@ -235,15 +247,15 @@ namespace Microsoft.Maui.Controls
 					if (argLength == 0)
 						throw new FormatException("Indexer did not contain arguments");
 
-					string argString = part.Slice(lbIndex + 1, argLength).ToString();
+					string argString = part.Substring(lbIndex + 1, argLength);
 					indexer = new BindingExpressionPart(this, argString, true);
 
-					part = part.Slice(0, lbIndex).Trim();
+					part = part.Substring(0, lbIndex);
+					part = part.Trim();
 				}
 				if (part.Length > 0)
 				{
-					// A single-part path without surrounding whitespace can reuse the original string
-					var next = new BindingExpressionPart(this, part.Length == Path.Length ? Path : part.ToString());
+					var next = new BindingExpressionPart(this, part);
 					last.NextPart = next;
 					_parts.Add(next);
 					last = next;
@@ -342,12 +354,11 @@ namespace Microsoft.Maui.Controls
 		}
 
 
-		void SetupPart(TypeInfo sourceType, BindingExpressionPart part, bool usesCustomReflection)
+		void SetupPart(TypeInfo sourceType, BindingExpressionPart part)
 		{
 			part.Arguments = null;
 			part.LastGetter = null;
 			part.LastSetter = null;
-			part.UsesCustomReflection = usesCustomReflection;
 
 			PropertyInfo property = null;
 			if (part.IsIndexer)
@@ -356,8 +367,7 @@ namespace Microsoft.Maui.Controls
 				{
 					if (!int.TryParse(part.Content, out var index))
 					{
-						if (RuntimeFeature.EnableMauiDiagnostics)
-							BindingDiagnostics.SendBindingFailure(Binding, "Binding", ParseIndexErrorMessage, part.Content, sourceType);
+						BindingDiagnostics.SendBindingFailure(Binding, "Binding", ParseIndexErrorMessage, part.Content, sourceType);
 					}
 					else
 						part.Arguments = new object[] { index };
@@ -439,7 +449,7 @@ namespace Microsoft.Maui.Controls
 					if (Binding.AllowChaining)
 					{
 						FieldInfo bindablePropertyField = sourceType.GetDeclaredField(part.Content + "Property");
-						if (bindablePropertyField != null && typeof(BindableProperty).IsAssignableFrom(bindablePropertyField.FieldType) && sourceType.ImplementedInterfaces.Contains(typeof(IElementController)))
+						if (bindablePropertyField != null && bindablePropertyField.FieldType == typeof(BindableProperty) && sourceType.ImplementedInterfaces.Contains(typeof(IElementController)))
 						{
 							MethodInfo setValueMethod = typeof(IElementController).GetMethod(nameof(IElementController.SetValueFromRenderer), new[] { typeof(BindableProperty), typeof(object) });
 							if (setValueMethod != null)
@@ -485,17 +495,57 @@ namespace Microsoft.Maui.Controls
 		// re-applications especially during visual tree building.
 		internal void SubscribeToAncestryChanges(List<Element> chain, bool includeBindingContext, bool rootIsSource)
 		{
-			_ancestryChain ??= new RelativeSourceAncestryChain(OnElementParentSet, OnElementBindingContextChanged);
-			_ancestryChain.Subscribe(chain, includeBindingContext, rootIsSource);
+			ClearAncestryChangeSubscriptions();
+			if (chain == null)
+				return;
+			_isBindingContextRelativeSource = includeBindingContext;
+			_ancestryChain = new List<WeakReference<Element>>();
+			for (int i = 0; i < chain.Count; i++)
+			{
+				var elem = chain[i];
+				if (i != chain.Count - 1 || !rootIsSource)
+					// don't care about a successfully resolved source's parents
+					elem.ParentSet += OnElementParentSet;
+				if (_isBindingContextRelativeSource)
+					elem.BindingContextChanged += OnElementBindingContextChanged;
+				_ancestryChain.Add(new WeakReference<Element>(elem));
+			}
 		}
 
 		void ClearAncestryChangeSubscriptions(int beginningWith = 0)
-			=> _ancestryChain?.Clear(beginningWith);
+		{
+			if (_ancestryChain == null || _ancestryChain.Count == 0)
+				return;
+			int count = _ancestryChain.Count;
+			for (int i = beginningWith; i < count; i++)
+			{
+				Element elem;
+				var weakElement = _ancestryChain.Last();
+				if (weakElement.TryGetTarget(out elem))
+				{
+					elem.ParentSet -= OnElementParentSet;
+					if (_isBindingContextRelativeSource)
+						elem.BindingContextChanged -= OnElementBindingContextChanged;
+				}
+				_ancestryChain.RemoveAt(_ancestryChain.Count - 1);
+			}
+		}
 
 		// Returns -1 if the member is not in the chain or the
 		// chain is no longer valid.
 		int FindAncestryIndex(Element elem)
-			=> _ancestryChain?.IndexOf(elem) ?? -1;
+		{
+			for (int i = 0; i < _ancestryChain.Count; i++)
+			{
+				WeakReference<Element> weak = _ancestryChain[i];
+				Element chainMember = null;
+				if (!weak.TryGetTarget(out chainMember))
+					return -1;
+				else if (object.Equals(elem, chainMember))
+					return i;
+			}
+			return -1;
+		}
 
 		void OnElementBindingContextChanged(object sender, EventArgs e)
 		{
@@ -531,7 +581,7 @@ namespace Microsoft.Maui.Controls
 			if (_weakTarget?.TryGetTarget(out target) != true)
 				return;
 
-			if (elem.RealParent == null)
+			if (elem.Parent == null)
 			{
 				// Remove anything further up in the chain
 				// than the element with the null parent
@@ -547,12 +597,7 @@ namespace Microsoft.Maui.Controls
 				// Force the binding expression to resolve to null
 				// for now, until someone in the chain gets a new
 				// non-null parent.
-				DisconnectSource();
-				ApplyCore(null, target, _targetProperty, false, _specificity);
-			}
-			else if (binding.Source is RelativeBindingSource relativeSource && _ancestryChain.TryExtend(elem, relativeSource))
-			{
-				binding.ApplyRelativeSourceBinding(relativeSource, elem, target, _targetProperty, _specificity, ancestryAlreadyUpdated: true);
+				this.ApplyCore(null, target, _targetProperty, false, _specificity);
 			}
 			else
 			{
@@ -617,17 +662,12 @@ namespace Microsoft.Maui.Controls
 
 			void OnBCChanged(object sender, EventArgs e)
 			{
-				OnPropertyChanged(sender, BindableObject.BindingContextProperty.ChangedEventArgs);
+				OnPropertyChanged(sender, new PropertyChangedEventArgs(nameof(BindableObject.BindingContext)));
 			}
 		}
 
 		private sealed class BindingExpressionPart
 		{
-			[ThreadStatic]
-			static object[] s_singleSetterArgument;
-			[ThreadStatic]
-			static object[] s_pairSetterArguments;
-
 			readonly BindingExpression _expression;
 			readonly PropertyChangedEventHandler _changeHandler;
 			WeakPropertyChangedProxy _listener;
@@ -689,8 +729,6 @@ namespace Microsoft.Maui.Controls
 
 			public Type SetterType { get; set; }
 
-			public bool UsesCustomReflection { get; set; }
-
 			public void PropertyChanged(object sender, PropertyChangedEventArgs args)
 			{
 				BindingExpressionPart part = NextPart ?? this;
@@ -701,9 +739,9 @@ namespace Microsoft.Maui.Controls
 				{
 					if (part.IsIndexer)
 					{
-						if (name.Contains('[', StringComparison.Ordinal))
+						if (name.IndexOf("[", StringComparison.Ordinal) != -1)
 						{
-							if (!part.MatchesIndexedPropertyName(name))
+							if (name != string.Format("{0}[{1}]", part.IndexerName, part.Content))
 								return;
 						}
 						else if (name != part.IndexerName)
@@ -719,53 +757,6 @@ namespace Microsoft.Maui.Controls
 					obj.Dispatcher.DispatchIfRequired(() => _expression.Apply());
 				else
 					_expression.Apply();
-			}
-
-			bool MatchesIndexedPropertyName(ReadOnlySpan<char> name)
-			{
-				var indexerName = IndexerName.AsSpan();
-				return name.Length == indexerName.Length + Content.Length + 2
-					&& name[indexerName.Length] == '['
-					&& name[^1] == ']'
-					&& name.StartsWith(indexerName, StringComparison.Ordinal)
-					&& name.Slice(indexerName.Length + 1, Content.Length).SequenceEqual(Content.AsSpan());
-			}
-
-			public void InvokeSetter(object source, object value)
-			{
-				bool pair = IsIndexer || IsBindablePropertySetter;
-				ref object[] cached = ref (pair ? ref s_pairSetterArguments : ref s_singleSetterArgument);
-				var args = (UsesCustomReflection ? null : cached) ?? new object[pair ? 2 : 1];
-				if (pair)
-				{
-					args[0] = IsIndexer ? Arguments[0] : BindablePropertyField;
-					args[1] = value;
-				}
-				else
-				{
-					args[0] = value;
-				}
-
-				// A custom MethodInfo can keep the arguments after Invoke returns.
-				if (UsesCustomReflection)
-				{
-					LastSetter.Invoke(source, args);
-					return;
-				}
-
-				// Keep the arguments out of the cache during synchronous re-entrancy.
-				cached = null;
-				try
-				{
-					LastSetter.Invoke(source, args);
-				}
-				finally
-				{
-					args[0] = null;
-					if (pair)
-						args[1] = null;
-					cached = args;
-				}
 			}
 
 			public bool TryGetValue(object source, out object value)

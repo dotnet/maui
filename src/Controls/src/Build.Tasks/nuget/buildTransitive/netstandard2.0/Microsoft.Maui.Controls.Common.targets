@@ -12,9 +12,10 @@
 			$([MSBuild]::VersionLessThan($([MSBuild]::GetTargetFrameworkVersion('$(TargetFramework)')), 11.0))">True</UseInterpreter>
   </PropertyGroup>
 
-	<!-- Only NativeAOT removes the setters of styles whose target type is never instantiated; ILLink keeps them. -->
-	<PropertyGroup>
-		<MauiXamlTrimmableStyles Condition=" '$(MauiXamlTrimmableStyles)' == '' ">$(PublishAot)</MauiXamlTrimmableStyles>
+	<!-- FIXME: https://github.com/xamarin/xamarin-macios/pull/21351 -->
+	<PropertyGroup Condition=" '$(_MauiDoNotConfigureTrimAnalyzer)' != 'true' and '$(PublishAot)' != 'true' and '$(TrimMode)' != 'full' ">
+		<EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+		<SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -30,17 +31,10 @@
     <CompilerVisibleProperty Include="MauiXamlLineInfo" />
 		<CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="LineInfo" />
     <CompilerVisibleProperty Include="Configuration" />
-    <CompilerVisibleProperty Include="EnablePreviewFeatures" />
     <CompilerVisibleProperty Include="MauiXamlHotReload" />
     <CompilerVisibleProperty Include="MauiXamlLazyRD" />
 		<CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="LazyRD" />
-		<CompilerVisibleProperty Include="_MauiBindingInterceptorsSupport" />
-    <CompilerVisibleProperty Include="MauiXamlTrimmableStyles" />
-    <CompilerVisibleProperty Include="MauiEnhancedCssEnabled" />
-		<CompilerVisibleProperty Include="MauiXamlInferDataTemplateDataType" />
-		<CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="TrimmableStyles" />
     <CompilerVisibleProperty Include="EnableMauiIncrementalHotReload" />
-    <CompilerVisibleProperty Include="MauiEnableHotReload" />
 		<CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="EnableIncrementalHotReload" />
 	</ItemGroup>
 </Project>

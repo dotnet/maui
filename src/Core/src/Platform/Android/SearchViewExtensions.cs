@@ -3,7 +3,6 @@ using Android.Content;
 using Android.Content.Res;
 using Android.Graphics;
 using Android.Graphics.Drawables;
-using Android.Runtime;
 using Android.Text;
 using Android.Util;
 using Android.Views.InputMethods;
@@ -21,10 +20,6 @@ namespace Microsoft.Maui.Platform
 		static readonly int[] s_EnabledState = [AAttribute.StateEnabled];
 		public static void UpdateText(this SearchView searchView, ISearchBar searchBar)
 		{
-			// Setting the same query again would move the cursor to the end and drop the selection
-			if ((searchView.Query ?? string.Empty) == (searchBar.Text ?? string.Empty))
-				return;
-
 			searchView.SetQuery(searchBar.Text, false);
 		}
 
@@ -120,8 +115,11 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateIsReadOnly(this EditText editText, ISearchBar searchBar)
 		{
-			editText.SetInputType(searchBar);
-			editText.SetCursorVisible(!searchBar.IsReadOnly);
+			bool isReadOnly = !searchBar.IsReadOnly;
+
+			editText.FocusableInTouchMode = isReadOnly;
+			editText.Focusable = isReadOnly;
+			editText.SetCursorVisible(isReadOnly);
 		}
 
 		internal static void UpdateCancelButtonState(this SearchView searchView, ISearchBar searchBar)
@@ -201,8 +199,7 @@ namespace Microsoft.Maui.Platform
 		{
 			editText ??= searchView.GetFirstChildOfType<EditText>();
 
-			// Read-only text has no InputType (see EditTextExtensions.SetInputType)
-			if (editText == null || searchBar.IsReadOnly)
+			if (editText == null)
 				return;
 
 			if (searchBar.IsTextPredictionEnabled)
@@ -215,8 +212,7 @@ namespace Microsoft.Maui.Platform
 		{
 			editText ??= searchView.GetFirstChildOfType<EditText>();
 
-			// Read-only text has no InputType (see EditTextExtensions.SetInputType)
-			if (editText == null || searchBar.IsReadOnly)
+			if (editText == null)
 				return;
 
 			if (!searchBar.IsSpellCheckEnabled)
@@ -415,7 +411,7 @@ namespace Microsoft.Maui.Platform
 			editText.EnsureNoFullscreenFlag();
 
 			// Restart the input on the current focused EditText
-			var imm = editText.Context?.GetSystemService(Context.InputMethodService)?.JavaCast<InputMethodManager>();
+			InputMethodManager? imm = (InputMethodManager?)editText.Context?.GetSystemService(Context.InputMethodService);
 			imm?.RestartInput(editText);
 		}
 

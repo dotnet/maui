@@ -1,10 +1,8 @@
 ﻿using System;
 using System.Diagnostics;
 using System.Text;
-using Microsoft.Extensions.Logging;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.Web.WebView2.Core;
 using Windows.ApplicationModel;
 
 namespace Microsoft.Maui.Platform
@@ -56,13 +54,10 @@ namespace Microsoft.Maui.Platform
 			}
 
 			await EnsureCoreWebView2Async();
-			var coreWebView = GetCoreWebView2ForNavigation();
-			if (coreWebView is null)
-				return;
 
 			if (mapBaseDirectory)
 			{
-				coreWebView.SetVirtualHostNameToFolderMapping(
+				CoreWebView2.SetVirtualHostNameToFolderMapping(
 					LocalHostName,
 					ApplicationPath,
 					Web.WebView2.Core.CoreWebView2HostResourceAccessKind.DenyCors);
@@ -82,11 +77,8 @@ namespace Microsoft.Maui.Platform
 			if (IsLocalAppDirUrl(url ?? string.Empty))
 			{
 				await EnsureCoreWebView2Async();
-				var coreWebView = GetCoreWebView2ForNavigation();
-				if (coreWebView is null)
-					return;
 
-				coreWebView.SetVirtualHostNameToFolderMapping(
+				CoreWebView2.SetVirtualHostNameToFolderMapping(
 					LocalHostName,
 					ApplicationPath,
 					Web.WebView2.Core.CoreWebView2HostResourceAccessKind.DenyCors);
@@ -108,30 +100,15 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		CoreWebView2? GetCoreWebView2ForNavigation()
-		{
-			var coreWebView = CoreWebView2;
-			if (coreWebView is null)
-			{
-				IPlatformApplication.Current?.Services.CreateLogger<MauiWebView>()?.LogError(
-					"WebView2 initialization completed without an active CoreWebView2. Navigation was not performed.");
-			}
-			return coreWebView;
-		}
-
 		void SetupPlatformEvents()
 		{
 			NavigationStarting += (sender, args) =>
 			{
-				var coreWebView = GetCoreWebView2ForNavigation();
-				if (coreWebView is null)
-					return;
-
 				// Auto map local virtual app dir host, e.g. if navigating back to local site from a link to an external site
 				if (IsUriWithLocalScheme(args?.Uri) ||
 					IsWebView2DataUriWithBaseUrl(args?.Uri))
 				{
-					coreWebView.SetVirtualHostNameToFolderMapping(
+					CoreWebView2.SetVirtualHostNameToFolderMapping(
 						LocalHostName,
 						ApplicationPath,
 						Web.WebView2.Core.CoreWebView2HostResourceAccessKind.DenyCors);
@@ -139,7 +116,7 @@ namespace Microsoft.Maui.Platform
 				// Auto unmap local virtual app dir host if navigating to any other potentially unsafe domain
 				else
 				{
-					coreWebView.ClearVirtualHostNameToFolderMapping(LocalHostName);
+					CoreWebView2.ClearVirtualHostNameToFolderMapping(LocalHostName);
 				}
 			};
 		}

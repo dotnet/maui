@@ -1,5 +1,5 @@
 ﻿using System.Diagnostics;
-using Xunit;
+using Xunit.Abstractions;
 
 namespace Microsoft.Maui.IntegrationTests.Android
 {

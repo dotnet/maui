@@ -1,23 +1,12 @@
 using System.Runtime.InteropServices;
-using System.Runtime.CompilerServices;
 using Xunit;
 
 namespace Microsoft.Maui.Resizetizer.Tests
 {
 	public sealed class WindowsTheory : TheoryAttribute
 	{
-		public WindowsTheory([CallerFilePath] string sourceFilePath = null, [CallerLineNumber] int sourceLineNumber = -1)
-			: base(sourceFilePath, sourceLineNumber)
-		{
-			if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-				Skip = $"Ignored unless on Windows";
-		}
-	}
-
-	public sealed class WindowsFact : FactAttribute
-	{
-		public WindowsFact([CallerFilePath] string sourceFilePath = null, [CallerLineNumber] int sourceLineNumber = -1)
-			: base(sourceFilePath, sourceLineNumber)
+		public WindowsTheory()
+			: base()
 		{
 			if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 				Skip = $"Ignored unless on Windows";
@@ -26,8 +15,8 @@ namespace Microsoft.Maui.Resizetizer.Tests
 
 	public sealed class UnixTheory : TheoryAttribute
 	{
-		public UnixTheory([CallerFilePath] string sourceFilePath = null, [CallerLineNumber] int sourceLineNumber = -1)
-			: base(sourceFilePath, sourceLineNumber)
+		public UnixTheory()
+			: base()
 		{
 			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 				Skip = $"Ignored on Windows";

@@ -57,18 +57,13 @@ parameters:
   type: boolean
   default: false
 
-- name: platforms
-  displayName: Platforms for the secondary device-test pipeline
-  type: object
-  default: [ android, ios, catalyst, windows ]
-
 - name: androidPool
   type: object
   default:
     name: $(1ESPTPool)
     vmImage: $(androidTestsVmImage)
     demands:
-    - ImageOverride -equals 1ESPT-Ubuntu24.04
+    - ImageOverride -equals 1ESPT-Ubuntu22.04
 
 - name: iosPool
   type: object
@@ -98,45 +93,52 @@ parameters:
     name: Azure Pipelines
     vmImage: macOS-15
 
-- name: appleDevicePools
+- name: macOSHelixPool
   type: object
   default:
-  - name: macos15
-    osMajor: 15
-    pool:
-      name: MAUI
-      vmImage: MAUI
-  - name: macos26
-    osMajor: 26
-    pool:
-      name: MAUI
-      vmImage: MAUI
+    name: MAUI
+    vmImage: MAUI
 
 - name: targetFrameworkVersions
   type: object
   default:
-  - tfm: net12.0
+  - tfm: net11.0
 
 stages:
 - ${{ each targetFrameworkVersion in parameters.targetFrameworkVersions }}:
 
-  # Direct execution on public device-capable agents.
+  # Run on dnceng-public (Helix)
   - ${{ if eq(variables['Build.DefinitionName'], 'maui-pr-devicetests') }}:
 
+    # Use Helix for iOS / Android / MacCatalyst / Windows Device Tests
     - template: /eng/pipelines/arcade/stage-device-tests.yml@self
       parameters:
-        androidPool: ${{ parameters.androidPool }}
-        applePools: ${{ parameters.appleDevicePools }}
-        windowsPool: ${{ parameters.windowsPool }}
+        buildPool: ${{ parameters.macOSHelixPool }}
+        testPool: ${{ parameters.macOSPool }}
+        windowsBuildPool: ${{ parameters.windowsPool }}
+        windowsTestPool: ${{ parameters.windowsPool }}
+        runAsPublic: true
         runWindowsTests: true
         TargetFrameworkVersion: ${{ targetFrameworkVersion.tfm }}
+        prepareSteps:
+        - template: /eng/pipelines/common/provision.yml@self
+          parameters:
+            checkoutDirectory: '$(System.DefaultWorkingDirectory)'
+            skipJdk: false
+            skipAndroidCommonSdks: false
+            skipAndroidPlatformApis: false
+            onlyAndroidPlatformDefaultApis: true
+            skipAndroidEmulatorImages: true
+            skipAndroidCreateAvds: true
+            skipProvisioning: true
+            skipXcode: false
+            skipSimulatorSetup: false
 
   # Run on xamarin public instance
   - ${{ else }}:
 
     - template: common/device-tests.yml
       parameters:
-        platforms: ${{ parameters.platforms }}
         androidPool: ${{ parameters.androidPool }}
         iosPool: ${{ parameters.iosPool }}
         catalystPool: ${{ parameters.catalystPool }}
@@ -157,7 +159,6 @@ stages:
         projects:
         - name: essentials
           desc: Essentials
-          applicationId: com.microsoft.maui.essentials.devicetests
           androidApiLevelsExclude: [ 25, 27 ] # Ignore for now API25 since the runs's are not stable
           androidApiLevelsCoreClrExclude: [ 27, 25, 23]
           androidConfiguration: 'Release'
@@ -170,7 +171,6 @@ stages:
           windows: $(System.DefaultWorkingDirectory)/src/Essentials/test/DeviceTests/Essentials.DeviceTests.csproj
         - name: graphics
           desc: Graphics
-          applicationId: com.microsoft.maui.graphics.devicetests
           androidApiLevelsExclude: [ 25, 28 ] # Ignore for now API25 since the runs's are not stable
           androidApiLevelsCoreClrExclude: [ 28, 25, 23]
           androidConfiguration: 'Release'
@@ -183,7 +183,6 @@ stages:
           windows: $(System.DefaultWorkingDirectory)/src/Graphics/tests/DeviceTests/Graphics.DeviceTests.csproj
         - name: core
           desc: Core
-          applicationId: com.microsoft.maui.core.devicetests
           androidApiLevelsExclude: [ 25 ] # Ignore for now API25 since the runs's are not stable
           androidApiLevelsCoreClrExclude: [ 28, 25, 23]
           androidConfiguration: 'Release'
@@ -196,7 +195,6 @@ stages:
           windows: $(System.DefaultWorkingDirectory)/src/Core/tests/DeviceTests/Core.DeviceTests.csproj
         - name: controls
           desc: Controls
-          applicationId: com.microsoft.maui.controls.devicetests
           androidApiLevelsExclude: [ 27, 25 ] # Ignore for now API25 since the runs's are not stable
           androidApiLevelsCoreClrExclude: [ 27, 25, 23]
           androidConfiguration: 'Debug'
@@ -209,7 +207,6 @@ stages:
           windows: $(System.DefaultWorkingDirectory)/src/Controls/tests/DeviceTests/Controls.DeviceTests.csproj
         - name: blazorwebview
           desc: BlazorWebView
-          applicationId: com.microsoft.maui.mauiblazorwebview.devicetests
           androidApiLevelsExclude: [ 30, 29, 28, 27, 26, 25, 24, 23, 22, 21 ] # BlazorWebView requires a recent version of Chrome
           androidApiLevelsCoreClrExclude: [ 30, 29, 28, 27, 26, 25, 24, 23, 22, 21]
           androidConfiguration: 'Release'

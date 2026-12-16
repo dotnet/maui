@@ -1,4 +1,5 @@
 #nullable disable
+using CoreGraphics;
 using UIKit;
 
 namespace Microsoft.Maui.Controls.Platform.Compatibility
@@ -38,19 +39,18 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		bool IPlatformMeasureInvalidationController.InvalidateMeasure(bool isPropagating)
 		{
-			// Property mappers may not have updated the native views yet.
-			SetNeedsLayout();
+			var width = Superview?.Frame.Width ?? Frame.Width;
+			var size = SizeThatFits(new CGSize(width, double.PositiveInfinity));
+			Frame = new CGRect(Frame.X, Frame.Y, size.Width, size.Height);
 			return false;
 		}
 
 		public override void LayoutSubviews()
 		{
-			// Refresh child measurements before arranging, even if the header size is unchanged.
 			if (!UpdateSafeAreaMargin())
-			{
-				OnHeaderSizeChanged();
 				base.LayoutSubviews();
-			}
+
+			OnHeaderSizeChanged();
 		}
 
 		public override void SafeAreaInsetsDidChange()

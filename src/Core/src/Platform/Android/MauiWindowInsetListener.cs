@@ -565,7 +565,7 @@ namespace Microsoft.Maui.Platform
 			{
 				if (view is ICrossPlatformLayoutBacking { CrossPlatformLayout: { } crossPlatformLayout } && view.Context is Context context)
 				{
-					InitializeImeAnimationState(view, context);
+					InitializeImeAnimationState(context);
 					if (_shouldApplyAnimatedImeInsets &&
 						SafeAreaExtensions.ApplyAnimatedSoftInputInsetsPx(
 							insets,
@@ -776,7 +776,7 @@ namespace Microsoft.Maui.Platform
 			_runningImeAnimations.Add(animation);
 		}
 
-		void InitializeImeAnimationState(AView view, Context context)
+		void InitializeImeAnimationState(Context context)
 		{
 			if (_imeAnimationStateInitialized)
 			{
@@ -785,8 +785,7 @@ namespace Microsoft.Maui.Platform
 
 			_imeAnimationStateInitialized = true;
 
-			// Read the window hosting the view (a modal's dialog window), not the activity's
-			if ((view.RootView?.LayoutParameters as WindowManagerLayoutParams ?? context.GetActivity()?.Window?.Attributes) is WindowManagerLayoutParams attributes)
+			if (context.GetActivity()?.Window?.Attributes is WindowManagerLayoutParams attributes)
 			{
 				_shouldApplyAnimatedImeInsets = ShouldApplyAnimatedImeInsets(attributes.SoftInputMode);
 			}

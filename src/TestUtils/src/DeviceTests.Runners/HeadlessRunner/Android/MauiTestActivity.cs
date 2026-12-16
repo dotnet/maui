@@ -1,42 +1,37 @@
-#nullable enable
+﻿#nullable enable
 using System;
 using System.Threading.Tasks;
+using Android.OS;
+using AndroidX.AppCompat.App;
+using Microsoft.Extensions.DependencyInjection;
 
-namespace Microsoft.Maui.TestUtils.DeviceTests.Runners.HeadlessRunner;
-
-public abstract class MauiTestActivity : MauiAppCompatActivity
+namespace Microsoft.Maui.TestUtils.DeviceTests.Runners.HeadlessRunner
 {
-	bool _joinedTestRun;
-	public TaskCompletionSource<NativeTestResult> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-	protected override void OnPostResume()
+	public abstract class MauiTestActivity : AppCompatActivity
 	{
-		base.OnPostResume();
-		var instrumentation = MauiTestInstrumentation.Current;
-		instrumentation.CurrentExecutionContext = this;
-		if (_joinedTestRun)
-			return;
+		public TaskCompletionSource<Bundle> TaskCompletionSource { get; } = new TaskCompletionSource<Bundle>();
 
-		_joinedTestRun = true;
-		_ = CompleteWithTestRunAsync(instrumentation.StartOrJoinUiTestRun());
-	}
+		protected override void OnCreate(Bundle? savedInstanceState)
+		{
+			base.OnCreate(savedInstanceState);
 
-	async Task CompleteWithTestRunAsync(Task<NativeTestResult> testRun)
-	{
-		try
-		{
-			Completion.TrySetResult(await testRun);
-		}
-		catch (Exception exception)
-		{
-			Completion.TrySetException(exception);
-		}
-		finally
-		{
-			RunOnUiThread(() =>
+			// Do the work on the background thread to avoid a keyDispatchingTimedOut ANR
+			Task.Run(async () =>
 			{
-				if (!IsDestroyed)
-					Finish();
+				try
+				{
+					var runner = MauiTestInstrumentation.Current.Services.GetRequiredService<HeadlessTestRunner>();
+
+					var bundle = await runner.RunTestsAsync();
+
+					TaskCompletionSource.TrySetResult(bundle);
+				}
+				catch (Exception ex)
+				{
+					TaskCompletionSource.TrySetException(ex);
+				}
+
+				Finish();
 			});
 		}
 	}

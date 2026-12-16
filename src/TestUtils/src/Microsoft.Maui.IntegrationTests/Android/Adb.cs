@@ -1,12 +1,11 @@
 ﻿using System.Diagnostics;
-using Xunit;
+using Xunit.Abstractions;
 
 namespace Microsoft.Maui.IntegrationTests.Android
 {
 	public static class Adb
 	{
 		static readonly string AdbTool = Path.Combine(TestEnvironment.GetAndroidSdkPath(), "platform-tools", "adb");
-		internal static string ToolPath => AdbTool;
 		const int DEFAULT_TIMEOUT = 20;
 
 		public static bool WaitForEmulator(int timeout, string deviceId = "", ITestOutputHelper? output = null)

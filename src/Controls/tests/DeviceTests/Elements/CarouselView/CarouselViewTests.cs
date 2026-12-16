@@ -119,7 +119,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task DisconnectedCarouselViewDoesNotHookCollectionViewChanged()
+		public async void DisconnectedCarouselViewDoesNotHookCollectionViewChanged()
 		{
 			SetupBuilder();
 

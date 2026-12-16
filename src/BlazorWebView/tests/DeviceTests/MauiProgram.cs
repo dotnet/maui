@@ -19,6 +19,9 @@ namespace Microsoft.Maui.MauiBlazorWebView.DeviceTests
 		public static IApplication DefaultTestApp => MauiProgramDefaults.DefaultTestApp;
 
 		public static MauiApp CreateMauiApp() =>
-			MauiProgramDefaults.CreateMauiApp(typeof(MauiProgram).Assembly);
+			MauiProgramDefaults.CreateMauiApp(new List<Assembly>()
+			{
+				typeof(MauiProgram).Assembly
+			});
 	}
 }

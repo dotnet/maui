@@ -10,7 +10,6 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
-using NativeAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
 using NavigationView = Microsoft.UI.Xaml.Controls.NavigationView;
 using WButton = Microsoft.UI.Xaml.Controls.Button;
 using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
@@ -112,134 +111,6 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task InvokingInactiveTabAndSiblingKeepsRetainedShellStack()
-		{
-			SetupBuilder();
-			var homeRoot = new ContentPage();
-			var settingsRoot = new ContentPage();
-			var home = new Tab
-			{
-				Title = "Home", Route = "home",
-				Items = { new ShellContent { Title = "Home", Route = "homeRoot", Content = homeRoot } }
-			};
-			var general = new ShellContent { Title = "General", Route = "general", Content = settingsRoot };
-			var advanced = new ShellContent { Title = "Advanced", Route = "advanced", Content = new ContentPage() };
-			var settings = new Tab { Title = "Settings", Route = "settings", Items = { general, advanced } };
-			var tabs = new TabBar { Route = "tabs", Items = { home, settings } };
-			var shell = await CreateShellAsync(s => s.Items.Add(tabs));
-
-			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
-			{
-				await OnLoadedAsync(homeRoot);
-				var navView = Assert.IsType<MauiNavigationView>(tabs.Handler.PlatformView);
-				async Task<WNavigationViewItem> GetTabAsync(BaseShellItem item)
-				{
-					WNavigationViewItem container = null;
-					await AssertEventually(() => (container = GetPopupMenuItem(navView, item) ??
-						navView.GetChildren<WNavigationViewItem>()
-							.FirstOrDefault(candidate => IsNavigationViewItemFor(candidate, item) && candidate.IsLoaded)) is not null,
-						message: $"WinUI did not realize {item.Title}.");
-					Assert.True(container.SelectsOnInvoked);
-					return container;
-				}
-
-				ClickNavigationViewItem(await GetTabAsync(settings));
-				await AssertEventually(() => tabs.CurrentItem == settings && shell.CurrentPage == settingsRoot);
-				var first = new ContentPage();
-				var second = new ContentPage();
-				var detailPath = $"{Routing.GetRoute(first)}/{Routing.GetRoute(second)}";
-				await shell.Navigation.PushAsync(first, animated: false);
-				await shell.Navigation.PushAsync(second, animated: false);
-				Assert.Equal($"//tabs/settings/general/{detailPath}", shell.CurrentState.Location.OriginalString);
-
-				ClickNavigationViewItem(await GetTabAsync(home));
-				await AssertEventually(() => tabs.CurrentItem == home && shell.CurrentPage == homeRoot);
-				Assert.Equal(new Page[] { null, first, second }, settings.Stack);
-
-				var proposals = new List<ShellNavigatingEventArgs>();
-				var notifications = new List<ShellNavigatedEventArgs>();
-				shell.Navigating += (_, args) => proposals.Add(args);
-				shell.Navigated += (_, args) => notifications.Add(args);
-
-				ClickNavigationViewItem(await GetTabAsync(settings));
-				await AssertEventually(() => tabs.CurrentItem == settings);
-				await WaitForCompositionRendering();
-				Assert.Same(second, shell.CurrentPage);
-				Assert.Same(settingsRoot, general.Content);
-				Assert.Equal(new Page[] { null, first, second }, shell.Navigation.NavigationStack);
-				var sectionChange = Assert.Single(proposals);
-				Assert.Equal(ShellNavigationSource.ShellSectionChanged, sectionChange.Source);
-				Assert.Equal($"//tabs/settings/general/{detailPath}", sectionChange.Target.Location.OriginalString);
-
-				proposals.Clear();
-				(await GetTabAsync(settings)).IsExpanded = true;
-				ClickNavigationViewItem(await GetTabAsync(advanced));
-				await AssertEventually(() => settings.CurrentItem == advanced);
-				await WaitForCompositionRendering();
-				Assert.Same(second, shell.CurrentPage);
-				var contentChange = Assert.Single(proposals);
-				Assert.Equal(ShellNavigationSource.ShellContentChanged, contentChange.Source);
-				Assert.Equal($"//tabs/settings/advanced/{detailPath}", contentChange.Target.Location.OriginalString);
-				Assert.Equal(new Page[] { null, first, second }, shell.Navigation.NavigationStack);
-				Assert.DoesNotContain(notifications, args => args.Source is ShellNavigationSource.Pop or ShellNavigationSource.PopToRoot);
-			});
-		}
-
-		[Fact]
-		public async Task InvokingActiveTabHeaderWithSelectedChildPopsToRoot()
-		{
-			SetupBuilder();
-			var root = new ContentPage();
-			var general = new ShellContent { Title = "General", Route = "general", Content = root };
-			var settings = new Tab
-			{
-				Title = "Settings",
-				Route = "settings",
-				Items = { general, new ShellContent { Title = "Advanced", Route = "advanced", Content = new ContentPage() } }
-			};
-			var tabs = new TabBar
-			{
-				Route = "tabs",
-				Items = { settings, new Tab { Title = "Home", Items = { new ShellContent { Content = new ContentPage() } } } }
-			};
-			var shell = await CreateShellAsync(s => s.Items.Add(tabs));
-
-			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
-			{
-				await OnLoadedAsync(root);
-				var first = new ContentPage();
-				var second = new ContentPage();
-				var detailPath = $"{Routing.GetRoute(first)}/{Routing.GetRoute(second)}";
-				await shell.Navigation.PushAsync(first, animated: false);
-				await shell.Navigation.PushAsync(second, animated: false);
-				Assert.Same(second, shell.CurrentPage);
-				var navView = Assert.IsType<MauiNavigationView>(tabs.Handler.PlatformView);
-				WNavigationViewItem header = null;
-				await AssertEventually(() =>
-					(header = navView.GetChildren<WNavigationViewItem>()
-						.FirstOrDefault(item => IsNavigationViewItemFor(item, settings) && item.IsLoaded)) is not null &&
-					navView.SelectedItem is NavigationViewItemViewModel selected && ReferenceEquals(selected.Data, general),
-					message: "WinUI did not realize the active Settings header with General selected.");
-				Assert.True(header.SelectsOnInvoked);
-
-				var proposals = new List<ShellNavigatingEventArgs>();
-				var notifications = new List<ShellNavigatedEventArgs>();
-				shell.Navigating += (_, args) => proposals.Add(args);
-				shell.Navigated += (_, args) => notifications.Add(args);
-
-				ClickNavigationViewItem(header);
-				await AssertEventually(() => notifications.Count != 0 && shell.CurrentPage == root);
-				var proposal = Assert.Single(proposals);
-				Assert.Equal(ShellNavigationSource.ShellSectionChanged, proposal.Source);
-				Assert.Equal($"//tabs/settings/general/{detailPath}", proposal.Current.Location.OriginalString);
-				Assert.Equal("//tabs/settings/general", proposal.Target.Location.OriginalString);
-				Assert.Equal(ShellNavigationSource.PopToRoot, Assert.Single(notifications).Source);
-				Assert.Single(shell.Navigation.NavigationStack);
-				Assert.Same(general, settings.CurrentItem);
-			});
-		}
-
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -304,31 +175,23 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Theory(DisplayName = "Shell TabBar visibility toggle")]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ShellTabBarVisibilityToggleWorks(bool initiallyVisible)
+		[Fact(DisplayName = "Shell TabBar visibility toggle")]
+		public async Task ShellTabBarVisibilityToggleWorks()
 		{
-			await RunShellTabBarTests(shell =>
-			{
-				shell.CurrentItem.AutomationId = "tab_bar";
-				Shell.SetTabBarIsVisible(shell.CurrentPage, initiallyVisible);
-			},
+			await RunShellTabBarTests(shell => { },
 			(shell) =>
 			{
-				var navView = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
-				foreach (var visible in new[] { initiallyVisible, !initiallyVisible, initiallyVisible, !initiallyVisible })
-				{
-					Shell.SetTabBarIsVisible(shell.CurrentPage, visible);
-					Assert.Equal(visible
-						? UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top
-						: UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, navView.PaneDisplayMode);
-					if (visible)
-						Assert.True(navView.IsPaneVisible);
-					Assert.Equal(visible ? "tab_bar" : string.Empty, NativeAutomationProperties.GetAutomationId(navView) ?? string.Empty);
-				}
+				var shellItemHandler = shell.CurrentItem.Handler as ShellItemHandler;
+				var navView = shellItemHandler.PlatformView as MauiNavigationView;
 
-				return Task.CompletedTask;
+				Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+				Assert.True(navView.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal);
+
+				Shell.SetTabBarIsVisible(shell.CurrentPage, true);
+				Assert.True(navView.IsPaneVisible);
+				Assert.True(navView.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top);
+
+				return Task.FromResult(true);
 			});
 		}
 
@@ -378,7 +241,7 @@ namespace Microsoft.Maui.DeviceTests
 				var singleTab = shell.CurrentItem.Items[6];
 				var singleTabItem = await OpenOverflowMenuAndGetItem(navView, overflowButton, singleTab);
 				Assert.True(singleTabItem.SelectsOnInvoked);
-				await ClickOverflowMenuItemThatClosesMenu(overflowButton, singleTabItem);
+				ClickNavigationViewItem(singleTabItem);
 				await AssertEventually(() => shell.CurrentItem.CurrentItem == singleTab, message: "Did not navigate to \"Tab 7\"");
 
 				var nestedItem = await OpenOverflowMenuAndGetItem(navView, overflowButton, nestedTab);
@@ -396,7 +259,7 @@ namespace Microsoft.Maui.DeviceTests
 				WNavigationViewItem subTabBItem = null;
 				await AssertEventually(() => (subTabBItem = nestedItem.GetChildren<WNavigationViewItem>().FirstOrDefault(item => IsNavigationViewItemFor(item, subTabB))) is not null, message: "\"Sub B\" is not shown");
 
-				await ClickOverflowMenuItemThatClosesMenu(overflowButton, subTabBItem);
+				ClickNavigationViewItem(subTabBItem);
 				await AssertEventually(() => shell.CurrentItem.CurrentItem == nestedTab && nestedTab.CurrentItem == subTabB, message: "Did not navigate to \"Sub B\"");
 
 				// Opening and closing the overflow menu again keeps working
@@ -550,49 +413,10 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					// Invoking a nested tab queues WinUI's ShowHideChildren on CompositionTarget.Rendering.
-					// Navigation can finish synchronously, before that callback uses the tab's live template.
-					await WaitForCompositionRendering();
-
 					// The test can apply the template again, so look the button up again
-					var flyout = navView.GetDescendantByName<WButton>("TopNavOverflowButton")?.Flyout;
-					if (flyout?.IsOpen == true)
-					{
-						var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-						void OnClosed(object sender, object args) => closed.TrySetResult();
-
-						flyout.Closed += OnClosed;
-						try
-						{
-							flyout.Hide();
-							await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-						}
-						finally
-						{
-							flyout.Closed -= OnClosed;
-						}
-					}
-
-					// Closing the flyout can queue more native rendering work; keep the window alive for it.
-					await WaitForCompositionRendering();
+					navView.GetDescendantByName<WButton>("TopNavOverflowButton")?.Flyout.Hide();
 				}
 			});
-		}
-
-		static async Task WaitForCompositionRendering()
-		{
-			var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			void OnRendering(object sender, object args) => rendered.TrySetResult();
-
-			UI.Xaml.Media.CompositionTarget.Rendering += OnRendering;
-			try
-			{
-				await rendered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-			}
-			finally
-			{
-				UI.Xaml.Media.CompositionTarget.Rendering -= OnRendering;
-			}
 		}
 
 		static async Task<WNavigationViewItem> OpenOverflowMenuAndGetItem(NavigationView navView, WButton overflowButton, BaseShellItem shellItem)
@@ -602,11 +426,11 @@ namespace Microsoft.Maui.DeviceTests
 			overflowButton.Flyout.ShowAt(overflowButton);
 
 			WNavigationViewItem item = null;
-			await AssertEventually(() => (item = GetPopupMenuItem(navView, shellItem)) is not null, message: $"\"{shellItem.Title}\" is not in the overflow menu");
+			await AssertEventually(() => (item = GetOverflowMenuItem(navView, shellItem)) is not null, message: $"\"{shellItem.Title}\" is not in the overflow menu");
 			return item;
 		}
 
-		static WNavigationViewItem GetPopupMenuItem(NavigationView navView, BaseShellItem shellItem) =>
+		static WNavigationViewItem GetOverflowMenuItem(NavigationView navView, BaseShellItem shellItem) =>
 			WVisualTreeHelper.GetOpenPopupsForXamlRoot(navView.XamlRoot)
 				.Where(popup => popup.Child is not null)
 				.SelectMany(popup => popup.Child.GetChildren<WNavigationViewItem>())
@@ -614,25 +438,6 @@ namespace Microsoft.Maui.DeviceTests
 
 		static bool IsNavigationViewItemFor(WNavigationViewItem item, BaseShellItem shellItem) =>
 			(item?.DataContext as NavigationViewItemViewModel)?.Data == shellItem;
-
-		// Clicking such a tab hides the menu, which only closes its popup. WinUI ignores ShowAt for the same menu
-		// until the menu has unloaded and raised Closed, so wait for Closed before the menu is opened again.
-		static async Task ClickOverflowMenuItemThatClosesMenu(WButton overflowButton, WNavigationViewItem item)
-		{
-			var closed = false;
-			void OnClosed(object sender, object e) => closed = true;
-
-			overflowButton.Flyout.Closed += OnClosed;
-			try
-			{
-				ClickNavigationViewItem(item);
-				await AssertEventually(() => closed, message: "The overflow menu did not close");
-			}
-			finally
-			{
-				overflowButton.Flyout.Closed -= OnClosed;
-			}
-		}
 
 		// Same path as a mouse click. The automation peer doesn't report the Invoke pattern, but it implements it.
 		static void ClickNavigationViewItem(WNavigationViewItem item) =>

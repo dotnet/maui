@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using Microsoft.Maui.Controls;
-using Xunit.Sdk;
+using Xunit.Abstractions;
 
 namespace Microsoft.Maui.DeviceTests
 {

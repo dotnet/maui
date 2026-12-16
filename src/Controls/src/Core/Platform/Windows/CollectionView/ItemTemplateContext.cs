@@ -3,8 +3,7 @@ using System;
 
 namespace Microsoft.Maui.Controls.Platform
 {
-	[WinRT.GeneratedBindableCustomProperty(["MauiContext", "FormsDataTemplate", "Item", "Container", "ItemHeight", "ItemWidth", "ItemSpacing"], [])]
-	public partial class ItemTemplateContext
+	public class ItemTemplateContext
 	{
 		readonly WeakReference<BindableObject> _container;
 

@@ -2,11 +2,9 @@ parameters:
   # Xcode
   skipXcode: false
   skipSimulatorSetup: false
-  # Opt-in: internal runs can install this Xcode from dotnet/macios' xcode-apple-silicon
-  # package (keep it in sync with XCODE_PACKAGE_VERSION in dotnet/macios' Make.config).
-  # Off by default: the agent images provide the Xcode that $(XCODE) pins, and the iOS SDK
-  # rejects any other Xcode version.
-  installXcodePackage: false
+  # Internal runs install this Xcode from dotnet/macios' xcode-apple-silicon package; keep it
+  # in sync with XCODE_PACKAGE_VERSION in dotnet/macios' Make.config.
+  installXcodePackage: true
   requirePinnedXcodeVersion: false
   xcodePackageVersion: '27.2.0'
   # .NET NuGet caches
@@ -297,18 +295,8 @@ steps:
 
     - script: |
         echo installing simulator runtimes...
-        # XCODE variable is in major.minor format (e.g., 26.1). Select Xcode Version can fall
-        # back to an older Xcode when the pinned one is missing; that Xcode has no device types
-        # for the pinned runtime, so match the selected Xcode's simulator SDK instead.
+        # XCODE variable is in major.minor format (e.g., 26.1)
         XCODE_MAJOR_MINOR="$(XCODE)"
-        SELECTED_SDK_VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version 2>/dev/null)
-        if [[ "$SELECTED_SDK_VERSION" =~ ^([0-9]+)\.([0-9]+) ]]; then
-          SELECTED_MAJOR_MINOR="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
-          if [[ "$SELECTED_MAJOR_MINOR" != "$XCODE_MAJOR_MINOR" ]]; then
-            echo "Selected Xcode provides the iOS $SELECTED_MAJOR_MINOR simulator SDK instead of the pinned $XCODE_MAJOR_MINOR; provisioning iOS $SELECTED_MAJOR_MINOR runtimes."
-            XCODE_MAJOR_MINOR="$SELECTED_MAJOR_MINOR"
-          fi
-        fi
         MAJOR=$(echo "$XCODE_MAJOR_MINOR" | cut -d'.' -f1)
         MINOR=$(echo "$XCODE_MAJOR_MINOR" | cut -d'.' -f2)
 
@@ -708,14 +696,6 @@ steps:
   displayName: 'List all .NET SDKs'
   continueOnError: true
 
-# 1ESPT-Ubuntu24.04 has no preinstalled node, which the TypeScript build (BlazorWebView) needs.
-- task: UseNode@1
-  displayName: 'Install node'
-  retryCountOnTaskFailure: 4
-  condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'))
-  inputs:
-    version: "20.3.1"
-
 # Provisioning .NET - Clear all NuGet caches
 - ${{ if eq(parameters.clearCaches, 'true') }}:
   - script: dotnet nuget locals all --clear
@@ -770,15 +750,7 @@ steps:
     displayName: 'Isolate legacy JDK provisioning from Chrome apt feed'
     condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'))
 
-  # Agents don't preinstall JDK 21, so this downloads it; the download host has
-  # intermittent 504 windows that outlast the task-level retry backoff.
-  - pwsh: |
-      foreach ($delay in 0, 30, 60, 120) {
-        Start-Sleep -Seconds $delay
-        dotnet build -t:ProvisionJdk -bl:"$(LogDirectory)/provision-jdk.binlog" ${{ parameters.checkoutDirectory }}/src/Provisioning/Provisioning.csproj -v:detailed
-        if ($LASTEXITCODE -eq 0) { exit 0 }
-      }
-      exit 1
+  - pwsh: dotnet build -t:ProvisionJdk -bl:"$(LogDirectory)/provision-jdk.binlog" ${{ parameters.checkoutDirectory }}/src/Provisioning/Provisioning.csproj -v:detailed
     displayName: 'Provision JDK (maui cli)'
     condition: succeeded()
     retryCountOnTaskFailure: 4
@@ -805,26 +777,6 @@ steps:
       }
     displayName: 'Restore Chrome apt feed after legacy JDK provisioning'
     condition: and(always(), eq(variables['Agent.OS'], 'Linux'))
-
-# Images without a preinstalled Android SDK (e.g. 1ESPT-Ubuntu24.04) need sdkmanager before packages can be installed.
-- ${{ if ne(parameters.skipAndroidCommonSdks, 'true') }}:
-  - pwsh: |
-      $sdk = (dotnet maui android sdk check --ci --json) -join [Environment]::NewLine | ConvertFrom-Json
-      $sdkPath = $sdk.details.path
-      if ($sdkPath -and (Get-ChildItem -Path (Join-Path $sdkPath 'cmdline-tools/*/bin/sdkmanager*') -ErrorAction SilentlyContinue)) {
-        Write-Host "Using existing Android SDK at '$sdkPath'."
-        exit 0
-      }
-
-      $sdkPath = Join-Path $HOME 'android-sdk'
-      Write-Host "No Android SDK with sdkmanager found; installing one at '$sdkPath'."
-      dotnet maui android install --ci --accept-licenses --jdk "$env:JAVA_HOME" --sdk-install-path "$sdkPath" --packages "platform-tools,cmdline-tools;latest,build-tools;37.0.0"
-      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      echo "##vso[task.setvariable variable=ANDROID_SDK_ROOT]$sdkPath"
-      echo "##vso[task.setvariable variable=ANDROID_HOME]$sdkPath"
-    displayName: 'Provision Android SDK - Bootstrap (maui cli)'
-    condition: succeeded()
-    retryCountOnTaskFailure: 2
 
 # Provisioning Android - Android SDK common packages (eg: cmdline-tools, emulator, platform-tools, build-tools)
 - ${{ if ne(parameters.skipAndroidCommonSdks, 'true') }}:

@@ -52,22 +52,20 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					try
-					{
-						fragmentManager
-							.BeginTransaction()
-							.Remove(viewFragment)
-							.Commit();
+					window.Handler?.DisconnectHandler();
 
-						await viewFragment.FinishedDestroying.WaitAsync(TimeSpan.FromSeconds(15));
-					}
-					finally
-					{
-						window.Handler?.DisconnectHandler();
-						rootView.RemoveView(linearLayoutCompat);
-					}
+					fragmentManager
+						.BeginTransaction()
+						.Remove(viewFragment)
+						.Commit();
+
+					rootView.RemoveView(linearLayoutCompat);
 
 					await linearLayoutCompat.OnUnloadedAsync();
+					if (viewFragment.View != null)
+						await viewFragment.View.OnUnloadedAsync();
+
+					await viewFragment.FinishedDestroying;
 
 					// Unset the Support Action bar if the calling code has set the support action bar
 					if (MauiContext.Context.GetActivity() is AppCompatActivity aca)
@@ -287,8 +285,8 @@ namespace Microsoft.Maui.DeviceTests
 
 		class WindowTestFragment : Fragment
 		{
-			TaskCompletionSource<bool> _taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-			TaskCompletionSource<bool> _finishedDestroying = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<bool> _taskCompletionSource = new TaskCompletionSource<bool>();
+			TaskCompletionSource<bool> _finishedDestroying = new TaskCompletionSource<bool>();
 			readonly IMauiContext _mauiContext;
 			readonly IWindow _window;
 
@@ -296,7 +294,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			public Task FinishedLoading => _taskCompletionSource.Task;
 
-			public Task FinishedDestroying => _finishedDestroying.Task;
+			public Task FinishedDestroying => _taskCompletionSource.Task;
 
 			public FakeActivityRootView FakeActivityRootView { get; set; }
 

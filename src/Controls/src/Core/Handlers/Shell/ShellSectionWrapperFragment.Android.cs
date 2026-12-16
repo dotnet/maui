@@ -69,8 +69,7 @@ namespace Microsoft.Maui.Controls.Handlers
         {
             base.OnResume();
 
-            // The typed VirtualView getter throws once the handler is disconnected.
-            if (_handler is null || ((IElementHandler)_handler).VirtualView is null)
+            if (_handler is null || _handler.VirtualView is null)
             {
                 return;
             }
@@ -88,8 +87,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 return;
             }
 
-            var page = shell.GetCurrentShellPage() ??
-                ((IShellContentController)currentContent).GetOrCreateContent();
+            var page = ((IShellContentController)currentContent).GetOrCreateContent();
 
             if (page is null)
             {

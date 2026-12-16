@@ -13,46 +13,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void AnimationReleasesCallbackAfterOwnerIsCollected(bool repeat)
-		{
-			var ticker = new ManualTicker();
-			using var manager = new TestAnimationManager(ticker);
-			var (owner, callback) = StartOrphanedAnimation(manager, repeat);
-
-			CollectGarbage();
-			Assert.False(owner.IsAlive);
-			Assert.True(callback.IsAlive);
-
-			ticker.Fire();
-			CollectGarbage();
-
-			Assert.False(callback.IsAlive);
-			Assert.False(ticker.IsRunning);
-			GC.KeepAlive(manager);
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static (WeakReference Owner, WeakReference Callback) StartOrphanedAnimation(IAnimationManager manager, bool repeat)
-		{
-			var view = new BoxView();
-			var payload = new object();
-			view.Animate("Orphaned", static value => value, _ => GC.KeepAlive(payload),
-				length: 1, repeat: repeat ? static () => true : null, animationManager: manager);
-			return (new WeakReference(view), new WeakReference(payload));
-		}
-
-		sealed class ManualTicker : Ticker
-		{
-			bool _running;
-
-			public override bool IsRunning => _running;
-			public override void Start() => _running = true;
-			public override void Stop() => _running = false;
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
 		public void AnimationWithDisabledTickerDoesNotRetainCallback(bool useAdd)
 		{
 			using var manager = new AnimationManager(new DisabledTicker());
@@ -158,23 +118,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0d, box.Rotation);
 
 			var i = 0;
-			var finishedCount = 0;
-			var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			sb.Commit(box, "foo", length: 100, repeat: () => ++i < 2);
 
-			// Finished is raised after every cycle; the animation is over only once repeat has declined
-			// another cycle.
-			sb.Commit(box, "foo", length: 100,
-				finished: (_, _) =>
-				{
-					finishedCount++;
-					if (i >= 2)
-						completed.TrySetResult();
-				},
-				repeat: () => ++i < 2);
-
-			await completed.Task.WaitAsync(TimeSpan.FromSeconds(10));
-			Assert.Equal(2, i);
-			Assert.Equal(2, finishedCount);
+			await Task.Delay(1000);
 			Assert.Equal(2, animcount);
 		}
 

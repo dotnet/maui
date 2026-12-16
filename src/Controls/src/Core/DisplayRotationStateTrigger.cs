@@ -1,4 +1,3 @@
-using System;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Devices;
 
@@ -69,10 +68,6 @@ namespace Microsoft.Maui.Controls;
 /// </example>
 public sealed class DisplayRotationStateTrigger : StateTriggerBase
 {
-	readonly WeakDisplayInfoChangedProxy _displayInfoProxy = new();
-	// The proxy holds the handler weakly, so the trigger keeps it alive.
-	readonly EventHandler<DisplayInfoChangedEventArgs> _displayInfoChanged;
-
 	/// <summary>
 	/// Initializes a new instance of the <see cref="DisplayRotationStateTrigger"/> class.
 	/// </summary>
@@ -81,7 +76,6 @@ public sealed class DisplayRotationStateTrigger : StateTriggerBase
 	/// </remarks>
 	public DisplayRotationStateTrigger()
 	{
-		_displayInfoChanged = OnInfoPropertyChanged;
 		UpdateState();
 	}
 
@@ -106,18 +100,18 @@ public sealed class DisplayRotationStateTrigger : StateTriggerBase
 	/// </remarks>
 	public DisplayRotation Rotation
 	{
-		get => GetValue((BindableProperty<DisplayRotation>)RotationProperty);
-		set => SetValue((BindableProperty<DisplayRotation>)RotationProperty, value);
+		get => (DisplayRotation)GetValue(RotationProperty);
+		set => SetValue(RotationProperty, value);
 	}
 
 	/// <summary>
 	/// Identifies the <see cref="Rotation"/> bindable property.
 	/// </summary>
 	public static readonly BindableProperty RotationProperty =
-		BindableProperty<DisplayRotation>.CreateCompatible(nameof(Rotation), typeof(DisplayRotationStateTrigger), DisplayRotation.Unknown,
+		BindableProperty.Create(nameof(Rotation), typeof(DisplayRotation), typeof(DisplayRotationStateTrigger), DisplayRotation.Unknown,
 			propertyChanged: OnRotationChanged);
 
-	static void OnRotationChanged(BindableObject bindable, DisplayRotation oldvalue, DisplayRotation newvalue)
+	static void OnRotationChanged(BindableObject bindable, object oldvalue, object newvalue)
 	{
 		((DisplayRotationStateTrigger)bindable).UpdateState();
 	}
@@ -129,7 +123,7 @@ public sealed class DisplayRotationStateTrigger : StateTriggerBase
 		if (!DesignMode.IsDesignModeEnabled)
 		{
 			UpdateState();
-			_displayInfoProxy.Subscribe(DeviceDisplay.Current, _displayInfoChanged);
+			DeviceDisplay.MainDisplayInfoChanged += OnInfoPropertyChanged;
 		}
 	}
 
@@ -137,7 +131,7 @@ public sealed class DisplayRotationStateTrigger : StateTriggerBase
 	{
 		base.OnDetached();
 
-		_displayInfoProxy.Unsubscribe();
+		DeviceDisplay.MainDisplayInfoChanged -= OnInfoPropertyChanged;
 	}
 
 	void OnInfoPropertyChanged(object? sender, DisplayInfoChangedEventArgs e) =>

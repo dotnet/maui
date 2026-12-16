@@ -498,7 +498,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public async Task StartTimerSimple()
 		{
-			var task = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			var task = new TaskCompletionSource<bool>();
 
 			_ = Task.Factory.StartNew(() => Device.StartTimer(TimeSpan.FromMilliseconds(200), () =>
 			{
@@ -513,7 +513,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public async Task StartTimerMultiple()
 		{
-			var task = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+			var task = new TaskCompletionSource<int>();
 
 			int steps = 0;
 			_ = Task.Factory.StartNew(() => Device.StartTimer(TimeSpan.FromMilliseconds(200), () =>

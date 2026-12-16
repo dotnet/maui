@@ -22,10 +22,6 @@ public class Issue20685 : _IssuesUITest
 
     private void OpenMenuAndTapItem(string menuItem)
     {
-#if MACCATALYST
-        App.WaitForElement("InitializeMenu");
-        App.Tap("InitializeMenu");
-#endif
         App.WaitForElement(MenuItems);
         App.Tap(MenuItems);
         App.WaitForElement(menuItem);

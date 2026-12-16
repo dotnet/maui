@@ -33,7 +33,7 @@ namespace Microsoft.Maui.Controls.SourceGen;
 /// - Whitespace changes
 /// - Private member changes
 /// </summary>
-class CompilationSignaturesComparer(bool includePrivateMembers = false) : IEqualityComparer<Compilation>
+class CompilationSignaturesComparer : IEqualityComparer<Compilation>
 {
 	public bool Equals(Compilation x, Compilation y)
 	{
@@ -44,43 +44,33 @@ class CompilationSignaturesComparer(bool includePrivateMembers = false) : IEqual
 			|| x.ExternalReferences.Length != y.ExternalReferences.Length)
 			return false;
 
-		if (!x.ExternalReferences.SequenceEqual(y.ExternalReferences))
+		if (!x.ExternalReferences.OfType<PortableExecutableReference>().SequenceEqual(y.ExternalReferences.OfType<PortableExecutableReference>()))
 			return false;
 
 		// Compare type signatures (ignoring method implementations)
-		return GetSignatureString(x, includePrivateMembers) == GetSignatureString(y, includePrivateMembers);
+		return GetSignatureString(x) == GetSignatureString(y);
 	}
 
-	private static string GetSignatureString(Compilation compilation, bool includePrivateMembers)
+	private static string GetSignatureString(Compilation compilation)
 	{
 		var sb = new StringBuilder();
-		AppendAttributes(sb, compilation.Assembly.GetAttributes());
-		AppendNamespace(sb, compilation.Assembly.GlobalNamespace, includePrivateMembers);
+		AppendNamespace(sb, compilation.Assembly.GlobalNamespace);
 		return sb.ToString();
 	}
 
-	private static void AppendAttributes(StringBuilder sb, IEnumerable<AttributeData> attributes)
-	{
-		foreach (var attribute in attributes.Select(a => a.ToString()).OrderBy(a => a, StringComparer.Ordinal))
-			sb.Append('[').Append(attribute).Append(']');
-	}
-
-	private static void AppendNamespace(StringBuilder sb, INamespaceSymbol ns, bool includePrivateMembers)
+	private static void AppendNamespace(StringBuilder sb, INamespaceSymbol ns)
 	{
 		foreach (var type in ns.GetTypeMembers().OrderBy(t => t.Name))
-			AppendType(sb, type, includePrivateMembers);
+			AppendType(sb, type);
 		foreach (var child in ns.GetNamespaceMembers().OrderBy(n => n.Name))
-			AppendNamespace(sb, child, includePrivateMembers);
+			AppendNamespace(sb, child);
 	}
 
-	private static void AppendType(StringBuilder sb, INamedTypeSymbol type, bool includePrivateMembers)
+	private static void AppendType(StringBuilder sb, INamedTypeSymbol type)
 	{
 		sb.Append(type.DeclaredAccessibility).Append(' ');
 		sb.Append(type.TypeKind).Append(' ');
-		if (type.IsStatic)
-			sb.Append("static ");
 		sb.Append(type.ToFQDisplayString());
-		AppendAttributes(sb, type.GetAttributes());
 
 		if (type.BaseType != null && type.BaseType.SpecialType != SpecialType.System_Object)
 			sb.Append(':').Append(type.BaseType.ToFQDisplayString());
@@ -90,8 +80,9 @@ class CompilationSignaturesComparer(bool includePrivateMembers = false) : IEqual
 
 		sb.Append('{');
 
+		// Include non-private, non-compiler-generated members
 		foreach (var member in type.GetMembers()
-			.Where(m => (includePrivateMembers || m.DeclaredAccessibility != Accessibility.Private) && !m.IsImplicitlyDeclared)
+			.Where(m => m.DeclaredAccessibility != Accessibility.Private && !m.IsImplicitlyDeclared)
 			.OrderBy(m => m.Name)
 			.ThenBy(m => m.Kind))
 		{
@@ -109,7 +100,6 @@ class CompilationSignaturesComparer(bool includePrivateMembers = false) : IEqual
 					if (p.IsStatic)
 						sb.Append("static ");
 					sb.Append(p.Type.ToFQDisplayString()).Append(' ').Append(p.Name);
-					AppendAttributes(sb, p.GetAttributes());
 					if (p.GetMethod != null)
 						sb.Append("{get;}");
 					if (p.SetMethod != null)
@@ -121,25 +111,13 @@ class CompilationSignaturesComparer(bool includePrivateMembers = false) : IEqual
 					if (m.IsStatic)
 						sb.Append("static ");
 					sb.Append(m.ReturnType.ToFQDisplayString()).Append(' ').Append(m.Name);
-					AppendAttributes(sb, m.GetAttributes());
 					sb.Append('(');
 					sb.Append(string.Join(",", m.Parameters.Select(p => p.Type.ToFQDisplayString())));
 					sb.Append(')').Append(';');
 					break;
 
-				case IMethodSymbol m when m.MethodKind == MethodKind.Constructor:
-					sb.Append(m.DeclaredAccessibility).Append(" .ctor(");
-					foreach (var parameter in m.Parameters)
-					{
-						sb.Append(parameter.Type.ToFQDisplayString()).Append(' ').Append(parameter.Name);
-						AppendAttributes(sb, parameter.GetAttributes());
-						sb.Append(',');
-					}
-					sb.Append(");");
-					break;
-
 				case INamedTypeSymbol nested:
-					AppendType(sb, nested, includePrivateMembers);
+					AppendType(sb, nested);
 					break;
 			}
 		}

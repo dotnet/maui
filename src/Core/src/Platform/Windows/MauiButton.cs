@@ -33,20 +33,6 @@ namespace Microsoft.Maui.Platform
 		double _spacing;
 		bool _isHorizontalLayout;
 		bool _imageOnBottomOrRight;
-		bool _expandTitleForJustification;
-
-		internal bool ExpandTitleForJustification
-		{
-			get => _expandTitleForJustification;
-			set
-			{
-				if (_expandTitleForJustification == value)
-					return;
-
-				_expandTitleForJustification = value;
-				InvalidateArrange();
-			}
-		}
 
 		public DefaultMauiButtonContent()
 		{
@@ -95,8 +81,8 @@ namespace Microsoft.Maui.Platform
 			if (!string.IsNullOrEmpty(_textBlock.Text) &&
 				_textBlock.Visibility == UI.Xaml.Visibility.Visible)
 			{
-				// Only add spacing if both the image and text are visible.
-				spacing = AdjustSpacing(_spacing);
+				// Only add spacing if we have valid text
+				spacing = _spacing;
 
 				if (_isHorizontalLayout)
 				{
@@ -159,7 +145,7 @@ namespace Microsoft.Maui.Platform
 			var x = 0.0;
 			var y = 0.0;
 
-			var spacing = AdjustSpacing(_spacing);
+			var spacing = _spacing;
 			if (string.IsNullOrEmpty(_textBlock.Text))
 			{
 				spacing = 0;
@@ -187,7 +173,7 @@ namespace Microsoft.Maui.Platform
 			if (!string.IsNullOrEmpty(_textBlock.Text) &&
 				_textBlock.Visibility == UI.Xaml.Visibility.Visible)
 			{
-				var (newX, newY) = ArrangePrimaryElement(_textBlock, x, y, AdjustSpacing(_spacing), finalSize);
+				var (newX, newY) = ArrangePrimaryElement(_textBlock, x, y, _spacing, finalSize);
 				x = newX;
 				y = newY;
 			}
@@ -210,22 +196,21 @@ namespace Microsoft.Maui.Platform
 		/// <returns></returns>
 		private (double newX, double newY) ArrangePrimaryElement(FrameworkElement element, double x, double y, double spacing, WSize finalSize)
 		{
-			var width = GetArrangeWidth(element, finalSize);
 			if (_isHorizontalLayout)
 			{
 				var centeredY = Math.Max(0, (finalSize.Height / 2.0) - (element.DesiredSize.Height / 2.0));
 
 				element.Arrange(new WRect(0, centeredY,
-					width, element.DesiredSize.Height));
+					element.DesiredSize.Width, element.DesiredSize.Height));
 
-				return (x + width + spacing, 0);
+				return (x + element.DesiredSize.Width + spacing, 0);
 			}
 			else // Vertical
 			{
-				var centeredX = Math.Max(0, (finalSize.Width / 2.0) - (width / 2.0));
+				var centeredX = Math.Max(0, (finalSize.Width / 2.0) - (element.DesiredSize.Width / 2.0));
 
 				element.Arrange(new WRect(centeredX, 0,
-					width, element.DesiredSize.Height));
+					element.DesiredSize.Width, element.DesiredSize.Height));
 
 				return (0, y + element.DesiredSize.Height + spacing);
 			}
@@ -233,28 +218,17 @@ namespace Microsoft.Maui.Platform
 
 		private void ArrangeSecondaryElement(FrameworkElement element, double x, double y, WSize finalSize)
 		{
-			var width = GetArrangeWidth(element, finalSize);
 			if (_isHorizontalLayout)
 			{
 				y = Math.Max(0, (finalSize.Height / 2.0) - (element.DesiredSize.Height / 2.0));
 			}
 			else
 			{
-				x = Math.Max(0, (finalSize.Width / 2.0) - (width / 2.0));
+				x = Math.Max(0, (finalSize.Width / 2.0) - (element.DesiredSize.Width / 2.0));
 			}
 
 			element.Arrange(new WRect(x, y,
-				width, element.DesiredSize.Height));
-		}
-
-		double GetArrangeWidth(FrameworkElement element, WSize finalSize)
-		{
-			if (!_expandTitleForJustification || element != _textBlock || _textBlock.TextAlignment != Microsoft.UI.Xaml.TextAlignment.Justify)
-				return element.DesiredSize.Width;
-
-			var imageSpace = _isHorizontalLayout && _image.Visibility == UI.Xaml.Visibility.Visible
-				? _image.DesiredSize.Width + _spacing : 0;
-			return Math.Max(0, finalSize.Width - imageSpace);
+				element.DesiredSize.Width, element.DesiredSize.Height));
 		}
 
 		public void LayoutImageLeft(double spacing)
@@ -295,13 +269,13 @@ namespace Microsoft.Maui.Platform
 		void SetupHorizontalLayout(double spacing)
 		{
 			_isHorizontalLayout = true;
-			_spacing = spacing;
+			_spacing = AdjustSpacing(spacing);
 		}
 
 		void SetupVerticalLayout(double spacing)
 		{
 			_isHorizontalLayout = false;
-			_spacing = spacing;
+			_spacing = AdjustSpacing(spacing);
 		}
 	}
 }

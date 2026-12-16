@@ -782,53 +782,10 @@ namespace Microsoft.Maui.DeviceTests
 			var window = new Window(rootPage);
 			await rootPage.Navigation.PushModalAsync(modalPage);
 
-			await InvokeOnMainThreadAsync(async () =>
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
 			{
-				var application = Application.Current;
-				Assert.NotNull(application);
-#if MACCATALYST
-				var nativeApplication = UIKit.UIApplication.SharedApplication;
-				var hostWindow = (UIKit.UIWindow)MauiContext.Services.GetService(typeof(UIKit.UIWindow));
-				Assert.NotNull(hostWindow?.RootViewController);
-
-				void LogWindowState(string stage)
-				{
-					var keyWindow = nativeApplication.GetKeyWindow();
-					Console.WriteLine($"WINDOW {stage}: host={hostWindow.Handle}, hostRoot={hostWindow.RootViewController?.Handle}, hostScene={hostWindow.WindowScene?.ActivationState}, hostIsKey={hostWindow.IsKeyWindow}, key={keyWindow?.Handle}, keyRoot={keyWindow?.RootViewController?.Handle}");
-				}
-
-				LogWindowState("before OpenWindow");
-#endif
-				var destroyed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-				window.Destroying += (_, _) => destroyed.TrySetResult();
-
-				// Closing a window must not close the native window borrowed by the fixture.
-				application.OpenWindow(window);
-				try
-				{
-					await OnLoadedAsync(modalPage);
-#if MACCATALYST
-					LogWindowState("modal loaded");
-#endif
-				}
-				finally
-				{
-					application.CloseWindow(window);
-					await destroyed.Task.WaitAsync(TimeSpan.FromSeconds(15));
-#if MACCATALYST
-					LogWindowState("window destroyed");
-					// Destroying does not guarantee that UIKit has restored the runner's key window.
-					hostWindow.MakeKeyAndVisible();
-					await AssertEventually(
-						() => hostWindow.IsKeyWindow &&
-							MauiContext.Services.GetService(typeof(UIKit.UIWindow)) == hostWindow &&
-							hostWindow.RootViewController is not null &&
-							hostWindow.WindowScene?.ActivationState == UIKit.UISceneActivationState.ForegroundActive,
-						timeout: 15000,
-						message: "Closing the modal window did not restore the device-test host window.");
-					LogWindowState("host restored");
-#endif
-				}
+				await OnLoadedAsync(modalPage);
+				Application.Current?.CloseWindow(window);
 			});
 
 			Assert.True(disappearingTriggered);

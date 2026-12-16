@@ -128,8 +128,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					var viewHolder = platformView.FindViewHolderForAdapterPosition(emptyViewPosition);
 					if (viewHolder is not null)
 					{
-						// Defer the request if Android is already laying out the view.
-						PlatformInterop.RequestLayoutIfNeeded(viewHolder.ItemView);
+						// ViewHolder exists, request layout immediately to avoid frame delay
+						viewHolder.ItemView.RequestLayout();
 					}
 					else
 					{
@@ -141,8 +141,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 								return;
 							}
 							var vh = platformView.FindViewHolderForAdapterPosition(emptyViewPosition);
-							if (vh is not null)
-								PlatformInterop.RequestLayoutIfNeeded(vh.ItemView);
+							vh?.ItemView.RequestLayout();
 						});
 					}
 				}

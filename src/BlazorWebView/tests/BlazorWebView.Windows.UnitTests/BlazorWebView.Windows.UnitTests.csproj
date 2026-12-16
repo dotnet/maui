@@ -1,8 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
     <TargetFramework>$(_MauiDotNetTfm)-windows</TargetFramework>
     <RootNamespace>Microsoft.AspNetCore.Components.WebView.Windows.UnitTests</RootNamespace>
     <AssemblyName>Microsoft.AspNetCore.Components.WebView.Windows.UnitTests</AssemblyName>
@@ -14,8 +12,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
-    <PackageReference Include="xunit.v3.mtp-v2" Version="$(XunitPackageVersion)" />
+    <PackageReference Include="coverlet.collector" Version="$(CoverletCollectorPackageVersion)" />
+    <PackageReference Include="xunit" Version="$(XunitPackageVersion)" />
   </ItemGroup>
 
   <ItemGroup>
@@ -23,8 +21,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\WindowsForms\Microsoft.AspNetCore.Components.WebView.WindowsForms.csproj" Aliases="global,winforms" />
-    <ProjectReference Include="..\..\src\Wpf\Microsoft.AspNetCore.Components.WebView.Wpf.csproj" Aliases="global,wpf" />
+    <ProjectReference Include="..\..\src\WindowsForms\Microsoft.AspNetCore.Components.WebView.WindowsForms.csproj" />
+    <ProjectReference Include="..\..\src\Wpf\Microsoft.AspNetCore.Components.WebView.Wpf.csproj" />
   </ItemGroup>
 
 </Project>

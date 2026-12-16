@@ -23,7 +23,10 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var options = new TestOptions
 				{
-					TestAssembly = typeof(MauiProgram).Assembly,
+					Assemblies = new List<Assembly>()
+					{
+						typeof(MauiProgram).Assembly
+					},
 					SkipCategories = typeof(TestCategory).GetExcludedTestCategories()
 				};
 
