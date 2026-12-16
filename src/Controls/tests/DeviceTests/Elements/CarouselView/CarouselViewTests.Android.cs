@@ -1030,6 +1030,65 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task LoopingElementScrollWaitsForQueuedAppendBeforeFirstGlobalLayout()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, AdapterTrackingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+			var items = new ObservableCollection<object> { "A", "B", "C" };
+			var target = new object();
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				CurrentItem = items[0],
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+			var host = new ContentView();
+			await CreateHandlerAndAddToWindow(host, async () =>
+			{
+				var handler = CreateHandler<AdapterTrackingCarouselHandler>(carousel);
+				var recycler = Assert.IsType<AdapterTrackingCarouselRecyclerView>(handler.PlatformView);
+				carousel.ScrollToRequested += (_, args) =>
+				{
+					if (ReferenceEquals(args.Item, target))
+						recycler.TrackedScrollRequest = args;
+				};
+				recycler.AfterLayout = () =>
+				{
+					Assert.False(recycler.IsInitialized);
+					var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+					AppContext.TryGetSwitch(switchName, out var originalValue);
+					try
+					{
+						AppContext.SetSwitch(switchName, false);
+						Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+						items.Add(target);
+						Assert.Equal(-1, adapter.GetPositionForItem(target));
+						carousel.ScrollTo(target, position: ScrollToPosition.Center, animate: false);
+						Assert.NotNull(recycler.TrackedScrollRequest);
+						Assert.Equal(0, recycler.TrackedPlatformScrolls);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
+				};
+
+				host.Content = carousel;
+				await AssertEventually(() => recycler.IsInitialized && carousel.Position == 3 &&
+					ReferenceEquals(carousel.CurrentItem, target) && GetPlatformPosition(handler) % items.Count == 3);
+				Assert.Null(recycler.AfterLayout);
+				Assert.Equal(1, recycler.TrackedPlatformScrolls);
+			});
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
