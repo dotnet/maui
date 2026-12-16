@@ -993,7 +993,6 @@ class Issue33037ListPage : ContentPage
 					ViewController: UITableViewController { ParentViewController: null } controller,
 					PlatformView: UITableView { Source: { } source } table
 				} ||
-				table.Superview is not { } renderer ||
 				Handler is not IPlatformViewHandler { ViewController: { } pageController } ||
 				pageController.NavigationController?.TopViewController is not { } owner)
 			{
@@ -1001,55 +1000,47 @@ class Issue33037ListPage : ContentPage
 				return;
 			}
 
-			// Give the embedded table a UIKit safe-area inset without registering it or moving the grid.
-			var previousSafeAreaInsets = controller.AdditionalSafeAreaInsets;
 			var previousBehavior = table.ContentInsetAdjustmentBehavior;
 			var previousContentInset = table.ContentInset;
-			var previousFrame = renderer.Frame;
-			pageController.AddChildViewController(controller);
-			controller.DidMoveToParentViewController(pageController);
 			try
 			{
-				controller.AdditionalSafeAreaInsets = new UIEdgeInsets(40, 0, 0, 0);
 				table.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
 				table.ContentInset = new UIEdgeInsets(40, 0, 0, 0);
-				ExtendTableUnderBar(table);
-				table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -20), false);
-				if (owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table)
+				WithTableInNativeSafeArea(owner, table, () =>
 				{
-					sample.Text = "List was registered";
-					return;
-				}
+					table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -20), false);
+					if (owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table)
+					{
+						sample.Text = "List was registered";
+						return;
+					}
 
-				var offset = table.ContentOffset.Y;
-				var systemInset = table.AdjustedContentInset.Top - table.ContentInset.Top;
-				if (table.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always ||
-					systemInset <= 0 || offset >= -10 || offset + systemInset <= -10)
-				{
-					sample.Text = "System inset did not distinguish thresholds";
-					return;
-				}
+					var offset = table.ContentOffset.Y;
+					var systemInset = table.AdjustedContentInset.Top - table.ContentInset.Top;
+					if (table.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always ||
+						systemInset <= 0 || offset >= -10 || offset + systemInset <= -10)
+					{
+						sample.Text = "System inset did not distinguish thresholds";
+						return;
+					}
 
-				// Exercise the renderer's manual threshold without also triggering UIKit's own refresh gesture.
-				source.DraggingStarted(table);
-				try
-				{
-					source.Scrolled(table);
-				}
-				finally
-				{
-					source.DraggingEnded(table, false);
-				}
-				sample.Text = $"Refreshes: {refreshes}";
+					// Exercise the renderer's manual threshold without also triggering UIKit's own refresh gesture.
+					source.DraggingStarted(table);
+					try
+					{
+						source.Scrolled(table);
+					}
+					finally
+					{
+						source.DraggingEnded(table, false);
+					}
+					sample.Text = $"Refreshes: {refreshes}";
+				}, controller);
 			}
 			finally
 			{
-				controller.AdditionalSafeAreaInsets = previousSafeAreaInsets;
 				table.ContentInsetAdjustmentBehavior = previousBehavior;
 				table.ContentInset = previousContentInset;
-				renderer.Frame = previousFrame;
-				controller.WillMoveToParentViewController(null);
-				controller.RemoveFromParentViewController();
 			}
 		};
 		var status = new Label { AutomationId = "RefreshOffset", VerticalOptions = LayoutOptions.Center };
@@ -1061,7 +1052,6 @@ class Issue33037ListPage : ContentPage
 					ViewController: UITableViewController { ParentViewController: null, RefreshControl: { } refresh } controller,
 					PlatformView: UITableView table
 				} ||
-				table.Superview is not { } renderer ||
 				Handler is not IPlatformViewHandler { ViewController: { } pageController } ||
 				pageController.NavigationController?.TopViewController is not { } owner)
 			{
@@ -1069,29 +1059,29 @@ class Issue33037ListPage : ContentPage
 				return;
 			}
 
-			var previousSafeAreaInsets = controller.AdditionalSafeAreaInsets;
 			var previousBehavior = table.ContentInsetAdjustmentBehavior;
 			var previousContentInset = table.ContentInset;
-			var previousFrame = renderer.Frame;
-			pageController.AddChildViewController(controller);
-			controller.DidMoveToParentViewController(pageController);
 			try
 			{
-				controller.AdditionalSafeAreaInsets = new UIEdgeInsets(40, 0, 0, 0);
 				table.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
 				// Read the renderer's completion offset before a later UIKit layout can change it.
-				UIView.PerformWithoutAnimation(() =>
+				WithTableInNativeSafeArea(owner, table, () => UIView.PerformWithoutAnimation(() =>
 				{
 					refresh.BeginRefreshing();
 					list.BeginRefresh();
 					table.ContentInset = new UIEdgeInsets(40, 0, 0, 0);
-					ExtendTableUnderBar(table);
 					double? reportedY = null;
 					void RecordScroll(object sender, ScrolledEventArgs args) => reportedY = args.ScrollY;
 
 					list.Scrolled += RecordScroll;
-					table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -7), false);
-					list.Scrolled -= RecordScroll;
+					try
+					{
+						table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -7), false);
+					}
+					finally
+					{
+						list.Scrolled -= RecordScroll;
+					}
 					if (reportedY != -7)
 					{
 						status.Text = "Expected an unadjusted scroll event at -7";
@@ -1111,16 +1101,12 @@ class Issue33037ListPage : ContentPage
 					status.Text = list.IsRefreshing || refresh.Refreshing
 						? "Refresh did not end"
 						: FormattableString.Invariant($"Refresh offset: {(double)table.ContentOffset.Y:F2}");
-				});
+				}), controller);
 			}
 			finally
 			{
-				controller.AdditionalSafeAreaInsets = previousSafeAreaInsets;
 				table.ContentInsetAdjustmentBehavior = previousBehavior;
 				table.ContentInset = previousContentInset;
-				renderer.Frame = previousFrame;
-				controller.WillMoveToParentViewController(null);
-				controller.RemoveFromParentViewController();
 			}
 		};
 
@@ -1172,20 +1158,6 @@ class Issue33037ListPage : ContentPage
 			probe.View.RemoveFromSuperview();
 			probe.RemoveFromParentViewController();
 		}
-	}
-
-	static void ExtendTableUnderBar(UITableView table)
-	{
-		if (table.Superview is not { Superview: { } parent } renderer)
-			return;
-
-		// ViewRenderer lays its table out at local Y = 0, so move the renderer itself.
-		var frame = renderer.Frame;
-		var overlap = Math.Max(0, (double)(frame.Y - parent.Bounds.Y));
-		renderer.Frame = new CoreGraphics.CGRect((double)frame.X, (double)frame.Y - overlap,
-			(double)frame.Width, (double)frame.Height + overlap);
-		renderer.LayoutIfNeeded();
-		table.LayoutIfNeeded();
 	}
 #endif
 
