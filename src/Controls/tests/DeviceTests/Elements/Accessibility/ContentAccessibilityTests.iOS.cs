@@ -6400,6 +6400,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Entry")]
 	[InlineData("Editor")]
 	[InlineData("ClippedEditor")]
+	[InlineData("Picker")]
 	[InlineData("ProgressBar")]
 	[InlineData("Slider")]
 	[InlineData("ClippedSlider")]
@@ -6416,6 +6417,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"CheckBox" => new CheckBox(),
 					"Entry" => new Entry { Text = "Action" },
 					"Editor" or "ClippedEditor" => new Editor { Text = "Action" },
+					"Picker" => new Picker { Title = "Action" },
 					"ProgressBar" => new ProgressBar(),
 					"Slider" or "ClippedSlider" => new Slider(),
 					"Switch" => new Switch(),
@@ -6478,7 +6480,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				customNative.SetValueForKey(null, key);
 			}
 
-			if (customElement is Image)
+			if (customElement is Image or Picker)
 			{
 				var lifecycle = Assert.IsAssignableFrom<IUIViewLifeCycleEvents>(customNative);
 				EventHandler movedToWindow = static (_, _) => { };
@@ -6493,7 +6495,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				{
 					lifecycle.MovedToWindow -= movedToWindow;
 				}
+			}
 
+			if (customElement is Image)
+			{
 				AutomationProperties.SetExcludedWithChildren(customElement, true);
 				SemanticProperties.SetDescription(customElement, "Image");
 				customElement.IsVisible = true;

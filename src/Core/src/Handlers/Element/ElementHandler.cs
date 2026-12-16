@@ -450,6 +450,14 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.HasCustomTextViewAccessibilityProvider(textView);
 			}
 
+			if (handlerType == typeof(PickerHandler) && handler is PickerHandler { UsedPlatformViewFactory: false } pickerHandler
+				&& native is Platform.MauiPicker { HasMovedToWindowListeners: false } picker
+				&& picker.GetType() == typeof(Platform.MauiPicker))
+			{
+				return IsHiddenStockLeaf(pickerHandler, picker)
+					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(picker, checkElementRole: false);
+			}
+
 			if (handler.IsStockCheckBox(native) && handler is IViewHandler checkBox)
 			{
 				return IsHiddenStockLeaf(checkBox, native)
