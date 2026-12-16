@@ -5140,6 +5140,42 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task AncestorRoleUsesFinalVisibilityUpdateValueOverride() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView;
+			var child = new BoxView();
+			var childHandler = CreateHandler<SiblingVisibilityHandler>(child);
+			var host = new ContentView { Content = new Grid { sibling, child } };
+			SemanticProperties.SetDescription(host, "Items");
+			var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+			Assert.True(nativeHost.IsAccessibilityElement);
+			childHandler.OnVisibilityUpdate = () => nativeSibling.IsAccessibilityElement = true;
+
+			child.IsVisible = false;
+
+			Assert.True(childHandler.PlatformView.Hidden);
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.False(nativeHost.IsAccessibilityElement);
+			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class SiblingVisibilityHandler() : ViewHandler<IView, UIView>(ViewMapper)
+	{
+		public Action? OnVisibilityUpdate { get; set; }
+
+		protected override UIView CreatePlatformView() => new UIView();
+
+		public override void UpdateValue(string property)
+		{
+			base.UpdateValue(property);
+			if (property == nameof(IView.Visibility))
+				OnVisibilityUpdate?.Invoke();
+		}
+	}
+
+	[Fact]
 	public async Task DirectAutomationRoleMappingRefreshesAncestorRole()
 	{
 		var button = new Button { Text = "Action" };

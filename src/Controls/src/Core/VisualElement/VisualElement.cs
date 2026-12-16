@@ -2016,7 +2016,11 @@ namespace Microsoft.Maui.Controls
 				return false;
 
 			_isVisibleCumulative = isVisible;
+#if IOS || MACCATALYST
+			UpdateHandlerValueWithContentRoleRefresh(nameof(IView.Visibility));
+#else
 			Handler?.UpdateValue(nameof(IView.Visibility));
+#endif
 			return true;
 		}
 
