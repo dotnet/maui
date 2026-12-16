@@ -1808,6 +1808,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(PressedStateName, group.CurrentState.Name);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void GetActiveTriggerWithAtMostOneMatchDoesNotAllocate(bool isActive)
+		{
+			var state = new VisualState { Name = "Active", StateTriggers = { new StateTrigger { IsActive = isActive } } };
+			var group = new VisualStateGroup
+			{
+				States =
+				{
+					new VisualState { Name = "Inactive", StateTriggers = { new StateTrigger() } },
+					state,
+				},
+			};
+			var result = group.GetActiveTrigger();
+
+			var before = GC.GetAllocatedBytesForCurrentThread();
+			for (var i = 0; i < 100; i++)
+				result = group.GetActiveTrigger();
+			var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+			GC.KeepAlive(group);
+
+			Assert.Equal(0, allocated);
+			Assert.Same(isActive ? state : null, result);
+		}
+
 		[Fact]
 		public void CloningEmptyStatesDoesNotAllocateTheirCollections()
 		{

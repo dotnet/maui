@@ -214,6 +214,31 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task AppleMenuSnapshotsFollowIsDestructive(bool imageButton) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				View button = imageButton ? new ImageButton() : new Button();
+				var item = new MenuFlyoutItem { Text = "Delete", IsDestructive = true, IsEnabled = false };
+				var menu = new MenuFlyout { item };
+				FlyoutBase.SetMenu(button, menu);
+
+				Assert.Equal(UIMenuElementAttributes.Destructive | UIMenuElementAttributes.Disabled, GetAction().Attributes);
+				item.IsEnabled = true;
+				Assert.Equal(UIMenuElementAttributes.Destructive, GetAction().Attributes);
+				item.IsDestructive = false;
+				Assert.Equal((UIMenuElementAttributes)0, GetAction().Attributes);
+				GC.KeepAlive(button);
+
+				UIAction GetAction()
+				{
+					var section = Assert.IsType<UIMenu>(Assert.Single(ButtonMenu.CreateElements(menu, MauiContext, true, _ => { })));
+					return Assert.IsType<UIAction>(Assert.Single(section.Children));
+				}
+			});
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(false, true)]

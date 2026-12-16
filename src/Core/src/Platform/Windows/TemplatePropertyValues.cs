@@ -1,0 +1,89 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
+
+namespace Microsoft.Maui.Platform;
+
+internal static partial class TemplatePropertyValues
+{
+	static readonly ConditionalWeakTable<FrameworkElement, Dictionary<DependencyProperty, PropertyState>> s_values = new();
+
+	// A tracked property without a binding is app-owned.
+	readonly struct PropertyState(Binding binding, object? value)
+	{
+		public Binding? Binding { get; } = binding;
+		public object? Value { get; } = value;
+	}
+
+	public static void Set(FrameworkElement target, DependencyProperty property, object? value, object? initialValue = null)
+	{
+		var values = s_values.GetOrCreateValue(target);
+		if (!CanSet(target, property, values, initialValue, out var previous))
+			return;
+
+		if (previous.Binding is not null && Equals(previous.Value, value))
+			return;
+
+		// A local assignment replaces the binding even when the effective value does not change.
+		var replacement = new Binding
+		{
+			// A null Source means DataContext, so supply an explicit source and convert it to null.
+			Source = value ?? string.Empty,
+			Converter = value is null ? NullValueConverter.Instance : null,
+			Mode = BindingMode.OneWay,
+		};
+		values[property] = new PropertyState(replacement, value);
+		target.SetBinding(property, replacement);
+	}
+
+	public static void SetText(TextBlock target, string? text) =>
+		Set(target, TextBlock.TextProperty, text ?? string.Empty);
+
+	public static void Clear(FrameworkElement target, DependencyProperty property)
+	{
+		var values = s_values.GetOrCreateValue(target);
+		if (!CanSet(target, property, values, initialValue: null, out var previous) || previous.Binding is null)
+			return;
+
+		values.Remove(property);
+		target.ClearValue(property);
+	}
+
+	public static bool CanSet(FrameworkElement target, DependencyProperty property) =>
+		CanSet(target, property, s_values.GetOrCreateValue(target), initialValue: null, out _);
+
+	static bool CanSet(FrameworkElement target, DependencyProperty property, Dictionary<DependencyProperty, PropertyState> values,
+		object? initialValue, out PropertyState previous)
+	{
+		if (values.TryGetValue(property, out previous) && previous.Binding is null)
+			return false;
+
+		var binding = target.GetBindingExpression(property)?.ParentBinding;
+		var current = binding is null ? target.ReadLocalValue(property) : null;
+		var ownsLocalValue = previous.Binding is { } ownedBinding
+			? ReferenceEquals(binding, ownedBinding)
+			: binding is null && (ReferenceEquals(current, DependencyProperty.UnsetValue) ||
+				(initialValue is not null && Equals(current, initialValue)));
+		// Only local values replace the old template binding; styles and visual states don't.
+		if (!ownsLocalValue)
+		{
+			values[property] = default;
+			return false;
+		}
+
+		return true;
+	}
+
+	sealed partial class NullValueConverter : IValueConverter
+	{
+		internal static readonly NullValueConverter Instance = new();
+
+		public object? Convert(object value, Type targetType, object parameter, string language) => null;
+
+		public object ConvertBack(object value, Type targetType, object parameter, string language) => throw new NotSupportedException();
+	}
+}

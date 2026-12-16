@@ -83,6 +83,8 @@ namespace Microsoft.Maui.Controls
 		/// or nested sub menus.</description></item>
 		/// <item><description>iOS and Mac Catalyst: icons can be file or font images
 		/// (<see cref="FileImageSource"/>, <see cref="FontImageSource"/>); other image sources aren't shown.</description></item>
+		/// <item><description>Enabled <see cref="MenuItem.IsDestructive"/> items are shown in red on iOS and Mac
+		/// Catalyst. Android and Windows menus have no destructive style, so they are shown like other items.</description></item>
 		/// </list>
 		/// </para>
 		/// <para>

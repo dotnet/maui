@@ -708,6 +708,14 @@ steps:
   displayName: 'List all .NET SDKs'
   continueOnError: true
 
+# 1ESPT-Ubuntu24.04 has no preinstalled node, which the TypeScript build (BlazorWebView) needs.
+- task: UseNode@1
+  displayName: 'Install node'
+  retryCountOnTaskFailure: 4
+  condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'))
+  inputs:
+    version: "20.3.1"
+
 # Provisioning .NET - Clear all NuGet caches
 - ${{ if eq(parameters.clearCaches, 'true') }}:
   - script: dotnet nuget locals all --clear
@@ -797,6 +805,26 @@ steps:
       }
     displayName: 'Restore Chrome apt feed after legacy JDK provisioning'
     condition: and(always(), eq(variables['Agent.OS'], 'Linux'))
+
+# Images without a preinstalled Android SDK (e.g. 1ESPT-Ubuntu24.04) need sdkmanager before packages can be installed.
+- ${{ if ne(parameters.skipAndroidCommonSdks, 'true') }}:
+  - pwsh: |
+      $sdk = (dotnet maui android sdk check --ci --json) -join [Environment]::NewLine | ConvertFrom-Json
+      $sdkPath = $sdk.details.path
+      if ($sdkPath -and (Get-ChildItem -Path (Join-Path $sdkPath 'cmdline-tools/*/bin/sdkmanager*') -ErrorAction SilentlyContinue)) {
+        Write-Host "Using existing Android SDK at '$sdkPath'."
+        exit 0
+      }
+
+      $sdkPath = Join-Path $HOME 'android-sdk'
+      Write-Host "No Android SDK with sdkmanager found; installing one at '$sdkPath'."
+      dotnet maui android install --ci --accept-licenses --jdk "$env:JAVA_HOME" --sdk-install-path "$sdkPath" --packages "platform-tools,cmdline-tools;latest,build-tools;37.0.0"
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      echo "##vso[task.setvariable variable=ANDROID_SDK_ROOT]$sdkPath"
+      echo "##vso[task.setvariable variable=ANDROID_HOME]$sdkPath"
+    displayName: 'Provision Android SDK - Bootstrap (maui cli)'
+    condition: succeeded()
+    retryCountOnTaskFailure: 2
 
 # Provisioning Android - Android SDK common packages (eg: cmdline-tools, emulator, platform-tools, build-tools)
 - ${{ if ne(parameters.skipAndroidCommonSdks, 'true') }}:
