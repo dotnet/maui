@@ -6409,6 +6409,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Switch")]
 	[InlineData("SearchBar")]
 	[InlineData("ActivityIndicator")]
+	[InlineData("Stepper")]
 	public Task ExclusionChangesOnHiddenStockLeavesDoNotRescanParent(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -6429,6 +6430,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"Switch" => new Switch(),
 					"SearchBar" => new SearchBar(),
 					"ActivityIndicator" => new ActivityIndicator { IsRunning = true },
+					"Stepper" => new Stepper(),
 					_ => new Image()
 				};
 				child.IsVisible = false;

@@ -432,6 +432,12 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native, checkElementRole: false);
 			}
 
+			if (handler.IsStockStepper(native) && handler is IViewHandler stepper)
+			{
+				return IsHiddenStockLeaf(stepper, native)
+					&& !Platform.SemanticExtensions.HasCustomStepperAccessibilityProvider(native);
+			}
+
 			if (handler.IsStockProgressBar(native) && handler is IViewHandler progressBar)
 			{
 				return IsHiddenStockLeaf(progressBar, native)
@@ -603,6 +609,10 @@ namespace Microsoft.Maui.Handlers
 		bool IsStockSlider(UIKit.UIView view) =>
 			this is SliderHandler { UsedPlatformViewFactory: false } && GetType() == typeof(SliderHandler)
 				&& view.GetType() == typeof(UIKit.UISlider);
+
+		bool IsStockStepper(UIKit.UIView view) =>
+			this is StepperHandler { UsedPlatformViewFactory: false } && GetType() == typeof(StepperHandler)
+				&& view.GetType() == typeof(UIKit.UIStepper);
 
 		bool IsStockEntry(UIKit.UIView view) =>
 			this is EntryHandler { UsedPlatformViewFactory: false } && GetType() == typeof(EntryHandler)
