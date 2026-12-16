@@ -6,6 +6,7 @@ using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Animations;
 using Microsoft.Maui.Controls.Handlers;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Controls.Platform.Compatibility;
 using Microsoft.Maui.Handlers;
 using ObjCRuntime;
@@ -650,11 +651,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task AdaptiveSidebarSynchronizesCompletedIntermediateNativePop(bool useShellHandlerHierarchy, bool popOnePage)
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
+		public async Task AdaptiveSidebarSynchronizesCompletedIntermediateNativePop(bool useShellHandlerHierarchy, bool popOnePage, bool mismatchedPrefix)
 		{
 			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
 				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
@@ -710,6 +713,32 @@ namespace Microsoft.Maui.DeviceTests
 				var nativeDetail = Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController;
 				Assert.Equal(4, navigation.ViewControllers.Length);
 				Assert.Same(nativeDetail, navigation.TopViewController);
+				if (mismatchedPrefix)
+				{
+					var original = navigation.ViewControllers;
+					var navigationDelegate = navigation.Delegate;
+					Assert.NotNull(navigationDelegate);
+					using var unrelated = new UIViewController();
+					navigation.Delegate = null;
+					try
+					{
+						navigation.SetViewControllers([nativeRoot, unrelated], false);
+						Assert.Same(unrelated, navigation.TopViewController);
+						Assert.Equal(-1, navigation.GetNativePopDestinationIndex(unrelated, nativeRoot, section.Stack));
+						navigationDelegate.DidShowViewController(navigation, unrelated, false);
+
+						// The handler hierarchy retains its legacy single-pop fallback; neither path may pop to destination.
+						Assert.Equal(useShellHandlerHierarchy ? 3 : 4, section.Stack.Count);
+						Assert.Same(removed, section.Stack[2]);
+						Assert.NotNull(removed.Handler);
+					}
+					finally
+					{
+						navigation.SetViewControllers(original[..section.Stack.Count], false);
+						navigation.Delegate = navigationDelegate;
+					}
+					return;
+				}
 				int retainedCount = popOnePage ? 3 : 2;
 				var retainedStack = navigation.ViewControllers[..retainedCount];
 				Assert.Same(nativeRoot, retainedStack[0]);
