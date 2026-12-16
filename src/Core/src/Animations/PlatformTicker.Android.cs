@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Runtime.Versioning;
 using Android.Animation;
 using Java.Interop;
 using Microsoft.Maui.ApplicationModel;
@@ -14,6 +13,7 @@ namespace Microsoft.Maui.Animations
 		readonly IEnergySaverListenerManager _manager;
 		readonly ValueAnimator _val;
 		readonly Func<bool>? _isLegacyAnimatorScaleEnabled;
+		readonly Func<bool>? _areNativeAnimatorsEnabled;
 		bool _animatorCanceled;
 		bool _finishingAnimations;
 		bool _disposedValue;
@@ -34,11 +34,12 @@ namespace Microsoft.Maui.Animations
 		{
 		}
 
-		internal PlatformTicker(IEnergySaverListenerManager manager, ValueAnimator animator, Func<bool>? isLegacyAnimatorScaleEnabled)
+		internal PlatformTicker(IEnergySaverListenerManager manager, ValueAnimator animator, Func<bool>? isLegacyAnimatorScaleEnabled, Func<bool>? areNativeAnimatorsEnabled = null)
 		{
 			_manager = manager;
 			_val = animator;
 			_isLegacyAnimatorScaleEnabled = isLegacyAnimatorScaleEnabled;
+			_areNativeAnimatorsEnabled = areNativeAnimatorsEnabled;
 			_val.SetIntValues(0, 100); // avoid crash
 			_val.RepeatCount = ValueAnimator.Infinite;
 			_val.Update += (s, e) => Fire?.Invoke();
@@ -74,10 +75,10 @@ namespace Microsoft.Maui.Animations
 					return base.SystemEnabled && (IsRunning || _isLegacyAnimatorScaleEnabled());
 				}
 
-				// Android 8–12 have no duration-scale listener to keep the cached value current.
-				if (NeedsAnimatorScaleRefresh() && !IsRunning)
+				// An idle ticker may be queried before the duration-scale callback reaches the UI thread.
+				if (OperatingSystem.IsAndroidVersionAtLeast(26) && !IsRunning)
 				{
-					return ValueAnimator.AreAnimatorsEnabled();
+					return AreAnimationsEnabled();
 				}
 
 				return base.SystemEnabled;
@@ -88,7 +89,7 @@ namespace Microsoft.Maui.Animations
 		/// <inheritdoc/>
 		public override void Start()
 		{
-			if (NeedsAnimatorScaleRefresh())
+			if (_isLegacyAnimatorScaleEnabled is null && OperatingSystem.IsAndroidVersionAtLeast(26))
 			{
 				CheckAnimationEnabledStatus();
 			}
@@ -118,10 +119,6 @@ namespace Microsoft.Maui.Animations
 				_finishingAnimations = false;
 			}
 		}
-
-		[SupportedOSPlatformGuard("android26.0")]
-		static bool NeedsAnimatorScaleRefresh() =>
-			OperatingSystem.IsAndroidVersionAtLeast(26) && !OperatingSystem.IsAndroidVersionAtLeast(33);
 
 		/// <inheritdoc/>
 		protected virtual void Dispose(bool disposing)
@@ -179,7 +176,7 @@ namespace Microsoft.Maui.Animations
 			{
 				// For more recent API levels, we can just check this method and be done with it
 				// https://developer.android.com/reference/android/animation/ValueAnimator#areAnimatorsEnabled()
-				return ValueAnimator.AreAnimatorsEnabled();
+				return _areNativeAnimatorsEnabled?.Invoke() ?? ValueAnimator.AreAnimatorsEnabled();
 			}
 
 			// For API levels which support power saving but not AreAnimatorsEnabled, we can check the
