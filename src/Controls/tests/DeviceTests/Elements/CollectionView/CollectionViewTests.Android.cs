@@ -6179,7 +6179,7 @@ namespace Microsoft.Maui.DeviceTests
 			return [oldSource, oldGroups];
 		}
 
-		sealed class ForwardingGroupedSource(IGroupableItemsViewSource inner, bool decorateChildren = false) : IGroupableItemsViewSource
+		sealed class ForwardingGroupedSource(IGroupableItemsViewSource inner, bool decorateChildren = false, bool readOnlyGroups = false) : IGroupableItemsViewSource
 		{
 			public void ReplaceInner(IGroupableItemsViewSource replacement)
 			{
@@ -6196,7 +6196,8 @@ namespace Microsoft.Maui.DeviceTests
 			public bool IsHeader(int position) => inner.IsHeader(position);
 			public bool IsFooter(int position) => inner.IsFooter(position);
 			public (int group, int index) GetGroupAndIndex(int position) => inner.GetGroupAndIndex(position);
-			public object GetGroup(int groupIndex) => inner.GetGroup(groupIndex);
+			public object GetGroup(int groupIndex) =>
+				readOnlyGroups && inner.GetGroup(groupIndex) is List<string> group ? group.AsReadOnly() : inner.GetGroup(groupIndex);
 			public IItemsViewSource GetGroupItemsViewSource(int groupIndex)
 			{
 				var group = inner.GetGroupItemsViewSource(groupIndex);
@@ -6220,14 +6221,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false, false, false)]
-		[InlineData(false, true, false, false, false)]
-		[InlineData(true, true, false, false, false)]
-		[InlineData(false, false, true, false, false)]
-		[InlineData(false, false, false, true, false)]
-		[InlineData(false, false, false, true, true)]
+		[InlineData(false, false, false, false, false, false)]
+		[InlineData(false, true, false, false, false, false)]
+		[InlineData(true, true, false, false, false, false)]
+		[InlineData(false, false, true, false, false, false)]
+		[InlineData(false, false, false, true, false, false)]
+		[InlineData(false, false, false, true, true, false)]
+		[InlineData(false, false, false, true, false, true)]
 		public async Task RemovingGroupAfterNativeRefreshThroughInstalledSourceWrapperUsesPublishedCount(
-			bool emptyFirstGroup, bool emptyLastGroup, bool initiallyEmpty, bool decorateChildren, bool groupTemplates)
+			bool emptyFirstGroup, bool emptyLastGroup, bool initiallyEmpty, bool decorateChildren, bool groupTemplates, bool readOnlyGroups)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(() =>
@@ -6243,7 +6245,7 @@ namespace Microsoft.Maui.DeviceTests
 					GroupFooterTemplate = groupTemplates ? new DataTemplate(() => new Label()) : null
 				};
 				var decorations = groupTemplates ? 2 : 0;
-				using var adapter = new InstalledSourceWrappingAdapter(view, decorateChildren);
+				using var adapter = new InstalledSourceWrappingAdapter(view, decorateChildren, readOnlyGroups);
 				using var observer = new RemovalObserver();
 				adapter.RegisterAdapterDataObserver(observer);
 				try
@@ -6307,8 +6309,8 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class InstalledSourceWrappingAdapter : GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>
 		{
-			public InstalledSourceWrappingAdapter(GroupableItemsView view, bool decorateChildren) : base(view) =>
-				ItemsSource = new ForwardingGroupedSource(ItemsSource, decorateChildren);
+			public InstalledSourceWrappingAdapter(GroupableItemsView view, bool decorateChildren, bool readOnlyGroups = false) : base(view) =>
+				ItemsSource = new ForwardingGroupedSource(ItemsSource, decorateChildren, readOnlyGroups);
 		}
 
 		class StableIdGroupedAdapter : GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>

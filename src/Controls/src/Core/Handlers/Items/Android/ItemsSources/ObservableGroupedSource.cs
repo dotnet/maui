@@ -98,8 +98,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool MatchesForwardedChild(IGroupableItemsViewSource source, int index, IItemsViewSource child)
 		{
 			var original = _groups[index];
-			if (child == null || !ReferenceEquals(source.GetGroup(index), _groupItems[index])
-				|| child.HasHeader != original.HasHeader || child.HasFooter != original.HasFooter)
+			if (child == null || child.HasHeader != original.HasHeader || child.HasFooter != original.HasFooter)
+				return false;
+
+			var exposedGroup = source.GetGroup(index);
+			var originalGroup = _groupItems[index];
+			if (!ReferenceEquals(exposedGroup, originalGroup)
+				&& !IsReadOnlyListView(exposedGroup, originalGroup))
 				return false;
 
 			var count = original.Count;
@@ -114,6 +119,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			return true;
+		}
+
+		static bool IsReadOnlyListView(object exposed, object original)
+		{
+			// The framework's ReadOnlyCollection<T> forwards SyncRoot to its backing List<T>.
+			return exposed is IList view && original is IList list
+				&& view.GetType() is { IsGenericType: true } viewType
+				&& viewType.GetGenericTypeDefinition() == typeof(System.Collections.ObjectModel.ReadOnlyCollection<>)
+				&& list.GetType() is { IsGenericType: true } listType
+				&& listType.GetGenericTypeDefinition() == typeof(List<>)
+				&& ReferenceEquals(view.SyncRoot, list.SyncRoot);
 		}
 
 		static IItemsViewSource GetForwardedGroup(IGroupableItemsViewSource source, int index, int lastVisibleGroup)
