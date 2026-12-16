@@ -603,6 +603,8 @@
         <GetMauiAssetPath
             ProjectDirectory="$(MSBuildProjectDirectory)"
             ItemMetadata="$(_MauiAssetItemMetadata)"
+            UseAppleBundleResourcePaths="$([System.String]::Equals('$(_ResizetizerIsiOSApp)', 'True'))"
+            AppleResourcePrefix="$(_ResourcePrefix)"
             Input="@(_MauiAssetWithLinkMetadata)">
             <Output ItemName="_MauiAssetItemWithMetadata" TaskParameter="Output" />
         </GetMauiAssetPath>
@@ -674,11 +676,6 @@
             ErrorMessage="$(_ResizetizerDefaultInvalidFilenamesErrorMessage)"
         />
 
-        <Warning
-            Condition="'$(_MauiHasSplashScreens)' == 'true' and '@(MauiSplashScreen->Count())' &gt; '1'"
-            Text="More than one 'MauiSplashScreen' is defined; only the first ('$(_MauiFirstSplashScreenIdentity)') will be used. Remove additional Include entries or use Update to change metadata on the existing item."
-        />
-
         <!-- Android -->
         <GenerateSplashAndroidResources
             Condition="'$(_ResizetizerIsAndroidApp)' == 'True' and '$(_MauiHasSplashScreens)' == 'true'"
@@ -711,6 +708,19 @@
               Exclude="@(_MauiSplashScreenWithHashesInFilename)"
               Link="%(Filename)_%(InputsFileHash)%(Extension)" />
         </ItemGroup>
+        <PropertyGroup Condition="'@(MauiSplashScreen->Count())' &gt; '1'">
+            <_MauiSelectedSplashScreen Condition="'$(_ResizetizerIsAndroidApp)' == 'True' Or '$(_ResizetizerIsWindowsAppSdk)' == 'True'">$(_MauiFirstSplashScreenIdentity)</_MauiSelectedSplashScreen>
+            <_MauiAppleSplashScreenIdentities>@(_MauiSplashScreenWithHashesInFilename->'%(Identity)', '|')</_MauiAppleSplashScreenIdentities>
+            <_MauiSelectedSplashScreen Condition="'$(_MauiAppleSplashScreenIdentities)' != '' And ('$(_ResizetizerIsiOSSpecificApp)' == 'True' Or '$(_MauiShouldUseThemedAppleSplashScreen)' == 'true')">$(_MauiAppleSplashScreenIdentities.Split('|')[0])</_MauiSelectedSplashScreen>
+        </PropertyGroup>
+        <Warning
+            Condition="'@(MauiSplashScreen->Count())' &gt; '1' And '$(_MauiSelectedSplashScreen)' != ''"
+            Text="More than one 'MauiSplashScreen' is defined; only '$(_MauiSelectedSplashScreen)' will be used. Remove additional Include entries or use Update to change metadata on the existing item."
+        />
+        <Warning
+            Condition="'@(MauiSplashScreen->Count())' &gt; '1' And '$(_MauiSelectedSplashScreen)' == ''"
+            Text="More than one 'MauiSplashScreen' is defined. No splash screen will be generated for this target."
+        />
         <GenerateSplashStoryboard
             Condition="'$(_ResizetizerIsiOSSpecificApp)' == 'True' and '$(_MauiShouldGenerateSplashScreen)' == 'true' and '$(_MauiShouldUseThemedAppleSplashScreen)' != 'true'"
             IntermediateOutputPath="$(_MauiIntermediateSplashScreen)"
