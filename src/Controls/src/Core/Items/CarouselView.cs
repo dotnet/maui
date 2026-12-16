@@ -90,7 +90,8 @@ namespace Microsoft.Maui.Controls
 	/// For removal, queued indexed replacements must be before the removed range. The synchronous move switch
 	/// also lets a tail removal precede queued indexed moves and replacements before the selected item when
 	/// that item becomes the new last item.
-	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, this switch also
+	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
+	/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousAppendEnabled", true)</c>
 	/// restores tail appends under the same queue conditions. This lets a subsequent direct platform scroll to an
 	/// existing item run synchronously, preserving an existing <c>ScrollTo</c> override's post-scroll effects.
 	/// Other edits can still wait behind queued changes. Until delivery, adapter lookups reflect the previous
