@@ -1073,10 +1073,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(TabBarDisplayMode.TabBar)]
-		[InlineData(TabBarDisplayMode.Automatic)]
-		[InlineData(TabBarDisplayMode.Sidebar)]
-		public async Task AdaptiveTopTabsKeepNativeBackgroundBindingWhenManagedBackgroundIsUnset(TabBarDisplayMode mode)
+		[InlineData(TabBarDisplayMode.TabBar, false)]
+		[InlineData(TabBarDisplayMode.TabBar, true)]
+		[InlineData(TabBarDisplayMode.Automatic, false)]
+		[InlineData(TabBarDisplayMode.Sidebar, false)]
+		public async Task AdaptiveTopTabsKeepNativeBackgroundBindingWhenManagedBackgroundIsUnset(TabBarDisplayMode mode, bool clearReplayedColor)
 		{
 			(bool Brush, bool Color) mapped = default;
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
@@ -1090,6 +1091,8 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			}));
 			var tabs = CreateBasicTabbedPage();
+			if (clearReplayedColor)
+				tabs.BarBackgroundColor = Colors.Orange;
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
 			{
 				const string key = "NavigationViewTopPaneBackground";
@@ -1124,9 +1127,22 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal((true, true), mapped);
 					Assert.Equal(mode == TabBarDisplayMode.Sidebar ? UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left :
 						UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
+					if (clearReplayedColor)
+					{
+						Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(top.Background).Color);
+						tabs.BarBackgroundColor = null;
+					}
 					Assert.Same(binding, top.GetBindingExpression(property)?.ParentBinding);
 					Assert.Same(native, top.Background);
 					Assert.Same(paneBackground, pane.Background);
+
+					if (clearReplayedColor)
+					{
+						tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+						Assert.Same(binding, top.GetBindingExpression(property)?.ParentBinding);
+						Assert.Same(native, top.Background);
+						return;
+					}
 
 					top.Background = new WSolidColorBrush(Colors.Pink.ToWindowsColor());
 					var liveBackground = top.Background;

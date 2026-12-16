@@ -1140,21 +1140,28 @@ namespace Microsoft.Maui.Controls
 			if (navigationView is null)
 				return;
 
-			if (!replaying)
-				_topBackgroundBeforeOptIn = null;
-
 			var brush = BarBackground;
 			var color = brush is null ? BarBackgroundColor : null;
 			var background = brush ?? color?.AsPaint();
+			var topSnapshot = _topBackgroundBeforeOptIn is { } prior &&
+				ReferenceEquals(prior.Area, navigationView.TopNavArea) ? prior.Background : null;
+			bool restoreBackground = !replaying && background is null && topSnapshot?.HasOverride == true &&
+				TabBarDisplayMode != TabBarDisplayMode.Default && GetActiveTabNavigationView() == navigationView;
+			if (!replaying)
+				_topBackgroundBeforeOptIn = null;
+
 			if (!replaying || background is not null)
 			{
-				var topSnapshot = _topBackgroundBeforeOptIn is { } prior &&
-					ReferenceEquals(prior.Area, navigationView.TopNavArea) ? prior.Background : null;
-				if (topSnapshot is not null && navigationView.TopNavArea is { } top)
+				if ((replaying || restoreBackground) && topSnapshot is not null && navigationView.TopNavArea is { } top)
 				{
 					ControlExtensions.BackgroundImageRequests.Begin(top);
-					Paint? paint = background;
-					topSnapshot.SetOverride(paint.IsNullOrEmpty() ? null : paint?.ToPlatform());
+					if (restoreBackground)
+						topSnapshot.Restore();
+					else
+					{
+						Paint? paint = background;
+						topSnapshot.SetOverride(paint.IsNullOrEmpty() ? null : paint?.ToPlatform());
+					}
 				}
 				else
 					navigationView.UpdateTopNavAreaBackground(background);
