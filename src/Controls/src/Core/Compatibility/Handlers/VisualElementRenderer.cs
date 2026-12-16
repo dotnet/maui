@@ -154,6 +154,17 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		}
 #endif
 
+#if IOS || MACCATALYST
+		private protected interface IContentMappingScope : IDisposable
+		{
+			bool Complete(IContentView? owner);
+		}
+
+		private protected virtual IContentMappingScope? BeginContentMapping(bool bulk) => null;
+
+		private protected virtual PlatformView? GetCompatibilityContentHost(bool stockOnly = false) => null;
+#endif
+
 		protected virtual void OnElementPropertyChanged(object sender, PropertyChangedEventArgs e)
 		{
 			if (Element is TElement element && e.PropertyName != null)
@@ -162,12 +173,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				bool contentChange = e.PropertyName == nameof(IContentView.Content) && element is IContentView
 					&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
 				bool exclusionChange = e.PropertyName == AutomationProperties.ExcludedWithChildrenProperty.PropertyName;
-#pragma warning disable CS0618 // The built-in FrameRenderer is still supported for compatibility.
-				using var frameContent = contentChange ? new FrameRenderer.ContentMappingScope(this, trackRoleWrites: true) : default;
-				var frameExclusion = exclusionChange && RuntimeFeature.IsAccessibilityContentHierarchyEnabled
-					&& (IElementHandler)this is FrameRenderer renderer ? renderer : null;
-#pragma warning restore CS0618
-				var exclusionView = frameExclusion?.NativeFrameView;
+				using var contentMapping = contentChange ? BeginContentMapping(bulk: false) : null;
+				var exclusionView = exclusionChange && RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+					? GetCompatibilityContentHost() : null;
 				bool? exclusionRole;
 				using (var roleWrite = exclusionView is not null ? new ContentSemantics.ContentRoleWriteScope(exclusionView) : default)
 				{
@@ -181,7 +189,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					exclusionRole = roleWrite.Role;
 				}
 				if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled && contentChange)
-					frameContent.Complete((IContentView)element);
+					contentMapping?.Complete((IContentView)element);
 				if (e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
 					&& s_rendererMappingAutomationRole?.TryGetTarget(out var rendererMappingAutomationRole) == true
 					&& ReferenceEquals(rendererMappingAutomationRole, this)
@@ -194,18 +202,15 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					&& Handle != IntPtr.Zero && ReferenceEquals(Element, element))
 				{
 					var content = (element as IContentView)?.PresentedContent;
-					ContentSemantics.RefreshContentSemantics(this, preserveMappedRole: frameExclusion is not null && exclusionRole is null);
+					ContentSemantics.RefreshContentSemantics(this, preserveMappedRole: exclusionView is not null && exclusionRole is null);
 					if (exclusionRole is { } role && exclusionView is { Handle: var handle } && handle != IntPtr.Zero
-						&& ReferenceEquals(frameExclusion?.NativeFrameView, exclusionView) && ReferenceEquals(Element, element)
+						&& ReferenceEquals(GetCompatibilityContentHost(), exclusionView) && ReferenceEquals(Element, element)
 						&& ReferenceEquals((element as IContentView)?.PresentedContent, content))
 						ContentSemantics.RestoreContentRole(exclusionView, role);
 				}
 
-				// Frame Content refreshes are handled by the mapping scope.
-#pragma warning disable CS0618 // The built-in FrameRenderer is still supported for compatibility.
-				if (contentChange && (IElementHandler)this is not FrameRenderer && ReferenceEquals(Element, element))
+				if (contentChange && contentMapping is null && ReferenceEquals(Element, element))
 					ContentSemantics.RefreshContentSemantics(this);
-#pragma warning restore CS0618
 #else
 				_mapper.UpdateProperty(this, element, e.PropertyName);
 #endif
@@ -392,9 +397,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				return;
 
 			PropertyMapperPassScope.InvalidatePasses(this);
-#pragma warning disable CS0618 // The built-in FrameRenderer is still supported for compatibility.
-			using var frameContent = new FrameRenderer.ContentMappingScope(this, trackRoleWrites: true, bulk: true);
-#pragma warning restore CS0618
+			using var contentMapping = RuntimeFeature.IsAccessibilityContentHierarchyEnabled ? BeginContentMapping(bulk: true) : null;
 			// _tempElement is used here, because the Element property is accessed before SetVirtualView() returns
 			_tempElement = Element;
 			SetVirtualView(view, this, OnElementChanged, ref _tempElement, ref _mapper, _defaultMapper, AutoPackage);
@@ -412,7 +415,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				&& ((IElementHandler)this).PlatformView is PlatformView platformView)
 			{
 				using var refresh = ContentSemantics.BeginContentRoleRefresh();
-				if (!frameContent.Complete(Element as IContentView))
+				if (contentMapping?.Complete(Element as IContentView) != true)
 					ContentSemantics.RefreshContentSemantics(this);
 				if (platformView.Handle != IntPtr.Zero)
 					ContentSemantics.RefreshAncestorContentRoles(platformView);
@@ -436,11 +439,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				bool isOpacity = enabled && property == nameof(IView.Opacity);
 				bool canSkipOpacityRefresh = isOpacity && ElementPropertyChanged is null
 					&& PropertyMapper.IsSameMapping(ViewHandler.DefaultOpacityMapping, _mapper.GetProperty(property));
-#pragma warning disable CS0618 // The built-in FrameRenderer is still supported for compatibility.
-				var opacityView = canSkipOpacityRefresh && ((IElementHandler)this) is FrameRenderer frameRenderer
-					&& GetType() == typeof(FrameRenderer)
-					? frameRenderer.NativeFrameView : null;
-#pragma warning restore CS0618
+				var opacityView = canSkipOpacityRefresh ? GetCompatibilityContentHost(stockOnly: true) : null;
 				PlatformView? excludedOpacityLabel = null;
 				if (canSkipOpacityRefresh && opacityView is null
 					&& Handle != IntPtr.Zero

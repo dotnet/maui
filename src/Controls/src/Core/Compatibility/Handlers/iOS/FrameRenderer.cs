@@ -40,7 +40,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		CGSize _previousSize;
 		bool _isDisposed;
 
-		internal readonly struct ContentMappingScope : IDisposable
+		readonly struct ContentMappingScope : IContentMappingScope
 		{
 			[ThreadStatic]
 			internal static FrameRenderer MappingRenderer;
@@ -53,23 +53,20 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			readonly ContentSemantics.ContentRoleWriteScope _roleWrite;
 			readonly bool _bulk;
 
-			internal ContentMappingScope(IElementHandler handler, bool trackRoleWrites = false, bool bulk = false)
+			internal ContentMappingScope(FrameRenderer renderer, bool bulk)
 			{
-				_renderer = RuntimeFeature.IsAccessibilityContentHierarchyEnabled ? handler as FrameRenderer : null;
+				_renderer = renderer;
 				_previousRenderer = MappingRenderer;
 				_previousRole = MappedRole;
-				_roleWrite = new(trackRoleWrites ? _renderer?._actualView : null, bulk ? handler : null);
+				_roleWrite = new(renderer._actualView, bulk ? renderer : null);
 				_bulk = bulk;
-				if (_renderer is not null)
-				{
-					MappingRenderer = _renderer;
-					MappedRole = null;
-				}
+				MappingRenderer = renderer;
+				MappedRole = null;
 			}
 
-			internal bool Complete(IContentView updatedOwner = null)
+			public bool Complete(IContentView updatedOwner)
 			{
-				if (_renderer is null || _renderer._isDisposed || _renderer._actualView is not { } native)
+				if (_renderer._isDisposed || _renderer._actualView is not { } native)
 					return false;
 
 				if (MappedRole is not { } role
@@ -118,13 +115,16 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			public void Dispose()
 			{
 				_roleWrite.Dispose();
-				if (_renderer is not null)
-				{
-					MappingRenderer = _previousRenderer;
-					MappedRole = _previousRole;
-				}
+				MappingRenderer = _previousRenderer;
+				MappedRole = _previousRole;
 			}
 		}
+
+		private protected override IContentMappingScope BeginContentMapping(bool bulk) =>
+			new ContentMappingScope(this, bulk);
+
+		private protected override UIView GetCompatibilityContentHost(bool stockOnly) =>
+			!stockOnly || GetType() == typeof(FrameRenderer) ? _actualView : null;
 
 		internal UIView NativeFrameView => _actualView;
 
