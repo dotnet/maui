@@ -38,7 +38,7 @@ namespace Microsoft.Maui.Controls
 		List<string>? _pendingTabAppearanceMappings;
 		(StackPanel Area, object? Value)? _pendingSelectionIndicator;
 		(StackPanel Area, string Property, Dictionary<string, object?> Resources)? _pendingTabText;
-		(StackPanel Area, TabBarDisplayModeExtensions.BackgroundSnapshot Background)? _pendingTabBackground;
+		(StackPanel Area, string Property, TabBarDisplayModeExtensions.BackgroundSnapshot Background)? _pendingTabBackground;
 		WBrush? _mappedAdaptiveTopBackground;
 		TabBarDisplayModeExtensions.PaneSnapshot? _paneBeforeOptIn;
 		TabBarDisplayModeExtensions.SidebarAppearanceSnapshot? _sidebarAppearanceBeforeOptIn;
@@ -790,9 +790,9 @@ namespace Microsoft.Maui.Controls
 				var indicatorBaseline = before;
 				var baselineColor = indicatorColorBefore;
 				var baselineOpacity = indicatorOpacityBefore;
-				var backgroundBefore = backgroundMapping ? area.ReadLocalValue(StackPanel.BackgroundProperty) : null;
-				var bindingBefore = backgroundMapping ? area.GetBindingExpression(StackPanel.BackgroundProperty)?.ParentBinding : null;
-				var originalBrush = backgroundMapping ? area.Background : null;
+				var backgroundBefore = area.ReadLocalValue(StackPanel.BackgroundProperty);
+				var bindingBefore = area.GetBindingExpression(StackPanel.BackgroundProperty)?.ParentBinding;
+				var originalBrush = area.Background;
 				var originalColor = (originalBrush as WSolidColorBrush)?.Color;
 				var originalOpacity = originalBrush?.Opacity;
 				bool hadBackgroundBinding = bindingBefore is not null;
@@ -800,8 +800,8 @@ namespace Microsoft.Maui.Controls
 				TabbedPage? probeOwner = null;
 				WBrush? probeOwnerBrush = null;
 				bool restoreBackground = false;
-				var baselineColorBefore = backgroundMapping ? (area.Background as WSolidColorBrush)?.Color : null;
-				var baselineOpacityBefore = backgroundMapping ? area.Background?.Opacity : null;
+				var baselineColorBefore = originalColor;
+				var baselineOpacityBefore = originalOpacity;
 				var previousMapping = _stageCoveredTabAppearance;
 				_stageCoveredTabAppearance = StageFrameworkAppearance;
 				try
@@ -814,24 +814,21 @@ namespace Microsoft.Maui.Controls
 
 					var changes = TabBarDisplayModeExtensions.GetChangedTopTextResources(area, textBaseline,
 						ReferenceEquals(textBefore, textBaseline) ? null : textBefore);
-					bool backgroundChanged = false;
-					if (backgroundMapping)
+					var backgroundAfter = area.ReadLocalValue(StackPanel.BackgroundProperty);
+					var bindingAfter = area.GetBindingExpression(StackPanel.BackgroundProperty)?.ParentBinding;
+					var currentBrush = area.Background;
+					bool backgroundChanged = !ReferenceEquals(backgroundBefore, backgroundAfter) || !ReferenceEquals(bindingBefore, bindingAfter) ||
+						baselineColorBefore != (currentBrush as WSolidColorBrush)?.Color || baselineOpacityBefore != currentBrush?.Opacity;
+					if (backgroundProbe is not null)
 					{
-						var backgroundAfter = area.ReadLocalValue(StackPanel.BackgroundProperty);
-						var bindingAfter = area.GetBindingExpression(StackPanel.BackgroundProperty)?.ParentBinding;
-						backgroundChanged = !ReferenceEquals(backgroundBefore, backgroundAfter) || !ReferenceEquals(bindingBefore, bindingAfter) ||
-							baselineColorBefore != (area.Background as WSolidColorBrush)?.Color || baselineOpacityBefore != area.Background?.Opacity;
-						if (backgroundProbe is not null)
+						restoreBackground = hadBackgroundBinding || probeOwnerBrush is not null ||
+							(ReferenceEquals(backgroundBefore, backgroundAfter) && ReferenceEquals(bindingBefore, bindingAfter));
+						if (!backgroundChanged && restoreBackground && (originalColor != (originalBrush as WSolidColorBrush)?.Color ||
+							originalOpacity != originalBrush?.Opacity))
 						{
-							restoreBackground = hadBackgroundBinding || probeOwnerBrush is not null ||
-								(ReferenceEquals(backgroundBefore, backgroundAfter) && ReferenceEquals(bindingBefore, bindingAfter));
-							if (!backgroundChanged && restoreBackground && (originalColor != (originalBrush as WSolidColorBrush)?.Color ||
-								originalOpacity != originalBrush?.Opacity))
-							{
-								backgroundProbe.Restore(force: true);
-								restoreBackground = false;
-								backgroundChanged = true;
-							}
+							backgroundProbe.Restore(force: true);
+							restoreBackground = false;
+							backgroundChanged = true;
 						}
 					}
 					if (_hasDisappeared && TabBarDisplayMode == TabBarDisplayMode.Default &&
@@ -869,9 +866,9 @@ namespace Microsoft.Maui.Controls
 								WriteLocalSelectionIndicator(area, before);
 						}
 
-						if (backgroundMapping && _pendingTabAppearanceMappings?.Contains(property) == true)
+						if ((backgroundMapping || backgroundChanged) && _pendingTabAppearanceMappings?.Contains(property) == true)
 							_pendingTabBackground = backgroundChanged
-								? (area, new(area, StackPanel.BackgroundProperty)) : null;
+								? (area, property, new(area, StackPanel.BackgroundProperty)) : null;
 					}
 				}
 				finally
@@ -993,23 +990,18 @@ namespace Microsoft.Maui.Controls
 				var text = _pendingTabText is { } customText && customText.Property == property ? customText : default;
 				if (text.Area is not null)
 					_pendingTabText = null;
+				var background = _pendingTabBackground is { } customBackground && customBackground.Property == property
+					? customBackground : default;
+				if (background.Area is not null)
+					_pendingTabBackground = null;
+				var paint = background.Area is not null ? BarBackground : null;
+				var color = background.Area is not null ? BarBackgroundColor : null;
 				// The app's mapper already ran for the original property change.
 				switch (property)
 				{
 					case nameof(BarBackground):
 					case nameof(BarBackgroundColor):
-						bool lastBackground = !pending.Contains(nameof(BarBackground)) && !pending.Contains(nameof(BarBackgroundColor));
-						var background = lastBackground ? _pendingTabBackground : null;
-						if (lastBackground)
-							_pendingTabBackground = null;
-						var paint = BarBackground;
-						var color = BarBackgroundColor;
 						UpdateBarBackground(property);
-						if (background is { } customBackground && ReferenceEquals(customBackground.Area, navigationView.TopNavArea) &&
-							ReferenceEquals(Handler, handler) && GetActiveTabNavigationView() == navigationView &&
-							TabBarDisplayMode == TabBarDisplayMode.Default &&
-							ReferenceEquals(paint, BarBackground) && Equals(color, BarBackgroundColor))
-							customBackground.Background.Restore();
 						break;
 					case nameof(BarTextColor):
 						UpdateBarTextColor();
@@ -1031,6 +1023,11 @@ namespace Microsoft.Maui.Controls
 						UpdateUnselectedTabColor();
 						break;
 				}
+				if (background.Area is not null && ReferenceEquals(background.Area, navigationView.TopNavArea) &&
+					ReferenceEquals(Handler, handler) && GetActiveTabNavigationView() == navigationView &&
+					TabBarDisplayMode == TabBarDisplayMode.Default &&
+					ReferenceEquals(paint, BarBackground) && Equals(color, BarBackgroundColor))
+					background.Background.Restore();
 				if (text.Area is not null && ReferenceEquals(text.Area, navigationView.TopNavArea) &&
 					ReferenceEquals(Handler, handler) && GetActiveTabNavigationView() == navigationView &&
 					TabBarDisplayMode == TabBarDisplayMode.Default)

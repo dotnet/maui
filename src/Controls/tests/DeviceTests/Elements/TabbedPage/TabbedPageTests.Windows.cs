@@ -2383,6 +2383,55 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReturningToCoveredDefaultTabbedPageKeepsTextMappersBackgroundOverride(bool deferBackground)
+		{
+			var covered = CreateBasicTabbedPage();
+			WSolidColorBrush? custom = null;
+			int calls = 0;
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.BarTextColor), (handler, view) =>
+					{
+						if (ReferenceEquals(view, covered) && covered.BarTextColor == Colors.Blue)
+						{
+							calls++;
+							GetMauiNavigationView(handler.MauiContext).TopNavArea.Background =
+								custom ??= new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+						}
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var sidebar = CreateBasicTabbedPage();
+			sidebar.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			sidebar.BarBackgroundColor = Colors.Green;
+			var navigation = new NavigationPage(covered);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				await navigation.PushAsync(sidebar, false);
+				if (deferBackground)
+					covered.BarBackgroundColor = Colors.Orange;
+				covered.BarTextColor = Colors.Blue;
+				Assert.Same(custom, nav.TopNavArea.Background);
+				Assert.Equal(1, calls);
+				sidebar.BarBackgroundColor = Colors.Red;
+				Assert.Equal(Colors.Red.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Background).Color);
+
+				await navigation.PopAsync(false);
+
+				Assert.Same(custom, nav.TopNavArea.Background);
+				Assert.Equal(1, calls);
+			});
+		}
+
 		[Fact]
 		public async Task ReturningToCoveredDefaultTabbedPageKeepsBackgroundMappersTextOverride()
 		{
