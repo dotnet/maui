@@ -68,6 +68,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_seedDeferredSnapshotAfterDrain)
 				return;
 
+			source.InitializeDeferredItems();
 			SeedDisplayedItems(source);
 		}
 

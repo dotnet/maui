@@ -1688,9 +1688,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task FirstBindDuringQueuedEditPreservesSurvivingTappedRowOnRebind(bool insertBefore)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task FirstBindDuringQueuedEditPreservesSurvivingTappedRowOnRebind(bool insertBefore, bool enableAfterHandlerCreation)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(async () =>
@@ -1702,9 +1703,14 @@ namespace Microsoft.Maui.DeviceTests
 					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
 					SelectionMode = SelectionMode.Multiple
 				};
-				view.ItemTapped += (_, _) => { };
+				void OnTap(object sender, ItemTappedEventArgs args) { }
+				if (!enableAfterHandlerCreation)
+					view.ItemTapped += OnTap;
 
 				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				if (enableAfterHandlerCreation)
+					view.ItemTapped += OnTap;
+
 				var adapter = platform.GetAdapter();
 				var source = Assert.IsType<UngroupedItemsSource>(Assert.IsAssignableFrom<IItemsViewAdapter>(adapter).ItemsSource);
 				var worker = new System.Threading.Thread(() =>
