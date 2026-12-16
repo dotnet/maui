@@ -230,6 +230,54 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		});
 
 		[Fact]
+		public Task MovedSubscriptionRejectsRetiredMoveWithWrongEqualRowOrder() => DispatcherTest.Run(() =>
+		{
+			var source = new ReentrantReplacementCollection { new DisplayRow(1, "A"), new DisplayRow(1, "B") };
+			MarshalingObservableCollection snapshot = null;
+			source.CollectionChanged += (_, args) =>
+			{
+				if (args.Action == NotifyCollectionChangedAction.Move)
+				{
+					snapshot.MoveCollectionChangedSubscriptionToEnd(suppressInFlightReplacement: true);
+					source[0] = new DisplayRow(1, "C");
+				}
+			};
+			snapshot = new MarshalingObservableCollection(source);
+			var changes = new List<NotifyCollectionChangedAction>();
+			snapshot.CollectionChanged += (_, args) => changes.Add(args.Action);
+
+			return Dispatcher.GetForCurrentThread().DispatchAsync(() =>
+			{
+				source.Move(0, 1);
+				Assert.Same(source[0], snapshot[0]);
+				Assert.Same(source[1], snapshot[1]);
+				Assert.Equal(NotifyCollectionChangedAction.Reset, changes[^1]);
+			});
+		});
+
+		[Fact]
+		public Task MovedSubscriptionReplaysRetiredMoveOfReboxedIntegers() => DispatcherTest.Run(() =>
+		{
+			var source = new ObservableCollection<int> { 1, 2 };
+			MarshalingObservableCollection snapshot = null;
+			source.CollectionChanged += (_, args) =>
+			{
+				if (args.Action == NotifyCollectionChangedAction.Move)
+					snapshot.MoveCollectionChangedSubscriptionToEnd(suppressInFlightReplacement: true);
+			};
+			snapshot = new MarshalingObservableCollection(source);
+			var changes = new List<NotifyCollectionChangedAction>();
+			snapshot.CollectionChanged += (_, args) => changes.Add(args.Action);
+
+			return Dispatcher.GetForCurrentThread().DispatchAsync(() =>
+			{
+				source.Move(0, 1);
+				Assert.Equal<object>(new object[] { 2, 1 }, snapshot);
+				Assert.Equal(NotifyCollectionChangedAction.Move, Assert.Single(changes));
+			});
+		});
+
+		[Fact]
 		public Task SuccessivelyMovedSubscriptionKeepsLatestReplacement() => DispatcherTest.Run(() =>
 		{
 			var dispatcher = Dispatcher.GetForCurrentThread();

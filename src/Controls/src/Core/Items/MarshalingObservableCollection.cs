@@ -230,11 +230,16 @@ namespace Microsoft.Maui.Controls
 					: from <= index && index < to ? index + 1
 					: to < index && index <= from ? index - 1
 					: index;
-				if (!SameItem(this[previous], _internalCollection[index]))
+				if (!SameRowForMoveReplay(this[previous], _internalCollection[index]))
 					return false;
 			}
 			return true;
 		}
+
+		static bool SameRowForMoveReplay(object expected, object actual) =>
+			ReferenceEquals(expected, actual)
+			|| (expected is decimal or DateTime or DateTimeOffset or TimeSpan or Guid or Enum
+				|| expected?.GetType().IsPrimitive == true) && SameItem(expected, actual);
 
 		void RepairInFlightReplacement(NotifyCollectionChangedEventArgs args, bool unchangedStructure = false, bool allowReset = false)
 		{
