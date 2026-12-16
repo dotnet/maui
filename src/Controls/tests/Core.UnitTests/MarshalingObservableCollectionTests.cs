@@ -194,6 +194,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 		});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		[InlineData(null)]
+		public Task MovedSubscriptionHandlesNestedEditBeforeRetiredMove(bool? remove) => DispatcherTest.Run(() =>
+		{
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			var source = new ReentrantReplacementCollection { "A", "B" };
+			MarshalingObservableCollection snapshot = null;
+			source.CollectionChanged += (_, args) =>
+			{
+				if (args.Action != NotifyCollectionChangedAction.Move)
+					return;
+
+				snapshot.MoveCollectionChangedSubscriptionToEnd(suppressInFlightReplacement: true);
+				if (remove == true)
+					source.RemoveAt(1);
+				else if (remove == false)
+					source[0] = "C";
+			};
+			snapshot = new MarshalingObservableCollection(source);
+			var changes = new List<NotifyCollectionChangedAction>();
+			snapshot.CollectionChanged += (_, args) => changes.Add(args.Action);
+
+			return dispatcher.DispatchAsync(() =>
+			{
+				source.Move(0, 1);
+				Assert.Equal<object>(source, snapshot);
+				if (remove == null)
+					Assert.Equal(NotifyCollectionChangedAction.Move, Assert.Single(changes));
+				else
+					Assert.Equal(NotifyCollectionChangedAction.Reset, changes[^1]);
+			});
+		});
+
 		[Fact]
 		public Task SuccessivelyMovedSubscriptionKeepsLatestReplacement() => DispatcherTest.Run(() =>
 		{
@@ -347,6 +382,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				base.InsertItem(index, item);
 				CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Add, item, index));
+			}
+
+			protected override void RemoveItem(int index)
+			{
+				var previous = this[index];
+				base.RemoveItem(index);
+				CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Remove, previous, index));
 			}
 		}
 

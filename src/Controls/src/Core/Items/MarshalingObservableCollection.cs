@@ -27,7 +27,7 @@ namespace Microsoft.Maui.Controls
 		readonly IDispatcher _dispatcher;
 		WeakNotifyCollectionChangedProxy _proxy;
 		readonly NotifyCollectionChangedEventHandler _internalCollectionChanged;
-		Action<NotifyCollectionChangedEventArgs, int> _inFlightReplacement;
+		Action<NotifyCollectionChangedEventArgs, int> _retiredCollectionChange;
 		List<NotifyCollectionChangedEventArgs> _deferredInFlightReplacements;
 		int _queuedCollectionChanges;
 		int _structuralVersion;
@@ -183,10 +183,21 @@ namespace Microsoft.Maui.Controls
 			OnCollectionChanged(args);
 		}
 
-		void ApplyInFlightReplacement(NotifyCollectionChangedEventArgs args, int snapshotVersion)
+		void ApplyRetiredCollectionChange(NotifyCollectionChangedEventArgs args, int snapshotVersion)
 		{
 			_dispatcher.DispatchIfRequired(() =>
 			{
+				if (args.Action == NotifyCollectionChangedAction.Move)
+				{
+					if (Volatile.Read(ref _queuedCollectionChanges) == 0 && !CanReplayRetiredMove(args))
+					{
+						ResetAfterRetiredChange();
+						return;
+					}
+					HandleCollectionChange(args);
+					return;
+				}
+
 				// A structural change already queued to the UI can shift the live rows
 				// before it shifts this snapshot. Repair when those counts line up.
 				if (Volatile.Read(ref _queuedCollectionChanges) != 0 || Count != _internalCollection.Count)
@@ -196,7 +207,36 @@ namespace Microsoft.Maui.Controls
 			});
 		}
 
-		void RepairInFlightReplacement(NotifyCollectionChangedEventArgs args, bool unchangedStructure = false)
+		void ResetAfterRetiredChange()
+		{
+			_proxy.Unsubscribe();
+			_proxy.Subscribe((INotifyCollectionChanged)_internalCollection, _internalCollectionChanged);
+			HandleCollectionChange(CaptureReset());
+		}
+
+		bool CanReplayRetiredMove(NotifyCollectionChangedEventArgs args)
+		{
+			var from = args.OldStartingIndex;
+			var to = args.NewStartingIndex;
+			if (Count != _internalCollection.Count || args.OldItems.Count != 1
+				|| (uint)from >= (uint)Count || (uint)to >= (uint)Count)
+				return false;
+
+			// A nested edit may have published against the pre-move snapshot even
+			// though the count never changed. Only replay if it yields the live order.
+			for (int index = 0; index < Count; index++)
+			{
+				int previous = index == to ? from
+					: from <= index && index < to ? index + 1
+					: to < index && index <= from ? index - 1
+					: index;
+				if (!SameItem(this[previous], _internalCollection[index]))
+					return false;
+			}
+			return true;
+		}
+
+		void RepairInFlightReplacement(NotifyCollectionChangedEventArgs args, bool unchangedStructure = false, bool allowReset = false)
 		{
 			var start = args.NewStartingIndex;
 			var count = args.NewItems.Count;
@@ -394,7 +434,7 @@ namespace Microsoft.Maui.Controls
 			if (suppressInFlightReplacement)
 			{
 				_hasUnpublishedStructureAtMove = Volatile.Read(ref _queuedCollectionChanges) == 0 && Count != _internalCollection.Count;
-				_proxy = _proxy.MoveToEnd(_inFlightReplacement ??= ApplyInFlightReplacement, _structuralVersion);
+				_proxy = _proxy.MoveToEnd(_retiredCollectionChange ??= ApplyRetiredCollectionChange, _structuralVersion);
 			}
 			else
 			{

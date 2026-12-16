@@ -92,11 +92,16 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			if (_moveThreadId != 0 && _moveThreadId == Environment.CurrentManagedThreadId
-				&& e.Action == NotifyCollectionChangedAction.Replace && e.NewItems?.Count == e.OldItems?.Count)
+				&& (e.Action == NotifyCollectionChangedAction.Move
+					|| e.Action == NotifyCollectionChangedAction.Replace && e.NewItems?.Count == e.OldItems?.Count))
 			{
 				if (_inFlightReplacementHandler is not null && _inFlightReplacementHandler.TryGetTarget(out var replacementHandler))
+				{
 					replacementHandler(e, _snapshotVersion);
-				return;
+					return;
+				}
+				if (e.Action == NotifyCollectionChangedAction.Replace)
+					return;
 			}
 
 			if (TryGetHandler(out var handler))
@@ -109,8 +114,8 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		// Only suppress reentrant replacements on the thread moving the subscription.
-		// Grouped tracking still needs structural edits to advance its published counts.
+		// Reconcile reentrant moves and replacements on the thread moving the subscription.
+		// Other structural edits still need to advance the published counts.
 		internal WeakNotifyCollectionChangedProxy MoveToEnd(
 			Action<NotifyCollectionChangedEventArgs, int>? inFlightReplacementHandler = null, int snapshotVersion = 0)
 		{
