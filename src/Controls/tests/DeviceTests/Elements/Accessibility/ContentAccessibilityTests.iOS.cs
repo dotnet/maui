@@ -6524,6 +6524,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Label")]
 	[InlineData("ClippedLabel")]
 	[InlineData("Picker")]
+	[InlineData("DatePicker")]
+	[InlineData("TimePicker")]
 	[InlineData("ProgressBar")]
 	[InlineData("Slider")]
 	[InlineData("ClippedSlider")]
@@ -6540,6 +6542,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"Entry" => new Entry { Text = "Action" },
 					"Editor" => new Editor { Text = "Action" },
 					"Picker" => new Picker { Title = "Action" },
+					"DatePicker" => new DatePicker(),
+					"TimePicker" => new TimePicker(),
 					"ProgressBar" => new ProgressBar(),
 					"Slider" or "ClippedSlider" => new Slider(),
 					_ => new Label { Text = "Action" },
@@ -6567,6 +6571,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"Entry" => Assert.IsType<MauiTextField>(viewHandler.PlatformView),
 					"Editor" => Assert.IsType<MauiTextView>(viewHandler.PlatformView),
 					"Picker" => Assert.IsType<MauiPicker>(viewHandler.PlatformView),
+#if MACCATALYST
+					"DatePicker" or "TimePicker" => Assert.IsType<UIDatePicker>(viewHandler.PlatformView),
+#else
+					"DatePicker" => Assert.IsType<MauiDatePicker>(viewHandler.PlatformView),
+					"TimePicker" => Assert.IsType<MauiTimePicker>(viewHandler.PlatformView),
+#endif
 					"ProgressBar" => Assert.IsType<UIProgressView>(viewHandler.PlatformView),
 					"Slider" or "ClippedSlider" => Assert.IsType<UISlider>(viewHandler.PlatformView),
 					_ => Assert.IsType<MauiLabel>(viewHandler.PlatformView),
@@ -6588,7 +6598,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
 			var first = Assert.IsAssignableFrom<View>(layout[0]);
-			if (control is "Picker" or "ProgressBar")
+			if (control is "Picker" or "DatePicker" or "TimePicker" or "ProgressBar")
 			{
 				var native = Assert.IsAssignableFrom<UIView>(first.Handler!.PlatformView);
 				using var provider = new IndexedAccessibilityContainer("Indexed");
