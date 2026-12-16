@@ -405,6 +405,32 @@ public class Issue33037NonShell : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.Navigation)]
+	public void VisibleListReturnsToSafeAreaWhenAppDisablesNativeInset()
+	{
+		App.SetOrientationPortrait();
+		Open("KeepListAfterInsetChange", scrollMenu: true);
+		try
+		{
+			GetTitle(expanded: true);
+			for (var pass = 1; pass <= 2; pass++)
+			{
+				App.WaitForElement("ChangeListInsetMode").Click();
+				var status = App.WaitForElement(
+					() => App.FindElements("InsetModeStatus").FirstOrDefault(e =>
+						e.GetText() == $"Safe layout {pass}" || e.GetText() == $"Unsafe layout {pass}"),
+					$"The native host must report layout pass {pass} after the app changes the inset mode.");
+				Assert.That(status.GetText(), Is.EqualTo($"Safe layout {pass}"));
+				Assert.That(App.WaitForElement("Item 0").GetRect().Y, Is.GreaterThanOrEqualTo(GetTitle().Bottom - 2));
+			}
+		}
+		finally
+		{
+			App.WaitForElement("CloseScenario").Click();
+		}
+	}
+
+	[Test]
+	[Category(UITestCategories.Navigation)]
 	public void ListPreservesTheScrollHostSelectedDuringInsetRegistration()
 	{
 		Open("InsetScrollHost", waitForScroller: false);

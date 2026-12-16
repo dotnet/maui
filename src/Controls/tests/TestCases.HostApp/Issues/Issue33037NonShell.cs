@@ -32,7 +32,7 @@ class Issue33037MenuPage : ContentPage
 			"AppScrollHost", "InsetScrollHost", "AppRegisteredList", "RemoveDuringInset", "NestedDynamic", "CustomInsetRefresh", "AppSafeAreaList",
 			"RemoveDuringSize", "AppAlwaysList",
 			"OptOutDuringSize", "AppScrollableAxesList", "AppAutomaticList", "CustomInsetRefreshEnd",
-			"CustomScrollList", "AppChangesInset", "AppRemovesChangedInset",
+			"CustomScrollList", "AppChangesInset", "AppRemovesChangedInset", "KeepListAfterInsetChange",
 			"TemplateRefresh", "ManagedRefresh", "TemplateSafeArea", "ReenterDuringSize",
 #endif
 		];
@@ -132,6 +132,12 @@ class Issue33037ListPage : ContentPage
 		{
 			Content = CreateAppRegisteredListLayout(registeredList, close,
 				changeInset: scenario != "AppRegisteredList", remove: scenario == "AppRemovesChangedInset");
+			return;
+		}
+
+		if (scenario == "KeepListAfterInsetChange" && scroller is ListView insetChangeList)
+		{
+			Content = CreateKeepListAfterInsetChangeLayout(insetChangeList, close);
 			return;
 		}
 
@@ -610,6 +616,59 @@ class Issue33037ListPage : ContentPage
 		grid.Add(list);
 		var actions = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, register, optOut, check } };
 		grid.Add(new VerticalStackLayout { Children = { actions, status } }, 0, 1);
+		return grid;
+	}
+
+	Grid CreateKeepListAfterInsetChangeLayout(ListView list, Button close)
+	{
+		var wrapper = new Grid { Children = { list } };
+		var grid = new Issue33037ArrangeProbeGrid
+		{
+			RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) },
+			Children = { wrapper }
+		};
+		var change = new Button { AutomationId = "ChangeListInsetMode", Text = "Disable native inset" };
+		var status = new Label { AutomationId = "InsetModeStatus" };
+		var pass = 0;
+		change.Clicked += (_, _) =>
+		{
+			if (Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } ||
+				grid.Handler?.PlatformView is not UIView root || root.SafeAreaInsets.Top <= 1 ||
+				list.Handler?.PlatformView is not UITableView table || table.ContentInset.Top != 0)
+			{
+				status.Text = "Expected a native list with no custom top inset";
+				return;
+			}
+
+			if (pass == 0)
+			{
+				if (owner.GetContentScrollView(NSDirectionalRectEdge.Top) != table ||
+					table.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always)
+				{
+					status.Text = "Expected delegated list before the inset change";
+					return;
+				}
+
+				table.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
+				table.SetContentOffset(CoreGraphics.CGPoint.Empty, false);
+				change.Text = "Arrange again";
+			}
+
+			var currentPass = ++pass;
+			status.Text = $"Waiting for layout {currentPass}";
+			grid.AfterArrange = () =>
+			{
+				var safe = table.ContentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentBehavior.Never &&
+					owner.GetContentScrollView(NSDirectionalRectEdge.Top) != table &&
+					wrapper.Y >= root.SafeAreaInsets.Top - 1;
+				Dispatcher.Dispatch(() => status.Text = safe ? $"Safe layout {currentPass}" : $"Unsafe layout {currentPass}");
+			};
+			root.SetNeedsLayout();
+		};
+		grid.Add(new VerticalStackLayout
+		{
+			Children = { new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, change } }, status }
+		}, 0, 1);
 		return grid;
 	}
 

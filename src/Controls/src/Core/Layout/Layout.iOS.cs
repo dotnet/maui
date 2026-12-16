@@ -79,6 +79,7 @@ namespace Microsoft.Maui.Controls
 
 			if (count != 1 || LargeTitleScrollCoordinator.GetSupportedScrollView(scrollHost) is not { } scrollView ||
 				(owner.GetContentScrollView(NSDirectionalRectEdge.Top) is { } selected && selected != scrollView) ||
+				LargeTitleScrollCoordinator.HasAppInsetOverride(_largeTitleScrollCoordinator, scrollView) ||
 				(_largeTitleScrollCoordinator?.IsRegisteredHost(scrollHost as Element) != true &&
 					HasAppOwnedListInset(scrollHost, scrollView)))
 			{

@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
@@ -9,9 +10,13 @@ namespace Microsoft.Maui.Controls;
 
 sealed class LargeTitleScrollCoordinator
 {
+	static ConditionalWeakTable<UIScrollView, object> s_appInsetOverrides;
+
 	ArrangeState _arrange;
 	int _arrangeVersion;
 	bool _ownsContentScrollView;
+	bool _ownsInsetBehavior;
+	bool _assigningInsetBehavior;
 	WeakReference<UIScrollView> _scrollView;
 	WeakReference<UIViewController> _owner;
 	WeakReference<UIViewController> _childController;
@@ -75,6 +80,27 @@ sealed class LargeTitleScrollCoordinator
 		_arrange = new(host, topChild, bounds, _arrangeVersion);
 	}
 
+	internal static bool HasAppInsetOverride(LargeTitleScrollCoordinator coordinator, UIScrollView scrollView)
+	{
+		if (coordinator?._ownsInsetBehavior == true && !coordinator._assigningInsetBehavior &&
+			coordinator._scrollView?.TryGetTarget(out var registered) == true && registered == scrollView &&
+			scrollView.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always)
+		{
+			// A later arrange must distinguish the app's new mode from the renderer's default.
+			(s_appInsetOverrides ??= new()).TryAdd(scrollView, typeof(LargeTitleScrollCoordinator));
+			return true;
+		}
+
+		if (s_appInsetOverrides?.TryGetValue(scrollView, out _) != true)
+			return false;
+
+		if (scrollView.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always)
+			return true;
+
+		s_appInsetOverrides.Remove(scrollView);
+		return false;
+	}
+
 	public ArrangeState SuspendArrange()
 	{
 		var state = _arrange;
@@ -90,7 +116,7 @@ sealed class LargeTitleScrollCoordinator
 		if (child != _arrange.TopChild ||
 			Math.Abs(bounds.Top - _arrange.SafeBounds.Top) > 1 ||
 			bounds.Height < _arrange.SafeBounds.Height / 2 || bounds.Height > _arrange.SafeBounds.Height + 1 ||
-			GetSupportedScrollView(_arrange.Host) is null)
+			GetSupportedScrollView(_arrange.Host) is not { } scrollView || HasAppInsetOverride(this, scrollView))
 			return;
 
 		bounds = new Rect(bounds.X, 0, bounds.Width, bounds.Height + _arrange.SafeBounds.Top);
@@ -119,6 +145,13 @@ sealed class LargeTitleScrollCoordinator
 			ResetRegistration();
 			if (layout.Handler?.PlatformView == root)
 				root.SetNeedsLayout();
+			return;
+		}
+
+		if (HasAppInsetOverride(this, scrollView))
+		{
+			ResetRegistration();
+			root.SetNeedsLayout();
 			return;
 		}
 
@@ -164,10 +197,27 @@ sealed class LargeTitleScrollCoordinator
 			element.HandlerChanging += OnHostHandlerChanging;
 		}
 
-		scrollView.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
+		_ownsInsetBehavior = true;
+		var wasAssigning = _assigningInsetBehavior;
+		_assigningInsetBehavior = true;
+		try
+		{
+			scrollView.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
+		}
+		finally
+		{
+			_assigningInsetBehavior = wasAssigning;
+		}
 		// A synchronous Scrolled subscriber can reset the registration or select its own view.
 		if (_scrollView != registration)
 			return;
+
+		if (HasAppInsetOverride(this, scrollView))
+		{
+			ResetRegistration();
+			root.SetNeedsLayout();
+			return;
+		}
 
 		var selection = owner.GetContentScrollView(NSDirectionalRectEdge.Top);
 		if (selection is null)
@@ -250,9 +300,14 @@ sealed class LargeTitleScrollCoordinator
 		_layout = null;
 		_registeredHost = null;
 
-		if (_scrollView?.TryGetTarget(out var scrollView) == true && scrollView.Handle != IntPtr.Zero &&
-			scrollView.ContentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentBehavior.Always)
-			scrollView.ContentInsetAdjustmentBehavior = _previousBehavior;
+		if (_scrollView?.TryGetTarget(out var scrollView) == true && scrollView.Handle != IntPtr.Zero)
+		{
+			var overridden = HasAppInsetOverride(this, scrollView);
+			_ownsInsetBehavior = false;
+			if (!overridden && scrollView.ContentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentBehavior.Always)
+				scrollView.ContentInsetAdjustmentBehavior = _previousBehavior;
+		}
+		_ownsInsetBehavior = false;
 
 		if (_ownsContentScrollView && _owner?.TryGetTarget(out var owner) == true && owner.Handle != IntPtr.Zero &&
 			_scrollView?.TryGetTarget(out var registered) == true &&
