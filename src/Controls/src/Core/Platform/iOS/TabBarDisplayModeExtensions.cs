@@ -113,6 +113,23 @@ namespace Microsoft.Maui.Controls.Platform
 			return -1;
 		}
 
+		internal static int GetNativePopDestinationIndex(this UINavigationController navigation, UIViewController shown,
+			UIViewController root, IReadOnlyList<Page> pages)
+		{
+			if (navigation.ViewControllers is not { Length: > 0 } nativeStack ||
+				nativeStack.Length >= pages.Count || nativeStack[0] != root ||
+				nativeStack[^1] != shown || navigation.TopViewController != shown)
+				return -1;
+
+			for (int i = 1; i < nativeStack.Length; i++)
+			{
+				if ((pages[i]?.Handler as IPlatformViewHandler)?.ViewController != nativeStack[i])
+					return -1;
+			}
+
+			return nativeStack.Length - 1;
+		}
+
 		static bool TransferStack(UINavigationController more, UINavigationController section,
 			UINavigationController destination, UIViewController root, IReadOnlyList<Page> pages, bool useMore)
 		{

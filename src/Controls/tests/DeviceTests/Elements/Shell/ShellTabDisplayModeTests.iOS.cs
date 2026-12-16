@@ -627,14 +627,19 @@ namespace Microsoft.Maui.DeviceTests
 			return Assert.IsAssignableFrom<IShellSectionRootRenderer>(content.ParentViewController).ViewController;
 		}
 
-		[Fact]
-		public async Task AdaptiveSidebarSynchronizesCompletedIntermediateNativePop()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AdaptiveSidebarSynchronizesCompletedIntermediateNativePop(bool useShellHandlerHierarchy)
 		{
 			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
 				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
 				return;
 
-			SetupShellHandlerHierarchy();
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
 
 			var root = new ContentPage { Title = "Overflow" };
 			Shell.SetNavBarIsVisible(root, false);
@@ -671,6 +676,10 @@ namespace Microsoft.Maui.DeviceTests
 				Shell.SetNavBarIsVisible(detail, false);
 				await root.Navigation.PushAsync(destination, false);
 				await root.Navigation.PushAsync(removed, false);
+				var temporary = new ContentPage();
+				Shell.SetNavBarIsVisible(temporary, false);
+				await root.Navigation.PushAsync(temporary, false);
+				Assert.Same(temporary, await root.Navigation.PopAsync(false));
 				await root.Navigation.PushAsync(detail, false);
 				var nativeDestination = Assert.IsAssignableFrom<IPlatformViewHandler>(destination.Handler).ViewController;
 				var nativeDetail = Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController;

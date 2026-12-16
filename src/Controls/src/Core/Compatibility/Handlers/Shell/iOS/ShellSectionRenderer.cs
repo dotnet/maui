@@ -971,6 +971,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (destination < 0)
 				return;
 
+			CompleteNativePop(section, destination);
+		}
+
+		void CompleteNativePop(ShellSection section, int destination)
+		{
+			var stack = section.Stack;
 			if (destination < stack.Count - 2)
 			{
 				for (int i = stack.Count - 1; i > destination; i--)
@@ -987,6 +993,18 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				SendPoppedOnCompletion(Task.CompletedTask);
 			}
+		}
+
+		void CompleteSectionOwnedNativePop(UINavigationController navigation, UIViewController shown)
+		{
+			if (_reconcilingMoreStack || _pendingViewControllers is not null || !_isInMoreTab || _renderer?.ViewController is not { } root ||
+				_shellSection is not { } section || ParentViewController is not ShellItemRenderer item ||
+				!item.UsingAdaptiveTabs || item.SelectedViewController != this || item.UsesLegacyMoreNavigation(section.Parent as ShellItem))
+				return;
+
+			int destination = navigation.GetNativePopDestinationIndex(shown, root, section.Stack);
+			if (destination >= 0 && destination < section.Stack.Count - 2)
+				CompleteNativePop(section, destination);
 		}
 
 		internal bool ReconcileMoreNavigationStack(UITabBarController controller, bool useMore)
@@ -1208,6 +1226,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				if (!_self.TryGetTarget(out var self) || self._disposed)
 					return;
 
+				bool wasInteractivePop = self._interactivePopGesturePending;
 				self._interactivePopGesturePending = false;
 				self._transitionDriver.TransitionEnded();
 				(navigationController.NavigationBar as MauiNavigationBar)?.RefreshIfNeeded();
@@ -1220,10 +1239,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					source.TrySetResult(true);
 					tasks.Remove(viewController);
 				}
-				else
+				else if (popTask is { Task.IsCompleted: false })
 				{
-					popTask?.TrySetResult(true);
+					popTask.TrySetResult(true);
 				}
+				else if (!wasInteractivePop && tasks.Count == 0)
+					self.CompleteSectionOwnedNativePop(navigationController, viewController);
 			}
 
 			public override void WillShowViewController(UINavigationController navigationController, [Transient] UIViewController viewController, bool animated)
