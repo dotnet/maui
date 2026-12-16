@@ -33,7 +33,7 @@ namespace Microsoft.Maui.Platform
 			&& _handler?.TryGetTarget(out var handler) == true
 			&& handler is ImageHandler { UsedPlatformViewFactory: false, UsesOnlyFrameworkMappings: true } image
 			&& image.GetType() == typeof(ImageHandler)
-			&& ReferenceEquals(image.PlatformView, this)
+			&& ReferenceEquals(((IElementHandler)image).PlatformView, this)
 			&& !image.MayReloadSourceOnWindowChange;
 
 		event EventHandler IUIViewLifeCycleEvents.MovedToWindow

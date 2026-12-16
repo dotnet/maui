@@ -9775,6 +9775,27 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Fact]
+	public Task LayoutCanReplaceNativeImageAfterItsHandlerDisconnects() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var image = new Image();
+			var layout = new Grid { image };
+			var handler = CreateHandler<LayoutHandler>(layout);
+			IElementHandler imageHandler = Assert.IsType<ImageHandler>(image.Handler);
+			var native = Assert.IsType<MauiImageView>(Assert.Single(handler.PlatformView.Subviews));
+			imageHandler.DisconnectHandler();
+			Assert.Null(imageHandler.PlatformView);
+			Assert.Same(handler.PlatformView, native.Superview);
+			var replacement = new BoxView();
+
+			layout[0] = replacement;
+
+			Assert.Same(replacement.Handler!.PlatformView, Assert.Single(handler.PlatformView.Subviews));
+			Assert.Null(native.Superview);
+			GC.KeepAlive(imageHandler);
+		});
+
+	[Fact]
 	public Task LayoutReplacementInsertsPendingChildWhenIndexedProviderMovesOutgoingChild() =>
 		InvokeOnMainThreadAsync(() =>
 		{
