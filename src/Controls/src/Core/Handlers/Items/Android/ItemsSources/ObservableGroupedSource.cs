@@ -640,6 +640,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else
 			{
+				// A flattened move can move a row within the growing group while
+				// publishing a shift of the boundary from an adjacent group.
+				if (fromGroup < 0 && fromPosition != toPosition
+					&& TryUseLegacyNativeMoveCounts(fromPosition, toPosition, requireGrowingGroup: true))
+					return;
+
 				_checkNativeMoveCounts = true;
 				CheckDeferredNativeMoveCounts();
 			}
@@ -799,7 +805,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			!_hasGroupHeaders && !_hasGroupFooters
 			&& (!AppContext.TryGetSwitch(StrictAmbiguousGroupMoveCountsSwitch, out var strict) || !strict);
 
-		bool TryUseLegacyNativeMoveCounts(int fromPosition, int toPosition)
+		bool TryUseLegacyNativeMoveCounts(int fromPosition, int toPosition, bool requireGrowingGroup = false)
 		{
 			if (!CanUseLegacyNativeMoveCounts())
 				return false;
@@ -808,17 +814,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var limit = Math.Max(fromPosition, toPosition) + 1L;
 			long publishedEnd = HasHeader ? 1 : 0;
 			var liveEnd = publishedEnd;
+			var fitsGrowingGroup = false;
 			for (int n = 0; n < _groups.Count; n++)
 			{
 				var group = _groups[n];
-				publishedEnd += _groupCounts[n];
-				liveEnd += CanReconcileNativeCount(group) ? group.Count : _groupCounts[n];
+				var publishedCount = _groupCounts[n];
+				var liveCount = CanReconcileNativeCount(group) ? group.Count : publishedCount;
+				if (requireGrowingGroup && liveCount > publishedCount && start >= liveEnd && limit <= liveEnd + liveCount
+					&& fromPosition >= publishedEnd && fromPosition < publishedEnd + publishedCount)
+					fitsGrowingGroup = true;
+				publishedEnd += publishedCount;
+				liveEnd += liveCount;
 				if (liveEnd != publishedEnd
 					&& (Math.Min(liveEnd, publishedEnd) < start || Math.Max(liveEnd, publishedEnd) > limit))
 					return false;
 			}
 
-			if (publishedEnd != liveEnd || limit > liveEnd)
+			if (publishedEnd != liveEnd || limit > liveEnd || requireGrowingGroup && !fitsGrowingGroup)
 				return false;
 
 			_nativeChangeGroupEnds = null;

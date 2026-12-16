@@ -11705,6 +11705,53 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task NativeMoveWithinGrowingGroupCanPublishUndecoratedBoundaryShift(bool strict, bool unpublished)
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "a", "b", "c" };
+				var second = new List<string> { "d" };
+				var last = new List<string> { "e" };
+				var groups = new ObservableCollection<List<string>> { first, second, last };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				const string strictSwitch = "Microsoft.Maui.Controls.Android.UseStrictAmbiguousGroupMoveCounts";
+				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					System.AppContext.SetSwitch(strictSwitch, strict);
+					second.AddRange(first.GetRange(1, 2));
+					first.RemoveRange(1, 2);
+					if (unpublished)
+						last.Add("unpublished");
+					adapter.NotifyItemMoved(3, 1);
+
+					groups.RemoveAt(0);
+
+					if (strict || unpublished)
+						Assert.Empty(observer.Removals);
+					else
+						Assert.Equal((0, 1), Assert.Single(observer.Removals));
+					Assert.Equal(strict || unpublished ? 1 : 0, observer.ResetCount);
+					Assert.Equal(unpublished ? 5 : 4, adapter.ItemCount);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(strictSwitch, previousStrict);
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task ReorderDoesNotReconcileUnrelatedSilentCountDeltas()
 		{
