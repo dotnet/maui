@@ -7739,11 +7739,16 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true, false)]
-		[InlineData(false, false)]
-		[InlineData(true, true)]
-		[InlineData(false, true)]
-		public async Task OuterGroupChangeRebindsOnlyWhenSnapshotRowChanges(bool add, bool replaceWithEqualRow)
+		[InlineData(true, false, true, true)]
+		[InlineData(false, false, true, true)]
+		[InlineData(true, true, true, true)]
+		[InlineData(false, true, true, true)]
+		[InlineData(true, true, true, false)]
+		[InlineData(false, true, true, false)]
+		[InlineData(true, true, false, true)]
+		[InlineData(false, true, false, true)]
+		public async Task OuterGroupChangeRebindsOnlyWhenSnapshotRowChanges(
+			bool add, bool replaceWithEqualRow, bool templated, bool rebind)
 		{
 			SetupBuilder();
 
@@ -7756,7 +7761,12 @@ namespace Microsoft.Maui.DeviceTests
 				if (!add)
 					groups.Add(other);
 
-				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					ItemTemplate = templated ? new DataTemplate(static () => new Label()) : null,
+				};
 				var notifier = new MockCollectionChangedNotifier();
 				using var source = new ObservableGroupedSource(collectionView, notifier);
 
@@ -7768,13 +7778,23 @@ namespace Microsoft.Maui.DeviceTests
 					snapshot.Enqueue(expectedRow);
 				}
 
-				if (add)
-					groups.Add(other);
-				else
-					groups.RemoveAt(1);
+				const string refreshSwitch = "Microsoft.Maui.Controls.Android.RefreshRematerializedTemplatedGroupRows";
+				System.AppContext.TryGetSwitch(refreshSwitch, out var previousRefresh);
+				try
+				{
+					System.AppContext.SetSwitch(refreshSwitch, rebind);
+					if (add)
+						groups.Add(other);
+					else
+						groups.RemoveAt(1);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(refreshSwitch, previousRefresh);
+				}
 
 				var outerChange = (add ? "Insert" : "Remove", 1, 1);
-				if (replaceWithEqualRow)
+				if (replaceWithEqualRow && templated && rebind)
 					Assert.Equal(new[] { outerChange, ("Change", 0, 1) }, notifier.Changes);
 				else
 					Assert.Equal(outerChange, Assert.Single(notifier.Changes));
