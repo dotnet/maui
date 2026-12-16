@@ -45,15 +45,16 @@ namespace Microsoft.Maui.Controls
 	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, and no footer. A collection header can be present.
 	/// This also works with <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/> under the same conditions.
 	/// A start- or end-anchored ungrouped list may have a footer instead of a header.
-	/// A start- or end-anchored ungrouped list in <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/> may also have
-	/// both a fixed collection header and footer without templates.
+	/// In <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, a start- or end-anchored ungrouped list or uniquely
+	/// occurring group may have a fixed collection footer and an optional fixed collection header, without templates.
 	/// An append to a uniquely occurring group can also precede indexed background replacements in other
 	/// uniquely occurring groups when no other changes are pending. This also applies with a start or end anchor enabled
 	/// in all three scroll modes.
 	/// With no anchor in any of the three scroll modes, a tail append to a uniquely occurring <c>IList</c> group
 	/// can precede pending indexed moves and replacements confined to other uniquely occurring groups.
 	/// This also applies with a start or end anchor, no footer, and either
-	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>.
+	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
+	/// with the same fixed-footer exception in <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/> described above.
 	/// In all three scroll modes with this anchor mode, the switch also lets an append of new list groups to the root precede indexed
 	/// background replacements in one or more uniquely occurring child groups, provided the append does not repeat
 	/// any of those groups.

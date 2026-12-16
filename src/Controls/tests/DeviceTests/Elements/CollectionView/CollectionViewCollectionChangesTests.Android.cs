@@ -3369,7 +3369,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, 3, true, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.Start, true)]
 		[InlineData(true, 3, true, ItemsUpdatingScrollMode.KeepItemsInView, true, ScrollAnchorMode.End, true)]
 		[InlineData(true, 3, true, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.Start | ScrollAnchorMode.End, true)]
-		[InlineData(true, 3, false, ItemsUpdatingScrollMode.KeepItemsInView, true, ScrollAnchorMode.Start, true, true)]
+		[InlineData(true, 3, true, ItemsUpdatingScrollMode.KeepItemsInView, true, ScrollAnchorMode.Start, true, true)]
+		[InlineData(true, 3, true, ItemsUpdatingScrollMode.KeepItemsInView, true, ScrollAnchorMode.Start, false, true)]
+		[InlineData(false, 3, false, ItemsUpdatingScrollMode.KeepItemsInView, true, ScrollAnchorMode.Start, false, true)]
+		[InlineData(true, 3, false, ItemsUpdatingScrollMode.KeepItemsInView, true, ScrollAnchorMode.Start, false, true, true)]
 		[InlineData(false, 3, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.End, true)]
 		[InlineData(true, 3, true, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.End, true)]
 		[InlineData(false, 3, false, ItemsUpdatingScrollMode.KeepItemsInView, false, ScrollAnchorMode.End, true)]
@@ -3389,9 +3392,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, 1, false, ItemsUpdatingScrollMode.KeepItemsInView, false, ScrollAnchorMode.End, true, true)]
 		public Task SynchronousAppendSwitchOvertakesBackgroundMoveOnlyAtTail(bool synchronous, int index, bool inline,
 			ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset, bool grouped = false,
-			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool hasHeader = false, bool hasFooter = false)
+			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool hasHeader = false, bool hasFooter = false,
+			bool hasFooterTemplate = false)
 			=> VerifySynchronousInsertion(synchronous, grouped, mode, index, inline, anchorMode, pendingMove: true,
-				hasHeader: hasHeader, hasFooter: hasFooter);
+				hasHeader: hasHeader, hasFooter: hasFooter, hasFooterTemplate: hasFooterTemplate);
 
 		[Theory]
 		[InlineData(false, ScrollAnchorMode.Start)]
@@ -3622,7 +3626,8 @@ namespace Microsoft.Maui.DeviceTests
 			=> VerifySynchronousInsertion(synchronous, true, ItemsUpdatingScrollMode.KeepLastItemInView, index, inline: synchronous && index > 0);
 
 		Task VerifySynchronousInsertion(bool synchronous, bool grouped, ItemsUpdatingScrollMode scrollMode, int index, bool inline,
-			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool pendingMove = false, bool hasHeader = false, bool hasFooter = false)
+			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool pendingMove = false, bool hasHeader = false, bool hasFooter = false,
+			bool hasFooterTemplate = false)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c" };
 			var view = CreateCollectionView(grouped ? new[] { items } : items);
@@ -3633,6 +3638,8 @@ namespace Microsoft.Maui.DeviceTests
 				view.Header = new Label { Text = "Header" };
 			if (hasFooter)
 				view.Footer = new Label { Text = "Footer" };
+			if (hasFooterTemplate)
+				view.FooterTemplate = new DataTemplate(() => new Label());
 			var headerOffset = hasHeader ? 1 : 0;
 			var supplementaryCount = headerOffset + (hasFooter ? 1 : 0);
 			return WithRecyclerView(view, async (handler, adapter) =>

@@ -1434,9 +1434,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				 anchored is not ({ Footer: null, FooterTemplate: null } or
 				 { IsGrouped: false, AnchorMode: ScrollAnchorMode.Start or ScrollAnchorMode.End, Header: null, HeaderTemplate: null } or
 				 {
-					 IsGrouped: false, AnchorMode: ScrollAnchorMode.Start or ScrollAnchorMode.End,
+					 AnchorMode: ScrollAnchorMode.Start or ScrollAnchorMode.End,
 					 ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView,
-					 Header: not null, HeaderTemplate: null, Footer: not null, FooterTemplate: null
+					 HeaderTemplate: null, Footer: not null, FooterTemplate: null
 				 }) ||
 				 anchored.ItemsUpdatingScrollMode is not (ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView)))
 				return false;
