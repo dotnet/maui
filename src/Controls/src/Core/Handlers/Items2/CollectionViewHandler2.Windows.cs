@@ -229,7 +229,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 	}
 
-	internal void ReportSyntheticItemTapped(object? originalSource)
+	internal void ReportSyntheticItemTapped(object? originalSource, Func<ItemContainer, bool>? canInvokeRow = null)
 	{
 		if (ItemsView is null || !ItemsView.IsItemTapEnabled ||
 			PlatformView is not MauiItemsView { IsItemInvokedEnabled: true } platformView ||
@@ -247,8 +247,8 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			{
 				var index = repeater.GetElementIndex(container);
 				// WinUI exposes the effective row invocation policy through its Invoke pattern.
-				if (index >= 0 &&
-					FrameworkElementAutomationPeer.CreatePeerForElement(container)?.GetPattern(PatternInterface.Invoke) is not null)
+				if (index >= 0 && (canInvokeRow?.Invoke(container) ??
+					(FrameworkElementAutomationPeer.CreatePeerForElement(container)?.GetPattern(PatternInterface.Invoke) is not null)))
 				{
 					ReportItemTapped(index);
 				}

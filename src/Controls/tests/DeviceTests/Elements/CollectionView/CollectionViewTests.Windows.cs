@@ -4079,7 +4079,11 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task SyntheticItemTapRequiresInvokeOnTheRealizedRow()
 		{
 			SetupBuilderCollectionView2();
-			var collectionView = new CollectionView { ItemsSource = new[] { "Row" } };
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Row" },
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" })
+			};
 			var events = new List<object>();
 			var commands = 0;
 			collectionView.ItemTapped += (_, args) => events.Add(args.Item);
@@ -4088,14 +4092,19 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
 				var platform = Assert.IsType<MauiItemsView>(handler.PlatformView);
-				platform.ItemTemplate = new SyntheticTapItemFactory();
-				await AssertEventually(() => platform.ItemsRepeaterControl?.TryGetElement(0) is SyntheticTapItemContainer);
-				var row = Assert.IsType<SyntheticTapItemContainer>(platform.ItemsRepeaterControl!.TryGetElement(0));
+				await AssertEventually(() => platform.ItemsRepeaterControl?.TryGetElement(0) is UI.Xaml.Controls.ItemContainer);
+				var row = Assert.IsType<UI.Xaml.Controls.ItemContainer>(platform.ItemsRepeaterControl!.TryGetElement(0));
 				var peer = Assert.IsAssignableFrom<AutomationPeer>(FrameworkElementAutomationPeer.CreatePeerForElement(row));
 				Assert.True(platform.IsItemInvokedEnabled);
-				Assert.Null(peer.GetPattern(PatternInterface.Invoke));
+				Assert.IsAssignableFrom<IInvokeProvider>(peer.GetPattern(PatternInterface.Invoke));
 
-				handler.ReportSyntheticItemTapped(row);
+				UI.Xaml.Controls.ItemContainer? checkedRow = null;
+				handler.ReportSyntheticItemTapped(row, candidate =>
+				{
+					checkedRow = candidate;
+					return false;
+				});
+				Assert.Same(row, checkedRow);
 				var drained = new TaskCompletionSource();
 				Assert.True(platform.DispatcherQueue.TryEnqueue(
 					Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => drained.SetResult()));
@@ -4103,34 +4112,11 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Empty(events);
 				Assert.Equal(0, commands);
 
-				row.ExposeInvoke = true;
-				Assert.IsAssignableFrom<IInvokeProvider>(peer.GetPattern(PatternInterface.Invoke));
 				handler.ReportSyntheticItemTapped(row);
 				await AssertEventually(() => events.Count == 1);
 				Assert.Equal("Row", Assert.Single(events));
 				Assert.Equal(1, commands);
 			});
-		}
-
-		sealed partial class SyntheticTapItemFactory : IElementFactory
-		{
-			public UIElement GetElement(ElementFactoryGetArgs args) =>
-				new SyntheticTapItemContainer { Child = new UI.Xaml.Controls.TextBlock { Text = (string)args.Data } };
-
-			public void RecycleElement(ElementFactoryRecycleArgs args) { }
-		}
-
-		sealed partial class SyntheticTapItemContainer : UI.Xaml.Controls.ItemContainer
-		{
-			public bool ExposeInvoke { get; set; }
-
-			protected override AutomationPeer OnCreateAutomationPeer() => new SyntheticTapItemPeer(this);
-		}
-
-		sealed partial class SyntheticTapItemPeer(SyntheticTapItemContainer owner) : ItemContainerAutomationPeer(owner)
-		{
-			protected override object? GetPatternCore(PatternInterface patternInterface) =>
-				patternInterface == PatternInterface.Invoke && !owner.ExposeInvoke ? null : base.GetPatternCore(patternInterface);
 		}
 
 		[Fact]
