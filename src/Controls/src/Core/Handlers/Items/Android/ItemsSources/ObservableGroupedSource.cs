@@ -776,8 +776,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 
 			for (var n = 0; n < incoming.Count; n++)
-				if (!(moving ? MatchesRootMoveItem(_groupSource[newIndex + n], incoming[n]) :
-					ReferenceEquals(_groupSource[newIndex + n], incoming[n])))
+				if (!MatchesRootItem(_groupSource[newIndex + n], incoming[n]))
 					return false;
 
 			// Reverse the edit to verify the old filtered order, including repeated references.
@@ -1149,7 +1148,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (destination < 0 || destination > _groupSource.Count - moved.Count)
 				return (-1, -1, 0);
 			for (int n = 0; n < moved.Count; n++)
-				if (!MatchesRootMoveItem(_groupSource[destination + n], moved[n]))
+				if (!MatchesRootItem(_groupSource[destination + n], moved[n]))
 					return (-1, -1, 0);
 
 			// Removing the destination range leaves the stationary groups in their original order.
@@ -1169,7 +1168,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return (FindUniqueIndexlessRemoval(remaining, movedGroups), newIndex, movedGroups.Count);
 		}
 
-		static bool MatchesRootMoveItem(object actual, object reported) =>
+		static bool MatchesRootItem(object actual, object reported) =>
 			ReferenceEquals(actual, reported) ||
 			(actual is ValueType and not IEnumerable && reported is ValueType and not IEnumerable && Equals(actual, reported));
 

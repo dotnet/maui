@@ -6560,6 +6560,62 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MixedRootIndexlessAddWithReboxedScalarPreservesRepeatedGroupScroll(bool addRepeatedGroup)
+		{
+			var rows = Enumerable.Range(0, 100).Select(i => i.ToString());
+			object repeated = addRepeatedGroup ? new ObservableCollection<string>(rows) : rows.ToList();
+			var other = new ObservableCollection<string> { "other" };
+			var groups = new RangeObservableCollection<object> { repeated, repeated, other };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = (ObservableGroupedSource)adapter.ItemsSource;
+				var firstOccurrence = source.GetGroupItemsViewSource(0);
+				var retained = source.GetGroupItemsViewSource(1);
+				using var observer = new RecordingObserver(recycler, source, 3, recordItems: false,
+					onFirstInsert: _ =>
+					{
+						object scalar = 7;
+						object reportedScalar = 7;
+						Assert.NotSame(scalar, reportedScalar);
+						var added = addRepeatedGroup ? new[] { repeated, scalar } : new[] { scalar };
+						var reported = addRepeatedGroup ? new[] { repeated, reportedScalar } : new[] { reportedScalar };
+						groups.AppendRangeWithoutIndex(added, reported);
+					});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() => other[0] = "replacement").GetAwaiter().GetResult();
+					other.Add("appended");
+					view.ScrollTo(60, 1, ScrollToPosition.Start, animate: false);
+
+					await DispatchBarrier(view);
+					var count = addRepeatedGroup ? 302 : 202;
+					Assert.Equal(new[] { "change:200:1|count=201", "insert:201:1|count=202", $"reset|count={count}" }, observer.Events);
+					Assert.Same(firstOccurrence, source.GetGroupItemsViewSource(0));
+					Assert.Same(retained, source.GetGroupItemsViewSource(1));
+					Layout(recycler);
+					Assert.Equal(160, Assert.IsAssignableFrom<LinearLayoutManager>(
+						recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(NotifyCollectionChangedAction.Add)]
 		[InlineData(NotifyCollectionChangedAction.Remove)]
 		[InlineData(NotifyCollectionChangedAction.Replace)]
@@ -8014,6 +8070,14 @@ namespace Microsoft.Maui.DeviceTests
 
 			public void AddWithoutIndex(T item)
 				=> InsertWithoutIndex(Count, item);
+
+			public void AppendRangeWithoutIndex(T[] items, T[] reportedItems)
+			{
+				CheckReentrancy();
+				foreach (var item in items)
+					Items.Add(item);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, reportedItems));
+			}
 
 			public void InsertWithoutIndex(int index, T item)
 			{
