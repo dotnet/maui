@@ -47,7 +47,7 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		public static void MapBackground(IRefreshViewHandler handler, IRefreshView view)
-			=> handler.PlatformView.RefreshControl.UpdateBackground(view);
+			=> handler.PlatformView.UpdateBackground(view);
 
 		public static void MapIsRefreshing(IRefreshViewHandler handler, IRefreshView refreshView)
 			=> handler.PlatformView.IsRefreshing = handler.VirtualView.IsRefreshing;
