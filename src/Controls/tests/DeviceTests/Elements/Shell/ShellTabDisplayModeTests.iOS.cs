@@ -8,6 +8,7 @@ using Microsoft.Maui.Controls.Animations;
 using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Controls.Platform.Compatibility;
 using Microsoft.Maui.Handlers;
+using ObjCRuntime;
 using UIKit;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;

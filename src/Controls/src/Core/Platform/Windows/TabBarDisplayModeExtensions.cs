@@ -7,7 +7,7 @@ using WBinding = Microsoft.UI.Xaml.Data.Binding;
 using WBrush = Microsoft.UI.Xaml.Media.Brush;
 using WBrushMappingMode = Microsoft.UI.Xaml.Media.BrushMappingMode;
 using WColor = Windows.UI.Color;
-using WGradientStops = Microsoft.UI.Xaml.Media.GradientStopCollection;
+using WGradientStop = Microsoft.UI.Xaml.Media.GradientStop;
 using WGrid = Microsoft.UI.Xaml.Controls.Grid;
 using WPoint = Windows.Foundation.Point;
 using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
@@ -232,7 +232,7 @@ namespace Microsoft.Maui.Controls.Platform
 				_ => null,
 			};
 
-			static WGradientStops? GetGradientStops(object? value) => value switch
+			static IList<WGradientStop>? GetGradientStops(object? value) => value switch
 			{
 				Microsoft.UI.Xaml.Media.LinearGradientBrush linear => linear.GradientStops,
 				Microsoft.UI.Xaml.Media.RadialGradientBrush radial => radial.GradientStops,
