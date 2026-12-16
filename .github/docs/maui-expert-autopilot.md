@@ -86,17 +86,24 @@ the fix round; it waits 15 minutes and continues.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
 - **Stopped because the base branch is broken**: fix-round build failures and CI restore/build failures that
   prevent selected tests from running use the same triage. The round verifies the same causal diagnostic at the
-  merge base, then reports `MAUI_AUTOPILOT_BASE_BROKEN` and stops without a retry. The status comment links the
+  merge base. If the PR also has its own items (findings, threads, or failures caused by the PR), the round still
+  fixes and publishes those, so they don't wait for the base fix. Once only the break is left, the round reports
+  `MAUI_AUTOPILOT_BASE_BROKEN` and stops without a retry. The status comment links the
   existing fix or a fix PR that the workflow opens as `github-actions` from `autopilot/base-fix-pr-<n>` into `main`
   (or `net11` for .NET 11 servicing bases). The pull request safe output diffs against the same lane, so a `net11`
   fix isn't diffed against `main`. The branch is written with `AUTOPILOT_PUSH_TOKEN`: `GITHUB_TOKEN` can't create a
   branch whose workflow files differ from `main`, as every `net11` branch does. A base-fix PR may change `src/` or, for a dependency version conflict,
-  version properties in `eng/Versions.props`; other build infrastructure remains maintainer work. Update the PR
-  branch to include the fix before commenting `/review autopilot` again.
+  version properties in `eng/Versions.props`; other build infrastructure remains maintainer work.
+  When Autopilot opens a fix PR, or finds an existing open or merged one, it labels the blocked PR
+  `s/autopilot-waiting-for-unblock-pr` and links the fix. When that PR merges, the watchdog (on the merge, and every
+  30 minutes) resumes the loop, which first merges the base into a PR branch it can update. A branch it can't update
+  resumes only once it contains the fix.
   When the base can't be built on the Linux runner (for example an iOS or Mac Catalyst target framework), the round
   can still prove a base break from source identity: the failing file and lines are identical at the merge base
   and the PR head, the PR changes nothing that failing project builds from, and a trusted CI run of another PR or
-  of the base branch shows the same diagnostic at the same location. If that evidence isn't available, the round
+  of the base branch shows the same diagnostic at the same location. For binary linker diagnostics without a
+  source line, compare the assembly and member, failing project and target framework, and unchanged build inputs.
+  The evidence collector includes matching raw logs from recent independent runs when available. Otherwise, the round
   stops as incomplete, but its comment names any open PR that fixes the same diagnostic in the same file.
 
 ### Labels show where the PR is
@@ -112,7 +119,7 @@ the loop moves:
 | `s/autopilot-waiting-for-maintainer-review` | Done: the expert review is clean and the tests passed. Waiting for a maintainer |
 | `s/autopilot-queued` | 20 loops were already running when `/review autopilot` was posted. The watchdog starts it when a slot frees up; remove the label to cancel |
 | `s/autopilot-needs-maintainer-decision` | Stopped: nothing more the loop can fix, a step failed twice, or the tests couldn't run. A maintainer decides how to continue |
-| `s/autopilot-paused` | `s/autopilot-running` was removed while the loop was reviewing, fixing or testing. The next step stops the loop, posts **Paused** and leaves this label; comment `/review autopilot` to resume |
+| `s/autopilot-paused` | `s/autopilot-running` was removed while the loop was reviewing, fixing or testing. The next step stops the loop, posts **Paused** and leaves this label; comment `/review autopilot` to resume. The watchdog also marks PRs that kept a step label (reviewing, fixing, testing, ...) after `s/autopilot-running` was removed |
 | `s/autopilot-rate-limited` | The Copilot API rate limit was hit. The loop waits 15 minutes and tries again, for up to 6 hours after it started; this doesn't count as a failed step |
 | `s/autopilot-waiting-for-registry` | The agent's container images could not be pulled from ghcr.io, so the step never started. The loop waits 15 minutes and tries again, for up to 6 hours after it started; this doesn't count as a failed step |
 | `s/autopilot-retrying` | An expert review, fix round or test selection failed once and is being retried. A second failure in a row stops the loop |
@@ -170,13 +177,15 @@ The items come from:
   code review, on any head, outdated or not. Each one is checked against the current code: it's fixed, answered
   "✅ Already addressed" or "✅ No longer applies" and resolved, or answered "❌ Not changed" with why and left
   open for a maintainer. Unanswered threads start a fix round before the tests run, and a round that pushes nothing
-  but answers every thread moves the loop on. **Each `/review autopilot` starts fresh**: replies from an earlier run don't
+  but answers every thread moves the loop on. A round answers at most 100 threads; with more, it takes the oldest
+  100 and the next round continues with the rest. **Each `/review autopilot` starts fresh**: replies from an earlier run don't
   count, so every open thread is reconsidered and answered again,
 - open maintainer requests.
 
 How the fixes are published:
 
-- **Same-repository PRs:** the round pushes to the PR branch. If the PR already changes files outside `src/`, gh-aw's
+- **Same-repository PRs:** the round pushes to the PR branch. If the PR already changes files outside `src/`, or its history has a merge commit (which
+  can bring them in even when the net diff doesn't), gh-aw's
   push (which checks every file the branch changed since the base) would refuse it, so `publish_direct` pushes the
   round's commits instead, checking only those commits stay under `src/`.
 - **Fork PRs whose author allows edits by maintainers** (and whose branch isn't the fork's default branch): the round
@@ -211,27 +220,32 @@ How the fixes are published:
   `AUTOPILOT_PUSH_TOKEN`. The loop then runs again on the new head and posts an Updated comment. This happens at most
   twice per `/review autopilot`, so a busy base doesn't keep restarting the review. Fork PRs are updated only when
   maintainers can modify them.
-- **Merge conflicts:** the round merges the base into the PR branch, the agent resolves the conflicts under `src/`
+- **Merge conflicts:** the round merges the base into the PR branch, the agent resolves the conflicts
   (`PublicAPI.Unshipped.txt` entries are combined automatically), and `publish_direct` pushes the merge commit to the PR,
   same-repository or fork. A merge brings in the base's workflow changes, which `GITHUB_TOKEN` can't push.
-  Conflicts outside `src/` (for example in `.github/`) are left for the author: the round publishes nothing and says
-  which files still conflict.
+  Conflicts outside `src/` (solution files, docs, build files) are resolved the same way. Files the round may not author
+  (`global.json`, `NuGet.Config`, `.github/`, `eng/common/`, `eng/Version.Details.xml` and the other protected files)
+  take the base's version, and `publish_direct` rejects the merge unless they match the base exactly and every other
+  file changed outside `src/` was one Git reported as conflicting.
 - **Any other fork PR**, or any PR when `AUTOPILOT_PUSH_TOKEN` is missing: the round opens an `[autopilot]` follow-up PR. That PR
   carries the contributor's changes, squashed into one commit with the same net change and a `Co-authored-by` trailer
   for each of their commit authors (publication re-creates commits under the push token's identity, and the patch may
   only change `src/` and `PublicAPI.Unshipped.txt`). The loop moves to it, and the original PR is closed with a
   **Superseded by** comment that credits its author. A conflicts round there applies
-  the PR's changes onto the base tip as one commit.
+  the PR's changes onto the base tip as one commit. `publish_direct` writes the `autopilot/pr-<n>` branch and opens
+  the PR, not gh-aw: the patch carries the contributor's whole change, and a UI-test PR's screenshot baselines
+  exceed gh-aw's 10 MB patch limit. Threat detection reviews that whole patch, and `publish_direct` publishes only
+  linear commits on the base whose regenerated patch matches it byte for byte and that change only `src/`.
 
 `AUTOPILOT_PUSH_TOKEN` is a secret in the `copilot-pat-pool` environment: a classic PAT of a maintainer with the
 `public_repo` and `workflow` scopes (fine-grained tokens can't write to other users' forks). Pushes made with it
 show that maintainer as the pusher. Only `pre_activation` (to know whether it exists, and to update a branch that
 is behind its base), `publish_direct` and the
-`safe_outputs` branch write of a follow-up or base-fix PR (after gh-aw's allowed-files and protected-files checks) use
+`safe_outputs` branch write of a base-fix PR (after gh-aw's allowed-files and protected-files checks) use
 it; the PR is still opened with `GITHUB_TOKEN`, and the agent job never sees the token. Before pushing, `publish_direct` requires that threat detection reviewed the change the
 agent authored and passed, and that this change only touches `src/` and no protected files: plain commits on the PR
 head, or exactly one merge of a base commit into the PR head whose files outside `src/` are what Git merges on its own.
-The push is never forced.
+The push to a PR's own branch is never forced; the follow-up branch is re-created on each publication.
 
 ### The conversation happens in the review threads
 
@@ -267,7 +281,8 @@ so the SHA in each reply matches the commit on the PR.
   access. Only workflows in this repository can start a step as `github-actions[bot]`.
 - The agent job has read-only GitHub permissions. Pushes, PRs, and comments go through gh-aw safe outputs, or for
   fork commits and conflict merges through `publish_direct`, and target only the PR being driven. Threat detection
-  checks the patch first. The agent only changes files under
+  checks the patch first. For follow-ups, it checks the current PR number and verified head ref from the workflow,
+  not the original PR number embedded in the branch name. The agent only changes files under
   `src/`, and it never merges, approves, retargets, or closes PRs.
 - The Copilot CLI loads `.github/` and `AGENTS.md` from the trusted base checkout, overlaid on the PR checkout and
   hidden from git. A PR cannot change the agent's instructions.

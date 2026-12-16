@@ -10,7 +10,7 @@ namespace Microsoft.Maui.ExternalBackend
 	/// This handler cannot implement <see cref="ILabelHandler"/>: that interface declares
 	/// <c>PlatformView</c> through a <c>using PlatformView = ...</c> alias that resolves to one of
 	/// .NET MAUI's own native types on a platform target framework (<c>MauiLabel</c>,
-	/// <c>AppCompatTextView</c>, <c>TextBlock</c>), or to <c>System.Object</c> on the platform-neutral
+	/// <c>TextView</c>, <c>TextBlock</c>), or to <c>System.Object</c> on the platform-neutral
 	/// one. An external native type therefore produces <c>CS0738</c> or <c>CS9333</c>.
 	/// </para>
 	/// <para>

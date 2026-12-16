@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 Microsoft.Maui.IContentButton
 Microsoft.Maui.IButton.Menu.get -> Microsoft.Maui.IMenuFlyout?
 static Microsoft.Maui.Handlers.ButtonHandler.MapMenu(Microsoft.Maui.Handlers.IButtonHandler! handler, Microsoft.Maui.IButton! button) -> void
@@ -25,6 +25,7 @@ static Microsoft.Maui.Handlers.ContentButtonHandler.MapIsEnabled(Microsoft.Maui.
 static Microsoft.Maui.Handlers.ContentButtonHandler.MapPadding(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.IContentButton! button) -> void
 static Microsoft.Maui.Handlers.ContentButtonHandler.MapStrokeColor(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.IContentButton! button) -> void
 static Microsoft.Maui.Handlers.ContentButtonHandler.MapStrokeThickness(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.IContentButton! button) -> void
+override Microsoft.Maui.Platform.PageViewController.ViewDidAppear(bool animated) -> void
 static Microsoft.Maui.Handlers.MenuFlyoutItemHandler.MapSource(Microsoft.Maui.Handlers.IMenuFlyoutItemHandler! handler, Microsoft.Maui.IMenuFlyoutItem! view) -> void
 static Microsoft.Maui.Easing.CubicBezier(double x1, double y1, double x2, double y2) -> Microsoft.Maui.Easing!
 static Microsoft.Maui.Easing.Spring(double bounce = 0.2) -> Microsoft.Maui.Easing!
@@ -87,3 +88,10 @@ static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.I
 Microsoft.Maui.IPickerClearButton
 Microsoft.Maui.IPickerClearButton.IsClearButtonVisible.get -> bool
 static Microsoft.Maui.Handlers.PickerHandler.MapIsClearButtonVisible(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
+static Microsoft.Maui.Handlers.DatePickerHandler.MapBackground(Microsoft.Maui.Handlers.IDatePickerHandler! handler, Microsoft.Maui.IDatePicker! datePicker) -> void
+static Microsoft.Maui.Handlers.ImageButtonHandler.MapBackground(Microsoft.Maui.Handlers.IImageButtonHandler! handler, Microsoft.Maui.IImageButton! imageButton) -> void
+static Microsoft.Maui.Handlers.TimePickerHandler.MapBackground(Microsoft.Maui.Handlers.ITimePickerHandler! handler, Microsoft.Maui.ITimePicker! timePicker) -> void
+*REMOVED*static Microsoft.Maui.Handlers.TimePickerHandler.MapFlowDirection(Microsoft.Maui.Handlers.TimePickerHandler! handler, Microsoft.Maui.ITimePicker! timePicker) -> void
+*REMOVED*static Microsoft.Maui.Platform.ScrollViewExtensions.UpdateContent(this UIKit.UIScrollView! scrollView, Microsoft.Maui.IView? content, Microsoft.Maui.IMauiContext! context) -> void
+*REMOVED*Microsoft.Maui.Platform.WrapperView.Dispose() -> void
+override Microsoft.Maui.Platform.WrapperView.Dispose(bool disposing) -> void

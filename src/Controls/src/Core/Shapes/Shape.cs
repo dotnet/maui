@@ -219,9 +219,9 @@ namespace Microsoft.Maui.Controls.Shapes
 				_ => PathAspect.None
 			};
 
-		Paint IShapeView.Fill => Fill;
+		Paint? IShapeView.Fill => Fill?.GetPaint();
 
-		Paint IStroke.Stroke => Stroke;
+		Paint? IStroke.Stroke => Stroke?.GetPaint();
 
 		LineCap IStroke.StrokeLineCap =>
 			StrokeLineCap switch

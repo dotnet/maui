@@ -33,6 +33,13 @@ jobs:
           for i in $(seq 0 9); do
             var="COPILOT_PAT_${i}"
             val="${!var}"
+            # A token pasted with whitespace (a trailing newline, a space) always fails Copilot authentication
+            # ("IDE token is malformed: invalid whitespace"), so leave it out of the pool.
+            if [[ "$val" =~ [[:space:]] ]]; then
+              echo "::warning::COPILOT_PAT_${i} contains whitespace, so it is left out of the pool. Re-save the secret without it."
+              POOL_INDICATORS[i]="⚠️"
+              continue
+            fi
             if [ -n "$val" ]; then
               PAT_NUMBERS+=("$i")
               POOL_INDICATORS[i]="🟪"

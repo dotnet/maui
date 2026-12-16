@@ -16,7 +16,12 @@ using AViewCompat = AndroidX.Core.View.ViewCompat;
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
 
-	public class MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource> : RecyclerView, IMauiRecyclerView<TItemsView>, IMauiRecyclerView, IScrollAnchorRecyclerView
+	internal interface IItemViewRecycling
+	{
+		bool KeepItemViewsParented { get; }
+	}
+
+	public class MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource> : RecyclerView, IMauiRecyclerView<TItemsView>, IMauiRecyclerView, IScrollAnchorRecyclerView, IItemViewRecycling
 		where TItemsView : ItemsView
 		where TAdapter : ItemsViewAdapter<TItemsView, TItemsViewSource>
 		where TItemsViewSource : IItemsViewSource
@@ -39,6 +44,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly DataChangeObserver _emptyCollectionObserver;
 		readonly DataChangeObserver _itemsUpdateScrollObserver;
 		readonly DataChangeObserver _scrollAnchorObserver;
+		readonly ItemViewRecyclePool _ownedPool;
+		bool _usingOwnedPool;
+		bool IItemViewRecycling.KeepItemViewsParented => _usingOwnedPool;
+		readonly PoolResetObserver _poolResetObserver;
 		readonly Func<MotionEvent, bool> _dispatchTouchEventToRecyclerView;
 		ParentScrollGestureDispatcher _parentScrollGestureDispatcher;
 
@@ -57,6 +66,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// Set as the app requests an animated scroll, and cleared once the view stops or the user drags it: the anchor stops a
 		// scroll the app requested, which an edge it starts to follow supersedes, and lets a fling of the user's settle.
 		bool _animatingRequestedScroll;
+		RecyclerView.SmoothScroller _groupHeaderScroller;
 
 		// Counts the scrolls the app requests: ScrollTo an item, ScrollToStart, ScrollToEnd, and an edge AnchorMode has the view
 		// start to follow. Stopping a scroll raises a pending RemainingItemsThresholdReached as the view goes idle: a scroll
@@ -75,20 +85,81 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_emptyCollectionObserver = new DataChangeObserver(_ => UpdateEmptyViewVisibility());
 			_itemsUpdateScrollObserver = new DataChangeObserver(AdjustScrollForItemUpdate);
 			_scrollAnchorObserver = new DataChangeObserver(_ => ScrollAnchorItemsChanged());
+			if (!AppContext.TryGetSwitch("Microsoft.Maui.RuntimeFeature.UseLegacyAndroidItemViewLifecycle", out var useLegacy) || !useLegacy)
+			{
+				_ownedPool = new ItemViewRecyclePool();
+				base.SetRecycledViewPool(_ownedPool);
+				_usingOwnedPool = true;
+				_poolResetObserver = new PoolResetObserver(ClearOwnedPool, ClearOwnedPoolIfSourceEmpty);
+			}
 			_dispatchTouchEventToRecyclerView = DispatchTouchEventToRecyclerView;
 			_parentScrollGestureDispatcher = new ParentScrollGestureDispatcher(this);
 		}
 
 		public override void SetAdapter(Adapter adapter)
 		{
+			StopWatchingPoolResets();
 			base.SetAdapter(adapter);
+			StartWatchingPoolResets(adapter);
 			_accessibilityMetadata?.InvalidateCache();
 		}
 
 		public override void SwapAdapter(Adapter adapter, bool removeAndRecycleExistingViews)
 		{
+			StopWatchingPoolResets();
 			base.SwapAdapter(adapter, removeAndRecycleExistingViews);
+			StartWatchingPoolResets(adapter);
 			_accessibilityMetadata?.InvalidateCache();
+		}
+
+		public override void SetRecycledViewPool(RecycledViewPool pool)
+		{
+			var previouslyUsingOwnedPool = _usingOwnedPool;
+			_usingOwnedPool = _ownedPool is not null && pool == _ownedPool;
+			base.SetRecycledViewPool(pool);
+			if (previouslyUsingOwnedPool && !_usingOwnedPool)
+			{
+				_ownedPool.Clear();
+			}
+		}
+
+		void StopWatchingPoolResets()
+		{
+			if (_poolResetObserver is not null)
+			{
+				GetAdapter()?.UnregisterAdapterDataObserver(_poolResetObserver);
+			}
+		}
+
+		void StartWatchingPoolResets(Adapter adapter)
+		{
+			if (_poolResetObserver is not null)
+			{
+				adapter?.RegisterAdapterDataObserver(_poolResetObserver);
+			}
+		}
+
+		void ClearOwnedPool()
+		{
+			if (_usingOwnedPool)
+			{
+				_ownedPool.Clear();
+			}
+		}
+
+		void ClearOwnedPoolIfSourceEmpty(int positionStart)
+		{
+			if (!_usingOwnedPool || GetAdapter() is not IItemsViewAdapter { ItemsSource: { } source })
+			{
+				return;
+			}
+
+			var headerCount = source.HasHeader ? 1 : 0;
+			// A removal after the first data position cannot empty the source.
+			if (positionStart <= headerCount && source.Count == headerCount + (source.HasFooter ? 1 : 0))
+			{
+				ClearOwnedPool();
+			}
 		}
 
 		protected override void OnAttachedToWindow()
@@ -103,6 +174,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override void OnDetachedFromWindow()
 		{
+			_groupHeaderScroller = null;
+
 			// Clean up AppBar listener while the ViewTreeObserver is still valid.
 			if (RuntimeFeature.IsMaterial3Enabled)
 			{
@@ -584,32 +657,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			ScrollToAdapterPosition(position, args.IsAnimated, args.ScrollToPosition, args.ScrollToPosition, isItem);
+		}
+
+		void ScrollToAdapterPosition(int position, bool animate, ScrollToPosition animatePosition, ScrollToPosition jumpPosition, bool isTarget, bool isGroupHeader = false)
+		{
+			_groupHeaderScroller = null;
+
 			// A scroll the app requests is judged by where it lands: the anchor doesn't scroll it back to the end.
 			var request = _scrollRequests;
-			if (isItem)
+			if (isTarget)
 			{
 				request = ++_scrollRequests;
-				_scrollAnchor?.ScrollRequested(args.IsAnimated);
+				_scrollAnchor?.ScrollRequested(animate);
 			}
 
-			if (args.IsAnimated)
+			if (animate)
 			{
 				_animatingRequestedScroll = true;
 
 				// A jump an earlier request made scrolls in the next layout. RecyclerView's smooth scroller takes its first step
 				// before that layout, and stops if it finds the item in place: the jump would then take the view away from it. So
 				// the scroll starts once the view is laid out, as an animated ScrollToStart or ScrollToEnd does.
-				if (isItem && (ScrollHelper.IsJumpPending || _scrollAnchor?.IsJumpPending == true))
+				if (isTarget && (ScrollHelper.IsJumpPending || _scrollAnchor?.IsJumpPending == true))
 				{
-					ScrollHelper.AnimateScrollOnceLaidOut(() => AnimateScrollToItem(position, args.ScrollToPosition));
+					ScrollHelper.AnimateScrollOnceLaidOut(() => AnimateScrollToTarget(position, animatePosition, isGroupHeader, isTarget: true));
 				}
 				else
 				{
-					ScrollHelper.AnimateScrollToPosition(position, args.ScrollToPosition);
-					if (isItem)
-					{
-						_scrollAnchor?.RequestedScrollStarted();
-					}
+					AnimateScrollToTarget(position, animatePosition, isGroupHeader, isTarget);
 				}
 			}
 			else
@@ -623,15 +699,43 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 				}
 
-				ScrollHelper.JumpScrollToPosition(position, args.ScrollToPosition);
+				ScrollHelper.JumpScrollToPosition(position, jumpPosition);
 			}
 		}
 
-		// The animated scroll to an item that a ScrollTo starts once the view is laid out.
-		void AnimateScrollToItem(int position, ScrollToPosition scrollToPosition)
+		void AnimateScrollToTarget(int position, ScrollToPosition scrollToPosition, bool isGroupHeader, bool isTarget)
 		{
-			ScrollHelper.AnimateScrollToPosition(position, scrollToPosition);
-			_scrollAnchor?.RequestedScrollStarted();
+			ScrollHelper.AnimateScrollToPosition(position, scrollToPosition, isGroupHeader ? TrackGroupHeaderScroller : null);
+
+			if (isTarget)
+			{
+				_scrollAnchor?.RequestedScrollStarted();
+			}
+		}
+
+		void TrackGroupHeaderScroller(RecyclerView.SmoothScroller scroller) => _groupHeaderScroller = scroller;
+
+		internal bool TryScrollToGroupHeader(int? groupIndex, object group, bool animate)
+		{
+			if (!IsAttachedToWindow || !IsLaidOut ||
+				ItemsViewAdapter is null || ItemsViewAdapter.ItemsSource is not ObservableGroupedSource source ||
+				GetAdapter() != ItemsViewAdapter)
+				return false;
+
+			int position = source.GetGroupHeaderPosition(groupIndex, group);
+			if (position < 0)
+				return false;
+
+			(GetSnapManager()?.GetCurrentSnapHelper() as SingleSnapHelper)?.ResetCurrentTargetPosition();
+
+			// The smooth scroller uses physical edges; the immediate path uses the layout's logical start.
+			bool horizontalRtl = animate && GetLayoutManager()?.CanScrollHorizontally() == true &&
+				LayoutDirection == global::Android.Views.LayoutDirection.Rtl;
+			ScrollToAdapterPosition(position, animate, horizontalRtl
+				? Microsoft.Maui.Controls.ScrollToPosition.End
+				: Microsoft.Maui.Controls.ScrollToPosition.Start, Microsoft.Maui.Controls.ScrollToPosition.Start, isTarget: true, isGroupHeader: true);
+
+			return true;
 		}
 
 		protected virtual LayoutManager SelectLayoutManager(IItemsLayout layoutSpecification)
@@ -908,6 +1012,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public override void OnScrollStateChanged(int state)
 		{
 			base.OnScrollStateChanged(state);
+			if (_groupHeaderScroller is { } scroller)
+			{
+				if (state == ScrollStateDragging || (state == ScrollStateSettling && !scroller.IsRunning))
+				{
+					_groupHeaderScroller = null;
+				}
+				else if (state == ScrollStateIdle)
+				{
+					_groupHeaderScroller = null;
+					if (_snapManager?.GetCurrentSnapHelper() is NongreedySnapHelper snapHelper)
+					{
+						// RecyclerView invokes SnapHelper's idle listener after this override.
+						snapHelper.SuppressSnap = true;
+						Post(() => snapHelper.SuppressSnap = false);
+					}
+				}
+			}
+
 			if (state != ScrollStateSettling)
 			{
 				_animatingRequestedScroll = false;
@@ -1108,6 +1230,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// the view stops first, and the jump checks for a newer request before it sets its position.
 		bool StartScrollToEdge(bool animate)
 		{
+			_groupHeaderScroller = null;
 			var request = ++_scrollRequests;
 
 			// A scroll the app requests, as for ScrollTo: a fling's snap target would snap the view back away from the edge.

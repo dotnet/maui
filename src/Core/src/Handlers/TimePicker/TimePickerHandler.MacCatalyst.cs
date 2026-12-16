@@ -125,8 +125,12 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		//TODO: Make it public in .NET 11.
-		internal static void MapBackground(ITimePickerHandler handler, ITimePicker timePicker)
+		/// <summary>
+		/// Maps the abstract <see cref="IView.Background"/> property to the platform-specific implementation.
+		/// </summary>
+		/// <param name="handler">The associated handler.</param>
+		/// <param name="timePicker">The associated <see cref="ITimePicker"/> instance.</param>
+		public static void MapBackground(ITimePickerHandler handler, ITimePicker timePicker)
 		{
 			if (handler.PlatformView is not UIDatePicker platformView)
 			{

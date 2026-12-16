@@ -6,6 +6,8 @@ Describe 'ci-official-release.yml' {
     $pipeline = Get-Content -LiteralPath $pipelinePath -Raw
     $nonWorkloadTemplate = Get-Content -LiteralPath (
       Join-Path $PSScriptRoot 'common/non-workload-publish.yml') -Raw
+    $esrpTemplate = Get-Content -LiteralPath (
+      Join-Path $PSScriptRoot 'common/esrp-nuget-publish.yml') -Raw
   }
 
   It 'gathers NuGet package assets without downloading symbol blobs' {
@@ -58,34 +60,47 @@ Describe 'ci-official-release.yml' {
     $nonWorkloadTemplate | Should -Not -Match 'skip-assets-publishing|add-build-to-channel'
   }
 
-  It 'resolves every repository through Darc without a manual BAR ID' {
-    $pipeline | Should -Not -Match '(?m)^- name: barBuildId$'
-    $pipeline | Should -Not -Match 'BAR_BUILD_ID'
-    $pipeline | Should -Not -Match 'az account get-access-token'
-    $pipeline | Should -Not -Match 'https://maestro\.dot\.net/api/builds'
-    @([regex]::Matches(
-      $pipeline,
-      'get-build --ci --repo \$sourceRepository --commit "\$env:COMMIT_HASH"')).Count |
-      Should -Be 1
-  }
-
-  It 'preserves first-match repository-and-commit BAR resolution' {
-    $pipeline | Should -Match '(?s)\$build = \$builds\[0\].*?' +
-      'belongs to.*?' +
-      'commit.*?does not match.*?' +
-      '\$barId = \$build\.id'
-    $pipeline | Should -Not -Match 'Expected exactly one BAR build'
-    $pipeline | Should -Not -Match 'requiredChannel(Name|Id)|build\.channels|5172'
+  It 'selects the requested BAR build when several builds share a commit' {
+    $lookup = [regex]::Match($pipeline, '(?ms)^ +\$darc = Get-Darc\r?\n(.+?^ +\$barId = \$build\.id)\r?$')
+    $lookup.Success | Should -BeTrue
+    $resolveBuild = [scriptblock]::Create(
+      $lookup.Groups[1].Value.Replace('$(System.AccessToken)', 'test-token') + "`n" + '$barId'
+    )
+    $sourceRepository = 'https://github.com/dotnet/android-libraries'
+    $commitHash = 'a' * 40
+    $availableBuilds = foreach ($id in 102, 101) {
+      @{ id = $id; commit = $commitHash; gitHubRepository = $sourceRepository }
+    }
+    $darc = {
+      $idOption = [array]::IndexOf($args, '--id')
+      if ($idOption -ge 0) {
+        if ($args -contains '--repo' -or $args -contains '--commit') {
+          throw 'Darc does not allow --id with --repo or --commit.'
+        }
+        $availableBuilds | Where-Object id -eq $args[$idOption + 1] | ConvertTo-Json
+      }
+      else {
+        $availableBuilds | ConvertTo-Json
+      }
+    }
+    $LASTEXITCODE = 0
+    $barBuildId = 'skip'
+    (& $resolveBuild) | Should -Be 102
+    $barBuildId = '101'
+    (& $resolveBuild) | Should -Be 101
+    $commitHash = 'skip'
+    (& $resolveBuild) | Should -Be 101
+    $commitHash = 'b' * 40
+    { & $resolveBuild } | Should -Throw '*commit*does not match*'
   }
 
   It 'publishes a generic audit before approval and supports dry runs' {
     $pipeline | Should -Match 'artifactName: NuGetReleaseAudit'
     $nonWorkloadTemplate | Should -Match '(?s)dependsOn: prepare_release.*ManualValidation@0'
-    $pipeline | Should -Match "(?s)eq\(parameters\.pushPackages, true\).*non-workload-publish\.yml"
-    $nonWorkloadTemplate | Should -Match '(?s)-Action FilterExisting.*?1ES\.PublishNuget@1'
-    $nonWorkloadTemplate | Should -Match "eq\(variables\['NuGetPackagesToPublish'\], 'true'\)"
-    $nonWorkloadTemplate | Should -Match '1ES\.PublishNuget@1'
-    $nonWorkloadTemplate | Should -Match "publishFeedCredentials: 'nuget\.org \(dotnetframework\)'"
+    $pipeline | Should -Match ("eq\(parameters\.pushPackages, true\), eq\(variables\.hasReleaseSource, 'true'\)" +
+      '\) \}\}:\r?\n      - template: /eng/pipelines/common/non-workload-publish\.yml@self')
+    $nonWorkloadTemplate | Should -Match '(?s)-Action FilterExisting.*?esrp-nuget-publish\.yml@self'
+    $esrpTemplate | Should -Match "(?s)task: EsrpRelease@14.*?eq\(variables\['NuGetPackagesToPublish'\], 'true'\)"
     $pipeline | Should -Match 'barBuildId = \[int\] \$barId'
     $pipeline | Should -Not -Match '(?m)^- name: nugetPublishServiceConnection$'
     $pipeline | Should -Not -Match '(?m)^- name: nugetAlreadyAttemptedNonWorkloadFilters$'

@@ -12,7 +12,7 @@ namespace Microsoft.Maui.ExternalBackend
 	/// constrains <c>TPlatformView</c> to the platform's own base view type — here
 	/// <c>Android.Views.View</c>. A real external backend's views satisfy that too. What makes it
 	/// an <em>external</em> backend is that its concrete types are its own, and therefore are not the
-	/// types the aliased handler interfaces are pinned to (<c>AppCompatTextView</c> for
+	/// types the aliased handler interfaces are pinned to (<c>TextView</c> for
 	/// <c>ILabelHandler</c> on Android). That mismatch is what produces <c>CS0738</c>.
 	/// </remarks>
 	public class FakeNativeView : View

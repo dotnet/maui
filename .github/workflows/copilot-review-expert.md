@@ -22,6 +22,8 @@ on:
   reaction: none
   status-comment: false
   permissions:
+    # Reads an earlier attempt's finished dimension results (Get-ExpertCarriedResults).
+    actions: read
     contents: read
     pull-requests: read
   workflow_dispatch:
@@ -267,7 +269,7 @@ jobs:
             const { data: pull } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
             if (!labels.some(l => l.name === 's/autopilot-running') || pull.state !== 'open') {
               // Removing s/autopilot-running stops the loop: clear the step labels it left behind.
-              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
+              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision', 's/autopilot-waiting-for-unblock-pr', 's/autopilot-paused', 's/autopilot-queued'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
               return;
             }
             const errors = await collectErrors();
@@ -346,7 +348,7 @@ jobs:
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
             if (!labels.some(l => l.name === 's/autopilot-running')) {
               // Removing s/autopilot-running stops the loop: clear the step labels it left behind.
-              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
+              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision', 's/autopilot-waiting-for-unblock-pr', 's/autopilot-paused', 's/autopilot-queued'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
               return core.info(`#${number}: maui-expert-autopilot is not running.`);
             }
             if (labels.some(l => l.name === 's/autopilot-retrying'))
@@ -368,6 +370,9 @@ safe-outputs:
       # v0.86.2 exposes detector-specific model selection through this field.
       model: gpt-6.1-sol
       bare: true
+      # The prompt alone didn't stop it: on #41328 the detector delegated to the built-in security-review
+      # subagent, which answered with its findings table and no THREAT_DETECTION_RESULT line.
+      args: ["--excluded-tools", "task"]
       env:
         COPILOT_PROVIDER_WIRE_API: responses
         COPILOT_GITHUB_TOKEN: ${{ case(needs.pat_pool.outputs.pat_number == '0', secrets.COPILOT_PAT_0, needs.pat_pool.outputs.pat_number == '1', secrets.COPILOT_PAT_1, needs.pat_pool.outputs.pat_number == '2', secrets.COPILOT_PAT_2, needs.pat_pool.outputs.pat_number == '3', secrets.COPILOT_PAT_3, needs.pat_pool.outputs.pat_number == '4', secrets.COPILOT_PAT_4, needs.pat_pool.outputs.pat_number == '5', secrets.COPILOT_PAT_5, needs.pat_pool.outputs.pat_number == '6', secrets.COPILOT_PAT_6, needs.pat_pool.outputs.pat_number == '7', secrets.COPILOT_PAT_7, needs.pat_pool.outputs.pat_number == '8', secrets.COPILOT_PAT_8, needs.pat_pool.outputs.pat_number == '9', secrets.COPILOT_PAT_9, 'NO COPILOT PAT AVAILABLE') }}
@@ -502,6 +507,9 @@ steps:
       $result = "CustomAgentLogsTmp/PRState/$env:PR_NUMBER/PRAgent"
       if (Test-Path -LiteralPath $result) { throw 'Expert results must start in a fresh directory.' }
       New-Item -ItemType Directory -Path "$result/dimensions" | Out-Null
+      # Finished results from an earlier attempt on the same code; the publisher validates them like any other.
+      $resumed = "$env:RUNNER_TEMP/gh-aw/agent/expert-context/resumed"
+      if (Test-Path -LiteralPath $resumed) { Copy-Item -Path "$resumed/*.json" -Destination "$result/dimensions/" }
 
 post-steps:
   - name: Retain required expert findings, coverage, and independent worker results
@@ -529,7 +537,10 @@ review pipeline or other review/CI skills.
 Read `$RUNNER_TEMP/gh-aw/agent/expert-context/context.json` for the authorized numeric
 PR, pinned head/base/merge-base, trusted `expected_dimensions`, full changed-path
 list, and collection gaps.
-Read the complete `pr.diff` and `files.json` first.
+Read the complete `pr.diff` and `files.json` first. When `pr.diff` is longer than about 8,000 lines, don't read
+it (or `files.json`) whole: your context can't hold it, and a reread after compaction starts the review over.
+List the changed paths from `changed-paths.json`, then read each file's hunks with `rg`/`head`/`tail` by path, and give
+each worker only its paths' hunks to read itself. Start the workers early; don't reread inputs you've already read.
 Review the entire merge-base-to-head PR diff, across all commits and changed
 files, not just the latest commit or changes since an earlier review. The head
 SHA identifies the frozen PR snapshot and inline anchors, not a single-commit
@@ -573,7 +584,11 @@ PR, not a number from PR text. Required final files:
   when the full source assessment validates no findings.
 - `review-state.json`: the separate hosted completion record below.
 - `dimensions/{id}.json`: one independently written result for every routed
-  dimension, containing exactly `dimension` (integer), `complete` (boolean),
+  dimension. When `context.json` lists `resumed_dimensions`, an earlier attempt on
+  the same code already finished those; their files are already in place. Don't
+  run workers for them or rewrite them, but give each of their findings a
+  disposition and keep the retained ones in `inline-findings.json` like any other
+  worker's. Every result contains exactly `dimension` (integer), `complete` (boolean),
   and `findings` (the canonical array). The key is `complete`, not `completed`.
 
 Give every worker this exact result contract, substituting its assigned ID:

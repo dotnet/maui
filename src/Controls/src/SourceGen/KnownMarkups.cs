@@ -369,9 +369,35 @@ internal class KnownMarkups
 
 		if (styleNode != null)
 		{
+			var styleContent = (styleNode as ValueNode)!.Value as string ?? "";
+			if (context.ProjectItem.EnhancedCss && Css.CssCodeGenerator.CanEmitCompiledEnhancedCss(context.Compilation))
+			{
+				var enhanced = Css.CssParser.ParseEnhanced(styleContent, context.SourceProductionContext.CancellationToken);
+				foreach (var diagnostic in enhanced.Diagnostics)
+					context.ReportDiagnostic(Diagnostic.Create(Css.CssDiagnostics.GetDescriptor(diagnostic.Kind),
+						LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)styleNode, ""), diagnostic.Message));
+				value = Css.CssCodeGenerator.CanGuardCompiledEnhancedCss(context.Compilation)
+					? Css.CssCodeGenerator.EmitCreateCompiledEnhanced(enhanced.Sheet, styleContent)
+					: $"global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromString({Css.CssCodeGenerator.Literal(styleContent)})";
+				return true;
+			}
+
+			if (Css.CssCodeGenerator.CanEmitCompiledCss(context.Compilation))
+			{
+				var result = Css.CssParser.Parse(styleContent);
+				foreach (var diagnostic in Css.CssParser.WithEnhancedCssHint(result.Diagnostics, styleContent, context.SourceProductionContext.CancellationToken))
+					context.ReportDiagnostic(Diagnostic.Create(Css.CssDiagnostics.GetDescriptor(diagnostic.Kind),
+						LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)styleNode, ""), diagnostic.Message));
+
+				if (result.Rules != null && (!result.RequiresCssEnabled || Css.CssCodeGenerator.CanGuardCompiledCss(context.Compilation)))
+				{
+					value = Css.CssCodeGenerator.EmitCreateCompiled(result.Rules, result.RequiresCssEnabled);
+					return true;
+				}
+			}
+
 			// Escape quotes for verbatim string literal (@"") by doubling them
-			var styleContent = ((styleNode as ValueNode)!.Value as string)?.Replace("\"", "\"\"") ?? "";
-			value = $"global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromString(@\"{styleContent}\")";
+			value = $"global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromString(@\"{styleContent.Replace("\"", "\"\"")}\")";
 			return true;
 		}
 		else // sourceNode != null
@@ -399,6 +425,90 @@ internal class KnownMarkups
 		}
 	}
 
+	internal static bool TryResolveParentContext(
+		ElementNode bindingNode,
+		ParentContextSource parentContext,
+		SourceGenContext context,
+		out ILocalValue? ownerVariable,
+		out ITypeSymbol? outerType,
+		out string? error)
+	{
+		ownerVariable = null;
+		outerType = null;
+		error = null;
+		if (!context.ProjectItem.EnablePreviewFeatures)
+		{
+			error = "The experimental 'ParentContext' source requires EnablePreviewFeatures=true.";
+			return false;
+		}
+		if (parentContext.HasArguments)
+		{
+			error = "'ParentContext' does not support arguments in this prototype.";
+			return false;
+		}
+
+		ElementNode? template = null;
+		for (var node = bindingNode.Parent; node is not null; node = node.Parent)
+		{
+			if (node is ElementNode element
+				&& element.XmlType.NamespaceUri is XamlParser.MauiUri or XamlParser.MauiGlobalUri
+				&& element.XmlType.Name is "DataTemplate" or "ControlTemplate")
+			{
+				template = element;
+				break;
+			}
+		}
+
+		if (template?.XmlType.Name != "DataTemplate"
+			|| template.Properties.ContainsKey(XmlName.xKey)
+			|| template.Parent is not ElementNode owner
+			|| !template.TryGetPropertyName(owner, out var property))
+		{
+			error = "'ParentContext' requires an inline DataTemplate assigned to a declaring element.";
+			return false;
+		}
+
+		for (var scope = context; scope is not null && ownerVariable is null; scope = scope.ParentContext)
+			scope.Variables.TryGetValue(owner, out ownerVariable);
+
+		var bindableObject = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject")!;
+		var dataTemplate = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.DataTemplate")!;
+		if (ownerVariable is null || !ownerVariable.Type.InheritsFrom(bindableObject, context))
+		{
+			error = "'ParentContext' requires an inline DataTemplate owned by a BindableObject.";
+			return false;
+		}
+
+		var localName = property.LocalName;
+		var field = ownerVariable.Type.GetBindableProperty(property.NamespaceURI, ref localName, out _, context, template);
+		var propertyType = field?.GetBPTypeAndConverter(context)?.type
+			?? ownerVariable.Type.GetAllProperties(localName, context).FirstOrDefault()?.Type;
+		if (propertyType is null || !propertyType.InheritsFrom(dataTemplate, context))
+		{
+			error = "'ParentContext' requires an inline DataTemplate assigned to a DataTemplate property, not a resource.";
+			return false;
+		}
+
+		var bindingScope = XDataTypeResolver.GetScope(bindingNode, context);
+		if (bindingScope.Kind == XDataTypeScopeKind.ExplicitNull)
+		{
+			error = "'ParentContext' requires a compiled binding and cannot use x:DataType={x:Null}.";
+			return false;
+		}
+
+		var sourceScope = bindingNode.Properties.ContainsKey(XmlName.xDataType)
+			? bindingScope
+			: XDataTypeResolver.GetScope(owner, context);
+		if (sourceScope.Kind != XDataTypeScopeKind.Resolved || sourceScope.CrossedTemplateBoundary || sourceScope.Type is null)
+		{
+			error = "'ParentContext' requires a known x:DataType for the declaring element's BindingContext.";
+			return false;
+		}
+
+		outerType = sourceScope.Type;
+		return true;
+	}
+
 	internal static bool ProvideValueForTemplateBindingExtension(ElementNode markupNode, IndentedTextWriter writer, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate? getNodeValue, out ITypeSymbol? returnType, out string value)
 	{
 		return ProvideValueForBindingExtension(markupNode, writer, context, isTemplateBinding: true, getNodeValue, out returnType, out value);
@@ -424,6 +534,46 @@ internal class KnownMarkups
 
 		if (extVariable is not null)
 		{
+			if (!isTemplateBinding && TryGetProperty(markupNode, "Source", out var parentSource)
+				&& parentSource is ValueNode { Value: ParentContextSource parentContext })
+			{
+				value = "default(global::Microsoft.Maui.Controls.BindingBase)!";
+				if (!TryResolveParentContext(markupNode, parentContext, context, out var owner, out var outerType, out _))
+					return true; // The Source assignment already reported the diagnostic.
+
+				if ((TryGetProperty(markupNode, "Path", out var pathNode)
+						&& pathNode is not ValueNode { Value: string })
+					|| (markupNode.CollectionItems.Count > 0
+						&& (markupNode.CollectionItems.Count != 1 || markupNode.CollectionItems[0] is not ValueNode { Value: string })))
+				{
+					context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError,
+						LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, markupNode, "Binding"),
+						"'ParentContext' requires a literal binding path."));
+					return true;
+				}
+
+				var path = GetBindingPath(markupNode);
+				var isSelfPath = path.Trim('.', ' ').Length == 0;
+				var sourcePath = isSelfPath ? "BindingContext" : $"BindingContext.{path}";
+				var parentBinding = new CompiledBindingMarkup(markupNode, sourcePath, extVariable, context)
+				{
+					ReferencedBindingContextType = outerType,
+					IsParentContextBinding = true,
+					IsSourceSelfPath = isSelfPath,
+				};
+				if (parentBinding.TryCompileBinding(owner!.Type, false, out var compiled, out var diagnostic) && compiled is not null)
+				{
+					value = compiled;
+					return true;
+				}
+
+				if (!parentBinding.ReportedBindBackError)
+					context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError,
+						LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, markupNode, "Binding"),
+						$"Cannot compile ParentContext path '{path}': {diagnostic?.GetMessage() ?? "unsupported binding path"}"));
+				return true;
+			}
+
 			// Determine the source type for compiled binding based on the binding's Source configuration:
 			//
 			// 1. RelativeSource with a resolvable AncestorType: use the AncestorType as the source

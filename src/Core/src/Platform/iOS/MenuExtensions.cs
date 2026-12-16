@@ -16,7 +16,19 @@ namespace Microsoft.Maui.Platform
 
 		internal static void UpdateIsEnabled(this UIMenuElement uiMenuElement, IMenuFlyoutItem menuFlyoutItem)
 		{
-			uiMenuElement.UpdateIsEnabled(menuFlyoutItem.IsEnabled);
+			uiMenuElement.UpdateMenuElementAttributes(menuFlyoutItem.ToUIMenuElementAttributes());
+		}
+
+		internal static void UpdateIsDestructive(this UIMenuElement uiMenuElement, IMenuFlyoutItem menuFlyoutItem)
+		{
+			// Only the destructive flag changes, so attributes from other mappings are kept
+			var destructive = menuFlyoutItem.IsDestructive() ? UIMenuElementAttributes.Destructive : 0;
+
+			if (uiMenuElement is UIAction action)
+				action.Attributes = (action.Attributes & ~UIMenuElementAttributes.Destructive) | destructive;
+
+			if (uiMenuElement is UICommand command)
+				command.Attributes = (command.Attributes & ~UIMenuElementAttributes.Destructive) | destructive;
 		}
 
 		internal static void UpdateImageSource(this UIMenuElement uiMenuElement, IMenuFlyoutItem menuFlyoutItem, IMauiContext? mauiContext)
@@ -42,17 +54,32 @@ namespace Microsoft.Maui.Platform
 
 		internal static void UpdateMenuElementAttributes(this UIMenuElement uiMenuElement, bool isEnabled)
 		{
+			uiMenuElement.UpdateMenuElementAttributes(isEnabled.ToUIMenuElementAttributes());
+		}
+
+		static void UpdateMenuElementAttributes(this UIMenuElement uiMenuElement, UIMenuElementAttributes attributes)
+		{
 			if (uiMenuElement is UIAction action)
-				action.Attributes = isEnabled.ToUIMenuElementAttributes();
+				action.Attributes = attributes;
 
 			if (uiMenuElement is UICommand command)
-				command.Attributes = isEnabled.ToUIMenuElementAttributes();
+				command.Attributes = attributes;
 		}
 
 		internal static UIMenuElementAttributes ToUIMenuElementAttributes(this bool isEnabled)
 		{
 			return isEnabled ? 0 : UIMenuElementAttributes.Disabled;
 		}
+
+		internal static UIMenuElementAttributes ToUIMenuElementAttributes(this IMenuElement menuElement) =>
+			menuElement.ToUIMenuElementAttributes(menuElement.IsEnabled);
+
+		internal static UIMenuElementAttributes ToUIMenuElementAttributes(this IMenuElement menuElement, bool isEnabled) =>
+			isEnabled.ToUIMenuElementAttributes() |
+			(menuElement.IsDestructive() ? UIMenuElementAttributes.Destructive : 0);
+
+		internal static bool IsDestructive(this IMenuElement menuElement) =>
+			menuElement is IDestructiveMenuElement { IsDestructive: true };
 
 		internal static UIImage? GetPlatformMenuImage(this IImageSource? imageSource, IMauiContext mauiContext)
 		{

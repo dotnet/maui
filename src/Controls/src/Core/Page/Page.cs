@@ -23,17 +23,14 @@ namespace Microsoft.Maui.Controls
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
 	[ElementHandler(typeof(PageHandler))]
+#if WINDOWS
+	[WinRT.GeneratedBindableCustomProperty(["Title"], [])]
+#endif
 	public partial class Page : VisualElement, ILayout, IPageController, IElementConfiguration<Page>, IPaddingElement, ISafeAreaView2, IView, ITitledElement, IToolbarElement, ISafeAreaView, IConstrainedView
 #if IOS
 	,IiOSPageSpecifics
 #endif
 	{
-		/// <summary>
-		/// The identifier used by the internal messaging system to set <see cref="IsBusy"/>.
-		/// </summary>
-		/// <remarks>For internal use only. This API can be changed or removed without notice at any time.</remarks>
-		public const string BusySetSignalName = "Microsoft.Maui.Controls.BusySet";
-
 		/// <summary>
 		/// The identifier used by the internal messaging system to display an alert dialog.
 		/// </summary>
@@ -56,10 +53,6 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="BackgroundImageSource"/>.</summary>
 		public static readonly BindableProperty BackgroundImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(BackgroundImageSource), typeof(Page), default(ImageSource));
-
-		/// <summary>Bindable property for <see cref="IsBusy"/>.</summary>
-		[Obsolete("Page.IsBusy is obsolete and has no replacement. Remove usage. This property will be removed in a future release.")]
-		public static readonly BindableProperty IsBusyProperty = BindableProperty<bool>.CreateCompatible(nameof(IsBusy), typeof(Page), false, propertyChanged: (bo, o, n) => ((Page)bo).OnPageBusyChanged());
 
 		/// <summary>Bindable property for <see cref="Padding"/>.</summary>
 		public static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
@@ -118,20 +111,6 @@ namespace Microsoft.Maui.Controls
 		{
 			get { return GetValue((BindableProperty<ImageSource>)IconImageSourceProperty); }
 			set { SetValue((BindableProperty<ImageSource>)IconImageSourceProperty, value); }
-		}
-
-		/// <summary>
-		/// Gets or sets the page busy state. This will cause the platform specific global activity indicator to show a busy state.
-		/// This is a bindable property.
-		/// </summary>
-		/// <remarks>
-		/// <para>Setting <see cref="IsBusy"/> to <see langword="true"/> on multiple pages at once will cause the global activity indicator to run until all are set back to <see langword="false"/>. It is the developer's responsibility to unset the <see cref="IsBusy"/> flag before cleaning up a page.</para>
-		/// </remarks>
-		[Obsolete("Page.IsBusy is obsolete and has no replacement. Remove usage. This property will be removed in a future release.")]
-		public bool IsBusy
-		{
-			get { return GetValue((BindableProperty<bool>)IsBusyProperty); }
-			set { SetValue((BindableProperty<bool>)IsBusyProperty, value); }
 		}
 
 		/// <summary>
@@ -617,6 +596,10 @@ namespace Microsoft.Maui.Controls
 			if (window == null || this == window.Page)
 				return false;
 
+			// A sheet the user may not dismiss consumes the back button, as it does the dismissal gestures.
+			if (BottomSheet.IsPresentedAsBottomSheet(this) && !BottomSheet.GetIsDismissible(this))
+				return true;
+
 			var canceled = false;
 			EventHandler handler = (sender, args) => { canceled = true; };
 			window.PopCanceled += handler;
@@ -757,16 +740,6 @@ namespace Microsoft.Maui.Controls
 
 			_hasAppeared = true;
 
-#pragma warning disable CS0618 // TODO: Remove this API in a future release. Issue Link: https://github.com/dotnet/maui/issues/30155
-			if (IsBusy)
-			{
-				if (IsPlatformEnabled)
-					Window.AlertManager.RequestPageBusy(this, true);
-				else
-					_pendingActions.Add(() => Window.AlertManager.RequestPageBusy(this, true));
-			}
-#pragma warning restore CS0618 // Type or member is obsolete
-
 			OnAppearing();
 			Appearing?.Invoke(this, EventArgs.Empty);
 
@@ -796,11 +769,6 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			_hasAppeared = false;
-
-#pragma warning disable CS0618 // TODO: Remove this API in a future release. Issue Link: https://github.com/dotnet/maui/issues/30155
-			if (IsBusy)
-				Window.AlertManager.RequestPageBusy(this, false);
-#pragma warning restore CS0618 // Type or member is obsolete
 
 			var pageContainer = this as IPageContainer<Page>;
 			pageContainer?.CurrentPage?.SendDisappearing();
@@ -850,15 +818,6 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 			}
-		}
-
-		void OnPageBusyChanged()
-		{
-			if (!_hasAppeared)
-				return;
-#pragma warning disable CS0618 // TODO: Remove this API in a future release. Issue Link: https://github.com/dotnet/maui/issues/30155
-			Window.AlertManager.RequestPageBusy(this, IsBusy);
-#pragma warning restore CS0618 // Type or member is obsolete
 		}
 
 		void OnToolbarItemsCollectionChanged(object sender, NotifyCollectionChangedEventArgs args)

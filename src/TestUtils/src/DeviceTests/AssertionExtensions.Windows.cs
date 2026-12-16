@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Graphics.Canvas;
@@ -24,6 +25,23 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public static partial class AssertionExtensions
 	{
+		public static void InvokeStaleObserverUnload(Type owner, FrameworkElement element)
+		{
+			Assert.True(element.IsLoaded);
+			// WinUI can't raise Unloaded on demand, so invoke the registered observer's callback.
+			var field = Assert.IsAssignableFrom<FieldInfo>(owner.GetField("s_observers", BindingFlags.Static | BindingFlags.NonPublic));
+			var observers = field.GetValue(null);
+			Assert.NotNull(observers);
+			var tryGetValue = Assert.IsAssignableFrom<MethodInfo>(observers.GetType().GetMethod("TryGetValue"));
+			object?[] arguments = [element, null];
+			Assert.True(Assert.IsType<bool>(tryGetValue.Invoke(observers, arguments)));
+			var observer = arguments[1];
+			Assert.NotNull(observer);
+			var onUnloaded = Assert.IsAssignableFrom<MethodInfo>(
+				observer.GetType().GetMethod("OnUnloaded", BindingFlags.Instance | BindingFlags.NonPublic));
+			onUnloaded.Invoke(observer, [element, null]);
+		}
+
 		public static Task<string> CreateColorAtPointErrorAsync(this CanvasBitmap bitmap, WColor expectedColor, int x, int y) =>
 			CreateColorError(bitmap, $"Expected {expectedColor} at point {x},{y} in rendered view.");
 

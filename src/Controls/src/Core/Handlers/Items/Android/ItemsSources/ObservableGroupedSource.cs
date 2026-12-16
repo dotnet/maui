@@ -145,6 +145,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return _groupSource[groupIndex];
 		}
 
+		internal int GetGroupHeaderPosition(int? groupIndex, object group)
+		{
+			int index = groupIndex ?? _groupSource.IndexOf(group);
+			if (!_hasGroupHeaders || (uint)index >= (uint)_groupSource.Count)
+				return -1;
+
+			int position = 0;
+			int trackedIndex = 0;
+			for (int i = 0; i <= index; i++)
+			{
+				if (_groupSource[i] is not IEnumerable or string)
+					continue;
+
+				if (trackedIndex >= _groups.Count)
+					return -1;
+
+				if (i == index)
+					return AdjustPositionForHeader(position);
+
+				position += _groups[trackedIndex++].Count;
+			}
+
+			return -1;
+		}
+
 		public IItemsViewSource GetGroupItemsViewSource(int groupIndex)
 		{
 			// The uint cast is being used as an optimization to handle both negative numbers and out-of-bounds indices in a single comparison
