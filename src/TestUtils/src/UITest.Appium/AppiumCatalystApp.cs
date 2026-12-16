@@ -22,22 +22,22 @@ namespace UITest.Appium
 			_commandExecutor.AddCommandGroup(new AppiumCatalystVirtualKeyboardActions(this));
 			_commandExecutor.AddCommandGroup(new AppiumCatalystScrollActions(this));
 
-			if (string.Equals(Environment.GetEnvironmentVariable("TF_BUILD"), "true", StringComparison.OrdinalIgnoreCase))
+			try
 			{
-				try
-				{
-					DismissWindowRecoveryDialog();
-				}
-				catch (WebDriverException)
-				{
-					_driver.Dispose();
-					throw;
-				}
+				DismissWindowRecoveryDialog();
+			}
+			catch (WebDriverException)
+			{
+				_driver.Dispose();
+				throw;
 			}
 		}
 
-		private void DismissWindowRecoveryDialog()
+		internal void DismissWindowRecoveryDialog()
 		{
+			if (!string.Equals(Environment.GetEnvironmentVariable("TF_BUILD"), "true", StringComparison.OrdinalIgnoreCase))
+				return;
+
 			const string dialog = "//XCUIElementTypeDialog[XCUIElementTypeStaticText[contains(@value,'unexpectedly quit while reopening windows')]]";
 			// AppKit identifies the "Don't Reopen" button as action-button--999.
 			var buttons = _driver.FindElements(By.XPath($"{dialog}/XCUIElementTypeButton[@identifier='action-button--999']"));
