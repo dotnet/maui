@@ -7275,6 +7275,75 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		}
 	}
 
+	[Fact]
+	public Task SubviewHiddenByItsRoleGetterDoesNotSuppressHostFallback() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var host = new ContentView();
+			SemanticProperties.SetDescription(host, "Actions");
+			using var nativeHost = new UIView();
+			using var child = new AccessibilityRoleCallbackView();
+			nativeHost.AddSubview(child);
+			child.OnRoleRead = () => child.Hidden = true;
+
+			Microsoft.Maui.Platform.SemanticExtensions.UpdateSemantics(nativeHost, (IView)host);
+
+			Assert.True(child.Hidden);
+			Assert.True(nativeHost.IsAccessibilityElement);
+			Assert.False(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
+	[Theory]
+	[InlineData("HideSelf")]
+	[InlineData("HideAncestor")]
+	[InlineData("DetachAncestor")]
+	[InlineData("ReparentAncestor")]
+	public Task DeferredProviderThatInvalidatesItsBranchDoesNotSuppressHostFallback(string mutation) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var host = new ContentView();
+			SemanticProperties.SetDescription(host, "Actions");
+			using var nativeHost = new UIView();
+			using var destination = new UIView();
+			var wrappers = new UIView[34];
+			using var provider = new IndexedAccessibilityContainer("Indexed");
+			try
+			{
+				UIView parent = nativeHost;
+				for (int i = 0; i < wrappers.Length; i++)
+				{
+					var wrapper = wrappers[i] = new UIView();
+					parent.AddSubview(wrapper);
+					parent = wrapper;
+				}
+				parent.AddSubview(provider);
+				provider.OnIndexedCount = mutation switch
+				{
+					"HideSelf" => () => provider.Hidden = true,
+					"HideAncestor" => () => parent.Hidden = true,
+					"DetachAncestor" => parent.RemoveFromSuperview,
+					_ => () => destination.AddSubview(parent),
+				};
+
+				Microsoft.Maui.Platform.SemanticExtensions.UpdateSemantics(nativeHost, (IView)host);
+
+				Assert.True(mutation switch
+				{
+					"HideSelf" => provider.Hidden,
+					"HideAncestor" => parent.Hidden,
+					"DetachAncestor" => parent.Superview is null,
+					_ => ReferenceEquals(parent.Superview, destination),
+				});
+				Assert.True(nativeHost.IsAccessibilityElement);
+				Assert.False(nativeHost.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				foreach (var wrapper in wrappers)
+					wrapper?.Dispose();
+			}
+		});
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]

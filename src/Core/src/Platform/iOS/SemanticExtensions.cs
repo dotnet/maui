@@ -1137,10 +1137,10 @@ namespace Microsoft.Maui.Platform
 
 		static bool HasAccessibleBranch(UIView view, int parentDepth, ref AccessibilityScan scan)
 		{
-			if (!IsAccessibleBranch(view))
+			if (view.Handle == IntPtr.Zero || !IsAccessibleBranch(view))
 				return false;
 			if (view.IsAccessibilityElement)
-				return true;
+				return view.Handle != IntPtr.Zero && IsAccessibleBranch(view);
 
 			bool found = parentDepth < MaxAccessibleSubviewDepth ? HasAccessibleSubview(view, parentDepth + 1, ref scan)
 				: scan.ScanDeep(view);
@@ -1152,7 +1152,8 @@ namespace Microsoft.Maui.Platform
 		{
 			HashSet<NSObject>? _customProviders;
 			HashSet<NSObject>? _deferred;
-			Stack<NSObject>? _pending;
+			Stack<(NSObject Entry, DeepScanPath? Path)>? _pending;
+			DeepScanPath? _currentDeepPath;
 			int _remainingCustomVisits = MaxCustomAccessibilityVisits;
 			int _remainingIndexedReads = MaxIndexedAccessibilityReads;
 			bool _scanningDeep;
@@ -1197,7 +1198,8 @@ namespace Microsoft.Maui.Platform
 					return false;
 
 				var pending = _pending ??= new();
-				pending.Push(entry);
+				var path = entry is UIView native ? new DeepScanPath(native, native.Superview, _currentDeepPath) : _currentDeepPath;
+				pending.Push((entry, path));
 				if (_scanningDeep)
 					return false;
 
@@ -1205,12 +1207,29 @@ namespace Microsoft.Maui.Platform
 				_scanningDeep = true;
 				bool found = false;
 				while (!found && pending.TryPop(out var next))
-					found = next is UIView view
-						? HasAccessibleSubview(view, MaxAccessibleSubviewDepth, ref this)
-						: HasAccessibleObjectChildren(next, MaxAccessibleSubviewDepth, ref this);
+				{
+					if (next.Path is { } branch && !branch.IsCurrent())
+						continue;
 
+					_currentDeepPath = next.Path;
+					found = next.Entry is UIView view
+						? HasAccessibleSubview(view, MaxAccessibleSubviewDepth, ref this)
+						: HasAccessibleObjectChildren(next.Entry, MaxAccessibleSubviewDepth, ref this);
+					for (var ancestor = next.Path; found && ancestor is not null; ancestor = ancestor.Parent)
+						found = ancestor.IsCurrent();
+				}
+
+				_currentDeepPath = null;
 				_scanningDeep = false;
 				return found;
+			}
+
+			sealed class DeepScanPath(UIView view, UIView? superview, DeepScanPath? parent)
+			{
+				internal DeepScanPath? Parent { get; } = parent;
+
+				internal bool IsCurrent() =>
+					view.Handle != IntPtr.Zero && ReferenceEquals(view.Superview, superview) && IsAccessibleBranch(view);
 			}
 		}
 
