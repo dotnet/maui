@@ -352,8 +352,8 @@ internal partial class ElementWrapper : ContentControl
 	SizeChangedEventHandler? _contentSizeChangedHandler;
 	FrameworkElement? _observedContent;
 	Microsoft.UI.Xaml.Media.RectangleGeometry? _uniformSizeClip;
-	WAccessibilityView? _defaultAccessibilityView;
 	ItemActivationOverride _supplementaryAccessibilityOverride;
+	ItemActivationOverride _contentAccessibilityOverride;
 	bool _isSupplementaryContentExposed;
 	bool _semanticsRefreshAttached;
 
@@ -427,7 +427,6 @@ internal partial class ElementWrapper : ContentControl
 			}
 
 			var platformView = VirtualView.ToPlatform(_context);
-			_defaultAccessibilityView = WAutomationProperties.GetAccessibilityView(platformView);
 			Content = platformView;
 			UpdateAccessibilityView();
 		}
@@ -441,13 +440,14 @@ internal partial class ElementWrapper : ContentControl
 		}
 
 		var semantics = VirtualView.Semantics;
-		var accessibilityView = !_isSupplementaryContentExposed &&
+		// The element mapper owns explicit accessibility. Only override duplicate semantics.
+		var hideDuplicateSemantics = AutomationProperties.GetIsInAccessibleTree(element) is null &&
+			!_isSupplementaryContentExposed &&
 			(!string.IsNullOrWhiteSpace(semantics?.Description) ||
-			!string.IsNullOrWhiteSpace(semantics?.Hint))
-				? WAccessibilityView.Raw
-				: _defaultAccessibilityView;
+			!string.IsNullOrWhiteSpace(semantics?.Hint));
 
-		platformView.SetAutomationPropertiesAccessibilityView(element, accessibilityView);
+		_contentAccessibilityOverride.Update(platformView,
+			WAutomationProperties.AccessibilityViewProperty, hideDuplicateSemantics, WAccessibilityView.Raw);
 	}
 
 	internal void UpdateSupplementaryAccessibility(ItemContainer container, bool itemTapEnabled)

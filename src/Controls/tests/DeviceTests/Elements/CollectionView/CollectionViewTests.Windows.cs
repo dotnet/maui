@@ -4065,6 +4065,51 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task TogglingItemTapPreservesSupplementaryContentAccessibilityBinding()
+		{
+			SetupBuilderCollectionView2();
+			var template = new DataTemplate(() => new Label { Text = "Content", HeightRequest = 32 });
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { new[] { "Row" } },
+				ItemTemplate = template,
+				GroupHeaderTemplate = template
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = Assert.IsType<MauiItemsView>(handler.PlatformView);
+				await AssertEventually(() => platform.ItemsRepeaterControl?.TryGetElement(0) is
+					UI.Xaml.Controls.ItemContainer { Child: ElementWrapper { Content: FrameworkElement } });
+				var header = Assert.IsType<UI.Xaml.Controls.ItemContainer>(platform.ItemsRepeaterControl!.TryGetElement(0));
+				var wrapper = Assert.IsType<ElementWrapper>(header.Child);
+				var content = Assert.IsAssignableFrom<FrameworkElement>(wrapper.Content);
+				var view = Assert.IsType<Label>(wrapper.VirtualView);
+				var property = UI.Xaml.Automation.AutomationProperties.AccessibilityViewProperty;
+				var defaultView = UI.Xaml.Automation.AutomationProperties.GetAccessibilityView(content);
+				var binding = new UI.Xaml.Data.Binding { Source = AccessibilityView.Raw };
+				content.SetBinding(property, binding);
+
+				collectionView.ItemTappedCommand = new Command(() => { });
+				AssertBindingPreserved();
+				collectionView.ItemTappedCommand = null;
+				AssertBindingPreserved();
+
+				AutomationProperties.SetIsInAccessibleTree(view, false);
+				Assert.Equal(AccessibilityView.Raw, UI.Xaml.Automation.AutomationProperties.GetAccessibilityView(content));
+				view.ClearValue(AutomationProperties.IsInAccessibleTreeProperty);
+				Assert.Equal(defaultView, UI.Xaml.Automation.AutomationProperties.GetAccessibilityView(content));
+
+				void AssertBindingPreserved()
+				{
+					Assert.Same(binding, content.GetBindingExpression(property)?.ParentBinding);
+					Assert.Equal(AccessibilityView.Raw, UI.Xaml.Automation.AutomationProperties.GetAccessibilityView(content));
+				}
+			});
+		}
+
+		[Fact]
 		public async Task InvokedUntemplatedDuplicateReportsCurrentGroup()
 		{
 			SetupBuilderCollectionView2();
