@@ -334,7 +334,7 @@ namespace Microsoft.Maui.Handlers
 					&& (IsStockButton(native) || IsStockSlider(native)
 						|| ((IsStockLabel(native) || IsStockEntry(native) || IsStockCheckBox(native) || IsStockEditor(native)
 							|| IsStockPicker(native) || IsStockDateOrTimePicker(native) || IsStockProgressBar(native) || IsStockSwitch(native)
-							|| IsStockSearchBar(native) || IsStockImage(native))
+							|| IsStockSearchBar(native) || IsStockImage(native) || IsStockActivityIndicator(native))
 							&& IsHiddenStockLeaf(automationHandler, native)))
 					&& CanSkipDecorativeRoleRefresh();
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);

@@ -6535,6 +6535,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("SearchBar")]
 	[InlineData("Image")]
 	[InlineData("ClippedImage")]
+	[InlineData("ActivityIndicator")]
 	public Task AutomationRoleChangesOnHiddenStockLeavesDoNotRescanParent(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -6555,6 +6556,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"Switch" => new Switch(),
 					"SearchBar" => new SearchBar(),
 					"Image" or "ClippedImage" => new Image(),
+					"ActivityIndicator" => new ActivityIndicator { IsRunning = true },
 					_ => new Label { Text = "Action" },
 				};
 				if (control is "ClippedLabel" or "ClippedSlider" or "ClippedImage")
@@ -6591,6 +6593,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"Switch" => Assert.IsType<UISwitch>(viewHandler.PlatformView),
 					"SearchBar" => Assert.IsType<MauiSearchBar>(viewHandler.PlatformView),
 					"Image" or "ClippedImage" => Assert.IsType<MauiImageView>(viewHandler.PlatformView),
+					"ActivityIndicator" => Assert.IsType<MauiActivityIndicator>(viewHandler.PlatformView),
 					_ => Assert.IsType<MauiLabel>(viewHandler.PlatformView),
 				};
 				if (control is "ClippedLabel" or "ClippedSlider" or "ClippedImage" or "Switch")
