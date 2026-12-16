@@ -42,7 +42,7 @@ namespace Microsoft.Maui.Controls
 	/// <see cref="ScrollAnchorMode.Start"/>, <see cref="ScrollAnchorMode.End"/>, or both,
 	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, and no header or footer.
 	/// This also works with <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/> under the same conditions.
-	/// An ungrouped list may also have a header, or a start-anchored ungrouped list may have only a footer.
+	/// An ungrouped list may also have a header, or a start- or end-anchored ungrouped list may have only a footer.
 	/// An append to a uniquely occurring group can also precede indexed background replacements in other
 	/// uniquely occurring groups when no other changes are pending. This also applies with a start or end anchor enabled
 	/// in all three scroll modes.
