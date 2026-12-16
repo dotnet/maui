@@ -66,10 +66,15 @@ public class Issue2951 : _IssuesUITest
 	{
 		if (Device is TestDevice.Mac)
 		{
-			// Catalyst element clicks can return without changing the row. Use a native click at its center.
-			var bounds = App.WaitForElementAndGetRect(automationId);
-			Assert.That(bounds.Width, Is.Positive);
-			Assert.That(bounds.Height, Is.Positive);
+			// The row button can be found by ID while its Catalyst frame is still zero-sized just after
+			// "Ready". Wait for layout, then send a single native click at its center.
+			System.Drawing.Rectangle bounds = default;
+			UtilExtensions.RetryAssert(App, () =>
+			{
+				bounds = App.WaitForElementAndGetRect(automationId);
+				Assert.That(bounds.Width, Is.Positive);
+				Assert.That(bounds.Height, Is.Positive);
+			});
 			App.TapCoordinates(bounds.CenterX(), bounds.CenterY());
 			return;
 		}
