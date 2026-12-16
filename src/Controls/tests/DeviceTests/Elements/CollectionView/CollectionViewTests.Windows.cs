@@ -4112,12 +4112,12 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed partial class SyntheticTapItemFactory : UI.Xaml.Controls.IElementFactory
+		sealed partial class SyntheticTapItemFactory : IElementFactory
 		{
-			public UIElement GetElement(UI.Xaml.Controls.ElementFactoryGetArgs args) =>
+			public UIElement GetElement(ElementFactoryGetArgs args) =>
 				new SyntheticTapItemContainer { Child = new UI.Xaml.Controls.TextBlock { Text = (string)args.Data } };
 
-			public void RecycleElement(UI.Xaml.Controls.ElementFactoryRecycleArgs args) { }
+			public void RecycleElement(ElementFactoryRecycleArgs args) { }
 		}
 
 		sealed partial class SyntheticTapItemContainer : UI.Xaml.Controls.ItemContainer
