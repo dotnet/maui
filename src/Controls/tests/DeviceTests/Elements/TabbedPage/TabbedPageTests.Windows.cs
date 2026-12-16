@@ -864,6 +864,57 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task NativeIconForegroundBindingSurvivesReentrantAdaptiveTabExit()
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.Children[0].IconImageSource = new FontImageSource { Glyph = "A" };
+			tabs.SelectedTabColor = Colors.Orange;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null && nav.SelectedItem is NavigationViewItemViewModel { Icon: not null });
+				var icon = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem).Icon!;
+				var property = UI.Xaml.Controls.IconElement.ForegroundProperty;
+				var native = new WSolidColorBrush(Colors.Green.ToWindowsColor());
+				var source = new UI.Xaml.Controls.StackPanel { Background = native };
+				var binding = new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Background)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay,
+				};
+				icon.SetBinding(property, binding);
+				await AssertEventually(() => ReferenceEquals(native, icon.Foreground));
+				bool exited = false;
+				long token = icon.RegisterPropertyChangedCallback(property, (_, _) =>
+				{
+					if (exited || icon.Foreground is not WSolidColorBrush brush || brush.Color != Colors.Orange.ToWindowsColor())
+						return;
+					exited = true;
+					tabs.ClearValue(TabbedPage.TabBarDisplayModeProperty);
+				});
+				try
+				{
+					tabs.TabBarDisplayMode = TabBarDisplayMode.TabBar;
+
+					Assert.True(exited);
+					Assert.Equal(TabBarDisplayMode.Default, tabs.TabBarDisplayMode);
+					Assert.Same(binding, icon.GetBindingExpression(property)?.ParentBinding);
+					Assert.Same(native, icon.Foreground);
+
+					var updated = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+					source.Background = updated;
+					await AssertEventually(() => ReferenceEquals(updated, icon.Foreground));
+				}
+				finally
+				{
+					icon.UnregisterPropertyChangedCallback(property, token);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false, false)]
 		[InlineData(false, true, false)]

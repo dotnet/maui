@@ -133,10 +133,10 @@ namespace Microsoft.Maui.Platform
 			set { this.SetProperty(ref _accessibilityView, value, OnPropertyChanged); }
 		}
 
-		public WBrush? Foreground
-		{
-			get => IconColor ?? (!IsEnabled && DisabledForeground is not null ? DisabledForeground : (IsSelected ? SelectedForeground : UnselectedForeground));
-		}
+		public WBrush? Foreground => GetForeground(SelectedForeground, UnselectedForeground);
+
+		internal WBrush? GetForeground(WBrush? selected, WBrush? unselected) =>
+			IconColor ?? (!IsEnabled && DisabledForeground is not null ? DisabledForeground : (IsSelected ? selected : unselected));
 
 		public WBrush? Background
 		{

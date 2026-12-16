@@ -612,6 +612,8 @@ namespace Microsoft.Maui.Controls
 					if (iconMapping)
 						snapshot?.CaptureNativeIcon(item);
 					var value = snapshot is null ? brush : snapshot.GetValueToApply(item, part, brush, replaying);
+					if (iconMapping)
+						snapshot?.RecordNativeIconMapping(item, part, value);
 					switch (part)
 					{
 						case TopTabForeground.UnselectedText:
@@ -759,6 +761,18 @@ namespace Microsoft.Maui.Controls
 				_nativeIconForeground = snapshot.WasBound ||
 					!ReferenceEquals(local, (object?)item.Foreground ?? DependencyProperty.UnsetValue) ? snapshot : null;
 				_hasAppliedNativeIconForeground = false;
+			}
+
+			internal void RecordNativeIconMapping(NavigationViewItemViewModel item, TopTabForeground part, WBrush? value)
+			{
+				if (_nativeIconForeground is null || !ReferenceEquals(_nativeIcon, item.Icon) || !IsFor(item.DataReference))
+					return;
+				// The WinUI setter can reenter restoration before the mapper returns.
+				var foreground = item.GetForeground(
+					part == TopTabForeground.Selected ? value : item.SelectedForeground,
+					part == TopTabForeground.Unselected ? value : item.UnselectedForeground);
+				_appliedNativeIconForeground = new((object?)foreground ?? DependencyProperty.UnsetValue);
+				_hasAppliedNativeIconForeground = true;
 			}
 
 			internal void CompleteNativeIconMapping(NavigationViewItemViewModel item, Color? managedColor)
