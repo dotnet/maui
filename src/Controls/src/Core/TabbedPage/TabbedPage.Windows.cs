@@ -606,9 +606,12 @@ namespace Microsoft.Maui.Controls
 				for (int i = 0; i < items.Count; i++)
 				{
 					var item = items[i];
-					var value = snapshots?.TryGetValue(item, out var snapshot) == true
-						? snapshot.GetValueToApply(item, part, brush, replaying)
-						: brush;
+					IconForegroundSnapshot? snapshot = null;
+					snapshots?.TryGetValue(item, out snapshot);
+					bool iconMapping = part is TopTabForeground.Selected or TopTabForeground.Unselected;
+					if (iconMapping)
+						snapshot?.CaptureNativeIcon(item);
+					var value = snapshot is null ? brush : snapshot.GetValueToApply(item, part, brush, replaying);
 					switch (part)
 					{
 						case TopTabForeground.UnselectedText:
@@ -628,6 +631,14 @@ namespace Microsoft.Maui.Controls
 						return false;
 					if (!StillCurrentColor())
 						return true;
+					if (iconMapping)
+					{
+						snapshot?.CompleteNativeIconMapping(item, item.IsSelected ? SelectedTabColor : UnselectedTabColor);
+						if (!StillUpdating() || !ReferenceEquals(navigationView.MenuItemsSource, items))
+							return false;
+						if (!StillCurrentColor())
+							return true;
+					}
 				}
 			}
 			return true;
@@ -653,6 +664,12 @@ namespace Microsoft.Maui.Controls
 			bool _hasAppliedValues;
 			int _replayedMask;
 			int _liveMask;
+			Microsoft.UI.Xaml.Controls.IconElement? _nativeIcon;
+			TabBarDisplayModeExtensions.LocalValueSnapshot? _nativeIconForeground;
+			TabBarDisplayModeExtensions.AppliedValue _appliedNativeIconForeground;
+			bool _hasAppliedNativeIconForeground;
+
+			static DependencyProperty IconForegroundProperty => Microsoft.UI.Xaml.Controls.IconElement.ForegroundProperty;
 
 			internal IconForegroundSnapshot(NavigationViewItemViewModel item, IconForegroundSnapshot? prior)
 			{
@@ -669,6 +686,13 @@ namespace Microsoft.Maui.Controls
 					prior._appliedUnselectedTitle.Matches(item.UnselectedTitleColor) ? prior._unselectedTitle : item.UnselectedTitleColor;
 				_replayedMask = prior?._replayedMask ?? 0;
 				_liveMask = prior?._liveMask ?? 0;
+				if (prior is not null && ReferenceEquals(prior._nativeIcon, item.Icon))
+				{
+					_nativeIcon = prior._nativeIcon;
+					_nativeIconForeground = prior._nativeIconForeground;
+					_appliedNativeIconForeground = prior._appliedNativeIconForeground;
+					_hasAppliedNativeIconForeground = prior._hasAppliedNativeIconForeground;
+				}
 				_appliedSelected = new(item.SelectedForeground);
 				_appliedUnselected = new(item.UnselectedForeground);
 				_appliedSelectedTitle = new(item.SelectedTitleColor);
@@ -721,10 +745,39 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
+			internal void CaptureNativeIcon(NavigationViewItemViewModel item)
+			{
+				if (!IsFor(item.DataReference) || item.Icon is not { } icon)
+					return;
+				var local = icon.ReadLocalValue(IconForegroundProperty);
+				if (ReferenceEquals(_nativeIcon, icon) && _hasAppliedNativeIconForeground &&
+					_appliedNativeIconForeground.Matches(local) && icon.GetBindingExpression(IconForegroundProperty) is null)
+					return;
+
+				var snapshot = new TabBarDisplayModeExtensions.LocalValueSnapshot(icon, IconForegroundProperty);
+				_nativeIcon = icon;
+				_nativeIconForeground = snapshot.WasBound ||
+					!ReferenceEquals(local, (object?)item.Foreground ?? DependencyProperty.UnsetValue) ? snapshot : null;
+				_hasAppliedNativeIconForeground = false;
+			}
+
+			internal void CompleteNativeIconMapping(NavigationViewItemViewModel item, Color? managedColor)
+			{
+				if (_nativeIconForeground is not { } native || _nativeIcon is not { } icon ||
+					!ReferenceEquals(icon, item.Icon) || !IsFor(item.DataReference))
+					return;
+				_hasAppliedNativeIconForeground = managedColor is not null;
+				if (_hasAppliedNativeIconForeground)
+					_appliedNativeIconForeground = new(icon.ReadLocalValue(IconForegroundProperty));
+				else
+					native.Restore(icon, IconForegroundProperty);
+			}
+
 			internal void Restore(NavigationViewItemViewModel item, Func<bool> stillRestoring)
 			{
 				if (!_hasAppliedValues || !IsFor(item.DataReference))
 					return;
+				CaptureNativeIcon(item);
 				if (!IsLive(TopTabForeground.Selected) && _appliedSelected.Matches(item.SelectedForeground))
 					item.SelectedForeground = _selected;
 				if (!stillRestoring())
@@ -739,6 +792,8 @@ namespace Microsoft.Maui.Controls
 					return;
 				if (!IsLive(TopTabForeground.UnselectedText) && _appliedUnselectedTitle.Matches(item.UnselectedTitleColor))
 					item.UnselectedTitleColor = _unselectedTitle;
+				if (stillRestoring() && !IsLive(item.IsSelected ? TopTabForeground.Selected : TopTabForeground.Unselected))
+					CompleteNativeIconMapping(item, managedColor: null);
 			}
 
 			bool IsLive(TopTabForeground part) => (_liveMask & (1 << (int)part)) != 0;

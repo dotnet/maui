@@ -865,6 +865,63 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, true, true)]
+		public async Task NativeIconForegroundRespectsManagedColorOnAdaptiveTabExit(bool clearManagedColor, bool useBinding, bool updateManagedColor)
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.Children[0].IconImageSource = new FontImageSource { Glyph = "A" };
+			tabs.SelectedTabColor = Colors.Orange;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null && nav.SelectedItem is NavigationViewItemViewModel { Icon: not null });
+				var icon = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem).Icon!;
+				var property = UI.Xaml.Controls.IconElement.ForegroundProperty;
+				var native = new WSolidColorBrush(Colors.Green.ToWindowsColor());
+				var source = new UI.Xaml.Controls.StackPanel { Background = native };
+				var binding = new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Background)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay,
+				};
+				if (useBinding)
+					icon.SetBinding(property, binding);
+				else
+					icon.Foreground = native;
+				await AssertEventually(() => ReferenceEquals(native, icon.Foreground));
+
+				tabs.TabBarDisplayMode = TabBarDisplayMode.TabBar;
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(icon.Foreground).Color);
+				if (updateManagedColor)
+					tabs.SelectedTabColor = Colors.Teal;
+				if (clearManagedColor)
+					tabs.SelectedTabColor = null;
+				else
+					tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+				if (updateManagedColor)
+				{
+					Assert.Null(icon.GetBindingExpression(property));
+					Assert.Equal(Colors.Teal.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(icon.Foreground).Color);
+					return;
+				}
+				Assert.Same(useBinding ? binding : null, icon.GetBindingExpression(property)?.ParentBinding);
+				Assert.Same(native, icon.Foreground);
+				if (useBinding)
+				{
+					var updated = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+					source.Background = updated;
+					await AssertEventually(() => ReferenceEquals(updated, icon.Foreground));
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task ReturningToDefaultRetainsLiveTabForegrounds(bool setBarTextColor)
