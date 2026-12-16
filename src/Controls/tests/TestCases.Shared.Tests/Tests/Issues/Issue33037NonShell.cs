@@ -35,7 +35,7 @@ public class Issue33037NonShell : _IssuesUITest
 			var y = expanded.Bottom + 50;
 			var fullHeightWrappers = scenario == "FullHeightWrappers";
 			var bottom = fullHeightWrappers ? Math.Min(list.Bottom, App.WaitForElement("CloseScenario").GetRect().Top) : list.Bottom;
-			Drag(y + (bottom - y) / 3, y);
+			Drag(fullHeightWrappers ? bottom - 30 : y + (bottom - y) / 3, y);
 			GetTitle(expanded: false);
 			AssertStableList(list);
 
@@ -50,7 +50,10 @@ public class Issue33037NonShell : _IssuesUITest
 			}
 
 			if (fullHeightWrappers)
-				Drag(y, bottom - 30);
+			{
+				for (var i = 0; i < 3; i++)
+					Drag(y, bottom - 30);
+			}
 			ReturnToTop(list, expanded, alreadyDragged: fullHeightWrappers);
 
 			void Drag(int fromY, int toY)
