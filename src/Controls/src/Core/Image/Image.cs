@@ -15,6 +15,9 @@ namespace Microsoft.Maui.Controls
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
 	public partial class Image : View, IImageController, IElementConfiguration<Image>, IViewController, IImageElement, IImage
+#if IOS || MACCATALYST
+		, Microsoft.Maui.Platform.IStockFileImageSourcePart
+#endif
 	{
 		/// <summary>Bindable property for <see cref="Source"/>.</summary>
 		public static readonly BindableProperty SourceProperty = ImageElement.SourceProperty;
@@ -115,6 +118,12 @@ namespace Microsoft.Maui.Controls
 			OnPropertyChanged(nameof(Source));
 
 		IImageSource IImageSourcePart.Source => Source;
+
+#if IOS || MACCATALYST
+		bool Microsoft.Maui.Platform.IStockFileImageSourcePart.CanLoadWithoutNotifications =>
+			GetType() == typeof(Image) && Source is FileImageSource
+			&& !HasPropertyChangeSubscribers && !HasPropertyChangedEffects && !GetIsBound(IsLoadingProperty);
+#endif
 
 		void IImageSourcePart.UpdateIsLoading(bool isLoading) =>
 			IsLoading = isLoading;

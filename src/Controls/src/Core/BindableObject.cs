@@ -69,6 +69,10 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public event PropertyChangingEventHandler PropertyChanging;
 
+#if IOS || MACCATALYST
+		internal bool HasPropertyChangeSubscribers => PropertyChanging is not null || PropertyChanged is not null;
+#endif
+
 		/// <summary>
 		/// Occurs when the value of the <see cref="BindingContext"/> property changes.
 		/// </summary>

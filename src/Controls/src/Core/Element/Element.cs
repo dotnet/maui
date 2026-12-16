@@ -66,6 +66,10 @@ namespace Microsoft.Maui.Controls
 
 		TrackableCollection<Effect> _effects;
 
+#if IOS || MACCATALYST
+		internal bool HasPropertyChangedEffects => _effects?.Count > 0;
+#endif
+
 		Guid? _id;
 
 		WeakReference<Element> _parentOverride;

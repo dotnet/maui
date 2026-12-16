@@ -28,6 +28,13 @@ namespace Microsoft.Maui.Hosting.Internal
 		public object? GetService(Type serviceType)
 			=> GetService(serviceType, this);
 
+#if IOS || MACCATALYST
+		protected object? GetCachedSingleton(Type serviceType) =>
+			_collection.TryGetService(serviceType, out var descriptor) && descriptor is not null
+				&& descriptor.Lifetime == ServiceLifetime.Singleton
+				&& _singletons.TryGetValue(descriptor, out var value) ? value : null;
+#endif
+
 		protected object? GetService(Type serviceType, IServiceProvider implementationFactoryServiceProvider)
 		{
 			if (serviceType == null)

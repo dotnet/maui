@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using CoreGraphics;
 using Foundation;
@@ -1470,6 +1471,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("BorderButton", false)]
 	[InlineData("Image", false)]
 	[InlineData("Image", true)]
+	[InlineData("SourcedImage", false)]
+	[InlineData("SourcedImage", true)]
 	[InlineData("ClippedImage", false)]
 	[InlineData("ClippedImage", true)]
 	[InlineData("Entry", false)]
@@ -1524,6 +1527,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				VisualElement templateItem = control switch
 				{
 					"Image" => new Image(),
+					"SourcedImage" => new Image { Source = "red.png" },
 					"ClippedImage" => new Image
 					{
 						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
@@ -1613,6 +1617,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var handler = CreateHandler<CountingContentViewHandler>(host);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
+			if (control == "SourcedImage")
+			{
+				var warmup = CreateHandler<ImageHandler>(new Image { Source = "red.png" });
+				Assert.NotNull(warmup.PlatformView.Image);
+			}
+
 			nativeSentinel.HiddenReads = 0;
 			int updates = handler.SemanticsUpdates;
 			for (int i = 0; i < 32; i++)
@@ -1637,7 +1647,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var itemHandler = Assert.IsAssignableFrom<IViewHandler>(item.Handler);
 			UIView nativeItem = control switch
 			{
-				"Image" or "ClippedImage" => Assert.IsType<MauiImageView>(Assert.IsType<ImageHandler>(itemHandler).PlatformView),
+				"Image" or "SourcedImage" or "ClippedImage" => Assert.IsType<MauiImageView>(Assert.IsType<ImageHandler>(itemHandler).PlatformView),
 				"Entry" or "ClippedEntry" => Assert.IsType<MauiTextField>(Assert.IsType<EntryHandler>(itemHandler).PlatformView),
 				"Picker" or "ClippedPicker" => Assert.IsType<MauiPicker>(Assert.IsType<PickerHandler>(itemHandler).PlatformView),
 #if MACCATALYST
@@ -3219,6 +3229,51 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				ButtonHandler.PlatformViewFactory = original;
 			}
 		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task HiddenImageAppendRefreshesRoleAfterImageServiceCallback(bool callbackInFactory) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			Action? onLoad = null;
+			EnsureHandlerCreated(builder => builder.ConfigureImageSources(services =>
+				services.AddService<IFileImageSource>(_ =>
+				{
+					if (!callbackInFactory)
+						return new AccessibilityCallbackFileImageSourceService(() => onLoad?.Invoke());
+
+					onLoad?.Invoke();
+					return new FileImageSourceService();
+				})));
+			if (!callbackInFactory)
+				Assert.NotNull(CreateHandler<ImageHandler>(new Image { Source = "red.png" }).PlatformView.Image);
+
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView;
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+			Assert.True(nativeHost.IsAccessibilityElement);
+
+			onLoad = () => nativeSibling.IsAccessibilityElement = true;
+			layout.Add(new Image { IsVisible = false, Source = "red.png" });
+
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.False(nativeHost.IsAccessibilityElement);
+			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class AccessibilityCallbackFileImageSourceService(Action onLoad) : FileImageSourceService
+	{
+		public override Task<IImageSourceServiceResult<UIImage>?> GetImageAsync(
+			IImageSource source, float scale = 1, CancellationToken cancellationToken = default)
+		{
+			onLoad();
+			return base.GetImageAsync(source, scale, cancellationToken);
+		}
+	}
 
 	[Theory]
 	[InlineData(false, false)]

@@ -5,6 +5,11 @@ using UIKit;
 
 namespace Microsoft.Maui.Platform
 {
+	internal interface IStockFileImageSourcePart
+	{
+		bool CanLoadWithoutNotifications { get; }
+	}
+
 	internal static class ImageSourcePartExtensions
 	{
 		[ThreadStatic]
@@ -20,8 +25,15 @@ namespace Microsoft.Maui.Platform
 			float imageScale = 1.0f,
 			CancellationToken cancellationToken = default)
 		{
-			// Layout conversion can run image-loading callbacks before the new view is attached.
-			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
+			bool useContentHierarchy = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
+			// Only skip the mutation guard for a stock file load with no loading observers
+			// and no service activation. Either can run app code during layout conversion.
+			var stockService = useContentHierarchy && destinationContext is MauiImageView { IsStockImageWithoutWindowActions: true }
+				&& image is IStockFileImageSourcePart { CanLoadWithoutNotifications: true }
+				&& image.Source is IFileImageSource file
+				&& services is Hosting.ImageSourceServiceProvider provider
+					? provider.GetCachedStockFileService(file.GetType()) : null;
+			if (useContentHierarchy && stockService is null)
 				s_sourceLoadVersion++;
 			image.UpdateIsLoading(false);
 
@@ -34,9 +46,10 @@ namespace Microsoft.Maui.Platform
 			events?.LoadingStarted();
 			image.UpdateIsLoading(true);
 
+			bool loaded = false;
 			try
 			{
-				var service = services.GetRequiredImageSourceService(imageSource);
+				var service = stockService ?? services.GetRequiredImageSourceService(imageSource);
 
 				var result = await service.GetImageAsync(imageSource, imageScale, cancellationToken);
 				var uiImage = result?.Value;
@@ -53,6 +66,7 @@ namespace Microsoft.Maui.Platform
 
 				events?.LoadingCompleted(applied);
 
+				loaded = result is not null;
 				return result;
 			}
 			catch (OperationCanceledException)
@@ -73,6 +87,10 @@ namespace Microsoft.Maui.Platform
 			}
 			finally
 			{
+				// A failed file lookup can invoke application logging providers.
+				if (stockService is not null && !loaded)
+					s_sourceLoadVersion++;
+
 				// only mark as finished if we are still working on the same image
 				if (imageSource == image.Source)
 				{

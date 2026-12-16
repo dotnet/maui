@@ -32,6 +32,13 @@ namespace Microsoft.Maui.Hosting
 			return (IImageSourceService?)GetService(imageSourceService);
 		}
 
+#if IOS || MACCATALYST
+		internal FileImageSourceService? GetCachedStockFileService(Type sourceType) =>
+			_serviceCache.TryGetValue(sourceType, out var serviceType)
+				&& GetCachedSingleton(serviceType) is FileImageSourceService service
+				&& service.GetType() == typeof(FileImageSourceService) ? service : null;
+#endif
+
 #if !NETSTANDARD
 		[RequiresDynamicCode("The GetImageSourceServiceType method is not AOT compatible. Use GetImageSourceService instead.")]
 #endif
