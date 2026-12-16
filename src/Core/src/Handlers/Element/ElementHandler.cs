@@ -332,7 +332,8 @@ namespace Microsoft.Maui.Handlers
 				var native = PlatformView as UIKit.UIView;
 				bool skipRefresh = UsesOnlyFrameworkMappings && native is { Handle: var handle } && handle != IntPtr.Zero
 					&& (IsStockButton(native) || IsStockSlider(native)
-						|| ((IsStockLabel(native) || IsStockEntry(native) || IsStockCheckBox(native) || IsStockEditor(native))
+						|| ((IsStockLabel(native) || IsStockEntry(native) || IsStockCheckBox(native) || IsStockEditor(native)
+							|| IsStockPicker(native) || IsStockProgressBar(native))
 							&& IsHiddenStockLeaf(automationHandler, native)))
 					&& CanSkipDecorativeRoleRefresh();
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);

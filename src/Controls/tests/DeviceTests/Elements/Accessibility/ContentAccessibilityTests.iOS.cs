@@ -6521,6 +6521,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Editor")]
 	[InlineData("Label")]
 	[InlineData("ClippedLabel")]
+	[InlineData("Picker")]
+	[InlineData("ProgressBar")]
 	[InlineData("Slider")]
 	[InlineData("ClippedSlider")]
 	public Task AutomationRoleChangesOnHiddenStockLeavesDoNotRescanParent(string control) =>
@@ -6535,6 +6537,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"CheckBox" => new CheckBox(),
 					"Entry" => new Entry { Text = "Action" },
 					"Editor" => new Editor { Text = "Action" },
+					"Picker" => new Picker { Title = "Action" },
+					"ProgressBar" => new ProgressBar(),
 					"Slider" or "ClippedSlider" => new Slider(),
 					_ => new Label { Text = "Action" },
 				};
@@ -6560,6 +6564,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"CheckBox" => Assert.IsType<MauiCheckBox>(viewHandler.PlatformView),
 					"Entry" => Assert.IsType<MauiTextField>(viewHandler.PlatformView),
 					"Editor" => Assert.IsType<MauiTextView>(viewHandler.PlatformView),
+					"Picker" => Assert.IsType<MauiPicker>(viewHandler.PlatformView),
+					"ProgressBar" => Assert.IsType<UIProgressView>(viewHandler.PlatformView),
 					"Slider" or "ClippedSlider" => Assert.IsType<UISlider>(viewHandler.PlatformView),
 					_ => Assert.IsType<MauiLabel>(viewHandler.PlatformView),
 				};
@@ -6580,6 +6586,26 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
 			var first = Assert.IsAssignableFrom<View>(layout[0]);
+			if (control is "Picker" or "ProgressBar")
+			{
+				var native = Assert.IsAssignableFrom<UIView>(first.Handler!.PlatformView);
+				using var provider = new IndexedAccessibilityContainer("Indexed");
+				using var key = new NSString("accessibilityElements");
+				using var elements = NSArray.FromNSObjects(provider);
+				native.SetValueForKey(elements, key);
+				try
+				{
+					int beforeCustomProvider = handler.SemanticsUpdates;
+					AutomationProperties.SetIsInAccessibleTree(first, true);
+					Assert.True(handler.SemanticsUpdates > beforeCustomProvider);
+					AutomationProperties.SetIsInAccessibleTree(first, false);
+				}
+				finally
+				{
+					native.SetValueForKey(null, key);
+				}
+			}
+
 			first.IsVisible = true;
 			if (control != "Editor")
 				Assert.True(handler.PlatformView.IsAccessibilityElement);
