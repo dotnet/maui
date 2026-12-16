@@ -7468,8 +7468,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(replacementIsAccessible, nativeHost.ShouldGroupAccessibilityChildren);
 		});
 
-	[Fact]
-	public Task ExplicitAccessibilityArrayCanBeReplacedByRoleGetter() =>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public Task ExplicitAccessibilityArrayCanBeReplacedByRoleGetter(bool originalIsAccessible) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var host = new ContentView();
@@ -7477,32 +7479,64 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			using var nativeHost = new MutableExplicitAccessibilityHost();
 			using var original = new NSMutableArray();
 			using var replacement = new NSMutableArray();
-			using var entry = new AccessibilityRoleCallbackView();
+			using var entry = new AccessibilityRoleCallbackView { Role = originalIsAccessible };
+			using var replacementAction = new UIAccessibilityElement(nativeHost) { IsAccessibilityElement = true };
 			original.Add(entry);
+			if (!originalIsAccessible)
+				replacement.Add(replacementAction);
 			nativeHost.Entries = original;
 			entry.OnRoleRead = () => nativeHost.Entries = replacement;
 
 			Microsoft.Maui.Platform.SemanticExtensions.UpdateSemantics(nativeHost, (IView)host);
 
 			Assert.Same(replacement, nativeHost.Entries);
-			Assert.True(nativeHost.IsAccessibilityElement);
-			Assert.False(nativeHost.ShouldGroupAccessibilityChildren);
+			Assert.Equal(originalIsAccessible, nativeHost.IsAccessibilityElement);
+			Assert.Equal(!originalIsAccessible, nativeHost.ShouldGroupAccessibilityChildren);
 		});
 
 	sealed class AccessibilityRoleCallbackView : UIView
 	{
 		public Action? OnRoleRead { get; set; }
+		public bool Role { get; init; } = true;
 
 		public override bool IsAccessibilityElement
 		{
 			get
 			{
 				OnRoleRead?.Invoke();
-				return true;
+				return Role;
 			}
 			set => base.IsAccessibilityElement = value;
 		}
 	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task SubviewRoleGetterCanPromoteAnEarlierSibling(bool hidePositiveLeaf) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var host = new ContentView();
+			SemanticProperties.SetDescription(host, "Actions");
+			using var nativeHost = new UIView();
+			using var sibling = new UIView { IsAccessibilityElement = false };
+			using var child = new AccessibilityRoleCallbackView { Role = hidePositiveLeaf };
+			nativeHost.AddSubview(sibling);
+			nativeHost.AddSubview(child);
+			child.OnRoleRead = () =>
+			{
+				child.OnRoleRead = null;
+				sibling.IsAccessibilityElement = true;
+				if (hidePositiveLeaf)
+					child.Hidden = true;
+			};
+
+			Microsoft.Maui.Platform.SemanticExtensions.UpdateSemantics(nativeHost, (IView)host);
+
+			Assert.True(sibling.IsAccessibilityElement);
+			Assert.False(nativeHost.IsAccessibilityElement);
+			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+		});
 
 	[Fact]
 	public Task SubviewHiddenByItsRoleGetterDoesNotSuppressHostFallback() =>

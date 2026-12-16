@@ -41,8 +41,9 @@ namespace Microsoft.Maui.Platform
 			Class.GetHandle("UIView"), s_accessibilityElementsSelector.Handle);
 		static readonly NSString s_accessibilityElementsKey = new("accessibilityElements");
 		static readonly Selector s_isAccessibilityElementSelector = new("isAccessibilityElement");
+		static readonly IntPtr s_defaultViewClass = Class.GetHandle("UIView");
 		static readonly IntPtr s_defaultViewIsAccessibilityElement = GetMethodImplementation(
-			Class.GetHandle("UIView"), s_isAccessibilityElementSelector.Handle);
+			s_defaultViewClass, s_isAccessibilityElementSelector.Handle);
 		static readonly Selector s_setAlphaSelector = new("setAlpha:");
 		static readonly IntPtr s_defaultViewSetAlpha = GetMethodImplementation(
 			Class.GetHandle("UIView"), s_setAlphaSelector.Handle);
@@ -1050,10 +1051,14 @@ namespace Microsoft.Maui.Platform
 		{
 			var type = GetObjectClass(view.Handle);
 			GC.KeepAlive(view);
-			return (checkElementRole && GetMethodImplementation(type, s_isAccessibilityElementSelector.Handle) != s_defaultViewIsAccessibilityElement)
+			return (checkElementRole && HasCustomAccessibilityRole(type))
 				|| GetMethodImplementation(type, s_accessibilityElementsSelector.Handle) != s_defaultViewAccessibilityElements
 				|| GetExplicitAccessibilityElements(view) is not null || HasIndexedAccessibilityProvider(view);
 		}
+
+		static bool HasCustomAccessibilityRole(IntPtr type) =>
+			type != s_defaultViewClass
+				&& GetMethodImplementation(type, s_isAccessibilityElementSelector.Handle) != s_defaultViewIsAccessibilityElement;
 
 		static class TextViewAccessibilityDefaults
 		{
@@ -1195,8 +1200,14 @@ namespace Microsoft.Maui.Platform
 		{
 			if (view.Handle == IntPtr.Zero || !IsAccessibleBranch(view))
 				return false;
+			// A custom role getter can mutate traversal regardless of the role it reports.
+			bool customRole = HasCustomAccessibilityRole(GetObjectClass(view.Handle));
+			if (customRole)
+				scan.RecordProviderInvocation();
 			if (view.IsAccessibilityElement)
 				return view.Handle != IntPtr.Zero && IsAccessibleBranch(view);
+			if (customRole && (view.Handle == IntPtr.Zero || !IsAccessibleBranch(view)))
+				return false;
 
 			int providerVersion = scan.ProviderInvocationVersion;
 			bool found = parentDepth < MaxAccessibleSubviewDepth ? HasAccessibleSubview(view, parentDepth + 1, ref scan)
