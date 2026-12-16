@@ -181,7 +181,8 @@ namespace Microsoft.Maui.Controls
 			if (IsSet(SafeAreaEdgesProperty))
 			{
 				// Developer has explicitly set SafeAreaEdges, use it directly
-				return SafeAreaEdges.GetEdge(edge);
+				var region = SafeAreaEdges.GetEdge(edge);
+				return region == SafeAreaRegions.Default ? SafeAreaRegions.None : region;
 			}
 
 
