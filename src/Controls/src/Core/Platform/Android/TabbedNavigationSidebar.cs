@@ -45,6 +45,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 	int _originalStartMargin;
 	int _originalEndMargin;
 	int _generation;
+	int _nextIconRequest;
 	int _refreshVersion;
 	ColorStateList? _defaultTextColors;
 	ColorStateList? _defaultIconColors;
@@ -271,8 +272,24 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 		var menu = _view.Menu;
 		var tabs = source.Tabs;
 		int start = _badgeSources.Count;
-		// Appending doesn't shift any of the existing index-based native IDs.
-		if (change is not { Action: NotifyCollectionChangedAction.Add, NewItems: { } added } ||
+		// Changes at the tail don't shift any surviving native IDs.
+		if (change is { Action: NotifyCollectionChangedAction.Remove, OldItems: { } removed } &&
+			change.OldStartingIndex == tabs.Count && start == tabs.Count + removed.Count)
+		{
+			while (start > tabs.Count)
+			{
+				int index = --start;
+				if (_badgeSources[index] is { } badgeSource)
+					badgeSource.PropertyChanged -= OnBadgeSourceChanged;
+				_badgeSources.RemoveAt(index);
+				int id = MenuId(index);
+				_iconRequests.Remove(id);
+				if (menu.FindItem(id) is { } item)
+					RemoveBadge(item);
+				menu.RemoveItem(id);
+			}
+		}
+		else if (change is not { Action: NotifyCollectionChangedAction.Add, NewItems: { } added } ||
 			change.NewStartingIndex != start || start + added.Count != tabs.Count)
 		{
 			_generation++;
@@ -480,9 +497,9 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 	{
 		int generation = _generation;
 		int id = item.ItemId;
-		int request = _iconRequests[id] = _iconRequests.GetValueOrDefault(id) + 1;
+		int request = _iconRequests[id] = ++_nextIconRequest;
 		BottomNavigationViewUtils.SetMenuItemIcon(item, image,
-			_context, () => _view is not null && generation == _generation && _iconRequests.GetValueOrDefault(id) == request,
+			_context, () => _view is not null && generation == _generation && _iconRequests.TryGetValue(id, out var current) && current == request,
 			loaded => TintIcon(loaded, image is FontImageSource { Color: not null }))
 			.FireAndForget(owner?.Handler);
 	}

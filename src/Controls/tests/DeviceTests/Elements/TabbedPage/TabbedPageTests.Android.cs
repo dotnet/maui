@@ -118,6 +118,40 @@ namespace Microsoft.Maui.DeviceTests
 					Task.FromResult<IImageSourceServiceResult<Drawable>>(new ImageSourceServiceResult(latest));
 		}
 
+		[Fact]
+		public async Task ReusingSidebarRowIdDoesNotReviveRemovedIconRequest()
+		{
+			using var stale = new ColorDrawable(global::Android.Graphics.Color.Red);
+			using var latest = new ColorDrawable(global::Android.Graphics.Color.Blue);
+			var service = new OverlappingSidebarIconService(latest);
+			SetupBuilder(builder => builder.ConfigureImageSources(services =>
+				services.AddService<IStreamImageSource>(_ => service)));
+
+			var page = CreateBasicTabbedPage(pages: [new ContentPage { Title = "First" }]);
+			page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			var icon = ImageSource.FromStream(() => System.IO.Stream.Null);
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>()?.Menu.Size() == 1);
+				var menu = layout.GetFirstChildOfType<NavigationView>().Menu;
+
+				page.Children.Add(new ContentPage { Title = "Removed", IconImageSource = icon });
+				var removedRow = menu.FindItem(2);
+				Assert.Equal(1, service.Requests);
+				page.Children.RemoveAt(1);
+				page.Children.Add(new ContentPage { Title = "Replacement", IconImageSource = icon });
+				var replacementRow = menu.FindItem(2);
+				Assert.Equal(2, service.Requests);
+				Assert.Same(latest, replacementRow.Icon);
+
+				service.FirstRequest.SetResult(new ImageSourceServiceResult(stale));
+				await Task.Yield();
+				Assert.Null(removedRow.Icon);
+				Assert.Same(latest, replacementRow.Icon);
+			});
+		}
+
 		[Theory]
 		[InlineData(false, true)]
 		[InlineData(true, true)]
@@ -498,7 +532,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task AppendingSidebarTabsKeepsExistingIconRequest(bool bottomTabs)
+		public async Task ChangingSidebarTailKeepsExistingIconRequest(bool bottomTabs)
 		{
 			SetupBuilder();
 			var first = new ContentPage { Title = "First" };
@@ -529,6 +563,12 @@ namespace Microsoft.Maui.DeviceTests
 					page.Children.Add(new ContentPage { Title = "Second" });
 					page.Children.Add(new ContentPage { Title = "Third" });
 					Assert.Equal(3, sidebar.Menu.Size());
+					var firstRow = sidebar.Menu.FindItem(1);
+					page.Children.RemoveAt(2);
+					page.Children.RemoveAt(1);
+					Assert.Equal(1, sidebar.Menu.Size());
+					Assert.Same(firstRow, sidebar.Menu.FindItem(1));
+					Assert.Null(sidebar.Menu.FindItem(2));
 					Assert.Equal(1, System.Threading.Volatile.Read(ref loads));
 				}
 				finally
