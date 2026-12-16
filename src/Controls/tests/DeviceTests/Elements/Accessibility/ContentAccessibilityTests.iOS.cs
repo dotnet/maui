@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using CoreGraphics;
 using Foundation;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Controls.Hosting;
@@ -3309,6 +3310,47 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		{
 			onLoad();
 			return base.GetImageAsync(source, scale, cancellationToken);
+		}
+	}
+
+	[Fact]
+	public Task HiddenImageAppendRefreshesRoleAfterCachedFileServiceLogsFailure() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			Action? onWarning = null;
+			EnsureHandlerCreated(builder => builder.ConfigureImageSources(services =>
+				services.AddService<IFileImageSource>(_ => new FileImageSourceService(new FileImageWarningLogger(() => onWarning?.Invoke())))));
+			var warmup = CreateHandler<ImageHandler>(new Image { Source = "red.png" });
+			Assert.NotNull(warmup.PlatformView.Image);
+			var provider = Assert.IsType<ImageSourceServiceProvider>(
+				warmup.MauiContext!.Services.GetRequiredService<IImageSourceServiceProvider>());
+			Assert.NotNull(provider.GetCachedStockFileService(typeof(FileImageSource)));
+
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView;
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+			Assert.True(nativeHost.IsAccessibilityElement);
+			onWarning = () => nativeSibling.IsAccessibilityElement = true;
+
+			layout.Add(new Image { IsVisible = false, Source = "missing_accessibility_test_image.png" });
+
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.False(nativeHost.IsAccessibilityElement);
+			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class FileImageWarningLogger(Action onWarning) : ILogger<FileImageSourceService>
+	{
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+		public bool IsEnabled(LogLevel logLevel) => logLevel == LogLevel.Warning;
+
+		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+		{
+			if (IsEnabled(logLevel))
+				onWarning();
 		}
 	}
 
