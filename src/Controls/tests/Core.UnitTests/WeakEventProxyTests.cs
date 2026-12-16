@@ -2,6 +2,7 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -75,6 +76,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			list.Add("Later");
 			Assert.Equal(unsubscribe ? 1 : 2, notifications);
 			GC.KeepAlive(handler);
+		}
+
+		[Fact]
+		public async Task MovingSubscriptionDoesNotSuppressInFlightReplacementOnAnotherThread()
+		{
+			var list = new ObservableCollection<string> { "Before" };
+			var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using var release = new ManualResetEventSlim();
+			var timeout = TimeSpan.FromSeconds(10);
+			list.CollectionChanged += (_, _) =>
+			{
+				entered.SetResult();
+				Assert.True(release.Wait(timeout), "The subscription was not moved in time.");
+			};
+
+			var notifications = new ObservableCollection<NotifyCollectionChangedAction>();
+			NotifyCollectionChangedEventHandler handler = (_, args) => notifications.Add(args.Action);
+			NotifyCollectionChangedEventHandler retiredHandler = (_, _) => Assert.Fail("The worker replacement must not be suppressed.");
+			var proxy = new WeakNotifyCollectionChangedProxy(list, handler);
+			var replace = Task.Run(() => list[0] = "After");
+			try
+			{
+				await entered.Task.WaitAsync(timeout);
+				proxy = proxy.MoveToEnd(retiredHandler);
+			}
+			finally
+			{
+				release.Set();
+				await replace;
+				proxy.Unsubscribe();
+				GC.KeepAlive(handler);
+				GC.KeepAlive(retiredHandler);
+			}
+
+			Assert.Equal(NotifyCollectionChangedAction.Replace, Assert.Single(notifications));
 		}
 
 		class Subscriber
