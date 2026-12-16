@@ -9979,6 +9979,32 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
+	[Fact]
+	public Task LayoutReplacementContinuesWhenIndexedProviderDisposesDetachedOutgoingView() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new ContentView();
+			var layout = new Grid { child };
+			var handler = CreateHandler<LayoutHandler>(layout);
+			var native = Assert.IsType<Microsoft.Maui.Platform.ContentView>(child.Handler!.PlatformView);
+			using var provider = new IndexedAccessibilityContainer("IndexedEmpty");
+			using var key = new NSString("accessibilityElements");
+			using var elements = NSArray.FromNSObjects(provider);
+			native.SetValueForKey(elements, key);
+			provider.OnIndexedCount = () =>
+			{
+				native.RemoveFromSuperview();
+				native.Dispose();
+			};
+
+			var replacement = new BoxView();
+			layout[0] = replacement;
+
+			Assert.Equal(IntPtr.Zero, native.Handle);
+			Assert.Same(replacement, Assert.Single(layout));
+			Assert.Same(replacement.Handler!.PlatformView, Assert.Single(handler.PlatformView.Subviews));
+		});
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]

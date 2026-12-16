@@ -493,7 +493,7 @@ namespace Microsoft.Maui.Handlers
 			if (!StillOwnsLayout(platformView, layout, context) || !ReferenceEquals(layout.Handler, owner))
 				return;
 
-			bool stillOwnsExisting = ReferenceEquals(existing.Superview, platformView);
+			bool stillOwnsExisting = existing.Handle != IntPtr.Zero && ReferenceEquals(existing.Superview, platformView);
 			// A provider can reparent or reinsert the old child while leaving the replacement pending.
 			IView? retainedChild = null;
 			if (!stillOwnsExisting || insertionVersion != _childInsertionVersion)
@@ -534,7 +534,7 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			// The nested insertion ordered this child before the pending replacement was attached.
-			if (retainedChild is not null && ReferenceEquals(existing.Superview, platformView)
+			if (retainedChild is not null && existing.Handle != IntPtr.Zero && ReferenceEquals(existing.Superview, platformView)
 				&& ReferenceEquals(GetNativeRoot(retainedChild), existing))
 			{
 				int retainedIndex = layout.GetLayoutHandlerIndex(retainedChild);
