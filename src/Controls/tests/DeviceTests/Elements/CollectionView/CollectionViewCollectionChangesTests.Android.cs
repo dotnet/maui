@@ -3142,15 +3142,21 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, 1, 3, 2, false, false, ScrollAnchorMode.End, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, 3, 4, 0, true, false, ScrollAnchorMode.Start | ScrollAnchorMode.End, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, 3, 4, 0, false, false, ScrollAnchorMode.Start | ScrollAnchorMode.End, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, 3, 4, 0, true, false, ScrollAnchorMode.Start, true, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, 3, 4, 0, false, false, ScrollAnchorMode.Start, false, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, 1, 3, 2, false, false, ScrollAnchorMode.Start, true, true)]
 		public Task MainThreadReplacementOvertakesOnlyDisjointBackgroundMove(ItemsUpdatingScrollMode scrollMode,
 			int moveFrom, int moveTo, int replacedIndex, bool inline, bool grouped = false,
-			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool synchronous = false)
+			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool synchronous = false, bool hasHeader = false)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c", "d", "e" };
 			var view = CreateCollectionView(grouped ? new[] { items } : items);
 			view.IsGrouped = grouped;
 			view.AnchorMode = anchorMode;
 			view.ItemsUpdatingScrollMode = scrollMode;
+			if (hasHeader)
+				view.Header = new Label { Text = "Header" };
+			var headerOffset = hasHeader ? 1 : 0;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
@@ -3160,6 +3166,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Layout(recycler);
 					Task.Run(() => items.Move(moveFrom, moveTo)).GetAwaiter().GetResult();
+					Assert.Empty(observer.Events);
 					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
 					AppContext.TryGetSwitch(switchName, out var originalValue);
 					try
@@ -3171,14 +3178,17 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						AppContext.SetSwitch(switchName, originalValue);
 					}
-					Assert.Equal(inline ? replacedIndex : -1, adapter.GetPositionForItem("x"));
-					Assert.Equal(inline ? new[] { "change:0:1|x,b,c,d,e" } : Array.Empty<string>(), observer.Events);
+					var replace = $"change:{replacedIndex + headerOffset}:1";
+					var move = $"move:{moveFrom + headerOffset}:{moveTo + headerOffset}:1";
+					Assert.Equal(inline ? replacedIndex + headerOffset : -1, adapter.GetPositionForItem("x"));
+					Assert.Equal(inline ? new[] { $"{replace}|x,b,c,d,e" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
 					Assert.Equal(inline
-						? new[] { "change:0:1|x,b,c,d,e", "move:3:4:1|x,b,c,e,d" }
+						? new[] { $"{replace}|x,b,c,d,e", $"{move}|x,b,c,e,d" }
 						: replacedIndex == 0
-						? new[] { "move:3:4:1|a,b,c,e,d", "change:0:1|x,b,c,e,d" }
-						: new[] { "move:1:3:1|a,c,d,b,e", "change:2:1|a,c,x,b,e" }, observer.Events);
+						? new[] { $"{move}|a,b,c,e,d", $"{replace}|x,b,c,e,d" }
+						: new[] { $"{move}|a,c,d,b,e", $"{replace}|a,c,x,b,e" }, observer.Events);
+					Assert.Equal(replacedIndex + headerOffset, adapter.GetPositionForItem("x"));
 					Assert.Equal(items, Items(adapter.ItemsSource));
 					Assert.False(observer.NotifiedDuringLayout);
 				}
