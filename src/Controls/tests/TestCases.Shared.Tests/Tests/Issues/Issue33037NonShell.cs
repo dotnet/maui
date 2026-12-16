@@ -35,7 +35,15 @@ public class Issue33037NonShell : _IssuesUITest
 			var y = expanded.Bottom + 50;
 			var fullHeightWrappers = scenario == "FullHeightWrappers";
 			var bottom = fullHeightWrappers ? Math.Min(list.Bottom, App.WaitForElement("CloseScenario").GetRect().Top) : list.Bottom;
-			Drag(fullHeightWrappers ? bottom - 30 : y + (bottom - y) / 3, y);
+			if (fullHeightWrappers)
+			{
+				var visibleHeight = bottom - expanded.Bottom;
+				DragWithoutFling(x, expanded.Bottom + visibleHeight * 4 / 5, expanded.Bottom + visibleHeight / 5);
+			}
+			else
+			{
+				Drag(y + (bottom - y) / 3, y);
+			}
 			GetTitle(expanded: false);
 			AssertStableList(list);
 
