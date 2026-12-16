@@ -7613,9 +7613,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task AdapterRefreshReplaysQueuedIndexedReplacementsWithoutReenumeratingForEachRow(bool shrinkAfterRefresh)
+		[InlineData(false, 1)]
+		[InlineData(true, 1)]
+		[InlineData(false, 2)]
+		[InlineData(true, 2)]
+		public async Task AdapterRefreshReplaysQueuedIndexedReplacementsWithoutReenumeratingForEachRow(bool shrinkAfterRefresh, int rangeSize)
 		{
 			SetupBuilder();
 
@@ -7625,7 +7627,11 @@ namespace Microsoft.Maui.DeviceTests
 				var group = new ObservableEnumerableGroup();
 				for (int n = 0; n < rowCount; n++)
 					group.Add("old");
-				var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
+				var view = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = rangeSize == 1 ? new[] { group } : new IEnumerable<string>[] { new[] { "prefix" }, group },
+				};
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(view);
 				using var observer = new ChangeObserver();
@@ -7635,8 +7641,13 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					RunWhileUiQueueIsBlocked(() =>
 					{
-						for (int n = 0; n < rowCount; n++)
-							group.Replace(n, "new");
+						for (int n = 0; n < rowCount; n += rangeSize)
+						{
+							if (rangeSize == 1)
+								group.Replace(n, "new");
+							else
+								group.ReplaceRange(n, "new", "new");
+						}
 					});
 					adapter.NotifyDataSetChanged();
 					if (shrinkAfterRefresh)
@@ -7645,7 +7656,12 @@ namespace Microsoft.Maui.DeviceTests
 
 					await view.Dispatcher.DispatchAsync(() =>
 					{
-						Assert.Equal(shrinkAfterRefresh ? rowCount - 1 : rowCount, observer.Changes.Count);
+						Assert.Equal((rowCount - (shrinkAfterRefresh ? 1 : 0)) / rangeSize, observer.Changes.Count);
+						if (rangeSize == 2)
+						{
+							Assert.Equal((1, 3), observer.Changes[0]);
+							Assert.Equal(shrinkAfterRefresh ? (125, 3) : (127, 2), observer.Changes[^1]);
+						}
 						Assert.Equal(enumerationsAfterRefresh + (shrinkAfterRefresh ? 1 : 0), group.Enumerations);
 						Assert.Equal(1, observer.ResetCount);
 					}).WaitAsync(System.TimeSpan.FromSeconds(5));

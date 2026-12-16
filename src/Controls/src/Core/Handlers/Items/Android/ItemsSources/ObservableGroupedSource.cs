@@ -306,7 +306,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal void NotifyRefreshedItemRangeChanged(IItemsViewSource group, int localStartIndex, int count,
-			bool preserveLegacyMoveRange = false)
+			bool preserveLegacyMoveRange = false, bool useRefreshedChildCount = false)
 		{
 			var start = localStartIndex;
 			if (!TryGetPublishedPosition(group, ref start))
@@ -320,7 +320,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var legacyEnd = start + legacyCount;
 				if (legacyCount <= int.MaxValue
 					&& HasAtLeastPublishedRows(_groupCounts, legacyEnd, HasHeader, HasFooter)
-					&& HasAtLeastLiveRows(legacyEnd))
+					&& HasAtLeastLiveRows(legacyEnd, useRefreshedChildCount ? group : null))
 					count = (int)legacyCount;
 			}
 
@@ -2913,7 +2913,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return false;
 		}
 
-		bool HasAtLeastLiveRows(long count)
+		bool HasAtLeastLiveRows(long count, IItemsViewSource refreshedChild = null)
 		{
 			// Check the live bounds without counting beyond the rows the range needs.
 			count -= (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
@@ -2922,9 +2922,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var group = _groups[n];
 				if (group is ObservableItemsSource { CountRequiresEnumeration: true } observable)
 				{
-					count -= (group.HasHeader ? 1 : 0) + (group.HasFooter ? 1 : 0);
-					if (count > 0)
-						count -= observable.CountItemsUpTo((int)Math.Min(count, int.MaxValue));
+					if (group == refreshedChild)
+					{
+						// Indexed replay already validated this child's current count.
+						count -= observable.GetCurrentCount();
+					}
+					else
+					{
+						count -= (group.HasHeader ? 1 : 0) + (group.HasFooter ? 1 : 0);
+						if (count > 0)
+							count -= observable.CountItemsUpTo((int)Math.Min(count, int.MaxValue));
+					}
 				}
 				else
 				{
