@@ -1517,15 +1517,29 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		public enum GradientEdit
+		{
+			Stop,
+			EndPoint,
+			MappingMode,
+			RadialCenter,
+		}
+
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ReturningToDefaultPreservesEditedTopGradient(bool replayAtAutomaticBreakpoint)
+		[InlineData(false, GradientEdit.Stop)]
+		[InlineData(true, GradientEdit.Stop)]
+		[InlineData(false, GradientEdit.EndPoint)]
+		[InlineData(true, GradientEdit.EndPoint)]
+		[InlineData(false, GradientEdit.MappingMode)]
+		[InlineData(true, GradientEdit.MappingMode)]
+		[InlineData(false, GradientEdit.RadialCenter)]
+		[InlineData(true, GradientEdit.RadialCenter)]
+		public async Task ReturningToDefaultPreservesEditedTopGradient(bool replayAtAutomaticBreakpoint, GradientEdit edit)
 		{
 			SetupBuilder();
 			var tabs = CreateBasicTabbedPage();
-			tabs.BarBackground = new LinearGradientBrush(
-				new GradientStopCollection { new(Colors.Blue, 0), new(Colors.Red, 1) });
+			var stops = new GradientStopCollection { new(Colors.Blue, 0), new(Colors.Red, 1) };
+			tabs.BarBackground = edit == GradientEdit.RadialCenter ? new RadialGradientBrush(stops) : new LinearGradientBrush(stops);
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
 			{
 				var nav = GetMauiNavigationView(handler.MauiContext);
@@ -1537,8 +1551,23 @@ namespace Microsoft.Maui.DeviceTests
 
 				tabs.TabBarDisplayMode = replayAtAutomaticBreakpoint ? TabBarDisplayMode.Automatic : TabBarDisplayMode.Sidebar;
 				await AssertEventually(() => nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left);
-				var gradient = Assert.IsType<UI.Xaml.Media.LinearGradientBrush>(top.Background);
-				gradient.GradientStops[0].Color = Colors.Pink.ToWindowsColor();
+				var gradient = top.Background;
+				var point = new global::Windows.Foundation.Point(0.75, 0.25);
+				switch (edit)
+				{
+					case GradientEdit.Stop:
+						Assert.IsType<UI.Xaml.Media.LinearGradientBrush>(gradient).GradientStops[0].Color = Colors.Pink.ToWindowsColor();
+						break;
+					case GradientEdit.EndPoint:
+						Assert.IsType<UI.Xaml.Media.LinearGradientBrush>(gradient).EndPoint = point;
+						break;
+					case GradientEdit.MappingMode:
+						Assert.IsType<UI.Xaml.Media.LinearGradientBrush>(gradient).MappingMode = UI.Xaml.Media.BrushMappingMode.Absolute;
+						break;
+					case GradientEdit.RadialCenter:
+						Assert.IsType<UI.Xaml.Media.RadialGradientBrush>(gradient).Center = point;
+						break;
+				}
 				if (replayAtAutomaticBreakpoint)
 				{
 					nav.Width = nav.MinWidth = nav.MaxWidth = 800;
@@ -1548,7 +1577,8 @@ namespace Microsoft.Maui.DeviceTests
 
 				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
 				Assert.Same(gradient, nav.TopNavArea.Background);
-				Assert.Equal(Colors.Pink.ToWindowsColor(), gradient.GradientStops[0].Color);
+				if (edit == GradientEdit.Stop)
+					Assert.Equal(Colors.Pink.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.LinearGradientBrush>(gradient).GradientStops[0].Color);
 			});
 		}
 

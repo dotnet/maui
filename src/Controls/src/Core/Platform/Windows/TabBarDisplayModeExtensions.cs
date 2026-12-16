@@ -5,9 +5,11 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WBinding = Microsoft.UI.Xaml.Data.Binding;
 using WBrush = Microsoft.UI.Xaml.Media.Brush;
+using WBrushMappingMode = Microsoft.UI.Xaml.Media.BrushMappingMode;
 using WColor = Windows.UI.Color;
 using WGradientStops = Microsoft.UI.Xaml.Media.GradientStopCollection;
 using WGrid = Microsoft.UI.Xaml.Controls.Grid;
+using WPoint = Windows.Foundation.Point;
 using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
 
 namespace Microsoft.Maui.Controls.Platform
@@ -213,10 +215,22 @@ namespace Microsoft.Maui.Controls.Platform
 			readonly double? _opacity = (value as WBrush)?.Opacity;
 			readonly WColor? _color = (value as WSolidColorBrush)?.Color;
 			readonly (double Offset, WColor Color)[]? _gradientStops = CaptureGradientStops(value);
+			readonly (WPoint Start, WPoint End, double RadiusX, double RadiusY, WBrushMappingMode MappingMode)? _gradientGeometry =
+				GetGradientGeometry(value);
 
 			internal bool Matches(object? current) =>
 				ReferenceEquals(_value, current) && _opacity == (current as WBrush)?.Opacity &&
-				_color == (current as WSolidColorBrush)?.Color && GradientStopsMatch(current);
+				_color == (current as WSolidColorBrush)?.Color &&
+				System.Nullable.Equals(_gradientGeometry, GetGradientGeometry(current)) && GradientStopsMatch(current);
+
+			static (WPoint Start, WPoint End, double RadiusX, double RadiusY, WBrushMappingMode MappingMode)? GetGradientGeometry(object? value) => value switch
+			{
+				Microsoft.UI.Xaml.Media.LinearGradientBrush linear =>
+					(linear.StartPoint, linear.EndPoint, 0, 0, linear.MappingMode),
+				Microsoft.UI.Xaml.Media.RadialGradientBrush radial =>
+					(radial.Center, radial.GradientOrigin, radial.RadiusX, radial.RadiusY, radial.MappingMode),
+				_ => null,
+			};
 
 			static WGradientStops? GetGradientStops(object? value) => value switch
 			{
