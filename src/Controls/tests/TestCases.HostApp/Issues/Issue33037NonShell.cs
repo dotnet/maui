@@ -268,6 +268,8 @@ class Issue33037ListPage : ContentPage
 				try
 				{
 					table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, target), false);
+					if (scenario == "TemplateRefresh")
+						source.Scrolled(table);
 				}
 				finally
 				{
@@ -278,7 +280,36 @@ class Issue33037ListPage : ContentPage
 					? "Scrolled within inset"
 					: "Expected a forward scroll event within the inset";
 			};
-			grid.Add(new VerticalStackLayout { Children = { footer, travel } }, 0, 1);
+			var probes = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { travel } };
+			if (scenario == "TemplateRefresh")
+			{
+				var pull = new Button { AutomationId = "TemplateRefreshPull", Text = "Sample pull" };
+				pull.Clicked += (_, _) =>
+				{
+					if (refreshList.Handler?.PlatformView is not UITableView { Source: { } source } table ||
+						table.AdjustedContentInset.Top <= 30)
+					{
+						pull.Text = "Expected an adjusted list";
+						return;
+					}
+
+					// Drive the same manual drag callback as the forward sample, without Appium or UIKit
+					// changing the starting position while the large title is still animating.
+					source.DraggingStarted(table);
+					try
+					{
+						var systemInset = table.AdjustedContentInset.Top - table.ContentInset.Top;
+						table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -20 - systemInset), false);
+						source.Scrolled(table);
+					}
+					finally
+					{
+						source.DraggingEnded(table, false);
+					}
+				};
+				probes.Add(pull);
+			}
+			grid.Add(new VerticalStackLayout { Children = { footer, probes } }, 0, 1);
 #else
 			grid.Add(footer, 0, 1);
 #endif

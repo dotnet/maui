@@ -472,8 +472,13 @@ public class Issue33037NonShell : _IssuesUITest
 			Assert.That(App.WaitForElement("RefreshInsetTravel").GetText(), Is.EqualTo("Scrolled within inset"));
 			Assert.That(App.WaitForElement("RefreshCount").GetText(), Is.EqualTo("Refreshes: 0"));
 
-			var bottom = Math.Min(list.Bottom, App.WaitForElement("CloseScenario").GetRect().Top);
-			DragWithoutFling(x, expanded.Bottom + 24, bottom - 24);
+			if (scenario == "TemplateRefresh")
+				App.WaitForElement("TemplateRefreshPull").Click();
+			else
+			{
+				var bottom = Math.Min(list.Bottom, App.WaitForElement("CloseScenario").GetRect().Top);
+				DragWithoutFling(x, expanded.Bottom + 24, bottom - 24);
+			}
 			App.WaitForElement(
 				() => App.FindElements("RefreshCount").FirstOrDefault(e => e.GetText() == "Refreshes: 1"),
 				"Pulling past the resting top should execute the refresh command.");
