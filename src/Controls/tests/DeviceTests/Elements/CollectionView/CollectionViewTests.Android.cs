@@ -1154,9 +1154,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(View.Margin), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(View.Margin), false, typeof(ContentView))]
 		[InlineData(null, nameof(View.Margin), false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
-		[InlineData(0, null, false)]
-		[InlineData(0, null, true)]
-		[InlineData(48, null, false)]
+		[InlineData(0d, null, false)]
+		[InlineData(0d, null, true)]
+		[InlineData(48d, null, false)]
 		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding, bool bindDescendantHeight, Type footerType = null, bool addEmptyChild = false, bool addPaintOnlyTrigger = false, bool bindZeroHeight = false, int additionalEmptyChildren = 0, bool addAutoRow = false, Type emptyChildType = null)
 		{
 			SetupBuilder();
@@ -2923,15 +2923,15 @@ namespace Microsoft.Maui.DeviceTests
 					int logicalChildCount = logicalChildren.Count;
 					Assert.Equal(1, container.ChildCount);
 					var nativeChild = container.GetChildAt(0);
-					Assert.Contains(side, logicalChildren);
+					Assert.Contains(logicalChildren, child => ReferenceEquals(child, side));
 
 					adapter.OnViewRecycled(holder);
 					Assert.Null(side.Parent);
-					Assert.DoesNotContain(side, logicalChildren);
+					Assert.DoesNotContain(logicalChildren, child => ReferenceEquals(child, side));
 					nativeChild.Alpha = 1;
 					adapter.OnBindViewHolder(holder, position);
 					Assert.Equal(0.5f, nativeChild.Alpha);
-					Assert.Equal(restoreLogicalChild, logicalChildren.Contains(side));
+					Assert.Equal(restoreLogicalChild, logicalChildren.Any(child => ReferenceEquals(child, side)));
 					container.RequestLayout();
 					container.Measure(
 						AView.MeasureSpec.MakeMeasureSpec(container.Width, global::Android.Views.MeasureSpecMode.Exactly),
@@ -2941,7 +2941,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(1, container.ChildCount);
 					Assert.Same(nativeChild, container.GetChildAt(0));
 					Assert.Same(adapter.SideContext, side.BindingContext);
-					Assert.Contains(side, logicalChildren);
+					Assert.Contains(logicalChildren, child => ReferenceEquals(child, side));
 					Assert.Equal(logicalChildCount, logicalChildren.Count);
 
 					side.WidthRequest = 70;
@@ -2950,7 +2950,7 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertHorizontalEmptyViewLayout(recycler, !useFooter, useFooter, 0);
 
 					adapter.OnViewRecycled(holder);
-					Assert.DoesNotContain(side, logicalChildren);
+					Assert.DoesNotContain(logicalChildren, child => ReferenceEquals(child, side));
 				}
 				finally
 				{
@@ -3119,17 +3119,17 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(1, container.ChildCount);
 				var nativeChild = container.GetChildAt(0);
 				Assert.Same(collectionView, side.Parent);
-				Assert.Contains(side, logicalChildren);
+				Assert.Contains(logicalChildren, child => ReferenceEquals(child, side));
 
 				adapter.OnViewRecycled(holder);
 				Assert.Equal(0, container.ChildCount);
 				Assert.Null(side.Parent);
-				Assert.DoesNotContain(side, logicalChildren);
+				Assert.DoesNotContain(logicalChildren, child => ReferenceEquals(child, side));
 				adapter.OnBindViewHolder(holder, position);
 				Assert.Equal(1, container.ChildCount);
 				Assert.Same(nativeChild, container.GetChildAt(0));
 				Assert.Same(collectionView, side.Parent);
-				Assert.Contains(side, logicalChildren);
+				Assert.Contains(logicalChildren, child => ReferenceEquals(child, side));
 				Assert.Equal(logicalChildCount, logicalChildren.Count);
 
 				side.WidthRequest = 70;
@@ -3169,9 +3169,26 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		static Task AssertHorizontalEmptyViewLayout(RecyclerView recyclerView, bool hasHeader, bool hasFooter, double spacing)
+		static async Task AssertHorizontalEmptyViewLayout(RecyclerView recyclerView, bool hasHeader, bool hasFooter, double spacing,
+			[System.Runtime.CompilerServices.CallerLineNumber] int callerLine = 0)
 		{
-			return AssertEventually(() =>
+			try
+			{
+				await AssertEventually(FitsViewport, timeout: 5000, message: "The EmptyView and header/footer did not fit inside the horizontal viewport.");
+			}
+			catch (Xunit.Sdk.XunitException ex)
+			{
+				var adapter = recyclerView.GetAdapter();
+				string Describe(AView view) => view is null ? "not realized" : $"[{view.Left},{view.Right}] height={view.Height} measuredWidth={view.MeasuredWidth}";
+				string DescribePosition(int position) => Describe(recyclerView.FindViewHolderForAdapterPosition(position)?.ItemView);
+				throw new Xunit.Sdk.XunitException(
+					$"{ex.Message} (line {callerLine}, width={recyclerView.Width}, height={recyclerView.Height}, spacing={spacing}, " +
+					$"canScroll={recyclerView.CanScrollHorizontally(-1)}/{recyclerView.CanScrollHorizontally(1)}, " +
+					$"header={(hasHeader ? DescribePosition(0) : "none")}, empty={DescribePosition(hasHeader ? 1 : 0)}, " +
+					$"footer={(hasFooter ? DescribePosition((adapter?.ItemCount ?? 0) - 1) : "none")}).");
+			}
+
+			bool FitsViewport()
 			{
 				int expectedCount = 1 + (hasHeader ? 1 : 0) + (hasFooter ? 1 : 0);
 				if (recyclerView.GetAdapter() is not EmptyViewAdapter adapter || adapter.ItemCount != expectedCount)
@@ -3208,7 +3225,7 @@ namespace Microsoft.Maui.DeviceTests
 				return nextLeft <= viewportRight && Math.Abs(nextLeft - viewportRight) <= 2 &&
 					Math.Abs(empty.Height - (recyclerView.Height - recyclerView.PaddingTop - recyclerView.PaddingBottom)) <= 2 &&
 					!recyclerView.CanScrollHorizontally(-1) && !recyclerView.CanScrollHorizontally(1);
-			}, timeout: 5000, message: "The EmptyView and header/footer did not fit inside the horizontal viewport.");
+			}
 		}
 
 		[Theory]
