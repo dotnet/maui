@@ -103,6 +103,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int ItemCountInGroup(nint group)
 		{
+			ReconcileSuppressedChangesForReload();
 			return Count;
 		}
 
@@ -437,6 +438,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			RefreshChangeSubscription();
 			Count = ItemsCount();
+		}
+
+		internal void ReconcileSuppressedChangesForReload()
+		{
+			// UIKit can request new rows before the caller resumes notifications.
+			if (Volatile.Read(ref _observationState) == ObservationPausedWithChanges && !_disposed &&
+				Interlocked.CompareExchange(ref _observationState, ObservationPaused, ObservationPausedWithChanges) == ObservationPausedWithChanges)
+				RefreshAfterSuppressedChanges();
 		}
 
 		void RefreshAfterSuppressedChanges()

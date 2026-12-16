@@ -134,6 +134,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int ItemCountInGroup(nint group)
 		{
+			if (_materializeDeferredGroups && _groups.TryGetValue((int)group, out var child))
+				child.ReconcileSuppressedChangesForReload();
+
 			return GetGroupCount((int)group);
 		}
 

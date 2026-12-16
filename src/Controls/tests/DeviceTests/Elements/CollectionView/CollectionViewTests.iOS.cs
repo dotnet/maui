@@ -2724,6 +2724,72 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task NativeReloadBindsDeferredReplacementWhileNotificationsArePaused(bool useItems2, bool grouped)
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+
+			var items = new NonListObservableSource();
+			items.Items.Add("A");
+			var collectionView = new CollectionView
+			{
+				IsGrouped = grouped,
+				ItemsSource = grouped ? new[] { items } : items,
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+				SelectionMode = SelectionMode.Single
+			};
+			var taps = new List<object>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args.Item);
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
+			{
+				var platform = useItems2
+					? ((CollectionViewHandler2)handler).Controller.CollectionView
+					: ((CollectionViewHandler)handler).Controller.CollectionView;
+				var source = useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+#pragma warning restore CS0618
+				using var index = NSIndexPath.FromItemSection(0, 0);
+				var observedSource = Assert.IsAssignableFrom<IObservableItemsViewSource>(
+					grouped ? source.GroupItemsViewSource(index) : source);
+				await AssertEventually(() => platform.CellForItem(index) is not null);
+				Assert.Equal("A", DisplayedItem());
+
+				observedSource.ObserveChanges = false;
+				items.Items[0] = "B";
+				platform.ReloadData();
+				platform.LayoutIfNeeded();
+				Assert.Equal("B", DisplayedItem());
+
+				observedSource.ObserveChanges = true;
+				((UICollectionViewDelegate)platform.Delegate).ItemSelected(platform, index);
+				await AssertEventually(() => taps.Count > 0);
+				Assert.Equal(DisplayedItem(), Assert.Single(taps));
+
+				object DisplayedItem()
+				{
+					var cell = platform.CellForItem(index);
+					var view = useItems2
+						? Assert.IsAssignableFrom<TemplatedCell2>(cell).PlatformHandler.VirtualView
+						: Assert.IsAssignableFrom<TemplatedCell>(cell).PlatformHandler.VirtualView;
+					return Assert.IsType<Label>(view).BindingContext;
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task GroupedTapPolicyReloadDoesNotReplayPendingListAdd(bool useItems2)
