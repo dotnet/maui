@@ -351,14 +351,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var adapter = ItemsViewAdapter;
 			if (args is ItemsUpdateScrollRequest or SelectionReplayScrollRequest ||
 				_carouselViewLoopManager == null || Carousel == null ||
-				(!_initialized && (Carousel.Loop || args.Mode != ScrollToMode.Element)) ||
+				(!_initialized && Carousel.Loop) ||
 				adapter?.CollectionChangedDispatcher is not { HasPendingChanges: true } dispatcher ||
 				adapter.ItemsSource is not ObservableItemsSource { OriginalCollection: { } items })
 				return false;
 
 			var position = DetermineTargetPosition(args);
 			var resolved = position >= 0 && position < adapter.ItemCount;
-			if (resolved && (!_initialized || !dispatcher.HasPendingMainThreadChanges))
+			// A valid index can still name a stale item in the startup snapshot.
+			if (resolved && (_initialized ? !dispatcher.HasPendingMainThreadChanges : args.Mode == ScrollToMode.Element))
 				return false;
 
 			var item = args.Item;
@@ -1340,7 +1341,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			// A jump before the first layout can miss CarouselView's Scrolled subscription.
-			if (!_initialized && !Carousel.Loop && pending.Scroll?.Mode == ScrollToMode.Element)
+			if (!_initialized && !Carousel.Loop && pending.Scroll is not null)
 			{
 				pending.AwaitingFirstLayout = true;
 				return;

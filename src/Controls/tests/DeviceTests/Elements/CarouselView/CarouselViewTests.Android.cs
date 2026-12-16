@@ -895,8 +895,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ScrollToItemWaitsForQueuedAppendBeforeFirstLayout()
+		[Theory]
+		[InlineData(ScrollToMode.Element, false)]
+		[InlineData(ScrollToMode.Position, false)]
+		[InlineData(ScrollToMode.Position, true)]
+		public async Task ScrollToWaitsForQueuedChangeBeforeFirstLayout(ScrollToMode mode, bool replaceTarget)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -905,6 +908,7 @@ namespace Microsoft.Maui.DeviceTests
 			}));
 			var items = new ObservableCollection<object> { "A", "B", "C" };
 			var target = new object();
+			var targetIndex = replaceTarget ? 1 : 3;
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
@@ -925,7 +929,9 @@ namespace Microsoft.Maui.DeviceTests
 				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
 				carousel.ScrollToRequested += (_, args) =>
 				{
-					if (ReferenceEquals(args.Item, target))
+					if (mode == ScrollToMode.Position
+						? args.Mode == mode && args.Index == targetIndex
+						: ReferenceEquals(args.Item, target))
 						recycler.TrackedScrollRequest = args;
 				};
 				const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
@@ -933,12 +939,19 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					AppContext.SetSwitch(switchName, false);
-					Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
-					items.Add(target);
+					Task.Run(() => items[1] = replaceTarget ? target : "replacement").GetAwaiter().GetResult();
+					if (!replaceTarget)
+						items.Add(target);
 					Assert.Equal(3, adapter.ItemCount);
 					Assert.Equal(-1, adapter.GetPositionForItem(target));
-					carousel.ScrollTo(target, position: ScrollToPosition.Center, animate: false);
-					Assert.Same(target, recycler.TrackedScrollRequest.Item);
+					if (mode == ScrollToMode.Position)
+						carousel.ScrollTo(targetIndex, position: ScrollToPosition.Center, animate: false);
+					else
+						carousel.ScrollTo(target, position: ScrollToPosition.Center, animate: false);
+					Assert.NotNull(recycler.TrackedScrollRequest);
+					Assert.DoesNotContain(recycler.AppliedScrolls, scroll => scroll == (targetIndex, targetIndex));
+					Assert.Equal(0, recycler.TrackedRequestHooks);
+					Assert.Equal(0, recycler.TrackedPlatformScrolls);
 				}
 				finally
 				{
@@ -946,7 +959,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				await AssertEventually(() => recycler.IsInitialized &&
-					carousel.Position == 3 && ReferenceEquals(carousel.CurrentItem, target) && GetPlatformPosition(handler) == 3);
+					carousel.Position == targetIndex && ReferenceEquals(carousel.CurrentItem, target) && GetPlatformPosition(handler) == targetIndex);
 				Assert.Equal(1, recycler.TrackedRequestHooks);
 				Assert.Equal(1, recycler.TrackedPlatformScrolls);
 			});
