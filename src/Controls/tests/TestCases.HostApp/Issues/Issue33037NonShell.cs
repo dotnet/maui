@@ -1095,7 +1095,7 @@ class Issue33037ListPage : ContentPage
 			nativeGrid.SetNeedsLayout();
 			nativeGrid.LayoutIfNeeded();
 			var hasInset = false;
-			WithTableInNativeSafeArea(owner, table, () =>
+			WithTableInNativeSafeArea(table, () =>
 			{
 				hasInset = table.AdjustedContentInset.Top - table.ContentInset.Top > 30;
 				if (hasInset)
@@ -1107,7 +1107,7 @@ class Issue33037ListPage : ContentPage
 			});
 			if (!hasInset)
 			{
-				show.Text = $"Expected a UIKit top inset for {behavior}";
+				show.Text = $"Expected a UIKit top inset for {behavior}; safe area {table.SafeAreaInsets.Top}";
 				return;
 			}
 			sample.IsEnabled = true;
@@ -1137,7 +1137,7 @@ class Issue33037ListPage : ContentPage
 				return;
 			}
 
-			WithTableInNativeSafeArea(owner, table, () =>
+			WithTableInNativeSafeArea(table, () =>
 			{
 				if (table.AdjustedContentInset.Top - table.ContentInset.Top <= 30)
 				{
@@ -1180,7 +1180,7 @@ class Issue33037ListPage : ContentPage
 		{
 			if (list.Handler is not IPlatformViewHandler
 				{
-					ViewController: UITableViewController { ParentViewController: null } controller,
+					ViewController: UITableViewController { ParentViewController: null },
 					PlatformView: UITableView { Source: { } source } table
 				} ||
 				Handler is not IPlatformViewHandler { ViewController: { } pageController } ||
@@ -1196,7 +1196,7 @@ class Issue33037ListPage : ContentPage
 			{
 				table.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
 				table.ContentInset = new UIEdgeInsets(40, 0, 0, 0);
-				WithTableInNativeSafeArea(owner, table, () =>
+				WithTableInNativeSafeArea(table, () =>
 				{
 					table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -20), false);
 					if (owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table)
@@ -1225,7 +1225,7 @@ class Issue33037ListPage : ContentPage
 						source.DraggingEnded(table, false);
 					}
 					sample.Text = $"Refreshes: {refreshes}";
-				}, controller);
+				});
 			}
 			finally
 			{
@@ -1239,7 +1239,7 @@ class Issue33037ListPage : ContentPage
 		{
 			if (list.Handler is not IPlatformViewHandler
 				{
-					ViewController: UITableViewController { ParentViewController: null, RefreshControl: { } refresh } controller,
+					ViewController: UITableViewController { ParentViewController: null, RefreshControl: { } refresh },
 					PlatformView: UITableView table
 				} ||
 				Handler is not IPlatformViewHandler { ViewController: { } pageController } ||
@@ -1255,7 +1255,7 @@ class Issue33037ListPage : ContentPage
 			{
 				table.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
 				// Read the renderer's completion offset before a later UIKit layout can change it.
-				WithTableInNativeSafeArea(owner, table, () => UIView.PerformWithoutAnimation(() =>
+				WithTableInNativeSafeArea(table, () => UIView.PerformWithoutAnimation(() =>
 				{
 					refresh.BeginRefreshing();
 					list.BeginRefresh();
@@ -1291,7 +1291,7 @@ class Issue33037ListPage : ContentPage
 					status.Text = list.IsRefreshing || refresh.Refreshing
 						? "Refresh did not end"
 						: FormattableString.Invariant($"Refresh offset: {(double)table.ContentOffset.Y:F2}");
-				}), controller);
+				}));
 			}
 			finally
 			{
@@ -1311,42 +1311,26 @@ class Issue33037ListPage : ContentPage
 		return grid;
 	}
 
-	static void WithTableInNativeSafeArea(UIViewController owner, UITableView table, Action sample, UITableViewController uncontainedTableController = null)
+	static void WithTableInNativeSafeArea(UITableView table, Action sample)
 	{
 		var renderer = table.Superview ?? throw new InvalidOperationException("Expected an embedded native table.");
 		var parent = renderer.Superview ?? throw new InvalidOperationException("Expected an attached list renderer.");
 		var frame = renderer.Frame;
 		var offset = table.ContentOffset;
-		var index = Array.IndexOf(parent.Subviews, renderer);
-		using var probe = new UIViewController { AdditionalSafeAreaInsets = new UIEdgeInsets(40, 0, 0, 0) };
-
-		// A renderer below the grid's safe-area edge may inherit no top inset even at the grid's origin.
-		owner.AddChildViewController(probe);
-		probe.View.Frame = owner.View.Bounds;
-		owner.View.AddSubview(probe.View);
-		probe.DidMoveToParentViewController(owner);
 		try
 		{
-			if (uncontainedTableController is not null)
-				probe.AddChildViewController(uncontainedTableController);
-			renderer.Frame = probe.View.Bounds;
-			probe.View.AddSubview(renderer);
-			uncontainedTableController?.DidMoveToParentViewController(probe);
-			probe.View.LayoutIfNeeded();
+			// Overlap the existing native top safe area without moving the list across controller hierarchies.
+			var top = Math.Min((double)frame.Top, (double)(parent.Bounds.Top + parent.SafeAreaInsets.Top) - 40);
+			renderer.Frame = new CoreGraphics.CGRect((double)frame.X, top, (double)frame.Width, (double)frame.Height);
 			renderer.LayoutIfNeeded();
 			table.LayoutIfNeeded();
 			sample();
 		}
 		finally
 		{
-			uncontainedTableController?.WillMoveToParentViewController(null);
-			parent.InsertSubview(renderer, index);
 			renderer.Frame = frame;
-			uncontainedTableController?.RemoveFromParentViewController();
+			renderer.LayoutIfNeeded();
 			table.SetContentOffset(offset, false);
-			probe.WillMoveToParentViewController(null);
-			probe.View.RemoveFromSuperview();
-			probe.RemoveFromParentViewController();
 		}
 	}
 #endif
