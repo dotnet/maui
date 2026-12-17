@@ -64,10 +64,12 @@ public class Issue2951 : _IssuesUITest
 
 	void ClickChangeStatusButton(string automationId)
 	{
-		if (Device is TestDevice.Mac)
+		if (Device is TestDevice.Mac or TestDevice.iOS)
 		{
 			// The row button can be found by ID while its Catalyst frame is still zero-sized just after
-			// "Ready". Wait for layout, then send a single native click at its center.
+			// "Ready". On iOS, removing a row replaces the remaining rows' accessibility elements, and an
+			// element tap on a replaced button is dropped while the request still succeeds. Wait for
+			// layout, then send a single native touch at the button's center.
 			System.Drawing.Rectangle bounds = default;
 			UtilExtensions.RetryAssert(App, () =>
 			{
