@@ -1661,7 +1661,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					if (handler.VirtualView is not null)
+					if (((IElementHandler)handler).VirtualView is not null)
 						((IElementHandler)handler).DisconnectHandler();
 				}
 			});
