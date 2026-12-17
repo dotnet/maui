@@ -123,6 +123,7 @@ public sealed record ConditionalAccess(IPathPart Part) : IPathPart
 	public string? PropertyName => Part.PropertyName;
 
 	internal bool ResultIsDereferenced { get; init; }
+	internal bool DeferSyntheticIndexCheck { get; init; }
 
 	// A grouped conditional receiver must produce null before the following call evaluates its arguments.
 	internal int DeferredReceiverLength { get; init; }
@@ -133,6 +134,7 @@ public sealed record ConditionalAccess(IPathPart Part) : IPathPart
 	{
 		return other is ConditionalAccess conditionalAccess && Part.Equals(conditionalAccess.Part)
 			&& ResultIsDereferenced == conditionalAccess.ResultIsDereferenced
+			&& DeferSyntheticIndexCheck == conditionalAccess.DeferSyntheticIndexCheck
 			&& DeferredReceiverLength == conditionalAccess.DeferredReceiverLength
 			&& DeferredReceiverType == conditionalAccess.DeferredReceiverType
 			&& DeferredReceiverIsReplayable == conditionalAccess.DeferredReceiverIsReplayable;

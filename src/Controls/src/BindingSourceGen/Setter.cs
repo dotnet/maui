@@ -29,6 +29,11 @@ public sealed record Setter(
 		string Extend(string receiver, IPathPart part) => argumentGuard?.Extend(receiver, part, checkCallReceiver)
 			?? AccessExpressionBuilder.ExtendExpression(receiver, part, sourceVariableName);
 
+		string Assign(string receiver, IPathPart? part, string value, bool checkReceiver)
+			=> checkReceiver && part is IndexAccess && argumentGuard is not null
+				? $"{argumentGuard.Extend(receiver, part, checkCallReceiver: true)} = {value};"
+				: BuildAssignmentStatement(receiver, part, value);
+
 		void AddPatternMatchingExpression(string pattern)
 		{
 			var tmpVariableName = $"p{patternMatchingExpressions.Count}";
@@ -40,6 +45,10 @@ public sealed record Setter(
 		var lastCopyBack = -1;
 		if (guardDereferences && argumentGuard is not null)
 		{
+			// A conditional access synthesized for an oblivious receiver must not short-circuit an ordinary index argument.
+			if (parts.Any(static part => part is ConditionalAccess { DeferSyntheticIndexCheck: true }))
+				parts = parts.Select(static part => part is ConditionalAccess { DeferSyntheticIndexCheck: true } conditional ? conditional.Part : part).ToArray();
+
 			for (int i = parts.Count - 1; i >= 0; i--)
 			{
 				if (RequiresCopyBack(parts, i))
@@ -91,7 +100,7 @@ public sealed record Setter(
 				var copyBackTarget = accessAccumulator;
 				accessAccumulator = Extend(accessAccumulator, part);
 				AddPatternMatchingExpression("{}");
-				copyBackStatements.Add(BuildAssignmentStatement(copyBackTarget, part, accessAccumulator));
+				copyBackStatements.Add(Assign(copyBackTarget, part, accessAccumulator, checkCallReceiver));
 			}
 			else if (!isLastPart)
 			{
@@ -99,14 +108,16 @@ public sealed record Setter(
 				accessAccumulator = Extend(accessAccumulator, part);
 			}
 			// For the last part, we don't extend the expression here
-			// The assignment is handled by BuildAssignmentStatement
+			// The assignment is handled after the loop.
+			if (isLastPart)
+				break;
 
 			var valuePart = part is ConditionalAccess conditional ? conditional.Part : part;
 			checkCallReceiver = false;
-			if (guardDereferences && !isLastPart && valuePart is not Cast
+			if (guardDereferences && valuePart is not Cast
 				&& parts[i + 1] is not Cast && Getter.DereferencesReceiver(parts[i + 1]) && Getter.CanBeNull(valuePart))
 			{
-				if (parts[i + 1] is MethodCall { Arguments.Length: > 0 } && argumentGuard is not null)
+				if (MethodArgumentGuard.ChecksReceiverAfterArguments(parts[i + 1]) && argumentGuard is not null)
 					checkCallReceiver = true;
 				// A copy-back reevaluates its receiver. Check each read instead of sharing a pattern local.
 				else if (i < lastCopyBack && argumentGuard is not null)
@@ -118,7 +129,7 @@ public sealed record Setter(
 
 		return new Setter(
 			patternMatchingExpressions.ToArray(),
-			AssignmentStatement: BuildAssignmentStatement(accessAccumulator, parts.Count > 0 ? parts[parts.Count - 1] : null, assignedValueExpression),
+			AssignmentStatement: Assign(accessAccumulator, parts.Count > 0 ? parts[parts.Count - 1] : null, assignedValueExpression, checkCallReceiver),
 			CopyBackStatements: copyBackStatements.AsEnumerable().Reverse().ToArray());
 	}
 

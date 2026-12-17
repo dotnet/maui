@@ -1394,6 +1394,59 @@ public class MethodCallTests
 		Assert.Equal(["conversion failed", "fallback", "live", "3", "1"], values);
 	}
 
+	[Theory]
+	[InlineData("enable", "p.Items[0].Name")]
+	[InlineData("enable", "p.Items[0]")]
+	[InlineData("disable", "p.Items[0]")]
+	public void GeneratedSetterEvaluatesIndexerConversionBeforeNullReceiverCheck(string nullable, string path)
+	{
+		var values = RunScenario($$"""
+			#nullable {{nullable}}
+			using System;
+			using Microsoft.Maui.Controls;
+			public readonly struct Key
+			{
+				public static bool Fail;
+				public static implicit operator Key(int index)
+					=> Fail ? throw new InvalidOperationException("conversion failed") : default;
+			}
+			public class Node
+			{
+				public string Name { get; set; } = "initial";
+				public override string ToString() => Name;
+			}
+			public class Model
+			{
+				public Model Items { get; set; }
+				{{(path.EndsWith(".Name", StringComparison.Ordinal)
+					? "public Node this[Key key] => node; private readonly Node node = new();"
+					: "public string this[Key key] { get => value; set => this.value = value; } private string value = \"initial\";")}}
+			}
+			public static class Scenario
+			{
+				public static string[] Run()
+				{
+					var items = new Model();
+					var source = new Model { Items = items };
+					var label = new Label { BindingContext = source };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Model p) => {{path}}, BindingMode.TwoWay));
+					source.Items = null;
+					label.Text = "ignored";
+					Key.Fail = true;
+					string failure = null;
+					try { label.Text = "failed"; }
+					catch (InvalidOperationException exception) { failure = exception.Message; }
+					Key.Fail = false;
+					var beforeWrite = items[0].ToString();
+					source.Items = items;
+					label.Text = "updated";
+					return [failure, beforeWrite, items[0].ToString()];
+				}
+			}
+			""");
+		Assert.Equal(["conversion failed", "initial", "updated"], values);
+	}
+
 	[Fact]
 	public void GeneratedIndexerGuardPreservesConversionDataflowAnnotations()
 	{
