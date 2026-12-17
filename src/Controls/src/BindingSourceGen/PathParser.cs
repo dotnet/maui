@@ -842,17 +842,40 @@ public class PathParser
 		var isReferenceType = typeSymbol?.IsReferenceType ?? false;
 		var isArrayElement = receiverType is IArrayTypeSymbol;
 		var argumentName = argumentList[0].NameColon?.Name.Identifier.Text;
+		var callerArgumentExpressions = GetIndexerCallerArgumentExpressions(node);
 		IPathPart part = new IndexAccess(name, indexValue, !isReferenceType, IsArrayElement: isArrayElement, ResultType: typeSymbol?.CreateTypeDescription(_enabledNullable))
 		{
 			ArgumentName = argumentName,
-			NamedArgumentExpression = argumentName is not null && indexValue is not (int or string or EnumIndex)
+			NamedArgumentExpression = (callerArgumentExpressions is not null || argumentName is not null && indexValue is not (int or string or EnumIndex))
 				&& _semanticModel.GetTypeInfo(indexExpression).Type is { } indexType
 				&& IsClosedAndNameable(indexType)
 				? FormatConstant(indexValue, indexType) : null,
+			CallerArgumentExpressions = callerArgumentExpressions,
 		};
 		TrackUnsafeMember(elementAccessSymbol, part, node);
 
 		return Result<List<IPathPart>>.Success(new List<IPathPart>([part]));
+	}
+
+	string? GetIndexerCallerArgumentExpressions(SyntaxNode node)
+	{
+		if (_semanticModel.GetOperation(node) is not Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation { Property.IsIndexer: true } indexer)
+			return null;
+
+		string? arguments = null;
+		foreach (var argument in indexer.Arguments)
+		{
+			if (argument is not { IsImplicit: true, Parameter: { } parameter }
+				|| !parameter.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString()
+					== "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute"))
+				continue;
+
+			var value = argument.Value is Microsoft.CodeAnalysis.Operations.IConversionOperation conversion ? conversion.Operand : argument.Value;
+			if (value.ConstantValue is { HasValue: true, Value: string text })
+				arguments += $", @{parameter.Name}: {FormatConstant(text, parameter.Type)}";
+		}
+
+		return arguments;
 	}
 
 	internal static bool RequiresCallerScope(ExpressionSyntax expression, SemanticModel model, CancellationToken cancellationToken = default)

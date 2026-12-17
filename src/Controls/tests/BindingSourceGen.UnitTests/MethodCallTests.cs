@@ -1291,6 +1291,32 @@ public class MethodCallTests
 	}
 
 	[Fact]
+	public void GeneratedBindingPreservesIndexerCallerArgumentExpression()
+	{
+		var values = RunScenario("""
+			#nullable enable
+			using System.Runtime.CompilerServices;
+			using Microsoft.Maui.Controls;
+			public class Model
+			{
+				public const int Key = 0;
+				public Model Items => this;
+				public string this[int index, [CallerArgumentExpression("index")] string expression = ""] => expression;
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var label = new Label { BindingContext = new Model() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Model p) => p.Items[Model.Key], BindingMode.OneTime));
+					return [label.Text];
+				}
+			}
+			""");
+		Assert.Equal(["Model.Key"], values);
+	}
+
+	[Fact]
 	public void GeneratedBindingPreservesEscapedStringIndex()
 	{
 		var values = RunScenario("""

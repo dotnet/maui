@@ -34,7 +34,8 @@ public static class AccessExpressionBuilder
 			string text => Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(text, quote: true),
 			_ => throw new NotSupportedException($"Unsupported index value: {index.Index.GetType()}"),
 		});
-		return index.ArgumentName is { } name ? $"{receiver}[{name}: {value}]" : $"{receiver}[{value}]";
+		var argument = index.ArgumentName is { } name ? $"{name}: {value}" : value;
+		return $"{receiver}[{argument}{index.CallerArgumentExpressions}]";
 	}
 
 	internal static string QualifiedExtensionExpression(string type, MethodCall method, string receiver, IEnumerable<string> arguments)
