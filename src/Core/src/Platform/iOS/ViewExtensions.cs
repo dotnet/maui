@@ -166,11 +166,9 @@ namespace Microsoft.Maui.Platform
 			{
 				platformView.SemanticContentAttribute = updateValue;
 
-				// Refresh logical alignment without replaying an unset Button's mapper.
-				if (view is ITextAlignment &&
-					(view is not IButtonTextAlignment { HasHorizontalTextAlignment: false } ||
-						view.Handler is ButtonHandler { OwnsHorizontalTextAlignment: true }))
+				if (view is ITextAlignment)
 				{
+					// A change in flow direction may mean a change in text alignment
 					view.Handler?.UpdateValue(nameof(ITextAlignment.HorizontalTextAlignment));
 				}
 
@@ -651,13 +649,19 @@ namespace Microsoft.Maui.Platform
 		{
 			// Interaction should not be disabled for an editor if it is set as read-only
 			// because this prevents users from scrolling the content inside an editor.
-			if (view is not IEditor && view is ITextInput textInput)
+			if (view is IEntry entry && handler.PlatformView is MauiTextField { ReadOnlyEntryGesturesEnabled: true } textField)
+			{
+				platformView.UserInteractionEnabled = textField.IsEntryInteractionEnabled(entry) &&
+					(platformView is not WrapperView || entry.IsEnabled);
+			}
+			else if (view is not IEditor && view is ITextInput textInput)
 			{
 				platformView.UpdateInputTransparent(textInput.IsReadOnly, view.InputTransparent);
-				return;
 			}
-
-			platformView.UpdateInteractionState(view);
+			else
+			{
+				platformView.UpdateInteractionState(view);
+			}
 		}
 
 		public static void UpdateInputTransparent(this UIView platformView, bool isReadOnly, bool inputTransparent)

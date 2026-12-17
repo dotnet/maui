@@ -37,9 +37,10 @@ namespace UITest.Appium
 			{
 				try
 				{
-					FindElement(app, element).Click();
+					FindElementForInteraction(app, element).Click();
 				}
-				catch (StaleElementReferenceException) when (app is AppiumCatalystApp)
+				// On iOS the click fallback taps the center of the same stale element, so re-find it instead.
+				catch (StaleElementReferenceException) when (app is AppiumCatalystApp || app is AppiumIOSApp)
 				{
 					app.WaitForElement(element).Click();
 				}
@@ -60,7 +61,7 @@ namespace UITest.Appium
 				{
 					app.FindElement(query).Tap();
 				}
-				catch (StaleElementReferenceException) when (app is AppiumCatalystApp)
+				catch (StaleElementReferenceException) when (app is AppiumCatalystApp || app is AppiumIOSApp)
 				{
 					app.WaitForElement(query).Tap();
 				}
@@ -74,8 +75,13 @@ namespace UITest.Appium
 		/// <param name="element">Target Element.</param>
 		public static void Click(this IApp app, string element)
 		{
-			RunWithTimeout(() => FindElement(app, element).Click());
+			RunWithTimeout(() => FindElementForInteraction(app, element).Click());
 		}
+
+		static IUIElement FindElementForInteraction(IApp app, string element) =>
+			app.Config.GetProperty<bool>("DirectLaunch")
+				? app.WaitForElement(element)
+				: FindElement(app, element);
 
 		/// <summary>
 		/// Performs a mouse click on the matched element.
@@ -212,6 +218,18 @@ namespace UITest.Appium
 		/// <param name="elementId">The id of the element to locate and measure.</param>
 		/// <param name="timeout">Optional timeout for each wait operation. Default is null, which uses the default timeout.</param>
 		public static Rectangle WaitForElementAndGetRect(this IApp app, string elementId, TimeSpan? timeout = null)
+			=> GetRectWithRefresh(() => app.WaitForElement(elementId, timeout: timeout));
+
+		/// <summary>
+		/// Waits for the queried element and reads its rectangle, re-querying if the reference becomes stale.
+		/// </summary>
+		/// <param name="app">The app to query.</param>
+		/// <param name="query">The query used to locate the element.</param>
+		/// <param name="timeout">Optional timeout for each wait operation.</param>
+		public static Rectangle WaitForElementAndGetRect(this IApp app, IQuery query, TimeSpan? timeout = null)
+			=> GetRectWithRefresh(() => app.WaitForElement(query, timeout: timeout));
+
+		static Rectangle GetRectWithRefresh(Func<IUIElement> findElement)
 		{
 			StaleElementReferenceException? lastStale = null;
 
@@ -219,7 +237,7 @@ namespace UITest.Appium
 			{
 				try
 				{
-					return app.WaitForElement(elementId, timeout: timeout).GetRect();
+					return findElement().GetRect();
 				}
 				catch (StaleElementReferenceException ex)
 				{
@@ -363,7 +381,7 @@ namespace UITest.Appium
 			timeout ??= DefaultTimeout;
 			retryFrequency ??= TimeSpan.FromMilliseconds(500);
 
-			DateTime start = DateTime.Now;
+			var timer = Stopwatch.StartNew();
 
 			while (true)
 			{
@@ -372,13 +390,13 @@ namespace UITest.Appium
 					return true;
 				}
 
-				long elapsed = DateTime.Now.Subtract(start).Ticks;
+				long elapsed = timer.Elapsed.Ticks;
 				if (elapsed >= timeout.Value.Ticks)
 				{
 					return false;
 				}
 
-				Thread.Sleep(retryFrequency.Value.Milliseconds);
+				Thread.Sleep(retryFrequency.Value);
 			}
 		}
 
@@ -394,7 +412,7 @@ namespace UITest.Appium
 			timeout ??= DefaultTimeout;
 			retryFrequency ??= TimeSpan.FromMilliseconds(500);
 
-			DateTime start = DateTime.Now;
+			var timer = Stopwatch.StartNew();
 
 			while (true)
 			{
@@ -403,7 +421,7 @@ namespace UITest.Appium
 					return true;
 				}
 
-				long elapsed = DateTime.Now.Subtract(start).Ticks;
+				long elapsed = timer.Elapsed.Ticks;
 				if (elapsed >= timeout.Value.Ticks)
 				{
 					return false;
@@ -1009,7 +1027,7 @@ namespace UITest.Appium
 		{
 			timeout ??= DefaultTimeout;
 			retryFrequency ??= TimeSpan.FromMilliseconds(500);
-			DateTime start = DateTime.Now;
+			var timer = Stopwatch.StartNew();
 
 			while (true)
 			{
@@ -1022,7 +1040,7 @@ namespace UITest.Appium
 				{
 
 					// Check if timeout has been reached
-					long elapsed = DateTime.Now.Subtract(start).Ticks;
+					long elapsed = timer.Elapsed.Ticks;
 					if (elapsed >= timeout.Value.Ticks)
 					{
 						// Timeout reached, rethrow the last exception
@@ -1030,7 +1048,7 @@ namespace UITest.Appium
 					}
 
 					// Wait before retrying
-					Task.Delay(retryFrequency.Value.Milliseconds).Wait();
+					Task.Delay(retryFrequency.Value).Wait();
 				}
 			}
 		}
@@ -1126,7 +1144,7 @@ namespace UITest.Appium
 			timeout ??= DefaultTimeout;
 			TimeSpan retryFrequency = TimeSpan.FromMilliseconds(500);
 
-			DateTime start = DateTime.Now;
+			var timer = Stopwatch.StartNew();
 			string? lastObservedText = null;
 
 			while (true)
@@ -1142,7 +1160,7 @@ namespace UITest.Appium
 					}
 				}
 
-				long elapsed = DateTime.Now.Subtract(start).Ticks;
+				long elapsed = timer.Elapsed.Ticks;
 				if (elapsed >= timeout.Value.Ticks)
 				{
 					Debug.WriteLine($">>>>> {elapsed} ticks elapsed, timeout value is {timeout.Value.Ticks}; last observed text for '{automationId}' was '{lastObservedText ?? "<unavailable>"}', expected '{expected}'");
@@ -1831,7 +1849,10 @@ namespace UITest.Appium
 		/// <param name="app">Represents the main gateway to interact with an app.</param>
 		public static void CloseApp(this IApp app)
 		{
-			app.CommandExecutor.Execute("closeApp", ImmutableDictionary<string, object>.Empty);
+			var response = app.CommandExecutor.Execute("closeApp", ImmutableDictionary<string, object>.Empty);
+			if (app.Config.GetProperty<bool>("DirectLaunch") && app.GetTestDevice() != TestDevice.Android &&
+				response.Result != CommandResponseResult.Success)
+				throw new InvalidOperationException("App termination failed.");
 		}
 
 		/// <summary>
@@ -2826,13 +2847,13 @@ namespace UITest.Appium
 			retryFrequency ??= TimeSpan.FromMilliseconds(500);
 			timeoutMessage ??= "Timed out on query.";
 
-			DateTime start = DateTime.Now;
+			var timer = Stopwatch.StartNew();
 
 			IUIElement? result = query();
 
 			while (!satisfactory(result))
 			{
-				long elapsed = DateTime.Now.Subtract(start).Ticks;
+				long elapsed = timer.Elapsed.Ticks;
 				if (elapsed >= timeout.Value.Ticks)
 				{
 					Debug.WriteLine($">>>>> {elapsed} ticks elapsed, timeout value is {timeout.Value.Ticks}");
@@ -2840,7 +2861,7 @@ namespace UITest.Appium
 					throw new TimeoutException(timeoutMessage);
 				}
 
-				Task.Delay(retryFrequency.Value.Milliseconds).Wait();
+				Task.Delay(retryFrequency.Value).Wait();
 				result = query();
 			}
 
