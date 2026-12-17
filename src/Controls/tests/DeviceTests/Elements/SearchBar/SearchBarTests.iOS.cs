@@ -12,6 +12,38 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class SearchBarTests
 	{
 		[Fact]
+		public Task TextMapperPrependCannotOverwriteReplacementQuery() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var original = new Controls.SearchBar { Text = "original" };
+				var replacement = new Controls.SearchBar { Text = "replacement" };
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				bool replaceOnTextMapping = false;
+				mapper.PrependToMapping(nameof(ISearchBar.Text), (handler, searchBar) =>
+				{
+					if (replaceOnTextMapping && ReferenceEquals(searchBar, original))
+						handler.SetVirtualView(replacement);
+				});
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(original, handler, MauiContext);
+				try
+				{
+					var platformView = handler.PlatformView;
+					replaceOnTextMapping = true;
+					handler.UpdateValue(nameof(ISearchBar.Text));
+
+					Assert.Same(replacement, handler.VirtualView);
+					Assert.Same(platformView, handler.PlatformView);
+					Assert.Equal("replacement", replacement.Text);
+					Assert.Equal("replacement", platformView.Text);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		[Fact]
 		public async Task CancelButtonIsHiddenWithoutFocusByDefault()
 		{
 			await InvokeOnMainThreadAsync(() =>

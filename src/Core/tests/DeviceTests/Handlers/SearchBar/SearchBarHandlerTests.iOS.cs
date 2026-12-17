@@ -419,6 +419,38 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task TextMapperPrependCannotOverwriteReplacementQuery() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var original = new SearchBarVisibilityStub { Text = "original" };
+				var replacement = new SearchBarVisibilityStub { Text = "replacement" };
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				bool replaceOnTextMapping = false;
+				mapper.PrependToMapping(nameof(ISearchBar.Text), (handler, searchBar) =>
+				{
+					if (replaceOnTextMapping && ReferenceEquals(searchBar, original))
+						handler.SetVirtualView(replacement);
+				});
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(original, handler);
+				try
+				{
+					var platformView = handler.PlatformView;
+					replaceOnTextMapping = true;
+					handler.UpdateValue(nameof(ISearchBar.Text));
+
+					Assert.Same(replacement, handler.VirtualView);
+					Assert.Same(platformView, handler.PlatformView);
+					Assert.Equal("replacement", replacement.Text);
+					Assert.Equal("replacement", platformView.Text);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		[Fact]
 		public Task VisibilityMapperCanDisconnectDuringTextNotification() =>
 			InvokeOnMainThreadAsync(() =>
 			{

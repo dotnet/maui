@@ -98,7 +98,9 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapText(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			if (((IElementHandler)handler).PlatformView is not MauiSearchBar platformView)
+			var elementHandler = (IElementHandler)handler;
+			if (!ReferenceEquals(elementHandler.VirtualView, searchBar) ||
+				elementHandler.PlatformView is not MauiSearchBar platformView)
 				return;
 
 			var attachmentVersion = platformView.AttachmentVersion;
