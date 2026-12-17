@@ -21,6 +21,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(new TriStateCheckbox().IsChecked);
 		}
 
+		[Fact]
+		public void ThrowingCheckedChangedDoesNotBlockLaterWrites()
+		{
+			var checkbox = new TriStateCheckbox();
+			var error = new InvalidOperationException();
+			var values = new List<bool?>();
+			checkbox.CheckedChanged += (_, e) =>
+			{
+				values.Add(e.Value);
+				if (e.Value is true)
+				{
+					checkbox.IsChecked = null;
+					throw error;
+				}
+			};
+
+			Assert.Same(error, Assert.Throws<InvalidOperationException>(() => { checkbox.IsChecked = true; }));
+			Assert.True(checkbox.IsChecked);
+
+			checkbox.IsChecked = false;
+
+			Assert.False(checkbox.IsChecked);
+			Assert.Equal(new bool?[] { true, false }, values);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

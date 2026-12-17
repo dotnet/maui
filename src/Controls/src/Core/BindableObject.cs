@@ -885,25 +885,53 @@ namespace Microsoft.Maui.Controls
 			else
 			{
 				var silent = (privateAttributes & SetValuePrivateFlags.Silent) != 0;
-				context.Attributes |= BindableContextAttributes.IsBeingSet;
-				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent, onlyIfNull);
-
-				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
-				if (delayQueue != null)
+				if (property.RecoerceAfterPropertyChanging)
 				{
-					while (delayQueue.Count > 0)
-					{
-						SetValueArgs s = delayQueue.Dequeue();
-						if (s != null && s.TryPrepareWrite())
-							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent, s.OnlyIfNull);
-					}
-
-					context.DelayedSetters = null;
+					SetValueCoreGuarded(property, context, value, currentlyApplying, attributes, specificity, silent, onlyIfNull);
+					return;
 				}
 
+				context.Attributes |= BindableContextAttributes.IsBeingSet;
+				SetValueAndApplyDelayedSetters(property, context, value, currentlyApplying, attributes, specificity, silent, onlyIfNull);
 				if (EndPropertySet(context))
 					OnPropertySetSettled(property);
 			}
+		}
+
+		void SetValueCoreGuarded(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, bool onlyIfNull)
+		{
+			bool notifyAfterSet;
+			context.Attributes |= BindableContextAttributes.IsBeingSet;
+			try
+			{
+				SetValueAndApplyDelayedSetters(property, context, value, currentlyApplying, attributes, specificity, silent, onlyIfNull);
+			}
+			finally
+			{
+				_applying = currentlyApplying;
+				context.DelayedSetters = null;
+				notifyAfterSet = EndPropertySet(context);
+			}
+
+			if (notifyAfterSet)
+				OnPropertySetSettled(property);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		void SetValueAndApplyDelayedSetters(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, bool onlyIfNull)
+		{
+			SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent, onlyIfNull);
+			if (context.DelayedSetters is not { } delayQueue)
+				return;
+
+			while (delayQueue.Count > 0)
+			{
+				SetValueArgs s = delayQueue.Dequeue();
+				if (s != null && s.TryPrepareWrite())
+					SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent, s.OnlyIfNull);
+			}
+
+			context.DelayedSetters = null;
 		}
 
 		private protected void NotifyWhenPropertySetSettles(BindableProperty property)

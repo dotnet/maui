@@ -344,7 +344,7 @@ namespace Microsoft.Maui.Controls
 				OnBindablePropertySetCompleted(property, false);
 		}
 
-		// Unlike SetValueCoreAfterCoerce, a throwing notification must not leave the property stuck in IsBeingSet
+		// Unlike the legacy object path, a throwing notification must not leave the property stuck in IsBeingSet
 		// (every later set would be queued forever) or the object stuck applying a binding. Typed properties are new
 		// API, so they start exception-safe.
 		// box: the object the value of an object write came in, kept for object reads if it becomes the highest value.
