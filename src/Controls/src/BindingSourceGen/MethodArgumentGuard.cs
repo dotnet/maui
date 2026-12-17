@@ -61,6 +61,9 @@ public sealed class MethodArgumentGuard(string source, string unavailableFlag = 
 	static bool Uses(string name, IReadOnlyList<string>? statements)
 		=> statements is null || statements.Any(statement => statement.IndexOf(name, StringComparison.Ordinal) >= 0);
 
+	internal static bool ChecksReceiverAfterArguments(IPathPart part)
+		=> part is MethodCall { Arguments.Length: > 0 } or IndexAccess { UserDefinedConversionType: not null };
+
 	public string Extend(string receiver, IPathPart part, bool checkCallReceiver = false)
 	{
 		if (part is MethodCall { FileLocalExtensionType: { } type, ExtensionIsGloballyImported: false } extension)
@@ -72,6 +75,13 @@ public sealed class MethodArgumentGuard(string source, string unavailableFlag = 
 			var arguments = method.Arguments.Select(Format).ToArray();
 			arguments[arguments.Length - 1] = CheckAfterArgument(local, arguments[arguments.Length - 1]);
 			return $"({receiver} switch {{ var {local} => {local}!.{method.MethodName}{method.TypeArguments}({string.Join(", ", arguments)}) }})";
+		}
+		if (checkCallReceiver && part is IndexAccess { UserDefinedConversionType: { } convertedType } index)
+		{
+			var local = NewLocal();
+			var access = AccessExpressionBuilder.FormatIndexAccess($"{local}!", index,
+				argument => CheckAfterImplicitConversion(local, argument, convertedType, accessedMembers: null));
+			return $"({receiver} switch {{ var {local} => {access} }})";
 		}
 		return AccessExpressionBuilder.ExtendExpression(receiver, part, source, Format);
 	}
@@ -179,7 +189,7 @@ public sealed class MethodArgumentGuard(string source, string unavailableFlag = 
 				return ReadConditional(receiver, parts, index, end, conditional, resultType);
 
 			var check = previous is not null && Getter.CanBeNull(previous) && part is not Cast && Getter.DereferencesReceiver(part);
-			var checkCall = check && part is MethodCall { Arguments.Length: > 0 };
+			var checkCall = check && ChecksReceiverAfterArguments(part);
 			if (check && !checkCall)
 				receiver = CheckReceiver(receiver, preserveDataflow: IsTypeReceiver(previous!));
 			receiver = Extend(receiver, part, checkCall);

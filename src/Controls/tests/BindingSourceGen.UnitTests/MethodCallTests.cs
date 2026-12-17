@@ -1329,6 +1329,46 @@ public class MethodCallTests
 	}
 
 	[Fact]
+	public void GeneratedBindingEvaluatesIndexerConversionBeforeNullReceiverCheck()
+	{
+		var values = RunScenario("""
+			using System;
+			using Microsoft.Maui.Controls;
+			public readonly struct Key
+			{
+				public static implicit operator Key(int index)
+					=> index == 0 ? throw new InvalidOperationException("conversion failed") : default;
+			}
+			public class Model
+			{
+				public Model Items => null;
+				public string this[Key key] => "live";
+			}
+			public static class Scenario
+			{
+				public static string[] Run()
+				{
+					var label = new Label { BindingContext = new Model() };
+					string failure = null;
+					try
+					{
+						label.SetBinding(Label.TextProperty, Binding.Create(static (Model p) => p.Items[0],
+							BindingMode.OneTime, fallbackValue: "fallback"));
+					}
+					catch (InvalidOperationException exception)
+					{
+						failure = exception.Message;
+					}
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Model p) => p.Items[1],
+						BindingMode.OneTime, fallbackValue: "fallback"));
+					return [failure, label.Text];
+				}
+			}
+			""");
+		Assert.Equal(["conversion failed", "fallback"], values);
+	}
+
+	[Fact]
 	public void GeneratedBindingPreservesEscapedStringIndex()
 	{
 		var values = RunScenario("""

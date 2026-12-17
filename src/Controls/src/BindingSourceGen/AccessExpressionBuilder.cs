@@ -25,7 +25,7 @@ public static class AccessExpressionBuilder
 			_ => throw new NotSupportedException($"Unsupported path part type: {nextPart.GetType()}"),
 		};
 
-	static string FormatIndexAccess(string receiver, IndexAccess index)
+	internal static string FormatIndexAccess(string receiver, IndexAccess index, Func<string, string>? convert = null)
 	{
 		var value = index.NamedArgumentExpression ?? (index.Index switch
 		{
@@ -34,6 +34,8 @@ public static class AccessExpressionBuilder
 			string text => Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(text, quote: true),
 			_ => throw new NotSupportedException($"Unsupported index value: {index.Index.GetType()}"),
 		});
+		if (convert is not null)
+			value = convert(value);
 		var argument = index.ArgumentName is { } name ? $"{name}: {value}" : value;
 		return $"{receiver}[{argument}{index.CallerArguments}]";
 	}

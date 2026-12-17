@@ -852,6 +852,9 @@ public class PathParser
 				&& indexType.Type is { } constantType && IsClosedAndNameable(constantType)
 				? FormatConstant(constantValue, constantType) : null,
 			CallerArguments = callerArguments,
+			UserDefinedConversionType = _semanticModel.GetConversion(indexExpression) is { IsUserDefined: true, MethodSymbol: { } conversion }
+				&& !RequiresScope(conversion) && indexType.ConvertedType is { } convertedType && IsClosedAndNameable(convertedType)
+				? convertedType.CreateTypeDescription(_enabledNullable).ToString() : null,
 		};
 		TrackUnsafeMember(elementAccessSymbol, part, node);
 
