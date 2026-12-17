@@ -62,9 +62,11 @@ public partial class HybridWebViewTests_Initialization
 		});
 
 	[Theory]
-	[InlineData(true)]
-	[InlineData(false)]
-	public Task RemovingCustomChromeClientEndsFullscreen(bool replaceClient) =>
+	[InlineData(true, false)]
+	[InlineData(false, false)]
+	[InlineData(true, true)]
+	[InlineData(false, true)]
+	public Task RemovingCustomChromeClientEndsFullscreen(bool replaceClient, bool fromFullscreenCallback) =>
 		RunTest(_ => { }, (handler, _) =>
 		{
 			var platformView = handler.PlatformView;
@@ -75,23 +77,44 @@ public partial class HybridWebViewTests_Initialization
 			var systemBarsBehavior = OperatingSystem.IsAndroidVersionAtLeast(30) ? insetsController?.SystemBarsBehavior : null;
 			using var client = new CustomChromeClient(handler);
 			using var replacement = new WebChromeClient();
+			using var supersededReplacement = new WebChromeClient();
 			using var customView = new View(activity);
-			using var callback = new RecordingCustomViewCallback();
+			using var callback = new RecordingCustomViewCallback(fromFullscreenCallback ? ChangeClient : null);
 			platformView.SetWebChromeClient(client);
+
+			void ChangeClient()
+			{
+				if (replaceClient)
+				{
+					platformView.SetWebChromeClient(replacement);
+				}
+				else
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			}
 
 			try
 			{
 				client.OnShowCustomView(customView, callback);
 				Assert.Same(activity.Window?.DecorView, customView.Parent);
 
-				if (replaceClient)
-					platformView.SetWebChromeClient(replacement);
+				if (fromFullscreenCallback)
+				{
+					platformView.SetWebChromeClient(supersededReplacement);
+				}
 				else
-					((IElementHandler)handler).DisconnectHandler();
+				{
+					ChangeClient();
+				}
 
 				Assert.Null(customView.Parent);
 				Assert.Equal(orientation, activity.RequestedOrientation);
 				Assert.Equal(1, callback.HiddenCount);
+				if (OperatingSystem.IsAndroidVersionAtLeast(26))
+				{
+					Assert.Same(replaceClient ? replacement : null, platformView.WebChromeClient);
+				}
 			}
 			finally
 			{
@@ -106,10 +129,14 @@ public partial class HybridWebViewTests_Initialization
 	{
 	}
 
-	sealed class RecordingCustomViewCallback : Java.Lang.Object, WebChromeClient.ICustomViewCallback
+	sealed class RecordingCustomViewCallback(Action? onHidden) : Java.Lang.Object, WebChromeClient.ICustomViewCallback
 	{
 		public int HiddenCount { get; private set; }
 
-		public void OnCustomViewHidden() => HiddenCount++;
+		public void OnCustomViewHidden()
+		{
+			HiddenCount++;
+			onHidden?.Invoke();
+		}
 	}
 }
