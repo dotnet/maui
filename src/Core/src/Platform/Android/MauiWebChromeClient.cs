@@ -30,6 +30,12 @@ namespace Microsoft.Maui.Platform
 		/// <exception cref="ArgumentNullException"><paramref name="handler"/> is <see langword="null"/>.</exception>
 		/// <remarks>
 		/// This overload supports both WebView and HybridWebView handlers.
+		/// For HybridWebView, pass the <see cref="IHybridWebViewHandler"/> directly and install the
+		/// client on its <see cref="IHybridWebViewHandler.PlatformView"/> instead of casting to
+		/// <see cref="IWebViewHandler"/>. A custom client subclass should accept an
+		/// <see cref="IViewHandler"/> and pass it to this constructor.
+		/// The default Android HybridWebView clears the installed client and unregisters its pending
+		/// file chooser callbacks on handler disconnect. The app that creates the client still owns its disposal.
 		/// </remarks>
 		public MauiWebChromeClient(IViewHandler handler)
 		{
@@ -46,7 +52,7 @@ namespace Microsoft.Maui.Platform
 
 		public void UnregisterCallbacks()
 		{
-			if (_requestCodes is null || _requestCodes.Count == 0 || !_activityRef.TryGetTarget(out Activity _))
+			if (_requestCodes is null)
 				return;
 
 			foreach (int requestCode in _requestCodes)

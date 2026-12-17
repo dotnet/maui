@@ -10,21 +10,19 @@ namespace Microsoft.Maui.DeviceTests;
 public partial class HybridWebViewTests_Initialization
 {
 	[Fact]
-	public Task CanInstallCustomChromeClient() =>
+	public Task DisconnectHandlerClearsInstalledCustomChromeClient() =>
 		RunTest(_ => { }, (handler, _) =>
 		{
 			using var client = new CustomChromeClient(handler);
 			var platformView = handler.PlatformView;
 			platformView.SetWebChromeClient(client);
-			try
-			{
-				if (OperatingSystem.IsAndroidVersionAtLeast(26))
-					Assert.Same(client, platformView.WebChromeClient);
-			}
-			finally
-			{
-				platformView.SetWebChromeClient(null);
-			}
+			if (OperatingSystem.IsAndroidVersionAtLeast(26))
+				Assert.Same(client, platformView.WebChromeClient);
+
+			((IElementHandler)handler).DisconnectHandler();
+
+			if (OperatingSystem.IsAndroidVersionAtLeast(26))
+				Assert.NotSame(client, platformView.WebChromeClient);
 		});
 
 	[Fact]

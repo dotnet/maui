@@ -10,3 +10,4 @@ override Microsoft.Maui.Animations.PlatformTicker.SystemEnabled.get -> bool
 override Microsoft.Maui.Animations.PlatformTicker.SystemEnabled.set -> void
 ~override Microsoft.Maui.Platform.WrapperView.DrawShadow(Android.Graphics.Canvas canvas, int viewWidth, int viewHeight) -> void
 ~Microsoft.Maui.Platform.MauiWebChromeClient.MauiWebChromeClient(Microsoft.Maui.IViewHandler handler) -> void
+override Microsoft.Maui.Platform.MauiHybridWebView.SetWebChromeClient(Android.Webkit.WebChromeClient? client) -> void
