@@ -27,7 +27,6 @@ namespace Microsoft.Maui.Graphics.Platform
 		int[] _destinationPixels;
 		bool _ownsDestination;
 		bool _needsIsolation;
-		bool _hasStateChanges;
 
 		internal PlatformBlendRenderer(Canvas target, Bitmap bitmap = null, bool deferred = false, int width = 0, int height = 0)
 		{
@@ -52,7 +51,6 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		internal void ChangeState(Action<Canvas> change)
 		{
-			_hasStateChanges = true;
 			if (!_deferred)
 			{
 				change(_target);
@@ -88,62 +86,6 @@ namespace Microsoft.Maui.Graphics.Platform
 			var copy = new Path(path);
 			_resources.Add(copy);
 			ChangeState(canvas => canvas.ClipPath(copy));
-		}
-
-		/// <summary>
-		/// Replaces every surface's matrix with <paramref name="matrix"/> relative to that surface's
-		/// starting matrix. The native target starts at its original matrix; local surfaces start at identity.
-		/// The renderer takes ownership of <paramref name="matrix"/>.
-		/// </summary>
-		internal void SetMatrix(Matrix matrix)
-		{
-			_resources.Add(matrix);
-			ChangeState(canvas =>
-			{
-				if (canvas == _target)
-				{
-					using var absolute = new Matrix(_initialMatrix);
-					absolute.PreConcat(matrix);
-					canvas.Matrix = absolute;
-				}
-				else
-				{
-					canvas.Matrix = matrix;
-				}
-			});
-		}
-
-		/// <summary>
-		/// Gets the current matrix relative to the surfaces' starting matrices.
-		/// </summary>
-		internal void GetMatrix(Matrix result)
-		{
-			if (!_hasStateChanges)
-			{
-				result.Reset();
-				return;
-			}
-
-#pragma warning disable CS0618 // Android Canvas.GetMatrix is deprecated.
-			// Local surfaces start at identity, so their matrix is already relative.
-			if (_recording is not null)
-			{
-				_recording.GetMatrix(result);
-			}
-			else if (_destinationCanvas is not null && _destinationCanvas != _target)
-			{
-				_destinationCanvas.GetMatrix(result);
-			}
-			else
-			{
-				_target.GetMatrix(result);
-				using var inverse = new Matrix();
-				if (_initialMatrix.Invert(inverse))
-				{
-					result.PostConcat(inverse);
-				}
-			}
-#pragma warning restore CS0618
 		}
 
 		internal void UseNativeCanvas()

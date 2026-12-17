@@ -94,6 +94,7 @@
         <_MauiSplashInputsFile>$(_ResizetizerIntermediateOutputPath)mauisplash.inputs</_MauiSplashInputsFile>
         <_MauiSplashOutputsFile>$(_ResizetizerIntermediateOutputPath)mauisplash.outputs</_MauiSplashOutputsFile>
         <_MauiManifestStampFile>$(_ResizetizerIntermediateOutputPath)mauimanifest.stamp</_MauiManifestStampFile>
+        <_MauiManifestMetadataFile>$(_ResizetizerIntermediateOutputPath)mauimanifest.metadata</_MauiManifestMetadataFile>
 
         <_ResizetizerIntermediateOutputRoot>$(_ResizetizerIntermediateOutputPath)resizetizer\</_ResizetizerIntermediateOutputRoot>
         <_MauiIntermediateImages>$(_ResizetizerIntermediateOutputRoot)r\</_MauiIntermediateImages>
@@ -1155,7 +1156,7 @@
             Condition="('$(_ResizetizerIsWindowsAppSdk)' == 'True') And ('@(AppxManifest)@(_MauiAppxManifest)' !='')"
             DependsOnTargets="$(MauiGeneratePackageAppxManifestDependsOnTargets)"
             Inputs="$(MSBuildThisFileFullPath);$(_ResizetizerTaskAssemblyName);$(_ResizetizerInputsFile);$(_MauiSplashInputsFile);@(AppxManifest);@(_MauiAppxManifest)"
-            Outputs="$(_MauiManifestStampFile);$(_MauiIntermediateManifest)Package.appxmanifest">
+            Outputs="$(_MauiManifestStampFile);$(_MauiIntermediateManifest)Package.appxmanifest;$(_MauiManifestMetadataFile)">
 
         <PropertyGroup>
             <_MauiWindowsApplicationId Condition="'$(_MauiWindowsApplicationId)' == '' and '$(ApplicationIdGuid)' != ''">$(ApplicationIdGuid)</_MauiWindowsApplicationId>
@@ -1166,12 +1167,20 @@
             IntermediateOutputPath="$(_MauiIntermediateManifest)"
             AppxManifest="@(AppxManifest);@(_MauiAppxManifest)"
             GeneratedFilename="Package.appxmanifest"
+            MetadataOutputPath="$(_MauiManifestMetadataFile)"
             ApplicationId="$(_MauiWindowsApplicationId)"
             ApplicationDisplayVersion="$(ApplicationDisplayVersion)"
             ApplicationVersion="$(ApplicationVersion)"
             ApplicationTitle="$(ApplicationTitle)"
             AppIcon="@(MauiImage->WithMetadataValue('IsAppIcon', 'true'))"
-            SplashScreen="@(MauiSplashScreen)" />
+            SplashScreen="@(MauiSplashScreen)">
+            <Output TaskParameter="GeneratedAppxManifest" PropertyName="_MauiAppxManifestMetadataLoadedFrom" />
+            <Output TaskParameter="PackageName" PropertyName="_MauiAppxManifestIdentityValue" />
+            <Output TaskParameter="PackageVersion" PropertyName="_MauiAppxManifestVersionValue" />
+            <Output TaskParameter="PublisherDisplayName" PropertyName="_MauiAppxManifestPublisherValue" />
+            <Output TaskParameter="DisplayName" PropertyName="_MauiAppxManifestDisplayNameValue" />
+            <Output TaskParameter="ApplicationExecutable" PropertyName="_MauiAppxManifestExecutableValue" />
+        </GeneratePackageAppxManifest>
 
         <!-- replace user manifest -->
         <ItemGroup Condition="'@(AppxManifest)' != ''">
@@ -1186,7 +1195,7 @@
         <!-- Stamp file for Outputs -->
         <Touch Files="$(_MauiManifestStampFile)" AlwaysCreate="True" />
         <ItemGroup>
-            <FileWrites Include="$(_MauiManifestStampFile)" />
+            <FileWrites Include="$(_MauiManifestStampFile);$(_MauiIntermediateManifest)Package.appxmanifest;$(_MauiManifestMetadataFile)" />
         </ItemGroup>
 
     </Target>
@@ -1200,51 +1209,49 @@
     <Target Name="_MauiGetAssemblyAttributesFromAppxManifest"
             Condition="('@(AppxManifest)@(_MauiAppxManifest)' !='')">
 
-        <PropertyGroup>
-            <_MauiAppxManifestContents>$([System.IO.File]::ReadAllText('$(_MauiIntermediateManifest)Package.appxmanifest'))</_MauiAppxManifestContents>
+        <!-- Incremental builds skip MauiGeneratePackageAppxManifest; reload the cached 5-line summary instead of XML-parsing Package.appxmanifest. -->
+        <ReadLinesFromFile
+            File="$(_MauiManifestMetadataFile)"
+            Condition="'$(_MauiAppxManifestMetadataLoadedFrom)' == '' and Exists('$(_MauiManifestMetadataFile)')">
+            <Output TaskParameter="Lines" ItemName="_MauiAppxManifestMetadataLine" />
+        </ReadLinesFromFile>
+
+        <ItemGroup Condition="'@(_MauiAppxManifestMetadataLine)' != ''">
+            <_MauiAppxManifestMetadataLine Update="@(_MauiAppxManifestMetadataLine)">
+                <_Key>$([System.String]::Copy('%(Identity)').Split('=')[0])</_Key>
+                <_Value>$([System.String]::Copy('%(Identity)').Substring($([MSBuild]::Add($([System.String]::Copy('%(Identity)').IndexOf('=')), 1))))</_Value>
+            </_MauiAppxManifestMetadataLine>
+        </ItemGroup>
+
+        <PropertyGroup Condition="'@(_MauiAppxManifestMetadataLine)' != ''">
+            <_MauiAppxManifestIdentityValue>@(_MauiAppxManifestMetadataLine->WithMetadataValue('_Key', 'Identity')->'%(_Value)')</_MauiAppxManifestIdentityValue>
+            <_MauiAppxManifestVersionValue>@(_MauiAppxManifestMetadataLine->WithMetadataValue('_Key', 'Version')->'%(_Value)')</_MauiAppxManifestVersionValue>
+            <_MauiAppxManifestPublisherValue>@(_MauiAppxManifestMetadataLine->WithMetadataValue('_Key', 'Publisher')->'%(_Value)')</_MauiAppxManifestPublisherValue>
+            <_MauiAppxManifestDisplayNameValue>@(_MauiAppxManifestMetadataLine->WithMetadataValue('_Key', 'DisplayName')->'%(_Value)')</_MauiAppxManifestDisplayNameValue>
+            <_MauiAppxManifestExecutableValue>@(_MauiAppxManifestMetadataLine->WithMetadataValue('_Key', 'Executable')->'%(_Value)')</_MauiAppxManifestExecutableValue>
+            <_MauiAppxManifestMetadataLoadedFrom>$(_MauiManifestMetadataFile)</_MauiAppxManifestMetadataLoadedFrom>
         </PropertyGroup>
 
-        <XmlPeek
-            Namespaces="&lt;Namespace Prefix='ns' Uri='http://schemas.microsoft.com/appx/manifest/foundation/windows10'/&gt;"
-            XmlContent="$(_MauiAppxManifestContents)"
-            Query="/ns:Package/ns:Identity/@Name">
-            <Output TaskParameter="Result" ItemName="_MauiAppxManifestIdentity" />
-        </XmlPeek>
-        <XmlPeek
-            Namespaces="&lt;Namespace Prefix='ns' Uri='http://schemas.microsoft.com/appx/manifest/foundation/windows10'/&gt;"
-            XmlContent="$(_MauiAppxManifestContents)"
-            Query="/ns:Package/ns:Identity/@Version">
-            <Output TaskParameter="Result" ItemName="_MauiAppxManifestVersion" />
-        </XmlPeek>
-        <XmlPeek
-            Namespaces="&lt;Namespace Prefix='ns' Uri='http://schemas.microsoft.com/appx/manifest/foundation/windows10'/&gt;"
-            XmlContent="$(_MauiAppxManifestContents)"
-            Query="/ns:Package/ns:Properties/ns:PublisherDisplayName/text()">
-            <Output TaskParameter="Result" ItemName="_MauiAppxManifestPublisher" />
-        </XmlPeek>
-        <XmlPeek
-            Namespaces="&lt;Namespace Prefix='ns' Uri='http://schemas.microsoft.com/appx/manifest/foundation/windows10'/&gt;"
-            XmlContent="$(_MauiAppxManifestContents)"
-            Query="/ns:Package/ns:Properties/ns:DisplayName/text()">
-            <Output TaskParameter="Result" ItemName="_MauiAppxManifestDisplayName" />
-        </XmlPeek>
+        <ItemGroup Condition="'@(_MauiAppxManifestMetadataLine)' != ''">
+            <_MauiAppxManifestMetadataLine Remove="@(_MauiAppxManifestMetadataLine)" />
+        </ItemGroup>
 
         <ItemGroup>
             <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
                 <_Parameter1>Microsoft.Maui.ApplicationModel.AppInfo.PackageName</_Parameter1>
-                <_Parameter2>@(_MauiAppxManifestIdentity)</_Parameter2>
+                <_Parameter2>$(_MauiAppxManifestIdentityValue)</_Parameter2>
             </AssemblyAttribute>
             <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
                 <_Parameter1>Microsoft.Maui.ApplicationModel.AppInfo.PublisherName</_Parameter1>
-                <_Parameter2>@(_MauiAppxManifestPublisher)</_Parameter2>
+                <_Parameter2>$(_MauiAppxManifestPublisherValue)</_Parameter2>
             </AssemblyAttribute>
             <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
                 <_Parameter1>Microsoft.Maui.ApplicationModel.AppInfo.Name</_Parameter1>
-                <_Parameter2>@(_MauiAppxManifestDisplayName)</_Parameter2>
+                <_Parameter2>$(_MauiAppxManifestDisplayNameValue)</_Parameter2>
             </AssemblyAttribute>
             <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
                 <_Parameter1>Microsoft.Maui.ApplicationModel.AppInfo.Version</_Parameter1>
-                <_Parameter2>@(_MauiAppxManifestVersion)</_Parameter2>
+                <_Parameter2>$(_MauiAppxManifestVersionValue)</_Parameter2>
             </AssemblyAttribute>
         </ItemGroup>
     </Target>

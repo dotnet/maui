@@ -49,7 +49,6 @@ namespace Microsoft.Maui.Controls
 
 			_visibleToolbarItems = GetVisibleToolbarItems(OnToolbarItemPropertyChanged);
 
-			var groups = new ToolbarItemGroupTracker();
 			foreach (ToolbarItem item in _visibleToolbarItems)
 			{
 				var button = new AppBarButton();
@@ -72,11 +71,6 @@ namespace Microsoft.Maui.Controls
 				}
 				else
 				{
-					if (groups.StartsNewGroup(item.Group))
-					{
-						commandBar.SecondaryCommands.Add(new AppBarSeparator());
-					}
-
 					commandBar.SecondaryCommands.Add(button);
 				}
 			}
@@ -86,12 +80,9 @@ namespace Microsoft.Maui.Controls
 
 		internal void OnToolbarItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
-			if (sender is ToolbarItem itemToRefresh &&
-				(e.PropertyName == nameof(ToolbarItem.IsVisible) ||
-					(e.PropertyName == nameof(ToolbarItem.Group) &&
-						itemToRefresh is { IsVisible: true, Order: ToolbarItemOrder.Secondary })))
+			if (e.PropertyName == nameof(ToolbarItem.IsVisible) && sender is ToolbarItem visibilityItem)
 			{
-				RefreshToolbarItems(itemToRefresh);
+				RefreshToolbarItemVisibility(visibilityItem);
 				return;
 			}
 

@@ -34,7 +34,7 @@ namespace Microsoft.Maui.Controls
 			if (newHandler is null ||
 				!ReferenceEquals(oldHandler?.PlatformView, newHandler.PlatformView))
 			{
-				StopTrackingToolbarItems(OnTrackedToolbarItemPropertyChanged);
+				StopTrackingToolbarItems(OnToolbarItemVisibilityChanged);
 				_nativeMenuRegistrations.Clear();
 			}
 
@@ -82,14 +82,10 @@ namespace Microsoft.Maui.Controls
 					nativeToolbarOwner: Parent);
 		}
 
-		void OnTrackedToolbarItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
+		void OnToolbarItemVisibilityChanged(object? sender, PropertyChangedEventArgs e)
 		{
-			if (sender is ToolbarItem item &&
-				(e.PropertyName == nameof(ToolbarItem.IsVisible) ||
-					(e.PropertyName == nameof(ToolbarItem.Group) && item is { IsVisible: true, Order: ToolbarItemOrder.Secondary })))
-			{
-				RefreshToolbarItems(item);
-			}
+			if (e.PropertyName == nameof(ToolbarItem.IsVisible) && sender is ToolbarItem item)
+				RefreshToolbarItemVisibility(item);
 		}
 
 		void UpdateMenuItemIcon(Context context, IMenuItem menuItem, ToolbarItem toolBarItem)
@@ -106,7 +102,7 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			PlatformView.UpdateMenuItems(
-				GetVisibleToolbarItems(OnTrackedToolbarItemPropertyChanged),
+				GetVisibleToolbarItems(OnToolbarItemVisibilityChanged),
 				MauiContext,
 				BarTextColor,
 				OnToolbarItemPropertyChanged,
