@@ -294,16 +294,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// Get the CollectionView orientation
 			var scrollDirection = Controller.GetScrollDirection();
 
-			// An EmptyView can reserve width before the horizontal layout has a usable height.
-			bool missingEmptyViewHeight = scrollDirection == UICollectionViewScrollDirection.Horizontal &&
-				VirtualView is CollectionView && contentSize.Height == 0 &&
-				Controller.CollectionView.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout { IsEmptyViewAttached: true };
-
 			// If contentSize is zero in the relevant dimension (height for vertical, width for horizontal),
 			// it means none of the content has been realized yet.
-			bool needsScrollAxisSize = (scrollDirection == UICollectionViewScrollDirection.Vertical && contentSize.Height == 0) ||
-				(scrollDirection == UICollectionViewScrollDirection.Horizontal && contentSize.Width == 0);
-			if (needsScrollAxisSize || missingEmptyViewHeight)
+			if ((scrollDirection == UICollectionViewScrollDirection.Vertical && contentSize.Height == 0) ||
+				(scrollDirection == UICollectionViewScrollDirection.Horizontal && contentSize.Width == 0))
 			{
 				// Empty CV should collapse to zero, not fire the expansive fallback.
 				if (VirtualView is CollectionView && Controller.IsEmpty)
@@ -345,12 +339,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					}
 				}
 
-				bool needsEmptyViewHeight = missingEmptyViewHeight && measurementHeight > 0 && double.IsFinite(measurementHeight);
-				if (!needsScrollAxisSize && !needsEmptyViewHeight)
-				{
-					return contentSize;
-				}
-
 				// When the CollectionView has not yet been added to a window (pre-mount measurement),
 				// UICollectionViewCompositionalLayout hasn't run a layout pass and therefore
 				// CollectionViewContentSize is still zero. Force a layout pass with the given constraints
@@ -360,7 +348,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					((scrollDirection != UICollectionViewScrollDirection.Horizontal || double.IsFinite(measurementHeight)) &&
 					 (scrollDirection != UICollectionViewScrollDirection.Vertical || double.IsFinite(measurementWidth)));
 
-				if (canMeasureContent && (collectionView.Window == null || frameIsZeroInScrollDirection || needsEmptyViewHeight))
+				if (canMeasureContent && (collectionView.Window == null || frameIsZeroInScrollDirection))
 				{
 					// Local helper to clamp layout constraints to finite, non-negative nfloat values.
 					nfloat ClampConstraint(double constraint, nfloat fallback)
