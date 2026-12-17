@@ -1,73 +1,65 @@
 using System;
-using System.Numerics;
 using Microsoft.Maui.Graphics;
 using NSubstitute;
 using Xunit;
 
 namespace Microsoft.Maui.UnitTests
 {
-	[Category(TestCategory.Core)]
 	public class ShapeDrawableTests
 	{
 		[Fact]
-		public void DrawsReusablePathOfShape()
+		public void OverflowUsesLogicalBoundsToBuildPath()
 		{
-			var shape = new ReusablePathShape();
-			var shapeView = CreateShapeView(shape);
-			var drawable = new ShapeDrawable(shapeView);
-			var canvas = Substitute.For<ICanvas>();
+			var drawingBounds = new RectF(0, 0, 100, 100);
+			var renderingBounds = new RectF(0, 0, 100, 125);
+			var path = new PathF();
+			path.AppendRectangle(new RectF(0, 25, 100, 50));
+			var shape = Substitute.For<IShape>();
+			shape.PathForBounds(Arg.Any<Rect>()).Returns(path);
+			var view = Substitute.For<IShapeView>();
+			view.Shape.Returns(shape);
+			var drawable = new ShapeDrawable(view)
+			{
+				DrawingBounds = drawingBounds,
+				RenderingBounds = renderingBounds,
+			};
 
-			drawable.Draw(canvas, new RectF(0, 0, 20, 10));
-			drawable.Draw(canvas, new RectF(0, 0, 20, 10));
+			drawable.Draw(Substitute.For<ICanvas>(), renderingBounds);
 
-			Assert.Equal(0, shape.PathForBoundsCalls);
-			canvas.Received(2).ClipPath(shape.ReusablePath, WindingMode.NonZero);
-			canvas.Received(2).FillPath(shape.ReusablePath, WindingMode.NonZero);
-			GC.KeepAlive(shapeView);
+			shape.Received(1).PathForBounds(drawingBounds);
+			GC.KeepAlive(view);
 		}
 
 		[Fact]
-		public void RenderTransformIsNotAppliedToReusablePath()
+		public void OverflowOffsetReusesFillAndStrokeCanvasStates()
 		{
-			var shape = new ReusablePathShape();
-			var shapeView = CreateShapeView(shape);
-			var drawable = new ShapeDrawable(shapeView);
-			drawable.UpdateRenderTransform(Matrix3x2.CreateTranslation(5, 0));
+			var path = new PathF();
+			path.AppendRectangle(new RectF(0, 0, 40, 40));
+			var shape = Substitute.For<IShape>();
+			shape.PathForBounds(Arg.Any<Rect>()).Returns(path);
+			var view = Substitute.For<IShapeView>();
+			view.Shape.Returns(shape);
+			view.Stroke.Returns(new SolidPaint(Colors.Blue));
+			view.StrokeThickness.Returns(2d);
+			var drawable = new ShapeDrawable(view) { RenderingBounds = new RectF(-10, -20, 50, 60) };
+			var canvas = Substitute.For<ICanvas>();
 
-			drawable.Draw(Substitute.For<ICanvas>(), new RectF(0, 0, 20, 10));
+			drawable.Draw(canvas, new RectF(0, 0, 50, 60));
 
-			Assert.Equal(1, shape.PathForBoundsCalls);
-			Assert.Equal(new PointF(0, 0), shape.ReusablePath[0]);
-			GC.KeepAlive(shapeView);
-		}
-
-		static IShapeView CreateShapeView(IShape shape)
-		{
-			var shapeView = Substitute.For<IShapeView>();
-			shapeView.Shape.Returns(shape);
-			return shapeView;
-		}
-
-		class ReusablePathShape : IShapeWithReusablePath
-		{
-			public PathF ReusablePath { get; } = CreatePath();
-
-			public int PathForBoundsCalls { get; private set; }
-
-			public PathF PathForBounds(Rect bounds)
+			canvas.Received(2).SaveState();
+			canvas.Received(2).RestoreState();
+			Received.InOrder(() =>
 			{
-				PathForBoundsCalls++;
-				return CreatePath();
-			}
-
-			public PathF GetReusablePathForBounds(Rect bounds) => ReusablePath;
-
-			static PathF CreatePath()
-			{
-				var path = new PathF();
-				path.AppendRectangle(0, 0, 20, 10);
-				return path;
-			}
+				canvas.SaveState();
+				canvas.Translate(10, 20);
+				canvas.FillPath(path, WindingMode.NonZero);
+				canvas.RestoreState();
+				canvas.SaveState();
+				canvas.Translate(10, 20);
+				canvas.DrawPath(path);
+				canvas.RestoreState();
+			});
+			GC.KeepAlive(view);
 		}
 	}
 }
