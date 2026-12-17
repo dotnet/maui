@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
@@ -12,6 +13,17 @@ using Microsoft.Maui.Controls;
 
 namespace Microsoft.AspNetCore.Components.WebView.Maui
 {
+	[AttributeUsage(AttributeTargets.Property)]
+	internal sealed class XamlTypeDependencyAttribute : Attribute
+	{
+		public XamlTypeDependencyAttribute(DynamicallyAccessedMemberTypes memberTypes)
+		{
+			MemberTypes = memberTypes;
+		}
+
+		public DynamicallyAccessedMemberTypes MemberTypes { get; }
+	}
+
 	/// <summary>
 	/// A <see cref="View"/> that can render Blazor content.
 	/// </summary>
@@ -84,12 +96,12 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// </para>
 		/// <para>The value can be changed before startup or after the handler disconnects, not while a WebView is running.</para>
 		/// <para>
-		/// Trimming/NativeAOT: the host type and its members must be preserved. A XAML <c>{x:Type}</c>
-		/// reference alone does not preserve members of a component defined in a trimmable assembly.
-		/// If the component is not otherwise preserved, use <c>[DynamicDependency]</c> or a trimming
-		/// descriptor to preserve it, whether this property is set in XAML or code.
+		/// Trimming/NativeAOT: source-generated XAML preserves all members when this property is assigned
+		/// a statically specified <c>{x:Type}</c>. For C# assignments, runtime XAML, or a dynamically computed type,
+		/// preserve its members explicitly, for example with <c>[DynamicDependency]</c> or a trimming descriptor.
 		/// </para>
 		/// </summary>
+		[XamlTypeDependency(DynamicallyAccessedMemberTypes.All)]
 		public Type? AppType
 		{
 			get => _appType;
@@ -345,14 +357,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			return true;
 		}
 
-		// IL2067: AppType flows into HybridHostPageRenderer.RenderAsync's [DynamicallyAccessedMembers(All)]
-		// parameter. AppType cannot itself be annotated: it is a public property set by XAML via
-		// reflection (AppType="{x:Type components:App}"), and a DynamicallyAccessedMembers requirement on
-		// a reflection-set property/parameter is not satisfiable by the trimmer (it produces IL2111/IL2114
-		// instead). Callers must ensure that the assigned type and its members are preserved, as documented
-		// on AppType. In particular, a XAML type token alone doesn't preserve the host's members.
-		[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2067",
-			Justification = "AppType is set via XAML reflection, so it cannot carry a DynamicallyAccessedMembers annotation. Its documented contract requires the caller to preserve the host type and its members.")]
+		[UnconditionalSuppressMessage("Trimming", "IL2067",
+			Justification = "AppType is set via XAML reflection, so it cannot carry a DynamicallyAccessedMembers annotation. Source-generated XAML roots statically specified x:Type values; runtime XAML and dynamic assignments must preserve the host type as documented.")]
 		private static async Task<(HybridHostPageResult, StaticWebAssetsManifest?)> RenderAppTypeAsync(Type appType, IServiceProvider services)
 		{
 			var logger = services.GetService<ILoggerFactory>()?.CreateLogger<BlazorWebView>();
