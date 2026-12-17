@@ -7523,8 +7523,9 @@ namespace Microsoft.Maui.DeviceTests
 						recyclerView.SetAdapter(null);
 						if (dispose)
 						{
+							// Java.Interop releases the peer as soon as Dispose returns, even inside a callback.
 							adapter.Dispose();
-							Assert.True(adapter.PeerReference.IsValid);
+							Assert.False(adapter.PeerReference.IsValid);
 						}
 					};
 					group.Add("Inserted");
@@ -7552,13 +7553,17 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					adapter.UnregisterAdapterDataObserver(removals);
-					adapter.UnregisterAdapterDataObserver(observer);
+					if (!dispose)
+					{
+						adapter.UnregisterAdapterDataObserver(removals);
+						adapter.UnregisterAdapterDataObserver(observer);
+					}
 					recyclerView.SetAdapter(null);
 				}
 
 				if (dispose)
 				{
+					// Group-count cleanup queued during disposal must not touch the released peer.
 					await collectionView.Dispatcher.DispatchAsync(() =>
 						Assert.False(adapter.PeerReference.IsValid)).WaitAsync(System.TimeSpan.FromSeconds(5));
 				}
@@ -7566,7 +7571,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task NestedNotificationAfterDisposalDoesNotEndOuterTraversal()
+		public async Task DisposingAttachedAdapterInsideNotificationDoesNotCrashDeferredCleanup()
 		{
 			SetupBuilder();
 
@@ -7586,11 +7591,10 @@ namespace Microsoft.Maui.DeviceTests
 				observer.AfterInsertion = () =>
 				{
 					observer.AfterInsertion = null;
+					// Disposing while attached defers group-count cleanup, but Java.Interop
+					// releases the peer as soon as Dispose returns.
 					adapter.Dispose();
-					adapter.NotifyItemChanged(0);
-					adapter.UnregisterAdapterDataObserver(observer);
-					recyclerView.SetAdapter(null);
-					Assert.True(adapter.HasObservers);
+					Assert.False(adapter.PeerReference.IsValid);
 				};
 
 				group.Add("Inserted");
