@@ -32,7 +32,7 @@ namespace Microsoft.Maui.Platform
 			navigationView.UpdateTopNavigationViewItemTextColor(paint, null);
 		}
 
-		internal static void UpdateTopNavigationViewItemTextColor(this MauiNavigationView navigationView, Paint? paint, Paint? disabledPaint)
+		internal static void UpdateTopNavigationViewItemTextColor(this MauiNavigationView navigationView, Paint? paint, Paint? disabledPaint, bool resourcesOnly = false)
 		{
 			var brush = paint?.ToPlatform();
 			var disabledBrush = disabledPaint?.ToPlatform() ?? brush;
@@ -70,10 +70,11 @@ namespace Microsoft.Maui.Platform
 					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundDisabled"] = disabledBrush;
 				}
 
-				navigationView.TopNavArea.RefreshThemeResources();
+				if (!resourcesOnly)
+					navigationView.TopNavArea.RefreshThemeResources();
 			}
 
-			if (navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
+			if (!resourcesOnly && navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
 			{
 				foreach (var item in items)
 				{
@@ -87,7 +88,7 @@ namespace Microsoft.Maui.Platform
 			navigationView.UpdateTopNavigationViewItemTextSelectedColor(paint, null);
 		}
 
-		internal static void UpdateTopNavigationViewItemTextSelectedColor(this MauiNavigationView navigationView, Paint? paint, Paint? disabledPaint)
+		internal static void UpdateTopNavigationViewItemTextSelectedColor(this MauiNavigationView navigationView, Paint? paint, Paint? disabledPaint, bool resourcesOnly = false)
 		{
 			var brush = paint?.ToPlatform();
 			var disabledBrush = disabledPaint?.ToPlatform() ?? brush;
@@ -116,10 +117,11 @@ namespace Microsoft.Maui.Platform
 					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundSelectedDisabled"] = disabledBrush;
 				}
 
-				navigationView.TopNavArea.RefreshThemeResources();
+				if (!resourcesOnly)
+					navigationView.TopNavArea.RefreshThemeResources();
 			}
 
-			if (navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
+			if (!resourcesOnly && navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
 			{
 				foreach (var item in items)
 				{
