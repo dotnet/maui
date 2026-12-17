@@ -149,17 +149,21 @@ public class PlatformCanvasTests
 	}
 
 	[Theory]
-	[InlineData(false, false)]
-	[InlineData(false, true)]
-	[InlineData(true, false)]
-	[InlineData(true, true)]
-	public void AbsoluteTransformRescalesActiveGradientWithoutChangingSavedGradient(bool radial, bool reset)
+	[InlineData(false, false, false)]
+	[InlineData(false, true, false)]
+	[InlineData(true, false, false)]
+	[InlineData(true, true, false)]
+	[InlineData(false, false, true)]
+	[InlineData(false, true, true)]
+	[InlineData(true, false, true)]
+	[InlineData(true, true, true)]
+	public void AbsoluteTransformRescalesActiveGradientWithoutChangingSavedGradient(bool radial, bool reset, bool concatenate)
 	{
-		using var bitmap = Bitmap.CreateBitmap(36, 24, Bitmap.Config.Argb8888);
+		using var bitmap = Bitmap.CreateBitmap(72, 72, Bitmap.Config.Argb8888);
 		using var androidCanvas = new Canvas(bitmap);
 		using var platformCanvas = new PlatformCanvas { Canvas = androidCanvas };
 		var canvas = new ScalingCanvas(platformCanvas);
-		using var referenceBitmap = Bitmap.CreateBitmap(36, 24, Bitmap.Config.Argb8888);
+		using var referenceBitmap = Bitmap.CreateBitmap(72, 72, Bitmap.Config.Argb8888);
 		using var referenceAndroidCanvas = new Canvas(referenceBitmap);
 		using var referencePlatformCanvas = new PlatformCanvas { Canvas = referenceAndroidCanvas };
 		var reference = new ScalingCanvas(referencePlatformCanvas);
@@ -173,7 +177,7 @@ public class PlatformCanvasTests
 		canvas.Scale(2, 1);
 		platformCanvas.CaptureBaseTransform();
 		canvas.CaptureBaseTransform();
-		canvas.Scale(2, 3);
+		Zoom(canvas, concatenate);
 		canvas.SetFillPaint(gradient, bounds);
 		canvas.SaveState();
 		if (reset)
@@ -190,10 +194,22 @@ public class PlatformCanvasTests
 		Assert.True(canvas.RestoreState());
 		canvas.FillRectangle(bounds);
 
-		reference.Scale(2, 3);
+		Zoom(reference, concatenate);
 		reference.SetFillPaint(gradient, bounds);
 		reference.FillRectangle(bounds);
-		Assert.Equal(referenceBitmap.GetPixel(26, 15), bitmap.GetPixel(26, 15));
+		int x = concatenate ? 52 : 26;
+		int y = concatenate ? 45 : 15;
+		int expected = referenceBitmap.GetPixel(x, y);
+		Assert.NotEqual(Transparent, expected);
+		Assert.Equal(expected, bitmap.GetPixel(x, y));
+
+		static void Zoom(ScalingCanvas canvas, bool concatenate)
+		{
+			if (concatenate)
+				canvas.ConcatenateTransform(Matrix3x2.CreateScale(2, 3));
+			else
+				canvas.Scale(2, 3);
+		}
 	}
 
 	[Fact]

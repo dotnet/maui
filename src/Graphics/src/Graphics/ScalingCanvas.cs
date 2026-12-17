@@ -279,6 +279,12 @@ namespace Microsoft.Maui.Graphics
 			_scaleX *= sx;
 			_scaleY *= sy;
 			_canvas.ConcatenateTransform(transform);
+#if ANDROID
+			if (_canvas is Platform.PlatformCanvas platformCanvas)
+			{
+				platformCanvas.ScaleGradientBounds(sx, sy);
+			}
+#endif
 		}
 
 		/// <inheritdoc/>

@@ -20,6 +20,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		private float _baseScaleX = 1;
 		private float _baseScaleY = 1;
 		private bool _baseUsesDefaultTextSize = true;
+		private (float X, float Y) _baseGradientBoundsScale = (1, 1);
 
 		// Scratch objects reused by the drawing calls instead of creating a Java object for each call.
 		private global::Android.Graphics.RectF _scratchDestRect;
@@ -263,7 +264,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 			else if (paint is GradientPaint gradientPaint && paint is (LinearGradientPaint or RadialGradientPaint))
 			{
-				var gradient = new PlatformCanvasState.FillGradient(gradientPaint, rectangle, CurrentState.Alpha, CurrentState.ScaleX, CurrentState.ScaleY);
+				var gradient = new PlatformCanvasState.FillGradient(gradientPaint, rectangle, CurrentState.Alpha, CurrentState.GradientBoundsScale);
 				try
 				{
 					CurrentState.FillColor = Colors.White;
@@ -775,6 +776,8 @@ namespace Microsoft.Maui.Graphics.Platform
 			});
 		}
 
+		internal void ScaleGradientBounds(float sx, float sy) => CurrentState.ScaleGradientBounds(sx, sy);
+
 		protected override void PlatformSetTransform(Matrix3x2 transform)
 		{
 			var renderer = _blendRenderer ?? throw new InvalidOperationException("No Android canvas is attached.");
@@ -788,6 +791,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			renderer.SetMatrix(matrix);
 
 			// The native matrix applies the new scale; paint sizes should only keep the base scale.
+			CurrentState.SetGradientBoundsScale(_baseGradientBoundsScale);
 			CurrentState.SetAbsoluteScale(_baseScaleX, _baseScaleY, _baseUsesDefaultTextSize);
 		}
 
@@ -801,6 +805,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			_baseScaleX = CurrentState.ScaleX;
 			_baseScaleY = CurrentState.ScaleY;
 			_baseUsesDefaultTextSize = CurrentState.UsesDefaultTextSize;
+			_baseGradientBoundsScale = CurrentState.GradientBoundsScale;
 		}
 
 		public override void SaveState()

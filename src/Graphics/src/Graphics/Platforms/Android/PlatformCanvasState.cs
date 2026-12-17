@@ -20,6 +20,8 @@ namespace Microsoft.Maui.Graphics.Platform
 		private FillGradient _fillGradient;
 		private float _gradientScaleX;
 		private float _gradientScaleY;
+		// The wrapper can scale gradient bounds even when the native matrix handles stroke and font scaling.
+		internal (float X, float Y) GradientBoundsScale { get; private set; } = (1, 1);
 		private global::Android.Graphics.Paint _strokePaint;
 		private bool _strokePaintIsValid;
 		private bool _strokePaintWasCleared;
@@ -113,6 +115,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			_fillGradient = prototype._fillGradient;
 			_gradientScaleX = prototype._gradientScaleX;
 			_gradientScaleY = prototype._gradientScaleY;
+			GradientBoundsScale = prototype.GradientBoundsScale;
 
 			_strokePaintIsValid = prototype._strokePaintIsValid;
 			_strokePaintWasCleared = prototype._strokePaintWasCleared;
@@ -519,7 +522,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				SetFillPaintShader(null);
 		}
 
-		internal void SetFillGradient(FillGradient gradient) => ApplyFillGradient(gradient, _scaleX, _scaleY);
+		internal void SetFillGradient(FillGradient gradient) => ApplyFillGradient(gradient, GradientBoundsScale.X, GradientBoundsScale.Y);
 
 		void ApplyFillGradient(FillGradient gradient, float sx, float sy)
 		{
@@ -542,11 +545,10 @@ namespace Microsoft.Maui.Graphics.Platform
 			readonly int[] _colors;
 			readonly float[] _stops;
 
-			internal FillGradient(GradientPaint paint, RectF bounds, float alpha, float sx, float sy)
+			internal FillGradient(GradientPaint paint, RectF bounds, float alpha, (float X, float Y) boundsScale)
 			{
 				_bounds = bounds;
-				_scaleX = sx;
-				_scaleY = sy;
+				(_scaleX, _scaleY) = boundsScale;
 				if (paint is LinearGradientPaint linear)
 				{
 					_start = linear.StartPoint;
@@ -708,18 +710,27 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			_scaleX *= sx;
 			_scaleY *= sy;
+			ScaleGradientBounds(sx, sy);
 			SetStrokeWidth(StrokeSize * _scaleX);
 			SetTextSize(_fontSize * _scaleX);
 		}
 
-		internal void SetAbsoluteScale(float sx, float sy, bool baseUsesDefaultTextSize)
+		internal void ScaleGradientBounds(float sx, float sy) =>
+			GradientBoundsScale = (GradientBoundsScale.X * sx, GradientBoundsScale.Y * sy);
+
+		internal void SetGradientBoundsScale((float X, float Y) scale)
 		{
-			if (_fillGradient is not null && sx > 0 && sy > 0 &&
-				(_gradientScaleX != sx || _gradientScaleY != sy))
+			if (_fillGradient is not null && scale.X > 0 && scale.Y > 0 &&
+				(_gradientScaleX != scale.X || _gradientScaleY != scale.Y))
 			{
-				ApplyFillGradient(_fillGradient, sx, sy);
+				ApplyFillGradient(_fillGradient, scale.X, scale.Y);
 			}
 
+			GradientBoundsScale = scale;
+		}
+
+		internal void SetAbsoluteScale(float sx, float sy, bool baseUsesDefaultTextSize)
+		{
 			_scaleY = sy;
 			if (_scaleX != sx)
 			{
@@ -768,6 +779,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			BlendOverride = null;
 			_scaleX = 1;
 			_scaleY = 1;
+			GradientBoundsScale = (1, 1);
 		}
 
 		void ApplyShadow(global::Android.Graphics.Paint paint, float alpha)
