@@ -82,7 +82,6 @@ Describe 'Windows XAML binding behavior' {
   It 'does not replace Binding with TemplateBinding where TemplateBinding type conversion is not equivalent' {
     $slider = Get-XamlDocument 'src/Core/src/Platform/Windows/Styles/MauiSliderStyle.xaml'
     $sliderImage = Get-XamlElements $slider 'Image' | Where-Object { (Get-XamlAttributeValue $_ 'Name') -eq 'ThumbImage' } | Select-Object -First 1
-    Get-XamlAttributeValue $sliderImage 'Source' | Should -BeNullOrEmpty
-    Get-XamlAttributeValue $sliderImage 'SliderThumbImage.BindSource' | Should -Be 'True'
+    Get-XamlAttributeValue $sliderImage 'Source' | Should -Be '{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}'
   }
 }
