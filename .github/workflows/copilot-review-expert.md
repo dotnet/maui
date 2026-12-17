@@ -262,8 +262,13 @@ jobs:
               // A repeated wait updates its comment instead of pinging again.
               const existing = replace && status.length && (status[status.length - 1].body || '').includes(`<!-- ${replace} -->`) ? status[status.length - 1] : null;
               if (existing) return github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
-              for (const c of status)
-                await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.node_id }).catch(() => {});
+              // Hide earlier Autopilot comments (status, result, branch updates, fix-round notes) that are still shown.
+              const { repository: shown } = await github.graphql(`query($owner: String!, $repo: String!, $n: Int!) { repository(owner: $owner, name: $repo) {
+                pullRequest(number: $n) { comments(last: 100) { nodes { id isMinimized body author { login } } } } } }`, { ...context.repo, n: issue });
+              const old = shown.pullRequest.comments.nodes.filter(c => c.author?.login === 'github-actions' &&
+                /<!-- (maui-expert-autopilot-(status|result|updated) -->|gh-aw-agentic-workflow: maui-expert-autopilot,)/.test(c.body || ''));
+              for (const c of old.slice(0, old.length - 0).filter(c => !c.isMinimized))
+                await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.id }).catch(() => {});
               return github.rest.issues.createComment({ ...context.repo, issue_number: issue, body });
             };
 

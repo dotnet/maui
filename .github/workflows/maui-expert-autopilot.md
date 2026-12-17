@@ -62,15 +62,19 @@ on:
           const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
           if (pr.state !== 'open' || pr.labels.some(l => l.name === 's/autopilot-running')) return;
           const status = async (title, text, label, color, description) => {
-            for (const c of (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
-              .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes('<!-- maui-expert-autopilot-status -->')))
-              await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.node_id }).catch(() => {});
+            // Hide earlier Autopilot comments (status, result, branch updates, fix-round notes) that are still shown.
+            const { repository: shown } = await github.graphql(`query($owner: String!, $repo: String!, $n: Int!) { repository(owner: $owner, name: $repo) {
+              pullRequest(number: $n) { comments(last: 100) { nodes { id isMinimized body author { login } } } } } }`, { ...repo, n: number });
+            const old = shown.pullRequest.comments.nodes.filter(c => c.author?.login === 'github-actions' &&
+              /<!-- (maui-expert-autopilot-(status|result|updated) -->|gh-aw-agentic-workflow: maui-expert-autopilot,)/.test(c.body || ''));
+            for (const c of old.slice(0, old.length - 0).filter(c => !c.isMinimized))
+              await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.id }).catch(() => {});
             for (const l of pr.labels.filter(l => l.name.startsWith('s/autopilot-')))
               await github.rest.issues.removeLabel({ ...repo, issue_number: number, name: l.name }).catch(() => {});
             await github.rest.issues.createLabel({ ...repo, name: label, color, description }).catch(() => {});
             await github.rest.issues.addLabels({ ...repo, issue_number: number, labels: [label] });
             await github.rest.issues.createComment({ ...repo, issue_number: number,
-              body: `## MAUI Autopilot \u2014 ${title}\n\n@${login} ${text}\n\n<!-- maui-expert-autopilot-status -->` });
+              body: `## MAUI Autopilot \u2014 ${title}\n\n@${login} ${text}\n\nLabel: \`${label}\`\n\n<!-- maui-expert-autopilot-status -->` });
             core.setOutput('skip', 'true');
           };
           const files = await github.paginate(github.rest.pulls.listFiles, { ...repo, pull_number: number, per_page: 100 });
@@ -129,11 +133,14 @@ on:
             return core.info(`#${number}: not a /review autopilot command on a pull request.`);
           const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
           const hasLabel = pr.labels.some(l => l.name === LABEL);
-          // Only the latest status comment stays visible: earlier ones are hidden as resolved.
+          // Only the newest Autopilot comment (status, result, branch update or fix-round note) stays visible.
           const comment = async (body, marker = 'maui-expert-autopilot-status') => {
-            const all = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 });
-            for (const c of all.filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes('<!-- maui-expert-autopilot-status -->')))
-              await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.node_id }).catch(e => core.warning(`Could not hide ${c.id}: ${e.message}`));
+            const { repository: shown } = await github.graphql(`query($owner: String!, $repo: String!, $n: Int!) { repository(owner: $owner, name: $repo) {
+              pullRequest(number: $n) { comments(last: 100) { nodes { id isMinimized body author { login } } } } } }`, { ...repo, n: number });
+            const old = shown.pullRequest.comments.nodes.filter(c => c.author?.login === 'github-actions' &&
+              /<!-- (maui-expert-autopilot-(status|result|updated) -->|gh-aw-agentic-workflow: maui-expert-autopilot,)/.test(c.body || ''));
+            for (const c of old.slice(0, old.length - 0).filter(c => !c.isMinimized))
+              await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.id }).catch(() => {});
             return github.rest.issues.createComment({ ...repo, issue_number: number, body: `${body}\n\n<!-- ${marker} -->` });
           };
           // Phase labels: one sits next to s/autopilot-running while the loop runs.
@@ -164,7 +171,7 @@ on:
             if (current.has(LABEL)) await github.rest.issues.removeLabel({ ...repo, issue_number: number, name: LABEL }).catch(() => {});
             current.delete(LABEL);
             await setPhase(phase);
-            if (reason) await comment(reason, phase === 'waiting-for-maintainer-review' ? 'maui-expert-autopilot-result' : undefined);
+            if (reason) await comment(phase ? `${reason}\n\nLabel: \`s/autopilot-${phase}\`` : reason, phase === 'waiting-for-maintainer-review' ? 'maui-expert-autopilot-result' : undefined);
           };
           const canWrite = async login => {
             if (!USER.test(login || '')) return false;
@@ -358,7 +365,6 @@ on:
           }
           core.setOutput('full_review', String(full));
           core.setOutput('round', String(Math.max(round, 1)));
-          // opus_run: accepted from earlier runs only.
           const opusRun = /^\d+$/.test(context.payload.inputs?.opus_run || '') ? context.payload.inputs.opus_run : '';
           // On a comment, gh-aw re-checks out the PR head: dispatch the fix round.
           if (stage === 'fix' && context.eventName === 'issue_comment') stage = 'redispatch';
@@ -778,14 +784,28 @@ jobs:
               // A repeated wait updates its comment instead of pinging again.
               const existing = replace && status.length && (status[status.length - 1].body || '').includes(`<!-- ${replace} -->`) ? status[status.length - 1] : null;
               if (existing) return github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
-              for (const c of status)
-                await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.node_id }).catch(() => {});
+              // Hide earlier Autopilot comments (status, result, branch updates, fix-round notes) that are still shown.
+              const { repository: shown } = await github.graphql(`query($owner: String!, $repo: String!, $n: Int!) { repository(owner: $owner, name: $repo) {
+                pullRequest(number: $n) { comments(last: 100) { nodes { id isMinimized body author { login } } } } } }`, { ...context.repo, n: issue });
+              const old = shown.pullRequest.comments.nodes.filter(c => c.author?.login === 'github-actions' &&
+                /<!-- (maui-expert-autopilot-(status|result|updated) -->|gh-aw-agentic-workflow: maui-expert-autopilot,)/.test(c.body || ''));
+              for (const c of old.slice(0, old.length - 0).filter(c => !c.isMinimized))
+                await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.id }).catch(() => {});
               return github.rest.issues.createComment({ ...context.repo, issue_number: issue, body });
             };
 
             const requester = process.env.REQUESTED_BY;
             const LABEL = 's/autopilot-running';
             const number = Number(process.env.PR_NUMBER);
+            // Hide earlier Autopilot comments, keeping the newest `keep` (this round's note) shown.
+            const hideOld = async (keep = 0) => {
+              const { repository: shown } = await github.graphql(`query($owner: String!, $repo: String!, $n: Int!) { repository(owner: $owner, name: $repo) {
+                pullRequest(number: $n) { comments(last: 100) { nodes { id isMinimized body author { login } } } } } }`, { ...context.repo, n: number });
+              const old = shown.pullRequest.comments.nodes.filter(c => c.author?.login === 'github-actions' &&
+                /<!-- (maui-expert-autopilot-(status|result|updated) -->|gh-aw-agentic-workflow: maui-expert-autopilot,)/.test(c.body || ''));
+              for (const c of old.slice(0, old.length - keep).filter(c => !c.isMinimized))
+                await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.id }).catch(() => {});
+            };
             const stop = async (n = number) => {
               const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: n });
               for (const l of labels.filter(l => l.name.startsWith('s/autopilot-')))
@@ -811,7 +831,8 @@ jobs:
                 : '❌ The last fix round found nothing more it could fix. Decide how to continue, or comment `/review autopilot` to run it again.';
               const why = reason ? `\n\n<details><summary>Why</summary>\n\n${reason}\n\n</details>` : '';
               await reportError(number, baseFix ? 'Waiting for an unblock PR' : 'Stopped',
-                summary + why + (baseFix ? `\n\n<!-- maui-autopilot-unblock-pr: ${baseFix.number} -->` : ''),
+                summary + why + `\n\nLabel: \`s/autopilot-${baseFix ? 'waiting-for-unblock-pr' : 'needs-maintainer-decision'}\`` +
+                (baseFix ? `\n\n<!-- maui-autopilot-unblock-pr: ${baseFix.number} -->` : ''),
                 requester, failed && !(incomplete && why) ? errors : null);
               if (note) await github.rest.issues.deleteComment({ ...context.repo, comment_id: note.id }).catch(() => {});
             };
@@ -820,6 +841,7 @@ jobs:
               await stop();
               return core.info(`#${number} is ${current.merged ? 'merged' : 'closed'}; the loop is done.`);
             }
+            await hideOld(1).catch(e => core.warning(`Could not hide earlier comments: ${e.message}`));
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
             const retrying = labels.some(l => l.name === 's/autopilot-retrying');
             const jobFailed = process.env.AGENT_RESULT === 'failure' || ['failure', 'skipped', 'cancelled'].includes(process.env.SAFE_OUTPUTS_RESULT) ||
@@ -968,9 +990,10 @@ jobs:
                 const t = (await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: number, per_page: 100 }))
                   .filter(c => (c.body || '').includes(`id: ${process.env.RUN_ID},`)).pop();
                 await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-waiting-for-maintainer-review'] });
+                await hideOld().catch(() => {});
                 await github.rest.issues.createComment({ ...context.repo, issue_number: number, body: `## MAUI Autopilot \u2014 Ready for maintainer review\n\n` +
                   `<details><summary>Results</summary>\n\n| | |\n|---|---|\n| Expert review | No blocking findings on \`${pr.head.sha.slice(0, 7)}\` |\n` +
-                  `| Tests | Failures unrelated to this PR${t ? ` ([triage](${t.html_url}))` : ''} |\n\n</details>\n\n<!-- maui-expert-autopilot-result -->` });
+                  `| Tests | Failures unrelated to this PR${t ? ` ([triage](${t.html_url}))` : ''} |\n\n</details>\n\nLabel: \`s/autopilot-waiting-for-maintainer-review\`\n\n<!-- maui-expert-autopilot-result -->` });
                 return core.info(`#${number}: failing tests are unrelated; ready.`);
               }
               if (pr.state === 'open') {

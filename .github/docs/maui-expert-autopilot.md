@@ -266,10 +266,16 @@ The top level of the PR stays quiet. It gets two comments:
 - a **start** comment, "MAUI Autopilot — Started", with collapsed **Models** and **Info** (what each label means) sections,
 - a **finish** comment, "MAUI Autopilot — Ready for maintainer review", with collapsed **Results** (the clean
   expert review commit, the test result, review threads resolved) and, when needed, **Needs a decision** (threads
-  left unchanged, by title). This comment is never hidden.
+  left unchanged, by title).
 
-Only the latest status comment (started, stopped) stays visible: when a new one is posted, the earlier ones are hidden
-as resolved, like `/review` command comments. The finish comment is not hidden. Commits, expert reviews, and test runs show up as normal timeline events. When maui-expert-autopilot runs the tests,
+Every comment that comes with a result label (ready, stopped, waiting for an unblock PR, paused) says why and ends with
+the label it applied, for example ``Label: `s/autopilot-needs-maintainer-decision` ``.
+
+Only the newest Autopilot comment stays visible. Before Autopilot posts a status or result comment (from the loop,
+the expert review, run-tests or the watchdog), it hides as resolved every earlier one that is still shown:
+start, status, branch-update, finish and fix-round comments, including those from earlier loops. After each fix round
+it hides all but that round's comment. Run-tests comments and human comments are left alone. Commits, expert reviews,
+and test runs show up as normal timeline events. When maui-expert-autopilot runs the tests,
 the run-tests comment leaves out its requester line.
 
 In each review thread it handled, a fix round replies with one of:
