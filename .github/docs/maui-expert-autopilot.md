@@ -282,13 +282,13 @@ comment `/review autopilot`, and the label tells them which PRs are ready for it
 
 ```mermaid
 flowchart TD
-    S["Sweep every 30 minutes<br/>or /review readiness"] --> E{"Eligible, latest commit<br/>quiet for 2 h, maui-pr done?"}
-    E -- "yes" --> T["/review run-tests on the latest commit<br/>(origin: readiness)"]
+    S["PR opened or marked ready, new commit,<br/>/review readiness, or 30-minute sweep"] --> E{"Eligible?"}
+    E -- "yes" --> T["/review run-tests on the latest commit (origin: readiness):<br/>AI-selected UI and device tests + full maui-pr"]
     T -- "all passed" --> L["s/ready-for-autopilot-run"]
     T -- "failures" --> A["AI triage<br/>GPT-6.2 Sol + GPT-6.1 Sol"]
     A -- "every failure unrelated" --> L
-    A -- "a failure is the PR's" --> N["Comment for the author<br/>no label"]
-    A -- "base branch break" --> B["Comment: blocked<br/>no label"]
+    A -- "a failure is the PR's" --> N["s/readiness-failed<br/>comment for the author"]
+    A -- "base branch break" --> B["s/readiness-blocked"]
     P["New commit"] -. "stops the old run,<br/>removes the label" .-> E
 ```
 
@@ -296,13 +296,24 @@ flowchart TD
   builds run-tests dispatches (today `main`). Bots, `[autopilot]` follow-ups and PRs by simonrozsival are skipped,
   as are PRs Autopilot is already running on. A fork PR runs automatically only when its author has write access
   or `maui-pr` already ran on its head; otherwise a maintainer comments `/review readiness`.
-- **Only the latest commit is tested.** The sweep waits until the head has been quiet for two hours and `maui-pr`
-  finished on it. When a new commit arrives, the next sweep removes `s/ready-for-autopilot-run`, cancels the
-  readiness runs for the old commit, deletes its `run-tests/*` dispatch branches, and tests the new commit once it
-  is quiet. An Azure DevOps build already running for the old commit is not cancelled (GitHub has no Azure DevOps
-  credentials), but its results are ignored.
-- **`/review readiness`** (maintainers) does the same immediately: stops the run for older commits and tests the
-  latest commit now, skipping the quiet period and the fork check.
+- **When it runs:** as soon as a PR is opened ready for review, marked ready, reopened, or gets a new commit.
+  `autopilot-readiness-trigger.yml` (`pull_request`, no privileges) records the PR number and waits a minute so
+  quick follow-up pushes supersede it; `autopilot-readiness.yml` runs on its completion (`workflow_run`), treats the
+  number as untrusted, and acts only if that PR's head is the commit the event ran for. `pull_request_target` runs
+  currently fail at startup repo-wide, which is why it isn't used. A sweep every 30 minutes catches PRs an event
+  missed (for example ones held back by the in-flight limit).
+- **What runs:** `/review run-tests` with `origin: readiness`, which runs the AI-selected UI tests
+  (`maui-pr-uitests`), the AI-selected device tests (`maui-pr-devicetests`), and the **whole `maui-pr` pipeline**. All
+  three go through the same dispatch commits (`run-tests/*`, `run-devicetests/*`, `run-mauipr/*`) and appear as
+  sections of one run-tests comment. `maui-pr` dispatch builds get no MAUI variable group secrets and count their
+  `OfficialBuildId` per branch, so they can't use up `maui-pr`'s daily counter. A target branch whose `ci.yml` doesn't
+  build `run-mauipr/*` yet runs the other two suites and says so in a note.
+- **Only the latest commit is tested.** When a new commit arrives, the gate removes the verdict label, cancels the
+  readiness runs for the old commit, deletes the dispatch branches it created for it, and tests the new commit. An
+  Azure DevOps build already running for the old commit is not cancelled (GitHub has no Azure DevOps credentials),
+  but its results are ignored.
+- **`/review readiness`** (maintainers) does the same on demand: stops the run for older commits and tests the
+  latest commit now, skipping the fork check.
 - **A `/review run-tests` comment that already exists for the head is reused**, so a maintainer's run isn't repeated.
 - **Green:** every suite `PASSED` or `NOTHING TO RUN` labels the PR without AI.
 - **Failures:** `copilot-autopilot-readiness-triage` gets the evidence Autopilot's test rounds use (failed jobs, error
@@ -318,8 +329,8 @@ flowchart TD
   `s/readiness-testing` marks a PR with a check in flight; it and the verdict labels stay outside
   `s/autopilot-*` on purpose, because every Autopilot stop path removes those labels.
 - **Limits and switches:** at most 5 new runs per sweep (`vars.AUTOPILOT_READINESS_MAX_DISPATCH`) and 10 in flight
-  (`vars.AUTOPILOT_READINESS_MAX_IN_FLIGHT`); quiet period `vars.AUTOPILOT_READINESS_QUIET_MINUTES`. The schedule
-  only runs when `vars.AUTOPILOT_READINESS_ENABLED` is `true`; `vars.AUTOPILOT_READINESS_DISABLED` turns off
+  (`vars.AUTOPILOT_READINESS_MAX_IN_FLIGHT`); an optional quiet period `vars.AUTOPILOT_READINESS_QUIET_MINUTES`
+  (default 0). The events and the sweep only run when `vars.AUTOPILOT_READINESS_ENABLED` is `true` (it is); `vars.AUTOPILOT_READINESS_DISABLED` turns off
   everything, and `vars.AUTOPILOT_READINESS_DRY_RUN` (or the `dry_run` dispatch input) logs decisions only.
   Readiness runs count toward the run-tests workflows' daily AI credit caps.
 

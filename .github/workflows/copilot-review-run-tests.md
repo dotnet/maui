@@ -98,7 +98,9 @@ on:
         GH_TOKEN: ${{ github.token }}
         PR_NUMBER: ${{ github.event.issue.number || inputs.pr_number }}
         SUITE: ${{ steps.command.outputs.suite }}
-      run: pwsh -NoProfile -File .github/scripts/Get-RunTestsContext.ps1 -PrNumber "$PR_NUMBER" -Suite "$SUITE" -OutputDirectory "$RUNNER_TEMP/run-tests" -PostUnsupportedComment
+        # The readiness gate also runs the whole maui-pr pipeline.
+        MAUI_PR: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.origin == 'readiness' && steps.command.outputs.suite == 'all' }}
+      run: pwsh -NoProfile -File .github/scripts/Get-RunTestsContext.ps1 -PrNumber "$PR_NUMBER" -Suite "$SUITE" -OutputDirectory "$RUNNER_TEMP/run-tests" -PostUnsupportedComment $([ "$MAUI_PR" = true ] && echo -IncludeMauiPr)
     - name: Upload context
       if: steps.context.outputs.ready == 'true'
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
