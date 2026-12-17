@@ -470,6 +470,7 @@ namespace Test
 	[Theory]
 	[InlineData("text", "0")]
 	[InlineData("__mauiArgumentUnavailable", "0")]
+	[InlineData("__mauiBindingReceiver0", "Child.Read(0)")]
 	[InlineData("@__mauiArgumentUnavailable", "0")]
 	[InlineData("__mauiArg0", "0")]
 	[InlineData("@__mauiArg0", "0")]
@@ -494,6 +495,7 @@ namespace Test
 				public Model Child { get; set; }
 				public int Number;
 				public Token Value => default;
+				public int Read(int value) => value;
 				public string Format(out string text, ref int value) => Format(out text, value);
 				public string Format(out string text, int value)
 				{

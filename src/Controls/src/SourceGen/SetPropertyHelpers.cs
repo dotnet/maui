@@ -1982,7 +1982,7 @@ static class SetPropertyHelpers
 		var syntax = SyntaxFactory.ParseExpression(getterExpression);
 		var model = BindExpressionReceivers(ref syntax, sourceTypeName, rootType, compilation, captures);
 		var guard = CreateExpressionGuard(syntax);
-		var rewriter = new ExpressionReceiverRewriter(dataType, context, compilation, guard, model);
+		var rewriter = new ExpressionReceiverRewriter(syntax, dataType, context, compilation, guard, model);
 		var expression = rewriter.Visit(syntax)!.ToFullString();
 		// Null-conditional access lifts a non-nullable value result; don't turn a missing owner into a successful default.
 		var value = type is { IsValueType: true } && !IsNullableValueType(type)
@@ -1997,7 +1997,7 @@ static class SetPropertyHelpers
 	{
 		var syntax = SyntaxFactory.ParseExpression(setterExpression);
 		var guard = CreateExpressionGuard(syntax);
-		var rewriter = new ExpressionReceiverRewriter(dataType, context, compilation, guard);
+		var rewriter = new ExpressionReceiverRewriter(syntax, dataType, context, compilation, guard);
 		var expression = rewriter.Visit(syntax)!.ToFullString();
 		WriteGuardedExpression(writer, "(__source, __value)", $"{expression} = __value", getter: false, guard);
 	}
@@ -2066,7 +2066,7 @@ static class SetPropertyHelpers
 		return compilation.ReplaceSyntaxTree(tree, probeTree).GetSemanticModel(probeTree);
 	}
 
-	sealed class ExpressionReceiverRewriter(ITypeSymbol dataType, SourceGenContext? context, Compilation compilation, MethodArgumentGuard guard,
+	sealed class ExpressionReceiverRewriter(ExpressionSyntax expression, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation, MethodArgumentGuard guard,
 		SemanticModel? model = null)
 		: CSharpSyntaxRewriter
 	{
@@ -2106,7 +2106,7 @@ static class SetPropertyHelpers
 					: TryGetDeferredArgumentType(original, out var convertedType) ? convertedType : null;
 				if (argumentType is not null)
 				{
-					var local = NewReceiverLocal(node);
+					var local = NewReceiverLocal();
 					// Capture only the receiver: the element itself can be a variable, such as a mutable struct in an array.
 					var receiver = SyntaxFactory.ParseExpression($"({rewritten.Expression.WithoutTrivia()} is var {local} ? {local}! : default!)")
 						.WithTriviaFrom(rewritten.Expression);
@@ -2141,7 +2141,7 @@ static class SetPropertyHelpers
 				return base.VisitConditionalAccessExpression(node)!;
 
 			var receiver = Visit(node.Expression)!.WithoutTrivia().ToFullString();
-			var local = NewReceiverLocal(node);
+			var local = NewReceiverLocal();
 			(_conditionalReceivers ??= new()).Add(node, local);
 			var branch = Visit(node.WhenNotNull)!.WithoutTrivia().ToFullString();
 			_conditionalReceivers.Remove(node);
@@ -2224,7 +2224,7 @@ static class SetPropertyHelpers
 
 			InvocationExpressionSyntax DeferInvocation(ExpressionSyntax receiver, string type, MemberAccessExpressionSyntax? member)
 			{
-				var local = NewReceiverLocal(node);
+				var local = NewReceiverLocal();
 				// Capture the receiver without enclosing the call in a scope that hides out variables.
 				var captured = SyntaxFactory.ParseExpression($"({receiver.WithoutTrivia()} is var {local} ? {local}! : default!)")
 					.WithTriviaFrom(receiver);
@@ -2399,11 +2399,8 @@ static class SetPropertyHelpers
 					|| model.GetSymbolInfo(argument.Expression).Symbol is ILocalSymbol or IParameterSymbol
 					|| model.GetOperation(argument.Expression) is Microsoft.CodeAnalysis.Operations.IDiscardOperation);
 
-		string NewReceiverLocal(ExpressionSyntax node)
-		{
-			var root = node.Ancestors().TakeWhile(ancestor => ancestor is ExpressionSyntax).LastOrDefault() ?? node;
-			return UnusedExpressionIdentifier(root, $"__mauiBindingReceiver{_nextLocal++}");
-		}
+		string NewReceiverLocal()
+			=> UnusedExpressionIdentifier(expression, $"__mauiBindingReceiver{_nextLocal++}");
 
 		SeparatedSyntaxList<ArgumentSyntax> DeferReceiverCheck(SeparatedSyntaxList<ArgumentSyntax> arguments, int argumentIndex, string argumentType, string local, ArgumentSyntax original, bool omittedIn = false, bool dynamicArgument = false)
 		{
