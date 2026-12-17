@@ -1562,6 +1562,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task ObserverReapplyingOversizedCornerRadiusDoesNotRepeatNativeWrites()
+		{
+			var imageButton = new ImageButtonStub { CornerRadius = 100 };
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 50, 50);
+				var layer = button.Layer;
+				Assert.Equal(25, (double)layer.CornerRadius, Precision);
+
+				var notifications = 0;
+				using var observation = KeyValueObservation.ObserveCornerRadius(layer, () =>
+				{
+					// Bound the callback on a broken implementation so the test fails without overflowing the stack.
+					if (++notifications <= 4)
+						handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				});
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.Equal(2, notifications);
+				Assert.Equal(25, (double)layer.CornerRadius, Precision);
+
+				notifications = 0;
+				button.Bounds = new CGRect(0, 0, 40, 40);
+				Assert.Equal(1, notifications);
+				Assert.Equal(20, (double)layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

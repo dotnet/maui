@@ -77,6 +77,11 @@ internal sealed class MauiImageButton : UIButton
 			return;
 		}
 
+		// Native observers can dispatch the same request while either the stock radius
+		// or its clamp is being written. Let the active write finish instead of replaying it.
+		if (_writingButtonRadius && _ownsRadius && radius == _requestedRadius)
+			return;
+
 		_requestedRadius = radius;
 		if (!_keepMappedGradientRadius)
 			_backgroundRequestedRadius = radius;
