@@ -399,13 +399,16 @@ namespace Microsoft.Maui.Controls
 
 		void ClearProjectedValue<T>(BindableProperty<T> property, BindablePropertyContext<T> context, SetterSpecificity specificity, T original, bool removeHandlerValue)
 		{
-			// A higher-priority setter is already notifying. Remove the old source without
-			// coercing the fallback, which would replace the incoming setter's request.
+			// A higher-priority setter is already notifying. Don't coerce the fallback or
+			// expose it to observers: keep the old effective slot until notification ends.
 			if (context.NotifyingSetterSpecificity > specificity)
 			{
-				if (removeHandlerValue)
-					context.Remove(SetterSpecificity.FromHandler);
-				context.Remove(specificity);
+				var effective = context.GetSpecificity();
+				context.Rare.DeferredProjectedClear = effective;
+				if (specificity != effective)
+					context.Remove(specificity);
+				else
+					context.RemoveStyleRequest(specificity);
 				return;
 			}
 

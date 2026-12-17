@@ -858,25 +858,34 @@ namespace Microsoft.Maui.Controls
 		ProjectedSetterNotification TrackProjectedSetterNotification(BindablePropertyContext context, SetterSpecificity specificity)
 			=> !specificity.IsHandler && !specificity.IsAnimation &&
 				context.Property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true
-				? new(context.Rare, specificity)
+				? new(context, specificity)
 				: default;
 
 		readonly ref struct ProjectedSetterNotification
 		{
-			readonly BindablePropertyContext.RareState _state;
+			readonly BindablePropertyContext _context;
 			readonly SetterSpecificity _previous;
 
-			public ProjectedSetterNotification(BindablePropertyContext.RareState state, SetterSpecificity specificity)
+			public ProjectedSetterNotification(BindablePropertyContext context, SetterSpecificity specificity)
 			{
-				_state = state;
+				_context = context;
+				var state = context.Rare;
 				_previous = state.NotifyingSetterSpecificity;
 				state.NotifyingSetterSpecificity = specificity;
 			}
 
 			public void Dispose()
 			{
-				if (_state is not null)
-					_state.NotifyingSetterSpecificity = _previous;
+				if (_context is null)
+					return;
+
+				var state = _context.Rare;
+				state.NotifyingSetterSpecificity = _previous;
+				if (state.DeferredProjectedClear is { } specificity)
+				{
+					state.DeferredProjectedClear = null;
+					_context.Values.Remove(specificity);
+				}
 			}
 		}
 
@@ -2095,6 +2104,7 @@ namespace Microsoft.Maui.Controls
 				public SetterSpecificityList<object> Overflow;
 				public Dictionary<SetterSpecificity, object> StyleRequests;
 				public SetterSpecificity NotifyingSetterSpecificity;
+				public SetterSpecificity? DeferredProjectedClear;
 			}
 
 			public SetterSpecificity NotifyingSetterSpecificity => _rare?.NotifyingSetterSpecificity ?? default;

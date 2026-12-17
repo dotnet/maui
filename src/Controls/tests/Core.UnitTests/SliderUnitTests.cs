@@ -578,6 +578,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 			Assert.Equal(3d, slider.Value);
 
+			double? valueAfterStyleClear = null;
+			double? valueSeenByNextSubscriber = null;
 			slider.PropertyChanging += OnValueChanging;
 			void OnValueChanging(object sender, PropertyChangingEventArgs e)
 			{
@@ -586,17 +588,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 				slider.PropertyChanging -= OnValueChanging;
 				slider.Style = null;
+				valueAfterStyleClear = slider.Value;
 			}
 
-			var changes = new List<double>();
-			slider.ValueChanged += (_, e) => changes.Add(e.NewValue);
+			void ObserveValueChanging(object sender, PropertyChangingEventArgs e)
+			{
+				if (e.PropertyName == nameof(Slider.Value))
+					valueSeenByNextSubscriber = (double)slider.GetValue(Slider.ValueProperty);
+			}
+			slider.PropertyChanging += ObserveValueChanging;
+
+			var changes = new List<(double Old, double New)>();
+			slider.ValueChanged += (_, e) => changes.Add((e.OldValue, e.NewValue));
 			slider.Value = 8;
+			slider.PropertyChanging -= ObserveValueChanging;
 			Assert.Null(slider.Style);
+			Assert.Equal(3d, valueAfterStyleClear);
+			Assert.Equal(3d, valueSeenByNextSubscriber);
 			Assert.Equal(9d, slider.Value);
 
 			slider.StepSize = null;
 			Assert.Equal(8d, slider.Value);
-			Assert.Equal(new[] { 9d, 8d }, changes);
+			Assert.Equal(new[] { (3d, 9d), (9d, 8d) }, changes);
 
 			slider.ClearValue(Slider.ValueProperty);
 			Assert.Equal(0d, slider.Value);
