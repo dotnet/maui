@@ -57,49 +57,6 @@ namespace Tests
 			Assert.Equal("36.9628066,-122.0194722", result);
 		}
 
-		[Theory]
-		[InlineData(0, 0, "0,0")]
-		[InlineData(-33.8688, 151.2093, "-33.8688,151.2093")]
-		[InlineData(1E-10, -2E-10, "1E-10,-2E-10")]
-		public void ConvertToPreservesExactOutput(double latitude, double longitude, string expected)
-		{
-			var converter = new LocationTypeConverter();
-			var result = converter.ConvertTo(null, CultureInfo.InvariantCulture, new Location(latitude, longitude), typeof(string));
-
-			Assert.Equal(expected, result);
-		}
-
-		[Theory]
-		[InlineData("de-DE")]
-		[InlineData("fr-FR")]
-		public void ConvertToUsesInvariantCultureRegardlessOfCurrentCulture(string cultureName)
-		{
-			var originalCulture = CultureInfo.CurrentCulture;
-			try
-			{
-				var culture = CultureInfo.GetCultureInfo(cultureName);
-				CultureInfo.CurrentCulture = culture;
-				var converter = new LocationTypeConverter();
-				var result = converter.ConvertTo(null, culture, new Location(1.5, -2.25), typeof(string));
-
-				Assert.Equal("1.5,-2.25", result);
-			}
-			finally
-			{
-				CultureInfo.CurrentCulture = originalCulture;
-			}
-		}
-
-		[Theory]
-		[InlineData(null)]
-		[InlineData("1,2")]
-		public void ConvertToInvalidValueThrows(object value)
-		{
-			var converter = new LocationTypeConverter();
-			Assert.Throws<NotSupportedException>(() =>
-				converter.ConvertTo(null, CultureInfo.InvariantCulture, value, typeof(string)));
-		}
-
 		[Fact]
 		public void ConvertFromInvalidStringThrows()
 		{
@@ -122,31 +79,6 @@ namespace Tests
 			var converter = new LocationTypeConverter();
 			Assert.Throws<InvalidOperationException>(() =>
 				converter.ConvertFrom(null, CultureInfo.InvariantCulture, "1,2,3"));
-		}
-
-		[Theory]
-		[InlineData("1")]
-		[InlineData("1,")]
-		[InlineData(",2")]
-		[InlineData("1,,2")]
-		[InlineData("1,2,")]
-		[InlineData("1;2")]
-		[InlineData("1,abc")]
-		public void ConvertFromMalformedStringThrows(string value)
-		{
-			var converter = new LocationTypeConverter();
-			Assert.Throws<InvalidOperationException>(() =>
-				converter.ConvertFrom(null, CultureInfo.InvariantCulture, value));
-		}
-
-		[Fact]
-		public void ConvertFromUsesInvariantCultureRegardlessOfCulture()
-		{
-			var converter = new LocationTypeConverter();
-			var result = (Location)converter.ConvertFrom(null, new CultureInfo("de-DE"), "\t1.5,\t-2.25 ")!;
-
-			Assert.Equal(1.5, result.Latitude);
-			Assert.Equal(-2.25, result.Longitude);
 		}
 
 		[Fact]

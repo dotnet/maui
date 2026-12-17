@@ -3,7 +3,6 @@ using System;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
 using WImageSource = Microsoft.UI.Xaml.Media.ImageSource;
 
@@ -60,37 +59,6 @@ namespace Microsoft.Maui.Platform
 			_originalThumbStyle = _thumb.Style;
 
 			UpdateThumbStyle();
-		}
-	}
-
-	internal sealed partial class SliderThumbImage : DependencyObject
-	{
-		public static readonly DependencyProperty BindSourceProperty =
-			DependencyProperty.RegisterAttached("BindSource", typeof(bool), typeof(SliderThumbImage),
-				new PropertyMetadata(false, OnBindSourceChanged));
-
-		public static bool GetBindSource(DependencyObject target) => (bool)target.GetValue(BindSourceProperty);
-
-		public static void SetBindSource(DependencyObject target, bool value) => target.SetValue(BindSourceProperty, value);
-
-		static void OnBindSourceChanged(DependencyObject target, DependencyPropertyChangedEventArgs args)
-		{
-			if (target is not Image image)
-				return;
-
-			if (args.NewValue is true)
-			{
-				// Tag is a native WinUI dependency property. Binding keeps WinUI's object-to-image conversion.
-				image.SetBinding(Image.SourceProperty, new Binding
-				{
-					Path = new PropertyPath(nameof(FrameworkElement.Tag)),
-					RelativeSource = new RelativeSource { Mode = RelativeSourceMode.TemplatedParent },
-				});
-			}
-			else
-			{
-				image.ClearValue(Image.SourceProperty);
-			}
 		}
 	}
 }
