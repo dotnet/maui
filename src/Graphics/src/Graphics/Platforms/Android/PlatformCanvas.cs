@@ -13,8 +13,6 @@ namespace Microsoft.Maui.Graphics.Platform
 	{
 		private Canvas _canvas;
 		private PlatformBlendRenderer _blendRenderer;
-		private Shader _shader;
-
 		private Matrix _shaderMatrix;
 		private Matrix _baseMatrix;
 		private float _baseScaleX = 1;
@@ -271,8 +269,6 @@ namespace Microsoft.Maui.Graphics.Platform
 				paint = Colors.White.AsPaint();
 
 			CurrentState.ClearFillPaintShader();
-			_shader?.Dispose();
-			_shader = null;
 
 			if (paint is SolidPaint solidPaint)
 			{
@@ -314,12 +310,7 @@ namespace Microsoft.Maui.Graphics.Platform
 						CurrentState.FillColor = Colors.White;
 						CurrentState.SetFillPaintFilterBitmap(true);
 
-						_shader = new BitmapShader(bitmap, Shader.TileMode.Repeat, Shader.TileMode.Repeat);
-						(_shaderMatrix ??= new Matrix()).Reset();
-						_shaderMatrix.PreScale(CurrentState.ScaleX, CurrentState.ScaleY);
-						_shader.SetLocalMatrix(_shaderMatrix);
-
-						CurrentState.SetFillPaintShader(_shader);
+						CurrentState.SetFillBitmap(bitmap, _shaderMatrix ??= new Matrix());
 					}
 					catch (Exception exc)
 					{
@@ -346,12 +337,7 @@ namespace Microsoft.Maui.Graphics.Platform
 							CurrentState.SetFillPaintFilterBitmap(true);
 
 							using var software = CopyHardwareBitmap(bitmap);
-							_shader = new BitmapShader(software ?? bitmap, Shader.TileMode.Repeat, Shader.TileMode.Repeat);
-							(_shaderMatrix ??= new Matrix()).Reset();
-							_shaderMatrix.PreScale(CurrentState.ScaleX, CurrentState.ScaleY);
-							_shader.SetLocalMatrix(_shaderMatrix);
-
-							CurrentState.SetFillPaintShader(_shader);
+							CurrentState.SetFillBitmap(software ?? bitmap, _shaderMatrix ??= new Matrix());
 						}
 						catch (Exception exc)
 						{
@@ -727,26 +713,14 @@ namespace Microsoft.Maui.Graphics.Platform
 			ChangeCanvasState(canvas => canvas.Restore());
 		}
 
-		public override void ResetState()
-		{
-			base.ResetState();
-
-			_shader?.Dispose();
-			_shader = null;
-		}
-
-		public override bool RestoreState()
-		{
-			_shader?.Dispose();
-			_shader = null;
-
-			return base.RestoreState();
-		}
-
 		protected override void StateRestored(PlatformCanvasState state)
 		{
 			_blendRenderer?.ChangeState(canvas => canvas.Restore());
 		}
+
+		public override void ResetState() => base.ResetState();
+
+		public override bool RestoreState() => base.RestoreState();
 
 		public override void SetShadow(SizeF offset, float blur, Color color)
 		{
@@ -819,6 +793,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			// The native matrix applies the new scale; paint sizes should only keep the base scale.
 			CurrentState.SetGradientBoundsScale(_baseGradientBoundsScale);
+			CurrentState.SetFillBitmapScale(_baseScaleX, _baseScaleY, _shaderMatrix);
 			CurrentState.SetAbsoluteScale(_baseScaleX, _baseScaleY, _baseUsesDefaultTextSize);
 		}
 

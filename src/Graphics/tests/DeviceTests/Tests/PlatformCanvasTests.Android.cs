@@ -296,6 +296,68 @@ public class PlatformCanvasTests
 		}
 	}
 
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	[InlineData(false, true)]
+	public void AbsoluteTransformRescalesBitmapFill(bool pattern, bool reset)
+	{
+		using var bitmap = Bitmap.CreateBitmap(32, 12, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var platformCanvas = new PlatformCanvas { Canvas = androidCanvas, DisplayScale = 1 };
+		var canvas = new ScalingCanvas(platformCanvas);
+		var tile = Bitmap.CreateBitmap(4, 4, Bitmap.Config.Argb8888);
+		using var image = new PlatformImage(tile);
+		using (var tileCanvas = new Canvas(tile))
+		using (var tilePaint = new global::Android.Graphics.Paint())
+		{
+			tileCanvas.DrawColor(new global::Android.Graphics.Color(Red));
+			tilePaint.Color = new global::Android.Graphics.Color(Blue);
+			tileCanvas.DrawRect(2, 0, 4, 4, tilePaint);
+		}
+
+		Paint paint = pattern
+			? new PatternPaint { Pattern = new TwoColorPattern() }
+			: new ImagePaint { Image = image };
+		canvas.Scale(2, 1);
+		platformCanvas.CaptureBaseTransform();
+		canvas.CaptureBaseTransform();
+		canvas.Scale(2, 3);
+		var bounds = new RectF(0, 0, 8, 2);
+		canvas.SetFillPaint(paint, bounds);
+		canvas.SaveState();
+		image.Dispose();
+
+		if (reset)
+			canvas.ResetTransform();
+		else
+			canvas.SetTransform(Matrix3x2.Identity);
+		canvas.FillRectangle(bounds);
+		Assert.Equal(Blue, bitmap.GetPixel(5, 0));
+
+		Assert.True(canvas.RestoreState());
+		canvas.FillRectangle(0, 2, 8, 2);
+		Assert.Equal(Red, bitmap.GetPixel(5, 7));
+		Assert.Equal(Blue, bitmap.GetPixel(12, 7));
+	}
+
+	sealed class TwoColorPattern : IPattern
+	{
+		public float Width => 4;
+		public float Height => 4;
+		public float StepX => Width;
+		public float StepY => Height;
+
+		public void Draw(ICanvas canvas)
+		{
+			canvas.FillColor = Colors.Red;
+			canvas.FillRectangle(0, 0, 4, 4);
+			canvas.FillColor = Colors.Blue;
+			canvas.FillRectangle(2, 0, 2, 4);
+		}
+	}
+
 	[Fact]
 	public void DeferredSetAndResetTransformApplyTargetTranslationOnlyOnce()
 	{

@@ -1,5 +1,6 @@
 using System;
 using Android.Graphics;
+using Android.Graphics.Drawables;
 using Android.Text;
 using Color = Android.Graphics.Color;
 
@@ -17,6 +18,8 @@ namespace Microsoft.Maui.Graphics.Platform
 		private bool _fillPaintIsValid;
 		private bool _fillPaintWasCleared;
 		private bool _fillPaintHasShader;
+		private BitmapDrawable _fillBitmap;
+		private (float X, float Y) _bitmapScale;
 		private FillGradient _fillGradient;
 		private float _gradientScaleX;
 		private float _gradientScaleY;
@@ -112,6 +115,8 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (_fillPaintIsValid)
 				_fillPaint = CopyPaint(_fillPaint, prototype._fillPaint);
 			_fillPaintHasShader = prototype._fillPaintHasShader;
+			_fillBitmap = prototype._fillBitmap;
+			_bitmapScale = prototype._bitmapScale;
 			_fillGradient = prototype._fillGradient;
 			_gradientScaleX = prototype._gradientScaleX;
 			_gradientScaleY = prototype._gradientScaleY;
@@ -367,6 +372,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				// A paint that was cleared is created again with only the defaults, as before paints were created lazily.
 				_fillPaintWasCleared = value is null;
 				_fillPaintHasShader = false;
+				_fillBitmap = null;
 				_fillGradient = null;
 			}
 		}
@@ -512,7 +518,32 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (shader is not null || _fillPaintIsValid)
 				FillPaint.SetShader(shader);
 			_fillPaintHasShader = shader is not null;
+			_fillBitmap = null;
 			_fillGradient = null;
+		}
+
+		internal void SetFillBitmap(Bitmap bitmap, Matrix scratchMatrix)
+		{
+			// Keep the Java bitmap alive even if the caller disposes its managed image wrapper.
+			var source = new BitmapDrawable(null, bitmap);
+			ApplyFillBitmap(source, bitmap, _scaleX, _scaleY, scratchMatrix);
+		}
+
+		internal void SetFillBitmapScale(float sx, float sy, Matrix scratchMatrix)
+		{
+			if (_fillBitmap is { } source && _bitmapScale != (sx, sy))
+				ApplyFillBitmap(source, source.Bitmap, sx, sy, scratchMatrix);
+		}
+
+		void ApplyFillBitmap(BitmapDrawable source, Bitmap bitmap, float sx, float sy, Matrix scratchMatrix)
+		{
+			// Saved states keep their original shader and share only the source bitmap.
+			using var shader = new BitmapShader(bitmap, Shader.TileMode.Repeat, Shader.TileMode.Repeat);
+			scratchMatrix.SetScale(sx, sy);
+			shader.SetLocalMatrix(scratchMatrix);
+			SetFillPaintShader(shader);
+			_fillBitmap = source;
+			_bitmapScale = (sx, sy);
 		}
 
 		internal void ClearFillPaintShader()
@@ -628,6 +659,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			_fillPaint?.Dispose();
 			_fillPaint = null;
 			_fillPaintIsValid = false;
+			_fillBitmap = null;
 
 			_blurFilter?.Dispose();
 			_blurFilter = null;
@@ -779,6 +811,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			_fillPaint = new global::Android.Graphics.Paint(aFillPaint);
 			_fillPaintIsValid = true;
 			_fillPaintHasShader = false;
+			_fillBitmap = null;
 			_fillGradient = null;
 
 			_strokePaint?.Dispose();
