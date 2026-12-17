@@ -32,46 +32,24 @@ public class Issue33037NonShell : _IssuesUITest
 			var firstRowY = firstRow.Y;
 			Assert.That(firstRowY, Is.InRange(expanded.Bottom - 2, expanded.Bottom + 50));
 
-			var fullHeightWrappers = scenario == "FullHeightWrappers";
-			var x = fullHeightWrappers ? firstRow.CenterX() : list.CenterX();
+			var x = list.CenterX();
 			var y = expanded.Bottom + 50;
-			var bottom = fullHeightWrappers ? Math.Min(list.Bottom, App.WaitForElement("CloseScenario").GetRect().Top) : list.Bottom;
-			if (fullHeightWrappers)
-			{
-				// Start well inside the narrow list and drag past the collapse threshold without a fling.
-				Drag(Math.Min(firstRowY + 250, bottom - 24), firstRow.CenterY());
-			}
-			else
-			{
-				Drag(y + (bottom - y) / 3, y);
-			}
+			var bottom = Math.Min(list.Bottom, App.WaitForElement("CloseScenario").GetRect().Top);
+			App.DragCoordinates(x, y + (bottom - y) / 3, x, y);
 			GetTitle(expanded: false);
 			AssertStableList(list);
 
 			for (var i = 0; i < 3; i++)
 			{
-				Drag(y, y + 40);
+				App.DragCoordinates(x, y, x, y + 40);
 				AssertValidTitle(expanded);
 				AssertStableList(list);
-				Drag(y + 40, y);
+				App.DragCoordinates(x, y + 40, x, y);
 				AssertValidTitle(expanded);
 				AssertStableList(list);
 			}
 
-			if (fullHeightWrappers)
-			{
-				for (var i = 0; i < 3; i++)
-					Drag(y, bottom - 30);
-			}
-			ReturnToTop(list, expanded, alreadyDragged: fullHeightWrappers);
-
-			void Drag(int fromY, int toY)
-			{
-				if (fullHeightWrappers)
-					DragWithoutFling(x, fromY, toY);
-				else
-					App.DragCoordinates(x, fromY, x, toY);
-			}
+			ReturnToTop(list, expanded);
 		}
 		finally
 		{
@@ -596,7 +574,7 @@ public class Issue33037NonShell : _IssuesUITest
 			else
 			{
 				var bottom = Math.Min(list.Bottom, App.WaitForElement("CloseScenario").GetRect().Top);
-				DragWithoutFling(x, expanded.Bottom + 24, bottom - 24);
+				DragWithoutFling(x, expanded.Bottom + 50, bottom - 24);
 			}
 			App.WaitForElement(
 				() => App.FindElements("RefreshCount").FirstOrDefault(e => e.GetText() == "Refreshes: 1"),
@@ -633,8 +611,6 @@ public class Issue33037NonShell : _IssuesUITest
 			App.WaitForElement("FinishManagedRefresh").Click();
 			Assert.That(App.WaitForElement(
 				() => App.FindElements("ManagedRefreshStatus").FirstOrDefault(e => e.GetText() != "Refreshing"),
-			App.ScrollDown("Scroller", ScrollStrategy.Gesture, swipePercentage: 0.65, withInertia: false);
-			GetTitle(expanded: false);
 				"The app should report the end of refresh.").GetText(), Is.EqualTo("Rested at the new inset"));
 		}
 		finally
@@ -657,6 +633,8 @@ public class Issue33037NonShell : _IssuesUITest
 			CheckQuickRefresh("Inactive at rest", "Ready");
 			Assert.That(App.WaitForElement("Item 0").GetRect().Y, Is.EqualTo(firstRowY).Within(2));
 
+			App.ScrollDown("Scroller", ScrollStrategy.Gesture, swipePercentage: 0.65, withInertia: false);
+			GetTitle(expanded: false);
 			App.WaitForElement("QuickManagedRefresh").Click();
 			CheckQuickRefresh("No deferred scroll", "Inactive at rest");
 		}
@@ -837,14 +815,12 @@ public class Issue33037NonShell : _IssuesUITest
 		((AppiumIOSApp)App).Driver.PerformActions([sequence]);
 	}
 
-	void ReturnToTop(System.Drawing.Rectangle list, System.Drawing.Rectangle expanded, bool alreadyDragged = false)
+	void ReturnToTop(System.Drawing.Rectangle list, System.Drawing.Rectangle expanded)
 	{
-		if (!alreadyDragged)
-		{
-			var x = list.CenterX();
-			for (var i = 0; i < 3; i++)
-				App.DragCoordinates(x, expanded.Bottom + 50, x, list.Bottom - 50);
-		}
+		var x = list.CenterX();
+		var bottom = Math.Min(list.Bottom, App.WaitForElement("CloseScenario").GetRect().Top);
+		for (var i = 0; i < 3; i++)
+			App.DragCoordinates(x, expanded.Bottom + 50, x, bottom - 50);
 		var restored = GetTitle(expanded: true);
 		Assert.That(restored.Y, Is.EqualTo(expanded.Y).Within(2));
 		Assert.That(restored.Height, Is.EqualTo(expanded.Height).Within(2));
