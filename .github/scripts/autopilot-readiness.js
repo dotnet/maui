@@ -43,7 +43,8 @@ module.exports = async ({ github, context, core }) => {
   const dryRun = env.DRY_RUN === 'true';
   const maxDispatch = Number(env.MAX_DISPATCH) || 5;
   const maxInFlight = Number(env.MAX_IN_FLIGHT) || 10;
-  const quietMinutes = Number(env.QUIET_MINUTES ?? 120);
+  // Tests start as soon as a PR is ready; raise this to wait for pushes to settle first.
+  const quietMinutes = Number(env.QUIET_MINUTES || 0);
   const { data: repository } = await github.rest.repos.get(repo);
   const defaultBranch = repository.default_branch;
   const supportCache = new Map();
@@ -284,8 +285,6 @@ module.exports = async ({ github, context, core }) => {
       const { data: commit } = await github.rest.repos.getCommit({ ...repo, ref: head });
       const pushedAt = commit.commit?.committer?.date || commit.commit?.author?.date;
       if (pushedAt && minutesSince(pushedAt) < quietMinutes) return `waiting for the ${quietMinutes}-minute quiet period`;
-      const ci = await mauiPrCheck(pr);
-      if (ci && ci.status !== 'completed') return 'waiting for maui-pr';
       if (!(await trustedForAutomaticRun(pr))) return 'fork PR without a maui-pr run; waiting for /review readiness';
       return '';
     };
@@ -382,7 +381,8 @@ module.exports = async ({ github, context, core }) => {
     if (!/^[0-9a-f]{40}$/.test(env.HEAD_SHA || '')) return core.setFailed('head_sha must be a commit SHA.');
     return applyVerdict(number, env.HEAD_SHA, env.VERDICT, env.SUMMARY);
   }
-  if (mode === 'command' || mode === 'pr') {
+  // A pull_request event (opened, reopened, ready for review, new commit) from autopilot-readiness-trigger.yml.
+  if (mode === 'command' || mode === 'pr' || mode === 'event') {
     if (!Number.isSafeInteger(number) || number < 1) return core.setFailed('pr_number is required.');
     return evaluate(number, { force: env.FORCE === 'true', requester: env.REQUESTER || context.actor });
   }
