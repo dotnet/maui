@@ -226,10 +226,11 @@ class Issue33037ListPage : ContentPage
 				RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) }
 			};
 			var clear = new Button { Text = "Clear safe area", AutomationId = "ClearTemplateSafeArea" };
-			clear.Clicked += (_, _) =>
+			clear.Clicked += async (_, _) =>
 			{
 				if (grid.Handler?.PlatformView is not UIView nativeGrid ||
-					scroller.Handler?.PlatformView is not UITableView table)
+					scroller.Handler?.PlatformView is not UITableView table ||
+					Handler is not IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner })
 				{
 					clear.Text = "Native list unavailable";
 					return;
@@ -243,20 +244,27 @@ class Issue33037ListPage : ContentPage
 					return;
 				}
 
+				clear.IsEnabled = false;
+				clear.Text = "Waiting for list registration";
 				grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
-				nativeGrid.LayoutIfNeeded();
+				LayoutNativeTable(nativeGrid, table);
+				for (var attempt = 0; attempt < 30 &&
+					(owner.GetContentScrollView(NSDirectionalRectEdge.Top) != table || table.AdjustedContentInset.Top <= initialInset);
+					attempt++)
+				{
+					await Task.Delay(100);
+				}
+
 				var adjustedInset = table.AdjustedContentInset.Top;
 				var distanceFromTop = (double)(table.ContentOffset.Y + adjustedInset);
-				if (Math.Abs(initialDistanceFromTop) <= 2 && adjustedInset > 0 && Math.Abs(distanceFromTop) <= 2)
+				var registered = owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table;
+				if (registered && Math.Abs(initialDistanceFromTop) <= 2 && adjustedInset > 0 && Math.Abs(distanceFromTop) <= 2)
 				{
 					clear.Text = "List at adjusted top";
 					return;
 				}
 
-				// Sample before another UIKit layout can move the offset again.
-				clear.Text = initialDistanceFromTop > 100 && distanceFromTop > 100 && adjustedInset > initialInset &&
-					Handler is IPlatformViewHandler { ViewController.NavigationController.TopViewController: { } owner } &&
-					owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table
+				clear.Text = registered && initialDistanceFromTop > 100 && distanceFromTop > 100 && adjustedInset > initialInset
 					? "List stayed scrolled"
 					: $"Inset: {initialInset} -> {adjustedInset}; distance from top: {initialDistanceFromTop} -> {distanceFromTop}";
 			};

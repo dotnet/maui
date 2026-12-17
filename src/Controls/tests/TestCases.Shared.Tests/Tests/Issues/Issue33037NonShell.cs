@@ -268,7 +268,7 @@ public class Issue33037NonShell : _IssuesUITest
 			Assert.That(App.WaitForElement("Scroller").GetRect().Y, Is.GreaterThanOrEqualTo(expanded.Bottom - 2));
 
 			App.WaitForElement("ClearTemplateSafeArea").Click();
-			Assert.That(App.WaitForElement("ClearTemplateSafeArea").GetText(), Is.EqualTo("List at adjusted top"));
+			Assert.That(WaitForTemplateClearResult(), Is.EqualTo("List at adjusted top"));
 			App.WaitForElement(
 				() => App.FindElements("Scroller").FirstOrDefault(e => e.GetRect().Y <= 2),
 				"Clearing the template root's explicit default must restore the list under the large title.");
@@ -286,6 +286,11 @@ public class Issue33037NonShell : _IssuesUITest
 		}
 	}
 
+	string? WaitForTemplateClearResult() => App.WaitForElement(
+		() => App.FindElements("ClearTemplateSafeArea").FirstOrDefault(e =>
+			e.GetText() is not ("Clear safe area" or "Waiting for list registration")),
+		"The app should report the list position after clearing the safe area.").GetText();
+
 	[Test]
 	[Category(UITestCategories.Navigation)]
 	public void ClearingTemplateRootSafeAreaDoesNotResetAScrolledList()
@@ -300,7 +305,7 @@ public class Issue33037NonShell : _IssuesUITest
 
 			DragWithoutFling(list.CenterX(), list.Bottom - 24, firstRow.CenterY());
 			App.WaitForElement("ClearTemplateSafeArea").Click();
-			Assert.That(App.WaitForElement("ClearTemplateSafeArea").GetText(), Is.EqualTo("List stayed scrolled"));
+			Assert.That(WaitForTemplateClearResult(), Is.EqualTo("List stayed scrolled"));
 			App.WaitForElement(
 				() => App.FindElements("Scroller").FirstOrDefault(e => e.GetRect().Y <= 2),
 				"Clearing the template root's explicit default must restore the list under the large title without resetting its position.");

@@ -42,11 +42,12 @@ namespace Microsoft.Maui.Controls
 							rootView.SetNeedsLayout();
 					}
 				}
-				else if (root.Parent is ContentPage page && IsPresentedPageContent(page, root) &&
-					root.Handler?.PlatformView is UIView pageContentView)
+				else if (root.Parent is ContentPage page && IsPresentedPageContent(page, root))
 				{
-					// Clearing the default can opt back in, even without an existing registration.
-					pageContentView.SetNeedsLayout();
+					// Ownership changed even though the effective edges did not. Invalidate safe area and measure.
+					valueChanged = true;
+					if (root != this && root.Handler?.PlatformView is UIView rootView)
+						rootView.SetNeedsLayout();
 				}
 			}
 
