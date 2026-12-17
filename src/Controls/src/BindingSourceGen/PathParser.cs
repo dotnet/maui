@@ -719,7 +719,7 @@ public class PathParser
 	{
 		if (symbol is not IPropertySymbol { ContainingType: { IsExtension: true, ContainingType.IsFileLocal: false } }
 			|| !(IsGloballyImportedExtension(symbol, access)
-				|| !symbol.ContainingNamespace.IsGlobalNamespace && IsVisibleFromGeneratedNamespace(symbol.ContainingNamespace))
+				|| IsVisibleFromGeneratedNamespace(symbol.ContainingNamespace))
 			|| _semanticModel.GetTypeInfo(access.Expression).Type is not { IsReferenceType: true } receiver
 			|| !IsClosedAndNameable(receiver))
 			return false;

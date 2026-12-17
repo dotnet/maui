@@ -680,6 +680,7 @@ public class MethodCallTests
 	[InlineData("enable", "p.Child.PrivateName", true)]
 	[InlineData("disable", "p.Child.PrivateName", false)]
 	[InlineData("enable", "p.Child.@class", false)]
+	[InlineData("enable", "p.Next.Name", false)]
 	[InlineData("enable", "(p.AlternatingParent?.Children)[0].Name", false)]
 	[InlineData("enable", "(p.AlternatingParent?.Children)[0].Name", true)]
 	[InlineData("enable", "(p.Parent?.Child).Name", false)]
@@ -730,6 +731,10 @@ public class MethodCallTests
 			public readonly struct Holder(Node owner)
 			{
 				public Node Child => owner.Child;
+			}
+			public static class NodeExtensions
+			{
+				extension(Node node) { public Node Next => node.Child; }
 			}
 			public static class Scenario
 			{
@@ -2168,7 +2173,10 @@ public class MethodCallTests
 			{
 				public Node Child { get; set; } = null!;
 				public Func<string> Read { get; set; } = () => "";
-				public string Name => Read();
+				protected string Name => Read();
+				public static void Bind(Label label) =>
+					label.SetBinding(Label.TextProperty, static (Node p) => p.Next.Name,
+						BindingMode.OneTime, fallbackValue: "fallback");
 			}
 			public static class NodeExtensions
 			{
@@ -2179,7 +2187,7 @@ public class MethodCallTests
 			}
 			public static class Scenario
 			{
-				// An extension property keeps the caller's getter, which the probe classifies after it unwinds.
+				// The protected terminal getter stays in the caller, so the probe classifies it after unwinding.
 				public static string?[] Run()
 				{
 					var source = new Node();
@@ -2201,8 +2209,7 @@ public class MethodCallTests
 					var label = new Label { BindingContext = source };
 					try
 					{
-						label.SetBinding(Label.TextProperty, static (Node p) => p.Next.Name,
-							BindingMode.OneTime, fallbackValue: "fallback");
+						Node.Bind(label);
 					}
 					catch (NullReferenceException ex) when (ReferenceEquals(failure, ex))
 					{
