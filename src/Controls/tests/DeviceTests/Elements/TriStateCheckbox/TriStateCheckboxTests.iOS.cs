@@ -750,7 +750,9 @@ namespace Microsoft.Maui.DeviceTests
 			InvokeOnMainThreadAsync(() =>
 			{
 				var bounds = new CGRect(0, 0, 8, 8);
-				using var renderer = new UIGraphicsImageRenderer(bounds.Size);
+				using var format = new UIGraphicsImageRendererFormat();
+				format.Scale = format.Scale == 1 ? 2 : 1;
+				using var renderer = new UIGraphicsImageRenderer(bounds.Size, format);
 				using var source = renderer.CreateImage(context =>
 				{
 					UIColor.White.SetFill();
@@ -766,6 +768,8 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(UIImageRenderingMode.AlwaysOriginal, tinted.RenderingMode);
 					var scale = tinted.CurrentScale;
 					Assert.Equal(source.CurrentScale, scale);
+					Assert.Equal(source.CGImage.Width, tinted.CGImage.Width);
+					Assert.Equal(source.CGImage.Height, tinted.CGImage.Height);
 					tinted.AssertColorAtPoint(Colors.Blue.ToPlatform(), (int)(2 * scale), (int)(4 * scale));
 					Assert.Equal(0, tinted.GetPixel((int)(6 * scale), (int)(4 * scale))[3]);
 					Assert.Equal(UIColor.Red, native.TintColor);
