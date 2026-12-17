@@ -800,6 +800,7 @@ namespace Microsoft.Maui.Controls
 			ModalNavigationManager.PageAttachedHandler();
 			TryResolveAlertManager();
 			AlertManager.Subscribe();
+			(sender as Page)?.FlushPendingActionsWhenLoaded();
 		}
 
 		void OnPageHandlerChanging(object? sender, HandlerChangingEventArgs e)
