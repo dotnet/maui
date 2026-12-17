@@ -518,6 +518,42 @@ namespace Test
 		Assert.Equal([null, "0out"], RunGeneratedScenario(BindingXaml($"{{= Child.Format(out var {local}, {argument}) + {local}}}"), code));
 	}
 
+	[Fact]
+	public void InstanceCallPreservesReceiverDependentInterpolatedStringHandler()
+	{
+		const string code = """
+			#nullable enable
+			using System.Runtime.CompilerServices;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			[InterpolatedStringHandler]
+			public struct Handler
+			{
+				string _text;
+				public Handler(int literalLength, int formattedCount, Model receiver) => _text = receiver.Name;
+				public void AppendLiteral(string value) => _text += value;
+				public void AppendFormatted(string value) => _text += value;
+				public override string ToString() => _text;
+			}
+			public class Model
+			{
+				public Model? Child { get; init; }
+				public string Name { get; init; } = "";
+				public string Format([InterpolatedStringHandlerArgument("")] Handler value) => value.ToString();
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model { Child = new Model { Name = "child: " }, Name = "root" } };
+					return [((Label)page.Content).Text];
+				}
+			}
+			""";
+		Assert.Equal(["child: value root"], RunGeneratedScenario(BindingXaml("{= Child.Format($&quot;value {Name}&quot;)}"), code));
+	}
+
 	[Theory]
 	[InlineData("Child.Describe(Name)", "__source.Name")]
 	[InlineData("Child.Describe(value: Name)", "__source.Name")]

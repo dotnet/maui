@@ -2384,6 +2384,10 @@ static class SetPropertyHelpers
 			if (model is not null && argument is not null && argument.RefKindKeyword.IsKind(SyntaxKind.None)
 				&& model.GetTypeInfo(argument.Expression).ConvertedType is { TypeKind: not (TypeKind.Dynamic or TypeKind.Error) } type)
 			{
+				// The invocation supplies contextual arguments to the handler constructor.
+				if (model.GetConversion(argument.Expression).IsInterpolatedStringHandler)
+					return false;
+
 				// An anonymous type cannot be named in a cast. With an identity conversion the switch can infer it.
 				if (type.IsAnonymousType && !model.GetConversion(argument.Expression).IsIdentity)
 					return false;
