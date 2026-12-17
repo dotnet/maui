@@ -327,10 +327,13 @@ flowchart TD
   lines, failed tests, comparison logs for trim diagnostics, screenshots) from
   `.github/scripts/Get-RunTestsFailureEvidence.sh`, plus each failed test's history in the latest `main` builds and
   other PRs' failed builds. Two independent GPT-6.2 Sol passes judge each failure; a failure is unrelated
-  only when both say so. Verdicts: `ready-unrelated` (label), `not-ready` (comment pinging the author),
-  `blocked-base` (comment), `incomplete` (comment; `/review readiness` retries).
+  only when both say so.
+- **Every verdict gets a label** and a comment laid out like Autopilot's (a headline, then collapsed
+  **Results** and **Triage** sections): `ready-unrelated` → `s/ready-for-autopilot-run`; `not-ready` →
+  `s/readiness-failed` (the comment pings the author); `blocked-base` → `s/readiness-blocked`; `incomplete` →
+  `s/readiness-incomplete` (`/review readiness` retries). A new commit removes the verdict label.
 - **State** is one bot comment per PR with hidden `autopilot-readiness-*` markers (head SHA, state, run ids).
-  `s/readiness-testing` marks a PR with a check in flight; it and `s/ready-for-autopilot-run` stay outside
+  `s/readiness-testing` marks a PR with a check in flight; it and the verdict labels stay outside
   `s/autopilot-*` on purpose, because every Autopilot stop path removes those labels.
 - **Limits and switches:** at most 5 new runs per sweep (`vars.AUTOPILOT_READINESS_MAX_DISPATCH`) and 10 in flight
   (`vars.AUTOPILOT_READINESS_MAX_IN_FLIGHT`); quiet period `vars.AUTOPILOT_READINESS_QUIET_MINUTES`. The schedule
