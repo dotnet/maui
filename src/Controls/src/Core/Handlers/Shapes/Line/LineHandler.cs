@@ -11,7 +11,11 @@ namespace Microsoft.Maui.Controls.Handlers
 			[nameof(Line.Y1)] = MapY1,
 			[nameof(Line.X2)] = MapX2,
 			[nameof(Line.Y2)] = MapY2,
-		};
+		}.TrackFrameworkMappings();
+
+#if __IOS__ || MACCATALYST
+		internal override bool IsStockShapeHandler => GetType() == typeof(LineHandler);
+#endif
 
 		public LineHandler() : base(Mapper)
 		{

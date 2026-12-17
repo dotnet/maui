@@ -7,13 +7,14 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Platform;
 #if WINDOWS
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
 #elif ANDROID
 using Android.Content;
 using PlatformView = Android.Views.View;
 #elif IOS
+using System.Runtime.CompilerServices;
+using ContentSemantics = Microsoft.Maui.Platform.SemanticExtensions;
 using PlatformView = UIKit.UIView;
 #endif
 
@@ -43,7 +44,11 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			[AutomationProperties.LabeledByProperty.PropertyName] = MapAutomationPropertiesLabeledBy,
 #pragma warning restore CS0618 // Type or member is obsolete
 #endif
+#if IOS || MACCATALYST
+		}.TrackFrameworkMappings();
+#else
 		};
+#endif
 
 		public static CommandMapper<TElement, IPlatformViewHandler> VisualElementRendererCommandMapper = new CommandMapper<TElement, IPlatformViewHandler>(ViewHandler.ViewCommandMapper);
 
@@ -119,10 +124,97 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		partial void ElementPropertyChangedPartial(object sender, PropertyChangedEventArgs e);
 
+#if IOS || MACCATALYST
+		internal bool HasLegacyRendererCallbacks =>
+			ElementChanged is not null || ElementPropertyChanged is not null;
+
+		static readonly ConditionalWeakTable<Type, FrameworkPropertyChangedCallback> s_frameworkPropertyChangedCallbacks = new();
+		[ThreadStatic]
+		static WeakReference<IViewHandler>? s_rendererMappingAutomationRole;
+		[ThreadStatic]
+		static bool s_mappedAutomationRole;
+
+		sealed class FrameworkPropertyChangedCallback(bool usesFrameworkCallback, bool usesFrameworkNativeWidget)
+		{
+			internal bool UsesFrameworkCallback { get; } = usesFrameworkCallback;
+			internal bool UsesFrameworkNativeWidget { get; } = usesFrameworkNativeWidget;
+		}
+
+		FrameworkPropertyChangedCallback GetFrameworkPropertyChangedCallbacks()
+		{
+			var rendererType = GetType();
+			if (!s_frameworkPropertyChangedCallbacks.TryGetValue(rendererType, out var callback))
+				// Inspect virtual dispatch once per type without searching the app's methods by name.
+				callback = s_frameworkPropertyChangedCallbacks.GetValue(rendererType, _ =>
+					new(new Action<object, PropertyChangedEventArgs>(OnElementPropertyChanged).Method.DeclaringType
+						== typeof(VisualElementRenderer<TElement>),
+						new Action(UpdateNativeWidget).Method.DeclaringType == typeof(VisualElementRenderer<TElement>)));
+
+			return callback;
+		}
+#endif
+
+#if IOS || MACCATALYST
+		private protected interface IContentMappingScope : IDisposable
+		{
+			bool Complete(IContentView? owner);
+		}
+
+		private protected virtual IContentMappingScope? BeginContentMapping(bool bulk) => null;
+
+		private protected virtual PlatformView? GetCompatibilityContentHost(bool stockOnly = false) => null;
+#endif
+
 		protected virtual void OnElementPropertyChanged(object sender, PropertyChangedEventArgs e)
 		{
 			if (Element is TElement element && e.PropertyName != null)
+			{
+#if IOS || MACCATALYST
+				bool contentChange = e.PropertyName == nameof(IContentView.Content) && element is IContentView
+					&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
+				bool exclusionChange = e.PropertyName == AutomationProperties.ExcludedWithChildrenProperty.PropertyName;
+				using var contentMapping = contentChange ? BeginContentMapping(bulk: false) : null;
+				var exclusionView = exclusionChange && RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+					? GetCompatibilityContentHost() : null;
+				bool? exclusionRole;
+				using (var roleWrite = exclusionView is not null ? new ContentSemantics.ContentRoleWriteScope(exclusionView) : default)
+				{
+					if (exclusionChange
+						|| (e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
+							&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
+						|| e.PropertyName == nameof(IView.Visibility) || contentChange)
+						ContentSemantics.UpdateContentRoleMapping(_mapper, this, element, e.PropertyName);
+					else
+						_mapper.UpdateProperty(this, element, e.PropertyName);
+					exclusionRole = roleWrite.Role;
+				}
+				if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled && contentChange)
+					contentMapping?.Complete((IContentView)element);
+				if (e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
+					&& s_rendererMappingAutomationRole?.TryGetTarget(out var rendererMappingAutomationRole) == true
+					&& ReferenceEquals(rendererMappingAutomationRole, this)
+					&& Handle != IntPtr.Zero
+					&& ((IElementHandler)this).PlatformView is PlatformView nativeView && nativeView.Handle != IntPtr.Zero)
+					s_mappedAutomationRole = nativeView.IsAccessibilityElement;
+
+				if (exclusionChange
+					&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+					&& Handle != IntPtr.Zero && ReferenceEquals(Element, element))
+				{
+					var content = (element as IContentView)?.PresentedContent;
+					ContentSemantics.RefreshContentSemantics(this, preserveMappedRole: exclusionView is not null && exclusionRole is null);
+					if (exclusionRole is { } role && exclusionView is { Handle: var handle } && handle != IntPtr.Zero
+						&& ReferenceEquals(GetCompatibilityContentHost(), exclusionView) && ReferenceEquals(Element, element)
+						&& ReferenceEquals((element as IContentView)?.PresentedContent, content))
+						ContentSemantics.RestoreContentRole(exclusionView, role);
+				}
+
+				if (contentChange && contentMapping is null && ReferenceEquals(Element, element))
+					ContentSemantics.RefreshContentSemantics(this);
+#else
 				_mapper.UpdateProperty(this, element, e.PropertyName);
+#endif
+			}
 
 			ElementPropertyChanged?.Invoke(sender, e);
 			ElementPropertyChangedPartial(sender, e);
@@ -301,13 +393,33 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 #if IOS || MACCATALYST
 		void IElementHandler.SetVirtualView(Maui.IElement view)
 		{
+			if (ReferenceEquals(Element, view))
+				return;
+
+			PropertyMapperPassScope.InvalidatePasses(this);
+			using var contentMapping = RuntimeFeature.IsAccessibilityContentHierarchyEnabled ? BeginContentMapping(bulk: true) : null;
 			// _tempElement is used here, because the Element property is accessed before SetVirtualView() returns
 			_tempElement = Element;
 			SetVirtualView(view, this, OnElementChanged, ref _tempElement, ref _mapper, _defaultMapper, AutoPackage);
+			// A nested attachment can have committed its own weak reference already.
+			if (!ReferenceEquals(_tempElement, view))
+				return;
 
 			// We use _virtualView as a WeakReference, and clear _tempElement
 			_virtualView = _tempElement is null ? null : new(_tempElement);
 			_tempElement = null;
+
+			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& ReferenceEquals(Element, view)
+				&& Handle != IntPtr.Zero
+				&& ((IElementHandler)this).PlatformView is PlatformView platformView)
+			{
+				using var refresh = ContentSemantics.BeginContentRoleRefresh();
+				if (contentMapping?.Complete(Element as IContentView) != true)
+					ContentSemantics.RefreshContentSemantics(this);
+				if (platformView.Handle != IntPtr.Zero)
+					ContentSemantics.RefreshAncestorContentRoles(platformView);
+			}
 		}
 #else
 		void IElementHandler.SetVirtualView(Maui.IElement view) =>
@@ -318,9 +430,146 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			if (Element is IElement element)
 			{
-				OnElementPropertyChanged(element, new PropertyChangedEventArgs(property));
+#if IOS || MACCATALYST
+				bool enabled = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
+				bool isSemantics = enabled && (property == nameof(IView.Semantics)
+					|| property == SemanticProperties.DescriptionProperty.PropertyName
+					|| property == SemanticProperties.HintProperty.PropertyName
+					|| property == SemanticProperties.HeadingLevelProperty.PropertyName);
+				bool isOpacity = enabled && property == nameof(IView.Opacity);
+				bool canSkipOpacityRefresh = isOpacity && ElementPropertyChanged is null
+					&& PropertyMapper.IsSameMapping(ViewHandler.DefaultOpacityMapping, _mapper.GetProperty(property));
+				var opacityView = canSkipOpacityRefresh ? GetCompatibilityContentHost(stockOnly: true) : null;
+				PlatformView? excludedOpacityLabel = null;
+				if (canSkipOpacityRefresh && opacityView is null
+					&& Handle != IntPtr.Zero
+					&& _mapper is PropertyMapper { HasOnlyFrameworkMappings: true }
+					&& ((IElementHandler)this).PlatformView is UIKit.UILabel label && label.GetType() == typeof(UIKit.UILabel)
+					&& IsExcludedNativeBranch(label)
+					&& element is IView labelView && (float)labelView.Opacity > 0 && Alpha > 0
+					&& ContentSemantics.UsesDefaultAlphaSetter(this)
+					&& GetFrameworkPropertyChangedCallbacks() is { UsesFrameworkCallback: true, UsesFrameworkNativeWidget: true })
+					excludedOpacityLabel = label;
+				bool wasWrapperNonTransparent = opacityView is not null && Alpha > 0;
+				bool wasNativeNonTransparent = opacityView?.Alpha > 0;
+				bool mayBecomeTransparent = opacityView is not null && element is IView view && (float)view.Opacity <= 0;
+				bool wasAccessible = mayBecomeTransparent && wasWrapperNonTransparent
+					&& ContentSemantics.IsAccessibleSubtree(this, opacityView!);
+				bool isVisibility = property is nameof(IView.Visibility) or nameof(VisualElement.IsVisible);
+				bool isAutomationRole = property == AutomationProperties.IsInAccessibleTreeProperty.PropertyName;
+				var previousView = isSemantics && Handle != IntPtr.Zero ? ((IElementHandler)this).PlatformView as PlatformView : null;
+				bool hasStockSemanticsMapping = previousView is not null && ElementPropertyChanged is null
+					&& ViewHandler.ViewMapper is PropertyMapper { HasOnlyFrameworkMappings: true }
+					&& _mapper is PropertyMapper
+					&& ReferenceEquals(_mapper.GetProperty(property), ViewHandler.ViewMapper.GetProperty(property));
+				bool canSkipSemanticsRefresh = hasStockSemanticsMapping && GetFrameworkPropertyChangedCallbacks().UsesFrameworkCallback;
+				bool wasAccessibleLeaf = canSkipSemanticsRefresh && ContentSemantics.IsAccessibleLeaf(this, previousView!);
+				bool wasExcludedLabel = canSkipSemanticsRefresh && _mapper is PropertyMapper { HasOnlyFrameworkMappings: true }
+					&& previousView is UIKit.UILabel && previousView.GetType() == typeof(UIKit.UILabel)
+					&& IsExcludedNativeBranch(previousView);
+				bool wasExcludedFrame = hasStockSemanticsMapping && IsExcludedStockFrame(previousView!);
+				bool exclusionChanged = property == AutomationProperties.ExcludedWithChildrenProperty.PropertyName;
+				bool contentChanged = property == nameof(IContentView.Content) && element is IContentView;
+				bool affectsRole = enabled && (contentChanged || exclusionChanged || isSemantics || isOpacity || isVisibility || isAutomationRole);
+				// Avoid a refresh batch on the opacity hot path.
+				using var refresh = affectsRole && !isOpacity ? ContentSemantics.BeginContentRoleRefresh() : default;
+				if (enabled && isAutomationRole && Handle != IntPtr.Zero
+					&& ((IElementHandler)this).PlatformView is PlatformView automationView && automationView.Handle != IntPtr.Zero)
+					UpdateRendererAutomationRole(element, property, automationView);
+				else
+				{
+#endif
+					OnElementPropertyChanged(element, new PropertyChangedEventArgs(property));
+#if IOS || MACCATALYST
+				}
+				if (!affectsRole || Handle == IntPtr.Zero || !ReferenceEquals(Element, element))
+					return;
+
+				if (opacityView is not null && ReferenceEquals(opacityView.Superview, this))
+				{
+					bool isWrapperNonTransparent = Alpha > 0;
+					bool alphaParticipationUnchanged = wasWrapperNonTransparent == isWrapperNonTransparent
+						&& wasNativeNonTransparent == (opacityView.Alpha > 0);
+					if ((alphaParticipationUnchanged || ((!wasWrapperNonTransparent || mayBecomeTransparent)
+						&& !wasAccessible && (!isWrapperNonTransparent || !ContentSemantics.IsAccessibleSubtree(this, opacityView))))
+						&& !ContentSemantics.HasCustomContentRoleProvider(this))
+						return;
+				}
+
+				if (((IElementHandler)this).PlatformView is not PlatformView platformView || platformView.Handle == IntPtr.Zero)
+					return;
+
+				if (ReferenceEquals(excludedOpacityLabel, platformView) && IsExcludedNativeBranch(platformView) && Alpha > 0
+					&& !ContentSemantics.HasCustomContentRoleProvider(this))
+					return;
+
+				if (contentChanged || exclusionChanged || isVisibility || isAutomationRole || isOpacity
+					|| (isSemantics && (!ReferenceEquals(previousView, platformView)
+						|| !((wasAccessibleLeaf && ContentSemantics.IsAccessibleLeaf(this, platformView))
+							|| (wasExcludedLabel && IsExcludedNativeBranch(platformView))
+							|| (wasExcludedFrame && IsExcludedStockFrame(platformView)))
+						|| ContentSemantics.HasCustomContentRoleProvider(platformView.Superview))))
+				{
+					ContentSemantics.RefreshAncestorContentRoles(platformView);
+				}
+#endif
 			}
 		}
+
+#if IOS || MACCATALYST
+		bool IsExcludedNativeBranch(PlatformView view) =>
+			ReferenceEquals(view.Superview, this)
+			&& (!ContentSemantics.IsAccessibleBranch(view) || !ContentSemantics.IsAccessibleBranch(this));
+
+		bool IsExcludedStockFrame(PlatformView native)
+		{
+			if (this is not Microsoft.Maui.Platform.IStockDecorativeAccessibilityHandler stock
+				|| !ReferenceEquals(stock.GetStockAccessibilityContentHost(this), native)
+				|| !IsExcludedNativeBranch(native))
+				return false;
+
+			// Even a hidden Frame maps its own semantics. Its scan can invoke a custom provider.
+			if (native.AccessibilityElementsHidden)
+				return true;
+
+			if (ContentSemantics.HasCustomAccessibilityProvider(native, checkElementRole: false))
+				return false;
+
+			var children = native.Subviews;
+			if (children is [])
+				return true;
+
+			if (children is not [var child])
+				return false;
+
+			return ((child.GetType() == typeof(Microsoft.Maui.Platform.MauiShapeView)
+					|| child.GetType() == typeof(Microsoft.Maui.Platform.MauiLabel))
+				&& !ContentSemantics.HasCustomAccessibilityProvider(child, checkElementRole: false)
+				&& child.Subviews.Length == 0)
+				|| ElementHandler.IsDecorativeStockChild(
+					(Element as IContentView)?.PresentedContent?.Handler, native, ancestorExcluded: true);
+		}
+
+		void UpdateRendererAutomationRole(IElement element, string property, PlatformView platformView)
+		{
+			var previousRenderer = s_rendererMappingAutomationRole;
+			bool previousRole = s_mappedAutomationRole;
+			s_rendererMappingAutomationRole = new(this);
+			s_mappedAutomationRole = platformView.IsAccessibilityElement;
+			try
+			{
+				OnElementPropertyChanged(element, new PropertyChangedEventArgs(property));
+				if (Handle != IntPtr.Zero && platformView.Handle != IntPtr.Zero
+					&& ReferenceEquals(Element, element) && ReferenceEquals(((IElementHandler)this).PlatformView, platformView))
+					ContentSemantics.SaveRendererAutomationRole(this, platformView, s_mappedAutomationRole);
+			}
+			finally
+			{
+				s_rendererMappingAutomationRole = previousRenderer;
+				s_mappedAutomationRole = previousRole;
+			}
+		}
+#endif
 
 		void IElementHandler.Invoke(string command, object? args)
 		{
@@ -329,24 +578,17 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		void IElementHandler.DisconnectHandler()
 		{
-#if ANDROID
-			if (((IElementHandler)this).PlatformView is PlatformView androidView)
-				MauiContextMenu.Remove(androidView);
-#elif IOS
-			if ((OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsMacCatalystVersionAtLeast(15)) &&
-				Handle != IntPtr.Zero)
-			{
-				// A bare renderer may report the menu's anchor button as its first subview.
-				MauiContextFlyoutPopover.Remove(this);
-				if (((IElementHandler)this).PlatformView is PlatformView appleView && !ReferenceEquals(appleView, this))
-					MauiContextFlyoutPopover.Remove(appleView);
-			}
+#if IOS || MACCATALYST
+			PropertyMapperPassScope.InvalidatePasses(this);
 #endif
 			DisconnectHandlerCore();
 			if (Element is IElement element && element.Handler == (IPlatformViewHandler)this)
 				element.Handler = null;
 
 			_virtualView = null;
+#if IOS || MACCATALYST
+			_tempElement = null;
+#endif
 		}
 
 		private protected virtual void DisconnectHandlerCore()

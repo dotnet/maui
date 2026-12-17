@@ -10,7 +10,11 @@ namespace Microsoft.Maui.Controls.Handlers
 			[nameof(IShapeView.Shape)] = MapShape,
 			[nameof(Path.Data)] = MapData,
 			[nameof(Path.RenderTransform)] = MapRenderTransform,
-		};
+		}.TrackFrameworkMappings();
+
+#if __IOS__ || MACCATALYST
+		internal override bool IsStockShapeHandler => GetType() == typeof(PathHandler);
+#endif
 
 		public PathHandler() : base(Mapper)
 		{

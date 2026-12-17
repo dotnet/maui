@@ -59,6 +59,8 @@ namespace Microsoft.Maui.Handlers
 		public override void SetVirtualView(IView view)
 		{
 			base.SetVirtualView(view);
+			if (!ReferenceEquals(((IElementHandler)this).VirtualView, view))
+				return;
 			
 			if (PlatformView is MauiScrollView mauiScrollView)
 				mauiScrollView.View = view;
@@ -135,7 +137,8 @@ namespace Microsoft.Maui.Handlers
 
 			// We'll use the local cross-platform layout methods defined in our handler (which wrap the ScrollView's default methods)
 			// so we can normalize the behavior of the scrollview to match the other platforms
-			UpdateContentView(scrollView, handler);
+			if (UpdateContentView(scrollView, handler))
+				Platform.SemanticExtensions.ContentMapped(handler);
 		}
 
 		// We don't actually have this mapped because we don't need it, but we can't remove it because it's public
@@ -251,7 +254,7 @@ namespace Microsoft.Maui.Handlers
 				Math.Clamp((double)offset.Y, minScrollVertical, maxScrollVertical));
 		}
 
-		static void UpdateContentView(IScrollView scrollView, IScrollViewHandler handler)
+		static bool UpdateContentView(IScrollView scrollView, IScrollViewHandler handler)
 		{
 			bool changed = false;
 			var platformView = handler.PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
@@ -266,6 +269,21 @@ namespace Microsoft.Maui.Handlers
 			if (scrollView.PresentedContent is { } content)
 			{
 				var platformContent = content.ToPlatform(mauiContext);
+				if (platformView.Handle == IntPtr.Zero
+					|| !ReferenceEquals(((IElementHandler)handler).PlatformView, platformView)
+					|| !ReferenceEquals(((IElementHandler)handler).VirtualView, scrollView)
+					|| !ReferenceEquals(handler.MauiContext, mauiContext))
+					return false;
+
+				var presentedContent = scrollView.PresentedContent;
+				if (!ReferenceEquals(presentedContent, content))
+				{
+					// A reentrant clear could not invalidate the old native child we already removed.
+					if (changed && presentedContent is null)
+						platformView.InvalidateMeasure();
+					return false;
+				}
+
 				platformContent.Tag = MauiScrollView.ContentTag;
 				platformView.AddSubview(platformContent);
 				changed = true;
@@ -275,6 +293,8 @@ namespace Microsoft.Maui.Handlers
 			{
 				platformView.InvalidateMeasure();
 			}
+
+			return true;
 		}
 
 		Size ICrossPlatformLayout.CrossPlatformMeasure(double widthConstraint, double heightConstraint)

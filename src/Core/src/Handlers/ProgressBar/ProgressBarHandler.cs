@@ -5,7 +5,7 @@ using PlatformView = UIKit.UIProgressView;
 using PlatformView = Android.Widget.ProgressBar;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.ProgressBar;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Handlers
 #if __IOS__ || MACCATALYST
 			[nameof(IView.FlowDirection)] = MapFlowDirection,
 #endif
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<IProgress, IProgressBarHandler> CommandMapper = new(ViewCommandMapper)
 		{

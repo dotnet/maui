@@ -3,6 +3,7 @@ using System;
 using Microsoft.Maui.Controls.Compatibility;
 using Microsoft.Maui.Handlers;
 #if IOS || MACCATALYST
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Platform;
 using UIKit;
 #endif
@@ -14,14 +15,14 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	public partial class VisualElement
 	{
-		static readonly OneTimeInitializationAction s_remappedForControls = new(RemapForControlsOnce);
-		internal override void RemapForControls()
+		static VisualElement() => RemapIfNeeded();
+
+		internal static new void RemapIfNeeded()
 		{
-			base.RemapForControls();
-			s_remappedForControls.InvokeOnce();
+			RemappingHelper.RemapIfNeeded(typeof(VisualElement), RemapForControls);
 		}
 
-		static void RemapForControlsOnce()
+		internal static new void RemapForControls()
 		{
 			RemapForControls(ViewHandler.ViewMapper, ViewHandler.ViewCommandMapper);
 		}
@@ -30,11 +31,19 @@ namespace Microsoft.Maui.Controls
 			IPropertyMapper<IView, IViewHandler> viewMapper,
 			CommandMapper<IView, IViewHandler> commandMapper)
 		{
+			Element.RemapIfNeeded();
+
+			PropertyMapper.RegisterFrameworkMappings(viewMapper, RemapPropertiesForControls);
+			commandMapper.ModifyMapping<VisualElement, IViewHandler>(nameof(IView.Focus), MapFocus);
+		}
+
+		static void RemapPropertiesForControls(IPropertyMapper<IView, IViewHandler> viewMapper)
+		{
 #if WINDOWS
-			viewMapper.ReplaceMappingForControls<IView, IViewHandler>(PlatformConfiguration.WindowsSpecific.VisualElement.AccessKeyHorizontalOffsetProperty.PropertyName, MapAccessKeyHorizontalOffset);
-			viewMapper.ReplaceMappingForControls<IView, IViewHandler>(PlatformConfiguration.WindowsSpecific.VisualElement.AccessKeyPlacementProperty.PropertyName, MapAccessKeyPlacement);
-			viewMapper.ReplaceMappingForControls<IView, IViewHandler>(PlatformConfiguration.WindowsSpecific.VisualElement.AccessKeyProperty.PropertyName, MapAccessKey);
-			viewMapper.ReplaceMappingForControls<IView, IViewHandler>(PlatformConfiguration.WindowsSpecific.VisualElement.AccessKeyVerticalOffsetProperty.PropertyName, MapAccessKeyVerticalOffset);
+			viewMapper.ReplaceMapping<IView, IViewHandler>(PlatformConfiguration.WindowsSpecific.VisualElement.AccessKeyHorizontalOffsetProperty.PropertyName, MapAccessKeyHorizontalOffset);
+			viewMapper.ReplaceMapping<IView, IViewHandler>(PlatformConfiguration.WindowsSpecific.VisualElement.AccessKeyPlacementProperty.PropertyName, MapAccessKeyPlacement);
+			viewMapper.ReplaceMapping<IView, IViewHandler>(PlatformConfiguration.WindowsSpecific.VisualElement.AccessKeyProperty.PropertyName, MapAccessKey);
+			viewMapper.ReplaceMapping<IView, IViewHandler>(PlatformConfiguration.WindowsSpecific.VisualElement.AccessKeyVerticalOffsetProperty.PropertyName, MapAccessKeyVerticalOffset);
 #endif
 			// The five keys below are pure redirects: they re-dispatch into the canonical
 			// `Background`/`Semantics` key, which recomputes the very same composite value they contribute
@@ -43,15 +52,13 @@ namespace Microsoft.Maui.Controls
 			// key first, making each redirect's own turn in that pass provably redundant. The wrappers skip
 			// exactly that one turn (see `IsRedundantBulkPassRedirect`) and nothing else; the canonical
 			// mapping itself is left untouched, so a derived handler is free to own/override it.
-			viewMapper.ReplaceMappingForControls<IView, IViewHandler>(nameof(BackgroundColor), MapBackgroundColorForControls);
-			viewMapper.ReplaceMappingForControls<IView, IViewHandler>(nameof(Page.BackgroundImageSource), MapBackgroundImageSourceForControls);
-			viewMapper.ReplaceMappingForControls<IView, IViewHandler>(SemanticProperties.DescriptionProperty.PropertyName, MapSemanticPropertiesDescriptionProperty);
-			viewMapper.ReplaceMappingForControls<IView, IViewHandler>(SemanticProperties.HintProperty.PropertyName, MapSemanticPropertiesHintProperty);
-			viewMapper.ReplaceMappingForControls<IView, IViewHandler>(SemanticProperties.HeadingLevelProperty.PropertyName, MapSemanticPropertiesHeadingLevelProperty);
+			viewMapper.ReplaceMapping<IView, IViewHandler>(nameof(BackgroundColor), MapBackgroundColorForControls);
+			viewMapper.ReplaceMapping<IView, IViewHandler>(nameof(Page.BackgroundImageSource), MapBackgroundImageSourceForControls);
+			viewMapper.ReplaceMapping<IView, IViewHandler>(SemanticProperties.DescriptionProperty.PropertyName, MapSemanticPropertiesDescriptionProperty);
+			viewMapper.ReplaceMapping<IView, IViewHandler>(SemanticProperties.HintProperty.PropertyName, MapSemanticPropertiesHintProperty);
+			viewMapper.ReplaceMapping<IView, IViewHandler>(SemanticProperties.HeadingLevelProperty.PropertyName, MapSemanticPropertiesHeadingLevelProperty);
 
-			viewMapper.AppendToMappingForControls<VisualElement, IViewHandler>(nameof(IViewHandler.ContainerView), MapContainerView);
-
-			commandMapper.ModifyMappingForControls<VisualElement, IViewHandler>(nameof(IView.Focus), MapFocus);
+			viewMapper.AppendToMapping<VisualElement, IViewHandler>(nameof(IViewHandler.ContainerView), MapContainerView);
 		}
 
 		public static void MapBackgroundColor(IViewHandler handler, IView view) =>
@@ -133,14 +140,51 @@ namespace Microsoft.Maui.Controls
 		void UpdateSemanticsFromMapper()
 		{
 			UpdateSemantics();
-			Handler?.UpdateValue(nameof(IView.Semantics));
-
 #if IOS || MACCATALYST
+			UpdateHandlerValueWithContentRoleRefresh(nameof(IView.Semantics));
 			UpdateCollectionViewAccessibilityTraits();
+#else
+			Handler?.UpdateValue(nameof(IView.Semantics));
 #endif
 		}
 
 #if IOS || MACCATALYST
+		void UpdateHandlerValueWithContentRoleRefresh(string property)
+		{
+			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& Handler is ElementHandler handler && OverridesHandlerUpdateValue(handler))
+			{
+				// The override can change UIKit accessibility after the base mapper returns.
+				using var refresh = Microsoft.Maui.Platform.SemanticExtensions.BeginContentRoleRefresh();
+				((IElementHandler)handler).UpdateValue(property);
+				if (ReferenceEquals(Handler, handler) && ReferenceEquals(handler.VirtualView, this)
+					&& handler.PlatformView is UIView native)
+					Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(native);
+			}
+			else
+			{
+				Handler?.UpdateValue(property);
+			}
+		}
+
+		static readonly ConditionalWeakTable<Type, HandlerUpdateDispatch> s_handlerUpdateDispatch = new();
+
+		sealed class HandlerUpdateDispatch(bool hasOverride)
+		{
+			internal bool HasOverride { get; } = hasOverride;
+		}
+
+		static bool OverridesHandlerUpdateValue(IElementHandler handler)
+		{
+			var handlerType = handler.GetType();
+			return (s_handlerUpdateDispatch.TryGetValue(handlerType, out var dispatch)
+				? dispatch : GetOrCreateHandlerUpdateDispatch(handlerType, handler)).HasOverride;
+		}
+
+		static HandlerUpdateDispatch GetOrCreateHandlerUpdateDispatch(Type type, IElementHandler handler) =>
+			s_handlerUpdateDispatch.GetValue(type,
+				_ => new(new Action<string>(handler.UpdateValue).Method.DeclaringType != typeof(ElementHandler)));
+
 		void UpdateCollectionViewAccessibilityTraits()
 		{
 			if (this.FindParentOfType<CollectionView>() is not CollectionView collectionView ||

@@ -5,7 +5,7 @@ using PlatformView = Microsoft.Maui.Platform.LayoutView;
 using PlatformView = Microsoft.Maui.Platform.LayoutViewGroup;
 #elif WINDOWS
 using PlatformView = Microsoft.Maui.Platform.LayoutPanel;
-#elif !PLATFORM
+#elif (NETSTANDARD || !PLATFORM)
 using PlatformView = System.Object;
 #endif
 
@@ -24,7 +24,7 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID || WINDOWS
 			[nameof(IView.InputTransparent)] = MapInputTransparent,
 #endif
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<ILayout, ILayoutHandler> CommandMapper = new(ViewCommandMapper)
 		{
@@ -35,6 +35,30 @@ namespace Microsoft.Maui.Handlers
 			[nameof(ILayoutHandler.Update)] = MapUpdate,
 			[nameof(ILayoutHandler.UpdateZIndex)] = MapUpdateZIndex,
 		};
+
+#if __IOS__ || MACCATALYST
+		static readonly System.Action<IElementHandler, IElement, object?>? DefaultAddCommand =
+			CommandMapper.GetCommand(nameof(ILayoutHandler.Add));
+
+		static readonly System.Action<IElementHandler, IElement, object?>? DefaultInsertCommand =
+			CommandMapper.GetCommand(nameof(ILayoutHandler.Insert));
+
+		static readonly System.Action<IElementHandler, IElement, object?>? DefaultRemoveCommand =
+			CommandMapper.GetCommand(nameof(ILayoutHandler.Remove));
+
+		static readonly System.Action<IElementHandler, IElement, object?>? DefaultUpdateCommand =
+			CommandMapper.GetCommand(nameof(ILayoutHandler.Update));
+
+		private protected override bool CommandRefreshesContentRoles(string command) =>
+			GetType() == typeof(LayoutHandler) && command switch
+			{
+				nameof(ILayoutHandler.Add) => ReferenceEquals(_commandMapper?.GetCommand(command), DefaultAddCommand),
+				nameof(ILayoutHandler.Insert) => ReferenceEquals(_commandMapper?.GetCommand(command), DefaultInsertCommand),
+				nameof(ILayoutHandler.Remove) => ReferenceEquals(_commandMapper?.GetCommand(command), DefaultRemoveCommand),
+				nameof(ILayoutHandler.Update) => ReferenceEquals(_commandMapper?.GetCommand(command), DefaultUpdateCommand),
+				_ => false,
+			};
+#endif
 
 		public LayoutHandler() : base(Mapper, CommandMapper)
 		{

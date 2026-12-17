@@ -5,7 +5,7 @@ using PlatformView = Microsoft.Maui.Platform.ContentView;
 using PlatformView = Microsoft.Maui.Platform.ContentViewGroup;
 #elif WINDOWS
 using PlatformView = Microsoft.Maui.Platform.ContentPanel;
-#elif !PLATFORM
+#elif (NETSTANDARD || !PLATFORM)
 using PlatformView = System.Object;
 #endif
 
@@ -36,7 +36,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IBorderView.StrokeDashPattern)] = MapStrokeDashPattern,
 			[nameof(IBorderView.StrokeDashOffset)] = MapStrokeDashOffset,
 			[nameof(IBorderView.StrokeMiterLimit)] = MapStrokeMiterLimit
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<IBorderView, BorderHandler> CommandMapper = new(ViewCommandMapper)
 		{

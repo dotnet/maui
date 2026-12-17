@@ -9,10 +9,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items;
 
 public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPlatformMeasureInvalidationController
 {
+	bool _accessibilityContentChanged;
+	bool _layingOutSubviews;
 	bool _invalidateParentWhenMovedToWindow;
 	bool? _isSwipeEnabled;
 	bool? _isBounceEnabled;
-	internal bool IsLayingOutSubviews { get; private set; }
 
 	readonly WeakEventManager _movedToWindowEventManager = new();
 
@@ -46,10 +47,6 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 	// Any Y-offset drop larger than this is treated as a silent reset rather than normal movement.
 	static readonly nfloat SilentResetThreshold = 10f;
 
-	// Told of every contentOffset change the KVO observer sees (see ContentOffsetListener). Held weakly, as the controller
-	// that listens holds this view.
-	WeakReference<IContentOffsetListener>? _contentOffsetListener;
-
 	// KVO observer token for contentOffset — active while the view is attached to a window.
 	[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Observer is disposed and cleared when the view is detached from its window or the view is disposed.")]
 	IDisposable? _contentOffsetObserver;
@@ -66,17 +63,6 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 		_isTrackingScrollRestore = true;
 	}
 
-	/// <summary>
-	/// Gets or sets what is told of every change of the content offset the KVO observer sees while the view is in a window,
-	/// including a silent one that no delegate, layout or view controller callback reports. Called on every scroll tick, so
-	/// it's a single listener, called directly, rather than an event.
-	/// </summary>
-	internal IContentOffsetListener? ContentOffsetListener
-	{
-		get => _contentOffsetListener is { } listener && listener.TryGetTarget(out var target) ? target : null;
-		set => _contentOffsetListener = value is null ? null : new WeakReference<IContentOffsetListener>(value);
-	}
-
 	internal void ClearPendingScrollRestore()
 	{
 		_isTrackingScrollRestore = false;
@@ -86,8 +72,6 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 
 	void OnContentOffsetChanged()
 	{
-		ContentOffsetListener?.ContentOffsetChanged();
-
 		if (!_isTrackingScrollRestore)
 		{
 			return;
@@ -140,7 +124,8 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 				return;
 			}
 
-			using var indexPath = NSIndexPath.Create(section, item);
+			// Not disposed: an equal NSIndexPath can share its managed wrapper with index paths cached elsewhere.
+			var indexPath = NSIndexPath.Create(section, item);
 
 			if (!IsIndexPathValidForRestore(indexPath))
 			{
@@ -212,12 +197,6 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 
 	internal bool NeedsCellLayout { get; set; }
 
-	/// <summary>
-	/// Gets or sets whether the view follows an edge of its content (<see cref="ScrollAnchorMode"/>), in which case
-	/// <see cref="ItemsUpdatingScrollMode"/> doesn't scroll it.
-	/// </summary>
-	internal bool IsFollowingEdge { get; set; }
-
 	public MauiCollectionView(CGRect frame, UICollectionViewLayout layout) : base(frame, layout)
 	{
 	}
@@ -260,20 +239,53 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 	// during the very first layout pass, before SetSwipeEnabled(false) below runs. We reapply on
 	// every layout pass, for both enabled and disabled, since Bounces can otherwise revert to its
 	// default (true) after UIKit reconfigures the embedded scroller.
+	internal void InvalidateAccessibilityContent()
+	{
+		if (_accessibilityContentChanged || !RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
+			return;
+
+		_accessibilityContentChanged = true;
+		if (!_layingOutSubviews)
+			SetNeedsLayout();
+	}
+
+	/// <inheritdoc/>
+	public override void SubviewAdded(UIView uiview)
+	{
+		base.SubviewAdded(uiview);
+		InvalidateAccessibilityContent();
+	}
+
+	/// <inheritdoc/>
+	public override void WillRemoveSubview(UIView uiview)
+	{
+		base.WillRemoveSubview(uiview);
+		InvalidateAccessibilityContent();
+	}
+
 	public override void LayoutSubviews()
 	{
-		var wasLayingOutSubviews = IsLayingOutSubviews;
-		IsLayingOutSubviews = true;
+		_layingOutSubviews = true;
 		try
 		{
 			base.LayoutSubviews();
 		}
 		finally
 		{
-			IsLayingOutSubviews = wasLayingOutSubviews;
+			_layingOutSubviews = false;
 		}
 
-		if (_isSwipeEnabled.HasValue)
+		if (Handle == IntPtr.Zero)
+			return;
+
+		if (_accessibilityContentChanged)
+		{
+			// Wait for UIKit to attach and remove deferred cells and supplementary views.
+			_accessibilityContentChanged = false;
+			Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(this, stopAtInaccessibleAncestor: true);
+		}
+
+		if (Handle != IntPtr.Zero && _isSwipeEnabled.HasValue)
 		{
 			ApplySwipeEnabledToEmbeddedScrollViews(_isSwipeEnabled.Value);
 		}

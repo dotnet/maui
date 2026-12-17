@@ -14,7 +14,11 @@ namespace Microsoft.Maui.Controls.Handlers
 			[nameof(IShapeView.Shape)] = MapShape,
 			[nameof(Polyline.Points)] = MapPoints,
 			[nameof(Polyline.FillRule)] = MapFillRule,
-		};
+		}.TrackFrameworkMappings();
+
+#if __IOS__ || MACCATALYST
+		internal override bool IsStockShapeHandler => GetType() == typeof(PolylineHandler);
+#endif
 
 		public PolylineHandler() : base(Mapper)
 		{
