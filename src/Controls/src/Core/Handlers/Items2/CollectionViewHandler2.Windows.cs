@@ -42,7 +42,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	Action<int>? _containerPreparedHandler;
 	long _selectionModeChangedToken;
 	CollectionViewSelectionModeSource? _selectionModeSource;
-	UI.Xaml.DependencyObject? _previousFocusedElement;
+	WeakReference<UI.Xaml.DependencyObject>? _previousFocusedElement;
 
 
 	internal override bool PreventGestureBubbling => VirtualView.SelectionMode is not SelectionMode.None;
@@ -208,6 +208,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 			PlatformView.SelectionChanged += PlatformSelectionChanged;
 			PlatformView.GettingFocus += OnPlatformGettingFocus;
+			PlatformView.GotFocus += OnPlatformGotFocus;
 			PlatformView.Loaded += OnPlatformViewLoaded;
 
 			if (PlatformView is MauiItemsView mauiItemsViewConnect)
@@ -287,6 +288,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 		platformView.SelectionChanged -= PlatformSelectionChanged;
 		platformView.GettingFocus -= OnPlatformGettingFocus;
+		platformView.GotFocus -= OnPlatformGotFocus;
 		platformView.Loaded -= OnPlatformViewLoaded;
 		platformView.UnregisterPropertyChangedCallback(WItemsView.SelectionModeProperty, _selectionModeChangedToken);
 		if (OwnsSelectionMode(platformView))
@@ -347,7 +349,16 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 	void OnPlatformGettingFocus(UI.Xaml.UIElement sender, UI.Xaml.Input.GettingFocusEventArgs args)
 	{
-		_previousFocusedElement = args.OldFocusedElement;
+		// GettingFocus can be canceled, in which case GotFocus won't clear the target.
+		_previousFocusedElement = sender is WItemsView { SelectionMode: not ItemsViewSelectionMode.None } &&
+			args.OldFocusedElement is { } previousFocusedElement
+			? new(previousFocusedElement)
+			: null;
+	}
+
+	void OnPlatformGotFocus(object sender, UI.Xaml.RoutedEventArgs args)
+	{
+		_previousFocusedElement = null;
 	}
 
 	/// <summary>
@@ -360,6 +371,10 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			_platformSelectionUpdateQueued)
 			return;
 
+		UI.Xaml.DependencyObject? previousFocusedElement = null;
+		_previousFocusedElement?.TryGetTarget(out previousFocusedElement);
+		_previousFocusedElement = null;
+
 		_platformSelectionUpdateQueued = true;
 		if (!sender.DispatcherQueue.TryEnqueue(() =>
 		{
@@ -368,8 +383,6 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			{
 				// Tapping an item moves focus before selecting it, but WinUI raises LostFocus asynchronously.
 				// Complete the pending unfocus so Unfocused is raised before SelectionChanged, as on other platforms.
-				var previousFocusedElement = _previousFocusedElement;
-				_previousFocusedElement = null;
 				UpdateIsFocusedIfFocusMoved(previousFocusedElement);
 				UpdateVirtualSelection(sender);
 			}
