@@ -291,15 +291,17 @@ namespace Microsoft.Maui.Platform
 			var hostVisual = ElementCompositionPreview.GetElementVisual(_shadowCanvas);
 			var compositor = hostVisual.Compositor;
 
-			_dropShadow = compositor.CreateDropShadow();
-			await SetShadowPropertiesAsync(_dropShadow, Shadow);
+			var dropShadow = _dropShadow = compositor.CreateDropShadow();
+			var shadowHost = _shadowHost;
+			if (!await SetShadowPropertiesAsync(dropShadow, Shadow) || !ReferenceEquals(_shadowHost, shadowHost))
+				return;
 
 			_shadowVisual = compositor.CreateSpriteVisual();
 			_shadowVisual.Size = new Vector2((float)width, (float)height);
 
-			_shadowVisual.Shadow = _dropShadow;
+			_shadowVisual.Shadow = dropShadow;
 
-			ElementCompositionPreview.SetElementChildVisual(_shadowHost, _shadowVisual);
+			ElementCompositionPreview.SetElementChildVisual(shadowHost, _shadowVisual);
 		}
 
 		internal void InvalidateShadow()
@@ -312,10 +314,9 @@ namespace Microsoft.Maui.Platform
 
 		async Task UpdateShadowAsync()
 		{
-			if (_dropShadow != null)
-			{
-				await SetShadowPropertiesAsync(_dropShadow, Shadow);
-			}
+			var dropShadow = _dropShadow;
+			if (dropShadow != null && !await SetShadowPropertiesAsync(dropShadow, Shadow))
+				return;
 
 			UpdateShadowSize();
 		}
@@ -355,7 +356,7 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		async Task SetShadowPropertiesAsync(DropShadow dropShadow, IShadow? mauiShadow)
+		async Task<bool> SetShadowPropertiesAsync(DropShadow dropShadow, IShadow? mauiShadow)
 		{
 			float blurRadius = 10f;
 			float opacity = 1f;
@@ -379,7 +380,14 @@ namespace Microsoft.Maui.Platform
 			}
 
 			dropShadow.Offset = new Vector3((float)offset.X, (float)offset.Y, 0);
-			dropShadow.Mask = await Child.GetAlphaMaskAsync();
+			var child = Child;
+			var mask = await child.GetAlphaMaskAsync();
+			// Rendering can outlive shadow disposal or a wrapper reconnect with a different child.
+			if (!ReferenceEquals(_dropShadow, dropShadow) || !ReferenceEquals(Child, child))
+				return false;
+
+			dropShadow.Mask = mask;
+			return true;
 		}
 	}
 }

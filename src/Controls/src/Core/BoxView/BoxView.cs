@@ -2,15 +2,18 @@
 using System;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Controls.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>
 	/// A <see cref="View" /> used to draw a solid colored rectangle.
 	/// </summary>
-	[ElementHandler(typeof(BoxViewHandler))]
-	public partial class BoxView : View, IColorElement, ICornerElement, IElementConfiguration<BoxView>, IShapeView, IShape, IShapeWithReusablePath
+	/// <remarks>
+	/// To restore rendering the background behind <see cref="Color"/> or <see cref="Fill"/>,
+	/// set the <c>Microsoft.Maui.Controls.BoxView.UseLegacyBackgroundLayering</c>
+	/// AppContext switch to <see langword="true"/> before creating your views.
+	/// </remarks>
+	public partial class BoxView : View, IColorElement, ICornerElement, IElementConfiguration<BoxView>, IShapeView, IShape
 	{
 		WeakBrushChangedProxy _fillProxy = null;
 		EventHandler _fillChanged;
@@ -23,7 +26,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="Fill"/>.</summary>
 		public static readonly BindableProperty FillProperty =
-			BindableProperty<Brush>.CreateCompatible(nameof(Fill), typeof(BoxView), null,
+			BindableProperty.Create(nameof(Fill), typeof(Brush), typeof(BoxView), null,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
 					if (oldvalue != null)
@@ -49,14 +52,19 @@ namespace Microsoft.Maui.Controls
 			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<BoxView>>(() => new PlatformConfigurationRegistry<BoxView>(this));
 		}
 
+		~BoxView()
+		{
+			_fillProxy?.Unsubscribe();
+		}
+
 		/// <summary>
 		/// Gets or sets the color which will fill the rectangle. This is a bindable property.
 		/// </summary>
 		/// <value>The color that is used to fill the rectangle.</value>
 		public Color Color
 		{
-			get => GetValue((BindableProperty<Color>)ColorElement.ColorProperty);
-			set => SetValue((BindableProperty<Color>)ColorElement.ColorProperty, value);
+			get => (Color)GetValue(ColorElement.ColorProperty);
+			set => SetValue(ColorElement.ColorProperty, value);
 		}
 
 		/// <summary>
@@ -68,8 +76,8 @@ namespace Microsoft.Maui.Controls
 		/// </value>
 		public Brush Fill
 		{
-			get => GetValue((BindableProperty<Brush>)FillProperty);
-			set => SetValue((BindableProperty<Brush>)FillProperty, value);
+			get => (Brush)GetValue(FillProperty);
+			set => SetValue(FillProperty, value);
 		}
 
 		/// <summary>
@@ -79,8 +87,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>When specifying corner radii, the order of values is top left, top right, bottom left, and bottom right.</remarks>
 		public CornerRadius CornerRadius
 		{
-			get => GetValue((BindableProperty<CornerRadius>)CornerElement.CornerRadiusProperty);
-			set => SetValue((BindableProperty<CornerRadius>)CornerElement.CornerRadiusProperty, value);
+			get => (CornerRadius)GetValue(CornerElement.CornerRadiusProperty);
+			set => SetValue(CornerElement.CornerRadiusProperty, value);
 		}
 
 		/// <inheritdoc/>
@@ -115,11 +123,10 @@ namespace Microsoft.Maui.Controls
 				SetInheritedBindingContext(fill, BindingContext);
 				_fillChanged ??= (sender, e) => OnPropertyChanged(nameof(Fill));
 				_fillProxy ??= new();
-				TrackWeakEventProxy(_fillProxy);
 				_fillProxy.Subscribe(fill, _fillChanged);
 
-				RefreshResourcesOnBrushAttachment();
-				AddResourceScopeChangedListener(fill.OnParentResourcesChanged);
+				OnParentResourcesChanged(this.GetMergedResources());
+				((IElementDefinition)this).AddResourcesChangedListener(fill.OnParentResourcesChanged);
 			}
 		}
 
@@ -170,6 +177,24 @@ namespace Microsoft.Maui.Controls
 
 		Paint? IShapeView.Fill => Fill ?? Color?.AsPaint();
 
+		// Color and Fill take the place of the background instead of being drawn over it,
+		// so a translucent Color blends with what is behind the BoxView.
+		Paint? IView.Background
+		{
+			get
+			{
+				if ((Fill is not null || Color is not null) &&
+					!(AppContext.TryGetSwitch("Microsoft.Maui.Controls.BoxView.UseLegacyBackgroundLayering", out var enabled) && enabled))
+					return null;
+				if (!Brush.IsNullOrEmpty(Background))
+					return Background;
+				if (BackgroundColor.IsNotDefault())
+					return new SolidPaint(BackgroundColor);
+
+				return null;
+			}
+		}
+
 		Paint? IStroke.Stroke => null;
 
 		double IStroke.StrokeThickness => 0;
@@ -189,49 +214,16 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="bounds">The bounds of the BoxView.</param>
 		/// <returns>A <see cref="PathF"/> representing the shape of the BoxView.</returns>
-		PathF IShape.PathForBounds(Rect bounds) => CreatePath(bounds, CornerRadius);
-
-		// The path that ShapeDrawable draws, kept until the bounds or the corner radius change.
-		PathF? _reusablePath;
-		Rect _reusablePathBounds;
-		CornerRadius _reusablePathCornerRadius;
-
-		PathF IShapeWithReusablePath.GetReusablePathForBounds(Rect bounds)
-		{
-			// A subclass can reimplement IShape.PathForBounds, which then has to be used.
-			if (GetType() != typeof(BoxView))
-				return ((IShape)this).PathForBounds(bounds);
-
-			var cornerRadius = CornerRadius;
-
-			if (_reusablePath is null || _reusablePathBounds != bounds || _reusablePathCornerRadius != cornerRadius)
-			{
-				_reusablePath = CreatePath(bounds, cornerRadius);
-				_reusablePathBounds = bounds;
-				_reusablePathCornerRadius = cornerRadius;
-			}
-
-			return _reusablePath;
-		}
-
-		static PathF CreatePath(Rect bounds, CornerRadius cornerRadius)
+		PathF IShape.PathForBounds(Rect bounds)
 		{
 			var path = new PathF();
 
-			// Without rounded corners, a rectangle has fewer segments to build and convert.
-			if (cornerRadius == default)
-			{
-				path.AppendRectangle(bounds);
-			}
-			else
-			{
-				path.AppendRoundedRectangle(
-					bounds,
-					(float)cornerRadius.TopLeft,
-					(float)cornerRadius.TopRight,
-					(float)cornerRadius.BottomLeft,
-					(float)cornerRadius.BottomRight);
-			}
+			path.AppendRoundedRectangle(
+				bounds,
+				(float)CornerRadius.TopLeft,
+				(float)CornerRadius.TopRight,
+				(float)CornerRadius.BottomLeft,
+				(float)CornerRadius.BottomRight);
 
 			return path;
 		}
