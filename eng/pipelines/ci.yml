@@ -8,6 +8,8 @@ trigger:
     - release/*
     - inflight/*
     - candidate/*
+    # Readiness-gate dispatch commits (see eng/pipelines/common/run-mauipr-request.yml).
+    - run-mauipr/*
   paths:
     include:
     - '*'
@@ -52,6 +54,9 @@ variables:
 - template: /eng/common/templates/variables/pool-providers.yml@self
 - template: /eng/pipelines/common/variables.yml@self
 - template: /eng/pipelines/arcade/variables.yml@self
+# A readiness-gate dispatch branch names the PR it builds (RunTests* variables).
+- ${{ if startsWith(variables['Build.SourceBranch'], 'refs/heads/run-mauipr/') }}:
+  - template: /eng/pipelines/common/run-mauipr-request.yml@self
 
 parameters:
 
