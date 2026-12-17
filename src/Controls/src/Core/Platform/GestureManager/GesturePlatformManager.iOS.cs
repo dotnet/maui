@@ -306,8 +306,14 @@ namespace Microsoft.Maui.Controls.Platform
 						// Without an explicit Threshold the native recognition is enough.
 						if (swipeGestureRecognizer.IsSet(SwipeGestureRecognizer.ThresholdProperty))
 						{
-							distanceRecognizer.InvokeWhenDistanceExceeds(direction, swipeGestureRecognizer.Threshold,
-								() => swipeGestureRecognizer.SendSwiped(view, transformedDirection));
+							distanceRecognizer.InvokeWhenDistanceExceeds(swipeGestureRecognizer.Direction, swipeGestureRecognizer.Threshold, () =>
+							{
+								if (weakRecognizer.Target is SwipeGestureRecognizer target &&
+									(weakEventTracker.Target as GesturePlatformManager)?._handler.VirtualView is View targetView)
+								{
+									target.SendSwiped(targetView, transformedDirection);
+								}
+							});
 						}
 						else
 						{

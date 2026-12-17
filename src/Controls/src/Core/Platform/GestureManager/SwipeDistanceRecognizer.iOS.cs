@@ -34,6 +34,11 @@ namespace Microsoft.Maui.Controls.Platform
 			_threshold = threshold;
 			_pending = action;
 			InvokeIfExceeded();
+
+			if (_touch is null)
+			{
+				_pending = null;
+			}
 		}
 
 		public override void TouchesBegan(NSSet touches, UIEvent evt)
