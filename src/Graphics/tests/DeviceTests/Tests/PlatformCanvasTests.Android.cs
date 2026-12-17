@@ -174,9 +174,11 @@ public class PlatformCanvasTests
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public void AbsoluteTransformRestoresGradientBoundsCollapsedByZeroScale(bool reset)
+	[InlineData(false, 1)]
+	[InlineData(true, 1)]
+	[InlineData(false, 0)]
+	[InlineData(true, 0)]
+	public void AbsoluteTransformRestoresGradientBoundsCollapsedByZeroScale(bool reset, int scaleY)
 	{
 		using var bitmap = Bitmap.CreateBitmap(20, 10, Bitmap.Config.Argb8888);
 		using var androidCanvas = new Canvas(bitmap);
@@ -189,7 +191,7 @@ public class PlatformCanvasTests
 		};
 		var bounds = new RectF(0, 0, 10, 10);
 
-		canvas.ConcatenateTransform(Matrix3x2.CreateScale(0, 1));
+		canvas.ConcatenateTransform(Matrix3x2.CreateScale(0, scaleY));
 		canvas.SetFillPaint(gradient, bounds);
 		if (reset)
 			canvas.ResetTransform();
@@ -202,7 +204,32 @@ public class PlatformCanvasTests
 		canvas.FillRectangle(bounds);
 
 		Assert.NotEqual(Transparent, bitmap.GetPixel(15, 5));
+		Assert.NotEqual(bitmap.GetPixel(15, 5), bitmap.GetPixel(10, 0));
 		Assert.Equal(bitmap.GetPixel(15, 5), bitmap.GetPixel(5, 5));
+		Assert.Equal(bitmap.GetPixel(10, 0), bitmap.GetPixel(0, 0));
+	}
+
+	[Fact]
+	public void ReplacingCollapsedRadialGradientDoesNotRestoreItOnReset()
+	{
+		using var bitmap = Bitmap.CreateBitmap(10, 10, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var platformCanvas = new PlatformCanvas { Canvas = androidCanvas };
+		var canvas = new ScalingCanvas(platformCanvas);
+		var bounds = new RectF(0, 0, 10, 10);
+		var gradient = new RadialGradientPaint(new Point(0.5, 0.5), 1)
+		{
+			StartColor = Colors.Red,
+			EndColor = Colors.Blue,
+		};
+
+		canvas.ConcatenateTransform(Matrix3x2.CreateScale(0));
+		canvas.SetFillPaint(gradient, bounds);
+		canvas.SetFillPaint(Colors.White.AsPaint(), bounds);
+		canvas.ResetTransform();
+		canvas.FillRectangle(bounds);
+
+		Assert.Equal(White, bitmap.GetPixel(5, 5));
 	}
 
 	[Theory]

@@ -294,7 +294,8 @@ namespace Microsoft.Maui.Graphics.Platform
 				try
 				{
 					CurrentState.FillColor = Colors.White;
-					CurrentState.SetFillGradient(gradient, shaderScale);
+					if (!CurrentState.SetFillGradient(gradient, shaderScale))
+						FillColor = gradientPaint.BlendStartAndEndColors();
 				}
 				catch (Java.Lang.IllegalArgumentException exc)
 				{

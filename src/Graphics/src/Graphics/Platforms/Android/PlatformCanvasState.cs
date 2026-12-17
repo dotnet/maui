@@ -150,8 +150,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		internal void PrepareForReuse()
 		{
 			// A bitmap shader would keep its bitmap alive.
-			if (_fillPaintHasShader)
-				SetFillPaintShader(null);
+			ClearFillPaintShader();
 		}
 
 		/// <summary>
@@ -520,18 +519,24 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			if (_fillPaintHasShader)
 				SetFillPaintShader(null);
+			else
+				_fillGradient = null;
 		}
 
-		internal void SetFillGradient(FillGradient gradient, (float X, float Y) scale) => ApplyFillGradient(gradient, scale.X, scale.Y);
+		internal bool SetFillGradient(FillGradient gradient, (float X, float Y) scale) => ApplyFillGradient(gradient, scale.X, scale.Y);
 
-		void ApplyFillGradient(FillGradient gradient, float sx, float sy)
+		bool ApplyFillGradient(FillGradient gradient, float sx, float sy)
 		{
 			// Saved states share the original shader. Replace it on this paint rather than mutating it.
 			using var shader = gradient.CreateShader(sx, sy);
-			SetFillPaintShader(shader);
+			if (shader is not null)
+				SetFillPaintShader(shader);
+			else
+				ClearFillPaintShader();
 			_fillGradient = gradient;
 			_gradientScaleX = sx;
 			_gradientScaleY = sy;
+			return shader is not null;
 		}
 
 		internal sealed class FillGradient
@@ -583,6 +588,9 @@ namespace Microsoft.Maui.Graphics.Platform
 					float radius = relativeRadius * Math.Max(bounds.Height, bounds.Width);
 					if (radius == 0)
 						radius = GeometryUtil.GetDistance(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+					// Android rejects a zero radius. Keep the logical gradient if the transform collapsed it.
+					if (radius == 0 && sx == 0 && sy == 0 && (_bounds.Width != 0 || _bounds.Height != 0))
+						return null;
 					return new RadialGradient(x, y, radius, _colors, _stops, Shader.TileMode.Clamp);
 				}
 
@@ -723,7 +731,18 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (_fillGradient is not null && scale.X > 0 && scale.Y > 0 &&
 				(_gradientScaleX != scale.X || _gradientScaleY != scale.Y))
 			{
-				ApplyFillGradient(_fillGradient, scale.X, scale.Y);
+				bool wasDeferred = !_fillPaintHasShader;
+				try
+				{
+					ApplyFillGradient(_fillGradient, scale.X, scale.Y);
+					if (wasDeferred)
+						FillColor = Colors.White;
+				}
+				catch (Java.Lang.IllegalArgumentException exc) when (wasDeferred)
+				{
+					System.Diagnostics.Debug.WriteLine(exc);
+					ClearFillPaintShader();
+				}
 			}
 
 			GradientBoundsScale = scale;
