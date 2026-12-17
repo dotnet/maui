@@ -100,21 +100,11 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		/// <summary>Updates the native view's background from a MAUI view.</summary>
-		/// <remarks>
-		/// A standalone call for an ImageButton leaves the gradient radius under native control.
-		/// Use the registered background mapping to enable automatic gradient radius clamping.
-		/// </remarks>
 		public static void UpdateBackground(this UIView platformView, IView view)
 		{
 			platformView.UpdateBackground(view.Background, view as IButtonStroke);
 		}
 
-		/// <summary>Updates the native view's background from a paint and optional stroke.</summary>
-		/// <remarks>
-		/// A standalone call for an ImageButton leaves the gradient radius under native control.
-		/// Use the registered background mapping to enable automatic gradient radius clamping.
-		/// </remarks>
 		public static void UpdateBackground(this UIView platformView, Paint? paint, IButtonStroke? stroke = null)
 		{
 			// Remove previous background gradient layer if any
@@ -151,12 +141,6 @@ namespace Microsoft.Maui.Platform
 					backgroundLayer.UpdateLayerBorder(stroke);
 
 					platformView.InsertBackgroundLayer(backgroundLayer, 0);
-					// Only track layers created by MAUI, not application replacements inserted by name.
-					if (platformView is MauiImageButton imageButton)
-					{
-						PropertyMapper.EnlistBackgroundMapping(imageButton);
-						imageButton.TrackMappedBackgroundLayer(backgroundLayer, stroke?.CornerRadius ?? -1);
-					}
 				}
 			}
 		}
@@ -182,11 +166,9 @@ namespace Microsoft.Maui.Platform
 			{
 				platformView.SemanticContentAttribute = updateValue;
 
-				// Refresh logical alignment without replaying an unset Button's mapper.
-				if (view is ITextAlignment &&
-					(view is not IButtonTextAlignment { HasHorizontalTextAlignment: false } ||
-						view.Handler is ButtonHandler { OwnsHorizontalTextAlignment: true }))
+				if (view is ITextAlignment)
 				{
+					// A change in flow direction may mean a change in text alignment
 					view.Handler?.UpdateValue(nameof(ITextAlignment.HorizontalTextAlignment));
 				}
 
@@ -484,8 +466,6 @@ namespace Microsoft.Maui.Platform
 				};
 
 				platformView.BackgroundColor = UIColor.Clear;
-				// Image backgrounds use the view's clip, not their own. Keep the image layer's
-				// native radius for apps that enable clipping on that layer themselves.
 				platformView.InsertBackgroundLayer(imageLayer, 0);
 
 				// Dispose the CGImage if we created it via CreateCGImage.
@@ -669,13 +649,19 @@ namespace Microsoft.Maui.Platform
 		{
 			// Interaction should not be disabled for an editor if it is set as read-only
 			// because this prevents users from scrolling the content inside an editor.
-			if (view is not IEditor && view is ITextInput textInput)
+			if (view is IEntry entry && handler.PlatformView is MauiTextField { ReadOnlyEntryGesturesEnabled: true } textField)
+			{
+				platformView.UserInteractionEnabled = textField.IsEntryInteractionEnabled(entry) &&
+					(platformView is not WrapperView || entry.IsEnabled);
+			}
+			else if (view is not IEditor && view is ITextInput textInput)
 			{
 				platformView.UpdateInputTransparent(textInput.IsReadOnly, view.InputTransparent);
-				return;
 			}
-
-			platformView.UpdateInteractionState(view);
+			else
+			{
+				platformView.UpdateInteractionState(view);
+			}
 		}
 
 		public static void UpdateInputTransparent(this UIView platformView, bool isReadOnly, bool inputTransparent)
