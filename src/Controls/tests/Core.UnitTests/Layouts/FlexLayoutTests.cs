@@ -865,5 +865,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			// A nested FlexLayout is not measured by its parent, so only check its position
 			Assert.Equal(new Point(20, 10), nested.Frame.Location);
 		}
+
+		[Fact]
+		public void ExplicitSizeSetOnNestedFlexLayoutItemAfterAddingIsUsed()
+		{
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout { Direction = FlexDirection.Column };
+			var flexLayout = controlsFlexLayout as IFlexLayout;
+			root.Add(controlsFlexLayout);
+
+			var nested = new FlexLayout { Direction = FlexDirection.Column };
+			flexLayout.Add(nested);
+
+			double handlerMeasuredWidth = double.NaN;
+			var handler = Substitute.For<IViewHandler>();
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(args =>
+				{
+					handlerMeasuredWidth = args.ArgAt<double>(0);
+					return new Size(handlerMeasuredWidth, 20);
+				});
+
+			var view = new View { Handler = handler };
+			(nested as IFlexLayout).Add(view);
+
+			view.WidthRequest = 80;
+			view.Margin = new Thickness(10, 0);
+
+			var measured = flexLayout.CrossPlatformMeasure(160, double.PositiveInfinity);
+			flexLayout.CrossPlatformArrange(new Rect(Point.Zero, measured));
+
+			Assert.Equal(80, handlerMeasuredWidth);
+			Assert.Equal(80, (nested as IFlexLayout).GetFlexFrame(view).Width);
+		}
 	}
 }

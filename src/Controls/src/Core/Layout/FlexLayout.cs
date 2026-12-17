@@ -687,6 +687,14 @@ namespace Microsoft.Maui.Controls
 				var flexItem = GetFlexItem(child);
 
 				InitItemProperties(child, flexItem);
+
+				// A nested FlexLayout's items are laid out as part of the root, so its own Layout()
+				// returns early. Refresh its items too, so explicit sizes set after they were
+				// added are used.
+				if (child is FlexLayout nested && nested._root == flexItem)
+				{
+					nested.EnsureFlexItemPropertiesUpdated();
+				}
 			}
 		}
 
