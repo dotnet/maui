@@ -1179,9 +1179,11 @@ public class MethodCallTests
 	}
 
 	[Theory]
-	[InlineData("Key.Child")]
-	[InlineData("key: Key.Other")]
-	public void GeneratedBindingReadsEnumIndexerOncePerApplication(string index)
+	[InlineData("Key.Child", "")]
+	[InlineData("key: Key.Other", "")]
+	[InlineData("Key.Other", ", bool optional = false")]
+	[InlineData("key: Key.Other", ", bool optional = false")]
+	public void GeneratedBindingReadsEnumIndexerOncePerApplication(string index, string optionalParameter)
 	{
 		var values = RunScenario($$"""
 			#nullable enable
@@ -1191,7 +1193,7 @@ public class MethodCallTests
 			{
 				public int Reads;
 				public Node this[int key] => throw new System.InvalidOperationException("wrong overload");
-				public Node this[Key key] => ++Reads % 2 == 0 ? new Node() : null!;
+				public Node this[Key key{{optionalParameter}}] => ++Reads % 2 == 0 ? new Node() : null!;
 				public string Name => "live";
 			}
 			public static class Scenario

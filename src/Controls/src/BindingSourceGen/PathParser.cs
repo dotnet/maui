@@ -831,8 +831,9 @@ public class PathParser
 			return Result<List<IPathPart>>.Failure(DiagnosticsFactory.UnableToResolvePath(indexExpression.GetLocation()));
 		}
 
-		if (elementAccessSymbol is IPropertySymbol { Parameters.Length: 1 } indexer
-			&& indexer.Parameters[0].Type is { TypeKind: TypeKind.Enum } enumType)
+		var indexType = _semanticModel.GetTypeInfo(indexExpression);
+		var constantValue = indexValue;
+		if (indexType.ConvertedType is { TypeKind: TypeKind.Enum } enumType)
 		{
 			var literal = FormatConstant(indexValue, enumType);
 			indexValue = new EnumIndex(literal) { NotificationValue = indexValue.ToString() };
@@ -846,10 +847,10 @@ public class PathParser
 		IPathPart part = new IndexAccess(name, indexValue, !isReferenceType, IsArrayElement: isArrayElement, ResultType: typeSymbol?.CreateTypeDescription(_enabledNullable))
 		{
 			ArgumentName = argumentName,
-			NamedArgumentExpression = (callerArgumentExpressions is not null || argumentName is not null && indexValue is not (int or string or EnumIndex))
-				&& _semanticModel.GetTypeInfo(indexExpression).Type is { } indexType
-				&& IsClosedAndNameable(indexType)
-				? FormatConstant(indexValue, indexType) : null,
+			NamedArgumentExpression = indexValue is not EnumIndex
+				&& (callerArgumentExpressions is not null || argumentName is not null && indexValue is not (int or string))
+				&& indexType.Type is { } constantType && IsClosedAndNameable(constantType)
+				? FormatConstant(constantValue, constantType) : null,
 			CallerArgumentExpressions = callerArgumentExpressions,
 		};
 		TrackUnsafeMember(elementAccessSymbol, part, node);
