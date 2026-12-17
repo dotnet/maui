@@ -32,6 +32,7 @@ static Microsoft.Maui.Easing.Spring(double bounce = 0.2) -> Microsoft.Maui.Easin
 static Microsoft.Maui.Easing.Steps(int count, bool jumpAtStart = false) -> Microsoft.Maui.Easing!
 static readonly Microsoft.Maui.Easing.Hold -> Microsoft.Maui.Easing!
 Microsoft.Maui.ILabel.IsTextSelectable.get -> bool
+virtual Microsoft.Maui.Handlers.RefreshViewHandler.OnRefreshControlReplaced(UIKit.UIRefreshControl! previous, UIKit.UIRefreshControl! current) -> void
 static Microsoft.Maui.Handlers.LabelHandler.MapIsTextSelectable(Microsoft.Maui.Handlers.ILabelHandler! handler, Microsoft.Maui.ILabel! label) -> void
 override Microsoft.Maui.Platform.MauiLabel.LayoutSubviews() -> void
 static Microsoft.Maui.Platform.LabelExtensions.UpdateIsTextSelectable(this Microsoft.Maui.Platform.MauiLabel! platformLabel, Microsoft.Maui.ILabel! label) -> void
