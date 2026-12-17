@@ -31,10 +31,10 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Rect"/>.</summary>
 		public static readonly BindableProperty RectProperty =
-		   BindableProperty<Rect>.CreateCompatible(nameof(Rect), typeof(RoundRectangleGeometry), new Rect(),
+		   BindableProperty.Create(nameof(Rect), typeof(Rect), typeof(RoundRectangleGeometry), new Rect(),
 			   propertyChanged: OnRectChanged);
 
-		static void OnRectChanged(BindableObject bindable, Rect oldValue, Rect newValue)
+		static void OnRectChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			(bindable as RoundRectangleGeometry)?.UpdateGeometry();
 		}
@@ -45,16 +45,16 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// <value>A <see cref="Rect"/> that defines the bounds of the geometry.</value>
 		public Rect Rect
 		{
-			set { SetValue((BindableProperty<Rect>)RectProperty, value); }
-			get { return GetValue((BindableProperty<Rect>)RectProperty); }
+			set { SetValue(RectProperty, value); }
+			get { return (Rect)GetValue(RectProperty); }
 		}
 
 		/// <summary>Bindable property for <see cref="CornerRadius"/>.</summary>
 		public static readonly BindableProperty CornerRadiusProperty =
-			BindableProperty<CornerRadius>.CreateCompatible(nameof(CornerRadius), typeof(RoundRectangleGeometry), new CornerRadius(),
+			BindableProperty.Create(nameof(CornerRadius), typeof(CornerRadius), typeof(RoundRectangleGeometry), new CornerRadius(),
 				propertyChanged: OnCornerRadiusChanged);
 
-		static void OnCornerRadiusChanged(BindableObject bindable, CornerRadius oldValue, CornerRadius newValue)
+		static void OnCornerRadiusChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			(bindable as RoundRectangleGeometry)?.UpdateGeometry();
 		}
@@ -66,8 +66,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// <remarks>When specifying corner radii, the order of values is top left, top right, bottom left, and bottom right.</remarks>
 		public CornerRadius CornerRadius
 		{
-			set { SetValue((BindableProperty<CornerRadius>)CornerRadiusProperty, value); }
-			get { return GetValue((BindableProperty<CornerRadius>)CornerRadiusProperty); }
+			set { SetValue(CornerRadiusProperty, value); }
+			get { return (CornerRadius)GetValue(CornerRadiusProperty); }
 		}
 
 		void UpdateGeometry()

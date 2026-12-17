@@ -110,8 +110,9 @@ namespace Microsoft.Maui.Media
 
 			tcsUtterances = new TaskCompletionSource<bool>();
 
-			using var registration = cancelToken.CanBeCanceled
-				? cancelToken.Register(() =>
+			if (cancelToken != default)
+			{
+				cancelToken.Register(() =>
 				{
 					try
 					{
@@ -122,8 +123,8 @@ namespace Microsoft.Maui.Media
 					catch
 					{
 					}
-				})
-				: default;
+				});
+			}
 
 			if (!string.IsNullOrWhiteSpace(options?.Locale?.Language))
 			{
@@ -146,7 +147,7 @@ namespace Microsoft.Maui.Media
 			{
 				var voice = tts.Voices.FirstOrDefault(v => v.Name == options.Locale.Id);
 				if (voice is not null)
-				{
+				{				
 					tts.SetVoice(voice);
 				}
 			}
@@ -201,9 +202,9 @@ namespace Microsoft.Maui.Media
 			await Initialize();
 
 			try
-			{
+			{	
 				// Attempt to use the new API to get the voices and their locales, a.Name is the voice's identifier
-				return tts.Voices.Select(a => new Locale(a.Locale.Language, a.Locale.Country, a.Locale.DisplayName, a.Name));
+				return tts.Voices.Select(a => new Locale( a.Locale.Language, a.Locale.Country, a.Locale.DisplayName, a.Name));
 			}
 			catch (Exception ex)
 			{
