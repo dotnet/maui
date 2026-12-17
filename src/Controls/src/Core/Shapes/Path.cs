@@ -3,14 +3,12 @@ using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Controls.Handlers;
 
 namespace Microsoft.Maui.Controls.Shapes
 {
 	/// <summary>
 	/// A shape that can draw complex geometries defined by a <see cref="PathGeometry"/>.
 	/// </summary>
-	[ElementHandler(typeof(PathHandler))]
 	public sealed partial class Path : Shape, IShape
 	{
 		WeakGeometryChangedProxy _dataProxy;
@@ -25,6 +23,12 @@ namespace Microsoft.Maui.Controls.Shapes
 		{
 		}
 
+		~Path()
+		{
+			_dataProxy?.Unsubscribe();
+			_transformProxy?.Unsubscribe();
+		}
+
 		public Path(Geometry data) : this()
 		{
 			Data = data;
@@ -32,7 +36,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Data"/>.</summary>
 		public static readonly BindableProperty DataProperty =
-			 BindableProperty<Geometry>.CreateCompatible(nameof(Data), typeof(Path), null,
+			 BindableProperty.Create(nameof(Data), typeof(Geometry), typeof(Path), null,
 				 propertyChanging: (bindable, oldValue, newValue) =>
 				 {
 					 if (oldValue != null)
@@ -46,7 +50,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="RenderTransform"/>.</summary>
 		public static readonly BindableProperty RenderTransformProperty =
-			BindableProperty<Transform>.CreateCompatible(nameof(RenderTransform), typeof(Path), null,
+			BindableProperty.Create(nameof(RenderTransform), typeof(Transform), typeof(Path), null,
 				propertyChanging: (bindable, oldValue, newValue) =>
 				{
 					if (oldValue != null)
@@ -64,17 +68,22 @@ namespace Microsoft.Maui.Controls.Shapes
 		[System.ComponentModel.TypeConverter(typeof(PathGeometryConverter))]
 		public Geometry Data
 		{
-			set { SetValue((BindableProperty<Geometry>)DataProperty, value); }
-			get { return GetValue((BindableProperty<Geometry>)DataProperty); }
+			set { SetValue(DataProperty, value); }
+			get { return (Geometry)GetValue(DataProperty); }
 		}
 
 		/// <summary>
 		/// Gets or sets the <see cref="Transform"/> applied to the path geometry. This is a bindable property.
 		/// </summary>
+		/// <remarks>
+		/// On Android, iOS, and Mac Catalyst, set the AppContext switch
+		/// <c>Microsoft.Maui.Controls.Path.EnableRenderTransformOverflow</c> to enable drawing
+		/// beyond layout bounds. An explicit <see cref="VisualElement.Clip"/> still applies.
+		/// </remarks>
 		public Transform RenderTransform
 		{
-			set { SetValue((BindableProperty<Transform>)RenderTransformProperty, value); }
-			get { return GetValue((BindableProperty<Transform>)RenderTransformProperty); }
+			set { SetValue(RenderTransformProperty, value); }
+			get { return (Transform)GetValue(RenderTransformProperty); }
 		}
 
 		void NotifyDataChanges()
@@ -85,7 +94,6 @@ namespace Microsoft.Maui.Controls.Shapes
 			{
 				_dataChanged ??= (sender, e) => OnPropertyChanged(nameof(Data));
 				_dataProxy ??= new WeakGeometryChangedProxy();
-				TrackWeakEventProxy(_dataProxy);
 				_dataProxy.Subscribe(data, _dataChanged);
 			}
 		}
@@ -103,7 +111,6 @@ namespace Microsoft.Maui.Controls.Shapes
 			{
 				_transformChanged ??= OnTransformPropertyChanged;
 				_transformProxy ??= new WeakNotifyPropertyChangedProxy();
-				TrackWeakEventProxy(_transformProxy);
 				_transformProxy.Subscribe(renderTransform, _transformChanged);
 			}
 		}
@@ -131,6 +138,32 @@ namespace Microsoft.Maui.Controls.Shapes
 				Handler?.UpdateValue(nameof(IShapeView.Shape));
 			}
 		}
+
+#if ANDROID || IOS || MACCATALYST
+		private protected override void UpdateHandlerValue(string property, bool valueChanged)
+		{
+			base.UpdateHandlerValue(property, valueChanged);
+			// Leave aspect and stroke mappings inherited so application mapper customizations still run.
+			if (valueChanged && Handler is Handlers.PathHandler handler)
+			{
+				switch (property)
+				{
+					case nameof(Data):
+						handler.RefreshRenderingBounds(dataChanged: true);
+						break;
+					case nameof(Aspect):
+					case nameof(Stroke):
+					case nameof(StrokeThickness):
+					case nameof(StrokeMiterLimit):
+						handler.RefreshRenderingBounds();
+						break;
+					case nameof(FlowDirection):
+						handler.UpdateRenderingFlowDirection();
+						break;
+				}
+			}
+		}
+#endif
 
 		public override PathF GetPath()
 		{
