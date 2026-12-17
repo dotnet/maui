@@ -6,7 +6,7 @@ using System.Collections.Specialized;
 
 namespace Microsoft.Maui.Controls.Platform
 {
-	internal class GroupedItemTemplateCollection : ObservableCollection<GroupTemplateContext>, IDisposable
+	internal partial class GroupedItemTemplateCollection : ObservableCollection<GroupTemplateContext>, IDisposable
 	{
 		readonly IEnumerable _itemsSource;
 		readonly DataTemplate _itemTemplate;
@@ -67,7 +67,7 @@ namespace Microsoft.Maui.Controls.Platform
 		GroupTemplateContext CreateGroupTemplateContext(object group)
 		{
 			var groupHeaderTemplateContext = _groupHeaderTemplate != null
-					? new ItemTemplateContext(_groupHeaderTemplate, group, _container, mauiContext: _mauiContext) : null;
+					? new GroupHeaderItemTemplateContext(_groupHeaderTemplate, group, _container, _mauiContext) : null;
 
 			var groupFooterTemplateContext = _groupFooterTemplate != null
 				? new GroupFooterItemTemplateContext(_groupFooterTemplate, group, _container, mauiContext: _mauiContext) : null;

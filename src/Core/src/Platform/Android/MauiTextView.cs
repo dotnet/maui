@@ -1,31 +1,13 @@
 ﻿using System;
 using Android.Content;
-using Android.Views;
 using AndroidX.AppCompat.Widget;
 
 namespace Microsoft.Maui.Platform
 {
-	/// <summary>
-	/// The AppCompat platform view of a label: an <c>AppCompatTextView</c>, created by <see cref="Handlers.AppCompatLabelHandler"/>
-	/// (or by <see cref="Handlers.LabelHandler"/> when the <c>UseAppCompatLabel</c> MSBuild property is <c>true</c>).
-	/// <see cref="MauiFrameworkTextView"/> is the plain <c>TextView</c> that <see cref="Handlers.LabelHandler"/> uses by default.
-	/// </summary>
 	public class MauiTextView : PlatformAppCompatTextView
 	{
 		public MauiTextView(Context context) : base(context)
 		{
-		}
-
-		protected override void OnFocusChanged(bool gainFocus, FocusSearchDirection direction, global::Android.Graphics.Rect? previouslyFocusedRect)
-		{
-			var notifyBeforeNative = PlatformFocusTracker.NotifyBeforeNativeFocusCallback(gainFocus);
-			if (notifyBeforeNative)
-				PlatformFocusTracker.OnFocusChanged(this, gainFocus);
-
-			base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
-
-			if (!notifyBeforeNative && !PlatformFocusTracker.HasWindowFocusObserver(this))
-				PlatformFocusTracker.OnFocusChanged(this, gainFocus);
 		}
 
 		internal event EventHandler<LayoutChangedEventArgs>? LayoutChanged;
