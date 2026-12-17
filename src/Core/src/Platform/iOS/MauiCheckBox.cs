@@ -359,10 +359,30 @@ namespace Microsoft.Maui.Platform
 		{
 			_image = image;
 			var displayedImage = _managedTintUIColor is { } tint && image.RenderingMode != UIImageRenderingMode.AlwaysOriginal
-				? image.ApplyTintColor(tint).ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal)
+				? TintTemplateImage(image, tint)
 				: image;
 			SetImage(displayedImage, UIControlState.Normal);
 			SetNeedsDisplay();
+		}
+
+		static UIImage TintTemplateImage(UIImage image, UIColor tint)
+		{
+			using var format = new UIGraphicsImageRendererFormat
+			{
+				Opaque = false,
+				Scale = image.CurrentScale,
+				PreferredRange = UIGraphicsImageRendererFormatRange.Standard,
+			};
+			using var renderer = new UIGraphicsImageRenderer(image.Size, format);
+			// A factory template may use a grayscale color space. Repaint its alpha mask in color.
+			var bounds = new CGRect(CGPoint.Empty, image.Size);
+			var tinted = renderer.CreateImage(context =>
+			{
+				image.Draw(bounds);
+				tint.SetFill();
+				context.FillRect(bounds, CGBlendMode.SourceIn);
+			});
+			return tinted.ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
 		}
 
 		static UIKit.UIAccessibilityTrait? s_switchAccessibilityTraits;

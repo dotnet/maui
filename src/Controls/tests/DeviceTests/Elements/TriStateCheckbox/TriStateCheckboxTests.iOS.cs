@@ -754,7 +754,7 @@ namespace Microsoft.Maui.DeviceTests
 				using var source = renderer.CreateImage(context =>
 				{
 					UIColor.White.SetFill();
-					context.CGContext.FillRect(bounds);
+					context.CGContext.FillRect(new CGRect(0, 0, 4, 8));
 				});
 				using var template = source.ImageWithRenderingMode(UIImageRenderingMode.AlwaysTemplate);
 				using var native = new TemplateCheckBox(template) { TintColor = UIColor.Red };
@@ -764,13 +764,16 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					var tinted = native.ImageForState(UIControlState.Normal);
 					Assert.Equal(UIImageRenderingMode.AlwaysOriginal, tinted.RenderingMode);
-					tinted.AssertColorAtPoint(Colors.Blue.ToPlatform(), 4, 4);
+					var scale = tinted.CurrentScale;
+					Assert.Equal(source.CurrentScale, scale);
+					tinted.AssertColorAtPoint(Colors.Blue.ToPlatform(), (int)(2 * scale), (int)(4 * scale));
+					Assert.Equal(0, tinted.GetPixel((int)(6 * scale), (int)(4 * scale))[3]);
 					Assert.Equal(UIColor.Red, native.TintColor);
 
 					checkbox.Color = Colors.Lime;
 					tinted = native.ImageForState(UIControlState.Normal);
 					Assert.Equal(UIImageRenderingMode.AlwaysOriginal, tinted.RenderingMode);
-					tinted.AssertColorAtPoint(Colors.Lime.ToPlatform(), 4, 4);
+					tinted.AssertColorAtPoint(Colors.Lime.ToPlatform(), (int)(2 * scale), (int)(4 * scale));
 
 					checkbox.Color = null;
 					Assert.Equal(UIImageRenderingMode.AlwaysTemplate, native.ImageForState(UIControlState.Normal).RenderingMode);
@@ -868,15 +871,12 @@ namespace Microsoft.Maui.DeviceTests
 						var second = CreateFactoryHandler(checkbox, opaque);
 						try
 						{
-							Assert.Equal(UIImageRenderingMode.AlwaysTemplate, opaque.ImageForState(UIControlState.Normal).RenderingMode);
-							var sharedMask = ReadImage(opaque);
+							AssertMixedMask(opaque, UIImageRenderingMode.AlwaysTemplate);
 							checkbox.Color = Colors.White;
-							var opaqueMask = ReadImage(opaque);
-							Assert.Equal(opaqueMask, sharedMask);
+							AssertMixedMask(opaque, UIImageRenderingMode.AlwaysOriginal);
 
 							checkbox.Color = null;
-							Assert.Equal(UIImageRenderingMode.AlwaysTemplate, opaque.ImageForState(UIControlState.Normal).RenderingMode);
-							Assert.Equal(opaqueMask, ReadImage(opaque));
+							AssertMixedMask(opaque, UIImageRenderingMode.AlwaysTemplate);
 						}
 						finally
 						{
@@ -893,6 +893,16 @@ namespace Microsoft.Maui.DeviceTests
 					cache.SetValue(null, previous);
 				}
 			});
+
+		static void AssertMixedMask(MauiCheckBox checkbox, UIImageRenderingMode mode)
+		{
+			var image = checkbox.ImageForState(UIControlState.Normal);
+			Assert.Equal(mode, image.RenderingMode);
+			var scale = image.CurrentScale;
+			var center = (int)(9 * scale);
+			Assert.Equal(255, image.GetPixel(center, (int)(4 * scale))[3]);
+			Assert.InRange((int)image.GetPixel(center, center)[3], 0, 64);
+		}
 
 		[Fact]
 		public Task MixedImageDiffersFromBooleanImagesAndTracksDisabledTint() =>
