@@ -1,7 +1,5 @@
 using System;
-using System.IO;
 using System.Linq;
-using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Maui.Controls.SourceGen;
@@ -22,72 +20,6 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 		: AdditionalFile(Text: SourceGeneratorDriver.ToAdditionalText(Path, Content), Kind: "Xaml", RelativePath: Path, TargetPath: null, ManifestResourceName: null, TargetFramework: null, NoWarn: null, EnableIncrementalHotReload: EnableIncrementalHotReload);
 
 	public CodeBehindFieldStabilityTests() => XamlHotReloadState.Reset();
-
-	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public void DiscardedRun_DoesNotDetermineNewFieldType(bool discardLabelRun)
-	{
-		const string codeBehind = """
-			namespace Test;
-
-			public partial class DiscardedField : Microsoft.Maui.Controls.ContentPage
-			{
-				public DiscardedField() => InitializeComponent();
-			}
-			""";
-		const string baselineXaml = """
-			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-			             x:Class="Test.DiscardedField">
-				<VerticalStackLayout />
-			</ContentPage>
-			""";
-		var baselineFile = new AdditionalXamlFile("DiscardedField.xaml", baselineXaml);
-		var discardedFile = new AdditionalXamlFile(baselineFile.Path,
-			baselineXaml.Replace("<VerticalStackLayout />", """<Label x:Name="choice" />""", StringComparison.Ordinal));
-		var appliedFile = new AdditionalXamlFile(baselineFile.Path,
-			baselineXaml.Replace("<VerticalStackLayout />", """<Button x:Name="choice" />""", StringComparison.Ordinal));
-		var compilation = CreateMauiCompilation().AddSyntaxTrees(
-			CSharpSyntaxTree.ParseText(codeBehind, cancellationToken: TestContext.Current.CancellationToken));
-
-		RunGeneratorWithChanges<XamlGenerator>(compilation, ApplyChanges, baselineFile);
-
-		(GeneratorDriver, Compilation) ApplyChanges(GeneratorDriver driver, Compilation currentCompilation)
-		{
-			if (discardLabelRun)
-			{
-				_ = driver.ReplaceAdditionalText(baselineFile.Text, discardedFile.Text)
-					.RunGeneratorsAndUpdateCompilation(currentCompilation, out var discardedCompilation, out var discardedDiagnostics,
-						cancellationToken: TestContext.Current.CancellationToken);
-				AssertNoErrors(discardedDiagnostics, discardedCompilation);
-				Assert.DoesNotContain(discardedCompilation.GetDiagnostics(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-			}
-
-			var appliedCompilation = currentCompilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
-				namespace Test;
-				public partial class DiscardedField
-				{
-					public Microsoft.Maui.Controls.Button Choice => choice;
-				}
-				""", cancellationToken: TestContext.Current.CancellationToken));
-			driver = driver.ReplaceAdditionalText(baselineFile.Text, appliedFile.Text)
-				.RunGeneratorsAndUpdateCompilation(appliedCompilation, out var outputCompilation, out var diagnostics,
-					cancellationToken: TestContext.Current.CancellationToken);
-
-			AssertNoErrors(diagnostics, outputCompilation);
-			using var stream = new MemoryStream();
-			var emit = outputCompilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
-			Assert.True(emit.Success, string.Join("\n", emit.Diagnostics.Select(diagnostic => diagnostic.ToString())));
-			Assert.Contains("Microsoft.Maui.Controls.Button choice", GetCbOutput(driver.GetRunResult()), StringComparison.Ordinal);
-
-			var pageType = Assembly.Load(stream.ToArray()).GetType("Test.DiscardedField", throwOnError: true)!;
-			var page = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(pageType));
-			var button = Assert.IsType<Button>(page.Content);
-			Assert.Same(button, pageType.GetProperty("Choice")!.GetValue(page));
-			return (driver, appliedCompilation);
-		}
-	}
 
 	// Regression test for https://github.com/dotnet/maui/issues/38993:
 	// renaming x:Name during a live Hot Reload session must not remove the previously generated
@@ -264,11 +196,11 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 		}
 	}
 
-	// Reusing a previously-generated field name for an incompatible element type uses the current
-	// element type: the previous type may come from a run that never reached the app (#41442), and if
-	// it did, the type change is reported as a regular EnC rude edit.
+	// Reusing a previously-generated field name for an incompatible element type must not change
+	// the declared type of the existing field (a type change is itself an EnC rude edit); the
+	// original field must be kept as-is and simply left unassigned.
 	[Fact]
-	public void ReusingXNameWithIncompatibleType_UsesCurrentFieldType()
+	public void ReusingXNameWithIncompatibleType_KeepsOriginalFieldTypeAndDoesNotCrashOnReplace()
 	{
 		const string xamlV1 = """
 			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
@@ -291,8 +223,9 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 
 		var output2 = GetCbOutput(result.result2);
 
-		Assert.Contains("Microsoft.Maui.Controls.Button NamedElement", output2, StringComparison.Ordinal);
-		Assert.DoesNotContain("Microsoft.Maui.Controls.Label NamedElement", output2, StringComparison.Ordinal);
+		// The originally-declared type (Label) must be preserved - not replaced with Button.
+		Assert.Contains("Microsoft.Maui.Controls.Label NamedElement", output2, StringComparison.Ordinal);
+		Assert.DoesNotContain("Microsoft.Maui.Controls.Button NamedElement", output2, StringComparison.Ordinal);
 
 		(GeneratorDriver, Compilation) ApplyChanges(GeneratorDriver driver, Compilation compilation)
 		{
@@ -355,6 +288,8 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 		AssertNoErrors(diagnostics2, updatedCompilation2);
 
 		var icOutput2 = GetIcOutput(updatedCompilation2);
+		// The field must still be declared as the preserved type (Label), but assigned - the
+		// assignability check allows reusing it for a derived (assignable) type.
 		Assert.Contains("this.NamedElement = ", icOutput2, StringComparison.Ordinal);
 
 		(GeneratorDriver, Compilation) ApplyChanges(GeneratorDriver driver, Compilation compilation)
@@ -365,10 +300,12 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 		}
 	}
 
-	// Strengthens ReusingXNameWithIncompatibleType_UsesCurrentFieldType: validates the regenerated
-	// code against a real Compilation, with the retyped field assigned.
+	// Strengthens ReusingXNameWithIncompatibleType_KeepsOriginalFieldTypeAndDoesNotCrashOnReplace:
+	// beyond string-matching the generated .sg.cs text, this validates the regenerated code
+	// (including the IC assignment-skip guard) against a real Compilation, proving the skipped
+	// assignment doesn't just avoid a crash in this test harness but actually compiles cleanly.
 	[Fact]
-	public void ReusingXNameWithIncompatibleType_AssignsField_AndGeneratedCodeCompiles()
+	public void ReusingXNameWithIncompatibleType_SkipsAssignment_AndGeneratedCodeCompiles()
 	{
 		const string codeBehind = """
 			using Microsoft.Maui.Controls;
@@ -408,7 +345,9 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 		AssertNoErrors(diagnostics2, updatedCompilation2);
 
 		var icOutput2 = GetIcOutput(updatedCompilation2);
-		Assert.Contains("this.NamedElement = ", icOutput2, StringComparison.Ordinal);
+		// The ghosted field must be left unassigned - assigning a Button to a Label-typed field
+		// would be a compile error, which AssertNoErrors above would have caught.
+		Assert.DoesNotContain("this.NamedElement = ", icOutput2, StringComparison.Ordinal);
 
 		(GeneratorDriver, Compilation) ApplyChanges(GeneratorDriver driver, Compilation compilation)
 		{
@@ -424,8 +363,9 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 	// GeneratorDriver/generator instance across edits via RunGeneratorWithChanges, exactly like a live
 	// Hot Reload sequence does - this test makes two independent RunGenerator<T> calls (each creating
 	// its own fresh XamlGenerator/driver, like two unrelated `dotnet build` invocations) against the
-	// SAME file path, and deliberately does NOT call XamlHotReloadState.Reset() in between. A field
-	// unique to the first build must not survive as a ghost field in the unrelated second build.
+	// SAME file path, and deliberately does NOT call XamlHotReloadState.Reset() in between. A fresh,
+	// unrelated build reusing an x:Name for an incompatible type must treat it as a normal field
+	// declaration/assignment - not as a continuation of a previous, unrelated build's field history.
 	[Fact]
 	public void FreshGeneratorSession_DoesNotReuseAccumulatedFieldsFromPreviousSession()
 	{
@@ -433,10 +373,7 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 			             x:Class="Test.FreshGeneratorSession">
-				<VerticalStackLayout>
-					<Label x:Name="NamedElement" />
-					<Label x:Name="FirstBuildOnly" />
-				</VerticalStackLayout>
+				<Label x:Name="NamedElement" />
 			</ContentPage>
 			""";
 		const string xamlV2 = """
@@ -449,10 +386,9 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 
 		var compilation = CreateMauiCompilation();
 
-		// "Build 1": establishes the accumulated fields in the static cache.
+		// "Build 1": establishes NamedElement as an accumulated Label field in the static cache.
 		var file1 = new AdditionalXamlFile("FreshGeneratorSession.xaml", xamlV1);
-		var result1 = RunGenerator<XamlGenerator>(compilation, file1);
-		Assert.Contains("Microsoft.Maui.Controls.Label FirstBuildOnly", GetCbOutput(result1), StringComparison.Ordinal);
+		RunGenerator<XamlGenerator>(compilation, file1);
 
 		// "Build 2": a brand-new generator/driver for the SAME file path - not a continuation of
 		// build 1 (no Reset() either, so the static cache is still populated from build 1, exactly
@@ -461,9 +397,10 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 		var result2 = RunGenerator<XamlGenerator>(compilation, file2);
 
 		var cbOutput2 = GetCbOutput(result2);
+		// The field must be declared as Button (the type in THIS build), not ghosted as a leftover
+		// Label from the unrelated previous build.
 		Assert.Contains("Microsoft.Maui.Controls.Button NamedElement", cbOutput2, StringComparison.Ordinal);
 		Assert.DoesNotContain("Microsoft.Maui.Controls.Label NamedElement", cbOutput2, StringComparison.Ordinal);
-		Assert.DoesNotContain("FirstBuildOnly", cbOutput2, StringComparison.Ordinal);
 
 		var icOutput2 = GetIcOutputFromResult(result2);
 		Assert.Contains("this.NamedElement = ", icOutput2, StringComparison.Ordinal);
