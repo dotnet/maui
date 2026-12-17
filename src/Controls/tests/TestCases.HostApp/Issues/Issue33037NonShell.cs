@@ -904,13 +904,13 @@ class Issue33037ListPage : ContentPage
 			// Deliver Scrolled inline even when UIKit's inset adjustment leaves the offset unchanged.
 			void OnInsetChanged() => list.ReportNativeScroll(scroll);
 
-			var requestedDuringRegistration = false;
+			double? requestedDistance = null;
 			void OnScrolled(object sender, ScrolledEventArgs args)
 			{
-				if (requestedDuringRegistration)
+				if (requestedDistance is not null)
 					return;
 
-				requestedDuringRegistration = true;
+				requestedDistance = requestedY + (double)scroll.AdjustedContentInset.Top;
 				scroll.SetContentOffset(new CoreGraphics.CGPoint(scroll.ContentOffset.X, requestedY), false);
 			}
 
@@ -927,11 +927,13 @@ class Issue33037ListPage : ContentPage
 				list.InsetChanged -= OnInsetChanged;
 			}
 
-			sample.Text = requestedDuringRegistration && scroll.AdjustedContentInset.Top > initialInset &&
+			// UIKit may collapse the title when the subscriber scrolls; compare the visible content position.
+			var distance = (double)(scroll.ContentOffset.Y + scroll.AdjustedContentInset.Top);
+			sample.Text = requestedDistance is double requested && scroll.AdjustedContentInset.Top > initialInset &&
 				owner.GetContentScrollView(NSDirectionalRectEdge.Top) == scroll &&
-				Math.Abs((double)scroll.ContentOffset.Y - requestedY) <= 1
+				Math.Abs(distance - requested) <= 1
 				? "Requested offset survived"
-				: $"Callback: {requestedDuringRegistration}; inset: {initialInset} -> {scroll.AdjustedContentInset.Top}; Y: {scroll.ContentOffset.Y}";
+				: $"Requested distance: {requestedDistance}; actual: {distance}; inset: {initialInset} -> {scroll.AdjustedContentInset.Top}";
 		};
 		grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, sample } }, 0, 1);
 		return grid;
