@@ -118,6 +118,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ClearingSourceUrlDoesNotDiscardResponseCookieSynchronization()
+		{
+			SetupBuilder();
+
+			var cookieName = $"MauiResponse{Guid.NewGuid():N}";
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready") with
+			{
+				SetCookie = $"{cookieName}=refreshed; Path=/",
+			});
+			var uri = new Uri($"{server.Origin}/plain");
+			var source = new UrlWebViewSource { Url = uri.AbsoluteUri };
+			var webView = new WebView { Source = source, WidthRequest = 100, HeightRequest = 100 };
+			var loaded = WaitForNavigatedAsync(webView, uri.AbsoluteUri);
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await loaded;
+				var cookies = new CookieContainer();
+				cookies.Add(uri, new Cookie(cookieName, "old", "/"));
+				webView.Cookies = cookies;
+
+				var synchronization = handler.SyncPlatformCookiesToVirtualViewAsync(uri.AbsoluteUri);
+				Assert.False(synchronization.IsCompleted);
+				source.Url = null;
+				await synchronization;
+
+				Assert.Equal("refreshed", cookies.GetCookies(uri)[cookieName]?.Value);
+			});
+		}
+
+		[Fact]
 		public async Task ReloadBeforeFirstCookieBackedUrlDoesNotDiscardSource()
 		{
 			SetupBuilder();

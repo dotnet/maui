@@ -410,9 +410,8 @@ namespace Microsoft.Maui.Handlers
 			if (uri == null)
 				return;
 
-			var sourceVersion = SourceVersion;
-			var loadVersion = (platformView as MauiWKWebView)?.LoadVersion;
-			bool IsCurrentLoad() => OwnsCookieSync(platformView, virtualView, myCookieJar, sourceVersion, loadVersion) &&
+			var navigationVersion = CookieNavigationVersion(platformView);
+			bool IsCurrentLoad() => OwnsCookieSync(platformView, virtualView, myCookieJar, navigationVersion) &&
 				(ownsNavigation?.Invoke() ?? true);
 			if (!IsCurrentLoad())
 				return;
@@ -453,12 +452,15 @@ namespace Microsoft.Maui.Handlers
 			await SyncPlatformCookiesAsync(url, IsCurrentLoad);
 		}
 
-		bool OwnsCookieSync(WKWebView platformView, IWebView virtualView, CookieContainer cookieJar, int sourceVersion, int? loadVersion)
+		// Native delegate loads advance NavigationVersion; a Source update can leave the same page in place.
+		int CookieNavigationVersion(WKWebView platformView) =>
+			platformView is MauiWKWebView mauiWebView ? mauiWebView.NavigationVersion : SourceVersion;
+
+		bool OwnsCookieSync(WKWebView platformView, IWebView virtualView, CookieContainer cookieJar, int navigationVersion)
 		{
 			IElementHandler handler = this;
 			return ReferenceEquals(handler.PlatformView, platformView) && ReferenceEquals(handler.VirtualView, virtualView) &&
-				ReferenceEquals(virtualView.Cookies, cookieJar) && SourceVersion == sourceVersion &&
-				(platformView as MauiWKWebView)?.LoadVersion == loadVersion;
+				ReferenceEquals(virtualView.Cookies, cookieJar) && CookieNavigationVersion(platformView) == navigationVersion;
 		}
 
 		/// <returns>False if the load or cookie container changed before synchronization completed.</returns>
@@ -474,9 +476,8 @@ namespace Microsoft.Maui.Handlers
 				handler.VirtualView is not IWebView { Cookies: { } myCookieJar } virtualView)
 				return true;
 
-			var sourceVersion = SourceVersion;
-			var loadVersion = (platformView as MauiWKWebView)?.LoadVersion;
-			bool IsCurrentLoad() => OwnsCookieSync(platformView, virtualView, myCookieJar, sourceVersion, loadVersion) &&
+			var navigationVersion = CookieNavigationVersion(platformView);
+			bool IsCurrentLoad() => OwnsCookieSync(platformView, virtualView, myCookieJar, navigationVersion) &&
 				(isCurrentLoad?.Invoke() ?? true);
 
 			if (!IsCurrentLoad())
