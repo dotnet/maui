@@ -363,7 +363,13 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		{
 			var logger = services.GetService<ILoggerFactory>()?.CreateLogger<BlazorWebView>();
 			var manifest = await StaticWebAssetsManifest.TryLoadAsync(logger).ConfigureAwait(false);
-			var result = await HybridHostPageRenderer.RenderAsync(services, appType, manifest?.Assets).ConfigureAwait(false);
+
+			// Like the per-request scope ASP.NET Core uses for a statically rendered App component, the
+			// host render gets its own scope so scoped and disposable services it resolves do not live
+			// (and are not shared) for the lifetime of the window. Interactive root components get a
+			// separate scope per page load from the WebViewManager.
+			await using var scope = services.CreateAsyncScope();
+			var result = await HybridHostPageRenderer.RenderAsync(scope.ServiceProvider, appType, manifest?.Assets).ConfigureAwait(false);
 			return (result, manifest);
 		}
 

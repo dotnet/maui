@@ -159,6 +159,40 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests
 			Assert.Equal(3, view.RootComponents.Count);
 		}
 
+		[Fact]
+		public async Task HostRenderResolvesScopedServicesFromItsOwnScope()
+		{
+			ScopedProbe.Rendered.Clear();
+			using var services = new ServiceCollection().AddScoped<ScopedProbe>().BuildServiceProvider();
+			using var windowScope = services.CreateScope();
+			var windowProbe = windowScope.ServiceProvider.GetRequiredService<ScopedProbe>();
+			var view = new BlazorWebView { AppType = typeof(ScopedHost) };
+
+			var render = view.GetAppTypeRenderAsync(windowScope.ServiceProvider);
+			await render.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+			var hostProbe = Assert.Single(ScopedProbe.Rendered);
+			Assert.NotSame(windowProbe, hostProbe);
+			Assert.True(hostProbe.IsDisposed);
+			Assert.False(windowProbe.IsDisposed);
+		}
+
+		sealed class ScopedProbe : IDisposable
+		{
+			public static readonly List<ScopedProbe> Rendered = new();
+
+			public bool IsDisposed { get; private set; }
+
+			public void Dispose() => IsDisposed = true;
+		}
+
+		sealed class ScopedHost : ComponentBase
+		{
+			[Inject] public ScopedProbe Probe { get; set; } = default!;
+
+			protected override void OnInitialized() => ScopedProbe.Rendered.Add(Probe);
+		}
+
 		sealed class HostWithBoundary<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TBoundary> : ComponentBase
 			where TBoundary : IComponent
 		{
