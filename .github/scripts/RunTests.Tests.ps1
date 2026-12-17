@@ -961,6 +961,6 @@ Describe '/review run-tests (both suites)' {
         $selection | Should -Match '`"all"` \(`/review run-tests`\)'
         $selection | Should -Match 'device_platforms'
         $dispatch = Get-Content (Join-Path $PSScriptRoot '../workflows/review-run-tests-dispatch.yml') -Raw
-        $dispatch | Should -Match 'timeout-minutes: 40'
+        $dispatch | Should -Match 'timeout-minutes: 50'
     }
 }
