@@ -4970,6 +4970,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, true)]
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, true)]
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepItemsInView, false, false, false, true)]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, false, true)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, false, true)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, false, true)]
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, true, true)]
 		public Task SynchronousMoveSwitchOnlyOvertakesCountPreservingChildChange(bool synchronous, bool insert,
 			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
@@ -5027,10 +5030,10 @@ namespace Microsoft.Maui.DeviceTests
 						AppContext.SetSwitch(switchName, previous);
 					}
 
-					var inline = synchronous && !insert && !templatedFooter;
+					var inline = synchronous && !insert;
 					Assert.Equal(inline ? secondGroupFirstItem : firstGroupFirstItem, adapter.GetPositionForItem("a"));
 					Assert.Equal(inline ? new[] { $"change:{firstGroupStart}:{groupedItemCount}|c,d,a,b" } : Array.Empty<string>(), observer.Events);
-					if (footer)
+					if (footer || templatedFooter)
 						Assert.True(adapter.ItemsSource.IsFooter(firstGroupStart + groupedItemCount));
 					await DispatchBarrier(view);
 					Assert.Equal(insert
@@ -5039,7 +5042,7 @@ namespace Microsoft.Maui.DeviceTests
 							? new[] { $"change:{firstGroupStart}:{groupedItemCount}|c,d,a,b", $"change:{firstGroupFirstItem}:1|x,d,a,b" }
 							: new[] { $"change:{secondGroupFirstItem}:1|a,b,x,d", $"change:{firstGroupStart}:{groupedItemCount}|x,d,a,b" }, observer.Events);
 					Assert.Equal(secondGroupFirstItem + (insert ? 1 : 0), adapter.GetPositionForItem("a"));
-					if (footer)
+					if (footer || templatedFooter)
 						Assert.True(adapter.ItemsSource.IsFooter(firstGroupStart + groupedItemCount + (insert ? 1 : 0)));
 					Layout(recycler);
 					Assert.False(observer.NotifiedDuringLayout);
