@@ -974,21 +974,31 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task IndependentNativeRequestKeepsHeadersUsedByPreviousSource(bool sameOrigin)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task IndependentNativeRequestKeepsHeadersUsedByPreviousSource(bool sameOrigin, bool provisional)
 		{
 			SetupBuilder();
 
-			using var source = new LoopbackHttpServer(HeaderGatedRoutes);
+			var sourceRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using var source = new LoopbackHttpServer(async (request, token) =>
+			{
+				if (provisional && request.Path == "/protected")
+				{
+					sourceRequested.TrySetResult();
+					await Task.Delay(System.Threading.Timeout.InfiniteTimeSpan, token);
+				}
+				return HeaderGatedRoutes(request);
+			});
 			using var second = new LoopbackHttpServer(HeaderGatedRoutes);
 			var destination = sameOrigin ? source : second;
 			var webView = CreateWebViewWithHeaders($"{source.Origin}/protected");
-			var sourceLoaded = WaitForNavigatedAsync(webView, $"{source.Origin}/protected");
+			var sourceReady = provisional ? sourceRequested.Task : WaitForNavigatedAsync(webView, $"{source.Origin}/protected");
 
 			await AttachAndRun<WebViewHandler>(webView, async handler =>
 			{
-				await sourceLoaded;
+				await sourceReady.WaitAsync(RequestHeadersTimeout);
 				var uri = $"{destination.Origin}/protected?native=1";
 				var loaded = WaitForNavigatedAsync(webView, uri);
 				using var nativeUrl = new NSUrl(uri);
@@ -999,6 +1009,8 @@ namespace Microsoft.Maui.DeviceTests
 				await loaded;
 				await AssertPageTextAsync(webView, "authorized");
 				AssertAllCarryHeader(destination.RequestsFor("/protected"), expectedCount: sameOrigin ? 2 : 1);
+				if (provisional)
+					AssertAllCarryHeader(source.RequestsFor("/protected"), expectedCount: 1);
 			});
 		}
 

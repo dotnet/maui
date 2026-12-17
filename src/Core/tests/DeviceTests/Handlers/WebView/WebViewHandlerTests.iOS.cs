@@ -130,7 +130,14 @@ namespace Microsoft.Maui.DeviceTests
 					var provisionalScope = platformView.GetHeaderPolicyScope(replacementRequest, first);
 					Assert.NotNull(provisionalScope);
 					Assert.False(provisionalScope.IsAllowed(replacementUrl.AbsoluteString));
-					Assert.Same(provisionalScope, platformView.GetHeaderPolicyScope(replacementRequest, null));
+					var legacyScope = platformView.GetHeaderPolicyScope(replacementRequest, null);
+					if (OperatingSystem.IsIOSVersionAtLeast(27) || OperatingSystem.IsMacCatalystVersionAtLeast(27))
+						Assert.Same(provisionalScope, legacyScope);
+					else
+					{
+						Assert.Same(replacementScope, legacyScope);
+						Assert.Null(platformView.GetHeaderPolicyScope(replacementRequest, null));
+					}
 				}
 				finally
 				{

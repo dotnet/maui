@@ -374,6 +374,17 @@ namespace Microsoft.Maui.Platform
 
 		WKNavigation? LoadTrackedRequest(NSUrlRequest request, WebViewRequestHeaderScope scope, bool fromSource)
 		{
+			// Older WebKit cannot identify the navigation in a policy action. Stop the
+			// superseded provisional load before registering a new initial action: its
+			// redirect might otherwise look exactly like the independently issued request.
+			if (!OperatingSystem.IsIOSVersionAtLeast(27) && !OperatingSystem.IsMacCatalystVersionAtLeast(27) &&
+				FindHeaderScope(_provisionalNavigation, remove: false) is not null)
+			{
+				_provisionalNavigation = null;
+				_initialHeaderPolicies?.Clear();
+				StopLoading();
+			}
+
 			var url = request.Url?.AbsoluteString;
 			var policies = _initialHeaderPolicies ??= new();
 			if (policies.Count == WebViewRequestHeaders.MaxScopes)
@@ -418,7 +429,10 @@ namespace Microsoft.Maui.Platform
 				{
 					var initial = policies[i];
 					if (string.Equals(initial.Url, url, StringComparison.Ordinal) && MatchesInitialHeaders(request, initial.Scope))
+					{
+						policies.RemoveRange(0, i + 1);
 						return initial.Scope;
+					}
 				}
 			}
 
