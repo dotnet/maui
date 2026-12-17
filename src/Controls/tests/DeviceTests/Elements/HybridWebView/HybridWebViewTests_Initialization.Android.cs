@@ -2,6 +2,7 @@
 using System;
 using System.Threading.Tasks;
 using Android.Views;
+using Android.Webkit;
 using Microsoft.Maui.Platform;
 using Xunit;
 
@@ -60,7 +61,55 @@ public partial class HybridWebViewTests_Initialization
 			Assert.False(handler.HasContainer);
 		});
 
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public Task RemovingCustomChromeClientEndsFullscreen(bool replaceClient) =>
+		RunTest(_ => { }, (handler, _) =>
+		{
+			var platformView = handler.PlatformView;
+			var activity = platformView.Context.GetActivity();
+			Assert.NotNull(activity);
+			var orientation = activity.RequestedOrientation;
+			var insetsController = OperatingSystem.IsAndroidVersionAtLeast(30) ? activity.Window?.InsetsController : null;
+			var systemBarsBehavior = OperatingSystem.IsAndroidVersionAtLeast(30) ? insetsController?.SystemBarsBehavior : null;
+			using var client = new CustomChromeClient(handler);
+			using var replacement = new WebChromeClient();
+			using var customView = new View(activity);
+			using var callback = new RecordingCustomViewCallback();
+			platformView.SetWebChromeClient(client);
+
+			try
+			{
+				client.OnShowCustomView(customView, callback);
+				Assert.Same(activity.Window?.DecorView, customView.Parent);
+
+				if (replaceClient)
+					platformView.SetWebChromeClient(replacement);
+				else
+					((IElementHandler)handler).DisconnectHandler();
+
+				Assert.Null(customView.Parent);
+				Assert.Equal(orientation, activity.RequestedOrientation);
+				Assert.Equal(1, callback.HiddenCount);
+			}
+			finally
+			{
+				client.OnHideCustomView();
+				platformView.SetWebChromeClient(null);
+				if (OperatingSystem.IsAndroidVersionAtLeast(30) && insetsController is not null && systemBarsBehavior is { } behavior)
+					insetsController.SystemBarsBehavior = behavior;
+			}
+		});
+
 	sealed class CustomChromeClient(IViewHandler handler) : MauiWebChromeClient(handler)
 	{
+	}
+
+	sealed class RecordingCustomViewCallback : Java.Lang.Object, WebChromeClient.ICustomViewCallback
+	{
+		public int HiddenCount { get; private set; }
+
+		public void OnCustomViewHidden() => HiddenCount++;
 	}
 }

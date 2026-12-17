@@ -34,8 +34,9 @@ namespace Microsoft.Maui.Platform
 		/// client on its <see cref="IHybridWebViewHandler.PlatformView"/> instead of casting to
 		/// <see cref="IWebViewHandler"/>. A custom client subclass should accept an
 		/// <see cref="IViewHandler"/> and pass it to this constructor.
-		/// The default Android HybridWebView clears the installed client and unregisters its pending
-		/// file chooser callbacks on handler disconnect. The app that creates the client still owns its disposal.
+		/// The default Android HybridWebView ends the outgoing client's fullscreen session and unregisters
+		/// pending file chooser callbacks when the client is replaced or cleared. The app that creates
+		/// the client still owns its disposal.
 		/// </remarks>
 		public MauiWebChromeClient(IViewHandler handler)
 		{
@@ -144,10 +145,18 @@ namespace Microsoft.Maui.Platform
 
 		// OnHideCustomView is the WebView call back when the load view in full screen
 		// and hide the custom container view.
-		public override void OnHideCustomView()
+		public override void OnHideCustomView() => HideFullScreen();
+
+		void HideFullScreen()
 		{
-			_activityRef.TryGetTarget(out Activity context);
-			_fullScreenPresenter.Hide(context);
+			if (_activityRef?.TryGetTarget(out Activity context) == true)
+				_fullScreenPresenter.Hide(context);
+		}
+
+		internal void CleanUpDetachedView()
+		{
+			HideFullScreen();
+			UnregisterCallbacks();
 		}
 
 		internal void Disconnect()

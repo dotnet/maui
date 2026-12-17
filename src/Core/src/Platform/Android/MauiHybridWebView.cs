@@ -30,12 +30,11 @@ namespace Microsoft.Maui.Platform
 
 		public override void SetWebChromeClient(WebChromeClient? client)
 		{
-			base.SetWebChromeClient(client);
-
 			// The native WebChromeClient getter isn't available before API 26.
 			if (!ReferenceEquals(_mauiChromeClient, client))
-				_mauiChromeClient?.UnregisterCallbacks();
+				_mauiChromeClient?.CleanUpDetachedView();
 
+			base.SetWebChromeClient(client);
 			_mauiChromeClient = client as MauiWebChromeClient;
 		}
 
@@ -103,7 +102,7 @@ namespace Microsoft.Maui.Platform
 		{
 			if (disposing)
 			{
-				_mauiChromeClient?.UnregisterCallbacks();
+				_mauiChromeClient?.CleanUpDetachedView();
 				_mauiChromeClient = null;
 				_detachPending = false;
 				RefreshViewWebViewScrollCapture.Detach(this);
