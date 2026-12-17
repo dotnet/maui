@@ -87,12 +87,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					SetObserveChanges(toItemsSource, false);
 					fromList.RemoveAt(fromItemIndex);
 					toList.Insert(toItemIndex, fromItem);
-					// Change observation is off, so the grouped source can't see that the group sizes changed.
-					if (itemsSource is ObservableGroupedSource groupedSource)
-					{
-						groupedSource.InvalidateGroupOffsets();
-					}
-
 					NotifyItemMoved(fromPosition, toPosition);
 					SetObserveChanges(fromItemsSource, true);
 					SetObserveChanges(toItemsSource, true);
