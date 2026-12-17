@@ -121,6 +121,41 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReplacingContentPreservesInheritedAndExplicitNativeTint(bool explicitTint)
+		{
+			SetupIndicatorBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var refreshView = CreateRefreshView(withIndicator: false);
+				await AttachAndRun<LayoutHandler>(new Grid { refreshView }, async _ =>
+				{
+					var platformView = (MauiRefreshView)refreshView.Handler.PlatformView;
+					var firstControl = platformView.RefreshControl;
+					await AssertEventually(() => firstControl.Superview is UIScrollView);
+
+					platformView.TintColor = UIColor.Red;
+					firstControl.TintColor = UIColor.Red;
+					if (!explicitTint)
+						firstControl.TintColor = null;
+					Assert.Equal(UIColor.Red, firstControl.TintColor);
+
+					refreshView.Content = new ScrollView { Content = new Label { Text = "Replacement" } };
+					var scrollView = (UIScrollView)refreshView.Content.Handler.PlatformView;
+					var secondControl = platformView.RefreshControl;
+					Assert.NotSame(firstControl, secondControl);
+					await AssertEventually(() => secondControl.Superview == scrollView);
+					Assert.Equal(UIColor.Red, secondControl.TintColor);
+
+					platformView.TintColor = UIColor.Blue;
+					Assert.Equal(explicitTint ? UIColor.Red : UIColor.Blue, secondControl.TintColor);
+				});
+			});
+		}
+
 		sealed class CustomRefreshViewHandler : RefreshViewHandler
 		{
 			public const string RefreshControlIdentifier = "custom-refresh";

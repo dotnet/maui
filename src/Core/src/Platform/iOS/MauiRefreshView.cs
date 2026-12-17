@@ -343,10 +343,11 @@ namespace Microsoft.Maui.Platform
 			{
 				AccessibilityIdentifier = previous.AccessibilityIdentifier,
 				AttributedTitle = previous.AttributedTitle,
-				TintColor = previous.TintColor,
 				BackgroundColor = previous.BackgroundColor,
 				Enabled = previous.Enabled,
 			};
+			if (previous.ExplicitTintColor is UIColor tintColor)
+				_refreshControl.TintColor = tintColor;
 
 			_indicatorHost?.SetRefreshControl(_refreshControl);
 			_refreshControlReplaced?.Invoke(previous, _refreshControl);
@@ -392,6 +393,19 @@ namespace Microsoft.Maui.Platform
 		internal sealed class IndicatorRefreshControl : UIRefreshControl
 		{
 			internal WeakReference<MauiRefreshIndicatorHost>? IndicatorHost { get; set; }
+
+			// UIKit's getter resolves inherited tint, so remember only the tint assigned to this control.
+			internal UIColor? ExplicitTintColor { get; private set; }
+
+			public override UIColor? TintColor
+			{
+				get => base.TintColor;
+				set
+				{
+					ExplicitTintColor = value;
+					base.TintColor = value;
+				}
+			}
 
 			public override void LayoutSubviews()
 			{
