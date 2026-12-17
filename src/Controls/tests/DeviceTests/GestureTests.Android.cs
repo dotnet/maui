@@ -657,6 +657,87 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task GraphicsViewInteractionEndsWhenTapDisablesView(bool withShadow)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<GraphicsView, GraphicsViewHandler>()));
+
+			var tap = new TapGestureRecognizer();
+			var graphicsView = new GraphicsView
+			{
+				WidthRequest = 160,
+				HeightRequest = 160,
+				Shadow = withShadow ? new Shadow { Brush = Brush.Black } : null,
+				GestureRecognizers = { tap },
+			};
+			var interactions = new List<string>();
+			graphicsView.StartInteraction += (_, _) => interactions.Add("Start");
+			graphicsView.EndInteraction += (_, _) => interactions.Add("End");
+			tap.Tapped += (_, _) => graphicsView.IsEnabled = false;
+
+			await CreateHandlerAndAddToWindow<GraphicsViewHandler>(graphicsView, async handler =>
+			{
+				var target = graphicsView.ToPlatform();
+				await handler.PlatformView.WaitForLayoutOrNonZeroSize();
+				float x = target.Width / 2f;
+				float y = target.Height / 2f;
+				long downTime = global::Android.OS.SystemClock.UptimeMillis();
+
+				DispatchTouchEvent(target, downTime, downTime, MotionEventActions.Down, x, y);
+				DispatchTouchEvent(target, downTime, downTime + 50, MotionEventActions.Up, x, y);
+
+				Assert.False(graphicsView.IsEnabled);
+				Assert.Equal(new[] { "Start", "End" }, interactions);
+
+				downTime += 500;
+				DispatchTouchEvent(target, downTime, downTime, MotionEventActions.Down, x, y);
+				DispatchTouchEvent(target, downTime, downTime + 50, MotionEventActions.Up, x, y);
+				Assert.Equal(new[] { "Start", "End" }, interactions);
+			});
+		}
+
+		[Fact]
+		public async Task GraphicsViewTapCompletesWhenNativeViewDeclinesTouch()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<Grid, LayoutHandler>();
+				handlers.AddHandler<GraphicsView, NonHandlingGraphicsViewHandler>();
+			}));
+
+			var taps = 0;
+			var graphicsView = new GraphicsView
+			{
+				WidthRequest = 160,
+				HeightRequest = 160,
+				GestureRecognizers = { new TapGestureRecognizer { Command = new Command(() => taps++) } },
+			};
+			var layout = new Grid { graphicsView };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				var (target, x, y) = await GetDispatchTarget(layout);
+				long downTime = global::Android.OS.SystemClock.UptimeMillis();
+				DispatchTouchEvent(target, downTime, downTime, MotionEventActions.Down, x, y);
+				DispatchTouchEvent(target, downTime, downTime + 50, MotionEventActions.Up, x, y);
+
+				Assert.Equal(1, taps);
+			});
+		}
+
+		class NonHandlingGraphicsViewHandler : GraphicsViewHandler
+		{
+			protected override PlatformTouchGraphicsView CreatePlatformView() => new NonHandlingGraphicsView(Context);
+		}
+
+		class NonHandlingGraphicsView(global::Android.Content.Context context) : PlatformTouchGraphicsView(context)
+		{
+			public override bool OnTouchEvent(MotionEvent e) => false;
+		}
+
 		static async Task<(global::Android.Views.View PlatformLayout, float X, float Y)> GetDispatchTarget(Grid layout)
 		{
 			var platformLayout = layout.ToPlatform();

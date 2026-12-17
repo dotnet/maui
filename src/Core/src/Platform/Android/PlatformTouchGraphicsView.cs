@@ -15,6 +15,7 @@ namespace Microsoft.Maui.Platform
 		readonly bool _useLegacyRtlMirroring;
 		IGraphicsView? _graphicsView;
 		RectF _bounds;
+		bool _touchSequenceStarted;
 		bool _dragStarted;
 		PointF[] _lastMovedViewPoints = Array.Empty<PointF>();
 		float _scale = 1;
@@ -52,12 +53,19 @@ namespace Microsoft.Maui.Platform
 				throw new ArgumentNullException(nameof(e));
 			}
 
-			// If the GraphicsView is disabled, we don't want to handle touch events.
-			// This is to prevent any interaction when the view is not interactive.
-			if (_graphicsView is null || !_graphicsView.IsEnabled)
+			var actionMasked = e.ActionMasked;
+			var isTerminal = actionMasked is MotionEventActions.Up or MotionEventActions.Cancel;
+
+			// A recognizer can disable the view before this same event reaches OnTouchEvent.
+			if (_graphicsView is null || (!_graphicsView.IsEnabled && !(_touchSequenceStarted && isTerminal)))
 			{
 				return false;
 			}
+
+			if (actionMasked == MotionEventActions.Down)
+				_touchSequenceStarted = true;
+			else if (isTerminal)
+				_touchSequenceStarted = false;
 
 			int touchCount = e.PointerCount;
 			var touchPoints = new PointF[touchCount];
@@ -65,8 +73,6 @@ namespace Microsoft.Maui.Platform
 			{
 				touchPoints[i] = new PointF(e.GetX(i) / _scale, e.GetY(i) / _scale);
 			}
-
-			var actionMasked = e.Action & MotionEventActions.Mask;
 
 			switch (actionMasked)
 			{
@@ -167,6 +173,10 @@ namespace Microsoft.Maui.Platform
 
 		public void Connect(IGraphicsView graphicsView) => _graphicsView = graphicsView;
 
-		public void Disconnect() => _graphicsView = null;
+		public void Disconnect()
+		{
+			_graphicsView = null;
+			_touchSequenceStarted = false;
+		}
 	}
 }
