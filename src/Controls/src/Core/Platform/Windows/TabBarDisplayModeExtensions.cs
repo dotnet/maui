@@ -11,6 +11,7 @@ using WGradientStop = Microsoft.UI.Xaml.Media.GradientStop;
 using WGrid = Microsoft.UI.Xaml.Controls.Grid;
 using WPoint = Windows.Foundation.Point;
 using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
+using WTransform = Microsoft.UI.Xaml.Media.Transform;
 
 namespace Microsoft.Maui.Controls.Platform
 {
@@ -172,8 +173,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 		internal sealed class PaneSnapshot(MauiNavigationView view, bool restoreLocalMode = true)
 		{
-				readonly LocalValueSnapshot _mode = new(view, NavigationView.PaneDisplayModeProperty);
-			readonly LocalValueSnapshot _toggle = new(view, NavigationView.IsPaneToggleButtonVisibleProperty);
+			readonly LocalValueSnapshot _mode = new(view, NavigationView.PaneDisplayModeProperty);
+			LocalValueSnapshot _toggle = new(view, NavigationView.IsPaneToggleButtonVisibleProperty);
 			readonly LocalValueSnapshot _open = new(view, NavigationView.IsPaneOpenProperty);
 			bool _overrodeToggle;
 
@@ -187,6 +188,10 @@ namespace Microsoft.Maui.Controls.Platform
 
 			internal void HideToggle()
 			{
+				var property = NavigationView.IsPaneToggleButtonVisibleProperty;
+				if (view.GetBindingExpression(property) is not null)
+					_toggle = new(view, property);
+
 				_overrodeToggle = true;
 				view.IsPaneToggleButtonVisible = false;
 			}
@@ -213,6 +218,8 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			readonly object? _value = value;
 			readonly double? _opacity = (value as WBrush)?.Opacity;
+			readonly WTransform? _transform = (value as WBrush)?.Transform;
+			readonly WTransform? _relativeTransform = (value as WBrush)?.RelativeTransform;
 			readonly WColor? _color = (value as WSolidColorBrush)?.Color;
 			readonly Microsoft.UI.Xaml.Media.GradientSpreadMethod? _spreadMethod = GetSpreadMethod(value);
 			readonly (double Offset, WColor Color)[]? _gradientStops = CaptureGradientStops(value);
@@ -221,6 +228,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 			internal bool Matches(object? current) =>
 				ReferenceEquals(_value, current) && _opacity == (current as WBrush)?.Opacity &&
+				ReferenceEquals(_transform, (current as WBrush)?.Transform) &&
+				ReferenceEquals(_relativeTransform, (current as WBrush)?.RelativeTransform) &&
 				_color == (current as WSolidColorBrush)?.Color &&
 				_spreadMethod == GetSpreadMethod(current) &&
 				System.Nullable.Equals(_gradientGeometry, GetGradientGeometry(current)) && GradientStopsMatch(current);

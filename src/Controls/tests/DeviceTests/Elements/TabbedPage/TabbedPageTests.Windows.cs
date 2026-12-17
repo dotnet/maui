@@ -1837,6 +1837,8 @@ namespace Microsoft.Maui.DeviceTests
 			RadialCenter,
 			SpreadMethod,
 			RadialSpreadMethod,
+			Transform,
+			RelativeTransform,
 		}
 
 		[Theory]
@@ -1852,6 +1854,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, GradientEdit.SpreadMethod)]
 		[InlineData(false, GradientEdit.RadialSpreadMethod)]
 		[InlineData(true, GradientEdit.RadialSpreadMethod)]
+		[InlineData(false, GradientEdit.Transform)]
+		[InlineData(true, GradientEdit.RelativeTransform)]
 		public async Task ReturningToDefaultPreservesEditedTopGradient(bool replayAtAutomaticBreakpoint, GradientEdit edit)
 		{
 			SetupBuilder();
@@ -1892,6 +1896,12 @@ namespace Microsoft.Maui.DeviceTests
 						break;
 					case GradientEdit.RadialSpreadMethod:
 						Assert.IsType<UI.Xaml.Media.RadialGradientBrush>(gradient).SpreadMethod = UI.Xaml.Media.GradientSpreadMethod.Reflect;
+						break;
+					case GradientEdit.Transform:
+						gradient.Transform = new UI.Xaml.Media.TranslateTransform { X = 10 };
+						break;
+					case GradientEdit.RelativeTransform:
+						gradient.RelativeTransform = new UI.Xaml.Media.TranslateTransform { X = 0.1 };
 						break;
 				}
 				if (replayAtAutomaticBreakpoint)
@@ -2089,10 +2099,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task ReturningToDefaultRestoresPaneToggleLocalState(bool useBinding, bool replaceBinding)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(true, true, true)]
+		public async Task ReturningToDefaultRestoresPaneToggleLocalState(bool useBinding, bool replaceBinding, bool switchAdaptiveMode)
 		{
 			SetupBuilder();
 			var tabs = CreateBasicTabbedPage();
@@ -2116,7 +2127,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(nav.IsPaneToggleButtonVisible);
 				if (replaceBinding)
 				{
-					source = new UI.Xaml.Controls.ToggleSwitch();
+					source = new UI.Xaml.Controls.ToggleSwitch { IsOn = switchAdaptiveMode };
 					binding = new UI.Xaml.Data.Binding
 					{
 						Source = source,
@@ -2124,13 +2135,18 @@ namespace Microsoft.Maui.DeviceTests
 						Mode = UI.Xaml.Data.BindingMode.OneWay,
 					};
 					nav.SetBinding(property, binding);
+					Assert.Equal(switchAdaptiveMode, nav.IsPaneToggleButtonVisible);
+				}
+				if (switchAdaptiveMode)
+				{
+					tabs.TabBarDisplayMode = TabBarDisplayMode.TabBar;
 					Assert.False(nav.IsPaneToggleButtonVisible);
 				}
 				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
 				if (useBinding)
 				{
 					Assert.Same(binding, nav.GetBindingExpression(property)?.ParentBinding);
-					Assert.Equal(!replaceBinding, nav.IsPaneToggleButtonVisible);
+					Assert.Equal(source.IsOn, nav.IsPaneToggleButtonVisible);
 					source.IsOn = true;
 					Assert.True(nav.IsPaneToggleButtonVisible);
 					source.IsOn = false;
