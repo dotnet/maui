@@ -679,6 +679,7 @@ public class MethodCallTests
 	[InlineData("enable", "p.Child.PrivateName", false)]
 	[InlineData("enable", "p.Child.PrivateName", true)]
 	[InlineData("disable", "p.Child.PrivateName", false)]
+	[InlineData("enable", "p.Child.@class", false)]
 	[InlineData("enable", "(p.AlternatingParent?.Children)[0].Name", false)]
 	[InlineData("enable", "(p.AlternatingParent?.Children)[0].Name", true)]
 	[InlineData("enable", "(p.Parent?.Child).Name", false)]
@@ -712,6 +713,7 @@ public class MethodCallTests
 				public object BoxedSelf => this;
 				Node PrivateChild => Child;
 				string PrivateName => Name;
+				string @class => Name;
 				public Node[] Children => [this];
 				public Node AlternatingParent => Child;
 				public static BindingBase CreateBinding() => Binding.Create(static (Node p) => {{path}},

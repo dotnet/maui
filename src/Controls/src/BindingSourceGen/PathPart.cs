@@ -14,7 +14,7 @@ public record MemberAccess(
 	bool IsGetterAccessible = true,
 	bool IsSetterAccessible = true) : IPathPart
 {
-	public string PropertyName => MemberName;
+	public string PropertyName => MemberName.TrimStart('@');
 
 	internal bool IsExtension { get; init; }
 

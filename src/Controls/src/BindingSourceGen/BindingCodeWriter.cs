@@ -823,7 +823,7 @@ public static class BindingCodeWriter
 			if (accessedMembers is not null)
 				AppendLines($"[return: {MethodArgumentGuard.AccessedMembersAnnotation(accessedMembers)}]");
 			AppendLines($$"""
-				[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "{{fieldName}}")]
+				[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "{{fieldName.TrimStart('@')}}")]
 				static {{GetExternModifiers(mode)}} ref {{memberType}} {{CreateUnsafeFieldAccessorMethodName(fieldName)}}({{containingType}} source);
 				""");
 		}
@@ -834,7 +834,7 @@ public static class BindingCodeWriter
 			if (accessedMembers is not null)
 				AppendLines($"[return: {MethodArgumentGuard.AccessedMembersAnnotation(accessedMembers)}]");
 			AppendLines($$"""
-				[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "get_{{propertyName}}")]
+				[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "get_{{propertyName.TrimStart('@')}}")]
 				static {{GetExternModifiers(mode)}} {{memberType}} {{CreateUnsafePropertyAccessorGetMethodName(propertyName)}}({{containingType}} source);
 				""");
 		}
@@ -843,7 +843,7 @@ public static class BindingCodeWriter
 		{
 			AppendUnsafeAccessorSafetyComment(mode);
 			AppendLines($$"""
-				[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "set_{{propertyName}}")]
+				[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "set_{{propertyName.TrimStart('@')}}")]
 				static {{GetExternModifiers(mode)}} void {{CreateUnsafePropertyAccessorSetMethodName(propertyName)}}({{containingType}} source, {{memberType}} value);
 				""");
 		}

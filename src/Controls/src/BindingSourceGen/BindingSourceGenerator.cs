@@ -304,6 +304,8 @@ public class BindingSourceGenerator : IIncrementalGenerator
 				&& IsParameterMemberChain(lambdaResult.Value, context.SemanticModel, t))
 		{
 			Requirements = requirements ?? new EquatableArray<string>([]),
+			CanEmitOptionalUnsafeAccessors = MemorySafetyOptions.From(context.SemanticModel.Compilation) is not
+				{ UpdatedRules: true, AllowUnsafe: false },
 		};
 
 		if (pathParser.ValidateUnsafeMembers(binding) is { } unsafeMemberDiagnostic)

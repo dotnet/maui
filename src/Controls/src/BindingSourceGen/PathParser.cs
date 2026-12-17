@@ -470,7 +470,7 @@ public class PathParser
 			return result;
 		}
 
-		var member = memberAccess.Name.Identifier.Text;
+		var member = EscapeMemberName(memberAccess.Name.Identifier);
 		var typeInfo = _semanticModel.GetTypeInfo(memberAccess).Type;
 		var symbol = _semanticModel.GetSymbolInfo(memberAccess).Symbol;
 
@@ -688,7 +688,7 @@ public class PathParser
 	private Result<List<IPathPart>> HandleMemberBindingExpression(MemberBindingExpressionSyntax memberBinding)
 	{
 		var symbol = _semanticModel.GetSymbolInfo(memberBinding).Symbol;
-		var member = memberBinding.Name.Identifier.Text;
+		var member = EscapeMemberName(memberBinding.Name.Identifier);
 		var typeInfo = _semanticModel.GetTypeInfo(memberBinding).Type;
 		var isReferenceType = typeInfo?.IsReferenceType ?? false;
 		IPathPart part = new MemberAccess(member, !isReferenceType, MemberType: typeInfo?.CreateTypeDescription(_enabledNullable))
@@ -740,6 +740,9 @@ public class PathParser
 		return resolved is not null && (SymbolEqualityComparer.Default.Equals(resolved, original)
 			|| resolved.Locations.Any(location => location.IsInSource && original.Locations.Contains(location)));
 	}
+
+	static string EscapeMemberName(SyntaxToken identifier)
+		=> SyntaxFacts.GetKeywordKind(identifier.ValueText) == SyntaxKind.None ? identifier.ValueText : "@" + identifier.ValueText;
 
 	private Result<List<IPathPart>> HandleElementBindingExpression(ElementBindingExpressionSyntax elementBinding)
 	{

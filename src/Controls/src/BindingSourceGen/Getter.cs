@@ -33,7 +33,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 			// A cast after an ungrouped conditional can end its short-circuit region.
 			path.SkipWhile(static part => part is not ConditionalAccess { ResultIsDereferenced: false }).Any(static part => part is Cast) ||
 			(path[path.Length - 1] is MemberAccess { IsGetterAccessible: false } terminal
-				&& (terminal is not { Kind: AccessorKind.Property, RequiresCallerGetter: false } || path.Take(path.Length - 1).Any(part =>
+				&& (!binding.CanEmitOptionalUnsafeAccessors || terminal is not { Kind: AccessorKind.Property, RequiresCallerGetter: false } || path.Take(path.Length - 1).Any(part =>
 					part is MemberAccess { IsGetterAccessible: false } prefix && prefix.MemberName == terminal.MemberName))) ||
 			path.Any(HasArgumentRequiringCallerScope))
 			return getter;

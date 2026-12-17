@@ -21,6 +21,9 @@ public sealed record BindingInvocationDescription(
 	bool HasReadOnlySetterMarker = false,
 	bool GetterIsParameterMemberChain = false)
 {
+
+	internal bool CanEmitOptionalUnsafeAccessors { get; init; } = true;
+
 	/// <summary>
 	/// The trimming and AOT requirement attributes that the generated binding method declares, because its getter reads
 	/// members that have them.
