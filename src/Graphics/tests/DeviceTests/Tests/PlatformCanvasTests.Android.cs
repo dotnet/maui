@@ -233,6 +233,44 @@ public class PlatformCanvasTests
 	}
 
 	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public void AbsoluteTransformPreservesFillColorWhenRecoveringCollapsedGradient(bool reset, bool transparentFill)
+	{
+		using var bitmap = Bitmap.CreateBitmap(20, 10, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var platformCanvas = new PlatformCanvas { Canvas = androidCanvas };
+		var canvas = new ScalingCanvas(platformCanvas);
+		var bounds = new RectF(0, 0, 10, 10);
+		var gradient = new RadialGradientPaint(new Point(0.5, 0.5), 1)
+		{
+			StartColor = Colors.Red.WithAlpha(0.5f),
+			EndColor = Colors.Blue.WithAlpha(0.5f),
+		};
+
+		canvas.ConcatenateTransform(Matrix3x2.CreateScale(0));
+		canvas.SetFillPaint(gradient, bounds);
+		if (transparentFill)
+			canvas.FillColor = Colors.Transparent;
+		canvas.SaveState();
+		if (reset)
+			canvas.ResetTransform();
+		else
+			canvas.SetTransform(Matrix3x2.Identity);
+		canvas.FillRectangle(bounds);
+
+		canvas.Translate(10, 0);
+		canvas.SetFillPaint(gradient, bounds);
+		canvas.FillRectangle(bounds);
+		int referencePixel = bitmap.GetPixel(15, 5);
+		Assert.NotEqual(Transparent, referencePixel);
+		Assert.Equal(transparentFill ? Transparent : referencePixel, bitmap.GetPixel(5, 5));
+		Assert.True(canvas.RestoreState());
+	}
+
+	[Theory]
 	[InlineData(false, false, false)]
 	[InlineData(false, true, false)]
 	[InlineData(true, false, false)]

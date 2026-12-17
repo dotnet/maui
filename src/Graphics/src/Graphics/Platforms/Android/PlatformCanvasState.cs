@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		private bool _fillPaintIsValid;
 		private bool _fillPaintWasCleared;
 		private bool _fillPaintHasShader;
+		private bool _fillColorIsGradientFallback;
 		private BitmapDrawable _fillBitmap;
 		private (float X, float Y) _bitmapScale;
 		private FillGradient _fillGradient;
@@ -115,6 +116,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (_fillPaintIsValid)
 				_fillPaint = CopyPaint(_fillPaint, prototype._fillPaint);
 			_fillPaintHasShader = prototype._fillPaintHasShader;
+			_fillColorIsGradientFallback = prototype._fillColorIsGradientFallback;
 			_fillBitmap = prototype._fillBitmap;
 			_bitmapScale = prototype._bitmapScale;
 			_fillGradient = prototype._fillGradient;
@@ -183,6 +185,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			get => _fillColor;
 			set
 			{
+				_fillColorIsGradientFallback = false;
 				if (_fillColor != value)
 				{
 					_fillColor = value;
@@ -556,6 +559,8 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		internal bool SetFillGradient(FillGradient gradient, (float X, float Y) scale) => ApplyFillGradient(gradient, scale.X, scale.Y);
 
+		internal void MarkFillColorAsGradientFallback() => _fillColorIsGradientFallback = true;
+
 		bool ApplyFillGradient(FillGradient gradient, float sx, float sy)
 		{
 			// Saved states share the original shader. Replace it on this paint rather than mutating it.
@@ -764,10 +769,10 @@ namespace Microsoft.Maui.Graphics.Platform
 				(_gradientScaleX != scale.X || _gradientScaleY != scale.Y))
 			{
 				bool wasDeferred = !_fillPaintHasShader;
+				bool restoreFillColor = wasDeferred && _fillColorIsGradientFallback;
 				try
 				{
-					ApplyFillGradient(_fillGradient, scale.X, scale.Y);
-					if (wasDeferred)
+					if (ApplyFillGradient(_fillGradient, scale.X, scale.Y) && restoreFillColor)
 						FillColor = Colors.White;
 				}
 				catch (Java.Lang.IllegalArgumentException exc) when (wasDeferred)

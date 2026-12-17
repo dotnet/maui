@@ -291,7 +291,10 @@ namespace Microsoft.Maui.Graphics.Platform
 				{
 					CurrentState.FillColor = Colors.White;
 					if (!CurrentState.SetFillGradient(gradient, shaderScale))
+					{
 						FillColor = gradientPaint.BlendStartAndEndColors();
+						CurrentState.MarkFillColorAsGradientFallback();
+					}
 				}
 				catch (Java.Lang.IllegalArgumentException exc)
 				{
