@@ -1017,6 +1017,9 @@ models:
   allowed: ["gpt-6.2-sol", "copilot/gpt-6.2-sol", "openai/gpt-6.2-sol", "github-copilot/gpt-6.2-sol"]
 engine:
   id: copilot
+  # Without these the CLI asks to approve each AzDO URL; with --no-ask-user that denies the request, so
+  # the fixer cannot read the raw device/UI test logs that explain a failure.
+  args: ["--allow-url", "dev.azure.com", "--allow-url", "vstmr.dev.azure.com"]
   env:
     # gh-aw uses engine env references to add custom jobs to detection.needs.
     MAUI_AUTOPILOT_TARGET_PR: ${{ needs.publication_context.outputs.pr_number }}
