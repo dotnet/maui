@@ -1,5 +1,6 @@
 #if ANDROID
 using System;
+using System.Numerics;
 using Android.Graphics;
 using Microsoft.Maui.Graphics.Platform;
 using Xunit;
@@ -50,6 +51,279 @@ public class PlatformCanvasTests
 			}
 			return bytes;
 		}
+	}
+
+	[Fact]
+	public void ConcatenatingTranslationMovesTheDrawingRight()
+	{
+		using var bitmap = Bitmap.CreateBitmap(8, 8, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var canvas = new PlatformCanvas { Canvas = androidCanvas };
+
+		canvas.ConcatenateTransform(Matrix3x2.CreateTranslation(4, 0));
+		canvas.FillColor = Colors.Red;
+		canvas.FillRectangle(1, 1, 2, 2);
+
+		Assert.Equal(Red, bitmap.GetPixel(5, 1));
+		Assert.Equal(Transparent, bitmap.GetPixel(1, 5));
+	}
+
+	[Fact]
+	public void SettingAndResettingTransformPreservesClipStylesAndSavedTransform()
+	{
+		using var bitmap = Bitmap.CreateBitmap(30, 24, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		androidCanvas.Translate(2, 1);
+		using var platformCanvas = new StateExposingCanvas { Canvas = androidCanvas };
+		var canvas = new ScalingCanvas(platformCanvas);
+		canvas.Scale(2, 2);
+		platformCanvas.CaptureBaseTransform();
+		canvas.CaptureBaseTransform();
+
+		canvas.ClipRectangle(0, 0, 9, 10);
+		canvas.FillColor = Colors.Red;
+		canvas.StrokeColor = Colors.Blue;
+		canvas.StrokeSize = 2;
+		canvas.FontSize = 12;
+
+		canvas.Translate(5, 0);
+		canvas.Scale(2, 2);
+		canvas.SaveState();
+		canvas.SetTransform(Matrix3x2.CreateTranslation(3, 1));
+		canvas.FillRectangle(0, 0, 10, 1);
+		Assert.Equal(4f, platformCanvas.State.StrokePaintWithAlpha.StrokeWidth);
+		Assert.Equal(24f, platformCanvas.State.FontPaint.TextSize);
+
+		canvas.Scale(2, 2);
+		canvas.ResetTransform();
+		canvas.FillRectangle(0, 3, 10, 1);
+		canvas.DrawLine(2, 8, 6, 8);
+		Assert.Equal(24f, platformCanvas.State.FontPaint.TextSize);
+
+		Assert.True(canvas.RestoreState());
+		Assert.Equal(8f, platformCanvas.State.StrokePaintWithAlpha.StrokeWidth);
+		Assert.Equal(48f, platformCanvas.State.FontPaint.TextSize);
+		canvas.FillRectangle(0, 3, 1, 1);
+
+		Assert.Equal(Red, bitmap.GetPixel(9, 4));
+		Assert.Equal(Transparent, bitmap.GetPixel(7, 4));
+		Assert.Equal(Transparent, bitmap.GetPixel(20, 4));
+		Assert.Equal(Red, bitmap.GetPixel(3, 8));
+		Assert.Equal(Transparent, bitmap.GetPixel(20, 8));
+		Assert.Equal(Blue, bitmap.GetPixel(10, 16));
+		Assert.Equal(Transparent, bitmap.GetPixel(10, 14));
+		Assert.Equal(Red, bitmap.GetPixel(13, 14));
+		Assert.Equal(Transparent, bitmap.GetPixel(3, 14));
+	}
+
+	[Fact]
+	public void DrawPathUsesStrokeColorAfterRestoringSolidFill()
+	{
+		using var bitmap = Bitmap.CreateBitmap(20, 12, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var canvas = new PlatformCanvas { Canvas = androidCanvas };
+		var path = new PathF();
+		path.AppendRectangle(2, 2, 16, 8);
+		canvas.StrokeSize = 2;
+		canvas.StrokeColor = Colors.Black;
+		canvas.SetFillPaint(Colors.White.AsPaint(), path.Bounds);
+		canvas.SaveState();
+		var gradient = new LinearGradientPaint(new Point(0, 0), new Point(1, 0))
+		{
+			StartColor = Colors.Red,
+			EndColor = Colors.Blue,
+		};
+		canvas.SetFillPaint(gradient, path.Bounds);
+		Assert.True(canvas.RestoreState());
+		canvas.DrawPath(path);
+
+		Assert.Equal(Black, bitmap.GetPixel(3, 2));
+		Assert.Equal(Transparent, bitmap.GetPixel(10, 6));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void DrawPathUsesActiveGradientStroke(bool radial)
+	{
+		using var bitmap = Bitmap.CreateBitmap(20, 12, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var canvas = new PlatformCanvas { Canvas = androidCanvas };
+		var bounds = new RectF(2, 2, 16, 8);
+		var path = new PathF();
+		path.AppendRectangle(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+		GradientPaint gradient = radial
+			? new RadialGradientPaint(new Point(0, 0), 1)
+			: new LinearGradientPaint(new Point(0, 0), new Point(1, 0));
+		gradient.StartColor = Colors.Red;
+		gradient.EndColor = Colors.Blue;
+		canvas.StrokeSize = 2;
+		canvas.StrokeColor = Colors.Black;
+		canvas.SetFillPaint(gradient, path.Bounds);
+		canvas.SaveState();
+		canvas.SetFillPaint(Colors.White.AsPaint(), path.Bounds);
+		Assert.True(canvas.RestoreState());
+		canvas.DrawPath(path);
+
+		int start = bitmap.GetPixel(3, 2);
+		int end = bitmap.GetPixel(16, 2);
+		Assert.NotEqual(Black, start);
+		Assert.NotEqual(Black, end);
+		Assert.NotEqual(start, end);
+		Assert.Equal(Transparent, bitmap.GetPixel(10, 6));
+	}
+
+	[Theory]
+	[InlineData(false, 1)]
+	[InlineData(true, 1)]
+	[InlineData(false, 0)]
+	[InlineData(true, 0)]
+	public void AbsoluteTransformRestoresGradientBoundsCollapsedByZeroScale(bool reset, int scaleY)
+	{
+		using var bitmap = Bitmap.CreateBitmap(20, 10, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var platformCanvas = new PlatformCanvas { Canvas = androidCanvas };
+		var canvas = new ScalingCanvas(platformCanvas);
+		var gradient = new RadialGradientPaint(new Point(0.5, 0.5), 1)
+		{
+			StartColor = Colors.Red,
+			EndColor = Colors.Blue,
+		};
+		var bounds = new RectF(0, 0, 10, 10);
+
+		canvas.ConcatenateTransform(Matrix3x2.CreateScale(0, scaleY));
+		canvas.SetFillPaint(gradient, bounds);
+		if (reset)
+			canvas.ResetTransform();
+		else
+			canvas.SetTransform(Matrix3x2.Identity);
+		canvas.FillRectangle(bounds);
+
+		canvas.Translate(10, 0);
+		canvas.SetFillPaint(gradient, bounds);
+		canvas.FillRectangle(bounds);
+
+		Assert.NotEqual(Transparent, bitmap.GetPixel(15, 5));
+		Assert.NotEqual(bitmap.GetPixel(15, 5), bitmap.GetPixel(10, 0));
+		Assert.Equal(bitmap.GetPixel(15, 5), bitmap.GetPixel(5, 5));
+		Assert.Equal(bitmap.GetPixel(10, 0), bitmap.GetPixel(0, 0));
+	}
+
+	[Fact]
+	public void ReplacingCollapsedRadialGradientDoesNotRestoreItOnReset()
+	{
+		using var bitmap = Bitmap.CreateBitmap(10, 10, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var platformCanvas = new PlatformCanvas { Canvas = androidCanvas };
+		var canvas = new ScalingCanvas(platformCanvas);
+		var bounds = new RectF(0, 0, 10, 10);
+		var gradient = new RadialGradientPaint(new Point(0.5, 0.5), 1)
+		{
+			StartColor = Colors.Red,
+			EndColor = Colors.Blue,
+		};
+
+		canvas.ConcatenateTransform(Matrix3x2.CreateScale(0));
+		canvas.SetFillPaint(gradient, bounds);
+		canvas.SetFillPaint(Colors.White.AsPaint(), bounds);
+		canvas.ResetTransform();
+		canvas.FillRectangle(bounds);
+
+		Assert.Equal(White, bitmap.GetPixel(5, 5));
+	}
+
+	[Theory]
+	[InlineData(false, false, false)]
+	[InlineData(false, true, false)]
+	[InlineData(true, false, false)]
+	[InlineData(true, true, false)]
+	[InlineData(false, false, true)]
+	[InlineData(false, true, true)]
+	[InlineData(true, false, true)]
+	[InlineData(true, true, true)]
+	public void AbsoluteTransformRescalesActiveGradientWithoutChangingSavedGradient(bool radial, bool reset, bool concatenate)
+	{
+		using var bitmap = Bitmap.CreateBitmap(72, 72, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var platformCanvas = new PlatformCanvas { Canvas = androidCanvas };
+		var canvas = new ScalingCanvas(platformCanvas);
+		using var referenceBitmap = Bitmap.CreateBitmap(72, 72, Bitmap.Config.Argb8888);
+		using var referenceAndroidCanvas = new Canvas(referenceBitmap);
+		using var referencePlatformCanvas = new PlatformCanvas { Canvas = referenceAndroidCanvas };
+		var reference = new ScalingCanvas(referencePlatformCanvas);
+		GradientPaint gradient = radial
+			? new RadialGradientPaint(new Point(0, 0.5), 1)
+			: new LinearGradientPaint(new Point(0, 0), new Point(1, 0));
+		gradient.StartColor = Colors.Red;
+		gradient.EndColor = Colors.Blue;
+		var bounds = new RectF(2, 2, 6, 6);
+
+		canvas.Scale(2, 1);
+		platformCanvas.CaptureBaseTransform();
+		canvas.CaptureBaseTransform();
+		Zoom(canvas, concatenate);
+		canvas.SetFillPaint(gradient, bounds);
+		canvas.SaveState();
+		if (reset)
+			canvas.ResetTransform();
+		else
+			canvas.SetTransform(Matrix3x2.Identity);
+		canvas.FillRectangle(bounds);
+
+		reference.Scale(2, 1);
+		reference.SetFillPaint(gradient, bounds);
+		reference.FillRectangle(bounds);
+		Assert.Equal(referenceBitmap.GetPixel(13, 5), bitmap.GetPixel(13, 5));
+
+		Assert.True(canvas.RestoreState());
+		canvas.FillRectangle(bounds);
+
+		Zoom(reference, concatenate);
+		reference.SetFillPaint(gradient, bounds);
+		reference.FillRectangle(bounds);
+		int x = concatenate ? 52 : 26;
+		int y = concatenate ? 45 : 15;
+		int expected = referenceBitmap.GetPixel(x, y);
+		Assert.NotEqual(Transparent, expected);
+		Assert.Equal(expected, bitmap.GetPixel(x, y));
+
+		static void Zoom(ScalingCanvas canvas, bool concatenate)
+		{
+			if (concatenate)
+				canvas.ConcatenateTransform(Matrix3x2.CreateScale(2, 3));
+			else
+				canvas.Scale(2, 3);
+		}
+	}
+
+	[Fact]
+	public void DeferredSetAndResetTransformApplyTargetTranslationOnlyOnce()
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(29))
+			return;
+
+		using var bitmap = Bitmap.CreateBitmap(24, 16, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		androidCanvas.Translate(7, 3);
+		using var canvas = new PlatformCanvas();
+		canvas.BeginDraw(androidCanvas, 16, 12);
+
+		canvas.Translate(2, 0);
+		canvas.SetTransform(Matrix3x2.CreateTranslation(4, 2));
+		canvas.FillColor = Colors.Red;
+		canvas.FillRectangle(1, 1, 2, 2);
+		canvas.ResetTransform();
+		canvas.FillColor = Colors.Blue;
+		canvas.FillRectangle(1, 1, 2, 2);
+
+		Assert.Equal(Transparent, bitmap.GetPixel(12, 6));
+		Assert.Equal(Transparent, bitmap.GetPixel(8, 4));
+		canvas.Canvas = null;
+
+		Assert.Equal(Red, bitmap.GetPixel(12, 6));
+		Assert.Equal(Blue, bitmap.GetPixel(8, 4));
+		Assert.Equal(Transparent, bitmap.GetPixel(19, 9));
+		Assert.Equal(Transparent, bitmap.GetPixel(15, 7));
 	}
 
 	[Fact]
@@ -393,6 +667,38 @@ public class PlatformCanvasTests
 		Assert.Equal(Transparent, bitmap.GetPixel(20, 0));
 		Assert.Equal(Blue, bitmap.GetPixel(31, 5));
 		Assert.Equal(Transparent, bitmap.GetPixel(35, 5));
+	}
+
+	[Theory]
+	[InlineData(false, false, false)]
+	[InlineData(false, true, false)]
+	[InlineData(true, false, false)]
+	[InlineData(true, true, false)]
+	[InlineData(false, true, true)]
+	[InlineData(true, false, true)]
+	public void ResetTransformKeepsStartingFontSize(bool materializePaint, bool zoom, bool scaleBeforeCapture)
+	{
+		using var bitmap = Bitmap.CreateBitmap(8, 8, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var canvas = new StateExposingCanvas { Canvas = androidCanvas };
+
+		if (scaleBeforeCapture)
+		{
+			canvas.Scale(2, 2);
+			canvas.CaptureBaseTransform();
+		}
+
+		// Relative scaling already applies MAUI's implicit 10-unit size on a scaled base.
+		float startingTextSize = scaleBeforeCapture ? 20 : DefaultTextSize;
+		if (materializePaint)
+			Assert.Equal(startingTextSize, canvas.State.FontPaint.TextSize);
+		if (zoom)
+			canvas.Scale(2, 2);
+
+		canvas.ResetTransform();
+
+		Assert.Equal(materializePaint, canvas.State.HasPaints.Font);
+		Assert.Equal(startingTextSize, canvas.State.FontPaint.TextSize);
 	}
 
 	class StateExposingCanvas : PlatformCanvas

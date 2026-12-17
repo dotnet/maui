@@ -1,3 +1,4 @@
+using System;
 using Android.Graphics;
 using Android.Text;
 using Color = Android.Graphics.Color;
@@ -16,6 +17,11 @@ namespace Microsoft.Maui.Graphics.Platform
 		private bool _fillPaintIsValid;
 		private bool _fillPaintWasCleared;
 		private bool _fillPaintHasShader;
+		private FillGradient _fillGradient;
+		private float _gradientScaleX;
+		private float _gradientScaleY;
+		// The wrapper can scale gradient bounds even when the native matrix handles stroke and font scaling.
+		internal (float X, float Y) GradientBoundsScale { get; private set; } = (1, 1);
 		private global::Android.Graphics.Paint _strokePaint;
 		private bool _strokePaintIsValid;
 		private bool _strokePaintWasCleared;
@@ -26,6 +32,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		private bool _fontPaintIsValid;
 		private bool _fontPaintWasCleared;
 		private float _fontSize = 10f;
+		private bool _fontSizeIsSet;
 		private float _textSize;
 		private bool _textSizeIsSet;
 		private float _scaleX = 1;
@@ -74,6 +81,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			_font = prototype._font;
 			_fontSize = prototype._fontSize;
+			_fontSizeIsSet = prototype._fontSizeIsSet;
 			_textSize = prototype._textSize;
 			_textSizeIsSet = prototype._textSizeIsSet;
 			_strokeWidth = prototype._strokeWidth;
@@ -104,6 +112,10 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (_fillPaintIsValid)
 				_fillPaint = CopyPaint(_fillPaint, prototype._fillPaint);
 			_fillPaintHasShader = prototype._fillPaintHasShader;
+			_fillGradient = prototype._fillGradient;
+			_gradientScaleX = prototype._gradientScaleX;
+			_gradientScaleY = prototype._gradientScaleY;
+			GradientBoundsScale = prototype.GradientBoundsScale;
 
 			_strokePaintIsValid = prototype._strokePaintIsValid;
 			_strokePaintWasCleared = prototype._strokePaintWasCleared;
@@ -138,14 +150,15 @@ namespace Microsoft.Maui.Graphics.Platform
 		internal void PrepareForReuse()
 		{
 			// A bitmap shader would keep its bitmap alive.
-			if (_fillPaintHasShader)
-				SetFillPaintShader(null);
+			ClearFillPaintShader();
 		}
 
 		/// <summary>
 		/// Whether the state has created (or been given) its fill, stroke and font paints. Used by tests.
 		/// </summary>
 		internal (bool Fill, bool Stroke, bool Font) HasPaints => (_fillPaintIsValid, _strokePaintIsValid, _fontPaintIsValid);
+
+		internal bool HasFillPaintShader => _fillPaintHasShader;
 
 		public Color StrokeColor
 		{
@@ -299,6 +312,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			set
 			{
 				_fontSize = value;
+				_fontSizeIsSet = true;
 				SetTextSize(_fontSize * _scaleX);
 			}
 		}
@@ -352,6 +366,8 @@ namespace Microsoft.Maui.Graphics.Platform
 				_fillPaintIsValid = value is not null;
 				// A paint that was cleared is created again with only the defaults, as before paints were created lazily.
 				_fillPaintWasCleared = value is null;
+				_fillPaintHasShader = false;
+				_fillGradient = null;
 			}
 		}
 
@@ -493,10 +509,95 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public void SetFillPaintShader(Shader shader)
 		{
-			// A paint that hasn't been created yet has no shader to remove.
 			if (shader is not null || _fillPaintIsValid)
 				FillPaint.SetShader(shader);
 			_fillPaintHasShader = shader is not null;
+			_fillGradient = null;
+		}
+
+		internal void ClearFillPaintShader()
+		{
+			if (_fillPaintHasShader)
+				SetFillPaintShader(null);
+			else
+				_fillGradient = null;
+		}
+
+		internal bool SetFillGradient(FillGradient gradient, (float X, float Y) scale) => ApplyFillGradient(gradient, scale.X, scale.Y);
+
+		bool ApplyFillGradient(FillGradient gradient, float sx, float sy)
+		{
+			// Saved states share the original shader. Replace it on this paint rather than mutating it.
+			using var shader = gradient.CreateShader(sx, sy);
+			if (shader is not null)
+				SetFillPaintShader(shader);
+			else
+				ClearFillPaintShader();
+			_fillGradient = gradient;
+			_gradientScaleX = sx;
+			_gradientScaleY = sy;
+			return shader is not null;
+		}
+
+		internal sealed class FillGradient
+		{
+			readonly RectF _bounds;
+			readonly float _scaleX;
+			readonly float _scaleY;
+			readonly Point _start;
+			readonly Point _end;
+			readonly float? _radius;
+			readonly int[] _colors;
+			readonly float[] _stops;
+
+			internal FillGradient(GradientPaint paint, RectF bounds, float alpha, (float X, float Y) boundsScale)
+			{
+				_bounds = bounds;
+				(_scaleX, _scaleY) = boundsScale;
+				if (paint is LinearGradientPaint linear)
+				{
+					_start = linear.StartPoint;
+					_end = linear.EndPoint;
+				}
+				else
+				{
+					var radial = (RadialGradientPaint)paint;
+					_start = radial.Center;
+					_radius = (float)radial.Radius;
+				}
+
+				var stops = paint.GetSortedStops();
+				_colors = new int[stops.Length];
+				_stops = new float[stops.Length];
+				for (int i = 0; i < stops.Length; i++)
+				{
+					_colors[i] = stops[i].Color.MultiplyAlpha(alpha).ToInt();
+					_stops[i] = stops[i].Offset;
+				}
+			}
+
+			internal Shader CreateShader(float sx, float sy)
+			{
+				float ratioX = _scaleX == 0 ? 1 : sx / _scaleX;
+				float ratioY = _scaleY == 0 ? 1 : sy / _scaleY;
+				var bounds = new RectF(_bounds.X * ratioX, _bounds.Y * ratioY, _bounds.Width * ratioX, _bounds.Height * ratioY);
+				float x = (float)(_start.X * bounds.Width) + bounds.X;
+				float y = (float)(_start.Y * bounds.Height) + bounds.Y;
+				if (_radius is float relativeRadius)
+				{
+					float radius = relativeRadius * Math.Max(bounds.Height, bounds.Width);
+					if (radius == 0)
+						radius = GeometryUtil.GetDistance(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+					// Android rejects a zero radius. Keep the logical gradient if the transform collapsed it.
+					if (radius == 0 && sx == 0 && sy == 0 && (_bounds.Width != 0 || _bounds.Height != 0))
+						return null;
+					return new RadialGradient(x, y, radius, _colors, _stops, Shader.TileMode.Clamp);
+				}
+
+				float endX = (float)(_end.X * bounds.Width) + bounds.X;
+				float endY = (float)(_end.Y * bounds.Height) + bounds.Y;
+				return new LinearGradient(x, y, endX, endY, _colors, _stops, Shader.TileMode.Clamp);
+			}
 		}
 
 		public void SetFillPaintFilterBitmap(bool value)
@@ -611,13 +712,61 @@ namespace Microsoft.Maui.Graphics.Platform
 				PlatformBlendModes.Apply(paint, mode);
 		}
 
+		internal bool UsesDefaultTextSize => !_textSizeIsSet;
+
 		public void SetScale(float sx, float sy)
 		{
-			_scaleX = _scaleX * sx;
-			_scaleY = _scaleY * sy;
-
+			_scaleX *= sx;
+			_scaleY *= sy;
+			ScaleGradientBounds(sx, sy);
 			SetStrokeWidth(StrokeSize * _scaleX);
 			SetTextSize(_fontSize * _scaleX);
+		}
+
+		internal void ScaleGradientBounds(float sx, float sy) =>
+			GradientBoundsScale = (GradientBoundsScale.X * sx, GradientBoundsScale.Y * sy);
+
+		internal void SetGradientBoundsScale((float X, float Y) scale)
+		{
+			if (_fillGradient is not null && scale.X > 0 && scale.Y > 0 &&
+				(_gradientScaleX != scale.X || _gradientScaleY != scale.Y))
+			{
+				bool wasDeferred = !_fillPaintHasShader;
+				try
+				{
+					ApplyFillGradient(_fillGradient, scale.X, scale.Y);
+					if (wasDeferred)
+						FillColor = Colors.White;
+				}
+				catch (Java.Lang.IllegalArgumentException exc) when (wasDeferred)
+				{
+					System.Diagnostics.Debug.WriteLine(exc);
+					ClearFillPaintShader();
+				}
+			}
+
+			GradientBoundsScale = scale;
+		}
+
+		internal void SetAbsoluteScale(float sx, float sy, bool baseUsesDefaultTextSize)
+		{
+			_scaleY = sy;
+			if (_scaleX != sx)
+			{
+				_scaleX = sx;
+				SetStrokeWidth(StrokeSize * _scaleX);
+			}
+
+			if (_fontSizeIsSet || !baseUsesDefaultTextSize)
+			{
+				SetTextSize(_fontSize * _scaleX);
+			}
+			else if (_textSizeIsSet)
+			{
+				_textSizeIsSet = false;
+				if (_fontPaintIsValid)
+					_fontPaint.TextSize = DefaultPaints.Font.TextSize;
+			}
 		}
 
 		public void Reset(global::Android.Graphics.Paint aFontPaint, global::Android.Graphics.Paint aFillPaint, global::Android.Graphics.Paint aStrokePaint)
@@ -629,12 +778,15 @@ namespace Microsoft.Maui.Graphics.Platform
 			_fillPaint?.Dispose();
 			_fillPaint = new global::Android.Graphics.Paint(aFillPaint);
 			_fillPaintIsValid = true;
+			_fillPaintHasShader = false;
+			_fillGradient = null;
 
 			_strokePaint?.Dispose();
 			_strokePaint = new global::Android.Graphics.Paint(aStrokePaint);
 			_strokePaintIsValid = true;
 
 			_textSizeIsSet = false;
+			_fontSizeIsSet = false;
 			_strokeWidthIsSet = false;
 			_fontPaintWasCleared = false;
 			_fillPaintWasCleared = false;
@@ -646,6 +798,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			BlendOverride = null;
 			_scaleX = 1;
 			_scaleY = 1;
+			GradientBoundsScale = (1, 1);
 		}
 
 		void ApplyShadow(global::Android.Graphics.Paint paint, float alpha)

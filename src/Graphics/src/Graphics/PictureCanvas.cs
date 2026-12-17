@@ -246,6 +246,14 @@ namespace Microsoft.Maui.Graphics
 			_commands.Add(canvas => canvas.ConcatenateTransform(transform));
 		}
 
+		/// <inheritdoc/>
+		public void SetTransform(Matrix3x2 transform) =>
+			_commands.Add(canvas => canvas.SetTransform(transform));
+
+		/// <inheritdoc/>
+		public void ResetTransform() =>
+			_commands.Add(canvas => canvas.ResetTransform());
+
 		public void SaveState()
 		{
 			_commands.Add(canvas => canvas.SaveState());
