@@ -133,7 +133,7 @@ namespace Microsoft.Maui.Controls
 			if (_skipNextValueRequest)
 				_skipNextValueRequest = false;
 			// Continuous range updates retain their request throughout reentrant notifications.
-			else if (!shadowed && !equalBindingEcho && specificity?.IsAnimation != true &&
+			else if (!shadowed && !equalBindingEcho && (specificity?.IsAnimation != true || !PreservesStepProjection) &&
 				(!_isRecoercingContinuous || StepSize.HasValue))
 			{
 				_requestedValue = value;

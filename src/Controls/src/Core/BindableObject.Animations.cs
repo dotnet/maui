@@ -103,7 +103,7 @@ namespace Microsoft.Maui.Controls
 
 		object CoerceAnimationFrame(BindableProperty property, object value)
 		{
-			// A frame must not replace the underlying setter's request, even before its slot is stored.
+			// Pass the animation rank so projected properties can keep the underlying setter's request.
 			if (property.CoerceValueForSet is { } coerceForSet)
 				return coerceForSet(this, value, SetterSpecificity.Animation);
 

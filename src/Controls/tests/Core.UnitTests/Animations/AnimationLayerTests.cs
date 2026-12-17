@@ -225,6 +225,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 		}
 
 		[Fact]
+		public void ContinuousSliderRangeChangeDuringAnimationUsesLegacyRequest()
+		{
+			var slider = new Slider { Maximum = 10, Style = SliderValueStyle(4) };
+			var player = HoldSliderValue(slider);
+			player.Pause();
+
+			var changes = new List<(double Old, double New)>();
+			slider.ValueChanged += (_, e) => changes.Add((e.OldValue, e.NewValue));
+			slider.Maximum = 5;
+			Assert.Equal(6d, slider.Value);
+			Assert.Empty(changes);
+
+			player.Stop(StopBehavior.Release);
+
+			Assert.Equal(5d, slider.Value);
+			Assert.Equal((6d, 5d), Assert.Single(changes));
+		}
+
+		[Fact]
 		public void ReleaseByAnotherOwnerIsIgnored()
 		{
 			var label = new Label();
