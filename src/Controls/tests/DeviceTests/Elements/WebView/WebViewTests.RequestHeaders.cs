@@ -837,6 +837,42 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertPageTextAsync(webView, "/next");
 			});
 		}
+
+		[Fact]
+		public async Task ClearingSourceDuringRedirectDoesNotCancelAcceptedNavigation()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request => request.Path == "/start"
+				? LoopbackHttpResponse.Redirect("/destination")
+				: LoopbackHttpResponse.Html("redirect destination"));
+			var startUrl = $"{server.Origin}/start";
+			var destinationUrl = $"{server.Origin}/destination";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				int redirectDecisions = 0;
+				bool hadHistoryAtRedirect = false;
+				webView.Navigating += (_, args) =>
+				{
+					if (args.Url == destinationUrl)
+					{
+						++redirectDecisions;
+						hadHistoryAtRedirect = handler.PlatformView.CanGoBack() || handler.PlatformView.CanGoForward();
+						webView.Source = null;
+					}
+				};
+
+				var loaded = WaitForNavigatedAsync(webView, destinationUrl);
+				webView.Source = new UrlWebViewSource { Url = startUrl };
+				await loaded;
+				Assert.Equal(1, redirectDecisions);
+				Assert.False(hadHistoryAtRedirect);
+				Assert.Null(webView.Source);
+				await AssertPageTextAsync(webView, "redirect destination");
+			});
+		}
 #endif
 
 		[Fact(DisplayName = "UrlWebViewSource Headers authorize a header-gated page and are sent again on Reload")]

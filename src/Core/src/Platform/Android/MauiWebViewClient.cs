@@ -68,8 +68,8 @@ namespace Microsoft.Maui.Platform
 			if (isMainFrameNavigation && view is not null && !ReferenceEquals(platformView, view))
 				_layoutNavigationApprovals?.Remove(view);
 
-			bool canceled = isMainFrameNavigation && !isRedirect && view is MauiWebView attached
-				? attached.IsPlainNavigationCanceled(url, navigationVersion)
+			bool canceled = isMainFrameNavigation && view is MauiWebView attached
+				? attached.IsNavigationCanceledWithLayoutPageDeferral(url, navigationVersion)
 				: handler.NavigatingCanceled(url);
 			if (canceled)
 				return true;

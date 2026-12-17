@@ -17,11 +17,11 @@ namespace Microsoft.Maui.Platform
 		volatile bool _detachPending;
 		string? _approvedIndependentUrl;
 		WebNavigationEvent? _independentNavigationEvent;
-		int? _decidingPlainNavigationVersion;
+		int? _decidingNavigationVersion;
 		int? _deferredLayoutNavigationVersion;
 
 		internal bool DefersLayoutPage(IWebView webView) =>
-			_decidingPlainNavigationVersion == _handler.NavigationVersion ||
+			_decidingNavigationVersion == _handler.NavigationVersion ||
 			(_deferredLayoutNavigationVersion == _handler.NavigationVersion &&
 				webView is IWebViewSourceChangeState { QueuedSourceChanges: not null });
 
@@ -219,7 +219,7 @@ namespace Microsoft.Maui.Platform
 			var navigationVersion = _handler.BeginNavigation();
 			var headerSnapshot = headers is { Count: > 0 } ? new Dictionary<string, string>(headers) : null;
 			bool canceled = headerSnapshot is null
-				? IsPlainNavigationCanceled(url, navigationVersion)
+				? IsNavigationCanceledWithLayoutPageDeferral(url, navigationVersion)
 				: _handler.NavigatingCanceled(url);
 
 			if (!ReferenceEquals(handler.PlatformView, this) || !ReferenceEquals(handler.VirtualView, view) ||
@@ -246,15 +246,15 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		internal bool IsPlainNavigationCanceled(string? url, int navigationVersion)
+		internal bool IsNavigationCanceledWithLayoutPageDeferral(string? url, int navigationVersion)
 		{
 			IElementHandler handler = _handler;
 			var view = handler.VirtualView;
 			var sourceVersion = _handler.SourceVersion;
 			var sourceChanges = view as IWebViewSourceChangeState;
 			bool hadQueuedSourceChange = sourceChanges?.QueuedSourceChanges is { Count: > 0 };
-			var previousVersion = _decidingPlainNavigationVersion;
-			_decidingPlainNavigationVersion = navigationVersion;
+			var previousVersion = _decidingNavigationVersion;
+			_decidingNavigationVersion = navigationVersion;
 			bool canceled;
 			try
 			{
@@ -262,7 +262,7 @@ namespace Microsoft.Maui.Platform
 			}
 			finally
 			{
-				_decidingPlainNavigationVersion = previousVersion;
+				_decidingNavigationVersion = previousVersion;
 			}
 
 			if (ReferenceEquals(handler.PlatformView, this) && ReferenceEquals(handler.VirtualView, view) &&
