@@ -161,13 +161,26 @@ namespace Microsoft.Maui.Controls
 		/// <see cref="ClearButtonVisibility.Never"/> hides both buttons where available.
 		/// <see cref="ClearButtonVisibility.WhileEditing"/> shows them only while the search bar
 		/// has focus and its text is not null or empty.
-		/// To retain the behavior from before this property was introduced, use
-		/// <see cref="ClearButtonVisibility.PlatformDefault"/> on individual controls or in an
-		/// application-wide implicit <see cref="Style"/> targeting <see cref="SearchBar"/>.
-		/// On Android and Apple platforms,
-		/// the cancel button can then appear for a non-empty search even without focus. On Windows,
-		/// the native template controls the delete button and its reserved spacing.
+		/// <para>
+		/// Previously, an editable search bar containing text could show the clear icon on Android
+		/// (Material 2 and Material 3) or the outer cancel button on iOS and Mac Catalyst even without
+		/// focus. The default now hides those buttons in that case. On Windows, the default no longer
+		/// reserves space for a dedicated delete-button column while the search bar is empty or unfocused.
+		/// </para>
+		/// <para>
+		/// To restore the platform's previous default visibility and layout, set
+		/// <see cref="ClearButtonVisibility.PlatformDefault"/> on individual controls or add the
+		/// following implicit style to the application's resource dictionary. See
+		/// <see cref="CancelButtonColor"/> for apps that customized the Apple color mapper.
+		/// </para>
 		/// </remarks>
+		/// <example>
+		/// <code language="xaml">
+		/// &lt;Style TargetType="SearchBar"&gt;
+		///     &lt;Setter Property="ClearButtonVisibility" Value="PlatformDefault" /&gt;
+		/// &lt;/Style&gt;
+		/// </code>
+		/// </example>
 		public ClearButtonVisibility ClearButtonVisibility
 		{
 			get => GetValue((BindableProperty<ClearButtonVisibility>)ClearButtonVisibilityProperty);
