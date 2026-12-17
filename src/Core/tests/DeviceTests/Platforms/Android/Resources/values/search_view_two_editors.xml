@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <style name="MauiSearchBarTwoEditorTheme">
+    <item name="searchViewStyle">@style/MauiSearchBarTwoEditorStyle</item>
+  </style>
+  <style name="MauiSearchBarTwoEditorStyle" parent="Widget.AppCompat.SearchView">
+    <item name="layout">@layout/search_view_two_editors</item>
+  </style>
+</resources>
