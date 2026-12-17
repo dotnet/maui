@@ -603,6 +603,60 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task GraphicsViewGesturesDoNotSuppressInteractions(bool withShadow)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<GraphicsView, GraphicsViewHandler>()));
+
+			var graphicsView = new GraphicsView
+			{
+				WidthRequest = 160,
+				HeightRequest = 160,
+				Shadow = withShadow ? new Shadow { Brush = Brush.Black } : null,
+			};
+			var interactions = new List<string>();
+			var tapPositions = new List<Point?>();
+			var pointerMoves = 0;
+			var tap = new TapGestureRecognizer();
+			var pointer = new PointerGestureRecognizer();
+			tap.Tapped += (_, e) => tapPositions.Add(e.GetPosition(graphicsView));
+			pointer.PointerMoved += (_, _) => pointerMoves++;
+			graphicsView.GestureRecognizers.Add(tap);
+			graphicsView.GestureRecognizers.Add(pointer);
+			graphicsView.StartInteraction += (_, _) => interactions.Add("Start");
+			graphicsView.DragInteraction += (_, _) => interactions.Add("Drag");
+			graphicsView.EndInteraction += (_, _) => interactions.Add("End");
+
+			await CreateHandlerAndAddToWindow<GraphicsViewHandler>(graphicsView, async handler =>
+			{
+				var target = graphicsView.ToPlatform();
+				await handler.PlatformView.WaitForLayoutOrNonZeroSize();
+				float x = target.Width / 4f;
+				float y = target.Height / 2f;
+				float dragEndX = target.Width * 3 / 4f;
+				long downTime = global::Android.OS.SystemClock.UptimeMillis();
+
+				DispatchTouchEvent(target, downTime, downTime, MotionEventActions.Down, x, y);
+				DispatchTouchEvent(target, downTime, downTime + 50, MotionEventActions.Up, x, y);
+				Assert.Equal(new[] { "Start", "End" }, interactions);
+				await AssertHelpers.AssertEventually(() => tapPositions.Count == 1);
+				Assert.NotNull(tapPositions[0]);
+
+				interactions.Clear();
+				downTime = global::Android.OS.SystemClock.UptimeMillis();
+				DispatchTouchEvent(target, downTime, downTime, MotionEventActions.Down, x, y);
+				DispatchTouchEvent(target, downTime, downTime + 40, MotionEventActions.Move, dragEndX, y);
+				DispatchTouchEvent(target, downTime, downTime + 80, MotionEventActions.Up, dragEndX, y);
+
+				Assert.Equal(new[] { "Start", "Drag", "End" }, interactions);
+				Assert.Equal(1, pointerMoves);
+				Assert.Single(tapPositions);
+			});
+		}
+
 		static async Task<(global::Android.Views.View PlatformLayout, float X, float Y)> GetDispatchTarget(Grid layout)
 		{
 			var platformLayout = layout.ToPlatform();
