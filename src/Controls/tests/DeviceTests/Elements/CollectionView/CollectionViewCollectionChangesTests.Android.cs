@@ -762,7 +762,47 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public Task GroupedRootResetPreservesQueuedChildInsertion()
+		public Task SynchronousGroupedRootResetRefreshesRetainedObservableList()
+		{
+			var group = new RangeObservableCollection<string>("a", "b");
+			var groups = new RangeObservableCollection<ObservableCollection<string>>(group);
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+
+			return WithRecyclerView(view, (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = adapter.ItemsSource;
+				var child = source.GetGroupItemsViewSource(0);
+				using var observer = new RecordingObserver(recycler, source, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					group.SetSilently(0, "x");
+					Assert.Equal(-1, adapter.GetPositionForItem("x"));
+					groups.RaiseReset();
+					Assert.Same(child, source.GetGroupItemsViewSource(0));
+					Assert.Equal(0, adapter.GetPositionForItem("x"));
+					Assert.Equal(new[] { "reset|x,b" }, observer.Events);
+
+					group.Add("y");
+					Assert.Equal(new[] { "reset|x,b", "insert:2:1|x,b,y" }, observer.Events);
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+				return Task.CompletedTask;
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task GroupedRootResetPreservesQueuedChildInsertion(bool genuineReset)
 		{
 			var first = new ObservableCollection<string> { "a" };
 			var second = new ObservableCollection<string> { "b" };
@@ -783,7 +823,10 @@ namespace Microsoft.Maui.DeviceTests
 					var manager = new ReentrantLayoutManager(recyclerView.Context, () =>
 					{
 						Assert.True(recyclerView.IsComputingLayout);
-						groups.RemoveWithoutIndex(0);
+						if (genuineReset)
+							groups.RemoveWithReset(0);
+						else
+							groups.RemoveWithoutIndex(0);
 						first.Add("discarded");
 						second.Add("x");
 						AssertItems(source, "a", "b");
@@ -8106,6 +8149,10 @@ namespace Microsoft.Maui.DeviceTests
 
 			public void AddWithoutIndex(T item)
 				=> InsertWithoutIndex(Count, item);
+
+			public void SetSilently(int index, T item) => Items[index] = item;
+
+			public void RaiseReset() => OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 
 			public void AppendRangeWithoutIndex(T[] items, T[] reportedItems)
 			{

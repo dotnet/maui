@@ -1047,7 +1047,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var prepared = _deliveringGroupSnapshots;
 			_deliveringGroupSnapshots = null;
 			var reset = args as MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs;
-			var logicalChange = reset?.OriginalChange;
+			var logicalChange = reset?.OriginalChange ?? reset;
 			var rootEditIndex = reset?.RootEditIndex ?? -1;
 			if (rootEditIndex >= 0 && logicalChange is { Action: NotifyCollectionChangedAction.Replace } &&
 				TryReconcileIndexlessReplacement(logicalChange, prepared, rootEditIndex))
@@ -1297,6 +1297,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 			var isRootReset = !unstagedRoot && (logicalChange is null || logicalChange.Action == NotifyCollectionChangedAction.Reset);
+			// A synchronous root Reset can publish silent child edits. A queued Reset must not
+			// pull live rows into the snapshot before their own queued notifications are replayed.
+			var refreshObservableLists = logicalChange is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs &&
+				_dispatcher is ItemsViewCollectionChangedDispatcher { CanReadLiveGroupedRoot: true };
 			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: preserveNonObservableGroups || isRootReset,
 				excludedGroups, includeMaterializedGroups: preserveNonObservableGroups || isRootReset,
 				includeLiveObservables: preserveNonObservableGroups || isRootReset);
@@ -1331,7 +1335,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			for (int n = 0; n < _groupSource.Count; n++)
 			{
 				if (_groupSource[n] is IEnumerable group && group is not string)
-					_groups.Add(ReuseOrCreateGroupSource(snapshots, group, prepared, refreshDeferredItems: isRootReset));
+					_groups.Add(ReuseOrCreateGroupSource(snapshots, group, prepared, refreshDeferredItems: isRootReset,
+						refreshObservableLists: refreshObservableLists));
 			}
 			_groupOffsets.Invalidate();
 			_hasNonGroupItems = _groupSource.Count != _groups.Count;
@@ -1571,7 +1576,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		IItemsViewSource ReuseOrCreateGroupSource(Dictionary<IEnumerable, Queue<IItemsViewSource>> snapshots, IEnumerable group,
-			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, bool refreshDeferredItems = false)
+			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, bool refreshDeferredItems = false, bool refreshObservableLists = false)
 		{
 			if (!snapshots.TryGetValue(group, out var matches) || !matches.TryDequeue(out var source))
 				return CreateGroupSource(group, prepared);
@@ -1580,6 +1585,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (source is ListSource { HasLiveCount: false } list &&
 				(refreshDeferredItems || !KeepMaterializedItems(list, GetActiveTapSelections(_groupableItemsView))))
 				list.RefreshMaterializedItems();
+			else if (refreshObservableLists && group is IList liveList &&
+				source is ObservableItemsSource { Snapshot: { } snapshot })
+			{
+				snapshot.Clear();
+				for (int i = 0; i < liveList.Count; i++)
+					snapshot.Add(liveList[i]);
+			}
 			return source;
 		}
 
