@@ -56,9 +56,13 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
     /// Gets whether to stop a bulk mapper pass when this handler detaches from its virtual view. The default is <see langword="true"/>.
     /// </summary>
     /// <remarks>
-    /// Override to return <see langword="false"/> to let an already-running bulk mapping pass continue
-    /// after reattachment or disconnection. Remaining mappings must not assume the supplied view is
-    /// still attached or use the handler's native view on its behalf.
+    /// Previously, if a mapping callback replaced the virtual view or disconnected the handler,
+    /// the remaining callbacks still ran for the outgoing view. By default, the outgoing pass
+    /// now stops and a replacement starts its own pass, regardless of the clear button visibility setting.
+    /// If your app relies on the outgoing callbacks, register a custom <see cref="SearchBarHandler2"/>
+    /// subclass that overrides this property to return <see langword="false"/>. Do this only if the
+    /// remaining callbacks can run without assuming the outgoing view is still attached or using
+    /// the handler's native view on its behalf.
     /// </remarks>
     protected virtual bool CancelBulkMappingOnAttachmentChange => true;
 
