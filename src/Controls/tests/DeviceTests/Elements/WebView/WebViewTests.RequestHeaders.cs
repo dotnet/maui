@@ -1178,6 +1178,53 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task PageStartDoesNotCommitSameUrlReplacementHeaders()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<WebView>(_ => new RecordingWebViewHandler())));
+
+			const string url = "https://example.test/initial";
+			const string redirected = "https://example.test/final";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			await AttachAndRun<RecordingWebViewHandler>(webView, handler =>
+			{
+				var platform = Assert.IsType<RecordingMauiWebView>(handler.PlatformView);
+				var source = (IWebViewRequestDelegate)platform;
+				source.LoadUrl(url, new Dictionary<string, string> { [RequestHeaderName] = "first" });
+
+				using var client = new ReplacingPageStartClient(handler);
+				client.OnPageStarted(platform, url, null);
+				var state = Assert.IsType<WebViewRequestHeaders>(handler.RequestHeaders);
+				Assert.NotNull(state.PendingScope);
+				Assert.Null(state.GetReloadHeaders(url));
+
+				state.OnAndroidRedirect(redirected);
+				client.OnPageStarted(platform, redirected, null);
+				client.OnPageCommitVisible(platform, redirected);
+
+				Assert.Null(state.PendingScope);
+				Assert.Equal("replacement", state.GetReloadHeaders(redirected)?[RequestHeaderName]);
+				return Task.CompletedTask;
+			});
+		}
+
+		sealed class ReplacingPageStartClient(WebViewHandler handler) : MauiWebViewClient(handler)
+		{
+			bool _replaced;
+
+			public override void OnPageStarted(global::Android.Webkit.WebView? view, string? url, global::Android.Graphics.Bitmap? favicon)
+			{
+				if (!_replaced && view is IWebViewRequestDelegate source)
+				{
+					_replaced = true;
+					source.LoadUrl(url, new Dictionary<string, string> { [RequestHeaderName] = "replacement" });
+				}
+
+				base.OnPageStarted(view, url, favicon);
+			}
+		}
+
+		[Fact]
 		public async Task HeaderBearingSourceUsesNativeLoadUrlOverride()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>

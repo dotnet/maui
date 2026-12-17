@@ -154,7 +154,7 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		}
 
 		[Fact]
-		public void StaleAndroidPageStartDoesNotConsumeReplacementHeaders()
+		public void StaleAndroidPageCommitDoesNotConsumeReplacementHeaders()
 		{
 			const string previous = "https://api.example.com/previous";
 			const string replacement = "https://api.example.com/replacement";
@@ -164,12 +164,12 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			state.BeginRequest(replacement, Headers("replacement"));
 			var pending = state.PendingScope;
 
-			state.OnAndroidPageStarted(previous);
+			state.OnAndroidPageCommitted(previous);
 			Assert.Same(pending, state.PendingScope);
 			Assert.Null(state.GetReloadHeaders(previous));
 
 			state.OnAndroidRedirect(redirected);
-			state.OnAndroidPageStarted(redirected);
+			state.OnAndroidPageCommitted(redirected);
 			Assert.Null(state.PendingScope);
 			Assert.Equal("replacement", state.GetReloadHeaders(redirected)!["Authorization"]);
 		}

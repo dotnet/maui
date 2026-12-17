@@ -155,10 +155,6 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
-			// A new top-level document was committed, after any redirect.
-			if (ReferenceEquals(attachedView, view))
-				handler.RequestHeaders?.OnAndroidPageStarted(url);
-
 			if (!string.IsNullOrWhiteSpace(url))
 			{
 				handler.SyncPlatformCookiesToVirtualView(url);
@@ -194,6 +190,17 @@ namespace Microsoft.Maui.Platform
 				_navigationResult = WebNavigationResult.Success;
 				base.OnPageStarted(view, url, favicon);
 			}
+		}
+
+		public override void OnPageCommitVisible(WebView? view, string? url)
+		{
+			// A page-start callback can be forwarded by a custom client after it has started a replacement load.
+			// Wait for the document to commit before promoting pending headers to reload headers.
+			if (view is not null && _handler.TryGetTarget(out var handler) && handler is not null &&
+				ReferenceEquals(((IElementHandler)handler).PlatformView, view))
+				handler.RequestHeaders?.OnAndroidPageCommitted(url);
+
+			base.OnPageCommitVisible(view, url);
 		}
 
 		public override void OnPageFinished(WebView? view, string? url)

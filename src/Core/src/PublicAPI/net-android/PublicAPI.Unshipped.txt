@@ -112,3 +112,4 @@ Microsoft.Maui.PlatformTextView.PlatformTextView(nint javaReference, Android.Run
 override Microsoft.Maui.PlatformTextView.JniPeerMembers.get -> Java.Interop.JniPeerMembers!
 Microsoft.Maui.IWebViewRequestDelegate
 Microsoft.Maui.IWebViewRequestDelegate.LoadUrl(string? url, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? headers) -> void
+override Microsoft.Maui.Platform.MauiWebViewClient.OnPageCommitVisible(Android.Webkit.WebView? view, string? url) -> void
