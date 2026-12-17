@@ -399,6 +399,16 @@ namespace Microsoft.Maui.Controls
 
 		void ClearProjectedValue<T>(BindableProperty<T> property, BindablePropertyContext<T> context, SetterSpecificity specificity, T original, bool removeHandlerValue)
 		{
+			// A higher-priority setter is already notifying. Remove the old source without
+			// coercing the fallback, which would replace the incoming setter's request.
+			if (context.NotifyingSetterSpecificity > specificity)
+			{
+				if (removeHandlerValue)
+					context.Remove(SetterSpecificity.FromHandler);
+				context.Remove(specificity);
+				return;
+			}
+
 			var revealed = context.GetValueAfterProjectedClear(specificity, removeHandlerValue);
 			T projected = property.TypedCoerceValue(this, context.GetStyleRequest(revealed.Key) is T request ? request : revealed.Value);
 			bool notifiedChanging = !IsSameValue(property, projected, original);

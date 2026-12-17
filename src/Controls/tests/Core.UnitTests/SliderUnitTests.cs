@@ -562,6 +562,47 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReentrantStyleClearDoesNotReplaceIncomingLocalSliderRequest(bool reprojectStyleValue)
+		{
+			var slider = new Slider { StepSize = 3, Maximum = 10 };
+			slider.Style = new Style(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 4d } }
+			};
+			if (reprojectStyleValue)
+			{
+				slider.StepSize = 2;
+				slider.StepSize = 3;
+			}
+			Assert.Equal(3d, slider.Value);
+
+			slider.PropertyChanging += OnValueChanging;
+			void OnValueChanging(object sender, PropertyChangingEventArgs e)
+			{
+				if (e.PropertyName != nameof(Slider.Value))
+					return;
+
+				slider.PropertyChanging -= OnValueChanging;
+				slider.Style = null;
+			}
+
+			var changes = new List<double>();
+			slider.ValueChanged += (_, e) => changes.Add(e.NewValue);
+			slider.Value = 8;
+			Assert.Null(slider.Style);
+			Assert.Equal(9d, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(8d, slider.Value);
+			Assert.Equal(new[] { 9d, 8d }, changes);
+
+			slider.ClearValue(Slider.ValueProperty);
+			Assert.Equal(0d, slider.Value);
+		}
+
+		[Theory]
 		[InlineData("Manual")]
 		[InlineData("Binding")]
 		[InlineData("DynamicResource")]
