@@ -648,7 +648,8 @@ internal class KnownMarkups
 
 			if (dataTypeSymbol is not null)
 			{
-				var compiledBindingMarkup = new CompiledBindingMarkup(markupNode, GetBindingPath(markupNode), extVariable, context)
+				var path = GetBindingPath(markupNode);
+				var compiledBindingMarkup = new CompiledBindingMarkup(markupNode, path, extVariable, context)
 				{
 					ReferencedBindingContextType = xRefBindingContextType,
 					InlinedValues = inlinedValues,
@@ -669,9 +670,9 @@ internal class KnownMarkups
 				//   on the declared AncestorType doesn't prove the binding is broken. Also suppress
 				//   when the AncestorType itself failed to resolve (ancestorTypeSymbol == null), since
 				//   no type inference was possible.
-				// - x:Reference bindings: always suppress — they were never compiled before.
+				// - x:Reference bindings: emit only for a missing direct property on a known sealed type.
 				if (propertyNotFoundDiagnostic is not null
-					&& xRefSourceType is null
+					&& (xRefSourceType is null || IsMissingDirectXReferenceProperty(markupNode, xRefSourceType, path, context))
 					&& (!isRelativeSourceType || (ancestorTypeSymbol is not null && ancestorTypeSymbol.IsSealed)))
 				{
 					context.ReportDiagnostic(propertyNotFoundDiagnostic);
@@ -850,6 +851,23 @@ internal class KnownMarkups
 			}
 
 			return false;
+		}
+
+		static bool IsMissingDirectXReferenceProperty(ElementNode binding, ITypeSymbol sourceType, string path, SourceGenContext context)
+		{
+			var propertyName = path.Trim();
+			if (!sourceType.IsSealed
+				|| !sourceType.Locations.Any(static location => location.IsInMetadata)
+				|| !SyntaxFacts.IsValidIdentifier(propertyName)
+				|| !TryGetMarkupProperty(binding, "Source", out var sourceNode)
+				|| sourceNode is not ElementNode { XmlType.NamespaceUri: XamlParser.X2006Uri or XamlParser.X2009Uri })
+				return false;
+
+			// Runtime binding can use custom reflection; a write-only property can also be valid.
+			var reflectableType = context.Compilation.GetTypeByMetadataName("System.Reflection.IReflectableType");
+			return reflectableType is not null
+				&& !sourceType.Implements(reflectableType)
+				&& !sourceType.GetAllProperties(propertyName, context).Any();
 		}
 
 		// When Source={x:Reference Name} is set on a binding, resolves the referenced element's type
