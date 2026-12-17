@@ -1,6 +1,7 @@
 ﻿using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
@@ -138,9 +139,9 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task BackgroundStyleChangeKeepsLabelInItsContainer()
+		public async Task ThemeChangeWhileNavigatedAwayKeepsLabelVisible()
 		{
-			SetupBuilder();
+			EnsureHandlerCreated(builder => builder.SetupShellHandlers());
 
 			const string styleKey = "Headline";
 			const string backgroundKey = "LabelBackgroundColor";
@@ -151,32 +152,39 @@ namespace Microsoft.Maui.DeviceTests
 			var label = new Label { Text = text };
 			label.SetDynamicResource(VisualElement.StyleProperty, styleKey);
 			var layout = new VerticalStackLayout { label };
-			var themes = layout.Resources.MergedDictionaries;
+			var page = new ContentPage { Content = layout };
+			var shell = new Shell { Items = { page } };
+			var themes = shell.Resources.MergedDictionaries;
 			themes.Add(defaultTheme);
 
-			await AttachAndRun(layout, _ =>
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
 			{
-				var handler = Assert.IsType<LabelHandler>(label.Handler);
-				var container = Assert.IsType<WrapperView>(handler.ContainerView);
-				var parent = Assert.IsAssignableFrom<FrameworkElement>(container.Parent);
-				var textBlock = handler.PlatformView;
-
+				await AssertHelpers.AssertEventually(IsLabelLaidOut);
 				AssertTheme(Colors.White, Colors.Black);
 
+				var themePage = new ContentPage { Title = "Theme selection" };
+				await shell.Navigation.PushAsync(themePage, false);
+				Assert.Same(themePage, shell.CurrentPage);
 				themes.Clear();
 				themes.Add(alternateTheme);
+
+				Assert.Same(themePage, await shell.Navigation.PopAsync(false));
+				Assert.Same(page, shell.CurrentPage);
+				await AssertHelpers.AssertEventually(IsLabelLaidOut);
 				AssertTheme(Colors.Black, Colors.White);
 
-				themes.Clear();
-				themes.Add(defaultTheme);
-				AssertTheme(Colors.White, Colors.Black);
+				bool IsLabelLaidOut() =>
+					label.Handler is LabelHandler handler &&
+					handler.PlatformView is { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0 } textBlock &&
+					textBlock.Visibility == Microsoft.UI.Xaml.Visibility.Visible;
 
 				void AssertTheme(Color background, Color foreground)
 				{
-					Assert.Same(container, handler.ContainerView);
-					Assert.Same(parent, container.Parent);
+					var handler = Assert.IsType<LabelHandler>(label.Handler);
+					var container = Assert.IsType<WrapperView>(handler.ContainerView);
+					var textBlock = handler.PlatformView;
+					Assert.Same(layout.Handler.PlatformView, container.Parent);
 					Assert.Same(container, textBlock.Parent);
-					Assert.Equal(Microsoft.UI.Xaml.Visibility.Visible, textBlock.Visibility);
 					Assert.Equal(text, textBlock.Text);
 					Assert.Equal(background, Assert.IsType<Microsoft.UI.Xaml.Media.SolidColorBrush>(container.Background).Color.ToColor());
 					Assert.Equal(foreground, Assert.IsType<Microsoft.UI.Xaml.Media.SolidColorBrush>(textBlock.Foreground).Color.ToColor());
@@ -195,6 +203,31 @@ namespace Microsoft.Maui.DeviceTests
 					{ styleKey, style }
 				};
 			}
+		}
+
+		[Fact]
+		public async Task ClearingBackgroundReplacesContainerWithTextBlock()
+		{
+			SetupBuilder();
+			var label = new Label { Text = "Label", BackgroundColor = Colors.White };
+			var layout = new VerticalStackLayout { label };
+
+			await AttachAndRun(layout, _ =>
+			{
+				var handler = Assert.IsType<LabelHandler>(label.Handler);
+				var container = Assert.IsType<WrapperView>(handler.ContainerView);
+				var panel = Assert.IsType<LayoutPanel>(layout.Handler.PlatformView);
+				var index = panel.CachedChildren.IndexOf(container);
+				Assert.InRange(index, 0, panel.CachedChildren.Count - 1);
+				Assert.True(handler.PlatformView.IsLoaded);
+
+				label.ClearValue(VisualElement.BackgroundColorProperty);
+
+				Assert.False(handler.HasContainer);
+				Assert.Null(handler.ContainerView);
+				Assert.Same(handler.PlatformView, label.ToPlatform(MauiContext));
+				Assert.Same(handler.PlatformView, panel.CachedChildren[index]);
+			});
 		}
 
 		[Fact]
