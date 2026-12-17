@@ -389,7 +389,7 @@ parameters:
   - name: uitest_WebView
     type: string
     default: none
-    values: [none, android, ios, catalyst, windows, android+ios, android+catalyst, android+windows, ios+catalyst, ios+windows, catalyst+windows, android+ios+catalyst, android+ios+windows, android+catalyst+windows, ios+catalyst+windows, android+ios+catalyst+windows]
+    values: [none, android, ios, catalyst, android+ios, android+catalyst, ios+catalyst, android+ios+catalyst]
   - name: uitest_Material3
     type: string
     default: none
