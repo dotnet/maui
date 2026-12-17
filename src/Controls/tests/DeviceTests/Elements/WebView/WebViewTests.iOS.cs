@@ -33,6 +33,34 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ClearingSourceUrlDoesNotCancelAcceptedLink()
+		{
+			SetupBuilder();
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(
+				request.Path == "/first" ? "<a href='/next'>Continue</a>" : "next"));
+			var firstUrl = $"{server.Origin}/first";
+			var nextUrl = $"{server.Origin}/next";
+			var source = new UrlWebViewSource { Url = firstUrl };
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100, Source = source };
+			webView.Navigating += (_, args) =>
+			{
+				if (args.Url == nextUrl)
+					source.Url = null;
+			};
+
+			var first = WaitForNavigatedAsync(webView, firstUrl);
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				await first;
+				var next = WaitForNavigatedAsync(webView, nextUrl);
+				await webView.EvaluateJavaScriptAsync("document.querySelector('a').click(); 'clicked';");
+				await next;
+				Assert.Null(source.Url);
+				await AssertPageTextAsync(webView, "next");
+			});
+		}
+
+		[Fact]
 		public async Task UnrelatedAppleCookieDoesNotFailFirstHostSynchronization()
 		{
 			SetupBuilder();

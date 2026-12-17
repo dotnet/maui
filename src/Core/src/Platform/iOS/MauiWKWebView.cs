@@ -202,7 +202,10 @@ namespace Microsoft.Maui.Platform
 
 		internal async Task LoadUrlAsync(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
-			var version = BeginLoad();
+			var version = BeginLoad(replacesNavigation: !string.IsNullOrEmpty(url));
+			if (string.IsNullOrEmpty(url))
+				return;
+
 			_handler.TryGetTarget(out var handler);
 			var view = ((IElementHandler?)handler)?.VirtualView as IWebView;
 			// A custom handler can call the public LoadUrl before CreatePlatformView returns.
@@ -214,8 +217,7 @@ namespace Microsoft.Maui.Platform
 					// Native-managed loads never change the attached view's request headers.
 					if (!_hasDisconnected && headers is not { Count: > 0 } &&
 						(NavigationDelegate is not MauiWebViewNavigationDelegate ||
-							(handler is not null && IsIndependentView(handler))) &&
-						!string.IsNullOrEmpty(url))
+							(handler is not null && IsIndependentView(handler))))
 					{
 						if (!Uri.TryCreate(url, UriKind.Absolute, out var nativeUri))
 							LoadBundledFile(url, handler);
@@ -301,7 +303,7 @@ namespace Microsoft.Maui.Platform
 				// someone is passing in a local bundled file page. If we can find a better way
 				// to detect that scenario, we should use it; until then, we'll fall back to 
 				// local file loading here and see if that works:
-				if (!string.IsNullOrEmpty(url) && handler is not null && view is not null &&
+				if (handler is not null && view is not null &&
 					IsCurrentLoad(handler, view, version, allowDuringCreation))
 				{
 					++_reloadVersion;
