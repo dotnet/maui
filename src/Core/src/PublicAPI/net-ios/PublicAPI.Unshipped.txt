@@ -95,3 +95,6 @@ static Microsoft.Maui.Handlers.TimePickerHandler.MapBackground(Microsoft.Maui.Ha
 *REMOVED*static Microsoft.Maui.Platform.ScrollViewExtensions.UpdateContent(this UIKit.UIScrollView! scrollView, Microsoft.Maui.IView? content, Microsoft.Maui.IMauiContext! context) -> void
 *REMOVED*Microsoft.Maui.Platform.WrapperView.Dispose() -> void
 override Microsoft.Maui.Platform.WrapperView.Dispose(bool disposing) -> void
+override Microsoft.Maui.Platform.MauiWKWebView.LoadRequest(Foundation.NSUrlRequest! request) -> WebKit.WKNavigation?
+Microsoft.Maui.IWebViewRequestDelegate
+Microsoft.Maui.IWebViewRequestDelegate.LoadUrl(string? url, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? headers) -> void
