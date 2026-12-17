@@ -18,7 +18,7 @@ namespace Microsoft.Maui.Controls
 	{
 		/// <summary>Bindable property for <see cref="SelectionMode"/>.</summary>
 		public static readonly BindableProperty SelectionModeProperty =
-			BindableProperty<SelectionMode>.CreateCompatible(nameof(SelectionMode), typeof(SelectableItemsView),
+			BindableProperty.Create(nameof(SelectionMode), typeof(SelectionMode), typeof(SelectableItemsView),
 				SelectionMode.None, propertyChanged: SelectionModePropertyChanged);
 
 		/// <summary>Bindable property for <see cref="SelectedItem"/>.</summary>
@@ -29,7 +29,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="SelectedItems"/>.</summary>
 		public static readonly BindableProperty SelectedItemsProperty =
-			BindableProperty<IList<object>>.CreateCompatible(nameof(SelectedItems), typeof(SelectableItemsView), null,
+			BindableProperty.Create(nameof(SelectedItems), typeof(IList<object>), typeof(SelectableItemsView), null,
 				defaultBindingMode: BindingMode.OneWay,
 				propertyChanged: SelectedItemsPropertyChanged,
 				coerceValue: CoerceSelectedItems,
@@ -37,7 +37,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="SelectionChangedCommand"/>.</summary>
 		public static readonly BindableProperty SelectionChangedCommandProperty =
-			BindableProperty<ICommand>.CreateCompatible(nameof(SelectionChangedCommand), typeof(SelectableItemsView));
+			BindableProperty.Create(nameof(SelectionChangedCommand), typeof(ICommand), typeof(SelectableItemsView));
 
 		/// <summary>Bindable property for <see cref="SelectionChangedCommandParameter"/>.</summary>
 		public static readonly BindableProperty SelectionChangedCommandParameterProperty =
@@ -80,8 +80,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public IList<object> SelectedItems
 		{
-			get => GetValue((BindableProperty<IList<object>>)SelectedItemsProperty);
-			set => SetValue((BindableProperty<IList<object>>)SelectedItemsProperty, new SelectionList(this, value));
+			get => (IList<object>)GetValue(SelectedItemsProperty);
+			set => SetValue(SelectedItemsProperty, new SelectionList(this, value));
 		}
 
 		/// <summary>
@@ -94,8 +94,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public ICommand SelectionChangedCommand
 		{
-			get => GetValue((BindableProperty<ICommand>)SelectionChangedCommandProperty);
-			set => SetValue((BindableProperty<ICommand>)SelectionChangedCommandProperty, value);
+			get => (ICommand)GetValue(SelectionChangedCommandProperty);
+			set => SetValue(SelectionChangedCommandProperty, value);
 		}
 
 		/// <summary>
@@ -119,8 +119,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public SelectionMode SelectionMode
 		{
-			get => GetValue((BindableProperty<SelectionMode>)SelectionModeProperty);
-			set => SetValue((BindableProperty<SelectionMode>)SelectionModeProperty, value);
+			get => (SelectionMode)GetValue(SelectionModeProperty);
+			set => SetValue(SelectionModeProperty, value);
 		}
 
 		public event EventHandler<SelectionChangedEventArgs> SelectionChanged;
@@ -151,7 +151,7 @@ namespace Microsoft.Maui.Controls
 		{
 		}
 
-		static IList<object> CoerceSelectedItems(BindableObject bindable, IList<object> value)
+		static object CoerceSelectedItems(BindableObject bindable, object value)
 		{
 			if (value == null)
 			{
@@ -163,10 +163,10 @@ namespace Microsoft.Maui.Controls
 				return value;
 			}
 
-			return new SelectionList((SelectableItemsView)bindable, value);
+			return new SelectionList((SelectableItemsView)bindable, value as IList<object>);
 		}
 
-		static IList<object> DefaultValueCreator(BindableObject bindable)
+		static object DefaultValueCreator(BindableObject bindable)
 		{
 			return new SelectionList((SelectableItemsView)bindable);
 		}
@@ -219,12 +219,12 @@ namespace Microsoft.Maui.Controls
 			SelectionPropertyChanged(selectableItemsView, args);
 		}
 
-		static void SelectionModePropertyChanged(BindableObject bindable, SelectionMode oldValue, SelectionMode newValue)
+		static void SelectionModePropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			var selectableItemsView = (SelectableItemsView)bindable;
 
-			var oldMode = oldValue;
-			var newMode = newValue;
+			var oldMode = (SelectionMode)oldValue;
+			var newMode = (SelectionMode)newValue;
 
 			IList<object> previousSelection = new List<object>();
 			IList<object> newSelection = new List<object>();
