@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Handlers
 	{
 		UIColor? _originalBackgroundColor;
 		UIColor? _appliedBackgroundColor;
+		uint? _appliedBackgroundColorVersion;
 		CALayer? _originalBackgroundLayer;
 		int _originalBackgroundLayerIndex;
 		CALayer? _appliedBackgroundLayer;
@@ -123,7 +124,7 @@ namespace Microsoft.Maui.Handlers
 		void ApplyBackground(MauiCheckBox platformView, UIColor color, CALayer? layer = null)
 		{
 			var current = platformView.BackgroundColor;
-			if (_appliedBackgroundColor is null || !IsSameNativeColor(current, _appliedBackgroundColor))
+			if (!OwnsBackgroundColor(platformView, current))
 				_originalBackgroundColor = current;
 
 			var (nativeLayer, index) = GetNativeBackgroundLayer(platformView);
@@ -134,7 +135,6 @@ namespace Microsoft.Maui.Handlers
 				nativeLayer.RemoveFromSuperLayer();
 			}
 			RemoveAppliedBackgroundLayer(platformView);
-			_appliedBackgroundColor = color;
 			_appliedBackgroundLayer = layer;
 			if (layer is not null)
 			{
@@ -142,16 +142,21 @@ namespace Microsoft.Maui.Handlers
 				layer.ZPosition = -1;
 				InsertBackgroundLayer(platformView, layer, 0);
 			}
+			var version = unchecked(platformView.BackgroundColorVersion + 1);
 			platformView.BackgroundColor = color;
+			_appliedBackgroundColorVersion = version;
+			_appliedBackgroundColor = platformView.BackgroundColor;
 		}
 
 		void RestoreBackground(MauiCheckBox platformView)
 		{
 			RemoveAppliedBackgroundLayer(platformView);
+			var version = _appliedBackgroundColorVersion;
 			var applied = _appliedBackgroundColor;
 			var original = _originalBackgroundColor;
 			var originalLayer = _originalBackgroundLayer;
 			_appliedBackgroundColor = null;
+			_appliedBackgroundColorVersion = null;
 			_originalBackgroundColor = null;
 			_originalBackgroundLayer = null;
 
@@ -160,12 +165,12 @@ namespace Microsoft.Maui.Handlers
 				int index = Math.Min(_originalBackgroundLayerIndex, platformView.Layer.Sublayers?.Length ?? 0);
 				InsertBackgroundLayer(platformView, originalLayer, index);
 			}
-			if (applied is not null && IsSameNativeColor(platformView.BackgroundColor, applied))
+			if (version == platformView.BackgroundColorVersion && Equals(platformView.BackgroundColor, applied))
 				platformView.BackgroundColor = original;
 		}
 
-		static bool IsSameNativeColor(UIColor? current, UIColor applied) =>
-			current is not null && current.Handle == applied.Handle;
+		bool OwnsBackgroundColor(MauiCheckBox platformView, UIColor? current) =>
+			_appliedBackgroundColorVersion == platformView.BackgroundColorVersion && Equals(current, _appliedBackgroundColor);
 
 		(CALayer? Layer, int Index) GetNativeBackgroundLayer(MauiCheckBox platformView)
 		{

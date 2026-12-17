@@ -77,6 +77,18 @@ namespace Microsoft.Maui.Platform
 
 		internal float MinimumViewSize { get; set; }
 
+		internal uint BackgroundColorVersion { get; private set; }
+
+		public override UIColor? BackgroundColor
+		{
+			set
+			{
+				// UIKit can return a different UIColor object for the same assignment.
+				BackgroundColorVersion++;
+				base.BackgroundColor = value;
+			}
+		}
+
 		public bool IsChecked
 		{
 			get => _isChecked;

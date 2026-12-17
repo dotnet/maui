@@ -609,8 +609,10 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
-		[Fact]
-		public Task ClearingManagedBackgroundKeepsEqualNativeColorReplacement() =>
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ClearingManagedBackgroundKeepsEqualNativeColorReplacement(bool remap) =>
 			InvokeOnMainThreadAsync(() =>
 			{
 				using var native = new MauiCheckBox { BackgroundColor = UIColor.Red };
@@ -618,11 +620,15 @@ namespace Microsoft.Maui.DeviceTests
 				var handler = CreateFactoryHandler(checkbox, native);
 				try
 				{
-					using var replacement = new UIColor(0, 0, 1, 1);
-					Assert.NotEqual(replacement.Handle, native.BackgroundColor!.Handle);
-					native.BackgroundColor = replacement;
+					Assert.Equal(UIColor.Blue, native.BackgroundColor);
+					native.BackgroundColor = UIColor.Blue;
+					if (remap)
+					{
+						checkbox.BackgroundColor = Colors.Lime;
+						Assert.Equal(UIColor.Green, native.BackgroundColor);
+					}
 					checkbox.ClearValue(VisualElement.BackgroundColorProperty);
-					Assert.Equal(replacement.Handle, native.BackgroundColor!.Handle);
+					Assert.Equal(UIColor.Blue, native.BackgroundColor);
 				}
 				finally
 				{
