@@ -288,7 +288,9 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			var webViewDelegate = platformView as IWebViewDelegate;
-			if (webView.Source is not null ? webViewDelegate is not null :
+			// A source can deliver no content, or a custom delegate can decline to load it.
+			// The built-in delegate versions its own loads; only the layout page starts here.
+			if (webView.Source is null &&
 				platformView is MauiWebView mauiWebView && mauiWebView.NeedsLayoutPage())
 			{
 				platformHandler.BeginNavigation();

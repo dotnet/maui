@@ -643,6 +643,75 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 
 #if ANDROID
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ClearingSourceContentDoesNotCancelAcceptedLink(bool customHtml)
+		{
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(
+				request.Path == "/first" ? "<a href='/next'>Continue</a>" : "next"));
+			var firstUrl = $"{server.Origin}/first";
+			var nextUrl = $"{server.Origin}/next";
+			var urlSource = new UrlWebViewSource { Url = firstUrl };
+			var htmlSource = new HtmlWebViewSource { BaseUrl = firstUrl, Html = "<a href='/next'>Continue</a>" };
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			webView.Source = customHtml ? htmlSource : urlSource;
+
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<WebView>(_ => customHtml ? new NullHtmlNoOpHandler() : new WebViewHandler())));
+
+			webView.Navigating += (_, args) =>
+			{
+				if (args.Url != nextUrl)
+					return;
+
+				if (customHtml)
+					htmlSource.Html = null;
+				else
+					urlSource.Url = null;
+			};
+
+			var first = WaitForNavigatedAsync(webView, firstUrl);
+			await AttachAndRun(webView, async handler =>
+			{
+				if (customHtml)
+					Assert.IsType<NullHtmlNoOpHandler>(handler);
+
+				await first;
+				var next = WaitForNavigatedAsync(webView, nextUrl);
+				await webView.EvaluateJavaScriptAsync("document.querySelector('a').click(); 'clicked';");
+				await next;
+				await AssertPageTextAsync(webView, "next");
+				Assert.Null(customHtml ? htmlSource.Html : urlSource.Url);
+			});
+		}
+
+		sealed class NullHtmlNoOpHandler : WebViewHandler
+		{
+			protected override global::Android.Webkit.WebView CreatePlatformView()
+			{
+				var view = new NullHtmlNoOpWebView(this, Context!);
+				view.SetWebViewClient(new MauiWebViewClient(this));
+				return view;
+			}
+		}
+
+		sealed class NullHtmlNoOpWebView(WebViewHandler handler, global::Android.Content.Context context)
+			: MauiWebView(handler, context), IWebViewDelegate
+		{
+			void IWebViewDelegate.LoadHtml(string? html, string? baseUrl)
+			{
+				if (html is not null)
+					LoadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
+			}
+
+			void IWebViewDelegate.LoadUrl(string? url)
+			{
+				if (url is not null)
+					LoadUrl(url);
+			}
+		}
+
 		[Fact]
 		public async Task CancelingLinkWhileClearingSourceLoadsLayoutPage()
 		{

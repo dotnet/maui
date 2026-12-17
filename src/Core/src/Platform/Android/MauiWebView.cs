@@ -166,6 +166,7 @@ namespace Microsoft.Maui.Platform
 			_approvedIndependentUrl = null;
 			if (ReferenceEquals(((IElementHandler)_handler).PlatformView, this))
 			{
+				_handler.BeginNavigation();
 				_handler.CurrentNavigationEvent = WebNavigationEvent.NewPage;
 				_handler.RequestHeaders?.BeginOtherNavigation();
 			}
@@ -212,6 +213,9 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
+			if (string.IsNullOrWhiteSpace(url))
+				return;
+
 			var navigationVersion = _handler.BeginNavigation();
 			var headerSnapshot = headers is { Count: > 0 } ? new Dictionary<string, string>(headers) : null;
 			bool canceled = headerSnapshot is null
@@ -222,7 +226,7 @@ namespace Microsoft.Maui.Platform
 				_handler.NavigationVersion != navigationVersion)
 				return;
 
-			if (!canceled && (_handler.SourceVersion == version || (headerSnapshot is null && view is IWebView { Source: null })))
+			if (!canceled && (headerSnapshot is null || _handler.SourceVersion == version))
 			{
 				_handler.CurrentNavigationEvent = WebNavigationEvent.NewPage;
 				var requestUrl = ResolveUrl(url);
