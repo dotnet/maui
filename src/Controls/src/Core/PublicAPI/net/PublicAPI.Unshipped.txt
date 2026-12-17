@@ -593,3 +593,6 @@ static Microsoft.Maui.Controls.Shell.GetTabBarDisplayMode(Microsoft.Maui.Control
 static Microsoft.Maui.Controls.Shell.SetTabBarDisplayMode(Microsoft.Maui.Controls.BindableObject! obj, Microsoft.Maui.Controls.TabBarDisplayMode? value) -> void
 static readonly Microsoft.Maui.Controls.Shell.TabBarDisplayModeProperty -> Microsoft.Maui.Controls.BindableProperty!
 ~static readonly Microsoft.Maui.Controls.TabbedPage.TabBarDisplayModeProperty -> Microsoft.Maui.Controls.BindableProperty
+Microsoft.Maui.Controls.SearchBar.ClearButtonVisibility.get -> Microsoft.Maui.ClearButtonVisibility
+Microsoft.Maui.Controls.SearchBar.ClearButtonVisibility.set -> void
+~static readonly Microsoft.Maui.Controls.SearchBar.ClearButtonVisibilityProperty -> Microsoft.Maui.Controls.BindableProperty
