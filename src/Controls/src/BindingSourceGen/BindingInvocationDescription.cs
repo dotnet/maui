@@ -21,6 +21,7 @@ public sealed record BindingInvocationDescription(
 	bool HasReadOnlySetterMarker = false,
 	bool GetterIsParameterMemberChain = false)
 {
+	internal TypeDescription? GetterConversionSourceType { get; init; }
 
 	internal bool CanEmitOptionalUnsafeAccessors { get; init; } = true;
 

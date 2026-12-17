@@ -304,6 +304,9 @@ public class BindingSourceGenerator : IIncrementalGenerator
 				&& IsParameterMemberChain(lambdaResult.Value, context.SemanticModel, t))
 		{
 			Requirements = requirements ?? new EquatableArray<string>([]),
+			GetterConversionSourceType = context.SemanticModel.GetConversion(lambdaBody, t).IsUserDefined
+				? context.SemanticModel.GetTypeInfo(lambdaBody, t).Type?.CreateTypeDescription(enabledNullable)
+				: null,
 			CanEmitOptionalUnsafeAccessors = MemorySafetyOptions.From(context.SemanticModel.Compilation) is not
 				{ UpdatedRules: true, AllowUnsafe: false },
 		};

@@ -943,6 +943,9 @@ public class PathParser
 
 	static IEnumerable<ISymbol?> EvaluatedMembers(ExpressionSyntax expression, SemanticModel model, CancellationToken cancellationToken)
 	{
+		if (model.GetConversion(expression, cancellationToken) is { IsUserDefined: true, MethodSymbol: { } returnConversion })
+			yield return returnConversion;
+
 		foreach (var node in EvaluatedNodes(expression, model, cancellationToken))
 		{
 			if (node is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or InvocationExpressionSyntax

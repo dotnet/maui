@@ -2112,6 +2112,51 @@ public class MethodCallTests
 		Assert.Equal([expected], values);
 	}
 
+	[Theory]
+	[InlineData("string", "\"live\"", "", "live")]
+	[InlineData("int", "42", "public static implicit operator Token(int value) => new(\"wrong overload\");", "42")]
+	public void GeneratedBindingPreservesAnnotatedConditionalReturnConversion(string type, string value, string otherConversion, string expected)
+	{
+		var values = RunScenario($$"""
+			#nullable enable
+			using System.Diagnostics.CodeAnalysis;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public Node Child { get; init; } = null!;
+				public {{type}} Value => {{value}};
+			}
+			public record Token(string Text)
+			{
+				[RequiresUnreferencedCode("trim conversion"), RequiresDynamicCode("AOT conversion")]
+				public static implicit operator Token({{type}}? value) => new(value?.ToString() ?? "converted null");
+				{{otherConversion}}
+			}
+			public class Target : BindableObject
+			{
+				public static readonly BindableProperty ValueProperty = BindableProperty.Create("Value", typeof(Token), typeof(Target));
+			}
+			public static class Scenario
+			{
+				[RequiresUnreferencedCode("trim conversion"), RequiresDynamicCode("AOT conversion")]
+				public static string?[] Run()
+				{
+					var target = new Target { BindingContext = new Node() };
+					target.SetBinding(Target.ValueProperty, Binding.Create<Node, Token>(static p => p.Child?.Child.Value,
+						setter: static (p, value) => { }, mode: BindingMode.OneTime));
+					var shortCircuit = ((Token?)target.GetValue(Target.ValueProperty))?.Text;
+					target.BindingContext = new Node { Child = new Node { Child = new Node() } };
+					return [shortCircuit, ((Token?)target.GetValue(Target.ValueProperty))?.Text];
+				}
+			}
+			""", code =>
+			{
+				Assert.Contains("RequiresUnreferencedCode(\"trim conversion\")", code, StringComparison.Ordinal);
+				Assert.Contains("RequiresDynamicCode(\"AOT conversion\")", code, StringComparison.Ordinal);
+			});
+		Assert.Equal(["converted null", expected], values);
+	}
+
 	[Fact]
 	public void GeneratedGetterPropagatesUserExceptionAfterUnwinding()
 	{

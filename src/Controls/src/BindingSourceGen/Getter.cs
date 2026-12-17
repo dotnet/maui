@@ -15,6 +15,8 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 {
 	((string Expression, string Local, bool Conditional)[] Checks, string Value, MethodArgumentGuard Guard)? SingleRead { get; init; }
 
+	TypeDescription? ConversionSourceType { get; init; }
+
 	public static Getter From(BindingInvocationDescription binding)
 	{
 		// The binding only calls the getter with a source.
@@ -79,7 +81,12 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 				receiver = guard.Extend(receiver, conditional?.Part ?? part, checkCallReceiver: checkReceiver && conditional is null);
 			}
 		}
-		return getter with { ReadPrefixLength = readPrefixLength, SingleRead = (checks.ToArray(), receiver, guard) };
+		return getter with
+		{
+			ReadPrefixLength = readPrefixLength,
+			SingleRead = (checks.ToArray(), receiver, guard),
+			ConversionSourceType = binding.GetterConversionSourceType,
+		};
 
 		static TypeDescription? GetResultType(IPathPart part) => part switch
 		{
@@ -120,15 +127,20 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 	// Rethrow into a filter after the lambda unwinds, so its finally blocks run first and a probe failure
 	// cannot replace the original exception.
 	internal string ToInterceptedLambdaBody() => SingleRead is not null
-		? ToSingleReadBody(value => $"return ({value}, true);", "return (default!, true);")
+		? ToSingleReadBody(value => $"return ({PreserveConversionSource(value)}, true);",
+			$"return ({(ConversionSourceType is { } type ? $"default({type})!" : "default!")}, true);")
 		: ToLambdaBody("getter(source)");
 
 	internal string ToTargetTypedLambdaBody(string convertedValue, TypeDescription propertyType)
 		=> SingleRead is not null
 			? ToSingleReadBody(
-				value => $"{propertyType} bindingValue = {value};\n\treturn ({convertedValue.Replace("getter(source)", "bindingValue")}, true);",
-				$"return ({convertedValue.Replace("getter(source)", $"default({propertyType})!")}, true);")
+				value => $"{propertyType} bindingValue = {PreserveConversionSource(value)};\n\treturn ({convertedValue.Replace("getter(source)", "bindingValue")}, true);",
+				ConversionSourceType is { } type
+					? $"{{ {propertyType} bindingValue = default({type})!; return ({convertedValue.Replace("getter(source)", "bindingValue")}, true); }}"
+					: $"return ({convertedValue.Replace("getter(source)", $"default({propertyType})!")}, true);")
 			: ToLambdaBody(convertedValue);
+
+	string PreserveConversionSource(string value) => ConversionSourceType is { } type ? $"({type})({value})" : value;
 
 	internal static bool IsFileLocalExtension(IPathPart part)
 			=> (part is ConditionalAccess conditional ? conditional.Part : part) is
