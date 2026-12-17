@@ -73,7 +73,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal int GroupCount => _groups.Count;
 
-		internal bool IsForwardedBy(IGroupableItemsViewSource source)
+		internal bool IsForwardedBy(IGroupableItemsViewSource source, bool requireChildIdentity = false)
 		{
 			if (source.HasHeader != HasHeader || source.HasFooter != HasFooter)
 				return false;
@@ -91,7 +91,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				// An unrelated replacement that omits empty trailing groups is not a forwarding match.
 				var child = GetForwardedGroup(source, n, lastVisibleGroup);
-				if (!ReferenceEquals(_groups[n], child) && !MatchesForwardedChild(source, n, child))
+				if (!ReferenceEquals(_groups[n], child) && (requireChildIdentity || !MatchesForwardedChild(source, n, child)))
 					return false;
 			}
 

@@ -191,8 +191,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						&& ItemsSource is IGroupableItemsViewSource wrapper && ItemsSource is not ObservableGroupedSource
 						&& previous.IsForwardedBy(wrapper))
 					{
+						// A replacement can match the old rows before the old wrapper is disposed.
+						// Prefer a newly created source that actually owns the wrapper's children.
+						CreatedGroupedSource = FindReplacementWithMatchingChildren(wrapper, previous) ?? previous;
 						// An empty source has no child identity to compare until the first group arrives.
-						CreatedGroupedSource = previous;
 						_verifyEmptyGroupedSourceWrapper = previous.GroupCount == 0;
 					}
 					if (CreatedGroupedSource is { GroupCount: > 0 }
@@ -222,6 +224,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void UpdateGroupedSourceDisposalState(ObservableGroupedSource grouped) =>
 			// Keep the disposed marker for replacement matching, not the source or its data.
 			_groupedSourceDisposalState = grouped?.GetDisposalState();
+
+		ObservableGroupedSource FindReplacementWithMatchingChildren(IGroupableItemsViewSource wrapper, ObservableGroupedSource previous)
+		{
+			if (previous.GroupCount == 0 || _replacementGroupedSources is not { Count: > 0 } replacements
+				|| previous.IsForwardedBy(wrapper, requireChildIdentity: true))
+				return null;
+
+			foreach (var reference in replacements)
+			{
+				if (reference.TryGetTarget(out var candidate) && candidate is { IsDisposed: false, GroupCount: > 0 }
+					&& candidate.IsForwardedBy(wrapper, requireChildIdentity: true))
+					return candidate;
+			}
+
+			return null;
+		}
 
 		void MatchReplacementGroupedSource(List<WeakReference<ObservableGroupedSource>> replacements,
 			IGroupableItemsViewSource wrapper, bool previousDisposed)
