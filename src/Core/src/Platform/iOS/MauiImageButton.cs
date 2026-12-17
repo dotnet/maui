@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using CoreAnimation;
@@ -18,7 +19,7 @@ internal sealed class MauiImageButton : UIButton
 	uint _buttonRadiusWriteVersion;
 	bool _reclampButtonAfterWrite;
 	(int Request, NFloat Radius)? _buttonClampBeingWritten;
-	bool _isRepeatingButtonClamp;
+	HashSet<(int Request, NFloat Radius, Action<IElementHandler, IElement>? Mapping)>? _exposedClampMappings;
 	bool _ownsBackgroundRadius;
 	int _backgroundRequestedRadius = -1;
 	(int Request, NFloat Radius)? _initialBackgroundRadius;
@@ -65,7 +66,7 @@ internal sealed class MauiImageButton : UIButton
 		EnsureBoundsObservation();
 	}
 
-	internal void SetCornerRadius(int radius, bool exposeStockRadius)
+	internal void SetCornerRadius(int radius, bool exposeStockRadius, Action<IElementHandler, IElement>? dispatchedMapping)
 	{
 		// A bare public mapper call is a native assignment, not a managed mapping.
 		if (_cornerRadiusMappingDepth == 0)
@@ -88,8 +89,10 @@ internal sealed class MauiImageButton : UIButton
 				if (layer.MasksToBounds && GetClampedRadius(layer, radius) != (NFloat)radius)
 					return;
 			}
-			else if (!exposeStockRadius || (_isRepeatingButtonClamp && _buttonClampBeingWritten?.Request == radius))
+			else if (!exposeStockRadius || (_buttonClampBeingWritten is { } clamp && clamp.Request == radius
+				&& !(_exposedClampMappings ??= new()).Add((clamp.Request, clamp.Radius, dispatchedMapping))))
 			{
+				// Don't replay the stock write when this mapping has already exposed it for the same clamp.
 				return;
 			}
 		}
@@ -253,13 +256,8 @@ internal sealed class MauiImageButton : UIButton
 		var wasWriting = _writingButtonRadius;
 		var wasExpectingNotification = _expectingButtonRadiusNotification;
 		var previousClamp = _buttonClampBeingWritten;
-		var wasRepeatingClamp = _isRepeatingButtonClamp;
 		if (!fromMapping)
-		{
-			var clamp = (_requestedRadius, radius);
-			_isRepeatingButtonClamp = previousClamp == clamp;
-			_buttonClampBeingWritten = clamp;
-		}
+			_buttonClampBeingWritten = (_requestedRadius, radius);
 
 		if (!wasWriting)
 			_reclampButtonAfterWrite = false;
@@ -286,7 +284,8 @@ internal sealed class MauiImageButton : UIButton
 			_writingButtonRadius = wasWriting;
 			_expectingButtonRadiusNotification = wasExpectingNotification;
 			_buttonClampBeingWritten = previousClamp;
-			_isRepeatingButtonClamp = wasRepeatingClamp;
+			if (!wasWriting)
+				_exposedClampMappings?.Clear();
 		}
 
 		if (!wasWriting && _reclampButtonAfterWrite)

@@ -1560,6 +1560,85 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, 25)]
+		[InlineData(true, 20)]
+		public Task ReentrantRadiusCustomizationCanRunForAnotherMappingOrClamp(bool resizeDuringClamp, int expectedRadius)
+		{
+			const string refresh = "RefreshRadius";
+			const string fix = "FixRadius";
+			var radiusKey = nameof(IButtonStroke.CornerRadius);
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			var mapRadius = mapper[radiusKey];
+			var enabled = false;
+			var customize = false;
+			var observedRadius = -1d;
+
+			void MapRadius(IImageButtonHandler handler, IImageButton view)
+			{
+				if (!enabled)
+					return;
+
+				mapRadius(handler, view);
+				if (!customize)
+					return;
+
+				var layer = handler.PlatformView.Layer;
+				observedRadius = (double)layer.CornerRadius;
+				if (observedRadius != expectedRadius)
+					layer.CornerRadius = expectedRadius;
+			}
+
+			mapper[refresh] = MapRadius;
+			mapper[fix] = (handler, view) => MapRadius(handler, view);
+			var imageButton = new ImageButtonStub { CornerRadius = 100, PropertyMapperOverrides = mapper };
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 50, 50);
+				var layer = button.Layer;
+				Assert.Equal(25, (double)layer.CornerRadius, Precision);
+
+				var initialClamps = 0;
+				var dispatchedFix = false;
+				using var observation = KeyValueObservation.ObserveCornerRadius(layer, () =>
+				{
+					if (dispatchedFix)
+						return;
+
+					if (layer.CornerRadius == 25)
+					{
+						if (++initialClamps == 1)
+						{
+							handler.UpdateValue(refresh);
+							return;
+						}
+
+						if (resizeDuringClamp)
+						{
+							button.Bounds = new CGRect(0, 0, 40, 40);
+							return;
+						}
+					}
+					else if (!resizeDuringClamp || layer.CornerRadius != expectedRadius)
+					{
+						return;
+					}
+
+					dispatchedFix = customize = true;
+					handler.UpdateValue(resizeDuringClamp ? refresh : fix);
+				});
+				enabled = true;
+				handler.UpdateValue(radiusKey);
+				Assert.True(dispatchedFix);
+				Assert.Equal(100, observedRadius, Precision);
+
+				button.Bounds = new CGRect(0, 0, 80, 80);
+				Assert.Equal(expectedRadius, (double)layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
 		[Fact]
 		public Task ObserverReapplyingOversizedCornerRadiusAliasDoesNotLoop()
 		{

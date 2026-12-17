@@ -116,8 +116,8 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (handler.PlatformView is MauiImageButton imageButton)
 			{
-				var exposeStockRadius = PropertyMapper.EnlistCornerRadiusMapping(handler, imageButton);
-				imageButton.SetCornerRadius(buttonStroke.CornerRadius, exposeStockRadius);
+				var exposeStockRadius = PropertyMapper.EnlistCornerRadiusMapping(handler, imageButton, out var mapping);
+				imageButton.SetCornerRadius(buttonStroke.CornerRadius, exposeStockRadius, mapping);
 			}
 			else
 				handler.PlatformView?.UpdateCornerRadius(buttonStroke);
