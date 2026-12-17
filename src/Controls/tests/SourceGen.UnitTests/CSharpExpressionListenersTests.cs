@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Maui.Controls.SourceGen.UnitTests.HotReload;
@@ -125,6 +126,212 @@ namespace Test
 			"object? __part1;",
 			"try { __part1 = __source.Dynamic; } catch (global::System.Exception) { __part1 = null; }",
 			"__listeners.Listen(__part1, \"Name\");");
+	}
+
+	[Theory]
+	[InlineData("Dynamic.Name")]
+	[InlineData("Dynamic?.Child.Name")]
+	[InlineData("Child?.Dynamic.Name")]
+	[InlineData("Dynamic.GetName()")]
+	[InlineData("Dynamic.GetName(0)")]
+	[InlineData("Dynamic.GetByteName(0)")]
+	[InlineData("Dynamic.GetNullableName(null)")]
+	[InlineData("Dynamic.GetName(Argument)")]
+	[InlineData("Dynamic[0]")]
+	[InlineData("Dynamic[DynamicArgument]")]
+	[InlineData("Dynamic[DynamicArgument, 0]")]
+	[InlineData("Child?.Dynamic.GetName(Argument)")]
+	[InlineData("Callback()")]
+	[InlineData("Callback(Argument)")]
+	[InlineData("TypedCallback.Invoke(Argument)")]
+	public void DynamicMemberUsesFallbackOnlyWhenItsReceiverIsNull(string expression)
+	{
+		var checkMissingChild = expression == "Dynamic?.Child.Name" ? "true" : "false";
+		var callbackType = expression == "Callback(Argument)" ? "Func<int, string>" : "Func<string>";
+		var code = $$"""
+			#nullable enable
+			using System;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model
+			{
+				public Model Child => this;
+				public dynamic? Dynamic { get; init; }
+				public dynamic? Callback => Dynamic is Item item ? ({{callbackType}})item.GetName : null;
+				public Func<int, string>? TypedCallback => Dynamic is Item item ? item.GetName : null;
+				public int Argument => FailArgument ? throw new InvalidOperationException("argument") : 0;
+				public dynamic DynamicArgument => FailArgument ? throw new InvalidOperationException("argument") : (byte)0;
+				public bool FailArgument { get; init; }
+			}
+			public class Item
+			{
+				public bool Throw { get; init; }
+				public Item? Child => MissingChild ? null : this;
+				public bool MissingChild { get; init; }
+				public string Name => Throw ? throw new InvalidOperationException("accessor") : "live";
+				public string GetName() => Name;
+				public string GetName(int value) => Name;
+				public string GetByteName(byte value) => Name;
+				public string GetNullableName(string? value) => Name;
+				public string this[byte index] => Name;
+				public string this[long index] => "wrong overload";
+				public string this[byte index, byte other] => Name;
+				public string this[byte index, long other] => "wrong overload";
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model() };
+					var label = (Label)page.Content;
+					var missing = label.Text;
+					if ({{checkMissingChild}})
+					{
+						page.BindingContext = new Model { Dynamic = new Item { MissingChild = true } };
+						missing = label.Text;
+					}
+					page.BindingContext = new Model { Dynamic = new Item() };
+					var present = label.Text;
+					try { page.BindingContext = new Model { Dynamic = new Item { Throw = true } }; }
+					catch (InvalidOperationException ex)
+					{
+						try { page.BindingContext = new Model { FailArgument = true }; }
+						catch (InvalidOperationException argument) { return [missing, present, ex.Message, argument.Message]; }
+						return [missing, present, ex.Message];
+					}
+					return [missing, present, "exception was swallowed"];
+				}
+			}
+			""";
+		string?[] expected = expression.Contains("Argument", StringComparison.Ordinal)
+			? [null, "live", "accessor", "argument"]
+			: [null, "live", "accessor"];
+		Assert.Equal(expected, RunGeneratedScenario(BindingXaml($"{{= {expression}}}"), code, usesDynamic: true));
+	}
+
+	[Fact]
+	public void ExtensionBlockMethodCanHandleNullReceiver()
+	{
+		var values = RunGeneratedScenario(BindingXaml("{= Child.Caption()}"), """
+			#nullable enable
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model
+			{
+				public Model? Child { get; init; }
+				public string Name => "live";
+			}
+			public static class ModelExtensions
+			{
+				extension(Model? child)
+				{
+					public string Caption() => child?.Name ?? "none";
+				}
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model() };
+					var label = (Label)page.Content;
+					var missing = label.Text;
+					page.BindingContext = new Model { Child = new Model() };
+					return [missing, label.Text];
+				}
+			}
+			""");
+		Assert.Equal(["none", "live"], values);
+	}
+
+	[Theory]
+	[InlineData("ref")]
+	[InlineData("out")]
+	public void DynamicCallAcceptsDynamicReferenceField(string modifier)
+	{
+		var values = RunGeneratedScenario(BindingXaml($"{{= Dynamic.Store({modifier} Value)}}"), $$"""
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model
+			{
+				public dynamic Dynamic { get; init; }
+				public dynamic Value;
+				public string Store({{modifier}} object value) { value = "updated"; return "live"; }
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model() };
+					var label = (Label)page.Content;
+					var fallback = label.Text;
+					var source = new Model { Dynamic = new Model() };
+					page.BindingContext = source;
+					return [fallback, label.Text, (string)source.Value];
+				}
+			}
+			""", usesDynamic: true);
+		Assert.Equal([null, "live", "updated"], values);
+	}
+
+	[Theory]
+	[InlineData("ref", "Values[Index]")]
+	[InlineData("out", "Values[Index]")]
+	[InlineData("ref", "Owner.Value")]
+	[InlineData("out", "Owner.Value")]
+	[InlineData("ref", "Owner.Value", "dynamic", "object")]
+	[InlineData("out", "Owner.Value", "dynamic", "object")]
+	public void DynamicCallEvaluatesComputedReferenceBeforeCheckingNullReceiver(string modifier, string location, string fieldType = "int", string parameterType = "int")
+	{
+		var storedLocation = location == "Values[Index]" ? "Values[0]" : "Value";
+		var code = $$"""
+			using System;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model
+			{
+				// Count the location reads after capturing the receiver, not the subscription walk.
+				public dynamic Dynamic { get { LocationReads = 0; return field; } init; }
+				public int[] Values { get; } = [0];
+				public {{fieldType}} Value;
+				public int LocationReads;
+				public bool Throw { get; init; }
+				public int Index { get { ReadLocation(); return 0; } }
+				public Model Owner { get { ReadLocation(); return this; } }
+				void ReadLocation()
+				{
+					LocationReads++;
+					if (Throw)
+						throw new InvalidOperationException("location");
+				}
+				public string Store({{modifier}} {{parameterType}} value) { value = 7; return "live"; }
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string[] Run()
+				{
+					var missingSource = new Model();
+					var page = new TestPage { BindingContext = missingSource };
+					var missing = ((Label)page.Content).Text;
+					var source = new Model { Dynamic = new Model() };
+					page.BindingContext = source;
+					var live = ((Label)page.Content).Text;
+					var stored = source.{{storedLocation}};
+					try { page.BindingContext = new Model { Throw = true }; }
+					catch (InvalidOperationException ex)
+					{
+						return [missing, live, ((object)stored).ToString(), ex.Message,
+							missingSource.LocationReads.ToString(), source.LocationReads.ToString()];
+					}
+					return [missing, live, ((object)stored).ToString(), "exception was swallowed"];
+				}
+			}
+			""";
+		Assert.Equal([null, "live", "7", "location", "1", "1"],
+			RunGeneratedScenario(BindingXaml($"{{= Dynamic.Store({modifier} {location})}}"), code, usesDynamic: true));
 	}
 
 	[Fact]
@@ -261,6 +468,451 @@ namespace Test
 	}
 
 	[Theory]
+	[InlineData("text", "0")]
+	[InlineData("__mauiArgumentUnavailable", "0")]
+	[InlineData("__mauiBindingReceiver0", "Child.Read(0)")]
+	[InlineData("@__mauiArgumentUnavailable", "0")]
+	[InlineData("__mauiArg0", "0")]
+	[InlineData("@__mauiArg0", "0")]
+	[InlineData("__MauiMissingTypeReceiver", "0")]
+	[InlineData("@__MauiMissingTypeReceiver", "0")]
+	[InlineData("__MauiCheckArgumentReceiver", "Child.Number")]
+	[InlineData("__MauiCheckRefArgument0", "ref Number")]
+	[InlineData("__MauiCheckConvertedArgument0", "Value")]
+	[InlineData("__MauiMissingTypeReceiver", "ref Number")]
+	[InlineData("__MauiMissingTypeReceiver", "Value")]
+	public void InstanceCallPreservesOutVariableScope(string local, string argument)
+	{
+		const string code = """
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public struct Token
+			{
+				public static implicit operator int(Token _) => 0;
+			}
+			public class Model
+			{
+				public Model Child { get; set; }
+				public int Number;
+				public Token Value => default;
+				public int Read(int value) => value;
+				public string Format(out string text, ref int value) => Format(out text, value);
+				public string Format(out string text, int value)
+				{
+					text = "out";
+					return value.ToString();
+				}
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model() };
+					var fallback = ((Label)page.Content).Text;
+					page.BindingContext = new Model { Child = new Model() };
+					return [fallback, ((Label)page.Content).Text];
+				}
+			}
+			""";
+		Assert.Equal([null, "0out"], RunGeneratedScenario(BindingXaml($"{{= Child.Format(out var {local}, {argument}) + {local}}}"), code));
+	}
+
+	[Theory]
+	[InlineData("", "INTERPOLATION", "", false, false, "child: value root")]
+	[InlineData("", "INTERPOLATION", "", true, false, null)]
+	[InlineData("", "INTERPOLATION", "", true, true, "constructor failed")]
+	[InlineData("int prefix, ", "0, INTERPOLATION", "", false, false, "child: value root")]
+	[InlineData("int prefix, ", "0, INTERPOLATION", "", true, false, null)]
+	[InlineData("int prefix, ", "prefix: 0, value: INTERPOLATION", "", true, true, "constructor failed")]
+	[InlineData("", "INTERPOLATION", ", int flags = 0", true, false, null)]
+	[InlineData("", "INTERPOLATION", ", int flags = 0", true, true, "constructor failed")]
+	public void InstanceCallPreservesReceiverDependentInterpolatedStringHandler(
+		string leadingParameter, string arguments, string trailingParameter, bool missing, bool throws, string? expected)
+	{
+		var code = $$"""
+			#nullable enable
+			using System;
+			using System.Runtime.CompilerServices;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			[InterpolatedStringHandler]
+			public ref struct Handler
+			{
+				public static int Attempts;
+				public static readonly InvalidOperationException Failure = new("constructor failed");
+				string _text;
+				public Handler(int literalLength, int formattedCount, Model? receiver)
+				{
+					Attempts++;
+					if (receiver is null && {{(throws ? "true" : "false")}})
+						throw Failure;
+					_text = receiver?.Name ?? "";
+				}
+				public void AppendLiteral(string value) => _text += value;
+				public void AppendFormatted(string value) => _text += value;
+				public override string ToString() => _text;
+			}
+			public class Model
+			{
+				public Model? Child { get; init; }
+				public string Name { get; init; } = "";
+				public string Format({{leadingParameter}}[InterpolatedStringHandlerArgument("")] Handler value{{trailingParameter}}) => value.ToString();
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage();
+					try
+					{
+						page.BindingContext = new Model { Child = {{(missing ? "null" : "new Model { Name = \"child: \" }")}}, Name = "root" };
+					}
+					catch (InvalidOperationException exception) when (ReferenceEquals(exception, global::Test.Handler.Failure))
+					{
+						return [exception.Message, global::Test.Handler.Attempts.ToString()];
+					}
+					return [((Label)page.Content).Text, global::Test.Handler.Attempts.ToString()];
+				}
+			}
+			""";
+		var callArguments = arguments.Replace("INTERPOLATION", "$&quot;value {Name}&quot;", StringComparison.Ordinal);
+		Assert.Equal([expected, "1"], RunGeneratedScenario(BindingXaml($"{{= Child.Format({callArguments})}}"), code));
+	}
+
+	[Theory]
+	[InlineData("Child.Describe(Name)", "__source.Name")]
+	[InlineData("Child.Describe(value: Name)", "__source.Name")]
+	[InlineData("Child.Describe(Name, expression: 'explicit')", "explicit")]
+	[InlineData("Child.DescribeOverload(Name)", "__source.Name")]
+	public void InstanceCallPreservesCallerArgumentExpression(string expression, string expected)
+	{
+		const string code = """
+			#nullable enable
+			using System.Runtime.CompilerServices;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model
+			{
+				public Model? Child { get; init; }
+				public string Name => "value";
+				public string Describe(string value, [CallerArgumentExpression("value")] string expression = "") => expression;
+				public string DescribeOverload(string value, [CallerArgumentExpression("value")] object? expression = null) => (string)expression!;
+				public string DescribeOverload(object value, string expression) => "wrong overload";
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model { Child = new Model() } };
+					var present = ((Label)page.Content).Text;
+					page.BindingContext = new Model();
+					return [present, ((Label)page.Content).Text];
+				}
+			}
+			""";
+		Assert.Equal([expected, null], RunGeneratedScenario(BindingXaml($"{{= {expression}}}"), code));
+	}
+
+	[Theory]
+	[InlineData("Items[0]", "0")]
+	[InlineData("Items[index: 0L]", "0L")]
+	[InlineData("Items[0, expression: 'explicit']", "explicit")]
+	[InlineData("Items?[Child.Index]", "__source.Child.Index")]
+	public void IndexerPreservesCallerArgumentExpression(string expression, string expected)
+	{
+		const string code = """
+			#nullable enable
+			using System.Runtime.CompilerServices;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Indexer
+			{
+				public string this[int index, [CallerArgumentExpression("index")] string expression = ""] => expression;
+				public string this[long index, [CallerArgumentExpression("index")] object? expression = null] => (string)expression!;
+				public string this[long index, string expression] => "wrong overload";
+			}
+			public class Model
+			{
+				public Indexer? Items { get; init; }
+				public Model? Child { get; init; }
+				public int Index => 0;
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model { Items = new(), Child = new() } };
+					var present = ((Label)page.Content).Text;
+					page.BindingContext = new Model();
+					return [present, ((Label)page.Content).Text];
+				}
+			}
+			""";
+		Assert.Equal([expected, null], RunGeneratedScenario(BindingXaml($"{{= {expression}}}"), code));
+	}
+
+	[Fact]
+	public void LateBoundInstanceCallChecksStaticReceiverAfterArguments()
+	{
+		const string code = """
+			#nullable enable
+			using System;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model
+			{
+				public Model? Child { get; init; }
+				public bool Throw { get; init; }
+				public dynamic Argument => Throw ? throw new NullReferenceException("argument") : "value";
+				public string Format(string value, int suffix) => value + suffix;
+				public string Format(object value, int suffix) => "wrong overload";
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model { Child = new Model() } };
+					var present = ((Label)page.Content).Text;
+					page.BindingContext = new Model();
+					var fallback = ((Label)page.Content).Text;
+					try { page.BindingContext = new Model { Throw = true }; }
+					catch (NullReferenceException ex) { return [present, fallback, ex.Message]; }
+					return [present, fallback, "exception was swallowed"];
+				}
+			}
+			""";
+		Assert.Equal(["value0", null, "argument"], RunGeneratedScenario(BindingXaml("{= Child.Format(Argument, 0)}"), code, usesDynamic: true));
+	}
+
+	[Fact]
+	public void InstanceCallEvaluatesAnonymousArgumentBeforeCheckingNullReceiver()
+	{
+		const string code = """
+			#nullable enable
+			using System;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model
+			{
+				public Model? Child { get; init; }
+				public bool Throw { get; init; }
+				public string Argument => Throw ? throw new InvalidOperationException("argument") : "value";
+				public string Read<T>(T value) => typeof(T) == typeof(object) ? "inference lost" : value!.ToString()!;
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model { Child = new() } };
+					var present = ((Label)page.Content).Text;
+					page.BindingContext = new Model();
+					var fallback = ((Label)page.Content).Text;
+					try { page.BindingContext = new Model { Throw = true }; }
+					catch (InvalidOperationException ex) { return [present, fallback, ex.Message]; }
+					return [present, fallback, "exception was swallowed"];
+				}
+			}
+			""";
+		Assert.Equal(["{ Text = value }", null, "argument"],
+			RunGeneratedScenario(BindingXaml("{= Child.Read(new { Text = Argument })}"), code));
+	}
+
+	[Fact]
+	public void InstanceCallPerformsImplicitUserConversionBeforeCheckingNullReceiver()
+	{
+		const string code = """
+			#nullable enable
+			using System;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class ArgumentBase
+			{
+				public bool Throw { get; init; }
+				public static implicit operator string(ArgumentBase value)
+					=> value.Throw ? throw new InvalidOperationException("conversion") : "converted";
+			}
+			public class Argument : ArgumentBase
+			{
+				public static explicit operator string(Argument value) => "wrong conversion";
+			}
+			public class Model
+			{
+				public Model? Child { get; init; }
+				public Argument Value { get; init; } = new();
+				public string Format(string value) => value;
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model { Child = new() } };
+					var present = ((Label)page.Content).Text;
+					page.BindingContext = new Model();
+					var fallback = ((Label)page.Content).Text;
+					try { page.BindingContext = new Model { Value = new Argument { Throw = true } }; }
+					catch (InvalidOperationException ex) { return [present, fallback, ex.Message]; }
+					return [present, fallback, "exception was swallowed"];
+				}
+			}
+			""";
+		Assert.Equal(["converted", null, "conversion"], RunGeneratedScenario(BindingXaml("{= Child.Format(Value)}"), code));
+	}
+
+	[Fact]
+	public void InstanceCallPreservesImplicitConversionDataflowAnnotations()
+	{
+		const string code = """
+			using System;
+			using System.Diagnostics.CodeAnalysis;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Token
+			{
+				[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+				public static implicit operator Type(Token token) => typeof(Model);
+			}
+			public class Model
+			{
+				public Model Child { get; init; }
+				public Token Value { get; } = new();
+				public string Describe([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type type) => type.Name;
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string[] Run()
+					=> [((Label)new TestPage { BindingContext = new Model { Child = new Model() } }.Content).Text];
+			}
+			""";
+		var values = RunGeneratedScenario(BindingXaml("{= Child.Describe(Value)}"), code, tree =>
+		{
+			var helper = Assert.Single(tree.GetRoot().DescendantNodes().OfType<LocalFunctionStatementSyntax>(),
+				local => local.Identifier.ValueText.StartsWith("__MauiCheckConvertedArgument", StringComparison.Ordinal));
+			var returnAnnotation = Assert.Single(helper.AttributeLists, list => list.Target?.Identifier.ValueText == "return");
+			var parameterAnnotation = Assert.Single(helper.ParameterList.Parameters[0].AttributeLists);
+			Assert.Contains("DynamicallyAccessedMemberTypes)512", returnAnnotation.ToString(), StringComparison.Ordinal);
+			Assert.Equal(Assert.Single(returnAnnotation.Attributes).ToString(), Assert.Single(parameterAnnotation.Attributes).ToString());
+		});
+		Assert.Equal(["Model"], values);
+	}
+
+	[Theory]
+	[InlineData("ref", false, "Values[0]")]
+	[InlineData("ref", true, "Values[0]")]
+	[InlineData("in", false, "Values[0]")]
+	[InlineData("ref", false, "Values.Read()")]
+	public void InstanceCallPreservesByRefDataflowAnnotations(string modifier, bool annotateProperty, string argument)
+	{
+		var code = $$"""
+			using System;
+			using System.Diagnostics.CodeAnalysis;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Slots
+			{
+				[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+				static Type type = typeof(Model);
+				{{(annotateProperty ? "[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]" : "")}}
+				public ref Type this[int index]
+				{
+					{{(annotateProperty ? "" : "[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]")}}
+					get => ref type;
+				}
+				[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+				public ref Type Read() => ref type;
+			}
+			public class Model
+			{
+				public Model Child { get; init; }
+				public Slots Values { get; } = new();
+				public string Describe([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] {{modifier}} Type type) => type.Name;
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string[] Run()
+					=> [((Label)new TestPage { BindingContext = new Model { Child = new Model() } }.Content).Text];
+			}
+			""";
+		var values = RunGeneratedScenario(BindingXaml($"{{= Child.Describe({modifier} {argument})}}"), code, tree =>
+		{
+			var helper = Assert.Single(tree.GetRoot().DescendantNodes().OfType<LocalFunctionStatementSyntax>(),
+				local => local.Identifier.ValueText.StartsWith("__MauiCheckRefArgument", StringComparison.Ordinal));
+			var returnAnnotation = Assert.Single(helper.AttributeLists, list => list.Target?.Identifier.ValueText == "return");
+			var parameterAnnotation = Assert.Single(helper.ParameterList.Parameters[0].AttributeLists);
+			Assert.Contains("DynamicallyAccessedMemberTypes)512", returnAnnotation.ToString(), StringComparison.Ordinal);
+			Assert.Equal(Assert.Single(returnAnnotation.Attributes).ToString(), Assert.Single(parameterAnnotation.Attributes).ToString());
+		});
+		Assert.Equal(["Model"], values);
+	}
+
+	[Theory]
+	[InlineData("Child.Format(Value)", "", "", "value", "0")]
+	[InlineData("Child.FormatByRef(Value)", "", "", "value", "0")]
+	[InlineData("Child.Format(Value, out _)", ", out string text", "text = value;", "value", "0")]
+	[InlineData("Child.Format(Value, out var text) + text", ", out string text", "text = value;", "valuevalue", "0")]
+	[InlineData("Child.Format(Value, 0)", ", in int flags", "", "value", "0")]
+	[InlineData("Child.Format(Value, Flags)", ", in int flags", "Flags = 2; value += flags;", "value2", "0")]
+	[InlineData("Child.Format(Value, in Values[0])", ", in int flags", "", "value", "0")]
+	[InlineData("Child.Format(Value, in Flags)", ", in int flags", "", "value", "0")]
+	[InlineData("Child.Format(Value, ref Values[0])", ", ref int flags", "flags++;", "value", "1")]
+	[InlineData("Child.FormatByRef(Value, ref Values[0])", ", ref int flags", "flags++;", "value", "1")]
+	[InlineData("Child.Format(Value, ref ReferenceValues[0])", ", ref int flags", "flags++;", "value", "1")]
+	[InlineData("Child.Format(Value, out Values[0])", ", out int flags", "flags = 7;", "value", "7")]
+	[InlineData("Child.Format(Value, out ReferenceValues[0])", ", out int flags", "flags = 7;", "value", "7")]
+	public void InstanceCallEvaluatesArgumentsBeforeCheckingNullReceiver(
+		string expression, string parameter, string assignment, string expectedText, string expectedElement)
+	{
+		var code = $$"""
+			#nullable enable
+			using System;
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public class Model
+			{
+				public bool HasChild { get; init; }
+				public Model? Child => HasChild ? this : null;
+				public int[] Values { get; } = [0];
+				public int Flags;
+				public ReferenceArray ReferenceValues => new(Values);
+				public bool Throw { get; init; }
+				public string Value => Throw ? throw new InvalidOperationException("argument") : "value";
+				public string Format(string value{{parameter}}) { {{assignment}} return value; }
+				string _text = "";
+				public ref string FormatByRef(string value{{parameter}}) { {{assignment}} _text = value; return ref _text; }
+			}
+			public class ReferenceArray(int[] values)
+			{
+				public ref int this[int index] => ref values[index];
+			}
+			public partial class TestPage : ContentPage
+			{
+				public TestPage() => InitializeComponent();
+				public static string?[] Run()
+				{
+					var page = new TestPage { BindingContext = new Model() };
+					var label = (Label)page.Content;
+					var fallback = label.Text;
+					var live = new Model { HasChild = true };
+					page.BindingContext = live;
+					var text = label.Text;
+					try { page.BindingContext = new Model { Throw = true }; }
+					catch (InvalidOperationException ex) { return [fallback, text, live.Values[0].ToString(), ex.Message]; }
+					return [fallback, text, live.Values[0].ToString(), "exception was swallowed"];
+				}
+			}
+			""";
+		Assert.Equal([null, expectedText, expectedElement, "argument"], RunGeneratedScenario(BindingXaml($"{{= {expression}}}"), code));
+	}
+
+	[Theory]
 	[InlineData("a&gt;b", "a>b")]
 	[InlineData("a&lt;b", "a<b")]
 	[InlineData("a//b", "a//b")]
@@ -374,13 +1026,20 @@ namespace Test
 		</ContentPage>
 		""";
 
-	static string?[] RunGeneratedScenario(string xaml, string code)
+	static string?[] RunGeneratedScenario(string xaml, string code, Action<SyntaxTree>? inspectGeneratedTree = null, bool usesDynamic = false)
 	{
 		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"ArgumentDependencies_{Guid.NewGuid():N}")
 			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		if (usesDynamic)
+			compilation = compilation.AddReferences(
+				MetadataReference.CreateFromFile(typeof(System.Runtime.CompilerServices.DynamicAttribute).Assembly.Location),
+				MetadataReference.CreateFromFile(typeof(Microsoft.CSharp.RuntimeBinder.Binder).Assembly.Location));
 		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation,
 			new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml));
 		Assert.Empty(result.Diagnostics);
+		if (inspectGeneratedTree is not null)
+			inspectGeneratedTree(Assert.Single(result.GeneratedTrees, tree => tree.GetRoot().DescendantNodes()
+				.OfType<MethodDeclarationSyntax>().Any(method => method.Identifier.ValueText == "InitializeComponent" && method.Body is not null)));
 		using var stream = new MemoryStream();
 		var emitted = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
 		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
@@ -461,7 +1120,6 @@ namespace Test
 	[InlineData("Lookup['a.b'].Name", "__source.Lookup[\"a.b\"].Name", "string")]
 	[InlineData("Lookup['x'].Name", "__source.Lookup[\"x\"].Name", "string")]
 	[InlineData("Names[0]", "__source.Names[0]", "string")]
-	[InlineData("Items?[0].Name", "__source.Items?[0].Name", "string")]
 	[InlineData("Items[0]?.Name", "__source.Items[0]?.Name", "string")]
 	[InlineData("Nested[0][1].Name", "__source.Nested[0][1].Name", "string")]
 	[InlineData("Nested?[0]?[1]?.Name", "__source.Nested?[0]?[1]?.Name", "string")]
@@ -475,7 +1133,7 @@ namespace Test
 		var (result, output) = RunGenerator(CreateXaml(expression, "Entry"), CodeBehind);
 		Assert.Empty(result.Diagnostics);
 		Assert.Contains($"TypedBinding<global::Test.ViewModel, {type}>", output, StringComparison.Ordinal);
-		Assert.Contains($"(__source, __value) => {accessor} = __value,", output, StringComparison.Ordinal);
+		Assert.Equal(accessor, GetAssignedPath(output));
 	}
 
 	[Fact]
@@ -483,7 +1141,17 @@ namespace Test
 	{
 		var (result, output) = RunGenerator(CreateXaml("Margins[0].Top", "Entry"), CodeBehind);
 		Assert.Empty(result.Diagnostics);
-		Assert.Contains("var __t0 = __source.Margins[0]; __t0.Top = __value; __source.Margins[0] = __t0;", output, StringComparison.Ordinal);
+		const string receiver = "__MauiCheckArgumentReceiver(__source.Margins, ref __mauiArgumentUnavailable)";
+		Assert.Contains($"var __t0 = {receiver}[0]; __t0.Top = __value; {receiver}[0] = __t0;", output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ConditionalIndexerSetterGuardsTheElement()
+	{
+		var (result, output) = RunGenerator(CreateXaml("Items?[0].Name", "Entry"), CodeBehind);
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains("if (__source.Items is not { } __owner1) return;", output, StringComparison.Ordinal);
+		Assert.Contains("__MauiCheckArgumentReceiver(__owner1[0], ref __mauiArgumentUnavailable).Name = __value", output, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -503,8 +1171,29 @@ namespace Test
 		var generations = harness.Generate(CreateXaml("Name", "Entry"), CreateXaml("Lookup['first'].Name", "Entry"));
 		var update = generations[1].UpdateComponentSource;
 		Assert.Contains("TypedBinding<global::Test.ViewModel, string>", update, StringComparison.Ordinal);
-		Assert.Contains("(__source, __value) => __source.Lookup[\"first\"].Name = __value,", update, StringComparison.Ordinal);
+		Assert.Equal("__source.Lookup[\"first\"].Name", GetAssignedPath(update));
+		Assert.Contains("when (__mauiArgumentUnavailable)", update, StringComparison.Ordinal);
 		Assert.Contains("\"Item[first]\"", update, StringComparison.Ordinal);
+	}
+
+	static string GetAssignedPath(string? generated)
+	{
+		Assert.NotNull(generated);
+		var assignments = CSharpSyntaxTree.ParseText(generated).GetRoot().DescendantNodes()
+			.OfType<AssignmentExpressionSyntax>().Where(assignment => assignment.Right.ToString() == "__value");
+		var assignment = Assert.Single(assignments);
+		ExpressionSyntax target = assignment;
+		while (target.Parent is ConditionalAccessExpressionSyntax conditional && conditional.WhenNotNull == target)
+			target = conditional;
+		return new RemoveReceiverGuards().Visit(target.ReplaceNode(assignment, assignment.Left))!.ToString();
+	}
+
+	sealed class RemoveReceiverGuards : CSharpSyntaxRewriter
+	{
+		public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
+			=> node.Expression is IdentifierNameSyntax { Identifier.ValueText: "__MauiCheckArgumentReceiver" }
+				? Visit(node.ArgumentList.Arguments[0].Expression)!.WithTriviaFrom(node)
+				: base.VisitInvocationExpression(node);
 	}
 
 	[Fact]
@@ -658,7 +1347,7 @@ namespace Test
 		var (result, output) = RunGenerator(CreateXaml("Names[0]", "Entry"), code);
 		Assert.Empty(result.Diagnostics);
 		Assert.Contains("TypedBinding<global::Test.ViewModel, int>", output, StringComparison.Ordinal);
-		Assert.Contains("__source.Names[0] = __value", output, StringComparison.Ordinal);
+		Assert.Equal("__source.Names[0]", GetAssignedPath(output));
 		Assert.Contains("\"Number[0]\"", output, StringComparison.Ordinal);
 	}
 

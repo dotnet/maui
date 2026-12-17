@@ -967,27 +967,10 @@ namespace Microsoft.Maui.Controls
 			else
 			{
 				var silent = (privateAttributes & SetValuePrivateFlags.Silent) != 0;
-				if (styleRequest != null || (specificity.IsHandler && property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true))
-				{
-					SetValueObjectGuarded(property, context, value, currentlyApplying, attributes, specificity, silent, styleRequest, isValueProjection);
-					return;
-				}
-				context.Attributes |= BindableContextAttributes.IsBeingSet;
-				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent);
-
-				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
-				if (delayQueue != null)
-				{
-					ApplyDelayedSetters(delayQueue, silent);
-					context.DelayedSetters = null;
-				}
-
-				if (EndPropertySet(context))
-					OnPropertySetSettled(property);
+				SetValueObjectGuarded(property, context, value, currentlyApplying, attributes, specificity, silent, styleRequest, isValueProjection);
 			}
 		}
 
-		// Preserve the typed pipeline's exception-safe notifications for projected writes.
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		void SetValueObjectGuarded(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, object styleRequest, bool isValueProjection)
 		{
@@ -1212,8 +1195,14 @@ namespace Microsoft.Maui.Controls
 				if (binding != null && !currentlyApplying && specificity != SetterSpecificity.Animation)
 				{
 					_applying = true;
-					binding.Apply(true);
-					_applying = false;
+					try
+					{
+						binding.Apply(true);
+					}
+					finally
+					{
+						_applying = currentlyApplying;
+					}
 				}
 
 				OnBindablePropertySet(property, original, value, !sameValue, true);
