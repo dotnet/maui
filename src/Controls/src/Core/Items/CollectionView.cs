@@ -47,6 +47,8 @@ namespace Microsoft.Maui.Controls
 	/// A start- or end-anchored ungrouped list may have a footer instead of a header.
 	/// In <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, a start- or end-anchored ungrouped list or uniquely
 	/// occurring group may have a fixed collection footer and an optional fixed collection header, without templates.
+	/// In <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, a start- or end-anchored ungrouped list can
+	/// also have both a fixed collection header and a fixed collection footer.
 	/// An append to a uniquely occurring group can also precede indexed background replacements in other
 	/// uniquely occurring groups when no other changes are pending. This also applies with a start or end anchor enabled
 	/// in all three scroll modes.

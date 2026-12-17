@@ -3437,6 +3437,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, 3, true, ItemsUpdatingScrollMode.KeepItemsInView, false, ScrollAnchorMode.Start, true, true)]
 		[InlineData(true, 1, false, ItemsUpdatingScrollMode.KeepItemsInView, false, ScrollAnchorMode.Start, true, true)]
 		[InlineData(true, 3, true, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.Start, false, true)]
+		[InlineData(false, 3, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.Start, true, true)]
+		[InlineData(true, 3, true, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.Start, true, true)]
+		[InlineData(true, 3, true, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.End, true, true)]
+		[InlineData(true, 1, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.Start, true, true)]
 		[InlineData(false, 3, false, ItemsUpdatingScrollMode.KeepItemsInView, false, ScrollAnchorMode.End, false, true)]
 		[InlineData(true, 3, true, ItemsUpdatingScrollMode.KeepItemsInView, false, ScrollAnchorMode.End, false, true)]
 		[InlineData(false, 3, false, ItemsUpdatingScrollMode.KeepItemsInView, false, ScrollAnchorMode.End, true, true)]
@@ -3727,6 +3731,8 @@ namespace Microsoft.Maui.DeviceTests
 					var inlineInsert = $"insert:{adapterIndex}:1|{string.Join(",", beforeBackgroundChange)}";
 					Assert.Equal((inline ? 4 : 3) + supplementaryCount, adapter.ItemCount);
 					Assert.Equal(inline ? adapterIndex : -1, adapter.GetPositionForItem("d"));
+					if (hasFooter)
+						Assert.True(adapter.ItemsSource.IsFooter(adapter.ItemCount - 1));
 					Assert.Equal(inline ? new[] { inlineInsert } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
 					var final = string.Join(",", items);
