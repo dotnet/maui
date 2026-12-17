@@ -1,5 +1,9 @@
-﻿using System.Drawing;
+﻿using System.Diagnostics;
+using System.Drawing;
 using NUnit.Framework;
+using NUnit.Framework.Interfaces;
+using NUnit.Framework.Internal;
+using OpenQA.Selenium;
 using UITest.Appium;
 using UITest.Appium.NUnit;
 using UITest.Core;
@@ -9,6 +13,63 @@ namespace Microsoft.Maui.TestCases.Tests
 	public static class UtilExtensions
 	{
 		const string goToTestButtonId = "GoToTestButton";
+
+		/// <summary>
+		/// Retries transient NUnit assertions without retaining failed observations in the test result.
+		/// </summary>
+		public static void RetryAssert(
+			this IApp app,
+			Action assertToRetry,
+			TimeSpan? timeout = null,
+			TimeSpan? retryFrequency = null)
+		{
+			var deadline = timeout ?? TimeSpan.FromSeconds(15);
+			var interval = retryFrequency ?? TimeSpan.FromMilliseconds(500);
+			var stopwatch = Stopwatch.StartNew();
+
+			while (true)
+			{
+				try
+				{
+					// NUnit records caught assertion failures in the enclosing test result.
+					var enclosingResult = TestExecutionContext.CurrentContext.CurrentResult;
+					using var context = new TestExecutionContext.IsolatedContext();
+					try
+					{
+						assertToRetry();
+						var result = TestExecutionContext.CurrentContext.CurrentResult;
+						if (result.AssertionResults.Any(assertion => assertion.Status == AssertionStatus.Failed))
+							throw new MultipleAssertException(result);
+						return;
+					}
+					finally
+					{
+						foreach (var assertion in TestExecutionContext.CurrentContext.CurrentResult.AssertionResults)
+						{
+							if (assertion.Status == AssertionStatus.Warning)
+								enclosingResult.RecordAssertion(assertion);
+						}
+					}
+				}
+				catch (Exception exception) when (
+					(exception is AssertionException or MultipleAssertException or StaleElementReferenceException or NoSuchElementException)
+					&& stopwatch.Elapsed < deadline)
+				{
+					var remaining = deadline - stopwatch.Elapsed;
+					if (remaining > TimeSpan.Zero)
+						Thread.Sleep(interval < remaining ? interval : remaining);
+				}
+			}
+		}
+
+		public static IQuery GetCollapsibleShellSearchQuery(this IApp app, string placeholder)
+		{
+			// Android's collapsed menu item uses SearchHandler.Placeholder as its title.
+			// iOS exposes the native search field, as in GetShellSearchHandler.
+			return app.GetTestDevice() == TestDevice.Android
+				? AppiumQuery.ByAccessibilityId(placeholder)
+				: AppiumQuery.ByXPath("//XCUIElementTypeSearchField");
+		}
 
 		/// <summary>
 		/// Ignores the current test only when running in the Android Shell Renderer configuration.
@@ -83,8 +144,7 @@ namespace Microsoft.Maui.TestCases.Tests
 
 		public static void NavigateToGallery(this IApp app, string page, string? pageReadyElement = null)
 		{
-			// For Catalyst app directly go the test page while opening.
-			if (app is not AppiumCatalystApp)
+			if (!app.Config.GetProperty<bool>("DirectLaunch"))
 			{
 				app.WaitForGoToTestButtonWithRecovery();
 				NavigateTo(app, page, pageReadyElement);
@@ -178,8 +238,9 @@ namespace Microsoft.Maui.TestCases.Tests
 		/// </summary>
 		public static void TapElement(this IApp app, string automationId)
 		{
-			var element = app.WaitForElement(automationId);
-			var rect = element.GetRect();
+			// The element can be re-rendered between the query and the geometry read (for example
+			// filtered SearchHandler results), so re-query on a stale reference before tapping.
+			var rect = app.WaitForElementAndGetRect(automationId);
 			app.TapCoordinates(rect.CenterX(), rect.CenterY());
 		}
 
@@ -209,9 +270,11 @@ namespace Microsoft.Maui.TestCases.Tests
 				var y = searchHandler.GetRect().Y + searchHandler.GetRect().Height;
 				app.TapCoordinates(searchHandler.GetRect().X + 10, y + 10);
 			}
-			else if (app is AppiumCatalystApp)
+			else if (app is AppiumCatalystApp || app is AppiumIOSApp)
 			{
 				// Native clicks wait for idle and can lose the filtered result before dispatching the click.
+				// The results list can also be re-rendered between the query and the tap, leaving a stale
+				// element reference; read a fresh rect (retrying on stale) and tap its coordinates instead.
 				var rect = app.WaitForElementAndGetRect(searchResultIdentifier);
 				app.TapCoordinates(rect.CenterX(), rect.CenterY());
 			}

@@ -119,9 +119,10 @@ internal static class SafeAreaExtensions
 			}
 
 
+			// The root view's layout params are the attributes of the window hosting the view,
+			// which for a modal is its dialog window rather than the activity's
 			if (isKeyboardShowing &&
-				context.GetActivity()?.Window is Window window &&
-				window?.Attributes is WindowManagerLayoutParams attr)
+				(view.RootView?.LayoutParameters as WindowManagerLayoutParams ?? context.GetActivity()?.Window?.Attributes) is WindowManagerLayoutParams attr)
 			{
 				// When AdjustPan is set, the window pans instead of resizing
 				// so we should not modify any padding - just consume the insets and return
@@ -359,6 +360,24 @@ internal static class SafeAreaExtensions
 			? keyboardBottom
 			: Math.Max(containerBottom, keyboardBottom);
 
+		// Like the settled path, pad only by how far the view reaches into the inset, so a view
+		// that ends above the screen bottom (e.g. above bottom tabs) doesn't rise past the keyboard.
+		if (bottom > 0 && view.Height > 0 &&
+			context.GetSystemService(Context.WindowService) is IWindowManager { DefaultDisplay: { } display })
+		{
+			using var realMetrics = new global::Android.Util.DisplayMetrics();
+			display.GetRealMetrics(realMetrics);
+			var viewLocation = new int[2];
+			view.GetLocationOnScreen(viewLocation);
+			var margins = (GetSafeAreaView2(crossPlatformLayout) as IView)?.Margin ?? (GetSafeAreaElement(crossPlatformLayout) as IView)?.Margin ?? Thickness.Zero;
+			var viewBottom = viewLocation[1] + view.Height + (int)context.ToPixels(margins.Bottom);
+			var gap = realMetrics.HeightPixels - viewBottom;
+			if (gap > 0)
+			{
+				bottom = Math.Max(0, bottom - gap);
+			}
+		}
+
 		view.SetPadding(view.PaddingLeft, view.PaddingTop, view.PaddingRight, (int)bottom);
 		return bottom > 0;
 	}
@@ -371,21 +390,15 @@ internal static class SafeAreaExtensions
 			return 0;
 		}
 
-		// Handle SoftInput specifically - only apply keyboard insets for bottom edge when keyboard is showing
-		if (edge == 3)
+		// SoftInput alone ignores system insets and only avoids the keyboard at the bottom.
+		if (SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
 		{
-			if (SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
-			{
-				// SoftInput only applies padding when keyboard is showing
-				return isKeyboardShowing ? keyBoardInsets.Bottom : 0;
-			}
+			return edge == 3 && isKeyboardShowing ? keyBoardInsets.Bottom : 0;
+		}
 
-			if (isKeyboardShowing)
-			{
-				// Return keyboard insets for any region that includes SoftInput
-				if (SafeAreaEdges.IsSoftInput(safeAreaRegion))
-					return keyBoardInsets.Bottom;
-			}
+		if (edge == 3 && isKeyboardShowing && SafeAreaEdges.IsSoftInput(safeAreaRegion))
+		{
+			return keyBoardInsets.Bottom;
 		}
 
 		// All other regions respect safe area in some form

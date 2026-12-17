@@ -29,6 +29,19 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		[UnconditionalSuppressMessage("Memory", "MEM0001", Justification = "All event subscribers are cleared by Disconnect when ShellTableViewController is disposed.")]
 		public event EventHandler<UIScrollView> ScrolledEvent;
 
+		internal void ForEachCachedView(Action<View> action)
+		{
+			if (_cells is null)
+			{
+				return;
+			}
+
+			foreach (var cell in _cells.Values)
+			{
+				action(cell.View);
+			}
+		}
+
 		public List<List<Element>> Groups
 		{
 			get
@@ -192,6 +205,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 
 			cell.SetAccessibilityProperties(context);
+			cell.AccessibilityTraits |= UIAccessibilityTrait.Button;
 
 			// Resolve MatchParent to the Shell's concrete FlowDirection. Shell menu item cells have a
 			// disconnected MAUI visual tree, so MatchParent cannot traverse up automatically. This is a
@@ -210,7 +224,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			_cells[context] = cell;
 			cell.TableView = tableView;
-			cell.IndexPath = indexPath;
+			cell.SetIndexPath(indexPath);
 			cell.ViewMeasureInvalidated += OnViewMeasureInvalidated;
 
 			return cell;
@@ -246,6 +260,37 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			var element = Groups[section][row];
 			_onElementSelected(element);
+		}
+
+		public override bool CanFocusRow(UITableView tableView, NSIndexPath indexPath) =>
+			IsRowFocusable(indexPath.Section, indexPath.Row);
+
+		public override NSIndexPath GetIndexPathForPreferredFocusedView(UITableView tableView)
+		{
+			var groups = Groups;
+			for (int section = 0; section < groups.Count; section++)
+			{
+				for (int row = 0; row < groups[section].Count; row++)
+				{
+					if (IsRowFocusable(section, row))
+						return NSIndexPath.FromRowSection(row, section);
+				}
+			}
+
+			return null;
+		}
+
+		bool IsRowFocusable(int section, int row)
+		{
+			var groups = Groups;
+			if (section < 0 || section >= groups.Count || row < 0 || row >= groups[section].Count)
+				return false;
+
+			// Hidden flyout items are laid out with a zero height and must not receive focus.
+			if (_cells.TryGetValue(groups[section][row], out var cell) && cell.View is View view)
+				return view.IsVisible;
+
+			return true;
 		}
 
 		public override nint RowsInSection(UITableView tableview, nint section)

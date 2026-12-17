@@ -83,22 +83,25 @@ namespace Microsoft.Maui.ApplicationModel
 		{
 			if (_managers.TryGetValue(hWnd, out var weakManager) && weakManager.TryGetTarget(out var manager))
 			{
-				var evt = manager.WindowMessageInternal;
-				if (evt is not null)
-				{
-					var args = new WindowMessageEventArgs(hWnd, uMsg, wParam, lParam);
-
-					evt.Invoke(manager, args);
-
-					if (args.Handled)
-						return args.Result;
-				}
-
-				return PlatformMethods.CallWindowProc(manager._oldWndProc, hWnd, uMsg, wParam, lParam);
+				// A subscriber can detach the manager while handling this message.
+				var oldWndProc = manager._oldWndProc;
+				return manager.DispatchWindowMessage(hWnd, uMsg, wParam, lParam)
+					?? PlatformMethods.CallWindowProc(oldWndProc, hWnd, uMsg, wParam, lParam);
 			}
 
 			// this technically should never happen
 			return PlatformMethods.DefSubclassProc(hWnd, uMsg, wParam, lParam);
+		}
+
+		internal IntPtr? DispatchWindowMessage(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam)
+		{
+			var handler = WindowMessageInternal;
+			if (handler is null)
+				return null;
+
+			var args = new WindowMessageEventArgs(hWnd, message, wParam, lParam);
+			handler.Invoke(this, args);
+			return args.Handled ? args.Result : null;
 		}
 
 		public static WindowMessageManager Get(Window window)

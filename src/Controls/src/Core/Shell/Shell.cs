@@ -1460,13 +1460,15 @@ namespace Microsoft.Maui.Controls
 			if (Application.Current is not null &&
 				(DeviceInfo.Platform != DevicePlatform.Android || !RuntimeFeature.IsMaterial3Enabled))
 			{
+				// This is only the default, so it must not win over a Style setter like a regular binding would
 				this.SetBinding(Shell.FlyoutBackgroundColorProperty,
 					new AppThemeBinding
 					{
 						Light = Colors.White,
 						Dark = Colors.Black,
 						Mode = BindingMode.OneWay
-					});
+					},
+					new SetterSpecificity());
 			}
 
 			ShellController.FlyoutItemsChanged += (_, __) => Handler?.UpdateValue(nameof(FlyoutItems));
@@ -1491,7 +1493,7 @@ namespace Microsoft.Maui.Controls
 
 		private void OnRequestedThemeChanged(object sender, AppThemeChangedEventArgs e)
 		{
-			ShellController.AppearanceChanged(CurrentPage, false);
+			ShellController.AppearanceChanged(GetCurrentShellPage(), false);
 		}
 
 		void Initialize()
@@ -1811,6 +1813,26 @@ namespace Microsoft.Maui.Controls
 
 		bool _backButtonPressedFromGesture;
 
+#if WINDOWS
+		[ThreadStatic]
+		static (Shell Target, Shell Origin) s_backRequest;
+
+		internal bool SendBackButtonPressedWithOrigin(Shell origin)
+		{
+			// Set the origin before virtual dispatch so direct reentrant calls get their own scope.
+			var previous = s_backRequest;
+			s_backRequest = (this, origin);
+			try
+			{
+				return OnBackButtonPressed();
+			}
+			finally
+			{
+				s_backRequest = previous;
+			}
+		}
+#endif
+
 		internal bool SendBackButtonPressedFromGesture()
 		{
 			_backButtonPressedFromGesture = true;
@@ -1827,7 +1849,15 @@ namespace Microsoft.Maui.Controls
 		protected override bool OnBackButtonPressed()
 		{
 #if WINDOWS || !PLATFORM
+#if WINDOWS
+			var dispatchOrigin = s_backRequest.Target == this ? s_backRequest.Origin : null;
+			var visiblePage = GetVisiblePage();
+			var backButtonBehavior = visiblePage is Page currentPage && currentPage == GetCurrentShellPage()
+				? ShellToolbar.GetWindowsBackButtonDispatchBehavior(this, currentPage, dispatchOrigin)
+				: GetEffectiveBackButtonBehavior(visiblePage);
+#else
 			var backButtonBehavior = GetEffectiveBackButtonBehavior(GetVisiblePage());
+#endif
 			if (backButtonBehavior != null)
 			{
 				var command = backButtonBehavior.GetPropertyIfSet<ICommand>(BackButtonBehavior.CommandProperty, null);
@@ -1835,13 +1865,24 @@ namespace Microsoft.Maui.Controls
 
 				if (command != null)
 				{
+#if WINDOWS
+					if (!backButtonBehavior.IsEnabled || !command.CanExecute(commandParameter))
+						return true;
+#endif
 					command.Execute(commandParameter);
 					return true;
 				}
 			}
 #endif
 
-			if (GetVisiblePage() is Page page && page.SendBackButtonPressed())
+			if (GetVisiblePage() is Page page &&
+#if WINDOWS
+				(page is Shell nestedShell
+					? nestedShell.SendBackButtonPressedWithOrigin(dispatchOrigin ?? this)
+					: page.SendBackButtonPressed()))
+#else
+				page.SendBackButtonPressed())
+#endif
 				return true;
 
 			if (_backButtonPressedFromGesture)
@@ -1877,10 +1918,15 @@ namespace Microsoft.Maui.Controls
 
 		void SendNavigated(ShellNavigatedEventArgs args)
 		{
+			// Take the previous page before raising Navigated: a navigation started from a
+			// Navigated handler replaces _previousPage before NavigatedFrom is sent below.
+			var previousPage = _previousPage;
+			_previousPage = null;
+
 			Navigated?.Invoke(this, args);
 			OnNavigated(args);
 
-			_previousPage?.PropertyChanged -= OnCurrentPagePropertyChanged;
+			previousPage?.PropertyChanged -= OnCurrentPagePropertyChanged;
 
 			_navigationType = NavigationType.Replace;
 
@@ -1909,9 +1955,8 @@ namespace Microsoft.Maui.Controls
 					break;
 			}
 
-			_previousPage?.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, _navigationType));
-			PropagateSendNavigatedTo();
-			_previousPage = null;
+			previousPage?.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, _navigationType));
+			PropagateSendNavigatedTo(previousPage);
 
 			CurrentPage?.PropertyChanged += OnCurrentPagePropertyChanged;
 
@@ -1935,7 +1980,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void PropagateSendNavigatedTo()
+		void PropagateSendNavigatedTo(Page previousPage)
 		{
 			if (CurrentPage is null)
 			{
@@ -1947,13 +1992,13 @@ namespace Microsoft.Maui.Controls
 			// On Windows, the Loaded event fires synchronously so IsLoadedFired is already true here.
 			if (CurrentPage.IsLoadedFired)
 			{
-				CurrentPage.SendNavigatedTo(new NavigatedToEventArgs(_previousPage, _navigationType));
+				CurrentPage.SendNavigatedTo(new NavigatedToEventArgs(previousPage, _navigationType));
 			}
 			else
 			{
-				// Capture before _previousPage is nulled in SendNavigated() so OnCurrentPageLoaded
-				// receives the correct PreviousPage in NavigatedToEventArgs when it fires asynchronously.
-				_pendingPreviousPage = _previousPage;
+				// Keep it so OnCurrentPageLoaded receives the correct PreviousPage
+				// in NavigatedToEventArgs when it fires asynchronously.
+				_pendingPreviousPage = previousPage;
 				_pendingNavigationType = _navigationType;
 				CurrentPage.Loaded += OnCurrentPageLoaded;
 			}
@@ -2333,10 +2378,11 @@ namespace Microsoft.Maui.Controls
 					element = shellItem.CurrentItem;
 					break;
 				case ShellSection shellSection:
-					var controller = (IShellSectionController)element;
-					// this is the same as .Last but easier and will add in the root if not null
-					// it generally wont be null but this is just in case
-					element = controller.PresentedPage ?? element;
+					// IShellSectionController.PresentedPage would return the top modal page when a modal
+					// is open, but modal pages are parented to the Window, so walking up from one never
+					// reaches the Shell. Use the top page of the section's own stack instead.
+					var stack = shellSection.Stack;
+					element = (stack.Count > 1 ? stack[stack.Count - 1] : ((IShellContentController)shellSection.CurrentItem)?.Page) ?? element;
 					break;
 			}
 

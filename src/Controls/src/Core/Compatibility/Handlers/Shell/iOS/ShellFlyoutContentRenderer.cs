@@ -292,6 +292,46 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 		}
 
+		public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)
+		{
+			base.TraitCollectionDidChange(previousTraitCollection);
+
+			if (previousTraitCollection is not null &&
+				previousTraitCollection.PreferredContentSizeCategory != TraitCollection.PreferredContentSizeCategory)
+			{
+				InvalidateFontsOnContentSizeChanged(_headerView?.View);
+				InvalidateFontsOnContentSizeChanged(_footer);
+				ReMeasureFooter();
+				_tableViewController?.ForEachCachedView(InvalidateFontsOnContentSizeChanged);
+				InvalidateFontsOnContentSizeChanged(_shellFlyoutContentManager?.Content);
+			}
+		}
+
+		static void InvalidateFontsOnContentSizeChanged(IView view)
+		{
+			if (view is null)
+			{
+				return;
+			}
+
+			if (view is ITextStyle { Font.AutoScalingEnabled: true } && view.Handler is not null)
+			{
+				view.Handler.UpdateValue(nameof(ITextStyle.Font));
+				view.InvalidateMeasure();
+			}
+
+			if (view is IVisualTreeElement visualTreeElement)
+			{
+				foreach (var child in visualTreeElement.GetVisualChildren())
+				{
+					if (child is IView childView)
+					{
+						InvalidateFontsOnContentSizeChanged(childView);
+					}
+				}
+			}
+		}
+
 		internal protected virtual void UpdateBackground()
 		{
 			if (_disposed)
@@ -382,6 +422,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		}
 
 		public UIViewController ViewController => this;
+
+		/// <summary>The default flyout items table, or <see langword="null"/> when custom FlyoutContent is shown.</summary>
+		internal UITableView DefaultItemsTableView =>
+			!_disposed && _shellFlyoutContentManager is not null && _shellFlyoutContentManager.Content is null
+				? _tableViewController?.TableView
+				: null;
 
 		public override void ViewDidLayoutSubviews()
 		{

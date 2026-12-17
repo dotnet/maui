@@ -8,6 +8,7 @@ using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 using Xunit;
@@ -15,6 +16,10 @@ using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
+	[CollectionDefinition(nameof(EntryHandlerTests), DisableParallelization = true)]
+	public class EntryHandlerTestsCollection { }
+
+	[Collection(nameof(EntryHandlerTests))]
 	public partial class EntryHandlerTests
 	{
 		[Fact(DisplayName = "Horizontal TextAlignment Initializes Correctly")]
@@ -627,12 +632,20 @@ namespace Microsoft.Maui.DeviceTests
 			}, vsl1, vsl2, vsl3);
 		}
 
-		[Fact]
-		public async Task NextMovesSkipsReadonlyFields()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NextTraversalRespectsReadOnlyEntryGesturesOptIn(bool gesturesEnabled)
 		{
 			var entry1 = new EntryStub
 			{
 				ReturnType = ReturnType.Next,
+			};
+
+			var readOnlyEntry = new EntryStub
+			{
+				IsReadOnly = true,
+				PropertyMapperOverrides = CreateInteractiveReadOnlyMapper()
 			};
 
 			var editor1 = new EditorStub
@@ -645,18 +658,40 @@ namespace Microsoft.Maui.DeviceTests
 			var vsl = new VerticalStackLayoutStub
 			{
 				entry1,
+				readOnlyEntry,
 				editor1,
 				editor2
 			};
 
-			await NextMovesHelper(() =>
+			await NextMovesHelper(gesturesEnabled, () =>
 			{
+				Assert.True(readOnlyEntry.ToPlatform().UserInteractionEnabled);
+				Assert.Equal(!gesturesEnabled, readOnlyEntry.ToPlatform().CanBecomeFirstResponder);
+				Assert.True(entry1.ToPlatform().BecomeFirstResponder());
 				KeyboardAutoManager.GoToNextResponderOrResign(entry1.ToPlatform(), customSuperView: vsl.ToPlatform().Superview);
-				Assert.True(editor2.IsFocused);
+				Assert.Equal(!gesturesEnabled, readOnlyEntry.IsFocused);
+				Assert.False(editor1.IsFocused);
+				Assert.Equal(gesturesEnabled, editor2.IsFocused);
 			}, vsl);
 		}
 
-		async Task NextMovesHelper(Action action = null, params StubBase[] views)
+		static PropertyMapper<IEntry, IEntryHandler> CreateInteractiveReadOnlyMapper()
+		{
+			var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper);
+			mapper.AppendToMapping(
+				nameof(IEntry.IsReadOnly),
+				static (handler, entry) =>
+				{
+					if (entry.IsReadOnly)
+						handler.PlatformView.UserInteractionEnabled = true;
+				});
+			return mapper;
+		}
+
+		Task NextMovesHelper(Action action = null, params StubBase[] views) =>
+			NextMovesHelper(null, action, views);
+
+		async Task NextMovesHelper(bool? gesturesEnabled, Action action, params StubBase[] views)
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -682,7 +717,9 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var contentViewHandler = CreateHandler<LayoutHandler>(layout);
+				var contentViewHandler = gesturesEnabled is bool enabled
+					? WithReadOnlyEntryGestures(enabled, () => CreateHandler<LayoutHandler>(layout))
+					: CreateHandler<LayoutHandler>(layout);
 				await contentViewHandler.PlatformView.AttachAndRun(() =>
 				{
 					action?.Invoke();
@@ -780,6 +817,74 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReadOnlyEntryWithoutGesturesPassesThroughTouches(bool inputTransparent)
+		{
+			var entry = new EntryStub
+			{
+				IsReadOnly = true,
+				InputTransparent = inputTransparent
+			};
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = WithReadOnlyEntryGestures(true, () => CreateHandler<EntryHandler>(entry));
+				await handler.PlatformView.AttachAndRun(() =>
+				{
+					Assert.False(handler.PlatformView.UserInteractionEnabled);
+					handler.PlatformView.ShouldBeginEditing += _ => true;
+					Assert.False(handler.PlatformView.BecomeFirstResponder());
+
+					if (inputTransparent)
+						return;
+
+					entry.IsReadOnly = false;
+					handler.UpdateValue(nameof(IEntry.IsReadOnly));
+					Assert.True(handler.PlatformView.BecomeFirstResponder());
+
+					entry.IsReadOnly = true;
+					handler.UpdateValue(nameof(IEntry.IsReadOnly));
+					Assert.False(handler.PlatformView.IsFirstResponder);
+					Assert.False(handler.PlatformView.UserInteractionEnabled);
+					Assert.False(handler.PlatformView.BecomeFirstResponder());
+				});
+			});
+		}
+
+		[Fact]
+		public async Task StandaloneReadOnlyTextFieldDoesNotBeginEditing()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				using var textField = WithReadOnlyEntryGestures(true, () => new MauiTextField());
+				textField.UpdateIsReadOnly(new EntryStub { IsReadOnly = true });
+
+				Assert.False(textField.UserInteractionEnabled);
+				Assert.False(textField.CanBecomeFirstResponder);
+			});
+		}
+
+		static T WithReadOnlyEntryGestures<T>(bool enabled, Func<T> create)
+		{
+			bool wasConfigured = AppContext.TryGetSwitch(
+				MauiTextField.ReadOnlyEntryGesturesSwitch,
+				out bool previousValue);
+
+			AppContext.SetSwitch(MauiTextField.ReadOnlyEntryGesturesSwitch, enabled);
+			try
+			{
+				return create();
+			}
+			finally
+			{
+				AppContext.SetSwitch(
+					MauiTextField.ReadOnlyEntryGesturesSwitch,
+					wasConfigured && previousValue);
+			}
+		}
+
 		async Task ScrollHelper(Func<Task> func, params StubBase[] views)
 		{
 			EnsureHandlerCreated(builder =>
@@ -821,16 +926,20 @@ namespace Microsoft.Maui.DeviceTests
 			// on an iOS simulator that has softKeyboard toggled off, we will not see the keyboard
 			if (isKeyboardShowing)
 			{
-				var cursorRect = KeyboardAutoManagerScroll.FindCursorPosition();
-				var keyboardHeight = KeyboardAutoManagerScroll.FindKeyboardHeight();
-
-				if (cursorRect is CGRect rect)
-					Assert.True(rect.Y < keyboardHeight, "cursor position");
-				else
-					Assert.Fail("CursorRect should not be null");
-
-				uiTextField.ResignFirstResponder();
-				await uiTextField.WaitForKeyboardToHide();
+				try
+				{
+					await AssertEventually(() =>
+					{
+						var cursorRect = KeyboardAutoManagerScroll.FindCursorPosition();
+						Assert.True(cursorRect.HasValue, "CursorRect should not be null");
+						return cursorRect.Value.Y < KeyboardAutoManagerScroll.FindKeyboardHeight();
+					}, message: "cursor position");
+				}
+				finally
+				{
+					uiTextField.ResignFirstResponder();
+					await uiTextField.WaitForKeyboardToHide();
+				}
 			}
 		}
 
@@ -848,16 +957,20 @@ namespace Microsoft.Maui.DeviceTests
 			// on an iOS simulator that has softKeyboard toggled off, we will not see the keyboard
 			if (isKeyboardShowing)
 			{
-				var cursorRect = KeyboardAutoManagerScroll.FindCursorPosition();
-				var keyboardHeight = KeyboardAutoManagerScroll.FindKeyboardHeight();
-
-				if (cursorRect is CGRect rect)
-					Assert.True(rect.Y < keyboardHeight, "cursor position");
-				else
-					Assert.Fail("CursorRect should not be null");
-
-				nextUIText.ResignFirstResponder();
-				await nextUIText.WaitForKeyboardToHide();
+				try
+				{
+					await AssertEventually(() =>
+					{
+						var cursorRect = KeyboardAutoManagerScroll.FindCursorPosition();
+						Assert.True(cursorRect.HasValue, "CursorRect should not be null");
+						return cursorRect.Value.Y < KeyboardAutoManagerScroll.FindKeyboardHeight();
+					}, message: "cursor position");
+				}
+				finally
+				{
+					nextUIText.ResignFirstResponder();
+					await nextUIText.WaitForKeyboardToHide();
+				}
 			}
 		}
 
@@ -905,7 +1018,7 @@ namespace Microsoft.Maui.DeviceTests
 			GetNativeEntry(entryHandler).SpellCheckingType == UITextSpellCheckingType.Yes;
 
 		bool GetNativeIsReadOnly(EntryHandler entryHandler) =>
-			!GetNativeEntry(entryHandler).UserInteractionEnabled;
+			entryHandler.PlatformView.IsReadOnly;
 
 		bool GetNativeIsNumericKeyboard(EntryHandler entryHandler) =>
 			GetNativeEntry(entryHandler).KeyboardType == UIKeyboardType.DecimalPad;

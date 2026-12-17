@@ -20,6 +20,7 @@ namespace Microsoft.Maui.Controls
 		IList<BindingBase> _bindings;
 		BindableProperty _targetProperty;
 		WeakReference<BindableObject> _weakTarget;
+		SetterSpecificity _specificity;
 		BindableObject _proxyObject;
 		BindableProperty[] _bpProxies;
 		bool _applying;
@@ -38,7 +39,8 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
-		/// Gets or sets the culture in which to evaluate the <see cref="Converter"/>.
+		/// Gets or sets the culture used by the converter. When there is no converter,
+		/// an explicitly set culture is used by <see cref="BindingBase.StringFormat"/>.
 		/// </summary>
 		[TypeConverter(typeof(CultureInfoConverter))]
 		public CultureInfo ConverterCulture
@@ -50,6 +52,8 @@ namespace Microsoft.Maui.Controls
 				_converterCulture = value;
 			}
 		}
+
+		internal override CultureInfo StringFormatCulture => _converter is null ? _converterCulture : null;
 
 		/// <summary>
 		/// Gets or sets an optional parameter to pass to the <see cref="Converter"/>.
@@ -134,7 +138,10 @@ namespace Microsoft.Maui.Controls
 						return;
 					}
 					// ManualValueSetter specificity ensures TwoWay bindings continue updating after ConvertBack.
-					targetObject.SetValueCore(_targetProperty, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity: SetterSpecificity.ManualValueSetter);
+					// BindingContext is the exception: a ManualValueSetter value there would stop the inherited
+					// binding context from flowing in (see BindableObject.SetInheritedBindingContext, #10792).
+					var specificity = ReferenceEquals(_targetProperty, BindableObject.BindingContextProperty) ? _specificity : SetterSpecificity.ManualValueSetter;
+					targetObject.SetValueCore(_targetProperty, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity: specificity);
 					_applying = false;
 				}
 			}
@@ -196,7 +203,29 @@ namespace Microsoft.Maui.Controls
 					_applying = false;
 				}
 			}
-			_proxyObject.BindingContext = context;
+			_specificity = specificity;
+
+			if (ReferenceEquals(_targetProperty, BindableObject.BindingContextProperty))
+			{
+				// For a BindingContext target, prefer the inherited input over a possibly resolved context (#10792).
+				// The target value is computed right below, so don't let each child binding update it on its own.
+				// This is restricted to BindingContext: for other targets, child updates must keep flowing so that
+				// a value previously written at ManualValueSetter specificity gets replaced by the new context's one.
+				var wasApplying = _applying;
+				_applying = true;
+				try
+				{
+					_proxyObject.BindingContext = Context ?? context;
+				}
+				finally
+				{
+					_applying = wasApplying;
+				}
+			}
+			else
+			{
+				_proxyObject.BindingContext = context;
+			}
 
 			if (this.GetRealizedMode(_targetProperty) == BindingMode.OneWayToSource)
 				return;
@@ -233,7 +262,7 @@ namespace Microsoft.Maui.Controls
 			if (valuearray != null && Converter != null)
 				value = Converter.Convert(valuearray, targetPropertyType, ConverterParameter, ConverterCulture);
 
-			if (valuearray != null && Converter == null && StringFormat != null && BindingBase.TryFormat(StringFormat, valuearray, out var formatted))
+			if (valuearray != null && Converter == null && StringFormat != null && BindingBase.TryFormat(StringFormat, valuearray, StringFormatCulture, out var formatted))
 				return formatted;
 
 			if (ReferenceEquals(BindableProperty.UnsetValue, value))
@@ -259,6 +288,34 @@ namespace Microsoft.Maui.Controls
 		void OnBindingChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			if (!_applying)
+				Apply(fromTarget: false);
+		}
+
+		internal void RefreshBindingsFromContext()
+		{
+			if (_applying || _proxyObject is null || _bpProxies is null)
+				return;
+
+			var proxy = _proxyObject;
+			var properties = _bpProxies;
+			_applying = true;
+			try
+			{
+				// Keep the cached proxy values of bindings that must not be reapplied.
+				for (int i = 0; i < properties.Length; i++)
+				{
+					if (!ReferenceEquals(proxy, _proxyObject))
+						return;
+
+					proxy.RefreshBindingFromContext(properties[i]);
+				}
+			}
+			finally
+			{
+				_applying = false;
+			}
+
+			if (ReferenceEquals(proxy, _proxyObject))
 				Apply(fromTarget: false);
 		}
 

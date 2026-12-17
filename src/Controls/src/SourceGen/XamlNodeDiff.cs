@@ -21,7 +21,7 @@ enum PropertyDiffKind
 /// <summary>
 /// Describes a change to a single property on an element node.
 /// </summary>
-readonly struct PropertyDiff(XmlName propertyName, PropertyDiffKind kind, string? newValue, INode? newNode = null, string? oldValue = null)
+readonly struct PropertyDiff(XmlName propertyName, PropertyDiffKind kind, string? newValue, INode? newNode = null, string? oldValue = null, ValueNode? sourceValue = null)
 {
 	/// <summary>The XAML attribute name of the changed property (e.g. <c>Text</c>, <c>TextColor</c>).</summary>
 	public XmlName PropertyName { get; } = propertyName;
@@ -35,6 +35,8 @@ readonly struct PropertyDiff(XmlName propertyName, PropertyDiffKind kind, string
 	/// or the new value is a complex node (see <see cref="NewNode"/>).
 	/// </summary>
 	public string? NewValue { get; } = newValue;
+
+	public ValueNode? SourceValue { get; } = sourceValue;
 
 	/// <summary>
 	/// The full XAML node for complex property changes (markup extensions, nested elements).
@@ -154,7 +156,8 @@ readonly struct ChildListChangeDiff(
 	XmlType? parentXmlType,
 	IReadOnlyList<ChildChangeEntry> newChildren,
 	IReadOnlyList<string> removedNodeIds,
-	IReadOnlyList<RemovedNameEntry> removedNames)
+	IReadOnlyList<RemovedNameEntry> removedNames,
+	XmlType? singleRemovedChildXmlType = null)
 {
 	/// <summary>Stable path of the parent node whose children changed.</summary>
 	public string ParentNodeId { get; } = parentNodeId;
@@ -177,6 +180,9 @@ readonly struct ChildListChangeDiff(
 	public IReadOnlyList<string> RemovedNodeIds { get; } = removedNodeIds;
 
 	public IReadOnlyList<RemovedNameEntry> RemovedNames { get; } = removedNames;
+
+	/// <summary>The type of the sole removed direct child, excluding its descendants.</summary>
+	public XmlType? SingleRemovedChildXmlType { get; } = singleRemovedChildXmlType;
 }
 
 readonly struct RemovedNameEntry(string name, string nodeId)
@@ -697,7 +703,7 @@ static class XamlNodeDiff
 				if (!StringEquals(oldVal.Value?.ToString(), newVal.Value?.ToString()))
 				{
 					var contentName = new XmlName("", "__MAUI_Content__");
-					var contentDiff = new PropertyDiff(contentName, PropertyDiffKind.Set, newVal.Value?.ToString());
+					var contentDiff = new PropertyDiff(contentName, PropertyDiffKind.Set, newVal.Value?.ToString(), sourceValue: newVal);
 					nodeChanges.Add(new NodeDiff(parentNodeId, new[] { contentDiff }, newNode.XmlType, newNode));
 				}
 			}
@@ -938,7 +944,8 @@ static class XamlNodeDiff
 		foreach (var oldSubtreeRoot in rebuiltOldSubtrees)
 			CollectRebuiltSubtreeNames(oldSubtreeRoot, oldIds, removedNames);
 
-		childListChanges.Add(new ChildListChangeDiff(parentNodeId, oldNode.XmlType, entries, removedIds, removedNames));
+		var singleRemovedChildXmlType = removedOldIndices.Count == 1 ? oldChildren[removedOldIndices[0]].XmlType : null;
+		childListChanges.Add(new ChildListChangeDiff(parentNodeId, oldNode.XmlType, entries, removedIds, removedNames, singleRemovedChildXmlType));
 		return true;
 	}
 
@@ -1023,7 +1030,7 @@ static class XamlNodeDiff
 					{
 						// New is a simple value (regardless of what old was: value, binding, etc.)
 						var oldVal = oldPropNode is ValueNode ov ? ov.Value?.ToString() : null;
-						diffs.Add(new PropertyDiff(name, PropertyDiffKind.Set, newVal.Value?.ToString(), oldValue: oldVal));
+						diffs.Add(new PropertyDiff(name, PropertyDiffKind.Set, newVal.Value?.ToString(), oldValue: oldVal, sourceValue: newVal));
 					}
 					else
 					{
@@ -1075,7 +1082,7 @@ static class XamlNodeDiff
 				var newPropNode = kvp.Value;
 				if (newPropNode is ValueNode newVal)
 				{
-					diffs.Add(new PropertyDiff(kvp.Key, PropertyDiffKind.Set, newVal.Value?.ToString()));
+					diffs.Add(new PropertyDiff(kvp.Key, PropertyDiffKind.Set, newVal.Value?.ToString(), sourceValue: newVal));
 				}
 				else
 				{
@@ -1266,7 +1273,7 @@ static class XamlNodeDiff
 	/// Compares the effective string values of two property nodes.
 	/// Returns <see langword="true"/> if they are considered equal (no change).
 	/// </summary>
-	static bool NodeValueEquals(INode a, INode b)
+	internal static bool NodeValueEquals(INode a, INode b)
 	{
 		if (a is ValueNode va && b is ValueNode vb)
 			return StringEquals(va.Value?.ToString(), vb.Value?.ToString());

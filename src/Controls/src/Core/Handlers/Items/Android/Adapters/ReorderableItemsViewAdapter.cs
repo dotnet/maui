@@ -25,6 +25,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 			}
 
+			// Headers and footers can't be dragged (see SimpleItemTouchHelperCallback.GetMovementFlags), but ItemTouchHelper
+			// can still pick them as the target. Moving an item onto a footer would insert it past the end of its list,
+			// so refuse it; the item stays where it is. Group headers remain valid targets for dropping into an empty group.
+			if (itemsSource.IsHeader(toPosition) || itemsSource.IsFooter(toPosition)
+				|| (itemsView.IsGrouped && itemsSource.IsGroupFooter(toPosition)))
+			{
+				return false;
+			}
+
 			if (itemsView.IsGrouped)
 			{
 				var (fromGroupIndex, fromIndex) = itemsSource.GetGroupAndIndex(fromPosition);
@@ -78,7 +87,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					SetObserveChanges(toItemsSource, false);
 					fromList.RemoveAt(fromItemIndex);
 					toList.Insert(toItemIndex, fromItem);
-					NotifyItemMoved(fromPosition, toPosition);
+					if (itemsSource is ObservableGroupedSource groupedSource)
+					{
+						var changesGroupCounts = fromGroupIndex != toGroupIndex && !ReferenceEquals(fromList, toList);
+						groupedSource.NotifyItemReordered(fromPosition, toPosition,
+							changesGroupCounts ? fromItemsSource : null, changesGroupCounts ? toItemsSource : null);
+					}
+					else
+					{
+						NotifyItemMoved(fromPosition, toPosition);
+					}
 					SetObserveChanges(fromItemsSource, true);
 					SetObserveChanges(toItemsSource, true);
 					itemsView.SendReorderCompleted();

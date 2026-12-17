@@ -1,10 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Platform;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WApp = Microsoft.UI.Xaml.Application;
@@ -19,6 +21,7 @@ namespace Microsoft.Maui.Controls.Handlers
 				{
 					[nameof(ShellItem.Title)] = MapTitle,
 					[nameof(ShellItem.CurrentItem)] = MapCurrentItem,
+					[nameof(Element.AutomationId)] = MapAutomationId,
 					[Shell.TabBarIsVisibleProperty.PropertyName] = MapTabBarIsVisible
 				};
 
@@ -32,6 +35,8 @@ namespace Microsoft.Maui.Controls.Handlers
 		IShellAppearanceElement? _shellAppearanceElement;
 		readonly HashSet<ShellSection> _trackedShellSections = new();
 		ItemsRepeater? _overflowMenuItemsHost;
+		ItemsSourceView? _overflowItemsSourceView;
+		long _overflowItemsSourceCallbackToken;
 		readonly HashSet<ShellSection> _badgeTrackedSections = new();
 
 		public ShellItemHandler() : base(Mapper, CommandMapper)
@@ -42,6 +47,15 @@ namespace Microsoft.Maui.Controls.Handlers
 		protected override FrameworkElement CreatePlatformElement()
 		{
 			return new MauiNavigationView();
+		}
+
+		internal static void MapAutomationId(ShellItemHandler handler, ShellItem shellItem)
+		{
+			if (handler.PlatformView is NavigationView navigationView)
+				navigationView.SetAutomationPropertiesAutomationId(
+					shellItem is TabBar && ((IShellItemController)shellItem).ShowTabs
+						? shellItem.AutomationId
+						: null);
 		}
 
 		void OnNavigationViewLoaded(object sender, RoutedEventArgs e)
@@ -58,6 +72,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			if (mauiNavView is not null)
 			{
+				mauiNavView.SetAutomationProperties(VirtualView, MauiContext);
 				mauiNavView.PaneDisplayMode = NavigationViewPaneDisplayMode.Top;
 				mauiNavView.IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed;
 				mauiNavView.IsSettingsVisible = false;
@@ -181,7 +196,7 @@ namespace Microsoft.Maui.Controls.Handlers
 			UpdateSearchHandler();
 		}
 
-		private void OnItemsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+		private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
 		{
 			MapMenuItems();
 		}
@@ -259,6 +274,7 @@ namespace Microsoft.Maui.Controls.Handlers
 			{
 				_overflowMenuItemsHost.ElementPrepared -= OnOverflowMenuItemPrepared;
 				_overflowMenuItemsHost.ElementClearing -= OnOverflowMenuItemClearing;
+				_overflowMenuItemsHost.UnregisterPropertyChangedCallback(ItemsRepeater.ItemsSourceProperty, _overflowItemsSourceCallbackToken);
 			}
 
 			_overflowMenuItemsHost = overflowMenuItemsHost;
@@ -267,6 +283,47 @@ namespace Microsoft.Maui.Controls.Handlers
 			{
 				_overflowMenuItemsHost.ElementPrepared += OnOverflowMenuItemPrepared;
 				_overflowMenuItemsHost.ElementClearing += OnOverflowMenuItemClearing;
+				_overflowItemsSourceCallbackToken = _overflowMenuItemsHost.RegisterPropertyChangedCallback(
+					ItemsRepeater.ItemsSourceProperty, OnOverflowItemsSourceChanged);
+			}
+
+			TrackOverflowItemsSource(_overflowMenuItemsHost?.ItemsSourceView);
+		}
+
+		void OnOverflowItemsSourceChanged(DependencyObject sender, DependencyProperty property)
+		{
+			if (sender is ItemsRepeater host && host == _overflowMenuItemsHost)
+				TrackOverflowItemsSource(host.ItemsSourceView);
+		}
+
+		void TrackOverflowItemsSource(ItemsSourceView? sourceView)
+		{
+			if (_overflowItemsSourceView == sourceView)
+				return;
+
+			if (_overflowItemsSourceView is not null)
+				_overflowItemsSourceView.CollectionChanged -= OnOverflowItemsCollectionChanged;
+
+			_overflowItemsSourceView = sourceView;
+			if (sourceView is not null)
+			{
+				sourceView.CollectionChanged += OnOverflowItemsCollectionChanged;
+				RestoreOverflowButtonVisibility();
+			}
+		}
+
+		void OnOverflowItemsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs args) =>
+			RestoreOverflowButtonVisibility();
+
+		void RestoreOverflowButtonVisibility()
+		{
+			// Older WinUI versions hide More when overflow empties, but don't restore it when items return.
+			// Remove once the WinUI dependency includes https://github.com/microsoft/microsoft-ui-xaml/pull/12243.
+			if (_overflowItemsSourceView is { Count: > 0 } &&
+				PlatformView is NavigationView { PaneDisplayMode: NavigationViewPaneDisplayMode.Top } navigationView &&
+				navigationView.TemplateSettings is { OverflowButtonVisibility: UI.Xaml.Visibility.Collapsed } settings)
+			{
+				settings.SetValue(NavigationViewTemplateSettings.OverflowButtonVisibilityProperty, UI.Xaml.Visibility.Visible);
 			}
 		}
 
@@ -376,6 +433,13 @@ namespace Microsoft.Maui.Controls.Handlers
 
 				void SetValues(BaseShellItem bsi, NavigationViewItemViewModel vm)
 				{
+					vm.AutomationId = VirtualView is TabBar &&
+						((IShellItemController)VirtualView).ShowTabs
+						? bsi is ShellSection shellSection
+							? shellSection.AutomationId ?? shellSection.CurrentItem?.AutomationId
+							: bsi.AutomationId
+						: null;
+					vm.AccessibilityView = (bool?)bsi.GetValue(AutomationProperties.IsInAccessibleTreeProperty) == false ? AccessibilityView.Raw : AccessibilityView.Content;
 					vm.Content = bsi.Title;
 
 					vm.IsEnabled = bsi.IsEnabled;
@@ -404,8 +468,11 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			UpdateOverflowMenuItems();
 
-			if (PlatformView is NavigationView navView && navView.SelectedItem != selectedItem)
-				navView.SelectedItem = selectedItem;
+			if (PlatformView is NavigationView navView)
+			{
+				if (navView.SelectedItem != selectedItem)
+					navView.SelectedItem = selectedItem;
+			}
 
 			if (_shellAppearanceElement is not null)
 			{
@@ -698,6 +765,12 @@ namespace Microsoft.Maui.Controls.Handlers
 					case nameof(BaseShellItem.Title):
 						_mainLevelTabs[i].Content = shellItem.Title;
 						break;
+					case var propertyName when propertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName:
+						_mainLevelTabs[i].AccessibilityView =
+							(bool?)shellItem.GetValue(AutomationProperties.IsInAccessibleTreeProperty) == false
+								? AccessibilityView.Raw
+								: AccessibilityView.Content;
+						break;
 				}
 				return;
 			}
@@ -877,6 +950,7 @@ namespace Microsoft.Maui.Controls.Handlers
 		public static void MapTabBarIsVisible(ShellItemHandler handler, ShellItem item)
 		{
 			handler.UpdateTabBarVisibility(item);
+			handler.UpdateValue(nameof(Element.AutomationId));
 		}
 
 		NavigationViewPaneDisplayMode GetNavigationViewPaneDisplayMode(IShellItemController shellItemController)

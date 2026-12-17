@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Threading;
 using Microsoft.Maui.Controls.Shapes;
+using Microsoft.Maui.Devices;
 
 // NOTE: warning disabled for netstandard projects
 #pragma warning disable 0436
@@ -67,6 +69,16 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	class WeakNotifyCollectionChangedProxy : WeakEventProxy<INotifyCollectionChanged, NotifyCollectionChangedEventHandler>
 	{
+		sealed class MoveLifetime
+		{
+			public bool Invalidated;
+		}
+
+		MoveLifetime? _moveLifetime;
+		WeakReference<Action<NotifyCollectionChangedEventArgs, int>>? _inFlightReplacementHandler;
+		int _snapshotVersion;
+		int _moveThreadId;
+
 		public WeakNotifyCollectionChangedProxy() { }
 
 		public WeakNotifyCollectionChangedProxy(INotifyCollectionChanged source, NotifyCollectionChangedEventHandler handler)
@@ -76,14 +88,47 @@ namespace Microsoft.Maui.Controls
 
 		void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
 		{
+			if (_moveLifetime is { } lifetime && Volatile.Read(ref lifetime.Invalidated))
+				return;
+
+			if (_moveThreadId != 0 && _moveThreadId == Environment.CurrentManagedThreadId
+				&& (e.Action == NotifyCollectionChangedAction.Move
+					|| e.Action == NotifyCollectionChangedAction.Replace && e.NewItems?.Count == e.OldItems?.Count))
+			{
+				if (_inFlightReplacementHandler is not null && _inFlightReplacementHandler.TryGetTarget(out var replacementHandler))
+				{
+					replacementHandler(e, _snapshotVersion);
+					return;
+				}
+				if (e.Action == NotifyCollectionChangedAction.Replace)
+					return;
+			}
+
 			if (TryGetHandler(out var handler))
 			{
 				handler(sender, e);
 			}
-			else
+			else if (_moveThreadId == 0)
 			{
 				Unsubscribe();
 			}
+		}
+
+		// Reconcile reentrant moves and replacements on the thread moving the subscription.
+		// Other structural edits still need to advance the published counts.
+		internal WeakNotifyCollectionChangedProxy MoveToEnd(
+			Action<NotifyCollectionChangedEventArgs, int>? inFlightReplacementHandler = null, int snapshotVersion = 0)
+		{
+			if (!TryGetSource(out var source) || !TryGetHandler(out var handler))
+				return this;
+
+			if (inFlightReplacementHandler is not null)
+				_inFlightReplacementHandler = new(inFlightReplacementHandler);
+			_snapshotVersion = snapshotVersion;
+			var lifetime = _moveLifetime ??= new MoveLifetime();
+			_moveThreadId = Environment.CurrentManagedThreadId;
+			source.CollectionChanged -= OnCollectionChanged;
+			return new(source, handler) { _moveLifetime = lifetime };
 		}
 
 		public override void Subscribe(INotifyCollectionChanged source, NotifyCollectionChangedEventHandler handler)
@@ -99,11 +144,17 @@ namespace Microsoft.Maui.Controls
 
 		public override void Unsubscribe()
 		{
+			// Removing the current listener also invalidates retired listeners which
+			// may still appear in an event invocation already under way.
+			if (_moveLifetime is { } lifetime)
+				Volatile.Write(ref lifetime.Invalidated, true);
+
 			if (TryGetSource(out var s))
 			{
 				s.CollectionChanged -= OnCollectionChanged;
 			}
 			base.Unsubscribe();
+			_moveLifetime = null;
 		}
 	}
 
@@ -257,6 +308,46 @@ namespace Microsoft.Maui.Controls
 					pathGeometry.InvalidatePathGeometryRequested -= OnGeometryChanged;
 			}
 
+			base.Unsubscribe();
+		}
+	}
+
+	/// <summary>
+	/// A "proxy" class for subscribing IDeviceDisplay.MainDisplayInfoChanged via WeakReference.
+	/// Don't call Unsubscribe() from a finalizer: removing the last handler stops the platform display listeners.
+	/// A proxy whose handler was collected unsubscribes on the next display change.
+	/// </summary>
+	class WeakDisplayInfoChangedProxy : WeakEventProxy<IDeviceDisplay, EventHandler<DisplayInfoChangedEventArgs>>
+	{
+		void OnMainDisplayInfoChanged(object? sender, DisplayInfoChangedEventArgs e)
+		{
+			if (TryGetHandler(out var handler))
+			{
+				handler(sender, e);
+			}
+			else
+			{
+				Unsubscribe();
+			}
+		}
+
+		public override void Subscribe(IDeviceDisplay source, EventHandler<DisplayInfoChangedEventArgs> handler)
+		{
+			if (TryGetSource(out var s))
+			{
+				s.MainDisplayInfoChanged -= OnMainDisplayInfoChanged;
+			}
+
+			source.MainDisplayInfoChanged += OnMainDisplayInfoChanged;
+			base.Subscribe(source, handler);
+		}
+
+		public override void Unsubscribe()
+		{
+			if (TryGetSource(out var s))
+			{
+				s.MainDisplayInfoChanged -= OnMainDisplayInfoChanged;
+			}
 			base.Unsubscribe();
 		}
 	}

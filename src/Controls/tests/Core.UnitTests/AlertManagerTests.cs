@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +15,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public class AlertManagerTests : BaseTestFixture
 	{
+		// Element.Parent is weakly referenced; keep each window's app alive so GC cannot clear it mid-test.
+		static readonly ConditionalWeakTable<Window, Element> s_windowApplications = new();
+
 		private static (Window, IAlertManagerSubscription) CreateStubbedWindow(Action<IServiceProvider> builder = null)
 		{
 			var stub = Substitute.For<IAlertManagerSubscription>();
@@ -43,6 +47,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			var app = Substitute.For<Element, IApplication>();
 			window.Parent = app;
+			s_windowApplications.Add(window, app);
 
 			return window;
 		}

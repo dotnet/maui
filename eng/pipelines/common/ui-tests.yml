@@ -432,10 +432,7 @@ stages:
                     parameters:
                       platform: ios
                       requireExecutedTests: ${{ eq(parameters.selectedRun, true) }}
-                      ${{ if eq(version, 'latest') }}:
-                        version: 18.5
-                      ${{ if ne(version, 'latest') }}:
-                        version: ${{ version }}
+                      version: ${{ version }}
                       path: ${{ project.ios }}
                       app: ${{ project.app }}
                       ${{ if and(eq(version, 'latest'), true) }}:
@@ -452,7 +449,8 @@ stages:
                   - template: ui-tests-collect-snapshot-diffs.yml
                     parameters:
                       platform: 'iOS'
-                      artifactName: 'uitest-snapshot-results-ios-$(System.StageName)-$(System.JobName)-$(System.JobAttempt)'
+                      # System.JobName is only the matrix leg (category group), which every iOS version job shares.
+                      artifactName: 'uitest-snapshot-results-ios-$(System.StageName)-${{ project.name }}-${{ version }}-$(System.JobName)-$(System.JobAttempt)'
 
 - ${{ if and(eq(parameters.BuildNativeAOT, true), eq(parameters.RunNativeAOT, true), containsValue(parameters.selectedPlatforms, 'ios'), or(eq(length(parameters.selectedCategories), 0), and(not(contains(join(',', parameters.selectedCategories), ':')), ne(join('', parameters.selectedCategories), 'Material3')), contains(join(',', parameters.selectedCategories), 'ios:'))) }}:
     - stage: ios_ui_tests_nativeaot
@@ -490,10 +488,7 @@ stages:
                       parameters:
                         platform: ios
                         requireExecutedTests: ${{ eq(parameters.selectedRun, true) }}
-                        ${{ if eq(version, 'latest') }}:
-                          version: ${{ parameters.defaultiOSVersion }}
-                        ${{ if ne(version, 'latest') }}:
-                          version: ${{ version }}
+                        version: ${{ version }}
                         path: ${{ project.ios }}
                         app: ${{ project.app }}
                         ${{ if eq(version, 'latest') }}:

@@ -166,6 +166,8 @@ To avoid XML escaping, you can use word-based operator aliases:
 
 Aliases are case-insensitive (`AND`, `and`, `And` all work) and require surrounding spaces.
 
+Lowercase `and`/`or` used as C# pattern combinators keep their C# meaning: `{Name is null or ''}` and `{Count is GT 0 and LT 10}` are not rewritten to `||`/`&&`.
+
 ### XML Escaping
 
 If you prefer standard C# syntax, escape these characters in attributes:
@@ -241,6 +243,14 @@ Types in expressions are resolved using C# rules: global usings, project usings,
 The `prefix:Type` syntax is expanded to the fully qualified CLR type name before the expression is compiled. This reuses the same xmlns-to-namespace mappings already declared on the XAML document.
 
 **Note:** This is distinct from `{prefix:Name}` at the start of an expression, which is always interpreted as a markup extension (see [Disambiguation](#disambiguation)).
+
+**XAML element and markup-extension names** use separate global xmlns mappings. A C# namespace directive such as
+`global using MyApp.Controls;` adds types in that namespace from the current assembly to
+`http://schemas.microsoft.com/dotnet/maui/global`, the default when `xmlns` is omitted. This includes MSBuild- and
+SDK-generated global usings, but not ordinary output from other source generators in the same pass. Namespace/type
+aliases, extern-alias-qualified imports, `global using static`, and types from referenced assemblies are excluded.
+Existing explicit mappings can still expose referenced-assembly types. Explicit default namespaces such as
+`http://schemas.microsoft.com/dotnet/2021/maui` are unchanged; use a qualified namespace when needed.
 
 ## Disambiguation
 

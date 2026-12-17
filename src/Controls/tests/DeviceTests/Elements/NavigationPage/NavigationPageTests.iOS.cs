@@ -25,6 +25,40 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class NavigationPageTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData(-1)]
+		[InlineData(24)]
+		[InlineData(56)]
+		public async Task TitleViewStaysWithinClippedNavigationBar(double heightRequest)
+		{
+			SetupBuilder();
+			var titleView = new Grid { HeightRequest = heightRequest };
+			titleView.Add(new Label { Text = "Title", FontSize = 18 });
+			var page = new ContentPage();
+			NavigationPage.SetTitleView(page, titleView);
+			var navigationPage = new NavigationPage(page);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigationPage), async _ =>
+			{
+				await OnNavigatedToAsync(page);
+				var controller = Assert.IsAssignableFrom<UINavigationController>(
+					(navigationPage.Handler as IPlatformViewHandler)?.ViewController);
+				var bar = controller.NavigationBar;
+				bar.ClipsToBounds = true;
+
+				await AssertEventually(() =>
+				{
+					bar.LayoutIfNeeded();
+					var container = controller.TopViewController.NavigationItem.TitleView;
+					if (container?.Superview is null || container.Bounds.Height <= 0)
+						return false;
+
+					var titleBounds = container.ConvertRectToView(container.Bounds, bar);
+					return titleBounds.Top >= -0.5 && titleBounds.Bottom <= bar.Bounds.Height + 0.5;
+				}, message: "TitleView must have a positive height and stay within the clipped navigation bar.");
+			});
+		}
+
 		// Runs against both variants: SetupBuilder() dispatches to whichever
 		// RegisterNavigationPageHandlers override is active (NavigationRenderer on the base
 		// class, NavigationViewHandler on NavigationPageNavigationHandlerTests). ViewController
@@ -54,6 +88,87 @@ namespace Microsoft.Maui.DeviceTests
 				await OnNavigatedToAsync(page, TimeSpan.FromSeconds(5));
 
 				Assert.True(page.HasNavigatedTo);
+			});
+		}
+
+		// https://github.com/dotnet/maui/issues/41703
+		// UIKit uses the BackBarButtonItem of the page below the current one as the back
+		// button, so the current page's label must end up on that item.
+		[Fact]
+		public async Task BackButtonAccessibilityLabelComesFromCurrentPage()
+		{
+			SetupBuilder();
+			var page1 = new ContentPage { Title = "Page 1" };
+			var navPage = new NavigationPage(page1);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(page1);
+				var navController = Assert.IsAssignableFrom<UINavigationController>(
+					(navPage.Handler as IPlatformViewHandler)?.ViewController);
+
+				string GetBackButtonAccessibilityLabel() =>
+					navController.NavigationBar.BackItem?.BackBarButtonItem?.AccessibilityLabel;
+
+				var page2 = new ContentPage { Title = "Page 2" };
+				NavigationPage.SetBackButtonAccessibilityLabel(page2, "Go back to page one");
+				await navPage.PushAsync(page2);
+				await OnNavigatedToAsync(page2);
+				await AssertEventually(() => GetBackButtonAccessibilityLabel() == "Go back to page one",
+					message: $"Back button label was '{GetBackButtonAccessibilityLabel()}' after pushing Page 2.");
+
+				NavigationPage.SetBackButtonAccessibilityLabel(page2, "Return to page one");
+				await AssertEventually(() => GetBackButtonAccessibilityLabel() == "Return to page one",
+					message: $"Back button label was '{GetBackButtonAccessibilityLabel()}' after changing it on Page 2.");
+
+				var page3 = new ContentPage { Title = "Page 3" };
+				await navPage.PushAsync(page3);
+				await OnNavigatedToAsync(page3);
+				await AssertEventually(() => string.IsNullOrEmpty(GetBackButtonAccessibilityLabel()),
+					message: $"Page 3 has no label, but its back button label was '{GetBackButtonAccessibilityLabel()}'.");
+
+				await navPage.PopAsync();
+				await OnNavigatedToAsync(page2);
+				await AssertEventually(() => GetBackButtonAccessibilityLabel() == "Return to page one",
+					message: $"Back button label was '{GetBackButtonAccessibilityLabel()}' after popping back to Page 2.");
+
+				navPage.Navigation.InsertPageBefore(new ContentPage { Title = "Page 1.5" }, page2);
+				await AssertEventually(() => navController.NavigationBar.BackItem?.Title == "Page 1.5" && GetBackButtonAccessibilityLabel() == "Return to page one",
+					message: $"Back button label was '{GetBackButtonAccessibilityLabel()}' after inserting a page below Page 2.");
+			});
+		}
+
+		// https://github.com/dotnet/maui/issues/41703
+		[Fact]
+		public async Task BackButtonAccessibilityLabelKeepsBackButtonTitle()
+		{
+			SetupBuilder();
+			var page1 = new ContentPage();
+			NavigationPage.SetBackButtonTitle(page1, "Home");
+			var navPage = new NavigationPage(page1) { Title = "App" };
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(page1);
+				var navController = Assert.IsAssignableFrom<UINavigationController>(
+					(navPage.Handler as IPlatformViewHandler)?.ViewController);
+
+				UIBarButtonItem GetBackButton() => navController.NavigationBar.BackItem?.BackBarButtonItem;
+
+				var page2 = new ContentPage { Title = "Page 2" };
+				NavigationPage.SetBackButtonAccessibilityLabel(page2, "Go back");
+				await navPage.PushAsync(page2);
+				await OnNavigatedToAsync(page2);
+				await AssertEventually(() => GetBackButton()?.Title == "Home" && GetBackButton()?.AccessibilityLabel == "Go back",
+					message: $"Back button was '{GetBackButton()?.Title}' / '{GetBackButton()?.AccessibilityLabel}' with a BackButtonTitle on Page 1.");
+
+				page1.ClearValue(NavigationPage.BackButtonTitleProperty);
+				await AssertEventually(() => GetBackButton()?.Title == "App" && GetBackButton()?.AccessibilityLabel == "Go back",
+					message: $"Back button was '{GetBackButton()?.Title}' / '{GetBackButton()?.AccessibilityLabel}' after clearing the BackButtonTitle on Page 1.");
+
+				page1.Title = "First";
+				await AssertEventually(() => GetBackButton()?.Title == "First" && GetBackButton()?.AccessibilityLabel == "Go back",
+					message: $"Back button was '{GetBackButton()?.Title}' / '{GetBackButton()?.AccessibilityLabel}' after changing the title of Page 1.");
 			});
 		}
 
@@ -96,6 +211,119 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(page.HasNavigatedTo);
 			});
 		}
+
+		// https://github.com/dotnet/maui/issues/41716
+		[Fact]
+		public async Task Handler_PushDuringNativeBackNavigationKeepsStacksInSync()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler(typeof(Toolbar), typeof(ToolbarHandler));
+					handlers.AddHandler(typeof(NavigationPage), typeof(NavigationViewHandler));
+					RegisterCommonHandlers(handlers);
+				});
+			});
+
+			var root = new ContentPage { Title = "Root Page" };
+			var popped = new ContentPage { Title = "Popped Page" };
+			var pushed = new ContentPage { Title = "Pushed Page" };
+			var navPage = new NavigationPage(root);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async handler =>
+			{
+				await navPage.PushAsync(popped);
+				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
+
+				navController.PopViewController(animated: true);
+				await navPage.PushAsync(pushed).WaitAsync(TimeSpan.FromSeconds(5));
+				await OnLoadedAsync(pushed);
+
+				Assert.Equal(new[] { root.Title, pushed.Title }, navPage.Navigation.NavigationStack.Select(page => page.Title));
+				Assert.Same(pushed, navPage.CurrentPage);
+				Assert.Equal(2, navController.ViewControllers.Length);
+				Assert.Null(popped.Parent);
+
+				navController.PopViewController(animated: true);
+				await AssertEventually(() => navPage.Navigation.NavigationStack.Count == 1);
+
+				Assert.Same(root, navPage.CurrentPage);
+				Assert.Single(navController.ViewControllers);
+			});
+		}
+
+		// UIKit follows these properties until a controller returns null, so returning itself never ends.
+		[Fact]
+		public async Task Handler_PageControllerWithoutPageAnswersForItself()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				using var controller = new NavigationHandlerParentingViewController();
+
+				Assert.Null(controller.ChildViewControllerForStatusBarHidden());
+				Assert.Null(controller.ChildViewControllerForHomeIndicatorAutoHidden);
+			});
+		}
+
+#if IOS
+		// https://github.com/dotnet/maui/issues/39210
+		// iOS 26 lays out the opaque bar at y=24 in iPhone landscape but starts the page at y=54.
+		[Fact]
+		public async Task Handler_PageStartsBelowOpaqueNavigationBarInLandscape()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler(typeof(Toolbar), typeof(ToolbarHandler));
+					handlers.AddHandler(typeof(NavigationPage), typeof(NavigationViewHandler));
+					RegisterCommonHandlers(handlers);
+				});
+			});
+
+			var page = new ContentPage { Title = "Second Page", SafeAreaEdges = SafeAreaEdges.None, Content = new Label { Text = "Header" } };
+			var navPage = new NavigationPage(new ContentPage { Title = "Root Page" }) { BarBackgroundColor = Colors.Blue };
+			await navPage.PushAsync(page);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async (handler) =>
+			{
+				await OnNavigatedToAsync(page);
+
+				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
+				var pageView = ((IPlatformViewHandler)page.Handler).PlatformView;
+				var window = pageView.Window;
+				Assert.False(navController.NavigationBar.Translucent);
+
+				bool IsLandscape() => window.Bounds.Width > window.Bounds.Height && pageView.Bounds.Width == window.Bounds.Width;
+
+				try
+				{
+					RequestOrientation(window, UIInterfaceOrientationMask.Landscape);
+					await AssertEventually(IsLandscape, timeout: 5000, message: "The window did not rotate to landscape");
+
+					var bar = navController.NavigationBar;
+					var barFrame = bar.ConvertRectToView(bar.Bounds, window);
+					var pageFrame = pageView.ConvertRectToView(pageView.Bounds, window);
+					Assert.True(pageFrame.Top >= barFrame.Bottom - 0.5,
+						$"The page starts at y={pageFrame.Top}, under the opaque navigation bar that ends at y={barFrame.Bottom}");
+				}
+				finally
+				{
+					RequestOrientation(window, UIInterfaceOrientationMask.Portrait);
+					await AssertEventually(() => window.Bounds.Height > window.Bounds.Width, timeout: 5000, message: "The window did not rotate back to portrait");
+				}
+			});
+
+			static void RequestOrientation(UIWindow window, UIInterfaceOrientationMask orientation)
+			{
+				if (OperatingSystem.IsIOSVersionAtLeast(16))
+				{
+					window.WindowScene.RequestGeometryUpdate(new UIWindowSceneGeometryPreferencesIOS(orientation), _ => { });
+				}
+			}
+		}
+#endif
 
 		[Theory]
 		[InlineData(true, false)]
@@ -315,6 +543,59 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task StatusBarQueriesDuringInitialPushDoNotThrow(bool inFlyoutPage)
+		{
+			// iOS 27 asks for the status bar child controller while the first page is still being
+			// created (#39895, #39669). The root page's HandlerChanged fires in that window.
+			SetupNavigationRenderer();
+			var root = new ContentPage();
+			var navPage = new NavigationPage(root);
+			Page container = inFlyoutPage
+				? new FlyoutPage { Flyout = new ContentPage { Title = "Flyout" }, Detail = navPage }
+				: navPage;
+			var reached = new List<UIViewController>();
+			Exception error = null;
+
+			root.HandlerChanged += OnRootHandlerChanged;
+			void OnRootHandlerChanged(object sender, EventArgs e)
+			{
+				root.HandlerChanged -= OnRootHandlerChanged;
+				try
+				{
+					var start = ((IPlatformViewHandler)container.Handler).ViewController;
+					reached.Add(Walk(start, vc => vc.ChildViewControllerForStatusBarHidden()));
+#if !MACCATALYST
+					reached.Add(Walk(start, vc => vc.ChildViewControllerForStatusBarStyle()));
+#endif
+					reached.Add(Walk(start, vc => vc.ChildViewControllerForHomeIndicatorAutoHidden));
+				}
+				catch (Exception ex)
+				{
+					error = ex;
+				}
+			}
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(container), _ =>
+			{
+				Assert.True(error is null, error?.ToString());
+				var renderer = Assert.IsType<NavigationRenderer>(navPage.Handler);
+				Assert.NotEmpty(reached);
+				Assert.All(reached, vc => Assert.Same(renderer, vc));
+				Assert.Same(((IPlatformViewHandler)root.Handler).ViewController, renderer.ChildViewControllerForStatusBarHidden());
+			});
+
+			// Follows the child chain the way UIKit does and returns the controller that answers for itself.
+			static UIViewController Walk(UIViewController vc, Func<UIViewController, UIViewController> child)
+			{
+				for (var next = child(vc); next is not null; next = child(vc))
+					vc = next;
+				return vc;
+			}
+		}
+
 		void SetupNavigationRenderer()
 		{
 			// Renderer-disposal tests must retain their native implementation in inherited handler fixtures.
@@ -324,6 +605,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					handlers.AddHandler(typeof(Toolbar), typeof(ToolbarHandler));
 					handlers.AddHandler(typeof(NavigationPage), typeof(NavigationRenderer));
+					handlers.AddHandler(typeof(FlyoutPage), typeof(PhoneFlyoutPageRenderer));
 					handlers.AddHandler(typeof(TabbedPage), typeof(TabbedRenderer));
 					RegisterCommonHandlers(handlers);
 				});

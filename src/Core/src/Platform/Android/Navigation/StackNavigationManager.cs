@@ -15,6 +15,8 @@ namespace Microsoft.Maui.Platform
 {
 	public class StackNavigationManager
 	{
+		const string UseLegacyNavigationAnimationsSwitch = "Microsoft.Maui.Platform.Android.UseLegacyNavigationAnimations";
+
 		NavHostFragment? _navHost;
 		FragmentNavigator? _fragmentNavigator;
 		NavGraph? _navGraph;
@@ -26,6 +28,7 @@ namespace Microsoft.Maui.Platform
 		Queue<NavigationRequest> _navigationQueue = new Queue<NavigationRequest>();
 
 		bool _processingQueue;
+		bool _applyingNavigationRequest;
 
 		internal IView? VirtualView { get; private set; }
 		internal IStackNavigation? NavigationView { get; private set; }
@@ -91,6 +94,21 @@ namespace Microsoft.Maui.Platform
 				_navigationQueue.Enqueue(args);
 				return;
 			}
+
+			_applyingNavigationRequest = true;
+
+			try
+			{
+				ApplyNavigationRequestCore(args);
+			}
+			finally
+			{
+				_applyingNavigationRequest = false;
+			}
+		}
+
+		void ApplyNavigationRequestCore(NavigationRequest args)
+		{
 
 			if (args.NavigationStack.Count == 0)
 			{
@@ -268,17 +286,22 @@ namespace Microsoft.Maui.Platform
 		public virtual Animation? OnCreateNavigationAnimation(Context context, bool isPopping, bool enter)
 		{
 			int id;
-			if (isPopping)
+			if (AppContext.TryGetSwitch(UseLegacyNavigationAnimationsSwitch, out var useLegacyAnimations) && useLegacyAnimations)
 			{
-				id = enter
-					? Resource.Animation.nav_default_pop_enter_anim
-					: Resource.Animation.nav_default_pop_exit_anim;
+				id = isPopping
+					? (enter ? Resource.Animation.nav_default_pop_enter_anim : Resource.Animation.nav_default_pop_exit_anim)
+					: (enter ? Resource.Animation.nav_default_enter_anim : Resource.Animation.nav_default_exit_anim);
 			}
 			else
 			{
-				id = enter
-					? Resource.Animation.nav_default_enter_anim
-					: Resource.Animation.nav_default_exit_anim;
+				// AndroidX defines nav_default_* as fade-only animations. Use distinct names
+				// so Android resource merging cannot replace MAUI's slide transitions.
+				var layoutDirection = _fragmentContainerView?.LayoutDirection ?? context.Resources?.Configuration?.LayoutDirection;
+				// In RTL, reuse the opposite slide direction without changing the enter/exit fade.
+				bool usePopResources = isPopping ^ (layoutDirection == LayoutDirection.Rtl);
+				id = usePopResources
+					? (enter ? Resource.Animation.maui_nav_default_pop_enter_anim : Resource.Animation.maui_nav_default_pop_exit_anim)
+					: (enter ? Resource.Animation.maui_nav_default_enter_anim : Resource.Animation.maui_nav_default_exit_anim);
 			}
 
 			return id > 0 ? AnimationUtils.LoadAnimation(context, id) : null;
@@ -559,6 +582,36 @@ namespace Microsoft.Maui.Platform
 		{
 		}
 
+		internal void HandleDestinationChanged(NavController navController, NavDestination navDestination, Bundle? bundle)
+		{
+			ReconcileExternallyPoppedStack();
+			OnDestinationChanged(navController, navDestination, bundle);
+		}
+
+		// A platform back stack smaller than the one MAUI requested means something popped
+		// natively without a navigation request — e.g. a system back press consumed by an
+		// AndroidX callback while the push transition was still running. Without this the
+		// pending navigation never finishes: the Task returned by PushAsync never completes
+		// and the cross-platform stack keeps a page that is no longer on screen.
+		void ReconcileExternallyPoppedStack()
+		{
+			if (_applyingNavigationRequest || IsInitialNavigation || NavigationStack.Count == 0 || _navHost is null)
+				return;
+
+			int platformCount = 0;
+			NavController.IterateBackStack(_ => platformCount++);
+
+			if (platformCount == 0 || platformCount >= NavigationStack.Count)
+				return;
+
+			var newStack = new List<IView>();
+			for (int i = 0; i < platformCount; i++)
+				newStack.Add(NavigationStack[i]);
+
+			UpdateNavigationStack(newStack);
+			NavigationFinished(NavigationView);
+		}
+
 		FragmentManager? ChildFragmentManager
 		{
 			get
@@ -633,7 +686,7 @@ namespace Microsoft.Maui.Platform
 			void NavController.IOnDestinationChangedListener.OnDestinationChanged(
 				NavController p0, NavDestination p1, Bundle? p2)
 			{
-				_stackNavigationManager?.OnDestinationChanged(p0, p1, p2);
+				_stackNavigationManager?.HandleDestinationChanged(p0, p1, p2);
 			}
 
 			#endregion

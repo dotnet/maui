@@ -979,6 +979,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 #nullable restore
 			{
 				MatchHeight = true;
+				ShouldGroupAccessibilityChildren = true;
 
 				// iOS 26+ and MacCatalyst 26+ require autoresizing masks instead of constraints
 				// to prevent TitleView from expanding beyond navigation bar bounds and covering content.

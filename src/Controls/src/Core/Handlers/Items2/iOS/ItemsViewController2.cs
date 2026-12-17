@@ -39,6 +39,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _disposed;
 		bool _isReconfiguringItems;
 		bool _isRotating;
+		bool _hostingControllerContainmentEnabled;
+		bool _ownsControllerContainment;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.CarouselViewController2ControllerDoesNotLeakAfterNavigationPop")]
 		NSObject _orientationObserver;
 
@@ -100,6 +102,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 				((IUIViewLifeCycleEvents)CollectionView).MovedToWindow -= MovedToWindow;
 
+				DetachFromHostingController();
 				CollectionView.Delegate = null;
 				Delegator?.Dispose();
 
@@ -257,6 +260,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			InvalidateMeasureIfContentSizeChanged();
 		}
 
+		public override void ViewDidLayoutSubviews()
+		{
+			base.ViewDidLayoutSubviews();
+
+			InvalidateMeasureIfContentSizeChanged(afterLayout: true);
+		}
+
 		void InvalidateLayoutIfItemsMeasureChanged()
 		{
 			var collectionView = CollectionView;
@@ -319,11 +329,55 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			if (CollectionView?.Window != null)
 			{
+				AttachToHostingController();
 				AttachingToWindow();
 			}
 			else
 			{
 				DetachingFromWindow();
+				DetachFromHostingController();
+			}
+		}
+
+		void AttachToHostingController()
+		{
+			if (!_hostingControllerContainmentEnabled ||
+				OperatingSystem.IsMacCatalyst() || !OperatingSystem.IsIOSVersionAtLeast(26) ||
+				ItemsView is not Microsoft.Maui.Controls.CollectionView ||
+				ParentViewController is not null || ViewIfLoaded?.Superview is not UIView superview ||
+				superview.FindResponder<UIViewController>() is not UIViewController parent || parent == this ||
+				parent is UINavigationController or UITabBarController or UISplitViewController or UIPageViewController)
+			{
+				return;
+			}
+
+			// MAUI inserts the native view; UIKit also needs the owning controller in its hierarchy.
+			parent.AddChildViewController(this);
+			_ownsControllerContainment = true;
+			DidMoveToParentViewController(parent);
+		}
+
+		internal void SetHostingControllerContainmentEnabled(bool enabled)
+		{
+			_hostingControllerContainmentEnabled = enabled;
+			if (!enabled)
+			{
+				DetachFromHostingController();
+			}
+		}
+
+		void DetachFromHostingController()
+		{
+			if (!_ownsControllerContainment)
+			{
+				return;
+			}
+
+			_ownsControllerContainment = false;
+			if (ParentViewController is not null)
+			{
+				WillMoveToParentViewController(null);
+				RemoveFromParentViewController();
 			}
 		}
 
@@ -402,6 +456,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			ReloadData();
 			CollectionView.CollectionViewLayout.InvalidateLayout();
+
+			// UIKit can defer data-source callbacks while the collection has zero bounds.
+			// Refresh emptiness before measuring so a collapsed collection can grow again.
+			CheckForEmptySource();
 
 			// iOS/MacCatalyst: UIKit does not reset ContentOffset during ReloadData.
 			// ResetScrollTracking must run before the assignment so the UIKit-triggered
@@ -527,10 +585,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				CollectionView.Frame.Width, CollectionView.Frame.Height);
 		}
 
-		void InvalidateMeasureIfContentSizeChanged()
+		void InvalidateMeasureIfContentSizeChanged(bool afterLayout = false)
 		{
 			if (CollectionView?.CollectionViewLayout?.CollectionViewContentSize is not { } contentSize)
 			{
+				return;
+			}
+
+			// Native bounds and self-sized content can differ by floating-point rounding.
+			const double sizeTolerance = 0.001;
+			if (afterLayout && CollectionView.Bounds is { } currentBounds &&
+				(IsHorizontal ? contentSize.Width > currentBounds.Width + sizeTolerance : contentSize.Height > currentBounds.Height + sizeTolerance))
+			{
+				// Leave overflowing estimates for the pre-layout check. Caching them here
+				// can prevent an unconstrained collection inside a ScrollView from growing.
+				// UIKit need not schedule another pass when only its content size changed.
+				if (_initialized && contentSize != _previousContentSize)
+				{
+					CollectionView.SetNeedsLayout();
+				}
+
 				return;
 			}
 
@@ -547,8 +621,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					return;
 				}
 
-				var cvWidth = bounds.Width;
-				var cvHeight = bounds.Height;
+				var cvWidth = bounds.Width + sizeTolerance;
+				var cvHeight = bounds.Height + sizeTolerance;
 				bool invalidate = false;
 
 				// If both the previous content size and the current content size are larger

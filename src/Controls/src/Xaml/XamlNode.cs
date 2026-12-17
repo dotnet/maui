@@ -51,6 +51,10 @@ class ValueNode(object value, IXmlNamespaceResolver namespaceResolver, int linen
 {
 	public object Value { get; set; } = value;
 
+#if __SOURCEGEN__
+	public int AttributeNameLength { get; set; }
+#endif
+
 	/// <summary>
 	/// Indicates that this ValueNode was created from an escaped markup string (e.g., "{}{Foo}").
 	/// When true, the Value should be treated as a literal and not processed as a C# expression.
@@ -64,7 +68,10 @@ class ValueNode(object value, IXmlNamespaceResolver namespaceResolver, int linen
 		=> new ValueNode(Value, NamespaceResolver, LineNumber, LinePosition)
 		{
 			IgnorablePrefixes = IgnorablePrefixes,
-			IsEscaped = IsEscaped
+			IsEscaped = IsEscaped,
+#if __SOURCEGEN__
+			AttributeNameLength = AttributeNameLength,
+#endif
 		};
 }
 
@@ -117,6 +124,10 @@ class ElementNode(XmlType type, string namespaceURI, IXmlNamespaceResolver names
 	public XmlType XmlType { get; } = type;
 	public string NamespaceURI { get; } = namespaceURI;
 	public NameScopeRef NameScopeRef { get; set; }
+#if __SOURCEGEN__
+	// The parser's XmlReader advances after this element; preserve its local default namespace.
+	public string DefaultXmlNamespace { get; set; } = namespaceResolver?.LookupNamespace(string.Empty);
+#endif
 	
 	/// <summary>
 	/// When true, this node represents a default value for an OnPlatform element
@@ -167,6 +178,9 @@ class ElementNode(XmlType type, string namespaceURI, IXmlNamespaceResolver names
 			IgnorablePrefixes = IgnorablePrefixes,
 			IsOnPlatformDefaultValue = IsOnPlatformDefaultValue
 		};
+#if __SOURCEGEN__
+		clone.DefaultXmlNamespace = DefaultXmlNamespace;
+#endif
 		foreach (var kvp in Properties)
 			clone.Properties.Add(kvp.Key, kvp.Value.Clone());
 		foreach (var p in SkipProperties)

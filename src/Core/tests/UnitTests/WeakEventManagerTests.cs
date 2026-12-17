@@ -4,6 +4,9 @@ using System.Collections;
 using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
+using System.Runtime.Versioning;
 using Xunit;
 
 namespace Microsoft.Maui.UnitTests
@@ -47,10 +50,12 @@ namespace Microsoft.Maui.UnitTests
 		internal class TestEventSource
 		{
 			readonly WeakEventManager _weakEventManager;
+			readonly bool _unwrapExceptions;
 
-			public TestEventSource()
+			public TestEventSource(bool unwrapExceptions = false)
 			{
 				_weakEventManager = new WeakEventManager();
+				_unwrapExceptions = unwrapExceptions;
 			}
 
 			public void FireTestEvent()
@@ -66,7 +71,10 @@ namespace Microsoft.Maui.UnitTests
 
 			void OnTestEvent()
 			{
-				_weakEventManager.HandleEvent(this, EventArgs.Empty, nameof(TestEvent));
+				if (_unwrapExceptions)
+					_weakEventManager.HandleEventWithoutWrapping(this, EventArgs.Empty, nameof(TestEvent));
+				else
+					_weakEventManager.HandleEvent(this, EventArgs.Empty, nameof(TestEvent));
 			}
 
 			public int EventHandlerCount
@@ -293,6 +301,183 @@ namespace Microsoft.Maui.UnitTests
 			Assert.NotNull(wr);
 			Assert.False(wr?.IsAlive);
 			Assert.Equal(0, source.EventHandlerCount);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void PublicHandleEventWrapsSubscriberException(bool handlerThrowsTargetInvocationException)
+		{
+			var source = new TestEventSource();
+			var inner = new InvalidOperationException(ThrowingSubscriber.Message);
+			Exception expected = handlerThrowsTargetInvocationException ? new TargetInvocationException(inner) : inner;
+			EventHandler handler = (sender, args) => throw expected;
+			source.TestEvent += handler;
+
+			var wrapper = Assert.Throws<TargetInvocationException>(source.FireTestEvent);
+
+			Assert.Same(expected, wrapper.InnerException);
+			GC.KeepAlive(handler);
+		}
+
+		[Fact]
+		public void HandlerExceptionIsNotWrapped()
+		{
+			var source = new TestEventSource(unwrapExceptions: true);
+			var subscriber = new ThrowingSubscriber();
+			source.TestEvent += subscriber.OnEvent;
+
+			var exception = Assert.Throws<InvalidOperationException>(source.FireTestEvent);
+
+			Assert.Equal(ThrowingSubscriber.Message, exception.Message);
+			Assert.Equal(1, subscriber.CallCount);
+			Assert.Contains(nameof(ThrowingSubscriber.OnEvent), exception.StackTrace, StringComparison.Ordinal);
+		}
+
+		[Fact]
+		public void StaticHandlerExceptionIsNotWrapped()
+		{
+			var source = new TestEventSource(unwrapExceptions: true);
+			source.TestEvent += ThrowingSubscriber.OnStaticEvent;
+
+			var exception = Assert.Throws<InvalidOperationException>(source.FireTestEvent);
+
+			Assert.Equal(ThrowingSubscriber.Message, exception.Message);
+		}
+
+		[Fact]
+		public void ThrowingHandlerStopsDispatchUntilRemoved()
+		{
+			var source = new TestEventSource(unwrapExceptions: true);
+			var subscriber = new ThrowingSubscriber();
+			var laterCalls = 0;
+			EventHandler laterHandler = (sender, args) => laterCalls++;
+			source.TestEvent += subscriber.OnEvent;
+			source.TestEvent += laterHandler;
+
+			Assert.Throws<InvalidOperationException>(source.FireTestEvent);
+			Assert.Equal(0, laterCalls);
+
+			source.TestEvent -= subscriber.OnEvent;
+			source.FireTestEvent();
+			Assert.Equal(1, laterCalls);
+			GC.KeepAlive(laterHandler);
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void HandlerTargetInvocationExceptionIsNotUnwrapped(bool hasInnerException)
+		{
+			var source = new TestEventSource(unwrapExceptions: true);
+			var thrown = new TargetInvocationException(hasInnerException ? new InvalidOperationException(ThrowingSubscriber.Message) : null);
+			EventHandler handler = (sender, args) => throw thrown;
+			source.TestEvent += handler;
+
+			Assert.Same(thrown, Assert.Throws<TargetInvocationException>(source.FireTestEvent));
+			GC.KeepAlive(handler);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void NetStandard20HandlerExceptionPreservesIdentityAndStackTrace(bool throwsTargetInvocationException)
+		{
+			using var source = new NetStandard20WeakEventSource();
+			var inner = new InvalidOperationException(ThrowingSubscriber.Message);
+			Exception expected = throwsTargetInvocationException ? new TargetInvocationException(inner) : inner;
+			var subscriber = new ThrowingSubscriber(expected);
+			source.Add(subscriber.OnEvent);
+
+			var exception = Assert.Throws(expected.GetType(), source.Raise);
+
+			Assert.Same(expected, exception);
+			Assert.Contains(nameof(ThrowingSubscriber.OnEvent), exception.StackTrace, StringComparison.Ordinal);
+			Assert.Equal(1, subscriber.CallCount);
+			GC.KeepAlive(subscriber);
+		}
+
+		[Fact]
+		public void ThrowingHandlerCanBeCollected()
+		{
+			var source = new TestEventSource(unwrapExceptions: true);
+			var reference = SubscribeAndThrow(source);
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			Assert.False(reference.IsAlive);
+			source.FireTestEvent();
+			Assert.Equal(0, source.EventHandlerCount);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference SubscribeAndThrow(TestEventSource source)
+		{
+			var subscriber = new ThrowingSubscriber();
+			source.TestEvent += subscriber.OnEvent;
+			Assert.Throws<InvalidOperationException>(source.FireTestEvent);
+			return new WeakReference(subscriber);
+		}
+
+		class ThrowingSubscriber
+		{
+			public const string Message = "thrown by the subscriber";
+
+			public int CallCount { get; private set; }
+
+			readonly Exception? _exception;
+
+			public ThrowingSubscriber(Exception? exception = null)
+			{
+				_exception = exception;
+			}
+
+			public void OnEvent(object? sender, EventArgs args)
+			{
+				CallCount++;
+				throw _exception ?? new InvalidOperationException(Message);
+			}
+
+			public static void OnStaticEvent(object? sender, EventArgs args) =>
+				throw new InvalidOperationException(Message);
+		}
+
+		sealed class NetStandard20WeakEventSource : IDisposable
+		{
+			const string EventName = "TestEvent";
+			readonly AssemblyLoadContext _loadContext;
+			readonly Action<Delegate, string> _addEventHandler;
+			readonly Action<object?, object?, string> _handleEventWithoutWrapping;
+
+			public NetStandard20WeakEventSource()
+			{
+				_loadContext = new AssemblyLoadContext("WeakEventManager.NetStandard20", isCollectible: true);
+				using var stream = typeof(WeakEventManagerTests).Assembly.GetManifestResourceStream("NetStandard20.Microsoft.Maui.dll");
+				Assert.NotNull(stream);
+				var assembly = _loadContext.LoadFromStream(stream);
+				Assert.Equal(
+					".NETStandard,Version=v2.0",
+					assembly.GetCustomAttribute<TargetFrameworkAttribute>()?.FrameworkName);
+				var managerType = assembly.GetType("Microsoft.Maui.WeakEventManager", throwOnError: true)!;
+				var manager = Activator.CreateInstance(managerType)!;
+				_addEventHandler = (Action<Delegate, string>)managerType
+					.GetMethod("AddEventHandler", new[] { typeof(Delegate), typeof(string) })!
+					.CreateDelegate(typeof(Action<Delegate, string>), manager);
+				_handleEventWithoutWrapping = (Action<object?, object?, string>)managerType
+					.GetMethod("HandleEventWithoutWrapping", BindingFlags.Instance | BindingFlags.NonPublic)!
+					.CreateDelegate(typeof(Action<object?, object?, string>), manager);
+			}
+
+			public void Add(EventHandler handler)
+				=> _addEventHandler(handler, EventName);
+
+			public void Raise()
+				=> _handleEventWithoutWrapping(this, EventArgs.Empty, EventName);
+
+			public void Dispose()
+				=> _loadContext.Unload();
 		}
 
 		[Fact]

@@ -1,4 +1,5 @@
 ﻿using NUnit.Framework;
+using OpenQA.Selenium;
 using UITest.Appium;
 using UITest.Core;
 
@@ -27,9 +28,27 @@ public class Bugzilla43469 : _IssuesUITest
 		App.WaitForElementTillPageNavigationSettled("Three");
 		App.TapDisplayAlertButton(CancelBtn);
 #if !MACCATALYST // Test fails on Catalyst platforms because the alert box cannot be opened propely 6 times when invoke this on using BeginInvokeOnMainThread Issue: https://github.com/dotnet/maui/issues/26481
-		for (int i = 0; i < 3; i++)
+		// The final three alerts are dispatched concurrently and may stack, so a Cancel button
+		// can still be found while its alert is dismissing. Keep cancelling until the page
+		// reports that all six alerts returned Cancel.
+		var deadline = DateTime.UtcNow.AddSeconds(30);
+		while (App.FindElements("AllAlertsCancelled").Count == 0)
 		{
-			App.TapDisplayAlertButton(CancelBtn);
+			Assert.That(DateTime.UtcNow, Is.LessThan(deadline), "Timed out cancelling the concurrent alerts.");
+			// Android alert buttons expose "Cancel" only as text, not as an id.
+			var cancel = App.FindElements(CancelBtn).FirstOrDefault() ?? App.FindElementsByText(CancelBtn).FirstOrDefault();
+			if (cancel is not null)
+			{
+				try
+				{
+					cancel.Tap();
+				}
+				catch (WebDriverException)
+				{
+					// The alert finished dismissing before the tap was delivered.
+				}
+			}
+			Thread.Sleep(250);
 		}
 #endif
 		App.WaitForElement("kButton");

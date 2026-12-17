@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Microsoft.Extensions.Logging;
 using Microsoft.Graphics.Canvas.Text;
 using Microsoft.Maui.ApplicationModel;
@@ -150,7 +151,10 @@ namespace Microsoft.Maui
 			foreach (var ext in TypicalFontFileExtensions)
 			{
 				var fileName = $"{TypicalFontAssetsPath}{fontFile.FileNameWithExtension(ext)}";
-				var familyName = FindFontFamilyName(fileName);
+				// These are speculative fallback files, so they may not exist.
+				var familyName = FileSystemUtils.AppPackageFileExists(fileName)
+					? FindFontFamilyName(fileName)
+					: null;
 				var formatted = $"{fileName}#{familyName ?? fontFile.GetPostScriptNameWithSpaces()}";
 
 				yield return formatted;
@@ -162,33 +166,24 @@ namespace Microsoft.Maui
 			if (fontFile == null)
 				return null;
 
-			// Under Native AOT, observed crashes when invoking Win2D CanvasFontSet -> GetPropertyValues
-			// This lookup is an optimization; returning null should just cause callers to use the
-			// PostScript name already embedded in the file path.
-#if USE_NATIVE_AOT
-			return null;
-#else
 			try
 			{
 				var fontUri = new Uri(fontFile, UriKind.RelativeOrAbsolute);
 
-				// Win2D in unpackaged apps can't load files using packaged schemes, such as `ms-appx://`
-				// so we have to first convert it to a `file://` scheme will the full file path.
-				// At this part of the load operation, the font URI does NOT yet have the font family name
-				// fragment component, so we don't have to remove it.
-				if (!AppInfoUtils.IsPackagedApp)
+				// Resolve relative paths to an application URI accepted by Win2D.
+				if ((!AppInfoUtils.IsPackagedApp || !fontUri.IsAbsoluteUri) &&
+					FontUriHelper.TryGetAppFontFileUri(fontUri, out var uri))
 				{
-					var path = fontUri.LocalPath.TrimStart('/');
-					if (FileSystemUtils.TryGetAppPackageFileUri(path, out var uri))
-						fontUri = new Uri(uri, UriKind.RelativeOrAbsolute);
+					fontUri = new Uri(uri, UriKind.RelativeOrAbsolute);
 				}
 
 				using (var fontSet = new CanvasFontSet(fontUri))
 				{
 					if (fontSet.Fonts.Count != 0)
 					{
-						var props = fontSet.GetPropertyValues(CanvasFontPropertyIdentifier.FamilyName);
-						return props.Length == 0 ? null : props[0].Value;
+						// Not CanvasFontSet.GetPropertyValues: it returns an array that can't be marshalled under Native AOT.
+						var names = fontSet.Fonts[0].FamilyNames;
+						return names.TryGetValue("en-us", out var name) ? name : names.Values.FirstOrDefault();
 					}
 				}
 
@@ -202,7 +197,6 @@ namespace Microsoft.Maui
 
 				return null;
 			}
-#endif
 		}
 	}
 }

@@ -226,6 +226,8 @@ internal class TabbedViewManager
     protected FragmentManager FragmentManager => _fragmentManager ??= _context.GetFragmentManager();
     public bool IsBottomTabPlacement => Element?.TabBarPlacement == TabBarPlacement.Bottom;
 
+    internal Action OnTopTabsAttached { get; init; }
+
     public Color BarItemColor => Element?.UnselectedTabColor;
 
     public Color BarSelectedItemColor => Element?.SelectedTabColor;
@@ -480,7 +482,7 @@ internal class TabbedViewManager
 
                         if (!IsBottomTabPlacement)
                         {
-                            transaction.RunOnCommit(new Java.Lang.Runnable(UpdateSystemChrome));
+                            transaction.RunOnCommit(new Java.Lang.Runnable(OnTopTabsAttached ?? UpdateSystemChrome));
                         }
 
                         transaction.Commit();
@@ -1134,7 +1136,7 @@ internal class TabbedViewManager
 
         if (barItemColor is null && barSelectedItemColor is null)
         {
-            return _originalTabIconColors;
+            return IsBottomTabPlacement ? _bottomNavigationView.ItemIconTintList : _originalTabIconColors;
         }
 
         if (_newTabIconColors is not null)
