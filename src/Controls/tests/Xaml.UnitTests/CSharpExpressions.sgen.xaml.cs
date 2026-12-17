@@ -140,8 +140,14 @@ public partial class CSharpExpressions : ContentPage
 	public CSharpExpressions() => InitializeComponent();
 
 	[Collection("Xaml Inflation")]
-	public class Tests
+	public class Tests : IDisposable
 	{
+		// Two-way bindings write to the view model while the page is bound, and the change notifications that the
+		// view model raises are dispatched.
+		public Tests() => DispatcherProvider.SetCurrent(new DispatcherProviderStub());
+
+		public void Dispose() => DispatcherProvider.SetCurrent(null);
+
 		[Fact]
 		public void ExplicitPropertyExpression()
 		{
