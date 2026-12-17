@@ -18,6 +18,11 @@ namespace Microsoft.Maui.Controls.Internals
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public abstract class TypedBindingBase : BindingBase
 	{
+		internal const string SwallowCompiledBindingExceptionsSwitch = "Microsoft.Maui.Controls.SwallowCompiledBindingExceptions";
+
+		private protected static bool SwallowCompiledBindingExceptions =>
+			AppContext.TryGetSwitch(SwallowCompiledBindingExceptionsSwitch, out var enabled) && enabled;
+
 		IValueConverter _converter;
 		object _converterParameter;
 		CultureInfo _converterCulture;
@@ -451,7 +456,14 @@ namespace Microsoft.Maui.Controls.Internals
 		// source property. Returns false when the source isn't updated.
 		private protected bool TryGetValueForSource(object sourceObject, BindableObject target, BindableProperty property, Type sourcePropertyType, int version, out object value)
 		{
-			value = GetTargetValue(target.GetValue(property), sourcePropertyType);
+			try
+			{
+				value = GetTargetValue(target.GetValue(property), sourcePropertyType);
+			}
+			catch (Exception ex) when (ReportException(ex, BindingExpression.ConverterExceptionErrorMessage, sourceObject, target, property))
+			{
+				throw;
+			}
 
 			// The converter returned Binding.DoNothing: don't update the source
 			if (ReferenceEquals(value, MultiBinding.DoNothing))
@@ -591,22 +603,26 @@ namespace Microsoft.Maui.Controls.Internals
 			return notSettled.InnerException;
 		}
 
-		// A null or missing object of the path applies the fallback value without a diagnostic.
+		// A missing key or index of the path applies the fallback value without a diagnostic, as it does in a reflection
+		// binding. A NullReferenceException is only a null object of the path when the handlers of the binding find one;
+		// otherwise it comes from user code and is reported and thrown like any other exception.
 		private protected static bool IsPathException(Exception ex) =>
-			ex is NullReferenceException || ex is KeyNotFoundException || ex is IndexOutOfRangeException || ex is ArgumentOutOfRangeException;
+			ex is KeyNotFoundException || ex is IndexOutOfRangeException || ex is ArgumentOutOfRangeException;
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		private protected void ReportPathException(Exception ex, object sourceObject, BindableObject target, BindableProperty property)
 		{
-			if (RuntimeFeature.EnableMauiDiagnostics && !IsPathException(ex))
-				BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", $"Exception thrown from getter: {ex.Message}");
+			if (!IsPathException(ex) && !(ex is NullReferenceException && SwallowCompiledBindingExceptions))
+				ReportException(ex, BindingExpression.GetterExceptionErrorMessage, sourceObject, target, property);
 		}
 
+		// An exception filter that reports an exception thrown by user code and lets it propagate unchanged.
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		private protected void ReportSetterException(Exception ex, object sourceObject, BindableObject target, BindableProperty property)
+		private protected bool ReportException(Exception ex, string message, object sourceObject, BindableObject target, BindableProperty property)
 		{
 			if (RuntimeFeature.EnableMauiDiagnostics)
-				BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", $"Exception thrown from setter: {ex.Message}");
+				BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", message, ex.Message);
+			return false;
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
@@ -693,10 +709,27 @@ namespace Microsoft.Maui.Controls.Internals
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public sealed class TypedBinding<TSource, TProperty> : TypedBindingBase
 	{
+		const string ReadOnlySetterMessage = "Cannot set value on the source object.";
+
+#nullable enable
+		/// <summary>Gets the setter marker used by generated bindings to a read-only source.</summary>
+		[EditorBrowsable(EditorBrowsableState.Never)]
+		public static Action<TSource, TProperty> ReadOnlySetter => ReadOnlySetterCache.Value;
+
+		static class ReadOnlySetterCache
+		{
+			internal static readonly Action<TSource, TProperty> Value =
+				static (_, _) => throw new InvalidOperationException(ReadOnlySetterMessage);
+		}
+#nullable disable
+
 		readonly Func<TSource, (TProperty value, bool success)> _getter;
 		readonly Action<TSource, TProperty> _setter;
 		readonly Tuple<Func<TSource, object>, string>[] _handlers;
 		readonly TypedBindingSubscriber<TSource> _subscriber;
+
+		// Created with the handlers constructor without handlers: nothing describes the path that the getter reads.
+		readonly bool _undescribedPath;
 
 		/// <summary>Creates a binding that observes the objects returned by <paramref name="handlers"/>.</summary>
 		/// <param name="getter">Reads the value of the binding path.</param>
@@ -705,28 +738,52 @@ namespace Microsoft.Maui.Controls.Internals
 		/// For every observed property, a function that returns the object that owns it, and the name of the property.
 		/// The objects are read in order, and a <see langword="null"/> object ends the path.
 		/// </param>
+		/// <remarks>
+		/// When <paramref name="getter"/> or <paramref name="setter"/> throws a <see cref="NullReferenceException"/> and a
+		/// handler returns <see langword="null"/>, the path has a <see langword="null"/> object. When
+		/// <paramref name="handlers"/> contains no non-null entries, the path is undescribed and the exception is
+		/// treated as an unavailable path for compatibility. In either case, the binding applies the fallback value, or
+		/// doesn't update the source, without reporting it. Other exceptions are reported and thrown by default. Set the
+		/// <c>Microsoft.Maui.Controls.SwallowCompiledBindingExceptions</c> AppContext switch to restore the previous handling.
+		/// </remarks>
 		public TypedBinding(Func<TSource, (TProperty value, bool success)> getter, Action<TSource, TProperty> setter, Tuple<Func<TSource, object>, string>[] handlers)
 			: base(handlers?.Length ?? 0, singleListenerSubscriber: false)
 		{
 			_getter = getter ?? throw new ArgumentNullException(nameof(getter));
 			_setter = setter;
 
-			if (handlers == null)
+			if (handlers is null or { Length: 0 })
+			{
+				_undescribedPath = true;
 				return;
+			}
 
 			_handlers = new Tuple<Func<TSource, object>, string>[handlers.Length];
 			Array.Copy(handlers, _handlers, handlers.Length);
 		}
 
 		/// <summary>Creates a binding whose observed objects and properties are reported by <paramref name="subscriber"/>.</summary>
-		/// <param name="getter">Reads the value of the binding path.</param>
-		/// <param name="setter">Writes the value of the binding path, or <see langword="null"/> when the path is read-only.</param>
+		/// <param name="getter">
+		/// Reads the value of the binding path. It returns <see langword="false"/> for success when an object of the path is
+		/// <see langword="null"/>: every exception it throws is reported and thrown.
+		/// </param>
+		/// <param name="setter">
+		/// Writes the value of the binding path, or <see langword="null"/> when the path is read-only. It doesn't write when an
+		/// object of the path is <see langword="null"/>: every exception it throws is reported and thrown.
+		/// </param>
 		/// <param name="listenerCount">
 		/// The number of objects in the path that <paramref name="subscriber"/> reads, counting the source, which is the most
 		/// times it calls <see cref="TypedBindingListeners.Listen{T}(T, string)"/>. When it is 1 and the subscriber observes
 		/// the source itself, notifications from the source don't run <paramref name="subscriber"/> again.
 		/// </param>
 		/// <param name="subscriber">Reports the observed objects and properties, or <see langword="null"/> when the binding doesn't observe changes.</param>
+		/// <remarks>
+		/// A read-only setter generated by an older version of .NET MAUI is indistinguishable from an ordinary delegate
+		/// that throws. When a TwoWay or OneWayToSource binding from such a binary attempts a write, its exception is
+		/// reported and thrown by default. Rebuild the library with the current generator to restore diagnostic-only
+		/// handling for read-only setters, or enable the app-wide <c>Microsoft.Maui.Controls.SwallowCompiledBindingExceptions</c>
+		/// AppContext switch to restore the previous handling for all compiled binding exceptions.
+		/// </remarks>
 		public TypedBinding(Func<TSource, (TProperty value, bool success)> getter, Action<TSource, TProperty> setter, int listenerCount, TypedBindingSubscriber<TSource> subscriber)
 			: base(listenerCount, singleListenerSubscriber: listenerCount == 1)
 		{
@@ -745,6 +802,7 @@ namespace Microsoft.Maui.Controls.Internals
 			_setter = other._setter;
 			_handlers = other._handlers;
 			_subscriber = other._subscriber;
+			_undescribedPath = other._undescribedPath;
 		}
 
 		private protected override Type SourceType => typeof(TSource);
@@ -845,19 +903,40 @@ namespace Microsoft.Maui.Controls.Internals
 				var value = FallbackValue ?? (_hasDefaultValue ? _cachedDefaultValue : CacheDefaultValue(target, property, typeof(TProperty)));
 
 				// The getter runs even when observing the path threw: it can return a value without reading the part that threw.
+				// The getter usually reads the same path, so only its exception is reported and thrown.
 				if (isTSource)
 				{
+					TProperty retval;
+					bool success;
 					try
 					{
-						(var retval, bool success) = _getter(source);
-						if (success) //if the getter failed, return the FallbackValue
-							value = GetSourceValue(retval, property.ReturnType);
+						(retval, success) = _getter(source);
 					}
 					catch (Exception ex)
 					{
-						// The getter usually reads the same path, so only its exception is reported.
-						if (!IsPathException(ex))
-							pathException = ex;
+						try
+						{
+							throw;
+						}
+						catch (Exception) when (HandleGetterException(ex, source, sourceObject, target, property, ref pathException))
+						{
+							retval = default;
+							success = false;
+						}
+					}
+
+					if (success) //if the getter failed, return the FallbackValue
+					{
+						try
+						{
+							value = GetSourceValue(retval, property.ReturnType);
+						}
+						catch (Exception ex) when (SwallowCompiledBindingExceptions
+							|| ReportException(ex, BindingExpression.ConverterExceptionErrorMessage, sourceObject, target, property))
+						{
+							if (!IsPathException(ex) && ex is not NullReferenceException)
+								pathException = ex;
+						}
 					}
 				}
 
@@ -888,10 +967,15 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 			catch (Exception ex)
 			{
-				if (!IsPathException(ex))
-					pathException = ex;
-				value = default;
-				success = false;
+				try
+				{
+					throw;
+				}
+				catch (Exception) when (HandleGetterException(ex, source, sourceObject, target, property, ref pathException))
+				{
+					value = default;
+					success = false;
+				}
 			}
 
 			if (!success)
@@ -946,12 +1030,88 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 			catch (Exception ex)
 			{
-				// Ignore exceptions that are thrown when the source object is null or the property
-				// cannot be found. This can happen when the source object is a collection and the
-				// property is not found in the collection item.
-				if (!IsPathException(ex))
-					ReportSetterException(ex, sourceObject, target, property);
+				try
+				{
+					throw;
+				}
+				catch (Exception) when (HandleSetterException(ex, source, sourceObject, target, property))
+				{
+					// An unavailable path does not update the source.
+				}
 			}
+		}
+
+		// Run filters after the original invocation has unwound, while still preserving the accessor
+		// exception if a diagnostic subscriber fails.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		bool HandleSetterException(Exception ex, TSource source, object sourceObject, BindableObject target, BindableProperty property)
+		{
+			var swallow = SwallowCompiledBindingExceptions;
+			if (IsPathException(ex) || (ex is NullReferenceException && (swallow || IsNullObjectOfPath(ex, source))))
+				return true;
+
+			// Pre-marker generators supplied an ordinary delegate, indistinguishable from user code.
+			// Keep the old behavior for those binaries only when the compatibility switch is enabled.
+			return ReportException(ex, BindingExpression.SetterExceptionErrorMessage, sourceObject, target, property)
+				|| swallow || ReferenceEquals(_setter, ReadOnlySetter);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		bool HandleGetterException(Exception ex, TSource source, object sourceObject, BindableObject target, BindableProperty property, ref Exception pathException)
+		{
+			if (IsPathException(ex))
+				return true;
+
+			if (SwallowCompiledBindingExceptions)
+			{
+				if (ex is not NullReferenceException)
+					pathException = ex;
+				return true;
+			}
+
+			if (IsNullObjectOfPath(ex, source))
+				return true;
+
+			return ReportException(ex, BindingExpression.GetterExceptionErrorMessage, sourceObject, target, property);
+		}
+
+		// The generated getters and setters check the objects of the path, but hand-written ones, and those of libraries built
+		// with older versions of the generators, which also describe the path with handlers, can dereference a null object
+		// of the path. When a handler returns null, the NullReferenceException comes from the null object of the path, which
+		// applies the fallback value without a diagnostic as it always did. Otherwise user code threw it. A hand-written binding
+		// without handlers doesn't describe its path, so its NullReferenceException is a null object of the path, as before.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		bool IsNullObjectOfPath(Exception ex, TSource source)
+		{
+			if (ex is not NullReferenceException)
+				return false;
+
+			if (_handlers is not { } handlers)
+				return _undescribedPath;
+
+			bool described = false;
+			foreach (var handler in handlers)
+			{
+				if (handler == null)
+					continue;
+
+				described = true;
+				object part;
+				try
+				{
+					part = handler.Item1(source);
+				}
+				catch (Exception)
+				{
+					// The handlers read the objects in order, so a handler only throws when user code throws.
+					return false;
+				}
+
+				if (part == null)
+					return true;
+			}
+
+			return !described;
 		}
 
 		// A handler is at the position of its index, also when it is null. The walk reaches the position of the first

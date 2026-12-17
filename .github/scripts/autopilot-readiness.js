@@ -218,7 +218,7 @@ module.exports = async ({ github, context, core }) => {
     const icon = verdictName === 'ready-unrelated' ? '✅ ' : '❌ ';
     const rows = [['Commit', `\`${pr.head.sha.slice(0, 7)}\``]];
     if (testsUrl) rows.push(['Tests', `[\`/review run-tests\` results](${testsUrl})`]);
-    if (triageUrl) rows.push(['AI triage', `[GPT-6.2 Sol and GPT-6.1 Sol](${triageUrl})`]);
+    if (triageUrl) rows.push(['AI triage', `[two GPT-6.2 Sol passes](${triageUrl})`]);
     rows.push(['Label', `\`${verdict.label}\``]);
     await writeRecord(number, record, {
       sha: pr.head.sha, state: verdict.state, runs: record?.runs || [], attempts: record?.attempts || 0, own: !!record?.own,

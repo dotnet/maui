@@ -103,6 +103,27 @@ public class ToolbarItem : MenuItem
 		set => SetValue((BindableProperty<bool>)IsVisibleProperty, value);
 	}
 
+#nullable enable
+	/// <summary>Bindable property for <see cref="Group"/>.</summary>
+	public static readonly BindableProperty GroupProperty = BindableProperty.Create(
+		nameof(Group), typeof(string), typeof(ToolbarItem));
+
+	/// <summary>
+	/// Gets or sets the group key used to separate adjacent sections in the toolbar overflow menu.
+	/// The default is <see langword="null"/>. This is a bindable property.
+	/// </summary>
+	/// <remarks>
+	/// Groups are determined after ordering by <see cref="Priority"/>, using only visible
+	/// secondary items. Adjacent items with the same case-sensitive key, including
+	/// <see langword="null"/>, form a section. Primary items ignore this property.
+	/// </remarks>
+	public string? Group
+	{
+		get => (string?)GetValue(GroupProperty);
+		set => SetValue(GroupProperty, value);
+	}
+#nullable disable
+
 	/// <summary>
 	/// Gets or sets the badge text displayed on this toolbar item.
 	/// Set to a non-empty string to show a text/count badge, an empty string to show a dot indicator, or <see langword="null"/> to hide the badge.

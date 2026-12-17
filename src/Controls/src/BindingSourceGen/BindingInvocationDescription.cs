@@ -17,7 +17,20 @@ public sealed record BindingInvocationDescription(
 	UnsafeAccessorDeclarationMode UnsafeAccessorMode = UnsafeAccessorDeclarationMode.Legacy,
 	bool AcceptsUnsafeContextObligations = false,
 	bool HasBindBack = false,
-	TargetTypedBindingDescription? TargetTypedBinding = null);
+	TargetTypedBindingDescription? TargetTypedBinding = null,
+	bool HasReadOnlySetterMarker = false,
+	bool GetterIsParameterMemberChain = false)
+{
+	internal TypeDescription? GetterConversionSourceType { get; init; }
+
+	internal bool CanEmitOptionalUnsafeAccessors { get; init; } = true;
+
+	/// <summary>
+	/// The trimming and AOT requirement attributes that the generated binding method declares, because its getter reads
+	/// members that have them.
+	/// </summary>
+	public EquatableArray<string> Requirements { get; init; } = new([]);
+}
 
 /// <summary>
 /// How generated <c>UnsafeAccessor</c> extern methods are declared.
@@ -74,6 +87,8 @@ public sealed record TypeDescription(
 	/// Overrides <see cref="MayNotifyPropertyChanged"/> when the type analysis disagrees with the default.
 	/// </summary>
 	public bool? NotifiesPropertyChanged { get; init; }
+
+	internal bool IsReflectionType { get; init; }
 
 	/// <summary>
 	/// Whether an object of this type may implement <c>INotifyPropertyChanged</c> at runtime.

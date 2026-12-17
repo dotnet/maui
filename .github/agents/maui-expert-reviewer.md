@@ -520,6 +520,11 @@ Do not waste reviewer time on these:
 | **Single-use LINQ vs foreach** | Either is fine; don't bikeshed. |
 | **Comment style** | Only flag if a comment is factually wrong or stale. |
 | **PR commit count/squash** | That's the author's workflow choice. |
+| **Hypothetical customizations** | A scenario that needs an unusual custom handler, renderer or mapper override to break is at most `moderate`, unless a shipped control hits it. |
+| **Behavior a UI or device test covers** | The test run decides it; don't predict its outcome in review. |
+| **Findings already answered "❌ Not changed"** | A MAUI Autopilot fix round declined it with a reason; a maintainer decides. Raise it again only with new evidence that makes it `critical`. |
+
+**Blocking bar:** MAUI Autopilot automatically fixes only `critical` and `major` findings, and in its final review before a PR is marked ready, only `critical`. Use them for concrete defects only: a crash, wrong behavior on a path a real app hits, a leak, a public API or behavioral break, a security problem, or a bug fix without a regression test. Name the trigger and the code. Anything else (hardening, edge cases that need unusual setups, maintainability, "consider") is at most `moderate`, even in a dimension whose cap is higher.
 
 **Framing rule for all findings:** State only the concrete mechanical failure — what breaks and the condition or scenario that triggers it. Beyond the required `**[severity] Dimension**` label, do not assign any sensitivity or risk classification and do not speculate about intent; that determination belongs to the human reviewer, not the agent. A change that appears to harden against misuse may simply be a correctness fix — never assume.
 
