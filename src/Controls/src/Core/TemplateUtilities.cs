@@ -171,7 +171,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		static void DisconnectRemovedView(Element element)
+		internal static void DisconnectRemovedView(Element element)
 		{
 			// Skip views that were reparented or already disconnected.
 			if (element is not IView view || view.Handler is not { } handler || element.RealParent is not null)

@@ -63,6 +63,61 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(newContentHandler, newContent.Handler);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingPresentedContentDisconnectsOldContentTree(bool clearContent)
+		{
+			var checkBox = new CheckBox { Handler = new HandlerStub() };
+			var oldContent = new ContentView
+			{
+				Handler = new HandlerStub(),
+				Content = checkBox
+			};
+			var presenter = new ContentPresenter { Handler = new HandlerStub() };
+			var container = new ContentView
+			{
+				Handler = new HandlerStub(),
+				ControlTemplate = new ControlTemplate(() => presenter),
+				Content = oldContent
+			};
+			var newContent = clearContent ? null : new Label { Handler = new HandlerStub() };
+			var newContentHandler = newContent?.Handler;
+			Assert.Same(oldContent, presenter.Content);
+
+			container.Content = newContent;
+
+			Assert.Same(presenter, container.LogicalChildrenInternal[0]);
+			Assert.Same(newContent, presenter.Content);
+			Assert.Null(oldContent.Handler);
+			Assert.Null(checkBox.Handler);
+			if (newContent is not null)
+				Assert.Same(newContentHandler, newContent.Handler);
+		}
+
+		[Fact]
+		public void ChangingControlTemplatePreservesPresentedContentHandler()
+		{
+			var content = new CheckBox { Handler = new HandlerStub() };
+			var contentHandler = content.Handler;
+			var oldPresenter = new ContentPresenter { Handler = new HandlerStub() };
+			var newPresenter = new ContentPresenter { Handler = new HandlerStub() };
+			var container = new ContentView
+			{
+				Handler = new HandlerStub(),
+				ControlTemplate = new ControlTemplate(() => oldPresenter),
+				Content = content
+			};
+			Assert.Same(content, oldPresenter.Content);
+
+			container.ControlTemplate = new ControlTemplate(() => newPresenter);
+
+			Assert.Null(oldPresenter.Content);
+			Assert.Same(content, newPresenter.Content);
+			Assert.Same(newPresenter, content.RealParent);
+			Assert.Same(contentHandler, content.Handler);
+		}
+
 		[Fact]
 		public void ReplacingContentViewContentSkipsReparentedOldContent()
 		{
