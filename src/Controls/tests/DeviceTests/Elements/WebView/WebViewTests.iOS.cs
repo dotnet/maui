@@ -107,7 +107,7 @@ namespace Microsoft.Maui.DeviceTests
 				webView.Source = null;
 
 				await loaded;
-				Assert.Contains("MauiPlainLoad=ready", Assert.Single(server.RequestsFor("/plain")).GetHeader("Cookie"));
+				Assert.Contains("MauiPlainLoad=ready", Assert.Single(server.RequestsFor("/plain")).GetHeader("Cookie"), StringComparison.Ordinal);
 			});
 		}
 
@@ -130,7 +130,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				await loaded;
 				await AssertPageTextAsync(webView, "first page");
-				Assert.Contains("MauiStartup=ready", Assert.Single(server.RequestsFor("/start")).GetHeader("Cookie"));
+				Assert.Contains("MauiStartup=ready", Assert.Single(server.RequestsFor("/start")).GetHeader("Cookie"), StringComparison.Ordinal);
 			});
 		}
 
@@ -163,7 +163,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				await secondLoaded;
 				await AssertPageTextAsync(webView, "/second");
-				Assert.Contains("MauiReload=ready", Assert.Single(server.RequestsFor("/second")).GetHeader("Cookie"));
+				Assert.Contains("MauiReload=ready", Assert.Single(server.RequestsFor("/second")).GetHeader("Cookie"), StringComparison.Ordinal);
 			});
 		}
 
@@ -350,7 +350,7 @@ namespace Microsoft.Maui.DeviceTests
 				var firstLoaded = WaitForNavigatedAsync(webView, firstUrl);
 				webView.Source = new UrlWebViewSource { Url = firstUrl };
 				await firstLoaded;
-				Assert.Contains($"{previousCookie}=old", Assert.Single(server.RequestsFor("/initial-cookies")).GetHeader("Cookie"));
+				Assert.Contains($"{previousCookie}=old", Assert.Single(server.RequestsFor("/initial-cookies")).GetHeader("Cookie"), StringComparison.Ordinal);
 
 				var loaded = WaitForNavigatedAsync(webView, url);
 				webView.Source = new UrlWebViewSource
@@ -365,8 +365,8 @@ namespace Microsoft.Maui.DeviceTests
 				var request = Assert.Single(server.RequestsFor("/replacement-cookies"));
 				Assert.Equal(RequestHeaderValue, request.GetHeader(RequestHeaderName));
 				var cookieHeader = request.GetHeader("Cookie");
-				Assert.Contains($"{cookieName}=replacement", cookieHeader);
-				Assert.DoesNotContain($"{previousCookie}=", cookieHeader);
+				Assert.Contains($"{cookieName}=replacement", cookieHeader, StringComparison.Ordinal);
+				Assert.DoesNotContain($"{previousCookie}=", cookieHeader, StringComparison.Ordinal);
 			});
 		}
 
@@ -527,8 +527,8 @@ namespace Microsoft.Maui.DeviceTests
 				await reloaded;
 				var requests = server.RequestsFor("/reload-cookies");
 				AssertAllCarryHeader(requests, expectedCount: 2);
-				Assert.Contains($"{cookieName}=original", requests[0].GetHeader("Cookie"));
-				Assert.Contains($"{cookieName}=replacement", requests[1].GetHeader("Cookie"));
+				Assert.Contains($"{cookieName}=original", requests[0].GetHeader("Cookie"), StringComparison.Ordinal);
+				Assert.Contains($"{cookieName}=replacement", requests[1].GetHeader("Cookie"), StringComparison.Ordinal);
 			});
 		}
 
@@ -552,7 +552,7 @@ namespace Microsoft.Maui.DeviceTests
 				var loaded = WaitForNavigatedAsync(webView, url);
 				webView.Source = new UrlWebViewSource { Url = url };
 				await loaded;
-				Assert.Contains($"{cookieName}=original", Assert.Single(server.RequestsFor("/handler-reuse")).GetHeader("Cookie"));
+				Assert.Contains($"{cookieName}=original", Assert.Single(server.RequestsFor("/handler-reuse")).GetHeader("Cookie"), StringComparison.Ordinal);
 
 				IElementHandler elementHandler = handler;
 				elementHandler.DisconnectHandler();
@@ -569,7 +569,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					var requests = server.RequestsFor("/handler-reuse");
 					Assert.Equal(2, requests.Count);
-					Assert.DoesNotContain($"{cookieName}=", requests[1].GetHeader("Cookie") ?? string.Empty);
+					Assert.DoesNotContain($"{cookieName}=", requests[1].GetHeader("Cookie") ?? string.Empty, StringComparison.Ordinal);
 				}
 				finally
 				{
@@ -742,9 +742,9 @@ namespace Microsoft.Maui.DeviceTests
 					if (withDestinationCookie)
 					{
 						var cookie = Assert.Single(server.RequestsFor("/plain")).GetHeader("Cookie");
-						Assert.Contains($"{cookieName}={(replaceContainer ? "replacement" : "ready")}", cookie);
+						Assert.Contains($"{cookieName}={(replaceContainer ? "replacement" : "ready")}", cookie, StringComparison.Ordinal);
 						if (replaceContainer)
-							Assert.DoesNotContain($"{cookieName}=ready", cookie);
+							Assert.DoesNotContain($"{cookieName}=ready", cookie, StringComparison.Ordinal);
 					}
 				});
 			});
@@ -804,7 +804,7 @@ namespace Microsoft.Maui.DeviceTests
 				var initialLoaded = WaitForNavigatedAsync(webView, initial.AbsoluteUri);
 				webView.Source = new UrlWebViewSource { Url = initial.AbsoluteUri };
 				await initialLoaded;
-				Assert.Contains($"{cookieName}=old", Assert.Single(server.RequestsFor("/initial")).GetHeader("Cookie"));
+				Assert.Contains($"{cookieName}=old", Assert.Single(server.RequestsFor("/initial")).GetHeader("Cookie"), StringComparison.Ordinal);
 				if (clearCookies)
 					webView.Cookies = new CookieContainer();
 
@@ -824,7 +824,7 @@ namespace Microsoft.Maui.DeviceTests
 					await loaded;
 					var request = Assert.Single(server.RequestsFor("/second"));
 					if (clearCookies)
-						Assert.DoesNotContain($"{cookieName}=", request.GetHeader("Cookie") ?? "");
+						Assert.DoesNotContain($"{cookieName}=", request.GetHeader("Cookie") ?? "", StringComparison.Ordinal);
 					else
 						await AssertHelpers.AssertEventually(() => webView.Cookies.GetCookies(initial)[cookieName]?.Value == "refreshed");
 				});

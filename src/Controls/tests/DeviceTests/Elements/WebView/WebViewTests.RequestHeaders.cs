@@ -490,6 +490,11 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
+					// Detach the client before it is disposed: a late WebView callback
+					// (e.g. OnReceivedError once the loopback server closes) must not
+					// reach a client whose managed peer is already gone.
+					view.StopLoading();
+					view.SetWebViewClient(null!);
 					view.Destroy();
 				}
 			});
@@ -1141,6 +1146,13 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
+					// The manually created view is not the handler's PlatformView, so
+					// DisconnectHandler does not detach its client. Detach it here before
+					// the using declarations dispose the client, otherwise a late
+					// OnReceivedError on the Java client crashes the test process.
+					view.StopLoading();
+					view.SetWebViewClient(null!);
+					view.Destroy();
 					((IElementHandler)handler).DisconnectHandler();
 				}
 			});

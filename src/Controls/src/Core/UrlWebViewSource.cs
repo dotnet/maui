@@ -14,7 +14,7 @@ namespace Microsoft.Maui.Controls
 			propertyChanged: (bindable, oldvalue, newvalue) => ((UrlWebViewSource)bindable).OnSourceChanged());
 
 		/// <summary>Bindable property for <see cref="Headers"/>.</summary>
-		public static readonly BindableProperty HeadersProperty = BindableProperty.Create(nameof(Headers), typeof(IDictionary<string, string>), typeof(UrlWebViewSource), default(IDictionary<string, string>),
+		public static readonly BindableProperty HeadersProperty = BindableProperty<IDictionary<string, string>>.CreateCompatible(nameof(Headers), typeof(UrlWebViewSource), default(IDictionary<string, string>),
 			propertyChanged: (bindable, oldvalue, newvalue) => ((UrlWebViewSource)bindable).OnSourceChanged());
 
 		/// <summary>
@@ -40,8 +40,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public IDictionary<string, string> Headers
 		{
-			get { return (IDictionary<string, string>)GetValue(HeadersProperty); }
-			set { SetValue(HeadersProperty, value); }
+			get { return GetValue((BindableProperty<IDictionary<string, string>>)HeadersProperty); }
+			set { SetValue((BindableProperty<IDictionary<string, string>>)HeadersProperty, value); }
 		}
 
 		/// <inheritdoc/>
