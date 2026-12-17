@@ -835,7 +835,7 @@ namespace Microsoft.Maui.Controls
 				(animationCommit && specificity == SetterSpecificity.DefaultValue))
 				&& property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true;
 
-		// A reentrant clear can make a shadowed write effective before the queue is drained.
+		// A reentrant clear or animation release can make a shadowed write effective before the queue is drained.
 		BindablePropertyContext GetShadowedProjectionContext(BindableProperty property, SetterSpecificity specificity, bool animationCommit = false)
 		{
 			if (specificity.IsHandler || GetContext(property) is not { } context ||
@@ -850,7 +850,8 @@ namespace Microsoft.Maui.Controls
 			var incoming = context.NotifyingSetterSpecificity;
 			if (!animationCommit && incoming > current)
 				current = incoming;
-			if (current.IsAnimation || specificity >= current || ReplacesManualValueWithDynamicResource(context, specificity, current))
+			if ((current.IsAnimation && (context.Attributes & BindableContextAttributes.IsNotifyingProjectedClear) == 0) ||
+				specificity >= current || ReplacesManualValueWithDynamicResource(context, specificity, current))
 				return null;
 			return context;
 		}

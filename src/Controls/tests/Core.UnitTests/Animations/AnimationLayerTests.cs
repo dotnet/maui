@@ -165,6 +165,52 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 			Assert.Equal(4d, slider.Value);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void SliderValueQueuedDuringAnimationReleaseRetainsItsRequest(bool useBindableProperty)
+		{
+			var slider = new Slider { StepSize = 3, Maximum = 10, Style = SliderValueStyle(4) };
+			var player = HoldSliderValue(slider);
+			var changes = new List<double>();
+			slider.ValueChanged += (_, e) => changes.Add(e.NewValue);
+			slider.PropertyChanging += SetLocalValue;
+
+			player.Stop(StopBehavior.Release);
+
+			Assert.Equal(new[] { 3d, 9d }, changes);
+			Assert.Equal(9d, slider.Value);
+			slider.StepSize = null;
+			Assert.Equal(8d, slider.Value);
+
+			void SetLocalValue(object sender, PropertyChangingEventArgs e)
+			{
+				if (e.PropertyName != nameof(Slider.Value))
+					return;
+
+				slider.PropertyChanging -= SetLocalValue;
+				Assert.Equal(6d, slider.Value);
+				if (useBindableProperty)
+					slider.SetValue(Slider.ValueProperty, 8d);
+				else
+					slider.Value = 8d;
+			}
+		}
+
+		StoryboardPlayer HoldSliderValue(Slider slider)
+		{
+			var player = Storyboard.Create()
+				.WithDuration(Ms(100))
+				.WithFillMode(AnimationFillMode.None)
+				.AddTrack<double>(Slider.ValueProperty, track => track.At(0, 6d).At(1, 6d))
+				.Build()
+				.Begin(slider);
+
+			Advance(50);
+			Assert.Equal(6d, slider.Value);
+			return player;
+		}
+
 		[Fact]
 		public void ReleaseOnEqualValueRaisesNothing()
 		{
