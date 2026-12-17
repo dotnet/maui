@@ -752,24 +752,26 @@ static class NodeSGExtensions
 
 	public static void RegisterSourceInfo(this INode node, SourceGenContext context, IndentedTextWriter writer, bool update = true)
 	{
-		if (!context.ProjectItem.EnableDiagnostics)
+		if (context.Variables.TryGetValue(node, out var variable))
+			node.RegisterSourceInfo(writer, context.ProjectItem, context.Compilation.Assembly.Name, variable.ValueAccessor, update);
+	}
+
+	public static void RegisterSourceInfo(this INode node, IndentedTextWriter writer, ProjectItem? projectItem, string assembly, string valueAccessor, bool update = true)
+	{
+		if (projectItem?.EnableDiagnostics != true)
 			return;
 
-		if (!context.Variables.TryGetValue(node, out var variable))
-			return;
-
-		var assembly = context.Compilation.Assembly.Name;
-		var filePath = context.ProjectItem.RelativePath;
+		var filePath = projectItem.RelativePath;
 		var lineInfo = node as IXmlLineInfo;
 
 		if (!update)
 		{
-			writer.WriteLine($"if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo({variable.ValueAccessor}!) == null)");
+			writer.WriteLine($"if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo({valueAccessor}!) == null)");
 			writer.Indent++;
 		}
 		// on other inflators, we do not replace path separator, so keep the bug for compat
 		// filePath = new UriBuilder() { Path = filePath }.Path; // ensure the file use the right separator
-		writer.WriteLine($"global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo({variable.ValueAccessor}!, new global::System.Uri(@\"{filePath};assembly={assembly}\", global::System.UriKind.Relative), {lineInfo?.LineNumber ?? -1}, {lineInfo?.LinePosition ?? -1});");
+		writer.WriteLine($"global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo({valueAccessor}!, new global::System.Uri(@\"{filePath};assembly={assembly}\", global::System.UriKind.Relative), {lineInfo?.LineNumber ?? -1}, {lineInfo?.LinePosition ?? -1});");
 		if (!update)
 			writer.Indent--;
 	}
