@@ -219,7 +219,6 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			// If we haven't initialized yet, this is a no-op
 			if (_webviewManager is { } manager)
 			{
-				var hostPage = _hostPageProvider?.StartedPage;
 				var logger = Services!.GetService<ILogger<BlazorWebViewHandler>>()
 					?? NullLogger<BlazorWebViewHandler>.Instance;
 
@@ -240,8 +239,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 					foreach (var item in oldItems.Except(newItems))
 					{
-						// A rejected duplicate in the public collection does not own the generated root.
-						if (hostPage?.OwnsSelector(item.Selector) != true)
+						// A rejected duplicate of a page-owned root must not remove the page's registration.
+						if (_hostPageProvider?.StartedPage?.OwnsSelector(item.Selector) != true)
 							await item.RemoveFromWebViewManagerAsync(manager);
 					}
 				});

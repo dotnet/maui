@@ -86,17 +86,9 @@
   </Target>
 
   <!--
-    Generate a minimal, deterministic asset manifest so that fingerprinted assets (@Assets) can be
-    resolved at runtime. Blazor Web Apps build the ResourceAssetCollection from the endpoint
-    descriptors registered by MapStaticAssets. Hybrid apps have no server, so MAUI projects the
-    build-time endpoint items instead.
-
-    Each retained entry mirrors a Blazor ResourceAsset: the served Url plus the endpoint properties Blazor
-    uses (label for @Assets resolution, integrity for SRI, and the preload hints). Volatile serving-only
-    headers (Last-Modified) are intentionally excluded, and entries are emitted sorted, so the file is byte
-    identical across architectures - which the SDK requires when merging universal (multi-RID) app bundles.
-    The file is bundled OUTSIDE wwwroot so it is never exposed to the web view, and BlazorWebView reads it
-    from the app package via FileSystem.OpenAppPackageFileAsync.
+    Project the build-time static web asset endpoints into a deterministic manifest (the data MapStaticAssets
+    uses in Blazor Web Apps) so @Assets resolves at runtime. It is sorted and excludes volatile headers so
+    multi-RID bundles can merge it, and is bundled outside wwwroot so it is never served.
   -->
   <PropertyGroup>
     <_MauiBlazorBuildTasksAssembly>$(MSBuildThisFileDirectory)Microsoft.AspNetCore.Components.WebView.Maui.Build.Tasks.dll</_MauiBlazorBuildTasksAssembly>
