@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -2104,6 +2105,136 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(0, (int)heldElsewhere.Item);
 				GC.KeepAlive(heldElsewhere);
 			});
+		}
+
+		[Theory]
+		[InlineData(ItemsLayoutOrientation.Vertical)]
+		[InlineData(ItemsLayoutOrientation.Horizontal)]
+		public async Task RemeasuringVisibleItemDoesNotScrollToFirstItem(ItemsLayoutOrientation orientation)
+		{
+			SetupItemRemeasureBuilder();
+
+			var items = CreateResizableItems();
+			var collectionView = CreateResizableItemsCollectionView(items, orientation);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeView = handler.Controller.CollectionView;
+				double Offset() => orientation == ItemsLayoutOrientation.Horizontal ? nativeView.ContentOffset.X : nativeView.ContentOffset.Y;
+
+				var cell = await ScrollToResizableItem(collectionView, nativeView, Offset);
+				Assert.IsType<TemplatedCell2>(cell);
+				items[52].Size = 140;
+
+				await Task.Delay(1000);
+
+				Assert.True(Offset() > 500, $"Expected the scroll position to be kept away from the first item, but the offset was {Offset()}.");
+			});
+		}
+
+		[Theory]
+		[InlineData("Add")]
+		[InlineData("Insert")]
+		[InlineData("Remove")]
+		[InlineData("Replace")]
+		public async Task KeepItemsInViewScrollsToFirstItemWhenItemsChange(string change)
+		{
+			SetupItemRemeasureBuilder();
+
+			var items = CreateResizableItems();
+			var collectionView = CreateResizableItemsCollectionView(items, ItemsLayoutOrientation.Vertical);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeView = handler.Controller.CollectionView;
+				double Offset() => nativeView.ContentOffset.Y;
+
+				await ScrollToResizableItem(collectionView, nativeView, Offset);
+
+				switch (change)
+				{
+					case "Add":
+						items.Add(new ResizableItem());
+						break;
+					case "Insert":
+						items.Insert(52, new ResizableItem());
+						break;
+					case "Remove":
+						items.RemoveAt(52);
+						break;
+					case "Replace":
+						items[52] = new ResizableItem();
+						break;
+				}
+
+				await Task.Delay(1000);
+
+				Assert.Contains(nativeView.IndexPathsForVisibleItems, path => path.Item == 0);
+			});
+		}
+
+		void SetupItemRemeasureBuilder()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					RegisterCommonHandlers(handlers);
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				});
+			});
+		}
+
+		static ObservableCollection<ResizableItem> CreateResizableItems() =>
+			new(Enumerable.Range(0, 100).Select(_ => new ResizableItem()));
+
+		static CollectionView CreateResizableItemsCollectionView(ObservableCollection<ResizableItem> items, ItemsLayoutOrientation orientation)
+		{
+			var isHorizontal = orientation == ItemsLayoutOrientation.Horizontal;
+			return new CollectionView
+			{
+				HeightRequest = 450,
+				WidthRequest = 300,
+				ItemsLayout = new LinearItemsLayout(orientation),
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { Text = "Item" };
+					label.SetBinding(isHorizontal ? VisualElement.WidthRequestProperty : VisualElement.HeightRequestProperty, nameof(ResizableItem.Size));
+					return label;
+				})
+			};
+		}
+
+		static async Task<UICollectionViewCell> ScrollToResizableItem(CollectionView collectionView, UICollectionView nativeView, Func<double> offset)
+		{
+			await Task.Delay(1000);
+			collectionView.ScrollTo(50, position: ScrollToPosition.Start, animate: false);
+			await Task.Delay(1500);
+
+			Assert.True(offset() > 1000, $"Expected to start scrolled to the middle of the list, but the offset was {offset()}.");
+
+			var cell = nativeView.CellForItem(NSIndexPath.FromItemSection(52, 0));
+			Assert.NotNull(cell);
+			return cell;
+		}
+
+		class ResizableItem : INotifyPropertyChanged
+		{
+			double _size = 100;
+
+			public double Size
+			{
+				get => _size;
+				set
+				{
+					_size = value;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Size)));
+				}
+			}
+
+			public event PropertyChangedEventHandler PropertyChanged;
 		}
 
 		[Fact]
