@@ -4,10 +4,11 @@ using PlatformView = Microsoft.Maui.Maps.Platform.MauiMKMapView;
 using PlatformView = Android.Gms.Maps.MapView;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0 && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -37,6 +38,10 @@ namespace Microsoft.Maui.Maps.Handlers
 			[nameof(IMap.Elements)] = MapElements,
 		};
 
+		static readonly IPropertyMapper DefaultMapper = Mapper;
+		static readonly Action<IElementHandler, IElement>? DefaultMapElementsMapping = DefaultMapper.GetProperty(nameof(IMap.Elements));
+		readonly IPropertyMapper _mapMapper;
+
 		/// <summary>
 		/// The command mapper that maps cross-platform commands to platform-specific methods.
 		/// </summary>
@@ -51,7 +56,7 @@ namespace Microsoft.Maui.Maps.Handlers
 		/// <summary>
 		/// Initializes a new instance of the <see cref="MapHandler"/> class with default mappers.
 		/// </summary>
-		public MapHandler() : base(Mapper, CommandMapper)
+		public MapHandler() : this(null, null)
 		{
 
 		}
@@ -64,11 +69,29 @@ namespace Microsoft.Maui.Maps.Handlers
 		public MapHandler(IPropertyMapper? mapper = null, CommandMapper? commandMapper = null)
 		: base(mapper ?? Mapper, commandMapper ?? CommandMapper)
 		{
+			_mapMapper = mapper ?? Mapper;
 		}
 
 		IMap IMapHandler.VirtualView => VirtualView;
 
 		PlatformView IMapHandler.PlatformView => PlatformView;
+
+		internal void UpdateMapElements(IList elements)
+		{
+			var mapper = (VirtualView as IPropertyMapperView)?.GetPropertyMapperOverrides() ?? _mapMapper;
+			// Derived handlers and customized mappings must keep their existing UpdateValue behavior.
+			if (GetType() == typeof(MapHandler) &&
+				ReferenceEquals(mapper, DefaultMapper) &&
+				mapper.GetProperty(nameof(IMap.Elements)) == DefaultMapElementsMapping)
+			{
+#if __IOS__ || MACCATALYST || MONOANDROID
+				AppendMapElements(elements);
+				return;
+#endif
+			}
+
+			UpdateValue(nameof(IMap.Elements));
+		}
 
 		/// <summary>
 		/// Maps the <see cref="IMapHandler.UpdateMapElement"/> command to the platform-specific implementation.
