@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components.WebView;
@@ -108,7 +109,16 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		private HostStartup? _hostStartup;
 		private IReadOnlyList<HybridRootComponentRegistration>? _hostRoots;
 
-		private sealed record HostStartup(Type AppType, string? RootElementId, string StartPath, IServiceProvider Services);
+		private sealed record HostStartup(Type AppType, string? RootElementId, string StartPath, IServiceProvider Services)
+		{
+			// A provider's own Equals must not merge distinct service scopes.
+			public bool Equals(HostStartup? other) =>
+				other is not null && AppType == other.AppType && RootElementId == other.RootElementId &&
+				StartPath == other.StartPath && ReferenceEquals(Services, other.Services);
+
+			public override int GetHashCode() =>
+				HashCode.Combine(AppType, RootElementId, StartPath, RuntimeHelpers.GetHashCode(Services));
+		}
 
 		private static Uri HostOrigin =>
 #if IOS || MACCATALYST
@@ -134,26 +144,31 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				return;
 			}
 
-			if (RootComponents is null || Services is not { } services || PlatformView is null)
+			if (RootComponents is null || PlatformView is null || CurrentHostStartup() is not { } startup)
 				return;
 
-			if (_hostStartup is { } pending && pending.AppType == appType &&
-				pending.RootElementId == view.AppRootElementId && pending.StartPath == view.StartPath &&
-				ReferenceEquals(pending.Services, services))
+			// Record equality defines one startup; an equal pending render is reused.
+			if (startup == _hostStartup)
 				return;
 
-			var startup = new HostStartup(appType, view.AppRootElementId, view.StartPath, services);
 			_hostStartup = startup;
+			var services = startup.Services;
 			var dispatcher = services.GetRequiredService<IDispatcher>();
 			var logger = services.GetService<ILogger<BlazorWebViewHandler>>() ?? NullLogger<BlazorWebViewHandler>.Instance;
 			var render = Task.Run(() => PreparedHostDocument.RenderAsync(appType, services, HostOrigin, startup.StartPath, startup.RootElementId, logger));
-			_ = RenderAppTypeThenStartAsync(view, startup, render, dispatcher).ObserveExceptionsAsync(logger, nameof(RenderAppTypeThenStartAsync));
+			_ = RenderAppTypeThenStartAsync(view, startup, render, dispatcher, logger).ObserveExceptionsAsync(logger, nameof(RenderAppTypeThenStartAsync));
 		}
 
+		private HostStartup? CurrentHostStartup() =>
+			VirtualView is BlazorWebView { AppType: { } appType } view && Services is { } services
+				? new HostStartup(appType, view.AppRootElementId, view.StartPath, services)
+				: null;
+
 		private async Task RenderAppTypeThenStartAsync(
-			BlazorWebView view, HostStartup startup, Task<PreparedHostDocument> render, IDispatcher dispatcher)
+			BlazorWebView view, HostStartup startup, Task<PreparedHostDocument> render, IDispatcher dispatcher, ILogger logger)
 		{
 			await ((Task)render).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+			var applied = false;
 			await dispatcher.DispatchAsync(() =>
 			{
 				if (!ReferenceEquals(_hostStartup, startup) || PlatformView is null ||
@@ -161,19 +176,21 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 					return;
 
 				_hostStartup = null;
-				if (!ReferenceEquals(Services, startup.Services) || view.StartPath != startup.StartPath)
+				if (CurrentHostStartup() != startup)
 				{
 					StartWebViewCoreOrRenderAppType();
 					return;
 				}
 
+				applied = true;
 				var document = render.GetAwaiter().GetResult();
 				ValidateHostRoots(document);
 				StartWebViewCore(startup.Services, hostPage: null, document);
 			}).ConfigureAwait(false);
 
-			// Observe failures even when this render was superseded.
-			await render.ConfigureAwait(false);
+			// A failed current render surfaces through DispatchAsync. A superseded failure is no longer actionable.
+			if (!applied && render.Exception is { } superseded)
+				logger.LogDebug(superseded, "A superseded BlazorWebView AppType host render failed.");
 		}
 
 		private static (string ContentRoot, string HostPath) GetHostPaths(string? hostPage, PreparedHostDocument? document)
