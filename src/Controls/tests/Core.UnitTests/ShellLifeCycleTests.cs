@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Internals;
+using NSubstitute;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -539,6 +540,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			await shell.Navigation.PopToRootAsync();
 			shell.TestCount(1);
+		}
+
+		[Theory]
+		[InlineData(NavigationType.Pop)]
+		[InlineData(NavigationType.PopToRoot)]
+		public void RootPageKeepsHandlerWhenPopCompletesAfterPush(NavigationType navigationType)
+		{
+			var rootPage = new ContentPage();
+			var shell = new TestShell(CreateShellItem(rootPage));
+			var handler = Substitute.For<IViewHandler>();
+			rootPage.Handler = handler;
+
+			rootPage.SendNavigatedFrom(new NavigatedFromEventArgs(new ContentPage(), navigationType));
+
+			handler.DidNotReceive().DisconnectHandler();
 		}
 
 		[Fact]
