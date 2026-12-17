@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 
 namespace Microsoft.Maui.Controls
@@ -43,6 +44,11 @@ namespace Microsoft.Maui.Controls
 		public int Count => _internal.Count;
 
 		public bool IsReadOnly => false;
+
+		// Other IList implementations may use a custom Contains policy.
+		internal bool UsesDefaultContains => _internal is object[] ||
+			_internal.GetType() == typeof(List<object>) ||
+			_internal.GetType() == typeof(ObservableCollection<object>);
 
 		public void Add(object item)
 		{

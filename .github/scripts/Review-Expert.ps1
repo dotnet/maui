@@ -201,6 +201,50 @@ function Get-ExpertFeedback {
     }
 }
 
+function Get-ExpertSeverity {
+    param([string]$Body)
+    $match = [regex]::Match($Body, '^\s*\*\*\[(critical|major|moderate|minor)\]')
+    if ($match.Success) { return $match.Groups[1].Value }
+    return ''
+}
+
+function Test-ExpertBlocking {
+    # Only these send a PR back for another MAUI Autopilot fix round; the final review before "ready" asks
+    # for critical only. Moderate and minor findings are suggestions for the author.
+    param([string]$Body, [bool]$CriticalOnly)
+    $severity = Get-ExpertSeverity $Body
+    return $severity -ceq 'critical' -or (-not $CriticalOnly -and $severity -ceq 'major')
+}
+
+function Get-ExpertDeclinedThreads {
+    # Expert findings that a MAUI Autopilot fix round answered "Not changed", with a reason.
+    param([object[]]$Inline)
+    $replies = @{}
+    foreach ($comment in $Inline) {
+        if ($comment.in_reply_to_id -and $comment.user.login -ceq 'github-actions[bot]' -and
+            ([string]$comment.body) -match 'MAUI Autopilot' -and ([string]$comment.body).Contains("$([char]0x274C) Not changed")) {
+            $replies[[string]$comment.in_reply_to_id] = $true
+        }
+    }
+    return @(foreach ($comment in $Inline) {
+        if (-not $comment.in_reply_to_id -and $comment.user.login -ceq 'github-actions[bot]' -and
+            (Get-ExpertSeverity ([string]$comment.body)) -and $replies.ContainsKey([string]$comment.id)) {
+            $line = if ($comment.line) { $comment.line } else { $comment.original_line }
+            [pscustomobject]@{ id = $comment.id; path = [string]$comment.path; line = [int]$line }
+        }
+    })
+}
+
+function Find-ExpertDeclinedMatch {
+    # A re-raised finding is usually reworded, so match the place: same file, within 10 lines. Critical
+    # findings are always published.
+    param([object]$Finding, [object[]]$Declined)
+    if ((Get-ExpertSeverity ([string]$Finding.body)) -ceq 'critical') { return $null }
+    return @($Declined | Where-Object {
+        $_.path -ceq $Finding.path -and [Math]::Abs($_.line - [int]$Finding.line) -le 10
+    }) | Select-Object -First 1
+}
+
 function Get-ExpertCarriedResults {
     # An Autopilot review that stopped part-way (for example at the per-run AI credits cap) keeps the dimension
     # results it finished. A retry on the same code reuses them instead of paying for them again.
@@ -376,7 +420,7 @@ function Get-ExpertDimensions {
             throw 'Routed dimensions must be distinct integers from 1 through 32.'
         }
     }
-    foreach ($id in @(5, 6, 16)) {
+    foreach ($id in @(5, 6)) {
         if (-not $ids.Contains($id)) { throw 'An always-active expert dimension was omitted.' }
     }
     return $ids
@@ -405,7 +449,7 @@ function Get-ExpertExpectedDimensions {
     if ($start -lt 0 -or $end -le $start) { throw 'Canonical dimension routing is missing.' }
     $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
         [Text.Encoding]::UTF8.GetBytes($rulebook.Substring($start, $end - $start)))).ToLowerInvariant()
-    if ($hash -cne 'fe74b82c57f28093ec9c532efc38d7b127cc55754963a0e776d785362171c1f8') {
+    if ($hash -cne '9f3b4b896feb908ba5f0601be15413ef32d2b8ec87d4d98265c9a6f79aaa3b8a') {
         throw 'Canonical routing changed; update the trusted dimension mapping before reviewing.'
     }
     $rules = @(
@@ -441,18 +485,16 @@ function Get-ExpertExpectedDimensions {
         @{ pattern = '^src/Controls/tests/[^/]+/snapshots/.+\.(png|jpe?g)$'; ids = @(32, 6) }
     )
     $ids = [Collections.Generic.HashSet[int]]::new()
-    foreach ($id in @(5, 6, 16)) { [void]$ids.Add($id) }
+    foreach ($id in @(5, 6)) { [void]$ids.Add($id) }
     foreach ($path in $Paths) {
         foreach ($rule in $rules) {
             if ($path -match $rule.pattern) {
                 foreach ($id in $rule.ids) { [void]$ids.Add($id) }
             }
         }
-        if ($path -match 'PublicAPI\.Unshipped\.txt$') { [void]$ids.Add(7) }
+        if ($path -match 'PublicAPI\.(Shipped|Unshipped)\.txt$') { [void]$ids.Add(7) }
         if ($path -match '(^|/)Compatibility/') { [void]$ids.Add(12) }
-        if ($path -match '\.cs$') { [void]$ids.Add(12); [void]$ids.Add(18) }
-        if ($path -notmatch '\.(md|txt|png|jpg|jpeg|gif|svg|ico)$' -or
-            $path -match '^\.github/workflows/') { [void]$ids.Add(31) }
+        if ($path -match '\.cs$') { [void]$ids.Add(12) }
         if ($path -match 'AutomationProperties|SemanticProperties') {
             [void]$ids.Add(30); [void]$ids.Add(10)
         }
@@ -460,8 +502,7 @@ function Get-ExpertExpectedDimensions {
     if ($Diff -match 'AutomationProperties|SemanticProperties') {
         [void]$ids.Add(30); [void]$ids.Add(10)
     }
-    if ($Diff -match '(?m)^[+-](?![+-]).*\bpublic\b') { [void]$ids.Add(7) }
-    if ($Diff -match 'Reflection|Type\.GetType|Activator\.CreateInstance|RequiresDynamicCode|RequiresUnreferencedCode|DynamicallyAccessedMembers|FeatureGuard|UnconditionalSuppressMessage|IL[23]0[0-9]{2}') {
+    if ($Diff -match '\[ElementHandler\b|Reflection|Type\.GetType|Activator\.CreateInstance|RequiresDynamicCode|RequiresUnreferencedCode|DynamicallyAccessedMembers|FeatureGuard|UnconditionalSuppressMessage|IL[23]0[0-9]{2}') {
         [void]$ids.Add(18)
     }
     if ($Diff -match '(?i)default|DefaultValue|BindableProperty\.Create|(?m)^-(?!-).*\bpublic\b') {
@@ -470,6 +511,13 @@ function Get-ExpertExpectedDimensions {
     if ($Diff -match '(?i)archive|extract|unzip|ArgumentList|ProcessStartInfo|Process\.Start|Start-Process|Join-Path|GetFullPath|Path\.(Combine|Join)|deserializ|ConvertFrom-Json|JsonSerializer|JsonConvert|Uri\b|deep.?link|credential|connection.?string|password|private.?key|access.?token|gh[pousr]_[A-Za-z0-9]{20}|github_pat_|AKIA[0-9A-Z]{16}') {
         [void]$ids.Add(31)
     }
+    # Complexity Reduction: 300 or more added lines of shipped source (src/**/src/**, not tests or samples).
+    $added = 0
+    foreach ($file in [regex]::Split($Diff, '(?m)^(?=diff --git )')) {
+        if ($file -notmatch '^diff --git a/\S+ b/(src/\S+?/src/\S+)' -or $Matches[1] -match '(?i)/(tests?|samples)/') { continue }
+        $added += [regex]::Matches($file, '(?m)^\+(?!\+\+ )').Count
+    }
+    if ($added -ge 300) { [void]$ids.Add(16) }
     return ,@($ids | Sort-Object)
 }
 
@@ -567,8 +615,8 @@ function Write-ExpertRulebookSlices {
 function Get-ExpertIncrementalScope {
     param([Collections.IDictionary]$Feedback, [string[]]$Paths, [string]$Head, [int[]]$FullDimensions)
 
-    # An Autopilot re-review after a fix round re-runs only the dimensions that had findings in this loop
-    # and those the code changed since the previous review routes to. The rest were clean on unchanged code.
+    # An Autopilot re-review after a fix round re-runs only the dimensions that had findings in the previous
+    # review and those the code changed since it routes to, on that change. The rest were clean on unchanged code.
     $command = '^\s*/review\s+autopilot\s*$'
     $starts = @(@($Feedback.comments | Where-Object {
         ($_.user.type -ceq 'User' -and [string]$_.body -match $command) -or
@@ -585,10 +633,11 @@ function Get-ExpertIncrementalScope {
     $names = Get-ExpertDimensionNames
     $ids = @{}
     foreach ($id in $names.Keys) { $ids[$names[$id]] = $id }
-    # Every dimension with a finding this loop, including findings withheld as duplicates of earlier comments.
+    # Every dimension with a finding in the previous review: the fix round answered those. Earlier findings
+    # were answered in earlier rounds and re-checked by the reviews since.
     $found = [Collections.Generic.HashSet[int]]::new()
     foreach ($comment in @($Feedback.inline | Where-Object {
-        $_.user.login -ceq 'github-actions[bot]' -and [string]$_.created_at -gt $loopStart })) {
+        $_.user.login -ceq 'github-actions[bot]' -and $_.pull_request_review_id -eq $previous.id })) {
         $match = [regex]::Match([string]$comment.body, '^\*\*\[(?:critical|major|moderate|minor)\]\s+([^*]+?)\*\*')
         if ($match.Success -and $ids.ContainsKey($match.Groups[1].Value)) { [void]$found.Add($ids[$match.Groups[1].Value]) }
     }
@@ -604,7 +653,7 @@ function Get-ExpertIncrementalScope {
     } catch { return $null }
     $deltaDimensions = Get-ExpertExpectedDimensions -Paths $delta -Diff $deltaDiff
     $selected = [Collections.Generic.HashSet[int]]::new()
-    foreach ($id in @(5, 6, 16) + @($found) + @($deltaDimensions)) {
+    foreach ($id in @(5, 6) + @($found) + @($deltaDimensions)) {
         if ($FullDimensions -contains $id) { [void]$selected.Add($id) }
     }
     if ($selected.Count -ge $FullDimensions.Count) { return $null }
@@ -614,6 +663,7 @@ function Get-ExpertIncrementalScope {
         dimensions = @($selected | Sort-Object)
         carried_dimensions = @($FullDimensions | Where-Object { -not $selected.Contains($_) })
         changed_paths = $delta
+        delta_diff = $deltaDiff
     }
 }
 
@@ -658,7 +708,11 @@ function Invoke-ExpertGather {
     $scope = if ($env:EXPERT_REVIEW_SCOPE -ceq 'incremental') {
         Get-ExpertIncrementalScope -Feedback $feedback -Paths $paths -Head $head -FullDimensions $expectedDimensions
     }
-    if ($scope) { $expectedDimensions = $scope.dimensions }
+    if ($scope) {
+        $expectedDimensions = $scope.dimensions
+        [IO.File]::WriteAllText((Join-Path $OutputDirectory 'delta.diff'), [string]$scope.delta_diff, [Text.UTF8Encoding]::new($false))
+        $scope.Remove('delta_diff')
+    }
     Write-ExpertRulebookSlices -Dimensions $expectedDimensions -Directory (Join-Path $OutputDirectory 'rules')
     if ($files.Count -ne $paths.Count -or $files.Count -ne $pr.changed_files) {
         $gaps.Add('GitHub changed-file metadata is incomplete; use the full pinned git diff and source.')
@@ -718,6 +772,7 @@ function Invoke-ExpertGather {
         expected_dimensions = $expectedDimensions
     }
     if ($scope) { $context.review_scope = $scope }
+    if ($env:EXPERT_REVIEW_SCOPE -ceq 'final') { $context.final_review = $true }
     if ($env:EXPERT_REVIEW_SCOPE -ceq 'incremental') {
         $carried = Get-ExpertCarriedResults -Head $head -Base $base -Dimensions @($expectedDimensions) `
             -Directory (Join-Path $OutputDirectory 'resumed')
@@ -937,8 +992,20 @@ function Invoke-ExpertPrepare {
         $breakingWithheld = @($unplaced | Where-Object { $_ -cmatch $breakingPattern }).Count
         $inline = [Collections.Generic.List[object]]::new()
         $repeated = [Collections.Generic.List[object]]::new()
+        $declinedThreads = Get-ExpertDeclinedThreads @($feedback.inline)
+        $skipped = [Collections.Generic.List[object]]::new()
+        $criticalOnly = $context.Contains('final_review') -and $context.final_review -eq $true
+        $blockingCount = @($unplaced | Where-Object { Test-ExpertBlocking ([string]$_) $criticalOnly }).Count
         foreach ($finding in $findings) {
-            $expectedBody = Get-ExpertPublicationBody $finding.body
+            $declined = Find-ExpertDeclinedMatch $finding $declinedThreads
+            if ($declined) {
+                $skipped.Add($declined)
+                continue
+            }
+            # MAUI Autopilot skips threads that carry the suggestion line.
+            $publishBody = if (Test-ExpertBlocking ([string]$finding.body) $criticalOnly) { $blockingCount++; $finding.body }
+                else { "$($finding.body)`n`n_Suggestion; doesn't block MAUI Autopilot._" }
+            $expectedBody = Get-ExpertPublicationBody $publishBody
             $isBreaking = $finding.body -cmatch $breakingPattern
             $alreadyPosted = @($feedback.inline | Where-Object {
                 $_.path -ceq $finding.path -and $_.line -eq $finding.line -and
@@ -961,6 +1028,7 @@ function Invoke-ExpertPrepare {
                 if ($isBreaking) { $breakingWithheld++ }
             }
         }
+        $findingCount -= $skipped.Count
         $breakingCount = $breakingLocations.Count + $breakingWithheld
         $receipt.inline_comments = $inline.ToArray()
         $receipt.withheld_findings = $unplaced.ToArray()
@@ -987,6 +1055,10 @@ function Invoke-ExpertPrepare {
             })
             $body = if ($earlier.Count) { "## Expert Review $([char]0x2014) No more findings" } else { "## Expert Review $([char]0x2014) No findings" }
         }
+        if ($findingCount) {
+            $blockingNoun = if ($blockingCount -eq 0) { 'none blocking' } else { "$blockingCount blocking" }
+            $body += " ($blockingNoun)"
+        }
         if ($breakingCount) {
             $breakingNoun = if ($breakingCount -eq 1) { 'breaking change' } else { 'breaking changes' }
             $body += " $([char]0x00B7) $([char]0x26A0)$([char]0xFE0F) $breakingCount $breakingNoun"
@@ -1006,12 +1078,23 @@ function Invoke-ExpertPrepare {
             }
         }
         if ($incremental) {
-            $body += "`n`nRe-checked $($routed.Count) of $($routed.Count + @($context.review_scope.carried_dimensions).Count) dimensions: those with findings in this loop and those the changes since ``$(([string]$context.review_scope.previous_head).Substring(0, 7))`` touch. The others found nothing there, on unchanged code."
+            $body += "`n`nRe-checked $($routed.Count) of $($routed.Count + @($context.review_scope.carried_dimensions).Count) dimensions: those with findings in the previous review and those the changes since ``$(([string]$context.review_scope.previous_head).Substring(0, 7))`` touch. The others found nothing there, on unchanged code."
         }
         if ($gaps.Count) {
             $body += "`n`nSource assessment incomplete ($completed/$($dimensions.Count) dimensions); finding count is partial."
         }
         if ($inline.Count) { $body += "`n`nSee inline comments for details." }
+        if ($findingCount -gt $blockingCount) {
+            $blockingRule = if ($criticalOnly) { 'critical findings' } else { 'critical and major findings' }
+            $body += "`n`nOnly $blockingRule block MAUI Autopilot; the others are suggestions for the author."
+        }
+        if ($skipped.Count) {
+            # Reworded repeats of findings a fix round already declined with a reason; a maintainer decides those.
+            $body += "`n`nNot raised again, already answered in:"
+            foreach ($d in @($skipped | Sort-Object id -Unique)) {
+                $body += "`n- [``$($d.path):$($d.line)``]($env:GITHUB_SERVER_URL/$Repository/pull/$PRNumber#discussion_r$($d.id))"
+            }
+        }
         if ($findingCount -gt $inline.Count + $unplaced.Count) {
             # Name them, so a fix round (or a reader) knows which threads this count includes.
             $body += "`n`nStill reported, in earlier threads (not duplicated):"
@@ -1032,6 +1115,7 @@ function Invoke-ExpertPrepare {
         $receipt.review_body = Get-ExpertPublicationBody $body
         $receipt.finding_count = $findingCount
         $receipt.breaking_change_count = $breakingCount
+        $receipt.blocking_count = $blockingCount
         $items.Add(@{ type = 'submit_pull_request_review'; event = 'COMMENT'; body = $receipt.review_body })
         $output.items = $items.ToArray()
     }

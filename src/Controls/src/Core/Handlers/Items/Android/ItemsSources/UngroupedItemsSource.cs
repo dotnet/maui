@@ -15,6 +15,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public int Count => _source.Count;
 		internal MarshalingObservableCollection Snapshot => (_source as ObservableItemsSource)?.Snapshot;
 
+		internal ObservableItemsSource DeferredItemsSource => _source is ObservableItemsSource { HasDeferredItems: true } observable ? observable : null;
+
 		public bool HasHeader { get => _source.HasHeader; set => _source.HasHeader = value; }
 		public bool HasFooter { get => _source.HasFooter; set => _source.HasFooter = value; }
 

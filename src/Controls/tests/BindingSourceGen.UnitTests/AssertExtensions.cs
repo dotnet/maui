@@ -7,6 +7,37 @@ namespace BindingSourceGen.UnitTests;
 
 internal static class AssertExtensions
 {
+	internal static string SingleReadGetter(string reads, string result, string? conversion = null) => $$"""
+		getter: source => {
+			{{reads}}
+			{{(conversion is null ? "" : $"int bindingValue = {result};")}}
+			return ({{conversion ?? result}}, true);
+		},
+		""";
+
+	internal static string GuardedGetter(string value, string checks) => $$"""
+		getter: source => {
+			try
+			{
+				return ({{value}}, true);
+			}
+			catch (global::System.NullReferenceException)
+			{
+				if (global::System.AppContext.TryGetSwitch("Microsoft.Maui.Controls.SwallowCompiledBindingExceptions", out var swallow) && swallow)
+					return (default!, false);
+
+				try
+				{
+					throw;
+				}
+				catch (global::System.NullReferenceException) when (!({{checks}}))
+				{
+					return (default!, false);
+				}
+			}
+		},
+		""";
+
 	internal static void CodeIsEqual(string expectedCode, string actualCode)
 	{
 		var expectedLines = SplitCode(expectedCode);
@@ -37,7 +68,7 @@ internal static class AssertExtensions
 	}
 
 	private static IEnumerable<string> SplitCode(string code)
-		=> code.Split(Environment.NewLine)
+		=> code.Split('\n')
 			.Select(static line => line.Trim())
 			.Where(static line => !string.IsNullOrWhiteSpace(line));
 

@@ -1,4 +1,5 @@
 ﻿#nullable disable
+using AndroidX.RecyclerView.Widget;
 using Microsoft.Maui.Controls.Platform;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
@@ -22,6 +23,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			adapter?.UpdateSelectionMode();
 
 			handler.PlatformView.UpdateSelection(itemsView);
+		}
+
+		partial void UpdateIsItemTapEnabled(SelectableItemsView itemsView)
+		{
+			if (((IElementHandler)this).PlatformView is not RecyclerView recyclerView)
+				return;
+
+			var adapter = recyclerView.GetAdapter();
+			if (adapter is EmptyViewAdapter && recyclerView is
+				MauiRecyclerView<ReorderableItemsView, GroupableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>,
+					IGroupableItemsViewSource> mauiRecyclerView)
+				adapter = mauiRecyclerView.BackingItemsAdapter;
+
+			(adapter as ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>)?.UpdateItemTapEnabled();
 		}
 	}
 }

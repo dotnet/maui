@@ -24,12 +24,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public ListSource(IEnumerable<object> enumerable)
 		{
 			OriginalSource = enumerable;
+			HasDeferredItems = true;
 			_itemsSource = new List<object>(enumerable);
 		}
 
 		public ListSource(IEnumerable enumerable)
 		{
 			OriginalSource = enumerable;
+			HasDeferredItems = true;
 			Materialize(enumerable);
 		}
 
@@ -68,6 +70,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal IList WrappedList => _itemsSource;
 
 		internal bool HasLiveCount { get; }
+		internal bool HasDeferredItems { get; }
 
 		public bool HasHeader { get; set; }
 		public bool HasFooter { get; set; }

@@ -120,6 +120,8 @@ $suites = @(if ($combined) {
     $context.suites | Where-Object { $_ -cin @('ui', 'device') } | Select-Object -Unique
 } elseif ($context.PSObject.Properties['suite'] -and $context.suite -ceq 'device') { 'device' } else { 'ui' })
 if (-not $suites.Count) { throw 'The collected context names no test suite to run.' }
+# Suites that run in full without an AI selection (the readiness gate's maui-pr run).
+$fullSuites = @(if ($combined -and $context.PSObject.Properties['fullSuites']) { $context.fullSuites | Where-Object { $_ -ceq 'mauipr' } | Select-Object -Unique })
 $definitionOverride = $DefinitionId
 $proposals = Get-Proposals
 
@@ -138,6 +140,9 @@ function Resolve-SuiteSelection([string]$Suite) {
     .SYNOPSIS
     Validates each model's proposal for one suite and returns { inventory; selection; selectionError }.
     #>
+    if ($Suite -eq 'mauipr') {
+        return @{ inventory = [pscustomobject]@{ categories = @(); extraCategories = @(); platforms = @(Get-RunTestsPlatformIds) }; selection = New-RunTestsMauiPrSelection; selectionError = $null }
+    }
     $context = Get-SuiteContext $Suite
     $runnable = $null
     if ($Suite -eq 'device') {
@@ -415,7 +420,7 @@ function Invoke-SuiteRun {
 }
 
 $runs = [ordered]@{}
-foreach ($suite in $suites) { $runs[$suite] = Invoke-SuiteRun $suite }
+foreach ($suite in @($suites) + @($fullSuites)) { $runs[$suite] = Invoke-SuiteRun $suite }
 
 if ($combined) {
     $modelNames = @($proposals.Keys | ForEach-Object { $script:RunTestsModels[$_] })
