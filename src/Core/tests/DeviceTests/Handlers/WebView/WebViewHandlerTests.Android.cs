@@ -154,8 +154,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task SecondNativeManagedMauiWebViewLoadsWhenNavigatingClearsSource()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SecondNativeManagedMauiWebViewLoadsWhenNavigatingClearsSource(bool clearUrl)
 		{
 			await InvokeOnMainThreadAsync(() =>
 			{
@@ -167,16 +169,28 @@ namespace Microsoft.Maui.DeviceTests
 					using var view = new DelegateLoadTrackingMauiWebView(handler, handler.MauiContext!.Context!);
 					using var client = new WebViewClient();
 					view.SetWebViewClient(client);
-					webView.Source = new Controls.HtmlWebViewSource { Html = "<p>primary</p>" };
+					var source = new Controls.UrlWebViewSource { Url = "about:blank#primary" };
+					webView.Source = clearUrl ? source : new Controls.HtmlWebViewSource { Html = "<p>primary</p>" };
 					webView.Navigating += (_, args) =>
 					{
 						if (args.Url == url)
-							webView.Source = null;
+						{
+							if (clearUrl)
+								source.Url = null;
+							else
+								webView.Source = null;
+						}
 					};
 
 					((IWebViewDelegate)view).LoadUrl(url);
 
-					Assert.Null(webView.Source);
+					if (clearUrl)
+					{
+						Assert.Same(source, webView.Source);
+						Assert.Null(source.Url);
+					}
+					else
+						Assert.Null(webView.Source);
 					Assert.Equal(url, view.RequestedUrl);
 				}
 				finally

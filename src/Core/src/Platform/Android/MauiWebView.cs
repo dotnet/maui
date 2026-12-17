@@ -190,6 +190,7 @@ namespace Microsoft.Maui.Platform
 			var version = _handler.SourceVersion;
 			if (!ReferenceEquals(platformView, this))
 			{
+				var independentNavigationVersion = _handler.NavigationVersion;
 				_approvedIndependentUrl = null;
 				if (headers is not { Count: > 0 } && view is IWebView nativeManagedView &&
 					platformView is WebView attachedView && attachedView.IsAlive() && !string.IsNullOrWhiteSpace(url))
@@ -200,7 +201,7 @@ namespace Microsoft.Maui.Platform
 
 					if (!nativeManagedView.Navigating(IndependentNavigationEvent, url) &&
 						ReferenceEquals(handler.PlatformView, attachedView) && ReferenceEquals(handler.VirtualView, view) &&
-						(_handler.SourceVersion == version || nativeManagedView.Source is null) &&
+						_handler.IsCurrentSecondaryNavigation(nativeManagedView, independentNavigationVersion, version) &&
 						attachedView.IsAlive() && this.IsAlive())
 					{
 						var requestUrl = ResolveUrl(url);
