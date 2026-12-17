@@ -239,29 +239,34 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			return Result<BindingInvocationDescription>.Failure(lambdaParamTypeResult.Diagnostics);
 		}
 
+		if (lambdaResult.Value.ExpressionBody is not { } lambdaBody)
+		{
+			return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.GetterLambdaBodyIsNotExpression(lambdaResult.Value.Body.GetLocation()));
+		}
+
 		var hasBindBack = invocationParser.HasBindBack(invocation, interceptedMethodTypeResult.Value, t);
 		var setterValueType = hasBindBack
 			? invocationParser.GetBindBackValueType(invocation, interceptedMethodTypeResult.Value, t)
 			: null;
 		var lambdaReturnTypeResult = setterValueType is not null
 			? Result<ITypeSymbol>.Success(setterValueType)
-			: GetLambdaReturnType(lambdaResult.Value, context.SemanticModel, t);
+			: GetLambdaReturnType(lambdaBody, context.SemanticModel, t);
 		if (lambdaReturnTypeResult.HasDiagnostics)
 		{
 			return Result<BindingInvocationDescription>.Failure(lambdaReturnTypeResult.Diagnostics);
 		}
 
-		var requirements = PathParser.RequiresCallerScope(lambdaResult.Value.ExpressionBody!, context.SemanticModel, t)
-			? PathParser.GetInheritableRequirements(lambdaResult.Value.ExpressionBody!, context.SemanticModel, t)
+		var requirements = PathParser.RequiresCallerScope(lambdaBody, context.SemanticModel, t)
+			? PathParser.GetInheritableRequirements(lambdaBody, context.SemanticModel, t)
 			: new EquatableArray<string>([]);
 		var pathParser = new PathParser(context, enabledNullable) { ArgumentsInheritRequirements = requirements is not null };
-		var pathParseResult = pathParser.ParsePath(lambdaResult.Value.ExpressionBody);
+		var pathParseResult = pathParser.ParsePath(lambdaBody);
 		if (pathParseResult.HasDiagnostics)
 		{
 			return Result<BindingInvocationDescription>.Failure(pathParseResult.Diagnostics);
 		}
 
-		var setterOptions = DeriveSetterOptions(lambdaResult.Value.ExpressionBody, context.SemanticModel, enabledNullable);
+		var setterOptions = DeriveSetterOptions(lambdaBody, context.SemanticModel, enabledNullable);
 		if (hasBindBack)
 		{
 			// The setter delegate writes the value; the getter's path is never assigned.
@@ -409,13 +414,8 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		return Result<LambdaExpressionSyntax>.Success(lambda);
 	}
 
-	private static Result<ITypeSymbol> GetLambdaReturnType(LambdaExpressionSyntax lambda, SemanticModel semanticModel, CancellationToken t)
+	private static Result<ITypeSymbol> GetLambdaReturnType(ExpressionSyntax lambdaBody, SemanticModel semanticModel, CancellationToken t)
 	{
-		if (lambda.Body is not ExpressionSyntax lambdaBody)
-		{
-			return Result<ITypeSymbol>.Failure(DiagnosticsFactory.GetterLambdaBodyIsNotExpression(lambda.Body.GetLocation()));
-		}
-
 		var lambdaResultType = semanticModel.GetTypeInfo(lambdaBody, t).Type;
 		if (lambdaResultType == null || lambdaResultType is IErrorTypeSymbol)
 		{
