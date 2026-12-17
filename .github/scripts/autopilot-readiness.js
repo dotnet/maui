@@ -67,16 +67,19 @@ module.exports = async ({ github, context, core }) => {
       comment: c, sha: field(c.body, 'sha'), state: field(c.body, 'state'),
       runs: field(c.body, 'runs').split(',').filter(r => /^[0-9]+$/.test(r)),
       attempts: Number(field(c.body, 'attempts')) || 0, at: field(c.body, 'at') || c.updated_at,
+      // The gate dispatched this head's /review run-tests itself (not a reused maintainer or Autopilot run).
+      own: field(c.body, 'own') === 'true',
     };
   };
 
-  const render = ({ sha, state, title, text, runs = [], attempts = 0 }) => [
+  const render = ({ sha, state, title, text, runs = [], attempts = 0, own = false }) => [
     `## MAUI Autopilot readiness — ${title}`, '', text, '',
     MARK,
     `<!-- autopilot-readiness-sha: ${sha} -->`,
     `<!-- autopilot-readiness-state: ${state} -->`,
     `<!-- autopilot-readiness-runs: ${runs.join(',')} -->`,
     `<!-- autopilot-readiness-attempts: ${attempts} -->`,
+    `<!-- autopilot-readiness-own: ${own} -->`,
     `<!-- autopilot-readiness-at: ${new Date().toISOString()} -->`,
   ].join('\n');
 
@@ -161,13 +164,15 @@ module.exports = async ({ github, context, core }) => {
     return { comment: c, results, running };
   };
 
-  // Stops the work for an older commit: cancels its GitHub runs and deletes its Azure DevOps dispatch branches.
+  // Stops the work for an older commit: cancels its GitHub runs and, when the gate started the tests itself,
+  // deletes their Azure DevOps dispatch branches. A reused maintainer or Autopilot run is never touched.
   const stopPrevious = async (number, record, comments) => {
     for (const id of record.runs) {
       const { data: run } = await github.rest.actions.getWorkflowRun({ ...repo, run_id: Number(id) }).catch(() => ({ data: null }));
       if (run && run.status !== 'completed')
         await act(`#${number}: cancel run ${id}`, () => github.rest.actions.cancelWorkflowRun({ ...repo, run_id: Number(id) }).catch(e => core.warning(e.message)));
     }
+    if (!record.own) return;
     const old = runTestsResult(comments)(record.sha);
     const dispatches = old ? [...old.comment.body.matchAll(/<!-- review-run-tests-dispatch: ([0-9a-f]{40}) -->/g)].map(m => m[1]) : [];
     if (!dispatches.length) return;
@@ -185,7 +190,7 @@ module.exports = async ({ github, context, core }) => {
     if (inFlight !== null) inFlight++;
     await act(`#${number}: add ${TESTING_LABEL}`, () => addLabel(number, TESTING_LABEL));
     await writeRecord(number, record, {
-      sha: pr.head.sha, state: 'testing', runs: runId ? [runId] : [], attempts,
+      sha: pr.head.sha, state: 'testing', runs: runId ? [runId] : [], attempts, own: true,
       title: `⏳ Testing \`${pr.head.sha.slice(0, 7)}\``,
       text: `Running \`/review run-tests\` on the latest commit to check whether this PR is ready for \`/review autopilot\`. ` +
         `A new commit stops this run and tests the new commit instead. A maintainer can comment \`/review readiness\` to do that right away.`,
@@ -199,7 +204,7 @@ module.exports = async ({ github, context, core }) => {
     else if (pr.labels.some(l => l.name === READY_LABEL)) await act(`#${number}: remove ${READY_LABEL}`, () => removeLabel(number, READY_LABEL));
     const ping = verdictName === 'not-ready' ? `@${pr.user.login} ` : '';
     await writeRecord(number, record, {
-      sha: pr.head.sha, state: verdict.state, runs: record?.runs || [], attempts: record?.attempts || 0,
+      sha: pr.head.sha, state: verdict.state, runs: record?.runs || [], attempts: record?.attempts || 0, own: !!record?.own,
       title: verdict.title, text: `${ping}${text}`,
     }, { notify: true });
   };
@@ -223,7 +228,7 @@ module.exports = async ({ github, context, core }) => {
     if (tests.results.includes('FAILED')) {
       const runId = await dispatchWorkflow(TRIAGE_WORKFLOW, { pr_number: String(number), head_sha: pr.head.sha });
       return writeRecord(number, record, {
-        sha: pr.head.sha, state: 'triaging', runs: runId ? [runId] : [], attempts: record.attempts,
+        sha: pr.head.sha, state: 'triaging', runs: runId ? [runId] : [], attempts: record.attempts, own: record.own,
         title: `🔎 Triaging failures on \`${pr.head.sha.slice(0, 7)}\``,
         text: `Some tests failed (${link}). Two AI models are checking each failure against this PR's changes, the base branch and other PRs before deciding whether the PR is ready.`,
       });
@@ -279,7 +284,7 @@ module.exports = async ({ github, context, core }) => {
 
     // A new commit supersedes the previous one: its label no longer applies and its runs stop.
     if (record && record.sha && record.sha !== head && !['superseded', ...FINAL_STATES.filter(s => s !== 'ready')].includes(record.state)) {
-      if (ACTIVE_STATES.includes(record.state)) await stopPrevious(number, record, comments);
+      if (ACTIVE_STATES.includes(record.state) && !autopilot) await stopPrevious(number, record, comments);
       await writeRecord(number, record, {
         sha: record.sha, state: 'superseded', runs: [], attempts: 0,
         title: `Superseded by \`${head.slice(0, 7)}\``,
