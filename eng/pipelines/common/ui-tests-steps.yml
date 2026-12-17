@@ -130,7 +130,10 @@ steps:
 - task: UseNode@1
   retryCountOnTaskFailure: 4
   inputs:
-    version: "20.3.1"
+    ${{ if eq(parameters.platform, 'windows') }}:
+      version: "24.x"
+    ${{ else }}:
+      version: "20.3.1"
   displayName: "Install node"
 
 - pwsh: |
