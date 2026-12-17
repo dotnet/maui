@@ -28,7 +28,6 @@ namespace Microsoft.Maui.Controls.Handlers
         internal UITabBarController _tabBarController = null!;
         internal IShellTabBarAppearanceTracker? _appearanceTracker;
         bool _nativeSelectionInProgress;
-        bool _hasUsedAdaptiveTabs;
         readonly Dictionary<UIViewController, IShellSectionRenderer> _sectionRenderers = new Dictionary<UIViewController, IShellSectionRenderer>();
         readonly Dictionary<UITableViewCell, UIColor?> _defaultMoreTextLabelTextColors = new();
         ShellSection? _currentSection;
@@ -47,7 +46,6 @@ namespace Microsoft.Maui.Controls.Handlers
                 [nameof(ShellItem.CurrentItem)] = MapCurrentItem,
                 [nameof(Element.AutomationId)] = MapAutomationId,
                 [Shell.TabBarIsVisibleProperty.PropertyName] = MapTabBarIsVisible,
-                [Shell.TabBarDisplayModeProperty.PropertyName] = MapTabBarDisplayMode,
                 [PlatformConfiguration.iOSSpecific.Page.PrefersHomeIndicatorAutoHiddenProperty.PropertyName] = MapPrefersHomeIndicatorAutoHidden,
                 [PlatformConfiguration.iOSSpecific.Page.PrefersStatusBarHiddenProperty.PropertyName] = MapPrefersStatusBarHidden,
                 [PlatformConfiguration.iOSSpecific.Page.PreferredStatusBarUpdateAnimationProperty.PropertyName] = MapPreferredStatusBarUpdateAnimation,
@@ -166,7 +164,6 @@ namespace Microsoft.Maui.Controls.Handlers
             _sectionRenderers.Clear();
             _defaultMoreTextLabelTextColors.Clear();
             CurrentRenderer = null;
-            _hasUsedAdaptiveTabs = false;
             _currentSection = null;
             _displayedPage = null;
             _moreNavigationDelegate?.Detach();
@@ -313,7 +310,6 @@ namespace Microsoft.Maui.Controls.Handlers
 
         void ITabBarManagerDelegate.OnViewDidLayoutSubviews()
         {
-            ReconcileMoreNavigationStack();
             _appearanceTracker?.UpdateLayout(_tabBarController);
             UpdateNavBarHidden();
             UpdateTabBarAutomationIds();
@@ -443,8 +439,6 @@ namespace Microsoft.Maui.Controls.Handlers
             }
 
             Microsoft.Maui.Platform.NavigationTransitionDriver? _transitionDriver;
-            WeakReference<UIViewController>? _morePopSource;
-            WeakReference<UIViewController>? _lastShownMoreController;
 
             /// <summary>Whether the More controller's current push or pop runs a page transition (set while UIKit asks for
             /// the animator, so it is known as soon as PushViewController/PopViewController returns).</summary>
@@ -453,12 +447,7 @@ namespace Microsoft.Maui.Controls.Handlers
             internal void ResetPageTransition() => RunsPageTransition = false;
 
             /// <summary>Stops following the More controller's swipe-back. Call when the delegate is dropped.</summary>
-            internal void Detach()
-            {
-                _morePopSource = null;
-                _lastShownMoreController = null;
-                _transitionDriver?.Detach();
-            }
+            internal void Detach() => _transitionDriver?.Detach();
 
             // The More controller pushes the overflow section's pages itself, so page transitions are resolved here.
             [Export("navigationController:animationControllerForOperation:fromViewController:toViewController:")]
@@ -469,9 +458,6 @@ namespace Microsoft.Maui.Controls.Handlers
                 {
                     return null!;
                 }
-
-                _morePopSource = handler._hasUsedAdaptiveTabs && operation == UINavigationControllerOperation.Pop
-                    ? new(fromViewController) : null;
 
                 if (_transitionDriver is null)
                 {
@@ -522,12 +508,9 @@ namespace Microsoft.Maui.Controls.Handlers
 
             public override void DidShowViewController(UINavigationController navigationController, [Transient] UIViewController viewController, bool animated)
             {
-                UIViewController? popSource = null;
-                _morePopSource?.TryGetTarget(out popSource);
-                _morePopSource = null;
                 _transitionDriver?.TransitionEnded();
 
-                if (!_handlerRef.TryGetTarget(out var handler) || !IsCurrentDelegate(handler))
+                if (!_handlerRef.TryGetTarget(out var handler))
                 {
                     return;
                 }
@@ -542,17 +525,6 @@ namespace Microsoft.Maui.Controls.Handlers
                     return;
                 }
 
-                bool isMore = ReferenceEquals(navigationController, handler._tabBarController.MoreNavigationController);
-                if (isMore && handler._hasUsedAdaptiveTabs)
-                {
-                    // UIKit does not ask for an animator for unanimated pops.
-                    if (!animated && _lastShownMoreController?.TryGetTarget(out var previous) == true &&
-                        (previous.NavigationController is not { } owner || owner == navigationController))
-                        popSource ??= previous;
-
-                    (_lastShownMoreController ??= new(viewController)).SetTarget(viewController);
-                }
-
                 // UIKit bypasses our SelectedViewController override for More-item picks;
                 // read SelectedVC here — it is already updated to the section's nav controller.
                 var renderer = handler._tabBarController.SelectedViewController is { } selectedVC
@@ -562,25 +534,11 @@ namespace Microsoft.Maui.Controls.Handlers
                 if (renderer is not null)
                 {
                     handler.VirtualView.SetValueFromRenderer(ShellItem.CurrentItemProperty, renderer.ShellSection);
-                    if (!IsCurrentDelegate(handler))
-                        return;
                     handler.CurrentRenderer = renderer;
                 }
 
-                if (popSource is not null && isMore &&
-                    IsCurrentDelegate(handler) &&
-                    ((IElementHandler)handler).VirtualView is ShellItem { CurrentItem: { } current } &&
-                    handler.RendererForShellContent(current) is ShellSectionHandler.ShellSectionHandlerAdapter section)
-                {
-                    section.Handler.OnMoreNavigationCompleted(navigationController, popSource, viewController);
-                }
-
-                if (IsCurrentDelegate(handler))
-                    handler.UpdateMoreCellsEnabled();
+                handler.UpdateMoreCellsEnabled();
             }
-
-            bool IsCurrentDelegate(ShellItemHandler handler) =>
-                ReferenceEquals(handler._moreNavigationDelegate, this) && handler._tabBarController.Handle != IntPtr.Zero;
         }
 
         #endregion
@@ -708,7 +666,6 @@ namespace Microsoft.Maui.Controls.Handlers
                 }
             }
 
-            ReconcileMoreNavigationStack();
             UpdateTabBarHidden();
         }
 
@@ -782,12 +739,6 @@ namespace Microsoft.Maui.Controls.Handlers
 
             var shellItemController = (IShellItemController)shellItem;
 
-            if (_tabManager?.DisplayMode.UsingAdaptiveTabs == true)
-            {
-                _tabManager.DisplayMode.UpdateVisibility(_tabBarController, shellItemController.ShowTabs);
-                return;
-            }
-
             if (OperatingSystem.IsMacCatalystVersionAtLeast(18) || OperatingSystem.IsIOSVersionAtLeast(18))
             {
 #if MACCATALYST
@@ -799,11 +750,12 @@ namespace Microsoft.Maui.Controls.Handlers
                 }
 #endif
 
-                if (_tabBarController.TabBarHidden != !shellItemController.ShowTabs)
-                    _tabBarController.TabBarHidden = !shellItemController.ShowTabs;
+                if (_tabBarController.TabBarHidden == !shellItemController.ShowTabs)
+                {
+                    return;
+                }
 
-                if (shellItemController.ShowTabs)
-                    _tabManager?.DisplayMode.RestoreDefaultSidebarVisibility(_tabBarController);
+                _tabBarController.TabBarHidden = !shellItemController.ShowTabs;
             }
             else
             {
@@ -1115,9 +1067,6 @@ namespace Microsoft.Maui.Controls.Handlers
                 return;
             }
 
-            if (previousTraitCollection?.HorizontalSizeClass != _tabBarController.TraitCollection.HorizontalSizeClass)
-                ReconcileMoreNavigationStack();
-
             if (previousTraitCollection?.VerticalSizeClass == _tabBarController.TraitCollection.VerticalSizeClass)
             {
                 return;
@@ -1168,53 +1117,6 @@ namespace Microsoft.Maui.Controls.Handlers
         public static void MapTabBarIsVisible(ShellItemHandler handler, ShellItem shellItem)
         {
             handler.UpdateTabBarHidden();
-        }
-
-        internal static void MapTabBarDisplayMode(ShellItemHandler handler, ShellItem shellItem)
-        {
-            handler.UpdateTabBarDisplayMode();
-        }
-
-        void UpdateTabBarDisplayMode()
-        {
-            if (_tabManager is null || ((IElementHandler)this).VirtualView is not ShellItem shellItem)
-                return;
-
-            if (shellItem.CurrentItem is { IsManagedPopPending: true } section)
-            {
-                section.DeferTabBarDisplayModeUpdate(() =>
-                {
-                    if (_tabManager is not null && ReferenceEquals(((IElementHandler)this).VirtualView, shellItem))
-                        UpdateValue(Shell.TabBarDisplayModeProperty.PropertyName);
-                });
-                return;
-            }
-
-            var displayMode = _tabManager.DisplayMode;
-            bool wasUsingAdaptiveTabs = displayMode.UsingAdaptiveTabs;
-            _tabBarController.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(shellItem), displayMode);
-            if (!wasUsingAdaptiveTabs && !displayMode.UsingAdaptiveTabs)
-                return;
-
-            _hasUsedAdaptiveTabs |= displayMode.UsingAdaptiveTabs;
-            ReconcileMoreNavigationStack();
-            UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
-        }
-
-        void ReconcileMoreNavigationStack()
-        {
-            if (!_hasUsedAdaptiveTabs ||
-                ((IElementHandler)this).VirtualView is not ShellItem { CurrentItem: { IsManagedPopPending: false } current } item ||
-                RendererForShellContent(current) is not ShellSectionHandler.ShellSectionHandlerAdapter renderer)
-                return;
-
-            bool useMore = renderer.Handler.IsMoreTabIndex && _tabBarController.UsesLegacyMoreNavigation(item);
-            if (renderer.Handler.ReconcileMoreNavigationStack(_tabBarController, useMore))
-            {
-                var destination = useMore ? _tabBarController.MoreNavigationController : renderer.ViewController;
-                if (_tabBarController.SelectedViewController != destination)
-                    SetSelectedViewController(destination);
-            }
         }
 
         public static void MapPrefersHomeIndicatorAutoHidden(ShellItemHandler handler, ShellItem item)
