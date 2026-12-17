@@ -1367,21 +1367,21 @@ public static class Layout
 		Assert.Contains("\"Tag\");", generated, StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void PrefixedAttachedPropertyWithoutDataTypeIsCompiled()
+	[Theory]
+	[InlineData("")]
+	[InlineData(" x:DataType=\"{x:Null}\"")]
+	public void PrefixedAttachedPropertyWithoutDataTypeIsCompiled(string dataType)
 	{
 		var xaml =
-"""
+$$"""
 <?xml version="1.0" encoding="UTF-8"?>
 <ContentPage
 	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 	xmlns:test="clr-namespace:Test"
-	x:Class="Test.TestPage"
-	x:DataType="test:TestPage">
+	x:Class="Test.TestPage">
 	<VerticalStackLayout>
-		<Entry x:DataType="{x:Null}" BindingContext="{x:Reference item}" Text="{Binding (test:Layout.Tag)}"/>
-		<Label x:Name="item"/>
+		<Entry{{dataType}} Text="{Binding (test:Layout.Tag)}"/>
 	</VerticalStackLayout>
 </ContentPage>
 """;
