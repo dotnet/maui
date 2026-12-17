@@ -773,46 +773,53 @@ namespace Microsoft.Maui.DeviceTests
 				var previousFactory = SearchBarHandler.PlatformViewFactory;
 				try
 				{
-					SearchBarHandler.PlatformViewFactory = _ => platformView;
-					InitializeViewHandler(original, handler);
+					try
+					{
+						SearchBarHandler.PlatformViewFactory = _ => platformView;
+						InitializeViewHandler(original, handler);
+					}
+					finally
+					{
+						SearchBarHandler.PlatformViewFactory = previousFactory;
+					}
+
+					var editor = Assert.IsAssignableFrom<UITextField>(platformView.GetSearchTextField());
+					await platformView.AttachAndRun(() =>
+					{
+						Assert.True(editor.BecomeFirstResponder());
+						Assert.True(original.IsFocused);
+						Assert.False(replacement.IsFocused);
+
+						handler.SetVirtualView(replacement);
+
+						Assert.True(editor.IsFirstResponder);
+						Assert.True(replacement.IsFocused);
+						Assert.True(platformView.ShowsCancelButton);
+
+						Assert.True(editor.ResignFirstResponder());
+						Assert.False(replacement.IsFocused);
+						Assert.True(original.IsFocused);
+
+						if (useFreshHandler)
+						{
+							var freshHandler = CreateHandler<SearchBarHandler>(original);
+							Assert.False(Assert.IsAssignableFrom<UITextField>(freshHandler.QueryEditor).IsFirstResponder);
+							Assert.False(original.IsFocused);
+							Assert.False(freshHandler.PlatformView.ShowsCancelButton);
+							return;
+						}
+
+						handler.SetVirtualView(original);
+
+						Assert.False(editor.IsFirstResponder);
+						Assert.False(original.IsFocused);
+						Assert.False(platformView.ShowsCancelButton);
+					});
 				}
 				finally
 				{
-					SearchBarHandler.PlatformViewFactory = previousFactory;
+					((IElementHandler)handler).DisconnectHandler();
 				}
-
-				var editor = Assert.IsAssignableFrom<UITextField>(platformView.GetSearchTextField());
-				await platformView.AttachAndRun(() =>
-				{
-					Assert.True(editor.BecomeFirstResponder());
-					Assert.True(original.IsFocused);
-					Assert.False(replacement.IsFocused);
-
-					handler.SetVirtualView(replacement);
-
-					Assert.True(editor.IsFirstResponder);
-					Assert.True(replacement.IsFocused);
-					Assert.True(platformView.ShowsCancelButton);
-
-					Assert.True(editor.ResignFirstResponder());
-					Assert.False(replacement.IsFocused);
-					Assert.True(original.IsFocused);
-
-					if (useFreshHandler)
-					{
-						var freshHandler = CreateHandler<SearchBarHandler>(original);
-						Assert.False(Assert.IsAssignableFrom<UITextField>(freshHandler.QueryEditor).IsFirstResponder);
-						Assert.False(original.IsFocused);
-						Assert.False(freshHandler.PlatformView.ShowsCancelButton);
-						return;
-					}
-
-					handler.SetVirtualView(original);
-
-					Assert.False(editor.IsFirstResponder);
-					Assert.False(original.IsFocused);
-					Assert.False(platformView.ShowsCancelButton);
-				});
 			});
 
 		[Theory]
