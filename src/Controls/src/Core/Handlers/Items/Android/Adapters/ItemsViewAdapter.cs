@@ -547,8 +547,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ReleaseRetiredGroupCountObservers();
 			if (_groupNotificationTail is { } tail)
 			{
-				base.UnregisterAdapterDataObserver(tail);
-				tail.Dispose();
+				if (!this.IsDisposed())
+				{
+					base.UnregisterAdapterDataObserver(tail);
+					tail.Dispose();
+				}
 				_groupNotificationTail = null;
 			}
 		}
@@ -565,6 +568,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void UnregisterGroupCountObserver(GroupCountObserver observer)
 		{
+			// Java.Interop releases the adapter's peer as soon as Dispose(bool) returns, so
+			// dispatched cleanup can run after the native adapter is gone. Its observers are
+			// then released with it; disposing them could break a Java traversal still in progress.
+			if (this.IsDisposed())
+				return;
+
 			base.UnregisterAdapterDataObserver(observer);
 			observer.Dispose();
 		}

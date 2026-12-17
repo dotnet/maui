@@ -5085,6 +5085,54 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task DisposingGroupedAdapterDuringNotificationDoesNotCrashQueuedObserverCleanup()
+		{
+			SetupBuilder();
+
+			CollectionView collectionView = null;
+			StableIdGroupedAdapter adapter = null;
+			InsertionObserver observer = null;
+			RecyclerView recyclerView = null;
+			try
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					var groups = new ObservableCollection<List<string>> { new() { "a" } };
+					collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+					recyclerView = new RecyclerView(MauiContext.Context);
+					adapter = new StableIdGroupedAdapter(collectionView);
+					observer = new InsertionObserver();
+
+					// Registering after attachment retires the first group-count observer and
+					// queues its release on the dispatcher.
+					recyclerView.SetAdapter(adapter);
+					adapter.RegisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+
+					// Disposing while the group notification is pending defers observer cleanup,
+					// but Java.Interop releases the adapter's peer as soon as Dispose returns.
+					observer.AfterInsertion = adapter.Dispose;
+					groups.Add(new List<string> { "b" });
+
+					Assert.Single(observer.Insertions);
+					Assert.Equal(IntPtr.Zero, adapter.Handle);
+				});
+
+				// Run the queued and deferred cleanup. It must not touch the released peer.
+				await collectionView.Dispatcher.DispatchAsync(() => { });
+				await collectionView.Dispatcher.DispatchAsync(() => { });
+			}
+			finally
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					observer?.Dispose();
+					recyclerView?.Dispose();
+				});
+			}
+		}
+
 		[Theory]
 		[InlineData(0, false)]
 		[InlineData(0, true)]
