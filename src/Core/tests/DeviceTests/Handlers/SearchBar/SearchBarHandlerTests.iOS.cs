@@ -548,6 +548,55 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Fact]
+		public Task EarlierEditorSubscriberCannotDeliverEditToReplacement() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var original = new Controls.SearchBar { Text = "original" };
+				var replacement = new Controls.SearchBar { Text = "typed", TextTransform = TextTransform.Uppercase };
+				var handler = new SearchBarHandler();
+				using var platformView = new MauiSearchBar();
+				var editor = Assert.IsAssignableFrom<UITextField>(platformView.GetSearchTextField());
+				editor.EditingChanged += ReplaceOnEdit;
+				try
+				{
+					var previousFactory = SearchBarHandler.PlatformViewFactory;
+					try
+					{
+						SearchBarHandler.PlatformViewFactory = _ => platformView;
+						InitializeViewHandler(original, handler);
+					}
+					finally
+					{
+						SearchBarHandler.PlatformViewFactory = previousFactory;
+					}
+
+					Assert.Same(editor, handler.QueryEditor);
+					editor.Text = "TYPED";
+					editor.SendActionForControlEvents(UIControlEvent.EditingChanged);
+
+					Assert.Same(replacement, handler.VirtualView);
+					Assert.Equal("original", original.Text);
+					Assert.Equal("TYPED", editor.Text);
+					Assert.Equal("typed", replacement.Text);
+
+					editor.Text = "NEXT";
+					editor.SendActionForControlEvents(UIControlEvent.EditingChanged);
+					Assert.Equal("NEXT", replacement.Text);
+				}
+				finally
+				{
+					editor.EditingChanged -= ReplaceOnEdit;
+					((IElementHandler)handler).DisconnectHandler();
+				}
+
+				void ReplaceOnEdit(object sender, EventArgs args)
+				{
+					if (ReferenceEquals(handler.VirtualView, original))
+						handler.SetVirtualView(replacement);
+				}
+			});
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]

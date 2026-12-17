@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Handlers
 			if (replacing && retainedPlatformView is not null)
 			{
 				retainedPlatformView.AttachmentVersion++;
-				_proxy.SubscribeToActions(retainedPlatformView);
+				_proxy.SubscribeToAttachmentEvents(retainedPlatformView, _editor);
 			}
 
 			base.SetVirtualView(view);
@@ -54,7 +54,7 @@ namespace Microsoft.Maui.Handlers
 		protected override void DisconnectHandler(MauiSearchBar platformView)
 		{
 			platformView.AttachmentVersion++;
-			_proxy.Disconnect(platformView, _editor);
+			_proxy.Disconnect(platformView);
 			platformView.UpdateClearButtonMode(null);
 			platformView.RestoreCancelButtonVisibility();
 			platformView.RestoreClearButtonVisibility();
@@ -261,7 +261,7 @@ namespace Microsoft.Maui.Handlers
 		class MauiSearchBarProxy
 		{
 			WeakReference<SearchBarHandler>? _handler;
-			ActionSubscription? _actions;
+			AttachmentSubscription? _attachment;
 
 			ISearchBar? VirtualView => Handler is SearchBarHandler handler
 				? ((IViewHandler)handler).VirtualView as ISearchBar
@@ -273,32 +273,26 @@ namespace Microsoft.Maui.Handlers
 			{
 				_handler = new(handler);
 
-				SubscribeToActions(platformView);
+				SubscribeToAttachmentEvents(platformView, handler.QueryEditor);
 				platformView.TextSetOrChanged += OnTextPropertySet;
 				platformView.OnMovedToWindow += OnMovedToWindow;
 				platformView.ShouldChangeTextInRange += ShouldChangeText;
 				platformView.OnEditingStarted += OnEditingStarted;
 				platformView.OnEditingStopped += OnEditingStopped;
 				platformView.SelectionChanged += OnSelectionChanged;
-
-				if (handler.QueryEditor is UITextField editor)
-					editor.EditingChanged += OnEditingChanged;
 			}
 
-			public void Disconnect(MauiSearchBar platformView, UITextField? editor)
+			public void Disconnect(MauiSearchBar platformView)
 			{
 				_handler = null;
 
-				UnsubscribeFromActions(platformView);
+				UnsubscribeFromAttachmentEvents(platformView);
 				platformView.TextSetOrChanged -= OnTextPropertySet;
 				platformView.ShouldChangeTextInRange -= ShouldChangeText;
 				platformView.OnMovedToWindow -= OnMovedToWindow;
 				platformView.OnEditingStarted -= OnEditingStarted;
 				platformView.OnEditingStopped -= OnEditingStopped;
 				platformView.SelectionChanged -= OnSelectionChanged;
-
-				if (editor is not null)
-					editor.EditingChanged -= OnEditingChanged;
 			}
 
 			void OnMovedToWindow(object? sender, EventArgs e)
@@ -314,32 +308,51 @@ namespace Microsoft.Maui.Handlers
 				}
 			}
 
-			public void SubscribeToActions(MauiSearchBar platformView)
+			public void SubscribeToAttachmentEvents(MauiSearchBar platformView, UITextField? editor)
 			{
-				UnsubscribeFromActions(platformView);
+				UnsubscribeFromAttachmentEvents(platformView);
 
 				// An earlier native subscriber can replace the attachment while the outgoing delegate is in flight.
-				_actions = new(this);
-				platformView.CancelButtonClicked += _actions.OnCancelClicked;
-				platformView.SearchButtonClicked += _actions.OnSearchButtonClicked;
+				_attachment = new(this, editor);
+				platformView.CancelButtonClicked += _attachment.OnCancelClicked;
+				platformView.SearchButtonClicked += _attachment.OnSearchButtonClicked;
+				if (editor is not null)
+					editor.EditingChanged += _attachment.EditingChanged;
 			}
 
-			void UnsubscribeFromActions(MauiSearchBar platformView)
+			void UnsubscribeFromAttachmentEvents(MauiSearchBar platformView)
 			{
-				if (_actions is not { } actions)
+				if (_attachment is not { } attachment)
 					return;
 
-				_actions = null;
-				platformView.CancelButtonClicked -= actions.OnCancelClicked;
-				platformView.SearchButtonClicked -= actions.OnSearchButtonClicked;
+				_attachment = null;
+				platformView.CancelButtonClicked -= attachment.OnCancelClicked;
+				platformView.SearchButtonClicked -= attachment.OnSearchButtonClicked;
+				if (attachment.Editor is { } editor)
+					editor.EditingChanged -= attachment.EditingChanged;
 			}
 
-			sealed class ActionSubscription(MauiSearchBarProxy proxy)
+			sealed class AttachmentSubscription
 			{
+				readonly MauiSearchBarProxy _proxy;
+
+				public AttachmentSubscription(MauiSearchBarProxy proxy, UITextField? editor)
+				{
+					_proxy = proxy;
+					Editor = editor;
+					if (editor is not null)
+						EditingChanged = OnEditingChanged;
+				}
+
+				public UITextField? Editor { get; }
+				public EventHandler? EditingChanged { get; }
+
+				bool IsCurrent => ReferenceEquals(_proxy._attachment, this);
+
 				ISearchBar? GetVirtualView(object? sender) =>
-					ReferenceEquals(proxy._actions, this) &&
+					IsCurrent &&
 					sender is MauiSearchBar platformView &&
-					proxy.Handler is SearchBarHandler handler &&
+					_proxy.Handler is SearchBarHandler handler &&
 					ReferenceEquals(((IElementHandler)handler).PlatformView, platformView)
 						? ((IViewHandler)handler).VirtualView as ISearchBar
 						: null;
@@ -352,6 +365,19 @@ namespace Microsoft.Maui.Handlers
 
 				public void OnSearchButtonClicked(object? sender, EventArgs args) =>
 					GetVirtualView(sender)?.SearchButtonPressed();
+
+				void OnEditingChanged(object? sender, EventArgs args)
+				{
+					if (!IsCurrent || sender is not UITextField editor || !ReferenceEquals(Editor, editor) ||
+						_proxy.Handler is not SearchBarHandler handler || !ReferenceEquals(handler.QueryEditor, editor) ||
+						((IViewHandler)handler).VirtualView is not ISearchBar virtualView)
+						return;
+
+					virtualView.UpdateText(editor.Text);
+
+					if (IsCurrent)
+						handler.UpdateButtonVisibility();
+				}
 			}
 
 			void OnTextPropertySet(object? sender, UISearchBarTextChangedEventArgs a)
@@ -387,16 +413,6 @@ namespace Microsoft.Maui.Handlers
 
 				if (platformView.AttachmentVersion == attachmentVersion && editor.IsFirstResponder == isFocused)
 					handler.UpdateButtonVisibility();
-			}
-
-			void OnEditingChanged(object? sender, EventArgs e)
-			{
-				if (Handler?.QueryEditor is UITextField textField && VirtualView is ISearchBar virtualView)
-				{
-					virtualView.UpdateText(textField.Text);
-				}
-
-				Handler?.UpdateButtonVisibility();
 			}
 
 			void OnSelectionChanged(object? sender, EventArgs e)
