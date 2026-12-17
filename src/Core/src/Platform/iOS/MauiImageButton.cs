@@ -63,7 +63,7 @@ internal sealed class MauiImageButton : UIButton
 		EnsureBoundsObservation();
 	}
 
-	internal void SetCornerRadius(int radius)
+	internal void SetCornerRadius(int radius, bool isComposedMapping)
 	{
 		// A bare public mapper call is a native assignment, not a managed mapping.
 		if (_cornerRadiusMappingDepth == 0)
@@ -77,9 +77,10 @@ internal sealed class MauiImageButton : UIButton
 			return;
 		}
 
-		// Native observers can dispatch the same request while either the stock radius
-		// or its clamp is being written. Let the active write finish instead of replaying it.
-		if (_writingButtonRadius && _ownsRadius && radius == _requestedRadius)
+		// Don't replay a stock write from its native notification. A composed alias
+		// invoked during the clamp still needs to expose the stock radius to its callbacks.
+		if (_writingButtonRadius && _ownsRadius && radius == _requestedRadius
+			&& (!isComposedMapping || _buttonRadiusBeingWritten == (NFloat)radius))
 			return;
 
 		_requestedRadius = radius;

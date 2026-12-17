@@ -1592,6 +1592,53 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task ObserverDispatchingRadiusAliasExposesManagedValueToCustomization()
+		{
+			const string alias = "RefreshRadius";
+			var radiusKey = nameof(IButtonStroke.CornerRadius);
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			var mapRadius = mapper[radiusKey];
+			var dispatched = false;
+			var observedRadius = -1d;
+			mapper[alias] = (handler, view) =>
+			{
+				if (!dispatched)
+					return;
+
+				mapRadius(handler, view);
+				var layer = handler.PlatformView.Layer;
+				observedRadius = (double)layer.CornerRadius;
+				if (observedRadius != 25)
+					layer.CornerRadius = 25;
+			};
+
+			var imageButton = new ImageButtonStub { CornerRadius = 100, PropertyMapperOverrides = mapper };
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 50, 50);
+				var layer = button.Layer;
+				Assert.Equal(25, (double)layer.CornerRadius, Precision);
+
+				using var observation = KeyValueObservation.ObserveCornerRadius(layer, () =>
+				{
+					if (dispatched || layer.CornerRadius != 25)
+						return;
+
+					dispatched = true;
+					handler.UpdateValue(alias);
+				});
+				handler.UpdateValue(radiusKey);
+				Assert.True(dispatched);
+				Assert.Equal(100, observedRadius, Precision);
+
+				button.Bounds = new CGRect(0, 0, 80, 80);
+				Assert.Equal(25, (double)layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

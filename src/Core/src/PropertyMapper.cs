@@ -683,13 +683,18 @@ namespace Microsoft.Maui
 		[ThreadStatic]
 		static IElementHandler? t_nativeBackgroundHandler;
 
-		internal static void EnlistCornerRadiusMapping(IElementHandler handler, Platform.MauiImageButton button)
+		internal static bool EnlistCornerRadiusMapping(IElementHandler handler, Platform.MauiImageButton button)
 		{
-			if (ReferenceEquals(t_mappingComposition.RadiusHandler, handler) && t_mappingComposition.RadiusButton is null)
+			if (!ReferenceEquals(t_mappingComposition.RadiusHandler, handler))
+				return false;
+
+			if (t_mappingComposition.RadiusButton is null)
 			{
 				button.BeginCornerRadiusMapping();
 				t_mappingComposition.RadiusButton = button;
 			}
+
+			return true;
 		}
 
 		internal static void EnlistBackgroundMapping(Platform.MauiImageButton button)
