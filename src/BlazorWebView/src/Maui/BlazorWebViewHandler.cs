@@ -1,4 +1,7 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.IO;
 using System.Linq;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
@@ -102,87 +105,114 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		}
 
 #if PLATFORM
-		private (Task Render, object Token)? _appTypeStartup;
+		private HostStartup? _hostStartup;
+		private IReadOnlyList<HybridRootComponentRegistration>? _hostRoots;
+
+		private sealed record HostStartup(Type AppType, string? RootElementId, string StartPath, IServiceProvider Services);
+
+		private static Uri HostOrigin =>
+#if IOS || MACCATALYST
+			AppOriginUri;
+#else
+			new($"https://{BlazorWebView.AppHostAddress}/");
+#endif
 
 		// AppType startup needs both mappers and the rendered document. The legacy HostPage path
 		// still starts synchronously.
+		[UnconditionalSuppressMessage("Trimming", "IL2067",
+			Justification = "Source-generated XAML and SetAppType preserve the host type. Runtime XAML and dynamic assignments must preserve it as documented.")]
 		private void StartWebViewCoreOrRenderAppType()
 		{
-			if (VirtualView is BlazorWebView { AppType: not null } appTypeView)
+			if (IsWebViewStarted)
+				return;
+
+			if (VirtualView is not BlazorWebView { AppType: { } appType } view)
 			{
-				if (RootComponents is null || Services is not { } services || PlatformView is null || IsWebViewStarted)
-				{
-					return;
-				}
-
-				if (!appTypeView.IsAppTypeRendered)
-				{
-					var render = appTypeView.GetAppTypeRenderAsync(services, _appTypeStartup?.Render);
-					if (ReferenceEquals(_appTypeStartup?.Render, render))
-					{
-						return;
-					}
-
-					var token = new object();
-					_appTypeStartup = (render, token);
-					var dispatcher = services.GetRequiredService<IDispatcher>();
-					var logger = services.GetService<ILogger<BlazorWebViewHandler>>() ?? NullLogger<BlazorWebViewHandler>.Instance;
-					_ = RenderAppTypeThenStartAsync(appTypeView, render, token, dispatcher, logger).ObserveExceptionsAsync(logger);
-					return;
-				}
+				_hostStartup = null;
+				if (HostPage is not null && Services is { } legacyServices)
+					StartWebViewCore(legacyServices, HostPage, document: null);
+				return;
 			}
 
-			_appTypeStartup = null;
-			StartWebViewCoreIfPossible();
+			if (RootComponents is null || Services is not { } services || PlatformView is null)
+				return;
+
+			if (_hostStartup is { } pending && pending.AppType == appType &&
+				pending.RootElementId == view.AppRootElementId && pending.StartPath == view.StartPath &&
+				ReferenceEquals(pending.Services, services))
+				return;
+
+			var startup = new HostStartup(appType, view.AppRootElementId, view.StartPath, services);
+			_hostStartup = startup;
+			var dispatcher = services.GetRequiredService<IDispatcher>();
+			var logger = services.GetService<ILogger<BlazorWebViewHandler>>() ?? NullLogger<BlazorWebViewHandler>.Instance;
+			var render = Task.Run(() => PreparedHostDocument.RenderAsync(appType, services, HostOrigin, startup.StartPath, startup.RootElementId, logger));
+			_ = RenderAppTypeThenStartAsync(view, startup, render, dispatcher).ObserveExceptionsAsync(logger, nameof(RenderAppTypeThenStartAsync));
 		}
 
 		private async Task RenderAppTypeThenStartAsync(
-			BlazorWebView appTypeView,
-			Task<(HybridHostPageResult Result, StaticWebAssetsManifest? Manifest)> render,
-			object token,
-			IDispatcher dispatcher,
-			ILogger logger)
+			BlazorWebView view, HostStartup startup, Task<PreparedHostDocument> render, IDispatcher dispatcher)
 		{
-			try
+			await ((Task)render).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+			await dispatcher.DispatchAsync(() =>
 			{
-				await render.ConfigureAwait(false);
-			}
-			catch (Exception ex)
-			{
-				logger.LogError(ex, "Failed to render the BlazorWebView AppType host document.");
-			}
+				if (!ReferenceEquals(_hostStartup, startup) || PlatformView is null ||
+					!ReferenceEquals(VirtualView, view) || !ReferenceEquals(view.Handler, this))
+					return;
 
-			bool IsCurrentStartup() =>
-				ReferenceEquals(_appTypeStartup?.Token, token) && PlatformView is not null
-				&& ReferenceEquals(VirtualView, appTypeView) && ReferenceEquals(appTypeView.Handler, this);
-
-			void ApplyAndStart()
-			{
-				if (!IsCurrentStartup())
+				_hostStartup = null;
+				if (!ReferenceEquals(Services, startup.Services) || view.StartPath != startup.StartPath)
 				{
+					StartWebViewCoreOrRenderAppType();
 					return;
 				}
 
-				try
-				{
-					if ((appTypeView.IsAppTypeRendered || appTypeView.TryApplyAppTypeRender(render)) && IsCurrentStartup())
-					{
-						// On render failure, keep the ordinary HostPage fallback.
-						StartWebViewCoreIfPossible();
-					}
-				}
-				finally
-				{
-					if (ReferenceEquals(_appTypeStartup?.Token, token))
-					{
-						_appTypeStartup = null;
-					}
-				}
-			}
+				var document = render.GetAwaiter().GetResult();
+				ValidateHostRoots(document);
+				StartWebViewCore(startup.Services, hostPage: null, document);
+			}).ConfigureAwait(false);
 
-			// Queue even if the render already completed. RootComponents notifications can
-			// synchronously reconnect a handler while another startup is still applying its result.
-			await dispatcher.DispatchAsync(ApplyAndStart).ConfigureAwait(false);
+			// Observe failures even when this render was superseded.
+			await render.ConfigureAwait(false);
+		}
+
+		private static (string ContentRoot, string HostPath) GetHostPaths(string? hostPage, PreparedHostDocument? document)
+		{
+			if (document is not null)
+				return (PreparedHostDocument.ContentRoot, document.Path);
+
+			var contentRoot = Path.GetDirectoryName(hostPage!) ?? string.Empty;
+			return (contentRoot, contentRoot.Length == 0 ? hostPage! : Path.GetRelativePath(contentRoot, hostPage!));
+		}
+
+		private IFileProvider CreateStartupFileProvider(string contentRoot, PreparedHostDocument? document)
+		{
+			var files = VirtualView.CreateFileProvider(contentRoot);
+			return document?.WrapFileProvider(files) ?? files;
+		}
+
+		private void ValidateHostRoots(PreparedHostDocument document)
+		{
+			var selectors = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var root in document.Page.Registrations)
+			{
+				if (!selectors.Add(root.Selector) || RootComponents!.Any(userRoot => userRoot?.Selector == root.Selector))
+					throw new InvalidOperationException($"The BlazorWebView AppType host has more than one root component for selector '{root.Selector}'.");
+			}
+		}
+
+		private void AddHostRoots(WebViewManager manager, PreparedHostDocument? document)
+		{
+			_hostRoots = document?.Page.Registrations;
+			if (document is null)
+				return;
+
+			foreach (var root in document.Page.Registrations)
+			{
+				var parameters = root.Parameters is null ? ParameterView.Empty : ParameterView.FromDictionary(root.Parameters);
+				// No page is attached yet, so this only updates the manager's registration table.
+				_ = manager.AddRootComponentAsync(root.ComponentType, root.Selector, parameters);
+			}
 		}
 
 		private string? HostPage { get; set; }
@@ -197,7 +227,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 		private void DisconnectRootComponents()
 		{
-			_appTypeStartup = null;
+			_hostStartup = null;
+			_hostRoots = null;
 			if (_rootComponents != null)
 			{
 				_rootComponents.CollectionChanged -= OnRootComponentsCollectionChanged;
@@ -210,6 +241,9 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			get => _rootComponents;
 			set
 			{
+				if (ReferenceEquals(_rootComponents, value))
+					return;
+
 				if (_rootComponents != null)
 				{
 					// Remove any previously-known root components and unhook events
@@ -238,26 +272,32 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		private void OnRootComponentsCollectionChanged(object? sender, global::System.Collections.Specialized.NotifyCollectionChangedEventArgs eventArgs)
 		{
 			// If we haven't initialized yet, this is a no-op
-			if (_webviewManager != null)
+			if (_webviewManager is { } manager)
 			{
+				var hostRoots = _hostRoots;
 				var logger = Services!.GetService<ILogger<BlazorWebViewHandler>>()
 					?? NullLogger<BlazorWebViewHandler>.Instance;
 
 				// Dispatch because this is going to be async, and we want to catch any errors
-				var dispatchTask = _webviewManager.Dispatcher.InvokeAsync(async () =>
+				var dispatchTask = manager.Dispatcher.InvokeAsync(async () =>
 				{
+					if (!ReferenceEquals(_webviewManager, manager))
+						return;
+
 					// Add has no OldItems and Remove has no NewItems.
 					var newItems = (eventArgs.NewItems ?? global::System.Array.Empty<object>()).Cast<RootComponent>();
 					var oldItems = (eventArgs.OldItems ?? global::System.Array.Empty<object>()).Cast<RootComponent>();
 
 					foreach (var item in newItems.Except(oldItems))
 					{
-						await item.AddToWebViewManagerAsync(_webviewManager);
+						await item.AddToWebViewManagerAsync(manager);
 					}
 
 					foreach (var item in oldItems.Except(newItems))
 					{
-						await item.RemoveFromWebViewManagerAsync(_webviewManager);
+						// A rejected duplicate in the public collection does not own the generated root.
+						if (hostRoots?.Any(root => root.Selector == item.Selector) != true)
+							await item.RemoveFromWebViewManagerAsync(manager);
 					}
 				});
 				_ = dispatchTask.ObserveExceptionsAsync(logger);

@@ -1,7 +1,10 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebView.Maui;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Maui.MauiBlazorWebView.DeviceTests.Components;
 using Xunit;
 
@@ -30,10 +33,9 @@ public partial class BlazorWebViewTests
 				await WebViewHelpers.WaitForWebViewReady(handler.PlatformView);
 				await WebViewHelpers.WaitForControlDiv(handler.PlatformView, controlValueToWaitFor: "0");
 
-				var root = Assert.Single(view.RootComponents);
+				Assert.Empty(view.RootComponents);
 				Assert.Throws<InvalidOperationException>(() => { view.AppType = null; });
 				Assert.Equal(typeof(TestHostApp), view.AppType);
-				Assert.Same(root, Assert.Single(view.RootComponents));
 			}
 			finally
 			{
@@ -44,7 +46,7 @@ public partial class BlazorWebViewTests
 	}
 
 	[Fact]
-	public async Task AppTypeReconnectReusesPendingHostRender()
+	public async Task AppTypeReconnectRendersForTheNewHandler()
 	{
 		var gate = new AppTypeRenderGate();
 		EnsureHandlerCreated(additionalCreationActions: builder =>
@@ -67,8 +69,8 @@ public partial class BlazorWebViewTests
 				await WebViewHelpers.WaitForWebViewReady(handler.PlatformView);
 				await WebViewHelpers.WaitForControlDiv(handler.PlatformView, controlValueToWaitFor: "0");
 				await WebViewHelpers.WaitForCondition(handler.PlatformView, "document.getElementById('secondCounter')?.textContent === '0'");
-				Assert.Equal(2, view.RootComponents.Count);
-				Assert.Equal(1, gate.Starts);
+				Assert.Empty(view.RootComponents);
+				Assert.Equal(2, gate.Starts);
 				Assert.False(disconnectedHandler.IsWebViewStarted);
 
 				await WebViewHelpers.ExecuteScriptAsync(handler.PlatformView, "document.getElementById('secondCounter').click()");
@@ -87,12 +89,14 @@ public partial class BlazorWebViewTests
 	}
 
 	[Fact]
-	public async Task AppTypeRenderFailureUsesPhysicalHostAndRetriesOnReconnect()
+	public async Task AppTypeRenderFailureDoesNotUsePhysicalHost()
 	{
 		var gate = new AppTypeRenderGate();
+		using var logs = new TestLoggerProvider();
 		EnsureHandlerCreated(additionalCreationActions: builder =>
 		{
 			builder.Services.AddMauiBlazorWebView().Services.AddSingleton(gate);
+			builder.Services.AddLogging(logging => logging.AddProvider(logs));
 		});
 
 		await InvokeOnMainThreadAsync(async () =>
@@ -103,20 +107,15 @@ public partial class BlazorWebViewTests
 			{
 				await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
 				gate.Release.SetException(new InvalidOperationException("Host initialization failed."));
+				using var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(10));
+				while (!logs.GetEvents().Any(entry => entry.LogLevel == LogLevel.Error && entry.Message.Contains("RenderAppTypeThenStartAsync", StringComparison.Ordinal)))
+					await Task.Delay(20, timeout.Token);
+
+				Assert.False(handler.IsWebViewStarted);
+				Assert.Empty(view.RootComponents);
+				view.AppType = null;
 				await WebViewHelpers.WaitForWebViewReady(handler.PlatformView);
 				await WebViewHelpers.WaitForCondition(handler.PlatformView, "document.getElementById('physical-app-type-fallback') !== null");
-				Assert.True(handler.IsWebViewStarted);
-				Assert.False(view.IsAppTypeRendered);
-				Assert.Empty(view.RootComponents);
-
-				((IElementHandler)handler).DisconnectHandler();
-				gate.Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-				gate.Release.SetResult();
-				handler = CreateHandler<BlazorWebViewHandler>(view);
-				await WebViewHelpers.WaitForWebViewReady(handler.PlatformView);
-				await WebViewHelpers.WaitForControlDiv(handler.PlatformView, controlValueToWaitFor: "0");
-				Assert.True(view.IsAppTypeRendered);
-				Assert.Equal(2, view.RootComponents.Count);
 			}
 			finally
 			{
@@ -183,7 +182,7 @@ public partial class BlazorWebViewTests
 	}
 
 	[Fact]
-	public async Task GeneratedRootCanBeRemovedAndReplacedInRunningWebView()
+	public async Task RemappingUserRootsDoesNotChangeTheLiveHost()
 	{
 		EnsureHandlerCreated(additionalCreationActions: builder => builder.Services.AddMauiBlazorWebView());
 		await InvokeOnMainThreadAsync(async () =>
@@ -196,14 +195,12 @@ public partial class BlazorWebViewTests
 				await WebViewHelpers.WaitForWebViewReady(platformView);
 				await WebViewHelpers.WaitForControlDiv(platformView, controlValueToWaitFor: "0");
 
-				var generated = Assert.Single(view.RootComponents);
-				Assert.True(view.RootComponents.Remove(generated));
-				await WebViewHelpers.WaitForCondition(platformView, "document.getElementById('counterValue') === null");
-
-				view.RootComponents.Add(new RootComponent { Selector = generated.Selector, ComponentType = typeof(TestComponent1) });
-				await WebViewHelpers.WaitForControlDiv(platformView, controlValueToWaitFor: "0");
+				Assert.Empty(view.RootComponents);
 				await WebViewHelpers.ExecuteScriptAsync(platformView, "document.getElementById('incrementButton').click()");
 				await WebViewHelpers.WaitForControlDiv(platformView, controlValueToWaitFor: "1");
+				handler.UpdateValue(nameof(IBlazorWebView.RootComponents));
+				await WebViewHelpers.ExecuteScriptAsync(platformView, "document.getElementById('incrementButton').click()");
+				await WebViewHelpers.WaitForControlDiv(platformView, controlValueToWaitFor: "2");
 			}
 			finally
 			{
@@ -237,10 +234,13 @@ public partial class BlazorWebViewTests
 			// Wait for the interactive component to render.
 			await WebViewHelpers.WaitForControlDiv(platformWebView, controlValueToWaitFor: "ready");
 
-			// The document started with <title>Initial Title</title>; the interactive PageTitle,
-			// rendered into the attached HeadOutlet, should have updated it.
-			var title = await WebViewHelpers.ExecuteScriptAsync(platformWebView, "document.title");
-			Assert.Equal("Updated Title", title.Trim('"'));
+			var duplicate = new RootComponent { Selector = "head::after", ComponentType = typeof(HeadOutlet) };
+			bwv.RootComponents.Add(duplicate);
+			bwv.RootComponents.Remove(duplicate);
+
+			// Reload to verify the generated registration survived the rejected add and removal.
+			await WebViewHelpers.ExecuteScriptAsync(platformWebView, "document.title = 'Before reload'; setTimeout(() => location.reload(), 0)");
+			await WebViewHelpers.WaitForCondition(platformWebView, "document.title === 'Updated Title'");
 		});
 	}
 

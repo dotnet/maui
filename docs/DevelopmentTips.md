@@ -114,6 +114,13 @@ in source-generated XAML or call `blazorWebView.SetAppType<App>()` in C#. Both
 preserve the statically specified host component for trimming. A dynamically
 assigned `AppType` or a runtime XAML assignment requires explicit preservation.
 
+When `AppType` is set, the handler renders it once for that connection and
+doesn't use `HostPage` or add generated mounts to the public `RootComponents`
+collection. To use a physical HTML host, leave `AppType` unset. A failed Razor
+host render is logged as a startup error; it doesn't fall back to a physical file.
+Static host components can read the initial navigation URI; navigating or
+handling a Blazor form submission requires an interactive component.
+
 An interactive boundary in the host can receive direct data parameters. Values
 must remain usable after the static renderer and its DI scope are disposed.
 Don't pass callbacks, child content, or component instances across this boundary;
@@ -123,6 +130,10 @@ Generated mounts use private selectors. To reuse styles targeting `#app` from a
 previous `index.html`, set `AppRootElementId="app"` on the `BlazorWebView`. This
 sets the HTML id of the first interactive mount other than `HeadOutlet`. Ensure
 the id is not already used in the document.
+
+Use ordinary stylesheet URLs (such as `app.css`) for CSS Hot Reload.
+Fingerprinted stylesheet URLs from `@Assets` don't currently participate in
+CSS Hot Reload.
 
 # Advanced Scenarios
 

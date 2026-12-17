@@ -27,6 +27,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		private readonly string _contentRootRelativeToAppRoot;
 		private static readonly bool _isPackagedApp;
 		private readonly ILogger _logger;
+		private readonly StaticWebAssetsManifest? _assetManifest;
 		private readonly StaticContentResponseCache _staticContentResponseCache = new();
 
 		static WinUIWebViewManager()
@@ -53,6 +54,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// <param name="hostPagePathWithinFileProvider">Path to the host page within the <paramref name="fileProvider"/>.</param>
 		/// <param name="webViewHandler">The <see cref="BlazorWebViewHandler" />.</param>
 		/// <param name="logger">Logger to send log messages to.</param>
+		/// <param name="assetManifest">Optional mapping from fingerprinted routes to packaged assets.</param>
 		public WinUIWebViewManager(
 			WebView2Control webview,
 			IServiceProvider services,
@@ -62,7 +64,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			string contentRootRelativeToAppRoot,
 			string hostPagePathWithinFileProvider,
 			BlazorWebViewHandler webViewHandler,
-			ILogger logger)
+			ILogger logger,
+			StaticWebAssetsManifest? assetManifest)
 			: base(webview, services, dispatcher, fileProvider, jsComponents, contentRootRelativeToAppRoot, hostPagePathWithinFileProvider, webViewHandler, logger)
 		{
 			_handler = webViewHandler;
@@ -70,6 +73,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			_webview = webview;
 			_hostPageRelativePath = hostPagePathWithinFileProvider;
 			_contentRootRelativeToAppRoot = contentRootRelativeToAppRoot;
+			_assetManifest = assetManifest;
 		}
 
 		/// <inheritdoc />
@@ -226,8 +230,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			{
 				relativePath = _hostPageRelativePath;
 			}
-			else if (_handler.VirtualView is BlazorWebView { AppType: not null } appTypeView &&
-				appTypeView.TryResolveFingerprintedPath(relativePath, out var physicalRelativePath))
+			else if (_assetManifest is not null && _assetManifest.TryResolvePhysicalPath(relativePath, out var physicalRelativePath))
 			{
 				// When AppType is set, @Assets emits fingerprinted routes (app.abc123.css). On WinUI the
 				// static content is served from the package folder here rather than through the IFileProvider
