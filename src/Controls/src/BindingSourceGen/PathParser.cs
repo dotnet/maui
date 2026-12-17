@@ -879,7 +879,7 @@ public class PathParser
 	}
 
 	internal static bool RequiresCallerScope(ExpressionSyntax expression, SemanticModel model, CancellationToken cancellationToken = default)
-		=> expression.DescendantNodesAndSelf().Any(node =>
+		=> EvaluatedNodes(expression, model, cancellationToken).Any(node =>
 			(node is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or InvocationExpressionSyntax
 				or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax)
 			&& RequiresScope(model.GetSymbolInfo(node, cancellationToken).Symbol));
@@ -894,7 +894,7 @@ public class PathParser
 	{
 		var unreferencedCode = new List<string>();
 		var dynamicCode = new List<string>();
-		foreach (var node in expression.DescendantNodesAndSelf())
+		foreach (var node in EvaluatedNodes(expression, model, cancellationToken))
 		{
 			if (node is not (MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or InvocationExpressionSyntax
 				or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax))
@@ -933,6 +933,11 @@ public class PathParser
 			requirements.Add($"[global::System.Diagnostics.CodeAnalysis.RequiresDynamicCode({SymbolDisplay.FormatLiteral(string.Join(" ", dynamicCode), quote: true)})]");
 		return new EquatableArray<string>(requirements.ToArray());
 	}
+
+	static IEnumerable<SyntaxNode> EvaluatedNodes(ExpressionSyntax expression, SemanticModel model, CancellationToken cancellationToken)
+		=> expression.DescendantNodesAndSelf(node =>
+			node is not InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } }
+			|| model.GetOperation(node, cancellationToken) is not Microsoft.CodeAnalysis.Operations.INameOfOperation);
 
 	static bool RequiresScope(ISymbol? symbol)
 		=> HasRequirement(symbol) || HasRequirement((symbol as IPropertySymbol)?.GetMethod)

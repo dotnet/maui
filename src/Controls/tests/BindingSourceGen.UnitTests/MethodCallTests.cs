@@ -1734,6 +1734,34 @@ public class MethodCallTests
 	}
 
 	[Fact]
+	public void GeneratedBindingDoesNotInheritRequirementsFromNameof()
+	{
+		var values = RunScenario("""
+			using System.Diagnostics.CodeAnalysis;
+			using Microsoft.Maui.Controls;
+			public class Node
+			{
+				public string Dangerous { [RequiresUnreferencedCode("trim"), RequiresDynamicCode("AOT")] get => throw new System.Exception(); }
+				public string Format(string value) => value;
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var label = new Label { BindingContext = new Node() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Node p) => p.Format(nameof(p.Dangerous)), BindingMode.OneTime));
+					return [label.Text];
+				}
+			}
+			""", generatedCode =>
+			{
+				Assert.DoesNotContain("RequiresUnreferencedCode", generatedCode, StringComparison.Ordinal);
+				Assert.DoesNotContain("RequiresDynamicCode", generatedCode, StringComparison.Ordinal);
+			});
+		Assert.Equal(["Dangerous"], values);
+	}
+
+	[Fact]
 	public void GeneratedBindingDeclaresRequirementsOfAnnotatedArgumentRead()
 	{
 		var values = RunScenario("""
