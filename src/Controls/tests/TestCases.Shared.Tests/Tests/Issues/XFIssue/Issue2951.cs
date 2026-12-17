@@ -23,14 +23,32 @@ public class Issue2951 : _IssuesUITest
 
 		ClickChangeStatusButton(1);
 
-		// The cell re-renders after the tap, which can invalidate element references
-		// (StaleElementReferenceException on Mac Catalyst), so re-query on each attempt.
-		App.RetryAssert(() =>
-			Assert.That(App.FindElements("btnChangeStatus").ElementAt(1).GetText(), Is.EqualTo("B")));
+		bool useTouch = Device is TestDevice.iOS;
+		System.Drawing.Rectangle updatedButtonBounds = default;
+		IUIElement? updatedButton = null;
+		UtilExtensions.RetryAssert(App, () =>
+		{
+			var buttons = App.FindElements("btnChangeStatus");
+			updatedButton = useTouch
+				? buttons.FirstOrDefault(button => button.GetText() == "B")
+				: buttons.ElementAtOrDefault(1);
+			Assert.That(updatedButton?.GetText(), Is.EqualTo("B"));
 
-		ClickChangeStatusButton(1);
-		App.RetryAssert(() =>
-			Assert.That(App.FindElements("btnChangeStatus").Count(), Is.EqualTo(2)));
+			if (useTouch)
+			{
+				updatedButtonBounds = updatedButton!.GetRect();
+				Assert.That(updatedButtonBounds.Width, Is.Positive);
+				Assert.That(updatedButtonBounds.Height, Is.Positive);
+			}
+		});
+
+		// Send the second touch to the started button instead of invoking it through accessibility.
+		if (useTouch)
+			App.TapCoordinates(updatedButtonBounds.CenterX(), updatedButtonBounds.CenterY());
+		else
+			ClickChangeStatusButton(1);
+		Assert.That(() => App.FindElements("btnChangeStatus").Count(),
+			Is.EqualTo(2).After(5000, 100));
 
 		ClickChangeStatusButton(1);
 
@@ -43,5 +61,5 @@ public class Issue2951 : _IssuesUITest
 	// before the Catalyst click reads its identifier. That read happens before the click is
 	// dispatched, so re-querying and retrying cannot double-tap the button.
 	void ClickChangeStatusButton(int index) =>
-		App.RetryAssert(() => App.FindElements("btnChangeStatus").ElementAt(index).Click());
+		UtilExtensions.RetryAssert(App, () => App.FindElements("btnChangeStatus").ElementAt(index).Click());
 }
