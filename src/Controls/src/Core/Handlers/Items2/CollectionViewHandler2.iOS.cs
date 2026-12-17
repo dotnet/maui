@@ -76,6 +76,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			[SelectableItemsView.SelectedItemProperty.PropertyName] = MapSelectedItem,
 			[SelectableItemsView.SelectedItemsProperty.PropertyName] = MapSelectedItems,
 			[SelectableItemsView.SelectionModeProperty.PropertyName] = MapSelectionMode,
+			[SelectableItemsView.IsItemTapEnabledMapperKey] = MapIsItemTapEnabled,
 			[StructuredItemsView.HeaderTemplateProperty.PropertyName] = MapHeaderTemplate,
 			[StructuredItemsView.FooterTemplateProperty.PropertyName] = MapFooterTemplate,
 			[StructuredItemsView.HeaderProperty.PropertyName] = MapHeaderTemplate,
@@ -169,6 +170,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		public static void MapSelectionMode(CollectionViewHandler2 handler, SelectableItemsView itemsView)
 		{
 			(handler.Controller as SelectableItemsViewController2<ReorderableItemsView>)?.UpdateSelectionMode();
+		}
+
+		internal static void MapIsItemTapEnabled(CollectionViewHandler2 handler, SelectableItemsView itemsView)
+		{
+			(handler.Controller as SelectableItemsViewController2<ReorderableItemsView>)?.UpdateItemTapEnabled();
 		}
 
 
@@ -287,6 +293,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		protected override void DisconnectHandler(UIView platformView)
 		{
+			(Controller as SelectableItemsViewController2<ReorderableItemsView>)?.DisconnectItemTaps();
 			(Controller as GroupableItemsViewController2<ReorderableItemsView>)?.CancelGroupHeaderScroll();
 			base.DisconnectHandler(platformView);
 			_layoutPropertyCache?.Clear();

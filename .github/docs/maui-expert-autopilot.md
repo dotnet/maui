@@ -25,7 +25,7 @@ of the same loop still count replies posted during that loop.
 ```mermaid
 flowchart TD
     A["/review autopilot<br/>(maintainer)"] --> R["MAUI expert review<br/>copilot-review-expert"]
-    R -- "blocking findings" --> F["Fix round<br/>GPT-6.2 Sol, up to 3 rounds"]
+    R -- "blocking findings" --> F["Fix round<br/>GPT-6.2 Sol, up to 6 rounds"]
     F -- "pushed" --> R
     R -- "no blocking findings" --> T["/review run-tests<br/>GPT-6.2 Sol + MAI Code 2 select tests"]
     T -- "failing tests" --> F
@@ -41,7 +41,7 @@ head and does the next step:
 | State of the PR head | Next step |
 |---|---|
 | No `## Expert Review` | Request one from [`copilot-review-expert`](../workflows/copilot-review-expert.md), the same reviewer as `/review expert-review` |
-| Expert review has blocking findings | **Fix round**. After 3 fix rounds the loop finishes as **Ready for maintainer review** instead. Its comment says why (blocking findings, failing tests or unanswered threads left) and lists the review, the test run and each open thread a maintainer decides |
+| Expert review has blocking findings | **Fix round**. After 6 fix rounds the loop **stops** with `s/autopilot-needs-maintainer-decision`: its comment says what is left (blocking findings, failing tests or unanswered threads) and links the review, the test run and each open thread. Rounds count from the last `/review autopilot` or the previous loop's result, so a loop that resumes (for example after the readiness gate's test run fails) gets its own 6 rounds |
 | Expert review has no blocking findings, no test run yet | Request [`/review run-tests`](../workflows/copilot-review-run-tests.md). GPT-6.2 Sol and MAI Code 2 each select the relevant UI and device tests, and the union runs in `maui-pr-uitests` / `maui-pr-devicetests` |
 | Tests running | Wait |
 | Tests failed | **Fix round** for the failures this PR causes. When GPT-6.2 Sol judges every failure unrelated, with concrete evidence for each to the PR (and no base build break kept the tests from running), the loop finishes as **Ready for maintainer review** with the triage table. Otherwise, if it publishes nothing, the loop stops for a maintainer decision |
@@ -119,7 +119,7 @@ the loop moves:
 | `s/autopilot-reviewing` | The MAUI expert review is running |
 | `s/autopilot-fixing` | A fix round (GPT-6.2 Sol) is running |
 | `s/autopilot-testing` | `/review run-tests` is selecting or running the relevant tests |
-| `s/autopilot-waiting-for-maintainer-review` | Done: the expert review is clean and the tests passed. Waiting for a maintainer |
+| `s/autopilot-waiting-for-maintainer-review` | Ready to merge: no blocking findings, and the relevant tests pass or fail only for reasons unrelated to this PR. Autopilot never applies it otherwise; a loop that ends with anything left (round cap, tests that can't run on the base) gets `s/autopilot-needs-maintainer-decision` |
 | `s/autopilot-queued` | 20 loops were already running when `/review autopilot` was posted. The watchdog starts it when a slot frees up; remove the label to cancel |
 | `s/autopilot-needs-maintainer-decision` | Stopped: nothing more the loop can fix, a step failed twice, or the tests couldn't run. A maintainer decides how to continue |
 | `s/autopilot-paused` | `s/autopilot-running` was removed while the loop was reviewing, fixing or testing. The next step stops the loop, posts **Paused** and leaves this label; comment `/review autopilot` to resume. The watchdog also marks PRs that kept a step label (reviewing, fixing, testing, ...) after `s/autopilot-running` was removed |
@@ -300,13 +300,13 @@ comment `/review autopilot`, and the label tells them which PRs are ready for it
 
 ```mermaid
 flowchart TD
-    S["Sweep every 30 minutes<br/>or /review readiness"] --> E{"Eligible, latest commit<br/>quiet for 2 h, maui-pr done?"}
-    E -- "yes" --> T["/review run-tests on the latest commit<br/>(origin: readiness)"]
+    S["PR opened or marked ready, new commit,<br/>/review readiness, or 30-minute sweep"] --> E{"Eligible?"}
+    E -- "yes" --> T["/review run-tests on the latest commit (origin: readiness):<br/>AI-selected UI and device tests + full maui-pr"]
     T -- "all passed" --> L["s/ready-for-autopilot-run"]
     T -- "failures" --> A["AI triage<br/>two GPT-6.2 Sol passes"]
     A -- "every failure unrelated" --> L
-    A -- "a failure is the PR's" --> N["Comment for the author<br/>no label"]
-    A -- "base branch break" --> B["Comment: blocked<br/>no label"]
+    A -- "a failure is the PR's" --> N["s/readiness-failed<br/>comment for the author"]
+    A -- "base branch break" --> B["s/readiness-blocked"]
     P["New commit"] -. "stops the old run,<br/>removes the label" .-> E
 ```
 
@@ -314,27 +314,41 @@ flowchart TD
   builds run-tests dispatches (today `main`). Bots, `[autopilot]` follow-ups and PRs by simonrozsival are skipped,
   as are PRs Autopilot is already running on. A fork PR runs automatically only when its author has write access
   or `maui-pr` already ran on its head; otherwise a maintainer comments `/review readiness`.
-- **Only the latest commit is tested.** The sweep waits until the head has been quiet for two hours and `maui-pr`
-  finished on it. When a new commit arrives, the next sweep removes `s/ready-for-autopilot-run`, cancels the
-  readiness runs for the old commit, deletes its `run-tests/*` dispatch branches, and tests the new commit once it
-  is quiet. An Azure DevOps build already running for the old commit is not cancelled (GitHub has no Azure DevOps
-  credentials), but its results are ignored.
-- **`/review readiness`** (maintainers) does the same immediately: stops the run for older commits and tests the
-  latest commit now, skipping the quiet period and the fork check.
+- **When it runs:** as soon as a PR is opened ready for review, marked ready, reopened, or gets a new commit.
+  `autopilot-readiness-trigger.yml` (`pull_request`, no privileges) records the PR number and waits a minute so
+  quick follow-up pushes supersede it; `autopilot-readiness.yml` runs on its completion (`workflow_run`), treats the
+  number as untrusted, and acts only if that PR's head is the commit the event ran for. `pull_request_target` runs
+  currently fail at startup repo-wide, which is why it isn't used. A sweep every 30 minutes catches PRs an event
+  missed (for example ones held back by the in-flight limit).
+- **What runs:** `/review run-tests` with `origin: readiness`, which runs the AI-selected UI tests
+  (`maui-pr-uitests`), the AI-selected device tests (`maui-pr-devicetests`), and the **whole `maui-pr` pipeline**. All
+  three go through the same dispatch commits (`run-tests/*`, `run-devicetests/*`, `run-mauipr/*`) and appear as
+  sections of one run-tests comment. `maui-pr` dispatch builds get no MAUI variable group secrets and count their
+  `OfficialBuildId` per branch, so they can't use up `maui-pr`'s daily counter. A target branch whose `ci.yml` doesn't
+  build `run-mauipr/*` yet runs the other two suites and says so in a note.
+- **Only the latest commit is tested.** When a new commit arrives, the gate removes the verdict label, cancels the
+  readiness runs for the old commit, deletes the dispatch branches it created for it, and tests the new commit. An
+  Azure DevOps build already running for the old commit is not cancelled (GitHub has no Azure DevOps credentials),
+  but its results are ignored.
+- **`/review readiness`** (maintainers) does the same on demand: stops the run for older commits and tests the
+  latest commit now, skipping the fork check.
 - **A `/review run-tests` comment that already exists for the head is reused**, so a maintainer's run isn't repeated.
 - **Green:** every suite `PASSED` or `NOTHING TO RUN` labels the PR without AI.
 - **Failures:** `copilot-autopilot-readiness-triage` gets the evidence Autopilot's test rounds use (failed jobs, error
   lines, failed tests, comparison logs for trim diagnostics, screenshots) from
   `.github/scripts/Get-RunTestsFailureEvidence.sh`, plus each failed test's history in the latest `main` builds and
   other PRs' failed builds. Two independent GPT-6.2 Sol passes judge each failure; a failure is unrelated
-  only when both say so. Verdicts: `ready-unrelated` (label), `not-ready` (comment pinging the author),
-  `blocked-base` (comment), `incomplete` (comment; `/review readiness` retries).
+  only when both say so.
+- **Every verdict gets a label** and a comment laid out like Autopilot's (a headline, then collapsed
+  **Results** and **Triage** sections): `ready-unrelated` → `s/ready-for-autopilot-run`; `not-ready` →
+  `s/readiness-failed` (the comment pings the author); `blocked-base` → `s/readiness-blocked`; `incomplete` →
+  `s/readiness-incomplete` (`/review readiness` retries). A new commit removes the verdict label.
 - **State** is one bot comment per PR with hidden `autopilot-readiness-*` markers (head SHA, state, run ids).
-  `s/readiness-testing` marks a PR with a check in flight; it and `s/ready-for-autopilot-run` stay outside
+  `s/readiness-testing` marks a PR with a check in flight; it and the verdict labels stay outside
   `s/autopilot-*` on purpose, because every Autopilot stop path removes those labels.
 - **Limits and switches:** at most 5 new runs per sweep (`vars.AUTOPILOT_READINESS_MAX_DISPATCH`) and 10 in flight
-  (`vars.AUTOPILOT_READINESS_MAX_IN_FLIGHT`); quiet period `vars.AUTOPILOT_READINESS_QUIET_MINUTES`. The schedule
-  only runs when `vars.AUTOPILOT_READINESS_ENABLED` is `true`; `vars.AUTOPILOT_READINESS_DISABLED` turns off
+  (`vars.AUTOPILOT_READINESS_MAX_IN_FLIGHT`); an optional quiet period `vars.AUTOPILOT_READINESS_QUIET_MINUTES`
+  (default 0). The events and the sweep only run when `vars.AUTOPILOT_READINESS_ENABLED` is `true` (it is); `vars.AUTOPILOT_READINESS_DISABLED` turns off
   everything, and `vars.AUTOPILOT_READINESS_DRY_RUN` (or the `dry_run` dispatch input) logs decisions only.
   Readiness runs count toward the run-tests workflows' daily AI credit caps.
 

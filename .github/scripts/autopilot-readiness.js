@@ -17,12 +17,21 @@ const RUN_TESTS_WORKFLOW = 'copilot-review-run-tests.lock.yml';
 const TRIAGE_WORKFLOW = 'copilot-autopilot-readiness-triage.lock.yml';
 const FINAL_STATES = ['ready', 'not-ready', 'blocked-base', 'incomplete'];
 const ACTIVE_STATES = ['testing', 'triaging'];
-const VERDICTS = {
-  'ready-unrelated': { state: 'ready', title: '✅ Ready for Autopilot', label: true },
-  'not-ready': { state: 'not-ready', title: '❌ Not ready: tests fail because of this PR', label: false },
-  'blocked-base': { state: 'blocked-base', title: '⏸️ Blocked: the tests can\'t run because of a break on the base branch', label: false },
-  incomplete: { state: 'incomplete', title: '⚠️ Readiness could not be decided', label: false },
+// Each verdict's label, so maintainers can see the outcome (and filter on it) without opening the PR.
+const LABELS = {
+  [READY_LABEL]: ['0E8A16', 'Readiness tests passed on the latest commit: a maintainer can start /review autopilot'],
+  [TESTING_LABEL]: ['C5DEF5', 'The readiness gate is running /review run-tests on the latest commit'],
+  's/readiness-failed': ['B60205', 'Readiness gate: tests on the latest commit fail because of this PR'],
+  's/readiness-blocked': ['FBCA04', 'Readiness gate: a break on the base branch kept the selected tests from running'],
+  's/readiness-incomplete': ['D4C5F9', 'Readiness gate: could not decide; a maintainer can comment /review readiness'],
 };
+const VERDICTS = {
+  'ready-unrelated': { state: 'ready', title: 'Ready for Autopilot', label: READY_LABEL },
+  'not-ready': { state: 'not-ready', title: 'Not ready', label: 's/readiness-failed' },
+  'blocked-base': { state: 'blocked-base', title: 'Blocked by the base branch', label: 's/readiness-blocked' },
+  incomplete: { state: 'incomplete', title: 'Could not decide', label: 's/readiness-incomplete' },
+};
+const VERDICT_LABELS = Object.values(VERDICTS).map(v => v.label);
 
 const field = (body, name) => (new RegExp(`<!-- autopilot-readiness-${name}: ([^>]*?) -->`).exec(body || '') || [])[1] || '';
 const minutesSince = iso => (Date.now() - Date.parse(iso)) / 60000;
@@ -34,7 +43,8 @@ module.exports = async ({ github, context, core }) => {
   const dryRun = env.DRY_RUN === 'true';
   const maxDispatch = Number(env.MAX_DISPATCH) || 5;
   const maxInFlight = Number(env.MAX_IN_FLIGHT) || 10;
-  const quietMinutes = Number(env.QUIET_MINUTES ?? 120);
+  // Tests start as soon as a PR is ready; raise this to wait for pushes to settle first.
+  const quietMinutes = Number(env.QUIET_MINUTES || 0);
   const { data: repository } = await github.rest.repos.get(repo);
   const defaultBranch = repository.default_branch;
   const supportCache = new Map();
@@ -51,8 +61,7 @@ module.exports = async ({ github, context, core }) => {
     github.rest.issues.createLabel({ ...repo, name, color, description }).catch(() => {});
 
   const addLabel = async (number, name) => {
-    if (name === READY_LABEL) await ensureLabel(READY_LABEL, '0E8A16', 'Readiness tests passed on the latest commit: a maintainer can start /review autopilot');
-    if (name === TESTING_LABEL) await ensureLabel(TESTING_LABEL, 'C5DEF5', 'The readiness gate is running /review run-tests on the latest commit');
+    if (LABELS[name]) await ensureLabel(name, ...LABELS[name]);
     await github.rest.issues.addLabels({ ...repo, issue_number: number, labels: [name] });
   };
   const removeLabel = (number, name) => github.rest.issues.removeLabel({ ...repo, issue_number: number, name }).catch(() => {});
@@ -72,8 +81,11 @@ module.exports = async ({ github, context, core }) => {
     };
   };
 
-  const render = ({ sha, state, title, text, runs = [], attempts = 0, own = false }) => [
+  // The same layout as MAUI Autopilot's comments: a title, one headline, then collapsed sections.
+  const render = ({ sha, state, title, text, rows = [], details = '', runs = [], attempts = 0, own = false }) => [
     `## MAUI Autopilot readiness — ${title}`, '', text, '',
+    ...(rows.length ? ['<details><summary>Results</summary>', '', '| | |', '|---|---|', ...rows.map(([k, v]) => `| ${k} | ${v} |`), '', '</details>', ''] : []),
+    ...(details ? ['<details><summary>Triage</summary>', '', details, '', '</details>', ''] : []),
     MARK,
     `<!-- autopilot-readiness-sha: ${sha} -->`,
     `<!-- autopilot-readiness-state: ${state} -->`,
@@ -191,21 +203,26 @@ module.exports = async ({ github, context, core }) => {
     await act(`#${number}: add ${TESTING_LABEL}`, () => addLabel(number, TESTING_LABEL));
     await writeRecord(number, record, {
       sha: pr.head.sha, state: 'testing', runs: runId ? [runId] : [], attempts, own: true,
-      title: `⏳ Testing \`${pr.head.sha.slice(0, 7)}\``,
-      text: `Running \`/review run-tests\` on the latest commit to check whether this PR is ready for \`/review autopilot\`. ` +
-        `A new commit stops this run and tests the new commit instead. A maintainer can comment \`/review readiness\` to do that right away.`,
+      title: 'Testing',
+      text: `Running \`/review run-tests\` on \`${pr.head.sha.slice(0, 7)}\` to check whether this PR is ready for \`/review autopilot\`.`,
+      details: 'A new commit stops this run and tests the new commit instead. A maintainer can comment `/review readiness` to do that right away.',
     });
   };
 
-  const finish = async (number, pr, record, verdictName, text) => {
+  const finish = async (number, pr, record, verdictName, { headline, details = '', testsUrl = '', triageUrl = '' }) => {
     const verdict = VERDICTS[verdictName];
-    await act(`#${number}: remove ${TESTING_LABEL}`, () => removeLabel(number, TESTING_LABEL));
-    if (verdict.label) await act(`#${number}: add ${READY_LABEL}`, () => addLabel(number, READY_LABEL));
-    else if (pr.labels.some(l => l.name === READY_LABEL)) await act(`#${number}: remove ${READY_LABEL}`, () => removeLabel(number, READY_LABEL));
+    for (const name of [TESTING_LABEL, ...VERDICT_LABELS].filter(n => n !== verdict.label && pr.labels.some(l => l.name === n)))
+      await act(`#${number}: remove ${name}`, () => removeLabel(number, name));
+    await act(`#${number}: add ${verdict.label}`, () => addLabel(number, verdict.label));
     const ping = verdictName === 'not-ready' ? `@${pr.user.login} ` : '';
+    const icon = verdictName === 'ready-unrelated' ? '✅ ' : '❌ ';
+    const rows = [['Commit', `\`${pr.head.sha.slice(0, 7)}\``]];
+    if (testsUrl) rows.push(['Tests', `[\`/review run-tests\` results](${testsUrl})`]);
+    if (triageUrl) rows.push(['AI triage', `[two GPT-6.2 Sol passes](${triageUrl})`]);
+    rows.push(['Label', `\`${verdict.label}\``]);
     await writeRecord(number, record, {
       sha: pr.head.sha, state: verdict.state, runs: record?.runs || [], attempts: record?.attempts || 0, own: !!record?.own,
-      title: verdict.title, text: `${ping}${text}`,
+      title: verdict.title, text: `${ping}${icon}${headline}`, rows, details,
     }, { notify: true });
   };
 
@@ -221,16 +238,18 @@ module.exports = async ({ github, context, core }) => {
     const link = `[\`/review run-tests\` results](${tests.comment.html_url})`;
     if (tests.results.every(r => ['PASSED', 'NOTHING TO RUN'].includes(r))) {
       const none = tests.results.every(r => r === 'NOTHING TO RUN');
-      return finish(number, pr, record, 'ready-unrelated',
-        none ? `The AI found no UI or device tests this PR affects (${link}). A maintainer can start \`/review autopilot\`.`
-          : `Every selected test passed on \`${pr.head.sha.slice(0, 7)}\` (${link}). A maintainer can start \`/review autopilot\`.`);
+      return finish(number, pr, record, 'ready-unrelated', {
+        headline: (none ? 'The AI found no UI or device tests this PR affects.' : 'Every selected test passed.') + ' A maintainer can start `/review autopilot`.',
+        testsUrl: tests.comment.html_url,
+      });
     }
     if (tests.results.includes('FAILED')) {
       const runId = await dispatchWorkflow(TRIAGE_WORKFLOW, { pr_number: String(number), head_sha: pr.head.sha });
       return writeRecord(number, record, {
         sha: pr.head.sha, state: 'triaging', runs: runId ? [runId] : [], attempts: record.attempts, own: record.own,
-        title: `🔎 Triaging failures on \`${pr.head.sha.slice(0, 7)}\``,
-        text: `Some tests failed (${link}). Two AI models are checking each failure against this PR's changes, the base branch and other PRs before deciding whether the PR is ready.`,
+        title: 'Triaging failures',
+        text: `Some tests failed on \`${pr.head.sha.slice(0, 7)}\` (${link}). Two AI models are checking whether each failure is caused by this PR.`,
+        details: 'Each failure is compared with this PR\'s changes, the same test on `main` and on other PRs, and known build breaks. A failure counts as unrelated only when both models agree.',
       });
     }
     return retryOrGiveUp(number, pr, record, `the test run ended as ${tests.results.join(', ')}`);
@@ -238,7 +257,7 @@ module.exports = async ({ github, context, core }) => {
 
   const retryOrGiveUp = async (number, pr, record, why) => {
     if (record.attempts < 1) return startRunTests(number, pr, record, record.attempts + 1);
-    return finish(number, pr, record, 'incomplete', `The readiness check stopped twice: ${why}. A maintainer can comment \`/review readiness\` to try again.`);
+    return finish(number, pr, record, 'incomplete', { headline: `The readiness check stopped twice: ${why}. A maintainer can comment \`/review readiness\` to try again.` });
   };
 
   // A triage run ended without reporting a verdict (it failed or was cancelled).
@@ -248,7 +267,7 @@ module.exports = async ({ github, context, core }) => {
       const { data: run } = await github.rest.actions.getWorkflowRun({ ...repo, run_id: Number(record.runs[0]) }).catch(() => ({ data: null }));
       if (run && run.status !== 'completed') return;
     }
-    return finish(number, pr, record, 'incomplete', 'The AI triage of the failing tests ended without a verdict. A maintainer can comment `/review readiness` to try again.');
+    return finish(number, pr, record, 'incomplete', { headline: 'The AI triage of the failing tests ended without a verdict. A maintainer can comment `/review readiness` to try again.' });
   };
 
   const evaluate = async (number, { force = false, requester = '' } = {}) => {
@@ -256,7 +275,7 @@ module.exports = async ({ github, context, core }) => {
     const head = pr.head.sha;
     const labels = pr.labels.map(l => l.name);
     // An in-flight run carries TESTING_LABEL and a passed one READY_LABEL; only those records can need stopping.
-    const tracked = labels.includes(TESTING_LABEL) || labels.includes(READY_LABEL);
+    const tracked = [TESTING_LABEL, ...VERDICT_LABELS].some(n => labels.includes(n));
 
     const files = await github.paginate(github.rest.pulls.listFiles, { ...repo, pull_number: number, per_page: 100 });
     const skip = await ineligible(pr, files);
@@ -266,8 +285,6 @@ module.exports = async ({ github, context, core }) => {
       const { data: commit } = await github.rest.repos.getCommit({ ...repo, ref: head });
       const pushedAt = commit.commit?.committer?.date || commit.commit?.author?.date;
       if (pushedAt && minutesSince(pushedAt) < quietMinutes) return `waiting for the ${quietMinutes}-minute quiet period`;
-      const ci = await mauiPrCheck(pr);
-      if (ci && ci.status !== 'completed') return 'waiting for maui-pr';
       if (!(await trustedForAutomaticRun(pr))) return 'fork PR without a maui-pr run; waiting for /review readiness';
       return '';
     };
@@ -287,8 +304,8 @@ module.exports = async ({ github, context, core }) => {
       if (ACTIVE_STATES.includes(record.state) && !autopilot) await stopPrevious(number, record, comments);
       await writeRecord(number, record, {
         sha: record.sha, state: 'superseded', runs: [], attempts: 0,
-        title: `Superseded by \`${head.slice(0, 7)}\``,
-        text: `\`${record.sha.slice(0, 7)}\` is no longer the latest commit, so its readiness check stopped. The latest commit is checked next.`,
+        title: 'Superseded',
+        text: `\`${record.sha.slice(0, 7)}\` is no longer the latest commit, so its readiness result no longer applies. \`${head.slice(0, 7)}\` is checked next.`,
       });
       record.state = 'superseded';
     }
@@ -296,8 +313,10 @@ module.exports = async ({ github, context, core }) => {
     if (!current || !ACTIVE_STATES.includes(current.state) || force) {
       if (labels.includes(TESTING_LABEL)) await act(`#${number}: remove ${TESTING_LABEL}`, () => removeLabel(number, TESTING_LABEL));
     }
-    if (labels.includes(READY_LABEL) && !(current && current.state === 'ready'))
-      await act(`#${number}: remove ${READY_LABEL}`, () => removeLabel(number, READY_LABEL));
+    // A verdict label only applies to the head it was given for.
+    const currentLabel = current && Object.values(VERDICTS).find(v => v.state === current.state)?.label;
+    for (const name of VERDICT_LABELS.filter(n => labels.includes(n) && n !== currentLabel))
+      await act(`#${number}: remove ${name}`, () => removeLabel(number, name));
 
     if (skip) {
       if (current && ACTIVE_STATES.includes(current.state)) {
@@ -322,8 +341,8 @@ module.exports = async ({ github, context, core }) => {
     const existing = runTestsResult(comments)(head);
     if (existing && !force) {
       await act(`#${number}: add ${TESTING_LABEL}`, () => addLabel(number, TESTING_LABEL));
-      const next = { sha: head, state: 'testing', runs: [], attempts: 0, title: `⏳ Testing \`${head.slice(0, 7)}\``,
-        text: `Using the existing [\`/review run-tests\` results](${existing.comment.html_url}) for the latest commit.` };
+      const next = { sha: head, state: 'testing', runs: [], attempts: 0, title: 'Testing',
+        text: `Using the existing [\`/review run-tests\` results](${existing.comment.html_url}) for \`${head.slice(0, 7)}\`.` };
       const written = await writeRecord(number, record, next);
       if (!written) return;
       return checkTests(number, pr, { ...next, comment: written, at: new Date(0).toISOString() }, comments);
@@ -340,11 +359,19 @@ module.exports = async ({ github, context, core }) => {
   const applyVerdict = async (number, sha, verdictName, summary) => {
     if (!VERDICTS[verdictName]) return core.setFailed(`Unknown verdict ${verdictName}.`);
     const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
-    const record = getRecord(await listComments(number));
+    const comments = await listComments(number);
+    const record = getRecord(comments);
     if (pr.head.sha !== sha || !record || record.sha !== sha || record.state !== 'triaging')
       return core.info(`#${number}: verdict for ${sha.slice(0, 7)} is stale; ignored.`);
-    const text = neutralize(summary).slice(0, 30000) || '(no summary)';
-    return finish(number, pr, record, verdictName, text);
+    // The triage summary is a one-sentence outcome, a blank line, then the evidence table; the run link is last.
+    let text = neutralize(summary).slice(0, 30000).trim();
+    const triageUrl = (/\[Triage run\]\((https:\/\/github\.com\/[^)\s]+)\)\s*$/.exec(text) || [])[1] || '';
+    if (triageUrl) text = text.slice(0, text.lastIndexOf('[Triage run]')).trim();
+    const split = text.search(/\n\s*\n/);
+    const headline = (split < 0 ? text : text.slice(0, split)).replace(/\s*\n\s*/g, ' ').trim() || '(no summary)';
+    const details = split < 0 ? '' : text.slice(split).trim();
+    const tests = runTestsResult(comments)(sha);
+    return finish(number, pr, record, verdictName, { headline, details, testsUrl: tests?.comment.html_url || '', triageUrl });
   };
 
   const mode = env.MODE;
@@ -354,7 +381,8 @@ module.exports = async ({ github, context, core }) => {
     if (!/^[0-9a-f]{40}$/.test(env.HEAD_SHA || '')) return core.setFailed('head_sha must be a commit SHA.');
     return applyVerdict(number, env.HEAD_SHA, env.VERDICT, env.SUMMARY);
   }
-  if (mode === 'command' || mode === 'pr') {
+  // A pull_request event (opened, reopened, ready for review, new commit) from autopilot-readiness-trigger.yml.
+  if (mode === 'command' || mode === 'pr' || mode === 'event') {
     if (!Number.isSafeInteger(number) || number < 1) return core.setFailed('pr_number is required.');
     return evaluate(number, { force: env.FORCE === 'true', requester: env.REQUESTER || context.actor });
   }
@@ -363,11 +391,11 @@ module.exports = async ({ github, context, core }) => {
   const since = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString().slice(0, 10);
   const numbers = new Set();
   for (const q of [`repo:${repo.owner}/${repo.repo} is:pr is:open label:${TESTING_LABEL}`,
-    `repo:${repo.owner}/${repo.repo} is:pr is:open label:${READY_LABEL}`,
+    ...VERDICT_LABELS.map(l => `repo:${repo.owner}/${repo.repo} is:pr is:open label:${l}`),
     `repo:${repo.owner}/${repo.repo} is:pr is:open draft:false updated:>=${since}`]) {
     const items = await github.paginate(github.rest.search.issuesAndPullRequests, { q, sort: 'updated', order: 'asc', per_page: 100 }).catch(e => { core.warning(e.message); return []; });
     for (const item of items.slice(0, 300)) {
-      const tracked = (item.labels || []).some(l => [TESTING_LABEL, READY_LABEL].includes(l.name));
+      const tracked = (item.labels || []).some(l => [TESTING_LABEL, ...VERDICT_LABELS].includes(l.name));
       const login = item.user?.login || '';
       if (!tracked && (item.draft || item.user?.type === 'Bot' || DENIED_AUTHORS.includes(login.toLowerCase()) || /^\s*\[autopilot\]/i.test(item.title))) continue;
       numbers.add(item.number);
