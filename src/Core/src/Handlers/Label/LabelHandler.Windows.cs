@@ -36,11 +36,7 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapBackground(ILabelHandler handler, ILabel label)
 		{
-			// A style change can briefly clear the background. Keep the existing wrapper in the visual tree.
-			if (handler.ContainerView is null || label.Background is not null)
-			{
-				handler.UpdateValue(nameof(IViewHandler.ContainerView));
-			}
+			handler.UpdateValue(nameof(IViewHandler.ContainerView));
 
 			handler.ToPlatform().UpdateBackground(label);
 		}

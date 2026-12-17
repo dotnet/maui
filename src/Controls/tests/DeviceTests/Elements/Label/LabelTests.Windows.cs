@@ -138,8 +138,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ThemeChangeWhileNavigatedAwayKeepsLabelVisible()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ThemeChangeKeepsLabelVisible(bool navigateAway)
 		{
 			EnsureHandlerCreated(builder => builder.SetupShellHandlers());
 
@@ -161,15 +163,28 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await AssertHelpers.AssertEventually(IsLabelLaidOut);
 				AssertTheme(Colors.White, Colors.Black);
+				var initialContainer = Assert.IsType<LabelHandler>(label.Handler).ContainerView;
 
 				var themePage = new ContentPage { Title = "Theme selection" };
-				await shell.Navigation.PushAsync(themePage, false);
-				Assert.Same(themePage, shell.CurrentPage);
+				if (navigateAway)
+				{
+					await shell.Navigation.PushAsync(themePage, false);
+					Assert.Same(themePage, shell.CurrentPage);
+				}
+
 				themes.Clear();
 				themes.Add(alternateTheme);
 
-				Assert.Same(themePage, await shell.Navigation.PopAsync(false));
-				Assert.Same(page, shell.CurrentPage);
+				if (navigateAway)
+				{
+					Assert.Same(themePage, await shell.Navigation.PopAsync(false));
+					Assert.Same(page, shell.CurrentPage);
+				}
+				else
+				{
+					Assert.Same(initialContainer, Assert.IsType<LabelHandler>(label.Handler).ContainerView);
+				}
+
 				await AssertHelpers.AssertEventually(IsLabelLaidOut);
 				AssertTheme(Colors.Black, Colors.White);
 
@@ -205,11 +220,24 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Fact]
-		public async Task ClearingBackgroundReplacesContainerWithTextBlock()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ClearingBackgroundReplacesContainerWithTextBlock(bool throughStyle)
 		{
 			SetupBuilder();
-			var label = new Label { Text = "Label", BackgroundColor = Colors.White };
+			var label = new Label { Text = "Label" };
+			if (throughStyle)
+			{
+				label.Style = new Style(typeof(Label))
+				{
+					Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.White } }
+				};
+			}
+			else
+			{
+				label.BackgroundColor = Colors.White;
+			}
 			var layout = new VerticalStackLayout { label };
 
 			await AttachAndRun(layout, _ =>
@@ -221,7 +249,14 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.InRange(index, 0, panel.CachedChildren.Count - 1);
 				Assert.True(handler.PlatformView.IsLoaded);
 
-				label.ClearValue(VisualElement.BackgroundColorProperty);
+				if (throughStyle)
+				{
+					label.Style = new Style(typeof(Label));
+				}
+				else
+				{
+					label.ClearValue(VisualElement.BackgroundColorProperty);
+				}
 
 				Assert.False(handler.HasContainer);
 				Assert.Null(handler.ContainerView);

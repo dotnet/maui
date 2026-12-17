@@ -199,6 +199,27 @@ namespace Microsoft.Maui.Controls
 
 		void SetStyle(IStyle implicitStyle, IList<Style> classStyles, IStyle style)
 		{
+#if WINDOWS
+			if (Target is Label { Handler: ILabelHandler } label)
+			{
+				label.BeginStyleUpdate();
+				try
+				{
+					SetStyleCore(implicitStyle, classStyles, style);
+				}
+				finally
+				{
+					label.EndStyleUpdate();
+				}
+
+				return;
+			}
+#endif
+			SetStyleCore(implicitStyle, classStyles, style);
+		}
+
+		void SetStyleCore(IStyle implicitStyle, IList<Style> classStyles, IStyle style)
+		{
 			bool shouldReApplyStyle = implicitStyle != ImplicitStyle || classStyles != ClassStyles || Style != style;
 			bool shouldReApplyClassStyle = implicitStyle != ImplicitStyle || classStyles != ClassStyles;
 			bool shouldReApplyImplicitStyle = implicitStyle != ImplicitStyle;

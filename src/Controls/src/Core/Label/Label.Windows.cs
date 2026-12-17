@@ -8,6 +8,55 @@ namespace Microsoft.Maui.Controls
 {
 	public partial class Label
 	{
+		int _styleUpdateDepth;
+		bool _backgroundUpdatePending;
+		bool _backgroundColorUpdatePending;
+
+		internal void BeginStyleUpdate() => _styleUpdateDepth++;
+
+		internal void EndStyleUpdate()
+		{
+			if (--_styleUpdateDepth != 0)
+			{
+				return;
+			}
+
+			var updateBackground = _backgroundUpdatePending;
+			var updateBackgroundColor = _backgroundColorUpdatePending;
+			_backgroundUpdatePending = _backgroundColorUpdatePending = false;
+
+			if (updateBackground)
+			{
+				base.UpdateHandlerValue(nameof(Background), true);
+			}
+
+			if (updateBackgroundColor)
+			{
+				base.UpdateHandlerValue(nameof(BackgroundColor), true);
+			}
+		}
+
+		private protected override void UpdateHandlerValue(string property, bool valueChanged)
+		{
+			// Unapplying a style can temporarily clear the background before the replacement is applied.
+			if (_styleUpdateDepth != 0 && valueChanged)
+			{
+				if (property == nameof(Background))
+				{
+					_backgroundUpdatePending = true;
+					return;
+				}
+
+				if (property == nameof(BackgroundColor))
+				{
+					_backgroundColorUpdatePending = true;
+					return;
+				}
+			}
+
+			base.UpdateHandlerValue(property, valueChanged);
+		}
+
 		public static void MapDetectReadingOrderFromContent(LabelHandler handler, Label label) =>
 			MapDetectReadingOrderFromContent((ILabelHandler)handler, label);
 
