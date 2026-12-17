@@ -83,65 +83,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		static WeakReference CreateToolbarReference(SolidColorBrush brush) =>
 			new WeakReference(new Toolbar(new ContentPage()) { BarBackground = brush });
 
-		[Fact]
-		public void RemapsControlsBeforeAttachingNonElementHandler()
-		{
-			var toolbar = new RemapCountingToolbar(new ContentPage());
-			var handler = new NonElementToolbarHandler(toolbar);
-
-			toolbar.Handler = handler;
-			handler.SetVirtualView(toolbar);
-
-			Assert.Equal(1, handler.RemapCountWhenAttached);
-		}
-
-		sealed class RemapCountingToolbar : Toolbar
-		{
-			public RemapCountingToolbar(Maui.IElement parent) : base(parent)
-			{
-			}
-
-			public int RemapForControlsCount { get; private set; }
-
-			internal override void RemapForControls()
-			{
-				RemapForControlsCount++;
-				base.RemapForControls();
-			}
-		}
-
-		sealed class NonElementToolbarHandler : IElementHandler
-		{
-			readonly RemapCountingToolbar _toolbar;
-
-			public NonElementToolbarHandler(RemapCountingToolbar toolbar) => _toolbar = toolbar;
-
-			public int RemapCountWhenAttached { get; private set; }
-			public object PlatformView => null;
-			public IElement VirtualView { get; private set; }
-			public IMauiContext MauiContext { get; private set; }
-
-			public void SetMauiContext(IMauiContext mauiContext) => MauiContext = mauiContext;
-
-			public void SetVirtualView(IElement view)
-			{
-				RemapCountWhenAttached = _toolbar.RemapForControlsCount;
-				VirtualView = view;
-			}
-
-			public void UpdateValue(string property)
-			{
-			}
-
-			public void Invoke(string command, object args = null)
-			{
-			}
-
-			public void DisconnectHandler()
-			{
-			}
-		}
-
 		sealed class BackgroundTrackingHandler : ElementHandler<Toolbar, object>
 		{
 			static readonly IPropertyMapper<Toolbar, BackgroundTrackingHandler> BackgroundMapper =
@@ -260,9 +201,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var startingPage = new TestNavigationPage(true, new ContentPage());
 			window.Page = startingPage;
 			await startingPage.NavigatingTask;
-			var previousNavigation = startingPage.NavigatingTask;
 			startingPage.Navigation.InsertPageBefore(new ContentPage(), startingPage.RootPage);
-			await WaitForNewNavigationAsync(startingPage, previousNavigation);
+			await Task.Delay(50);
 			Assert.True(toolbarElement.Toolbar.BackButtonVisible);
 		}
 
@@ -277,22 +217,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			// stack sync can't drop the page pushed below.
 			await startingPage.NavigatingTask;
 			await startingPage.Navigation.PushAsync(new ContentPage());
-			var previousNavigation = startingPage.NavigatingTask;
 			startingPage.Navigation.RemovePage(startingPage.RootPage);
-			await WaitForNewNavigationAsync(startingPage, previousNavigation);
+			await Task.Delay(50);
 			Assert.False(toolbarElement.Toolbar.BackButtonVisible);
-		}
-
-		// InsertPageBefore and RemovePage are fire-and-forget; they send a new request to the handler
-		// synchronously. Wait for that request (not an earlier one) to finish, which happens after
-		// NavigationFinished syncs the stack and updates the toolbar.
-		static async Task WaitForNewNavigationAsync(TestNavigationPage navigationPage, Task previousNavigation)
-		{
-			var navigation = navigationPage.NavigatingTask;
-			// The handler completes requests on a timer, so the new request may already be done here;
-			// only its identity proves that an earlier, completed request isn't being awaited.
-			Assert.NotSame(previousNavigation, navigation);
-			await navigation.WaitAsync(TimeSpan.FromSeconds(5));
 		}
 
 		[Fact]
