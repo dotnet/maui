@@ -129,7 +129,7 @@ namespace Microsoft.Maui.Controls
 		public static bool IsNullOrEmpty(ImageSource imageSource) =>
 			imageSource == null || imageSource.IsEmpty;
 
-		bool IsLoading
+		internal bool IsLoading
 		{
 			get { return Volatile.Read(ref _load) != null; }
 		}
