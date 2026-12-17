@@ -6546,7 +6546,13 @@ namespace Microsoft.Maui.DeviceTests
 				source.ReconcileNativeGroupCount(2, 2);
 
 				groups.Remove(first);
-				Assert.Equal(("Remove", 0, header && footer ? 3 : 2), Assert.Single(notifier.Changes));
+				// With both decorations, the unassigned insertion starts inside the removed
+				// group's published range, so its native coordinates cannot be rebased.
+				Assert.Equal(header && footer ? ("Reset", -1, 0) : ("Remove", 0, 2), Assert.Single(notifier.Changes));
+				var firstDataRow = header ? 1 : 0;
+				Assert.Equal(2 + firstDataRow + (footer ? 1 : 0), source.Count);
+				Assert.Equal("Added to second", source.GetItem(firstDataRow));
+				Assert.Equal("Second", source.GetItem(firstDataRow + 1));
 			});
 		}
 
@@ -9897,7 +9903,9 @@ namespace Microsoft.Maui.DeviceTests
 
 				await collectionView.Dispatcher.DispatchAsync(() =>
 				{
-					Assert.Equal(("Reset", -1, 0), Assert.Single(notifier.Changes));
+					Assert.Equal(moveGroup
+						? new[] { ("Reset", -1, 0), ("Change", 0, 1) }
+						: new[] { ("Reset", -1, 0) }, notifier.Changes);
 					Assert.Equal(1, source.Count);
 					Assert.Equal("Survivor", source.GetItem(0));
 				}).WaitAsync(System.TimeSpan.FromSeconds(5));
@@ -12865,7 +12873,7 @@ namespace Microsoft.Maui.DeviceTests
 		public void NativeInsertionLookupReadsLinearNumberOfPublishedGroups(bool alternate)
 		{
 			const int groupCount = 10_000;
-			var counts = new IndexReadCountingGroupCounts(Enumerable.Repeat(2, groupCount).ToArray());
+			var counts = new IndexReadCountingGroupCounts(Enumerable.Repeat(2, groupCount).ToList());
 			(int Group, int Offset) cursor = default;
 			ObservableGroupedSource.NativeGroupCountIndex groupEnds = null;
 			for (int n = 0; n < groupCount; n++)
