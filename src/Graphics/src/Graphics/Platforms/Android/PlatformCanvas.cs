@@ -13,13 +13,9 @@ namespace Microsoft.Maui.Graphics.Platform
 	{
 		private Canvas _canvas;
 		private PlatformBlendRenderer _blendRenderer;
+		private Shader _shader;
+
 		private Matrix _shaderMatrix;
-		private Matrix _baseMatrix;
-		private float _baseScaleX = 1;
-		private float _baseScaleY = 1;
-		private bool _baseUsesDefaultTextSize = true;
-		private (float X, float Y) _baseGradientBoundsScale = (1, 1);
-		private (Paint Paint, RectF Scaled, RectF Logical, (float X, float Y) Scale)? _pendingGradientBounds;
 
 		// Scratch objects reused by the drawing calls instead of creating a Java object for each call.
 		private global::Android.Graphics.RectF _scratchDestRect;
@@ -57,8 +53,6 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			_blendRenderer?.Dispose();
 			_blendRenderer = null;
-			_baseMatrix?.Dispose();
-			_baseMatrix = null;
 			_platformPathIsValid = false;
 			_platformPath?.Dispose();
 			_platformPath = null;
@@ -115,12 +109,9 @@ namespace Microsoft.Maui.Graphics.Platform
 			ResetState();
 			_canvas = canvas;
 			if (canvas is not null)
-			{
 				_blendRenderer = deferred && PlatformBlendModes.IsEnabled
 					? new PlatformBlendRenderer(canvas, deferred: true, width: width, height: height)
 					: new PlatformBlendRenderer(canvas, bitmap);
-				CaptureBaseTransform();
-			}
 		}
 
 		public override bool Antialias
@@ -248,58 +239,84 @@ namespace Microsoft.Maui.Graphics.Platform
 			CurrentState.SetStrokeDashPattern(strokePattern, strokeDashOffset, strokeSize);
 		}
 
-		internal void SetFillPaintWithLogicalBounds(Paint paint, RectF scaledBounds, RectF logicalBounds, (float X, float Y) scale)
-		{
-			// Keep virtual dispatch for PlatformCanvas subclasses while preserving collapsed logical bounds.
-			var previousBounds = _pendingGradientBounds;
-			_pendingGradientBounds = (paint, scaledBounds, logicalBounds, scale);
-			try
-			{
-				SetFillPaint(paint, scaledBounds);
-			}
-			finally
-			{
-				_pendingGradientBounds = previousBounds;
-			}
-		}
-
 		public override void SetFillPaint(Paint paint, RectF rectangle)
 		{
 			if (paint == null)
 				paint = Colors.White.AsPaint();
 
-			CurrentState.ClearFillPaintShader();
+			if (_shader != null)
+			{
+				CurrentState.SetFillPaintShader(null);
+				_shader.Dispose();
+				_shader = null;
+			}
 
 			if (paint is SolidPaint solidPaint)
 			{
 				FillColor = solidPaint.Color;
 			}
-			else if (paint is GradientPaint gradientPaint && paint is (LinearGradientPaint or RadialGradientPaint))
+			else if (paint is LinearGradientPaint linearGradientPaint)
 			{
-				var currentScale = CurrentState.GradientBoundsScale;
-				var bounds = rectangle;
-				var referenceScale = currentScale;
-				var shaderScale = currentScale;
-				if (_pendingGradientBounds is { } pending && ReferenceEquals(paint, pending.Paint) && rectangle.Equals(pending.Scaled))
+				var colors = new int[linearGradientPaint.GradientStops.Length];
+				var stops = new float[colors.Length];
+
+				PaintGradientStop[] vStops = linearGradientPaint.GetSortedStops();
+
+				for (int i = 0; i < vStops.Length; i++)
 				{
-					bounds = pending.Logical;
-					referenceScale = (1, 1);
-					shaderScale = pending.Scale;
+					colors[i] = vStops[i].Color.MultiplyAlpha(CurrentState.Alpha).ToInt();
+					stops[i] = vStops[i].Offset;
 				}
-				var gradient = new PlatformCanvasState.FillGradient(gradientPaint, bounds, CurrentState.Alpha, referenceScale);
+
 				try
 				{
 					CurrentState.FillColor = Colors.White;
-					if (!CurrentState.SetFillGradient(gradient, shaderScale))
-					{
-						FillColor = gradientPaint.BlendStartAndEndColors();
-						CurrentState.MarkFillColorAsGradientFallback();
-					}
+
+					float x1 = (float)(linearGradientPaint.StartPoint.X * rectangle.Width) + rectangle.X;
+					float y1 = (float)(linearGradientPaint.StartPoint.Y * rectangle.Height) + rectangle.Y;
+
+					float x2 = (float)(linearGradientPaint.EndPoint.X * rectangle.Width) + rectangle.X;
+					float y2 = (float)(linearGradientPaint.EndPoint.Y * rectangle.Height) + rectangle.Y;
+
+					_shader = new LinearGradient(x1, y1, x2, y2, colors, stops, Shader.TileMode.Clamp);
+					CurrentState.SetFillPaintShader(_shader);
 				}
-				catch (Java.Lang.IllegalArgumentException exc)
+				catch (Exception exc)
 				{
 					System.Diagnostics.Debug.WriteLine(exc);
-					FillColor = gradientPaint.BlendStartAndEndColors();
+					FillColor = linearGradientPaint.BlendStartAndEndColors();
+				}
+			}
+			else if (paint is RadialGradientPaint radialGradientPaint)
+			{
+				var colors = new int[radialGradientPaint.GradientStops.Length];
+				var stops = new float[colors.Length];
+
+				PaintGradientStop[] vStops = radialGradientPaint.GetSortedStops();
+
+				for (int i = 0; i < vStops.Length; i++)
+				{
+					colors[i] = vStops[i].Color.MultiplyAlpha(CurrentState.Alpha).ToInt();
+					stops[i] = vStops[i].Offset;
+				}
+
+				float centerX = (float)(radialGradientPaint.Center.X * rectangle.Width) + rectangle.X;
+				float centerY = (float)(radialGradientPaint.Center.Y * rectangle.Height) + rectangle.Y;
+				float radius = (float)radialGradientPaint.Radius * Math.Max(rectangle.Height, rectangle.Width);
+
+				if (radius == 0)
+					radius = GeometryUtil.GetDistance(rectangle.Left, rectangle.Top, rectangle.Right, rectangle.Bottom);
+
+				try
+				{
+					CurrentState.FillColor = Colors.White;
+					_shader = new RadialGradient(centerX, centerY, radius, colors, stops, Shader.TileMode.Clamp);
+					CurrentState.SetFillPaintShader(_shader);
+				}
+				catch (Exception exc)
+				{
+					System.Diagnostics.Debug.WriteLine(exc);
+					FillColor = radialGradientPaint.BlendStartAndEndColors();
 				}
 			}
 			else if (paint is PatternPaint patternPaint)
@@ -313,7 +330,12 @@ namespace Microsoft.Maui.Graphics.Platform
 						CurrentState.FillColor = Colors.White;
 						CurrentState.SetFillPaintFilterBitmap(true);
 
-						CurrentState.SetFillBitmap(bitmap, _shaderMatrix ??= new Matrix());
+						_shader = new BitmapShader(bitmap, Shader.TileMode.Repeat, Shader.TileMode.Repeat);
+						(_shaderMatrix ??= new Matrix()).Reset();
+						_shaderMatrix.PreScale(CurrentState.ScaleX, CurrentState.ScaleY);
+						_shader.SetLocalMatrix(_shaderMatrix);
+
+						CurrentState.SetFillPaintShader(_shader);
 					}
 					catch (Exception exc)
 					{
@@ -340,7 +362,12 @@ namespace Microsoft.Maui.Graphics.Platform
 							CurrentState.SetFillPaintFilterBitmap(true);
 
 							using var software = CopyHardwareBitmap(bitmap);
-							CurrentState.SetFillBitmap(software ?? bitmap, _shaderMatrix ??= new Matrix());
+							_shader = new BitmapShader(software ?? bitmap, Shader.TileMode.Repeat, Shader.TileMode.Repeat);
+							(_shaderMatrix ??= new Matrix()).Reset();
+							_shaderMatrix.PreScale(CurrentState.ScaleX, CurrentState.ScaleY);
+							_shader.SetLocalMatrix(_shaderMatrix);
+
+							CurrentState.SetFillPaintShader(_shader);
 						}
 						catch (Exception exc)
 						{
@@ -543,11 +570,12 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		void DrawPlatformPath(Path platformPath)
 		{
-			if (CurrentState.HasFillPaintShader)
+			if (_shader != null)
 			{
 				// Mirror iOS ReplacePathWithStrokedPath: convert stroke geometry into a fill path
 				var strokedOutline = GetScratchPath();
 				CurrentState.StrokePaintWithAlpha.GetFillPath(platformPath, strokedOutline);
+				// FillPaintWithAlpha already has the gradient shader from SetFillPaint
 				Draw((canvas, paint) => canvas.DrawPath(strokedOutline, paint), CurrentState.FillPaintWithAlpha);
 			}
 			else
@@ -716,14 +744,26 @@ namespace Microsoft.Maui.Graphics.Platform
 			ChangeCanvasState(canvas => canvas.Restore());
 		}
 
+		public override void ResetState()
+		{
+			base.ResetState();
+
+			_shader?.Dispose();
+			_shader = null;
+		}
+
+		public override bool RestoreState()
+		{
+			_shader?.Dispose();
+			_shader = null;
+
+			return base.RestoreState();
+		}
+
 		protected override void StateRestored(PlatformCanvasState state)
 		{
 			_blendRenderer?.ChangeState(canvas => canvas.Restore());
 		}
-
-		public override void ResetState() => base.ResetState();
-
-		public override bool RestoreState() => base.RestoreState();
 
 		public override void SetShadow(SizeF offset, float blur, Color color)
 		{
@@ -778,39 +818,6 @@ namespace Microsoft.Maui.Graphics.Platform
 				matrix.PostConcat(addition);
 				canvas.Matrix = matrix;
 			});
-		}
-
-		internal void ScaleGradientBounds(float sx, float sy) => CurrentState.ScaleGradientBounds(sx, sy);
-
-		protected override void PlatformSetTransform(Matrix3x2 transform)
-		{
-			var renderer = _blendRenderer ?? throw new InvalidOperationException("No Android canvas is attached.");
-			var matrix = transform.AsMatrix();
-			if (_baseMatrix is not null)
-			{
-				matrix.PostConcat(_baseMatrix);
-			}
-
-			// The renderer applies the matrix relative to each surface's starting matrix and owns it from here.
-			renderer.SetMatrix(matrix);
-
-			// The native matrix applies the new scale; paint sizes should only keep the base scale.
-			CurrentState.SetGradientBoundsScale(_baseGradientBoundsScale);
-			CurrentState.SetFillBitmapScale(_baseScaleX, _baseScaleY, _shaderMatrix);
-			CurrentState.SetAbsoluteScale(_baseScaleX, _baseScaleY, _baseUsesDefaultTextSize);
-		}
-
-		internal override void PlatformCaptureBaseTransform()
-		{
-			if (_blendRenderer is not null)
-			{
-				_blendRenderer.GetMatrix(_baseMatrix ??= new Matrix());
-			}
-
-			_baseScaleX = CurrentState.ScaleX;
-			_baseScaleY = CurrentState.ScaleY;
-			_baseUsesDefaultTextSize = CurrentState.UsesDefaultTextSize;
-			_baseGradientBoundsScale = CurrentState.GradientBoundsScale;
 		}
 
 		public override void SaveState()

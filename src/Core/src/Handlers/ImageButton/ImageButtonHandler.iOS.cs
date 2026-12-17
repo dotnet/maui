@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override UIButton CreatePlatformView()
 		{
-			var platformView = new MauiImageButton
+			var platformView = new UIButton(UIButtonType.System)
 			{
 				ClipsToBounds = true
 			};
@@ -90,38 +90,9 @@ namespace Microsoft.Maui.Handlers
 			handler.UpdateValue(nameof(IImageButton.Padding));
 		}
 
-		/// <summary>Maps the corner radius and updates the ImageButton's padding.</summary>
-		/// <remarks>
-		/// A standalone call sets the native radius without enabling automatic clamping.
-		/// The registered corner radius mapping, invoked through <see cref="IElementHandler.UpdateValue"/>,
-		/// manages clamping as the button resizes.
-		/// Invoking a mapping returned by a custom <see cref="PropertyMapper.GetProperty"/> override
-		/// directly preserves native assignment behavior so the override can customize the radius.
-		/// <para>
-		/// Behavior change on iOS and Mac Catalyst: a later <see cref="IButtonStroke.CornerRadius"/>
-		/// mapping now updates a framework-managed gradient without rerunning the Background mapping,
-		/// even when both radii fit the bounds. For example, a Background append may conditionally set
-		/// the native gradient radius to 10 only when it differs from 10. Because the gradient already
-		/// has radius 10, that append writes nothing. Changing the requested radius to 3 then updates
-		/// the gradient to 3 instead of preserving 10.
-		/// </para>
-		/// <para>
-		/// The existing <c>Microsoft.Maui.ImageButton.KeepMappedGradientRadius</c> AppContext switch is
-		/// off by default. Enable it before constructing the ImageButton to preserve the
-		/// Background-mapped gradient radius when the Background mapping is not rerun. The gradient
-		/// still clamps to fit its bounds.
-		/// </para>
-		/// </remarks>
 		public static void MapCornerRadius(IImageButtonHandler handler, IButtonStroke buttonStroke)
 		{
-			if (handler.PlatformView is MauiImageButton imageButton)
-			{
-				var exposeStockRadius = PropertyMapper.EnlistCornerRadiusMapping(handler, imageButton, out var mapping);
-				imageButton.SetCornerRadius(buttonStroke.CornerRadius, exposeStockRadius, mapping);
-			}
-			else
-				handler.PlatformView?.UpdateCornerRadius(buttonStroke);
-
+			handler.PlatformView?.UpdateCornerRadius(buttonStroke);
 			handler.UpdateValue(nameof(IImageButton.Padding));
 		}
 
