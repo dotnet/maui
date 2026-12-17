@@ -30,13 +30,14 @@ public class PlatformCanvasWindowsTests
 			else if (canvas is PlatformCanvas platform)
 				platform.Session = session;
 
+			var replacement = new Matrix3x2(0, 2, -3, 0, 5, 0);
 			canvas.SaveState();
-			canvas.SetTransform(Matrix3x2.CreateTranslation(5, 0));
-			Assert.Equal(new Matrix3x2(2, 0, 0, 2, offset + 10, 10), session.Transform);
+			canvas.SetTransform(replacement);
+			Assert.Equal(new Matrix3x2(0, 4, -6, 0, offset + 10, 10), session.Transform);
 			Assert.True(canvas.RestoreState());
 			Assert.Equal(start, session.Transform);
 
-			canvas.Translate(2, 0);
+			canvas.SetTransform(replacement);
 			canvas.ResetTransform();
 			Assert.Equal(start, session.Transform);
 		}

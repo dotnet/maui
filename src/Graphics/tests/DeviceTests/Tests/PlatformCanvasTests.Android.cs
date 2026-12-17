@@ -359,7 +359,7 @@ public class PlatformCanvasTests
 	}
 
 	[Fact]
-	public void DeferredSetAndResetTransformApplyTargetTranslationOnlyOnce()
+	public void DeferredSetAndResetTransformApplyLinearReplacementAndTargetTranslation()
 	{
 		if (!OperatingSystem.IsAndroidVersionAtLeast(29))
 			return;
@@ -371,21 +371,22 @@ public class PlatformCanvasTests
 		canvas.BeginDraw(androidCanvas, 16, 12);
 
 		canvas.Translate(2, 0);
-		canvas.SetTransform(Matrix3x2.CreateTranslation(4, 2));
+		canvas.SetTransform(new Matrix3x2(2, 0, 0, 2, 4, 2));
 		canvas.FillColor = Colors.Red;
 		canvas.FillRectangle(1, 1, 2, 2);
 		canvas.ResetTransform();
 		canvas.FillColor = Colors.Blue;
 		canvas.FillRectangle(1, 1, 2, 2);
 
-		Assert.Equal(Transparent, bitmap.GetPixel(12, 6));
+		Assert.Equal(Transparent, bitmap.GetPixel(15, 8));
 		Assert.Equal(Transparent, bitmap.GetPixel(8, 4));
 		canvas.Canvas = null;
 
-		Assert.Equal(Red, bitmap.GetPixel(12, 6));
+		Assert.Equal(Red, bitmap.GetPixel(15, 8));
+		Assert.Equal(Red, bitmap.GetPixel(15, 7));
 		Assert.Equal(Blue, bitmap.GetPixel(8, 4));
-		Assert.Equal(Transparent, bitmap.GetPixel(19, 9));
-		Assert.Equal(Transparent, bitmap.GetPixel(15, 7));
+		Assert.Equal(Transparent, bitmap.GetPixel(12, 6));
+		Assert.Equal(Transparent, bitmap.GetPixel(20, 10));
 	}
 
 	[Fact]

@@ -35,11 +35,11 @@ public class PlatformCanvasAppleTests
 		var start = context.GetCTM();
 		using var canvas = new StateExposingCanvas(() => colorSpace) { Context = context };
 		canvas.Translate(7, 2);
-		var replacement = Matrix3x2.CreateTranslation(3, 5);
+		var replacement = new Matrix3x2(0, 2, -3, 0, 3, 5);
 
 		canvas.SetTransform(replacement);
 
-		Assert.Equal(new CGAffineTransform(1, 0, 0, -1, 3, 11), context.GetCTM());
+		Assert.Equal(new CGAffineTransform(0, -2, -3, 0, 3, 11), context.GetCTM());
 		Assert.Equal(replacement, canvas.LogicalTransform);
 
 		canvas.ResetTransform();
