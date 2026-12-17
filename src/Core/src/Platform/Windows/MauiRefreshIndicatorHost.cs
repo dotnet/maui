@@ -172,7 +172,7 @@ namespace Microsoft.Maui.Platform
 			if (container.Visualizer is not RefreshVisualizer visualizer)
 			{
 				DisconnectVisualizer();
-				if (report)
+				if (report && container.Visualizer is null)
 					Report(RefreshVisualizerState.Idle);
 				return;
 			}
@@ -181,7 +181,13 @@ namespace Microsoft.Maui.Platform
 
 			if (!ReferenceEquals(Visualizer, visualizer))
 			{
+				var indicator = Indicator;
 				DisconnectVisualizer();
+				// Restoring the old Content can synchronously detach us or connect another visualizer.
+				if (indicator is null || !ReferenceEquals(Indicator, indicator) ||
+					_visualizer is not null || !ReferenceEquals(container.Visualizer, visualizer))
+					return;
+
 				var connection = new WeakReference<RefreshVisualizer>(visualizer);
 				_visualizer = connection;
 				_originalContentBinding = visualizer.GetBindingExpression(RefreshVisualizer.ContentProperty)?.ParentBinding;
@@ -210,9 +216,22 @@ namespace Microsoft.Maui.Platform
 
 		void DisconnectVisualizer()
 		{
+			var visualizer = Visualizer;
 			var orientationCallbackToken = _orientationCallbackToken;
+			var originalBinding = _originalContentBinding;
+			var originalContent = _originalContent;
+			var hadLocalContent = _hasOriginalLocalContent;
+			var restoreDefaultContent = _restoreDefaultContent;
+
+			StopCounterAnimations();
+			_visualizer = null;
 			_orientationCallbackToken = null;
-			if (Visualizer is RefreshVisualizer visualizer)
+			_originalContent = null;
+			_originalContentBinding = null;
+			_hasOriginalLocalContent = false;
+			_restoreDefaultContent = false;
+
+			if (visualizer is not null)
 			{
 				if (orientationCallbackToken is long token)
 				{
@@ -221,27 +240,20 @@ namespace Microsoft.Maui.Platform
 				}
 				if (ReferenceEquals(visualizer.Content, this))
 				{
-					if (_originalContentBinding is Binding binding)
-						visualizer.SetBinding(RefreshVisualizer.ContentProperty, binding);
+					if (originalBinding is not null)
+						visualizer.SetBinding(RefreshVisualizer.ContentProperty, originalBinding);
 					else
 					{
-						if (_hasOriginalLocalContent)
-							visualizer.Content = _originalContent;
+						if (hadLocalContent)
+							visualizer.Content = originalContent;
 						else
 							visualizer.ClearValue(RefreshVisualizer.ContentProperty);
 
-						if (_restoreDefaultContent && visualizer.Content is null && CreateDefaultContent(visualizer) is SymbolIcon icon)
+						if (restoreDefaultContent && visualizer.Content is null && CreateDefaultContent(visualizer) is SymbolIcon icon)
 							visualizer.Content = icon;
 					}
 				}
 			}
-
-			StopCounterAnimations();
-			_visualizer = null;
-			_originalContent = null;
-			_originalContentBinding = null;
-			_hasOriginalLocalContent = false;
-			_restoreDefaultContent = false;
 		}
 
 		// A visualizer whose template was applied without content creates a default icon and stores it in Content. When

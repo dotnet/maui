@@ -529,6 +529,51 @@ namespace Microsoft.Maui.DeviceTests
 		}
 #elif WINDOWS
 		[Fact]
+		public async Task RemovingIndicatorWhileRestoringOldVisualizerKeepsReplacementContent()
+		{
+			SetupIndicatorBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var refreshView = CreateRefreshView(withIndicator: false);
+				await AttachAndRun<LayoutHandler>(new Grid { refreshView }, async _ =>
+				{
+					var container = (Microsoft.UI.Xaml.Controls.RefreshContainer)refreshView.Handler.PlatformView;
+					await AssertEventually(() => container.Visualizer?.Content is not null);
+					var original = container.Visualizer;
+					var originalContent = original.Content;
+					var replacementContent = new Microsoft.UI.Xaml.Controls.SymbolIcon(Microsoft.UI.Xaml.Controls.Symbol.Refresh);
+					var replacement = new Microsoft.UI.Xaml.Controls.RefreshVisualizer { Content = replacementContent };
+
+					refreshView.IndicatorTemplate = new DataTemplate(() => new Label { Text = "Indicator" });
+					await AssertIndicatorShownAsync(refreshView, expected: true);
+					var host = MauiRefreshIndicatorHost.GetHost(container);
+					var contentProperty = Microsoft.UI.Xaml.Controls.RefreshVisualizer.ContentProperty;
+					var token = original.RegisterPropertyChangedCallback(contentProperty, (_, _) =>
+					{
+						if (ReferenceEquals(original.Content, originalContent))
+							refreshView.IndicatorTemplate = null;
+					});
+
+					try
+					{
+						container.Visualizer = replacement;
+					}
+					finally
+					{
+						original.UnregisterPropertyChangedCallback(contentProperty, token);
+					}
+
+					Assert.Null(refreshView.IndicatorTemplate);
+					Assert.Null(MauiRefreshIndicatorHost.GetHost(container));
+					Assert.Null(host.Visualizer);
+					Assert.Same(originalContent, original.Content);
+					Assert.Same(replacementContent, replacement.Content);
+				});
+			});
+		}
+
+		[Fact]
 		public async Task RemovingIndicatorFromVisualizerContentCallbackDoesNotLeaveCallbacks()
 		{
 			SetupIndicatorBuilder();
