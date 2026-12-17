@@ -202,10 +202,14 @@ namespace Microsoft.Maui.Platform
 
 		internal async Task LoadUrlAsync(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
-			var version = BeginLoad(replacesNavigation: !string.IsNullOrEmpty(url));
 			if (string.IsNullOrEmpty(url))
+			{
+				if (HasPendingHeaderLoad)
+					InvalidatePendingLoad(replacesNavigation: false);
 				return;
+			}
 
+			var version = BeginLoad();
 			_handler.TryGetTarget(out var handler);
 			var view = ((IElementHandler?)handler)?.VirtualView as IWebView;
 			// A custom handler can call the public LoadUrl before CreatePlatformView returns.

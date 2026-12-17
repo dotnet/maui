@@ -89,8 +89,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ClearingSourceDoesNotDiscardPendingPlainCookieBackedUrl()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ClearingSourceDoesNotDiscardPendingPlainCookieBackedUrl(bool clearUrl)
 		{
 			SetupBuilder();
 
@@ -102,9 +104,13 @@ namespace Microsoft.Maui.DeviceTests
 			await AttachAndRun<WebViewHandler>(webView, async handler =>
 			{
 				var loaded = WaitForNavigatedAsync(webView, url);
-				webView.Source = new UrlWebViewSource { Url = url };
+				var source = new UrlWebViewSource { Url = url };
+				webView.Source = source;
 				Assert.True(Assert.IsType<MauiWKWebView>(handler.PlatformView).HasPendingUrlLoad);
-				webView.Source = null;
+				if (clearUrl)
+					source.Url = null;
+				else
+					webView.Source = null;
 
 				await loaded;
 				Assert.Contains("MauiPlainLoad=ready", Assert.Single(server.RequestsFor("/plain")).GetHeader("Cookie"), StringComparison.Ordinal);
