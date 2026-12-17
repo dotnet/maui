@@ -23,6 +23,989 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests
 	{
+		[Fact]
+		public Task TabSelectionBeforeLoadedIsPreserved() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var model = new NavigationViewItemViewModel { Content = "Selected tab", IsEnabled = true };
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
+			item.DataContext = model;
+
+			Assert.False(item.IsLoaded);
+			item.IsSelected = true;
+
+			var host = new UI.Xaml.Controls.Grid { Children = { item } };
+			await host.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => item.IsLoaded);
+				Assert.True(item.IsSelected);
+				Assert.True(model.IsSelected);
+
+				model.IsSelected = false;
+				Assert.False(item.IsSelected);
+				item.IsSelected = true;
+				Assert.True(model.IsSelected);
+
+				host.Children.Clear();
+				await AssertEventually(() => !item.IsLoaded);
+				var previousSelection = model.IsSelected;
+				var nextModel = new NavigationViewItemViewModel { IsEnabled = true };
+				item.DataContext = nextModel;
+				host.Children.Add(item);
+				await AssertEventually(() => item.IsLoaded);
+				Assert.False(item.IsSelected);
+				Assert.False(nextModel.IsSelected);
+				Assert.Equal(previousSelection, model.IsSelected);
+			}, MauiContext);
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task StockTabSelectionPreservesNativeSelectionBinding(bool bindBeforeLoaded) => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
+			var model = new NavigationViewItemViewModel { IsEnabled = true, Content = "Tab" };
+			item.DataContext = model;
+			var source = new WButton { IsEnabled = true };
+			var property = WNavigationViewItem.IsSelectedProperty;
+			var binding = new UI.Xaml.Data.Binding
+			{
+				Source = source,
+				Path = new UI.Xaml.PropertyPath(nameof(WButton.IsEnabled)),
+				Mode = UI.Xaml.Data.BindingMode.OneWay
+			};
+			if (bindBeforeLoaded)
+				item.SetBinding(property, binding);
+
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => Equals(item.Content, model.Content));
+				if (!bindBeforeLoaded)
+					item.SetBinding(property, binding);
+
+				await AssertEventually(() => item.IsSelected);
+				Assert.False(model.IsSelected);
+
+				item.DataContext = null;
+				Assert.Same(source, item.GetBindingExpression(property)?.ParentBinding.Source);
+				Assert.True(item.IsSelected);
+
+				item.DataContext = model;
+				Assert.Same(source, item.GetBindingExpression(property)?.ParentBinding.Source);
+				Assert.True(item.IsSelected);
+
+				source.IsEnabled = false;
+				await AssertEventually(() => !item.IsSelected);
+				model.IsSelected = true;
+				Assert.False(item.IsSelected);
+				source.IsEnabled = true;
+				await AssertEventually(() => item.IsSelected);
+			}, MauiContext);
+		});
+
+		[Fact]
+		public Task StockTabSelectionPreservesLiteralSelection() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
+			var model = new NavigationViewItemViewModel { Content = "Tab", IsEnabled = true };
+			item.DataContext = model;
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => Equals(item.Content, model.Content));
+				var property = WNavigationViewItem.IsSelectedProperty;
+				item.ClearValue(property);
+				item.IsSelected = true;
+				item.DataContext = null;
+				Assert.True(item.IsSelected);
+				item.DataContext = new NavigationViewItemViewModel { IsEnabled = true };
+				Assert.True(item.IsSelected);
+				Assert.Null(item.GetBindingExpression(property));
+			}, MauiContext);
+		});
+
+		[Fact]
+		public Task StockTabSelectionPreservesNativeBackgroundBinding() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
+			var model = new NavigationViewItemViewModel
+			{
+				IsEnabled = true,
+				SelectedBackground = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Blue),
+				UnselectedBackground = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Transparent)
+			};
+			item.DataContext = model;
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => ReferenceEquals(item.Background, model.UnselectedBackground));
+				var brand = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Red);
+				var source = new UI.Xaml.Controls.Border { Background = brand };
+				var property = WNavigationViewItem.BackgroundProperty;
+				item.SetBinding(property, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Background)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay
+				});
+				await AssertEventually(() => ReferenceEquals(item.Background, brand));
+
+				item.IsSelected = true;
+				Assert.True(model.IsSelected);
+				Assert.Same(brand, item.Background);
+				item.IsSelected = false;
+				Assert.False(model.IsSelected);
+				Assert.NotNull(item.GetBindingExpression(property));
+				Assert.Same(brand, item.Background);
+
+				item.DataContext = null;
+				Assert.NotNull(item.GetBindingExpression(property));
+				Assert.Same(brand, item.Background);
+
+				var updatedBrand = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Green);
+				source.Background = updatedBrand;
+				await AssertEventually(() => ReferenceEquals(item.Background, updatedBrand));
+			}, MauiContext);
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task StockTabRefreshReconcilesReentrantDataContextChanges(bool replaceContext) => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
+			item.DataContext = new NavigationViewItemViewModel { Content = "Initial tab" };
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => Equals(item.Content, "Initial tab"));
+				var intermediate = new NavigationViewItemViewModel
+				{
+					AutomationId = "Intermediate",
+					Content = "Intermediate tab",
+					Icon = new UI.Xaml.Controls.SymbolIcon()
+				};
+				var replacement = replaceContext ? new NavigationViewItemViewModel
+				{
+					AutomationId = "Final",
+					Content = "Final tab",
+					Icon = new UI.Xaml.Controls.SymbolIcon()
+				} : null;
+				var property = WNavigationViewItem.ContentProperty;
+				bool reentered = false;
+				long token = item.RegisterPropertyChangedCallback(property, (_, _) =>
+				{
+					if (Equals(item.Content, intermediate.Content))
+					{
+						reentered = true;
+						item.DataContext = replacement;
+					}
+				});
+				try
+				{
+					item.DataContext = intermediate;
+					Assert.True(reentered);
+					Assert.Same(replacement, item.DataContext);
+					Assert.Equal(replacement?.Content, item.Content);
+					Assert.Same(replacement?.Icon, item.Icon);
+					Assert.Equal(replacement?.AutomationId ?? string.Empty, NativeAutomationProperties.GetAutomationId(item));
+				}
+				finally
+				{
+					item.UnregisterPropertyChangedCallback(property, token);
+				}
+			}, MauiContext);
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ClearingStockTabModelRestoresStyleBackground(bool clearWhileUnloaded) => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsAssignableFrom<WNavigationViewItem>(template.LoadContent());
+			var styleBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Green);
+			var modelBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Blue);
+			var property = WNavigationViewItem.BackgroundProperty;
+			var style = new UI.Xaml.Style(typeof(WNavigationViewItem));
+			style.Setters.Add(new UI.Xaml.Setter(property, styleBrush));
+			style.Setters.Add(new UI.Xaml.Setter(WNavigationViewItem.FontSizeProperty, 24d));
+			var host = new UI.Xaml.Controls.Grid { Resources = { [typeof(WNavigationViewItem)] = style }, Children = { item } };
+			await host.AttachAndRun(async () =>
+			{
+				bool HasBackground(UI.Xaml.Media.SolidColorBrush expected) =>
+					item.Background is UI.Xaml.Media.SolidColorBrush brush && brush.Color == expected.Color;
+
+				await AssertEventually(() => HasBackground(styleBrush), message: "The isolated tab did not acquire its style background.");
+				Assert.Equal(24d, item.FontSize);
+				var model = new NavigationViewItemViewModel
+				{
+					IsEnabled = true,
+					SelectedBackground = modelBrush,
+					UnselectedBackground = modelBrush
+				};
+				item.DataContext = model;
+				await AssertEventually(() => HasBackground(modelBrush), message: "The tab did not acquire its model background.");
+
+				if (clearWhileUnloaded)
+					await ChangeAttachmentAsync(attach: false);
+
+				item.DataContext = null;
+
+				if (clearWhileUnloaded)
+					await ChangeAttachmentAsync(attach: true);
+
+				Assert.Null(item.GetBindingExpression(property));
+				Assert.True(HasBackground(styleBrush));
+
+				item.DataContext = model;
+				await AssertEventually(() => HasBackground(modelBrush), message: "The reloaded tab did not reacquire its model background.");
+
+				async Task ChangeAttachmentAsync(bool attach)
+				{
+					var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					void OnChanged(object sender, UI.Xaml.RoutedEventArgs args) => changed.TrySetResult();
+
+					if (attach)
+						item.Loaded += OnChanged;
+					else
+						item.Unloaded += OnChanged;
+
+					try
+					{
+						if (attach)
+							host.Children.Add(item);
+						else
+							host.Children.Remove(item);
+						await changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					}
+					finally
+					{
+						if (attach)
+							item.Loaded -= OnChanged;
+						else
+							item.Unloaded -= OnChanged;
+					}
+				}
+			}, MauiContext);
+		});
+
+		[Fact]
+		public Task StockTabSelectionPreservesLiteralBackground() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
+			var brand = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Red);
+			item.DataContext = new NavigationViewItemViewModel
+			{
+				IsEnabled = true,
+				SelectedBackground = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Blue),
+				UnselectedBackground = brand
+			};
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => ReferenceEquals(item.Background, brand));
+				item.ClearValue(WNavigationViewItem.BackgroundProperty);
+				item.Background = brand;
+				item.IsSelected = true;
+				Assert.Same(brand, item.Background);
+				item.DataContext = null;
+				Assert.Same(brand, item.Background);
+			}, MauiContext);
+		});
+
+		[Fact]
+		public Task StockTabKeepsNativeIconAndAccessibilityBindings() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
+			var model = new NavigationViewItemViewModel { IsEnabled = true, Icon = new UI.Xaml.Controls.SymbolIcon() };
+			item.DataContext = model;
+			var host = new UI.Xaml.Controls.Grid { Children = { item } };
+			await host.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => ReferenceEquals(item.Icon, model.Icon));
+				var brandIcon = new UI.Xaml.Controls.SymbolIcon();
+				var source = new UI.Xaml.Controls.ContentControl { Tag = brandIcon, Content = AccessibilityView.Raw };
+				item.SetBinding(WNavigationViewItem.IconProperty, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Tag))
+				});
+				item.SetBinding(NativeAutomationProperties.AccessibilityViewProperty, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Content))
+				});
+				await AssertEventually(() => ReferenceEquals(item.Icon, brandIcon) &&
+					NativeAutomationProperties.GetAccessibilityView(item) == AccessibilityView.Raw);
+
+				model.Icon = new UI.Xaml.Controls.SymbolIcon();
+				model.AccessibilityView = AccessibilityView.Control;
+				Assert.Same(brandIcon, item.Icon);
+				Assert.Equal(AccessibilityView.Raw, NativeAutomationProperties.GetAccessibilityView(item));
+
+				host.Children.Clear();
+				await AssertEventually(() => !item.IsLoaded);
+				host.Children.Add(item);
+				await AssertEventually(() => item.IsLoaded);
+				Assert.Same(brandIcon, item.Icon);
+
+				item.DataContext = null;
+				Assert.NotNull(item.GetBindingExpression(WNavigationViewItem.IconProperty));
+				Assert.NotNull(item.GetBindingExpression(NativeAutomationProperties.AccessibilityViewProperty));
+				item.DataContext = new NavigationViewItemViewModel { IsEnabled = true };
+				Assert.Same(brandIcon, item.Icon);
+				Assert.Equal(AccessibilityView.Raw, NativeAutomationProperties.GetAccessibilityView(item));
+
+				var updatedIcon = new UI.Xaml.Controls.SymbolIcon();
+				source.Tag = updatedIcon;
+				source.Content = AccessibilityView.Control;
+				await AssertEventually(() => ReferenceEquals(item.Icon, updatedIcon) &&
+					NativeAutomationProperties.GetAccessibilityView(item) == AccessibilityView.Control);
+			}, MauiContext);
+		});
+
+		[Fact]
+		public Task StockTabUpdatesPreserveNativeIconLiteral() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
+			var model = new NavigationViewItemViewModel { Icon = new UI.Xaml.Controls.SymbolIcon() };
+			item.DataContext = model;
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => ReferenceEquals(item.Icon, model.Icon));
+				model.Icon = null;
+				await AssertEventually(() => item.Icon is null);
+				model.Icon = new UI.Xaml.Controls.SymbolIcon();
+				await AssertEventually(() => ReferenceEquals(item.Icon, model.Icon));
+
+				var brandIcon = new UI.Xaml.Controls.SymbolIcon();
+				item.ClearValue(WNavigationViewItem.IconProperty);
+				item.Icon = brandIcon;
+				model.Icon = new UI.Xaml.Controls.SymbolIcon();
+				Assert.Same(brandIcon, item.Icon);
+
+				item.DataContext = null;
+				Assert.Same(brandIcon, item.Icon);
+			}, MauiContext);
+		});
+
+		[Fact]
+		public Task StockTabReloadPreservesNativeAutomationIdBinding() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
+			var model = new NavigationViewItemViewModel { AutomationId = "Model id" };
+			item.DataContext = model;
+			var host = new UI.Xaml.Controls.Grid { Children = { item } };
+			await host.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => NativeAutomationProperties.GetAutomationId(item) == "Model id");
+				var source = new UI.Xaml.Controls.TextBlock { Text = "App id" };
+				item.SetBinding(NativeAutomationProperties.AutomationIdProperty, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Text))
+				});
+				await AssertEventually(() => NativeAutomationProperties.GetAutomationId(item) == "App id");
+
+				host.Children.Clear();
+				await AssertEventually(() => !item.IsLoaded);
+				model.AutomationId = "New model id";
+				host.Children.Add(item);
+				await AssertEventually(() => item.IsLoaded);
+				Assert.Equal("App id", NativeAutomationProperties.GetAutomationId(item));
+
+				item.DataContext = null;
+				source.Text = "New app id";
+				await AssertEventually(() => NativeAutomationProperties.GetAutomationId(item) == "New app id");
+
+				item.ClearValue(NativeAutomationProperties.AutomationIdProperty);
+				NativeAutomationProperties.SetAutomationId(item, "Literal id");
+				item.DataContext = model;
+				Assert.Equal("Literal id", NativeAutomationProperties.GetAutomationId(item));
+				item.DataContext = null;
+				Assert.Equal("Literal id", NativeAutomationProperties.GetAutomationId(item));
+			}, MauiContext);
+		});
+
+		[Theory]
+		[InlineData("TabBarNavigationViewMenuItem")]
+		[InlineData("ShellFlyoutBaseShellItemTemplate")]
+		public Task StockTabReloadPreservesNativeMenuItemsSourceBinding(string templateKey) => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources[templateKey];
+			var item = Assert.IsAssignableFrom<WNavigationViewItem>(template.LoadContent());
+			var flyoutItem = templateKey == "ShellFlyoutBaseShellItemTemplate" ? new FlyoutItem() : null;
+			var model = new NavigationViewItemViewModel
+			{
+				Data = flyoutItem,
+				MenuItemsSource = new() { new NavigationViewItemViewModel() }
+			};
+			item.DataContext = model;
+			var host = new UI.Xaml.Controls.Grid { Children = { item } };
+			await host.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => ReferenceEquals(item.MenuItemsSource, model.MenuItemsSource));
+				var submenu = new[] { "App submenu" };
+				var source = new UI.Xaml.Controls.Border { Tag = submenu };
+				item.SetBinding(WNavigationViewItem.MenuItemsSourceProperty, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Tag))
+				});
+				await AssertEventually(() => ReferenceEquals(item.MenuItemsSource, submenu));
+
+				host.Children.Clear();
+				await AssertEventually(() => !item.IsLoaded);
+				host.Children.Add(item);
+				await AssertEventually(() => item.IsLoaded);
+				Assert.Same(submenu, item.MenuItemsSource);
+
+				item.DataContext = null;
+				var replacement = new[] { "Replacement submenu" };
+				source.Tag = replacement;
+				await AssertEventually(() => ReferenceEquals(item.MenuItemsSource, replacement));
+
+				item.ClearValue(WNavigationViewItem.MenuItemsSourceProperty);
+				item.MenuItemsSource = submenu;
+				item.DataContext = model;
+				Assert.Same(submenu, item.MenuItemsSource);
+			}, MauiContext);
+
+			// The navigation view model holds Data weakly.
+			GC.KeepAlive(flyoutItem);
+		});
+
+		[Fact]
+		public Task StockTabUpdatesPreserveNativeContentBinding() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
+			var model = new NavigationViewItemViewModel { Content = "Initial tab", IsEnabled = true };
+			item.DataContext = model;
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => Equals(item.Content, "Initial tab"));
+				var source = new UI.Xaml.Controls.TextBlock { Text = "Brand tab" };
+				var property = WNavigationViewItem.ContentProperty;
+				item.SetBinding(property, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Text)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay
+				});
+				await AssertEventually(() => Equals(item.Content, "Brand tab"));
+
+				model.Content = "Renamed tab";
+				Assert.NotNull(item.GetBindingExpression(property));
+				Assert.Equal("Brand tab", item.Content);
+
+				item.DataContext = null;
+				Assert.NotNull(item.GetBindingExpression(property));
+				Assert.Equal("Brand tab", item.Content);
+
+				source.Text = "Updated brand tab";
+				await AssertEventually(() => Equals(item.Content, "Updated brand tab"));
+			}, MauiContext);
+		});
+
+		[Fact]
+		public Task StockTabUpdatesPreserveNativeValuesAndEnabledBinding() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
+			var badge = Assert.IsType<UI.Xaml.Controls.InfoBadge>(item.InfoBadge);
+			var modelBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Blue);
+			var model = new NavigationViewItemViewModel
+			{
+				Content = "Initial tab",
+				IsEnabled = true,
+				AccessibilityView = AccessibilityView.Control,
+				BadgeText = "1",
+				BadgeBackground = modelBrush,
+				BadgeForeground = modelBrush
+			};
+			item.DataContext = model;
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => Equals(item.Content, "Initial tab") && item.IsEnabled &&
+					NativeAutomationProperties.GetAccessibilityView(item) == AccessibilityView.Control &&
+					ReferenceEquals(badge.Background, modelBrush) && ReferenceEquals(badge.Foreground, modelBrush));
+
+				item.ClearValue(WNavigationViewItem.ContentProperty);
+				item.Content = "Brand tab";
+				item.ClearValue(NativeAutomationProperties.AccessibilityViewProperty);
+				NativeAutomationProperties.SetAccessibilityView(item, AccessibilityView.Raw);
+				var brand = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Red);
+				badge.ClearValue(UI.Xaml.Controls.InfoBadge.BackgroundProperty);
+				badge.Background = brand;
+				badge.ClearValue(UI.Xaml.Controls.InfoBadge.ForegroundProperty);
+				badge.Foreground = brand;
+				var enabledSource = new UI.Xaml.Controls.Button { IsEnabled = false };
+				var enabledProperty = WNavigationViewItem.IsEnabledProperty;
+				item.SetBinding(enabledProperty, new UI.Xaml.Data.Binding
+				{
+					Source = enabledSource,
+					Path = new UI.Xaml.PropertyPath(nameof(enabledSource.IsEnabled)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay
+				});
+				await AssertEventually(() => !item.IsEnabled);
+
+				model.Content = "Renamed tab";
+				model.IsEnabled = false;
+				model.IsEnabled = true;
+				model.BadgeBackground = null;
+				model.BadgeForeground = null;
+				AssertOverrides();
+
+				item.DataContext = null;
+				AssertOverrides();
+				item.DataContext = new NavigationViewItemViewModel
+				{
+					Content = "Replacement tab",
+					IsEnabled = true,
+					BadgeBackground = modelBrush,
+					BadgeForeground = modelBrush
+				};
+				AssertOverrides();
+				enabledSource.IsEnabled = true;
+				await AssertEventually(() => item.IsEnabled);
+
+				void AssertOverrides()
+				{
+					Assert.Equal("Brand tab", item.Content);
+					Assert.Equal(AccessibilityView.Raw, NativeAutomationProperties.GetAccessibilityView(item));
+					Assert.NotNull(item.GetBindingExpression(enabledProperty));
+					Assert.False(item.IsEnabled);
+					Assert.Same(brand, badge.Background);
+					Assert.Same(brand, badge.Foreground);
+				}
+			}, MauiContext);
+		});
+
+		[Fact]
+		public Task StockTabBadgeUpdatesPreserveNativeColorBindings() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
+			var badge = Assert.IsType<UI.Xaml.Controls.InfoBadge>(item.InfoBadge);
+			var modelBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Blue);
+			var styleBackground = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Green);
+			var styleForeground = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Yellow);
+			var background = UI.Xaml.Controls.InfoBadge.BackgroundProperty;
+			var foreground = UI.Xaml.Controls.InfoBadge.ForegroundProperty;
+			var style = new UI.Xaml.Style(typeof(UI.Xaml.Controls.InfoBadge));
+			style.Setters.Add(new UI.Xaml.Setter(background, styleBackground));
+			style.Setters.Add(new UI.Xaml.Setter(foreground, styleForeground));
+			badge.Style = style;
+			var model = new NavigationViewItemViewModel
+			{
+				BadgeText = "1",
+				BadgeBackground = modelBrush,
+				BadgeForeground = modelBrush
+			};
+			item.DataContext = model;
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => ReferenceEquals(badge.Background, modelBrush) &&
+					ReferenceEquals(badge.Foreground, modelBrush));
+				model.BadgeBackground = null;
+				model.BadgeForeground = null;
+				Assert.Null(badge.GetBindingExpression(background));
+				Assert.Null(badge.GetBindingExpression(foreground));
+				Assert.Same(styleBackground, badge.Background);
+				Assert.Same(styleForeground, badge.Foreground);
+				model.BadgeBackground = modelBrush;
+				model.BadgeForeground = modelBrush;
+				await AssertEventually(() => ReferenceEquals(badge.Background, modelBrush) &&
+					ReferenceEquals(badge.Foreground, modelBrush));
+
+				var brand = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Red);
+				var source = new UI.Xaml.Controls.ContentControl { Background = brand, Foreground = brand };
+				badge.SetBinding(background, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Background)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay
+				});
+				badge.SetBinding(foreground, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Foreground)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay
+				});
+				await AssertEventually(() => ReferenceEquals(badge.Background, brand) &&
+					ReferenceEquals(badge.Foreground, brand));
+
+				model.BadgeBackground = null;
+				model.BadgeForeground = null;
+				AssertBrandColors();
+
+				model.BadgeBackground = modelBrush;
+				model.BadgeForeground = modelBrush;
+				AssertBrandColors();
+
+				var updatedBrand = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Green);
+				source.Background = updatedBrand;
+				source.Foreground = updatedBrand;
+				await AssertEventually(() => ReferenceEquals(badge.Background, updatedBrand) &&
+					ReferenceEquals(badge.Foreground, updatedBrand));
+
+				void AssertBrandColors()
+				{
+					Assert.NotNull(badge.GetBindingExpression(background));
+					Assert.NotNull(badge.GetBindingExpression(foreground));
+					Assert.Same(brand, badge.Background);
+					Assert.Same(brand, badge.Foreground);
+				}
+			}, MauiContext);
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task StockTabBadgePreservesNativeValueAndVisibility(bool useBinding) => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
+			var badge = Assert.IsType<UI.Xaml.Controls.InfoBadge>(item.InfoBadge);
+			var model = new NavigationViewItemViewModel { BadgeText = "1" };
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => item.IsLoaded && badge.Visibility == UI.Xaml.Visibility.Collapsed);
+				item.DataContext = model;
+				await AssertEventually(() => badge.Value == 1 && badge.Visibility == UI.Xaml.Visibility.Visible);
+				var source = new UI.Xaml.Controls.InfoBadge { Value = 42, Visibility = UI.Xaml.Visibility.Collapsed };
+				var valueProperty = UI.Xaml.Controls.InfoBadge.ValueProperty;
+				var visibilityProperty = UI.Xaml.UIElement.VisibilityProperty;
+				if (useBinding)
+				{
+					badge.SetBinding(valueProperty, new UI.Xaml.Data.Binding
+					{
+						Source = source,
+						Path = new UI.Xaml.PropertyPath(nameof(source.Value))
+					});
+					badge.SetBinding(visibilityProperty, new UI.Xaml.Data.Binding
+					{
+						Source = source,
+						Path = new UI.Xaml.PropertyPath(nameof(source.Visibility))
+					});
+				}
+				else
+				{
+					badge.ClearValue(valueProperty);
+					badge.ClearValue(visibilityProperty);
+					badge.Value = source.Value;
+					badge.Visibility = source.Visibility;
+				}
+				await AssertEventually(() => badge.Value == 42 && badge.Visibility == UI.Xaml.Visibility.Collapsed);
+
+				model.BadgeText = "2";
+				Assert.Equal(42, badge.Value);
+				Assert.Equal(UI.Xaml.Visibility.Collapsed, badge.Visibility);
+				item.DataContext = null;
+				Assert.Equal(42, badge.Value);
+				Assert.Equal(UI.Xaml.Visibility.Collapsed, badge.Visibility);
+				if (useBinding)
+				{
+					source.Value = 7;
+					source.Visibility = UI.Xaml.Visibility.Visible;
+					await AssertEventually(() => badge.Value == 7 && badge.Visibility == UI.Xaml.Visibility.Visible);
+				}
+			}, MauiContext);
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ReplacingStockTabBadgePreservesAppOwnership(bool replaceBeforeLoad) => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
+			var stockBadge = Assert.IsType<UI.Xaml.Controls.InfoBadge>(item.InfoBadge);
+			var appBadge = new UI.Xaml.Controls.InfoBadge { Value = 42 };
+			var model = new NavigationViewItemViewModel { Content = "Initial tab" };
+			item.DataContext = model;
+			if (replaceBeforeLoad)
+				item.InfoBadge = appBadge;
+
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => item.IsLoaded && Equals(item.Content, "Initial tab"));
+				if (!replaceBeforeLoad)
+				{
+					await AssertEventually(() => stockBadge.Visibility == UI.Xaml.Visibility.Collapsed);
+					item.InfoBadge = appBadge;
+				}
+
+				Assert.Equal(UI.Xaml.Visibility.Visible, appBadge.Visibility);
+				Assert.Null(appBadge.GetBindingExpression(UI.Xaml.UIElement.VisibilityProperty));
+
+				model.Content = "Renamed tab";
+				model.BadgeText = "7";
+				await AssertEventually(() => Equals(item.Content, "Renamed tab"));
+				Assert.Same(appBadge, item.InfoBadge);
+				Assert.Equal(42, appBadge.Value);
+				Assert.Equal(UI.Xaml.Visibility.Visible, appBadge.Visibility);
+
+				item.InfoBadge = stockBadge;
+				await AssertEventually(() => stockBadge.Value == 7 && stockBadge.Visibility == UI.Xaml.Visibility.Visible);
+			}, MauiContext);
+		});
+
+		[Fact]
+		public Task DetachingStockTabBadgeRestoresNativeStyleColors() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
+			var badge = Assert.IsType<UI.Xaml.Controls.InfoBadge>(item.InfoBadge);
+			var styleBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Green);
+			var modelBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Blue);
+			var background = UI.Xaml.Controls.InfoBadge.BackgroundProperty;
+			var foreground = UI.Xaml.Controls.InfoBadge.ForegroundProperty;
+			var style = new UI.Xaml.Style(typeof(UI.Xaml.Controls.InfoBadge));
+			style.Setters.Add(new UI.Xaml.Setter(background, styleBrush));
+			style.Setters.Add(new UI.Xaml.Setter(foreground, styleBrush));
+			badge.Style = style;
+			var model = new NavigationViewItemViewModel { BadgeText = "1", BadgeBackground = modelBrush, BadgeForeground = modelBrush };
+			item.DataContext = model;
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => ReferenceEquals(badge.Background, modelBrush) &&
+					ReferenceEquals(badge.Foreground, modelBrush));
+				item.InfoBadge = null;
+				item.InfoBadge = badge;
+				model.BadgeBackground = null;
+				model.BadgeForeground = null;
+				Assert.Null(badge.GetBindingExpression(background));
+				Assert.Null(badge.GetBindingExpression(foreground));
+				Assert.Same(styleBrush, badge.Background);
+				Assert.Same(styleBrush, badge.Foreground);
+
+				model.BadgeBackground = modelBrush;
+				await AssertEventually(() => ReferenceEquals(badge.Background, modelBrush));
+				var source = new UI.Xaml.Controls.Border { Background = styleBrush };
+				badge.SetBinding(background, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Background))
+				});
+				await AssertEventually(() => ReferenceEquals(badge.Background, styleBrush));
+				item.InfoBadge = null;
+				Assert.NotNull(badge.GetBindingExpression(background));
+				source.Background = modelBrush;
+				await AssertEventually(() => ReferenceEquals(badge.Background, modelBrush));
+			}, MauiContext);
+		});
+
+		[Fact]
+		public Task CustomFlyoutItemKeepsWrappedNativeContent() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var content = new UI.Xaml.Controls.Border
+			{
+				Child = new Controls.Platform.ShellFlyoutItemView()
+			};
+			var item = new Controls.Platform.ShellNavigationViewItem
+			{
+				Content = content,
+				InfoBadge = new UI.Xaml.Controls.InfoBadge(),
+				DataContext = new NavigationViewItemViewModel { Data = new ShellContent() }
+			};
+			var navigation = new NavigationView { MenuItems = { item } };
+			await navigation.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => item.IsLoaded);
+				Assert.Same(content, item.Content);
+				Assert.True(item.IsEnabled);
+			}, MauiContext);
+		});
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public Task DirectCustomFlyoutItemPreservesNativeSelection(bool useBinding, bool useStyle) => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var content = new Controls.Platform.ShellFlyoutItemView();
+			var property = Controls.Platform.ShellFlyoutItemView.IsSelectedProperty;
+			var source = new UI.Xaml.Controls.Border { IsHitTestVisible = false };
+			if (useBinding)
+			{
+				content.SetBinding(property, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.IsHitTestVisible)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay,
+				});
+			}
+			else if (useStyle)
+			{
+				content.Style = new UI.Xaml.Style(typeof(Controls.Platform.ShellFlyoutItemView))
+				{
+					Setters = { new UI.Xaml.Setter(property, false) }
+				};
+			}
+			else
+			{
+				content.IsSelected = false;
+			}
+
+			var item = new Controls.Platform.ShellNavigationViewItem { Content = content, IsSelected = true };
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => item.IsLoaded);
+				Assert.True(item.IsSelected);
+				Assert.False(content.IsSelected);
+				if (useStyle)
+					Assert.Same(UI.Xaml.DependencyProperty.UnsetValue, content.ReadLocalValue(property));
+
+				item.IsSelected = false;
+				item.IsSelected = true;
+				Assert.False(content.IsSelected);
+				item.IsSelected = false;
+
+				if (useBinding)
+				{
+					Assert.Same(source, content.GetBindingExpression(property)?.ParentBinding.Source);
+					source.IsHitTestVisible = true;
+					await AssertEventually(() => content.IsSelected);
+				}
+				else
+				{
+					content.IsSelected = true;
+				}
+
+				Assert.False(item.IsSelected);
+			}, MauiContext);
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task StockFlyoutItemPreservesNativeSelectionOverride(bool useBinding) => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["ShellFlyoutBaseShellItemTemplate"];
+			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var content = Assert.IsType<Controls.Platform.ShellFlyoutItemView>(item.Content);
+			var property = Controls.Platform.ShellFlyoutItemView.IsSelectedProperty;
+			var source = new UI.Xaml.Controls.Border { IsHitTestVisible = false };
+			var host = new UI.Xaml.Controls.Grid { Children = { item } };
+
+			await host.AttachAndRun(async () =>
+			{
+				item.IsSelected = true;
+				await AssertEventually(() => content.IsSelected);
+				content.IsSelected = false;
+				await AssertEventually(() => !item.IsSelected);
+				item.IsSelected = true;
+				await AssertEventually(() => content.IsSelected);
+
+				content.ClearValue(property);
+				if (useBinding)
+				{
+					content.SetBinding(property, new UI.Xaml.Data.Binding
+					{
+						Source = source,
+						Path = new UI.Xaml.PropertyPath(nameof(source.IsHitTestVisible)),
+						Mode = UI.Xaml.Data.BindingMode.OneWay,
+					});
+				}
+				else
+				{
+					content.IsSelected = false;
+				}
+
+				item.IsSelected = false;
+				item.IsSelected = true;
+				Assert.False(content.IsSelected);
+
+				host.Children.Clear();
+				await AssertEventually(() => !item.IsLoaded);
+				host.Children.Add(item);
+				await AssertEventually(() => item.IsLoaded);
+				Assert.True(item.IsSelected);
+				Assert.False(content.IsSelected);
+				if (useBinding)
+				{
+					Assert.Same(source, content.GetBindingExpression(property)?.ParentBinding.Source);
+					item.IsSelected = false;
+					source.IsHitTestVisible = true;
+					await AssertEventually(() => content.IsSelected);
+					Assert.False(item.IsSelected);
+				}
+			}, MauiContext);
+		});
+
+		[Fact]
+		public Task TabBadgeTracksWorkerThreadUpdates() =>
+			RunShellTabBarTests(_ => { }, async shell =>
+			{
+				var navView = (MauiNavigationView)shell.CurrentItem.Handler.PlatformView;
+				WNavigationViewItem tab = null;
+				await AssertEventually(() =>
+					(tab = navView.GetChildren<WNavigationViewItem>().FirstOrDefault(
+						item => item.IsLoaded && item.InfoBadge is not null &&
+							item.DataContext is NavigationViewItemViewModel)) is not null);
+				var model = (NavigationViewItemViewModel)tab.DataContext;
+
+				var dispatcher = tab.DispatcherQueue;
+				var brush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Green);
+				var badgeChange = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+				var backgroundChange = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+				void OnModelChanged(object sender, System.ComponentModel.PropertyChangedEventArgs args)
+				{
+					if (args.PropertyName == nameof(NavigationViewItemViewModel.BadgeValue))
+						badgeChange.TrySetResult(dispatcher.HasThreadAccess);
+					else if (args.PropertyName == nameof(NavigationViewItemViewModel.BadgeBackground))
+						backgroundChange.TrySetResult(dispatcher.HasThreadAccess);
+				}
+				model.PropertyChanged += OnModelChanged;
+
+				try
+				{
+					await Task.Run(() =>
+					{
+						model.BadgeText = "7";
+						Assert.Equal("7", model.BadgeText);
+						model.BadgeBackground = brush;
+					});
+					Assert.True(await badgeChange.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+					Assert.True(await backgroundChange.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+					await AssertEventually(() => tab.InfoBadge.Value == 7 &&
+						tab.InfoBadge.Visibility == UI.Xaml.Visibility.Visible &&
+						tab.InfoBadge.Background is UI.Xaml.Media.SolidColorBrush background && background.Color == brush.Color);
+				}
+				finally
+				{
+					model.PropertyChanged -= OnModelChanged;
+				}
+			});
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -109,134 +1092,6 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertEventually(() => indicators[from].Opacity == 0d && indicators[to].Opacity == 1d,
 						message: "The tab selection indicator animation did not complete");
 				}
-			});
-		}
-
-		[Fact]
-		public async Task InvokingInactiveTabAndSiblingKeepsRetainedShellStack()
-		{
-			SetupBuilder();
-			var homeRoot = new ContentPage();
-			var settingsRoot = new ContentPage();
-			var home = new Tab
-			{
-				Title = "Home", Route = "home",
-				Items = { new ShellContent { Title = "Home", Route = "homeRoot", Content = homeRoot } }
-			};
-			var general = new ShellContent { Title = "General", Route = "general", Content = settingsRoot };
-			var advanced = new ShellContent { Title = "Advanced", Route = "advanced", Content = new ContentPage() };
-			var settings = new Tab { Title = "Settings", Route = "settings", Items = { general, advanced } };
-			var tabs = new TabBar { Route = "tabs", Items = { home, settings } };
-			var shell = await CreateShellAsync(s => s.Items.Add(tabs));
-
-			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
-			{
-				await OnLoadedAsync(homeRoot);
-				var navView = Assert.IsType<MauiNavigationView>(tabs.Handler.PlatformView);
-				async Task<WNavigationViewItem> GetTabAsync(BaseShellItem item)
-				{
-					WNavigationViewItem container = null;
-					await AssertEventually(() => (container = GetPopupMenuItem(navView, item) ??
-						navView.GetChildren<WNavigationViewItem>()
-							.FirstOrDefault(candidate => IsNavigationViewItemFor(candidate, item) && candidate.IsLoaded)) is not null,
-						message: $"WinUI did not realize {item.Title}.");
-					Assert.True(container.SelectsOnInvoked);
-					return container;
-				}
-
-				ClickNavigationViewItem(await GetTabAsync(settings));
-				await AssertEventually(() => tabs.CurrentItem == settings && shell.CurrentPage == settingsRoot);
-				var first = new ContentPage();
-				var second = new ContentPage();
-				var detailPath = $"{Routing.GetRoute(first)}/{Routing.GetRoute(second)}";
-				await shell.Navigation.PushAsync(first, animated: false);
-				await shell.Navigation.PushAsync(second, animated: false);
-				Assert.Equal($"//tabs/settings/general/{detailPath}", shell.CurrentState.Location.OriginalString);
-
-				ClickNavigationViewItem(await GetTabAsync(home));
-				await AssertEventually(() => tabs.CurrentItem == home && shell.CurrentPage == homeRoot);
-				Assert.Equal(new Page[] { null, first, second }, settings.Stack);
-
-				var proposals = new List<ShellNavigatingEventArgs>();
-				var notifications = new List<ShellNavigatedEventArgs>();
-				shell.Navigating += (_, args) => proposals.Add(args);
-				shell.Navigated += (_, args) => notifications.Add(args);
-
-				ClickNavigationViewItem(await GetTabAsync(settings));
-				await AssertEventually(() => tabs.CurrentItem == settings);
-				await WaitForCompositionRendering();
-				Assert.Same(second, shell.CurrentPage);
-				Assert.Same(settingsRoot, general.Content);
-				Assert.Equal(new Page[] { null, first, second }, shell.Navigation.NavigationStack);
-				var sectionChange = Assert.Single(proposals);
-				Assert.Equal(ShellNavigationSource.ShellSectionChanged, sectionChange.Source);
-				Assert.Equal($"//tabs/settings/general/{detailPath}", sectionChange.Target.Location.OriginalString);
-
-				proposals.Clear();
-				(await GetTabAsync(settings)).IsExpanded = true;
-				ClickNavigationViewItem(await GetTabAsync(advanced));
-				await AssertEventually(() => settings.CurrentItem == advanced);
-				await WaitForCompositionRendering();
-				Assert.Same(second, shell.CurrentPage);
-				var contentChange = Assert.Single(proposals);
-				Assert.Equal(ShellNavigationSource.ShellContentChanged, contentChange.Source);
-				Assert.Equal($"//tabs/settings/advanced/{detailPath}", contentChange.Target.Location.OriginalString);
-				Assert.Equal(new Page[] { null, first, second }, shell.Navigation.NavigationStack);
-				Assert.DoesNotContain(notifications, args => args.Source is ShellNavigationSource.Pop or ShellNavigationSource.PopToRoot);
-			});
-		}
-
-		[Fact]
-		public async Task InvokingActiveTabHeaderWithSelectedChildPopsToRoot()
-		{
-			SetupBuilder();
-			var root = new ContentPage();
-			var general = new ShellContent { Title = "General", Route = "general", Content = root };
-			var settings = new Tab
-			{
-				Title = "Settings",
-				Route = "settings",
-				Items = { general, new ShellContent { Title = "Advanced", Route = "advanced", Content = new ContentPage() } }
-			};
-			var tabs = new TabBar
-			{
-				Route = "tabs",
-				Items = { settings, new Tab { Title = "Home", Items = { new ShellContent { Content = new ContentPage() } } } }
-			};
-			var shell = await CreateShellAsync(s => s.Items.Add(tabs));
-
-			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
-			{
-				await OnLoadedAsync(root);
-				var first = new ContentPage();
-				var second = new ContentPage();
-				var detailPath = $"{Routing.GetRoute(first)}/{Routing.GetRoute(second)}";
-				await shell.Navigation.PushAsync(first, animated: false);
-				await shell.Navigation.PushAsync(second, animated: false);
-				Assert.Same(second, shell.CurrentPage);
-				var navView = Assert.IsType<MauiNavigationView>(tabs.Handler.PlatformView);
-				WNavigationViewItem header = null;
-				await AssertEventually(() =>
-					(header = navView.GetChildren<WNavigationViewItem>()
-						.FirstOrDefault(item => IsNavigationViewItemFor(item, settings) && item.IsLoaded)) is not null &&
-					navView.SelectedItem is NavigationViewItemViewModel selected && ReferenceEquals(selected.Data, general),
-					message: "WinUI did not realize the active Settings header with General selected.");
-				Assert.True(header.SelectsOnInvoked);
-
-				var proposals = new List<ShellNavigatingEventArgs>();
-				var notifications = new List<ShellNavigatedEventArgs>();
-				shell.Navigating += (_, args) => proposals.Add(args);
-				shell.Navigated += (_, args) => notifications.Add(args);
-
-				ClickNavigationViewItem(header);
-				await AssertEventually(() => notifications.Count != 0 && shell.CurrentPage == root);
-				var proposal = Assert.Single(proposals);
-				Assert.Equal(ShellNavigationSource.ShellSectionChanged, proposal.Source);
-				Assert.Equal($"//tabs/settings/general/{detailPath}", proposal.Current.Location.OriginalString);
-				Assert.Equal("//tabs/settings/general", proposal.Target.Location.OriginalString);
-				Assert.Equal(ShellNavigationSource.PopToRoot, Assert.Single(notifications).Source);
-				Assert.Single(shell.Navigation.NavigationStack);
-				Assert.Same(general, settings.CurrentItem);
 			});
 		}
 
@@ -602,11 +1457,11 @@ namespace Microsoft.Maui.DeviceTests
 			overflowButton.Flyout.ShowAt(overflowButton);
 
 			WNavigationViewItem item = null;
-			await AssertEventually(() => (item = GetPopupMenuItem(navView, shellItem)) is not null, message: $"\"{shellItem.Title}\" is not in the overflow menu");
+			await AssertEventually(() => (item = GetOverflowMenuItem(navView, shellItem)) is not null, message: $"\"{shellItem.Title}\" is not in the overflow menu");
 			return item;
 		}
 
-		static WNavigationViewItem GetPopupMenuItem(NavigationView navView, BaseShellItem shellItem) =>
+		static WNavigationViewItem GetOverflowMenuItem(NavigationView navView, BaseShellItem shellItem) =>
 			WVisualTreeHelper.GetOpenPopupsForXamlRoot(navView.XamlRoot)
 				.Where(popup => popup.Child is not null)
 				.SelectMany(popup => popup.Child.GetChildren<WNavigationViewItem>())

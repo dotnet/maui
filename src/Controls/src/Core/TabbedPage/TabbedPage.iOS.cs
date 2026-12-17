@@ -13,7 +13,7 @@ using TranslucencyMode = Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecif
 
 namespace Microsoft.Maui.Controls
 {
-	public partial class TabbedPage : IPageViewControllerAppearanceObserver
+	public partial class TabbedPage
 	{
 		// Instance state for tracking tab bar defaults (used by appearance mappers)
 		bool _barBackgroundColorWasSet;
@@ -28,8 +28,6 @@ namespace Microsoft.Maui.Controls
 		Brush _currentBarBackground;
 		WeakBrushChangedProxy _barBackgroundProxy;
 		EventHandler _barBackgroundChanged;
-		(UIViewController Tab, UIViewController Top) _selectingMoreTab;
-		Dictionary<Page, TabNavigationContainer> _tabNavigationContainers;
 
 		// Tracks pages from the previous MapItemsSource call so we can
 		// disconnect handlers for pages that were removed.
@@ -58,12 +56,6 @@ namespace Microsoft.Maui.Controls
 			_barBackgroundProxy?.Unsubscribe();
 
 			// Handler is being removed or replaced — clean up old resources
-			if (_tabNavigationContainers is not null)
-			{
-				foreach (var container in _tabNavigationContainers.Values)
-					container.Detach();
-				_tabNavigationContainers = null;
-			}
 
 			// Unsubscribe manager events to prevent leaks
 			if (args.OldHandler is TabbedViewHandler oldHandler)
@@ -155,67 +147,14 @@ namespace Microsoft.Maui.Controls
 			return GetManager(handler)?.TabBar;
 		}
 
-		internal UIViewController GetViewController(Page page)
-			=> page is not null && _tabNavigationContainers?.TryGetValue(page, out var container) == true
-				? container
-				: (page?.Handler as IPlatformViewHandler)?.ViewController;
-
-		internal UIViewController GetOrCreateTabViewController(Page page)
+		static UIViewController GetViewController(Page page)
 		{
 			if (page?.Handler is not IPlatformViewHandler nvh)
 			{
 				return null;
 			}
 
-			var controller = nvh.ViewController;
-			if (_tabNavigationContainers?.TryGetValue(page, out var container) == true)
-			{
-				if (container.ContainedNavigationController == controller)
-					return container;
-
-				ReleaseTabViewController(page);
-			}
-
-			// Wrap before UIKit can move a child out of the NavigationPage's stack.
-			if (page is NavigationPage && controller is UINavigationController navigationController &&
-				UIDevice.CurrentDevice.UserInterfaceIdiom == UIUserInterfaceIdiom.Phone &&
-				Children.Count > 5 && Children.IndexOf(page) >= 4 &&
-				RuntimeFeature.WrapiOSMoreNavigationPageControllers)
-			{
-				container = new TabNavigationContainer(page, navigationController);
-				_tabNavigationContainers ??= new();
-				_tabNavigationContainers[page] = container;
-				return container;
-			}
-
-			return controller;
-		}
-
-		internal void SyncTabBarItem(Page page)
-		{
-			if (_tabNavigationContainers?.TryGetValue(page, out var container) == true &&
-				page.Handler is IPlatformViewHandler { ViewController: not null } handler)
-			{
-				container.TabBarItem = handler.ViewController.TabBarItem;
-			}
-		}
-
-		internal void ReleaseTabViewController(Page page)
-		{
-			if (_tabNavigationContainers?.Remove(page, out var container) == true)
-				container.Detach();
-		}
-
-		internal void ReleaseRemovedTabViewControllers()
-		{
-			if (_tabNavigationContainers is null)
-				return;
-
-			foreach (var page in _tabNavigationContainers.Keys)
-			{
-				if (!Children.Contains(page))
-					ReleaseTabViewController(page);
-			}
+			return nvh.ViewController;
 		}
 
 		internal static void MapFlowDirection(ITabbedViewHandler handler, TabbedPage view)
@@ -502,7 +441,7 @@ namespace Microsoft.Maui.Controls
 			{
 				if (child is Page p)
 				{
-					var vc = view.GetOrCreateTabViewController(p);
+					var vc = GetViewController(p);
 
 					if (vc is not null)
 					{
@@ -522,7 +461,7 @@ namespace Microsoft.Maui.Controls
 			UIViewController controller = null;
 			if (view.CurrentPage is Page currentPage)
 			{
-				controller = view.GetViewController(currentPage);
+				controller = GetViewController(currentPage);
 			}
 			if (controller is not null && controller != manager.SelectedViewController
 				&& Array.IndexOf(controllersArray, controller) >= 0)
@@ -550,7 +489,6 @@ namespace Microsoft.Maui.Controls
 
 				view._previousPages?.Remove(page);
 				view._tabBarItemGeneration?.Remove(page);
-				view.ReleaseTabViewController(page);
 				page.Handler?.DisconnectHandler();
 			}
 
@@ -560,7 +498,7 @@ namespace Microsoft.Maui.Controls
 			{
 				if (child is Page p)
 				{
-					var vc = view.GetOrCreateTabViewController(p);
+					var vc = GetViewController(p);
 
 					if (vc is not null)
 					{
@@ -580,7 +518,7 @@ namespace Microsoft.Maui.Controls
 			UIViewController controller = null;
 			if (view.CurrentPage is Page currentPage)
 			{
-				controller = view.GetViewController(currentPage);
+				controller = GetViewController(currentPage);
 			}
 			if (controller is not null && controller != manager.SelectedViewController
 				&& Array.IndexOf(controllersArray, controller) >= 0)
@@ -613,7 +551,7 @@ namespace Microsoft.Maui.Controls
 				var pageHandler = (IPlatformViewHandler)page.ToHandler(mauiContext);
 				view.SetTabBarItem(pageHandler, manager);
 
-				var vc = view.GetOrCreateTabViewController(page);
+				var vc = GetViewController(page);
 
 				if (vc is not null)
 				{
@@ -629,7 +567,6 @@ namespace Microsoft.Maui.Controls
 					if (!currentPages.Contains(oldPage))
 					{
 						view._tabBarItemGeneration?.Remove(oldPage);
-						view.ReleaseTabViewController(oldPage);
 						oldPage.Handler?.DisconnectHandler();
 					}
 				}
@@ -646,7 +583,7 @@ namespace Microsoft.Maui.Controls
 
 			if (view.CurrentPage is Page currentPage)
 			{
-				controller = view.GetViewController(currentPage);
+				controller = GetViewController(currentPage);
 			}
 			if (controller is not null && controller != manager.SelectedViewController
 				&& Array.IndexOf(controllersArray, controller) >= 0)
@@ -748,7 +685,7 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 
-				var controller = view.GetViewController(current);
+				var controller = GetViewController(current);
 				if (controller is null)
 				{
 					return;
@@ -766,7 +703,7 @@ namespace Microsoft.Maui.Controls
 				tabBarController?.SetNeedsUpdateOfHomeIndicatorAutoHidden();
 				tabBarController?.SetNeedsStatusBarAppearanceUpdate();
 
-				if (!view.IsNativeTabSelected(tabBarController, controller))
+				if (controller != manager.SelectedViewController)
 				{
 					manager.SelectedViewController = controller;
 				}
@@ -891,7 +828,6 @@ namespace Microsoft.Maui.Controls
 				AccessibilityIdentifier = page.AutomationId
 			};
 			UpdateTabBarItemBadge(renderer.ViewController.TabBarItem, page);
-			SyncTabBarItem(page);
 
 			resizedImage?.Dispose();
 			resizedSelectedImage?.Dispose();
@@ -1018,151 +954,6 @@ namespace Microsoft.Maui.Controls
 				{
 					tabBarItem.Tag = view.Children.IndexOf(page);
 				}
-			}
-		}
-
-		internal bool IsNativeTabSelected(UITabBarController tabBar, UIViewController controller)
-		{
-			var selected = tabBar.SelectedViewController;
-			if (selected == controller)
-				return true;
-
-			return IsMoreTabShowing(controller, selected, tabBar.MoreNavigationController, _selectingMoreTab);
-		}
-
-		internal static bool IsMoreTabShowing(UIViewController controller, UIViewController selected,
-			UINavigationController more, (UIViewController Tab, UIViewController Top) selection)
-		{
-			if (more is null || selected != more)
-				return false;
-
-			var top = more.TopViewController;
-			// UIKit can display a navigation child in More instead of its tab controller.
-			return top == controller || (selection.Tab == controller && selection.Top == top);
-		}
-
-		void IPageViewControllerAppearanceObserver.OnPageViewControllerAppeared(IElement page, UIViewController controller)
-		{
-			if (page is Page tab && GetViewController(tab) == controller)
-				SyncMoreSelection(tab, controller);
-		}
-
-		internal static void OnNavigationChildAppeared(Page child, UIViewController controller)
-		{
-			if (child?.RealParent is NavigationPage navigationPage && navigationPage.RealParent is TabbedPage tabbedPage)
-				tabbedPage.SyncMoreSelection(navigationPage, controller);
-		}
-
-		void SyncMoreSelection(Page tab, UIViewController appeared)
-		{
-			if (CurrentPage == tab || !Children.Contains(tab) ||
-				Handler is not IPlatformViewHandler { ViewController: UITabBarController tabBar } ||
-				GetViewController(tab) is not UIViewController tabController)
-				return;
-
-			var more = tabBar.MoreNavigationController;
-			var selected = tabBar.SelectedViewController;
-			var top = more.TopViewController;
-			// UIKit can select the tab's controller while displaying a descendant from its ordinary
-			// container in More.
-			if ((selected != more && selected != tabController) ||
-				(top != appeared && !(top == tabController &&
-					(tabController is TabNavigationContainer && IsDescendantOf(appeared, tabController) ||
-						tabController is UINavigationController stack && stack.TopViewController == appeared))))
-				return;
-
-			var previousSelection = _selectingMoreTab;
-			_selectingMoreTab = (tabController, top);
-			try
-			{
-				CurrentPage = tab;
-			}
-			finally
-			{
-				_selectingMoreTab = previousSelection;
-			}
-		}
-
-		static bool IsDescendantOf(UIViewController controller, UIViewController ancestor)
-		{
-			for (var parent = controller?.ParentViewController; parent is not null; parent = parent.ParentViewController)
-			{
-				if (parent == ancestor)
-					return true;
-			}
-
-			return false;
-		}
-
-		sealed class TabNavigationContainer : UIViewController
-		{
-			readonly WeakReference<Page> _page;
-			readonly WeakReference<UINavigationController> _navigationController;
-
-			internal TabNavigationContainer(Page page, UINavigationController navigationController)
-			{
-				_page = new WeakReference<Page>(page);
-				_navigationController = new(navigationController);
-				TabBarItem = navigationController.TabBarItem;
-				AddChildViewController(navigationController);
-				View.AddSubview(navigationController.View);
-				navigationController.DidMoveToParentViewController(this);
-			}
-
-			internal UINavigationController ContainedNavigationController
-				=> _navigationController.TryGetTarget(out var controller) ? controller : null;
-
-			public override void ViewDidLayoutSubviews()
-			{
-				base.ViewDidLayoutSubviews();
-				if (ContainedNavigationController?.View is UIView childView)
-					childView.Frame = View.Bounds;
-			}
-
-			public override void ViewDidAppear(bool animated)
-			{
-				base.ViewDidAppear(animated);
-
-				if (_page.TryGetTarget(out var page) &&
-					page.Parent is IPageViewControllerAppearanceObserver observer)
-				{
-					observer.OnPageViewControllerAppeared(page, this);
-				}
-			}
-
-			public override UIViewController ChildViewControllerForStatusBarHidden()
-				=> ContainedNavigationController;
-
-#if !MACCATALYST
-			public override UIViewController ChildViewControllerForStatusBarStyle()
-				=> ContainedNavigationController;
-#endif
-
-			public override UIViewController ChildViewControllerForHomeIndicatorAutoHidden
-				=> ContainedNavigationController;
-
-			public override UIInterfaceOrientationMask GetSupportedInterfaceOrientations()
-				=> ContainedNavigationController?.GetSupportedInterfaceOrientations()
-					?? base.GetSupportedInterfaceOrientations();
-
-			public override UIInterfaceOrientation PreferredInterfaceOrientationForPresentation()
-				=> ContainedNavigationController?.PreferredInterfaceOrientationForPresentation()
-					?? base.PreferredInterfaceOrientationForPresentation();
-
-#pragma warning disable CA1422 // Forward the deprecated UIKit rotation query just like the contained controller.
-			public override bool ShouldAutorotate()
-				=> ContainedNavigationController?.ShouldAutorotate() ?? base.ShouldAutorotate();
-#pragma warning restore CA1422
-
-			internal void Detach()
-			{
-				var controller = ContainedNavigationController;
-				if (controller?.ParentViewController != this)
-					return;
-
-				controller.WillMoveToParentViewController(null);
-				controller.View.RemoveFromSuperview();
-				controller.RemoveFromParentViewController();
 			}
 		}
 	}

@@ -1,7 +1,6 @@
 #nullable enable
 using System;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Linq;
 
 namespace Microsoft.Maui.Storage
@@ -102,7 +101,9 @@ namespace Microsoft.Maui.Storage
 		/// <param name="key">The key to retrieve the value for.</param>
 		/// <param name="defaultValue">The default value to return when no existing value for <paramref name="key"/> exists.</param>
 		/// <returns>Value for the given key, or the value in <paramref name="defaultValue"/> if it does not exist.</returns>
+#if !NETSTANDARD
 		[return: NotNullIfNotNull("defaultValue")]
+#endif
 		public static string? Get(string key, string? defaultValue) =>
 			Get(key, defaultValue, null);
 
@@ -169,7 +170,9 @@ namespace Microsoft.Maui.Storage
 			Current.Clear(sharedName);
 
 		/// <inheritdoc cref="IPreferences.Get{T}(string, T, string?)"/>
+#if !NETSTANDARD
 		[return: NotNullIfNotNull("defaultValue")]
+#endif
 		public static string? Get(string key, string? defaultValue, string? sharedName) =>
 			Current.Get<string?>(key, defaultValue, sharedName);
 
@@ -272,12 +275,6 @@ namespace Microsoft.Maui.Storage
 
 		internal static IPreferences GetDefault(Func<IPreferences> implementationFactory) =>
 			EssentialsImplementation.GetOrCreate(ref defaultImplementation, implementationFactory);
-
-		// Store ulong-backed enums as the same 64 bits in a signed long for the platform stores.
-		internal static long EnumToInt64<T>(T value) =>
-			Enum.GetUnderlyingType(typeof(T)) == typeof(ulong)
-				? unchecked((long)Convert.ToUInt64(value, CultureInfo.InvariantCulture))
-				: Convert.ToInt64(value, CultureInfo.InvariantCulture);
 
 		internal static Type[] SupportedTypes = new Type[]
 		{
