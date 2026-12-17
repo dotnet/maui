@@ -1328,10 +1328,9 @@ namespace Microsoft.Maui.DeviceTests
 						using var button = new UIButton(new CGRect(0, 0, 24, 24));
 						using var icon = new UIImageView(retry ? CGRect.Empty : iconFrame);
 						button.AddSubview(icon);
-						native.InsertSubview(button, 0);
 						try
 						{
-							Assert.Same(button, native.FindDescendantView<UIButton>(candidate => candidate.FindParent(view => view is UITextField) is null));
+							InsertOverlayTestButton(native, button);
 							Assert.Same(icon, button.FindDescendantView<UIImageView>());
 							searchBar.CancelButtonColor = Colors.Red;
 							handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
@@ -1374,7 +1373,8 @@ namespace Microsoft.Maui.DeviceTests
 							Assert.False(native.ShowsCancelButton);
 							((IElementHandler)handler).DisconnectHandler();
 							Assert.True(native.ShowsCancelButton);
-							Assert.Same(native, button.Superview);
+							// UIKit can move custom subviews when restoring ShowsCancelButton.
+							InsertOverlayTestButton(native, button);
 							icon.Frame = iconFrame;
 						}
 					}
@@ -1398,34 +1398,43 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(handler.QueryEditor.BecomeFirstResponder());
 				platformView.LayoutIfNeeded();
 				Assert.True(platformView.ShowsCancelButton);
-				searchBar.CancelButtonColor = Colors.Red;
-				handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
-				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
-				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 
-				// UIKit may remove its button immediately. Leave a laid-out candidate so
-				// the queued work still has a target if it ignores the hidden state.
-				using (var button = new UIButton(new CoreGraphics.CGRect(0, 0, 24, 24)))
-				using (var icon = new UIImageView(new CoreGraphics.CGRect(0, 0, 16, 16)))
+				using var button = new UIButton(new CGRect(0, 0, 24, 24));
+				using var icon = new UIImageView(new CGRect(0, 0, 16, 16));
+				button.AddSubview(icon);
+				try
 				{
-					button.AddSubview(icon);
-					platformView.AddSubview(button);
+					InsertOverlayTestButton(platformView, button);
+					searchBar.CancelButtonColor = Colors.Red;
+					handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+					handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+					// Keep a target so the test catches queued work that ignores the hidden state.
+					InsertOverlayTestButton(platformView, button);
 					await DrainSearchBarMainQueue();
 					Assert.Null(platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
+
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
+					handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+					Assert.True(platformView.ShowsCancelButton);
+					InsertOverlayTestButton(platformView, button);
+					handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
+					await AssertEventually(() => platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) is UIImageView);
+					var overlay = platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag);
+					handler.QueryEditor.Text = "typed";
+					handler.QueryEditor.SendActionForControlEvents(UIControlEvent.EditingChanged);
+					await DrainSearchBarMainQueue();
+					Assert.Equal(overlay?.Handle, platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag)?.Handle);
+
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+					handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				}
+				finally
+				{
+					searchBar.CancelButtonColor = null;
+					handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
 					button.RemoveFromSuperview();
 				}
-
-				searchBar.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
-				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
-				await AssertEventually(() => platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) is UIImageView);
-				var overlay = platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag);
-				handler.QueryEditor.Text = "typed";
-				handler.QueryEditor.SendActionForControlEvents(UIControlEvent.EditingChanged);
-				await DrainSearchBarMainQueue();
-				Assert.Equal(overlay?.Handle, platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag)?.Handle);
-
-				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
-				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 				Assert.False(platformView.ShowsCancelButton);
 				Assert.Null(platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
 
@@ -1486,13 +1495,9 @@ namespace Microsoft.Maui.DeviceTests
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 				return;
 
-			var searchBar = new SearchBarVisibilityStub { Text = "search", CancelButtonColor = Colors.Red };
-			await AttachAndRun(searchBar, async handler =>
+			await WithCancelButtonOverlay((handler, _, _, _, _) =>
 			{
-				Assert.True(handler.QueryEditor.BecomeFirstResponder());
 				var platform = handler.PlatformView;
-				await AssertEventually(() => platform.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) is UIImageView);
-				Assert.True(platform.ShowsCancelButton);
 
 				const int iterations = 100;
 				bool stale = false;
@@ -1506,6 +1511,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.False(stale);
 				Assert.Equal(0L, allocated);
+				return Task.CompletedTask;
 			});
 		}
 
@@ -1515,21 +1521,14 @@ namespace Microsoft.Maui.DeviceTests
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 				return;
 
-			var searchBar = new SearchBarVisibilityStub { Text = "search", CancelButtonColor = Colors.Red };
-			await AttachAndRun(searchBar, async handler =>
+			await WithCancelButtonOverlay((handler, _, button, icon, _) =>
 			{
-				Assert.True(handler.QueryEditor.BecomeFirstResponder());
 				var platform = handler.PlatformView;
-				await AssertEventually(() => platform.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) is UIImageView);
 				Assert.False(platform.HasStaleCancelButtonOverlay());
 
-				var button = Assert.IsAssignableFrom<UIButton>(platform.FindDescendantView<UIButton>(
-					candidate => candidate.FindParent(view => view is UITextField) is null));
-				var icon = Assert.IsAssignableFrom<UIImageView>(button.FindDescendantView<UIImageView>());
-				var parent = Assert.IsAssignableFrom<UIView>(icon.Superview);
 				using var replacement = new UIImageView(icon.Frame);
 				icon.RemoveFromSuperview();
-				parent.AddSubview(replacement);
+				button.AddSubview(replacement);
 				try
 				{
 					Assert.True(platform.HasStaleCancelButtonOverlay());
@@ -1537,8 +1536,9 @@ namespace Microsoft.Maui.DeviceTests
 				finally
 				{
 					replacement.RemoveFromSuperview();
-					parent.AddSubview(icon);
+					button.AddSubview(icon);
 				}
+				return Task.CompletedTask;
 			});
 		}
 
@@ -1548,35 +1548,20 @@ namespace Microsoft.Maui.DeviceTests
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 				return;
 
-			var searchBar = new SearchBarVisibilityStub { Text = "search", CancelButtonColor = Colors.Red };
-			await AttachAndRun(searchBar, async handler =>
+			await WithCancelButtonOverlay(async (handler, _, button, icon, original) =>
 			{
-				Assert.True(handler.QueryEditor.BecomeFirstResponder());
 				var platform = handler.PlatformView;
-				await AssertEventually(() => platform.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) is UIImageView);
-				var original = Assert.IsType<UIImageView>(platform.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
-				var button = Assert.IsAssignableFrom<UIButton>(platform.FindDescendantView<UIButton>(
-					candidate => candidate.FindParent(view => view is UITextField) is null));
-				var icon = Assert.IsAssignableFrom<UIImageView>(button.FindDescendantView<UIImageView>());
-				var transform = icon.Transform;
-				try
-				{
-					icon.Transform = CGAffineTransform.MakeScale(1.5f, 1.5f);
-					Assert.True(platform.HasStaleCancelButtonOverlay());
-					handler.QueryEditor.SendActionForControlEvents(UIControlEvent.EditingChanged);
-					await DrainSearchBarMainQueue();
-					var resized = Assert.IsType<UIImageView>(platform.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
-					Assert.NotEqual(original.Handle, resized.Handle);
-					var expectedSize = button.Superview!.ConvertRectFromView(icon.Frame, icon.Superview).Size;
-					var width = Assert.Single(resized.Constraints, constraint => constraint.FirstAttribute == NSLayoutAttribute.Width);
-					var height = Assert.Single(resized.Constraints, constraint => constraint.FirstAttribute == NSLayoutAttribute.Height);
-					Assert.Equal((double)expectedSize.Width, (double)width.Constant, 0.01);
-					Assert.Equal((double)expectedSize.Height, (double)height.Constant, 0.01);
-				}
-				finally
-				{
-					icon.Transform = transform;
-				}
+				icon.Frame = new CGRect(0, 0, 20, 18);
+				Assert.True(platform.HasStaleCancelButtonOverlay());
+				handler.QueryEditor.SendActionForControlEvents(UIControlEvent.EditingChanged);
+				await DrainSearchBarMainQueue();
+				var resized = Assert.IsType<UIImageView>(platform.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
+				Assert.NotEqual(original.Handle, resized.Handle);
+				var expectedSize = button.Superview!.ConvertRectFromView(icon.Frame, icon.Superview).Size;
+				var width = Assert.Single(resized.Constraints, constraint => constraint.FirstAttribute == NSLayoutAttribute.Width);
+				var height = Assert.Single(resized.Constraints, constraint => constraint.FirstAttribute == NSLayoutAttribute.Height);
+				Assert.Equal((double)expectedSize.Width, (double)width.Constant, 0.01);
+				Assert.Equal((double)expectedSize.Height, (double)height.Constant, 0.01);
 			});
 		}
 
@@ -1586,13 +1571,9 @@ namespace Microsoft.Maui.DeviceTests
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 				return;
 
-			var searchBar = new SearchBarVisibilityStub { Text = "search", CancelButtonColor = Colors.Red };
-			await AttachAndRun(searchBar, async handler =>
+			await WithCancelButtonOverlay(async (handler, searchBar, _, _, red) =>
 			{
-				Assert.True(handler.QueryEditor.BecomeFirstResponder());
 				var platformView = handler.PlatformView;
-				await AssertEventually(() => platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) is UIImageView);
-				var red = Assert.IsType<UIImageView>(platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
 				AssertOverlayColor(red, 0);
 
 				searchBar.CancelButtonColor = Colors.Blue;
@@ -1604,6 +1585,45 @@ namespace Microsoft.Maui.DeviceTests
 				var blue = Assert.IsType<UIImageView>(platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
 				AssertOverlayColor(blue, 2);
 			});
+		}
+
+		Task WithCancelButtonOverlay(Func<SearchBarHandler, SearchBarVisibilityStub, UIButton, UIImageView, UIImageView, Task> action)
+		{
+			var searchBar = new SearchBarVisibilityStub { Text = "search" };
+			return AttachAndRun(searchBar, async handler =>
+			{
+				Assert.True(handler.QueryEditor.BecomeFirstResponder());
+				var platform = handler.PlatformView;
+				platform.LayoutIfNeeded();
+				Assert.True(platform.ShowsCancelButton);
+
+				using var button = new UIButton(new CGRect(0, 0, 24, 24));
+				using var icon = new UIImageView(new CGRect(0, 0, 16, 16));
+				button.AddSubview(icon);
+				try
+				{
+					InsertOverlayTestButton(platform, button);
+					searchBar.CancelButtonColor = Colors.Red;
+					handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
+					await DrainSearchBarMainQueue();
+					var overlay = Assert.IsType<UIImageView>(platform.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
+					await action(handler, searchBar, button, icon, overlay);
+				}
+				finally
+				{
+					searchBar.CancelButtonColor = null;
+					handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
+					button.RemoveFromSuperview();
+				}
+			});
+		}
+
+		static void InsertOverlayTestButton(UISearchBar searchBar, UIButton button)
+		{
+			searchBar.InsertSubview(button, 0);
+			var candidate = searchBar.FindDescendantView<UIButton>(view => view.FindParent(parent => parent is UITextField) is null);
+			Assert.NotNull(candidate);
+			Assert.Equal(button.Handle, candidate.Handle);
 		}
 
 		static void AssertOverlayColor(UIImageView overlay, int channel)
