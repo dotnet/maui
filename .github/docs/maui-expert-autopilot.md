@@ -41,7 +41,7 @@ head and does the next step:
 | State of the PR head | Next step |
 |---|---|
 | No `## Expert Review` | Request one from [`copilot-review-expert`](../workflows/copilot-review-expert.md), the same reviewer as `/review expert-review` |
-| Expert review has blocking findings | **Fix round**. After 3 fix rounds the loop finishes as **Ready for maintainer review** instead, leaving the open threads and failing tests to a maintainer |
+| Expert review has blocking findings | **Fix round**. After 3 fix rounds the loop finishes as **Ready for maintainer review** instead. Its comment says why (blocking findings, failing tests or unanswered threads left) and lists the review, the test run and each open thread a maintainer decides |
 | Expert review has no blocking findings, no test run yet | Request [`/review run-tests`](../workflows/copilot-review-run-tests.md). GPT-6.2 Sol and MAI Code 2 each select the relevant UI and device tests, and the union runs in `maui-pr-uitests` / `maui-pr-devicetests` |
 | Tests running | Wait |
 | Tests failed | **Fix round** for the failures this PR causes. When GPT-6.2 Sol judges every failure unrelated, with concrete evidence for each to the PR (and no base build break kept the tests from running), the loop finishes as **Ready for maintainer review** with the triage table. Otherwise, if it publishes nothing, the loop stops for a maintainer decision |

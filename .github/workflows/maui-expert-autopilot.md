@@ -91,6 +91,29 @@ on:
         HAS_PUSH_TOKEN: ${{ secrets.AUTOPILOT_PUSH_TOKEN != '' }}
         # Updates a PR branch that is behind its base; GITHUB_TOKEN can't when the base changed workflow files.
         PUSH_TOKEN: ${{ secrets.AUTOPILOT_PUSH_TOKEN }}
+        # Kept out of the script, which is near GitHub's 21 KB expression limit.
+        STARTED_NOTE: |-
+          ## MAUI Autopilot — Started
+
+          <details><summary>Models</summary>
+
+          - Review: GPT-6.2 Sol (MAUI expert reviewer)
+          - Fix: GPT-6.2 Sol, for up to 3 rounds, until the review has no blocking findings and relevant tests pass
+          - Test selection: GPT-6.2 Sol and MAI Code 2
+
+          </details>
+
+          <details><summary>Info</summary>
+
+          | Label | Meaning |
+          |---|---|
+          | `s/autopilot-reviewing` | The MAUI expert reviewer is reviewing the PR |
+          | `s/autopilot-fixing` | Fixing blocking review findings or failing tests |
+          | `s/autopilot-testing` | Running the relevant UI and device tests |
+          | `s/autopilot-waiting-for-maintainer-review` | The loop finished; its result comment says why |
+          | `s/autopilot-needs-maintainer-decision` | The loop stopped; its result comment says why and what to decide |
+
+          </details>
       with:
         script: |
           const LABEL = 's/autopilot-running';
@@ -118,7 +141,7 @@ on:
             reviewing: ['FBCA04', 'MAUI Autopilot: MAUI expert review in progress'],
             fixing: ['D93F0B', 'MAUI Autopilot: fixing review findings or failing tests (GPT-6.2 Sol)'],
             testing: ['1D76DB', 'MAUI Autopilot: relevant UI/device tests are being selected or run'],
-            'waiting-for-maintainer-review': ['0E8A16', 'MAUI Autopilot finished: expert review clean and tests passed; waiting for maintainer review'],
+            'waiting-for-maintainer-review': ['0E8A16', 'MAUI Autopilot finished; its result comment says why. Waiting for maintainer review'],
             'needs-maintainer-decision': ['B60205', 'MAUI Autopilot stopped: a maintainer needs to decide how to continue'],
             paused: ['C5DEF5', 'MAUI Autopilot paused; /review autopilot resumes'],
           };
@@ -226,6 +249,41 @@ on:
           };
 
           const head = pr.head.sha;
+          // The "Ready" result: why the loop ended, with the review, tests and threads a maintainer decides.
+          const ready = async (review, testsCell, why = '') => {
+            const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
+              repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(last: 100) { nodes {
+                id isResolved comments(first: 30) { nodes { url body author { login } } } } } } } }`, { ...repo, number });
+            const isBot = c => ['github-actions', 'github-actions[bot]'].includes(c?.author?.login);
+            const title = c => (c.body || '').replace(/<[^>]+>/g, '').replace(/\*\*\[[a-z]+\]\s*/i, '').replace(/[*`_]/g, '')
+              .split('\n').map(l => l.trim()).find(l => l) || 'Review thread';
+            let resolved = 0;
+            const undecided = [];
+            for (const t of repository.pullRequest.reviewThreads.nodes) {
+              const reply = t.comments.nodes.slice(1).filter(c => isBot(c) && /MAUI Autopilot|Expert Autopilot|maui-expert-autopilot/.test(c.body || '')).pop();
+              if (!reply && !(why && !t.isResolved && isBot(t.comments.nodes[0]) && !/doesn't block/.test(t.comments.nodes[0].body))) continue;
+              if (reply && !t.isResolved && reply.body.includes('✅ Fixed')) {
+                // Finish any resolution that failed earlier.
+                try {
+                  await github.graphql('mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { isResolved } } }', { id: t.id });
+                  t.isResolved = true;
+                } catch (e) { core.warning(`Could not resolve ${t.id}: ${e.message}`); }
+              }
+              if (t.isResolved) resolved++;
+              else {
+                const text = title(t.comments.nodes[0]);
+                undecided.push(`[${text.length > 80 ? text.slice(0, 77) + '...' : text}](${t.comments.nodes[0].url})`);
+              }
+            }
+            return ['## MAUI Autopilot — Ready for maintainer review', ...(why ? ['', why] : []), '',
+              '<details><summary>Results</summary>', '', '| | |', '|---|---|',
+              `| Expert review | ${review} on [\`${head.slice(0, 7)}\`](${pr.html_url}/commits/${head}) |`,
+              `| Tests | ${testsCell} |`,
+              `| Review threads | ${resolved + undecided.length === 0 ? 'None' : `${resolved} resolved` + (undecided.length ? `, ${undecided.length} need${undecided.length === 1 ? 's' : ''} a decision` : '')} |`,
+              '', '</details>',
+              ...(undecided.length ? ['', '<details><summary>Needs a decision</summary>', '', why ? 'Not fixed; a reply in the thread says why, if it has one.' : 'Left unchanged; the reason is in each thread.', '', ...undecided.map(u => `- ${u}`), '', '</details>'] : []),
+            ].join('\n');
+          };
           let stage, source = '', note = '';
           const reviews = await github.paginate(github.rest.pulls.listReviews, { ...repo, pull_number: number, per_page: 100 });
           const expert = reviews.filter(r => r.user?.login === 'github-actions[bot]' &&
@@ -269,52 +327,9 @@ on:
                 else { stage = 'stop'; note = `## MAUI Autopilot — Stopped\n\n@${requester} ❌ The [tests](${tests.html_url}) could not run for 3 hours. Comment \`/review autopilot\` to try again.`; }
               } else {
                 stage = 'done';
-                const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
-                  repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(last: 100) { nodes {
-                    id isResolved comments(first: 30) { nodes { url body author { login } } } } } } } }`, { ...repo, number });
-                const isBot = c => ['github-actions', 'github-actions[bot]'].includes(c?.author?.login);
-                const title = c => (c.body || '').replace(/<[^>]+>/g, '').replace(/\*\*\[[a-z]+\]\s*/i, '').replace(/[*`_]/g, '')
-                  .split('\n').map(l => l.trim()).find(l => l) || 'Review thread';
-                let resolved = 0;
-                const undecided = [];
-                for (const t of repository.pullRequest.reviewThreads.nodes) {
-                  const reply = t.comments.nodes.slice(1).filter(c => isBot(c) && /MAUI Autopilot|Expert Autopilot|maui-expert-autopilot/.test(c.body || '')).pop();
-                  if (!reply) continue;
-                  if (!t.isResolved && reply.body.includes('✅ Fixed')) {
-                    // Finish any resolution that failed earlier.
-                    try {
-                      await github.graphql('mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { isResolved } } }', { id: t.id });
-                      t.isResolved = true;
-                    } catch (e) { core.warning(`Could not resolve ${t.id}: ${e.message}`); }
-                  }
-                  if (t.isResolved) resolved++;
-                  else {
-                    const text = title(t.comments.nodes[0]);
-                    undecided.push(`[${text.length > 80 ? text.slice(0, 77) + '...' : text}](${t.comments.nodes[0].url})`);
-                  }
-                }
-                const short = head.slice(0, 7);
-                const testsCell = results.length && results.every(r => r === 'NOTHING TO RUN')
+                note = await ready('No blocking findings', results.length && results.every(r => r === 'NOTHING TO RUN')
                   ? `[No UI or device tests affected](${tests.html_url})`
-                  : results.includes('SELECTION ONLY')
-                  ? `[Selected](${tests.html_url}); this repository can't run them`
-                  : `[Passed](${tests.html_url})`;
-                const threadsCell = resolved + undecided.length === 0 ? 'None'
-                  : `${resolved} resolved` + (undecided.length ? `, ${undecided.length} need${undecided.length === 1 ? 's' : ''} a decision` : '');
-                note = [
-                  '## MAUI Autopilot — Ready for maintainer review',
-                  '',
-                  '<details><summary>Results</summary>',
-                  '',
-                  '| | |',
-                  '|---|---|',
-                  `| Expert review | No blocking findings on [\`${short}\`](${pr.html_url}/commits/${head}) |`,
-                  `| Tests | ${testsCell} |`,
-                  `| Review threads | ${threadsCell} |`,
-                  '',
-                  '</details>',
-                  ...(undecided.length ? ['', '<details><summary>Needs a decision</summary>', '', "Left unchanged; the reason is in each thread.", '', ...undecided.map(u => `- ${u}`), '', '</details>'] : []),
-                ].join('\n');
+                  : results.includes('SELECTION ONLY') ? `[Selected](${tests.html_url}); this repository can't run them` : `[Passed](${tests.html_url})`);
               }
             }
           }
@@ -332,7 +347,13 @@ on:
             if (source === 'tests' || source === 'threads') round++;
             if (round > 3 && source !== 'conflicts') {
               stage = 'done';
-              note = `## MAUI Autopilot — Ready for maintainer review\n\nStopped after 3 fix rounds, so a maintainer decides the [open review threads](${pr.html_url}/files) and any failing tests on \`${head.slice(0, 7)}\`.`;
+              const n = expert ? blocking(expert.body) : 0;
+              const t = (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
+                .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(`<!-- review-run-tests-head: ${head} -->`)).pop();
+              const left = [n && `${n} blocking review finding${n === 1 ? '' : 's'}`, source === 'tests' && 'failing tests', source === 'threads' && 'unanswered review threads'].filter(Boolean);
+              note = await ready(expert ? `[${n || 'No'} blocking finding${n === 1 ? '' : 's'}](${expert.html_url})` : 'Not reviewed',
+                t ? `[${/run-tests-result: FAILED/.test(t.body) ? 'Failed' : 'Not failed'}](${t.html_url})` : 'Not run',
+                `Stopped after 3 fix rounds${left.length ? ` with ${left.join(' and ')} left` : ''}; a maintainer decides them.`);
             }
           }
           core.setOutput('full_review', String(full));
@@ -347,29 +368,7 @@ on:
             await github.rest.issues.createLabel({ ...repo, name: LABEL, color: '5319E7', description: 'MAUI Autopilot loop is running; remove this label to stop it' }).catch(() => {});
             await github.rest.issues.addLabels({ ...repo, issue_number: number, labels: [LABEL] });
             current.add(LABEL);
-            await comment([
-              '## MAUI Autopilot — Started',
-              '',
-              '<details><summary>Models</summary>',
-              '',
-              '- Review: GPT-6.2 Sol (MAUI expert reviewer)',
-              '- Fix: GPT-6.2 Sol, for up to 6 rounds, until the review is clean and relevant tests pass',
-              '- Test selection: GPT-6.2 Sol and MAI Code 2',
-              '',
-              '</details>',
-              '',
-              '<details><summary>Info</summary>',
-              '',
-              '| Label | Meaning |',
-              '|---|---|',
-              '| `s/autopilot-reviewing` | The MAUI expert reviewer is reviewing the PR |',
-              '| `s/autopilot-fixing` | Fixing review findings or failing tests |',
-              '| `s/autopilot-testing` | Running the relevant UI and device tests |',
-              '| `s/autopilot-waiting-for-maintainer-review` | Review clean and tests passed |',
-              '| `s/autopilot-needs-maintainer-decision` | The loop stopped; a maintainer decides how to continue |',
-              '',
-              '</details>',
-            ].join('\n'));
+            await comment(process.env.STARTED_NOTE);
           }
           // Rebase (or merge) a branch behind its base, at most twice per loop.
           const MARK = '<!-- maui-expert-autopilot-updated -->';
