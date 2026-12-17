@@ -1607,6 +1607,65 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public Task RemovingTintPreservesEqualValuedForegroundBinding(bool disconnect, bool retint) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var native = new NativeCheckBox { Foreground = new NativeSolidColorBrush(Microsoft.UI.Colors.Red) };
+				var checkbox = new TriStateCheckbox { Color = Graphics.Colors.Blue };
+				var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
+				TriStateCheckboxHandler.PlatformViewFactory = _ => native;
+				TriStateCheckboxHandler handler;
+				try
+				{
+					handler = CreateHandler<TriStateCheckboxHandler>(checkbox);
+				}
+				finally
+				{
+					TriStateCheckboxHandler.PlatformViewFactory = originalFactory;
+				}
+
+				try
+				{
+					var applied = Assert.IsType<NativeSolidColorBrush>(native.Foreground);
+					Assert.Equal(Microsoft.UI.Colors.Blue, applied.Color);
+					var source = new Microsoft.UI.Xaml.Controls.TextBlock { Foreground = applied };
+					var property = NativeCheckBox.ForegroundProperty;
+					native.SetBinding(property, new NativeBinding
+					{
+						Source = source,
+						Path = new Microsoft.UI.Xaml.PropertyPath(nameof(source.Foreground)),
+					});
+					Assert.Same(applied, native.Foreground);
+					Assert.Same(source, native.GetBindingExpression(property)?.ParentBinding.Source);
+
+					if (retint)
+					{
+						checkbox.Color = Graphics.Colors.Yellow;
+						Assert.Null(native.GetBindingExpression(property));
+						Assert.Equal(Microsoft.UI.Colors.Yellow, Assert.IsType<NativeSolidColorBrush>(native.Foreground).Color);
+					}
+
+					if (disconnect)
+						((IElementHandler)handler).DisconnectHandler();
+					else
+						checkbox.Color = null;
+
+					Assert.Same(source, native.GetBindingExpression(property)?.ParentBinding.Source);
+					var replacement = new NativeSolidColorBrush(Microsoft.UI.Colors.Green);
+					source.Foreground = replacement;
+					Assert.Same(replacement, native.Foreground);
+				}
+				finally
+				{
+					if (handler.VirtualView is not null)
+						((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
 		[Fact]
 		public Task ClearingTintRevealsCurrentMergedIndeterminateResource() =>
 			InvokeOnMainThreadAsync(() =>

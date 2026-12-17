@@ -76,19 +76,21 @@ namespace Microsoft.Maui.Platform
 			if (tint is null && brush is null)
 				return;
 
+			var property = Control.ForegroundProperty;
 			var resources = checkBox.Resources;
 			if (tint is not null && (brush is null || !ReferenceEquals(tint.Resources, resources)))
 			{
 				s_triStateTints.Remove(checkBox);
 				tint.RestoreResources();
-				if (ReferenceEquals(checkBox.ReadLocalValue(Control.ForegroundProperty), tint.AppliedBrush))
+				if (checkBox.GetBindingExpression(property) is null &&
+					ReferenceEquals(checkBox.ReadLocalValue(property), tint.AppliedBrush))
 				{
 					if (tint.OriginalForeground is Binding binding)
-						checkBox.SetBinding(Control.ForegroundProperty, binding);
+						checkBox.SetBinding(property, binding);
 					else if (tint.OriginalForeground == DependencyProperty.UnsetValue)
-						checkBox.ClearValue(Control.ForegroundProperty);
+						checkBox.ClearValue(property);
 					else
-						checkBox.SetValue(Control.ForegroundProperty, tint.OriginalForeground);
+						checkBox.SetValue(property, tint.OriginalForeground);
 				}
 				// Foreground callbacks can install a new override while the old one is being restored.
 				if (s_triStateTints.TryGetValue(checkBox, out _))
@@ -105,9 +107,10 @@ namespace Microsoft.Maui.Platform
 					s_triStateTints.Add(checkBox, tint);
 				}
 
-				var localForeground = checkBox.ReadLocalValue(Control.ForegroundProperty);
-				if (tint.AppliedBrush is null || !ReferenceEquals(localForeground, tint.AppliedBrush))
-					tint.OriginalForeground = checkBox.GetBindingExpression(Control.ForegroundProperty)?.ParentBinding ?? localForeground;
+				var localForeground = checkBox.ReadLocalValue(property);
+				var binding = checkBox.GetBindingExpression(property)?.ParentBinding;
+				if (tint.AppliedBrush is null || binding is not null || !ReferenceEquals(localForeground, tint.AppliedBrush))
+					tint.OriginalForeground = binding ?? localForeground;
 
 				tint.Apply(foreground, brush);
 				checkBox.Foreground = brush;
