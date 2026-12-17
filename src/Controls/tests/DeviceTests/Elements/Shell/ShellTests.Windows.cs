@@ -300,6 +300,41 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Shell FlyoutIcon uses ForegroundColor and restores image colors when cleared")]
+		public async Task ShellFlyoutIconForegroundColorUpdates()
+		{
+			SetupBuilder();
+
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.FlyoutBehavior = FlyoutBehavior.Flyout;
+				shell.FlyoutIcon = "red.png";
+				Shell.SetForegroundColor(shell, Colors.Blue);
+
+				var shellItem = new FlyoutItem();
+				shellItem.Items.Add(new ContentPage());
+				shell.Items.Add(shellItem);
+			});
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				await AssertEventually(() => GetNativeAnimatedIcon(handler)?.FallbackIconSource is BitmapIconSource);
+				var icon = GetNativeAnimatedIcon(handler);
+				var tintedSource = Assert.IsType<BitmapIconSource>(icon.FallbackIconSource);
+				Assert.True(tintedSource.ShowAsMonochrome);
+				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<Microsoft.UI.Xaml.Media.SolidColorBrush>(tintedSource.Foreground).Color);
+
+				Shell.SetForegroundColor(shell, Colors.Red);
+				await AssertEventually(() => icon.FallbackIconSource is BitmapIconSource source &&
+				 source.Foreground is Microsoft.UI.Xaml.Media.SolidColorBrush brush &&
+				 brush.Color == Colors.Red.ToWindowsColor());
+
+				Shell.SetForegroundColor(shell, null);
+				await AssertEventually(() => icon.FallbackIconSource is ImageIconSource);
+			});
+		}
+
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

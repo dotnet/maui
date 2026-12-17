@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.AnimatedVisuals;
 using Microsoft.UI.Xaml.Media;
 using WBrush = Microsoft.UI.Xaml.Media.Brush;
+using Microsoft.UI.Xaml.Media.Imaging;
 using WScrollMode = Microsoft.UI.Xaml.Controls.ScrollMode;
 using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
 
@@ -375,7 +376,9 @@ namespace Microsoft.Maui.Platform
 			});
 		}
 
-		public static async Task UpdateFlyoutIconAsync(this MauiNavigationView navigationView, IImageSource? imageSource, IImageSourceServiceProvider? provider)
+		public static Task UpdateFlyoutIconAsync(this MauiNavigationView navigationView, IImageSource? imageSource, IImageSourceServiceProvider? provider) =>
+					navigationView.UpdateFlyoutIconAsync(imageSource, provider, null);
+		internal static async Task UpdateFlyoutIconAsync(this MauiNavigationView navigationView, IImageSource? imageSource, IImageSourceServiceProvider? provider, Color? foregroundColor)
 		{
 			var togglePaneButton = navigationView.TogglePaneButton;
 
@@ -387,10 +390,13 @@ namespace Microsoft.Maui.Platform
 			if (animatedIcon is null)
 				return;
 
-			await animatedIcon.UpdateFlyoutIconAsync(imageSource, provider);
+			await animatedIcon.UpdateFlyoutIconAsync(imageSource, provider, foregroundColor);
 		}
 
-		public static async Task UpdateFlyoutIconAsync(this AnimatedIcon platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider)
+		public static Task UpdateFlyoutIconAsync(this AnimatedIcon platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider) =>
+					platformView.UpdateFlyoutIconAsync(imageSource, provider, null);
+
+		internal static async Task UpdateFlyoutIconAsync(this AnimatedIcon platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider, Color? foregroundColor)
 		{
 			if (platformView is null)
 				return;
@@ -409,8 +415,9 @@ namespace Microsoft.Maui.Platform
 				}
 
 				platformView.Source = null;
-
-				var fallbackIconSource = new ImageIconSource { ImageSource = nativeImageSource?.Value };
+				IconSource fallbackIconSource = foregroundColor is not null && nativeImageSource?.Value is BitmapImage { UriSource: { } uri }
+									? new BitmapIconSource { UriSource = uri, ShowAsMonochrome = true, Foreground = foregroundColor.ToPlatform() }
+									: new ImageIconSource { ImageSource = nativeImageSource?.Value };
 
 				platformView.Height = platformView.Width = double.NaN;
 				platformView.FallbackIconSource = fallbackIconSource;
