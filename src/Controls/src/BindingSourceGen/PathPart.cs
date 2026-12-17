@@ -85,7 +85,7 @@ public sealed record IndexAccess(string DefaultMemberName, object Index, bool Is
 
 	internal string? ArgumentName { get; init; }
 	internal string? NamedArgumentExpression { get; init; }
-	internal string? CallerArgumentExpressions { get; init; }
+	internal string? CallerArguments { get; init; }
 
 	public bool Equals(IPathPart other)
 	{
@@ -94,7 +94,7 @@ public sealed record IndexAccess(string DefaultMemberName, object Index, bool Is
 			&& Index.Equals(indexAccess.Index)
 			&& ArgumentName == indexAccess.ArgumentName
 			&& NamedArgumentExpression == indexAccess.NamedArgumentExpression
-			&& CallerArgumentExpressions == indexAccess.CallerArgumentExpressions
+			&& CallerArguments == indexAccess.CallerArguments
 			&& IsValueType == indexAccess.IsValueType
 			&& IsArrayElement == indexAccess.IsArrayElement
 			&& (ResultType is null || indexAccess.ResultType is null || ResultType == indexAccess.ResultType);

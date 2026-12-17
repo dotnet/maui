@@ -843,22 +843,22 @@ public class PathParser
 		var isReferenceType = typeSymbol?.IsReferenceType ?? false;
 		var isArrayElement = receiverType is IArrayTypeSymbol;
 		var argumentName = argumentList[0].NameColon?.Name.Identifier.Text;
-		var callerArgumentExpressions = GetIndexerCallerArgumentExpressions(node);
+		var callerArguments = GetIndexerCallerArguments(node);
 		IPathPart part = new IndexAccess(name, indexValue, !isReferenceType, IsArrayElement: isArrayElement, ResultType: typeSymbol?.CreateTypeDescription(_enabledNullable))
 		{
 			ArgumentName = argumentName,
 			NamedArgumentExpression = indexValue is not EnumIndex
-				&& (callerArgumentExpressions is not null || argumentName is not null && indexValue is not (int or string))
+				&& (callerArguments is not null || argumentName is not null && indexValue is not (int or string))
 				&& indexType.Type is { } constantType && IsClosedAndNameable(constantType)
 				? FormatConstant(constantValue, constantType) : null,
-			CallerArgumentExpressions = callerArgumentExpressions,
+			CallerArguments = callerArguments,
 		};
 		TrackUnsafeMember(elementAccessSymbol, part, node);
 
 		return Result<List<IPathPart>>.Success(new List<IPathPart>([part]));
 	}
 
-	string? GetIndexerCallerArgumentExpressions(SyntaxNode node)
+	string? GetIndexerCallerArguments(SyntaxNode node)
 	{
 		if (_semanticModel.GetOperation(node) is not Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation { Property.IsIndexer: true } indexer)
 			return null;
@@ -867,13 +867,16 @@ public class PathParser
 		foreach (var argument in indexer.Arguments)
 		{
 			if (argument is not { IsImplicit: true, Parameter: { } parameter }
-				|| !parameter.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString()
-					== "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute"))
+				|| !parameter.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() is
+					"System.Runtime.CompilerServices.CallerArgumentExpressionAttribute"
+					or "System.Runtime.CompilerServices.CallerMemberNameAttribute"
+					or "System.Runtime.CompilerServices.CallerFilePathAttribute"
+					or "System.Runtime.CompilerServices.CallerLineNumberAttribute"))
 				continue;
 
 			var value = argument.Value is Microsoft.CodeAnalysis.Operations.IConversionOperation conversion ? conversion.Operand : argument.Value;
-			if (value.ConstantValue is { HasValue: true, Value: string text })
-				arguments += $", @{parameter.Name}: {FormatConstant(text, parameter.Type)}";
+			if (value.ConstantValue is { HasValue: true, Value: { } constant })
+				arguments += $", @{parameter.Name}: {FormatConstant(constant, parameter.Type)}";
 		}
 
 		return arguments;

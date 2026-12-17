@@ -35,7 +35,7 @@ public static class AccessExpressionBuilder
 			_ => throw new NotSupportedException($"Unsupported index value: {index.Index.GetType()}"),
 		});
 		var argument = index.ArgumentName is { } name ? $"{name}: {value}" : value;
-		return $"{receiver}[{argument}{index.CallerArgumentExpressions}]";
+		return $"{receiver}[{argument}{index.CallerArguments}]";
 	}
 
 	internal static string QualifiedExtensionExpression(string type, MethodCall method, string receiver, IEnumerable<string> arguments)

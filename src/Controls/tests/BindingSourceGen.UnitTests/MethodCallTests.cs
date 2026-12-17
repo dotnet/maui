@@ -1293,7 +1293,7 @@ public class MethodCallTests
 	}
 
 	[Fact]
-	public void GeneratedBindingPreservesIndexerCallerArgumentExpression()
+	public void GeneratedBindingPreservesIndexerCallerInformation()
 	{
 		var values = RunScenario("""
 			#nullable enable
@@ -1303,19 +1303,29 @@ public class MethodCallTests
 			{
 				public const int Key = 0;
 				public Model Items => this;
-				public string this[int index, [CallerArgumentExpression("index")] string expression = ""] => expression;
+				public string this[int index, [CallerArgumentExpression("index")] string expression = "",
+					[CallerMemberName] string caller = "", [CallerFilePath] string file = "", [CallerLineNumber] int line = 0]
+					=> $"{expression}|{caller}|{file}|{line}";
 			}
 			public static class Scenario
 			{
 				public static string?[] Run()
 				{
 					var label = new Label { BindingContext = new Model() };
-					label.SetBinding(Label.TextProperty, Binding.Create(static (Model p) => p.Items[Model.Key], BindingMode.OneTime));
+					label.SetBinding(Label.TextProperty, CreateBinding());
 					return [label.Text];
+				}
+
+				static BindingBase CreateBinding()
+				{
+			#line 123 "BindingSite.cs"
+					return Binding.Create(static (Model p) => p.Items[Model.Key], BindingMode.OneTime);
 				}
 			}
 			""");
-		Assert.Equal(["Model.Key"], values);
+		var result = Assert.Single(values);
+		Assert.StartsWith("Model.Key|CreateBinding|", result, StringComparison.Ordinal);
+		Assert.EndsWith("BindingSite.cs|123", result, StringComparison.Ordinal);
 	}
 
 	[Fact]
