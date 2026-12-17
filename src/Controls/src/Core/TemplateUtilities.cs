@@ -108,15 +108,6 @@ namespace Microsoft.Maui.Controls
 							self.RemoveAt(i);
 					}
 				}
-				else if (bindable is RefreshView { IndicatorView: { } indicator })
-				{
-					// Keep the custom refresh indicator in the logical tree
-					for (int i = self.InternalChildren.Count - 1; i >= 0; i--)
-					{
-						if (self.InternalChildren[i] != indicator)
-							self.RemoveAt(i);
-					}
-				}
 				else
 				{
 					// For other controls, remove all children
@@ -149,18 +140,12 @@ namespace Microsoft.Maui.Controls
 				var queue = new Queue<Element>(16);
 				queue.Enqueue((Element)self);
 
-				// The custom refresh indicator survives template changes, so leave its presenters bound.
-				var keptIndicator = (bindable as RefreshView)?.IndicatorView;
-
 				while (queue.Count > 0)
 				{
 					IReadOnlyList<Element> children = queue.Dequeue().LogicalChildrenInternal;
 					for (var i = 0; i < children.Count; i++)
 					{
 						Element child = children[i];
-						if (keptIndicator is not null && ReferenceEquals(child, keptIndicator))
-							continue;
-
 						var controlTemplated = child as IControlTemplated;
 
 						var presenter = child as ContentPresenter;
@@ -173,21 +158,9 @@ namespace Microsoft.Maui.Controls
 			}
 
 			// Now remove all remnants of any other children just to be sure
-			if (bindable is RefreshView { IndicatorView: { } indicator })
+			while (self.InternalChildren.Count > 0)
 			{
-				// Keep the custom refresh indicator in the logical tree
-				for (int i = self.InternalChildren.Count - 1; i >= 0; i--)
-				{
-					if (self.InternalChildren[i] != indicator)
-						self.RemoveAt(i);
-				}
-			}
-			else
-			{
-				while (self.InternalChildren.Count > 0)
-				{
-					self.RemoveAt(self.InternalChildren.Count - 1);
-				}
+				self.RemoveAt(self.InternalChildren.Count - 1);
 			}
 
 			ControlTemplate template = self.ControlTemplate;

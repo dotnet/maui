@@ -51,8 +51,6 @@ namespace Microsoft.Maui.Platform
 				if (subLayer.Name == ViewExtensions.BackgroundLayerName)
 				{
 					subLayer.RemoveFromSuperLayer();
-					if (control is MauiImageButton imageButton)
-						imageButton.SetBackgroundLayer(null);
 					break;
 				}
 			}

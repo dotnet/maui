@@ -44,7 +44,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		readonly Dictionary<Page, long> _tabRegistrationGenerations = new Dictionary<Page, long>();
 		long _nextTabRegistrationGeneration;
 		bool _disposed;
-		readonly TabBarControllerDisplayMode _displayMode = new();
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The More table view is retained only while observed and cleared by DetachMoreTableView.")]
 		UITableView _moreTableView;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The content offset observer is disposed by DetachMoreTableView when the table changes and in Dispose.")]
@@ -68,7 +67,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		[Microsoft.Maui.Controls.Internals.Preserve(Conditional = true)]
 		public TabbedRenderer()
 		{
-			_displayMode.Initialize(this);
+			this.DisableiOS18ToolbarTabs();
 			_viewHandlerWrapper = new ViewHandlerDelegator<TabbedPage>(Mapper, CommandMapper, this);
 		}
 
@@ -149,10 +148,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			UpdateBarTranslucent();
 			UpdatePageSpecifics();
 			UpdateFlowDirection();
-			UpdateTabBarDisplayMode();
-			// The initial mapping ran before native setup; let app customizations run last.
-			if (!_disposed)
-				_viewHandlerWrapper.UpdateProperty(nameof(TabbedPage.TabBarDisplayMode));
 		}
 
 		public UIViewController ViewController
@@ -387,18 +382,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				UpdatePageSpecifics();
 			else if (e.PropertyName == TabbedPageConfiguration.TranslucencyModeProperty.PropertyName)
 				UpdateBarTranslucent();
-			else if (e.PropertyName == nameof(TabbedPage.TabBarDisplayMode))
-				UpdateTabBarDisplayMode();
 
-		}
-
-		void UpdateTabBarDisplayMode()
-		{
-			if (_disposed)
-				return;
-
-			this.UpdateTabBarDisplayMode(Tabbed?.TabBarDisplayMode ?? TabBarDisplayMode.Default, _displayMode);
-			UpdateTabBarVisibility();
 		}
 
 		public override UIViewController ChildViewControllerForStatusBarHidden()
@@ -454,9 +438,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		void UpdateTabBarVisibility()
 		{
-			if (_displayMode.UsingAdaptiveTabs)
-				return;
-
 			if (TabBar == null)
 				return;
 
