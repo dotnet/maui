@@ -5,8 +5,10 @@
 # `/review autopilot` themselves. See .github/docs/maui-expert-autopilot.md.
 #
 # Deterministic: no PR code is checked out or executed here; the logic is .github/scripts/autopilot-readiness.js
-# from the default branch. `pull_request_target` runs currently fail at startup repo-wide, so a scheduled sweep
-# picks up new PRs and new commits instead.
+# from the default branch. Tests start as soon as a PR is opened ready for review, marked ready, or gets a new
+# commit: autopilot-readiness-trigger.yml records the PR and this workflow runs on its completion
+# (`pull_request_target` runs currently fail at startup repo-wide). The scheduled sweep catches anything an
+# event missed, such as PRs held back by the in-flight limit.
 
 name: Autopilot readiness
 
@@ -15,6 +17,9 @@ on:
     - cron: '17,47 * * * *'
   issue_comment:
     types: [created]
+  workflow_run:
+    workflows: [Autopilot readiness trigger]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -49,7 +54,7 @@ permissions: {}
 
 concurrency:
   # One evaluation per PR at a time; sweeps never overlap each other.
-  group: autopilot-readiness-${{ github.event.issue.number || inputs.pr_number || 'sweep' }}
+  group: autopilot-readiness-${{ github.event.issue.number || inputs.pr_number || (github.event_name == 'workflow_run' && format('event-{0}', github.event.workflow_run.head_branch)) || 'sweep' }}
   cancel-in-progress: false
 
 jobs:
@@ -57,7 +62,8 @@ jobs:
     if: >-
       (github.repository == 'dotnet/maui' || vars.AUTOPILOT_READINESS_TEST_REPO == github.repository) &&
       vars.AUTOPILOT_READINESS_DISABLED != 'true' &&
-      (github.event_name != 'schedule' || vars.AUTOPILOT_READINESS_ENABLED == 'true') &&
+      (!contains(fromJSON('["schedule","workflow_run"]'), github.event_name) || vars.AUTOPILOT_READINESS_ENABLED == 'true') &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') &&
       (github.event_name != 'issue_comment' ||
        (github.event.issue.pull_request && startsWith(github.event.comment.body, '/review readiness')))
     runs-on: ubuntu-latest
@@ -85,8 +91,28 @@ jobs:
             await github.rest.reactions.createForIssueComment({ ...context.repo, comment_id: context.payload.comment.id, content: 'eyes' }).catch(() => {});
             core.setOutput('authorized', 'true');
 
+      - name: Read the PR of the event
+        id: event
+        if: github.event_name == 'workflow_run'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            // The trigger ran for PR code, so its artifact is untrusted: accept a PR number only, then re-read the PR.
+            const { data } = await github.rest.actions.listWorkflowRunArtifacts({ ...context.repo, run_id: context.payload.workflow_run.id, name: 'readiness-pr' });
+            const artifact = data.artifacts[0];
+            if (!artifact) return core.setFailed('The trigger run has no readiness-pr artifact.');
+            const zip = await github.rest.actions.downloadArtifact({ ...context.repo, artifact_id: artifact.id, archive_format: 'zip' });
+            const { execFileSync } = require('child_process');
+            require('fs').writeFileSync('readiness-pr.zip', Buffer.from(zip.data));
+            const text = execFileSync('unzip', ['-p', 'readiness-pr.zip', 'pr_number']).toString().trim();
+            if (!/^[1-9][0-9]{0,9}$/.test(text)) return core.setFailed('The trigger recorded no valid PR number.');
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: Number(text) });
+            // A fork can name any PR; only act on one whose head is the commit this event ran for.
+            if (pr.head.sha !== context.payload.workflow_run.head_sha) return core.info(`#${text} moved on from ${context.payload.workflow_run.head_sha}; the newer event handles it.`);
+            core.setOutput('pr_number', text);
+
       - name: Checkout trusted scripts
-        if: github.event_name != 'issue_comment' || steps.command.outputs.authorized == 'true'
+        if: (github.event_name != 'issue_comment' || steps.command.outputs.authorized == 'true') && (github.event_name != 'workflow_run' || steps.event.outputs.pr_number != '')
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -94,11 +120,11 @@ jobs:
           sparse-checkout: .github/scripts
 
       - name: Evaluate
-        if: github.event_name != 'issue_comment' || steps.command.outputs.authorized == 'true'
+        if: (github.event_name != 'issue_comment' || steps.command.outputs.authorized == 'true') && (github.event_name != 'workflow_run' || steps.event.outputs.pr_number != '')
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          MODE: ${{ github.event_name == 'issue_comment' && 'command' || (inputs.verdict != '' && 'verdict') || (inputs.pr_number != '' && 'pr') || 'sweep' }}
-          PR_NUMBER: ${{ github.event.issue.number || inputs.pr_number }}
+          MODE: ${{ github.event_name == 'issue_comment' && 'command' || github.event_name == 'workflow_run' && 'event' || (inputs.verdict != '' && 'verdict') || (inputs.pr_number != '' && 'pr') || 'sweep' }}
+          PR_NUMBER: ${{ github.event.issue.number || steps.event.outputs.pr_number || inputs.pr_number }}
           FORCE: ${{ github.event_name == 'issue_comment' || inputs.force }}
           REQUESTER: ${{ github.event.comment.user.login }}
           DRY_RUN: ${{ inputs.dry_run || vars.AUTOPILOT_READINESS_DRY_RUN == 'true' }}
@@ -107,7 +133,7 @@ jobs:
           SUMMARY: ${{ inputs.summary }}
           MAX_DISPATCH: ${{ vars.AUTOPILOT_READINESS_MAX_DISPATCH || '5' }}
           MAX_IN_FLIGHT: ${{ vars.AUTOPILOT_READINESS_MAX_IN_FLIGHT || '10' }}
-          QUIET_MINUTES: ${{ vars.AUTOPILOT_READINESS_QUIET_MINUTES || '120' }}
+          QUIET_MINUTES: ${{ vars.AUTOPILOT_READINESS_QUIET_MINUTES || '0' }}
         with:
           script: |
             await require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/autopilot-readiness.js`)({ github, context, core });
