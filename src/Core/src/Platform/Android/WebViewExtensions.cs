@@ -32,7 +32,7 @@ namespace Microsoft.Maui.Platform
 				// MauiWebViewClient can remove this synthetic entry from the native back stack
 				// once the real URL loads, fixing CanGoBack() returning true unexpectedly (#35788).
 				// Guard: skip when real history exists so ClearHistory() does not destroy back entries.
-				if (platformWebView is MauiWebView mauiWebView && !platformWebView.CanGoBack() && !platformWebView.CanGoForward())
+				if (platformWebView is MauiWebView mauiWebView && mauiWebView.NeedsLayoutPage())
 				{
 					mauiWebView.IsLoadingForLayout = true;
 					platformWebView.LoadUrl("about:blank");
