@@ -31,6 +31,11 @@ BeforeAll {
         $ids = Get-ExpertExpectedDimensions -Paths @($Path) -Diff ''
         $ids | ForEach-Object { [int]$_ }
     }
+
+    function Get-DiffDimensions([string[]]$Paths, [string]$Diff) {
+        $ids = Get-ExpertExpectedDimensions -Paths $Paths -Diff $Diff
+        $ids | ForEach-Object { [int]$_ }
+    }
 }
 
 Describe 'Get-ExpertDimensionNames' {
@@ -63,10 +68,35 @@ Describe 'Get-ExpertExpectedDimensions' {
         Get-RoutedDimensions $Path | Should -Not -Contain 3
     }
 
-    It 'routes any C# change, such as an [ElementHandler] declaration, to Backward Compatibility and Trimming/AOT' {
+    It 'routes any C# change to Backward Compatibility, and to Trimming/AOT only for trimming-relevant code' {
         $dimensions = Get-RoutedDimensions 'src/Controls/src/Core/Button/Button.cs'
         $dimensions | Should -Contain 12
-        $dimensions | Should -Contain 18
+        $dimensions | Should -Not -Contain 18
+        $diff = "diff --git a/src/Controls/src/Core/Button/Button.cs b/src/Controls/src/Core/Button/Button.cs`n+[ElementHandler(typeof(ButtonHandler))]"
+        Get-DiffDimensions @('src/Controls/src/Core/Button/Button.cs') $diff | Should -Contain 18
+    }
+
+    It 'always routes Logic and Correctness and Regression Prevention, but not the conditional dimensions' {
+        $dimensions = Get-RoutedDimensions 'src/Controls/src/Core/Button/Button.cs'
+        $dimensions | Should -Contain 5
+        $dimensions | Should -Contain 6
+        foreach ($id in 7, 16, 31) { $dimensions | Should -Not -Contain $id }
+    }
+
+    It 'routes Complexity Reduction only when 300 or more lines of shipped source are added' {
+        $header = "diff --git a/src/Core/src/Foo.cs b/src/Core/src/Foo.cs`n--- a/src/Core/src/Foo.cs`n+++ b/src/Core/src/Foo.cs`n"
+        $paths = @('src/Core/src/Foo.cs')
+        Get-DiffDimensions $paths ($header + ("+x`n" * 299)) | Should -Not -Contain 16
+        Get-DiffDimensions $paths ($header + ("+x`n" * 300)) | Should -Contain 16
+        $tests = "diff --git a/src/Core/tests/Foo.cs b/src/Core/tests/Foo.cs`n" + ("+x`n" * 400)
+        Get-DiffDimensions @('src/Core/tests/Foo.cs') $tests | Should -Not -Contain 16
+    }
+
+    It 'routes Public API Surface for <Path>' -ForEach @(
+        @{ Path = 'src/Controls/src/Core/PublicAPI/net/PublicAPI.Unshipped.txt' }
+        @{ Path = 'src/Core/src/PublicAPI/net/PublicAPI.Shipped.txt' }
+    ) {
+        Get-RoutedDimensions $Path | Should -Contain 7
     }
 
     It 'does not route a docs-only change to Backward Compatibility or Trimming/AOT' {
