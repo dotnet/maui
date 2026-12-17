@@ -201,6 +201,50 @@ function Get-ExpertFeedback {
     }
 }
 
+function Get-ExpertSeverity {
+    param([string]$Body)
+    $match = [regex]::Match($Body, '^\s*\*\*\[(critical|major|moderate|minor)\]')
+    if ($match.Success) { return $match.Groups[1].Value }
+    return ''
+}
+
+function Test-ExpertBlocking {
+    # Only these send a PR back for another MAUI Autopilot fix round; the final review before "ready" asks
+    # for critical only. Moderate and minor findings are suggestions for the author.
+    param([string]$Body, [bool]$CriticalOnly)
+    $severity = Get-ExpertSeverity $Body
+    return $severity -ceq 'critical' -or (-not $CriticalOnly -and $severity -ceq 'major')
+}
+
+function Get-ExpertDeclinedThreads {
+    # Expert findings that a MAUI Autopilot fix round answered "Not changed", with a reason.
+    param([object[]]$Inline)
+    $replies = @{}
+    foreach ($comment in $Inline) {
+        if ($comment.in_reply_to_id -and $comment.user.login -ceq 'github-actions[bot]' -and
+            ([string]$comment.body) -match 'MAUI Autopilot' -and ([string]$comment.body).Contains("$([char]0x274C) Not changed")) {
+            $replies[[string]$comment.in_reply_to_id] = $true
+        }
+    }
+    return @(foreach ($comment in $Inline) {
+        if (-not $comment.in_reply_to_id -and $comment.user.login -ceq 'github-actions[bot]' -and
+            (Get-ExpertSeverity ([string]$comment.body)) -and $replies.ContainsKey([string]$comment.id)) {
+            $line = if ($comment.line) { $comment.line } else { $comment.original_line }
+            [pscustomobject]@{ id = $comment.id; path = [string]$comment.path; line = [int]$line }
+        }
+    })
+}
+
+function Find-ExpertDeclinedMatch {
+    # A re-raised finding is usually reworded, so match the place: same file, within 10 lines. Critical
+    # findings are always published.
+    param([object]$Finding, [object[]]$Declined)
+    if ((Get-ExpertSeverity ([string]$Finding.body)) -ceq 'critical') { return $null }
+    return @($Declined | Where-Object {
+        $_.path -ceq $Finding.path -and [Math]::Abs($_.line - [int]$Finding.line) -le 10
+    }) | Select-Object -First 1
+}
+
 function Get-ExpertCarriedResults {
     # An Autopilot review that stopped part-way (for example at the per-run AI credits cap) keeps the dimension
     # results it finished. A retry on the same code reuses them instead of paying for them again.
@@ -728,6 +772,7 @@ function Invoke-ExpertGather {
         expected_dimensions = $expectedDimensions
     }
     if ($scope) { $context.review_scope = $scope }
+    if ($env:EXPERT_REVIEW_SCOPE -ceq 'final') { $context.final_review = $true }
     if ($env:EXPERT_REVIEW_SCOPE -ceq 'incremental') {
         $carried = Get-ExpertCarriedResults -Head $head -Base $base -Dimensions @($expectedDimensions) `
             -Directory (Join-Path $OutputDirectory 'resumed')
@@ -947,8 +992,20 @@ function Invoke-ExpertPrepare {
         $breakingWithheld = @($unplaced | Where-Object { $_ -cmatch $breakingPattern }).Count
         $inline = [Collections.Generic.List[object]]::new()
         $repeated = [Collections.Generic.List[object]]::new()
+        $declinedThreads = Get-ExpertDeclinedThreads @($feedback.inline)
+        $skipped = [Collections.Generic.List[object]]::new()
+        $criticalOnly = $context.Contains('final_review') -and $context.final_review -eq $true
+        $blockingCount = @($unplaced | Where-Object { Test-ExpertBlocking ([string]$_) $criticalOnly }).Count
         foreach ($finding in $findings) {
-            $expectedBody = Get-ExpertPublicationBody $finding.body
+            $declined = Find-ExpertDeclinedMatch $finding $declinedThreads
+            if ($declined) {
+                $skipped.Add($declined)
+                continue
+            }
+            # MAUI Autopilot skips threads that carry the suggestion line.
+            $publishBody = if (Test-ExpertBlocking ([string]$finding.body) $criticalOnly) { $blockingCount++; $finding.body }
+                else { "$($finding.body)`n`n_Suggestion; doesn't block MAUI Autopilot._" }
+            $expectedBody = Get-ExpertPublicationBody $publishBody
             $isBreaking = $finding.body -cmatch $breakingPattern
             $alreadyPosted = @($feedback.inline | Where-Object {
                 $_.path -ceq $finding.path -and $_.line -eq $finding.line -and
@@ -971,6 +1028,7 @@ function Invoke-ExpertPrepare {
                 if ($isBreaking) { $breakingWithheld++ }
             }
         }
+        $findingCount -= $skipped.Count
         $breakingCount = $breakingLocations.Count + $breakingWithheld
         $receipt.inline_comments = $inline.ToArray()
         $receipt.withheld_findings = $unplaced.ToArray()
@@ -997,6 +1055,10 @@ function Invoke-ExpertPrepare {
             })
             $body = if ($earlier.Count) { "## Expert Review $([char]0x2014) No more findings" } else { "## Expert Review $([char]0x2014) No findings" }
         }
+        if ($findingCount) {
+            $blockingNoun = if ($blockingCount -eq 0) { 'none blocking' } else { "$blockingCount blocking" }
+            $body += " ($blockingNoun)"
+        }
         if ($breakingCount) {
             $breakingNoun = if ($breakingCount -eq 1) { 'breaking change' } else { 'breaking changes' }
             $body += " $([char]0x00B7) $([char]0x26A0)$([char]0xFE0F) $breakingCount $breakingNoun"
@@ -1022,6 +1084,17 @@ function Invoke-ExpertPrepare {
             $body += "`n`nSource assessment incomplete ($completed/$($dimensions.Count) dimensions); finding count is partial."
         }
         if ($inline.Count) { $body += "`n`nSee inline comments for details." }
+        if ($findingCount -gt $blockingCount) {
+            $blockingRule = if ($criticalOnly) { 'critical findings' } else { 'critical and major findings' }
+            $body += "`n`nOnly $blockingRule block MAUI Autopilot; the others are suggestions for the author."
+        }
+        if ($skipped.Count) {
+            # Reworded repeats of findings a fix round already declined with a reason; a maintainer decides those.
+            $body += "`n`nNot raised again, already answered in:"
+            foreach ($d in @($skipped | Sort-Object id -Unique)) {
+                $body += "`n- [``$($d.path):$($d.line)``]($env:GITHUB_SERVER_URL/$Repository/pull/$PRNumber#discussion_r$($d.id))"
+            }
+        }
         if ($findingCount -gt $inline.Count + $unplaced.Count) {
             # Name them, so a fix round (or a reader) knows which threads this count includes.
             $body += "`n`nStill reported, in earlier threads (not duplicated):"
@@ -1042,6 +1115,7 @@ function Invoke-ExpertPrepare {
         $receipt.review_body = Get-ExpertPublicationBody $body
         $receipt.finding_count = $findingCount
         $receipt.breaking_change_count = $breakingCount
+        $receipt.blocking_count = $blockingCount
         $items.Add(@{ type = 'submit_pull_request_review'; event = 'COMMENT'; body = $receipt.review_body })
         $output.items = $items.ToArray()
     }

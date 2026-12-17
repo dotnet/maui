@@ -1,14 +1,13 @@
 ---
 description: |
   The MAUI Autopilot readiness gate's AI triage. When `/review run-tests` on a PR's latest commit fails,
-  GPT-6.2 Sol and GPT-6.1 Sol independently classify each failure as caused by the PR or not (flaky, already
+  Two independent GPT-6.2 Sol passes classify each failure as caused by the PR or not (flaky, already
   failing on main or other PRs, infrastructure, a break on the base branch) and report one verdict to
   autopilot-readiness.yml, which labels the PR `s/ready-for-autopilot-run` only when no failure is the PR's.
   See .github/docs/maui-expert-autopilot.md.
 
 imports:
   - shared/gpt-6.2-sol.md
-  - shared/gpt-6.1-sol.md
   - shared/threat-detection.md
   - uses: shared/pat_pool.md
     with:
@@ -74,8 +73,7 @@ permissions:
 
 model: gpt-6.2-sol
 models:
-  allowed: ["gpt-6.2-sol", "copilot/gpt-6.2-sol", "openai/gpt-6.2-sol", "github-copilot/gpt-6.2-sol",
-            "gpt-6.1-sol", "copilot/gpt-6.1-sol", "openai/gpt-6.1-sol", "github-copilot/gpt-6.1-sol"]
+  allowed: ["gpt-6.2-sol", "copilot/gpt-6.2-sol", "openai/gpt-6.2-sol", "github-copilot/gpt-6.2-sol"]
 engine:
   id: copilot
   env:
@@ -235,10 +233,10 @@ author should look at. Don't @-mention anyone.
 ## agent: `readiness-second-opinion`
 ---
 description: Independent second opinion on which failing tests a PR causes, for the Autopilot readiness gate.
-model: gpt-6.1-sol
+model: gpt-6.2-sol
 ---
 
-You are the second of two models triaging the failing tests of one PR for the MAUI Autopilot readiness gate.
+You are the second of two independent passes triaging the failing tests of one PR for the MAUI Autopilot readiness gate.
 For each failure in `/tmp/gh-aw/readiness/failures.md`, read the evidence in `/tmp/gh-aw/readiness/test-failures.md`
 and the PR change in `/tmp/gh-aw/readiness/pr.diff`, and decide independently: `related` (this PR causes it),
 `unrelated` (infrastructure, a known flaky test, or already broken on the base branch or other PRs, for example a

@@ -36,6 +36,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			_canvas.Scale(1, -1);
 			_canvas.Translate(0, -height);
 			_canvas.Translate(border, -border);
+			_canvas.CaptureBaseTransform();
 		}
 
 		public override ICanvas Canvas => _canvas;

@@ -8,7 +8,7 @@
     <RootNamespace>Microsoft.Maui.Controls.Xaml.UnitTests</RootNamespace>
     <AssemblyName>Microsoft.Maui.Controls.Xaml.UnitTests</AssemblyName>
     <WarningLevel>4</WarningLevel>
-    <NoWarn>$(NoWarn);0672;0219;0414;CS0436;CS0618;CA2252;MAUIANIM0001</NoWarn>
+    <NoWarn>$(NoWarn);0672;0219;0414;CS0436;CS0618;CA2252;MAUIANIM0001;MAUIREFRESH0001</NoWarn>
     <WarningsNotAsErrors>$(WarningsNotAsErrors);MAUID1000;MAUIX2017</WarningsNotAsErrors>
     <IsPackable>false</IsPackable>
     <!-- Exercise trimmable (lazy) styles for SourceGen; they are otherwise only on by default with PublishAot. -->

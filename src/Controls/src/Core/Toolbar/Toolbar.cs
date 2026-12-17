@@ -171,7 +171,7 @@ namespace Microsoft.Maui.Controls
 			_trackedToolbarItems.Clear();
 		}
 
-		void RefreshToolbarItemVisibility(ToolbarItem item)
+		void RefreshToolbarItems(ToolbarItem item)
 		{
 			var handler = Handler;
 			if (handler is null)

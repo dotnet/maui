@@ -607,8 +607,7 @@ public class ReadOnlyIndexer
 		Assert.Empty(result.Diagnostics.Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error));
 		Assert.NotNull(generated);
 
-		// Verify setter throws because indexer is read-only
-		Assert.Contains("throw new global::System.InvalidOperationException", generated, StringComparison.Ordinal);
+		Assert.Contains(".ReadOnlySetter;", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
