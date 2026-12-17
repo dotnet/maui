@@ -158,7 +158,7 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 		return false;
 	}
 
-	internal Dictionary<ITypeSymbol, (ConverterDelegate, ITypeSymbol)>? knownSGTypeConverters;
+	internal Dictionary<ITypeSymbol, KnownSGTypeConverter>? knownSGTypeConverters;
 	internal Dictionary<ITypeSymbol, ISGTryTypeConverter>? knownSGTryTypeConverters;
 	internal Dictionary<ITypeSymbol, IKnownMarkupValueProvider>? knownSGValueProviders;
 	internal Dictionary<ITypeSymbol, ProvideValueDelegate>? knownSGEarlyMarkupExtensions;
