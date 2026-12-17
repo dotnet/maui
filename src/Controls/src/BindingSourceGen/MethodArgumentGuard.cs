@@ -79,9 +79,9 @@ public sealed class MethodArgumentGuard(string source, string unavailableFlag = 
 		if (checkCallReceiver && part is IndexAccess { UserDefinedConversionType: { } convertedType } index)
 		{
 			var local = NewLocal();
-			var access = AccessExpressionBuilder.FormatIndexAccess($"{local}!", index,
-				argument => CheckAfterImplicitConversion(local, argument, convertedType, accessedMembers: null));
-			return $"({receiver} switch {{ var {local} => {access} }})";
+			// Capture only the receiver so the guarded indexer can still be an assignment target.
+			return AccessExpressionBuilder.FormatIndexAccess($"({receiver} is var {local} ? {local}! : default!)", index,
+				argument => CheckAfterImplicitConversion(local, argument, convertedType, index.ConversionAccessedMembers));
 		}
 		return AccessExpressionBuilder.ExtendExpression(receiver, part, source, Format);
 	}

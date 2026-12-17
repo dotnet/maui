@@ -1332,27 +1332,38 @@ public class MethodCallTests
 		Assert.EndsWith("BindingSite.cs|123", result, StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void GeneratedBindingEvaluatesIndexerConversionBeforeNullReceiverCheck()
+	[Theory]
+	[InlineData("")]
+	[InlineData("[RequiresUnreferencedCode(\"Converts a key\"), RequiresDynamicCode(\"Converts a key\")]")]
+	public void GeneratedBindingEvaluatesIndexerConversionBeforeNullReceiverCheck(string requirement)
 	{
-		var values = RunScenario("""
+		var values = RunScenario($$"""
 			using System;
+			using System.Diagnostics.CodeAnalysis;
 			using Microsoft.Maui.Controls;
 			public readonly struct Key
 			{
+				public static int Conversions;
+				{{requirement}}
 				public static implicit operator Key(int index)
-					=> index == 0 ? throw new InvalidOperationException("conversion failed") : default;
+				{
+					Conversions++;
+					return index == 0 ? throw new InvalidOperationException("conversion failed") : default;
+				}
 			}
 			public class Model
 			{
-				public Model Items => null;
-				public string this[Key key] => "live";
+				public static int Reads;
+				public Model Items { get; set; }
+				public string this[Key key] { get { Reads++; return "live"; } }
 			}
 			public static class Scenario
 			{
+				{{requirement}}
 				public static string[] Run()
 				{
-					var label = new Label { BindingContext = new Model() };
+					var source = new Model();
+					var label = new Label { BindingContext = source };
 					string failure = null;
 					try
 					{
@@ -1365,11 +1376,59 @@ public class MethodCallTests
 					}
 					label.SetBinding(Label.TextProperty, Binding.Create(static (Model p) => p.Items[1],
 						BindingMode.OneTime, fallbackValue: "fallback"));
-					return [failure, label.Text];
+					var fallback = label.Text;
+					source.Items = source;
+					label.BindingContext = null;
+					label.BindingContext = source;
+					return [failure, fallback, label.Text, Key.Conversions.ToString(), Model.Reads.ToString()];
 				}
 			}
-			""");
-		Assert.Equal(["conversion failed", "fallback"], values);
+			""", generated =>
+			{
+				if (requirement.Length != 0)
+				{
+					Assert.Contains("global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode(\"Converts a key\")", generated, StringComparison.Ordinal);
+					Assert.Contains("global::System.Diagnostics.CodeAnalysis.RequiresDynamicCode(\"Converts a key\")", generated, StringComparison.Ordinal);
+				}
+			});
+		Assert.Equal(["conversion failed", "fallback", "live", "3", "1"], values);
+	}
+
+	[Fact]
+	public void GeneratedIndexerGuardPreservesConversionDataflowAnnotations()
+	{
+		var values = RunScenario("""
+			using System;
+			using System.Diagnostics.CodeAnalysis;
+			using System.Reflection;
+			using Microsoft.Maui.Controls;
+			public sealed class Key : TypeDelegator
+			{
+				Key() : base(typeof(Model)) { }
+				[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+				public static implicit operator Key(int index) => new();
+			}
+			public class Model
+			{
+				public Model Items => this;
+				public string this[[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Key key] => key.Name;
+			}
+			public static class Scenario
+			{
+				public static string[] Run()
+				{
+					var label = new Label { BindingContext = new Model() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static (Model p) => p.Items[0], BindingMode.OneTime));
+					return [label.Text];
+				}
+			}
+			""", generated =>
+			{
+				const string annotation = "global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)512)";
+				Assert.Contains($"[return: {annotation}]", generated, StringComparison.Ordinal);
+				Assert.Contains($"__MauiCheckConvertedArgument0([{annotation}] global::Key argument", generated, StringComparison.Ordinal);
+			});
+		Assert.Equal(["Model"], values);
 	}
 
 	[Fact]

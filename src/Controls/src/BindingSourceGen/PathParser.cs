@@ -847,6 +847,8 @@ public class PathParser
 		var isArrayElement = receiverType is IArrayTypeSymbol;
 		var argumentName = argumentList[0].NameColon?.Name.Identifier.Text;
 		var callerArguments = GetIndexerCallerArguments(node);
+		var conversion = _semanticModel.GetConversion(indexExpression) is { IsUserDefined: true, MethodSymbol: { } method }
+			&& (ArgumentsInheritRequirements || !RequiresScope(method)) ? method : null;
 		IPathPart part = new IndexAccess(name, indexValue, !isReferenceType, IsArrayElement: isArrayElement, ResultType: typeSymbol?.CreateTypeDescription(_enabledNullable))
 		{
 			ArgumentName = argumentName,
@@ -855,9 +857,9 @@ public class PathParser
 				&& indexType.Type is { } constantType && IsClosedAndNameable(constantType)
 				? FormatConstant(constantValue, constantType) : null,
 			CallerArguments = callerArguments,
-			UserDefinedConversionType = _semanticModel.GetConversion(indexExpression) is { IsUserDefined: true, MethodSymbol: { } conversion }
-				&& !RequiresScope(conversion) && indexType.ConvertedType is { } convertedType && IsClosedAndNameable(convertedType)
+			UserDefinedConversionType = conversion is not null && indexType.ConvertedType is { } convertedType && IsClosedAndNameable(convertedType)
 				? convertedType.CreateTypeDescription(_enabledNullable).ToString() : null,
+			ConversionAccessedMembers = conversion is not null ? GetAccessedMembers(conversion.GetReturnTypeAttributes()) : null,
 		};
 		TrackUnsafeMember(elementAccessSymbol, part, node);
 
@@ -889,10 +891,7 @@ public class PathParser
 	}
 
 	internal static bool RequiresCallerScope(ExpressionSyntax expression, SemanticModel model, CancellationToken cancellationToken = default)
-		=> EvaluatedNodes(expression, model, cancellationToken).Any(node =>
-			(node is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or InvocationExpressionSyntax
-				or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax)
-			&& RequiresScope(model.GetSymbolInfo(node, cancellationToken).Symbol));
+		=> EvaluatedMembers(expression, model, cancellationToken).Any(RequiresScope);
 
 	/// <summary>
 	/// Returns the trimming and AOT requirement attributes of the members that a binding path reads, including in method
@@ -904,13 +903,8 @@ public class PathParser
 	{
 		var unreferencedCode = new List<string>();
 		var dynamicCode = new List<string>();
-		foreach (var node in EvaluatedNodes(expression, model, cancellationToken))
+		foreach (var symbol in EvaluatedMembers(expression, model, cancellationToken))
 		{
-			if (node is not (MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or InvocationExpressionSyntax
-				or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax))
-				continue;
-
-			var symbol = model.GetSymbolInfo(node, cancellationToken).Symbol;
 			if (!RequiresScope(symbol))
 				continue;
 
@@ -942,6 +936,19 @@ public class PathParser
 		if (dynamicCode.Count > 0)
 			requirements.Add($"[global::System.Diagnostics.CodeAnalysis.RequiresDynamicCode({SymbolDisplay.FormatLiteral(string.Join(" ", dynamicCode), quote: true)})]");
 		return new EquatableArray<string>(requirements.ToArray());
+	}
+
+	static IEnumerable<ISymbol?> EvaluatedMembers(ExpressionSyntax expression, SemanticModel model, CancellationToken cancellationToken)
+	{
+		foreach (var node in EvaluatedNodes(expression, model, cancellationToken))
+		{
+			if (node is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or InvocationExpressionSyntax
+				or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax)
+				yield return model.GetSymbolInfo(node, cancellationToken).Symbol;
+			else if (node is ArgumentSyntax { Parent: BracketedArgumentListSyntax } argument
+				&& model.GetConversion(argument.Expression, cancellationToken) is { IsUserDefined: true, MethodSymbol: { } conversion })
+				yield return conversion;
+		}
 	}
 
 	static IEnumerable<SyntaxNode> EvaluatedNodes(ExpressionSyntax expression, SemanticModel model, CancellationToken cancellationToken)
