@@ -60,7 +60,10 @@ namespace Microsoft.Maui.DeviceTests
 				var page = new ContentPage();
 				var shell = new Shell { Items = { page } };
 				Assert.Same(shell, page.FindParentOfType<Shell>());
-				var handler = CreateHandler<NativeShellHandler>(shell);
+				// Keep the drawer unattached and avoid the generic test helper's initial measurement.
+				var handler = new NativeShellHandler();
+				handler.SetMauiContext(MauiContext);
+				handler.SetVirtualView(shell);
 				var drawer = handler.PlatformView;
 
 				try
