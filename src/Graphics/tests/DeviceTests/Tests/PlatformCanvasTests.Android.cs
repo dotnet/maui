@@ -116,6 +116,31 @@ public class PlatformCanvasTests
 		Assert.Equal(Transparent, bitmap.GetPixel(3, 14));
 	}
 
+	[Fact]
+	public void DrawPathUsesStrokeColorAfterRestoringSolidFill()
+	{
+		using var bitmap = Bitmap.CreateBitmap(20, 12, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var canvas = new PlatformCanvas { Canvas = androidCanvas };
+		var path = new PathF();
+		path.AppendRectangle(2, 2, 16, 8);
+		canvas.StrokeSize = 2;
+		canvas.StrokeColor = Colors.Black;
+		canvas.SetFillPaint(Colors.White.AsPaint(), path.Bounds);
+		canvas.SaveState();
+		var gradient = new LinearGradientPaint(new Point(0, 0), new Point(1, 0))
+		{
+			StartColor = Colors.Red,
+			EndColor = Colors.Blue,
+		};
+		canvas.SetFillPaint(gradient, path.Bounds);
+		Assert.True(canvas.RestoreState());
+		canvas.DrawPath(path);
+
+		Assert.Equal(Black, bitmap.GetPixel(3, 2));
+		Assert.Equal(Transparent, bitmap.GetPixel(10, 6));
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
