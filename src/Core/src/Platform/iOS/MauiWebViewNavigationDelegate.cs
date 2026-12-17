@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using Foundation;
 using ObjCRuntime;
 using WebKit;
@@ -286,7 +287,28 @@ namespace Microsoft.Maui.Platform
 		void DidCommitNavigation(WKWebView webView, WKNavigation navigation)
 		{
 			if (Handler is WebViewHandler handler && handler.IsConnected() && handler.PlatformView == webView)
-				handler.OnRequestHeadersCommitted(webView.Url?.AbsoluteString, (webView as MauiWKWebView)?.TakeHeaderScope(navigation));
+			{
+				var scope = (webView as MauiWKWebView)?.TakeHeaderScope(navigation);
+				handler.OnRequestHeadersCommitted(webView.Url?.AbsoluteString, scope);
+
+				if (handler.RequestHeaders is { } state && (scope is not null || state.HasAppleHistoryScopes))
+				{
+					// WebKit can revisit a history item after its scope leaves the recent-request cache.
+					var history = webView.BackForwardList;
+					var liveItems = new HashSet<nint>();
+					if (history.CurrentItem is { } current)
+					{
+						liveItems.Add((nint)current.Handle);
+						if (scope is not null)
+							state.RememberAppleHistoryScope((nint)current.Handle, scope);
+					}
+					foreach (var item in history.BackList)
+						liveItems.Add((nint)item.Handle);
+					foreach (var item in history.ForwardList)
+						liveItems.Add((nint)item.Handle);
+					state.PruneAppleHistoryScopes(liveItems);
+				}
+			}
 		}
 
 		// Implementing this turns off WebKit's own reload, which leaves HTML sources blank; UpdateReload restores them.

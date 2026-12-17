@@ -275,6 +275,26 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		}
 
 		[Fact]
+		public void AppleHeaderRecognitionFollowsLiveHistoryAfterRecentRequestsAreEvicted()
+		{
+			const string url = "https://api.example.com/page";
+			const string header = "X-Maui-History";
+			var state = new WebViewRequestHeaders();
+			var headers = new Dictionary<string, string> { [header] = "earlier page" };
+			var scope = state.BeginAppleRequest(url, headers);
+			state.RememberAppleHistoryScope(1, scope);
+			for (var i = 0; i < WebViewRequestHeaders.MaxScopes; i++)
+				state.OnCommitted(url, state.BeginAppleRequest(url, Headers($"Bearer newer-{i}")));
+
+			state.PruneAppleHistoryScopes(new() { 1, 2 });
+			Assert.Contains(header, state.FindLeakedHeaders(url, headers));
+			Assert.Empty(state.FindLeakedHeaders(url, headers, scope));
+
+			state.PruneAppleHistoryScopes(new() { 2 });
+			Assert.Empty(state.FindLeakedHeaders(url, headers));
+		}
+
+		[Fact]
 		public void OldScopesAreForgottenAfterSixteenRequests()
 		{
 			var state = new WebViewRequestHeaders();

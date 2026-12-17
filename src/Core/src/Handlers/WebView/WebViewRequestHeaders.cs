@@ -65,6 +65,7 @@ namespace Microsoft.Maui.Handlers
 		internal const int MaxScopes = 16;
 
 		readonly List<WebViewRequestHeaderScope> _scopes = new();
+		Dictionary<nint, WebViewRequestHeaderScope>? _appleHistoryScopes;
 		WebViewRequestHeaderScope? _pending;
 		string? _pendingUrl;
 		ulong? _pendingNavigationId;
@@ -120,6 +121,7 @@ namespace Microsoft.Maui.Handlers
 			_current = null;
 			_otherNavigation = false;
 			_scopes.Clear();
+			_appleHistoryScopes = null;
 		}
 
 		// The URL as it is requested: absolute, without the fragment, which is not sent.
@@ -185,6 +187,23 @@ namespace Microsoft.Maui.Handlers
 		// the origin-only pending state used by the other platforms.
 		public WebViewRequestHeaderScope BeginAppleRequest(string? url, IReadOnlyDictionary<string, string> headers) =>
 			RememberScope(url, headers);
+
+		internal bool HasAppleHistoryScopes => _appleHistoryScopes is { Count: > 0 };
+
+		internal void RememberAppleHistoryScope(nint item, WebViewRequestHeaderScope scope) =>
+			(_appleHistoryScopes ??= new())[item] = scope;
+
+		internal void PruneAppleHistoryScopes(HashSet<nint> liveItems)
+		{
+			if (_appleHistoryScopes is not { } historyScopes)
+				return;
+
+			foreach (var item in historyScopes.Keys)
+			{
+				if (!liveItems.Contains(item))
+					historyScopes.Remove(item);
+			}
+		}
 
 		WebViewRequestHeaderScope RememberScope(string? url, IReadOnlyDictionary<string, string> headers)
 		{
@@ -280,7 +299,7 @@ namespace Microsoft.Maui.Handlers
 		public IReadOnlyList<string> FindLeakedHeaders(string? url, IEnumerable<KeyValuePair<string, string>> requestHeaders,
 			WebViewRequestHeaderScope? issuingScope = null)
 		{
-			if (_scopes.Count == 0)
+			if (_scopes.Count == 0 && !HasAppleHistoryScopes)
 				return Array.Empty<string>();
 
 			List<string>? leaked = null;
@@ -300,17 +319,31 @@ namespace Microsoft.Maui.Handlers
 					continue;
 				}
 
-				foreach (var scope in _scopes)
-				{
-					if (!scope.Owns(header.Key, header.Value))
-						continue;
-
+				if (IsRemembered(header.Key, header.Value))
 					(leaked ??= new List<string>()).Add(header.Key);
-					break;
-				}
 			}
 
 			return (IReadOnlyList<string>?)leaked ?? Array.Empty<string>();
+
+			bool IsRemembered(string name, string value)
+			{
+				foreach (var scope in _scopes)
+				{
+					if (scope.Owns(name, value))
+						return true;
+				}
+
+				if (_appleHistoryScopes is { } historyScopes)
+				{
+					foreach (var scope in historyScopes.Values)
+					{
+						if (scope.Owns(name, value))
+							return true;
+					}
+				}
+
+				return false;
+			}
 		}
 
 		/// <summary>
