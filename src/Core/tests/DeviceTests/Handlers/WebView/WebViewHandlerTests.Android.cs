@@ -200,6 +200,48 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SecondNativeManagedMauiWebViewKeepsReentrantReplacementLoad(bool clearUrl)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string firstUrl = "https://example.test/first";
+				const string replacementUrl = "https://example.test/replacement";
+				var webView = new Controls.WebView();
+				var handler = CreateHandler(webView);
+				try
+				{
+					using var view = new DelegateLoadTrackingMauiWebView(handler, handler.MauiContext!.Context!);
+					using var client = new WebViewClient();
+					view.SetWebViewClient(client);
+					var source = new Controls.UrlWebViewSource { Url = "about:blank#primary" };
+					webView.Source = source;
+					webView.Navigating += (_, args) =>
+					{
+						if (args.Url != firstUrl)
+							return;
+
+						// Clearing the URL starts no primary navigation, so only the secondary view can tell that
+						// the first load was replaced.
+						if (clearUrl)
+							source.Url = null;
+						((IWebViewDelegate)view).LoadUrl(replacementUrl);
+					};
+
+					((IWebViewDelegate)view).LoadUrl(firstUrl);
+
+					Assert.Equal(replacementUrl, view.RequestedUrl);
+					Assert.Equal(new[] { replacementUrl }, view.RequestedUrls);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
 		[Fact]
 		public async Task SecondNativeManagedMauiWebViewClearsCookiesForVisitedHost()
 		{
@@ -384,7 +426,13 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public string RequestedUrl { get; private set; }
 
-			public override void LoadUrl(string url) => RequestedUrl = url;
+			public List<string> RequestedUrls { get; } = new();
+
+			public override void LoadUrl(string url)
+			{
+				RequestedUrl = url;
+				RequestedUrls.Add(url);
+			}
 		}
 
 		[Fact]

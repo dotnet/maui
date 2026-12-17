@@ -1153,6 +1153,73 @@ namespace Microsoft.Maui.DeviceTests
 		static void AssertNoneCarryHeader(IReadOnlyList<RecordedRequest> requests) =>
 			Assert.All(requests, request => Assert.Null(request.GetHeader(RequestHeaderName)));
 
+#if IOS || MACCATALYST
+		// WebKit replays a history item's original request, custom headers included. Once enough newer header-bearing
+		// pages have evicted the item's scope from the recent-request cache, only the scope DidCommitNavigation tied to
+		// the back/forward item can tell that a cross-origin redirect of that replay leaks the header.
+		[Fact]
+		public async Task RevisitedHistoryItemDoesNotLeakEvictedHeadersOnCrossOriginRedirect()
+		{
+			SetupBuilder();
+
+			const string firstPageValue = "history-page-a";
+			using var other = new LoopbackHttpServer(request =>
+				request.Path == "/landing" ? LoopbackHttpResponse.Html("landing") : LoopbackHttpResponse.NotFound());
+			var firstPageRequests = 0;
+			using var server = new LoopbackHttpServer(request =>
+			{
+				if (request.Path != "/a")
+					return LoopbackHttpResponse.Html(request.Path);
+
+				// The first visit commits A; the revisit is the network load that leaves the origin.
+				return System.Threading.Interlocked.Increment(ref firstPageRequests) == 1
+					? LoopbackHttpResponse.Html("a")
+					: LoopbackHttpResponse.Redirect($"{other.Origin}/landing");
+			});
+
+			static UrlWebViewSource HeaderSource(string url, string value) => new()
+			{
+				Url = url,
+				Headers = new Dictionary<string, string> { [RequestHeaderName] = value },
+			};
+
+			var firstUrl = $"{server.Origin}/a";
+			var webView = new WebView
+			{
+				WidthRequest = 100,
+				HeightRequest = 100,
+				Source = HeaderSource(firstUrl, firstPageValue),
+			};
+			var firstLoaded = WaitForNavigatedAsync(webView, firstUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await firstLoaded;
+				Assert.Equal(firstPageValue, Assert.Single(server.RequestsFor("/a")).GetHeader(RequestHeaderName));
+
+				// Each newer page carries its own header value, so A's scope leaves the recent-request cache.
+				for (int i = 0; i < Microsoft.Maui.Handlers.WebViewRequestHeaders.MaxScopes; i++)
+				{
+					var url = $"{server.Origin}/p{i}";
+					var loaded = WaitForNavigatedAsync(webView, url);
+					webView.Source = HeaderSource(url, $"history-page-{i}");
+					await loaded;
+				}
+
+				var history = handler.PlatformView.BackForwardList;
+				var firstItem = Assert.Single(history.BackList, item => item.Url?.AbsoluteString == firstUrl);
+				var landed = WaitForNavigatedAsync(webView, $"{other.Origin}/landing");
+				handler.PlatformView.GoTo(firstItem);
+				await landed;
+
+				await AssertPageTextAsync(webView, "landing");
+				Assert.True(server.RequestsFor("/a").Count > 1, "Revisiting A did not reach the server.");
+				Assert.NotEmpty(other.RequestsFor("/landing"));
+				AssertNoneCarryHeader(other.Requests);
+			});
+		}
+#endif
+
 #if ANDROID
 		[Theory]
 		[InlineData(false)]

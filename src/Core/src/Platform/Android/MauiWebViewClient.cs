@@ -45,10 +45,13 @@ namespace Microsoft.Maui.Platform
 					return true;
 
 				handler.SyncPlatformCookies(url);
+				var independentLoadVersion = independent.IndependentLoadVersion;
 				if (webView.Navigating(independent.IndependentNavigationEvent, url))
 					return true;
 
-				if (!ReferenceEquals(elementHandler.PlatformView, platformView) ||
+				// A load the app started on this view from Navigating replaces this navigation.
+				if (independent.IndependentLoadVersion != independentLoadVersion ||
+					!ReferenceEquals(elementHandler.PlatformView, platformView) ||
 					!ReferenceEquals(elementHandler.VirtualView, virtualView) ||
 					!handler.IsCurrentSecondaryNavigation(webView, navigationVersion, sourceVersion) ||
 					!independent.IsIndependentView(handler))

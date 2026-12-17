@@ -19,6 +19,9 @@ namespace Microsoft.Maui.Platform
 		WebNavigationEvent? _independentNavigationEvent;
 		int? _decidingNavigationVersion;
 		int? _deferredLayoutNavigationVersion;
+		// Advances on every load this view starts while it is not the handler's platform view. Such loads never
+		// advance NavigationVersion, so this is what tells a secondary load it was replaced from its own Navigating.
+		int _independentLoadVersion;
 
 		internal bool DefersLayoutPage(IWebView webView) =>
 			_decidingNavigationVersion == _handler.NavigationVersion ||
@@ -30,6 +33,8 @@ namespace Microsoft.Maui.Platform
 		internal bool IsIndependentView(WebViewHandler handler) =>
 			ReferenceEquals(_handler, handler) && ((IElementHandler)handler).PlatformView is WebView attachedView &&
 			!ReferenceEquals(attachedView, this) && attachedView.IsAlive() && this.IsAlive();
+
+		internal int IndependentLoadVersion => _independentLoadVersion;
 
 		internal WebNavigationEvent IndependentNavigationEvent => _independentNavigationEvent ?? _handler.CurrentNavigationEvent;
 
@@ -172,6 +177,7 @@ namespace Microsoft.Maui.Platform
 			}
 			else
 			{
+				_independentLoadVersion++;
 				_independentNavigationEvent = WebNavigationEvent.NewPage;
 			}
 
@@ -191,6 +197,7 @@ namespace Microsoft.Maui.Platform
 			if (!ReferenceEquals(platformView, this))
 			{
 				var independentNavigationVersion = _handler.NavigationVersion;
+				var independentLoadVersion = ++_independentLoadVersion;
 				_approvedIndependentUrl = null;
 				if (headers is not { Count: > 0 } && view is IWebView nativeManagedView &&
 					platformView is WebView attachedView && attachedView.IsAlive() && !string.IsNullOrWhiteSpace(url))
@@ -200,6 +207,7 @@ namespace Microsoft.Maui.Platform
 						_handler.SyncPlatformCookies(url);
 
 					if (!nativeManagedView.Navigating(IndependentNavigationEvent, url) &&
+						_independentLoadVersion == independentLoadVersion &&
 						ReferenceEquals(handler.PlatformView, attachedView) && ReferenceEquals(handler.VirtualView, view) &&
 						_handler.IsCurrentSecondaryNavigation(nativeManagedView, independentNavigationVersion, version) &&
 						attachedView.IsAlive() && this.IsAlive())
