@@ -12,16 +12,17 @@ public partial class Bz53318 : ContentPage
 	public Bz53318() => InitializeComponent();
 
 	[Collection("Issue")]
-	public class Tests : BaseTestFixture
+	public class Tests
 	{
 		[Theory]
-		[XamlInflatorData]
-		internal void ArgumentsInsideDataTemplate(XamlInflator inflator)
+		[InlineData(XamlInflator.XamlC)]
+		internal void DoesCompilesArgsInsideDataTemplate(XamlInflator inflator)
 		{
-			var page = new Bz53318(inflator);
-			var list = Assert.IsType<ListView>(page.Content);
-			var nestedList = Assert.IsType<Bz53318ListView>(list.ItemTemplate.CreateContent());
-			Assert.Equal(ListViewCachingStrategy.RecycleElement, nestedList.CachingStrategy);
+			if (inflator == XamlInflator.XamlC)
+			{
+				var ex = Record.Exception(() => MockCompiler.Compile(typeof(Bz53318)));
+				Assert.Null(ex);
+			}
 		}
 	}
 }

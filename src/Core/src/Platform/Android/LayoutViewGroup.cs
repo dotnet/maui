@@ -7,6 +7,7 @@ using Android.Views;
 using Android.Widget;
 using AndroidX.Core.View;
 using Microsoft.Maui.Graphics;
+using ARect = Android.Graphics.Rect;
 using Rectangle = Microsoft.Maui.Graphics.Rect;
 using Size = Microsoft.Maui.Graphics.Size;
 
@@ -22,11 +23,30 @@ namespace Microsoft.Maui.Platform
 		// future or subclass override is respected rather than hardcoding true.
 		public override bool HasOverlappingRendering => Alpha >= 1.0f && base.HasOverlappingRendering;
 
+		readonly ARect _clipRect = new();
 		readonly Context _context;
 		bool _didSafeAreaEdgeConfigurationChange = true;
 		bool _isInsetListenerSet;
 
 		public bool InputTransparent { get; set; }
+
+		internal Action<MotionEvent>? ChildTouch { get; set; }
+
+		internal bool TouchReceived { get; set; }
+
+		[ThreadStatic]
+		static (long DownTime, long EventTime, bool Recognized)? _swipeDispatch;
+
+		internal static bool SwipeRecognized => _swipeDispatch is { Recognized: true };
+
+		internal static void NotifySwipeRecognized(MotionEvent e)
+		{
+			if (_swipeDispatch is { } dispatch && e.ActionMasked == MotionEventActions.Up &&
+				dispatch.DownTime == e.DownTime && dispatch.EventTime == e.EventTime)
+			{
+				_swipeDispatch = (dispatch.DownTime, dispatch.EventTime, true);
+			}
+		}
 
 		public LayoutViewGroup(Context context) : base(context)
 		{
@@ -58,20 +78,7 @@ namespace Microsoft.Maui.Platform
 		protected override void OnAttachedToWindow()
 		{
 			base.OnAttachedToWindow();
-			PlatformFocusTracker.Observe(this);
 			_isInsetListenerSet = MauiWindowInsetListenerExtensions.TrySetMauiWindowInsetListener(this, _context);
-		}
-
-		protected override void OnFocusChanged(bool gainFocus, FocusSearchDirection direction, global::Android.Graphics.Rect? previouslyFocusedRect)
-		{
-			var notifyBeforeNative = PlatformFocusTracker.NotifyBeforeNativeFocusCallback(gainFocus);
-			if (notifyBeforeNative)
-				PlatformFocusTracker.OnFocusChanged(this, gainFocus);
-
-			base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
-
-			if (!notifyBeforeNative && !PlatformFocusTracker.HasWindowFocusObserver(this))
-				PlatformFocusTracker.OnFocusChanged(this, gainFocus);
 		}
 
 		protected override void OnDetachedFromWindow()
@@ -106,7 +113,7 @@ namespace Microsoft.Maui.Platform
 		// apply to ViewHandlerExtensions.MeasureVirtualView
 		protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 		{
-			if (CrossPlatformLayout is null)
+			if (CrossPlatformMeasure == null)
 			{
 				base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
 				return;
@@ -148,7 +155,7 @@ namespace Microsoft.Maui.Platform
 		// apply to ViewHandlerExtensions.MeasureVirtualView
 		protected override void OnLayout(bool changed, int l, int t, int r, int b)
 		{
-			if (CrossPlatformLayout is null)
+			if (CrossPlatformArrange == null || _context == null)
 			{
 				return;
 			}
@@ -171,8 +178,9 @@ namespace Microsoft.Maui.Platform
 
 			if (ClipsToBounds)
 			{
-				// One JNI call, without a Rect peer per view
-				PlatformInterop.SetClipBounds(this, 0, 0, r - l, b - t);
+				_clipRect.Right = r - l;
+				_clipRect.Bottom = b - t;
+				ClipBounds = _clipRect;
 			}
 			else
 			{
@@ -247,6 +255,45 @@ namespace Microsoft.Maui.Platform
 			}
 
 			return base.OnTouchEvent(e);
+		}
+
+		public override bool DispatchTouchEvent(MotionEvent? e)
+		{
+			if (e is null || ChildTouch is null)
+			{
+				return base.DispatchTouchEvent(e);
+			}
+
+			if (e.ActionMasked != MotionEventActions.Up)
+			{
+				return DispatchChildTouch(e);
+			}
+
+			// Android can copy the event when dispatching to a child, so match by event times.
+			var previousDispatch = _swipeDispatch;
+			var downTime = e.DownTime;
+			var eventTime = e.EventTime;
+			var sameDispatch = previousDispatch is { } previous && previous.DownTime == downTime && previous.EventTime == eventTime;
+			_swipeDispatch = (downTime, eventTime, false);
+			try
+			{
+				return DispatchChildTouch(e);
+			}
+			finally
+			{
+				_swipeDispatch = sameDispatch && SwipeRecognized ? (downTime, eventTime, true) : previousDispatch;
+			}
+		}
+
+		bool DispatchChildTouch(MotionEvent e)
+		{
+			TouchReceived = false;
+			var handled = base.DispatchTouchEvent(e);
+			if (!TouchReceived)
+			{
+				ChildTouch?.Invoke(e);
+			}
+			return handled;
 		}
 
 		IVisualTreeElement? IVisualTreeElementProvidable.GetElement()

@@ -86,6 +86,9 @@ public sealed class HeadlessTestRunner(HeadlessRunnerOptions runnerOptions, Test
 			args.ToArray(), (builder, _) =>
 			{
 				builder.AddTrxReportProvider();
+#if ENABLE_UNIT_TEST_HANG_DUMP
+				builder.AddHangDumpProvider();
+#endif
 #if WINDOWS
 				builder.AddCrashDumpProvider();
 #endif
