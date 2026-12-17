@@ -633,6 +633,8 @@ public class Issue33037NonShell : _IssuesUITest
 			App.WaitForElement("FinishManagedRefresh").Click();
 			Assert.That(App.WaitForElement(
 				() => App.FindElements("ManagedRefreshStatus").FirstOrDefault(e => e.GetText() != "Refreshing"),
+			App.ScrollDown("Scroller", ScrollStrategy.Gesture, swipePercentage: 0.65, withInertia: false);
+			GetTitle(expanded: false);
 				"The app should report the end of refresh.").GetText(), Is.EqualTo("Rested at the new inset"));
 		}
 		finally
@@ -652,22 +654,22 @@ public class Issue33037NonShell : _IssuesUITest
 		{
 			var firstRowY = App.WaitForElement("Item 0").GetRect().Y;
 			App.WaitForElement("QuickManagedRefresh").Click();
-			CheckQuickRefresh("Inactive at rest");
+			CheckQuickRefresh("Inactive at rest", "Ready");
 			Assert.That(App.WaitForElement("Item 0").GetRect().Y, Is.EqualTo(firstRowY).Within(2));
 
 			App.WaitForElement("QuickManagedRefresh").Click();
-			CheckQuickRefresh("No deferred scroll");
+			CheckQuickRefresh("No deferred scroll", "Inactive at rest");
 		}
 		finally
 		{
 			App.WaitForElement("CloseScenario").Click();
 		}
 
-		void CheckQuickRefresh(string expected)
+		void CheckQuickRefresh(string expected, string previous)
 		{
 			var status = App.WaitForElement(
-				() => App.FindElements("ManagedRefreshStatus").FirstOrDefault(e => e.GetText() == expected ||
-					e.GetText() is "Cancelled startup changed the list" or "Expected an idle delegated list"),
+				() => App.FindElements("ManagedRefreshStatus").FirstOrDefault(e =>
+					e.GetText() is { } text && text != previous && text != "Waiting for cancelled startup"),
 				"The app should sample the list after the deferred startup.");
 			Assert.That(status.GetText(), Is.EqualTo(expected));
 		}

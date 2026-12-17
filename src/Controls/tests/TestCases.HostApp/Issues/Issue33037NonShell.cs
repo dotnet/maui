@@ -107,7 +107,7 @@ class Issue33037ListPage : ContentPage
 		}
 		else
 		{
-			scroller = CreateList(scenario is "Nested" or "FullHeightWrappers" or "AppScrollableAxesList" or "AppAutomaticList" or
+			scroller = CreateList(scenario is "Nested" or "FullHeightWrappers" or "ManagedRefresh" or "AppScrollableAxesList" or "AppAutomaticList" or
 				"TemplateSafeArea" or "PresenterSafeArea" or "NestedPresenterSafeArea" or "DirectPresenterSafeArea" ? 60 : 19);
 #if IOS
 			if (scenario is "CustomList" or "CustomScrollList")
@@ -1210,6 +1210,13 @@ class Issue33037ListPage : ContentPage
 			var commands = 0;
 			var endedBeforeNativeStart = false;
 			var probe = checkForLateScroll;
+			var offsetBeforeRefresh = (double)table.ContentOffset.Y;
+			if (probe && (table.Dragging || table.Decelerating || offsetBeforeRefresh + table.AdjustedContentInset.Top <= 100))
+			{
+				status.Text = "Expected a settled, scrolled list";
+				return;
+			}
+
 			checkForLateScroll = true;
 			status.Text = "Waiting for cancelled startup";
 			quick.IsEnabled = false;
@@ -1221,19 +1228,14 @@ class Issue33037ListPage : ContentPage
 			});
 			list.BeginRefresh();
 			list.RefreshCommand = null;
-			const int probeOffset = 150;
-			// First check natural restoration. On the second run, make a stale scroll-to-origin observable.
-			if (probe)
-				table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, probeOffset), false);
-
 			Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(750), () =>
 			{
 				quick.IsEnabled = true;
-				var target = probe ? probeOffset : -(double)table.AdjustedContentInset.Top;
+				var target = probe ? offsetBeforeRefresh : -(double)table.AdjustedContentInset.Top;
 				status.Text = commands == 1 && endedBeforeNativeStart && !list.IsRefreshing && !refresh.Refreshing &&
 					Math.Abs((double)table.ContentOffset.Y - target) <= 2
 					? (probe ? "No deferred scroll" : "Inactive at rest")
-					: "Cancelled startup changed the list";
+					: $"Cancelled startup changed the list: expected Y {target}, actual Y {table.ContentOffset.Y}";
 			});
 		};
 
