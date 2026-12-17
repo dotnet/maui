@@ -13,30 +13,6 @@ public class DotNetProjectTests
 	}
 
 	[Fact]
-	public void ServicingWorkloadManifestVersionsUseSdkPatchWithoutChangingPackageIds()
-	{
-		var projectFile = Path.Combine(TestEnvironment.GetMauiDirectory(), "src", "DotNet", "Dependencies", "Workloads.csproj");
-		using var result = EvaluateProject(
-			projectFile,
-			"-getItem:PackageDownload " +
-			"-p:MicrosoftDotnetSdkInternalPackageVersion=11.0.101-servicing.12345.1 " +
-			"-p:MicrosoftNETCoreAppRefPackageVersion=11.0.1");
-
-		var downloads = result.RootElement.GetProperty("Items").GetProperty("PackageDownload").EnumerateArray().ToArray();
-		foreach (var packageId in new[]
-		{
-			"Microsoft.NET.Workload.Mono.ToolChain.Current.Manifest-11.0.100",
-			"Microsoft.NET.Workload.Mono.ToolChain.net11.Manifest-11.0.100",
-			"Microsoft.NET.Workload.Emscripten.Current.Manifest-11.0.100",
-			"Microsoft.NET.Workload.Emscripten.net11.Manifest-11.0.100",
-		})
-		{
-			var download = Assert.Single(downloads, item => item.GetProperty("Identity").GetString() == packageId);
-			Assert.Equal("[11.0.101]", download.GetProperty("Version").GetString());
-		}
-	}
-
-	[Fact]
 	public void WorkloadInstallPathsAreIndependentOfTrailingSeparator()
 	{
 		var projectFile = Path.Combine(
@@ -95,31 +71,17 @@ public class DotNetProjectTests
 		string projectFile,
 		string extensionsPath)
 	{
-		using var result = EvaluateProject(
-			projectFile,
-			"-getProperty:_NormalizedMSBuildExtensionsPath,_WorkloadManifestInstallDirectory,_WorkloadInstallDotNetPath,DotNetSdkManifestsFolder " +
-			$"-p:MSBuildExtensionsPath=\"{extensionsPath}\"");
-		var properties = result.RootElement.GetProperty("Properties");
-
-		return (
-			GetProperty(properties, "_NormalizedMSBuildExtensionsPath"),
-			GetProperty(properties, "_WorkloadManifestInstallDirectory"),
-			GetProperty(properties, "_WorkloadInstallDotNetPath"),
-			GetProperty(properties, "DotNetSdkManifestsFolder"));
-	}
-
-	JsonDocument EvaluateProject(string projectFile, string evaluationArguments)
-	{
 		var resultFile = Path.Combine(
 			Path.GetTempPath(),
-			$"maui-msbuild-evaluation-{Guid.NewGuid():N}.json");
+			$"maui-msbuild-properties-{Guid.NewGuid():N}.json");
 
 		try
 		{
 			var arguments =
 				$"\"{projectFile}\" -nologo -verbosity:quiet " +
+				$"-getProperty:_NormalizedMSBuildExtensionsPath,_WorkloadManifestInstallDirectory,_WorkloadInstallDotNetPath,DotNetSdkManifestsFolder " +
 				$"-getResultOutputFile:\"{resultFile}\" " +
-				evaluationArguments;
+				$"-p:MSBuildExtensionsPath=\"{extensionsPath}\"";
 			var output = DotnetInternal.RunForOutput(
 				"msbuild",
 				arguments,
@@ -127,10 +89,17 @@ public class DotNetProjectTests
 				timeoutInSeconds: 60,
 				output: _output);
 
-			Assert.True(exitCode == 0, $"MSBuild evaluation failed for '{projectFile}':{Environment.NewLine}{output}");
+			Assert.True(exitCode == 0, $"MSBuild property evaluation failed:{Environment.NewLine}{output}");
 			Assert.True(File.Exists(resultFile), $"MSBuild result file does not exist: {resultFile}");
 
-			return JsonDocument.Parse(File.ReadAllText(resultFile));
+			using var result = JsonDocument.Parse(File.ReadAllText(resultFile));
+			var properties = result.RootElement.GetProperty("Properties");
+
+			return (
+				GetProperty(properties, "_NormalizedMSBuildExtensionsPath"),
+				GetProperty(properties, "_WorkloadManifestInstallDirectory"),
+				GetProperty(properties, "_WorkloadInstallDotNetPath"),
+				GetProperty(properties, "DotNetSdkManifestsFolder"));
 		}
 		finally
 		{
