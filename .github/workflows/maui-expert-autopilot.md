@@ -4,7 +4,7 @@ description: |
   One `/review autopilot` command from a maintainer drives a pull request toward a mergeable
   state: MAUI expert review -> fix -> expert review ... until the expert reviewer has no findings,
   then `/review run-tests` -> fix -> expert review -> run-tests ... until the relevant tests pass.
-  Every fix round has GPT-6.2 Sol fix the items, critique its own fix once and revise it. After 3 fix rounds the
+  Every fix round has GPT-6.2 Sol fix the items, critique its own fix once and revise it. After 6 fix rounds the
   loop hands the PR to a maintainer; a clean loop gets one full expert review before it is marked ready.
   The loop runs while the PR carries `s/autopilot-running`; removing the label ends it. Maintainers still decide whether anything is merged. See .github/docs/maui-expert-autopilot.md.
 
@@ -102,7 +102,7 @@ on:
           <details><summary>Models</summary>
 
           - Review: GPT-6.2 Sol (MAUI expert reviewer)
-          - Fix: GPT-6.2 Sol, for up to 3 rounds, until the review has no blocking findings and relevant tests pass
+          - Fix: GPT-6.2 Sol, for up to 6 rounds, until the review has no blocking findings and relevant tests pass
           - Test selection: GPT-6.2 Sol and MAI Code 2
 
           </details>
@@ -348,7 +348,7 @@ on:
             round = reviews.filter(r => r.user?.login === 'github-actions[bot]' && (r.submitted_at || '') > since &&
               blocking(r.body) > 0).length;
             if (source === 'tests' || source === 'threads') round++;
-            if (round > 3 && source !== 'conflicts') {
+            if (round > 6 && source !== 'conflicts') {
               // Not mergeable, so not "ready".
               stage = 'stop';
               const n = expert ? blocking(expert.body) : 0;
@@ -357,7 +357,7 @@ on:
               const left = [n && `${n} blocking review finding${n === 1 ? '' : 's'}`, source === 'tests' && 'failing tests', source === 'threads' && 'unanswered review threads'].filter(Boolean);
               note = await ready(expert ? `[${n || 'No'} blocking finding${n === 1 ? '' : 's'}](${expert.html_url})` : 'Not reviewed',
                 t ? `[${/run-tests-result: FAILED/.test(t.body) ? 'Failed' : 'Not failed'}](${t.html_url})` : 'Not run',
-                `@${requester} ❌ Stopped after 3 fix rounds${left.length ? ` with ${left.join(' and ')} left` : ''}. Decide how to continue, or push a fix and comment \`/review autopilot\`.`)
+                `@${requester} ❌ Stopped after 6 fix rounds${left.length ? ` with ${left.join(' and ')} left` : ''}. Decide how to continue, or push a fix and comment \`/review autopilot\`.`)
                 .then(n => n.replace('— Ready for maintainer review', '— Stopped'));
             }
           }
