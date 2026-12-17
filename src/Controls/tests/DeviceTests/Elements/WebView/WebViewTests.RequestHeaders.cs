@@ -717,10 +717,30 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Fact]
-		public async Task CancelingLinkWhileClearingSourceLoadsLayoutPage()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CancelingLinkWhileClearingSourceReplaysMapping(bool hasCustomMapping)
 		{
-			SetupBuilder();
+			int clearMappings = 0;
+			if (hasCustomMapping)
+			{
+				var mapper = new PropertyMapper<IWebView, IWebViewHandler>(WebViewHandler.Mapper);
+				mapper.AppendToMapping(nameof(IWebView.Source), (handler, view) =>
+				{
+					if (view.Source is null)
+					{
+						++clearMappings;
+						handler.PlatformView.LoadDataWithBaseURL("about:blank", "<p>placeholder</p>", "text/html", "UTF-8", null);
+					}
+				});
+				EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+					handlers.AddHandler<WebView>(_ => new WebViewHandler(mapper))));
+			}
+			else
+			{
+				SetupBuilder();
+			}
 
 			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path == "/start"
 				? "<a href='/link'>Continue</a>"
@@ -756,6 +776,13 @@ namespace Microsoft.Maui.DeviceTests
 					timeout: (int)RequestHeadersTimeout.TotalMilliseconds, message: "The canceled link did not leave the layout page visible.");
 				Assert.Null(webView.Source);
 				Assert.Empty(server.RequestsFor("/link"));
+				if (hasCustomMapping)
+				{
+					Assert.Equal(2, clearMappings);
+					await AssertHelpers.AssertEventually(async () =>
+						(await webView.EvaluateJavaScriptAsync("document.body?.innerText"))?.Trim() == "placeholder",
+						timeout: (int)RequestHeadersTimeout.TotalMilliseconds, message: "The custom Source placeholder was not displayed.");
+				}
 			});
 		}
 

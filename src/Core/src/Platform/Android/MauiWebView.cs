@@ -268,8 +268,11 @@ namespace Microsoft.Maui.Platform
 			if (ReferenceEquals(handler.PlatformView, this) && ReferenceEquals(handler.VirtualView, view) &&
 				_handler.NavigationVersion == navigationVersion)
 			{
-				if (canceled && _handler.SourceVersion != sourceVersion && view is IWebView { Source: null } clearedView)
-					_handler.ApplyDeferredLayoutPage(clearedView);
+				if (canceled && _handler.SourceVersion != sourceVersion && view is IWebView { Source: null } && NeedsLayoutPage())
+				{
+					EndLayoutPageDeferral();
+					_handler.UpdateValue(nameof(IWebView.Source));
+				}
 				else if (!canceled && !hadQueuedSourceChange && sourceChanges?.QueuedSourceChanges is { ClearsSource: true })
 					_deferredLayoutNavigationVersion = navigationVersion;
 			}
