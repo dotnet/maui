@@ -10,7 +10,7 @@ using static Microsoft.Maui.Primitives.Dimension;
 
 namespace Microsoft.Maui.Platform
 {
-	public partial class WrapperView : UIView, IUIViewLifeCycleEvents, ICrossPlatformLayoutBacking, IPlatformMeasureInvalidationController
+	public partial class WrapperView : UIView, IDisposable, IUIViewLifeCycleEvents, ICrossPlatformLayoutBacking, IPlatformMeasureInvalidationController
 	{
 		bool _invalidateParentWhenMovedToWindow;
 		WeakReference<ICrossPlatformLayout>? _crossPlatformLayoutReference;
@@ -34,6 +34,12 @@ namespace Microsoft.Maui.Platform
 		CAShapeLayer? _backgroundMaskLayer;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "_borderView is a SubView")]
 		UIView? _borderView;
+
+		// Measure and layout run for every wrapped view on every pass; reading Subviews marshals
+		// a new NSArray each time, so the first subview is cached until the subview list changes.
+		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "_firstSubview is a SubView")]
+		UIView? _firstSubview;
+		bool _isFirstSubviewValid;
 
 		public WrapperView()
 		{
@@ -96,24 +102,86 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
+		UIView? FirstSubview
+		{
+			get
+			{
+				// WillRemoveSubview runs before the child is detached, so a read during that removal
+				// could cache the outgoing view; checking its superview catches that cheaply.
+				if (!_isFirstSubviewValid || (_firstSubview is not null && _firstSubview.Superview != this))
+				{
+					var subviews = Subviews;
+					_firstSubview = subviews.Length == 0 ? null : subviews[0];
+					_isFirstSubviewValid = true;
+				}
+
+				return _firstSubview;
+			}
+		}
+
+		void InvalidateFirstSubview()
+		{
+			_firstSubview = null;
+			_isFirstSubviewValid = false;
+		}
+
+		public override void SubviewAdded(UIView uiview)
+		{
+			InvalidateFirstSubview();
+			base.SubviewAdded(uiview);
+		}
+
+		public override void WillRemoveSubview(UIView uiview)
+		{
+			InvalidateFirstSubview();
+			base.WillRemoveSubview(uiview);
+		}
+
+		/// <inheritdoc/>
+		/// <remarks>A passive clip wrapper or retained stock wrapper preserves its content view's pass-through behavior.</remarks>
+		public override UIView? HitTest(CGPoint point, UIEvent? uievent)
+		{
+			var hitView = base.HitTest(point, uievent);
+			if (hitView is not null && Equals(hitView) &&
+				Shadow is null && Border is null &&
+				FirstSubview is ContentView { ShouldPassThroughSelfHit: true } &&
+				(Clip is not null || GetType() == typeof(WrapperView)) &&
+				BackgroundColor is null &&
+				GestureRecognizers is not { Length: > 0 } &&
+				Interactions is not { Length: > 0 })
+			{
+				return null;
+			}
+
+			return hitView;
+		}
+
 		public override void LayoutSubviews()
 		{
 			base.LayoutSubviews();
 
-			var subviews = Subviews;
-			if (subviews.Length == 0)
+			var child = FirstSubview;
+			if (child is null)
 				return;
 
 			if (_borderView is not null)
 			{
 				BringSubviewToFront(_borderView);
+				// Reordering doesn't notify SubviewAdded/WillRemoveSubview.
+				InvalidateFirstSubview();
 			}
 
-			var child = subviews[0];
-			child.Frame = Bounds;
-
-			if (MaskLayer is not null)
-				MaskLayer.Frame = Bounds;
+			if (child is MauiShapeView { RenderingBounds: { } renderingBounds })
+			{
+				var x = child.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft
+					? Bounds.Width - renderingBounds.Right
+					: renderingBounds.Left;
+				child.Frame = new CGRect(x, renderingBounds.Top, renderingBounds.Width, renderingBounds.Height);
+			}
+			else
+			{
+				child.Frame = Bounds;
+			}
 
 			if (BackgroundMaskLayer is not null)
 				BackgroundMaskLayer.Frame = Bounds;
@@ -143,28 +211,26 @@ namespace Microsoft.Maui.Platform
 			_borderView?.RemoveFromSuperview();
 		}
 
-		/// <inheritdoc/>
-		protected override void Dispose(bool disposing)
-		{
-			if (disposing && Handle != NativeHandle.Zero)
-				Disconnect();
 
-			base.Dispose(disposing);
+		// TODO obsolete or delete this for NET9
+		public new void Dispose()
+		{
+			Disconnect();
+			base.Dispose();
 		}
 
 		public override CGSize SizeThatFits(CGSize size)
 		{
-			var subviews = Subviews;
+			var child = FirstSubview;
 			CGSize returnSize;
 
-			if (subviews.Length == 0)
+			if (child is null)
 			{
 				returnSize = base.SizeThatFits(size);
 			}
 
 			else
 			{
-				var child = subviews[0];
 
 				// Calling SizeThatFits on an ImageView always returns the image's dimensions, so we need to call the extension method
 				// This also affects ImageButtons
@@ -192,19 +258,18 @@ namespace Microsoft.Maui.Platform
 
 		internal CGSize SizeThatFitsWrapper(CGSize originalSpec, double virtualViewWidth, double virtualViewHeight, IView view)
 		{
-			var subviews = Subviews;
+			var child = FirstSubview;
 			CGSize returnSize;
 			var widthConstraint = IsExplicitSet(virtualViewWidth) ? virtualViewWidth : originalSpec.Width;
 			var heightConstraint = IsExplicitSet(virtualViewHeight) ? virtualViewHeight : originalSpec.Height;
 
-			if (subviews.Length == 0)
+			if (child is null)
 			{
 				returnSize = base.SizeThatFits(originalSpec);
 			}
 
 			else
 			{
-				var child = subviews[0];
 
 				if (child is UIImageView || (child is UIButton imageButton && imageButton.ImageView?.Image is not null && imageButton.CurrentTitle is null))
 				{
@@ -270,6 +335,16 @@ namespace Microsoft.Maui.Platform
 
 			mask ??= MaskLayer = new StaticCAShapeLayer();
 			mask.Path = nativePath;
+			if (FirstSubview is MauiShapeView { RenderingBounds: not null } shapeView)
+			{
+				// The clip stays in wrapper coordinates even though the mask is on the drawing child.
+				var childFrame = shapeView.Frame;
+				mask.Frame = new CGRect(Bounds.X - childFrame.X, Bounds.Y - childFrame.Y, Bounds.Width, Bounds.Height);
+			}
+			else
+			{
+				mask.Frame = Bounds;
+			}
 
 			var backgroundLayer = GetBackgroundLayer();
 
@@ -300,14 +375,7 @@ namespace Microsoft.Maui.Platform
 			_borderView.UpdateMauiCALayer(Border);
 		}
 
-		CALayer? GetContentLayer()
-		{
-			var subviews = Subviews;
-			if (subviews.Length == 0)
-				return null;
-
-			return subviews[0].Layer;
-		}
+		CALayer? GetContentLayer() => FirstSubview?.Layer;
 
 		CALayer? GetBackgroundLayer()
 		{

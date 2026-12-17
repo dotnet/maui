@@ -5,7 +5,7 @@ using PlatformView = Microsoft.Maui.Platform.MauiSearchBar;
 using PlatformView = AndroidX.AppCompat.Widget.SearchView;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.AutoSuggestBox;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -40,14 +40,14 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID
 			[nameof(ISearchBar.FlowDirection)] = MapFlowDirection,
 #endif
-		}.WithFrameworkMappingsSealed();
+		};
 
-		public static CommandMapper<ISearchBar, ISearchBarHandler> CommandMapper = new CommandMapper<ISearchBar, ISearchBarHandler>(ViewCommandMapper)
+		public static CommandMapper<ISearchBar, ISearchBarHandler> CommandMapper = new(ViewCommandMapper)
 		{
 #if ANDROID
 			[nameof(ISearchBar.Focus)] = MapFocus
 #endif
-		}.WithFrameworkMappingsSealed();
+		};
 
 		public SearchBarHandler() : this(Mapper)
 		{
