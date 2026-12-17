@@ -522,7 +522,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				SetFillPaintShader(null);
 		}
 
-		internal void SetFillGradient(FillGradient gradient) => ApplyFillGradient(gradient, GradientBoundsScale.X, GradientBoundsScale.Y);
+		internal void SetFillGradient(FillGradient gradient, (float X, float Y) scale) => ApplyFillGradient(gradient, scale.X, scale.Y);
 
 		void ApplyFillGradient(FillGradient gradient, float sx, float sy)
 		{

@@ -21,6 +21,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		private float _baseScaleY = 1;
 		private bool _baseUsesDefaultTextSize = true;
 		private (float X, float Y) _baseGradientBoundsScale = (1, 1);
+		private (Paint Paint, RectF Scaled, RectF Logical, (float X, float Y) Scale)? _pendingGradientBounds;
 
 		// Scratch objects reused by the drawing calls instead of creating a Java object for each call.
 		private global::Android.Graphics.RectF _scratchDestRect;
@@ -249,6 +250,21 @@ namespace Microsoft.Maui.Graphics.Platform
 			CurrentState.SetStrokeDashPattern(strokePattern, strokeDashOffset, strokeSize);
 		}
 
+		internal void SetFillPaintWithLogicalBounds(Paint paint, RectF scaledBounds, RectF logicalBounds, (float X, float Y) scale)
+		{
+			// Keep virtual dispatch for PlatformCanvas subclasses while preserving collapsed logical bounds.
+			var previousBounds = _pendingGradientBounds;
+			_pendingGradientBounds = (paint, scaledBounds, logicalBounds, scale);
+			try
+			{
+				SetFillPaint(paint, scaledBounds);
+			}
+			finally
+			{
+				_pendingGradientBounds = previousBounds;
+			}
+		}
+
 		public override void SetFillPaint(Paint paint, RectF rectangle)
 		{
 			if (paint == null)
@@ -264,11 +280,21 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 			else if (paint is GradientPaint gradientPaint && paint is (LinearGradientPaint or RadialGradientPaint))
 			{
-				var gradient = new PlatformCanvasState.FillGradient(gradientPaint, rectangle, CurrentState.Alpha, CurrentState.GradientBoundsScale);
+				var currentScale = CurrentState.GradientBoundsScale;
+				var bounds = rectangle;
+				var referenceScale = currentScale;
+				var shaderScale = currentScale;
+				if (_pendingGradientBounds is { } pending && ReferenceEquals(paint, pending.Paint) && rectangle.Equals(pending.Scaled))
+				{
+					bounds = pending.Logical;
+					referenceScale = (1, 1);
+					shaderScale = pending.Scale;
+				}
+				var gradient = new PlatformCanvasState.FillGradient(gradientPaint, bounds, CurrentState.Alpha, referenceScale);
 				try
 				{
 					CurrentState.FillColor = Colors.White;
-					CurrentState.SetFillGradient(gradient);
+					CurrentState.SetFillGradient(gradient, shaderScale);
 				}
 				catch (Java.Lang.IllegalArgumentException exc)
 				{

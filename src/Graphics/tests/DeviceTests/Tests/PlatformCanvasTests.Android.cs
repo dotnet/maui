@@ -174,6 +174,38 @@ public class PlatformCanvasTests
 	}
 
 	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void AbsoluteTransformRestoresGradientBoundsCollapsedByZeroScale(bool reset)
+	{
+		using var bitmap = Bitmap.CreateBitmap(20, 10, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var platformCanvas = new PlatformCanvas { Canvas = androidCanvas };
+		var canvas = new ScalingCanvas(platformCanvas);
+		var gradient = new RadialGradientPaint(new Point(0.5, 0.5), 1)
+		{
+			StartColor = Colors.Red,
+			EndColor = Colors.Blue,
+		};
+		var bounds = new RectF(0, 0, 10, 10);
+
+		canvas.ConcatenateTransform(Matrix3x2.CreateScale(0, 1));
+		canvas.SetFillPaint(gradient, bounds);
+		if (reset)
+			canvas.ResetTransform();
+		else
+			canvas.SetTransform(Matrix3x2.Identity);
+		canvas.FillRectangle(bounds);
+
+		canvas.Translate(10, 0);
+		canvas.SetFillPaint(gradient, bounds);
+		canvas.FillRectangle(bounds);
+
+		Assert.NotEqual(Transparent, bitmap.GetPixel(15, 5));
+		Assert.Equal(bitmap.GetPixel(15, 5), bitmap.GetPixel(5, 5));
+	}
+
+	[Theory]
 	[InlineData(false, false, false)]
 	[InlineData(false, true, false)]
 	[InlineData(true, false, false)]

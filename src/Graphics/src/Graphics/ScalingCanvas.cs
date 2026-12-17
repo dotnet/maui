@@ -253,7 +253,17 @@ namespace Microsoft.Maui.Graphics
 
 		public void SetFillPaint(Paint paint, RectF rectangle)
 		{
-			_canvas.SetFillPaint(paint, new RectF(rectangle.X * _scaleX, rectangle.Y * _scaleY, rectangle.Width * _scaleX, rectangle.Height * _scaleY));
+			var scaledBounds = new RectF(rectangle.X * _scaleX, rectangle.Y * _scaleY, rectangle.Width * _scaleX, rectangle.Height * _scaleY);
+#if ANDROID
+			if ((_scaleX == 0 || _scaleY == 0) &&
+				paint is (LinearGradientPaint or RadialGradientPaint) &&
+				_canvas is Platform.PlatformCanvas platformCanvas)
+			{
+				platformCanvas.SetFillPaintWithLogicalBounds(paint, scaledBounds, rectangle, (_scaleX, _scaleY));
+				return;
+			}
+#endif
+			_canvas.SetFillPaint(paint, scaledBounds);
 		}
 
 		public void Rotate(float degrees)
