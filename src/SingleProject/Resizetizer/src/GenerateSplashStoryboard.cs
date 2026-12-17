@@ -13,8 +13,7 @@ namespace Microsoft.Maui.Resizetizer
 	/// <summary>
 	/// Generates the MauiSplash.storyboard file for iOS splash screens
 	/// </summary>
-	[MSBuildMultiThreadableTask]
-	public class GenerateSplashStoryboard : MauiTask, ILogger
+	public class GenerateSplashStoryboard : Task, ILogger
 	{
 		[Required]
 		public string IntermediateOutputPath { get; set; } = null!;
@@ -23,20 +22,12 @@ namespace Microsoft.Maui.Resizetizer
 
 		public string? InputsFile { get; set; }
 
-		string intermediateOutputPath = null!;
-		string? inputsFile;
-		FileRetryPolicy retryPolicy = FileRetryPolicy.Default;
-
 		public override bool Execute()
 		{
 			Log.LogMessage(MessageImportance.Low, $"Splash Screen: Intermediate Path " + IntermediateOutputPath);
 
 			try
 			{
-				intermediateOutputPath = TaskEnvironment.GetAbsolutePath(IntermediateOutputPath);
-				inputsFile = InputsFile is null or "" ? InputsFile : TaskEnvironment.GetAbsolutePath(InputsFile);
-				retryPolicy = FileRetryPolicy.FromEnvironment(TaskEnvironment);
-
 				CleanThemedAssets();
 
 				var splash = MauiSplashScreen?.FirstOrDefault();
@@ -48,9 +39,9 @@ namespace Microsoft.Maui.Resizetizer
 				else
 				{
 					// write a storyboard with an image and background color
-					var info = ResizeImageInfo.Parse(splash, TaskEnvironment);
+					var info = ResizeImageInfo.Parse(splash);
 
-					var resizer = new Resizer(info, intermediateOutputPath, this) { RetryPolicy = retryPolicy };
+					var resizer = new Resizer(info, IntermediateOutputPath, this);
 
 					WriteImages(resizer);
 					WriteStoryboard(resizer);
@@ -72,7 +63,7 @@ namespace Microsoft.Maui.Resizetizer
 				foreach (var dpi in DpiPath.Ios.Image)
 				{
 					Log.LogMessage(MessageImportance.Low, $"Splash Screen Resize: " + dpi);
-					resizer.Resize(dpi, inputsFile);
+					resizer.Resize(dpi, InputsFile);
 				}
 			}
 			else
@@ -80,14 +71,14 @@ namespace Microsoft.Maui.Resizetizer
 				var dpi = DpiPath.Ios.Original;
 
 				Log.LogMessage(MessageImportance.Low, $"Splash Screen Copy: " + dpi);
-				resizer.CopyFile(dpi, inputsFile);
+				resizer.CopyFile(dpi, InputsFile);
 			}
 		}
 
 		private void WriteStoryboard(Resizer resizer)
 		{
-			Directory.CreateDirectory(new AbsolutePath(intermediateOutputPath));
-			var storyboardFile = Path.Combine(intermediateOutputPath, "MauiSplash.storyboard");
+			Directory.CreateDirectory(IntermediateOutputPath);
+			var storyboardFile = Path.Combine(IntermediateOutputPath, "MauiSplash.storyboard");
 
 			Log.LogMessage(MessageImportance.Low, $"Splash Screen Storyboard: " + storyboardFile);
 
@@ -101,18 +92,18 @@ namespace Microsoft.Maui.Resizetizer
 
 			var color = resizer.Info.Color ?? SKColors.White;
 
-			using var writer = File.CreateText(new AbsolutePath(storyboardFile));
+			using var writer = File.CreateText(storyboardFile);
 			SubstituteStoryboard(writer, "MauiSplash.storyboard", image, color);
 		}
 
 		private void WriteEmptyStoryboard()
 		{
-			Directory.CreateDirectory(new AbsolutePath(intermediateOutputPath));
-			var storyboardFile = Path.Combine(intermediateOutputPath, "MauiSplash.storyboard");
+			Directory.CreateDirectory(IntermediateOutputPath);
+			var storyboardFile = Path.Combine(IntermediateOutputPath, "MauiSplash.storyboard");
 
 			Log.LogMessage(MessageImportance.Low, $"Splash Screen Storyboard (empty): " + storyboardFile);
 
-			using var writer = File.CreateText(new AbsolutePath(storyboardFile));
+			using var writer = File.CreateText(storyboardFile);
 			SubstituteStoryboard(writer, "MauiNoSplash.storyboard", null, SKColors.White);
 		}
 
@@ -159,9 +150,9 @@ namespace Microsoft.Maui.Resizetizer
 
 		void CleanThemedAssets()
 		{
-			var assetsPath = Path.Combine(intermediateOutputPath, "Assets.xcassets");
-			if (Directory.Exists(new AbsolutePath(assetsPath)))
-				Utils.DeleteDirectoryWithRetries(assetsPath, retryPolicy);
+			var assetsPath = Path.Combine(IntermediateOutputPath, "Assets.xcassets");
+			if (Directory.Exists(assetsPath))
+				Utils.DeleteDirectoryWithRetries(assetsPath);
 		}
 	}
 }
