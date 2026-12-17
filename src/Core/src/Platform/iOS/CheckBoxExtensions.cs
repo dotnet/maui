@@ -9,14 +9,17 @@ namespace Microsoft.Maui.Platform
 			platformCheckBox.IsChecked = check.IsChecked;
 		}
 
-		public static void UpdateForeground(this MauiCheckBox platformCheckBox, ICheckBox check)
+		public static void UpdateForeground(this MauiCheckBox platformCheckBox, ICheckBox check) =>
+			platformCheckBox.UpdateCheckBoxForeground(check.Foreground);
+
+		internal static void UpdateCheckBoxForeground(this MauiCheckBox platformCheckBox, Paint? foreground)
 		{
 			// For the moment, we're only supporting solid color Paint for the iOS Checkbox
-			if (check.Foreground is SolidPaint solid)
+			if (foreground is SolidPaint solid)
 			{
 				platformCheckBox.CheckBoxTintColor = solid.Color;
 			}
-			else if (check.Foreground is null)
+			else if (foreground is null)
 			{
 				// Color was cleared; reset to null so the view inherits the default tint color
 				platformCheckBox.CheckBoxTintColor = null;
