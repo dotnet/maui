@@ -48,6 +48,12 @@ public sealed record Setter(
 					AddPatternMatchingExpression("{}");
 				}
 
+				// An attached property is assigned through its owner object, so keep the owner as the receiver.
+				if (isLastPart && innerPart is AttachedPropertyAccess)
+				{
+					continue;
+				}
+
 				var copyBackTarget = accessAccumulator;
 				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, innerPart, sourceVariableName);
 
@@ -97,6 +103,7 @@ public sealed record Setter(
 		{
 			MemberAccess { IsValueType: true, Kind: not AccessorKind.Field } => true,
 			IndexAccess { IsValueType: true, IsArrayElement: false } => true,
+			AttachedPropertyAccess { PropertyType.IsValueType: true } => true,
 			_ => false,
 		};
 	}
@@ -107,6 +114,8 @@ public sealed record Setter(
 			MemberAccess { Kind: AccessorKind.Field, IsSetterAccessible: false } memberAccess => $"{CreateUnsafeFieldAccessorMethodName(memberAccess.MemberName)}({accessAccumulator}) = {assignedValueExpression};",
 			MemberAccess { Kind: AccessorKind.Property, IsSetterAccessible: false } memberAccess => $"{CreateUnsafePropertyAccessorSetMethodName(memberAccess.MemberName)}({accessAccumulator}, {assignedValueExpression});",
 			MemberAccess memberAccess => $"{accessAccumulator}.{memberAccess.MemberName} = {assignedValueExpression};",
+			AttachedPropertyAccess attached => $"{accessAccumulator}.SetValue({attached.FieldExpression}, {assignedValueExpression});",
+			ConditionalAccess { Part: AttachedPropertyAccess attached } => $"{accessAccumulator}.SetValue({attached.FieldExpression}, {assignedValueExpression});",
 			IndexAccess indexAccess => indexAccess.Index switch
 			{
 				int numericIndex => $"{accessAccumulator}[{numericIndex}] = {assignedValueExpression};",

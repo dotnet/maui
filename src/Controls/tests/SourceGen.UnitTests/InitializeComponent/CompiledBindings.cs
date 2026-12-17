@@ -1320,4 +1320,62 @@ $$"""
 		Assert.Equal("MAUIG2045", Assert.Single(result.Diagnostics).Id);
 		Assert.Contains("InitializeComponent", generated, StringComparison.Ordinal);
 	}
+	const string AttachedPropertyCode =
+"""
+#nullable enable
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Test;
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class TestPage : ContentPage
+{
+	public Label Item { get; set; } = new Label();
+	public object Other { get; set; } = new object();
+}
+
+public static class Layout
+{
+	public static readonly BindableProperty TagProperty = BindableProperty.CreateAttached("Tag", typeof(string), typeof(Layout), null);
+	public static string? GetTag(BindableObject bindable) => (string?)bindable.GetValue(TagProperty);
+	public static void SetTag(BindableObject bindable, string? value) => bindable.SetValue(TagProperty, value);
+}
+""";
+
+	[Fact]
+	public void AttachedPropertyInPathIsCompiledAndObserved()
+	{
+		var (result, generated) = RunGenerator(MethodCallXaml("{Binding Item.(Grid.Row), Mode=TwoWay}"), AttachedPropertyCode);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		Assert.Contains("GetValue(global::Microsoft.Maui.Controls.Grid.RowProperty)", generated, StringComparison.Ordinal);
+		Assert.Contains("listeners.Listen(source, \"Item\");", generated, StringComparison.Ordinal);
+		Assert.Contains("\"Row\");", generated, StringComparison.Ordinal);
+		Assert.Contains(".SetValue(global::Microsoft.Maui.Controls.Grid.RowProperty, value);", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void PrefixedAttachedPropertyIsCompiled()
+	{
+		var (result, generated) = RunGenerator(MethodCallXaml("{Binding Item.(test:Layout.Tag), Mode=TwoWay}"), AttachedPropertyCode);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		Assert.Contains("GetValue(global::Test.Layout.TagProperty)", generated, StringComparison.Ordinal);
+		Assert.Contains("\"Tag\");", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("{Binding Other.(Grid.Row)}")]
+	[InlineData("{Binding Item.(Grid.Missing)}")]
+	[InlineData("{Binding Item.(test:Missing.Row)}")]
+	public void UnresolvableAttachedPropertyIsNotCompiled(string binding)
+	{
+		var (result, generated) = RunGenerator(MethodCallXaml(binding), AttachedPropertyCode);
+
+		Assert.Equal("MAUIG2045", Assert.Single(result.Diagnostics).Id);
+		Assert.Contains("InitializeComponent", generated, StringComparison.Ordinal);
+	}
 }
