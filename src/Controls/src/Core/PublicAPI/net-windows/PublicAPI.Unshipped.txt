@@ -1,6 +1,9 @@
 #nullable enable
 Microsoft.Maui.Controls.ToolbarItem.IsVisible.get -> bool
 Microsoft.Maui.Controls.ToolbarItem.IsVisible.set -> void
+Microsoft.Maui.Controls.ToolbarItem.Group.get -> string?
+Microsoft.Maui.Controls.ToolbarItem.Group.set -> void
+static readonly Microsoft.Maui.Controls.ToolbarItem.GroupProperty -> Microsoft.Maui.Controls.BindableProperty!
 ~static readonly Microsoft.Maui.Controls.ToolbarItem.IsVisibleProperty -> Microsoft.Maui.Controls.BindableProperty
 Microsoft.Maui.Controls.ScrollAnchorMode
 ~static Microsoft.Maui.Controls.FlyoutBase.GetMenu(Microsoft.Maui.Controls.BindableObject bindable) -> Microsoft.Maui.Controls.MenuFlyout
