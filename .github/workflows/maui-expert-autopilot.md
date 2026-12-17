@@ -1017,6 +1017,9 @@ models:
   allowed: ["gpt-6.2-sol", "copilot/gpt-6.2-sol", "openai/gpt-6.2-sol", "github-copilot/gpt-6.2-sol"]
 engine:
   id: copilot
+  # Without these the CLI asks to approve each AzDO URL; with --no-ask-user that denies the request, so
+  # the fixer cannot read the raw device/UI test logs that explain a failure.
+  args: ["--allow-url", "dev.azure.com", "--allow-url", "vstmr.dev.azure.com"]
   env:
     # gh-aw uses engine env references to add custom jobs to detection.needs.
     MAUI_AUTOPILOT_TARGET_PR: ${{ needs.publication_context.outputs.pr_number }}
@@ -1044,7 +1047,8 @@ tools:
     toolsets: [pull_requests, repos, issues, actions]
   edit:
   # node/npm/npx: PRs that change JavaScript (HybridWebView, the JS SDK) build and test it with npm.
-  bash: ["dotnet", "node", "npm", "npx", "git", "find", "ls", "cat", "grep", "head", "tail", "wc", "jq", "tee", "sed", "awk", "tr", "cut", "sort", "uniq", "xargs", "echo", "date", "mkdir", "test", "env", "basename", "dirname", "bash", "sh", "diff", "cp", "rm", "exit"]
+  # curl: reads the raw Azure DevOps test logs and timelines (with the engine --allow-url args).
+  bash: ["dotnet", "node", "npm", "npx", "curl", "git", "find", "ls", "cat", "grep", "head", "tail", "wc", "jq", "tee", "sed", "awk", "tr", "cut", "sort", "uniq", "xargs", "echo", "date", "mkdir", "test", "env", "basename", "dirname", "bash", "sh", "diff", "cp", "rm", "exit"]
 
 checkout:
   fetch-depth: 0
