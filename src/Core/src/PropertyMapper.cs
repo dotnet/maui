@@ -646,7 +646,7 @@ namespace Microsoft.Maui
 				t_nativeBackgroundHandler = null;
 				var outer = button?.SuspendRadiusMappings() ?? default;
 				t_mappingComposition = (button is not null && !isRadiusMapping ? handler : null,
-					button is not null && !isBackgroundMapping ? handler : null, null, null);
+					button is not null && !isBackgroundMapping ? handler : null, null, null, Dispatched: true);
 				try
 				{
 					mapping(handler, view);
@@ -673,7 +673,7 @@ namespace Microsoft.Maui
 #if IOS || MACCATALYST
 		[ThreadStatic]
 		static (IElementHandler? RadiusHandler, IElementHandler? BackgroundHandler,
-			Platform.MauiImageButton? RadiusButton, Platform.MauiImageButton? BackgroundButton) t_mappingComposition;
+			Platform.MauiImageButton? RadiusButton, Platform.MauiImageButton? BackgroundButton, bool Dispatched) t_mappingComposition;
 
 		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_cornerRadiusMappings = new();
 		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_backgroundMappings = new();
@@ -717,7 +717,7 @@ namespace Microsoft.Maui
 			}
 
 			var previous = t_mappingComposition;
-			t_mappingComposition = (handler, ReferenceEquals(t_nativeBackgroundHandler, handler) ? null : handler, null, null);
+			t_mappingComposition = (handler, ReferenceEquals(t_nativeBackgroundHandler, handler) ? null : handler, null, null, Dispatched: false);
 			try
 			{
 				mapping?.Invoke(handler, view);
@@ -729,7 +729,7 @@ namespace Microsoft.Maui
 		}
 
 		static void EndMappingComposition((IElementHandler? RadiusHandler, IElementHandler? BackgroundHandler,
-			Platform.MauiImageButton? RadiusButton, Platform.MauiImageButton? BackgroundButton) previous)
+			Platform.MauiImageButton? RadiusButton, Platform.MauiImageButton? BackgroundButton, bool Dispatched) previous)
 		{
 			var composition = t_mappingComposition;
 			t_mappingComposition = previous;
@@ -818,7 +818,8 @@ namespace Microsoft.Maui
 
 			void Invoke(IElementHandler handler, IElement view)
 			{
-				if (handler is not Handlers.IImageButtonHandler { PlatformView: Platform.MauiImageButton })
+				if (handler is not Handlers.IImageButtonHandler { PlatformView: Platform.MauiImageButton }
+					|| (t_mappingComposition.Dispatched && ReferenceEquals(t_mappingComposition.BackgroundHandler, handler)))
 				{
 					_mapping(handler, view);
 					return;

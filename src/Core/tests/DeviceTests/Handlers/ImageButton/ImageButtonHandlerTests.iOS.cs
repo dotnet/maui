@@ -1293,6 +1293,41 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Theory]
+		[InlineData(false, 25, 40)]
+		[InlineData(true, 100, 100)]
+		public Task CapturedBackgroundOverrideClampsOnlyWhenAliasIsDispatched(bool invokeDirectly, int mappedRadius, int resizedRadius)
+		{
+			const string alias = "RefreshBackground";
+			var mapper = new WrappingBackgroundMapper(customizeRadius: false);
+			var captured = mapper.GetProperty(nameof(IView.Background))!;
+			mapper[alias] = (handler, view) => captured(handler, view);
+			var imageButton = new ImageButtonStub
+			{
+				CornerRadius = 100,
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				PropertyMapperOverrides = mapper
+			};
+
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 50, 50);
+				mapper.RadiiSeen.Clear();
+				if (invokeDirectly)
+					mapper.GetProperty(alias)!(handler, imageButton);
+				else
+					handler.UpdateValue(alias);
+
+				var gradient = Assert.Single(button.Layer.Sublayers!, layer => layer.Name == "MauiBackgroundLayer");
+				Assert.Equal(100, Assert.Single(mapper.RadiiSeen), Precision);
+				Assert.Equal(mappedRadius, (double)gradient.CornerRadius, Precision);
+				button.Bounds = new CGRect(0, 0, 80, 80);
+				Assert.Equal(resizedRadius, (double)gradient.CornerRadius, Precision);
+				return true;
+			});
+		}
+
 		[Fact]
 		public Task ReusedHandlerMapsIncomingGradientRadiusBeforeCustomization()
 		{
