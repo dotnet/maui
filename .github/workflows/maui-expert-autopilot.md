@@ -4,7 +4,7 @@ description: |
   One `/review autopilot` command from a maintainer drives a pull request toward a mergeable
   state: MAUI expert review -> fix -> expert review ... until the expert reviewer has no findings,
   then `/review run-tests` -> fix -> expert review -> run-tests ... until the relevant tests pass.
-  Every fix round has GPT-6.2 Sol fix the items, critique its own fix once and revise it. After 3 fix rounds the
+  Every fix round has GPT-6.2 Sol fix the items, critique its own fix once and revise it. After 6 fix rounds the
   loop hands the PR to a maintainer; a clean loop gets one full expert review before it is marked ready.
   The loop runs while the PR carries `s/autopilot-running`; removing the label ends it. Maintainers still decide whether anything is merged. See .github/docs/maui-expert-autopilot.md.
 
@@ -102,7 +102,7 @@ on:
           <details><summary>Models</summary>
 
           - Review: GPT-6.2 Sol (MAUI expert reviewer)
-          - Fix: GPT-6.2 Sol, for up to 3 rounds, until the review has no blocking findings and relevant tests pass
+          - Fix: GPT-6.2 Sol, for up to 6 rounds, until the review has no blocking findings and relevant tests pass
           - Test selection: GPT-6.2 Sol and MAI Code 2
 
           </details>
@@ -114,7 +114,7 @@ on:
           | `s/autopilot-reviewing` | The MAUI expert reviewer is reviewing the PR |
           | `s/autopilot-fixing` | Fixing blocking review findings or failing tests |
           | `s/autopilot-testing` | Running the relevant UI and device tests |
-          | `s/autopilot-waiting-for-maintainer-review` | The loop finished; its result comment says why |
+          | `s/autopilot-waiting-for-maintainer-review` | Ready to merge: no blocking findings, and the relevant tests pass (or fail only for reasons unrelated to this PR) |
           | `s/autopilot-needs-maintainer-decision` | The loop stopped; its result comment says why and what to decide |
 
           </details>
@@ -128,12 +128,11 @@ on:
 
           const number = Number(context.payload.issue?.number ?? context.payload.inputs?.pr_number);
           if (!Number.isSafeInteger(number) || number < 1) return core.info('No pull request number.');
-          // Comments on issues, and other comments, are not for this workflow.
           if (context.eventName === 'issue_comment' && (!context.payload.issue?.pull_request || !COMMAND.test(context.payload.comment?.body || '')))
             return core.info(`#${number}: not a /review autopilot command on a pull request.`);
           const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
           const hasLabel = pr.labels.some(l => l.name === LABEL);
-          // Only the newest Autopilot comment (status, result, branch update or fix-round note) stays visible.
+          // Only the newest Autopilot comment stays visible.
           const comment = async (body, marker = 'maui-expert-autopilot-status') => {
             const { repository: shown } = await github.graphql(`query($owner: String!, $repo: String!, $n: Int!) { repository(owner: $owner, name: $repo) {
               pullRequest(number: $n) { comments(last: 100) { nodes { id isMinimized body author { login } } } } } }`, { ...repo, n: number });
@@ -143,18 +142,16 @@ on:
               await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.id }).catch(() => {});
             return github.rest.issues.createComment({ ...repo, issue_number: number, body: `${body}\n\n<!-- ${marker} -->` });
           };
-          // Phase labels: one sits next to s/autopilot-running while the loop runs.
           const PHASES = {
             reviewing: ['FBCA04', 'MAUI Autopilot: MAUI expert review in progress'],
             fixing: ['D93F0B', 'MAUI Autopilot: fixing review findings or failing tests (GPT-6.2 Sol)'],
             testing: ['1D76DB', 'MAUI Autopilot: relevant UI/device tests are being selected or run'],
-            'waiting-for-maintainer-review': ['0E8A16', 'MAUI Autopilot finished; its result comment says why. Waiting for maintainer review'],
+            'waiting-for-maintainer-review': ['0E8A16', 'MAUI Autopilot finished: no blocking findings and tests pass or fail only for unrelated reasons'],
             'needs-maintainer-decision': ['B60205', 'MAUI Autopilot stopped: a maintainer needs to decide how to continue'],
             paused: ['C5DEF5', 'MAUI Autopilot paused; /review autopilot resumes'],
           };
           const current = new Set(pr.labels.map(l => l.name));
           const setPhase = async phase => {
-            // s/autopilot-retrying is cleared by the step that succeeds, or when the loop stops.
             const keep = n => n === LABEL || n === `s/autopilot-${phase}` || (phase && n === 's/autopilot-retrying');
             for (const name of [...current].filter(n => n.startsWith('s/autopilot-') && !keep(n))) {
               await github.rest.issues.removeLabel({ ...repo, issue_number: number, name }).catch(() => {});
@@ -166,7 +163,6 @@ on:
             await github.rest.issues.addLabels({ ...repo, issue_number: number, labels: [`s/autopilot-${phase}`] });
             current.add(`s/autopilot-${phase}`);
           };
-          // The final result comment stays visible; only status comments get hidden.
           const stopLoop = async (reason, phase = '') => {
             if (current.has(LABEL)) await github.rest.issues.removeLabel({ ...repo, issue_number: number, name: LABEL }).catch(() => {});
             current.delete(LABEL);
@@ -256,7 +252,6 @@ on:
           };
 
           const head = pr.head.sha;
-          // The "Ready" result: why the loop ended, with the review, tests and threads a maintainer decides.
           const ready = async (review, testsCell, why = '') => {
             const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
               repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(last: 100) { nodes {
@@ -270,7 +265,6 @@ on:
               const reply = t.comments.nodes.slice(1).filter(c => isBot(c) && /MAUI Autopilot|Expert Autopilot|maui-expert-autopilot/.test(c.body || '')).pop();
               if (!reply && !(why && !t.isResolved && isBot(t.comments.nodes[0]) && !/doesn't block/.test(t.comments.nodes[0].body))) continue;
               if (reply && !t.isResolved && reply.body.includes('✅ Fixed')) {
-                // Finish any resolution that failed earlier.
                 try {
                   await github.graphql('mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { isResolved } } }', { id: t.id });
                   t.isResolved = true;
@@ -300,7 +294,7 @@ on:
           const blocking = b => { const m = /\((\d+|none) blocking\)/.exec(b || ''); return m ? +m[1] || 0 : +(/^## Expert Review\s+\S+\s+(\d+)/.exec(b || '')?.[1] || 0); };
           const expertFindings = expert && blocking(expert.body) > 0;
           const expertHandled = expertFindings && threads.lastReply > (expert.submitted_at || '');
-          // GitHub computes mergeability lazily; null means "not known yet", not "conflicting".
+          // null: not known yet.
           let mergeable = pr.mergeable;
           if (mergeable === null) {
             await new Promise(r => setTimeout(r, 5000));
@@ -346,21 +340,25 @@ on:
           // Fix rounds: reviews with blocking findings, plus a failed test run.
           let round = 0;
           if (stage === 'fix') {
-            const starts = (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
-              .filter(c => c.user?.type === 'User' && /^\s*\/review\s+autopilot\s*$/i.test(c.body || ''));
-            const since = starts.length ? starts[starts.length - 1].created_at : '';
+            // A resumed loop starts at round 1.
+            const since = (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
+              .filter(c => (c.user?.type === 'User' && /^\s*\/review\s+autopilot\s*$/i.test(c.body || '')) ||
+                (c.user?.login === 'github-actions[bot]' && /<!-- maui-expert-autopilot-result -->|^## MAUI Autopilot — Stopped/.test(c.body || '')))
+              .map(c => c.created_at).sort().pop() || '';
             round = reviews.filter(r => r.user?.login === 'github-actions[bot]' && (r.submitted_at || '') > since &&
               blocking(r.body) > 0).length;
             if (source === 'tests' || source === 'threads') round++;
-            if (round > 3 && source !== 'conflicts') {
-              stage = 'done';
+            if (round > 6 && source !== 'conflicts') {
+              // Not mergeable, so not "ready".
+              stage = 'stop';
               const n = expert ? blocking(expert.body) : 0;
               const t = (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
                 .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(`<!-- review-run-tests-head: ${head} -->`)).pop();
               const left = [n && `${n} blocking review finding${n === 1 ? '' : 's'}`, source === 'tests' && 'failing tests', source === 'threads' && 'unanswered review threads'].filter(Boolean);
               note = await ready(expert ? `[${n || 'No'} blocking finding${n === 1 ? '' : 's'}](${expert.html_url})` : 'Not reviewed',
                 t ? `[${/run-tests-result: FAILED/.test(t.body) ? 'Failed' : 'Not failed'}](${t.html_url})` : 'Not run',
-                `Stopped after 3 fix rounds${left.length ? ` with ${left.join(' and ')} left` : ''}; a maintainer decides them.`);
+                `@${requester} ❌ Stopped after 6 fix rounds${left.length ? ` with ${left.join(' and ')} left` : ''}. Decide how to continue, or push a fix and comment \`/review autopilot\`.`)
+                .then(n => n.replace('— Ready for maintainer review', '— Stopped'));
             }
           }
           core.setOutput('full_review', String(full));

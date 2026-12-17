@@ -229,11 +229,14 @@ jobs:
               // stop the same way. The review is done, so the loop finishes; the comment above says how to run them.
               for (const l of labels.filter(l => l.name.startsWith('s/autopilot-')))
                 await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
-              await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-waiting-for-maintainer-review'] });
-              await github.rest.issues.createComment({ ...context.repo, issue_number: number, body: `## MAUI Autopilot \u2014 Ready for maintainer review\n\n` +
-                `<details><summary>Results</summary>\n\n| | |\n|---|---|\n| Expert review | No more findings on \`${pull.head.sha.slice(0, 7)}\` |\n` +
-                `| Tests | Can't run on PRs that target \`${pull.base.ref}\` yet; see the comment above |\n\n</details>\n\n<!-- maui-expert-autopilot-result -->` });
-              return core.info(`#${number}: tests can't run on ${pull.base.ref}; ready for maintainer review.`);
+              // Untested is not mergeable, so a maintainer decides (s/autopilot-waiting-for-maintainer-review means ready to merge).
+              await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-needs-maintainer-decision', color: 'B60205',
+                description: 'MAUI Autopilot stopped: a maintainer needs to decide how to continue' }).catch(() => {});
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-needs-maintainer-decision'] });
+              await reportError(number, 'Stopped', `❌ The review has no blocking findings, but the UI and device tests can't run on PRs that target \`${pull.base.ref}\` yet. Run them as the comment above says, then decide.` +
+                `\n\n<details><summary>Results</summary>\n\n| | |\n|---|---|\n| Expert review | No blocking findings on \`${pull.head.sha.slice(0, 7)}\` |\n` +
+                `| Tests | Not run: \`${pull.base.ref}\` can't run them yet |\n\n</details>\n\nLabel: \`s/autopilot-needs-maintainer-decision\``, requester, null);
+              return core.info(`#${number}: tests can't run on ${pull.base.ref}; a maintainer decides.`);
             }
             const errors = await collectErrors();
             // One automatic retry: a single flaky run should not end an autonomous loop.
