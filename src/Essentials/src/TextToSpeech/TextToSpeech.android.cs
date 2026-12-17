@@ -152,10 +152,7 @@ namespace Microsoft.Maui.Media
 				}
 			}
 
-			if (options?.Pitch.HasValue ?? false)
-				tts.SetPitch(options.Pitch.Value);
-			else
-				tts.SetPitch(TextToSpeechImplementation.PitchDefault);
+			ApplyPitch(options, tts.SetPitch);
 
 			if (options?.Rate.HasValue ?? false)
 				tts.SetSpeechRate((float)options.Rate);
@@ -187,6 +184,20 @@ namespace Microsoft.Maui.Media
 			}
 
 			await tcsUtterances.Task;
+		}
+
+		internal static void ApplyPitch(SpeechOptions options, Func<float, OperationResult> setPitch)
+		{
+			if (options?.Pitch.HasValue ?? false)
+			{
+				var pitch = options.Pitch.Value;
+				// Android rejects zero pitch and leaves the previous pitch in effect.
+				setPitch(pitch == 0f ? 0.01f : pitch);
+			}
+			else
+			{
+				setPitch(TextToSpeechImplementation.PitchDefault);
+			}
 		}
 
 		public void OnInit(OperationResult status)
