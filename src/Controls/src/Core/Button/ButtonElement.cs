@@ -23,8 +23,8 @@ namespace Microsoft.Maui.Controls
 				nameof(IButtonElement.CommandParameter), typeof(object), typeof(IButtonElement), null,
 				propertyChanged: CommandElement.OnCommandParameterChanged);
 
-			CommandProperty = BindableProperty<ICommand>.CreateCompatible(
-				nameof(IButtonElement.Command), typeof(IButtonElement), null,
+			CommandProperty = BindableProperty.Create(
+				nameof(IButtonElement.Command), typeof(ICommand), typeof(IButtonElement), null,
 				propertyChanging: CommandElement.OnCommandChanging, propertyChanged: CommandElement.OnCommandChanged);
 
 			// Register dependency: Command depends on CommandParameter for CanExecute evaluation
@@ -45,7 +45,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="ButtonElementManager">The button element implementation to trigger the commands and events on.</param>
 		public static void ElementClicked(VisualElement visualElement, IButtonElement ButtonElementManager)
 		{
-			if (visualElement.IsEnabled == true && FlyoutBase.GetMenu(visualElement) == null)
+			if (visualElement.IsEnabled == true)
 			{
 				ButtonElementManager.Command?.Execute(ButtonElementManager.CommandParameter);
 				ButtonElementManager.PropagateUpClicked();
