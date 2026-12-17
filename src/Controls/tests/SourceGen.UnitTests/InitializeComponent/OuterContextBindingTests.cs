@@ -610,6 +610,34 @@ public static class Paths { public static string Command => "DeleteCommand"; }
 	}
 
 	[Fact]
+	public void ParentContextMethodArgumentFallsBackForNullReceiver()
+	{
+		var page = CreatePage(Page("""
+<CollectionView>
+  <CollectionView.ItemTemplate>
+    <DataTemplate x:DataType="local:Model">
+      <Label Text="{Binding Path='FormatName(Child.Name)', Source={ParentContext}, FallbackValue=missing}" />
+    </DataTemplate>
+  </CollectionView.ItemTemplate>
+</CollectionView>
+"""));
+		var modelType = page.GetType().Assembly.GetType("Test.Model")!;
+		var outer = Activator.CreateInstance(modelType)!;
+		page.BindingContext = outer;
+		var label = Assert.IsType<Label>(((CollectionView)page.Content).ItemTemplate.CreateContent());
+		Assert.Equal("missing", label.Text);
+
+		var child = Activator.CreateInstance(modelType)!;
+		modelType.GetProperty("Name")!.SetValue(child, "nested");
+		var childProperty = modelType.GetProperty("Child")!;
+		childProperty.SetValue(outer, child);
+		Assert.Equal("[nested]", label.Text);
+
+		childProperty.SetValue(outer, null);
+		Assert.Equal("missing", label.Text);
+	}
+
+	[Fact]
 	public void ParentContextMethodArgumentsTrackNestedValueTypeChanges()
 	{
 		var page = CreatePage(Page("""
