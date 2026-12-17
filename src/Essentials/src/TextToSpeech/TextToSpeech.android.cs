@@ -190,9 +190,10 @@ namespace Microsoft.Maui.Media
 		{
 			if (options?.Pitch.HasValue ?? false)
 			{
+				const float minimumPitch = 0.01f;
 				var pitch = options.Pitch.Value;
-				// Android rejects zero pitch and leaves the previous pitch in effect.
-				setPitch(pitch == 0f ? 0.01f : pitch);
+				// Android truncates pitch * 100 to an integer and rejects zero without updating the pitch.
+				setPitch(pitch < minimumPitch ? minimumPitch : pitch);
 			}
 			else
 			{

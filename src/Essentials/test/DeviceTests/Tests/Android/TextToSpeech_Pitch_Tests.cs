@@ -7,12 +7,14 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 {
 	public class TextToSpeech_Pitch_Tests
 	{
-		[Fact]
-		public void ZeroPitchUsesMinimumAfterDifferentPitches()
+		[Theory]
+		[InlineData(0f)]
+		[InlineData(0.005f)]
+		public void PitchBelowMinimumUsesMinimumAfterDifferentPitches(float pitchBelowMinimum)
 		{
 			var nativePitches = new List<float>();
 
-			foreach (var pitch in new float?[] { 2f, 0f, 0.5f, 0f, null })
+			foreach (var pitch in new float?[] { 2f, pitchBelowMinimum, 0.5f, pitchBelowMinimum, null })
 			{
 				TextToSpeechInternalImplementation.ApplyPitch(new SpeechOptions { Pitch = pitch }, value =>
 				{
