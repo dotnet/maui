@@ -23,17 +23,9 @@ namespace Microsoft.Maui.Hosting
 			}
 
 			services.TryAddSingleton<IMauiHandlersFactory>(sp => new MauiHandlersFactory(sp.GetRequiredService<IMauiHandlersCollection>()));
-			services.TryAddSingleton<IMauiHandlersCollection>(sp => new HandlerServiceBuilder(
-				sp.GetServices<HandlerRegistration>(),
-				sp.GetService<ElementHandlerDefaultsRegistration>() is not null));
+			services.TryAddSingleton<IMauiHandlersCollection>(sp => new HandlerServiceBuilder(sp.GetServices<HandlerRegistration>()));
 
 			return services;
-		}
-
-		internal static MauiAppBuilder EnableElementHandlerDefaults(this MauiAppBuilder builder)
-		{
-			builder.Services.TryAddSingleton<ElementHandlerDefaultsRegistration>();
-			return builder;
 		}
 
 		internal class HandlerRegistration
@@ -51,12 +43,10 @@ namespace Microsoft.Maui.Hosting
 			}
 		}
 
-		internal class HandlerServiceBuilder : MauiServiceCollection, IMauiHandlersCollection, IElementHandlerDefaultsCollection
+		internal class HandlerServiceBuilder : MauiServiceCollection, IMauiHandlersCollection
 		{
-			public HandlerServiceBuilder(IEnumerable<HandlerRegistration> registrationActions, bool elementHandlerDefaultsEnabled)
+			public HandlerServiceBuilder(IEnumerable<HandlerRegistration> registrationActions)
 			{
-				ElementHandlerDefaultsEnabled = elementHandlerDefaultsEnabled;
-
 				if (registrationActions != null)
 				{
 					foreach (var effectRegistration in registrationActions)
@@ -64,20 +54,8 @@ namespace Microsoft.Maui.Hosting
 						effectRegistration.AddRegistration(this);
 					}
 				}
-				if (RuntimeFeature.IsHotReloadEnabled)
-					HotReload.MauiHotReloadHelper.RegisterHandlers(this);
+				HotReload.MauiHotReloadHelper.RegisterHandlers(this);
 			}
-
-			public bool ElementHandlerDefaultsEnabled { get; }
 		}
-	}
-
-	internal sealed class ElementHandlerDefaultsRegistration
-	{
-	}
-
-	internal interface IElementHandlerDefaultsCollection
-	{
-		bool ElementHandlerDefaultsEnabled { get; }
 	}
 }
