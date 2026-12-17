@@ -3,10 +3,8 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
-using CoreFoundation;
 using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Controls;
@@ -26,801 +24,588 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
-		[Theory]
-		[InlineData(FlowDirection.LeftToRight, false)]
-		[InlineData(FlowDirection.LeftToRight, true)]
-		[InlineData(FlowDirection.RightToLeft, false)]
-		[InlineData(FlowDirection.RightToLeft, true)]
-		public async Task ScrollToGroupAlignsOffscreenHorizontalHeaderAtLeadingEdge(FlowDirection direction, bool animate)
+		[Fact]
+		public async Task DisconnectingOwnerDuringFirstBindRemovesUnwrappedNativeContent()
 		{
 			SetupBuilder();
+			var collectionView = new CollectionView();
 
-			const int targetIndex = 7;
-			var groups = Enumerable.Range(0, 16)
-				.Select(_ => new[] { 56d, 96d, 144d, 56d, 96d }).ToArray();
-			var collectionView = new CollectionView
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
 			{
-				WidthRequest = 300,
-				HeightRequest = 120,
-				FlowDirection = direction,
-				IsGrouped = true,
-				ItemsSource = groups,
-				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
-				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems,
-				ItemTemplate = new DataTemplate(() =>
+				using var cell = new TemplatedCell2(CGRect.Empty);
+				var root = new Grid { Shadow = new Shadow { Brush = Brush.Black } };
+				UIView underlying = null;
+				collectionView.ChildAdded += (_, args) =>
 				{
-					var item = new Label { Text = "Item" };
-					item.SetBinding(VisualElement.WidthRequestProperty, ".");
-					return item;
-				}),
-				GroupHeaderTemplate = new DataTemplate(() => new Label { WidthRequest = 48, Text = "Group" })
-			};
+					if (!ReferenceEquals(args.Element, root))
+						return;
 
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
-			{
-				var native = handler.Controller.CollectionView;
-				bool rtl = direction == FlowDirection.RightToLeft;
-				await AssertEventually(() => native.Window is not null && native.Bounds.Width > 0 &&
-					native.NumberOfSections() == groups.Length && native.ContentSize.Width > 2 * native.Bounds.Width);
-				Assert.Equal(rtl ? UIUserInterfaceLayoutDirection.RightToLeft : UIUserInterfaceLayoutDirection.LeftToRight,
-					native.EffectiveUserInterfaceLayoutDirection);
+					var rootHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(root.Handler);
+					var wrapper = Assert.IsType<WrapperView>(cell.PlatformView);
+					underlying = rootHandler.PlatformView;
+					Assert.Same(cell.ContentView, wrapper.Superview);
+					Assert.Same(wrapper, underlying.Superview);
+					((IElementHandler)handler).DisconnectHandler();
+					Assert.Same(cell.ContentView, underlying.Superview);
+				};
 
-				using var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
-				Assert.Null(native.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
-				collectionView.ScrollToGroup(targetIndex, animate);
+				cell.Bind(new DataTemplate(() => root), new object(), collectionView);
 
-				await AssertEventually(() =>
-				{
-					var header = native.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath);
-					if (header is null)
-						return false;
-
-					var bounds = native.Bounds;
-					var inset = native.AdjustedContentInset;
-					var frame = header.Frame;
-					double left = bounds.X + inset.Left;
-					double right = bounds.X + bounds.Width - inset.Right;
-					double edgeError = rtl ? right - (frame.X + frame.Width) : frame.X - left;
-					return frame.Width > 0 && frame.Width < right - left - 1 &&
-						left > 1 && right < native.ContentSize.Width - 1 &&
-						Math.Abs(edgeError) <= 1;
-				}, timeout: 5000, message: "The offscreen group header should align to the logical leading edge without clamping.");
+				Assert.NotNull(underlying);
+				Assert.Null(underlying.Superview);
+				Assert.Empty(cell.ContentView.Subviews);
+				Assert.Null(cell.PlatformView);
+				Assert.Null(root.Handler);
 			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DisconnectingOwnerDuringBindAllowsSameTemplateRecovery(bool rebind)
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView();
+				var ownerHandler = CreateHandler<CollectionViewHandler2>(collectionView);
+				using var cell = new TemplatedCell2(CGRect.Empty);
+				var abandoned = new Grid { new Label { Text = "Old item" } };
+				var replacement = new Grid { new Label { Text = "New item" } };
+				var created = 0;
+				var template = new DataTemplate(() => created++ == 0 ? abandoned : replacement);
+				var disconnectingContext = new object();
+				var recoveredContext = new object();
+
+				if (rebind)
+				{
+					cell.Bind(template, new object(), collectionView);
+					cell.Unbind();
+					Assert.Null(abandoned.Parent);
+					Assert.NotNull(abandoned.Handler);
+
+					abandoned.BindingContextChanged += (_, _) =>
+					{
+						if (ReferenceEquals(abandoned.BindingContext, disconnectingContext))
+							((IElementHandler)ownerHandler).DisconnectHandler();
+					};
+				}
+				else
+				{
+					collectionView.ChildAdded += (_, args) =>
+					{
+						if (ReferenceEquals(args.Element, abandoned))
+							((IElementHandler)ownerHandler).DisconnectHandler();
+					};
+				}
+
+				cell.Bind(template, disconnectingContext, collectionView);
+
+				Assert.Null(collectionView.Handler);
+				Assert.Null(abandoned.Parent);
+				Assert.Null(abandoned.Handler);
+				Assert.Null(cell.CurrentTemplate);
+				Assert.Null(cell.PlatformView);
+				Assert.Null(cell.PlatformHandler);
+				Assert.Empty(cell.ContentView.Subviews);
+
+				CreateHandler<CollectionViewHandler2>(collectionView);
+				cell.Bind(template, recoveredContext, collectionView);
+
+				Assert.Equal(2, created);
+				Assert.Same(recoveredContext, replacement.BindingContext);
+				Assert.Same(collectionView, replacement.Parent);
+				Assert.Same(replacement.Handler, cell.PlatformHandler);
+				Assert.Same(Assert.Single(cell.ContentView.Subviews), cell.PlatformView);
+				collectionView.DisconnectHandlers();
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReplacingSupplementaryViewClearsContextBeforeRemovingChild(bool templated)
+		{
+			SetupBuilder();
+			var context = new object();
+			var collectionView = new CollectionView { BindingContext = context };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, _ =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty)
+				{
+					isHeaderOrFooterChanged = true,
+					isSupplementaryView = true
+				};
+				var child = new Label { Text = "Old header" };
+				var header = new Grid { child };
+				HandlerProperties.SetDisconnectPolicy(header, HandlerDisconnectPolicy.Manual);
+				if (templated)
+					cell.Bind(new DataTemplate(() => header), context, collectionView);
+				else
+					cell.Bind(header, collectionView);
+				Assert.Same(context, header.BindingContext);
+				Assert.Same(collectionView, header.Parent);
+				var childHandler = child.Handler;
+				Assert.NotNull(childHandler);
+				var headerHandler = header.Handler;
+				var oldPlatformView = cell.PlatformView;
+
+				var notifications = new List<string>();
+				header.BindingContextChanged += (_, _) =>
+				{
+					Assert.Null(header.BindingContext);
+					Assert.Same(collectionView, header.Parent);
+					notifications.Add(nameof(header.BindingContextChanged));
+				};
+				collectionView.ChildRemoved += (_, args) =>
+				{
+					if (ReferenceEquals(args.Element, header))
+					{
+						Assert.Null(header.BindingContext);
+						Assert.Same(cell.ContentView, oldPlatformView.Superview);
+						notifications.Add(nameof(collectionView.ChildRemoved));
+					}
+				};
+
+				cell.Bind(new DataTemplate(() => new Label { Text = "New header" }), null, collectionView);
+
+				Assert.Equal(new[] { nameof(header.BindingContextChanged), nameof(collectionView.ChildRemoved) }, notifications);
+				Assert.Null(header.Parent);
+				Assert.Null(oldPlatformView.Superview);
+				Assert.Same(headerHandler, header.Handler);
+				Assert.Same(childHandler, child.Handler);
+			});
+		}
+
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		public async Task ReplacingSupplementaryViewDisconnectsOnlyRetiredTemplateDescendants(bool templated, bool reparentOnContextChange)
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, _ =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty)
+				{
+					isHeaderOrFooterChanged = true,
+					isSupplementaryView = true
+				};
+				var child = new Label { Text = "Old header" };
+				var newParent = new Grid();
+				if (templated)
+				{
+					cell.Bind(new DataTemplate(() =>
+					{
+						var root = new Grid { child };
+						if (reparentOnContextChange)
+						{
+							root.BindingContextChanged += (sender, _) =>
+							{
+								if (sender is Grid { BindingContext: null } detachedRoot)
+								{
+									collectionView.RemoveLogicalChild(detachedRoot);
+									newParent.AddLogicalChild(detachedRoot);
+								}
+							};
+						}
+
+						return root;
+					}), new object(), collectionView);
+				}
+				else
+					cell.Bind(new Grid { child }, collectionView);
+				var childHandler = child.Handler;
+				Assert.NotNull(childHandler);
+
+				cell.Bind(new DataTemplate(() => new Label { Text = "New header" }), null, collectionView);
+
+				if (templated && !reparentOnContextChange)
+					Assert.Null(child.Handler);
+				else
+					Assert.Same(childHandler, child.Handler);
+				if (reparentOnContextChange)
+					Assert.Same(newParent, child.Parent.Parent);
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectingOwnerDuringSupplementaryReplacementRemovesUnwrappedNativeContent()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView();
+				var ownerHandler = CreateHandler<CollectionViewHandler2>(collectionView);
+				using var cell = new TemplatedCell2(CGRect.Empty)
+				{
+					isHeaderOrFooterChanged = true,
+					isSupplementaryView = true
+				};
+				var header = new Grid { Shadow = new Shadow { Brush = Brush.Black } };
+				cell.Bind(new DataTemplate(() => header), new object(), collectionView);
+				var wrapper = Assert.IsType<WrapperView>(cell.PlatformView);
+				var underlying = cell.PlatformHandler.PlatformView;
+				Assert.Same(cell.ContentView, wrapper.Superview);
+				Assert.Same(wrapper, underlying.Superview);
+				header.BindingContextChanged += (_, _) =>
+				{
+					if (header.BindingContext is not null)
+						return;
+
+					((IElementHandler)ownerHandler).DisconnectHandler();
+					Assert.Same(cell.ContentView, underlying.Superview);
+				};
+
+				var replacement = new Label { Text = "New header" };
+				var replacementTemplate = new DataTemplate(() => replacement);
+				cell.Bind(replacementTemplate, new object(), collectionView);
+
+				Assert.Null(collectionView.Handler);
+				Assert.Null(header.Handler);
+				Assert.Null(wrapper.Superview);
+				Assert.Null(underlying.Superview);
+				Assert.Null(cell.PlatformView);
+				Assert.Null(cell.PlatformHandler);
+				Assert.Empty(cell.ContentView.Subviews);
+
+				CreateHandler<CollectionViewHandler2>(collectionView);
+				var recoveredContext = new object();
+				cell.Bind(replacementTemplate, recoveredContext, collectionView);
+
+				Assert.Same(recoveredContext, replacement.BindingContext);
+				Assert.Same(collectionView, replacement.Parent);
+				Assert.Same(replacement.Handler, cell.PlatformHandler);
+				Assert.Same(cell.PlatformView, Assert.Single(cell.ContentView.Subviews));
+				collectionView.DisconnectHandlers();
+			});
+		}
+
+		[Fact]
+		public async Task ReplacingTemplatedSupplementaryViewPreservesContextWhenReparentedOnRemoval()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, _ =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty)
+				{
+					isHeaderOrFooterChanged = true,
+					isSupplementaryView = true
+				};
+				var child = new Label { Text = "Old header" };
+				var header = new Grid { child };
+				cell.Bind(new DataTemplate(() => header), new object(), collectionView);
+				Assert.Same(collectionView, header.Parent);
+				var headerHandler = header.Handler;
+				var childHandler = child.Handler;
+				Assert.NotNull(headerHandler);
+				Assert.NotNull(childHandler);
+				var oldPlatformView = cell.PlatformView;
+
+				var newContext = new object();
+				var newParent = new Grid();
+				using var newPlatformParent = new UIView();
+				collectionView.ChildRemoved += (_, args) =>
+				{
+					if (ReferenceEquals(args.Element, header))
+					{
+						newParent.AddLogicalChild(header);
+						header.BindingContext = newContext;
+						newPlatformParent.AddSubview(oldPlatformView);
+					}
+				};
+
+				cell.Bind(new DataTemplate(() => new Label { Text = "New header" }), null, collectionView);
+
+				Assert.Same(newParent, header.Parent);
+				Assert.Same(newContext, header.BindingContext);
+				Assert.Same(newContext, child.BindingContext);
+				Assert.Same(headerHandler, header.Handler);
+				Assert.Same(childHandler, child.Handler);
+				Assert.Same(newPlatformParent, oldPlatformView.Superview);
+			});
+		}
+
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		public async Task DisconnectingOwnerDuringSupplementaryBindDisconnectsOnlyTemplateHandlers(bool templated, bool duringRealization)
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty) { isSupplementaryView = true };
+				var child = new Label { Text = "Header" };
+				var header = new Grid { child };
+				var disconnected = false;
+				UIView attachedPlatformView = null;
+
+				void DisconnectOwner()
+				{
+					if (disconnected)
+						return;
+
+					disconnected = true;
+					Assert.NotNull(header.Handler);
+					Assert.NotNull(child.Handler);
+					((IElementHandler)handler).DisconnectHandler();
+					if (templated && !duringRealization)
+					{
+						Assert.Null(header.Handler);
+						Assert.Null(child.Handler);
+					}
+				}
+
+				if (duringRealization)
+					child.HandlerChanged += (_, _) => DisconnectOwner();
+				else
+					collectionView.ChildAdded += (_, args) =>
+					{
+						if (ReferenceEquals(args.Element, header))
+						{
+							attachedPlatformView = cell.PlatformView;
+							Assert.Same(cell.ContentView, attachedPlatformView.Superview);
+							DisconnectOwner();
+						}
+					};
+
+				if (templated)
+					cell.Bind(new DataTemplate(() => header), new object(), collectionView);
+				else
+					cell.Bind(header, collectionView);
+
+				Assert.True(disconnected);
+				Assert.Null(collectionView.Handler);
+				if (templated)
+				{
+					Assert.Null(header.Handler);
+					Assert.Null(child.Handler);
+					Assert.Null(cell.PlatformView);
+					Assert.Null(cell.CurrentTemplate);
+					if (duringRealization)
+						Assert.Null(header.Parent);
+					else
+						Assert.Null(attachedPlatformView.Superview);
+				}
+				else
+				{
+					Assert.NotNull(header.Handler);
+					Assert.NotNull(child.Handler);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectingOwnerDuringSupplementaryRealizationPreservesAdoptedTemplate()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+			var destination = new Grid();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty) { isSupplementaryView = true };
+				var destinationHandler = CreateHandler<LayoutHandler>(destination);
+				var child = new Label { Text = "Header" };
+				var header = new Grid { child };
+				IElementHandler headerHandler = null;
+				IElementHandler childHandler = null;
+				child.HandlerChanged += (_, _) =>
+				{
+					if (child.Handler is null || childHandler is not null)
+						return;
+
+					headerHandler = header.Handler;
+					childHandler = child.Handler;
+					destination.Add(header);
+					((IElementHandler)handler).DisconnectHandler();
+				};
+
+				cell.Bind(new DataTemplate(() => header), new object(), collectionView);
+
+				Assert.NotNull(headerHandler);
+				Assert.NotNull(childHandler);
+				Assert.Null(collectionView.Handler);
+				Assert.Same(destination, header.Parent);
+				Assert.Same(headerHandler, header.Handler);
+				Assert.Same(childHandler, child.Handler);
+				Assert.Same(destinationHandler.PlatformView, header.ToPlatform(MauiContext).Superview);
+				Assert.Null(cell.PlatformView);
+				destination.DisconnectHandlers();
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectingOwnerDuringSupplementaryBindPreservesAdoptedWrappedTemplate()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView();
+				var ownerHandler = CreateHandler<CollectionViewHandler2>(collectionView);
+				var destination = new Grid();
+				var destinationHandler = CreateHandler<LayoutHandler>(destination);
+				using var cell = new TemplatedCell2(CGRect.Empty) { isSupplementaryView = true };
+				var child = new Label { Text = "Header" };
+				var header = new Grid { Shadow = new Shadow { Brush = Brush.Black }, Children = { child } };
+				IPlatformViewHandler headerHandler = null;
+				IElementHandler childHandler = null;
+				UIView wrapper = null;
+				UIView underlying = null;
+				collectionView.ChildAdded += (_, args) =>
+				{
+					if (!ReferenceEquals(args.Element, header))
+						return;
+
+					headerHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(header.Handler);
+					childHandler = Assert.IsAssignableFrom<IElementHandler>(child.Handler);
+					wrapper = Assert.IsType<WrapperView>(cell.PlatformView);
+					underlying = headerHandler.PlatformView;
+					Assert.Same(cell.ContentView, wrapper.Superview);
+					Assert.Same(wrapper, underlying.Superview);
+
+					Assert.True(collectionView.RemoveLogicalChild(header));
+					destination.Add(header);
+					Assert.Same(destinationHandler.PlatformView, wrapper.Superview);
+					((IElementHandler)ownerHandler).DisconnectHandler();
+				};
+
+				cell.Bind(new DataTemplate(() => header), new object(), collectionView);
+
+				Assert.Null(collectionView.Handler);
+				Assert.Null(cell.PlatformHandler);
+				Assert.Null(cell.PlatformView);
+				Assert.Empty(cell.ContentView.Subviews);
+				Assert.Same(destination, header.Parent);
+				Assert.Same(headerHandler, header.Handler);
+				Assert.Same(childHandler, child.Handler);
+				Assert.Same(destinationHandler.PlatformView, wrapper.Superview);
+				Assert.Same(wrapper, underlying.Superview);
+				destination.DisconnectHandlers();
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectingOwnerCleansUpDescendantAfterOrdinaryCellUnbind()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				var child = new Label { Text = "Item" };
+				var root = UnbindCell(collectionView, child);
+
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+				GC.Collect();
+
+				Assert.True(IsAlive(root));
+				Assert.NotNull(child.Handler);
+				((IElementHandler)handler).DisconnectHandler();
+				Assert.Null(child.Handler);
+			});
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static WeakReference<Grid> UnbindCell(CollectionView owner, Label child)
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty);
+				var root = new Grid { child };
+				cell.Bind(new DataTemplate(() => root), new object(), owner);
+				Assert.Same(owner, root.Parent);
+				var childHandler = child.Handler;
+				Assert.NotNull(childHandler);
+
+				cell.Unbind();
+
+				Assert.Null(root.Parent);
+				Assert.Same(childHandler, child.Handler);
+				return new(root);
+			}
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static bool IsAlive(WeakReference<Grid> root) => root.TryGetTarget(out _);
 		}
 
 		[Theory]
 		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		public Task FirstScrollToGroupAlignsOffscreenHeaderWithMixedItemHeights(bool animate, bool emptyTarget) =>
-			CheckFirstScrollToGroup(animate, emptyTarget, scrollToStart: false);
-
-		[Fact]
-		public Task ScrollToStartSupersedesPendingGroupHeaderCorrection() =>
-			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: true);
-
-		[Fact]
-		public Task ScrollToStartFromScrolledSupersedesGroupHeaderPreflight() =>
-			CheckScrollFromScrolledSupersedesGroupHeaderPreflight(useNativeScroll: false);
-
-		[Fact]
-		public Task NativeScrollFromScrolledSupersedesGroupHeaderPreflight() =>
-			CheckScrollFromScrolledSupersedesGroupHeaderPreflight(useNativeScroll: true);
-
-		[Fact]
-		public async Task NativeScrollFromLoadedSupersedesGroupHeaderPreflight()
-		{
-			SetupBuilder();
-
-			const int targetGroup = 7;
-			var groups = Enumerable.Range(0, 16).Select(_ => new[] { "First", "Second", "Third" }).ToArray();
-			Action replaceOffset = null;
-			var collectionView = new CollectionView
-			{
-				HeightRequest = 250,
-				IsGrouped = true,
-				ItemsSource = groups,
-				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 56, Text = "Item" }),
-				GroupHeaderTemplate = new DataTemplate(() =>
-				{
-					var label = new Label { HeightRequest = 48, Text = "Group header" };
-					label.Loaded += (sender, _) =>
-					{
-						if (ReferenceEquals(((Label)sender).BindingContext, groups[targetGroup]))
-							replaceOffset?.Invoke();
-					};
-					return label;
-				})
-			};
-
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
-			{
-				var native = handler.Controller.CollectionView;
-				await AssertEventually(() => native.Window is not null && native.Bounds.Height > 0 &&
-					native.NumberOfSections() == groups.Length && native.ContentSize.Height > 2 * native.Bounds.Height);
-				using var headerPath = NSIndexPath.FromItemSection(0, targetGroup);
-				Assert.Null(native.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
-				var replacementOffset = new CGPoint(native.ContentOffset.X, 140 - native.AdjustedContentInset.Top);
-				replaceOffset = () =>
-				{
-					replaceOffset = null;
-					Assert.Equal(0, handler.Controller.ScrolledNotificationDepth);
-					Assert.NotEqual(replacementOffset, native.ContentOffset);
-					native.SetContentOffset(replacementOffset, false);
-					Assert.Equal(replacementOffset, native.ContentOffset);
-				};
-
-				collectionView.ScrollToGroup(targetGroup, animate: false);
-				Assert.Null(replaceOffset);
-				Assert.Equal(replacementOffset, native.ContentOffset);
-
-				var afterCorrection = new TaskCompletionSource<bool>();
-				DispatchQueue.MainQueue.DispatchAsync(() => afterCorrection.SetResult(true));
-				await afterCorrection.Task;
-				Assert.Equal(replacementOffset, native.ContentOffset);
-			});
-		}
-
-		async Task CheckScrollFromScrolledSupersedesGroupHeaderPreflight(bool useNativeScroll)
-		{
-			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
-			{
-				RegisterCommonHandlers(handlers);
-				handlers.AddHandler<CollectionView, ReentrantScrollCollectionViewHandler>();
-			}));
-
-			const int targetGroup = 7;
-			var groups = Enumerable.Range(0, 16).Select(_ => new[] { "First", "Second", "Third" }).ToArray();
-			var collectionView = new CollectionView
-			{
-				HeightRequest = 250,
-				IsGrouped = true,
-				ItemsSource = groups,
-				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 56, Text = "Item" }),
-				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 48, Text = "Group header" })
-			};
-
-			await CreateHandlerAndAddToWindow<ReentrantScrollCollectionViewHandler>(collectionView, async handler =>
-			{
-				var native = Assert.IsType<DetachingScrollCollectionView>(handler.Controller.CollectionView);
-				await AssertEventually(() => native.Window is not null && native.Bounds.Height > 0 &&
-					native.NumberOfSections() == groups.Length && native.ContentSize.Height > 2 * native.Bounds.Height);
-				using var headerPath = NSIndexPath.FromItemSection(0, targetGroup);
-				native.SetContentOffset(new CGPoint(native.ContentOffset.X, 80 - native.AdjustedContentInset.Top), false);
-				native.LayoutIfNeeded();
-				Assert.True(native.ContentOffset.Y + native.AdjustedContentInset.Top > 1);
-				Assert.Null(native.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
-				var attributes = native.GetLayoutAttributesForSupplementaryElement(UICollectionElementKindSectionKey.Header, headerPath);
-				Assert.NotNull(attributes);
-				Assert.False(attributes.Frame.IsEmpty);
-				Assert.True(attributes.Frame.Y > native.Bounds.Y + native.Bounds.Height);
-
-				const double nativeReplacementOffset = 140;
-				double expectedOffset = useNativeScroll ? nativeReplacementOffset : 0;
-				bool requestedReplacement = false;
-				bool duringPreflight = false;
-				void ReplaceScroll(object sender, ItemsViewScrolledEventArgs args)
-				{
-					if (!duringPreflight || requestedReplacement)
-						return;
-
-					requestedReplacement = true;
-					if (useNativeScroll)
-					{
-						double previousOffset = native.ContentOffset.Y + native.AdjustedContentInset.Top;
-						native.SetContentOffset(new CGPoint(native.ContentOffset.X, nativeReplacementOffset - native.AdjustedContentInset.Top), false);
-						double replacementOffset = native.ContentOffset.Y + native.AdjustedContentInset.Top;
-						Assert.True(Math.Abs(replacementOffset - previousOffset) > 1);
-						Assert.InRange(replacementOffset - expectedOffset, -1d, 1d);
-					}
-					else
-						collectionView.ScrollToStart(animate: false);
-				}
-
-				collectionView.Scrolled += ReplaceScroll;
-				try
-				{
-					native.AfterNextLayout = () =>
-					{
-						// Reproduce a synchronous scroll notification from UIKit during layout.
-						Assert.True(handler.Controller.IsInScrollLayout);
-						duringPreflight = true;
-						try
-						{
-							Assert.IsAssignableFrom<UICollectionViewDelegateFlowLayout>(native.Delegate).Scrolled(native);
-						}
-						finally
-						{
-							duringPreflight = false;
-						}
-					};
-					native.SetNeedsLayout();
-					collectionView.ScrollToGroup(targetGroup, animate: false);
-					Assert.True(requestedReplacement, "The replacement must be requested from Scrolled during preflight.");
-					Assert.InRange((double)(native.ContentOffset.Y + native.AdjustedContentInset.Top) - expectedOffset, -1d, 1d);
-
-					var afterCorrection = new TaskCompletionSource<bool>();
-					DispatchQueue.MainQueue.DispatchAsync(() => afterCorrection.SetResult(true));
-					await afterCorrection.Task;
-					Assert.InRange((double)(native.ContentOffset.Y + native.AdjustedContentInset.Top) - expectedOffset, -1d, 1d);
-				}
-				finally
-				{
-					native.AfterNextLayout = null;
-					collectionView.Scrolled -= ReplaceScroll;
-				}
-			});
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task PendingGroupHeaderCorrectionMovesViewportOnlyWithoutDrag(bool startDrag) =>
-			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, startDrag: startDrag);
-
-		[Fact]
-		public Task DirectNativeScrollSupersedesPendingGroupHeaderCorrection() =>
-			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, directNativeScroll: true);
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task ReentrantNativeScrollSupersedesGroupHeaderCorrection(bool duringCorrection) =>
-			CheckReentrantNativeScrollSupersedesGroupHeaderCorrection(duringCorrection);
-
-		[Fact]
-		public Task ThresholdNativeScrollSupersedesGroupHeaderCorrection() =>
-			CheckReentrantNativeScrollSupersedesGroupHeaderCorrection(duringCorrection: false, fromThreshold: true);
-
-		async Task CheckReentrantNativeScrollSupersedesGroupHeaderCorrection(bool duringCorrection, bool fromThreshold = false)
-		{
-			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
-			{
-				RegisterCommonHandlers(handlers);
-				handlers.AddHandler<CollectionView, ReentrantScrollCollectionViewHandler>();
-			}));
-
-			var collectionView = new CollectionView
-			{
-				HeightRequest = 250,
-				IsGrouped = true,
-				ItemsSource = Enumerable.Range(0, 5).Select(_ => new[] { "First", "Second", "Third" }).ToArray(),
-				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 56, Text = "Item" }),
-				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 48, Text = "Group header" })
-			};
-
-			await CreateHandlerAndAddToWindow<ReentrantScrollCollectionViewHandler>(collectionView, async handler =>
-			{
-				var native = Assert.IsType<DetachingScrollCollectionView>(handler.Controller.CollectionView);
-				using var path = NSIndexPath.FromItemSection(0, 1);
-				await AssertEventually(() => native.Window is not null &&
-					native.GetSupplementaryView(UICollectionElementKindSectionKey.Header, path) is { Frame.IsEmpty: false });
-
-				var header = native.GetSupplementaryView(UICollectionElementKindSectionKey.Header, path);
-				double alignedOffset = header.Frame.Y - native.AdjustedContentInset.Top;
-				double replacementOffset = alignedOffset - 64;
-				Assert.True(alignedOffset - native.ContentOffset.Y > 64);
-				bool replaced = false;
-				bool inCorrectionLayout = false;
-				double offsetBeforeReplacement = 0;
-				double offsetAfterReplacement = 0;
-				void ReplaceOffset()
-				{
-					if (replaced || (duringCorrection
-						? !inCorrectionLayout
-						: Math.Abs((double)native.ContentOffset.Y - alignedOffset) > 1))
-						return;
-
-					replaced = true;
-					offsetBeforeReplacement = native.ContentOffset.Y;
-					native.SetContentOffset(new CGPoint(native.ContentOffset.X, replacementOffset), false);
-					offsetAfterReplacement = native.ContentOffset.Y;
-				}
-
-				EventHandler replaceFromThreshold = (_, _) => ReplaceOffset();
-				EventHandler<ItemsViewScrolledEventArgs> replaceFromScrolled = (_, _) => ReplaceOffset();
-				if (fromThreshold)
-				{
-					collectionView.RemainingItemsThreshold = int.MaxValue;
-					collectionView.RemainingItemsThresholdReached += replaceFromThreshold;
-				}
-				else
-				{
-					collectionView.Scrolled += replaceFromScrolled;
-				}
-				try
-				{
-					collectionView.ScrollToGroup(1, animate: false);
-					if (duringCorrection)
-					{
-						Assert.False(replaced);
-						Assert.InRange((double)native.ContentOffset.Y - alignedOffset, -1d, 1d);
-						native.AfterNextLayout = () =>
-						{
-							// The hook runs after base.LayoutSubviews. Only the queued correction should
-							// still have the controller's layout scope active.
-							if (!handler.Controller.IsInScrollLayout ||
-								native.Delegate is not UICollectionViewDelegateFlowLayout delegator ||
-								native.GetSupplementaryView(UICollectionElementKindSectionKey.Header, path) is not { Frame.IsEmpty: false } currentHeader)
-								return;
-
-							replacementOffset = (double)(currentHeader.Frame.Y - native.AdjustedContentInset.Top) - 64;
-							if (Math.Abs((double)native.ContentOffset.Y - replacementOffset) < 1)
-								replacementOffset -= 32;
-
-							inCorrectionLayout = true;
-							try
-							{
-								delegator.Scrolled(native);
-							}
-							finally
-							{
-								inCorrectionLayout = false;
-							}
-						};
-						native.SetNeedsLayout();
-					}
-					else
-					{
-						Assert.True(replaced, "The native replacement must occur inside the initial scroll callback.");
-						Assert.InRange((double)native.ContentOffset.Y - replacementOffset, -1d, 1d);
-					}
-
-					var afterCorrection = new TaskCompletionSource<bool>();
-					DispatchQueue.MainQueue.DispatchAsync(() => afterCorrection.SetResult(true));
-					await afterCorrection.Task;
-					Assert.True(replaced, "The native replacement must occur before the queued correction returns.");
-					Assert.True(Math.Abs(offsetAfterReplacement - offsetBeforeReplacement) > 1);
-					Assert.InRange(offsetAfterReplacement - replacementOffset, -1d, 1d);
-					Assert.InRange((double)native.ContentOffset.Y - replacementOffset, -1d, 1d);
-					Assert.NotNull(native.GetSupplementaryView(UICollectionElementKindSectionKey.Header, path));
-				}
-				finally
-				{
-					native.AfterNextLayout = null;
-					collectionView.Scrolled -= replaceFromScrolled;
-					collectionView.RemainingItemsThresholdReached -= replaceFromThreshold;
-				}
-			});
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ReentrantScrollToGroupCompletesNewerHeaderCorrection(bool fromProvisionalHeaderLoaded)
-		{
-			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
-			{
-				RegisterCommonHandlers(handlers);
-				handlers.AddHandler<CollectionView, ReentrantScrollCollectionViewHandler>();
-			}));
-
-			const int targetGroup = 2;
-			const int offscreenGroup = 7;
-			var groups = Enumerable.Range(0, 10).Select(_ => new[] { "First", "Second" }).ToArray();
-			Action requestFromLoaded = null;
-			var collectionView = new CollectionView
-			{
-				HeightRequest = 300,
-				IsGrouped = true,
-				ItemsSource = groups,
-				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40, Text = "Item" }),
-				GroupHeaderTemplate = new DataTemplate(() =>
-				{
-					var header = new Label { HeightRequest = 32, Text = "Group header" };
-					if (fromProvisionalHeaderLoaded)
-						header.Loaded += (sender, _) =>
-						{
-							if (ReferenceEquals(((Label)sender).BindingContext, groups[offscreenGroup]))
-								requestFromLoaded?.Invoke();
-						};
-					return header;
-				})
-			};
-
-			await CreateHandlerAndAddToWindow<ReentrantScrollCollectionViewHandler>(collectionView, async handler =>
-			{
-				var native = Assert.IsType<DetachingScrollCollectionView>(handler.Controller.CollectionView);
-				var headerKind = UICollectionElementKindSectionKey.Header;
-				using var firstPath = NSIndexPath.FromItemSection(0, 1);
-				using var targetPath = NSIndexPath.FromItemSection(0, targetGroup);
-				using var offscreenPath = NSIndexPath.FromItemSection(0, offscreenGroup);
-				await AssertEventually(() => native.Window is not null &&
-					native.GetSupplementaryView(headerKind, firstPath) is { Frame.IsEmpty: false } &&
-					native.GetSupplementaryView(headerKind, targetPath) is { Frame.IsEmpty: false });
-				double firstOffset = native.GetSupplementaryView(headerKind, firstPath).Frame.Y - native.AdjustedContentInset.Top;
-				Assert.True(firstOffset - native.ContentOffset.Y > 1);
-
-				bool requested = false;
-				double TargetOffset()
-				{
-					var header = native.GetSupplementaryView(headerKind, targetPath);
-					Assert.NotNull(header);
-					return header.Frame.Y - native.AdjustedContentInset.Top;
-				}
-
-				void ScrollToNewerGroup()
-				{
-					requestFromLoaded = null;
-					requested = true;
-					Assert.True(TargetOffset() - native.ContentOffset.Y > 1);
-					native.AfterNextLayout = () =>
-					{
-						// An ordinary layout notification is not a replacement for the newer group request.
-						Assert.True(handler.Controller.IsInScrollLayout);
-						Assert.IsAssignableFrom<UICollectionViewDelegateFlowLayout>(native.Delegate).Scrolled(native);
-					};
-					native.SetNeedsLayout();
-					collectionView.ScrollToGroup(targetGroup, animate: false);
-					Assert.Null(native.AfterNextLayout);
-
-					native.AfterNextLayout = () =>
-					{
-						// Model a self-sizing alignment error without replacing the managed request.
-						Assert.True(handler.Controller.IsInScrollLayout);
-						native.SetContentOffset(new CGPoint(native.ContentOffset.X, TargetOffset() - 32), false);
-					};
-					native.SetNeedsLayout();
-					handler.Controller.LayoutGroupHeaderIfNeeded(native);
-				}
-
-				void ReplaceFromScrolled(object sender, ItemsViewScrolledEventArgs args)
-				{
-					if (!requested && Math.Abs((double)native.ContentOffset.Y - firstOffset) <= 1)
-						ScrollToNewerGroup();
-				}
-
-				if (fromProvisionalHeaderLoaded)
-				{
-					Assert.Null(native.GetSupplementaryView(headerKind, offscreenPath));
-					var estimate = native.GetLayoutAttributesForSupplementaryElement(headerKind, offscreenPath);
-					Assert.NotNull(estimate);
-					Assert.True(estimate.Frame.Y > native.Bounds.Y + native.Bounds.Height);
-					requestFromLoaded = ScrollToNewerGroup;
-				}
-				else
-				{
-					collectionView.Scrolled += ReplaceFromScrolled;
-				}
-
-				try
-				{
-					collectionView.ScrollToGroup(fromProvisionalHeaderLoaded ? offscreenGroup : 1, animate: false);
-					Assert.True(requested, fromProvisionalHeaderLoaded
-						? "The newer request must occur inside the provisional header's Loaded callback."
-						: "The newer request must occur inside Scrolled.");
-					Assert.Null(native.AfterNextLayout);
-					Assert.InRange((double)native.ContentOffset.Y - TargetOffset(), -33d, -31d);
-
-					var afterCorrection = new TaskCompletionSource<bool>();
-					DispatchQueue.MainQueue.DispatchAsync(() => afterCorrection.SetResult(true));
-					await afterCorrection.Task;
-					Assert.InRange((double)native.ContentOffset.Y - TargetOffset(), -1d, 1d);
-				}
-				finally
-				{
-					native.AfterNextLayout = null;
-					requestFromLoaded = null;
-					collectionView.Scrolled -= ReplaceFromScrolled;
-				}
-			});
-		}
-
-		[Theory]
-		[InlineData(0, true, false, false)]
-		[InlineData(12, true, false, false)]
-		[InlineData(12, false, false, false)]
-		[InlineData(12, false, true, false)]
-		[InlineData(12, false, true, true)]
-		public async Task UnavailableGroupHeaderDoesNotStopAnimatedItemScroll(int unavailableGroup, bool collapsed, bool collapseOnLoaded,
-			bool child)
-		{
-			SetupBuilder();
-
-			const int targetGroup = 7;
-			var groups = Enumerable.Range(0, 16).Select(_ => new[] { "First", "Second", "Third" }).ToArray();
-			bool unavailableHeaderLoaded = false;
-			var collectionView = new CollectionView
-			{
-				HeightRequest = 250,
-				IsGrouped = true,
-				ItemsSource = groups,
-				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 56, Text = "Item" }),
-				GroupHeaderTemplate = new DataTemplate(() =>
-				{
-					var header = new Label
-					{
-						IsVisible = !collapsed,
-						HeightRequest = collapsed ? -1 : collapseOnLoaded ? 48 : 0,
-						Text = "Group header"
-					};
-					if (collapseOnLoaded)
-					{
-						header.Loaded += (sender, _) =>
-						{
-							var label = (Label)sender;
-							if (ReferenceEquals(label.BindingContext, groups[unavailableGroup]))
-							{
-								unavailableHeaderLoaded = true;
-								label.IsVisible = false;
-							}
-						};
-					}
-					return child ? new VerticalStackLayout { Children = { header } } : header;
-				})
-			};
-
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
-			{
-				var nativeView = handler.Controller.CollectionView;
-				using var firstHeaderPath = NSIndexPath.FromItemSection(0, 0);
-				await AssertEventually(() =>
-					nativeView.Window is not null &&
-					nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, firstHeaderPath)?.Frame.IsEmpty == !collapseOnLoaded);
-
-				using var headerPath = NSIndexPath.FromItemSection(0, unavailableGroup);
-				if (unavailableGroup != 0)
-				{
-					Assert.Null(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
-					var estimate = nativeView.GetLayoutAttributesForSupplementaryElement(UICollectionElementKindSectionKey.Header, headerPath);
-					Assert.NotNull(estimate);
-					Assert.False(estimate.Frame.IsEmpty);
-					Assert.True(estimate.Frame.Y > nativeView.Bounds.Y + nativeView.Bounds.Height);
-				}
-
-				var initialOffset = nativeView.ContentOffset;
-				collectionView.ScrollToGroup(unavailableGroup, animate: false);
-				if (collapseOnLoaded)
-					Assert.True(unavailableHeaderLoaded, "Preflight must load the provisional offscreen header.");
-				Assert.Equal(initialOffset, nativeView.ContentOffset);
-
-				using var itemPath = NSIndexPath.FromItemSection(0, targetGroup);
-				Assert.Null(nativeView.CellForItem(itemPath));
-				collectionView.ScrollTo(0, groupIndex: targetGroup, animate: true);
-				var request = handler.Controller.CurrentScrollRequest;
-				if (collapseOnLoaded)
-				{
-					Assert.Null(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
-					unavailableHeaderLoaded = false;
-				}
-				collectionView.ScrollToGroup(unavailableGroup, animate: false);
-				if (collapseOnLoaded)
-					Assert.True(unavailableHeaderLoaded, "The second preflight must load the provisional offscreen header.");
-				Assert.Equal(request, handler.Controller.CurrentScrollRequest);
-
-				await AssertEventually(() => nativeView.IndexPathsForVisibleItems.Any(path => path.Equals(itemPath)),
-					timeout: 5000, message: "An unavailable group header must not stop the earlier item animation.");
-			});
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task ScrollToGroupAlignsHeaderOfValueTypeGroup(bool animate) =>
-			CheckFirstScrollToGroup(animate, emptyTarget: false, scrollToStart: false, useValueTypeGroups: true);
-
-		[Fact]
-		public Task ScrollToGroupAlignsHeaderMadeVisibleWhenHandlerAttaches() =>
-			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, visibleOnHandlerAttached: true);
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task ScrollToGroupAlignsHeaderMadeVisibleWhenLoaded(bool child) =>
-			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, visibleOnLoaded: true,
-				loadedOnChild: child);
-
-		[Theory]
 		[InlineData(false, true)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
-		public async Task ScrollToGroupLoadsSiblingAfterLoadedMutatesChildren(bool addSibling, bool removeFirst)
+		public async Task CollectionViewControllerContainmentRespectsOwnership(bool parentedByHost, bool disconnectWhileMounted)
 		{
-			SetupBuilder();
+			Assert.SkipWhen(OperatingSystem.IsMacCatalyst() || !OperatingSystem.IsIOSVersionAtLeast(26),
+				"CollectionView controller containment is enabled only on iOS 26 and later.");
 
-			const int targetIndex = 7;
-			var groups = Enumerable.Range(0, 16)
-				.Select(_ => new[] { "First", "Second", "Third" })
-				.ToArray();
-			bool mutated = false;
-			bool showedSibling = false;
-			var collectionView = new CollectionView
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(RegisterCommonHandlers));
+
+			await CreateHandlerAndAddToWindow<PageHandler>(new ContentPage { Content = new Grid() }, pageHandler =>
 			{
-				HeightRequest = 320,
-				IsGrouped = true,
-				ItemsSource = groups,
-				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 56, Text = "Item" }),
-				GroupHeaderTemplate = new DataTemplate(() =>
+				var host = pageHandler.ViewController;
+				var collectionView = new CollectionView();
+				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
+				var controller = handler.Controller;
+				var nativeView = handler.PlatformView;
+
+				try
 				{
-					var first = new BoxView { HeightRequest = 0 };
-					var sibling = new Label { HeightRequest = 48, Text = "Group header", IsVisible = false };
-					var layout = new VerticalStackLayout { Children = { first } };
-					if (!addSibling)
-						layout.Children.Add(sibling);
+					Assert.Null(nativeView.Window);
+					Assert.Null(controller.ParentViewController);
 
-					first.Loaded += (_, _) =>
-					{
-						if (ReferenceEquals(first.BindingContext, groups[targetIndex]))
-						{
-							mutated = true;
-							if (addSibling)
-								layout.Children.Add(sibling);
-							if (removeFirst)
-								layout.Children.Remove(first);
-						}
-					};
-					sibling.Loaded += (_, _) =>
-					{
-						if (ReferenceEquals(sibling.BindingContext, groups[targetIndex]))
-						{
-							showedSibling = true;
-							sibling.IsVisible = true;
-						}
-					};
-					return layout;
-				})
-			};
+					if (parentedByHost)
+						host.AddChildViewController(controller);
 
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
-			{
-				var nativeView = handler.Controller.CollectionView;
-				await AssertEventually(() => nativeView.Window is not null && nativeView.Bounds.Height > 0 &&
-					nativeView.NumberOfSections() == groups.Length);
-				using var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
-				Assert.Null(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
+					host.View.AddSubview(nativeView);
+					if (parentedByHost)
+						controller.DidMoveToParentViewController(host);
 
-				collectionView.ScrollToGroup(targetIndex, animate: false);
-				Assert.True(mutated);
-				Assert.True(showedSibling);
+					Assert.NotNull(nativeView.Window);
+					Assert.Same(host, controller.ParentViewController);
 
-				await AssertEventually(() =>
-				{
-					var header = nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath);
-					return header is not null &&
-						header.Frame.Height > 0 &&
-						Math.Abs((double)(header.Frame.Y - nativeView.AdjustedContentInset.Top - nativeView.ContentOffset.Y)) <= 1;
-				}, timeout: 5000, message: "The sibling revealed during Loaded should contribute to the provisional header and remain aligned.");
-			});
-		}
-
-		async Task CheckFirstScrollToGroup(bool animate, bool emptyTarget, bool scrollToStart, bool? startDrag = null,
-			bool useValueTypeGroups = false, bool directNativeScroll = false, bool visibleOnHandlerAttached = false,
-			bool visibleOnLoaded = false, bool loadedOnChild = false)
-		{
-			if (startDrag.HasValue)
-			{
-				EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
-				{
-					RegisterCommonHandlers(handlers);
-					handlers.AddHandler<CollectionView, ReentrantScrollCollectionViewHandler>();
-				}));
-			}
-			else
-			{
-				SetupBuilder();
-			}
-
-			const int targetIndex = 7;
-			var groups = Enumerable.Range(0, 16)
-				.Select(index => emptyTarget && index == targetIndex
-					? Array.Empty<double>()
-					: new[] { 56d, 96d, 144d, 56d, 96d })
-				.ToList();
-			var collectionView = new CollectionView
-			{
-				HeightRequest = 320,
-				IsGrouped = true,
-				ItemsSource = useValueTypeGroups ? groups.Select(group => new ArraySegment<double>(group)).ToList() : groups,
-				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems,
-				ItemTemplate = new DataTemplate(() =>
-				{
-					var label = new Label { Text = "Item" };
-					label.SetBinding(VisualElement.HeightRequestProperty, ".");
-					return label;
-				}),
-				GroupHeaderTemplate = new DataTemplate(() =>
-				{
-					var header = new Label { HeightRequest = 48, Text = "Group header", IsVisible = !visibleOnHandlerAttached && !visibleOnLoaded };
-					if (visibleOnHandlerAttached)
-						header.HandlerChanged += static (sender, _) =>
-						{
-							var label = (Label)sender;
-							if (label.Handler is not null)
-								label.IsVisible = true;
-						};
-					if (visibleOnLoaded)
-						header.Loaded += static (sender, _) =>
-						{
-							var label = (Label)sender;
-							label.IsVisible = true;
-						};
-					return loadedOnChild ? new VerticalStackLayout { Children = { header } } : header;
-				})
-			};
-
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
-			{
-				var nativeView = handler.Controller.CollectionView;
-				await AssertEventually(() => nativeView.Window is not null &&
-					nativeView.Bounds.Height > 0 && nativeView.NumberOfSections() == groups.Count);
-				using var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
-				Assert.Null(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
-				Assert.Equal(emptyTarget ? 0 : 5, (int)nativeView.NumberOfItemsInSection(targetIndex));
-				double initialOffset = nativeView.ContentOffset.Y;
-
-				if (animate)
-					collectionView.ScrollToGroup(((System.Collections.IList)collectionView.ItemsSource)[targetIndex], animate: true);
-				else
-					collectionView.ScrollToGroup(targetIndex, animate: false);
-
-				if (startDrag.HasValue)
-				{
-					var layoutView = Assert.IsType<DetachingScrollCollectionView>(nativeView);
-					double offsetBeforeCorrection = 0;
-					layoutView.AfterNextLayout = () =>
-					{
-						// Induce a known alignment error during self-sizing, where NativeScrolled
-						// leaves the queued correction alone. Do not scroll after DraggingStarted.
-						Assert.True(handler.Controller.IsInScrollLayout);
-						var header = nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath);
-						Assert.NotNull(header);
-						var alignedOffset = (double)(header.Frame.Y - nativeView.AdjustedContentInset.Top);
-						nativeView.SetContentOffset(new CGPoint(nativeView.ContentOffset.X, alignedOffset - 64), false);
-						offsetBeforeCorrection = nativeView.ContentOffset.Y;
-						Assert.InRange(offsetBeforeCorrection - alignedOffset, -65d, -63d);
-					};
-					nativeView.SetNeedsLayout();
-					handler.Controller.LayoutGroupHeaderIfNeeded(nativeView);
-					Assert.Null(layoutView.AfterNextLayout);
-
-					if (startDrag.Value)
-					{
-						Assert.IsAssignableFrom<UICollectionViewDelegateFlowLayout>(nativeView.Delegate).DraggingStarted(nativeView);
-						var afterCorrection = new TaskCompletionSource<bool>();
-						DispatchQueue.MainQueue.DispatchAsync(() => afterCorrection.SetResult(true));
-						await afterCorrection.Task;
-						Assert.InRange((double)nativeView.ContentOffset.Y - offsetBeforeCorrection, -1d, 1d);
-						return;
-					}
-				}
-
-				if (scrollToStart || directNativeScroll)
-				{
-					double requestedOffset = nativeView.ContentOffset.Y;
-					Assert.True(requestedOffset - initialOffset > (double)nativeView.Bounds.Height);
-					double expectedOffset = -nativeView.AdjustedContentInset.Top;
-					if (directNativeScroll)
-					{
-						nativeView.LayoutIfNeeded();
-						var header = nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath);
-						Assert.NotNull(header);
-						Assert.False(header.Frame.IsEmpty);
-						expectedOffset = (double)(header.Frame.Y - nativeView.AdjustedContentInset.Top) - 64;
-						nativeView.SetContentOffset(new CGPoint(nativeView.ContentOffset.X, expectedOffset), false);
-						Assert.NotNull(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
-					}
+					// Disconnect before window removal so that removal cannot mask a disconnect regression.
+					if (disconnectWhileMounted)
+						((IElementHandler)handler).DisconnectHandler();
 					else
 					{
-						collectionView.ScrollToStart(animate: false);
+						nativeView.RemoveFromSuperview();
+						Assert.Null(nativeView.Window);
 					}
 
-					// Observe the offset after the earlier header request's queued correction could run.
-					var afterCorrection = new TaskCompletionSource<bool>();
-					DispatchQueue.MainQueue.DispatchAsync(() => afterCorrection.SetResult(true));
-					await afterCorrection.Task;
-					Assert.InRange((double)nativeView.ContentOffset.Y - expectedOffset, -1d, 1d);
-					return;
-				}
+					Assert.Same(parentedByHost ? host : null, controller.ParentViewController);
 
-				await AssertEventually(() =>
+					if (disconnectWhileMounted && !parentedByHost)
+					{
+						nativeView.RemoveFromSuperview();
+						Assert.Null(nativeView.Window);
+
+						host.View.AddSubview(nativeView);
+						Assert.NotNull(nativeView.Window);
+						Assert.Null(controller.ParentViewController);
+
+						GC.KeepAlive(collectionView);
+					}
+				}
+				finally
 				{
-					var header = nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath);
-					double offset = nativeView.ContentOffset.Y;
-					return header is not null &&
-						offset - initialOffset > (double)nativeView.Bounds.Height &&
-						Math.Abs((double)(header.Frame.Y - nativeView.AdjustedContentInset.Top) - offset) <= 1;
-				}, timeout: 5000, message: "The first jump should align the target group's realized header with the top of the viewport.");
+					if (controller.ParentViewController is not null)
+						controller.WillMoveToParentViewController(null);
+
+					nativeView.RemoveFromSuperview();
+
+					if (controller.ParentViewController is not null)
+						controller.RemoveFromParentViewController();
+
+					((IElementHandler)handler).DisconnectHandler();
+				}
 			});
 		}
 
@@ -996,179 +781,6 @@ namespace Microsoft.Maui.DeviceTests
 			protected override (bool VisibleItems, int First, int Center, int Last) GetVisibleItemsIndex()
 				=> (true, 0, 4, 9);
 		}
-
-		[Theory(DisplayName = "Scrolled always calls custom visible-item hooks")]
-		[InlineData("nothing")]
-		[InlineData("a Scrolled handler")]
-		[InlineData("an OnScrolled override")]
-		[InlineData("RemainingItemsThreshold")]
-		public async Task ScrolledCallsCustomVisibleItemsIndex(string user)
-		{
-			SetupBuilder();
-
-			var collectionView = user == "an OnScrolled override" ? new CollectionViewOverridingOnScrolled() : new CollectionView();
-			collectionView.HeightRequest = 200;
-			collectionView.WidthRequest = 300;
-			collectionView.ItemsSource = Enumerable.Range(0, 10).Select(i => $"Item {i}").ToList();
-			collectionView.ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 });
-			if (user == "a Scrolled handler")
-				collectionView.Scrolled += (_, _) => { };
-			if (user == "RemainingItemsThreshold")
-				collectionView.RemainingItemsThreshold = 5;
-
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
-			{
-				var nativeView = handler.Controller.CollectionView;
-				using var delegator = new VisibleItemsCountingDelegator(nativeView.CollectionViewLayout, handler.Controller);
-
-				delegator.Scrolled(nativeView);
-
-				Assert.Equal(1, delegator.VisibleItemsLookups);
-			});
-		}
-
-		[Fact]
-		public async Task ScrolledCallsCustomVisibleItemsIndexPath()
-		{
-			SetupBuilder();
-
-			var collectionView = new CollectionView
-			{
-				HeightRequest = 200,
-				WidthRequest = 300,
-				ItemsSource = new[] { "Item" },
-				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 })
-			};
-
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
-			{
-				var nativeView = handler.Controller.CollectionView;
-				using var delegator = new VisibleIndexPathsCountingDelegator(nativeView.CollectionViewLayout, handler.Controller);
-
-				delegator.Scrolled(nativeView);
-
-				Assert.Equal(1, delegator.VisibleItemsLookups);
-			});
-		}
-
-		[Fact]
-		public async Task ScrolledCallsLegacyVisibleItemsHooks()
-		{
-			await InvokeOnMainThreadAsync(() =>
-			{
-				var collectionView = new CollectionView();
-#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
-				using var layout = new ListViewLayout(new LinearItemsLayout(ItemsLayoutOrientation.Vertical), ItemSizingStrategy.MeasureAllItems);
-				using var controller = new StructuredItemsViewController<CollectionView>(collectionView, layout);
-#pragma warning restore CS0618
-				using var delegator = new LegacyVisibleItemsCountingDelegator(layout, controller);
-				using var scrollView = new UIScrollView();
-
-				delegator.Scrolled(scrollView);
-
-				Assert.Equal(1, delegator.VisibleItemsLookups);
-				Assert.Equal(1, delegator.VisibleIndexPathLookups);
-			});
-		}
-
-		// The deltas of the first Scrolled event a handler gets are measured from the scroll before, which Scrolled skips
-		// the visible items for when nothing listens. Whether an item was visible then still counts: Scrolled reports
-		// offsets of 0 while none is.
-		[Theory(DisplayName = "Scrolled measures deltas from scrolls nothing listened to")]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ScrolledMeasuresDeltasFromScrollsNothingListenedTo(bool onlyHeaderVisible)
-		{
-			SetupBuilder();
-
-			var collectionView = new CollectionView
-			{
-				HeightRequest = 400,
-				WidthRequest = 300,
-				ItemsSource = Enumerable.Range(0, 100).Select(i => $"Item {i}").ToList(),
-				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 }),
-				Header = onlyHeaderVisible ? new BoxView { HeightRequest = 2000 } : null,
-			};
-
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
-			{
-				var nativeView = handler.Controller.CollectionView;
-				Assert.True(Assert.IsAssignableFrom<ItemsViewDelegator2<ReorderableItemsView, ReorderableItemsViewController2<ReorderableItemsView>>>(nativeView.Delegate).CanSkipVisibleItems);
-				Assert.Equal(onlyHeaderVisible, nativeView.IndexPathsForVisibleItems.Length == 0);
-
-				nativeView.SetContentOffset(new CGPoint(0, 500), false);
-
-				ItemsViewScrolledEventArgs scrolled = null;
-				collectionView.Scrolled += (_, e) => scrolled = e;
-				nativeView.SetContentOffset(new CGPoint(0, 600), false);
-
-				Assert.NotNull(scrolled);
-				Assert.Equal(onlyHeaderVisible ? 0 : 600 + (double)nativeView.ContentInset.Top, scrolled.VerticalOffset, 3);
-				Assert.Equal(onlyHeaderVisible ? 0 : 100, scrolled.VerticalDelta, 3);
-			});
-		}
-
-		class VisibleItemsCountingDelegator : ReorderableItemsViewDelegator2<ReorderableItemsView, ReorderableItemsViewController2<ReorderableItemsView>>
-		{
-			public VisibleItemsCountingDelegator(UICollectionViewLayout layout, ItemsViewController2<ReorderableItemsView> controller)
-				: base(layout, Assert.IsType<ReorderableItemsViewController2<ReorderableItemsView>>(controller))
-			{
-			}
-
-			public int VisibleItemsLookups { get; private set; }
-
-			protected override (bool VisibleItems, int First, int Center, int Last) GetVisibleItemsIndex()
-			{
-				VisibleItemsLookups++;
-				return base.GetVisibleItemsIndex();
-			}
-		}
-
-		class CollectionViewOverridingOnScrolled : CollectionView
-		{
-			protected override void OnScrolled(ItemsViewScrolledEventArgs e) => base.OnScrolled(e);
-		}
-
-		class VisibleIndexPathsCountingDelegator : ItemsViewDelegator2<ReorderableItemsView, ItemsViewController2<ReorderableItemsView>>
-		{
-			public VisibleIndexPathsCountingDelegator(UICollectionViewLayout layout, ItemsViewController2<ReorderableItemsView> controller)
-				: base(layout, controller)
-			{
-			}
-
-			public int VisibleItemsLookups { get; private set; }
-
-			protected override (bool VisibleItems, NSIndexPath First, NSIndexPath Center, NSIndexPath Last) GetVisibleItemsIndexPath()
-			{
-				VisibleItemsLookups++;
-				return base.GetVisibleItemsIndexPath();
-			}
-		}
-
-#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
-		class LegacyVisibleItemsCountingDelegator : ItemsViewDelegator<CollectionView, StructuredItemsViewController<CollectionView>>
-		{
-			public LegacyVisibleItemsCountingDelegator(ItemsViewLayout layout, StructuredItemsViewController<CollectionView> controller)
-				: base(layout, controller)
-			{
-			}
-
-			public int VisibleItemsLookups { get; private set; }
-			public int VisibleIndexPathLookups { get; private set; }
-
-			protected override (bool VisibleItems, int First, int Center, int Last) GetVisibleItemsIndex()
-			{
-				VisibleItemsLookups++;
-				return base.GetVisibleItemsIndex();
-			}
-
-			protected override (bool VisibleItems, NSIndexPath First, NSIndexPath Center, NSIndexPath Last) GetVisibleItemsIndexPath()
-			{
-				VisibleIndexPathLookups++;
-				return (false, null, null, null);
-			}
-		}
-#pragma warning restore CS0618
 
 		[Theory]
 		[InlineData(false, true, 0, 0)]
@@ -1539,71 +1151,6 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData("View")]
-		[InlineData("Template")]
-		[InlineData("String")]
-		public async Task FooterFollowsEmptyViewUntilThereAreItems(string footer)
-		{
-			SetupBuilder();
-
-			var items = new ObservableCollection<string>();
-			var collectionView = new CollectionView
-			{
-				ItemsSource = items,
-				EmptyView = new Label { Text = "Empty" },
-			};
-
-			switch (footer)
-			{
-				case "View":
-					collectionView.Footer = new Label { Text = "Footer" };
-					break;
-				case "Template":
-					collectionView.FooterTemplate = new DataTemplate(() => new Label { Text = "Footer" });
-					break;
-				default:
-					collectionView.Footer = "Footer";
-					break;
-			}
-
-			var frame = collectionView.Frame;
-
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
-			{
-				await WaitForUIUpdate(frame, collectionView);
-
-				var platformView = Assert.IsAssignableFrom<UIView>(handler.PlatformView);
-				var nativeCollectionView = platformView as UICollectionView
-					?? platformView.Subviews.OfType<UICollectionView>().First();
-
-				UIView FooterView() => nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag);
-				UIView EmptyView() => nativeCollectionView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
-
-				// The footer is created in a layout pass and positioned in the next one.
-				void Layout()
-				{
-					nativeCollectionView.SetNeedsLayout();
-					nativeCollectionView.LayoutIfNeeded();
-				}
-
-				await AssertEventually(() =>
-				{
-					Layout();
-					return FooterView() is { } footerView && EmptyView() is { } emptyView
-						&& Math.Abs(footerView.Frame.Top - emptyView.Frame.Bottom) < 0.5;
-				});
-
-				items.Add("Item");
-				await AssertEventually(() =>
-				{
-					Layout();
-					return EmptyView() is null && FooterView() is { } footerView
-						&& Math.Abs(footerView.Frame.Bottom - nativeCollectionView.ContentSize.Height) < 0.5;
-				});
-			});
-		}
-
-		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task ItemsSourceGroupedClearDoestCrash(bool clearItems)
@@ -1659,6 +1206,176 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(1, (int)nativeCollectionView.NumberOfSections());
 				Assert.Equal(1, (int)nativeCollectionView.NumberOfItemsInSection(0));
 			});
+		}
+
+		[Fact(DisplayName = "Non-grouped GridItemsLayout with GroupHeaderTemplate uses CollectionView Header and Footer")]
+		public async Task NonGroupedGridLayoutWithGroupHeaderTemplateUsesHeaderAndFooter()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				IsGrouped = false,
+				ItemsSource = null,
+				GroupHeaderTemplate = new DataTemplate(() => new Label { Text = "Group Header" }),
+				Header = new Label { Text = "Header" },
+				Footer = new Label { Text = "Footer" },
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+			var initialFrame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(initialFrame, collectionView);
+
+				collectionView.ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical);
+
+				var nativeCollectionView = handler.Controller.CollectionView;
+				nativeCollectionView.SetNeedsLayout();
+				nativeCollectionView.LayoutIfNeeded();
+
+				Assert.Equal(1, (int)nativeCollectionView.NumberOfSections());
+				Assert.Contains(nativeCollectionView.GetVisibleSupplementaryViews(UICollectionElementKindSectionKey.Header),
+					view => view.Tag == StructuredItemsViewController2<ReorderableItemsView>.HeaderTag);
+				Assert.Contains(nativeCollectionView.GetVisibleSupplementaryViews(UICollectionElementKindSectionKey.Footer),
+					view => view.Tag == StructuredItemsViewController2<ReorderableItemsView>.FooterTag);
+			});
+		}
+
+		[Theory(DisplayName = "Disabling grouping on a scrolled grid with group headers and no Header or Footer does not crash")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DisablingGroupingOnScrolledGridWithoutHeaderOrFooterDoesNotCrash(bool forceOutgoingLayout)
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					RegisterCommonHandlers(handlers);
+					handlers.AddHandler<CollectionView, GroupingTransitionCollectionViewHandler>();
+				});
+			});
+
+			var groupData = new ObservableCollection<CollectionViewStringGroup>();
+			for (int i = 0; i < 10; i++)
+			{
+				groupData.Add(new($"Group {i}", Enumerable.Range(0, 6).Select(n => $"Item {i}-{n}").ToList()));
+			}
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				IsGrouped = true,
+				ItemsSource = groupData,
+				ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical),
+				GroupHeaderTemplate = new DataTemplate(() => new Label { Text = "Group Header" }),
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 })
+			};
+			var initialFrame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<GroupingTransitionCollectionViewHandler>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(initialFrame, collectionView);
+
+				var controller = Assert.IsType<GroupingTransitionController>(handler.Controller);
+				var nativeCollectionView = handler.Controller.CollectionView;
+				nativeCollectionView.LayoutIfNeeded();
+				nativeCollectionView.SetContentOffset(new CGPoint(0, 200), false);
+				nativeCollectionView.LayoutIfNeeded();
+				Assert.True(nativeCollectionView.ContentOffset.Y > 0, "The collection must be scrolled before disabling grouping.");
+				Assert.NotEmpty(nativeCollectionView.GetVisibleSupplementaryViews(UICollectionElementKindSectionKey.Header));
+
+				controller.OutgoingLayout = nativeCollectionView.CollectionViewLayout;
+				controller.ForceLayoutDuringSourceUpdate = forceOutgoingLayout;
+				try
+				{
+					collectionView.IsGrouped = false;
+				}
+				finally
+				{
+					controller.OutgoingLayout = null;
+					controller.ForceLayoutDuringSourceUpdate = false;
+				}
+
+				nativeCollectionView.SetNeedsLayout();
+				nativeCollectionView.LayoutIfNeeded();
+
+				Assert.False(controller.ReturnedNullDuringTransition, "A supplementary-view request from the outgoing layout returned null.");
+				if (forceOutgoingLayout)
+				{
+					Assert.True(controller.SupplementaryRequestsDuringTransition > 0,
+						"UIKit must request a supplementary view before the layout swap; otherwise the transition concern was not exercised.");
+				}
+				Assert.Equal(1, (int)nativeCollectionView.NumberOfSections());
+				Assert.Equal(groupData.Count, (int)nativeCollectionView.NumberOfItemsInSection(0));
+				Assert.Empty(nativeCollectionView.GetVisibleSupplementaryViews(UICollectionElementKindSectionKey.Header));
+			});
+		}
+
+		public class GroupingTransitionCollectionViewHandler : CollectionViewHandler2
+		{
+			protected override ItemsViewController2<ReorderableItemsView> CreateController(
+				ReorderableItemsView itemsView, UICollectionViewLayout layout) =>
+				new GroupingTransitionController(itemsView, layout);
+		}
+
+		class GroupingTransitionController : ReorderableItemsViewController2<ReorderableItemsView>
+		{
+			static readonly NSString MissingSupplementaryViewReuseId = new NSString("GroupingTransitionMissingSupplementaryView");
+
+			public UICollectionViewLayout OutgoingLayout { get; set; }
+			public bool ForceLayoutDuringSourceUpdate { get; set; }
+			public int SupplementaryRequestsDuringTransition { get; private set; }
+			public bool ReturnedNullDuringTransition { get; private set; }
+
+			public GroupingTransitionController(ReorderableItemsView itemsView, UICollectionViewLayout layout)
+				: base(itemsView, layout)
+			{
+			}
+
+			protected override void RegisterViewTypes()
+			{
+				base.RegisterViewTypes();
+				CollectionView.RegisterClassForSupplementaryView(typeof(UICollectionReusableView),
+					UICollectionElementKindSection.Header, MissingSupplementaryViewReuseId);
+			}
+
+			public override void UpdateItemsSource()
+			{
+				base.UpdateItemsSource();
+
+				if (ForceLayoutDuringSourceUpdate && OutgoingLayout is not null && !ItemsView.IsGrouped)
+				{
+					Assert.Equal(OutgoingLayout.Handle, CollectionView.CollectionViewLayout.Handle);
+					// Force UIKit's pending layout pass after the source update but before MapIsGrouped swaps layouts.
+					CollectionView.SetNeedsLayout();
+					CollectionView.LayoutIfNeeded();
+				}
+			}
+
+			public override UICollectionReusableView GetViewForSupplementaryElement(
+				UICollectionView collectionView, NSString elementKind, NSIndexPath indexPath)
+			{
+				var view = base.GetViewForSupplementaryElement(collectionView, elementKind, indexPath);
+				if (OutgoingLayout is not null && !ItemsView.IsGrouped
+					&& collectionView.CollectionViewLayout.Handle == OutgoingLayout.Handle
+					&& elementKind == UICollectionElementKindSectionKey.Header)
+				{
+					SupplementaryRequestsDuringTransition++;
+					if (view is null)
+					{
+						ReturnedNullDuringTransition = true;
+						// Keep the native runner alive so the test reports the null result as an assertion failure.
+						return (UICollectionReusableView)collectionView.DequeueReusableSupplementaryView(
+							elementKind, MissingSupplementaryViewReuseId, indexPath);
+					}
+				}
+
+				return view;
+			}
 		}
 
 		[Fact(DisplayName = "Removing a grouped CollectionView section does not crash")]
@@ -2205,105 +1922,6 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.False(weakHandler.IsAlive, "CollectionViewHandler2 should have been garbage collected");
 		}
 
-		[Fact(DisplayName = "CollectionView Does Not Leak When Removed From Live Layout")]
-		public async Task CollectionViewDoesNotLeakWhenRemovedFromLiveLayout()
-		{
-			SetupBuilder();
-
-			var items = new ObservableCollection<string> { "Item 1", "Item 2", "Item 3" };
-			var itemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical);
-			var references = await AddAndRemoveCollectionViews(items, itemsLayout);
-
-			await AssertionExtensions.WaitForGC(references);
-
-			GC.KeepAlive(items);
-			GC.KeepAlive(itemsLayout);
-		}
-
-		[Fact(DisplayName = "CollectionView Does Not Retain Shared Items Source Observers")]
-		public async Task CollectionViewDoesNotRetainSharedItemsSourceObservers()
-		{
-			SetupBuilder();
-
-			var items = new ObservableCollection<string> { "Item 1", "Item 2", "Item 3" };
-			var itemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical);
-			var initialSubscriberCount = GetCollectionChangedSubscriberCount(items);
-			var references = await AddAndRemoveCollectionViews(items, itemsLayout);
-
-			await AssertionExtensions.WaitForGC(references);
-
-			Assert.Equal(initialSubscriberCount, GetCollectionChangedSubscriberCount(items));
-			GC.KeepAlive(items);
-			GC.KeepAlive(itemsLayout);
-		}
-
-		[Fact(DisplayName = "Grouped CollectionView Does Not Retain Shared Items Source Observers")]
-		public async Task GroupedCollectionViewDoesNotRetainSharedItemsSourceObservers()
-		{
-			SetupBuilder();
-
-			var groups = new ObservableCollection<ObservableCollection<string>>
-			{
-				new() { "Group 1 Item 1" },
-				new() { "Group 2 Item 1" }
-			};
-			var itemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical);
-			var groupSubscriberCount = GetCollectionChangedSubscriberCount(groups);
-			var itemSubscriberCounts = groups.Select(GetCollectionChangedSubscriberCount).ToArray();
-			var references = await AddAndRemoveCollectionViews(groups, itemsLayout, isGrouped: true);
-
-			await AssertionExtensions.WaitForGC(references);
-
-			Assert.Equal(groupSubscriberCount, GetCollectionChangedSubscriberCount(groups));
-			for (int i = 0; i < groups.Count; i++)
-			{
-				Assert.Equal(itemSubscriberCounts[i], GetCollectionChangedSubscriberCount(groups[i]));
-			}
-
-			GC.KeepAlive(groups);
-			GC.KeepAlive(itemsLayout);
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		async Task<WeakReference[]> AddAndRemoveCollectionViews<T>(
-			IEnumerable<T> items,
-			IItemsLayout itemsLayout,
-			bool isGrouped = false)
-		{
-			var references = new List<WeakReference>();
-			var layout = new VerticalStackLayout();
-
-			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
-			{
-				for (int i = 0; i < 20; i++)
-				{
-					var collectionView = new CollectionView
-					{
-						IsGrouped = isGrouped,
-						ItemsLayout = itemsLayout,
-						ItemsSource = items,
-						ItemTemplate = new DataTemplate(() => new Label())
-					};
-
-					layout.Add(collectionView);
-					await Task.Delay(50);
-
-					references.Add(new WeakReference(collectionView));
-					references.Add(new WeakReference(collectionView.Handler));
-					layout.Remove(collectionView);
-				}
-			});
-
-			return references.ToArray();
-		}
-
-		static int GetCollectionChangedSubscriberCount<T>(ObservableCollection<T> source)
-		{
-			var field = typeof(ObservableCollection<T>).GetField("CollectionChanged", BindingFlags.Instance | BindingFlags.NonPublic);
-			Assert.NotNull(field);
-			return (field.GetValue(source) as Delegate)?.GetInvocationList().Length ?? 0;
-		}
-
 		/// <summary>
 		/// Simulates what a developer might do with a Page/View
 		/// </summary>
@@ -2320,6 +1938,60 @@ namespace Microsoft.Maui.DeviceTests
 				Labels.Add(new(label));
 				return label;
 			}
+		}
+
+		[Fact(DisplayName = "CollectionView ScrollTo Does Not Dispose An Equal Index Path")]
+		public Task ScrollToDoesNotDisposeEqualIndexPath() =>
+#pragma warning disable CS0618 // The legacy handler is still supported and has the same ScrollTo code path.
+			ScrollToDoesNotDisposeEqualIndexPathHelper<CollectionViewHandler>();
+#pragma warning restore CS0618
+
+		[Fact(DisplayName = "CollectionViewHandler2 ScrollTo Does Not Dispose An Equal Index Path")]
+		public Task ScrollToDoesNotDisposeEqualIndexPath2() =>
+			ScrollToDoesNotDisposeEqualIndexPathHelper<CollectionViewHandler2>();
+
+		async Task ScrollToDoesNotDisposeEqualIndexPathHelper<THandler>()
+			where THandler : class, IElementHandler
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CollectionView, THandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				WidthRequest = 300,
+				ItemsSource = Enumerable.Range(0, 20).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<THandler>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(collectionView.Frame, collectionView);
+
+				// Small index paths are tagged pointers, so this shares its managed wrapper with the
+				// index path ScrollTo creates for item 0. Other components (e.g. Shell flyout cells)
+				// may hold such a path; ScrollTo must not dispose it (issue #41588).
+				var heldElsewhere = NSIndexPath.FromItemSection(0, 0);
+				Assert.NotEqual<IntPtr>(IntPtr.Zero, heldElsewhere.Handle);
+
+				collectionView.ScrollTo(10, animate: false);
+				collectionView.ScrollTo(0, animate: false);
+
+				Assert.NotEqual<IntPtr>(IntPtr.Zero, heldElsewhere.Handle);
+				Assert.Equal(0, (int)heldElsewhere.Item);
+				GC.KeepAlive(heldElsewhere);
+			});
 		}
 
 		[Fact]
