@@ -6,6 +6,7 @@ namespace Microsoft.Maui.Handlers
 	{
 		bool ShouldCaptureTabAppearanceMapping(IElementHandler handler, string property);
 		void CaptureTabAppearanceMapping(string property, Action<string> updateValue);
+		void DeferTabAppearanceRefresh(string property);
 	}
 
 	public partial class TabbedViewHandler
@@ -15,7 +16,14 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (((IElementHandler)this).VirtualView is ICoveredTabAppearanceMapping view &&
 				view.ShouldCaptureTabAppearanceMapping(this, property))
-				view.CaptureTabAppearanceMapping(property, base.UpdateValue);
+			{
+				// A derived override can write native state after base.UpdateValue returns,
+				// outside any capture here, so rerun the whole refresh once the page is uncovered.
+				if (GetType() == typeof(TabbedViewHandler))
+					view.CaptureTabAppearanceMapping(property, base.UpdateValue);
+				else
+					view.DeferTabAppearanceRefresh(property);
+			}
 			else
 				base.UpdateValue(property);
 		}

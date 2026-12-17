@@ -37,6 +37,7 @@ namespace Microsoft.Maui.Controls
 		string? _capturingTabAppearanceProperty;
 		Action<string>? _stageCoveredTabAppearance;
 		List<string>? _pendingTabAppearanceMappings;
+		HashSet<string>? _pendingTabAppearanceRefreshes;
 		(StackPanel Area, object? Value)? _pendingSelectionIndicator;
 		(StackPanel Area, string Property, Dictionary<string, object?> Resources)? _pendingTabText;
 		(StackPanel Area, string Property, TabBarDisplayModeExtensions.BackgroundSnapshot Background)? _pendingTabBackground;
@@ -219,6 +220,7 @@ namespace Microsoft.Maui.Controls
 			_topForegroundBeforeOptIn = null;
 			_iconForegroundsBeforeOptIn = null;
 			_pendingTabAppearanceMappings = null;
+			_pendingTabAppearanceRefreshes = null;
 			_pendingSelectionIndicator = null;
 			_pendingTabText = null;
 			_pendingTabBackground = null;
@@ -266,6 +268,7 @@ namespace Microsoft.Maui.Controls
 				else
 				{
 					_pendingTabAppearanceMappings = null;
+					_pendingTabAppearanceRefreshes = null;
 					_pendingSelectionIndicator = null;
 					_pendingTabText = null;
 					_pendingTabBackground = null;
@@ -886,8 +889,24 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		void ICoveredTabAppearanceMapping.DeferTabAppearanceRefresh(string property)
+		{
+			if (!DeferTabAppearanceMapping(property))
+				return;
+
+			(_pendingTabAppearanceRefreshes ??= new()).Add(property);
+			// The full refresh reapplies the app's customizations, so drop older staged results.
+			if (_pendingTabText?.Property == property)
+				_pendingTabText = null;
+			if (_pendingTabBackground?.Property == property)
+				_pendingTabBackground = null;
+			if (property == nameof(SelectedTabColor))
+				_pendingSelectionIndicator = null;
+		}
+
 		void CaptureCoveredTabAppearanceMapping(string property, Action<string> updateValue)
 		{
+			_pendingTabAppearanceRefreshes?.Remove(property);
 			bool backgroundMapping = property is nameof(BarBackground) or nameof(BarBackgroundColor);
 			bool textMapping = property is nameof(BarTextColor) or nameof(SelectedTabColor) or nameof(UnselectedTabColor);
 			bool observeIndicator = property == nameof(SelectedTabColor) ||
@@ -1087,6 +1106,7 @@ namespace Microsoft.Maui.Controls
 				if (pending.Count == 0 || TabBarDisplayMode != TabBarDisplayMode.Default)
 				{
 					_pendingTabAppearanceMappings = null;
+					_pendingTabAppearanceRefreshes = null;
 					_pendingSelectionIndicator = null;
 					_pendingTabText = null;
 					_pendingTabBackground = null;
@@ -1095,6 +1115,12 @@ namespace Microsoft.Maui.Controls
 
 				var property = pending[0];
 				pending.RemoveAt(0);
+				if (_pendingTabAppearanceRefreshes?.Remove(property) == true)
+				{
+					// Direct refreshes through derived handlers rerun the whole UpdateValue override.
+					handler.UpdateValue(property);
+					continue;
+				}
 				var text = _pendingTabText is { } customText && customText.Property == property ? customText : default;
 				if (text.Area is not null)
 					_pendingTabText = null;

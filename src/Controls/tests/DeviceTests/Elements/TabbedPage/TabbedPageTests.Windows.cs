@@ -2034,6 +2034,45 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task CoveredDirectRefreshKeepsDerivedHandlerCustomization()
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<TabbedPage, PurpleTopBackgroundTabbedViewHandler>()));
+			var tabs = CreateBasicTabbedPage();
+			tabs.BarBackgroundColor = Colors.Blue;
+			var navigation = new NavigationPage(tabs);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea?.Background is WSolidColorBrush);
+
+				var covering = CreateBasicTabbedPage();
+				covering.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				await navigation.PushAsync(covering, false);
+				var derived = Assert.IsType<PurpleTopBackgroundTabbedViewHandler>(tabs.Handler);
+				derived.Customize = true;
+				derived.UpdateValue(nameof(TabbedPage.BarBackgroundColor));
+				await navigation.PopAsync(false);
+
+				var brush = Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Background);
+				Assert.Equal(Colors.Purple.ToWindowsColor(), brush.Color);
+			});
+		}
+
+		class PurpleTopBackgroundTabbedViewHandler : TabbedViewHandler
+		{
+			public bool Customize { get; set; }
+
+			public override void UpdateValue(string property)
+			{
+				base.UpdateValue(property);
+				if (Customize && property == nameof(TabbedPage.BarBackgroundColor) &&
+					MauiContext?.GetNavigationRootManager().RootView is WindowRootView { NavigationViewControl.TopNavArea: { } top })
+					top.Background = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
