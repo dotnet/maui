@@ -1177,8 +1177,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task PageStartDoesNotCommitSameUrlReplacementHeaders()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task StalePageCallbackDoesNotCommitSameUrlReplacementHeaders(bool replaceOnCommit)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 				handlers.AddHandler<WebView>(_ => new RecordingWebViewHandler())));
@@ -1192,8 +1194,11 @@ namespace Microsoft.Maui.DeviceTests
 				var source = (IWebViewRequestDelegate)platform;
 				source.LoadUrl(url, new Dictionary<string, string> { [RequestHeaderName] = "first" });
 
-				using var client = new ReplacingPageStartClient(handler);
+				using var client = new ReplacingPageCallbackClient(handler, replaceOnCommit);
 				client.OnPageStarted(platform, url, null);
+				if (replaceOnCommit)
+					client.OnPageCommitVisible(platform, url);
+
 				var state = Assert.IsType<WebViewRequestHeaders>(handler.RequestHeaders);
 				Assert.NotNull(state.PendingScope);
 				Assert.Null(state.GetReloadHeaders(url));
@@ -1208,19 +1213,33 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class ReplacingPageStartClient(WebViewHandler handler) : MauiWebViewClient(handler)
+		sealed class ReplacingPageCallbackClient(WebViewHandler handler, bool replaceOnCommit) : MauiWebViewClient(handler)
 		{
 			bool _replaced;
 
 			public override void OnPageStarted(global::Android.Webkit.WebView? view, string? url, global::Android.Graphics.Bitmap? favicon)
+			{
+				if (!replaceOnCommit)
+					Replace(view, url);
+
+				base.OnPageStarted(view, url, favicon);
+			}
+
+			public override void OnPageCommitVisible(global::Android.Webkit.WebView? view, string? url)
+			{
+				if (replaceOnCommit)
+					Replace(view, url);
+
+				base.OnPageCommitVisible(view, url);
+			}
+
+			void Replace(global::Android.Webkit.WebView? view, string? url)
 			{
 				if (!_replaced && view is IWebViewRequestDelegate source)
 				{
 					_replaced = true;
 					source.LoadUrl(url, new Dictionary<string, string> { [RequestHeaderName] = "replacement" });
 				}
-
-				base.OnPageStarted(view, url, favicon);
 			}
 		}
 

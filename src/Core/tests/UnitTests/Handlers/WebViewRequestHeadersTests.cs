@@ -153,23 +153,28 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			Assert.Null(state.GetReloadHeaders("https://evil.net/"));
 		}
 
-		[Fact]
-		public void StaleAndroidPageCommitDoesNotConsumeReplacementHeaders()
+		[Theory]
+		[InlineData("https://api.example.com/previous")]
+		[InlineData("https://api.example.com/replacement")]
+		public void StaleAndroidPageCommitDoesNotConsumeReplacementHeaders(string previous)
 		{
-			const string previous = "https://api.example.com/previous";
 			const string replacement = "https://api.example.com/replacement";
 			const string redirected = "https://api.example.com/landing";
 			var state = new WebViewRequestHeaders();
 			state.BeginRequest(previous, Headers("previous"));
+			var previousScope = state.PendingScope;
 			state.BeginRequest(replacement, Headers("replacement"));
 			var pending = state.PendingScope;
 
-			state.OnAndroidPageCommitted(previous);
+			state.OnAndroidPageCommitted(previous, previousScope);
 			Assert.Same(pending, state.PendingScope);
 			Assert.Null(state.GetReloadHeaders(previous));
 
 			state.OnAndroidRedirect(redirected);
-			state.OnAndroidPageCommitted(redirected);
+			state.OnAndroidPageCommitted(replacement, pending);
+			Assert.Same(pending, state.PendingScope);
+
+			state.OnAndroidPageCommitted(redirected, pending);
 			Assert.Null(state.PendingScope);
 			Assert.Equal("replacement", state.GetReloadHeaders(redirected)!["Authorization"]);
 		}

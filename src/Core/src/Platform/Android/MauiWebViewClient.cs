@@ -2,6 +2,7 @@
 using System.Runtime.CompilerServices;
 using Android.Graphics;
 using Android.Webkit;
+using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Platform
 {
@@ -11,6 +12,7 @@ namespace Microsoft.Maui.Platform
 		WeakReference<WebViewHandler?> _handler;
 		ConditionalWeakTable<WebView, LayoutNavigationApproval>? _layoutNavigationApprovals;
 		string? _lastUrlNavigatedCancel;
+		WebViewRequestHeaderScope? _startedHeaderScope;
 
 		sealed record LayoutNavigationApproval(string Url, int NavigationVersion);
 
@@ -161,6 +163,8 @@ namespace Microsoft.Maui.Platform
 			}
 
 			var navigationVersion = handler.NavigationVersion;
+			var isAttachedView = ReferenceEquals(attachedView, view);
+			var startedHeaderScope = isAttachedView ? handler.RequestHeaders?.PendingScope : null;
 			var cancel = false;
 			bool approved = view is not null && !ReferenceEquals(attachedView, view) &&
 				_layoutNavigationApprovals?.TryGetValue(view, out var approval) == true &&
@@ -187,6 +191,9 @@ namespace Microsoft.Maui.Platform
 			}
 			else
 			{
+				if (isAttachedView)
+					_startedHeaderScope = startedHeaderScope;
+
 				_navigationResult = WebNavigationResult.Success;
 				base.OnPageStarted(view, url, favicon);
 			}
@@ -194,11 +201,11 @@ namespace Microsoft.Maui.Platform
 
 		public override void OnPageCommitVisible(WebView? view, string? url)
 		{
-			// A page-start callback can be forwarded by a custom client after it has started a replacement load.
-			// Wait for the document to commit before promoting pending headers to reload headers.
+			// A custom client can start a replacement before forwarding this document's commit.
 			if (view is not null && _handler.TryGetTarget(out var handler) && handler is not null &&
-				ReferenceEquals(((IElementHandler)handler).PlatformView, view))
-				handler.RequestHeaders?.OnAndroidPageCommitted(url);
+				ReferenceEquals(((IElementHandler)handler).PlatformView, view) &&
+				handler.RequestHeaders?.OnAndroidPageCommitted(url, _startedHeaderScope) == true)
+				_startedHeaderScope = null;
 
 			base.OnPageCommitVisible(view, url);
 		}
@@ -345,6 +352,7 @@ namespace Microsoft.Maui.Platform
 		{
 			_handler.SetTarget(null);
 			_layoutNavigationApprovals = null;
+			_startedHeaderScope = null;
 		}
 	}
 }

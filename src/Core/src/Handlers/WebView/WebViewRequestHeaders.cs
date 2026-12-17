@@ -214,14 +214,16 @@ namespace Microsoft.Maui.Handlers
 		public void OnCommitted(string? url, WebViewRequestHeaderScope? scope) =>
 			_current = scope is not null && scope.IsAllowed(url) ? scope : null;
 
-		public void OnAndroidPageCommitted(string? url)
+		public bool OnAndroidPageCommitted(string? url, WebViewRequestHeaderScope? startedScope)
 		{
-			// A document from an earlier load may commit before its replacement.
+			// The same URL can be loaded again before the previous document's commit is forwarded.
 			if (_pending is not null &&
-				!string.Equals(NormalizeUrl(url), _navigationUrl ?? _pendingUrl, StringComparison.Ordinal))
-				return;
+				(!ReferenceEquals(startedScope, _pending) ||
+					!string.Equals(NormalizeUrl(url), _navigationUrl ?? _pendingUrl, StringComparison.Ordinal)))
+				return false;
 
 			OnCommitted(url);
+			return true;
 		}
 
 		public void OnAndroidRedirect(string? url)
