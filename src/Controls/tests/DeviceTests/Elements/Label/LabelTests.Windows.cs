@@ -7,6 +7,8 @@ using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Xunit;
+using ResourceDictionary = Microsoft.Maui.Controls.ResourceDictionary;
+using Style = Microsoft.Maui.Controls.Style;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -133,6 +135,66 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(container.IsHitTestVisible);
 				Assert.False(handler.PlatformView.IsHitTestVisible);
 			});
+		}
+
+		[Fact]
+		public async Task BackgroundStyleChangeKeepsLabelInItsContainer()
+		{
+			SetupBuilder();
+
+			const string styleKey = "Headline";
+			const string backgroundKey = "LabelBackgroundColor";
+			const string foregroundKey = "LabelTextColor";
+			const string text = "Theme label";
+			var defaultTheme = CreateTheme(Colors.White, Colors.Black);
+			var alternateTheme = CreateTheme(Colors.Black, Colors.White);
+			var label = new Label { Text = text };
+			label.SetDynamicResource(VisualElement.StyleProperty, styleKey);
+			var layout = new VerticalStackLayout { label };
+			var themes = layout.Resources.MergedDictionaries;
+			themes.Add(defaultTheme);
+
+			await AttachAndRun(layout, _ =>
+			{
+				var handler = Assert.IsType<LabelHandler>(label.Handler);
+				var container = Assert.IsType<WrapperView>(handler.ContainerView);
+				var parent = Assert.IsAssignableFrom<FrameworkElement>(container.Parent);
+				var textBlock = handler.PlatformView;
+
+				AssertTheme(Colors.White, Colors.Black);
+
+				themes.Clear();
+				themes.Add(alternateTheme);
+				AssertTheme(Colors.Black, Colors.White);
+
+				themes.Clear();
+				themes.Add(defaultTheme);
+				AssertTheme(Colors.White, Colors.Black);
+
+				void AssertTheme(Color background, Color foreground)
+				{
+					Assert.Same(container, handler.ContainerView);
+					Assert.Same(parent, container.Parent);
+					Assert.Same(container, textBlock.Parent);
+					Assert.Equal(Microsoft.UI.Xaml.Visibility.Visible, textBlock.Visibility);
+					Assert.Equal(text, textBlock.Text);
+					Assert.Equal(background, Assert.IsType<Microsoft.UI.Xaml.Media.SolidColorBrush>(container.Background).Color.ToColor());
+					Assert.Equal(foreground, Assert.IsType<Microsoft.UI.Xaml.Media.SolidColorBrush>(textBlock.Foreground).Color.ToColor());
+				}
+			});
+
+			static ResourceDictionary CreateTheme(Color background, Color foreground)
+			{
+				var style = new Style(typeof(Label));
+				style.Setters.AddDynamicResource(VisualElement.BackgroundColorProperty, backgroundKey);
+				style.Setters.AddDynamicResource(Label.TextColorProperty, foregroundKey);
+				return new ResourceDictionary
+				{
+					{ backgroundKey, background },
+					{ foregroundKey, foreground },
+					{ styleKey, style }
+				};
+			}
 		}
 
 		[Fact]
