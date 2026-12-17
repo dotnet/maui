@@ -3,6 +3,8 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Runtime.CompilerServices;
+using System.Threading;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
@@ -10,14 +12,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		readonly GroupableItemsView _groupableItemsView;
 		readonly ICollectionChangedNotifier _notifier;
-		readonly IList _groupSource;
+		readonly IList _liveGroupSource;
+		IList _dispatchedGroupSource;
+		IList _groupSource => _dispatchedGroupSource ?? _liveGroupSource;
 		List<IItemsViewSource> _groups = new List<IItemsViewSource>();
+		readonly List<(object Group, int SourceIndex)> _displayedGroups = new();
 		readonly bool _hasGroupHeaders;
 		readonly bool _hasGroupFooters;
 		readonly GroupOffsetTable _groupOffsets = new GroupOffsetTable();
 		bool _hasLiveCountGroups;
 		bool _buildingGroupOffsets;
 		bool _disposed;
+		int _queuedOuterChanges;
+		ConditionalWeakTable<object, object> _tapSelections;
+		bool _releaseChildSnapshotsAfterDrain;
+		static readonly object NullTapSelection = new();
 		readonly WeakNotifyCollectionChangedProxy _proxy;
 		readonly NotifyCollectionChangedEventHandler _collectionChanged;
 		WeakEventProxyFinalizer _weakProxyFinalizer;
@@ -33,6 +42,61 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal int GroupCount => _groups.Count;
+		internal bool HasDeferredItems { get; private set; }
+		internal event Action<int, int> ItemsInvalidating;
+		internal event Action<ObservableItemsSource> DeferredChangesDrained;
+
+		internal void InitializeDeferredItems()
+		{
+			var groups = _groups;
+			for (int i = 0; i < groups.Count && ReferenceEquals(groups, _groups); i++)
+			{
+				if (groups[i] is ObservableItemsSource { HasDeferredItems: true } observable)
+					observable.InitializeDeferredItems();
+			}
+		}
+
+		internal bool HasQueuedDeferredChanges =>
+			Volatile.Read(ref _queuedOuterChanges) != 0 ||
+			_groups.Exists(static source => source is ObservableItemsSource { HasQueuedDeferredChanges: true });
+
+		internal void OnChildDeferredChangesDrained(ObservableItemsSource source)
+		{
+			ReleaseChildSnapshotsAfterDrain();
+			DeferredChangesDrained?.Invoke(source);
+		}
+
+		void ReleaseChildSnapshotsAfterDrain()
+		{
+			if (_releaseChildSnapshotsAfterDrain && _groupableItemsView is SelectableItemsView selectable)
+				ReleaseUnusedChildSnapshots(selectable);
+		}
+
+		internal void NotifyChildItemsRemoved(ObservableItemsSource source, int start, int count)
+		{
+			var position = InvalidateChildItems(source, start, count);
+			if (count == 1)
+				_notifier.NotifyItemRemoved(this, position);
+			else
+				_notifier.NotifyItemRangeRemoved(this, position, count);
+		}
+
+		internal void NotifyChildItemsChanged(ObservableItemsSource source, int start, int count)
+		{
+			var position = InvalidateChildItems(source, start, count);
+			if (count == 1)
+				_notifier.NotifyItemChanged(this, position);
+			else
+				_notifier.NotifyItemRangeChanged(this, position, count);
+		}
+
+		int InvalidateChildItems(ObservableItemsSource source, int start, int count)
+		{
+			_groupOffsets.Invalidate();
+			var position = GetAbsolutePosition(source, start);
+			ItemsInvalidating?.Invoke(position, count);
+			return position;
+		}
 
 		public bool HasHeader { get; set; }
 		public bool HasFooter { get; set; }
@@ -43,7 +107,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_groupableItemsView = groupableItemsView;
 			_notifier = notifier;
 			var groupSource = groupableItemsView.ItemsSource;
-			_groupSource = groupSource as IList ?? new ListSource(groupSource);
+			_liveGroupSource = groupSource as IList ?? new ListSource(groupSource);
 
 			_hasGroupFooters = groupableItemsView.GroupFooterTemplate != null;
 			_hasGroupHeaders = groupableItemsView.GroupHeaderTemplate != null;
@@ -106,9 +170,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			int previousGroupsOffset = 0;
 
-			for (int groupIndex = 0; groupIndex < _groupSource.Count; groupIndex++)
+			for (int groupIndex = 0; groupIndex < _groups.Count; groupIndex++)
 			{
-				if (_groupSource[groupIndex].Equals(item))
+				if (_displayedGroups[groupIndex].Group.Equals(item))
 				{
 					return AdjustPositionForHeader(groupIndex);
 				}
@@ -127,44 +191,69 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return -1;
 		}
 
-		public object GetItem(int position)
+		public object GetItem(int position) => GetItem(position, out _, out _);
+
+		internal object GetItem(int position, out bool isDeferred, out bool fromUnappliedRows)
 		{
 			var (group, inGroup) = GetGroupAndIndex(position);
+			var source = _groups[group];
+			fromUnappliedRows = false;
 
-			if (IsGroupFooter(position) || IsGroupHeader(position))
+			if (!IsHeader(position) && !IsFooter(position) &&
+				(source.IsFooter(inGroup) || source.IsHeader(inGroup)))
 			{
-				// This is looping to find the group/index twice, need to make it less inefficient
-				return _groupSource[group];
+				isDeferred = false;
+				return GetGroup(group);
 			}
 
-			return _groups[group].GetItem(inGroup);
+			isDeferred = source is ObservableItemsSource { HasDeferredItems: true } or ListSource { HasDeferredItems: true };
+			fromUnappliedRows = source is ObservableItemsSource { HasQueuedDeferredPositionChanges: true, DeferredGroupSnapshot: null };
+			return source.GetItem(inGroup);
 		}
 
 		public object GetGroup(int groupIndex)
 		{
-			return _groupSource[groupIndex];
+			return _displayedGroups[groupIndex].Group;
+		}
+
+		internal void KeepDisplayedItem(int position, object item, HashSet<ObservableItemsSource> eligibleSources = null)
+		{
+			if (Volatile.Read(ref _queuedOuterChanges) != 0 || (uint)position >= (uint)Count ||
+				IsHeader(position) || IsFooter(position))
+				return;
+
+			var (group, index) = GetGroupAndIndex(position);
+			if ((uint)group < (uint)_groups.Count &&
+				_groups[group] is ObservableItemsSource { HasDeferredItems: true, HasQueuedDeferredChanges: false } source &&
+				(eligibleSources is null || eligibleSources.Contains(source)) &&
+				!source.IsHeader(index) && !source.IsFooter(index))
+			{
+				source.KeepDisplayedItem(index, item);
+			}
+		}
+
+		internal ItemTappedEventArgs CreateItemTappedEventArgs(object item, int position, int groupIndex)
+		{
+			// The adapter position includes the collection header and group footers, and may omit group headers.
+			var itemIndex = position - (HasHeader ? 1 : 0) - (_hasGroupFooters ? groupIndex : 0) +
+				(_hasGroupHeaders ? 0 : groupIndex + 1);
+
+			return new ItemTappedEventArgs(_displayedGroups[groupIndex].Group, item, itemIndex);
 		}
 
 		internal int GetGroupHeaderPosition(int? groupIndex, object group)
 		{
-			int index = groupIndex ?? _groupSource.IndexOf(group);
-			if (!_hasGroupHeaders || (uint)index >= (uint)_groupSource.Count)
+			if (!_hasGroupHeaders)
 				return -1;
 
 			int position = 0;
-			int trackedIndex = 0;
-			for (int i = 0; i <= index; i++)
+			for (int i = 0; i < _displayedGroups.Count; i++)
 			{
-				if (_groupSource[i] is not IEnumerable or string)
-					continue;
-
-				if (trackedIndex >= _groups.Count)
-					return -1;
-
-				if (i == index)
+				var displayed = _displayedGroups[i];
+				if (groupIndex.HasValue ? displayed.SourceIndex == groupIndex.Value : Equals(displayed.Group, group))
 					return AdjustPositionForHeader(position);
 
-				position += _groups[trackedIndex++].Count;
+				position += _groups[i].Count;
 			}
 
 			return -1;
@@ -188,7 +277,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// the changes)
 		public void NotifyDataSetChanged()
 		{
-			Reload();
+			// A full refresh also invalidates old positions past the new count.
+			ItemsInvalidating?.Invoke(0, int.MaxValue);
+			// A queued outer edit has not updated the displayed group indices yet.
+			if (_dispatchedGroupSource is null && Volatile.Read(ref _queuedOuterChanges) != 0)
+				_groupOffsets.Invalidate();
+			else
+				UpdateGroupTracking(childChange: true);
+			_notifier.NotifyDataSetChanged();
+			OnGroupTrackingChanged();
 		}
 
 		public void NotifyItemChanged(IItemsViewSource group, int localIndex)
@@ -213,12 +310,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_notifier.NotifyItemMoved(this, localFromIndex, localToIndex);
 		}
 
-		public void NotifyItemRangeChanged(IItemsViewSource group, int localStartIndex, int localEndIndex)
+		public void NotifyItemRangeChanged(IItemsViewSource group, int localStartIndex, int count)
 		{
 			_groupOffsets.Invalidate();
 			localStartIndex = GetAbsolutePosition(group, localStartIndex);
-			localEndIndex = GetAbsolutePosition(group, localEndIndex);
-			_notifier.NotifyItemRangeChanged(this, localStartIndex, localEndIndex);
+			_notifier.NotifyItemRangeChanged(this, localStartIndex, count);
 		}
 
 		public void NotifyItemRangeInserted(IItemsViewSource group, int localIndex, int count)
@@ -253,6 +349,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (disposing)
 			{
+				ItemsInvalidating = null;
+				DeferredChangesDrained = null;
 				ClearGroupTracking();
 
 				if (_proxy is not null)
@@ -301,9 +399,33 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return offsets.IsValid;
 		}
 
-		void UpdateGroupTracking()
+		void UpdateGroupTracking(NotifyCollectionChangedEventArgs change = null, int resolvedAddIndex = -1, bool childChange = false)
 		{
-			ClearGroupTracking();
+			Dictionary<int, IItemsViewSource> snapshots = null;
+			HashSet<IItemsViewSource> retainedSources = null;
+			if ((change is not null || childChange) && HasDeferredItems && _groupableItemsView is SelectableItemsView selectable)
+			{
+				var tapEnabled = selectable.IsItemTapEnabled;
+				var selected = tapEnabled ? null : GetActiveTapSelections(selectable);
+				for (int i = 0; i < _groups.Count; i++)
+				{
+					var source = _groups[i];
+					if (source is not (ListSource { HasDeferredItems: true } or ObservableItemsSource { HasDeferredItems: true }))
+						continue;
+
+					var (group, oldIndex) = _displayedGroups[i];
+					var newIndex = childChange ? oldIndex : MapSourceIndex(oldIndex, change, resolvedAddIndex);
+					if ((uint)newIndex < (uint)_groupSource.Count &&
+						IsSameGroup(group, _groupSource[newIndex]) &&
+						(tapEnabled || (selected is not null && ContainsSelection(source, selected))))
+					{
+						(snapshots ??= new()).Add(newIndex, source);
+						(retainedSources ??= new()).Add(source);
+					}
+				}
+			}
+
+			ClearGroupTracking(retainedSources);
 
 			for (int n = 0; n < _groupSource.Count; n++)
 			{
@@ -311,28 +433,157 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				if (group is IEnumerable list && group is not string) // Exclude string: it implements IEnumerable<char> but is a scalar value, not a group
 				{
-					var source = ItemsSourceFactory.Create(list, _groupableItemsView, this);
+					var source = snapshots is not null && snapshots.TryGetValue(n, out var snapshot)
+						? snapshot
+						: ItemsSourceFactory.Create(list, _groupableItemsView, this);
 					// Directly wrapped lists and observables can change before this source sees a notification.
 					_hasLiveCountGroups |= (list is IList && source is ListSource)
 						|| source is ObservableItemsSource { HasLiveCount: true };
+					HasDeferredItems |= source is ObservableItemsSource { HasDeferredItems: true } or
+						ListSource { HasDeferredItems: true };
 					source.HasFooter = _hasGroupFooters;
 					source.HasHeader = _hasGroupHeaders;
 					_groups.Add(source);
+					_displayedGroups.Add((group, n));
 				}
 			}
 		}
 
-		void ClearGroupTracking()
+		static bool ContainsSelection(IItemsViewSource source, HashSet<object> selected)
 		{
+			IList items = source switch
+			{
+				ListSource list => list.Items,
+				ObservableItemsSource observable => observable.DeferredGroupSnapshot,
+				_ => null
+			};
+			if (items is null)
+				return false;
+
+			for (int i = 0; i < items.Count; i++)
+			{
+				if (selected.Contains(items[i] ?? NullTapSelection))
+					return true;
+			}
+
+			return false;
+		}
+
+		internal void UpdateTapSelectionRetention(SelectableItemsView selectable, bool tapEnabled)
+		{
+			_tapSelections = null;
+			_releaseChildSnapshotsAfterDrain = false;
+			if (tapEnabled)
+				return;
+
+			if (selectable.SelectionMode == SelectionMode.Single && selectable.SelectedItem is { } item)
+			{
+				Capture(item);
+			}
+			else if (selectable.SelectionMode == SelectionMode.Multiple)
+			{
+				var items = selectable.SelectedItems;
+				for (int i = 0; i < items.Count; i++)
+					Capture(items[i]);
+			}
+
+			ReleaseUnusedChildSnapshots(selectable, tapJustDisabled: true);
+
+			void Capture(object selected) =>
+				(_tapSelections ??= new()).TryAdd(selected ?? NullTapSelection, NullTapSelection);
+		}
+
+		internal void ReleaseUnusedChildSnapshots(SelectableItemsView selectable, bool tapJustDisabled = false)
+		{
+			if (selectable.IsItemTapEnabled || (!tapJustDisabled && _tapSelections is null && !_releaseChildSnapshotsAfterDrain))
+				return;
+
+			// Until notifications drain, adapter positions still use the applied child counts.
+			_releaseChildSnapshotsAfterDrain = HasQueuedDeferredChanges;
+			if (_releaseChildSnapshotsAfterDrain)
+				return;
+
+			var selected = GetActiveTapSelections(selectable);
+			if (selected is null)
+				_tapSelections = null;
+			foreach (var group in _groups)
+			{
+				if (group is ObservableItemsSource { DeferredGroupSnapshot: not null } observable &&
+					(selected is null || !ContainsSelection(observable, selected)))
+					observable.ReleaseDeferredItems();
+			}
+		}
+
+		HashSet<object> GetActiveTapSelections(SelectableItemsView selectable)
+		{
+			// Do not retain items selected after tap opt-out or root rows that are no longer selected.
+			if (_tapSelections is null)
+				return null;
+
+			HashSet<object> selected = null;
+			if (selectable.SelectionMode == SelectionMode.Single)
+			{
+				if (selectable.SelectedItem is { } item && _tapSelections.TryGetValue(item, out _))
+					selected = new(ReferenceEqualityComparer.Instance) { item };
+			}
+			else if (selectable.SelectionMode == SelectionMode.Multiple)
+			{
+				var items = selectable.SelectedItems;
+				for (int i = 0; i < items.Count; i++)
+				{
+					var item = items[i] ?? NullTapSelection;
+					if (_tapSelections.TryGetValue(item, out _))
+						(selected ??= new(ReferenceEqualityComparer.Instance)).Add(item);
+				}
+			}
+
+			return selected;
+		}
+
+		static int MapSourceIndex(int index, NotifyCollectionChangedEventArgs change, int resolvedAddIndex = -1)
+		{
+			var oldCount = change.OldItems?.Count ?? 0;
+			var newCount = change.NewItems?.Count ?? 0;
+			var oldIndex = change.OldStartingIndex;
+			var newIndex = resolvedAddIndex >= 0 ? resolvedAddIndex : change.NewStartingIndex;
+			if (index < 0 || (oldCount > 0 && oldIndex < 0) || (newCount > 0 && newIndex < 0))
+				return -1;
+
+			// Track occurrences by their indexes so repeated group references keep distinct rows.
+			if (oldCount > 0 && index >= oldIndex)
+			{
+				if (index - oldIndex < oldCount)
+					return change.Action == NotifyCollectionChangedAction.Move ? newIndex + index - oldIndex : -1;
+
+				index -= oldCount;
+			}
+
+			return newCount > 0 && index >= newIndex ? index + newCount : index;
+		}
+
+		void ShiftDisplayedGroupIndices(NotifyCollectionChangedEventArgs change, int resolvedAddIndex = -1)
+		{
+			for (int i = 0; i < _displayedGroups.Count; i++)
+			{
+				var (group, index) = _displayedGroups[i];
+				_displayedGroups[i] = (group, MapSourceIndex(index, change, resolvedAddIndex));
+			}
+		}
+
+		void ClearGroupTracking(HashSet<IItemsViewSource> retainedSources = null)
+		{
+			_displayedGroups.Clear();
 			_groupOffsets.Invalidate();
 			_hasLiveCountGroups = false;
+			HasDeferredItems = false;
 			var groups = _groups;
 			if (_buildingGroupOffsets)
 				_groups = new List<IItemsViewSource>();
 
 			for (int n = groups.Count - 1; n >= 0; n--)
 			{
-				groups[n].Dispose();
+				if (retainedSources?.Contains(groups[n]) != true)
+					groups[n].Dispose();
 			}
 
 			if (ReferenceEquals(groups, _groups))
@@ -346,7 +597,71 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			_groupableItemsView.Dispatcher.DispatchIfRequired(() => CollectionChanged(args));
+			var dispatcher = _groupableItemsView.Dispatcher;
+			if (dispatcher.IsDispatchRequired || Volatile.Read(ref _queuedOuterChanges) != 0)
+			{
+				// The indices in this notification describe this version of the outer list.
+				Interlocked.Increment(ref _queuedOuterChanges);
+				var dispatched = false;
+				try
+				{
+					var groups = new ArrayList(_liveGroupSource);
+					dispatched = dispatcher.Dispatch(() =>
+					{
+						try
+						{
+							CollectionChanged(args, groups);
+						}
+						finally
+						{
+							Interlocked.Decrement(ref _queuedOuterChanges);
+						}
+
+						OnGroupTrackingChanged();
+					});
+				}
+				finally
+				{
+					if (!dispatched)
+						Interlocked.Decrement(ref _queuedOuterChanges);
+				}
+			}
+			else
+			{
+				CollectionChanged(args, _dispatchedGroupSource is null ? null : new ArrayList(_liveGroupSource));
+				OnGroupTrackingChanged();
+			}
+		}
+
+		void OnGroupTrackingChanged()
+		{
+			if (_disposed)
+				return;
+
+			// A retired child will not signal its drain, even if a callback was queued.
+			ReleaseChildSnapshotsAfterDrain();
+			DeferredChangesDrained?.Invoke(null);
+
+			// Child enumeration can notify another change. Seed only after the outer change is applied.
+			if (HasDeferredItems && _groupableItemsView.IsItemTapEnabled)
+				InitializeDeferredItems();
+		}
+
+		void CollectionChanged(NotifyCollectionChangedEventArgs args, IList groups)
+		{
+			if (_disposed)
+				return;
+
+			var previous = _dispatchedGroupSource;
+			_dispatchedGroupSource = groups;
+			try
+			{
+				CollectionChanged(args);
+			}
+			finally
+			{
+				_dispatchedGroupSource = previous;
+			}
 		}
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args)
@@ -381,6 +696,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void Add(NotifyCollectionChangedEventArgs args)
 		{
+			if (args.NewItems.Count == 0)
+				return;
+
+			var sourceIndex = args.NewStartingIndex;
+			if (sourceIndex < 0 && (sourceIndex = ResolveAddedRangeIndex(args.NewItems)) < 0)
+			{
+				Reload();
+				return;
+			}
+
 			var count = 0;
 
 			foreach (var item in args.NewItems)
@@ -397,18 +722,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (count == 0)
 			{
+				ShiftDisplayedGroupIndices(args, sourceIndex);
 				return;
 			}
 
-			var groupIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _groupSource.IndexOf(args.NewItems[0]);
-			var groupCount = args.NewItems.Count;
 			var previousGroupCount = _groups.Count;
 
-			UpdateGroupTracking();
+			UpdateGroupTracking(args, sourceIndex);
+
+			// Source indexes include scalars that do not appear in the displayed groups.
+			var groupIndex = Math.Min(sourceIndex, _groups.Count - 1);
+			while (groupIndex > 0 && _displayedGroups[groupIndex - 1].SourceIndex >= sourceIndex)
+				groupIndex--;
 
 			// Determine the absolute starting position and the number of items in the groups being added
 			var absolutePosition = GetAbsolutePosition(_groups[groupIndex], 0);
-			var itemCount = CountItemsInGroups(groupIndex, groupCount);
+			var itemCount = CountItemsInGroups(groupIndex, count);
 
 			if (itemCount == 0)
 			{
@@ -429,6 +758,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_notifier.NotifyItemRangeInserted(this, absolutePosition, itemCount);
 		}
 
+		int ResolveAddedRangeIndex(IList addedItems)
+		{
+			var start = -1;
+			var first = addedItems[0];
+			var lastPossibleStart = _groupSource.Count - addedItems.Count;
+			for (var i = 0; i <= lastPossibleStart; i++)
+			{
+				if (!IsSameGroup(first, _groupSource[i]))
+					continue;
+
+				if (start >= 0)
+					return -1;
+				start = i;
+			}
+
+			if (start >= 0)
+			{
+				for (var i = 1; i < addedItems.Count; i++)
+				{
+					if (!IsSameGroup(addedItems[i], _groupSource[start + i]))
+						return -1;
+				}
+			}
+			return start;
+		}
+
+		static bool IsSameGroup(object expected, object current) =>
+			ReferenceEquals(expected, current) || (current is ValueType && Equals(expected, current));
+
 		void Remove(NotifyCollectionChangedEventArgs args)
 		{
 			var count = 0;
@@ -446,6 +804,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (count == 0)
 			{
+				ShiftDisplayedGroupIndices(args);
 				return;
 			}
 
@@ -468,7 +827,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var itemCount = CountItemsInGroups(groupIndex, groupCount);
 			var previousGroupCount = _groups.Count;
 
-			UpdateGroupTracking();
+			UpdateGroupTracking(args);
 
 			if (itemCount == 0)
 			{
@@ -522,12 +881,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (newItemCount == 1)
 			{
 				_notifier.NotifyItemChanged(this, absolutePosition);
-				UpdateGroupTracking();
+				UpdateGroupTracking(args);
 			}
 			else
 			{
 				_notifier.NotifyItemRangeChanged(this, absolutePosition, newItemCount * 2);
-				UpdateGroupTracking();
+				UpdateGroupTracking(args);
 			}
 		}
 
@@ -539,9 +898,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var itemCount = CountItemsInGroups(start, end - start);
 			var absolutePosition = GetAbsolutePosition(_groups[start], 0);
 
+			// A range change does not remap holder positions to the moved groups.
+			ItemsInvalidating?.Invoke(absolutePosition, itemCount);
 			_notifier.NotifyItemRangeChanged(this, absolutePosition, itemCount);
 
-			UpdateGroupTracking();
+			UpdateGroupTracking(args);
 		}
 
 		int GetAbsolutePosition(IItemsViewSource group, int indexInGroup)
