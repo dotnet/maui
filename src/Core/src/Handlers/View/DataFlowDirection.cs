@@ -4,7 +4,7 @@ using PlatformView = UIKit.UIView;
 using PlatformView = Android.Views.View;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
-#elif !PLATFORM
+#elif (NETSTANDARD || !PLATFORM)
 #endif
 
 namespace Microsoft.Maui.Handlers
