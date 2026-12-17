@@ -2220,7 +2220,7 @@ static class SetPropertyHelpers
 				var local = NewReceiverLocal();
 				var helper = UnusedExpressionIdentifier(expression, $"__MauiCheckHandler{_nextLocal++}");
 				var receiver = rewrittenHandlerMember.Expression.WithoutTrivia();
-				var argument = rewritten.ArgumentList.Arguments[0];
+				var argument = rewritten.ArgumentList.Arguments[rewritten.ArgumentList.Arguments.Count - 1];
 				var receiverType = handler.Receiver.ToFQDisplayString();
 				var handlerType = handler.Parameter.Type.ToFQDisplayString();
 				// Bind the interpolation to a parameter that still receives the original instance. The
@@ -2265,15 +2265,20 @@ static class SetPropertyHelpers
 		(ITypeSymbol Receiver, IParameterSymbol Parameter)? GetReceiverHandler(InvocationExpressionSyntax node)
 		{
 			if (node.Expression is not MemberAccessExpressionSyntax member
-				|| node.ArgumentList.Arguments.Count != 1
-				|| GetInstanceMethod(node) is not { IsGenericMethod: false, Parameters.Length: 1 } method
-				|| method.Parameters[0].RefKind != RefKind.None
+				|| node.ArgumentList.Arguments.Count == 0
+				|| model is null
+				|| GetInstanceMethod(node) is not { IsGenericMethod: false }
 				|| GetCheckableReceiverType(member.Expression) is not { IsReferenceType: true } receiver
-				|| !IsInActiveConditionalBranch(member.Expression)
-				|| !model!.GetConversion(node.ArgumentList.Arguments[0].Expression).IsInterpolatedStringHandler)
+				|| !IsInActiveConditionalBranch(member.Expression))
 				return null;
 
-			var parameter = method.Parameters[0];
+			// Only check after the last explicit argument, so earlier arguments still run in source order.
+			var lastArgument = node.ArgumentList.Arguments[node.ArgumentList.Arguments.Count - 1];
+			if (!model.GetConversion(lastArgument.Expression).IsInterpolatedStringHandler
+				|| model.GetOperation(lastArgument) is not Microsoft.CodeAnalysis.Operations.IArgumentOperation
+					{ Parameter: { RefKind: RefKind.None } parameter })
+				return null;
+
 			var attribute = parameter.GetAttributes().FirstOrDefault(attribute =>
 				attribute.AttributeClass?.ToFQDisplayString() == "global::System.Runtime.CompilerServices.InterpolatedStringHandlerArgumentAttribute");
 			if (attribute?.ConstructorArguments.Length != 1)

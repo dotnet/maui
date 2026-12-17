@@ -519,10 +519,16 @@ namespace Test
 	}
 
 	[Theory]
-	[InlineData(false, false, "child: value root")]
-	[InlineData(true, false, null)]
-	[InlineData(true, true, "constructor failed")]
-	public void InstanceCallPreservesReceiverDependentInterpolatedStringHandler(bool missing, bool throws, string? expected)
+	[InlineData("", "INTERPOLATION", "", false, false, "child: value root")]
+	[InlineData("", "INTERPOLATION", "", true, false, null)]
+	[InlineData("", "INTERPOLATION", "", true, true, "constructor failed")]
+	[InlineData("int prefix, ", "0, INTERPOLATION", "", false, false, "child: value root")]
+	[InlineData("int prefix, ", "0, INTERPOLATION", "", true, false, null)]
+	[InlineData("int prefix, ", "prefix: 0, value: INTERPOLATION", "", true, true, "constructor failed")]
+	[InlineData("", "INTERPOLATION", ", int flags = 0", true, false, null)]
+	[InlineData("", "INTERPOLATION", ", int flags = 0", true, true, "constructor failed")]
+	public void InstanceCallPreservesReceiverDependentInterpolatedStringHandler(
+		string leadingParameter, string arguments, string trailingParameter, bool missing, bool throws, string? expected)
 	{
 		var code = $$"""
 			#nullable enable
@@ -551,7 +557,7 @@ namespace Test
 			{
 				public Model? Child { get; init; }
 				public string Name { get; init; } = "";
-				public string Format([InterpolatedStringHandlerArgument("")] Handler value) => value.ToString();
+				public string Format({{leadingParameter}}[InterpolatedStringHandlerArgument("")] Handler value{{trailingParameter}}) => value.ToString();
 			}
 			public partial class TestPage : ContentPage
 			{
@@ -571,7 +577,8 @@ namespace Test
 				}
 			}
 			""";
-		Assert.Equal([expected, "1"], RunGeneratedScenario(BindingXaml("{= Child.Format($&quot;value {Name}&quot;)}"), code));
+		var callArguments = arguments.Replace("INTERPOLATION", "$&quot;value {Name}&quot;", StringComparison.Ordinal);
+		Assert.Equal([expected, "1"], RunGeneratedScenario(BindingXaml($"{{= Child.Format({callArguments})}}"), code));
 	}
 
 	[Theory]
