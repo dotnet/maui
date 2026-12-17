@@ -646,7 +646,8 @@ namespace Microsoft.Maui
 				t_nativeBackgroundHandler = null;
 				var outer = button?.SuspendRadiusMappings() ?? default;
 				t_mappingComposition = (button is not null && !isRadiusMapping ? handler : null,
-					button is not null && !isBackgroundMapping ? handler : null, null, null, Dispatched: true);
+					button is not null && !isBackgroundMapping ? handler : null, null, null, Dispatched: true,
+					CustomizedRadiusHandler: isRadiusMapping && mapping.Target is CornerRadiusMapping { IsStock: false } ? handler : null);
 				try
 				{
 					mapping(handler, view);
@@ -673,7 +674,8 @@ namespace Microsoft.Maui
 #if IOS || MACCATALYST
 		[ThreadStatic]
 		static (IElementHandler? RadiusHandler, IElementHandler? BackgroundHandler,
-			Platform.MauiImageButton? RadiusButton, Platform.MauiImageButton? BackgroundButton, bool Dispatched) t_mappingComposition;
+			Platform.MauiImageButton? RadiusButton, Platform.MauiImageButton? BackgroundButton,
+			bool Dispatched, IElementHandler? CustomizedRadiusHandler) t_mappingComposition;
 
 		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_cornerRadiusMappings = new();
 		static readonly ConditionalWeakTable<Action<IElementHandler, IElement>, Action<IElementHandler, IElement>> s_backgroundMappings = new();
@@ -686,7 +688,7 @@ namespace Microsoft.Maui
 		internal static bool EnlistCornerRadiusMapping(IElementHandler handler, Platform.MauiImageButton button)
 		{
 			if (!ReferenceEquals(t_mappingComposition.RadiusHandler, handler))
-				return false;
+				return ReferenceEquals(t_mappingComposition.CustomizedRadiusHandler, handler);
 
 			if (t_mappingComposition.RadiusButton is null)
 			{
@@ -722,7 +724,8 @@ namespace Microsoft.Maui
 			}
 
 			var previous = t_mappingComposition;
-			t_mappingComposition = (handler, ReferenceEquals(t_nativeBackgroundHandler, handler) ? null : handler, null, null, Dispatched: false);
+			t_mappingComposition = (handler, ReferenceEquals(t_nativeBackgroundHandler, handler) ? null : handler,
+				null, null, Dispatched: false, CustomizedRadiusHandler: null);
 			try
 			{
 				mapping?.Invoke(handler, view);
@@ -734,7 +737,8 @@ namespace Microsoft.Maui
 		}
 
 		static void EndMappingComposition((IElementHandler? RadiusHandler, IElementHandler? BackgroundHandler,
-			Platform.MauiImageButton? RadiusButton, Platform.MauiImageButton? BackgroundButton, bool Dispatched) previous)
+			Platform.MauiImageButton? RadiusButton, Platform.MauiImageButton? BackgroundButton,
+			bool Dispatched, IElementHandler? CustomizedRadiusHandler) previous)
 		{
 			var composition = t_mappingComposition;
 			t_mappingComposition = previous;
@@ -857,6 +861,8 @@ namespace Microsoft.Maui
 
 			public Action<IElementHandler, IElement> Inner => _mapping;
 
+			public bool IsStock => ReferenceEquals(UnwrapFrameworkMapping(_mapping), Handlers.ImageButtonHandler.StockCornerRadiusMapping);
+
 			// Scope the effective mapping, not the stock delegate inside an app's customization.
 			void Invoke(IElementHandler handler, IElement view)
 			{
@@ -902,6 +908,9 @@ namespace Microsoft.Maui
 				}
 			}
 		}
+
+		internal static Action<IElementHandler, IElement> UnwrapFrameworkMapping(Action<IElementHandler, IElement> mapping) =>
+			mapping.Target is FrameworkCell cell && ReferenceEquals(mapping, cell.Mapping) ? cell.Current : mapping;
 #endif
 
 		/// <summary>
@@ -918,6 +927,10 @@ namespace Microsoft.Maui
 			}
 
 			public Action<IElementHandler, IElement> Mapping { get; }
+
+#if IOS || MACCATALYST
+			public Action<IElementHandler, IElement> Current => _current;
+#endif
 
 			public void Modify(Func<Action<IElementHandler, IElement>?, Action<IElementHandler, IElement>> modification) =>
 				_current = modification(_current);
