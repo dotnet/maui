@@ -52,7 +52,7 @@ If neither an `area-*` nor a `platform/*` label clearly applies, **noop**.
 - Specific control mentioned → matching `area-controls-<name>` (e.g., `CollectionView` → `area-controls-collectionview`, `Entry` → `area-controls-entry`, `Map` / `Maps` → `area-controls-map`, `Window` → `area-controls-window`, `WebView` → `area-controls-webview`, `HybridWebView` → `area-controls-hybridwebview`). **Always** use the `area-controls-<name>` prefix — never invent shorter aliases (e.g., the Maps area is `area-controls-map`, **not** `area-maps`).
 - Layout, measure/arrange, sizing issues → `area-layout`.
 - Navigation, Shell routing, page navigation → `area-navigation` (or `area-controls-shell` when Shell-specific).
-- XAML parsing, markup extensions, XAML source generation → `area-xaml`.
+- XAML parsing, markup extensions, XamlC, source generators → `area-xaml`.
 - Installation, workload availability, target-framework recognition, requirements, and platform support → `area-setup`.
 - Hot reload, debugging, editor experiences, build tasks, and MSBuild/tooling behavior → `area-tooling`.
 - Project templates → `area-templates`.
