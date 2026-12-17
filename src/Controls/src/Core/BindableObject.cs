@@ -870,23 +870,31 @@ namespace Microsoft.Maui.Controls
 			else
 			{
 				var silent = (privateAttributes & SetValuePrivateFlags.Silent) != 0;
+				bool notifyAfterSet;
 				context.Attributes |= BindableContextAttributes.IsBeingSet;
-				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent);
-
-				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
-				if (delayQueue != null)
+				try
 				{
-					while (delayQueue.Count > 0)
-					{
-						SetValueArgs s = delayQueue.Dequeue();
-						if (s != null)
-							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent);
-					}
+					SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent);
 
+					Queue<SetValueArgs> delayQueue = context.DelayedSetters;
+					if (delayQueue != null)
+					{
+						while (delayQueue.Count > 0)
+						{
+							SetValueArgs s = delayQueue.Dequeue();
+							if (s != null)
+								SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent);
+						}
+					}
+				}
+				finally
+				{
+					_applying = currentlyApplying;
 					context.DelayedSetters = null;
+					notifyAfterSet = EndPropertySet(context);
 				}
 
-				if (EndPropertySet(context))
+				if (notifyAfterSet)
 					OnPropertySetSettled(property);
 			}
 		}
@@ -1048,8 +1056,14 @@ namespace Microsoft.Maui.Controls
 				if (binding != null && !currentlyApplying && specificity != SetterSpecificity.Animation)
 				{
 					_applying = true;
-					binding.Apply(true);
-					_applying = false;
+					try
+					{
+						binding.Apply(true);
+					}
+					finally
+					{
+						_applying = currentlyApplying;
+					}
 				}
 
 				OnBindablePropertySet(property, original, value, !sameValue, true);
