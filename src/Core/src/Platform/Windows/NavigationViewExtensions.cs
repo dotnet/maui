@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Maui.Graphics;
@@ -7,8 +9,9 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.AnimatedVisuals;
 using Microsoft.UI.Xaml.Media;
-using WBrush = Microsoft.UI.Xaml.Media.Brush;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.Imaging;
+using WBrush = Microsoft.UI.Xaml.Media.Brush;
 using WScrollMode = Microsoft.UI.Xaml.Controls.ScrollMode;
 using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
 
@@ -414,13 +417,39 @@ namespace Microsoft.Maui.Platform
 					return;
 				}
 
-				platformView.Source = null;
-				IconSource fallbackIconSource = foregroundColor is not null && nativeImageSource?.Value is BitmapImage { UriSource: { } uri }
-									? new BitmapIconSource { UriSource = uri, ShowAsMonochrome = true, Foreground = foregroundColor.ToPlatform() }
-									: new ImageIconSource { ImageSource = nativeImageSource?.Value };
+				IconSource fallbackIconSource;
+				bool usesNativeImageSource;
+				if (foregroundColor is not null && imageSource is IFileImageSource file &&
+				 service.GetType() == typeof(FileImageSourceService) &&
+				 Path.IsPathRooted(file.File) && File.Exists(file.File))
+				{
+					fallbackIconSource = new ImageIconSource { ImageSource = await TintLocalFlyoutImageAsync(file.File, foregroundColor) };
+					usesNativeImageSource = false;
+				}
+				else if (foregroundColor is not null && nativeImageSource?.Value is BitmapImage { UriSource: { } uri })
+				{
+					fallbackIconSource = new BitmapIconSource { UriSource = uri, ShowAsMonochrome = true, Foreground = foregroundColor.ToPlatform() };
+					usesNativeImageSource = false;
+				}
+				else
+				{
+					fallbackIconSource = new ImageIconSource { ImageSource = nativeImageSource?.Value };
+					usesNativeImageSource = true;
+				}
 
+				if (!FlyoutIconRequests.IsCurrent(platformView, request))
+				{
+					nativeImageSource?.Dispose();
+					return;
+				}
+
+				platformView.Source = null;
 				platformView.Height = platformView.Width = double.NaN;
 				platformView.FallbackIconSource = fallbackIconSource;
+				if (!usesNativeImageSource)
+				{
+					nativeImageSource?.Dispose();
+				}
 			}
 			else
 			{
@@ -432,5 +461,32 @@ namespace Microsoft.Maui.Platform
 				platformView.FallbackIconSource = fallbackIconSource;
 			}
 		}
+
+		static async Task<WriteableBitmap> TintLocalFlyoutImageAsync(string path, Color foregroundColor)
+		{
+			using var stream = File.OpenRead(path);
+			using var randomAccessStream = stream.AsRandomAccessStream();
+			var decoder = await BitmapDecoder.CreateAsync(randomAccessStream);
+			var pixels = (await decoder.GetPixelDataAsync(
+			 BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight, new BitmapTransform(),
+			 ExifOrientationMode.RespectExifOrientation, ColorManagementMode.DoNotColorManage)).DetachPixelData();
+			var color = foregroundColor.ToWindowsColor();
+
+			for (int pixelOffset = 0; pixelOffset < pixels.Length; pixelOffset += 4)
+			{
+				var alpha = pixels[pixelOffset + 3] * color.A / 255;
+				pixels[pixelOffset] = (byte)(color.B * alpha / 255);
+				pixels[pixelOffset + 1] = (byte)(color.G * alpha / 255);
+				pixels[pixelOffset + 2] = (byte)(color.R * alpha / 255);
+				pixels[pixelOffset + 3] = (byte)alpha;
+			}
+
+			var tinted = new WriteableBitmap(checked((int)decoder.OrientedPixelWidth), checked((int)decoder.OrientedPixelHeight));
+			using (var pixelStream = tinted.PixelBuffer.AsStream())
+				pixelStream.Write(pixels, 0, pixels.Length);
+			tinted.Invalidate();
+			return tinted;
+		}
+
 	}
 }
