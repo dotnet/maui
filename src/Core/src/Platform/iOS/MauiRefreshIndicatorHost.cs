@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using CoreGraphics;
-using Foundation;
 using Microsoft.Maui.Graphics;
 using UIKit;
 using IndicatorRefreshControl = Microsoft.Maui.Platform.MauiRefreshView.IndicatorRefreshControl;
@@ -24,8 +23,8 @@ namespace Microsoft.Maui.Platform
 		WeakReference<IView>? _indicator;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Callers pass a callback that only holds a weak reference to the virtual view.")]
 		Action<double, bool, bool>? _onChanged;
-		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The KVO callback only holds a weak reference to this host and is disposed on Detach.")]
-		IDisposable? _offsetObserver;
+		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The native KVO callback holds a weak reference to the managed observation, which is disposed on Detach.")]
+		KeyValueObservation? _offsetObserver;
 		WeakReference<UIScrollView>? _observedScrollView;
 		CGSize _indicatorSize;
 		nfloat _measuredWidth = -1;
@@ -148,11 +147,10 @@ namespace Microsoft.Maui.Platform
 		void IPlatformMeasureInvalidationController.InvalidateAncestorsMeasuresWhenMovedToWindow() =>
 			_measuredWidth = -1;
 
-		/// <summary>Re-targets the content offset observer when the refresh control moves to another scroll view or window.</summary>
+		/// <summary>Re-targets the scroll observations when the refresh control moves to another scroll view or window.</summary>
 		internal void ScrollViewChanged()
 		{
-			// The observer references the scroll view, which retains this host through the refresh control,
-			// so only observe while on screen.
+			// Only observe while on screen.
 			var scrollView = _isAttached && Window is not null ? RefreshControl?.Superview as UIScrollView : null;
 			UIScrollView? observed = null;
 			_observedScrollView?.TryGetTarget(out observed);
@@ -165,17 +163,18 @@ namespace Microsoft.Maui.Platform
 			if (scrollView is not null)
 			{
 				_observedScrollView = new WeakReference<UIScrollView>(scrollView);
-				var weakHost = _weakSelf;
-				_offsetObserver = scrollView.AddObserver("contentOffset", NSKeyValueObservingOptions.New, _ =>
-				{
-					if (weakHost.TryGetTarget(out var host))
-						host.Sync();
-				});
+				_offsetObserver = KeyValueObservation.ObserveContentOffset(scrollView, Sync);
+				if (scrollView is MauiScrollView mauiScrollView)
+					mauiScrollView.RefreshIndicatorInsetObserver = _weakSelf;
 			}
 		}
 
 		void StopObserving()
 		{
+			if (_observedScrollView?.TryGetTarget(out var scrollView) == true &&
+				scrollView is MauiScrollView mauiScrollView && ReferenceEquals(mauiScrollView.RefreshIndicatorInsetObserver, _weakSelf))
+				mauiScrollView.RefreshIndicatorInsetObserver = null;
+
 			_offsetObserver?.Dispose();
 			_offsetObserver = null;
 			_observedScrollView = null;

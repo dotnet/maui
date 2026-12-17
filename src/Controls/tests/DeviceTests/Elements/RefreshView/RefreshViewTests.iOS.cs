@@ -340,6 +340,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task AdjustedInsetChangeReportsProgressWithStationaryOffset()
+		{
+			SetupIndicatorBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var refreshView = CreateRefreshView(withIndicator: true);
+				await AttachAndRun<LayoutHandler>(new Grid { refreshView }, async _ =>
+				{
+					await AssertIndicatorShownAsync(refreshView, expected: true);
+					var platformView = (MauiRefreshView)refreshView.Handler.PlatformView;
+					var scrollView = Assert.IsType<MauiScrollView>(platformView.RefreshControl.Superview);
+					var context = refreshView.IndicatorContext;
+					var originalInset = scrollView.ContentInset;
+					var originalOffset = scrollView.ContentOffset;
+					var top = scrollView.AdjustedContentInset.Top;
+					var pullOffset = new CoreGraphics.CGPoint(originalOffset.X, -top - 60);
+					using var offsetKey = new Foundation.NSString("contentOffset");
+
+					try
+					{
+						platformView.RefreshControl.Hidden = false;
+						scrollView.SetValueForKey(Foundation.NSValue.FromCGPoint(pullOffset), offsetKey);
+						await WaitForIndicatorState(refreshView, RefreshIndicatorState.Pulling, "The initial pull was not reported");
+						var progress = context.Progress;
+
+						scrollView.ContentInset = new UIEdgeInsets(originalInset.Top + 20, originalInset.Left, originalInset.Bottom, originalInset.Right);
+
+						Assert.Equal(pullOffset, scrollView.ContentOffset);
+						Assert.Equal((double)top + 20, (double)scrollView.AdjustedContentInset.Top, precision: 3);
+						Assert.Equal(RefreshIndicatorState.Pulling, context.State);
+						Assert.Equal(progress * 2 / 3, context.Progress, precision: 3);
+
+						refreshView.IndicatorTemplate = null;
+						Assert.Null(scrollView.RefreshIndicatorInsetObserver);
+					}
+					finally
+					{
+						scrollView.ContentInset = originalInset;
+						scrollView.SetValueForKey(Foundation.NSValue.FromCGPoint(originalOffset), offsetKey);
+					}
+				});
+			});
+		}
+
 		[Fact(DisplayName = "Changing Content while refresh is disabled attaches to the new scroll view on re-enable")]
 		public async Task ChangingContentWhileDisabledAttachesToNewScrollView()
 		{
