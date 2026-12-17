@@ -63,8 +63,7 @@ if (-not $suites.Count) {
         $posted = $body | & gh api -X POST "repos/$Repository/issues/$PrNumber/comments" --input -
         if ($LASTEXITCODE -eq 0) { Hide-RunTestsOutdatedComments -Repository $Repository -PrNumber $PrNumber -KeepId (($posted -join "`n") | ConvertFrom-Json).id }
     }
-    # unsupported=true: the base can't run these tests at all, so MAUI Autopilot finishes instead of retrying.
-    if ($env:GITHUB_OUTPUT) { "ready=false", "unsupported=true" | Add-Content -LiteralPath $env:GITHUB_OUTPUT }
+    if ($env:GITHUB_OUTPUT) { "ready=false" | Add-Content -LiteralPath $env:GITHUB_OUTPUT }
     return
 }
 
