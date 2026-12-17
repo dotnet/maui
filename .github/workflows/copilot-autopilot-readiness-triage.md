@@ -224,7 +224,8 @@ Call `readiness_verdict` exactly once:
 - `incomplete`: only when your own work couldn't finish (for example the evidence file is missing entirely).
   Missing logs for one failure are not `incomplete`; judge it from what you have and say what was missing.
 
-`summary` is the PR comment. Start with one sentence on the outcome, then a table:
+`summary` is the PR comment. Start with one sentence on the outcome (it is shown as the comment's headline;
+the rest goes in a collapsed section), then a blank line and a table:
 
 | Failure | Sol | Second opinion | Verdict | Evidence |
 |---|---|---|---|---|
