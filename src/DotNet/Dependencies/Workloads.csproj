@@ -1,10 +1,11 @@
 <Project Sdk="Microsoft.Build.NoTargets">
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
-    <!-- Runtime manifests use the runtime's release suffix, not the SDK's build suffix. -->
-    <_RuntimeManifestVersion>$(VersionBand)$([System.Text.RegularExpressions.Regex]::Match($(MicrosoftNETCoreAppRefPackageVersion), `-.*`))</_RuntimeManifestVersion>
+    <!-- Match the VMR's numeric SDK manifest version, retaining the runtime's release suffix rather than the SDK's build suffix. -->
+    <_RuntimeManifestNumericVersion>$([System.Text.RegularExpressions.Regex]::Match($(MicrosoftDotnetSdkInternalPackageVersion), `^\d+\.\d+\.\d+`))</_RuntimeManifestNumericVersion>
+    <_RuntimeManifestVersion>$(_RuntimeManifestNumericVersion)$([System.Text.RegularExpressions.Regex]::Match($(MicrosoftNETCoreAppRefPackageVersion), `-.*`))</_RuntimeManifestVersion>
     <!-- Isolated builds can supply the exact runtime packages locally instead of using NuGet.org. -->
-    <RuntimeManifestPackageSource Condition="'$(RuntimeManifestPackageSource)' == '' and '$(_RuntimeManifestVersion)' == '$(VersionBand)'">https://api.nuget.org/v3/index.json</RuntimeManifestPackageSource>
+    <RuntimeManifestPackageSource Condition="'$(RuntimeManifestPackageSource)' == '' and '$(_RuntimeManifestVersion)' == '$(_RuntimeManifestNumericVersion)'">https://api.nuget.org/v3/index.json</RuntimeManifestPackageSource>
     <RestoreAdditionalProjectSources Condition="'$(RuntimeManifestPackageSource)' != ''">$(RestoreAdditionalProjectSources);$(RuntimeManifestPackageSource)</RestoreAdditionalProjectSources>
   </PropertyGroup>
   <ItemGroup>

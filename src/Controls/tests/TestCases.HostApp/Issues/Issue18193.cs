@@ -1,4 +1,6 @@
-﻿namespace Maui.Controls.Sample.Issues
+﻿using System.Diagnostics.CodeAnalysis;
+
+namespace Maui.Controls.Sample.Issues
 {
 	[Issue(IssueTracker.Github, 18193, "[iOS] Navigation doesn't work on sixth tab in shell", PlatformAffected.iOS)]
 	public class Issue18193 : Shell
@@ -26,7 +28,10 @@
 			Routing.RegisterRoute(nameof(Issue18193DetailPage), typeof(Issue18193DetailPage));
 		}
 
-		ShellContent CreateShellContent(string title, Type contentType, string route) => new()
+		ShellContent CreateShellContent(
+			string title,
+			[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type contentType,
+			string route) => new()
 		{
 			Title = title,
 			ContentTemplate = new DataTemplate(contentType),
