@@ -72,6 +72,7 @@ static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.I
 Microsoft.Maui.IPickerClearButton
 Microsoft.Maui.IPickerClearButton.IsClearButtonVisible.get -> bool
 static Microsoft.Maui.Handlers.PickerHandler.MapIsClearButtonVisible(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
+override Microsoft.Maui.Handlers.TabbedViewHandler.UpdateValue(string! property) -> void
 Microsoft.Maui.ISearchBarClearButtonVisibility
 Microsoft.Maui.ClearButtonVisibility.PlatformDefault = 2 -> Microsoft.Maui.ClearButtonVisibility
 Microsoft.Maui.ISearchBarClearButtonVisibility.ClearButtonVisibility.get -> Microsoft.Maui.ClearButtonVisibility

@@ -169,6 +169,20 @@ namespace Microsoft.Maui.Controls
 			(Parent?.Parent as IShellController)?.UpdateCurrentState(ShellNavigationSource.PopToRoot);
 		}
 
+		internal void SendCompletedNativePopTo(int destinationIndex)
+		{
+			var removed = _navStack.GetRange(destinationIndex + 1, _navStack.Count - destinationIndex - 1);
+			_navStack.RemoveRange(destinationIndex + 1, removed.Count);
+			foreach (var page in removed)
+				page.SendDisappearing();
+
+			UpdateDisplayedPage();
+			foreach (var page in removed)
+				RemovePage(page);
+
+			(Parent?.Parent as IShellController)?.UpdateCurrentState(ShellNavigationSource.Pop);
+		}
+
 		[Obsolete]
 		[EditorBrowsable(EditorBrowsableState.Never)]
 
@@ -870,6 +884,25 @@ namespace Microsoft.Maui.Controls
 			InvokeNavigationRequest(args);
 		}
 
+		int _managedPopDepth;
+		Action _deferredTabBarDisplayModeUpdate;
+
+		internal bool IsManagedPopPending => _managedPopDepth > 0;
+
+		internal void DeferTabBarDisplayModeUpdate(Action update) => _deferredTabBarDisplayModeUpdate = update;
+
+		void EndManagedPop()
+		{
+			if (--_managedPopDepth != 0)
+				return;
+
+			var update = _deferredTabBarDisplayModeUpdate;
+			_deferredTabBarDisplayModeUpdate = null;
+			// Let the native completion callback unwind before changing presentation.
+			if (update is not null)
+				Dispatcher.Dispatch(update);
+		}
+
 		protected async virtual Task<Page> OnPopAsync(bool animated)
 		{
 			if (_navStack.Count <= 1)
@@ -895,19 +928,26 @@ namespace Microsoft.Maui.Controls
 				RequestType = NavigationRequestType.Pop
 			};
 
-			PresentedPageDisappearing();
-			_navStack.Remove(page);
-			PresentedPageAppearing();
+			_managedPopDepth++;
+			try
+			{
+				PresentedPageDisappearing();
+				_navStack.Remove(page);
+				PresentedPageAppearing();
 
-			InvokeNavigationRequest(args);
-			if (args.Task != null)
-				await args.Task;
+				InvokeNavigationRequest(args);
+				if (args.Task != null)
+					await args.Task;
 
-			if (_handlerBasedNavigationCompletionSource?.Task != null)
-				await _handlerBasedNavigationCompletionSource.Task;
+				if (_handlerBasedNavigationCompletionSource?.Task != null)
+					await _handlerBasedNavigationCompletionSource.Task;
 
-			RemovePage(page);
-
+				RemovePage(page);
+			}
+			finally
+			{
+				EndManagedPop();
+			}
 			return page;
 		}
 
@@ -934,37 +974,36 @@ namespace Microsoft.Maui.Controls
 				RequestType = NavigationRequestType.PopToRoot
 			};
 
-			PresentedPageDisappearing();
-			var oldStack = _navStack;
-			_navStack = new List<Page> { null };
-
-			// NOTE:
-			// We intentionally raise PresentedPageAppearing (and thus SendPageAppearing/OnAppearing)
-			// before issuing the platform navigation request and awaiting its completion. This matches
-			// the behavior used for single-level Pop navigation and keeps Shell lifecycle events
-			// consistent across navigation patterns. At this point the root page may not yet be
-			// visually presented by the native stack (the pop-to-root animation can still be in
-			// progress), but Shell-level state (e.g., tab bar visibility) must already be updated
-			// so the platform reads the correct value when it commits the native navigation.
-			PresentedPageAppearing();
-			InvokeNavigationRequest(args);
-
-			if (args.Task != null)
-				await args.Task;
-
-			if (_handlerBasedNavigationCompletionSource?.Task != null)
-				await _handlerBasedNavigationCompletionSource.Task;
-
-			for (int i = 1; i < oldStack.Count; i++)
+			_managedPopDepth++;
+			try
 			{
-				// RemovePage is called for all pages. SendDisappearing is only called for
-				// intermediate pages; the top page's disappearing event was already fired
-				// by PresentedPageDisappearing() above to avoid duplicate lifecycle events.
-				if (i < oldStack.Count - 1)
-					oldStack[i].SendDisappearing();
-				RemovePage(oldStack[i]);
-			}
+				PresentedPageDisappearing();
+				var oldStack = _navStack;
+				_navStack = new List<Page> { null };
 
+				// Raise lifecycle events before the platform request so the platform can
+				// read the updated Shell state (such as tab bar visibility) when it navigates.
+				PresentedPageAppearing();
+				InvokeNavigationRequest(args);
+
+				if (args.Task != null)
+					await args.Task;
+
+				if (_handlerBasedNavigationCompletionSource?.Task != null)
+					await _handlerBasedNavigationCompletionSource.Task;
+
+				for (int i = 1; i < oldStack.Count; i++)
+				{
+					// The top page's disappearing event already ran before the request.
+					if (i < oldStack.Count - 1)
+						oldStack[i].SendDisappearing();
+					RemovePage(oldStack[i]);
+				}
+			}
+			finally
+			{
+				EndManagedPop();
+			}
 		}
 
 		protected virtual Task OnPushAsync(Page page, bool animated)
