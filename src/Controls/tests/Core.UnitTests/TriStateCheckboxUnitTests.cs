@@ -609,8 +609,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(checkbox.GetIsBound(TriStateCheckbox.IsCheckedProperty));
 		}
 
-		[Fact]
-		public void ClearingLocalValueCannotRevealHiddenMixedStyleAfterDisabling()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClearingLocalValueCannotRevealHiddenMixedStyleAfterDisabling(bool useTrigger)
 		{
 			var checkbox = new TriStateCheckbox
 			{
@@ -621,8 +623,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 			Assert.Null(checkbox.IsChecked);
 			checkbox.IsChecked = true;
+			if (useTrigger)
+			{
+				checkbox.Triggers.Add(new Trigger(typeof(TriStateCheckbox))
+				{
+					Property = VisualElement.IsEnabledProperty,
+					Value = false,
+					Setters = { new Setter { Property = TriStateCheckbox.IsCheckedProperty, Value = false } }
+				});
+				checkbox.IsEnabled = false;
+				Assert.False(checkbox.IsChecked);
+			}
 
 			checkbox.TriState = false;
+			checkbox.IsEnabled = true;
+			Assert.True(checkbox.IsChecked);
 			checkbox.ClearValue(TriStateCheckbox.IsCheckedProperty);
 			Assert.False(checkbox.IsChecked);
 
