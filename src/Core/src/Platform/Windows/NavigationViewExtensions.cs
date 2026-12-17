@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
 using System.Threading.Tasks;
@@ -410,31 +411,54 @@ namespace Microsoft.Maui.Platform
 			{
 				// Custom Icon
 				var service = provider.GetRequiredImageSourceService(imageSource);
-				var nativeImageSource = await service.GetImageSourceAsync(imageSource);
-				if (!FlyoutIconRequests.IsCurrent(platformView, request))
-				{
-					nativeImageSource?.Dispose();
-					return;
-				}
-
+				IImageSourceServiceResult<Microsoft.UI.Xaml.Media.ImageSource>? nativeImageSource = null;
 				IconSource fallbackIconSource;
 				bool usesNativeImageSource;
-				if (foregroundColor is not null && imageSource is IFileImageSource file &&
-				 service.GetType() == typeof(FileImageSourceService) &&
-				 Path.IsPathRooted(file.File) && File.Exists(file.File))
+				// Only built-in URI and stream services expose a stream we can decode without changing custom service behavior.
+				if (foregroundColor is not null && !imageSource.IsEmpty && imageSource is IStreamImageSource streamSource &&
+				 (service.GetType() == typeof(UriImageSourceService) || service.GetType() == typeof(StreamImageSourceService)))
 				{
-					fallbackIconSource = new ImageIconSource { ImageSource = await TintLocalFlyoutImageAsync(file.File, foregroundColor) };
-					usesNativeImageSource = false;
-				}
-				else if (foregroundColor is not null && nativeImageSource?.Value is BitmapImage { UriSource: { } uri })
-				{
-					fallbackIconSource = new BitmapIconSource { UriSource = uri, ShowAsMonochrome = true, Foreground = foregroundColor.ToPlatform() };
+					using var stream = await streamSource.GetStreamAsync() ??
+					 throw new InvalidOperationException("Unable to load flyout icon stream for tinting.");
+					fallbackIconSource = new ImageIconSource { ImageSource = await TintFlyoutImageAsync(stream, foregroundColor) };
 					usesNativeImageSource = false;
 				}
 				else
 				{
-					fallbackIconSource = new ImageIconSource { ImageSource = nativeImageSource?.Value };
-					usesNativeImageSource = true;
+					nativeImageSource = await service.GetImageSourceAsync(imageSource);
+					if (!FlyoutIconRequests.IsCurrent(platformView, request))
+					{
+						nativeImageSource?.Dispose();
+						return;
+					}
+
+					if (foregroundColor is not null && nativeImageSource?.Value is BitmapImage { UriSource: { } uri })
+					{
+						fallbackIconSource = new BitmapIconSource { UriSource = uri, ShowAsMonochrome = true, Foreground = foregroundColor.ToPlatform() };
+						usesNativeImageSource = false;
+					}
+					else if (foregroundColor is not null && nativeImageSource is not null &&
+					 imageSource is IFileImageSource file && service.GetType() == typeof(FileImageSourceService) &&
+					 Path.IsPathRooted(file.File) && File.Exists(file.File))
+					{
+						try
+						{
+							using var stream = File.OpenRead(file.File);
+							fallbackIconSource = new ImageIconSource { ImageSource = await TintFlyoutImageAsync(stream, foregroundColor) };
+							usesNativeImageSource = false;
+						}
+						catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or InvalidOperationException or ArgumentException)
+						{
+							System.Diagnostics.Trace.TraceWarning($"Unable to tint local flyout icon '{file.File}': {ex}");
+							fallbackIconSource = new ImageIconSource { ImageSource = nativeImageSource.Value };
+							usesNativeImageSource = true;
+						}
+					}
+					else
+					{
+						fallbackIconSource = new ImageIconSource { ImageSource = nativeImageSource?.Value };
+						usesNativeImageSource = true;
+					}
 				}
 
 				if (!FlyoutIconRequests.IsCurrent(platformView, request))
@@ -447,9 +471,7 @@ namespace Microsoft.Maui.Platform
 				platformView.Height = platformView.Width = double.NaN;
 				platformView.FallbackIconSource = fallbackIconSource;
 				if (!usesNativeImageSource)
-				{
 					nativeImageSource?.Dispose();
-				}
 			}
 			else
 			{
@@ -462,9 +484,8 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		static async Task<WriteableBitmap> TintLocalFlyoutImageAsync(string path, Color foregroundColor)
+		static async Task<WriteableBitmap> TintFlyoutImageAsync(Stream stream, Color foregroundColor)
 		{
-			using var stream = File.OpenRead(path);
 			using var randomAccessStream = stream.AsRandomAccessStream();
 			var decoder = await BitmapDecoder.CreateAsync(randomAccessStream);
 			var pixels = (await decoder.GetPixelDataAsync(
@@ -472,6 +493,7 @@ namespace Microsoft.Maui.Platform
 			 ExifOrientationMode.RespectExifOrientation, ColorManagementMode.DoNotColorManage)).DetachPixelData();
 			var color = foregroundColor.ToWindowsColor();
 
+			// Each BGRA pixel keeps its transparency while the foreground color is premultiplied by alpha.
 			for (int pixelOffset = 0; pixelOffset < pixels.Length; pixelOffset += 4)
 			{
 				var alpha = pixels[pixelOffset + 3] * color.A / 255;
