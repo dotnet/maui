@@ -14,3 +14,7 @@ Microsoft.Maui.Controls.Platform.ModalNavigationPushOutcome.Published = 0 -> Mic
 ~override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.SwapAdapter(AndroidX.RecyclerView.Widget.RecyclerView.Adapter adapter, bool removeAndRecycleExistingViews) -> void
 override Microsoft.Maui.Controls.Handlers.PathHandler.NeedsContainer.get -> bool
 override Microsoft.Maui.Controls.Handlers.PathHandler.PlatformArrange(Microsoft.Maui.Graphics.Rect frame) -> void
+~override Microsoft.Maui.Controls.Handlers.Items.ItemsViewAdapter<TItemsView, TItemsViewSource>.OnAttachedToRecyclerView(AndroidX.RecyclerView.Widget.RecyclerView recyclerView) -> void
+~override Microsoft.Maui.Controls.Handlers.Items.ItemsViewAdapter<TItemsView, TItemsViewSource>.OnDetachedFromRecyclerView(AndroidX.RecyclerView.Widget.RecyclerView recyclerView) -> void
+~override Microsoft.Maui.Controls.Handlers.Items.ItemsViewAdapter<TItemsView, TItemsViewSource>.RegisterAdapterDataObserver(AndroidX.RecyclerView.Widget.RecyclerView.AdapterDataObserver observer) -> void
+~override Microsoft.Maui.Controls.Handlers.Items.ItemsViewAdapter<TItemsView, TItemsViewSource>.UnregisterAdapterDataObserver(AndroidX.RecyclerView.Widget.RecyclerView.AdapterDataObserver observer) -> void

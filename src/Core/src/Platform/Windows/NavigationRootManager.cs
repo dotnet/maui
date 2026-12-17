@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Platform
 		WindowRootView _rootView;
 		bool _disconnected = true;
 		bool? _titleBarVisible;
+		bool? _nativeTitleBarVisible;
 		internal event EventHandler? OnApplyTemplateFinished;
 
 		public NavigationRootManager(Window platformWindow)
@@ -60,12 +61,24 @@ namespace Microsoft.Maui.Platform
 				);
 		}
 
-		void OnWindowSizeChanged(object sender, WindowSizeChangedEventArgs args)
+		bool? GetNativeTitleBarVisibility()
 		{
 			if (_platformWindow.TryGetTarget(out var window) && window.GetAppWindow() is { } appWindow)
 			{
-				var isVisible = appWindow.TitleBar.ExtendsContentIntoTitleBar &&
+				return appWindow.TitleBar.ExtendsContentIntoTitleBar &&
 					appWindow.Presenter is UI.Windowing.OverlappedPresenter { HasTitleBar: true };
+			}
+
+			return null;
+		}
+
+		void OnWindowSizeChanged(object sender, WindowSizeChangedEventArgs args)
+		{
+			// Only follow changes to the native title bar mode. An ordinary resize must not
+			// re-show a title bar the app hid, for example with TitleBar.IsVisible = false.
+			if (GetNativeTitleBarVisibility() is bool isVisible && _nativeTitleBarVisible != isVisible)
+			{
+				_nativeTitleBarVisible = isVisible;
 				if (_titleBarVisible != isVisible)
 					SetTitleBarVisibility(isVisible);
 			}
@@ -76,10 +89,13 @@ namespace Microsoft.Maui.Platform
 			if (_disconnected)
 				return;
 
-			_platformWindow.GetTargetOrDefault()?
-				.GetWindow()?
-				.Handler?
-				.UpdateValue(nameof(IWindow.TitleBarDragRectangles));
+			// A modal root can still receive size changes while the window handler is being disconnected.
+			if (_platformWindow.TryGetTarget(out var platformWindow) &&
+				platformWindow.GetWindow()?.Handler is { PlatformView: Window handlerWindow } handler &&
+				handlerWindow == platformWindow)
+			{
+				handler.UpdateValue(nameof(IWindow.TitleBarDragRectangles));
+			}
 		}
 
 		void WindowRootViewOnApplyTemplateFinished(object? sender, System.EventArgs e) =>
@@ -145,6 +161,7 @@ namespace Microsoft.Maui.Platform
 			{
 				platformWindow.Activated += OnWindowActivated;
 				platformWindow.SizeChanged += OnWindowSizeChanged;
+				_nativeTitleBarVisible = GetNativeTitleBarVisibility();
 				_disconnected = false;
 			}
 

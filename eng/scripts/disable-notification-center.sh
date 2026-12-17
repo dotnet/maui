@@ -327,6 +327,10 @@ else
   append_verification_details
   echo "##vso[task.logissue type=warning]Could not verify that Notification Center stopped for '$currentUser'; Catalyst UI tests may be obstructed."
   sed 's/^/  /' "$diagnosticLog"
+  if [ "$windowState" = "visible" ]; then
+    echo "##vso[task.setvariable variable=MAUI_DISMISS_CATALYST_TIPS_ALERT]true"
+    echo "Leaving the visible overlay responsive for the Mac2 Tips alert cleanup."
+  fi
 fi
 
 exit 0
