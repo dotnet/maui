@@ -533,6 +533,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(8d)]
+		[InlineData(9d)]
+		public void ReentrantBindingWriteDoesNotReplaceIncomingLocalSliderRequest(double requested)
+		{
+			var source = new Slider(0, 10, 4);
+			var slider = new Slider { Maximum = 10, StepSize = 3 };
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), mode: BindingMode.OneWay, source: source));
+			Assert.Equal(3d, slider.Value);
+
+			slider.PropertyChanging += OnValueChanging;
+			void OnValueChanging(object sender, PropertyChangingEventArgs e)
+			{
+				if (e.PropertyName != nameof(Slider.Value))
+					return;
+
+				slider.PropertyChanging -= OnValueChanging;
+				source.Value = 5;
+			}
+
+			slider.Value = requested;
+			Assert.Equal(9d, slider.Value);
+			slider.StepSize = null;
+			Assert.Equal(requested, slider.Value);
+
+			slider.ClearValue(Slider.ValueProperty);
+			Assert.Equal(5d, slider.Value);
+		}
+
+		[Theory]
 		[InlineData("Manual")]
 		[InlineData("Binding")]
 		[InlineData("DynamicResource")]

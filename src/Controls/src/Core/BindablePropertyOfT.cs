@@ -529,6 +529,7 @@ namespace Microsoft.Maui.Controls
 			bool sameValue = IsSameValue(property, value, original);
 			if (!sameValue)
 			{
+				using var notification = TrackProjectedSetterNotification(context, specificity);
 				property.TypedPropertyChanging?.Invoke(this, original, value);
 				NotifyPropertyChanging(property);
 			}

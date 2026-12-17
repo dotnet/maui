@@ -799,13 +799,14 @@ namespace Microsoft.Maui.Controls
 
 			if (property.CoerceValueForSet is { } coerceForSet)
 			{
-				if (GetShadowedProjectionContext(property, specificity) is { } pendingContext)
+				bool animationCommit = (privateAttributes & SetValuePrivateFlags.AnimationCommit) != 0;
+				if (GetShadowedProjectionContext(property, specificity, animationCommit) is { } pendingContext)
 				{
 					SetValueCoreAfterCoerce(property, pendingContext, value, attributes, privateAttributes, specificity, coerceOnReplay: true);
 					return;
 				}
 				var coerced = coerceForSet(this, value, specificity);
-				if (RetainsStyleRequest(property, specificity, (privateAttributes & SetValuePrivateFlags.AnimationCommit) != 0))
+				if (RetainsStyleRequest(property, specificity, animationCommit))
 				{
 					var styleContext = GetOrCreateContextForWrite(property);
 					ReplaceDeferredDefaultValue(styleContext, specificity);
@@ -835,7 +836,7 @@ namespace Microsoft.Maui.Controls
 				&& property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true;
 
 		// A reentrant clear can make a shadowed write effective before the queue is drained.
-		BindablePropertyContext GetShadowedProjectionContext(BindableProperty property, SetterSpecificity specificity)
+		BindablePropertyContext GetShadowedProjectionContext(BindableProperty property, SetterSpecificity specificity, bool animationCommit = false)
 		{
 			if (specificity.IsHandler || GetContext(property) is not { } context ||
 				(context.Attributes & BindableContextAttributes.IsBeingSet) == 0 ||
@@ -845,9 +846,38 @@ namespace Microsoft.Maui.Controls
 			var current = context.Values.GetSpecificity();
 			if (current.IsHandler)
 				current = context.Values.GetClearedSpecificity();
+			// Replay sees the incoming setter, but an animation commit still targets the slot it captured.
+			var incoming = context.NotifyingSetterSpecificity;
+			if (!animationCommit && incoming > current)
+				current = incoming;
 			if (current.IsAnimation || specificity >= current || ReplacesManualValueWithDynamicResource(context, specificity, current))
 				return null;
 			return context;
+		}
+
+		ProjectedSetterNotification TrackProjectedSetterNotification(BindablePropertyContext context, SetterSpecificity specificity)
+			=> !specificity.IsHandler && !specificity.IsAnimation &&
+				context.Property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true
+				? new(context.Rare, specificity)
+				: default;
+
+		readonly ref struct ProjectedSetterNotification
+		{
+			readonly BindablePropertyContext.RareState _state;
+			readonly SetterSpecificity _previous;
+
+			public ProjectedSetterNotification(BindablePropertyContext.RareState state, SetterSpecificity specificity)
+			{
+				_state = state;
+				_previous = state.NotifyingSetterSpecificity;
+				state.NotifyingSetterSpecificity = specificity;
+			}
+
+			public void Dispose()
+			{
+				if (_state is not null)
+					_state.NotifyingSetterSpecificity = _previous;
+			}
 		}
 
 		internal bool ValidateValue(BindableProperty property, object value)
@@ -1125,6 +1155,7 @@ namespace Microsoft.Maui.Controls
 			}
 			else if (!silent && (!sameValue || raiseOnEqual))
 			{
+				using var notification = TrackProjectedSetterNotification(context, specificity);
 				property.PropertyChanging?.Invoke(this, original, value);
 
 				NotifyPropertyChanging(property);
@@ -2063,7 +2094,10 @@ namespace Microsoft.Maui.Controls
 				public int AnimationVersion;
 				public SetterSpecificityList<object> Overflow;
 				public Dictionary<SetterSpecificity, object> StyleRequests;
+				public SetterSpecificity NotifyingSetterSpecificity;
 			}
+
+			public SetterSpecificity NotifyingSetterSpecificity => _rare?.NotifyingSetterSpecificity ?? default;
 
 			// Keep the unsnapped setter without changing the specificity of the displayed value.
 			public void RecordStyleRequest(SetterSpecificity specificity, object projected, object request)
