@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,17 +9,57 @@ using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Components.WebView.Maui
 {
-	internal sealed record PreparedHostDocument(HybridHostPageResult Page, StaticWebAssetsManifest? Manifest)
+	/// <summary>A host page rendered from <see cref="BlazorWebView.AppType"/>.</summary>
+	internal sealed class RenderedHostPage : BlazorWebViewHostPage
 	{
-		internal const string ContentRoot = "wwwroot";
+		private RenderedHostPage(HybridHostPageResult page, StaticWebAssetsManifest? manifest)
+		{
+			Page = page;
+			Manifest = manifest;
+		}
+
+		internal HybridHostPageResult Page { get; }
+
+		public override StaticWebAssetsManifest? Manifest { get; }
+
+		public override string ContentRoot => "wwwroot";
 
 		// The static web assets provider can precede the supplied provider. Do not reuse the app's index.html.
-		internal string Path { get; } = $"__maui_app_{Guid.NewGuid():N}.html";
+		public override string HostPath { get; } = $"__maui_app_{Guid.NewGuid():N}.html";
 
-		internal IFileProvider WrapFileProvider(IFileProvider files) =>
-			new BlazorWebViewFileProvider(files, Path, Page.Html, Manifest);
+		public override IFileProvider WrapFileProvider(IFileProvider files) =>
+			new BlazorWebViewFileProvider(files, HostPath, Page.Html, Manifest);
 
-		internal static async Task<PreparedHostDocument> RenderAsync(
+		public override void ValidateRootComponents(IEnumerable<RootComponent>? userRoots)
+		{
+			var selectors = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var root in Page.Registrations)
+			{
+				if (!selectors.Add(root.Selector) || userRoots?.Any(userRoot => userRoot?.Selector == root.Selector) == true)
+					throw new InvalidOperationException($"The BlazorWebView AppType host has more than one root component for selector '{root.Selector}'.");
+			}
+		}
+
+		public override void AddRootComponents(WebViewManager manager)
+		{
+			foreach (var root in Page.Registrations)
+			{
+				var parameters = root.Parameters is null ? ParameterView.Empty : ParameterView.FromDictionary(root.Parameters);
+				_ = manager.AddRootComponentAsync(root.ComponentType, root.Selector, parameters);
+			}
+		}
+
+		public override bool OwnsSelector(string? selector)
+		{
+			foreach (var root in Page.Registrations)
+			{
+				if (root.Selector == selector)
+					return true;
+			}
+			return false;
+		}
+
+		internal static async Task<RenderedHostPage> RenderAsync(
 			[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type appType,
 			IServiceProvider services, Uri appOrigin, string startPath, string? rootElementId, ILogger? logger = null)
 		{
@@ -30,7 +72,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				startUri = appOrigin;
 			var hostServices = new HostServices(scope.ServiceProvider, new HostNavigationManager(appOrigin, startUri));
 			var page = await HybridHostPageRenderer.RenderAsync(hostServices, appType, manifest?.Assets, rootElementId).ConfigureAwait(false);
-			return new PreparedHostDocument(page, manifest);
+			return new RenderedHostPage(page, manifest);
 		}
 
 		// The stock WebView NavigationManager isn't initialized until the interactive page attaches.

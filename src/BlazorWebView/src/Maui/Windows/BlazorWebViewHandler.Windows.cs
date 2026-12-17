@@ -112,7 +112,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			}
 		}
 
-		private void StartWebViewCore(IServiceProvider services, string? hostPage, PreparedHostDocument? document)
+		private void StartWebViewCore(IServiceProvider services, BlazorWebViewHostPage hostPage)
 		{
 			if (PlatformView == null)
 			{
@@ -121,10 +121,11 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 			var logger = services.GetService<ILogger<BlazorWebViewHandler>>() ?? NullLogger<BlazorWebViewHandler>.Instance;
 
-			var (contentRootDir, hostPageRelativePath) = GetHostPaths(hostPage, document);
+			var contentRootDir = hostPage.ContentRoot;
+			var hostPageRelativePath = hostPage.HostPath;
 
 			logger.CreatingFileProvider(contentRootDir, hostPageRelativePath);
-			var fileProvider = CreateStartupFileProvider(contentRootDir, document);
+			var fileProvider = CreateStartupFileProvider(hostPage);
 
 			_webviewManager = new WinUIWebViewManager(
 				PlatformView,
@@ -136,9 +137,9 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				hostPageRelativePath,
 				this,
 				logger,
-				document?.Manifest);
+				hostPage.Manifest);
 
-			AddHostRoots(_webviewManager, document);
+			hostPage.AddRootComponents(_webviewManager);
 			_ = BlazorWebViewStaticContentHotReload.TryAttachToWebViewManager(_webviewManager);
 
 			if (RootComponents != null)

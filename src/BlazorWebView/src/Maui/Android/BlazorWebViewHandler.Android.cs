@@ -219,18 +219,19 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			DestroyPlatformView(platformView, webViewClient, webChromeClient);
 		}
 
-		private void StartWebViewCore(IServiceProvider services, string? hostPage, PreparedHostDocument? document)
+		private void StartWebViewCore(IServiceProvider services, BlazorWebViewHostPage hostPage)
 		{
 			if (PlatformView == null)
 			{
 				throw new InvalidOperationException($"Can't start {nameof(BlazorWebView)} without native web view instance.");
 			}
 
-			var (contentRootDir, hostPageRelativePath) = GetHostPaths(hostPage, document);
+			var contentRootDir = hostPage.ContentRoot;
+			var hostPageRelativePath = hostPage.HostPath;
 
 			Logger.CreatingFileProvider(contentRootDir, hostPageRelativePath);
 
-			var fileProvider = CreateStartupFileProvider(contentRootDir, document);
+			var fileProvider = CreateStartupFileProvider(hostPage);
 
 			_webviewManager = new AndroidWebKitWebViewManager(
 				PlatformView,
@@ -242,7 +243,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				hostPageRelativePath,
 				Logger);
 
-			AddHostRoots(_webviewManager, document);
+			hostPage.AddRootComponents(_webviewManager);
 			_ = BlazorWebViewStaticContentHotReload.TryAttachToWebViewManager(_webviewManager);
 
 			VirtualView.BlazorWebViewInitializing(new BlazorWebViewInitializingEventArgs());

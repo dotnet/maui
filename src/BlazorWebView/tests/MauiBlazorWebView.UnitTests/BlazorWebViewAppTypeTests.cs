@@ -36,7 +36,7 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests
 			using var windowScope = services.CreateScope();
 			var windowProbe = windowScope.ServiceProvider.GetRequiredService<ScopedProbe>();
 
-			var document = await PreparedHostDocument.RenderAsync(typeof(ScopedHost), windowScope.ServiceProvider, origin, request.PathAndQuery, null);
+			var document = await RenderedHostPage.RenderAsync(typeof(ScopedHost), windowScope.ServiceProvider, origin, request.PathAndQuery, null);
 
 			Assert.Contains($"action=\"{request.PathAndQuery}\"", document.Page.Html, StringComparison.Ordinal);
 			Assert.Equal(origin.AbsoluteUri, capture.BaseUri);
