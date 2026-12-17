@@ -282,8 +282,8 @@ namespace Microsoft.Maui.Platform
 
 		static nfloat GetManualInsetForEdge(SafeAreaRegions safeAreaRegion, nfloat safeAreaInset, bool isEdgeBlockedByParent)
 		{
-			// Edge-to-edge content - no safe area padding
-			if (safeAreaRegion == SafeAreaRegions.None)
+			// These insets are for the container, not the keyboard.
+			if (safeAreaRegion == SafeAreaRegions.None || SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
 				return 0;
 
 			// If an ancestor already applies a real, non-zero safe area inset for this exact
