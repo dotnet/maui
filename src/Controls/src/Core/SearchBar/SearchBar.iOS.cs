@@ -16,8 +16,12 @@ namespace Microsoft.Maui.Controls
 
 		public static void MapText(ISearchBarHandler handler, SearchBar searchBar)
 		{
-			Platform.SearchBarExtensions.UpdateText(handler.PlatformView, searchBar);
-			SearchBarHandler.MapFormatting(handler, searchBar);
+			if (((IElementHandler)handler).PlatformView is not Microsoft.Maui.Platform.MauiSearchBar platformView)
+				return;
+
+			var attachmentVersion = platformView.AttachmentVersion;
+			Platform.SearchBarExtensions.UpdateText(platformView, searchBar);
+			SearchBarHandler.UpdateTextFormattingAndVisibility(handler, searchBar, platformView, attachmentVersion);
 		}
 
 		internal static void MapUserInteraction(ISearchBarHandler handler, SearchBar searchBar)
