@@ -17,11 +17,6 @@ parameters:
   type: string
   default: skip
 
-- name: barBuildId
-  displayName: BAR build ID to download nupkgs from
-  type: string
-  default: skip
-
 - name: pushWorkloadSet
   displayName: Push workload set channel stage
   type: boolean
@@ -90,8 +85,6 @@ variables:
 - group: AzureDevOps-Artifact-Feeds-Pats
 - name: isWorkload
   value: ${{ and(eq(parameters.ghOwner, 'dotnet'), in(parameters.ghRepo, 'android', 'macios', 'maui')) }}
-- name: hasReleaseSource
-  value: ${{ or(ne(parameters.commitHash, 'skip'), ne(parameters.barBuildId, 'skip')) }}
 - name: NuGetOrganization
   value: ${{ parameters.nugetOrganization }}
 - name: EsrpOwners
@@ -128,7 +121,7 @@ extends:
       suppression:
         suppressionFile: $(Build.SourcesDirectory)\eng\automation\guardian\source.gdnsuppress
     stages:
-    - ${{ if or(eq(variables.hasReleaseSource, 'false'), and(eq(parameters.pushNugetOrg, false), or(eq(variables.isWorkload, 'false'), eq(parameters.pushWorkloadSet, false)))) }}:
+    - ${{ if or(eq(parameters.commitHash, 'skip'), and(eq(parameters.pushNugetOrg, false), or(eq(variables.isWorkload, 'false'), eq(parameters.pushWorkloadSet, false)))) }}:
       - stage: skip_release
         displayName: Skip release
         dependsOn: []
@@ -140,7 +133,7 @@ extends:
           - script: echo No release operations were requested.
             displayName: Skip release
 
-    - ${{ if and(eq(variables.hasReleaseSource, 'true'), or(and(eq(variables.isWorkload, 'true'), eq(parameters.pushWorkloadSet, true)), eq(parameters.pushNugetOrg, true))) }}:
+    - ${{ if and(ne(parameters.commitHash, 'skip'), or(and(eq(variables.isWorkload, 'true'), eq(parameters.pushWorkloadSet, true)), eq(parameters.pushNugetOrg, true))) }}:
       - stage: prepare_release
         displayName: Prepare release artifacts
         dependsOn: []
@@ -185,8 +178,6 @@ extends:
               inlineScript: |
                 $ErrorActionPreference = 'Stop'
                 $releaseWorkload = [bool]::Parse($env:IS_WORKLOAD)
-                $commitHash = $env:COMMIT_HASH
-                $barBuildId = $env:BAR_BUILD_ID
                 $sourceRepository = "https://github.com/$env:GH_OWNER/$env:GH_REPO".ToLowerInvariant()
                 $allowedRepositories = @(
                   'https://github.com/dotnet/maui',
@@ -267,16 +258,7 @@ extends:
                 Add-Type -AssemblyName System.IO.Compression.FileSystem
                 . $(Build.SourcesDirectory)\eng\common\tools.ps1
                 $darc = Get-Darc
-                $lookup = @('--repo', $sourceRepository, '--commit', $commitHash)
-                $requestedId = 0
-                if ($barBuildId -ne 'skip') {
-                  if ($barBuildId -notmatch '^[0-9]+$' -or
-                      ![int]::TryParse($barBuildId, [ref] $requestedId) -or $requestedId -le 0) {
-                    throw 'BAR build ID must be a positive integer or skip.'
-                  }
-                  $lookup = @('--id', $requestedId)
-                }
-                $buildJson = & $darc get-build --ci @lookup --extended --output-format json --azdev-pat $(System.AccessToken)
+                $buildJson = & $darc get-build --ci --repo $sourceRepository --commit "$env:COMMIT_HASH" --extended --output-format json --azdev-pat $(System.AccessToken)
                 if ($LASTEXITCODE -ne 0) {
                   throw "Darc failed to resolve the BAR build."
                 }
@@ -286,12 +268,6 @@ extends:
                   throw "No BAR build was returned for '$sourceRepository'."
                 }
                 $build = $builds[0]
-                if ($requestedId -ne 0 -and $build.id -ne $requestedId) {
-                  throw "Darc returned BAR build '$($build.id)' instead of '$requestedId'."
-                }
-                if ([string]::IsNullOrWhiteSpace($build.gitHubRepository)) {
-                  throw "BAR build '$($build.id)' has no GitHub repository; expected '$sourceRepository'."
-                }
                 $repository = ([Uri] $build.gitHubRepository).GetLeftPart([UriPartial]::Path).TrimEnd('/').ToLowerInvariant()
                 if ($repository.EndsWith('.git')) {
                   $repository = $repository.Substring(0, $repository.Length - 4)
@@ -300,8 +276,8 @@ extends:
                 if ($repository -ne $sourceRepository) {
                   throw "BAR build '$($build.id)' belongs to '$repository', not '$sourceRepository'."
                 }
-                if ($commitHash -ne 'skip' -and [string] $build.commit -ine $commitHash) {
-                  throw "BAR build '$($build.id)' commit '$($build.commit)' does not match '$commitHash'."
+                if ([string] $build.commit -ine $env:COMMIT_HASH) {
+                  throw "BAR build '$($build.id)' commit '$($build.commit)' does not match '$env:COMMIT_HASH'."
                 }
                 $barId = $build.id
 
@@ -537,7 +513,6 @@ extends:
                 Write-Host "##vso[task.setvariable variable=PackageStatusScriptHash;isOutput=true]$packageStatusScriptHash"
             env:
               COMMIT_HASH: ${{ parameters.commitHash }}
-              BAR_BUILD_ID: ${{ parameters.barBuildId }}
               GH_OWNER: ${{ parameters.ghOwner }}
               GH_REPO: ${{ parameters.ghRepo }}
               IS_WORKLOAD: $(isWorkload)
@@ -743,7 +718,7 @@ extends:
               env:
                 EXPECTED_SCRIPT_HASH: $(PackageStatusScriptHash)
 
-    - ${{ if and(eq(variables.isWorkload, 'false'), eq(parameters.pushNugetOrg, true), eq(parameters.pushPackages, true), eq(variables.hasReleaseSource, 'true')) }}:
+    - ${{ if and(eq(variables.isWorkload, 'false'), eq(parameters.pushNugetOrg, true), eq(parameters.pushPackages, true), ne(parameters.commitHash, 'skip')) }}:
       - template: /eng/pipelines/common/non-workload-publish.yml@self
         parameters:
           esrpServiceConnection: ${{ parameters.esrpServiceConnection }}
