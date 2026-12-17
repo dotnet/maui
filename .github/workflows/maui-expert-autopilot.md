@@ -1047,7 +1047,8 @@ tools:
     toolsets: [pull_requests, repos, issues, actions]
   edit:
   # node/npm/npx: PRs that change JavaScript (HybridWebView, the JS SDK) build and test it with npm.
-  bash: ["dotnet", "node", "npm", "npx", "git", "find", "ls", "cat", "grep", "head", "tail", "wc", "jq", "tee", "sed", "awk", "tr", "cut", "sort", "uniq", "xargs", "echo", "date", "mkdir", "test", "env", "basename", "dirname", "bash", "sh", "diff", "cp", "rm", "exit"]
+  # curl: reads the raw Azure DevOps test logs and timelines (with the engine --allow-url args).
+  bash: ["dotnet", "node", "npm", "npx", "curl", "git", "find", "ls", "cat", "grep", "head", "tail", "wc", "jq", "tee", "sed", "awk", "tr", "cut", "sort", "uniq", "xargs", "echo", "date", "mkdir", "test", "env", "basename", "dirname", "bash", "sh", "diff", "cp", "rm", "exit"]
 
 checkout:
   fetch-depth: 0
