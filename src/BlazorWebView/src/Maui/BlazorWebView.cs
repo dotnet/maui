@@ -74,14 +74,17 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 		private Type? _appType;
 		private string? _appRootElementId;
-		private bool _appTypeRendered;
 		private bool _appTypeRenderApplying;
 		private bool _syntheticHostPageApplied;
-		private string? _renderedHostPageHtml;
-		private StaticWebAssetsManifest? _manifest;
-		private IServiceProvider? _appTypeRenderServices;
-		private Task<(HybridHostPageResult Result, StaticWebAssetsManifest? Manifest)>? _appTypeRender;
-		private readonly List<RootComponent> _appTypeRootComponents = new();
+		private (IServiceProvider Services, Task<(HybridHostPageResult Result, StaticWebAssetsManifest? Manifest)> Render)? _pendingHost;
+		private volatile RenderedHost? _renderedHost;
+		private List<RootComponent>? _appTypeRootComponents;
+
+		private sealed class RenderedHost(string html, StaticWebAssetsManifest? manifest)
+		{
+			public string Html { get; } = html;
+			public StaticWebAssetsManifest? Manifest { get; } = manifest;
+		}
 
 		/// <summary>
 		/// Gets or sets the type of a root component that renders the entire host HTML document (the
@@ -190,25 +193,22 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		// current AppType, so the next render (if any) starts from a clean slate.
 		private void ResetAppTypeRenderState()
 		{
-			_appTypeRender = null;
-			_appTypeRenderServices = null;
-			_appTypeRendered = false;
-			_renderedHostPageHtml = null;
-			_manifest = null;
+			_pendingHost = null;
+			_renderedHost = null;
 
-			if (_appTypeRootComponents.Count > 0)
+			if (_appTypeRootComponents is { } generatedRoots)
 			{
-				foreach (var rootComponent in _appTypeRootComponents)
+				foreach (var rootComponent in generatedRoots)
 				{
 					RootComponents.Remove(rootComponent);
 				}
 
-				_appTypeRootComponents.Clear();
+				generatedRoots.Clear();
 			}
 		}
 
 		/// <summary>Gets whether the <see cref="AppType"/> host document has been rendered.</summary>
-		internal bool IsAppTypeRendered => _appTypeRendered;
+		internal bool IsAppTypeRendered => _renderedHost is not null;
 
 		/// <summary>
 		/// Resolves a fingerprinted <c>@Assets</c> request route (for example <c>app.abc123.css</c>) to its
@@ -224,9 +224,9 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// </remarks>
 		internal bool TryResolveFingerprintedPath(string requestedPath, out string physicalPath)
 		{
-			if (_manifest is not null)
+			if (_renderedHost?.Manifest is { } manifest)
 			{
-				return _manifest.TryResolvePhysicalPath(requestedPath, out physicalPath);
+				return manifest.TryResolvePhysicalPath(requestedPath, out physicalPath);
 			}
 
 			physicalPath = requestedPath;
@@ -322,34 +322,14 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			// Call into the platform-specific code to get that platform's asset file provider
 			var platformFileProvider = GetBlazorWebViewHandler().CreateFileProvider(contentRootDir);
 
-			// Everything below is opt-in via AppType. For the legacy HostPage (index.html) path, return
-			// the platform provider unchanged so existing behaviour - including the handler's own file
-			// provider instance - is preserved exactly.
-			if (AppType is null)
+			// Only overlay a completed AppType document at a configured host path.
+			if (AppType is null || HostPage is not { Length: > 0 } hostPage || _renderedHost is not { } renderedHost)
 			{
 				return platformFileProvider;
 			}
 
-			// AppType overlays the rendered document at the HostPage path. If HostPage has been cleared
-			// (it is a public settable property), there is nowhere to overlay it, so serve the platform
-			// provider unchanged and let the request surface a normal 404 rather than throwing.
-			if (string.IsNullOrEmpty(HostPage))
-			{
-				return platformFileProvider;
-			}
-
-			// The handler renders the host document asynchronously and only starts the web view once the
-			// render has completed. If the document is not rendered by the time we get here - the async
-			// render failed, or CreateFileProvider was called directly outside the handler flow - there is
-			// nothing to overlay, so serve the platform provider and let the host-page request surface a
-			// normal 404 instead of a blank or stale page.
-			if (!_appTypeRendered)
-			{
-				return platformFileProvider;
-			}
-
-			var hostPageRelativePath = Path.GetRelativePath(contentRootDir, HostPage);
-			return new BlazorWebViewFileProvider(platformFileProvider, hostPageRelativePath, _renderedHostPageHtml, _manifest);
+			var hostPageRelativePath = Path.GetRelativePath(contentRootDir, hostPage);
+			return new BlazorWebViewFileProvider(platformFileProvider, hostPageRelativePath, renderedHost.Html, renderedHost.Manifest);
 		}
 
 		// Called on the MAUI dispatcher. A replacement handler can reuse an outstanding render
@@ -357,22 +337,23 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		internal Task<(HybridHostPageResult Result, StaticWebAssetsManifest? Manifest)> GetAppTypeRenderAsync(
 			IServiceProvider services, Task? currentStartupRender = null)
 		{
-			if (_appTypeRender is null || !ReferenceEquals(services, _appTypeRenderServices)
-				|| ((_appTypeRender.IsFaulted || _appTypeRender.IsCanceled) && !ReferenceEquals(_appTypeRender, currentStartupRender)))
+			if (_pendingHost is { } pending && ReferenceEquals(services, pending.Services)
+				&& ((!pending.Render.IsFaulted && !pending.Render.IsCanceled) || ReferenceEquals(pending.Render, currentStartupRender)))
 			{
-				var appType = AppType!;
-				var appRootElementId = AppRootElementId;
-				_appTypeRenderServices = services;
-				_appTypeRender = Task.Run(() => RenderAppTypeAsync(appType, services, appRootElementId));
+				return pending.Render;
 			}
 
-			return _appTypeRender;
+			var appType = AppType!;
+			var appRootElementId = AppRootElementId;
+			var render = Task.Run(() => RenderAppTypeAsync(appType, services, appRootElementId));
+			_pendingHost = (services, render);
+			return render;
 		}
 
 		// The task's identity invalidates results on reassignment, including A -> B -> A.
 		internal bool TryApplyAppTypeRender(Task<(HybridHostPageResult Result, StaticWebAssetsManifest? Manifest)> render)
 		{
-			if (!ReferenceEquals(_appTypeRender, render))
+			if (!ReferenceEquals(_pendingHost?.Render, render))
 			{
 				return false;
 			}
@@ -388,8 +369,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			}
 			finally
 			{
-				_appTypeRender = null;
-				_appTypeRenderServices = null;
+				_pendingHost = null;
 				_appTypeRenderApplying = false;
 			}
 
@@ -414,9 +394,6 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 		private void ApplyAppTypeRender(HybridHostPageResult result, StaticWebAssetsManifest? manifest)
 		{
-			_renderedHostPageHtml = result.Html;
-			_manifest = manifest;
-
 			foreach (var registration in result.Registrations)
 			{
 				var rootComponent = new RootComponent
@@ -429,13 +406,11 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				RootComponents.Add(rootComponent);
 
 				// Track what we added so a later AppType change can remove exactly these entries.
-				_appTypeRootComponents.Add(rootComponent);
+				(_appTypeRootComponents ??= new()).Add(rootComponent);
 			}
 
-			// Only latch success after the render and registration complete. If rendering throws (an
-			// invalid AppType, a failing OnInitializedAsync, a missing service), the flag stays false so
-			// a later handler reconnect retries instead of permanently serving a blank host page.
-			_appTypeRendered = true;
+			// Publish one snapshot only after the matching interactive roots are registered.
+			_renderedHost = new RenderedHost(result.Html, manifest);
 		}
 
 		/// <summary>
