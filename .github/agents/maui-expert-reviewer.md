@@ -520,6 +520,11 @@ Do not waste reviewer time on these:
 | **Single-use LINQ vs foreach** | Either is fine; don't bikeshed. |
 | **Comment style** | Only flag if a comment is factually wrong or stale. |
 | **PR commit count/squash** | That's the author's workflow choice. |
+| **Hypothetical customizations** | A scenario that needs an unusual custom handler, renderer or mapper override to break is at most `moderate`, unless a shipped control hits it. |
+| **Behavior a UI or device test covers** | The test run decides it; don't predict its outcome in review. |
+| **Findings already answered "❌ Not changed"** | A MAUI Autopilot fix round declined it with a reason; a maintainer decides. Raise it again only with new evidence that makes it `critical`. |
+
+**Blocking bar:** MAUI Autopilot automatically fixes only `critical` and `major` findings, and in its final review before a PR is marked ready, only `critical`. Use them for concrete defects only: a crash, wrong behavior on a path a real app hits, a leak, a public API or behavioral break, a security problem, or a bug fix without a regression test. Name the trigger and the code. Anything else (hardening, edge cases that need unusual setups, maintainability, "consider") is at most `moderate`, even in a dimension whose cap is higher.
 
 **Framing rule for all findings:** State only the concrete mechanical failure — what breaks and the condition or scenario that triggers it. Beyond the required `**[severity] Dimension**` label, do not assign any sensitivity or risk classification and do not speculate about intent; that determination belongs to the human reviewer, not the agent. A change that appears to harden against misuse may simply be a correctness fix — never assume.
 
@@ -608,14 +613,15 @@ Map each changed file against this table to determine which dimensions to activa
 
 ### Always-Active Dimensions
 
-These apply regardless of file paths: Logic and Correctness, Regression Prevention, Complexity Reduction.
+These apply regardless of file paths: Logic and Correctness, Regression Prevention.
 
 ### Conditional Dimensions
 
 | Dimension | Trigger |
 |---|---|
-| Public API Surface | Adds/removes `public` members or modifies `PublicAPI.Unshipped.txt` |
-| Trimming/AOT | Changes any `.cs` file (built-in handler declarations such as `[ElementHandler]` live on control classes); also uses reflection, `Type.GetType`, or `Activator.CreateInstance`; adds or changes `RequiresDynamicCode`, `RequiresUnreferencedCode`, `DynamicallyAccessedMembers`, `FeatureGuard`, `UnconditionalSuppressMessage`, or an IL20xx/IL30xx suppression |
+| Public API Surface | Modifies `PublicAPI.Shipped.txt` or `PublicAPI.Unshipped.txt` (the public API analyzers require it for every public member added or removed), or touches the Public API Surface paths above |
+| Complexity Reduction | Adds 300 or more lines to shipped source (`src/**/src/**`, excluding tests and samples) |
+| Trimming/AOT | Adds or changes a built-in handler declaration (`[ElementHandler]`); uses reflection, `Type.GetType`, or `Activator.CreateInstance`; adds or changes `RequiresDynamicCode`, `RequiresUnreferencedCode`, `DynamicallyAccessedMembers`, `FeatureGuard`, `UnconditionalSuppressMessage`, or an IL20xx/IL30xx suppression; or touches the Trimming/AOT paths above |
 | Backward Compatibility | Changes any `.cs` file, changes defaults, removes APIs, or touches Compatibility/ |
 | Input and Path Correctness | Diff extracts archives, constructs process arguments, builds file paths from external/caller input, deserializes external payloads, parses URIs/deep links, adds a high-confidence real token, key, connection string, or password — or touches the Input & Path Boundaries paths above. |
 

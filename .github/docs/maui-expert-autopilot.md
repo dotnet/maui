@@ -9,7 +9,7 @@ themselves. The PR template has one checkbox:
 
 Ticking it tells maintainers the author wants this. **One `/review autopilot` comment from a maintainer** drives any PR,
 ticked or not, until the MAUI expert reviewer has
-no findings and the relevant tests pass. Maintainers still decide whether the PR is merged.
+no blocking findings and the relevant tests pass. Maintainers still decide whether the PR is merged.
 
 The command comment is hidden as resolved once it's processed, like the other `/review` commands. `/review autopilot`
 is excluded from the full `/review` trigger and from missed-command recovery.
@@ -25,11 +25,13 @@ of the same loop still count replies posted during that loop.
 ```mermaid
 flowchart TD
     A["/review autopilot<br/>(maintainer)"] --> R["MAUI expert review<br/>copilot-review-expert"]
-    R -- "findings" --> F["Fix round<br/>GPT-6.2 Sol, MAI Code 2"]
+    R -- "blocking findings" --> F["Fix round<br/>GPT-6.2 Sol, up to 3 rounds"]
     F -- "pushed" --> R
-    R -- "no findings" --> T["/review run-tests<br/>GPT-6.2 Sol + MAI Code 2 select tests"]
+    R -- "no blocking findings" --> T["/review run-tests<br/>GPT-6.2 Sol + MAI Code 2 select tests"]
     T -- "failing tests" --> F
-    T -- "pass" --> D["Done: ready for maintainer review"]
+    T -- "pass" --> FR["Full expert review<br/>(if the last one was a re-review)"]
+    FR -- "no critical findings" --> D["Done: ready for maintainer review"]
+    FR -- "findings" --> F
     F -- "nothing fixable" --> S["Stopped"]
 ```
 
@@ -39,11 +41,12 @@ head and does the next step:
 | State of the PR head | Next step |
 |---|---|
 | No `## Expert Review` | Request one from [`copilot-review-expert`](../workflows/copilot-review-expert.md), the same reviewer as `/review expert-review` |
-| Expert review has findings | **Fix round** |
-| Expert review is clean, no test run yet | Request [`/review run-tests`](../workflows/copilot-review-run-tests.md). GPT-6.2 Sol and MAI Code 2 each select the relevant UI and device tests, and the union runs in `maui-pr-uitests` / `maui-pr-devicetests` |
+| Expert review has blocking findings | **Fix round**. After 3 fix rounds the loop finishes as **Ready for maintainer review** instead. Its comment says why (blocking findings, failing tests or unanswered threads left) and lists the review, the test run and each open thread a maintainer decides |
+| Expert review has no blocking findings, no test run yet | Request [`/review run-tests`](../workflows/copilot-review-run-tests.md). GPT-6.2 Sol and MAI Code 2 each select the relevant UI and device tests, and the union runs in `maui-pr-uitests` / `maui-pr-devicetests` |
 | Tests running | Wait |
-| Tests failed | **Fix round** for the failures this PR causes. When GPT-6.2 Sol and MAI Code 2 both judge every failure unrelated to the PR (and no base build break kept the tests from running), the loop finishes as **Ready for maintainer review** with the triage table. Otherwise, if it publishes nothing, the loop stops for a maintainer decision |
-| Tests passed (or nothing to run) | Done: comment, remove the label |
+| Tests failed | **Fix round** for the failures this PR causes. When GPT-6.2 Sol judges every failure unrelated, with concrete evidence for each to the PR (and no base build break kept the tests from running), the loop finishes as **Ready for maintainer review** with the triage table. Otherwise, if it publishes nothing, the loop stops for a maintainer decision |
+| Tests passed (or nothing to run), last review was a re-review | Request one full expert review of the whole PR |
+| Tests passed (or nothing to run), last review was full | Done: comment, remove the label |
 | Test run could not complete (nothing queued, error or canceled) | Request the tests again, for up to 3 hours after the loop started. Unverified tests never finish the loop as ready |
 | Test run still could not complete after 3 hours | Stop for a maintainer decision |
 | Tests on the current head fail after the loop finished as ready (for example a later `/review run-tests` after new commits) | The loop reopens: `s/autopilot-running` comes back and it fixes the failures |
@@ -114,7 +117,7 @@ the loop moves:
 | Label | Meaning |
 |---|---|
 | `s/autopilot-reviewing` | The MAUI expert review is running |
-| `s/autopilot-fixing` | A fix round (GPT-6.2 Sol, MAI Code 2) is running |
+| `s/autopilot-fixing` | A fix round (GPT-6.2 Sol) is running |
 | `s/autopilot-testing` | `/review run-tests` is selecting or running the relevant tests |
 | `s/autopilot-waiting-for-maintainer-review` | Done: the expert review is clean and the tests passed. Waiting for a maintainer |
 | `s/autopilot-queued` | 20 loops were already running when `/review autopilot` was posted. The watchdog starts it when a slot frees up; remove the label to cancel |
@@ -127,21 +130,13 @@ the loop moves:
 Stopping the loop clears the running and in-progress labels. A new `/review autopilot` needs no manual cleanup
 of the previous result label. Missing labels are created automatically.
 
-### Fix rounds use two models
+### Fix rounds
 
-The main agent (GPT-6.2 Sol) writes down the items to fix. Then:
+GPT-6.2 Sol writes down the items, fixes them on the PR branch, then reviews its own change once as an adversary
+(bugs, missed cases, weak tests, changes beyond the item) and fixes what holds up. It runs the unit tests it can and
+commits one commit per item. Fix rounds used to run a second model (MAI Code 2) that proposed its own fix and
+critiqued the other; that roughly doubled each round's cost for little difference in the kept fix.
 
-1. **Propose.** GPT-6.2 Sol, in the main agent, and MAI Code 2, through the in-workflow `autopilot-mai-fixer`
-   agent, each fix the items independently in their own worktree. The main agent waits for the helper's completed
-   result; a timed-out wait reporting `Running` is not a finished candidate or a reason to abandon the round.
-2. **Cross-examine.** Each model reviews the other candidate as an adversary (bugs, missed cases, weak tests,
-   changes beyond the item), then revises its own candidate. It fixes what the other found and adopts a better idea
-   from the other candidate when there is one. There is one critique round.
-3. **Choose.** The main agent picks the best revised candidate per item. It considers correctness, whether
-   every critique was answered, regression tests, size, the repo guidance, and validation results. It then runs
-   the unit tests it can and commits one commit per item.
-
-The thread reply names the model whose fix was kept, and any idea it adopted from another model.
 Runner setup creates private .NET runtime and CLI-home directories under `/tmp/gh-aw/autopilot`, so first-run
 initialization does not depend on the host's `/run/user/<uid>` directory existing inside the agent container.
 Runner setup also provisions the Android workload into that SDK with the repository's own
@@ -165,14 +160,16 @@ defect. An incomplete comparison or blocked validation never justifies resolving
 
 The items come from:
 
-- the expert review: all critical and major findings, plus small and safe moderate and minor ones,
+- the expert review: its blocking findings, critical and major (critical only in the final full review). Moderate and
+  minor findings are posted as suggestions for the author, marked "Suggestion; doesn't block MAUI Autopilot."; the
+  loop doesn't fix or answer them,
 - **UI test screenshots**: for a screenshot failure (`Baseline snapshot not yet created` or `Snapshot different than
   baseline`) the round downloads the new screenshot from the build's `uitest-snapshot-results-*` artifact. If the PR
   causes the visual change, it commits the screenshot as the baseline,
-- failing tests the PR causes. Before fixing anything, GPT-6.2 Sol and MAI Code 2 each judge every
-  failure independently as `related`, `unrelated` (infrastructure, flaky, or already broken on the base branch) or
-  `unsure`, using the failed jobs and error lines collected from Azure DevOps. A failure is `unrelated` only when both
-  models say so; a split counts as `related`. Only related failures are fixed, and the round's comment shows each model's verdict per failure,
+- failing tests the PR causes. Before fixing anything, GPT-6.2 Sol judges every failure as `related`, `unrelated`
+  (infrastructure, flaky, or already broken on the base branch) or `unsure`, using the failed jobs and error lines
+  collected from Azure DevOps. An `unsure` with a credible link to the PR counts as `related`. Only related failures
+  are fixed, and the round's comment shows the verdict and evidence per failure,
 - **every earlier suggestion that's still open**, from maintainers, earlier MAUI expert reviews, MauiBot and Copilot
   code review, on any head, outdated or not. Each one is checked against the current code: it's fixed, answered
   "✅ Already addressed" or "✅ No longer applies" and resolved, or answered "❌ Not changed" with why and left
@@ -209,9 +206,24 @@ How the fixes are published:
 - **Expert review cost:** the collector blames only the merge-base lines around each changed hunk (±15 lines,
   `--porcelain`, 256 KB in total) instead of whole files, and writes each routed dimension's rulebook slice to
   `rules/dimension-{id}.md`, so a dimension worker reads its own rules, not all 32. A re-review that Autopilot requests
-  after a fix round re-runs only the dimensions with findings in this loop plus those the changes since the previous
-  review route to (always including 5, 6 and 16); the review says which dimensions it re-checked. The first review
-  of a loop, and any review where that can't be worked out, covers every routed dimension.
+  after a fix round re-runs only the dimensions with findings in the previous review plus those the changes since it
+  route to (always including 5 and 6), and those workers review `delta.diff`, the change since the previous review,
+  not the whole PR again; the review says which dimensions it re-checked. The first review of a loop, the full review
+  before the loop finishes as ready, and any review where the scope can't be worked out cover every routed dimension
+  on the whole PR. Complexity Reduction (16) runs only when a PR adds 300 or more lines of shipped source, Trimming/AOT
+  (18) only for `[ElementHandler]`, reflection or trimming-annotation changes, Public API (7) only for `PublicAPI.*.txt`
+  changes, and Input and Path Correctness (31) only for its paths and diff patterns. Across 42 reviews (Dec 12–16,
+  2026) those four ran 159 times and found 5 issues.
+- Reviews converge. On 7 PRs before this rule, every review raised new moderate findings or reworded ones a fix
+  round had declined, so loops took 16–22 reviews and ended at the round cap (on #36702 the same declined
+  custom-renderer finding came back in all 7 reviews). Now:
+  - only `critical` and `major` findings block, and the final full review before "ready" blocks only on `critical`;
+    the review header says how many block (`## Expert Review — 7 findings (2 blocking)`);
+  - the publisher doesn't post a non-critical finding within 10 lines of one that a fix round answered
+    `❌ Not changed` in the same file; the review links the earlier thread instead;
+  - the rulebook's blocking bar keeps hypothetical custom-handler scenarios, hardening and behavior that UI or
+    device tests cover at `moderate` or below.
+  The expert review, its dimension workers and the threat detector run on GPT-6.2 Sol, like the fix rounds.
 - **Platforms Linux can't build:** iOS, Mac Catalyst and Windows changes are reviewed statically and published; the
   next tests round validates them in CI. A missing local build for those platforms doesn't stop the round.
 - **Behind the base:** before an expert review, a test run, or any fix round (results from an older base say little
@@ -254,10 +266,16 @@ The top level of the PR stays quiet. It gets two comments:
 - a **start** comment, "MAUI Autopilot — Started", with collapsed **Models** and **Info** (what each label means) sections,
 - a **finish** comment, "MAUI Autopilot — Ready for maintainer review", with collapsed **Results** (the clean
   expert review commit, the test result, review threads resolved) and, when needed, **Needs a decision** (threads
-  left unchanged, by title). This comment is never hidden.
+  left unchanged, by title).
 
-Only the latest status comment (started, stopped) stays visible: when a new one is posted, the earlier ones are hidden
-as resolved, like `/review` command comments. The finish comment is not hidden. Commits, expert reviews, and test runs show up as normal timeline events. When maui-expert-autopilot runs the tests,
+Every comment that comes with a result label (ready, stopped, waiting for an unblock PR, paused) says why and ends with
+the label it applied, for example ``Label: `s/autopilot-needs-maintainer-decision` ``.
+
+Only the newest Autopilot comment stays visible. Before Autopilot posts a status or result comment (from the loop,
+the expert review, run-tests or the watchdog), it hides as resolved every earlier one that is still shown:
+start, status, branch-update, finish and fix-round comments, including those from earlier loops. After each fix round
+it hides all but that round's comment. Run-tests comments and human comments are left alone. Commits, expert reviews,
+and test runs show up as normal timeline events. When maui-expert-autopilot runs the tests,
 the run-tests comment leaves out its requester line.
 
 In each review thread it handled, a fix round replies with one of:
@@ -285,7 +303,7 @@ flowchart TD
     S["Sweep every 30 minutes<br/>or /review readiness"] --> E{"Eligible, latest commit<br/>quiet for 2 h, maui-pr done?"}
     E -- "yes" --> T["/review run-tests on the latest commit<br/>(origin: readiness)"]
     T -- "all passed" --> L["s/ready-for-autopilot-run"]
-    T -- "failures" --> A["AI triage<br/>GPT-6.2 Sol + GPT-6.1 Sol"]
+    T -- "failures" --> A["AI triage<br/>two GPT-6.2 Sol passes"]
     A -- "every failure unrelated" --> L
     A -- "a failure is the PR's" --> N["Comment for the author<br/>no label"]
     A -- "base branch break" --> B["Comment: blocked<br/>no label"]
@@ -308,7 +326,7 @@ flowchart TD
 - **Failures:** `copilot-autopilot-readiness-triage` gets the evidence Autopilot's test rounds use (failed jobs, error
   lines, failed tests, comparison logs for trim diagnostics, screenshots) from
   `.github/scripts/Get-RunTestsFailureEvidence.sh`, plus each failed test's history in the latest `main` builds and
-  other PRs' failed builds. GPT-6.2 Sol and GPT-6.1 Sol judge each failure independently; a failure is unrelated
+  other PRs' failed builds. Two independent GPT-6.2 Sol passes judge each failure; a failure is unrelated
   only when both say so. Verdicts: `ready-unrelated` (label), `not-ready` (comment pinging the author),
   `blocked-base` (comment), `incomplete` (comment; `/review readiness` retries).
 - **State** is one bot comment per PR with hidden `autopilot-readiness-*` markers (head SHA, state, run ids).

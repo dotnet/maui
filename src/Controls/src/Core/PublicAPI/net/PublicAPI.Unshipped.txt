@@ -1,6 +1,9 @@
 #nullable enable
 Microsoft.Maui.Controls.ToolbarItem.IsVisible.get -> bool
 Microsoft.Maui.Controls.ToolbarItem.IsVisible.set -> void
+Microsoft.Maui.Controls.ToolbarItem.Group.get -> string?
+Microsoft.Maui.Controls.ToolbarItem.Group.set -> void
+static readonly Microsoft.Maui.Controls.ToolbarItem.GroupProperty -> Microsoft.Maui.Controls.BindableProperty!
 ~static readonly Microsoft.Maui.Controls.ToolbarItem.IsVisibleProperty -> Microsoft.Maui.Controls.BindableProperty
 Microsoft.Maui.Controls.ScrollAnchorMode
 ~static Microsoft.Maui.Controls.FlyoutBase.GetMenu(Microsoft.Maui.Controls.BindableObject bindable) -> Microsoft.Maui.Controls.MenuFlyout
@@ -384,6 +387,7 @@ Microsoft.Maui.Controls.Label.IsTextSelectable.set -> void
 ~Microsoft.Maui.Controls.Internals.TypedBinding<TSource, TProperty>.TypedBinding(System.Func<TSource, (TProperty value, bool success)> getter, System.Action<TSource, TProperty> setter, int listenerCount, Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource> subscriber) -> void
 Microsoft.Maui.Controls.Internals.TypedBindingListeners
 static Microsoft.Maui.Controls.Internals.TypedBindingBase.CanUseGeneratedConversion(Microsoft.Maui.Controls.BindableProperty! property) -> bool
+static Microsoft.Maui.Controls.Internals.TypedBinding<TSource, TProperty>.ReadOnlySetter.get -> System.Action<TSource, TProperty>!
 Microsoft.Maui.Controls.Internals.TypedBindingListeners.Listen<T>(T part, string! propertyName) -> void
 Microsoft.Maui.Controls.Internals.TypedBindingListeners.TypedBindingListeners() -> void
 Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource>
@@ -564,6 +568,20 @@ static Microsoft.Maui.Controls.StyleSheets.StyleSheet.RegisterCompiledEnhancedCs
 *REMOVED*Microsoft.Maui.Controls.Platform.IAlertManagerSubscription.OnPageBusy(Microsoft.Maui.Controls.Page! sender, bool enabled) -> void
 *REMOVED*~Microsoft.Maui.Controls.IPinchGestureController.SendPinchStarted(Microsoft.Maui.Controls.Element sender, Microsoft.Maui.Graphics.Point intialScalePoint) -> void
 ~Microsoft.Maui.Controls.IPinchGestureController.SendPinchStarted(Microsoft.Maui.Controls.Element sender, Microsoft.Maui.Graphics.Point initialScalePoint) -> void
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorContext
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorContext.Progress.get -> double
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorContext.PropertyChanged -> System.ComponentModel.PropertyChangedEventHandler?
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorContext.State.get -> Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState.Armed = 2 -> Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState.Completing = 4 -> Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState.Idle = 0 -> Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState.Pulling = 1 -> Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState.Refreshing = 3 -> Microsoft.Maui.Controls.RefreshIndicatorState
+Microsoft.Maui.Controls.RefreshView.IndicatorTemplate.get -> Microsoft.Maui.Controls.DataTemplate?
+Microsoft.Maui.Controls.RefreshView.IndicatorTemplate.set -> void
+[MAUIREFRESH0001]static readonly Microsoft.Maui.Controls.RefreshView.IndicatorTemplateProperty -> Microsoft.Maui.Controls.BindableProperty!
+override Microsoft.Maui.Controls.RefreshView.ComputeConstraintForView(Microsoft.Maui.Controls.View! view) -> Microsoft.Maui.Controls.LayoutConstraint
 Microsoft.Maui.Controls.SelectableItemsView.ItemTapped -> System.EventHandler<Microsoft.Maui.Controls.ItemTappedEventArgs>
 ~Microsoft.Maui.Controls.SelectableItemsView.ItemTappedCommand.get -> System.Windows.Input.ICommand
 ~Microsoft.Maui.Controls.SelectableItemsView.ItemTappedCommand.set -> void
