@@ -56,12 +56,12 @@ namespace Microsoft.Maui.TestCases.Tests
 		/// </summary>
 		public void ClickGridSafeAreaButton()
 		{
-			var isButtonPresent = App.FindElement("GridSafeAreaButton");
-			if (isButtonPresent != null)
-			{
-				App.WaitForElement("GridSafeAreaButton");
-				App.Tap("GridSafeAreaButton");
-			}
+			const string entryButtonId = "GridSafeAreaButton";
+			IUIElement? entryButton = null;
+			App.WaitForElement(() => App.FindElement("SafeAreaNoneButton") ?? (entryButton = App.FindElement(entryButtonId)),
+				"Timed out waiting for the SafeArea gallery or its Grid page");
+			if (entryButton is not null)
+				App.Tap(entryButtonId);
 		}
 
 		private (int Width, int Height) GetScreenSize()
