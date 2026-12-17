@@ -529,6 +529,73 @@ namespace Microsoft.Maui.DeviceTests
 		}
 #elif WINDOWS
 		[Fact]
+		public async Task RemovingIndicatorFromVisualizerContentCallbackDoesNotLeaveCallbacks()
+		{
+			SetupIndicatorBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var refreshView = CreateRefreshView(withIndicator: false);
+				await AttachAndRun<LayoutHandler>(new Grid { refreshView }, async _ =>
+				{
+					var container = (Microsoft.UI.Xaml.Controls.RefreshContainer)refreshView.Handler.PlatformView;
+					await AssertEventually(() => container.Visualizer?.Content is not null);
+					var visualizer = container.Visualizer;
+					var original = visualizer.Content;
+					var contentProperty = Microsoft.UI.Xaml.Controls.RefreshVisualizer.ContentProperty;
+					var detachedHosts = new List<MauiRefreshIndicatorHost>();
+					var token = visualizer.RegisterPropertyChangedCallback(contentProperty, (_, _) =>
+					{
+						if (visualizer.Content is MauiRefreshIndicatorHost host)
+						{
+							detachedHosts.Add(host);
+							refreshView.IndicatorTemplate = null;
+						}
+					});
+
+					try
+					{
+						for (int i = 0; i < 3; i++)
+						{
+							refreshView.IndicatorTemplate = new DataTemplate(() => new Label { Text = "Indicator" });
+							Assert.Same(original, visualizer.Content);
+							Assert.Null(refreshView.IndicatorView);
+							Assert.Null(MauiRefreshIndicatorHost.GetHost(container));
+						}
+					}
+					finally
+					{
+						visualizer.UnregisterPropertyChangedCallback(contentProperty, token);
+					}
+
+					Assert.Equal(3, detachedHosts.Count);
+					foreach (var host in detachedHosts)
+						Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(host).Opacity = 0.25f;
+
+					var orientation = visualizer.Orientation;
+					visualizer.Orientation = orientation == Microsoft.UI.Xaml.Controls.RefreshVisualizerOrientation.Normal
+						? Microsoft.UI.Xaml.Controls.RefreshVisualizerOrientation.Auto
+						: Microsoft.UI.Xaml.Controls.RefreshVisualizerOrientation.Normal;
+					foreach (var host in detachedHosts)
+						Assert.Equal(0.25f, Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(host).Opacity);
+
+					container.RequestRefresh();
+					try
+					{
+						await AssertEventually(() => refreshView.IsRefreshing &&
+							visualizer.State == Microsoft.UI.Xaml.Controls.RefreshVisualizerState.Refreshing);
+						foreach (var host in detachedHosts)
+							Assert.Equal(0.25f, Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(host).Opacity);
+					}
+					finally
+					{
+						refreshView.IsRefreshing = false;
+					}
+				});
+			});
+		}
+
+		[Fact]
 		public async Task ClearingIndicatorRestoresVisualizerContentStyle()
 		{
 			SetupIndicatorBuilder();

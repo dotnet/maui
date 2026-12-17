@@ -40,7 +40,7 @@ namespace Microsoft.Maui.Platform
 		Binding? _originalContentBinding;
 		long _visualizerCallbackToken;
 		long _pullDirectionCallbackToken;
-		long _orientationCallbackToken;
+		long? _orientationCallbackToken;
 		bool _observingVisualizer;
 		bool _observingPullDirection;
 		bool _counterAnimationsStarted;
@@ -182,7 +182,8 @@ namespace Microsoft.Maui.Platform
 			if (!ReferenceEquals(Visualizer, visualizer))
 			{
 				DisconnectVisualizer();
-				_visualizer = new WeakReference<RefreshVisualizer>(visualizer);
+				var connection = new WeakReference<RefreshVisualizer>(visualizer);
+				_visualizer = connection;
 				_originalContentBinding = visualizer.GetBindingExpression(RefreshVisualizer.ContentProperty)?.ParentBinding;
 				if (_originalContentBinding is null)
 				{
@@ -192,6 +193,10 @@ namespace Microsoft.Maui.Platform
 					_restoreDefaultContent = visualizer.Content is null && VisualTreeHelper.GetChildrenCount(visualizer) == 0;
 				}
 				visualizer.Content = this;
+				// A Content callback can synchronously detach the host or connect another visualizer.
+				if (!ReferenceEquals(_visualizer, connection))
+					return;
+
 				visualizer.RefreshStateChanged += OnRefreshStateChanged;
 				// The visualizer resets the content's opacity when its orientation changes, without raising RefreshStateChanged.
 				_orientationCallbackToken = visualizer.RegisterPropertyChangedCallback(RefreshVisualizer.OrientationProperty, OnNativeLayoutChanged);
@@ -205,10 +210,15 @@ namespace Microsoft.Maui.Platform
 
 		void DisconnectVisualizer()
 		{
+			var orientationCallbackToken = _orientationCallbackToken;
+			_orientationCallbackToken = null;
 			if (Visualizer is RefreshVisualizer visualizer)
 			{
-				visualizer.RefreshStateChanged -= OnRefreshStateChanged;
-				visualizer.UnregisterPropertyChangedCallback(RefreshVisualizer.OrientationProperty, _orientationCallbackToken);
+				if (orientationCallbackToken is long token)
+				{
+					visualizer.RefreshStateChanged -= OnRefreshStateChanged;
+					visualizer.UnregisterPropertyChangedCallback(RefreshVisualizer.OrientationProperty, token);
+				}
 				if (ReferenceEquals(visualizer.Content, this))
 				{
 					if (_originalContentBinding is Binding binding)
