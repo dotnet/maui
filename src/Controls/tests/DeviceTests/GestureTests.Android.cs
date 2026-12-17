@@ -604,9 +604,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task GraphicsViewGesturesDoNotSuppressInteractions(bool withShadow)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task GraphicsViewGesturesDoNotSuppressInteractions(bool withShadow, bool laterTouchSubscriberDeclines)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 				handlers.AddHandler<GraphicsView, GraphicsViewHandler>()));
@@ -634,6 +635,9 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var target = graphicsView.ToPlatform();
 				await handler.PlatformView.WaitForLayoutOrNonZeroSize();
+				if (laterTouchSubscriberDeclines)
+					handler.PlatformView.Touch += (_, e) => e.Handled = false;
+
 				float x = target.Width / 4f;
 				float y = target.Height / 2f;
 				float dragEndX = target.Width * 3 / 4f;
@@ -696,6 +700,43 @@ namespace Microsoft.Maui.DeviceTests
 				DispatchTouchEvent(target, downTime, downTime, MotionEventActions.Down, x, y);
 				DispatchTouchEvent(target, downTime, downTime + 50, MotionEventActions.Up, x, y);
 				Assert.Equal(new[] { "Start", "End" }, interactions);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task GraphicsViewInteractionCancelsWhenTapDisconnectsHandler(bool withShadow)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<GraphicsView, GraphicsViewHandler>()));
+
+			var tap = new TapGestureRecognizer();
+			var graphicsView = new GraphicsView
+			{
+				WidthRequest = 160,
+				HeightRequest = 160,
+				Shadow = withShadow ? new Shadow { Brush = Brush.Black } : null,
+				GestureRecognizers = { tap },
+			};
+			var interactions = new List<string>();
+			graphicsView.StartInteraction += (_, _) => interactions.Add("Start");
+			graphicsView.EndInteraction += (_, _) => interactions.Add("End");
+			graphicsView.CancelInteraction += (_, _) => interactions.Add("Cancel");
+
+			await CreateHandlerAndAddToWindow<GraphicsViewHandler>(graphicsView, async handler =>
+			{
+				var target = graphicsView.ToPlatform();
+				await handler.PlatformView.WaitForLayoutOrNonZeroSize();
+				tap.Tapped += (_, _) => ((IElementHandler)handler).DisconnectHandler();
+
+				float x = target.Width / 2f;
+				float y = target.Height / 2f;
+				long downTime = global::Android.OS.SystemClock.UptimeMillis();
+				DispatchTouchEvent(target, downTime, downTime, MotionEventActions.Down, x, y);
+				DispatchTouchEvent(target, downTime, downTime + 50, MotionEventActions.Up, x, y);
+
+				Assert.Equal(new[] { "Start", "Cancel" }, interactions);
 			});
 		}
 

@@ -15,6 +15,7 @@ namespace Microsoft.Maui.Platform
 		readonly bool _useLegacyRtlMirroring;
 		IGraphicsView? _graphicsView;
 		RectF _bounds;
+		bool _gestureHandled;
 		bool _touchSequenceStarted;
 		bool _dragStarted;
 		PointF[] _lastMovedViewPoints = Array.Empty<PointF>();
@@ -43,6 +44,23 @@ namespace Microsoft.Maui.Platform
 				var width = right - left;
 				var height = bottom - top;
 				_bounds = new RectF(0, 0, width / _scale, height / _scale);
+			}
+		}
+
+		internal void MarkGestureHandled() => _gestureHandled = true;
+
+		public override bool DispatchTouchEvent(MotionEvent? e)
+		{
+			var previousGestureHandled = _gestureHandled;
+			_gestureHandled = false;
+			try
+			{
+				// Let Android dispatch native touch once, then honor MAUI's gesture claim separately.
+				return base.DispatchTouchEvent(e) || _gestureHandled;
+			}
+			finally
+			{
+				_gestureHandled = previousGestureHandled;
 			}
 		}
 
@@ -99,8 +117,8 @@ namespace Microsoft.Maui.Platform
 		{
 			_dragStarted = false;
 			_lastMovedViewPoints = points;
-			_graphicsView?.StartInteraction(points);
 			_pressedContained = true;
+			_graphicsView?.StartInteraction(points);
 		}
 
 		public void TouchesMoved(PointF[] points)
@@ -175,8 +193,14 @@ namespace Microsoft.Maui.Platform
 
 		public void Disconnect()
 		{
+			var graphicsView = _graphicsView;
 			_graphicsView = null;
-			_touchSequenceStarted = false;
+			if (_touchSequenceStarted)
+			{
+				_touchSequenceStarted = false;
+				_pressedContained = false;
+				graphicsView?.CancelInteraction();
+			}
 		}
 	}
 }

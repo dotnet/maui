@@ -378,11 +378,16 @@ namespace Microsoft.Maui.Controls.Platform
 			if (e.Event != null)
 			{
 				var handled = OnTouchEvent(e.Event);
-				// Android only calls OnTouchEvent if the listener declines the event.
-				if (handled && sender is PlatformTouchGraphicsView graphicsView)
-					graphicsView.OnTouchEvent(e.Event);
-
-				e.Handled = handled;
+				if (sender is PlatformTouchGraphicsView graphicsView)
+				{
+					if (handled)
+						graphicsView.MarkGestureHandled();
+					e.Handled = false;
+				}
+				else
+				{
+					e.Handled = handled;
+				}
 			}
 		}
 
