@@ -510,6 +510,7 @@ public class PathParser
 		{
 			IsExtension = symbol.ContainingType.IsExtension,
 			ExtensionIsGloballyImported = IsGloballyImportedExtension(symbol, memberAccess),
+			ExtensionResolvesInGeneratedCode = ExtensionPropertyResolvesInGeneratedCode(symbol, memberAccess),
 			GetterAccessedMembers = !isGetterAccessible
 				? symbol switch
 				{
@@ -709,6 +710,32 @@ public class PathParser
 				|| SymbolEqualityComparer.Default.Equals(import.NamespaceOrType, containingNamespace))
 			&& import.DeclaringSyntaxReference?.GetSyntax() is UsingDirectiveSyntax directive
 			&& directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)));
+	}
+
+	bool ExtensionPropertyResolvesInGeneratedCode(ISymbol symbol, MemberAccessExpressionSyntax access)
+	{
+		if (symbol is not IPropertySymbol { ContainingType: { IsExtension: true, ContainingType.IsFileLocal: false } }
+			|| !(IsGloballyImportedExtension(symbol, access)
+				|| !symbol.ContainingNamespace.IsGlobalNamespace && IsVisibleFromGeneratedNamespace(symbol.ContainingNamespace))
+			|| _semanticModel.GetTypeInfo(access.Expression).Type is not { IsReferenceType: true } receiver
+			|| !IsClosedAndNameable(receiver))
+			return false;
+
+		// An import or enclosing namespace makes the extension visible but does not guarantee
+		// that overload resolution in the generated namespace selects the same property.
+		var tree = CSharpSyntaxTree.ParseText($$"""
+			namespace {{BindingCodeWriter.GeneratedNamespace}};
+			file static class ExtensionPropertyProbe
+			{
+				static void Read({{receiver.ToDisplayString(TypeFormat)}} receiver) => _ = receiver.{{access.Name}};
+			}
+			""", (CSharpParseOptions)access.SyntaxTree.Options);
+		var model = _semanticModel.Compilation.AddSyntaxTrees(tree).GetSemanticModel(tree);
+		var lookup = tree.GetRoot().DescendantNodes().OfType<MemberAccessExpressionSyntax>().Single();
+		var resolved = model.GetSymbolInfo(lookup).Symbol?.OriginalDefinition;
+		var original = symbol.OriginalDefinition;
+		return resolved is not null && (SymbolEqualityComparer.Default.Equals(resolved, original)
+			|| resolved.Locations.Any(location => location.IsInSource && original.Locations.Contains(location)));
 	}
 
 	private Result<List<IPathPart>> HandleElementBindingExpression(ElementBindingExpressionSyntax elementBinding)

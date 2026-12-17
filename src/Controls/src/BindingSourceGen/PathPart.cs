@@ -20,6 +20,8 @@ public record MemberAccess(
 
 	internal bool ExtensionIsGloballyImported { get; init; }
 
+	internal bool ExtensionResolvesInGeneratedCode { get; init; }
+
 	internal int? GetterAccessedMembers { get; init; }
 
 	/// <summary>
@@ -61,6 +63,7 @@ public record MemberAccess(
 				&& Kind == memberAccess.Kind
 				&& IsExtension == memberAccess.IsExtension
 				&& ExtensionIsGloballyImported == memberAccess.ExtensionIsGloballyImported
+				&& ExtensionResolvesInGeneratedCode == memberAccess.ExtensionResolvesInGeneratedCode
 				&& GetterAccessedMembers == memberAccess.GetterAccessedMembers
 				&& IsGetterAccessible == memberAccess.IsGetterAccessible
 				&& IsSetterAccessible == memberAccess.IsSetterAccessible;

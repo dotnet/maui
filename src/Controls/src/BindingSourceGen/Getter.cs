@@ -84,6 +84,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 			MemberAccess { Kind: not null, IsExtension: false } member
 				when member.IsGetterAccessible || member.ContainingType is { IsValueType: false, IsGenericParameter: false }
 				=> member.MemberType,
+			MemberAccess { IsGetterAccessible: true, ExtensionResolvesInGeneratedCode: true } member => member.MemberType,
 			IndexAccess index when index.NamedArgumentExpression is not null || index.Index is int or string or EnumIndex => index.ResultType,
 			Cast { TargetType.IsValueType: false } cast => cast.TargetType,
 			MethodCall method when !method.IsExtension || method.ExtensionIsGloballyImported || method.FileLocalExtensionType is not null => method.ResultType,
@@ -103,7 +104,8 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 	static bool HasRestrictedPathPart(MethodArgument argument)
 		=> argument.Constant is null && argument.Path.Any(part =>
 			(part is ConditionalAccess conditional ? conditional.Part : part) is
-				MemberAccess { IsExtension: true, ExtensionIsGloballyImported: false } or MethodCall { IsExtension: true, ExtensionIsGloballyImported: false }
+				MemberAccess { IsExtension: true, ExtensionResolvesInGeneratedCode: false }
+			|| (part is ConditionalAccess optional ? optional.Part : part) is MethodCall { IsExtension: true, ExtensionIsGloballyImported: false }
 			|| HasArgumentRequiringCallerScope(part));
 
 	public static Getter From(IReadOnlyList<IPathPart> path, string sourceVariableName = "source")

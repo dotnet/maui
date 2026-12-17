@@ -1323,6 +1323,65 @@ public class MethodCallTests
 	}
 
 	[Theory]
+	[InlineData("global using Extensions;", "Extensions", "p.Next.Name")]
+	[InlineData("using Microsoft.Maui.Controls;", "Microsoft.Maui.Controls", "p.Pick(p.Argument.Caption).Name")]
+	public void GeneratedBindingReadsExtensionPathOnce(string import, string extensionNamespace, string path)
+	{
+		var values = RunScenario($$"""
+			#nullable enable
+			{{import}}
+			using Maui = Microsoft.Maui.Controls;
+			public class Node
+			{
+				public int Reads;
+				public Node Child => ++Reads == 1 ? null! : this;
+				public Node? Argument => null;
+				public string Name => "live";
+				public System.Exception? Failure;
+				public Node Pick(string key) => Failure is { } failure ? throw failure
+					: key == "key" ? Child : throw new System.ArgumentException(key);
+			}
+			namespace {{extensionNamespace}}
+			{
+				public static class NodeExtensions
+				{
+					extension(Node? node)
+					{
+						public Node Next => node!.Child;
+						public string Caption => node?.Name ?? "key";
+					}
+				}
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var source = new Node();
+					var label = new Maui.Label { BindingContext = source };
+					label.SetBinding(Maui.Label.TextProperty, Maui.Binding.Create(static (Node p) => {{path}},
+						Maui.BindingMode.OneTime, fallbackValue: "fallback"));
+					var first = label.Text;
+					var reads = source.Reads;
+					label.BindingContext = null;
+					label.BindingContext = source;
+					var recovered = label.Text;
+					string? exception = null;
+					if ({{(path.Contains("Pick", StringComparison.Ordinal) ? "true" : "false")}})
+					{
+						var failure = new System.NullReferenceException("user exception");
+						source.Failure = failure;
+						label.BindingContext = null;
+						try { label.BindingContext = source; }
+						catch (System.NullReferenceException ex) when (ReferenceEquals(ex, failure)) { exception = ex.Message; }
+					}
+					return [first, reads.ToString(), recovered, source.Reads.ToString(), exception];
+				}
+			}
+			""");
+		Assert.Equal(["fallback", "1", "live", "2", path.Contains("Pick", StringComparison.Ordinal) ? "user exception" : null], values);
+	}
+
+	[Theory]
 	[InlineData("")]
 	[InlineData("global ")]
 	public void GeneratedBindingPreservesExtensionPropertyOnNullReceiver(string import)
