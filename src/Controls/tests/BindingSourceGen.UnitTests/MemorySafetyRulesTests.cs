@@ -67,6 +67,30 @@ public class MemorySafetyRulesTests
 	}
 
 	[Fact]
+	public void UpdatedRulesWithoutUnsafeCodeKeepPrivateTerminalGetterInCaller()
+	{
+		const string source = """
+			#nullable enable
+			using Microsoft.Maui.Controls;
+			public class Model
+			{
+				public Model Child => this;
+				private string Name => "value";
+				public static BindingBase Create() =>
+					Binding.Create(static (Model p) => p.Child.Name, BindingMode.OneTime);
+			}
+			""";
+
+		var result = SourceGenHelpers.RunWithMemorySafetyRules(source, updatedMemorySafetyRules: true, allowUnsafe: false);
+
+		Assert.Empty(result.SourceGeneratorDiagnostics);
+		Assert.DoesNotContain(result.GeneratedCodeCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		var code = SourceGenHelpers.GetGeneratedBindingSource(result);
+		Assert.DoesNotContain("UnsafeAccessor", code, StringComparison.Ordinal);
+		Assert.Contains("getter(source)", code, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void UpdatedRulesWithoutUnsafeCodeGenerateAccessibleMemberBinding()
 	{
 		var result = SourceGenHelpers.RunWithMemorySafetyRules(PublicMemberSource, updatedMemorySafetyRules: true, allowUnsafe: false);

@@ -17,7 +17,8 @@ BeforeAll {
     # Review-Expert.ps1 runs a stage at top level, so load only the routing functions from its AST.
     $scriptPath = Join-Path $PSScriptRoot 'Review-Expert.ps1'
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$null, [ref]$null)
-    foreach ($name in 'Get-ExpertExpectedDimensions', 'Get-ExpertDimensionNames') {
+    foreach ($name in 'Get-ExpertExpectedDimensions', 'Get-ExpertDimensionNames', 'Get-ExpertSeverity', 'Test-ExpertBlocking',
+        'Get-ExpertDeclinedThreads', 'Find-ExpertDeclinedMatch') {
         $function = $ast.Find({
                 param($node)
                 $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -103,5 +104,46 @@ Describe 'Get-ExpertExpectedDimensions' {
         $dimensions = Get-RoutedDimensions 'docs/design/HandlerResolution.md'
         $dimensions | Should -Not -Contain 12
         $dimensions | Should -Not -Contain 18
+    }
+}
+
+Describe 'Test-ExpertBlocking' {
+    It 'blocks on <Severity> when critical-only is <CriticalOnly>: <Expected>' -ForEach @(
+        @{ Severity = 'critical'; CriticalOnly = $false; Expected = $true }
+        @{ Severity = 'major'; CriticalOnly = $false; Expected = $true }
+        @{ Severity = 'moderate'; CriticalOnly = $false; Expected = $false }
+        @{ Severity = 'minor'; CriticalOnly = $false; Expected = $false }
+        @{ Severity = 'critical'; CriticalOnly = $true; Expected = $true }
+        @{ Severity = 'major'; CriticalOnly = $true; Expected = $false }
+    ) {
+        Test-ExpertBlocking "**[$Severity] Logic and Correctness Verification** - text" $CriticalOnly | Should -Be $Expected
+    }
+}
+
+Describe 'declined findings' {
+    BeforeAll {
+        $bot = @{ login = 'github-actions[bot]' }
+        $notChanged = "**MAUI Autopilot** $([char]0x00B7) round 2`n`n$([char]0x274C) Not changed. A plain UIView does not report it."
+        $inline = @(
+            @{ id = 1; user = $bot; path = 'src/A.cs'; line = 367; body = '**[moderate] Handler Mapper and Property Patterns** - x' }
+            @{ id = 2; user = $bot; in_reply_to_id = 1; body = $notChanged }
+            @{ id = 3; user = $bot; path = 'src/B.cs'; line = 10; body = '**[major] Logic and Correctness Verification** - y' }
+            @{ id = 4; user = $bot; in_reply_to_id = 3; body = "**MAUI Autopilot** $([char]0x00B7) round 2`n`n$([char]0x2705) Fixed in abc." }
+        )
+        $declined = Get-ExpertDeclinedThreads $inline
+    }
+    It 'finds only threads a fix round answered Not changed' {
+        @($declined).Count | Should -Be 1
+        $declined[0].path | Should -Be 'src/A.cs'
+    }
+    It 'matches a reworded <Severity> finding at <Path>:<Line>: <Expected>' -ForEach @(
+        @{ Severity = 'moderate'; Path = 'src/A.cs'; Line = 370; Expected = $true }
+        @{ Severity = 'major'; Path = 'src/A.cs'; Line = 357; Expected = $true }
+        @{ Severity = 'moderate'; Path = 'src/A.cs'; Line = 378; Expected = $false }
+        @{ Severity = 'moderate'; Path = 'src/C.cs'; Line = 367; Expected = $false }
+        @{ Severity = 'critical'; Path = 'src/A.cs'; Line = 367; Expected = $false }
+    ) {
+        $finding = @{ path = $Path; line = $Line; body = "**[$Severity] Accessibility** - reworded" }
+        [bool](Find-ExpertDeclinedMatch $finding $declined) | Should -Be $Expected
     }
 }

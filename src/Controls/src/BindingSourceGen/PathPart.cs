@@ -14,7 +14,16 @@ public record MemberAccess(
 	bool IsGetterAccessible = true,
 	bool IsSetterAccessible = true) : IPathPart
 {
-	public string PropertyName => MemberName;
+	public string PropertyName => MemberName.TrimStart('@');
+
+	internal bool IsExtension { get; init; }
+
+	internal bool ExtensionIsGloballyImported { get; init; }
+
+	internal bool ExtensionResolvesInGeneratedCode { get; init; }
+
+	internal int? GetterAccessedMembers { get; init; }
+	internal bool RequiresCallerGetter { get; init; }
 
 	/// <summary>
 	/// Indicates whether this member has any inaccessible accessor (getter or setter).
@@ -53,6 +62,11 @@ public record MemberAccess(
 			return ContainingType == memberAccess.ContainingType
 				&& MemberType == memberAccess.MemberType
 				&& Kind == memberAccess.Kind
+				&& IsExtension == memberAccess.IsExtension
+				&& ExtensionIsGloballyImported == memberAccess.ExtensionIsGloballyImported
+				&& ExtensionResolvesInGeneratedCode == memberAccess.ExtensionResolvesInGeneratedCode
+				&& GetterAccessedMembers == memberAccess.GetterAccessedMembers
+				&& RequiresCallerGetter == memberAccess.RequiresCallerGetter
 				&& IsGetterAccessible == memberAccess.IsGetterAccessible
 				&& IsSetterAccessible == memberAccess.IsSetterAccessible;
 		}
@@ -69,13 +83,24 @@ public record MemberAccess(
 /// <param name="ResultType">The type of the element, when known. Like the extended metadata of <see cref="MemberAccess"/>, it is only compared when both sides have it.</param>
 public sealed record IndexAccess(string DefaultMemberName, object Index, bool IsValueType = false, bool IsArrayElement = false, TypeDescription? ResultType = null) : IPathPart
 {
-	public string? PropertyName => $"{DefaultMemberName}[{Index}]";
+	public string? PropertyName => $"{DefaultMemberName}[{(Index as EnumIndex)?.NotificationValue ?? Index}]";
+
+	internal string? ArgumentName { get; init; }
+	internal string? NamedArgumentExpression { get; init; }
+	internal string? CallerArguments { get; init; }
+	internal string? UserDefinedConversionType { get; init; }
+	internal int? ConversionAccessedMembers { get; init; }
 
 	public bool Equals(IPathPart other)
 	{
 		return other is IndexAccess indexAccess
 			&& DefaultMemberName == indexAccess.DefaultMemberName
 			&& Index.Equals(indexAccess.Index)
+			&& ArgumentName == indexAccess.ArgumentName
+			&& NamedArgumentExpression == indexAccess.NamedArgumentExpression
+			&& CallerArguments == indexAccess.CallerArguments
+			&& UserDefinedConversionType == indexAccess.UserDefinedConversionType
+			&& ConversionAccessedMembers == indexAccess.ConversionAccessedMembers
 			&& IsValueType == indexAccess.IsValueType
 			&& IsArrayElement == indexAccess.IsArrayElement
 			&& (ResultType is null || indexAccess.ResultType is null || ResultType == indexAccess.ResultType);
@@ -88,6 +113,8 @@ public sealed record IndexAccess(string DefaultMemberName, object Index, bool Is
 /// </summary>
 public sealed record EnumIndex(string FullyQualifiedEnumValue)
 {
+	internal string? NotificationValue { get; init; }
+
 	public override string ToString() => FullyQualifiedEnumValue;
 }
 
@@ -95,15 +122,30 @@ public sealed record ConditionalAccess(IPathPart Part) : IPathPart
 {
 	public string? PropertyName => Part.PropertyName;
 
+	internal bool ResultIsDereferenced { get; init; }
+	internal bool DeferSyntheticIndexCheck { get; init; }
+
+	// A grouped conditional receiver must produce null before the following call evaluates its arguments.
+	internal int DeferredReceiverLength { get; init; }
+	internal string? DeferredReceiverType { get; init; }
+	internal bool DeferredReceiverIsReplayable { get; init; }
+
 	public bool Equals(IPathPart other)
 	{
-		return other is ConditionalAccess conditionalAccess && Part.Equals(conditionalAccess.Part);
+		return other is ConditionalAccess conditionalAccess && Part.Equals(conditionalAccess.Part)
+			&& ResultIsDereferenced == conditionalAccess.ResultIsDereferenced
+			&& DeferSyntheticIndexCheck == conditionalAccess.DeferSyntheticIndexCheck
+			&& DeferredReceiverLength == conditionalAccess.DeferredReceiverLength
+			&& DeferredReceiverType == conditionalAccess.DeferredReceiverType
+			&& DeferredReceiverIsReplayable == conditionalAccess.DeferredReceiverIsReplayable;
 	}
 }
 
 public sealed record Cast(TypeDescription TargetType) : IPathPart
 {
 	public string? PropertyName => null;
+
+	internal bool IsExplicit { get; init; }
 
 	public bool Equals(IPathPart other)
 	{
@@ -120,7 +162,17 @@ public sealed record MethodCall(
 	// Like WinUI x:Bind function bindings, a notification named after the method (or a null/empty name) refreshes the result.
 	public string PropertyName => MethodName;
 
+	internal bool IsExtension { get; init; }
+	internal bool ExtensionIsGloballyImported { get; init; }
+
+	internal string? FileLocalExtensionType { get; init; }
+	internal bool ExtensionIsInGeneratedNamespace { get; init; }
+
 	public bool Equals(IPathPart other) => other is MethodCall method && Equals(method);
 }
 
-public sealed record MethodArgument(string ParameterType, EquatableArray<IPathPart> Path, string? Constant = null);
+public sealed record MethodArgument(string ParameterType, EquatableArray<IPathPart> Path, string? Constant = null)
+{
+	internal bool RequiresCallerScope { get; init; }
+	internal bool CanProbeReceiverBeforeCallerScopedRead { get; init; }
+}
