@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Threading.Tasks;
 using Android.Views;
 using Microsoft.Maui.Platform;
@@ -8,6 +9,24 @@ namespace Microsoft.Maui.DeviceTests;
 
 public partial class HybridWebViewTests_Initialization
 {
+	[Fact]
+	public Task CanInstallCustomChromeClient() =>
+		RunTest(_ => { }, (handler, _) =>
+		{
+			using var client = new CustomChromeClient(handler);
+			var platformView = handler.PlatformView;
+			platformView.SetWebChromeClient(client);
+			try
+			{
+				if (OperatingSystem.IsAndroidVersionAtLeast(26))
+					Assert.Same(client, platformView.WebChromeClient);
+			}
+			finally
+			{
+				platformView.SetWebChromeClient(null);
+			}
+		});
+
 	[Fact]
 	public Task DisconnectHandlerRemovesClippingContainer() =>
 		RunTest(_ => { }, (handler, view) =>
@@ -42,4 +61,8 @@ public partial class HybridWebViewTests_Initialization
 			Assert.Null(handler.ContainerView);
 			Assert.False(handler.HasContainer);
 		});
+
+	sealed class CustomChromeClient(IViewHandler handler) : MauiWebChromeClient(handler)
+	{
+	}
 }

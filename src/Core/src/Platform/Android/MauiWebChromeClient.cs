@@ -19,6 +19,19 @@ namespace Microsoft.Maui.Platform
 		readonly WebViewFullScreenPresenter _fullScreenPresenter = new();
 
 		public MauiWebChromeClient(IWebViewHandler handler)
+			: this((IViewHandler)handler)
+		{
+		}
+
+		/// <summary>
+		/// Initializes an Android WebChromeClient using the MAUI context of a view handler.
+		/// </summary>
+		/// <param name="handler">The connected view handler used to locate the Android activity.</param>
+		/// <exception cref="ArgumentNullException"><paramref name="handler"/> is <see langword="null"/>.</exception>
+		/// <remarks>
+		/// This overload supports both WebView and HybridWebView handlers.
+		/// </remarks>
+		public MauiWebChromeClient(IViewHandler handler)
 		{
 			_ = handler ?? throw new ArgumentNullException(nameof(handler));
 
@@ -142,7 +155,7 @@ namespace Microsoft.Maui.Platform
 			return FileChooserParams.ParseResult((int)resultCode, data);
 		}
 
-		void SetContext(IWebViewHandler handler)
+		void SetContext(IViewHandler handler)
 		{
 			var activity = (handler?.MauiContext?.Context?.GetActivity()) ?? ApplicationModel.Platform.CurrentActivity;
 
