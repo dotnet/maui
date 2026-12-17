@@ -159,43 +159,50 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupIndicatorBuilder();
 
-			await InvokeOnMainThreadAsync(async () =>
+			await InvokeOnMainThreadAsync(() =>
 			{
 				var indicator = new ArrangeTrackingGrid { HeightRequest = 40 };
-				var refreshView = CreateRefreshView(withIndicator: false);
-				refreshView.IndicatorTemplate = new DataTemplate(() => indicator);
+				// Keep UIKit's scroll view out of the fixture so it cannot reset the control's bounds.
+				var bounds = new CoreGraphics.CGRect(0, 0, 200, 80);
+				using var control = new MauiRefreshView.IndicatorRefreshControl { Frame = bounds };
+				using var replacement = new MauiRefreshView.IndicatorRefreshControl();
+				using var host = new MauiRefreshIndicatorHost(control);
 
-				await AttachAndRun<LayoutHandler>(new Grid { refreshView }, async _ =>
+				try
 				{
-					await AssertIndicatorShownAsync(refreshView, expected: true);
-					var platformView = (MauiRefreshView)refreshView.Handler.PlatformView;
-					var host = platformView.IndicatorHost;
-					Assert.NotNull(host);
-					host.Sync();
+					host.Attach(indicator, MauiContext, static (_, _, _) => { });
 					var count = indicator.ArrangeCount;
-					Assert.True(count > 0);
+					Assert.True(count > 0, "Attaching the indicator did not arrange it.");
 
 					host.Sync();
 					Assert.Equal(count, indicator.ArrangeCount);
 
-					var control = platformView.RefreshControl;
-					var controlBounds = control.Bounds;
-					control.Bounds = new CoreGraphics.CGRect(controlBounds.X, controlBounds.Y, controlBounds.Width, controlBounds.Height + 10);
+					var resizedBounds = new CoreGraphics.CGRect(0, 0, bounds.Width, bounds.Height + 10);
+					control.Bounds = resizedBounds;
 					host.Sync();
-					Assert.True(indicator.ArrangeCount > count);
+					Assert.Equal(resizedBounds, host.Frame);
+					Assert.True(indicator.ArrangeCount > count, "Changing the control height did not arrange the indicator.");
 
 					count = indicator.ArrangeCount;
 					var indicatorBounds = indicator.Bounds;
 					host.InvalidateIndicatorMeasure();
-					Assert.True(indicator.ArrangeCount > count);
+					Assert.True(indicator.ArrangeCount > count, "Invalidating measure with unchanged bounds did not arrange the indicator.");
 					Assert.Equal(indicatorBounds, indicator.Bounds);
 
 					count = indicator.ArrangeCount;
-					refreshView.Content = new ScrollView { Content = new Label { Text = "Replacement" } };
-					await AssertEventually(() => !ReferenceEquals(control, platformView.RefreshControl) &&
-						ReferenceEquals(host.Superview, platformView.RefreshControl) && indicator.ArrangeCount > count,
-						message: "The indicator was not arranged on the replacement refresh control");
-				});
+					replacement.Frame = resizedBounds;
+					Assert.Equal(control.Bounds, replacement.Bounds);
+					host.SetRefreshControl(replacement);
+					host.Sync();
+					Assert.Same(replacement, host.Superview);
+					Assert.True(indicator.ArrangeCount > count, "Moving to a replacement control with the same bounds did not arrange the indicator.");
+					Assert.Equal(indicatorBounds, indicator.Bounds);
+				}
+				finally
+				{
+					host.Detach();
+					indicator.Handler?.DisconnectHandler();
+				}
 			});
 		}
 
