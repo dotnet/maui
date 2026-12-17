@@ -1,7 +1,11 @@
 param(
     [Parameter(Mandatory)]
     [ValidatePattern('^[A-Za-z0-9_-]+(?:[.;][A-Za-z0-9_-]+)*$')]
-    [string] $Package
+    [string] $Package,
+
+    # A stalled download never exits; bound each attempt so the retries can run.
+    [ValidateRange(1, 120)]
+    [int] $AttemptTimeoutMinutes = 10
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,8 +36,34 @@ try {
         $env:TEMP = $tempDirectory
 
         Write-Output "Installing Android SDK package '$Package' (attempt $attempt/$maxAttempts)."
-        & dotnet maui android sdk install $Package --ci
-        $exitCode = $LASTEXITCODE
+        $dotnet = Get-Command dotnet -ErrorAction Stop
+        if ($dotnet.CommandType -eq 'Application') {
+            $startInfo = [Diagnostics.ProcessStartInfo]::new($dotnet.Source)
+            foreach ($argument in @('maui', 'android', 'sdk', 'install', $Package, '--ci')) {
+                $startInfo.ArgumentList.Add($argument)
+            }
+            $startInfo.UseShellExecute = $false
+            $process = [Diagnostics.Process]::Start($startInfo)
+            try {
+                if ($process.WaitForExit([int][TimeSpan]::FromMinutes($AttemptTimeoutMinutes).TotalMilliseconds)) {
+                    $process.WaitForExit()
+                    $exitCode = $process.ExitCode
+                }
+                else {
+                    Write-Warning "Android SDK package '$Package' did not finish within $AttemptTimeoutMinutes minutes (attempt $attempt/$maxAttempts). Stopping the install process tree."
+                    $process.Kill($true)
+                    $process.WaitForExit()
+                    $exitCode = 124
+                }
+            }
+            finally {
+                $process.Dispose()
+            }
+        }
+        else {
+            & dotnet maui android sdk install $Package --ci
+            $exitCode = $LASTEXITCODE
+        }
         if ($exitCode -eq 0) {
             exit 0
         }
