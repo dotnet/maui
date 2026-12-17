@@ -43,6 +43,8 @@ namespace Microsoft.Maui.Controls
 		double _requestedValue = 0d;
 		// Tracks if the user explicitly set Value (vs it being set by recoercion)
 		bool _userSetValue = false;
+		// Continuous range changes can use the last frame request without overwriting the underlying setter.
+		double? _continuousAnimationRequest;
 		bool _isRecoercingContinuous;
 		bool _skipNextValueRequest;
 		bool _hasStepped;
@@ -133,11 +135,16 @@ namespace Microsoft.Maui.Controls
 			if (_skipNextValueRequest)
 				_skipNextValueRequest = false;
 			// Continuous range updates retain their request throughout reentrant notifications.
-			else if (!shadowed && !equalBindingEcho && (specificity?.IsAnimation != true || !PreservesStepProjection) &&
-				(!_isRecoercingContinuous || StepSize.HasValue))
+			else if (!shadowed && !equalBindingEcho && (!_isRecoercingContinuous || StepSize.HasValue))
 			{
-				_requestedValue = value;
-				_userSetValue = true;
+				if (specificity?.IsAnimation != true)
+				{
+					_requestedValue = value;
+					_userSetValue = true;
+					_continuousAnimationRequest = null;
+				}
+				else if (!PreservesStepProjection)
+					_continuousAnimationRequest = value;
 			}
 			var coerced = value.Clamp(Minimum, Maximum);
 			if (!alreadySnapped && SliderSteps.TryCreate(this, out var steps))
@@ -163,6 +170,8 @@ namespace Microsoft.Maui.Controls
 			_canReuseNativeStop = false;
 			bool stepped = StepSize.HasValue;
 			_hasStepped |= stepped;
+			if (stepped)
+				_continuousAnimationRequest = null;
 			var context = GetContext(ValueProperty);
 			if (context is not null &&
 				(context.Attributes & BindableContextAttributes.IsNotifyingProjectedClear) != 0)
@@ -175,7 +184,7 @@ namespace Microsoft.Maui.Controls
 			{
 				double requested = _userSetValue ? _requestedValue : Value.Clamp(Minimum, Maximum);
 				if (continuousRangeUpdate)
-					Value = requested;
+					Value = _continuousAnimationRequest ?? requested;
 				else if (context?.AnimationOwner is { } owner && context.Values.GetSpecificity().IsAnimation &&
 					context.AnimationRequest is double animatedRequest)
 					ReprojectAnimationValue(ValueProperty, animatedRequest, owner);

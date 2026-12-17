@@ -606,10 +606,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 			Assert.Equal(1d, slider.Value);
 		}
 
-		[Fact]
-		public void SliderCanceledFirstFrameReprojectsUnderlyingStyleRequest()
+		[Theory]
+		[InlineData(0.375, 0.375)]
+		[InlineData(null, 0.4375)]
+		public void SliderCanceledFirstFrameReprojectsUnderlyingStyleRequest(double? initialStep, double initialValue)
 		{
-			var slider = new Slider { StepSize = 3, Maximum = 10, Style = SliderValueStyle(3.5) };
+			var slider = new Slider();
+			if (initialStep.HasValue)
+				slider.StepSize = initialStep;
+			slider.Style = SliderValueStyle(0.4375);
 			var owner = new TestOwner();
 			bool changedGrid = false;
 			slider.PropertyChanging += (_, e) =>
@@ -618,16 +623,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 					return;
 
 				changedGrid = true;
-				slider.StepSize = 4;
+				slider.StepSize = 0.5;
 				slider.ClearAnimationValue(Slider.ValueProperty, owner);
 			};
 
-			Assert.Equal(3d, slider.Value);
-			Assert.Equal(AnimationWriteResult.Lost, slider.SetAnimationValue(Slider.ValueProperty, 6d, owner));
-			Assert.Equal(4d, slider.Value);
+			Assert.Equal(initialValue, slider.Value);
+			Assert.Equal(AnimationWriteResult.Lost, slider.SetAnimationValue(Slider.ValueProperty, 0.75, owner));
+			Assert.Equal(0.5, slider.Value);
 
 			slider.StepSize = null;
-			Assert.Equal(3.5d, slider.Value);
+			Assert.Equal(0.4375, slider.Value);
 		}
 
 		[Fact]
