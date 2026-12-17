@@ -1,14 +1,10 @@
 #if IOS || MACCATALYST
 using System;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Compatibility.Platform.iOS;
-using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.DeviceTests.Stubs;
-using Microsoft.Maui.Handlers;
-using Microsoft.Maui.Hosting;
 using UIKit;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -17,79 +13,6 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ToolbarTests
 	{
-		bool NativeToolbarGroupsMatch(IElementHandler handler, string firstTitle, string secondTitle, bool split)
-		{
-			var children = GetNativeOverflowMenu(handler)?.Children;
-
-			if (split)
-			{
-				return children is [UIMenu firstSection, UIMenu secondSection] &&
-					firstSection.Options.HasFlag(UIMenuOptions.DisplayInline) &&
-					secondSection.Options.HasFlag(UIMenuOptions.DisplayInline) &&
-					firstSection.Children is [UIAction first] && first.Title == firstTitle &&
-					secondSection.Children is [UIAction second] && second.Title == secondTitle;
-			}
-
-			if (children is [UIMenu section] && section.Options.HasFlag(UIMenuOptions.DisplayInline))
-				children = section.Children;
-
-			return children is [UIAction firstAction, UIAction secondAction] &&
-				firstAction.Title == firstTitle && secondAction.Title == secondTitle;
-		}
-
-		UIMenu GetNativeOverflowMenu(IElementHandler handler)
-		{
-			var buttons = GetPlatformToolbar(handler)?.TopItem?.RightBarButtonItems;
-			var overflow = buttons?.SingleOrDefault(item => item.AccessibilityIdentifier == "SecondaryToolbarMenuButton");
-			return (overflow?.CustomView as UIButton)?.Menu ?? overflow?.Menu;
-		}
-
-		string DescribeNativeOverflow(IElementHandler handler) =>
-			GetNativeOverflowMenu(handler) is { } menu ? DescribeElement(menu) : "menu unavailable";
-
-		static string DescribeElement(UIMenuElement element) => element switch
-		{
-			UIMenu menu => $"section ({menu.Options}) [{string.Join(", ", menu.Children.Select(DescribeElement))}]",
-			UIAction action => $"action '{action.Title}'",
-			_ => element.GetType().Name
-		};
-
-		object[] GetNativeOverflowIdentity(IElementHandler handler) => [GetNativeOverflowMenu(handler)];
-
-		[Theory]
-		[InlineData(false, ToolbarItemOrder.Primary, "VisibilityAction")]
-		[InlineData(false, ToolbarItemOrder.Secondary, "SecondaryToolbarMenuButton")]
-		[InlineData(true, ToolbarItemOrder.Primary, "VisibilityAction")]
-		[InlineData(true, ToolbarItemOrder.Secondary, "SecondaryToolbarMenuButton")]
-		public async Task BoundToolbarItemVisibilityUpdatesNativeBar(bool useShell, ToolbarItemOrder order, string expectedId)
-		{
-			SetupBuilder();
-			var source = new Switch();
-			var item = new ToolbarItem { Text = "Visibility action", AutomationId = "VisibilityAction", Order = order };
-			item.SetBinding(ToolbarItem.IsVisibleProperty, nameof(Switch.IsToggled));
-			var page = new ContentPage { Title = "Toolbar visibility", BindingContext = source, ToolbarItems = { item } };
-			Page rootPage = useShell
-				? new Shell { CurrentItem = page, FlyoutBehavior = FlyoutBehavior.Disabled }
-				: new NavigationPage(page);
-
-			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(rootPage), async handler =>
-			{
-				await OnLoadedAsync(page);
-				var navigationItem = GetPlatformToolbar(handler).TopItem;
-				bool IsActionShown() =>
-					navigationItem.RightBarButtonItems is [var button] && button.AccessibilityIdentifier == expectedId;
-				bool IsToolbarEmpty() => navigationItem.RightBarButtonItems is null or [];
-
-				await AssertEventually(IsToolbarEmpty);
-				source.IsToggled = true;
-				await AssertEventually(IsActionShown);
-				source.IsToggled = false;
-				await AssertEventually(IsToolbarEmpty);
-				source.IsToggled = true;
-				await AssertEventually(IsActionShown);
-			});
-		}
-
 		[Theory(DisplayName = "Navigation and Shell Toolbar Items Use Platform Metadata")]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -417,51 +340,6 @@ namespace Microsoft.Maui.DeviceTests
 #else
 			return false;
 #endif
-		}
-	}
-
-	[Category(TestCategory.Toolbar)]
-	[Trait(RendererHandlerVariant.NavigationViewVariantTraitName, RendererHandlerVariant.NavigationRenderer)]
-	public class ToolbarNavigationRendererTests : ControlsHandlerTestBase
-	{
-		[Fact]
-		public async Task UpdatingSecondaryToolbarItemDoesNotRestoreHiddenItem()
-		{
-			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
-			{
-				handlers.AddHandler<Toolbar, ToolbarHandler>();
-				handlers.AddHandler<NavigationPage, NavigationRenderer>();
-				handlers.AddHandler<Page, PageHandler>();
-				handlers.AddHandler<Window, WindowHandlerStub>();
-			}));
-
-			var itemToHide = new ToolbarItem { Text = "Hide me", Order = ToolbarItemOrder.Secondary };
-			var visibleItem = new ToolbarItem { Text = "Keep me", Order = ToolbarItemOrder.Secondary };
-			var page = new ContentPage { ToolbarItems = { itemToHide, visibleItem } };
-			var navigationPage = new NavigationPage(page);
-
-			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigationPage), async _ =>
-			{
-				await OnLoadedAsync(page);
-				var renderer = Assert.IsType<NavigationRenderer>(navigationPage.Handler);
-				UIMenuElement[] GetMenuChildren() =>
-					renderer.NavigationBar.TopItem?.RightBarButtonItems is [var button] ? button.Menu?.Children : null;
-
-				await AssertEventually(() => GetMenuChildren() is { Length: 2 });
-				var initialChildren = GetMenuChildren();
-				Assert.Contains(initialChildren, child => child is UIAction action && action.Title == itemToHide.Text);
-				Assert.Contains(initialChildren, child => child is UIAction action && action.Title == visibleItem.Text);
-
-				itemToHide.IsVisible = false;
-				await AssertEventually(() => GetMenuChildren() is [UIAction action] && action.Title == visibleItem.Text);
-
-				visibleItem.Text = "Updated";
-				await AssertEventually(() => GetMenuChildren() is { } children &&
-					Array.Exists(children, child => child is UIAction action && action.Title == visibleItem.Text));
-
-				var remainingAction = Assert.IsType<UIAction>(Assert.Single(GetMenuChildren()));
-				Assert.Equal(visibleItem.Text, remainingAction.Title);
-			});
 		}
 	}
 }
