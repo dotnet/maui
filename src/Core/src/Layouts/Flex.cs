@@ -242,6 +242,8 @@ namespace Microsoft.Maui.Layouts.Flex
 		public Item? Parent { get; private set; }
 		bool ShouldOrderChildren { get; set; }
 
+		internal bool PreserveExplicitZeroCrossSize { get; set; }
+
 		///<summary>This property defines how the layout engine will distribute space between and around child items that have been arranged on multiple lines. This property is ignored if the root item does not have its <see cref="P:Microsoft.Maui.Controls.Flex.Item.Wrap" /> property set to Wrap or WrapReverse.</summary>
 		///<remarks>The default value for this property is Stretch.</remarks>
 		/// <value>The content of the align.</value>
@@ -838,7 +840,9 @@ namespace Microsoft.Maui.Layouts.Flex
 						break;
 
 					case AlignItems.Stretch:
-						if (align_size == 0)
+						// Compatibility layouts still use zero as a stretch sentinel, even for explicit sizes.
+						if (align_size == 0 && (!item.PreserveExplicitZeroCrossSize ||
+							float.IsNaN(layout.vertical ? child.Width : child.Height)))
 						{
 							child.Frame[layout.frame_size2_i] = layout.line_dim
 								- ((layout.vertical ? child.MarginLeft : child.MarginTop)

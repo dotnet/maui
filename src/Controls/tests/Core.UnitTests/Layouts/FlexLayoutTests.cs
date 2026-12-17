@@ -840,6 +840,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(new Rect(10, 0, 80, 20), view.Frame);
 		}
 
+		[Theory]
+		[InlineData(FlexDirection.Row)]
+		[InlineData(FlexDirection.Column)]
+		public void ExplicitCrossAxisSizeClampedToZeroDoesNotStretch(FlexDirection direction)
+		{
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout { Direction = direction };
+			root.Add(controlsFlexLayout);
+			var flexLayout = (IFlexLayout)controlsFlexLayout;
+
+			bool isRow = direction == FlexDirection.Row;
+			var view = CreateHandlerBackedView(isRow ? new Size(40, 0) : new Size(0, 40));
+			view.WidthRequest = isRow ? 40 : 30;
+			view.HeightRequest = isRow ? 30 : 40;
+			if (isRow)
+				view.MaximumHeightRequest = 0;
+			else
+				view.MaximumWidthRequest = 0;
+			view.Margin = new Thickness(5);
+			flexLayout.Add(view);
+
+			var measured = flexLayout.CrossPlatformMeasure(200, 200);
+			Assert.Equal(isRow ? new Size(50, 10) : new Size(10, 50), measured);
+
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 200, 200));
+			Assert.Equal(isRow ? new Rect(5, 5, 40, 0) : new Rect(5, 5, 0, 40), flexLayout.GetFlexFrame(view));
+		}
+
 		[Fact]
 		public void AbsoluteNestedFlexLayoutKeepsItsLeadingMargin()
 		{
