@@ -511,6 +511,9 @@ public class PathParser
 			IsExtension = symbol.ContainingType.IsExtension,
 			ExtensionIsGloballyImported = IsGloballyImportedExtension(symbol, memberAccess),
 			ExtensionResolvesInGeneratedCode = ExtensionPropertyResolvesInGeneratedCode(symbol, memberAccess),
+			RequiresCallerGetter = !isGetterAccessible && symbol is IPropertySymbol propertySymbol
+				&& (propertySymbol.GetMethod?.DeclaredAccessibility != Accessibility.Private
+					|| propertySymbol.ReturnsByRef || propertySymbol.ReturnsByRefReadonly),
 			GetterAccessedMembers = !isGetterAccessible
 				? symbol switch
 				{

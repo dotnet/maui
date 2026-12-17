@@ -23,6 +23,7 @@ public record MemberAccess(
 	internal bool ExtensionResolvesInGeneratedCode { get; init; }
 
 	internal int? GetterAccessedMembers { get; init; }
+	internal bool RequiresCallerGetter { get; init; }
 
 	/// <summary>
 	/// Indicates whether this member has any inaccessible accessor (getter or setter).
@@ -65,6 +66,7 @@ public record MemberAccess(
 				&& ExtensionIsGloballyImported == memberAccess.ExtensionIsGloballyImported
 				&& ExtensionResolvesInGeneratedCode == memberAccess.ExtensionResolvesInGeneratedCode
 				&& GetterAccessedMembers == memberAccess.GetterAccessedMembers
+				&& RequiresCallerGetter == memberAccess.RequiresCallerGetter
 				&& IsGetterAccessible == memberAccess.IsGetterAccessible
 				&& IsSetterAccessible == memberAccess.IsSetterAccessible;
 		}

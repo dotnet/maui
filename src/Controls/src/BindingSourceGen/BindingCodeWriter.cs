@@ -764,7 +764,12 @@ public static class BindingCodeWriter
 			// Append unsafe accessors as local methods for members with inaccessible accessors
 			for (int i = 0; i < binding.Path.Length; i++)
 			{
-				if (binding.Path[i] is not MemberAccess { HasInaccessibleAccessor: true } member)
+				bool isLastPart = i == binding.Path.Length - 1;
+				var pathPart = binding.Path[i];
+				var accessorPart = isLastPart && i < subscriberPrefixLength && !binding.NullableContextEnabled
+					&& pathPart is ConditionalAccess { Part: MemberAccess { Kind: AccessorKind.Property, RequiresCallerGetter: false } terminal }
+					? terminal : pathPart;
+				if (accessorPart is not MemberAccess { HasInaccessibleAccessor: true } member)
 				{
 					continue;
 				}
@@ -776,8 +781,7 @@ public static class BindingCodeWriter
 					throw new InvalidOperationException($"Member '{member.MemberName}' with inaccessible accessor must have MemberType and ContainingType populated.");
 				}
 
-				bool isLastPart = i == binding.Path.Length - 1;
-				bool isWritable = binding.SetterOptions.IsWritable;
+				bool isWritable = binding.SetterOptions.IsWritable && pathPart is MemberAccess;
 
 				// The value of a member is read by the subscriber when it leads to an observed object, by the setter
 				// when it leads to the last part, and by generated getters. Unused local functions cause warnings.
