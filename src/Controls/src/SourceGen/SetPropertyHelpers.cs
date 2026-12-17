@@ -1989,7 +1989,7 @@ static class SetPropertyHelpers
 			&& (getterExpression.Contains("?.") || getterExpression.Contains("?["))
 				? $"({expression}) is {{ }} __result ? (__result, true) : (default, false)"
 				: $"({expression}, true)";
-		WriteGuardedExpression(writer, parameter, value, getter: true, guard);
+		WriteGuardedExpression(writer, parameter, value, getter: true, guard, rewriter.HandlerChecks);
 	}
 
 	static void WriteExpressionBindingSetter(IndentedTextWriter writer, string setterExpression, ITypeSymbol dataType,
@@ -2002,7 +2002,8 @@ static class SetPropertyHelpers
 		WriteGuardedExpression(writer, "(__source, __value)", $"{expression} = __value", getter: false, guard);
 	}
 
-	static void WriteGuardedExpression(IndentedTextWriter writer, string parameter, string value, bool getter, MethodArgumentGuard guard)
+	static void WriteGuardedExpression(IndentedTextWriter writer, string parameter, string value, bool getter, MethodArgumentGuard guard,
+		IReadOnlyList<string>? handlerChecks = null)
 	{
 		if (!guard.HasChecks)
 		{
@@ -2015,6 +2016,9 @@ static class SetPropertyHelpers
 		writer.Indent++;
 		foreach (var line in guard.GetSetup().Split('\n'))
 			writer.WriteLine(line);
+		if (handlerChecks is not null)
+			foreach (var check in handlerChecks)
+				writer.WriteLine(check);
 		writer.WriteLine($"try {{ {(getter ? "return " : "")}{value}; }}");
 		writer.WriteLine($"{guard.GetCatch()} {{ {(getter ? "return (default!, false); " : "")}}}");
 		writer.Indent--;
@@ -2071,7 +2075,10 @@ static class SetPropertyHelpers
 		: CSharpSyntaxRewriter
 	{
 		Dictionary<ConditionalAccessExpressionSyntax, string>? _conditionalReceivers;
+		List<string>? _handlerChecks;
 		int _nextLocal;
+
+		public IReadOnlyList<string>? HandlerChecks => _handlerChecks;
 
 		public override SyntaxNode VisitMemberAccessExpression(MemberAccessExpressionSyntax node)
 		{
@@ -2080,7 +2087,7 @@ static class SetPropertyHelpers
 				&& invocation.Expression == node
 				&& (GetInstanceMethod(invocation) is not null
 					|| IsDynamicMemberCall(invocation))
-				&& TryGetDeferredArgumentType(invocation, out _, out _, out _))
+				&& (TryGetDeferredArgumentType(invocation, out _, out _, out _) || GetReceiverHandler(invocation) is not null))
 				return rewritten;
 			return rewritten.WithExpression(CheckReceiver(node.Expression, rewritten.Expression));
 		}
@@ -2206,6 +2213,27 @@ static class SetPropertyHelpers
 				return node;
 
 			var rewritten = (InvocationExpressionSyntax)base.VisitInvocationExpression(node)!;
+			if (node.Expression is MemberAccessExpressionSyntax handlerMember
+				&& rewritten.Expression is MemberAccessExpressionSyntax rewrittenHandlerMember
+				&& GetReceiverHandler(node) is { } handler)
+			{
+				var local = NewReceiverLocal();
+				var helper = UnusedExpressionIdentifier(expression, $"__MauiCheckHandler{_nextLocal++}");
+				var receiver = rewrittenHandlerMember.Expression.WithoutTrivia();
+				var argument = rewritten.ArgumentList.Arguments[0];
+				var receiverType = handler.Receiver.ToFQDisplayString();
+				var handlerType = handler.Parameter.Type.ToFQDisplayString();
+				// Bind the interpolation to a parameter that still receives the original instance. The
+				// helper body runs only after construction and all compiler-generated append calls finish.
+				(_handlerChecks ??= new()).Add(
+					$"{handlerType} {helper}({receiverType}? receiver, [global::System.Runtime.CompilerServices.InterpolatedStringHandlerArgument(\"receiver\")] {handlerType} value) "
+					+ $"{{ _ = {guard.CheckReceiver("receiver")}; return value; }}");
+				rewritten = rewritten.WithExpression(rewrittenHandlerMember.WithExpression(
+						SyntaxFactory.ParseExpression($"({receiver} is var {local} ? {local}! : default!)").WithTriviaFrom(receiver)))
+					.WithArgumentList(rewritten.ArgumentList.WithArguments(rewritten.ArgumentList.Arguments.Replace(
+						argument, argument.WithExpression(SyntaxFactory.ParseExpression($"{helper}({local}, {argument.Expression.WithoutTrivia()})")))));
+				return PreserveCallerArgumentExpressions(node, rewritten);
+			}
 			if (node.ArgumentList.Arguments.Count > 0
 				&& TryGetDeferredArgumentType(node, out var argumentType, out var argumentIndex, out var omittedIn))
 			{
@@ -2232,6 +2260,28 @@ static class SetPropertyHelpers
 					.WithArgumentList(rewritten.ArgumentList.WithArguments(DeferReceiverCheck(rewritten.ArgumentList.Arguments, argumentIndex, type, local,
 						node.ArgumentList.Arguments[argumentIndex], omittedIn, IsDynamicReceiver(node.Expression) || IsDynamicMemberCall(node))));
 			}
+		}
+
+		(ITypeSymbol Receiver, IParameterSymbol Parameter)? GetReceiverHandler(InvocationExpressionSyntax node)
+		{
+			if (node.Expression is not MemberAccessExpressionSyntax member
+				|| node.ArgumentList.Arguments.Count != 1
+				|| GetInstanceMethod(node) is not { IsGenericMethod: false, Parameters.Length: 1 } method
+				|| method.Parameters[0].RefKind != RefKind.None
+				|| GetCheckableReceiverType(member.Expression) is not { IsReferenceType: true } receiver
+				|| !IsInActiveConditionalBranch(member.Expression)
+				|| !model!.GetConversion(node.ArgumentList.Arguments[0].Expression).IsInterpolatedStringHandler)
+				return null;
+
+			var parameter = method.Parameters[0];
+			var attribute = parameter.GetAttributes().FirstOrDefault(attribute =>
+				attribute.AttributeClass?.ToFQDisplayString() == "global::System.Runtime.CompilerServices.InterpolatedStringHandlerArgumentAttribute");
+			if (attribute?.ConstructorArguments.Length != 1)
+				return null;
+			var argument = attribute.ConstructorArguments[0];
+			return (argument.Kind == TypedConstantKind.Array
+				? argument.Values.Length == 1 && argument.Values[0].Value is ""
+				: argument.Value is "") ? (receiver, parameter) : null;
 		}
 
 		InvocationExpressionSyntax PreserveCallerArgumentExpressions(InvocationExpressionSyntax original, InvocationExpressionSyntax rewritten)

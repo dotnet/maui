@@ -518,19 +518,31 @@ namespace Test
 		Assert.Equal([null, "0out"], RunGeneratedScenario(BindingXaml($"{{= Child.Format(out var {local}, {argument}) + {local}}}"), code));
 	}
 
-	[Fact]
-	public void InstanceCallPreservesReceiverDependentInterpolatedStringHandler()
+	[Theory]
+	[InlineData(false, false, "child: value root")]
+	[InlineData(true, false, null)]
+	[InlineData(true, true, "constructor failed")]
+	public void InstanceCallPreservesReceiverDependentInterpolatedStringHandler(bool missing, bool throws, string? expected)
 	{
-		const string code = """
+		var code = $$"""
 			#nullable enable
+			using System;
 			using System.Runtime.CompilerServices;
 			using Microsoft.Maui.Controls;
 			namespace Test;
 			[InterpolatedStringHandler]
-			public struct Handler
+			public ref struct Handler
 			{
+				public static int Attempts;
+				public static readonly InvalidOperationException Failure = new("constructor failed");
 				string _text;
-				public Handler(int literalLength, int formattedCount, Model receiver) => _text = receiver.Name;
+				public Handler(int literalLength, int formattedCount, Model? receiver)
+				{
+					Attempts++;
+					if (receiver is null && {{(throws ? "true" : "false")}})
+						throw Failure;
+					_text = receiver?.Name ?? "";
+				}
 				public void AppendLiteral(string value) => _text += value;
 				public void AppendFormatted(string value) => _text += value;
 				public override string ToString() => _text;
@@ -546,12 +558,20 @@ namespace Test
 				public TestPage() => InitializeComponent();
 				public static string?[] Run()
 				{
-					var page = new TestPage { BindingContext = new Model { Child = new Model { Name = "child: " }, Name = "root" } };
-					return [((Label)page.Content).Text];
+					var page = new TestPage();
+					try
+					{
+						page.BindingContext = new Model { Child = {{(missing ? "null" : "new Model { Name = \"child: \" }")}}, Name = "root" };
+					}
+					catch (InvalidOperationException exception) when (ReferenceEquals(exception, global::Test.Handler.Failure))
+					{
+						return [exception.Message, global::Test.Handler.Attempts.ToString()];
+					}
+					return [((Label)page.Content).Text, global::Test.Handler.Attempts.ToString()];
 				}
 			}
 			""";
-		Assert.Equal(["child: value root"], RunGeneratedScenario(BindingXaml("{= Child.Format($&quot;value {Name}&quot;)}"), code));
+		Assert.Equal([expected, "1"], RunGeneratedScenario(BindingXaml("{= Child.Format($&quot;value {Name}&quot;)}"), code));
 	}
 
 	[Theory]
