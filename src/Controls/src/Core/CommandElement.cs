@@ -7,14 +7,14 @@ namespace Microsoft.Maui.Controls
 {
 	static class CommandElement
 	{
-		public static void OnCommandChanging(BindableObject bo, object o, object n)
+		public static void OnCommandChanging(BindableObject bo, object? o, object? n)
 		{
 			var commandElement = (ICommandElement)bo;
 			commandElement.CleanupTracker?.Dispose();
 			commandElement.CleanupTracker = null;
 		}
 
-		public static void OnCommandChanged(BindableObject bo, object o, object n)
+		public static void OnCommandChanged(BindableObject bo, object? o, object? n)
 		{
 			var commandElement = (ICommandElement)bo;
 
