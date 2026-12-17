@@ -94,6 +94,17 @@ public partial class Maui9156 : ContentPage
 
 		[Theory]
 		[XamlInflatorData]
+		internal void PrefixedAttachedPropertyWithoutDataType(XamlInflator inflator)
+		{
+			var page = new Maui9156(inflator);
+
+			Assert.Equal("initial", page.untypedTagLabel.Text);
+			Maui9156Layout.SetTag(page.label0, "changed");
+			Assert.Equal("changed", page.untypedTagLabel.Text);
+		}
+
+		[Theory]
+		[XamlInflatorData]
 		internal void SourceGenCompilesAttachedPropertyBindings(XamlInflator inflator)
 		{
 			var page = new Maui9156(inflator);
@@ -104,6 +115,7 @@ public partial class Maui9156 : ContentPage
 				(page.tagLabel, Label.TextProperty),
 				(page.tagEntry, Entry.TextProperty),
 				(page.nestedLabel, Label.TextProperty),
+				(page.untypedTagLabel, Label.TextProperty),
 			})
 			{
 				var binding = bindable.GetContext(property).Bindings.GetValue();

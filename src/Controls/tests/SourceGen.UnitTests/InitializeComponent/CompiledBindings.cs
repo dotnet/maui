@@ -1367,6 +1367,32 @@ public static class Layout
 		Assert.Contains("\"Tag\");", generated, StringComparison.Ordinal);
 	}
 
+	[Fact]
+	public void PrefixedAttachedPropertyWithoutDataTypeIsCompiled()
+	{
+		var xaml =
+"""
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	xmlns:test="clr-namespace:Test"
+	x:Class="Test.TestPage"
+	x:DataType="test:TestPage">
+	<VerticalStackLayout>
+		<Entry x:DataType="{x:Null}" BindingContext="{x:Reference item}" Text="{Binding (test:Layout.Tag)}"/>
+		<Label x:Name="item"/>
+	</VerticalStackLayout>
+</ContentPage>
+""";
+		var (result, generated) = RunGenerator(xaml, AttachedPropertyCode);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		Assert.Contains("GetValue(global::Test.Layout.TagProperty)", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
+	}
+
 	[Theory]
 	[InlineData("{Binding Other.(Grid.Row)}")]
 	[InlineData("{Binding Item.(Grid.Missing)}")]

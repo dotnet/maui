@@ -646,6 +646,16 @@ internal class KnownMarkups
 				}
 			}
 
+			// A path starting with an attached property, e.g. "(local:MyLayout.Tag)", reads it from a
+			// BindableObject whatever the source is, and the owner prefix is resolved at build time.
+			var inferredAttachedPropertySource = false;
+			if (dataTypeSymbol is null && !isTemplateBinding
+				&& GetBindingPath(markupNode).TrimStart('.', ' ').StartsWith("(", StringComparison.Ordinal))
+			{
+				dataTypeSymbol = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject");
+				inferredAttachedPropertySource = dataTypeSymbol is not null;
+			}
+
 			if (dataTypeSymbol is not null)
 			{
 				var compiledBindingMarkup = new CompiledBindingMarkup(markupNode, GetBindingPath(markupNode), extVariable, context)
@@ -671,6 +681,7 @@ internal class KnownMarkups
 				//   no type inference was possible.
 				// - x:Reference bindings: always suppress — they were never compiled before.
 				if (propertyNotFoundDiagnostic is not null
+					&& !inferredAttachedPropertySource
 					&& xRefSourceType is null
 					&& (!isRelativeSourceType || (ancestorTypeSymbol is not null && ancestorTypeSymbol.IsSealed)))
 				{
