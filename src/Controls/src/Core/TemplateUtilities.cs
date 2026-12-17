@@ -59,6 +59,9 @@ namespace Microsoft.Maui.Controls
 			var newElement = (Element)newValue;
 			if (self.ControlTemplate == null)
 			{
+				var oldContent = oldValue as Element;
+				bool ownedOldContent = oldContent?.RealParent == bindable;
+
 				// Preserve the SwipeItems in logical tree during content changes
 				if (bindable is SwipeView swipeView)
 				{
@@ -86,6 +89,9 @@ namespace Microsoft.Maui.Controls
 
 				if (newValue != null)
 					self.AddLogicalChild(newElement);
+
+				if (ownedOldContent)
+					DisconnectRemovedView(oldContent);
 			}
 			else
 			{
@@ -159,7 +165,33 @@ namespace Microsoft.Maui.Controls
 		internal static void OnChildRemoved(IControlTemplated controlTemplated, Element removedChild)
 		{
 			if (removedChild == controlTemplated.TemplateRoot)
+			{
 				controlTemplated.TemplateRoot = null;
+				DisconnectRemovedView(removedChild);
+			}
+		}
+
+		static void DisconnectRemovedView(Element element)
+		{
+			// Skip views that were reparented or already disconnected.
+			if (element is not IView view || view.Handler is not { } handler || element.RealParent is not null)
+				return;
+
+#if PLATFORM
+			// The logical removal happens before the native parent detaches the view,
+			// so wait for the platform unload to keep Handler available during Unloaded.
+			if (element.IsLoadedOnPlatform())
+			{
+				element.OnUnloaded(() =>
+				{
+					if (element.RealParent is null && view.Handler == handler)
+						view.DisconnectHandlers();
+				});
+				return;
+			}
+#endif
+
+			view.DisconnectHandlers();
 		}
 	}
 }

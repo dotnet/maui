@@ -44,6 +44,74 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ReplacingContentViewContentDisconnectsOldContentTree()
+		{
+			var checkBox = new CheckBox { Handler = new HandlerStub() };
+			var oldContent = new ContentView
+			{
+				Handler = new HandlerStub(),
+				Content = new VerticalStackLayout { Handler = new HandlerStub(), Children = { checkBox } }
+			};
+			var container = new ContentView { Handler = new HandlerStub(), Content = oldContent };
+			var newContent = new ContentView { Handler = new HandlerStub() };
+			var newContentHandler = newContent.Handler;
+
+			container.Content = newContent;
+
+			Assert.Null(oldContent.Handler);
+			Assert.Null(checkBox.Handler);
+			Assert.Same(newContentHandler, newContent.Handler);
+		}
+
+		[Fact]
+		public void ReplacingContentViewContentSkipsReparentedOldContent()
+		{
+			var oldContent = new Button { Handler = new HandlerStub() };
+			var oldContentHandler = oldContent.Handler;
+			var container = new ContentView { Handler = new HandlerStub(), Content = oldContent };
+			var newParent = new VerticalStackLayout { Handler = new HandlerStub() };
+
+			newParent.Add(oldContent);
+			container.Content = new Button { Handler = new HandlerStub() };
+
+			Assert.Same(oldContentHandler, oldContent.Handler);
+		}
+
+		[Fact]
+		public void ReplacingContentViewContentRespectsManualDisconnectPolicy()
+		{
+			var oldContent = new Button { Handler = new HandlerStub() };
+			var oldContentHandler = oldContent.Handler;
+			HandlerProperties.SetDisconnectPolicy(oldContent, HandlerDisconnectPolicy.Manual);
+			var container = new ContentView { Handler = new HandlerStub(), Content = oldContent };
+
+			container.Content = new Button { Handler = new HandlerStub() };
+
+			Assert.Same(oldContentHandler, oldContent.Handler);
+		}
+
+		[Fact]
+		public void ChangingControlTemplateDisconnectsOldTemplateRoot()
+		{
+			CheckBox oldTemplateCheckBox = null;
+			var contentView = new ContentView
+			{
+				Handler = new HandlerStub(),
+				ControlTemplate = new ControlTemplate(() =>
+				{
+					oldTemplateCheckBox = new CheckBox { Handler = new HandlerStub() };
+					return new VerticalStackLayout { Handler = new HandlerStub(), Children = { oldTemplateCheckBox } };
+				})
+			};
+			var oldTemplateRoot = (View)contentView.LogicalChildrenInternal[0];
+
+			contentView.ControlTemplate = new ControlTemplate(() => new Label());
+
+			Assert.Null(oldTemplateRoot.Handler);
+			Assert.Null(oldTemplateCheckBox.Handler);
+		}
+
+		[Fact]
 		public void BasicVisualTreeDisconnects()
 		{
 			var mauiApp1 = MauiApp.CreateBuilder()
