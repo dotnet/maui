@@ -2,36 +2,27 @@
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Maui.Controls.Platform;
-using Microsoft.Maui.Platform;
 using UIKit;
 
 namespace Microsoft.Maui.Controls.Handlers.Compatibility
 {
-	public abstract partial class VisualElementRenderer<TElement> : UIView, IPlatformViewHandler, IElementHandler, IPlatformMeasureInvalidationController
+	public abstract partial class VisualElementRenderer<TElement> : UIView, IPlatformViewHandler, IElementHandler, IPlatformMeasureInvalidationController,
+		Microsoft.Maui.Platform.IRefreshesContentRolesAfterMapping
 		where TElement : Element, IView
 	{
 		bool _invalidateParentWhenMovedToWindow;
-		object? IElementHandler.PlatformView
-		{
-			get
-			{
-				var subviews = Subviews;
-				if (OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsMacCatalystVersionAtLeast(15))
-				{
-					for (int i = 0; i < subviews.Length; i++)
-					{
-						if (!MauiContextFlyoutPopover.IsPresenterSubview(subviews[i]))
-							return subviews[i];
-					}
-
-					return this;
-				}
-
-				return subviews.Length > 0 ? subviews[0] : this;
-			}
-		}
+		object? IElementHandler.PlatformView =>
+			Handle == IntPtr.Zero ? null : Subviews.Length > 0 ? Subviews[0] : this;
 
 		public virtual UIViewController? ViewController => null;
+
+		protected override void Dispose(bool disposing)
+		{
+			if (disposing)
+				PropertyMapperPassScope.InvalidatePasses(this);
+
+			base.Dispose(disposing);
+		}
 
 		static partial void ProcessAutoPackage(Maui.IElement element)
 		{
@@ -47,13 +38,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (mauiContext == null)
 				return;
 
-			// The context flyout is a logical child too, but it isn't shown in the view
-			var contextFlyout = RuntimeFeature.UseLegacyContextFlyoutViewPackaging
-				? null
-				: (element as IContextFlyoutElement)?.ContextFlyout;
 			foreach (var child in vte.GetVisualChildren())
 			{
-				if (child is IView childElement && childElement != contextFlyout)
+				if (child is Maui.IElement childElement)
 					viewGroup.AddSubview(childElement.ToPlatform(mauiContext));
 			}
 		}

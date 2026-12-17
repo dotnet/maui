@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Diagnostics.CodeAnalysis;
 using CoreGraphics;
+using Microsoft.Maui.Handlers;
 using ObjCRuntime;
 using UIKit;
 
@@ -25,19 +26,20 @@ namespace Microsoft.Maui.Platform
 
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = IUIViewLifeCycleEvents.UnconditionalSuppressMessage)]
 		EventHandler? _movedToWindow;
+		internal bool HasMovedToWindowListeners => _movedToWindow is not null;
+
+		internal bool IsStockImageWithoutWindowActions =>
+			!HasMovedToWindowListeners
+			&& _handler?.TryGetTarget(out var handler) == true
+			&& handler is ImageHandler { UsedPlatformViewFactory: false, UsesOnlyFrameworkMappings: true } image
+			&& image.GetType() == typeof(ImageHandler)
+			&& ReferenceEquals(((IElementHandler)image).PlatformView, this)
+			&& !image.MayReloadSourceOnWindowChange;
+
 		event EventHandler IUIViewLifeCycleEvents.MovedToWindow
 		{
 			add => _movedToWindow += value;
 			remove => _movedToWindow -= value;
-		}
-
-		public override void LayoutSubviews()
-		{
-			base.LayoutSubviews();
-
-			// A large image is decoded at the size it is displayed at; decode it again when the view grows.
-			if (_handler is not null && _handler.TryGetTarget(out var handler))
-				handler.SourceLoader.UpdateDecodedSize();
 		}
 
 		public override void MovedToWindow()

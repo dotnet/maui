@@ -7,20 +7,25 @@ using Microsoft.Maui.Handlers;
 namespace Microsoft.Maui.Controls
 {
 	public partial class Element
-		: IControlsMapperRemappable
 	{
-		void IControlsMapperRemappable.RemapForControls() => RemapForControls();
+		static Element() => RemapIfNeeded();
 
-		static readonly OneTimeInitializationAction s_remappedForControls = new(RemapForControlsOnce);
-		internal virtual void RemapForControls()
+		internal static void RemapIfNeeded()
 		{
-			s_remappedForControls.InvokeOnce();
+			RemappingHelper.RemapIfNeeded(typeof(Element), RemapForControls);
 		}
 
-		static void RemapForControlsOnce()
+		internal static void RemapForControls()
 		{
-			ViewHandler.ViewMapper.ReplaceMappingForControls<Maui.IElement, IElementHandler>(AutomationProperties.IsInAccessibleTreeProperty.PropertyName, MapAutomationPropertiesIsInAccessibleTree);
-			ViewHandler.ViewMapper.ReplaceMappingForControls<Maui.IElement, IElementHandler>(AutomationProperties.ExcludedWithChildrenProperty.PropertyName, MapAutomationPropertiesExcludedWithChildren);
+			PropertyMapper.RegisterFrameworkMappings(ViewHandler.ViewMapper, static mapper =>
+			{
+				mapper.ReplaceMapping<Maui.IElement, IElementHandler>(AutomationProperties.IsInAccessibleTreeProperty.PropertyName, MapAutomationPropertiesIsInAccessibleTree);
+#if IOS || MACCATALYST
+				Microsoft.Maui.Platform.SemanticExtensions.DefaultAutomationRoleMapping =
+					new(mapper.GetProperty(AutomationProperties.IsInAccessibleTreeProperty.PropertyName));
+#endif
+				mapper.ReplaceMapping<Maui.IElement, IElementHandler>(AutomationProperties.ExcludedWithChildrenProperty.PropertyName, MapAutomationPropertiesExcludedWithChildren);
+			});
 		}
 	}
 }

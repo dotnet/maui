@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
@@ -12,6 +13,117 @@ namespace Microsoft.Maui.UnitTests
 	[Category(TestCategory.Core, TestCategory.PropertyMapping)]
 	public class PropertyMapperTests
 	{
+		[Fact]
+		public void FrameworkRegistrationDoesNotHideAnAppMappingInTheChain()
+		{
+			var parent = new PropertyMapper<IView, IViewHandler>().TrackFrameworkMappings();
+			var mapper = new PropertyMapper<IView, IViewHandler>(parent).TrackFrameworkMappings();
+			PropertyMapper.RegisterFrameworkMappings(parent, static mappings =>
+				mappings.Add("Framework", static (_, _) => { }));
+			Assert.True(mapper.HasOnlyFrameworkMappings);
+
+			parent.AppendToMapping("Framework", static (_, _) => { });
+			PropertyMapper.RegisterFrameworkMappings(parent, static mappings =>
+				mappings.Add("AdditionalFramework", static (_, _) => { }));
+
+			Assert.False(mapper.HasOnlyFrameworkMappings);
+		}
+
+		[Fact]
+		public void WeakMappingReferencePreservesIdentityUntilCustomization()
+		{
+			var mapper = new PropertyMapper<IView, IViewHandler>();
+			mapper.Add("Property", static (_, _) => { });
+			var original = mapper.GetProperty("Property");
+			var reference = PropertyMapper.GetWeakMappingReference(mapper, "Property");
+
+			Assert.True(PropertyMapper.IsSameMapping(reference, original));
+			mapper.AppendToMapping<IView, IViewHandler>("Property", static (_, _) => { });
+			Assert.False(PropertyMapper.IsSameMapping(reference, mapper.GetProperty("Property")));
+		}
+
+		[Fact]
+		public void WeakMappingReferenceDoesNotKeepOwningMapperOrItsCallbacksAlive()
+		{
+			var (reference, mapper, callback) = CreateWeakMappingReference();
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			Assert.False(mapper.IsAlive);
+			Assert.False(callback.IsAlive);
+			Assert.False(PropertyMapper.IsSameMapping(reference, null));
+			GC.KeepAlive(reference);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static (WeakReference<Action<IElementHandler, IElement>> Reference, WeakReference Mapper, WeakReference Callback)
+			CreateWeakMappingReference()
+		{
+			var callbackOwner = new object();
+			var mapper = new PropertyMapper<IView, IViewHandler>();
+			mapper.Add("Property", static (_, _) => { });
+			mapper.Add("AppCallback", (_, _) => GC.KeepAlive(callbackOwner));
+			var reference = PropertyMapper.GetWeakMappingReference(mapper, "Property")!;
+			Assert.True(PropertyMapper.IsSameMapping(reference, mapper.GetProperty("Property")));
+			return (
+				reference,
+				new WeakReference(mapper),
+				new WeakReference(callbackOwner));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void FrameworkMappingTrackingRejectsCustomizedOrReplacedParents(bool replaceParent)
+		{
+			var first = new PropertyMapper<IView, IViewHandler>().TrackFrameworkMappings();
+			var second = new PropertyMapper<IView, IViewHandler>().TrackFrameworkMappings();
+			var mapper = new PropertyMapper<IView, IViewHandler>(first, second).TrackFrameworkMappings();
+			Assert.True(mapper.HasOnlyFrameworkMappings);
+
+			if (replaceParent)
+				mapper.Chained![0] = second;
+			else
+				second.AppendToMapping("App", static (_, _) => { });
+
+			Assert.False(mapper.HasOnlyFrameworkMappings);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void FrameworkMappingTrackingDoesNotKeepRemovedParentAlive(bool multipleParents, bool replaceArray)
+		{
+			var (mapper, removed) = ReplaceFrameworkParent(multipleParents, replaceArray);
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			Assert.False(removed.IsAlive);
+			Assert.False(mapper.HasOnlyFrameworkMappings);
+			GC.KeepAlive(mapper);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static (PropertyMapper Mapper, WeakReference Removed) ReplaceFrameworkParent(bool multipleParents, bool replaceArray)
+		{
+			var parent = new PropertyMapper<IView, IViewHandler>().TrackFrameworkMappings();
+			var replacement = new PropertyMapper<IView, IViewHandler>().TrackFrameworkMappings();
+			var chain = multipleParents ? new IPropertyMapper[] { parent, replacement } : new IPropertyMapper[] { parent };
+			var mapper = new PropertyMapper<IView, IViewHandler>(chain).TrackFrameworkMappings();
+			Assert.True(mapper.HasOnlyFrameworkMappings);
+			if (replaceArray)
+				mapper.Chained = new IPropertyMapper[] { replacement };
+			else
+				mapper.Chained![0] = replacement;
+			return (mapper, new WeakReference(parent));
+		}
+
 		[Fact]
 		public void MapperRetainsInsertionOrder()
 		{
@@ -39,6 +151,75 @@ namespace Microsoft.Maui.UnitTests
 			mapper.UpdateProperties(null!, new Button());
 			Assert.Equal(insertedProperties, keys);
 			Assert.Equal(insertedProperties, updatedProperties);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void UpdatePropertiesStopsMappingWhenHandlerChangesOwner(bool reconnect)
+		{
+			var original = new Button();
+			var replacement = new Button();
+			var mapped = new List<IView>();
+			var mapper = new PropertyMapper<IView, IViewHandler>
+			{
+				["ChangeOwner"] = (handler, view) =>
+				{
+					if (ReferenceEquals(view, original))
+					{
+						if (reconnect)
+							handler.SetVirtualView(replacement);
+						else
+							handler.DisconnectHandler();
+					}
+				},
+				["RecordOwner"] = (_, view) => mapped.Add(view),
+			};
+			IViewHandler handler = new HandlerStub(mapper);
+
+			handler.SetVirtualView(original);
+
+			Assert.Null(original.Handler);
+			Assert.Null(PropertyMapperPassScope.Current);
+			if (reconnect)
+			{
+				Assert.Same(replacement, handler.VirtualView);
+				Assert.Same(replacement, Assert.Single(mapped));
+			}
+			else
+			{
+				Assert.Empty(mapped);
+				Assert.Null(handler.VirtualView);
+				Assert.Null(handler.PlatformView);
+				Assert.Equal(ElementHandlerState.Disconnected, ((IElementHandlerStateExhibitor)handler).State);
+			}
+		}
+
+		[Fact]
+		public void NestedPassCanDisconnectOuterHandlerWithoutStoppingInnerMappings()
+		{
+			var outerView = new Button();
+			var innerView = new Button();
+			var mapped = new List<IView>();
+			IViewHandler outer = null!;
+			var inner = new HandlerStub(new PropertyMapper<IView, IViewHandler>
+			{
+				["DisconnectOuter"] = (_, _) => outer.DisconnectHandler(),
+				["RecordInner"] = (_, view) => mapped.Add(view),
+			});
+			outer = new HandlerStub(new PropertyMapper<IView, IViewHandler>
+			{
+				["AttachInner"] = (_, _) => inner.SetVirtualView(innerView),
+				["RecordOuter"] = (_, view) => mapped.Add(view),
+			});
+
+			outer.SetVirtualView(outerView);
+
+			Assert.Same(innerView, Assert.Single(mapped));
+			Assert.Same(innerView, inner.VirtualView);
+			Assert.Null(outerView.Handler);
+			Assert.Null(outer.VirtualView);
+			Assert.Null(PropertyMapperPassScope.Current);
 		}
 
 		// Regression test for PropertyMapperPassScope, the bulk-pass tracking used by VisualElement's

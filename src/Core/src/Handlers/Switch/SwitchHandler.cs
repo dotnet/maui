@@ -5,7 +5,7 @@ using PlatformView = UIKit.UISwitch;
 using PlatformView = AndroidX.AppCompat.Widget.SwitchCompat;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.ToggleSwitch;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Handlers
 #if WINDOWS
 			[nameof(IView.MinimumWidth)] = MapSwitchMinimumWidth,
 #endif
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<ISwitch, ISwitchHandler> CommandMapper = new(ViewCommandMapper)
 		{

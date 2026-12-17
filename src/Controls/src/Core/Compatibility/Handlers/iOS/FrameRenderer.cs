@@ -5,11 +5,12 @@ using System.Diagnostics.CodeAnalysis;
 using CoreGraphics;
 using Microsoft.Maui.Controls.Platform;
 using UIKit;
+using ContentSemantics = Microsoft.Maui.Platform.SemanticExtensions;
 
 namespace Microsoft.Maui.Controls.Handlers.Compatibility
 {
 	[Obsolete("Frame is obsolete as of .NET 9. Please use Border instead.")]
-	public class FrameRenderer : VisualElementRenderer<Frame>
+	public class FrameRenderer : VisualElementRenderer<Frame>, Microsoft.Maui.Platform.IStockDecorativeAccessibilityHandler
 	{
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The mapper is static shared handler metadata and is not retained by renderer instances.")]
 		public static IPropertyMapper<Frame, FrameRenderer> Mapper
@@ -23,7 +24,13 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				[VisualElement.IsVisibleProperty.PropertyName] = (h, _) => h.SetupLayer(),
 				[Controls.Frame.HasShadowProperty.PropertyName] = (h, _) => h.UpdateShadow(),
 				[Microsoft.Maui.Controls.Frame.ContentProperty.PropertyName] = (h, _) => h.UpdateContent(),
-			};
+			}.TrackFrameworkMappings();
+
+		static readonly WeakReference<Action<IElementHandler, IElement>> DefaultContentMapping =
+			PropertyMapper.GetWeakMappingReference(Mapper, nameof(IContentView.Content));
+
+		bool HasCustomContentMapping =>
+			!PropertyMapper.IsSameMapping(DefaultContentMapping, _mapper.GetProperty(nameof(IContentView.Content)));
 
 		public static CommandMapper<Frame, FrameRenderer> CommandMapper
 			= new CommandMapper<Frame, FrameRenderer>(VisualElementRendererCommandMapper);
@@ -32,6 +39,102 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		FrameView _actualView;
 		CGSize _previousSize;
 		bool _isDisposed;
+
+		readonly struct ContentMappingScope : IContentMappingScope
+		{
+			[ThreadStatic]
+			internal static FrameRenderer MappingRenderer;
+			[ThreadStatic]
+			internal static (IContentView View, IView Content, bool IsElement, bool GroupsChildren)? MappedRole;
+
+			readonly FrameRenderer _renderer;
+			readonly FrameRenderer _previousRenderer;
+			readonly (IContentView View, IView Content, bool IsElement, bool GroupsChildren)? _previousRole;
+			readonly ContentSemantics.ContentRoleWriteScope _roleWrite;
+			readonly bool _bulk;
+
+			internal ContentMappingScope(FrameRenderer renderer, bool bulk)
+			{
+				_renderer = renderer;
+				_previousRenderer = MappingRenderer;
+				_previousRole = MappedRole;
+				_roleWrite = new(renderer._actualView, bulk ? renderer : null);
+				_bulk = bulk;
+				MappingRenderer = renderer;
+				MappedRole = null;
+			}
+
+			public bool Complete(IContentView updatedOwner)
+			{
+				if (_renderer._isDisposed || _renderer._actualView is not { } native)
+					return false;
+
+				if (MappedRole is not { } role
+					|| !ReferenceEquals(_renderer.Element, role.View)
+					|| !ReferenceEquals(role.View.PresentedContent, role.Content))
+				{
+					// A replacement mapper can skip UpdateContent, but its explicit host role still wins.
+					if (updatedOwner is null || !ReferenceEquals(_renderer.Element, updatedOwner)
+						|| !_renderer.HasCustomContentMapping)
+						return false;
+
+					var content = updatedOwner.PresentedContent;
+					var replacementRole = _roleWrite.Role;
+					if (_bulk && replacementRole.HasValue)
+						replacementRole = native.IsAccessibilityElement;
+					if (ContentSemantics.RefreshContentSemantics(_renderer)
+						&& !_renderer._isDisposed && ReferenceEquals(_renderer._actualView, native)
+						&& ReferenceEquals(_renderer.Element, updatedOwner)
+						&& ReferenceEquals(updatedOwner.PresentedContent, content))
+						ContentSemantics.RestoreContentMappedRole(native, updatedOwner, replacementRole);
+					return true;
+				}
+
+				MappedRole = null;
+				bool isElement = native.IsAccessibilityElement;
+				bool groupsChildren = native.ShouldGroupAccessibilityChildren;
+				bool? mappedRole = _roleWrite.Role;
+				ContentSemantics.RefreshContentSemantics(_renderer);
+				if (!_renderer._isDisposed && ReferenceEquals(_renderer._actualView, native)
+					&& ReferenceEquals(_renderer.Element, role.View)
+					&& ReferenceEquals(role.View.PresentedContent, role.Content))
+				{
+					// The native child tree is now final, but a mapper's host override still wins.
+					ContentSemantics.SaveContentMappedRole(native, role.View, mappedRole);
+					if (mappedRole.HasValue || isElement != role.IsElement)
+						native.IsAccessibilityElement = isElement;
+					if (groupsChildren != role.GroupsChildren)
+						native.ShouldGroupAccessibilityChildren = groupsChildren;
+					else if (isElement && (mappedRole.HasValue || isElement != role.IsElement))
+						native.ShouldGroupAccessibilityChildren = false;
+				}
+
+				return true;
+			}
+
+			public void Dispose()
+			{
+				_roleWrite.Dispose();
+				MappingRenderer = _previousRenderer;
+				MappedRole = _previousRole;
+			}
+		}
+
+		private protected override IContentMappingScope BeginContentMapping(bool bulk) =>
+			new ContentMappingScope(this, bulk);
+
+		private protected override UIView GetCompatibilityContentHost(bool stockOnly) =>
+			!stockOnly || GetType() == typeof(FrameRenderer) ? _actualView : null;
+
+		internal UIView NativeFrameView => _actualView;
+
+		UIView Microsoft.Maui.Platform.IStockDecorativeAccessibilityHandler.GetStockAccessibilityContentHost(UIView platformView) =>
+			GetType() == typeof(FrameRenderer)
+			&& Element?.GetType() == typeof(Frame)
+			&& ReferenceEquals(platformView, this)
+			&& !HasLegacyRendererCallbacks
+			&& _mapper is PropertyMapper { HasOnlyFrameworkMappings: true }
+			? _actualView : null;
 
 		public FrameRenderer() : base(Mapper, CommandMapper)
 		{
@@ -77,15 +180,40 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		void UpdateContent()
 		{
-			_actualView.ClearSubviews();
+			var nativeFrame = _actualView;
+			nativeFrame.ClearSubviews();
 
-			var content = Element?.Content;
+			var frame = Element;
+			var content = frame?.Content;
+			var context = MauiContext;
+			if (content != null && context != null)
+			{
+				var nativeContent = content.ToPlatform(context);
+				if (_isDisposed || nativeFrame.Handle == IntPtr.Zero
+					|| !ReferenceEquals(_actualView, nativeFrame)
+					|| !ReferenceEquals(Element, frame)
+					|| !ReferenceEquals(MauiContext, context)
+					|| !ReferenceEquals(frame.Content, content))
+					return;
 
-			if (content == null || MauiContext == null)
-				return;
+				nativeFrame.AddSubview(nativeContent);
+			}
 
-			var platformView = content.ToPlatform(MauiContext);
-			_actualView.AddSubview(platformView);
+			bool captureRole = ReferenceEquals(ContentMappingScope.MappingRenderer, this)
+				&& HasCustomContentMapping;
+			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& (captureRole || ContentSemantics.IsMappingContentRole(this, nameof(IContentView.Content))))
+			{
+				var view = Element;
+				if (ContentSemantics.RefreshContentSemantics(this) && captureRole
+					&& !_isDisposed && _actualView is { } native
+					&& view is IContentView owner && ReferenceEquals(Element, owner)
+					&& ReferenceEquals(owner.PresentedContent, content))
+				{
+					ContentMappingScope.MappedRole = (owner, owner.PresentedContent, native.IsAccessibilityElement, native.ShouldGroupAccessibilityChildren);
+					ContentSemantics.ResetContentRoleWrite(native);
+				}
+			}
 		}
 
 		public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)

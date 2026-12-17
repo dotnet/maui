@@ -5,18 +5,12 @@ namespace Microsoft.Maui.Controls
 {
 	public partial class TimePicker
 	{
-		static readonly OneTimeInitializationAction s_remappedForControls = new(RemapForControlsOnce);
-		internal override void RemapForControls()
-		{
-			base.RemapForControls();
-			s_remappedForControls.InvokeOnce();
-		}
-
-		static void RemapForControlsOnce()
+		internal static new void RemapForControls()
 		{
 			// Adjust the mappings to preserve Controls.TimePicker legacy behaviors
 #if IOS
-			TimePickerHandler.Mapper.ReplaceMappingForControls<TimePicker, ITimePickerHandler>(PlatformConfiguration.iOSSpecific.TimePicker.UpdateModeProperty.PropertyName, MapUpdateMode);
+			PropertyMapper.RegisterFrameworkMappings(TimePickerHandler.Mapper, static mapper =>
+				mapper.ReplaceMapping<TimePicker, ITimePickerHandler>(PlatformConfiguration.iOSSpecific.TimePicker.UpdateModeProperty.PropertyName, MapUpdateMode));
 #endif
 		}
 	}

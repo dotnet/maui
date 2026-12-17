@@ -22,6 +22,8 @@ namespace Microsoft.Maui.Handlers
 		public override void SetVirtualView(IView view)
 		{
 			base.SetVirtualView(view);
+			if (!ReferenceEquals(((IElementHandler)this).VirtualView, view))
+				return;
 
 			_ = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
 			_ = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
@@ -32,7 +34,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void ConnectHandler(MauiRefreshView platformView)
 		{
-			_proxy.Connect(this, VirtualView, platformView);
+			_proxy.Connect(VirtualView, platformView);
 
 			base.ConnectHandler(platformView);
 		}
@@ -46,17 +48,6 @@ namespace Microsoft.Maui.Handlers
 			base.DisconnectHandler(platformView);
 		}
 
-		/// <summary>Called when the native refresh control is replaced, before the new control is attached to scroll content.</summary>
-		/// <param name="previous">The detached refresh control.</param>
-		/// <param name="current">The replacement refresh control.</param>
-		/// <remarks>
-		/// Override this method to remove native event subscriptions from <paramref name="previous"/>
-		/// and add them to <paramref name="current"/>, or to reapply native customizations.
-		/// </remarks>
-		protected virtual void OnRefreshControlReplaced(UIRefreshControl previous, UIRefreshControl current)
-		{
-		}
-
 		public static void MapBackground(IRefreshViewHandler handler, IRefreshView view)
 			=> handler.PlatformView.RefreshControl.UpdateBackground(view);
 
@@ -64,7 +55,32 @@ namespace Microsoft.Maui.Handlers
 			=> handler.PlatformView.IsRefreshing = handler.VirtualView.IsRefreshing;
 
 		public static void MapContent(IRefreshViewHandler handler, IRefreshView refreshView)
-			=> UpdateContent(handler);
+		{
+			if (handler.PlatformView is not { } platformView || handler.VirtualView is not { } owner)
+				return;
+
+			var content = GetContent(owner);
+			var context = handler.MauiContext;
+			// Preserve the native detach callback's ordering relative to child handler creation.
+			platformView.RemoveContent();
+			if (!StillOwnsContent())
+				return;
+
+			var nativeContent = content is not null && context is not null ? content.ToPlatform(context) : null;
+			if (!StillOwnsContent())
+				return;
+
+			if (nativeContent is not null)
+				platformView.AttachContent(nativeContent);
+			Platform.SemanticExtensions.ContentMapped(handler);
+
+			bool StillOwnsContent() =>
+				platformView.Handle != IntPtr.Zero
+				&& ReferenceEquals(((IElementHandler)handler).PlatformView, platformView)
+				&& ReferenceEquals(((IElementHandler)handler).VirtualView, owner)
+				&& ReferenceEquals(handler.MauiContext, context)
+				&& ReferenceEquals(GetContent(owner), content);
+		}
 
 		public static void MapRefreshColor(IRefreshViewHandler handler, IRefreshView refreshView)
 			=> UpdateRefreshColor(handler);
@@ -81,18 +97,8 @@ namespace Microsoft.Maui.Handlers
 			ViewHandler.MapIsEnabled(handler, refreshView);
 		}
 
-		static void UpdateContent(IRefreshViewHandler handler)
-		{
-			if (handler.VirtualView is IContentView cv && cv.PresentedContent is IView view)
-			{
-				handler.PlatformView.UpdateContent(view, handler.MauiContext);
-			}
-			else
-			{
-				handler.PlatformView.UpdateContent(handler.VirtualView.Content, handler.MauiContext);
-			}
-
-		}
+		static IView? GetContent(IRefreshView view) =>
+			(view as IContentView)?.PresentedContent ?? view.Content;
 
 		static void UpdateRefreshColor(IRefreshViewHandler handler)
 		{
@@ -105,37 +111,19 @@ namespace Microsoft.Maui.Handlers
 		class MauiRefreshViewProxy
 		{
 			WeakReference<IRefreshView>? _virtualView;
-			WeakReference<RefreshViewHandler>? _handler;
 
 			IRefreshView? VirtualView => _virtualView is not null && _virtualView.TryGetTarget(out var v) ? v : null;
 
-			public void Connect(RefreshViewHandler handler, IRefreshView virtualView, MauiRefreshView platformView)
+			public void Connect(IRefreshView virtualView, MauiRefreshView platformView)
 			{
 				_virtualView = new(virtualView);
-				_handler = new(handler);
 				platformView.RefreshControl.ValueChanged += OnRefresh;
-				platformView.SetRefreshControlReplacedCallback(OnRefreshControlReplaced);
 			}
 
 			public void Disconnect(MauiRefreshView platformView)
 			{
 				_virtualView = null;
-				_handler = null;
 				platformView.RefreshControl.ValueChanged -= OnRefresh;
-				platformView.SetRefreshControlReplacedCallback(null);
-			}
-
-			void OnRefreshControlReplaced(UIRefreshControl previous, UIRefreshControl current)
-			{
-				previous.ValueChanged -= OnRefresh;
-				current.ValueChanged += OnRefresh;
-
-				if (_handler is not null && _handler.TryGetTarget(out var handler) && handler.VirtualView is not null)
-				{
-					handler.UpdateValue(nameof(IRefreshView.Background));
-					handler.UpdateValue(nameof(IRefreshView.RefreshColor));
-					handler.OnRefreshControlReplaced(previous, current);
-				}
 			}
 
 			void OnRefresh(object? sender, EventArgs e)

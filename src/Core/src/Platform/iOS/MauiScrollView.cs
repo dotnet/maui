@@ -17,6 +17,15 @@ namespace Microsoft.Maui.Platform
 	{
 		internal const nint ContentTag = 0x845fed;
 
+		public override bool IsAccessibilityElement
+		{
+			set
+			{
+				base.IsAccessibilityElement = value;
+				SemanticExtensions.RecordContentRoleWrite(this, value);
+			}
+		}
+
 		/// <summary>
 		/// Flag indicating whether the parent view hierarchy should be invalidated when this view is moved to a window.
 		/// Used to ensure proper layout recalculation when the view becomes visible.
@@ -116,8 +125,6 @@ namespace Microsoft.Maui.Platform
 		/// </summary>
 		internal ICrossPlatformLayout? CrossPlatformLayout => ((ICrossPlatformLayoutBacking)this).CrossPlatformLayout;
 
-		internal WeakReference<MauiRefreshIndicatorHost>? RefreshIndicatorInsetObserver { get; set; }
-
 		/// <summary>
 		/// Initializes a new instance of the MauiScrollView class.
 		/// </summary>
@@ -171,8 +178,6 @@ namespace Microsoft.Maui.Platform
 			// (keyboard, rotation, an auto-hiding bar), and the reported scroll offsets are
 			// derived from the inset, so they would go stale by the delta
 			(CrossPlatformLayout as IScrollViewportProvider)?.NotifyInsetsChanged();
-			if (RefreshIndicatorInsetObserver?.TryGetTarget(out var indicator) == true)
-				indicator.Sync();
 		}
 
 		/// <summary>
@@ -895,6 +900,8 @@ namespace Microsoft.Maui.Platform
 		/// </summary>
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = IUIViewLifeCycleEvents.UnconditionalSuppressMessage)]
 		EventHandler? _movedToWindow;
+
+		internal bool HasMovedToWindowListeners => _movedToWindow is not null;
 
 		/// <summary>
 		/// Event that is raised when this view is moved to a window (added to or removed from the view hierarchy).

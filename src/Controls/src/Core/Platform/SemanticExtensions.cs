@@ -4,25 +4,36 @@ namespace Microsoft.Maui.Controls.Platform
 {
 	public static partial class SemanticExtensions
 	{
-		internal static bool HasAccessibleTapGesture(this View virtualView) =>
-			HasAccessibleTapGesture(virtualView, out _);
+		internal static bool HasAccessibleTapGesture(this View virtualView, bool searchAll = false) =>
+			HasAccessibleTapGesture(virtualView, out _, searchAll);
 
 		internal static bool HasAccessibleTapGesture(
 			this View virtualView,
-			[NotNullWhen(true)] out TapGestureRecognizer? tapGestureRecognizer)
+			[NotNullWhen(true)] out TapGestureRecognizer? tapGestureRecognizer,
+			bool searchAll = false)
 		{
-			foreach (var gesture in virtualView.GestureRecognizersOrEmpty)
+			var gestures = virtualView.GestureRecognizers;
+			for (int i = 0; i < gestures.Count; i++)
 			{
-				//Accessibility can't handle Tap Recognizers with > 1 tap
-				if (gesture is TapGestureRecognizer tgr && tgr.NumberOfTapsRequired == 1)
+				if (gestures[i] is not TapGestureRecognizer { NumberOfTapsRequired: 1 } tap)
+					continue;
+
+				if (tap.IsAccessibleTapGesture())
 				{
-					tapGestureRecognizer = tgr;
-					return (tgr.Buttons & ButtonsMask.Primary) == ButtonsMask.Primary;
+					tapGestureRecognizer = tap;
+					return true;
 				}
+
+				// The legacy activation path leaves dispatch to the platform if the first single tap is not primary.
+				if (!searchAll)
+					break;
 			}
 			tapGestureRecognizer = null;
 			return false;
 		}
+
+		internal static bool IsAccessibleTapGesture(this TapGestureRecognizer tap) =>
+			tap.NumberOfTapsRequired == 1 && (tap.Buttons & ButtonsMask.Primary) == ButtonsMask.Primary;
 
 		internal static bool HasAccessibleLongPressGesture(this View virtualView) =>
 			HasAccessibleLongPressGesture(virtualView, out _);
@@ -31,9 +42,10 @@ namespace Microsoft.Maui.Controls.Platform
 			this View virtualView,
 			[NotNullWhen(true)] out LongPressGestureRecognizer? longPressGestureRecognizer)
 		{
-			foreach (var gesture in virtualView.GestureRecognizersOrEmpty)
+			var gestures = virtualView.GestureRecognizers;
+			for (int i = 0; i < gestures.Count; i++)
 			{
-				if (gesture is LongPressGestureRecognizer lpgr)
+				if (gestures[i] is LongPressGestureRecognizer lpgr)
 				{
 					longPressGestureRecognizer = lpgr;
 					return true;

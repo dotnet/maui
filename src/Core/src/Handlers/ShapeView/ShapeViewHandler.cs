@@ -4,7 +4,7 @@ using PlatformView = Microsoft.Maui.Platform.MauiShapeView;
 using PlatformView = Microsoft.Maui.Platform.MauiShapeView;
 #elif WINDOWS
 using PlatformView = Microsoft.Maui.Graphics.Win2D.W2DGraphicsView;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -13,7 +13,9 @@ namespace Microsoft.Maui.Handlers
 {
 	public partial class ShapeViewHandler : IShapeViewHandler
 	{
-		public static IPropertyMapper<IShapeView, IShapeViewHandler> Mapper = new PropertyMapper<IShapeView, IShapeViewHandler>(ViewHandler.ViewMapper)
+		public static IPropertyMapper<IShapeView, IShapeViewHandler> Mapper = CreateDefaultMapper();
+
+		internal static PropertyMapper<IShapeView, IShapeViewHandler> CreateDefaultMapper() => new PropertyMapper<IShapeView, IShapeViewHandler>(ViewHandler.ViewMapper)
 		{
 			[nameof(IShapeView.Background)] = MapBackground,
 			[nameof(IView.FlowDirection)] = MapFlowDirection,
@@ -27,7 +29,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IShapeView.StrokeLineCap)] = MapStrokeLineCap,
 			[nameof(IShapeView.StrokeLineJoin)] = MapStrokeLineJoin,
 			[nameof(IShapeView.StrokeMiterLimit)] = MapStrokeMiterLimit
-		}.WithFrameworkMappingsSealed();
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<IShapeView, IShapeViewHandler> CommandMapper = new(ViewCommandMapper)
 		{
@@ -50,6 +52,10 @@ namespace Microsoft.Maui.Handlers
 		IShapeView IShapeViewHandler.VirtualView => VirtualView;
 
 		PlatformView IShapeViewHandler.PlatformView => PlatformView;
+
+#if __IOS__ || MACCATALYST
+		internal virtual bool IsStockShapeHandler => GetType() == typeof(ShapeViewHandler);
+#endif
 
 #if WINDOWS || IOS || MACCATALYST || ANDROID
 		public static void MapBackground(IShapeViewHandler handler, IShapeView shapeView)

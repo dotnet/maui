@@ -27,7 +27,9 @@ namespace Microsoft.Maui.Handlers
 		{
 			base.SetVirtualView(view);
 
-			_proxy.SetVirtualView(PlatformView);
+			IElementHandler handler = this;
+			if (ReferenceEquals(handler.VirtualView, view) && handler.PlatformView is MauiTextField platformView)
+				_proxy.SetVirtualView(platformView);
 		}
 
 		protected override void ConnectHandler(MauiTextField platformView)
@@ -105,8 +107,13 @@ namespace Microsoft.Maui.Handlers
 		public static void MapPlaceholderColor(IEntryHandler handler, IEntry entry) =>
 			handler.PlatformView?.UpdatePlaceholder(entry);
 
-		public static void MapIsReadOnly(IEntryHandler handler, IEntry entry) =>
+		public static void MapIsReadOnly(IEntryHandler handler, IEntry entry)
+		{
 			handler.PlatformView?.UpdateIsReadOnly(entry);
+
+			if (handler.PlatformView is MauiTextField { ReadOnlyEntryGesturesEnabled: true })
+				handler.UpdateValue(nameof(IView.InputTransparent));
+		}
 
 		public static void MapKeyboard(IEntryHandler handler, IEntry entry) =>
 			handler.PlatformView?.UpdateKeyboard(entry);

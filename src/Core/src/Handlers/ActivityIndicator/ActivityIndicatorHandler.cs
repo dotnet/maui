@@ -4,7 +4,7 @@ using PlatformView = Microsoft.Maui.Platform.MauiActivityIndicator;
 using PlatformView = Android.Widget.ProgressBar;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.ProgressRing;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -29,7 +29,16 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IActivityIndicator.Height)] = MapHeight,
 			[nameof(IActivityIndicator.Background)] = MapBackground,
 #endif
-		};
+		}.TrackFrameworkMappings();
+
+#if __IOS__ || MACCATALYST
+		static readonly System.WeakReference<System.Action<IElementHandler, IElement>>? DefaultIsRunningMapping =
+			PropertyMapper.GetWeakMappingReference(Mapper, nameof(IActivityIndicator.IsRunning));
+
+		private protected override bool IsDefaultActivityIndicatorRunningMapping(UIKit.UIView view) =>
+			GetType() == typeof(ActivityIndicatorHandler) && !UsedPlatformViewFactory && view.GetType() == typeof(PlatformView)
+				&& PropertyMapper.IsSameMapping(DefaultIsRunningMapping, _mapper.GetProperty(nameof(IActivityIndicator.IsRunning)));
+#endif
 
 		public static CommandMapper<IActivityIndicator, IActivityIndicatorHandler> CommandMapper = new(ViewCommandMapper);
 

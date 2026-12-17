@@ -5,7 +5,7 @@ using PlatformView = Microsoft.Maui.Platform.MauiTextField;
 using PlatformView = AndroidX.AppCompat.Widget.AppCompatEditText;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.TextBox;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -18,7 +18,7 @@ namespace Microsoft.Maui.Handlers
 		private static readonly IPropertyMapper<IEntry, IEntryHandler> EntryPriorityMapper = new PropertyMapper<IEntry, IEntryHandler>()
 		{
 			[nameof(IEntry.MaxLength)] = MapMaxLength,
-		};
+		}.TrackFrameworkMappings();
 
 		public static IPropertyMapper<IEntry, IEntryHandler> Mapper = new PropertyMapper<IEntry, IEntryHandler>(ViewHandler.ViewMapper, EntryPriorityMapper)
 		{
@@ -40,14 +40,14 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IEntry.TextColor)] = MapTextColor,
 			[nameof(IEntry.CursorPosition)] = MapCursorPosition,
 			[nameof(IEntry.SelectionLength)] = MapSelectionLength
-		}.WithFrameworkMappingsSealed();
+		}.TrackFrameworkMappings();
 
-		public static CommandMapper<IEntry, IEntryHandler> CommandMapper = new CommandMapper<IEntry, IEntryHandler>(ViewCommandMapper)
+		public static CommandMapper<IEntry, IEntryHandler> CommandMapper = new(ViewCommandMapper)
 		{
 #if ANDROID
 			[nameof(IEntry.Focus)] = MapFocus
 #endif
-		}.WithFrameworkMappingsSealed();
+		};
 
 		public EntryHandler() : this(Mapper)
 		{

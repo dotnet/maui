@@ -14,7 +14,11 @@ namespace Microsoft.Maui.Controls.Handlers
 			[nameof(IShapeView.Shape)] = MapShape,
 			[nameof(Polygon.Points)] = MapPoints,
 			[nameof(Polygon.FillRule)] = MapFillRule,
-		};
+		}.TrackFrameworkMappings();
+
+#if __IOS__ || MACCATALYST
+		internal override bool IsStockShapeHandler => GetType() == typeof(PolygonHandler);
+#endif
 
 		public PolygonHandler() : base(Mapper)
 		{

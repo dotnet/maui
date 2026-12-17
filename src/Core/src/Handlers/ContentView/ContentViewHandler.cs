@@ -5,7 +5,7 @@ using PlatformView = Microsoft.Maui.Platform.ContentView;
 using PlatformView = Microsoft.Maui.Platform.ContentViewGroup;
 #elif WINDOWS
 using PlatformView = Microsoft.Maui.Platform.ContentPanel;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Handlers
 			new PropertyMapper<IContentView, IContentViewHandler>(ViewMapper)
 			{
 				[nameof(IContentView.Content)] = MapContent,
-			};
+			}.TrackFrameworkMappings();
 
 		public static CommandMapper<IContentView, IContentViewHandler> CommandMapper =
 			new(ViewCommandMapper);

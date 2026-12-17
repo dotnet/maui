@@ -8,6 +8,8 @@ namespace Microsoft.Maui.Platform
 {
 	public class MauiShapeView : PlatformGraphicsView, IUIViewLifeCycleEvents
 	{
+		internal Graphics.RectF? RenderingBounds => (Drawable as Graphics.ShapeDrawable)?.RenderingBounds;
+
 		public MauiShapeView()
 		{
 			BackgroundColor = UIColor.Clear;
@@ -15,6 +17,8 @@ namespace Microsoft.Maui.Platform
 
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = IUIViewLifeCycleEvents.UnconditionalSuppressMessage)]
 		EventHandler? _movedToWindow;
+		internal bool HasMovedToWindowListeners => _movedToWindow is not null;
+
 		event EventHandler IUIViewLifeCycleEvents.MovedToWindow
 		{
 			add => _movedToWindow += value;

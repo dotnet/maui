@@ -156,16 +156,20 @@ namespace Microsoft.Maui.Platform
 			return null;
 		}
 
-		internal void UpdateContent(ISwipeView swipeView, IMauiContext mauiContext)
+		internal bool UpdateContent(IElementHandler handler, ISwipeView swipeView, IMauiContext mauiContext)
 		{
 			ClipsToBounds = true;
 			_contentView?.RemoveFromSuperview();
 			if (swipeView?.PresentedContent is IView view)
 			{
-				if (Subviews.Length > 0)
-					_contentView = Subviews[0];
+				var contentView = view.ToPlatform(mauiContext);
+				if (Handle == IntPtr.Zero || !ReferenceEquals(handler.PlatformView, this)
+					|| !ReferenceEquals(handler.VirtualView, swipeView)
+					|| !ReferenceEquals(handler.MauiContext, mauiContext)
+					|| !ReferenceEquals(swipeView.PresentedContent, view))
+					return false;
 
-				_contentView = view.ToPlatform(mauiContext);
+				_contentView = contentView;
 			}
 			else
 			{
@@ -176,6 +180,8 @@ namespace Microsoft.Maui.Platform
 
 			if (_contentView != null)
 				BringSubviewToFront(_contentView);
+
+			return true;
 		}
 
 		class SwipeRecognizerProxy

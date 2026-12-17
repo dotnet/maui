@@ -9,7 +9,11 @@ namespace Microsoft.Maui.Controls.Handlers
 		{
 			[nameof(Rectangle.RadiusX)] = MapRadiusX,
 			[nameof(Rectangle.RadiusY)] = MapRadiusY,
-		};
+		}.TrackFrameworkMappings();
+
+#if __IOS__ || MACCATALYST
+		internal override bool IsStockShapeHandler => GetType() == typeof(RectangleHandler);
+#endif
 
 		public RectangleHandler() : base(Mapper)
 		{
