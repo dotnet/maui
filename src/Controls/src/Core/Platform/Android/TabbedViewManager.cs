@@ -1198,6 +1198,11 @@ internal class TabbedViewManager
 
     void OnMoreSheetDismissedInternal(BottomSheetDialog dialog)
     {
+        CheckCurrentTabMenuItem();
+    }
+
+    void CheckCurrentTabMenuItem()
+    {
         var index = Element.CurrentTabIndex;
 
         var menu = _bottomNavigationView?.Menu;
@@ -1527,11 +1532,13 @@ internal class TabbedViewManager
 
                     _manager.Element.CurrentTab = _manager.Element.Tabs[item.ItemId];
 
-                    // If the navigation was cancelled (e.g. Shell.Navigating → e.Cancel()),
-                    // CurrentTabIndex stays at the previous value. Return false so Android
-                    // reverts the BottomNavigationView highlight to the original tab.
-                    if (_manager.Element.CurrentTabIndex == previousIndex)
+                    // If the navigation was cancelled (e.g. Shell.Navigating → e.Cancel())
+                    // or redirected to another tab while it was being applied, keep the
+                    // BottomNavigationView highlight on the current tab. Returning false
+                    // stops Android from checking the tapped item.
+                    if (_manager.Element.CurrentTabIndex != item.ItemId)
                     {
+                        _manager.CheckCurrentTabMenuItem();
                         return false;
                     }
 
