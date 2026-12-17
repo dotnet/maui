@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -776,11 +775,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var root = new ContentPage { Title = "Root" };
 			var navPage = new TestNavigationPage(useMaui, root);
-			var window = new TestWindow(navPage);
+			_ = new TestWindow(navPage);
 
 			var isFinalized = false;
 
-			await PushAndPopPageWithFinalizer(navPage, () => isFinalized = true);
+			await navPage.PushAsync(new PageWithFinalizer(() => isFinalized = true));
+			await navPage.PopAsync();
 
 			await Task.Delay(100);
 
@@ -788,15 +788,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			GC.WaitForPendingFinalizers();
 
 			Assert.True(isFinalized);
-			GC.KeepAlive(window);
-		}
-
-		// Keeps the page out of ReleasesPoppedPage's runtime-async continuations, which can outlive the await.
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static async Task PushAndPopPageWithFinalizer(NavigationPage navPage, Action onFinalized)
-		{
-			await navPage.PushAsync(new PageWithFinalizer(onFinalized));
-			await navPage.PopAsync();
 		}
 
 		[Fact]

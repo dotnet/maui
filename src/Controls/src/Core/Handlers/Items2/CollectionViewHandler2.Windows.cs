@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
@@ -32,24 +33,18 @@ public partial class CollectionViewHandler2
 
 	};
 }
-
-public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<ReorderableItemsView>, IScrollToEdgeHandler, IGroupHeaderScrollHandler
+public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<ReorderableItemsView>
 {
-	bool IScrollToEdgeHandler.ScrollToStart(bool animate) => ScrollToEdgeItem(end: false, animate);
-
-	bool IScrollToEdgeHandler.ScrollToEnd(bool animate) => ScrollToEdgeItem(end: true, animate);
-
 	bool _ignorePlatformSelectionChange;
 	bool _selectionDirty;
 	bool _selectionUpdateQueued;
 	bool _platformSelectionUpdateQueued;
 	Action<int>? _containerPreparedHandler;
+	long _selectionModeChangedToken;
+	CollectionViewSelectionModeSource? _selectionModeSource;
 
 
 	internal override bool PreventGestureBubbling => VirtualView.SelectionMode is not SelectionMode.None;
-
-	bool IGroupHeaderScrollHandler.TryScrollToGroupHeader(int? groupIndex, object? group, bool animate) =>
-		TryScrollToProjectedGroupHeader(groupIndex, group, animate);
 
 	// Cache for MeasureFirstItem optimization
 	global::Windows.Foundation.Size _firstItemMeasuredSize = global::Windows.Foundation.Size.Empty;
@@ -106,12 +101,30 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 	public static void MapSelectionMode(CollectionViewHandler2 handler, SelectableItemsView itemsView)
 	{
+		if (handler.PlatformView is not { } platformView)
+			return;
+
+		if (handler.OwnsSelectionMode(platformView) && handler._selectionModeSource is { } source)
+			source.Value = ToPlatformSelectionMode(itemsView.SelectionMode);
+
 		handler.UpdatePlatformSelection();
 		handler.UpdateMultiSelectContentMargin();
 		// The margin change affects item sizes, so invalidate the MeasureFirstItem cache
 		// to avoid stale sizes being applied to items realized after the mode switch.
 		handler.InvalidateFirstItemSize();
 	}
+
+	static ItemsViewSelectionMode ToPlatformSelectionMode(SelectionMode mode) => mode switch
+	{
+		SelectionMode.Single => ItemsViewSelectionMode.Single,
+		SelectionMode.Multiple => ItemsViewSelectionMode.Multiple,
+		_ => ItemsViewSelectionMode.None
+	};
+
+	bool OwnsSelectionMode(WItemsView platformView) =>
+		_selectionModeSource is not null &&
+		ReferenceEquals(platformView.GetBindingExpression(WItemsView.SelectionModeProperty)?.ParentBinding.Source,
+			_selectionModeSource);
 
 	/// <summary>
 	/// When in multi-select mode the WinUI ItemContainer renders a checkbox overlay
@@ -123,7 +136,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		if (PlatformView is null || ItemsView is null)
 			return;
 
-		var margin = ItemsView.SelectionMode == SelectionMode.Multiple
+		var margin = PlatformView.SelectionMode == ItemsViewSelectionMode.Multiple
 			? MultiSelectContentMargin
 			: ZeroMargin;
 
@@ -177,14 +190,20 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		if (PlatformView is not null)
 		{
 			PlatformView.IsTabStop = false;
-			PlatformView.SetBinding(WItemsView.SelectionModeProperty,
-					new UI.Xaml.Data.Binding
-					{
-						Source = ItemsView,
-						Path = new UI.Xaml.PropertyPath("SelectionMode"),
-						Converter = new SelectionModeConverter(),
-						Mode = UI.Xaml.Data.BindingMode.TwoWay
-					});
+			var selectionModeProperty = WItemsView.SelectionModeProperty;
+			if (PlatformView.GetBindingExpression(selectionModeProperty) is null &&
+				PlatformView.ReadLocalValue(selectionModeProperty) == UI.Xaml.DependencyProperty.UnsetValue)
+			{
+				_selectionModeSource = new() { Value = ToPlatformSelectionMode(ItemsView.SelectionMode) };
+				PlatformView.SetBinding(selectionModeProperty, new UI.Xaml.Data.Binding
+				{
+					Source = _selectionModeSource,
+					Path = new UI.Xaml.PropertyPath(nameof(CollectionViewSelectionModeSource.Value)),
+					Mode = UI.Xaml.Data.BindingMode.TwoWay
+				});
+			}
+			_selectionModeChangedToken = PlatformView.RegisterPropertyChangedCallback(
+				selectionModeProperty, OnPlatformSelectionModeChanged);
 
 			PlatformView.SelectionChanged += PlatformSelectionChanged;
 			PlatformView.Loaded += OnPlatformViewLoaded;
@@ -194,6 +213,29 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				mauiItemsViewConnect.ReattachAccessibilityHelper();
 			}
 		}
+	}
+
+	void OnPlatformSelectionModeChanged(UI.Xaml.DependencyObject sender, UI.Xaml.DependencyProperty property)
+	{
+		if (((IElementHandler)this).VirtualView is null || !ReferenceEquals(sender, PlatformView))
+			return;
+
+		if (!OwnsSelectionMode(PlatformView))
+		{
+			// A native override owns the mode, but layout still follows it.
+			UpdateMultiSelectContentMargin();
+			InvalidateFirstItemSize();
+			return;
+		}
+
+		var selectionMode = PlatformView.SelectionMode switch
+		{
+			ItemsViewSelectionMode.Single => SelectionMode.Single,
+			ItemsViewSelectionMode.Multiple => SelectionMode.Multiple,
+			_ => SelectionMode.None
+		};
+		if (ItemsView.SelectionMode != selectionMode)
+			((IElementController)ItemsView).SetValueFromRenderer(SelectableItemsView.SelectionModeProperty, selectionMode);
 	}
 
 	void OnPlatformViewLoaded(object? sender, UI.Xaml.RoutedEventArgs e)
@@ -243,7 +285,10 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 		platformView.SelectionChanged -= PlatformSelectionChanged;
 		platformView.Loaded -= OnPlatformViewLoaded;
-		platformView.ClearValue(WItemsView.SelectionModeProperty);
+		platformView.UnregisterPropertyChangedCallback(WItemsView.SelectionModeProperty, _selectionModeChangedToken);
+		if (OwnsSelectionMode(platformView))
+			platformView.ClearValue(WItemsView.SelectionModeProperty);
+		_selectionModeSource = null;
 		if (platformView is MauiItemsView mauiItemsView)
 		{
 			if (_containerPreparedHandler is not null)
@@ -293,6 +338,8 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	{
 		UpdatePlatformSelection();
 	}
+
+	internal void RestoreSelectionAfterGroupedReorder() => UpdatePlatformSelection();
 
 	/// <summary>
 	/// Handles changes to the platform (WinUI) selection and synchronizes them to the virtual view.
@@ -587,33 +634,24 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	}
 }
 
-/// <summary>
-/// Converts between MAUI <see cref="SelectionMode"/> and WinUI <see cref="ItemsViewSelectionMode"/> values.
-/// </summary>
-partial class SelectionModeConverter : UI.Xaml.Data.IValueConverter
+[WinRT.GeneratedBindableCustomProperty]
+internal sealed partial class CollectionViewSelectionModeSource : INotifyPropertyChanged
 {
-	/// <inheritdoc />
-	public object Convert(object value, Type targetType, object parameter, string language)
+	static readonly PropertyChangedEventArgs s_valueChanged = new(nameof(Value));
+	ItemsViewSelectionMode _value;
+
+	public ItemsViewSelectionMode Value
 	{
-		var selectionMode = (SelectionMode)value;
-		return selectionMode switch
+		get => _value;
+		set
 		{
-			SelectionMode.Single => ItemsViewSelectionMode.Single,
-			SelectionMode.Multiple => ItemsViewSelectionMode.Multiple,
-			_ => ItemsViewSelectionMode.None,
-		};
+			if (_value == value)
+				return;
+
+			_value = value;
+			PropertyChanged?.Invoke(this, s_valueChanged);
+		}
 	}
 
-	/// <inheritdoc />
-	public object ConvertBack(object value, Type targetType, object parameter, string language)
-	{
-		var winUISelectionMode = (ItemsViewSelectionMode)value;
-		return winUISelectionMode switch
-		{
-			ItemsViewSelectionMode.None => SelectionMode.None,
-			ItemsViewSelectionMode.Single => SelectionMode.Single,
-			ItemsViewSelectionMode.Multiple => SelectionMode.Multiple,
-			_ => SelectionMode.None,
-		};
-	}
+	public event PropertyChangedEventHandler? PropertyChanged;
 }

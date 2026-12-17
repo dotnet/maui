@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using CoreGraphics;
 using Foundation;
@@ -12,6 +13,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2;
 
 internal static class LayoutFactory2
 {
+	static readonly ConditionalWeakTable<UICollectionViewLayout, object> s_orthogonalCarouselLayouts = new();
+	static readonly object s_orthogonalCarouselLayout = new();
+
+	internal static bool UsesOrthogonalCarouselScrolling(UICollectionViewLayout? layout) =>
+		layout is not null && s_orthogonalCarouselLayouts.TryGetValue(layout, out _);
+
 	public static UICollectionViewLayout CreateList(LinearItemsLayout linearItemsLayout,
 		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo)
 		=> linearItemsLayout.Orientation == ItemsLayoutOrientation.Vertical
@@ -435,6 +442,11 @@ internal static class LayoutFactory2
 					return;
 				}
 
+				if (isHorizontal)
+				{
+					cv2Controller.SectionScrolled(items, offset, env.Container.ContentSize);
+				}
+
 				// Calculate page index accounting for ItemSpacing
 				var itemSpacing = itemsView.ItemsLayout is LinearItemsLayout linearLayout ? linearLayout.ItemSpacing : 0;
 
@@ -456,6 +468,7 @@ internal static class LayoutFactory2
 				}
 
 				var pageIndex = (int)page;
+				var visiblePageIndex = pageIndex;
 				var carouselPosition = pageIndex;
 
 				if (itemsView.Loop && cv2Controller.ItemsSource is ILoopItemsViewSource loopSource)
@@ -495,10 +508,23 @@ internal static class LayoutFactory2
 						// Keep the loop correction aligned with the active axis so vertical carousels
 						// jump back into the real range using Top instead of a horizontal anchor.
 						//This will move the carousel to fake the loop
+						// Only a move from a copy of an item to the item itself is a jump; scrolling to
+						// the page that is already showing doesn't move the section.
+						var isLoopCorrection = pageIndex != visiblePageIndex;
+						if (isLoopCorrection)
+						{
+							cv2Controller.BeginLoopCorrection();
+						}
+
 						cv2Controller.CollectionView.ScrollToItem(
 							NSIndexPath.FromItemSection(pageIndex, 0),
 							isHorizontal ? UICollectionViewScrollPosition.Left : UICollectionViewScrollPosition.Top,
 							false);
+
+						if (isLoopCorrection)
+						{
+							cv2Controller.EndLoopCorrection();
+						}
 					}
 				}
 
@@ -532,6 +558,11 @@ internal static class LayoutFactory2
 				layoutConfiguration,
 				linearItemsLayout)
 			: new UICollectionViewCompositionalLayout(sectionProvider, layoutConfiguration);
+
+		if (linearItemsLayout?.Orientation == ItemsLayoutOrientation.Horizontal)
+		{
+			s_orthogonalCarouselLayouts.Add(layout, s_orthogonalCarouselLayout);
+		}
 
 		return layout;
 	}
@@ -577,6 +608,7 @@ internal static class LayoutFactory2
 		LayoutGroupingInfo? _groupingInfo;
 		LayoutHeaderFooterInfo? _headerFooterInfo;
 		CGSize _currentSize;
+		bool _hasUpdateItems;
 
 		public CustomUICollectionViewCompositionalLayout(LayoutSnapInfo snapInfo, LayoutGroupingInfo? groupingInfo, LayoutHeaderFooterInfo? headerFooterInfo, UICollectionViewCompositionalLayoutSectionProvider sectionProvider, UICollectionViewCompositionalLayoutConfiguration configuration, ItemsLayout? itemsLayout) : base(sectionProvider, configuration)
 		{
@@ -616,15 +648,16 @@ internal static class LayoutFactory2
 			return true;
 		}
 
+		public override void PrepareForCollectionViewUpdates(UICollectionViewUpdateItem[] updateItems)
+		{
+			base.PrepareForCollectionViewUpdates(updateItems);
+
+			_hasUpdateItems = updateItems.Length > 0;
+		}
+
 		public override void FinalizeCollectionViewUpdates()
 		{
 			base.FinalizeCollectionViewUpdates();
-
-			// While the view follows an edge (ScrollAnchorMode), the anchor keeps it there instead.
-			if (CollectionView is Items.MauiCollectionView { IsFollowingEdge: true })
-			{
-				return;
-			}
 
 			if (_itemsLayout?.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView)
 			{
@@ -636,6 +669,7 @@ internal static class LayoutFactory2
 				ItemsViewScrollHelper.ForceScrollToLastItem(CollectionView, position);
 			}
 			else if (_itemsLayout?.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView
+				&& _hasUpdateItems
 				&& CollectionView?.DataSource is not CarouselViewController2)
 			{
 				ItemsViewScrollHelper.ScrollToFirstItem(CollectionView, _itemsLayout.Orientation);
