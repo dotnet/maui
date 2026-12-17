@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
@@ -72,6 +73,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		internal const string AppTypeHostPage = "wwwroot/index.html";
 
 		private Type? _appType;
+		private string? _appRootElementId;
 		private bool _appTypeRendered;
 		private bool _appTypeRenderApplying;
 		private bool _syntheticHostPageApplied;
@@ -97,7 +99,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// <para>The value can be changed before startup or after the handler disconnects, not while a WebView is running.</para>
 		/// <para>
 		/// Trimming/NativeAOT: source-generated XAML preserves all members when this property is assigned
-		/// a statically specified <c>{x:Type}</c>. For C# assignments, runtime XAML, or a dynamically computed type,
+		/// a statically specified <c>{x:Type}</c>. In C#, use <see cref="SetAppType{TApp}"/> for a statically
+		/// known type. For direct C# assignments, runtime XAML, or a dynamically computed type,
 		/// preserve its members explicitly, for example with <c>[DynamicDependency]</c> or a trimming descriptor.
 		/// </para>
 		/// </summary>
@@ -145,6 +148,41 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				}
 
 				Handler?.UpdateValue(nameof(HostPage));
+			}
+		}
+
+		/// <summary>Sets the host document component type and preserves its members for trimming.</summary>
+		/// <typeparam name="TApp">The Razor component that renders the host document.</typeparam>
+		public void SetAppType<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TApp>()
+			where TApp : IComponent
+			=> AppType = typeof(TApp);
+
+		/// <summary>
+		/// Gets or sets the HTML id of the first interactive mount in the host document, excluding
+		/// <see cref="HeadOutlet"/>. For example, set this to <c>app</c> to retain existing <c>#app</c> CSS.
+		/// The default is <see langword="null"/>, which emits no id.
+		/// </summary>
+		/// <remarks>The id must be unique in the document. Set this before the WebView starts.</remarks>
+		public string? AppRootElementId
+		{
+			get => _appRootElementId;
+			set
+			{
+				if (_appRootElementId == value)
+					return;
+
+				if (value is not null && (value.Length == 0 || value.AsSpan().IndexOfAny(" \t\r\n\f\0") >= 0))
+					throw new ArgumentException("The HTML id must be nonempty and cannot contain ASCII whitespace or null characters.", nameof(value));
+
+				if (_appTypeRenderApplying || Handler is BlazorWebViewHandler { IsWebViewStarted: true })
+					throw new InvalidOperationException($"Cannot change {nameof(AppRootElementId)} while the BlazorWebView is starting or running.");
+
+				_appRootElementId = value;
+				if (AppType is not null)
+				{
+					ResetAppTypeRenderState();
+					Handler?.UpdateValue(nameof(HostPage));
+				}
 			}
 		}
 
@@ -323,8 +361,9 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				|| ((_appTypeRender.IsFaulted || _appTypeRender.IsCanceled) && !ReferenceEquals(_appTypeRender, currentStartupRender)))
 			{
 				var appType = AppType!;
+				var appRootElementId = AppRootElementId;
 				_appTypeRenderServices = services;
-				_appTypeRender = Task.Run(() => RenderAppTypeAsync(appType, services));
+				_appTypeRender = Task.Run(() => RenderAppTypeAsync(appType, services, appRootElementId));
 			}
 
 			return _appTypeRender;
@@ -359,7 +398,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 		[UnconditionalSuppressMessage("Trimming", "IL2067",
 			Justification = "AppType is set via XAML reflection, so it cannot carry a DynamicallyAccessedMembers annotation. Source-generated XAML roots statically specified x:Type values; runtime XAML and dynamic assignments must preserve the host type as documented.")]
-		private static async Task<(HybridHostPageResult, StaticWebAssetsManifest?)> RenderAppTypeAsync(Type appType, IServiceProvider services)
+		private static async Task<(HybridHostPageResult, StaticWebAssetsManifest?)> RenderAppTypeAsync(Type appType, IServiceProvider services, string? appRootElementId)
 		{
 			var logger = services.GetService<ILoggerFactory>()?.CreateLogger<BlazorWebView>();
 			var manifest = await StaticWebAssetsManifest.TryLoadAsync(logger).ConfigureAwait(false);
@@ -369,7 +408,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			// (and are not shared) for the lifetime of the window. Interactive root components get a
 			// separate scope per page load from the WebViewManager.
 			await using var scope = services.CreateAsyncScope();
-			var result = await HybridHostPageRenderer.RenderAsync(scope.ServiceProvider, appType, manifest?.Assets).ConfigureAwait(false);
+			var result = await HybridHostPageRenderer.RenderAsync(scope.ServiceProvider, appType, manifest?.Assets, appRootElementId).ConfigureAwait(false);
 			return (result, manifest);
 		}
 
@@ -384,6 +423,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				{
 					Selector = registration.Selector,
 					ComponentType = registration.ComponentType,
+					Parameters = registration.Parameters,
 				};
 
 				RootComponents.Add(rootComponent);

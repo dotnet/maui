@@ -45,13 +45,43 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests
 		}
 
 		[Fact]
-		public async Task GeneratedManifestOnlyWarnsForFingerprintedUnextractableEndpoints()
+		public async Task GeneratedManifestUsesOnlyEndpointPropertiesAndSortsAssets()
+		{
+			var generated = await RunManifestGenerator("MetadataSchema");
+
+			using var json = JsonDocument.Parse(generated.Output);
+			var assets = json.RootElement.GetProperty("Assets").EnumerateArray().ToArray();
+			Assert.Equal(new[] { "a.css", "z.css" }, assets.Select(asset => asset.GetProperty("Url").GetString()));
+			Assert.Equal(
+				new (string?, string?)[] { ("label", "normal.css"), ("preloadorder", "1") },
+				assets[0].GetProperty("Properties").EnumerateArray().Select(property =>
+					(property.GetProperty("Name").GetString(), property.GetProperty("Value").GetString())));
+			Assert.Equal(
+				new (string?, string?)[] { ("integrity", "sha256-z"), ("preloadas", "style") },
+				assets[1].GetProperty("Properties").EnumerateArray().Select(property =>
+					(property.GetProperty("Name").GetString(), property.GetProperty("Value").GetString())));
+		}
+
+		[Fact]
+		public async Task GeneratedManifestWarnsForUnextractableFingerprintButNotAbsentFingerprint()
 		{
 			var withoutFingerprint = await RunManifestGenerator("NoFingerprint");
 			var withFingerprint = await RunManifestGenerator("UnextractableFingerprint");
 
 			Assert.DoesNotContain("BLAZORHYBRID0001", withoutFingerprint.StandardOutput, StringComparison.Ordinal);
 			Assert.Contains("BLAZORHYBRID0001", withFingerprint.StandardOutput, StringComparison.Ordinal);
+		}
+
+		[Fact]
+		public async Task GeneratedManifestWarnsAndSkipsEndpointsWithMalformedMetadata()
+		{
+			var generated = await RunManifestGenerator("MalformedMetadata");
+
+			Assert.Empty(generated.Manifest.Assets);
+			Assert.Contains("BLAZORHYBRID0001: Static web asset endpoint 'not-an-array.css' has invalid 'EndpointProperties' metadata.", generated.StandardOutput, StringComparison.Ordinal);
+			Assert.Contains("BLAZORHYBRID0001: Static web asset endpoint 'invalid-properties.css' has invalid 'EndpointProperties' metadata.", generated.StandardOutput, StringComparison.Ordinal);
+			Assert.Contains("BLAZORHYBRID0001: Static web asset endpoint 'not-a-selector-array.css' has invalid 'Selectors' metadata.", generated.StandardOutput, StringComparison.Ordinal);
+			Assert.Contains("BLAZORHYBRID0001: Static web asset endpoint 'invalid-selectors.css' has invalid 'Selectors' metadata.", generated.StandardOutput, StringComparison.Ordinal);
 		}
 
 		private static async Task<(string Output, string StandardOutput, StaticWebAssetsManifest Manifest)>

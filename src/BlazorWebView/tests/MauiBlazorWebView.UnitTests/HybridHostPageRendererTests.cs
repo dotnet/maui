@@ -15,22 +15,34 @@ public class HybridHostPageRendererTests
 
 		var result = await HybridHostPageRenderer.RenderAsync(services, typeof(HostWithCustomRenderMode));
 
-		Assert.Equal("<div id=\"app\"></div>", result.Html);
 		var registration = Assert.Single(result.Registrations);
-		Assert.Equal("#app", registration.Selector);
+		Assert.StartsWith($"[{HybridHostPageRenderer.MountAttribute}=\"", registration.Selector, StringComparison.Ordinal);
+		Assert.Equal($"<div {registration.Selector[1..^1]}></div>", result.Html);
 		Assert.Equal(typeof(LiveBoundary), registration.ComponentType);
 	}
 
 	[Fact]
-	public async Task InteractiveBoundaryRejectsAuthoredParameter()
+	public async Task InteractiveBoundaryForwardsAuthoredParameter()
+	{
+		using var services = new ServiceCollection().BuildServiceProvider();
+
+		var result = await HybridHostPageRenderer.RenderAsync(services, typeof(HostWithParameterizedBoundary));
+
+		var parameter = Assert.Single(Assert.Single(result.Registrations).Parameters!);
+		Assert.Equal(nameof(ParameterizedBoundary.Label), parameter.Key);
+		Assert.Equal("Authored label", parameter.Value);
+	}
+
+	[Fact]
+	public async Task InteractiveBoundaryRejectsRenderFragment()
 	{
 		using var services = new ServiceCollection().BuildServiceProvider();
 
 		var exception = await Assert.ThrowsAsync<NotSupportedException>(
-			() => HybridHostPageRenderer.RenderAsync(services, typeof(HostWithParameterizedBoundary)));
+			() => HybridHostPageRenderer.RenderAsync(services, typeof(HostWithFragment)));
 
 		Assert.Contains($"'{typeof(ParameterizedBoundary).FullName}'", exception.Message, StringComparison.Ordinal);
-		Assert.Contains($"'{nameof(ParameterizedBoundary.Label)}'", exception.Message, StringComparison.Ordinal);
+		Assert.Contains($"'{nameof(ParameterizedBoundary.ChildContent)}'", exception.Message, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -52,8 +64,8 @@ public class HybridHostPageRendererTests
 
 		var result = await HybridHostPageRenderer.RenderAsync(services, typeof(HostWithTableCellBoundary));
 
-		Assert.Equal("<table><tbody><tr><td><div id=\"app\"></div></td></tr></tbody></table>", result.Html);
-		Assert.Equal("#app", Assert.Single(result.Registrations).Selector);
+		var selector = Assert.Single(result.Registrations).Selector;
+		Assert.Equal($"<table><tbody><tr><td><div {selector[1..^1]}></div></td></tr></tbody></table>", result.Html);
 	}
 
 	[Fact]
@@ -62,19 +74,20 @@ public class HybridHostPageRendererTests
 		var gate = new RenderGate();
 		using var services = new ServiceCollection().AddSingleton(gate).BuildServiceProvider();
 
-		var render = HybridHostPageRenderer.RenderAsync(services, typeof(AsyncHost));
+		var render = HybridHostPageRenderer.RenderAsync(services, typeof(AsyncHost), appRootElementId: "app");
 		await gate.LoadingRendered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 		Assert.False(render.IsCompleted);
 		gate.Completion.SetResult();
 		var result = await render.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
-		Assert.Equal(new[] { HybridHostPageRenderer.HeadOutletSelector, "#app-1", "#app-2" },
-			result.Registrations.Select(registration => registration.Selector));
-		Assert.All(result.Registrations.Skip(1), registration =>
-		{
-			Assert.Equal(typeof(LiveBoundary), registration.ComponentType);
-			Assert.Contains($"id=\"{registration.Selector[1..]}\"", result.Html, StringComparison.Ordinal);
-		});
+		Assert.Equal(3, result.Registrations.Count);
+		Assert.Equal(HybridHostPageRenderer.HeadOutletSelector, result.Registrations[0].Selector);
+		var first = result.Registrations[1].Selector;
+		var second = result.Registrations[2].Selector;
+		Assert.NotEqual(first, second);
+		Assert.Contains($"<div {first[1..^1]} id=\"app\"></div>", result.Html, StringComparison.Ordinal);
+		Assert.Contains($"<div {second[1..^1]}></div>", result.Html, StringComparison.Ordinal);
+		Assert.All(result.Registrations.Skip(1), registration => Assert.Equal(typeof(LiveBoundary), registration.ComponentType));
 	}
 
 	internal sealed class RenderGate
@@ -162,7 +175,7 @@ public class HybridHostPageRendererTests
 		}
 	}
 
-	private sealed class HostWithParameterizedBoundary : ComponentBase
+	internal sealed class HostWithParameterizedBoundary : ComponentBase
 	{
 		protected override void BuildRenderTree(RenderTreeBuilder builder)
 		{
@@ -176,5 +189,17 @@ public class HybridHostPageRendererTests
 	private sealed class ParameterizedBoundary : ComponentBase
 	{
 		[Parameter, EditorRequired] public string Label { get; set; } = "";
+		[Parameter] public RenderFragment? ChildContent { get; set; }
+	}
+
+	private sealed class HostWithFragment : ComponentBase
+	{
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenComponent<ParameterizedBoundary>(0);
+			builder.AddComponentParameter(1, nameof(ParameterizedBoundary.ChildContent), (RenderFragment)(static _ => { }));
+			builder.AddComponentRenderMode(new CustomRenderMode());
+			builder.CloseComponent();
+		}
 	}
 }

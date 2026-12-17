@@ -2,6 +2,7 @@
   "solution": {
     "path": "Microsoft.Maui.sln",
     "projects": [
+      "src\\BlazorWebView\\src\\Build.Tasks\\MauiBlazorWebView.Build.Tasks.csproj",
       "src\\Graphics\\src\\Graphics\\Graphics.csproj",
       "src\\Controls\\src\\Build.Tasks\\Controls.Build.Tasks.csproj",
       "src\\Controls\\src\\Core.Design\\Controls.Core.Design.csproj",

@@ -77,6 +77,20 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests
 		}
 
 		[Fact]
+		public async Task AppTypeAppliesParametersToInteractiveRoot()
+		{
+			using var services = new ServiceCollection().BuildServiceProvider();
+			var view = new BlazorWebView();
+			view.SetAppType<HostWithParameterizedBoundary>();
+
+			var render = view.GetAppTypeRenderAsync(services);
+			await render.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+			Assert.True(view.TryApplyAppTypeRender(render));
+
+			Assert.Equal("Authored label", Assert.Single(Assert.Single(view.RootComponents).Parameters!).Value);
+		}
+
+		[Fact]
 		public async Task ReassigningAppTypeReplacesOnlyGeneratedRootComponents()
 		{
 			using var services = new ServiceCollection().BuildServiceProvider();
@@ -99,18 +113,13 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests
 
 			void AssertRegisteredRoots(Type boundaryType)
 			{
-				Assert.Collection(view.RootComponents.OrderBy(root => root.Selector, StringComparer.Ordinal),
-					root =>
-					{
-						Assert.Equal("#app", root.Selector);
-						Assert.Equal(boundaryType, root.ComponentType);
-					},
-					root => Assert.Same(callerRoot, root),
-					root =>
-					{
-						Assert.Equal(HybridHostPageRenderer.HeadOutletSelector, root.Selector);
-						Assert.Equal(typeof(HeadOutlet), root.ComponentType);
-					});
+				Assert.Equal(3, view.RootComponents.Count);
+				Assert.Contains(callerRoot, view.RootComponents);
+				var head = Assert.Single(view.RootComponents, root => root.Selector == HybridHostPageRenderer.HeadOutletSelector);
+				Assert.Equal(typeof(HeadOutlet), head.ComponentType);
+				var body = Assert.Single(view.RootComponents, root => root.Selector?.StartsWith(
+					$"[{HybridHostPageRenderer.MountAttribute}=\"", StringComparison.Ordinal) == true);
+				Assert.Equal(boundaryType, body.ComponentType);
 			}
 		}
 

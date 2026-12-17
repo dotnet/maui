@@ -109,6 +109,21 @@ dotnet cake --target=VS --workloads=global --android --ios
 
 To build and run Blazor Desktop samples, check out the [Blazor Desktop](https://github.com/dotnet/maui/wiki/Blazor-Desktop) wiki topic.
 
+To render a Razor component as the host document, use `AppType="{x:Type components:App}"`
+in source-generated XAML or call `blazorWebView.SetAppType<App>()` in C#. Both
+preserve the statically specified host component for trimming. A dynamically
+assigned `AppType` or a runtime XAML assignment requires explicit preservation.
+
+An interactive boundary in the host can receive direct data parameters. Values
+must remain usable after the static renderer and its DI scope are disposed.
+Don't pass callbacks, child content, or component instances across this boundary;
+put them inside the interactive component instead.
+
+Generated mounts use private selectors. To reuse styles targeting `#app` from a
+previous `index.html`, set `AppRootElementId="app"` on the `BlazorWebView`. This
+sets the HTML id of the first interactive mount other than `HeadOutlet`. Ensure
+the id is not already used in the document.
+
 # Advanced Scenarios
 
 ### Public CI Apple toolchains

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
-using System.Linq;
+using System.Text.Encodings.Web;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components.HtmlRendering.Infrastructure;
 using Microsoft.AspNetCore.Components.Rendering;
@@ -32,26 +32,29 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 	/// <list type="bullet">
 	/// <item><description><c>HeadOutlet</c> (or a type derived from it) is attached at
 	/// <c>head::after</c>.</description></item>
-	/// <item><description>Any other interactive component is attached at a unique mount element -
-	/// <c>#app</c> for the first boundary, then <c>#app-1</c>, <c>#app-2</c>, … for any additional
-	/// boundaries in the same document.</description></item>
+	/// <item><description>Other interactive components attach to mount elements identified by
+	/// a private data attribute.</description></item>
 	/// </list>
 	/// The render mode value itself is documentary; every render mode is treated identically, because
 	/// Blazor Hybrid is always interactive in-process.
 	/// </remarks>
 	internal sealed class HybridHostPageRenderer : StaticHtmlRenderer
 	{
-		internal const string AppElementId = "app";
 		internal const string HeadOutletSelector = "head::after";
+		internal const string MountAttribute = "data-maui-blazor-root";
 
-		private readonly LinkedList<HybridRootComponentRegistration> _registrations = new();
+		private readonly List<HybridRootComponentRegistration> _registrations = new();
 		private readonly ResourceAssetCollection _assets;
+		private readonly string? _appRootElementId;
+		private string? _mountPrefix;
+		private bool _requiresMountValidation;
 		private int _mountElementCount;
 
-		private HybridHostPageRenderer(IServiceProvider serviceProvider, ILoggerFactory loggerFactory, ResourceAssetCollection assets)
+		private HybridHostPageRenderer(IServiceProvider serviceProvider, ILoggerFactory loggerFactory, ResourceAssetCollection assets, string? appRootElementId)
 			: base(serviceProvider, loggerFactory)
 		{
 			_assets = assets;
+			_appRootElementId = appRootElementId;
 		}
 
 		/// <summary>
@@ -64,13 +67,42 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 		protected override void WriteComponentHtml(int componentId, TextWriter output)
 		{
-			if (_mountElementCount > 0)
+			if (_requiresMountValidation)
 			{
+				_requiresMountValidation = false;
 				var frames = GetCurrentRenderTreeFrames(componentId);
 				ValidateMountPlacement(frames.Array.AsSpan(0, frames.Count), parentElement: null);
 			}
 
 			base.WriteComponentHtml(componentId, output);
+		}
+
+		protected override void RenderChildComponent(TextWriter output, ref RenderTreeFrame componentFrame)
+		{
+			if (componentFrame.Component is not HybridMountPlaceholder mount)
+			{
+				base.RenderChildComponent(output, ref componentFrame);
+				return;
+			}
+
+			var selector = HeadOutletSelector;
+			if (!mount.IsHeadOutlet)
+			{
+				var index = _mountElementCount++;
+				var token = $"{_mountPrefix ??= Guid.NewGuid().ToString("N")}-{index}";
+				selector = $"[{MountAttribute}=\"{token}\"]";
+				output.Write($"<div {MountAttribute}=\"{token}\"");
+				if (index == 0 && _appRootElementId is { } id)
+				{
+					output.Write(" id=\"");
+					HtmlEncoder.Default.Encode(output, id);
+					output.Write('"');
+				}
+
+				output.Write("></div>");
+			}
+
+			_registrations.Add(new HybridRootComponentRegistration(selector, mount.ComponentType, mount.Parameters));
 		}
 
 		private void ValidateMountPlacement(ReadOnlySpan<RenderTreeFrame> frames, string? parentElement)
@@ -119,11 +151,13 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// <param name="services">The application service provider.</param>
 		/// <param name="appComponentType">The host component type to render (the <c>App.razor</c> equivalent).</param>
 		/// <param name="assets">The fingerprint-aware asset collection, or <c>null</c> to disable <c>@Assets</c> fingerprinting.</param>
+		/// <param name="appRootElementId">The optional HTML id of the first non-head mount.</param>
 		/// <returns>The rendered document markup and the collected interactive attach registrations.</returns>
 		public static Task<HybridHostPageResult> RenderAsync(
 			IServiceProvider services,
 			[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type appComponentType,
-			ResourceAssetCollection? assets = null)
+			ResourceAssetCollection? assets = null,
+			string? appRootElementId = null)
 		{
 			ArgumentNullException.ThrowIfNull(services);
 			ArgumentNullException.ThrowIfNull(appComponentType);
@@ -131,7 +165,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			var loggerFactory = services.GetService<ILoggerFactory>() ?? NullLoggerFactory.Instance;
 			var resolvedAssets = assets ?? ResourceAssetCollection.Empty;
 
-			var renderer = new HybridHostPageRenderer(services, loggerFactory, resolvedAssets);
+			var renderer = new HybridHostPageRenderer(services, loggerFactory, resolvedAssets, appRootElementId);
 			return renderer.Dispatcher.InvokeAsync(async () =>
 			{
 				try
@@ -172,40 +206,34 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			// mirrors WebViewRenderer (which no-ops all render modes for the same reason) and, crucially,
 			// avoids the base StaticHtmlRenderer throwing an opaque NotSupportedException for a render mode
 			// this method does not recognize.
-			string? elementId = null;
-			var selector = HeadOutletSelector;
-			if (!typeof(HeadOutlet).IsAssignableFrom(componentType))
-			{
-				elementId = _mountElementCount == 0 ? AppElementId : $"{AppElementId}-{_mountElementCount}";
-				_mountElementCount++;
-				selector = "#" + elementId;
-			}
-
-			var registration = _registrations.AddLast(new HybridRootComponentRegistration(selector, componentType));
-			return new HybridMountPlaceholder(elementId, registration);
+			var isHeadOutlet = typeof(HeadOutlet).IsAssignableFrom(componentType);
+			_requiresMountValidation |= !isHeadOutlet;
+			return new HybridMountPlaceholder(componentType, isHeadOutlet);
 		}
 
 		/// <summary>
-		/// Statically renders a <c>&lt;div id="..."&gt;&lt;/div&gt;</c> mount element in place of an
-		/// interactive component.
+		/// Captures an interactive boundary until the final document is serialized.
 		/// </summary>
-		private sealed class HybridMountPlaceholder : IComponent, IDisposable
+		private sealed class HybridMountPlaceholder : IComponent
 		{
-			private readonly string? _elementId;
-			private readonly LinkedListNode<HybridRootComponentRegistration> _registration;
-			private RenderHandle _renderHandle;
-
-			public HybridMountPlaceholder(string? elementId, LinkedListNode<HybridRootComponentRegistration> registration)
+			public HybridMountPlaceholder(
+				[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type componentType,
+				bool isHeadOutlet)
 			{
-				_elementId = elementId;
-				_registration = registration;
+				ComponentType = componentType;
+				IsHeadOutlet = isHeadOutlet;
 			}
 
-			public void Attach(RenderHandle renderHandle) => _renderHandle = renderHandle;
+			[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)]
+			public Type ComponentType { get; }
+			public bool IsHeadOutlet { get; }
+			public IDictionary<string, object?>? Parameters { get; private set; }
+
+			public void Attach(RenderHandle renderHandle) { }
 
 			public void ValidatePlacement(string? parentElement)
 			{
-				if (_elementId is null)
+				if (IsHeadOutlet)
 				{
 					return;
 				}
@@ -220,38 +248,33 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 					tag.Equals("colgroup", StringComparison.OrdinalIgnoreCase))
 				{
 					throw new NotSupportedException(
-						$"The interactive component '{_registration.Value.ComponentType.FullName}' declared in the {nameof(BlazorWebView.AppType)} host document cannot be mounted inside <{parentElement}>. Move the interactive boundary into a table cell or around the table.");
+						$"The interactive component '{ComponentType.FullName}' declared in the {nameof(BlazorWebView.AppType)} host document cannot be mounted inside <{parentElement}>. Move the interactive boundary into a table cell or around the table.");
 				}
 			}
 
 			public Task SetParametersAsync(ParameterView parameters)
 			{
-				if (_elementId is null)
-				{
-					// HeadOutlet attaches to the existing head element.
-					_renderHandle.Render(static _ => { });
-					return Task.CompletedTask;
-				}
-
-				// A hybrid interactive boundary becomes a bare mount element plus a selector attach; there
-				// is no channel to carry statically-authored parameters to the freshly-attached live
-				// component, so silently dropping them would mis-render. Fail fast with a clear diagnostic
-				// instead. (@rendermode itself is not a parameter and does not appear here.)
+				// ParameterView borrows the render tree buffer. Snapshot only direct parameter values.
+				Dictionary<string, object?>? snapshot = null;
 				foreach (var parameter in parameters)
 				{
-					throw new NotSupportedException(
-						$"The interactive component '{_registration.Value.ComponentType.FullName}' declared in the {nameof(BlazorWebView.AppType)} host document has parameters (for example '{parameter.Name}'), which are not supported on a hybrid interactive boundary. Remove the parameters, or move them onto a child component rendered inside it.");
+					if (parameter.Cascading)
+						continue;
+
+					var value = parameter.Value;
+					if (value is Delegate or IComponent or EventCallback ||
+						(value?.GetType() is { IsGenericType: true } type && type.GetGenericTypeDefinition() == typeof(EventCallback<>)))
+					{
+						throw new NotSupportedException(
+							$"Parameter '{parameter.Name}' on the interactive component '{ComponentType.FullName}' cannot cross the {nameof(BlazorWebView.AppType)} boundary. Pass data instead of callbacks, render fragments, or component instances.");
+					}
+
+					(snapshot ??= new(StringComparer.Ordinal))[parameter.Name] = value;
 				}
 
-				_renderHandle.Render(builder =>
-				{
-					builder.OpenElement(0, "div");
-					builder.AddAttribute(1, "id", _elementId);
-					builder.CloseElement();
-				});
+				Parameters = snapshot;
 				return Task.CompletedTask;
 			}
-			public void Dispose() => _registration.List?.Remove(_registration);
 		}
 	}
 
@@ -281,10 +304,12 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 	{
 		public HybridRootComponentRegistration(
 			string selector,
-			[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type componentType)
+			[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type componentType,
+			IDictionary<string, object?>? parameters)
 		{
 			Selector = selector;
 			ComponentType = componentType;
+			Parameters = parameters;
 		}
 
 		/// <summary>Gets the CSS selector the component attaches to (for example <c>#app</c>).</summary>
@@ -293,6 +318,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// <summary>Gets the interactive component type.</summary>
 		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)]
 		public Type ComponentType { get; }
+
+		public IDictionary<string, object?>? Parameters { get; }
 	}
 }
 #pragma warning restore BL0006

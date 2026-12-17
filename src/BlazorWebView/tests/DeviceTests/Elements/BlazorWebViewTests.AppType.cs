@@ -67,9 +67,7 @@ public partial class BlazorWebViewTests
 				await WebViewHelpers.WaitForWebViewReady(handler.PlatformView);
 				await WebViewHelpers.WaitForControlDiv(handler.PlatformView, controlValueToWaitFor: "0");
 				await WebViewHelpers.WaitForCondition(handler.PlatformView, "document.getElementById('secondCounter')?.textContent === '0'");
-				Assert.Collection(view.RootComponents,
-					root => Assert.Equal("#app", root.Selector),
-					root => Assert.Equal("#app-1", root.Selector));
+				Assert.Equal(2, view.RootComponents.Count);
 				Assert.Equal(1, gate.Starts);
 				Assert.False(disconnectedHandler.IsWebViewStarted);
 
@@ -118,9 +116,7 @@ public partial class BlazorWebViewTests
 				await WebViewHelpers.WaitForWebViewReady(handler.PlatformView);
 				await WebViewHelpers.WaitForControlDiv(handler.PlatformView, controlValueToWaitFor: "0");
 				Assert.True(view.IsAppTypeRendered);
-				Assert.Collection(view.RootComponents,
-					root => Assert.Equal("#app", root.Selector),
-					root => Assert.Equal("#app-1", root.Selector));
+				Assert.Equal(2, view.RootComponents.Count);
 			}
 			finally
 			{
@@ -153,10 +149,11 @@ public partial class BlazorWebViewTests
 
 		// No HostPage and no RootComponents: AppType renders the full document (its <head>, static
 		// markup and script) and converts the interactive <TestComponent1 @rendermode> into a mount
-		// element at #app plus an attach registration.
+		// element plus an attach registration.
 		var bwv = new BlazorWebView
 		{
 			AppType = typeof(TestHostApp),
+			AppRootElementId = "app",
 		};
 
 		await InvokeOnMainThreadAsync(async () =>
@@ -167,6 +164,7 @@ public partial class BlazorWebViewTests
 
 			// The interactive component rendered by AppType should be live and start at 0.
 			await WebViewHelpers.WaitForControlDiv(platformWebView, controlValueToWaitFor: "0");
+			await WebViewHelpers.WaitForCondition(platformWebView, "document.getElementById('app')?.contains(document.getElementById('controlDiv')) === true");
 
 			// The static document authored in AppType (TestHostApp) should be the served host page.
 			var hostMarker = await WebViewHelpers.ExecuteScriptAsync(
