@@ -757,7 +757,7 @@ namespace Microsoft.Maui.DeviceTests
 					context.CGContext.FillRect(new CGRect(0, 0, 4, 8));
 				});
 				using var template = source.ImageWithRenderingMode(UIImageRenderingMode.AlwaysTemplate);
-				using var native = new TemplateCheckBox(template) { TintColor = UIColor.Red };
+				using var native = new FactoryImageCheckBox(template) { TintColor = UIColor.Red };
 				var checkbox = new TriStateCheckbox { Color = Colors.Blue };
 				var handler = CreateFactoryHandler(checkbox, native);
 				try
@@ -785,7 +785,35 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
-		class TemplateCheckBox(UIImage image) : MauiCheckBox
+		[Fact]
+		public Task ManagedColorDoesNotTintFactoryOriginalImage() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var bounds = new CGRect(0, 0, 8, 8);
+				using var renderer = new UIGraphicsImageRenderer(bounds.Size);
+				using var source = renderer.CreateImage(context =>
+				{
+					UIColor.Red.SetFill();
+					context.CGContext.FillRect(bounds);
+				});
+				using var original = source.ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
+				using var native = new FactoryImageCheckBox(original);
+				var checkbox = new TriStateCheckbox { Color = Colors.Blue };
+				var handler = CreateFactoryHandler(checkbox, native);
+				try
+				{
+					native.ImageForState(UIControlState.Normal).AssertColorAtPoint(UIColor.Red, 2, 2);
+
+					checkbox.Color = Colors.Lime;
+					native.ImageForState(UIControlState.Normal).AssertColorAtPoint(UIColor.Red, 2, 2);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		class FactoryImageCheckBox(UIImage image) : MauiCheckBox
 		{
 			protected override UIImage GetCheckBoxImage() => image;
 		}
