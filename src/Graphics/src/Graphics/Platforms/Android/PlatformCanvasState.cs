@@ -156,6 +156,8 @@ namespace Microsoft.Maui.Graphics.Platform
 		/// </summary>
 		internal (bool Fill, bool Stroke, bool Font) HasPaints => (_fillPaintIsValid, _strokePaintIsValid, _fontPaintIsValid);
 
+		internal bool HasFillPaintShader => _fillPaintHasShader;
+
 		public Color StrokeColor
 		{
 			get => _strokeColor;

@@ -526,12 +526,11 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		void DrawPlatformPath(Path platformPath)
 		{
-			if (_shader != null)
+			if (CurrentState.HasFillPaintShader)
 			{
 				// Mirror iOS ReplacePathWithStrokedPath: convert stroke geometry into a fill path
 				var strokedOutline = GetScratchPath();
 				CurrentState.StrokePaintWithAlpha.GetFillPath(platformPath, strokedOutline);
-				// FillPaintWithAlpha already has the gradient shader from SetFillPaint
 				Draw((canvas, paint) => canvas.DrawPath(strokedOutline, paint), CurrentState.FillPaintWithAlpha);
 			}
 			else

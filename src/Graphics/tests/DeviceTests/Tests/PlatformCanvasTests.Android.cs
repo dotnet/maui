@@ -117,6 +117,38 @@ public class PlatformCanvasTests
 	}
 
 	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void DrawPathUsesActiveGradientStroke(bool radial)
+	{
+		using var bitmap = Bitmap.CreateBitmap(20, 12, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var canvas = new PlatformCanvas { Canvas = androidCanvas };
+		var bounds = new RectF(2, 2, 16, 8);
+		var path = new PathF();
+		path.AppendRectangle(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+		GradientPaint gradient = radial
+			? new RadialGradientPaint(new Point(0, 0), 1)
+			: new LinearGradientPaint(new Point(0, 0), new Point(1, 0));
+		gradient.StartColor = Colors.Red;
+		gradient.EndColor = Colors.Blue;
+		canvas.StrokeSize = 2;
+		canvas.StrokeColor = Colors.Black;
+		canvas.SetFillPaint(gradient, path.Bounds);
+		canvas.SaveState();
+		canvas.SetFillPaint(Colors.White.AsPaint(), path.Bounds);
+		Assert.True(canvas.RestoreState());
+		canvas.DrawPath(path);
+
+		int start = bitmap.GetPixel(3, 2);
+		int end = bitmap.GetPixel(16, 2);
+		Assert.NotEqual(Black, start);
+		Assert.NotEqual(Black, end);
+		Assert.NotEqual(start, end);
+		Assert.Equal(Transparent, bitmap.GetPixel(10, 6));
+	}
+
+	[Theory]
 	[InlineData(false, false)]
 	[InlineData(false, true)]
 	[InlineData(true, false)]
