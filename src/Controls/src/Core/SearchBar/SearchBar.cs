@@ -139,9 +139,12 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <value>The <see cref="Color"/> of the cancel button. The default is <see langword="null"/>, which uses the platform default.</value>
 		/// <remarks>
-		/// On Apple platforms, replacing the <c>CancelButtonColor</c> handler mapping no longer
-		/// controls whether the cancel button is shown. Set <see cref="ClearButtonVisibility"/> to
-		/// <see cref="Microsoft.Maui.ClearButtonVisibility.Never"/> to hide it.
+		/// On iOS and Mac Catalyst, replacing the <c>CancelButtonColor</c> handler mapping with a no-op
+		/// used to keep the outer cancel button hidden. The visibility mapping now runs independently,
+		/// even with <see cref="Microsoft.Maui.ClearButtonVisibility.PlatformDefault"/>, so a focused
+		/// search bar containing text can show the button. To hide it, set
+		/// <see cref="ClearButtonVisibility"/> to <see cref="Microsoft.Maui.ClearButtonVisibility.Never"/>
+		/// or customize the <c>ClearButtonVisibility</c> handler mapping.
 		/// </remarks>
 		public Color CancelButtonColor
 		{
