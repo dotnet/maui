@@ -79,12 +79,20 @@ internal sealed class MauiImageButton : UIButton
 			return;
 		}
 
-		// A customization invoked by a clamp notification can see the stock value,
-		// but the resulting corrective clamp must not restart that same write cycle.
-		if (_writingButtonRadius && _ownsRadius && radius == _requestedRadius
-			&& (!exposeStockRadius || _buttonRadiusBeingWritten == (NFloat)radius
-				|| (_isRepeatingButtonClamp && _buttonClampBeingWritten?.Request == radius)))
-			return;
+		if (_writingButtonRadius && _ownsRadius && radius == _requestedRadius)
+		{
+			if (_buttonRadiusBeingWritten == (NFloat)radius)
+			{
+				// Preserve redundant setter notifications when there is no corrective clamp.
+				var layer = Layer;
+				if (layer.MasksToBounds && GetClampedRadius(layer, radius) != (NFloat)radius)
+					return;
+			}
+			else if (!exposeStockRadius || (_isRepeatingButtonClamp && _buttonClampBeingWritten?.Request == radius))
+			{
+				return;
+			}
+		}
 
 		_requestedRadius = radius;
 		if (!_keepMappedGradientRadius)

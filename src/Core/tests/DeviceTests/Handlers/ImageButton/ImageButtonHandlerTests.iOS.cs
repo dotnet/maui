@@ -1524,7 +1524,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, 11)]
+		[InlineData(false, 10)]
 		[InlineData(true, 8)]
 		public Task ReapplyingManagedCornerRadiusStillAllowsClamping(bool changeNestedRadius, int expectedRadius)
 		{
@@ -1535,23 +1535,21 @@ namespace Microsoft.Maui.DeviceTests
 				button.Bounds = new CGRect(0, 0, 50, 50);
 				var layer = button.Layer;
 				Assert.Equal(10, (double)layer.CornerRadius, Precision);
-				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
-				Assert.Equal(10, (double)layer.CornerRadius, Precision);
 
-				var mappedAgain = false;
+				var notifications = 0;
 				using var observation = KeyValueObservation.ObserveCornerRadius(layer, () =>
 				{
-					if (mappedAgain || layer.CornerRadius != 11)
+					if (++notifications != 1)
 						return;
 
-					mappedAgain = true;
 					if (changeNestedRadius)
 						imageButton.CornerRadius = 8;
 					handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
 				});
-				imageButton.CornerRadius = 11;
+				if (changeNestedRadius)
+					imageButton.CornerRadius = 11;
 				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
-				Assert.True(mappedAgain);
+				Assert.Equal(2, notifications);
 				Assert.Equal(expectedRadius, (double)layer.CornerRadius, Precision);
 
 				button.Bounds = new CGRect(0, 0, 12, 12);
