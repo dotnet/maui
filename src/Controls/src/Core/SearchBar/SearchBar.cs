@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Controls
 #else
 	[ElementHandler(typeof(SearchBarHandler))]
 #endif
-	public partial class SearchBar : InputView, ITextAlignmentElement, ISearchBarController, IElementConfiguration<SearchBar>, ICommandElement, ISearchBar
+	public partial class SearchBar : InputView, ITextAlignmentElement, ISearchBarController, IElementConfiguration<SearchBar>, ICommandElement, ISearchBar, ISearchBarClearButtonVisibility
 	{
 #if ANDROID
 		internal sealed class SearchBarHandlerAttribute : ElementHandlerAttribute
@@ -62,6 +62,9 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="CancelButtonColor"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty CancelButtonColorProperty = BindableProperty<Color>.CreateCompatible(nameof(CancelButtonColor), typeof(SearchBar), default(Color));
+
+		/// <summary>Bindable property for <see cref="ClearButtonVisibility"/>.</summary>
+		public static readonly BindableProperty ClearButtonVisibilityProperty = BindableProperty<ClearButtonVisibility>.CreateCompatible(nameof(ClearButtonVisibility), typeof(SearchBar), ClearButtonVisibility.WhileEditing);
 
 		/// <summary>Bindable property for <see cref="SearchIconColor"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty SearchIconColorProperty = BindableProperty<Color>.CreateCompatible(nameof(SearchIconColor), typeof(SearchBar), default(Color));
@@ -135,11 +138,39 @@ namespace Microsoft.Maui.Controls
 		/// This is a bindable property.
 		/// </summary>
 		/// <value>The <see cref="Color"/> of the cancel button. The default is <see langword="null"/>, which uses the platform default.</value>
+		/// <remarks>
+		/// On Apple platforms, replacing the <c>CancelButtonColor</c> handler mapping no longer
+		/// controls whether the cancel button is shown. Set <see cref="ClearButtonVisibility"/> to
+		/// <see cref="Microsoft.Maui.ClearButtonVisibility.Never"/> to hide it.
+		/// </remarks>
 		public Color CancelButtonColor
 		{
 			get { return GetValue((BindableProperty<Color>)CancelButtonColorProperty); }
 			set { SetValue((BindableProperty<Color>)CancelButtonColorProperty, value); }
 		}
+
+		/// <summary>
+		/// Gets or sets when the platform's cancel and clear buttons are shown.
+		/// This is a bindable property.
+		/// </summary>
+		/// <value>The default is <see cref="ClearButtonVisibility.WhileEditing"/>.</value>
+		/// <remarks>
+		/// <see cref="ClearButtonVisibility.Never"/> hides both buttons where available.
+		/// <see cref="ClearButtonVisibility.WhileEditing"/> shows them only while the search bar
+		/// has focus and its text is not null or empty.
+		/// To retain the behavior from before this property was introduced, use
+		/// <see cref="ClearButtonVisibility.PlatformDefault"/> on individual controls or in an
+		/// application-wide implicit <see cref="Style"/> targeting <see cref="SearchBar"/>.
+		/// On Android and Apple platforms,
+		/// the cancel button can then appear for a non-empty search even without focus. On Windows,
+		/// the native template controls the delete button and its reserved spacing.
+		/// </remarks>
+		public ClearButtonVisibility ClearButtonVisibility
+		{
+			get => GetValue((BindableProperty<ClearButtonVisibility>)ClearButtonVisibilityProperty);
+			set => SetValue((BindableProperty<ClearButtonVisibility>)ClearButtonVisibilityProperty, value);
+		}
+
 		/// <summary>
 		/// Gets or sets the color of the search icon in the <see cref="SearchBar"/>.
 		/// This is a bindable property.
