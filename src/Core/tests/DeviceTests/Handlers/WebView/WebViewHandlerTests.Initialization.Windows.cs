@@ -248,11 +248,19 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, null)]
 		[InlineData(true, null)]
 		[InlineData(true, "other")]
-		[InlineData(true, "second")]
 		[InlineData(true, "clear")]
-		public async Task SecondNativeManagedMauiWebViewLoadsPlainHttpsWithoutAttachedHeaders(bool withCookies, string cookieHost)
+		public Task SecondNativeManagedMauiWebViewLoadsPlainHttpsWithoutAttachedHeaders(bool withCookies, string cookieHost) =>
+			RunSecondNativeManagedPlainHttpsLoad(withCookies, cookieHost);
+
+		// The isolated WebView2 profile gets its own test: it starts and tears down a separate browser
+		// process, so it is kept apart from the cases that use the shared default environment.
+		[Fact]
+		public Task SecondNativeManagedMauiWebViewWithIsolatedProfileLoadsPlainHttpsWithoutAttachedHeaders() =>
+			RunSecondNativeManagedPlainHttpsLoad(withCookies: true, cookieHost: "second");
+
+		Task RunSecondNativeManagedPlainHttpsLoad(bool withCookies, string cookieHost)
 		{
-			await InvokeOnMainThreadAsync(async () =>
+			return InvokeOnMainThreadAsync(async () =>
 			{
 				var host = $"{Guid.NewGuid():N}.example.test";
 				var url = $"https://{host}/second";
@@ -279,7 +287,7 @@ namespace Microsoft.Maui.DeviceTests
 						if (profile is not null)
 							await profile.InitializeAsync(secondView);
 						else
-							await secondView.EnsureCoreWebView2Async();
+							await EnsureCoreWebView2ReadyAsync(secondView, "secondary WebView");
 						var core = secondView.CoreWebView2;
 						core.AddWebResourceRequestedFilter(url, CoreWebView2WebResourceContext.Document);
 						using var html = new MemoryStream("<html><head><link rel='icon' href='data:,'></head><body>second HTTPS view</body></html>"u8.ToArray());
@@ -330,12 +338,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData("appdir-subresource-test.html", false)]
-		[InlineData("https://appdir/appdir-subresource-test.html", false)]
-		[InlineData("appdir-subresource-test.html", true)]
-		public async Task SecondNativeManagedMauiWebViewLoadsAppDir(string url, bool withCookies)
+		[InlineData("appdir-subresource-test.html")]
+		[InlineData("https://appdir/appdir-subresource-test.html")]
+		public Task SecondNativeManagedMauiWebViewLoadsAppDir(string url) =>
+			RunSecondNativeManagedAppDirLoad(url, withCookies: false);
+
+		// Cookies use an isolated WebView2 profile, so this case is kept apart from the shared-environment cases.
+		[Fact]
+		public Task SecondNativeManagedMauiWebViewWithIsolatedProfileLoadsAppDir() =>
+			RunSecondNativeManagedAppDirLoad("appdir-subresource-test.html", withCookies: true);
+
+		Task RunSecondNativeManagedAppDirLoad(string url, bool withCookies)
 		{
-			await InvokeOnMainThreadAsync(async () =>
+			return InvokeOnMainThreadAsync(async () =>
 			{
 				var absoluteUri = new Uri("https://appdir/appdir-subresource-test.html");
 				var cookieName = $"MauiAppDir{Guid.NewGuid():N}";
@@ -355,7 +370,7 @@ namespace Microsoft.Maui.DeviceTests
 						if (profile is not null)
 							await profile.InitializeAsync(secondView);
 						else
-							await secondView.EnsureCoreWebView2Async();
+							await EnsureCoreWebView2ReadyAsync(secondView, "secondary WebView");
 						var navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 						secondView.CoreWebView2.NavigationCompleted += (_, args) => navigated.TrySetResult(args.IsSuccess);
 
@@ -400,7 +415,7 @@ namespace Microsoft.Maui.DeviceTests
 					options: new CoreWebView2EnvironmentOptions());
 				_browserExited = new(TaskCreationOptions.RunContinuationsAsynchronously);
 				_environment.BrowserProcessExited += OnBrowserProcessExited;
-				await view.EnsureCoreWebView2Async(_environment);
+				await EnsureCoreWebView2ReadyAsync(view, "isolated-profile WebView", _environment);
 			}
 
 			void OnBrowserProcessExited(CoreWebView2Environment sender, CoreWebView2BrowserProcessExitedEventArgs args) =>
@@ -408,6 +423,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			public async Task DeleteAsync()
 			{
+				var stopwatch = Stopwatch.StartNew();
 				if (_browserExited is not null)
 				{
 					try
@@ -424,10 +440,63 @@ namespace Microsoft.Maui.DeviceTests
 					}
 				}
 
-				if (_browserExited?.Task.IsCompletedSuccessfully == true && Directory.Exists(_userDataFolder))
+				var exited = _browserExited?.Task.IsCompletedSuccessfully == true;
+				var deleted = false;
+				if (exited && Directory.Exists(_userDataFolder))
+				{
 					Directory.Delete(_userDataFolder, recursive: true);
+					deleted = true;
+				}
+
+				LastIsolatedProfileCleanup = $"browser exited: {exited} after {stopwatch.ElapsedMilliseconds} ms; " +
+					$"profile folder deleted: {deleted}; at {DateTime.UtcNow:O}";
 			}
 		}
+
+		// Recorded so that a later WebView2 initialization failure can be correlated with the last isolated profile teardown.
+		static string LastIsolatedProfileCleanup = "none in this run";
+
+		// EnsureCoreWebView2Async can complete with CoreWebView2 still null when initialization fails. Report why,
+		// instead of failing later with a NullReferenceException or an empty Assert.NotNull.
+		static async Task EnsureCoreWebView2ReadyAsync(Microsoft.UI.Xaml.Controls.WebView2 view, string name,
+			CoreWebView2Environment environment = null)
+		{
+			var initializedRaised = false;
+			Exception initializationException = null;
+			void OnInitialized(Microsoft.UI.Xaml.Controls.WebView2 sender, Microsoft.UI.Xaml.Controls.CoreWebView2InitializedEventArgs args)
+			{
+				initializedRaised = true;
+				initializationException = args.Exception;
+			}
+
+			var stopwatch = Stopwatch.StartNew();
+			view.CoreWebView2Initialized += OnInitialized;
+			try
+			{
+				if (environment is null)
+					await view.EnsureCoreWebView2Async();
+				else
+					await view.EnsureCoreWebView2Async(environment);
+			}
+			catch (Exception exception)
+			{
+				throw new InvalidOperationException(
+					$"{name}: EnsureCoreWebView2Async threw after {stopwatch.ElapsedMilliseconds} ms. {DescribeWebView2(view)}", exception);
+			}
+			finally
+			{
+				view.CoreWebView2Initialized -= OnInitialized;
+			}
+
+			Assert.True(view.CoreWebView2 is not null,
+				$"{name}: CoreWebView2 is null after EnsureCoreWebView2Async ({stopwatch.ElapsedMilliseconds} ms). " +
+				$"CoreWebView2Initialized raised: {initializedRaised}; initialization exception: " +
+				$"{initializationException?.ToString() ?? "<none>"}; {DescribeWebView2(view)}");
+		}
+
+		static string DescribeWebView2(Microsoft.UI.Xaml.Controls.WebView2 view) =>
+			$"IsLoaded: {view.IsLoaded}; XamlRoot: {(view.XamlRoot is null ? "null" : "set")}; Source: {view.Source?.ToString() ?? "<null>"}; " +
+			$"last isolated profile cleanup: {LastIsolatedProfileCleanup}";
 
 		Task AttachSecondaryWebView(WebViewHandler handler, MauiWebView secondView, bool attachPrimary, Func<Task> action)
 		{
@@ -438,8 +507,7 @@ namespace Microsoft.Maui.DeviceTests
 			var host = new Microsoft.UI.Xaml.Controls.Grid { Children = { primary, secondView } };
 			return AttachAndRun(host, async () =>
 			{
-				await primary.EnsureCoreWebView2Async();
-				Assert.NotNull(primary.CoreWebView2);
+				await EnsureCoreWebView2ReadyAsync(primary, "primary WebView");
 				await action();
 			});
 		}
