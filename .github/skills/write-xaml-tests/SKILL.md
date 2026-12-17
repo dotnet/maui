@@ -1,6 +1,6 @@
 ---
 name: write-xaml-tests
-description: Creates XAML unit tests for GitHub issues in the Controls.Xaml.UnitTests project. Tests runtime XAML inflation and XAML source generator (XSG) compilation. Use when testing XAML-specific behavior, not UI interactions.
+description: Creates XAML unit tests for GitHub issues in the Controls.Xaml.UnitTests project. Tests XAML parsing, compilation (XamlC), and source generation. Use when testing XAML-specific behavior, not UI interactions.
 metadata:
   author: Stephane Delcroix
   version: "1.0"
@@ -9,12 +9,13 @@ compatibility: Requires .NET SDK for building and running xUnit tests.
 
 # Write XAML Tests Skill
 
-Creates XAML unit tests that verify runtime XAML inflation and compilation by the XAML source generator (XSG).
+Creates XAML unit tests that verify XAML parsing, XamlC compilation, and source generation behavior.
 
 ## When to Use
 
 - ✅ Testing XAML parsing/inflation behavior
-- ✅ Testing XAML source generator compilation and output
+- ✅ Testing XamlC (IL generation) correctness
+- ✅ Testing Source Generator output
 - ✅ XAML-specific bugs (bindings, markup extensions, x:Name, etc.)
 
 ## When NOT to Use
@@ -41,9 +42,10 @@ cat .github/instructions/xaml-unittests.instructions.md
 This contains the authoritative conventions for:
 - File naming (`MauiXXXXX.xaml` and `MauiXXXXX.xaml.cs`)
 - File location (`src/Controls/tests/Xaml.UnitTests/Issues/`)
-- xUnit test patterns with `[XamlInflatorData]` or explicit inflator values
+- Test patterns with `[Values] XamlInflator`
+- XamlC testing with `MockCompiler`
 - Source Generator testing with `MockSourceGenerator`
-- Inflator-specific file extensions (`.rt.xaml`, `.sgen.xaml`, `.rtsg.xaml`)
+- Special file extensions for invalid codegen (`.rt.xaml`, `.rtsg.xaml`, `.rtxc.xaml`)
 
 ### Step 2: Create Test Files
 
@@ -58,7 +60,7 @@ Following the conventions from Step 1, create:
 dotnet build src/Controls/tests/Xaml.UnitTests/Controls.Xaml.UnitTests.csproj -c Debug --no-restore -v q
 
 # Run specific test
-dotnet test --project src/Controls/tests/Xaml.UnitTests/Controls.Xaml.UnitTests.csproj -c Debug --no-build -- --filter-method "*MauiXXXXX*"
+dotnet test src/Controls/tests/Xaml.UnitTests/Controls.Xaml.UnitTests.csproj --filter "FullyQualifiedName~MauiXXXXX" --no-build
 ```
 
 ### Step 4: Verify Test Behavior
@@ -78,7 +80,7 @@ After completion, report:
 - `src/Controls/tests/Xaml.UnitTests/Issues/MauiXXXXX.xaml.cs`
 
 **Test method:** `DescriptiveTestName`
-**Inflators tested:** Runtime and/or SourceGen, as applicable
+**Inflators tested:** Runtime, XamlC, SourceGen
 **Verification:** Tests [PASS/FAIL] as expected
 ```
 

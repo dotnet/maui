@@ -7,8 +7,9 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	public static class TimePicker
 	{
 		/// <summary>Bindable property for <see cref="UpdateMode"/>.</summary>
-		public static readonly BindableProperty UpdateModeProperty = BindableProperty<iOSSpecific.UpdateMode>.CreateCompatible(
+		public static readonly BindableProperty UpdateModeProperty = BindableProperty.Create(
 			nameof(UpdateMode),
+			typeof(UpdateMode),
 			typeof(TimePicker),
 			default(UpdateMode));
 
@@ -17,7 +18,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns>The update mode.</returns>
 		public static UpdateMode GetUpdateMode(BindableObject element)
 		{
-			return element.GetValue((BindableProperty<UpdateMode>)UpdateModeProperty);
+			return (UpdateMode)element.GetValue(UpdateModeProperty);
 		}
 
 		/// <summary>Sets when the selected time value is updated during user interaction on iOS.</summary>
@@ -25,7 +26,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value">When to update: immediately while scrolling or after selection completes.</param>
 		public static void SetUpdateMode(BindableObject element, UpdateMode value)
 		{
-			element.SetValue((BindableProperty<iOSSpecific.UpdateMode>)UpdateModeProperty, value);
+			element.SetValue(UpdateModeProperty, value);
 		}
 
 		/// <summary>Gets when the selected time value is updated during user interaction on iOS.</summary>
