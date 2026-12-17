@@ -1,84 +1,71 @@
 ﻿using System;
-using System.Collections.Generic;
+using Android.Graphics;
+using Android.Text;
 
 namespace Microsoft.Maui.Graphics.Platform
 {
 	public class PlatformCanvasStateService : IDisposable, ICanvasStateService<PlatformCanvasState>
 	{
-		// Enough for the states a drawable usually saves; more are disposed when released.
-		const int MaxPooledStates = 4;
-
-		// A new state as CreateNew returns it. It has no paints: states create theirs from the shared
-		// default paints when they're first used. Pooled states are reset by copying it.
-		private static readonly PlatformCanvasState s_defaultState = new PlatformCanvasState();
-
-		// States that PlatformCanvas no longer uses. Reusing them saves creating Java paints for every state.
-		private Stack<PlatformCanvasState> _pooledStates;
-		private bool _disposed;
+		private global::Android.Graphics.Paint _defaultFillPaint;
+		private TextPaint _defaultFontPaint;
+		private global::Android.Graphics.Paint _defaultStrokePaint;
 
 		public PlatformCanvasState CreateNew(object context)
 		{
-			if (TryTakePooledState(out var pooledState))
-			{
-				pooledState.CopyFrom(s_defaultState);
-				return pooledState;
-			}
+			EnsureDefaults();
 
-			return new PlatformCanvasState();
+			var state = new PlatformCanvasState
+			{
+				FillPaint = new global::Android.Graphics.Paint(_defaultFillPaint),
+				StrokePaint = new global::Android.Graphics.Paint(_defaultStrokePaint),
+				FontPaint = new TextPaint(_defaultFontPaint),
+				Font = null
+			};
+
+			return state;
 		}
 
-		public PlatformCanvasState CreateCopy(PlatformCanvasState prototype)
-		{
-			if (TryTakePooledState(out var pooledState))
-			{
-				pooledState.CopyFrom(prototype);
-				return pooledState;
-			}
-
-			return new PlatformCanvasState(prototype);
-		}
+		public PlatformCanvasState CreateCopy(PlatformCanvasState prototype) =>
+			new PlatformCanvasState(prototype);
 
 		public void Reset(PlatformCanvasState currentState)
 		{
-			currentState.Reset(
-				PlatformCanvasState.DefaultPaints.Font,
-				PlatformCanvasState.DefaultPaints.Fill,
-				PlatformCanvasState.DefaultPaints.Stroke);
+			currentState.Reset(_defaultFontPaint, _defaultFillPaint, _defaultStrokePaint);
 		}
 
-		/// <summary>
-		/// Takes back a state that the canvas no longer uses, to be returned by a later <see cref="CreateNew"/> or <see cref="CreateCopy"/>.
-		/// </summary>
-		internal void ReleaseState(PlatformCanvasState state)
+		private void EnsureDefaults()
 		{
-			if (_disposed || _pooledStates?.Count >= MaxPooledStates)
-			{
-				state.Dispose();
+			if (_defaultFillPaint != null)
 				return;
-			}
 
-			state.PrepareForReuse();
-			(_pooledStates ??= new Stack<PlatformCanvasState>(MaxPooledStates)).Push(state);
-		}
+			_defaultFillPaint = new global::Android.Graphics.Paint();
+			_defaultFillPaint.SetARGB(255, 255, 255, 255);
+			_defaultFillPaint.SetStyle(global::Android.Graphics.Paint.Style.Fill);
+			_defaultFillPaint.AntiAlias = true;
 
-		private bool TryTakePooledState(out PlatformCanvasState state)
-		{
-			if (_pooledStates is { Count: > 0 })
-			{
-				state = _pooledStates.Pop();
-				return true;
-			}
+			_defaultStrokePaint = new global::Android.Graphics.Paint();
+			_defaultStrokePaint.SetARGB(255, 0, 0, 0);
+			_defaultStrokePaint.StrokeWidth = 1;
+			_defaultStrokePaint.StrokeMiter = CanvasDefaults.DefaultMiterLimit;
+			_defaultStrokePaint.SetStyle(global::Android.Graphics.Paint.Style.Stroke);
+			_defaultStrokePaint.AntiAlias = true;
 
-			state = null;
-			return false;
+			_defaultFontPaint = new TextPaint();
+			_defaultFontPaint.SetARGB(255, 0, 0, 0);
+			_defaultFontPaint.AntiAlias = true;
+
+			var defaultFont = Typeface.Default;
+			if (defaultFont != null)
+				_defaultFontPaint.SetTypeface(defaultFont);
+			else
+				System.Diagnostics.Debug.WriteLine("Unable to set the default font paint to Default");
 		}
 
 		public void Dispose()
 		{
-			_disposed = true;
-
-			while (_pooledStates is { Count: > 0 })
-				_pooledStates.Pop().Dispose();
+			_defaultFillPaint.Dispose();
+			_defaultStrokePaint.Dispose();
+			_defaultFontPaint.Dispose();
 		}
 	}
 }

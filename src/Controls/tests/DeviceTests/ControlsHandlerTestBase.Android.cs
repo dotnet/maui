@@ -340,7 +340,7 @@ namespace Microsoft.Maui.DeviceTests
 				if (!isActivated)
 					_window.Activated();
 
-				_taskCompletionSource.TrySetResult(true);
+				_taskCompletionSource.SetResult(true);
 			}
 
 			public override void OnDestroy()
