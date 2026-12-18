@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -142,8 +143,41 @@ namespace Microsoft.Maui.Controls.Xaml
 						&& dataTypeProvider is IXamlDataTypeProviderWithBindingNodeInfo { IsDataTypeOnBindingNode: true })
 						? bindingXDataType
 						: null,
+					AttachedPropertyOwnerTypes = ResolveAttachedPropertyOwnerTypes(Path, serviceProvider?.GetService(typeof(IXamlTypeResolver)) as IXamlTypeResolver),
 				};
 			}
+		}
+
+		// Resolves the owner types of "(prefix:Type.Property)" path parts with the XAML namespaces in scope.
+		static Dictionary<string, Type> ResolveAttachedPropertyOwnerTypes(string path, IXamlTypeResolver typeResolver)
+		{
+			if (typeResolver is null || path is null || !path.Contains('(', StringComparison.Ordinal))
+				return null;
+
+			Dictionary<string, Type> ownerTypes = null;
+			var remaining = path.AsSpan();
+			while (remaining.IndexOf('(') is var open and >= 0)
+			{
+				// Only a part that starts with '(' is an attached property, not e.g. a method call.
+				var before = remaining.Slice(0, open).TrimEnd();
+				var startsPart = (before.IsEmpty && remaining.Length == path.Length) || (!before.IsEmpty && before[^1] == '.');
+				var close = remaining.Slice(open).IndexOf(')');
+				if (close < 0)
+					break;
+
+				var member = remaining.Slice(open + 1, close - 1);
+				remaining = remaining.Slice(open + close + 1);
+
+				var lastDot = member.LastIndexOf('.');
+				if (!startsPart || lastDot <= 0)
+					continue;
+
+				var typeName = member.Slice(0, lastDot).Trim().ToString();
+				if (typeResolver.TryResolve(typeName, out var type))
+					(ownerTypes ??= new Dictionary<string, Type>(StringComparer.Ordinal))[typeName] = type;
+			}
+
+			return ownerTypes;
 		}
 
 		object IMarkupExtension.ProvideValue(IServiceProvider serviceProvider)

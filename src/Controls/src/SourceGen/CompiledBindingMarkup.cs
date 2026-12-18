@@ -694,7 +694,34 @@ internal struct CompiledBindingMarkup
 				p = p.Trim();
 			}
 
-			if (p.EndsWith(")", StringComparison.Ordinal))
+			if (p.Length > 2 && p[0] == '(' && p[p.Length - 1] == ')')
+			{
+				if (!TryResolveAttachedProperty(p.Substring(1, p.Length - 2), previousPartType, out var attachedOwner, out var attachedName, out var attachedType, out var attachedIsWritable))
+				{
+					propertyNotFoundDiagnostic = Diagnostic.Create(Descriptors.BindingPropertyNotFound, GetLocation(_node), p, previousPartType.ToFQDisplayString());
+					return false;
+				}
+
+				var attachedIsNullable = attachedType.IsTypeNullable(enabledNullable: true);
+				isNullable |= attachedIsNullable;
+
+				IPathPart attachedAccess = new AttachedPropertyAccess(
+					attachedOwner.CreateTypeDescription(enabledNullable: false),
+					attachedName,
+					attachedType.CreateTypeDescription(enabledNullable: true));
+				if (previousPartIsNullable)
+				{
+					attachedAccess = new ConditionalAccess(attachedAccess);
+					isNullable = true;
+				}
+
+				bindingPathParts.Add(attachedAccess);
+				setterOptions = new SetterOptions(IsWritable: attachedIsWritable, AcceptsNullValue: attachedIsNullable);
+
+				previousPartType = attachedType;
+				previousPartIsNullable = attachedType.CanBeNullAtRuntime();
+			}
+			else if (p.EndsWith(")", StringComparison.Ordinal))
 			{
 				MethodCall? parsedMethod;
 				ITypeSymbol? resultType;
@@ -1153,6 +1180,57 @@ internal struct CompiledBindingMarkup
 		};
 	}
 
+	// Resolves "(Type.Property)" or "(prefix:Type.Property)" to an attached bindable property readable on receiverType.
+	bool TryResolveAttachedProperty(
+		string member,
+		ITypeSymbol receiverType,
+		out INamedTypeSymbol ownerType,
+		out string propertyName,
+		out ITypeSymbol propertyType,
+		out bool isWritable)
+	{
+		ownerType = null!;
+		propertyType = null!;
+		isWritable = false;
+
+		member = member.Trim();
+		var lastDot = member.LastIndexOf('.');
+		propertyName = lastDot < 0 ? string.Empty : member.Substring(lastDot + 1).Trim();
+		if (lastDot <= 0 || !SyntaxFacts.IsValidIdentifier(propertyName))
+			return false;
+
+		var typeName = member.Substring(0, lastDot).Trim();
+		var colon = typeName.IndexOf(':');
+		var prefix = colon < 0 ? string.Empty : typeName.Substring(0, colon);
+		typeName = typeName.Substring(colon + 1);
+		if (_node.NamespaceResolver?.LookupNamespace(prefix) is not string namespaceUri
+			|| !new XmlType(namespaceUri, typeName, null).TryResolveTypeSymbol(null, _context.Compilation, _context.XmlnsCache, _context.TypeCache, out var owner)
+			|| owner is null)
+			return false;
+
+		var bindableObjectType = _context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject");
+		var bindablePropertyType = _context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableProperty");
+		if (bindableObjectType is null || !receiverType.InheritsFrom(bindableObjectType, _context))
+			return false;
+
+		var name = propertyName;
+		var context = _context;
+		var field = owner.GetAllFields($"{name}Property", context).FirstOrDefault(f =>
+			f.IsStatic && f.DeclaredAccessibility == Accessibility.Public && SymbolEqualityComparer.Default.Equals(f.Type, bindablePropertyType));
+		// Attached properties expose their value type through the static Get{Name} accessor.
+		var getter = owner.GetAllMethods($"Get{name}", context).FirstOrDefault(m =>
+			m is { IsStatic: true, DeclaredAccessibility: Accessibility.Public, ReturnsVoid: false, Parameters.Length: 1 }
+			&& (receiverType.InheritsFrom(m.Parameters[0].Type, context) || receiverType.Implements(m.Parameters[0].Type)));
+		if (field is null || getter is null)
+			return false;
+
+		ownerType = owner;
+		propertyType = getter.ReturnType;
+		// Read-only attached properties are created from a BindablePropertyKey and can't be set through SetValue.
+		isWritable = !owner.GetAllFields($"{name}PropertyKey", _context).Any();
+		return true;
+	}
+
 	// Parameterless non-generic calls do not need a semantic probe.
 	IMethodSymbol? FindBindableMethod(ITypeSymbol type, string name)
 	{
@@ -1220,6 +1298,7 @@ internal struct CompiledBindingMarkup
 				(true, MemberAccess memberAccess) => new ConditionalAccess(memberAccess),
 				(true, IndexAccess indexAccess) => new ConditionalAccess(indexAccess),
 				(true, MethodCall methodCall) => new ConditionalAccess(methodCall),
+				(true, AttachedPropertyAccess attached) => new ConditionalAccess(attached),
 				_ => part,
 			};
 	}
