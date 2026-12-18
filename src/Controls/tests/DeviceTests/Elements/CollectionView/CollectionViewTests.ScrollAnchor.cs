@@ -1176,10 +1176,9 @@ namespace Microsoft.Maui.DeviceTests
 
 			public override void LoadView()
 			{
-				base.LoadView();
-				var original = CollectionView;
+				// This fixture supplies the root view. Calling UIKit's LoadView through
+				// the managed superclass crashes on Mac Catalyst before it can be replaced.
 				CollectionView = new DetachingScrollCollectionView(CoreGraphics.CGRect.Empty, ItemsViewLayout);
-				original.Dispose();
 			}
 		}
 
