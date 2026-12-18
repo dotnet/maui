@@ -5,7 +5,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using CoreGraphics;
 using Foundation;
-using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 
@@ -121,13 +120,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override void WillDisplayCell(UICollectionView collectionView, UICollectionViewCell cell, NSIndexPath indexPath)
 		{
-			if (cell is TemplatedCell { PlatformHandler: { } handler } &&
-				handler.VirtualView is IActivityIndicator { IsRunning: true, Visibility: Visibility.Visible } &&
-				handler.PlatformView is MauiActivityIndicator indicator)
+			if (cell is TemplatedCell { PlatformHandler.VirtualView: IVisualTreeElement root })
 			{
-				// Recycled cells can become visible without a layout pass or an IsRunning change.
-				indicator.StopAnimating();
-				handler.UpdateValue(nameof(IActivityIndicator.IsRunning));
+				TemplateHelpers.ResumeActivityIndicators(root);
 			}
 		}
 

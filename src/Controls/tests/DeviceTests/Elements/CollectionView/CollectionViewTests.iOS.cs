@@ -25,39 +25,76 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
-		[Fact]
-		public async Task ActivityIndicatorRestartsWhenCollectionViewCellIsDisplayed()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ActivityIndicatorStaysVisibleAfterCellReuse(bool wrapInGrid) =>
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			VerifyActivityIndicatorAfterCellReuse<CollectionViewHandler>(wrapInGrid, handler => handler.Controller.CollectionView);
+#pragma warning restore CS0618
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ActivityIndicatorStaysVisibleAfterCellReuse2(bool wrapInGrid) =>
+			VerifyActivityIndicatorAfterCellReuse<CollectionViewHandler2>(wrapInGrid, handler => handler.Controller.CollectionView);
+
+		async Task VerifyActivityIndicatorAfterCellReuse<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(
+			bool wrapInGrid, Func<THandler, UICollectionView> getPlatformView)
+			where THandler : class, IElementHandler
 		{
-			SetupBuilder();
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, THandler>();
+			}));
+
 			var collectionView = new CollectionView
 			{
-				ItemsSource = Enumerable.Range(0, 100).ToArray(),
-				ItemTemplate = new DataTemplate(() => new ActivityIndicator
+				ItemsSource = Enumerable.Range(0, 300).ToArray(),
+				ItemTemplate = new DataTemplate(() =>
 				{
-					IsRunning = true,
-					WidthRequest = 32,
-					HeightRequest = 32
+					var indicator = new ActivityIndicator
+					{
+						IsRunning = true,
+						WidthRequest = 32,
+						HeightRequest = 32,
+						HorizontalOptions = LayoutOptions.Center,
+						VerticalOptions = LayoutOptions.Center
+					};
+					return wrapInGrid ? new Grid { indicator } : (View)indicator;
 				})
 			};
 
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			await CreateHandlerAndAddToWindow<THandler>(collectionView, async handler =>
 			{
-				var platformView = handler.Controller.CollectionView;
-				using var indexPath = NSIndexPath.FromItemSection(50, 0);
-				collectionView.ScrollTo(50, position: ScrollToPosition.Center, animate: false);
-				await AssertEventually(() => platformView.CellForItem(indexPath) is TemplatedCell2);
+				var platformView = getPlatformView(handler);
+				await AssertEventually(() => platformView.VisibleCells.Length > 0);
+				var displayedItems = new Dictionary<UICollectionViewCell, nint>();
+				var reusedCell = false;
 
-				var cell = (TemplatedCell2)platformView.CellForItem(indexPath);
-				var indicator = Assert.IsType<MauiActivityIndicator>(cell.PlatformView);
-				Assert.True(indicator.IsAnimating);
+				foreach (var index in new[] { 0, 60, 120, 180, 240, 0 })
+				{
+					collectionView.ScrollTo(index, position: ScrollToPosition.Start, animate: false);
+					await AssertEventually(
+						() => platformView.IndexPathsForVisibleItems.Any(path => path.Item == index),
+						message: $"Item {index} should be visible after scrolling.");
 
-				// UIKit can stop animating a view when its collection-view cell is recycled.
-				indicator.StopAnimating();
+					foreach (var path in platformView.IndexPathsForVisibleItems)
+					{
+						var cell = Assert.IsAssignableFrom<UICollectionViewCell>(platformView.CellForItem(path));
+						if (displayedItems.TryGetValue(cell, out var previousItem) && previousItem != path.Item)
+							reusedCell = true;
+						displayedItems[cell] = path.Item;
 
-				var delegator = Assert.IsType<ReorderableItemsViewDelegator2<ReorderableItemsView, ReorderableItemsViewController2<ReorderableItemsView>>>(platformView.Delegate);
-				delegator.WillDisplayCell(platformView, cell, indexPath);
+						var root = Assert.Single(cell.ContentView.Subviews);
+						var indicator = Assert.IsType<MauiActivityIndicator>(wrapInGrid ? Assert.Single(root.Subviews) : root);
+						Assert.False(indicator.Hidden, $"The spinner for item {path.Item} should be visible.");
+						Assert.True(indicator.IsAnimating, $"The spinner for item {path.Item} should be animating.");
+					}
+				}
 
-				Assert.True(indicator.IsAnimating);
+				Assert.True(reusedCell, "At least one native cell should have displayed two different items.");
 			});
 		}
 
