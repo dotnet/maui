@@ -42,6 +42,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void AddPendingScrollTo(ScrollToRequestEventArgs args) => _pendingScrollTo.Enqueue(args);
 
+		internal void AddPendingStartupPosition(int position) => _pendingScrollTo.Enqueue(new StartupPositionScrollRequest(position));
+
+		internal void RemovePendingStartupPositions()
+		{
+			for (var remaining = _pendingScrollTo.Count; remaining > 0; remaining--)
+			{
+				var request = _pendingScrollTo.Dequeue();
+				if (request is not StartupPositionScrollRequest)
+					_pendingScrollTo.Enqueue(request);
+			}
+		}
+
+		sealed class StartupPositionScrollRequest(int position)
+			: ScrollToRequestEventArgs(position, -1, Microsoft.Maui.Controls.ScrollToPosition.Center, false);
+
 		public int GetGoToIndex(RecyclerView recyclerView, int carouselPosition, int newPosition)
 		{
 			if (!(recyclerView.GetLayoutManager() is LinearLayoutManager linearLayoutManager))
