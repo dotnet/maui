@@ -255,6 +255,13 @@ namespace Microsoft.Maui.Platform
 				return 0;
 			}
 
+			// SoftInput alone only avoids the keyboard, which never occupies the left/right edges.
+			// UIKit reports horizontal insets in landscape (on both sides, even without a notch), so ignore them here.
+			if ((edge == 0 || edge == 2) && SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
+			{
+				return 0;
+			}
+
 			// Handle SoftInput specifically - only apply padding when keyboard is actually showing
 			if (edge == 3 && SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
 			{

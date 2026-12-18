@@ -1215,7 +1215,7 @@ namespace Microsoft.Maui.TestCases.Tests
 		}
 
 		[Test, Order(25)]
-		[Description("SoftInput: landscape bottom is edge-to-edge and Android ignores left/right system insets")]
+		[Description("SoftInput: landscape left/right/bottom are edge-to-edge")]
 		public void ValidateOrientation_SoftInput_Landscape()
 		{
 			ClickContentPageSafeAreaButton();
@@ -1228,14 +1228,13 @@ namespace Microsoft.Maui.TestCases.Tests
 			Thread.Sleep(1000);
 
 			var (screenWidth, screenHeight) = GetScreenSize();
-			var insetsLandscape = GetSafeAreaInsets();
 
 			var leftRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(leftRect.X), Is.EqualTo(GetSoftInputSystemInset(insetsLandscape.Left)), "SoftInput: left label X");
+			Assert.That(Math.Abs(leftRect.X), Is.EqualTo(0), "SoftInput: left label X");
 
 			var rightRect = App.WaitForElement("RightEdgeIndicator").GetRect();
 			var rightEdge = rightRect.X + rightRect.Width;
-			Assert.That(Math.Abs(rightEdge), Is.EqualTo(screenWidth - GetSoftInputSystemInset(insetsLandscape.Right)), "SoftInput: right label edge");
+			Assert.That(Math.Abs(rightEdge), Is.EqualTo(screenWidth), "SoftInput: right label edge");
 
 			// Bottom: edge-to-edge (SoftInput doesn't avoid bottom without keyboard)
 			var bottomRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
@@ -1381,15 +1380,14 @@ namespace Microsoft.Maui.TestCases.Tests
 			Thread.Sleep(1000);
 
 			var (screenWidth, screenHeight) = GetScreenSize();
-			var insetsLandscape = GetSafeAreaInsets();
 
 			// ── Before keyboard ──
 			var leftBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(leftBeforeRect.X), Is.EqualTo(GetSoftInputSystemInset(insetsLandscape.Left)), "Before keyboard: SoftInput left label X");
+			Assert.That(Math.Abs(leftBeforeRect.X), Is.EqualTo(0), "Before keyboard: SoftInput left label X");
 
 			var rightBeforeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
 			var rightBeforeEdge = rightBeforeRect.X + rightBeforeRect.Width;
-			Assert.That(Math.Abs(rightBeforeEdge), Is.EqualTo(screenWidth - GetSoftInputSystemInset(insetsLandscape.Right)), "Before keyboard: SoftInput right label edge");
+			Assert.That(Math.Abs(rightBeforeEdge), Is.EqualTo(screenWidth), "Before keyboard: SoftInput right label edge");
 
 			var bottomBeforeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomBeforeRect.Bottom), Is.EqualTo(screenHeight),
