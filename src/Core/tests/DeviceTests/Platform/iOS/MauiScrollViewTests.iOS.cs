@@ -161,16 +161,20 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
-		[InlineData(false, 120, 86)]
-		[InlineData(true, 42, 42)]
+		[InlineData(false, false, 120, 86)]
+		[InlineData(false, true, 120, 86)]
+		[InlineData(true, false, 42, 42)]
 		public Task ChangingBottomSafeAreaEdgeRefreshesActiveKeyboardInsets(
-			bool disconnect, int expectedSoftInputInset, int expectedAllInset) =>
+			bool disconnect, bool nested, int expectedSoftInputInset, int expectedAllInset) =>
 			InvokeOnMainThreadAsync(async () =>
 			{
 				var layout = new SafeAreaLayoutStub { Edges = SafeAreaEdges.All };
 				using var scrollView = CreateScrollView(layout, null, 0);
+				using var innerScrollView = nested ? new UIScrollView(new CGRect(0, 0, 240, 450)) : null;
 				using var entry = new UITextField(new CGRect(0, 0, 200, 40));
-				scrollView.AddSubview(entry);
+				if (innerScrollView is not null)
+					scrollView.AddSubview(innerScrollView);
+				(innerScrollView ?? scrollView).AddSubview(entry);
 				scrollView.SafeAreaInsetsValue = new UIEdgeInsets(0, 0, 34, 0);
 
 				await scrollView.AttachAndRun(() =>
@@ -185,10 +189,12 @@ namespace Microsoft.Maui.DeviceTests
 					var entryField = typeof(KeyboardAutoManagerScroll).GetField("View", Flags);
 					var containerField = typeof(KeyboardAutoManagerScroll).GetField("ContainerView", Flags);
 					var observerField = typeof(KeyboardAutoManagerScroll).GetField("TextFieldToken", Flags);
+					var applyContentInset = typeof(KeyboardAutoManagerScroll).GetMethod("ApplyContentInset", Flags);
 					Assert.NotNull(lastScrollViewField);
 					Assert.NotNull(entryField);
 					Assert.NotNull(containerField);
 					Assert.NotNull(observerField);
+					Assert.NotNull(applyContentInset);
 					var originalScrollView = lastScrollViewField.GetValue(null);
 					var originalEntry = entryField.GetValue(null);
 					var originalContainer = containerField.GetValue(null);
@@ -201,14 +207,19 @@ namespace Microsoft.Maui.DeviceTests
 						KeyboardAutoManagerScroll.Connect();
 
 						// Simulate an already-managed keyboard overlapping the last 100 points of the view.
-						lastScrollViewField.SetValue(null, scrollView);
+						lastScrollViewField.SetValue(null, innerScrollView ?? scrollView);
 						entryField.SetValue(null, entry);
 						containerField.SetValue(null, container);
 						KeyboardAutoManagerScroll.KeyboardFrame = new CGRect(frame.X, frame.Bottom - 100, frame.Width, 100);
 						KeyboardAutoManagerScroll.IsKeyboardShowing = true;
-						var initialInsets = new UIEdgeInsets(0, 0, 86, 0); // 100 overlap + 20 clearance - 34 safe area
-						scrollView.ContentInset = initialInsets;
-						scrollView.VerticalScrollIndicatorInsets = initialInsets;
+						applyContentInset.Invoke(null, new object[] { scrollView, innerScrollView ?? scrollView, nested, false });
+						Assert.Equal(86, (double)scrollView.ContentInset.Bottom);
+						Assert.Equal(86, (double)scrollView.VerticalScrollIndicatorInsets.Bottom);
+
+						// Refresh compares against the receiver, not the inner view.
+						var innerInsets = new UIEdgeInsets(0, 0, 120, 0);
+						if (innerScrollView is not null)
+							innerScrollView.ContentInset = innerInsets;
 
 						if (disconnect)
 						{
@@ -229,6 +240,8 @@ namespace Microsoft.Maui.DeviceTests
 						scrollView.LayoutSubviews();
 						Assert.Equal(expectedAllInset, (double)scrollView.ContentInset.Bottom);
 						Assert.Equal(expectedAllInset, (double)scrollView.VerticalScrollIndicatorInsets.Bottom);
+						if (innerScrollView is not null)
+							Assert.Equal(innerInsets, innerScrollView.ContentInset);
 					}
 					finally
 					{

@@ -21,6 +21,7 @@ public static class KeyboardAutoManagerScroll
 	internal static bool IsKeyboardAutoScrollHandling;
 	static UIScrollView? LastScrollView;
 	static UIScrollView? ScrolledView;
+	static uint KeyboardInsetSession = 1;
 	static CGPoint StartingContentOffset;
 	static UIEdgeInsets StartingScrollIndicatorInsets;
 	static UIEdgeInsets StartingContentInsets;
@@ -108,6 +109,7 @@ public static class KeyboardAutoManagerScroll
 		}
 
 		IsKeyboardAutoScrollHandling = false;
+		KeyboardInsetSession++;
 	}
 
 	static void DidUITextBeginEditing(NSNotification notification)
@@ -196,6 +198,7 @@ public static class KeyboardAutoManagerScroll
 		}
 
 		IsKeyboardShowing = false;
+		KeyboardInsetSession++;
 		View = null;
 		LastScrollView = null;
 		KeyboardFrame = CGRect.Empty;
@@ -515,6 +518,7 @@ public static class KeyboardAutoManagerScroll
 				StartingScrollIndicatorInsets = new UIEdgeInsets();
 				StartingContentOffset = new CGPoint(0, 0);
 				LastScrollView = null;
+				KeyboardInsetSession++;
 			}
 		}
 
@@ -796,7 +800,7 @@ public static class KeyboardAutoManagerScroll
 
 	internal static void RefreshKeyboardInsets(MauiScrollView scrollView)
 	{
-		if (TextFieldToken is not null && IsKeyboardShowing && scrollView == LastScrollView
+		if (TextFieldToken is not null && IsKeyboardShowing && scrollView.KeyboardInsetSession == KeyboardInsetSession
 			&& View?.IsDescendantOfView(scrollView) == true)
 		{
 			ApplyContentInset(scrollView, scrollView, didMove: false, isInnerEditor: false);
@@ -854,7 +858,15 @@ public static class KeyboardAutoManagerScroll
 			}
 		}
 
-		if (lastScrollView.ContentInset != movedInsets)
+		var shouldApplyInset = lastScrollView.ContentInset != movedInsets;
+		// Track the receiver, including when it already has the desired inset.
+		if (IsKeyboardShowing && TextFieldToken is not null && scrolledView is MauiScrollView mauiScrollView
+			&& (shouldApplyInset || scrolledView.ContentInset == movedInsets))
+		{
+			mauiScrollView.KeyboardInsetSession = KeyboardInsetSession;
+		}
+
+		if (shouldApplyInset)
 		{
 			UIView.Animate(AnimationDuration, 0, UIViewAnimationOptions.CurveEaseOut, () => AnimateInset(scrolledView, movedInsets, bottomScrollIndicatorInset), () => { });
 		}
