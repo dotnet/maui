@@ -226,6 +226,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Throws<InvalidOperationException>(() => eventtrigger.Event = "MockEvent2");
 		}
 
+		[Fact]
+		public void DetachingViewWithoutEventDoesNotUnsubscribeAnotherView()
+		{
+			var target = new MockViewWithEvent();
+			var missingEvent = new Label();
+			var action = new CountingTriggerAction();
+			var trigger = new EventTrigger { Event = nameof(MockViewWithEvent.MockEvent), Actions = { action } };
+			target.Triggers.Add(trigger);
+			missingEvent.Triggers.Add(trigger);
+
+			missingEvent.Triggers.Remove(trigger);
+			target.FireEvent();
+			Assert.Equal(1, action.InvokeCount);
+
+			target.Triggers.Remove(trigger);
+			target.FireEvent();
+			Assert.Equal(1, action.InvokeCount);
+		}
+
 		// Regression test for https://github.com/dotnet/maui/issues/24152
 		// EventTrigger in a global (implicit) style should fire exactly once per event,
 		// not twice due to double-application in MergedStyle constructor.
@@ -394,6 +413,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact, Category(TestCategory.Memory)]
+		public void EventTrigger_Event_RegistryDoesNotRetainTriggerAfterPublisherClearsHandlers()
+		{
+			var trigger = AttachTransientTriggerAndClearPublisher();
+			CollectTargets();
+
+			Assert.False(trigger.IsAlive);
+			Assert.Equal(0, MockViewWithStaticEvent.HandlerCount);
+		}
+
+		[Fact, Category(TestCategory.Memory)]
 		public void EventTrigger_Event_FailedPruneDoesNotBlockNewAttachment()
 		{
 			var staleTrigger = new EventTrigger { Event = nameof(MockViewWithThrowingRemove.Pulse) };
@@ -480,6 +509,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var target = new MockViewWithStaticEvent();
 			target.Triggers.Add(trigger);
 			return new WeakReference(target);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference AttachTransientTriggerAndClearPublisher()
+		{
+			var target = new MockViewWithStaticEvent();
+			var trigger = new EventTrigger { Event = nameof(MockViewWithStaticEvent.Pulse) };
+			target.Triggers.Add(trigger);
+			var reference = new WeakReference(trigger);
+			MockViewWithStaticEvent.ClearHandlers();
+			return reference;
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
