@@ -1658,8 +1658,7 @@ namespace Microsoft.Maui.DeviceTests
 					ItemsSource = grouped ? new[] { items } : items,
 					SelectionMode = SelectionMode.Multiple
 				};
-				void OnTap(object sender, ItemTappedEventArgs args)
-				{ }
+				void OnTap(object sender, ItemTappedEventArgs args) { }
 				view.ItemTemplate = new DataTemplate(() =>
 				{
 					var label = new Label();
@@ -1704,8 +1703,7 @@ namespace Microsoft.Maui.DeviceTests
 					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
 					SelectionMode = SelectionMode.Multiple
 				};
-				void OnTap(object sender, ItemTappedEventArgs args)
-				{ }
+				void OnTap(object sender, ItemTappedEventArgs args) { }
 				if (!enableAfterHandlerCreation)
 					view.ItemTapped += OnTap;
 
@@ -2275,8 +2273,7 @@ namespace Microsoft.Maui.DeviceTests
 					ItemsSource = new[] { "Keep taps enabled", optOutItem },
 					SelectionMode = SelectionMode.None
 				};
-				void OnTap(object sender, ItemTappedEventArgs args)
-				{ }
+				void OnTap(object sender, ItemTappedEventArgs args) { }
 				if (useCommand)
 					view.ItemTappedCommand = new Command(() => { });
 				else
@@ -2467,8 +2464,7 @@ namespace Microsoft.Maui.DeviceTests
 				var handler = CreateHandler<CollectionViewHandler>(collectionView);
 				var view = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
 				using var listener = new TestRowClickListener();
-				void OnItemTapped(object sender, ItemTappedEventArgs args)
-				{ }
+				void OnItemTapped(object sender, ItemTappedEventArgs args) { }
 
 				if (!replaceFrameworkListener)
 					view.SetOnClickListener(listener);
@@ -2630,8 +2626,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				var original = new global::Android.Graphics.Drawables.ColorDrawable(global::Android.Graphics.Color.Red);
 				itemView.Foreground = original;
-				void OnItemTapped(object sender, ItemTappedEventArgs args)
-				{ }
+				void OnItemTapped(object sender, ItemTappedEventArgs args) { }
 				collectionView.ItemTapped += OnItemTapped;
 
 				var ripple = itemView.Foreground;
@@ -3299,8 +3294,7 @@ namespace Microsoft.Maui.DeviceTests
 					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
 					SelectionMode = selectionMode
 				};
-				void OnTap(object sender, ItemTappedEventArgs args)
-				{ }
+				void OnTap(object sender, ItemTappedEventArgs args) { }
 				if (!subscribeAfterLayout)
 					collectionView.ItemTapped += OnTap;
 
@@ -3453,8 +3447,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsSource = groups,
 				SelectionMode = SelectionMode.Multiple
 			};
-			void OnTap(object sender, ItemTappedEventArgs args)
-			{ }
+			void OnTap(object sender, ItemTappedEventArgs args) { }
 			collectionView.ItemTapped += OnTap;
 
 			return InvokeOnMainThreadAsync(() =>
@@ -3570,8 +3563,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new DataTemplate(() => new Label()),
 				SelectionMode = SelectionMode.Multiple
 			};
-			void OnTap(object sender, ItemTappedEventArgs args)
-			{ }
+			void OnTap(object sender, ItemTappedEventArgs args) { }
 			collectionView.ItemTapped += OnTap;
 
 			await InvokeOnMainThreadAsync(() =>
@@ -3621,8 +3613,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
 				SelectionMode = SelectionMode.Multiple
 			};
-			void OnTap(object sender, ItemTappedEventArgs args)
-			{ }
+			void OnTap(object sender, ItemTappedEventArgs args) { }
 			if (!initiallyEmpty)
 				collectionView.ItemTapped += OnTap;
 
@@ -3803,7 +3794,7 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.True(view.Dispatcher.Dispatch(() =>
 			{
 				var drained = source.GetGroupItemsViewSource(0) is ObservableItemsSource
-				{ HasQueuedDeferredChanges: false, DeferredGroupSnapshot: null } &&
+					{ HasQueuedDeferredChanges: false, DeferredGroupSnapshot: null } &&
 					source.GetGroupItemsViewSource(1) is ObservableItemsSource { HasQueuedDeferredChanges: true };
 				groups.RemoveAt(0);
 				groups.RemoveAt(0);
@@ -3836,8 +3827,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40, Text = "Row" }),
 				SelectionMode = SelectionMode.Multiple
 			};
-			void OnTap(object sender, ItemTappedEventArgs args)
-			{ }
+			void OnTap(object sender, ItemTappedEventArgs args) { }
 			collectionView.ItemTapped += OnTap;
 
 			return InvokeOnMainThreadAsync(() =>
