@@ -65,18 +65,6 @@ namespace Microsoft.Maui.Controls.Xaml
 		/// </summary>
 		public object FallbackValue { get; set; }
 
-		/// <summary>
-		/// Gets or sets the name of a method on the binding source that receives the target value in
-		/// <see cref="BindingMode.TwoWay"/> and <see cref="BindingMode.OneWayToSource"/> bindings.
-		/// </summary>
-		/// <remarks>
-		/// Use <c>BindBack</c> when the <see cref="Path"/> can't be assigned, for example when it ends in a method call:
-		/// <c>{Binding GetName(), BindBack=SetName}</c>. The method must be an accessible instance method of the
-		/// <c>x:DataType</c> with one parameter, and it replaces assigning the path. <c>BindBack</c> requires a binding
-		/// compiled by the XAML source generator; other bindings report an error.
-		/// </remarks>
-		public string BindBack { get; set; }
-
 		/// <summary>For internal use only. This API can be changed or removed without notice at any time.</summary>
 		[EditorBrowsable(EditorBrowsableState.Never)] public TypedBindingBase TypedBinding { get; set; }
 
@@ -84,9 +72,6 @@ namespace Microsoft.Maui.Controls.Xaml
 		{
 			if (TypedBinding is null)
 			{
-				if (BindBack is not null)
-					throw new InvalidOperationException($"{nameof(BindBack)} '{BindBack}' requires a binding compiled by the XAML source generator with an x:DataType.");
-
 				return CreateBinding();
 			}
 
@@ -102,7 +87,8 @@ namespace Microsoft.Maui.Controls.Xaml
 			return TypedBinding;
 
 			[UnconditionalSuppressMessage("TrimAnalysis", "IL2026",
-				Justification = "String-path bindings use reflection and require the bound members to be preserved.")]
+				Justification = "If this method is invoked, we have already produced warnings in XamlC " +
+					"when the compilation of this binding failed or was skipped.")]
 			BindingBase CreateBinding()
 			{
 				Type bindingXDataType = null;
@@ -117,7 +103,7 @@ namespace Microsoft.Maui.Controls.Xaml
 				}
 				// Runtime inflation still creates a string-path Binding. This path is intentionally
 				// not trim-safe for AOT (it is reflection-based and carries trim warnings).
-				// SourceGen TypedBinding generation is the trim-safe path.
+				// SourceGen/XamlC TypedBinding generation is the trim-safe path.
 				return new Binding(Path, Mode, Converter, ConverterParameter, StringFormat, Source)
 				{
 					ConverterCulture = ConverterCulture,
@@ -128,7 +114,8 @@ namespace Microsoft.Maui.Controls.Xaml
 					// IXamlDataTypeProvider may reflect the DataTemplate item type (inherited from an
 					// ancestor DataTemplate) rather than the explicit source type. Assigning that
 					// mismatched DataType causes BindingExpression.Apply to null-out the binding
-					// source.
+					// source when IsXamlCBindingWithSourceCompilationEnabled is true (.NET 10 default
+					// for AOT/trimmed builds).
 					//
 					// - Source=null           → DataType applies (BindingContext IS described by x:DataType)
 					// - Source={x:Reference}  → DataType must be null (see https://github.com/dotnet/maui/issues/33291)
