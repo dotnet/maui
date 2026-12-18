@@ -1459,6 +1459,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 								// The collection callbacks are stale even if the native target didn't move.
 								_scrollToCounter++;
+								ScrollHelper.CancelPendingOffsetAdjustment();
+								_pendingItemRequest = null;
+								ReportCompletedReplay(mapped);
+								return;
 							}
 							_pendingItemRequest = null;
 						}, reportMissing: true);
@@ -1589,6 +1593,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 					// Collection callbacks already queued by these edits must not override this selection.
 					_scrollToCounter++;
+					ScrollHelper.CancelPendingOffsetAdjustment();
 					if (index != originalIndex || source.Count != originalCount || Carousel.Position != index)
 					{
 						SetReplayPosition(index);
@@ -1632,10 +1637,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				else
 				{
 					_scrollToCounter++;
-					// Native layout may have reached the target while selection reporting was blocked.
-					if (scroll is not null && correction is not null && Carousel.Position != index &&
-						this.GetCenteredView() is { } centered && GetChildAdapterPosition(centered) == index)
-						UpdatePosition(index);
+					// Even an edit after the target can arm KeepScrollOffset before the jump is laid out.
+					ScrollHelper.CancelPendingOffsetAdjustment();
+					if (scroll is not null && correction is not null)
+						ReportCompletedReplay(index);
 				}
 
 				// The correction itself can queue more collection changes via PositionChanged.
@@ -1643,6 +1648,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					adapter.CollectionChangedDispatcher.HasPendingChanges)
 					KeepReplayTarget(adapter, index, positionRequest, scrollCounter, itemCounter, scroll, animate, centerLoop, entry, correction);
 			}
+		}
+
+		void ReportCompletedReplay(int position)
+		{
+			// Native layout may have reached the target while collection changes blocked selection reporting.
+			if (GetCarouselViewCurrentIndex() != position)
+				return;
+
+			_noNeedForScroll = false;
+			if (Carousel.Position == position)
+				SetCurrentItem(position);
+			else
+				UpdatePosition(position);
 		}
 
 		bool IsReplayTargetCurrent(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter, int positionRequest, int scrollCounter, int itemCounter) =>

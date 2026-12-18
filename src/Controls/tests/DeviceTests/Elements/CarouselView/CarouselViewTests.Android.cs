@@ -2223,17 +2223,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false, false, false)]
-		[InlineData(true, false, false, false, false)]
-		[InlineData(false, true, false, false, false)]
-		[InlineData(true, true, false, false, false)]
-		[InlineData(false, false, true, false, false)]
-		[InlineData(true, false, true, false, false)]
-		[InlineData(false, false, true, true, false)]
-		[InlineData(false, false, false, true, false)]
-		[InlineData(false, false, false, true, true)]
+		[InlineData(false, false, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(true, false, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(false, true, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(true, true, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(false, false, true, false, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(true, false, true, false, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(false, false, true, true, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(false, false, false, true, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(false, false, false, true, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(false, false, false, true, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
 		public async Task QueuedScrollRunsBeforeYoungerObserverMutation(
-			bool removeEarlierItem, bool repeatedTarget, bool scrollToItem, bool removeAfterTarget, bool setPosition)
+			bool removeEarlierItem, bool repeatedTarget, bool scrollToItem, bool removeAfterTarget, bool setPosition,
+			ItemsUpdatingScrollMode scrollMode)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -2247,8 +2249,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				ItemsSource = items,
 				Loop = false,
-				ItemsUpdatingScrollMode = removeAfterTarget
-					? ItemsUpdatingScrollMode.KeepItemsInView : ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemsUpdatingScrollMode = scrollMode,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
