@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading;
 
 namespace Microsoft.Maui.Controls.Xaml.Diagnostics;
@@ -35,9 +36,18 @@ namespace Microsoft.Maui.Controls.Xaml.Diagnostics;
 public static class HotReloadDiagnostics
 {
 	static int _version;
+	static readonly UpdateRequestedSubscriptions _updateRequested = new();
 
 	/// <summary>Raised when the MUH receives an update request from the runtime.</summary>
-	public static event EventHandler<HotReloadRequestedEventArgs>? UpdateRequested;
+	/// <remarks>
+	/// The event does not keep instance subscribers alive. Keep the subscriber, or the delegate
+	/// for a capturing lambda, alive independently for as long as it should receive updates.
+	/// </remarks>
+	public static event EventHandler<HotReloadRequestedEventArgs>? UpdateRequested
+	{
+		add => _updateRequested.Add(value);
+		remove => _updateRequested.Remove(value);
+	}
 
 	/// <summary>Raised after UpdateComponent() has been applied to all live instances.</summary>
 	public static event EventHandler<HotReloadAppliedEventArgs>? UpdateApplied;
@@ -59,7 +69,7 @@ public static class HotReloadDiagnostics
 
 	internal static void OnUpdateRequested(IReadOnlyList<Type> updatedTypes, IReadOnlyList<Type> handledTypes)
 	{
-		Raise(UpdateRequested, new HotReloadRequestedEventArgs(updatedTypes, handledTypes, DateTimeOffset.Now));
+		Raise(_updateRequested.Snapshot(), new HotReloadRequestedEventArgs(updatedTypes, handledTypes, DateTimeOffset.Now));
 	}
 
 	internal static void OnUpdateApplied(IReadOnlyList<Type> updatedTypes, int instanceCount, int fromVersion, int toVersion, TimeSpan duration)
@@ -96,6 +106,81 @@ public static class HotReloadDiagnostics
 				System.Diagnostics.Debug.WriteLine($"[XIHR] HotReloadDiagnostics subscriber threw: {ex.Message}");
 			}
 #pragma warning restore CA1031
+		}
+	}
+
+	sealed class UpdateRequestedSubscriptions
+	{
+		readonly List<(EventHandler<HotReloadRequestedEventArgs>? Static, WeakReference<EventHandler<HotReloadRequestedEventArgs>>? Instance)> _subscriptions = new();
+		ConditionalWeakTable<object, List<EventHandler<HotReloadRequestedEventArgs>>> _handlersByTarget = new();
+
+		public void Add(EventHandler<HotReloadRequestedEventArgs>? handler)
+		{
+			if (handler is null)
+				return;
+
+			lock (_subscriptions)
+			{
+				_subscriptions.RemoveAll(static entry => entry.Instance is not null && !entry.Instance.TryGetTarget(out _));
+				AddHandlers(handler);
+			}
+		}
+
+		public void Remove(EventHandler<HotReloadRequestedEventArgs>? handler)
+		{
+			if (handler is null)
+				return;
+
+			lock (_subscriptions)
+			{
+				var current = Snapshot();
+				var remaining = current - handler;
+				if (ReferenceEquals(current, remaining))
+					return;
+
+				// Delegate subtraction preserves standard multicast and duplicate removal semantics.
+				_subscriptions.Clear();
+				_handlersByTarget = new();
+				if (remaining is not null)
+					AddHandlers(remaining);
+			}
+		}
+
+		public EventHandler<HotReloadRequestedEventArgs>? Snapshot()
+		{
+			lock (_subscriptions)
+			{
+				EventHandler<HotReloadRequestedEventArgs>? snapshot = null;
+				for (int i = 0; i < _subscriptions.Count; i++)
+				{
+					var entry = _subscriptions[i];
+					if (entry.Instance is null)
+						snapshot += entry.Static;
+					else if (entry.Instance.TryGetTarget(out var handler))
+						snapshot += handler;
+					else
+						_subscriptions.RemoveAt(i--);
+				}
+
+				return snapshot;
+			}
+		}
+
+		void AddHandlers(EventHandler<HotReloadRequestedEventArgs> handlers)
+		{
+			foreach (EventHandler<HotReloadRequestedEventArgs> handler in handlers.GetInvocationList())
+			{
+				if (handler.Target is { } target)
+				{
+					// Keep the delegate callable while its target is alive, without rooting the target.
+					_handlersByTarget.GetOrCreateValue(target).Add(handler);
+					_subscriptions.Add((null, new(handler)));
+				}
+				else
+				{
+					_subscriptions.Add((handler, null));
+				}
+			}
 		}
 	}
 }
