@@ -14,6 +14,24 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WebViewHandlerTests
 	{
+		[Fact]
+		public Task ReloadWithoutSourceIsANoOp() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var webView = new WebViewStub();
+
+				return AttachAndRun(webView, handler =>
+				{
+					Assert.Null(handler.PlatformView.CoreWebView2);
+					var navigationEvent = handler.CurrentNavigationEvent;
+
+					handler.Invoke(nameof(IWebView.Reload), null);
+
+					Assert.Null(handler.PlatformView.CoreWebView2);
+					Assert.Equal(navigationEvent, handler.CurrentNavigationEvent);
+				});
+			});
+
 		[Theory(DisplayName = "IsUriWithLocalScheme classifies URLs by parsed host")]
 		[InlineData("https://appdir/index.html", true)]        // exact appdir host
 		[InlineData("https://appdir/", true)]                   // appdir root

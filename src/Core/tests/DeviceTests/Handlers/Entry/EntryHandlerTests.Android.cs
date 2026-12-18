@@ -23,6 +23,30 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EntryHandlerTests
 	{
+		[Theory(DisplayName = "Default Text Color Follows IsEnabled")]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task DefaultTextColorFollowsIsEnabled(bool initiallyEnabled)
+		{
+			var changing = new EntryStub { Text = "Test", IsEnabled = initiallyEnabled };
+			var expected = new EntryStub { Text = "Test", IsEnabled = !initiallyEnabled };
+
+			var changingHandler = await CreateHandlerAsync(changing);
+			var expectedHandler = await CreateHandlerAsync(expected);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var initialColor = GetNativeEntry(changingHandler).CurrentTextColor;
+				var expectedColor = GetNativeEntry(expectedHandler).CurrentTextColor;
+				Assert.NotEqual(initialColor, expectedColor);
+
+				changing.IsEnabled = !initiallyEnabled;
+				changingHandler.UpdateValue(nameof(IView.IsEnabled));
+
+				Assert.Equal(expectedColor, GetNativeEntry(changingHandler).CurrentTextColor);
+			});
+		}
+
 		[Theory]
 		[InlineData("sk-SK", false, "3,14")]
 		[InlineData("sk-SK", true, "3,14")]
