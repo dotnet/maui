@@ -29,7 +29,7 @@ namespace Microsoft.Maui.Animations
 		/// <param name="finished">A callback <see cref="Action{T}"/> that is invoked after the animation has finished.</param>
 		public Animation(Action<double> callback, double start = 0.0f, double duration = 1.0f, Easing? easing = null, Action? finished = null)
 		{
-			StartDelay = start;
+			_startDelay = start;
 			Duration = duration;
 			Finished = finished;
 			Easing = easing ?? Easing.Default;
@@ -80,7 +80,22 @@ namespace Microsoft.Maui.Animations
 		/// <summary>
 		/// The delay (in seconds) taken into account before the animation starts.
 		/// </summary>
-		public double StartDelay { get; set; }
+		public double StartDelay
+		{
+			get => _startDelay;
+			set
+			{
+				_startDelay = value;
+				ExplicitStartDelay = value;
+			}
+		}
+
+		double _startDelay;
+
+		internal double ExplicitStartDelay { get; private set; }
+
+		// Child placement changes the legacy timing value, not the standalone delay.
+		internal void SetChildStartDelay(double startDelay) => _startDelay = startDelay;
 
 		/// <summary>
 		/// The duration of this animation in seconds.
@@ -140,7 +155,7 @@ namespace Microsoft.Maui.Animations
 			if (duration <= beginAt)
 				throw new ArgumentException($"{nameof(duration)} must be greater than {nameof(beginAt)}");
 
-			animation.StartDelay = beginAt;
+			animation.SetChildStartDelay(beginAt);
 			animation.Duration = duration;
 			childrenAnimations.Add(animation);
 		}

@@ -10,8 +10,15 @@ namespace Microsoft.Maui.Platform
 {
 	public class PlatformTouchGraphicsView : PlatformGraphicsView
 	{
+		const string UseLegacyRtlMirroringSwitch = "Microsoft.Maui.Platform.Android.GraphicsView.UseLegacyRtlMirroring";
+
+		readonly bool _useLegacyRtlMirroring;
 		IGraphicsView? _graphicsView;
 		RectF _bounds;
+		bool _gestureHandled;
+		MotionEventActions? _enabledInteractionDispatchAction;
+		bool _disabledByGesture;
+		bool _touchSequenceStarted;
 		bool _dragStarted;
 		PointF[] _lastMovedViewPoints = Array.Empty<PointF>();
 		float _scale = 1;
@@ -19,11 +26,15 @@ namespace Microsoft.Maui.Platform
 
 		public PlatformTouchGraphicsView(Context context) : base(context)
 		{
+			_useLegacyRtlMirroring = AppContext.TryGetSwitch(UseLegacyRtlMirroringSwitch, out var enabled) && enabled;
 		}
 
 		// Override to use MAUI's cached density (Context.GetDisplayDensity) so that
 		// dirtyRect, touch coords and _bounds stay consistent with GraphicsView.Width/Height.
 		internal override float GetDisplayDensity() => Context!.GetDisplayDensity();
+
+		// By default drawing and interaction points use the same physical coordinate system.
+		internal override bool ShouldMirrorDrawing => _useLegacyRtlMirroring;
 
 		protected override void OnLayout(bool changed, int left, int top, int right, int bottom)
 		{
@@ -38,6 +49,44 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
+		internal void MarkGestureHandled() => _gestureHandled = true;
+
+		internal bool IsProcessingGestureTouch { get; set; }
+
+		internal bool IsEnabledDuringRelease => _enabledInteractionDispatchAction == MotionEventActions.Up && _graphicsView?.IsEnabled == true;
+
+		internal void RecordGestureEnabledChange(bool wasEnabled)
+		{
+			_disabledByGesture |= wasEnabled && _graphicsView?.IsEnabled == false;
+		}
+
+		public override bool DispatchTouchEvent(MotionEvent? e)
+		{
+			var previousGestureHandled = _gestureHandled;
+			var previousEnabledInteractionDispatchAction = _enabledInteractionDispatchAction;
+			var previousDisabledByGesture = _disabledByGesture;
+			var previousIsProcessingGestureTouch = IsProcessingGestureTouch;
+			_gestureHandled = false;
+			_disabledByGesture = false;
+			IsProcessingGestureTouch = false;
+			try
+			{
+				var action = _touchSequenceStarted ? e?.ActionMasked : null;
+				_enabledInteractionDispatchAction = (action is MotionEventActions.Move or MotionEventActions.Up) && _graphicsView?.IsEnabled == true
+					? action
+					: null;
+				// Let Android dispatch native touch once, then honor MAUI's gesture claim separately.
+				return base.DispatchTouchEvent(e) || _gestureHandled;
+			}
+			finally
+			{
+				_gestureHandled = previousGestureHandled;
+				_enabledInteractionDispatchAction = previousEnabledInteractionDispatchAction;
+				_disabledByGesture = previousDisabledByGesture;
+				IsProcessingGestureTouch = previousIsProcessingGestureTouch;
+			}
+		}
+
 		public override bool OnTouchEvent(MotionEvent? e)
 		{
 			if (e == null)
@@ -45,12 +94,18 @@ namespace Microsoft.Maui.Platform
 				throw new ArgumentNullException(nameof(e));
 			}
 
-			// If the GraphicsView is disabled, we don't want to handle touch events.
-			// This is to prevent any interaction when the view is not interactive.
-			if (_graphicsView is null || !_graphicsView.IsEnabled)
+			var actionMasked = e.ActionMasked;
+			var completesEnabledDispatch = actionMasked == MotionEventActions.Up && _touchSequenceStarted && _disabledByGesture;
+			if (actionMasked is MotionEventActions.Up or MotionEventActions.Cancel)
+				_touchSequenceStarted = false;
+
+			if (_graphicsView is null || (!_graphicsView.IsEnabled && !completesEnabledDispatch))
 			{
 				return false;
 			}
+
+			if (actionMasked == MotionEventActions.Down)
+				_touchSequenceStarted = true;
 
 			int touchCount = e.PointerCount;
 			var touchPoints = new PointF[touchCount];
@@ -58,8 +113,6 @@ namespace Microsoft.Maui.Platform
 			{
 				touchPoints[i] = new PointF(e.GetX(i) / _scale, e.GetY(i) / _scale);
 			}
-
-			var actionMasked = e.Action & MotionEventActions.Mask;
 
 			switch (actionMasked)
 			{
@@ -86,8 +139,8 @@ namespace Microsoft.Maui.Platform
 		{
 			_dragStarted = false;
 			_lastMovedViewPoints = points;
-			_graphicsView?.StartInteraction(points);
 			_pressedContained = true;
+			_graphicsView?.StartInteraction(points);
 		}
 
 		public void TouchesMoved(PointF[] points)
@@ -160,6 +213,15 @@ namespace Microsoft.Maui.Platform
 
 		public void Connect(IGraphicsView graphicsView) => _graphicsView = graphicsView;
 
-		public void Disconnect() => _graphicsView = null;
+		public void Disconnect()
+		{
+			var graphicsView = _graphicsView;
+			var cancelInteraction = _touchSequenceStarted && _enabledInteractionDispatchAction.HasValue && IsProcessingGestureTouch;
+			_graphicsView = null;
+			_touchSequenceStarted = false;
+			_pressedContained = false;
+			if (cancelInteraction)
+				graphicsView?.CancelInteraction();
+		}
 	}
 }

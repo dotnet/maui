@@ -13,10 +13,10 @@ namespace Microsoft.Maui.Controls
 		/// The backing store for the <see cref="ISafeAreaElement.SafeAreaEdges" /> bindable property.
 		/// </summary>
 		public static readonly BindableProperty SafeAreaEdgesProperty =
-			BindableProperty<SafeAreaEdges>.CreateCompatible(nameof(ISafeAreaElement.SafeAreaEdges), typeof(ISafeAreaElement), SafeAreaEdges.Default,
+			BindableProperty.Create(nameof(ISafeAreaElement.SafeAreaEdges), typeof(SafeAreaEdges), typeof(ISafeAreaElement), SafeAreaEdges.Default,
 									defaultValueCreator: SafeAreaEdgesDefaultValueCreator);
 
-		static SafeAreaEdges SafeAreaEdgesDefaultValueCreator(BindableObject bindable)
+		static object SafeAreaEdgesDefaultValueCreator(BindableObject bindable)
 			=> bindable is ISafeAreaElementController controller
 				? controller.SafeAreaEdgesDefaultValueCreator()
 				: SafeAreaEdges.Default;
@@ -29,7 +29,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The <see cref="SafeAreaRegions"/> for the specified edge.</returns>
 		internal static SafeAreaRegions GetEdgeValue(BindableObject bindable, int edge)
 		{
-			var edges = bindable.GetValue((BindableProperty<SafeAreaEdges>)SafeAreaEdgesProperty);
+			var edges = (SafeAreaEdges)bindable.GetValue(SafeAreaEdgesProperty);
 			return edges.GetEdge(edge);
 		}
 
