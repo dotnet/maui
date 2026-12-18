@@ -35,7 +35,7 @@ description as usual.
 | Platform | Presentation |
 | --- | --- |
 | iOS / Mac Catalyst | `UIButton.Menu`, with `ShowsMenuAsPrimaryAction`; fresh deferred menu contents on each opening |
-| Android | Anchored AppCompat `PopupMenu`; separators become native menu groups |
+| Android | Anchored AppCompat popup; separators become native menu groups |
 | Windows | Native `Button.Flyout`, using the existing `MenuFlyout` handlers |
 
 Native activation provides touch, mouse, keyboard and accessibility activation.
