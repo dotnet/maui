@@ -6,6 +6,7 @@ using Microsoft.Maui.Graphics;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>A <see cref="System.ComponentModel.TypeConverter"/> that converts strings into <see cref="Microsoft.Maui.Controls.Shapes.Rectangle"/>s for use with <see cref="Microsoft.Maui.Controls.AbsoluteLayout"/>s.</summary>
+	[Xaml.ProvideCompiled("Microsoft.Maui.Controls.XamlC.BoundsTypeConverter")]
 	public sealed class BoundsTypeConverter : TypeConverter
 	{
 		public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType)
