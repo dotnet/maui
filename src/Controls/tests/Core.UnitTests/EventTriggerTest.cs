@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Xunit;
 
@@ -22,6 +23,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			InvokeCount++;
 		}
+	}
+
+	internal class RecordingTriggerAction : TriggerAction<BindableObject>
+	{
+		readonly List<string> _calls;
+		readonly string _name;
+
+		public RecordingTriggerAction(List<string> calls, string name)
+		{
+			_calls = calls;
+			_name = name;
+		}
+
+		protected override void Invoke(BindableObject sender) => _calls.Add(_name);
 	}
 
 	internal class MockBindableWithEvent : VisualElement
@@ -58,7 +73,63 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		public static int HandlerCount => Pulse?.GetInvocationList().Length ?? 0;
 
+		public static void Fire(BindableObject sender) => Pulse?.Invoke(sender, EventArgs.Empty);
+
 		public static void ClearHandlers() => Pulse = null;
+	}
+
+	internal class MockViewWithImmediateStaticEvent : Label
+	{
+		static EventHandler _pulse;
+
+		public static MockViewWithImmediateStaticEvent Target { get; set; }
+		public static int RemoveCount { get; private set; }
+		public static int RemoveThreadId { get; private set; }
+
+		public static event EventHandler Pulse
+		{
+			add
+			{
+				_pulse += value;
+				if (Target is not null)
+					value(Target, EventArgs.Empty);
+			}
+			remove
+			{
+				RemoveCount++;
+				RemoveThreadId = Environment.CurrentManagedThreadId;
+				_pulse -= value;
+			}
+		}
+
+		public static int HandlerCount => _pulse?.GetInvocationList().Length ?? 0;
+
+		public static void ClearHandlers()
+		{
+			Target = null;
+			_pulse = null;
+			RemoveCount = 0;
+			RemoveThreadId = 0;
+		}
+	}
+
+	internal class MockViewWithInstancePulse : Label
+	{
+		public event EventHandler Pulse;
+	}
+
+	internal class AttachTriggerAction : TriggerAction<BindableObject>
+	{
+		readonly MockViewWithInstancePulse _target;
+		readonly EventTrigger _trigger;
+
+		public AttachTriggerAction(MockViewWithInstancePulse target, EventTrigger trigger)
+		{
+			_target = target;
+			_trigger = trigger;
+		}
+
+		protected override void Invoke(BindableObject sender) => _target.Triggers.Add(_trigger);
 	}
 
 
@@ -177,9 +248,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					var targets = CreateStaticEventTargets(trigger, batchSize, attach: true);
 					CollectTargets();
 					Assert.All(targets, reference => Assert.False(reference.IsAlive));
-					Assert.Equal(0, MockViewWithStaticEvent.HandlerCount);
+					Assert.Equal(batchSize, MockViewWithStaticEvent.HandlerCount);
 				}
 
+				var sweep = new MockViewWithStaticEvent();
+				var sweepTrigger = new EventTrigger { Event = nameof(MockViewWithStaticEvent.Pulse) };
+				sweep.Triggers.Add(sweepTrigger);
+				Assert.Equal(1, MockViewWithStaticEvent.HandlerCount);
+				sweep.Triggers.Remove(sweepTrigger);
+				Assert.Equal(0, MockViewWithStaticEvent.HandlerCount);
 				GC.KeepAlive(trigger);
 			}
 			finally
@@ -201,6 +278,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				CollectTargets();
 
 				Assert.False(collected[0].IsAlive);
+				var sweep = new MockViewWithStaticEvent();
+				var sweepTrigger = new EventTrigger { Event = nameof(MockViewWithStaticEvent.Pulse) };
+				sweep.Triggers.Add(sweepTrigger);
+				Assert.Equal(2, MockViewWithStaticEvent.HandlerCount);
+				sweep.Triggers.Remove(sweepTrigger);
 				Assert.Equal(1, MockViewWithStaticEvent.HandlerCount);
 				GC.KeepAlive(liveTarget);
 			}
@@ -209,6 +291,103 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				liveTarget.Triggers.Remove(trigger);
 				MockViewWithStaticEvent.ClearHandlers();
 			}
+		}
+
+		[Fact, Category(TestCategory.Memory)]
+		public void EventTrigger_Event_PrunesTheCollectedTargetWithoutReorderingCallbacks()
+		{
+			var calls = new List<string>();
+			var triggerA = new EventTrigger
+			{
+				Event = nameof(MockViewWithStaticEvent.Pulse),
+				Actions = { new RecordingTriggerAction(calls, "A") }
+			};
+			var triggerB = new EventTrigger
+			{
+				Event = nameof(MockViewWithStaticEvent.Pulse),
+				Actions = { new RecordingTriggerAction(calls, "B") }
+			};
+			var firstA = AttachTransientStaticEventTarget(triggerA);
+			var targetB = new MockViewWithStaticEvent();
+			var secondA = new MockViewWithStaticEvent();
+			var sweep = new MockViewWithStaticEvent();
+			var sweepTrigger = new EventTrigger { Event = nameof(MockViewWithStaticEvent.Pulse) };
+
+			try
+			{
+				targetB.Triggers.Add(triggerB);
+				secondA.Triggers.Add(triggerA);
+				CollectTargets();
+				Assert.False(firstA.IsAlive);
+
+				sweep.Triggers.Add(sweepTrigger);
+				MockViewWithStaticEvent.Fire(targetB);
+				Assert.Equal(new[] { "B", "A" }, calls);
+			}
+			finally
+			{
+				sweep.Triggers.Remove(sweepTrigger);
+				secondA.Triggers.Remove(triggerA);
+				targetB.Triggers.Remove(triggerB);
+				MockViewWithStaticEvent.ClearHandlers();
+			}
+		}
+
+		[Fact, Category(TestCategory.Memory)]
+		public void EventTrigger_Event_ReentrantAddTracksOriginalStaticRegistration()
+		{
+			var instanceTarget = new MockViewWithInstancePulse();
+			var trigger = new EventTrigger { Event = nameof(MockViewWithImmediateStaticEvent.Pulse) };
+			trigger.Actions.Add(new AttachTriggerAction(instanceTarget, trigger));
+
+			try
+			{
+				var target = CreateImmediateStaticEventTarget(trigger);
+				CollectTargets();
+				Assert.False(target.IsAlive);
+				Assert.Equal(0, MockViewWithImmediateStaticEvent.RemoveCount);
+
+				var sweep = new MockViewWithImmediateStaticEvent();
+				var sweepTrigger = new EventTrigger { Event = nameof(MockViewWithImmediateStaticEvent.Pulse) };
+				var subscribingThread = Environment.CurrentManagedThreadId;
+				sweep.Triggers.Add(sweepTrigger);
+				Assert.Equal(1, MockViewWithImmediateStaticEvent.HandlerCount);
+				Assert.Equal(1, MockViewWithImmediateStaticEvent.RemoveCount);
+				Assert.Equal(subscribingThread, MockViewWithImmediateStaticEvent.RemoveThreadId);
+				sweep.Triggers.Remove(sweepTrigger);
+				Assert.Equal(0, MockViewWithImmediateStaticEvent.HandlerCount);
+				GC.KeepAlive(instanceTarget);
+			}
+			finally
+			{
+				instanceTarget.Triggers.Remove(trigger);
+				MockViewWithImmediateStaticEvent.ClearHandlers();
+			}
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference CreateImmediateStaticEventTarget(EventTrigger trigger)
+		{
+			var target = new MockViewWithImmediateStaticEvent();
+			var reference = new WeakReference(target);
+			MockViewWithImmediateStaticEvent.Target = target;
+			try
+			{
+				target.Triggers.Add(trigger);
+			}
+			finally
+			{
+				MockViewWithImmediateStaticEvent.Target = null;
+			}
+			return reference;
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference AttachTransientStaticEventTarget(EventTrigger trigger)
+		{
+			var target = new MockViewWithStaticEvent();
+			target.Triggers.Add(trigger);
+			return new WeakReference(target);
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]

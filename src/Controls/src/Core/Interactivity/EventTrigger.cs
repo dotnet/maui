@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Internals;
 
@@ -17,7 +16,8 @@ namespace Microsoft.Maui.Controls
 	{
 		static readonly MethodInfo s_handlerinfo = typeof(EventTrigger).GetRuntimeMethods().Single(mi => mi.Name == "OnEventTriggered" && mi.IsPublic == false);
 		readonly List<WeakReference<BindableObject>> _associatedObjects = new List<WeakReference<BindableObject>>();
-		readonly ConditionalWeakTable<BindableObject, StaticEventSubscriptions> _staticEventSubscriptions = new();
+		static readonly List<StaticEventSubscription> s_staticEventSubscriptions = new();
+		static readonly object s_staticEventSubscriptionsLock = new();
 
 		EventInfo _eventinfo;
 
@@ -58,6 +58,7 @@ namespace Microsoft.Maui.Controls
 		internal override void OnAttachedTo(BindableObject bindable)
 		{
 			base.OnAttachedTo(bindable);
+			_associatedObjects.RemoveAll(wr => !wr.TryGetTarget(out _));
 			if (!string.IsNullOrEmpty(Event))
 				AttachHandlerTo(bindable);
 			_associatedObjects.Add(new WeakReference<BindableObject>(bindable));
@@ -67,7 +68,9 @@ namespace Microsoft.Maui.Controls
 		{
 			_associatedObjects.RemoveAll(wr =>
 			{
-				if (wr.TryGetTarget(out var target) && target == bindable)
+				if (!wr.TryGetTarget(out var target))
+					return true;
+				if (target == bindable)
 				{
 					DetachHandlerFrom(bindable);
 					return true;
@@ -85,56 +88,117 @@ namespace Microsoft.Maui.Controls
 
 		void AttachHandlerTo(BindableObject bindable)
 		{
+			EventInfo eventInfo = null;
+			Delegate handler = null;
 			try
 			{
-				_eventinfo = bindable.GetType().GetRuntimeEvent(Event);
-				_handlerdelegate = ((EventHandler)OnEventTriggered).Method.CreateDelegate(_eventinfo.EventHandlerType, this);
+				eventInfo = bindable.GetType().GetRuntimeEvent(Event);
+				if (eventInfo.GetAddMethod(true).IsStatic)
+				{
+					var callback = new EventCallback(this);
+					handler = ((EventHandler)callback.OnEventTriggered).Method.CreateDelegate(eventInfo.EventHandlerType, callback);
+				}
+				else
+				{
+					handler = ((EventHandler)OnEventTriggered).Method.CreateDelegate(eventInfo.EventHandlerType, this);
+				}
 			}
 			catch (Exception)
 			{
 				MauiLogger<EventTrigger>.Log(LogLevel.Warning, $"Cannot attach EventTrigger to {bindable.GetType()}.{Event}. Check if the handler exists and if the signature is right.");
 			}
-			if (_eventinfo != null && _handlerdelegate != null)
+			if (eventInfo is not null && handler is not null)
 			{
-				_eventinfo.AddEventHandler(bindable, _handlerdelegate);
-				if (_eventinfo.GetAddMethod(true).IsStatic)
+				_eventinfo = eventInfo;
+				_handlerdelegate = handler;
+				if (eventInfo.GetAddMethod(true).IsStatic)
 				{
-					_staticEventSubscriptions.GetValue(bindable, _ => new StaticEventSubscriptions()).Add(_eventinfo, _handlerdelegate);
+					PruneDeadStaticEventSubscriptions(eventInfo);
+				}
+				eventInfo.AddEventHandler(bindable, handler);
+				if (eventInfo.GetAddMethod(true).IsStatic)
+				{
+					lock (s_staticEventSubscriptionsLock)
+						s_staticEventSubscriptions.Add(new StaticEventSubscription(bindable, eventInfo, handler));
 				}
 			}
 		}
 
 		void DetachHandlerFrom(BindableObject bindable)
 		{
-			if (_staticEventSubscriptions.TryGetValue(bindable, out var subscriptions))
+			var removedStaticSubscription = false;
+			foreach (var subscription in GetStaticEventSubscriptions(bindable))
 			{
-				subscriptions.UnsubscribeAll();
-				_staticEventSubscriptions.Remove(bindable);
+				RemoveStaticEventSubscription(subscription);
+				removedStaticSubscription = true;
 			}
-			else if (_eventinfo is not null && _handlerdelegate is not null && !_eventinfo.GetAddMethod(true).IsStatic)
+			if (!removedStaticSubscription && _eventinfo is not null && _handlerdelegate is not null && !_eventinfo.GetAddMethod(true).IsStatic)
 			{
 				_eventinfo.RemoveEventHandler(bindable, _handlerdelegate);
 			}
 		}
 
-		sealed class StaticEventSubscriptions
+		static StaticEventSubscription[] GetStaticEventSubscriptions(BindableObject bindable)
 		{
-			readonly List<(EventInfo EventInfo, Delegate Handler)> _registrations = new();
+			lock (s_staticEventSubscriptionsLock)
+				return s_staticEventSubscriptions.Where(subscription =>
+					subscription.Target.TryGetTarget(out var target) && target == bindable).ToArray();
+		}
 
-			~StaticEventSubscriptions() => UnsubscribeAll();
+		static void PruneDeadStaticEventSubscriptions(EventInfo eventInfo)
+		{
+			StaticEventSubscription[] deadSubscriptions;
+			lock (s_staticEventSubscriptionsLock)
+				deadSubscriptions = s_staticEventSubscriptions.Where(subscription =>
+					subscription.EventInfo.Equals(eventInfo) && !subscription.Target.TryGetTarget(out _)).ToArray();
 
-			public void Add(EventInfo eventInfo, Delegate handler) => _registrations.Add((eventInfo, handler));
-
-			public void UnsubscribeAll()
+			foreach (var subscription in deadSubscriptions)
 			{
-				foreach (var (eventInfo, handler) in _registrations)
-				{
-					eventInfo.RemoveEventHandler(null, handler);
-				}
-
-				_registrations.Clear();
-				GC.SuppressFinalize(this);
+				RemoveStaticEventSubscription(subscription);
 			}
+		}
+
+		static void RemoveStaticEventSubscription(StaticEventSubscription subscription)
+		{
+			lock (s_staticEventSubscriptionsLock)
+			{
+				if (!s_staticEventSubscriptions.Remove(subscription))
+					return;
+			}
+
+			try
+			{
+				subscription.EventInfo.RemoveEventHandler(null, subscription.Handler);
+			}
+			catch
+			{
+				lock (s_staticEventSubscriptionsLock)
+					s_staticEventSubscriptions.Add(subscription);
+				throw;
+			}
+		}
+
+		sealed class StaticEventSubscription
+		{
+			public StaticEventSubscription(BindableObject target, EventInfo eventInfo, Delegate handler)
+			{
+				Target = new WeakReference<BindableObject>(target);
+				EventInfo = eventInfo;
+				Handler = handler;
+			}
+
+			public WeakReference<BindableObject> Target { get; }
+			public EventInfo EventInfo { get; }
+			public Delegate Handler { get; }
+		}
+
+		sealed class EventCallback
+		{
+			readonly EventTrigger _trigger;
+
+			public EventCallback(EventTrigger trigger) => _trigger = trigger;
+
+			public void OnEventTriggered(object sender, EventArgs e) => _trigger.OnEventTriggered(sender, e);
 		}
 
 		void OnEventTriggered(object sender, EventArgs e)
