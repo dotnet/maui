@@ -8,6 +8,7 @@
 
     <ContentPage.Behaviors>
         <toolkit:EventToCommandBehavior
+                x:DataType="pageModels:ManageMetaPageModel"
                 BindingContext="{Binding Path=BindingContext, Source={x:Reference MetaPage}, x:DataType=ContentPage}"
                 EventName="Appearing"                
                 Command="{Binding AppearingCommand}" />

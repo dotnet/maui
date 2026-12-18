@@ -312,7 +312,9 @@ flowchart TD
 
 - **Which PRs:** open, not draft, changing files under `src/`, targeting a branch whose `maui-pr-uitests` pipeline
   builds run-tests dispatches (today `main`). Bots, `[autopilot]` follow-ups and PRs by simonrozsival are skipped,
-  as are PRs Autopilot is already running on. A fork PR runs automatically only when its author has write access
+  as are PRs MAUI Autopilot has run on (any `s/autopilot-*` label or Autopilot status comment): Autopilot runs their
+  tests itself. When a maintainer comments `/review autopilot`, the gate stops its runs for the PR, removes its labels
+  and hides its comments. A fork PR runs automatically only when its author has write access
   or `maui-pr` already ran on its head; otherwise a maintainer comments `/review readiness`.
 - **When it runs:** as soon as a PR is opened ready for review, marked ready, reopened, or gets a new commit.
   `autopilot-readiness-trigger.yml` (`pull_request`, no privileges) records the PR number and waits a minute so
