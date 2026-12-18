@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Controls
 		static readonly MethodInfo s_handlerinfo = typeof(EventTrigger).GetRuntimeMethods().Single(mi => mi.Name == "OnEventTriggered" && mi.IsPublic == false);
 		readonly List<WeakReference<BindableObject>> _associatedObjects = new List<WeakReference<BindableObject>>();
 		readonly ConditionalWeakTable<BindableObject, List<(EventInfo EventInfo, Delegate Handler)>> _instanceEventSubscriptions = new();
+		readonly ConditionalWeakTable<BindableObject, List<Delegate>> _staticEventHandlers = new();
 		static readonly List<StaticEventSubscription> s_staticEventSubscriptions = new();
 		static readonly object s_staticEventSubscriptionsLock = new();
 
@@ -116,6 +117,7 @@ namespace Microsoft.Maui.Controls
 				eventInfo.AddEventHandler(bindable, handler);
 				if (isStatic)
 				{
+					_staticEventHandlers.GetValue(bindable, _ => new()).Add(handler);
 					lock (s_staticEventSubscriptionsLock)
 						s_staticEventSubscriptions.Add(new StaticEventSubscription(this, bindable, eventInfo, handler));
 				}
@@ -132,6 +134,7 @@ namespace Microsoft.Maui.Controls
 			{
 				RemoveStaticEventSubscription(subscription);
 			}
+			_staticEventHandlers.Remove(bindable);
 			if (_instanceEventSubscriptions.TryGetValue(bindable, out var subscriptions))
 			{
 				foreach (var (eventInfo, handler) in subscriptions)

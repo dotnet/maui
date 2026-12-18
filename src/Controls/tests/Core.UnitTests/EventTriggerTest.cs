@@ -78,6 +78,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public static void ClearHandlers() => Pulse = null;
 	}
 
+	internal class MockViewWithWeakStaticEvent : Label
+	{
+		static WeakEventManager _publisher = new();
+
+		public static event EventHandler Pulse
+		{
+			add => _publisher.AddEventHandler(value, nameof(Pulse));
+			remove => _publisher.RemoveEventHandler(value, nameof(Pulse));
+		}
+
+		public static void Fire(BindableObject sender) => _publisher.HandleEvent(sender, EventArgs.Empty, nameof(Pulse));
+
+		public static void ClearHandlers() => _publisher = new WeakEventManager();
+	}
+
 	internal class MockViewWithImmediateStaticEvent : Label
 	{
 		static EventHandler _pulse;
@@ -335,6 +350,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				liveTarget.Triggers.Remove(trigger);
 				MockViewWithStaticEvent.ClearHandlers();
+			}
+		}
+
+		[Fact, Category(TestCategory.Memory)]
+		public void EventTrigger_Event_LiveAttachmentKeepsWeakStaticEventCallbackAlive()
+		{
+			var target = new MockViewWithWeakStaticEvent();
+			var action = new CountingTriggerAction();
+			var trigger = new EventTrigger { Event = nameof(MockViewWithWeakStaticEvent.Pulse), Actions = { action } };
+			target.Triggers.Add(trigger);
+
+			try
+			{
+				CollectTargets();
+				MockViewWithWeakStaticEvent.Fire(target);
+				Assert.Equal(1, action.InvokeCount);
+
+				target.Triggers.Remove(trigger);
+				MockViewWithWeakStaticEvent.Fire(target);
+				Assert.Equal(1, action.InvokeCount);
+				GC.KeepAlive(target);
+			}
+			finally
+			{
+				MockViewWithWeakStaticEvent.ClearHandlers();
 			}
 		}
 
