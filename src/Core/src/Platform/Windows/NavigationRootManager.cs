@@ -89,10 +89,13 @@ namespace Microsoft.Maui.Platform
 			if (_disconnected)
 				return;
 
-			_platformWindow.GetTargetOrDefault()?
-				.GetWindow()?
-				.Handler?
-				.UpdateValue(nameof(IWindow.TitleBarDragRectangles));
+			// A modal root can still receive size changes while the window handler is being disconnected.
+			if (_platformWindow.TryGetTarget(out var platformWindow) &&
+				platformWindow.GetWindow()?.Handler is { PlatformView: Window handlerWindow } handler &&
+				handlerWindow == platformWindow)
+			{
+				handler.UpdateValue(nameof(IWindow.TitleBarDragRectangles));
+			}
 		}
 
 		void WindowRootViewOnApplyTemplateFinished(object? sender, System.EventArgs e) =>

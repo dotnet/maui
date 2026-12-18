@@ -68,6 +68,10 @@
                                 Clicked="LoadMultiplePages_Clicked"
                                 AutomationId="LoadMultiplePagesButton"/>
                 </HorizontalStackLayout>
+                <Button Text="Bundled History Pages"
+                        IsVisible="{OnPlatform Default=False, iOS=True, MacCatalyst=True}"
+                        Clicked="LoadBundledHistoryPages_Clicked"
+                        AutomationId="LoadBundledHistoryPagesButton"/>
                 <Label Text="Is Visible"
                        FontSize="16"
                        FontAttributes="Bold"/>

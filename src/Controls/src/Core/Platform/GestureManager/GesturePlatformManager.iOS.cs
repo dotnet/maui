@@ -292,6 +292,7 @@ namespace Microsoft.Maui.Controls.Platform
 			var swipeRecognizer = recognizer as SwipeGestureRecognizer;
 			if (swipeRecognizer != null)
 			{
+				var distanceRecognizer = new SwipeDistanceRecognizer();
 				var returnAction = new Action<SwipeDirection>((direction) =>
 				{
 					var swipeGestureRecognizer = weakRecognizer.Target as SwipeGestureRecognizer;
@@ -301,11 +302,27 @@ namespace Microsoft.Maui.Controls.Platform
 					if (swipeGestureRecognizer != null && view != null)
 					{
 						var transformedDirection = SwipeGestureExtensions.TransformSwipeDirectionForRotation(direction, view.Rotation);
-						swipeGestureRecognizer.SendSwiped(view, transformedDirection);
+
+						// Without an explicit Threshold the native recognition is enough.
+						if (swipeGestureRecognizer.IsSet(SwipeGestureRecognizer.ThresholdProperty))
+						{
+							distanceRecognizer.InvokeWhenDistanceExceeds(swipeGestureRecognizer.Direction, swipeGestureRecognizer.Threshold, () =>
+							{
+								if (weakRecognizer.Target is SwipeGestureRecognizer target &&
+									(weakEventTracker.Target as GesturePlatformManager)?._handler.VirtualView is View targetView)
+								{
+									target.SendSwiped(targetView, transformedDirection);
+								}
+							});
+						}
+						else
+						{
+							swipeGestureRecognizer.SendSwiped(view, transformedDirection);
+						}
 					}
 				});
 				var uiRecognizer = CreateSwipeRecognizer(swipeRecognizer.Direction, returnAction, 1);
-				return new List<UIGestureRecognizer?> { uiRecognizer };
+				return new List<UIGestureRecognizer?> { uiRecognizer, distanceRecognizer };
 			}
 
 			var pinchRecognizer = recognizer as IPinchGestureController;

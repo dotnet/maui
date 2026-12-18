@@ -98,6 +98,8 @@ namespace UITest.Appium
 					{ "bundleId", _app.GetAppId() },
 					{ "environment", args},
 				});
+				if (_app is AppiumCatalystApp catalystApp)
+					catalystApp.DismissWindowRecoveryDialog();
 			}
 			else if (_app.Driver is WindowsDriver windowsDriver)
 			{

@@ -213,10 +213,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (holder is SimpleViewHolder emptyViewHolder && emptyViewHolder.View != null)
 				{
+					if (emptyViewHolder.ItemView is EmptyViewContentView { View: null } emptyContent)
+						emptyContent.RealizeContent(emptyViewHolder.View, ItemsView);
+
 					// For templated empty views, this will happen on bind. But if we just have a plain-old View,
 					// we need to add it as a "child" of the ItemsView here so that stuff like Visual and FlowDirection
 					// propagate to the controls in the EmptyView
-					ItemsView.AddLogicalChild(emptyViewHolder.View);
+					if (emptyViewHolder.View.Parent != ItemsView)
+						ItemsView.AddLogicalChild(emptyViewHolder.View);
 				}
 				else if (holder is TemplatedItemViewHolder templatedItemViewHolder && EmptyViewTemplate != null)
 				{
@@ -902,8 +906,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					(!allowConstantZero || row.Height is not { IsAbsolute: true, Value: 0 } ||
 						row.HasBindingsOtherThan(static (property, binding) =>
 							property == RowDefinition.HeightProperty &&
-							binding is Binding { Path: ".", Source: GridLength { IsAbsolute: true, Value: 0 }, Converter: null,
-								Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime, StringFormat: null })))
+							binding is Binding
+							{
+								Path: ".", Source: GridLength { IsAbsolute: true, Value: 0 }, Converter: null,
+								Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime, StringFormat: null
+							})))
 					return true;
 			}
 

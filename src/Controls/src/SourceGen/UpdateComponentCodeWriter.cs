@@ -861,6 +861,7 @@ static class UpdateComponentCodeWriter
 
 		var fqName = childType.ToFQDisplayString();
 		codeWriter.WriteLine($"var {childVar} = new {fqName}();");
+		newElement.RegisterSourceInfo(codeWriter, projectItem, compilation.Assembly.Name, childVar);
 
 		EmitNewElementNameScope(codeWriter, newElement, childVar, childType, rootType, existingNamedFields, compilation, xmlnsCache, typeCache);
 
@@ -917,8 +918,9 @@ static class UpdateComponentCodeWriter
 		var idx = addedCounter++;
 		var varName = $"__na_{idx}";
 
-		// Create instance
+		// Diagnostics observers can read source info synchronously when a child is attached.
 		codeWriter.WriteLine($"var {varName} = new {fqName}();");
+		element.RegisterSourceInfo(codeWriter, projectItem, compilation.Assembly.Name, varName);
 
 		EmitNewElementNameScope(codeWriter, element, varName, typeSymbol, rootType, existingNamedFields, compilation, xmlnsCache, typeCache);
 
@@ -1375,6 +1377,7 @@ static class UpdateComponentCodeWriter
 					var childIdx = addedCounter++;
 					var childVar = $"__na_{childIdx}";
 					codeWriter.WriteLine($"var {childVar} = new {childType.ToFQDisplayString()}();");
+					childElement.RegisterSourceInfo(codeWriter, projectItem, compilation.Assembly.Name, childVar);
 					EmitNewElementNameScope(codeWriter, childElement, childVar, childType, rootType, existingNamedFields, compilation, xmlnsCache, typeCache);
 					EmitNewElementProperties(codeWriter, childElement, childVar, childType, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
 					if (!EmitNewElementChildren(codeWriter, childElement, childVar, childNodeId, newIds, existingNamedFields, ref addedCounter, childType, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))

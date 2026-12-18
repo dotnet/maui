@@ -7,11 +7,13 @@ using Android.App;
 using Android.Content;
 using Android.Text;
 using Android.Views;
+using Android.Views.InputMethods;
 using Android.Widget;
 using AndroidX.AppCompat.Widget;
 using Google.Android.Material.Dialog;
 using Microsoft.Maui.Controls.Diagnostics;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Platform;
 using static Android.Views.ViewGroup;
 using AButton = Android.Widget.Button;
 using AppCompatActivity = AndroidX.AppCompat.App.AppCompatActivity;
@@ -266,6 +268,16 @@ namespace Microsoft.Maui.Controls.Platform
 				alertDialog.SetButton((int)DialogButtonType.Positive, arguments.Accept, (o, args) => arguments.SetResult(editText.Text));
 				alertDialog.SetButton((int)DialogButtonType.Negative, arguments.Cancel, (o, args) => arguments.SetResult(null));
 				alertDialog.SetCancelEvent((o, args) => { arguments.SetResult(null); });
+
+				editText.EditorAction += (o, args) =>
+				{
+					args.Handled = args.IsCompletedAction(ImeAction.Done);
+
+					if (args.Handled)
+					{
+						alertDialog.GetButton((int)DialogButtonType.Positive).PerformClick();
+					}
+				};
 
 				alertDialog.Window.SetSoftInputMode(SoftInput.StateVisible);
 				alertDialog.Show();
