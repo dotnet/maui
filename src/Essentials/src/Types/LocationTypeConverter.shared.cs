@@ -46,12 +46,11 @@ namespace Microsoft.Maui.Devices.Sensors
 			if (string.IsNullOrEmpty(strValue))
 				throw new InvalidOperationException($"Cannot convert \"{value}\" into {typeof(Location)}");
 
-			var span = strValue.AsSpan();
-			Span<Range> parts = stackalloc Range[3];
+			var parts = strValue!.Split(',');
 
-			if (span.Split(parts, ',') == 2
-				&& double.TryParse(span[parts[0]].Trim(), NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out double latitude)
-				&& double.TryParse(span[parts[1]].Trim(), NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out double longitude))
+			if (parts.Length == 2
+				&& double.TryParse(parts[0].Trim(), NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out double latitude)
+				&& double.TryParse(parts[1].Trim(), NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out double longitude))
 			{
 				return new Location(latitude, longitude);
 			}
@@ -71,7 +70,7 @@ namespace Microsoft.Maui.Devices.Sensors
 			if (value is not Location location)
 				throw new NotSupportedException();
 
-			return string.Create(CultureInfo.InvariantCulture, $"{location.Latitude},{location.Longitude}");
+			return $"{location.Latitude.ToString(CultureInfo.InvariantCulture)},{location.Longitude.ToString(CultureInfo.InvariantCulture)}";
 		}
 	}
 }
