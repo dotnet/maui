@@ -103,11 +103,12 @@ namespace Microsoft.Maui.Controls
 			if (owner is not null)
 				Collect(this, true, ref scrollHost, ref count);
 
+			var selected = count == 1 ? owner.GetContentScrollView(NSDirectionalRectEdge.Top) : null;
 			if (count != 1 || LargeTitleScrollCoordinator.GetSupportedScrollView(scrollHost) is not { } scrollView ||
-				(owner.GetContentScrollView(NSDirectionalRectEdge.Top) is { } selected && selected != scrollView) ||
+				(selected is not null && selected != scrollView) ||
 				LargeTitleScrollCoordinator.HasAppInsetOverride(_largeTitleScrollCoordinator, scrollView) ||
 				(_largeTitleScrollCoordinator?.IsRegisteredHost(scrollHost as Element) != true &&
-					HasAppOwnedListInset(scrollHost, scrollView)))
+					HasAppOwnedListInset(scrollHost, scrollView, selected == scrollView)))
 			{
 				_largeTitleScrollCoordinator?.ResetRegistration();
 				return;
@@ -116,7 +117,7 @@ namespace Microsoft.Maui.Controls
 			(_largeTitleScrollCoordinator ??= new()).Prepare(this, bounds, scrollHost, owner);
 		}
 
-		static bool HasAppOwnedListInset(IView host, UIScrollView scrollView)
+		static bool HasAppOwnedListInset(IView host, UIScrollView scrollView, bool selected)
 		{
 			var controller = (host.Handler as IPlatformViewHandler)?.ViewController;
 			// A controller can have configured insets before UIKit contains it or calculates the adjusted inset.
@@ -130,9 +131,10 @@ namespace Microsoft.Maui.Controls
 
 			var alreadyContained = controller?.ParentViewController is not null;
 			var behavior = scrollView.ContentInsetAdjustmentBehavior;
+			// A contained, app-selected table can have a zero UIKit inset once it moves inside the safe area.
 			return (behavior is UIScrollViewContentInsetAdjustmentBehavior.Always or UIScrollViewContentInsetAdjustmentBehavior.ScrollableAxes ||
 				(alreadyContained && behavior == UIScrollViewContentInsetAdjustmentBehavior.Automatic)) &&
-				scrollView.AdjustedContentInset.Top != scrollView.ContentInset.Top;
+				((alreadyContained && selected) || scrollView.AdjustedContentInset.Top != scrollView.ContentInset.Top);
 		}
 
 		internal void AdjustLargeTitleScrollBounds(IView child, ref Rect bounds) =>
