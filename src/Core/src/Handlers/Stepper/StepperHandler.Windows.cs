@@ -1,5 +1,8 @@
 ﻿#nullable disable
 using System;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -10,6 +13,8 @@ namespace Microsoft.Maui.Handlers
 		protected override void ConnectHandler(MauiStepper platformView)
 		{
 			platformView.ValueChanged += OnValueChanged;
+			platformView.GotFocus += OnFocusChanged;
+			platformView.LostFocus += OnFocusChanged;
 
 			base.ConnectHandler(platformView);
 		}
@@ -17,6 +22,8 @@ namespace Microsoft.Maui.Handlers
 		protected override void DisconnectHandler(MauiStepper platformView)
 		{
 			platformView.ValueChanged -= OnValueChanged;
+			platformView.GotFocus -= OnFocusChanged;
+			platformView.LostFocus -= OnFocusChanged;
 
 			base.DisconnectHandler(platformView);
 		}
@@ -45,6 +52,28 @@ namespace Microsoft.Maui.Handlers
 		public static void MapBackground(IStepperHandler handler, IStepper view)
 		{
 			handler.PlatformView?.UpdateBackground(view);
+		}
+
+		void OnFocusChanged(object sender, RoutedEventArgs e)
+		{
+			if (sender is not MauiStepper stepper || stepper != PlatformView)
+				return;
+
+			// A button can lose focus to another button in the same template.
+			var focusedElement = stepper.XamlRoot is { } root
+				? FocusManager.GetFocusedElement(root) as DependencyObject
+				: null;
+
+			for (var element = focusedElement; element is UIElement; element = VisualTreeHelper.GetParent(element))
+			{
+				if (element == stepper)
+				{
+					UpdateIsFocused(true);
+					return;
+				}
+			}
+
+			UpdateIsFocused(false);
 		}
 
 		void OnValueChanged(object sender, EventArgs e)
