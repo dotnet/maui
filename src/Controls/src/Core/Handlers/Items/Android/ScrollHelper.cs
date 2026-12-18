@@ -32,6 +32,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_lastScrollY = _recyclerView.ComputeVerticalScrollOffset();
 		}
 
+		// An explicit scroll supersedes an earlier collection update's attempt to keep the old offset.
+		public void CancelPendingOffsetAdjustment() => _undoNextScrollAdjustment = false;
+
 		public void AdjustScroll()
 		{
 			// This is the layout that makes the jumps requested before it.
