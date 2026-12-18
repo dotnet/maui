@@ -361,10 +361,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			var startIndex = args.OldStartingIndex;
 
-			if (startIndex < 0)
+			// Removing a source item changes its mapping in every virtual cycle, not the
+			// virtual adapter count by the number of items in this notification.
+			if (startIndex < 0 || (_container is CarouselView { Loop: true } && _notifier is AdapterNotifier { UsesCarouselAdapter: true }))
 			{
-				// INCC implementation isn't giving us enough information to know where the removed items were in the
-				// collection. So the best we can do is a NotifyDataSetChanged()
 				_notifier.NotifyDataSetChanged();
 				return;
 			}

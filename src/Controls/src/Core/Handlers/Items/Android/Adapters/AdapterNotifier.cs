@@ -8,6 +8,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly RecyclerView.Adapter _adapter;
 		readonly ItemsViewCollectionChangedDispatcher _dispatcher;
 
+		internal bool UsesCarouselAdapter => _adapter is CarouselViewAdapter<CarouselView, IItemsViewSource>;
+
 		public AdapterNotifier(RecyclerView.Adapter adapter, ItemsViewCollectionChangedDispatcher dispatcher = null)
 		{
 			_adapter = adapter;

@@ -880,6 +880,43 @@ namespace Microsoft.Maui.DeviceTests
 				=> Events.Add($"move:{fromPosition}:{toPosition}:{itemCount}");
 		}
 
+		[Fact]
+		public async Task RemovingLastLoopingItemResetsVirtualAdapterAndShowsEmptyView()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A" };
+			var emptyView = new Label { Text = "Nothing to show" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemTemplate = new DataTemplate(() => new Label()),
+				EmptyView = emptyView
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await AssertEventually(() => GetPlatformPosition(handler) >= 0 && Equals(carousel.CurrentItem, "A"));
+				var adapter = recycler.GetAdapter();
+				Assert.True(adapter.ItemCount > items.Count);
+				using var observer = new ReplacementObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					items.RemoveAt(0);
+					Assert.Equal(new[] { "reset" }, observer.Events);
+					await AssertEventually(() => recycler.GetAdapter() is EmptyViewAdapter && emptyView.Handler is not null);
+				}
+				finally
+				{
+					if (!adapter.IsDisposed())
+						adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(3, false)]
 		[InlineData(4, false)]
