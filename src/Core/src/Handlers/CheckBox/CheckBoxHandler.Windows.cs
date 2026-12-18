@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Handlers
 			return checkBox;
 		}
 
-		internal static void AdjustCheckBoxForNoText(CheckBox checkBox)
+		static void AdjustCheckBoxForNoText(CheckBox checkBox)
 		{
 			checkBox.MinWidth = 0;
 			checkBox.MinHeight = 0;
