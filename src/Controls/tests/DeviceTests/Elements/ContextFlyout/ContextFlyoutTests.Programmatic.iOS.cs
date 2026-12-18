@@ -771,27 +771,15 @@ namespace Microsoft.Maui.DeviceTests
 					var navigation = Assert.IsAssignableFrom<UINavigationController>(controller.PresentedViewController);
 					var page = Assert.IsAssignableFrom<UITableViewController>(navigation.TopViewController);
 
-					await AssertRow(0, "Delete", UIColor.SystemRed, UIColor.SystemRed);
-					await AssertRow(1, "Disabled delete", UIColor.SecondaryLabel, null);
-					await AssertRow(2, "Copy", UIColor.Label, null);
+					AssertRow(0, "Delete", UIColor.SystemRed, UIColor.SystemRed);
+					AssertRow(1, "Disabled delete", UIColor.SecondaryLabel, null);
+					AssertRow(2, "Copy", UIColor.Label, null);
 
-					async Task AssertRow(int row, string title, UIColor textColor, UIColor imageTint)
+					void AssertRow(int row, string title, UIColor textColor, UIColor imageTint)
 					{
-						// UITableViewCell.ContentConfiguration surfaces as a protocol wrapper, so read the typed
-						// configuration from the rendered list content view instead.
 						using var path = NSIndexPath.FromRowSection(row, 0);
-						await AssertEventually(() =>
-						{
-							page.TableView.LayoutIfNeeded();
-							var visibleCell = page.TableView.CellAt(path);
-							return visibleCell?.Window is not null && GetListContentView(visibleCell) is not null;
-						});
-						var cell = page.TableView.CellAt(path);
-						Assert.NotNull(cell);
-						var contentView = GetListContentView(cell);
-						Assert.NotNull(contentView);
-						var content = contentView.ListContentConfiguration;
-						Assert.NotNull(content);
+						using var cell = page.GetCell(page.TableView, path);
+						using var content = Assert.IsType<UIListContentConfiguration>(cell.ContentConfiguration);
 						Assert.Equal(title, content.Text);
 						Assert.NotNull(content.Image);
 						Assert.Equal(textColor, content.TextProperties.Color);
@@ -1358,9 +1346,6 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 #endif
-
-		static UIListContentView GetListContentView(UITableViewCell cell) =>
-			cell.ContentView as UIListContentView ?? cell.ContentView.FindDescendantView<UIListContentView>();
 
 		static async Task AssertCompactIconRow(UITableViewController page)
 		{
