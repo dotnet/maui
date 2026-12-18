@@ -50,11 +50,15 @@ namespace Microsoft.Maui.Platform
 
 		internal void MarkGestureHandled() => _gestureHandled = true;
 
+		internal bool IsProcessingGestureTouch { get; set; }
+
 		public override bool DispatchTouchEvent(MotionEvent? e)
 		{
 			var previousGestureHandled = _gestureHandled;
 			var previousEnabledAtUpDispatch = _enabledAtUpDispatch;
+			var previousIsProcessingGestureTouch = IsProcessingGestureTouch;
 			_gestureHandled = false;
+			IsProcessingGestureTouch = false;
 			try
 			{
 				_enabledAtUpDispatch = _touchSequenceStarted && e?.ActionMasked == MotionEventActions.Up && _graphicsView?.IsEnabled == true;
@@ -65,6 +69,7 @@ namespace Microsoft.Maui.Platform
 			{
 				_gestureHandled = previousGestureHandled;
 				_enabledAtUpDispatch = previousEnabledAtUpDispatch;
+				IsProcessingGestureTouch = previousIsProcessingGestureTouch;
 			}
 		}
 
@@ -198,13 +203,12 @@ namespace Microsoft.Maui.Platform
 		public void Disconnect()
 		{
 			var graphicsView = _graphicsView;
+			var cancelInteraction = _touchSequenceStarted && _enabledAtUpDispatch && IsProcessingGestureTouch;
 			_graphicsView = null;
-			if (_touchSequenceStarted)
-			{
-				_touchSequenceStarted = false;
-				_pressedContained = false;
+			_touchSequenceStarted = false;
+			_pressedContained = false;
+			if (cancelInteraction)
 				graphicsView?.CancelInteraction();
-			}
 		}
 	}
 }

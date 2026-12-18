@@ -735,6 +735,60 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task GraphicsViewDisconnectOutsideGestureDoesNotCancelInteraction(bool disableBeforeDisconnect, bool disconnectDuringRelease)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<GraphicsView, GraphicsViewHandler>()));
+
+			var graphicsView = new GraphicsView { WidthRequest = 160, HeightRequest = 160 };
+			var interactions = new List<string>();
+			graphicsView.StartInteraction += (_, _) => interactions.Add("Start");
+			graphicsView.EndInteraction += (_, _) => interactions.Add("End");
+			graphicsView.CancelInteraction += (_, _) => interactions.Add("Cancel");
+
+			await CreateHandlerAndAddToWindow<GraphicsViewHandler>(graphicsView, async handler =>
+			{
+				var target = handler.PlatformView;
+				await target.WaitForLayoutOrNonZeroSize();
+				float x = target.Width / 2f;
+				float y = target.Height / 2f;
+				long downTime = global::Android.OS.SystemClock.UptimeMillis();
+
+				DispatchTouchEvent(target, downTime, downTime, MotionEventActions.Down, x, y);
+				if (disableBeforeDisconnect)
+					graphicsView.IsEnabled = false;
+
+				if (disconnectDuringRelease)
+				{
+					EventHandler<global::Android.Views.View.TouchEventArgs> disconnectOnUp = (_, e) =>
+					{
+						if (e.Event?.ActionMasked == MotionEventActions.Up)
+							((IElementHandler)handler).DisconnectHandler();
+					};
+					target.Touch += disconnectOnUp;
+					try
+					{
+						DispatchTouchEvent(target, downTime, downTime + 50, MotionEventActions.Up, x, y);
+					}
+					finally
+					{
+						target.Touch -= disconnectOnUp;
+					}
+				}
+				else
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+
+				Assert.Null(((IElementHandler)handler).PlatformView);
+				Assert.Equal(new[] { "Start" }, interactions);
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task GraphicsViewInteractionCancelsWhenTapDisconnectsHandler(bool withShadow)

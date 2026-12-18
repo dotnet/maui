@@ -377,16 +377,24 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (e.Event != null)
 			{
-				var handled = OnTouchEvent(e.Event);
 				if (sender is PlatformTouchGraphicsView graphicsView)
 				{
-					if (handled)
-						graphicsView.MarkGestureHandled();
+					var wasProcessingGestureTouch = graphicsView.IsProcessingGestureTouch;
+					graphicsView.IsProcessingGestureTouch = true;
+					try
+					{
+						if (OnTouchEvent(e.Event))
+							graphicsView.MarkGestureHandled();
+					}
+					finally
+					{
+						graphicsView.IsProcessingGestureTouch = wasProcessingGestureTouch;
+					}
 					e.Handled = false;
 				}
 				else
 				{
-					e.Handled = handled;
+					e.Handled = OnTouchEvent(e.Event);
 				}
 			}
 		}
