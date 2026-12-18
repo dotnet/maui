@@ -3302,7 +3302,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(SelectionMode.None)]
 		[InlineData(SelectionMode.Multiple)]
-		public Task BindingObservedDeferredGroupEnumeratesPrecedingGroupOnce(SelectionMode mode)
+		public Task BindingObservedDeferredGroupReusesPrecedingGroupCount(SelectionMode mode)
 		{
 			SetupBuilder();
 			return InvokeOnMainThreadAsync(() =>
@@ -3319,6 +3319,7 @@ namespace Microsoft.Maui.DeviceTests
 				var adapter = recycler.GetAdapter();
 				var holder = adapter.OnCreateViewHolder(recycler, adapter.GetItemViewType(2));
 				adapter.OnBindViewHolder(holder, 2);
+				Assert.Equal("Item 0", Assert.IsType<TextViewHolder>(holder).TextView.Text);
 				var previousEnumerations = group.Enumerations;
 
 				adapter.OnBindViewHolder(holder, 3);
@@ -3326,7 +3327,7 @@ namespace Microsoft.Maui.DeviceTests
 				var textHolder = Assert.IsType<TextViewHolder>(holder);
 				Assert.Equal("Item 1", textHolder.TextView.Text);
 				Assert.False(textHolder.IsSelected);
-				Assert.Equal(1, group.Enumerations - previousEnumerations);
+				Assert.Equal(previousEnumerations, group.Enumerations);
 				adapter.OnViewRecycled(holder);
 			});
 		}
