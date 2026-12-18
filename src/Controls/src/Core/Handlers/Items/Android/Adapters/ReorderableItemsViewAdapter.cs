@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var itemsSource = ItemsSource;
 			var itemsView = ItemsView;
 
-			if (itemsSource == null || itemsView == null)
+			if (itemsSource == null || itemsView == null || CollectionChangedDispatcher.IsReorderingAhead)
 			{
 				return false;
 			}
@@ -36,13 +36,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (itemsView.IsGrouped)
 			{
+				if (CollectionChangedDispatcher.IsDispatchRequired && !CollectionChangedDispatcher.CanAttemptReorderAhead)
+					return false;
+
 				var (fromGroupIndex, fromIndex) = itemsSource.GetGroupAndIndex(fromPosition);
-				var fromList = itemsSource.GetGroup(fromGroupIndex) as IList;
+				var fromList = (itemsSource is ObservableGroupedSource fromGrouped
+					? fromGrouped.GetStagedGroup(fromGroupIndex) : itemsSource.GetGroup(fromGroupIndex)) as IList;
 				var fromItemsSource = itemsSource.GetGroupItemsViewSource(fromGroupIndex);
 				var fromItemIndex = fromIndex - (fromItemsSource?.HasHeader == true ? 1 : 0);
 
 				var (toGroupIndex, toIndex) = itemsSource.GetGroupAndIndex(toPosition);
-				var toList = itemsSource.GetGroup(toGroupIndex) as IList;
+				var toList = (itemsSource is ObservableGroupedSource toGrouped
+					? toGrouped.GetStagedGroup(toGroupIndex) : itemsSource.GetGroup(toGroupIndex)) as IList;
 				var toItemsSource = itemsSource.GetGroupItemsViewSource(toGroupIndex);
 				var toItemIndex = toIndex - (toItemsSource?.HasHeader == true ? 1 : 0);
 
@@ -70,52 +75,113 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return false;
 				}
 
-				if (fromItemIndex < 0 || fromItemIndex >= fromList.Count)
+				if (fromList == null || fromItemIndex < 0 || fromItemIndex >= fromList.Count)
 				{
 					return false;
 				}
 
-				if (toItemIndex < 0 || toItemIndex > toList.Count)
+				if (toList == null || toItemIndex < 0 || toItemIndex > toList.Count)
 				{
 					return false;
 				}
 
-				if (fromList != null && toList != null)
+				var reorderAhead = CollectionChangedDispatcher.IsDispatchRequired;
+				if (reorderAhead)
+				{
+					if (fromGroupIndex == toGroupIndex)
+					{
+						var canReorder = fromItemsSource is ObservableItemsSource { Snapshot: { } snapshot }
+							? CollectionChangedDispatcher.TryBeginReorderAhead(snapshot, fromItemIndex, toItemIndex)
+							: toItemIndex < fromList.Count && CollectionChangedDispatcher.TryBeginPlainGroupReorderAhead(fromList, fromGroupIndex);
+						if (!canReorder)
+							return false;
+					}
+					else
+					{
+						var canReorder = (fromItemsSource, toItemsSource) switch
+						{
+							(ObservableItemsSource { Snapshot: { } fromSnapshot }, ObservableItemsSource { Snapshot: { } toSnapshot }) =>
+								CollectionChangedDispatcher.TryBeginCrossGroupReorderAhead(fromSnapshot, fromItemIndex, toSnapshot, toItemIndex),
+							(ListSource, ListSource) =>
+								CollectionChangedDispatcher.TryBeginPlainGroupReorderAhead(fromList, fromGroupIndex, toList, toGroupIndex),
+							(ListSource plain, ObservableItemsSource { Snapshot: { } toSnapshot }) =>
+								CollectionChangedDispatcher.TryBeginMixedGroupReorderAhead(plain, fromList, fromGroupIndex, toSnapshot, fromItemIndex, toItemIndex, fromPlain: true),
+							(ObservableItemsSource { Snapshot: { } fromSnapshot }, ListSource plain) =>
+								CollectionChangedDispatcher.TryBeginMixedGroupReorderAhead(plain, toList, toGroupIndex, fromSnapshot, fromItemIndex, toItemIndex, fromPlain: false),
+							_ => false,
+						};
+						if (!canReorder)
+							return false;
+					}
+				}
+
+				bool notifyMove;
+				try
 				{
 					var fromItem = fromList[fromItemIndex];
 					SetObserveChanges(fromItemsSource, false);
 					SetObserveChanges(toItemsSource, false);
 					fromList.RemoveAt(fromItemIndex);
 					toList.Insert(toItemIndex, fromItem);
+					if (reorderAhead)
+						CollectionChangedDispatcher.StagePlainReorderUntilReset();
 					// Change observation is off, so the grouped source can't see that the group sizes changed.
 					if (itemsSource is ObservableGroupedSource groupedSource)
 					{
 						groupedSource.InvalidateGroupOffsets();
 					}
 
-					NotifyItemMoved(fromPosition, toPosition);
+					notifyMove = !reorderAhead || CollectionChangedDispatcher.ReorderAheadUpdatedSnapshots;
+					if (notifyMove)
+						NotifyItemMoved(fromPosition, toPosition);
+				}
+				finally
+				{
 					SetObserveChanges(fromItemsSource, true);
 					SetObserveChanges(toItemsSource, true);
-					itemsView.SendReorderCompleted();
-					return true;
+					if (reorderAhead)
+						CollectionChangedDispatcher.EndReorderAhead();
 				}
+				return CompleteReorder(itemsView, notifyMove);
 			}
 			else if (itemsView.ItemsSource is IList list)
 			{
 				var hasHeader = itemsSource.HasHeader;
 				var fromPositionInSource = hasHeader ? fromPosition - 1 : fromPosition;
 				var toPositionInSource = hasHeader ? toPosition - 1 : toPosition;
+				var reorderAhead = CollectionChangedDispatcher.IsDispatchRequired;
+				if (reorderAhead && (itemsSource is not UngroupedItemsSource { Snapshot: { } snapshot } ||
+					!CollectionChangedDispatcher.TryBeginReorderAhead(snapshot, fromPositionInSource, toPositionInSource)))
+					return false;
 
-				var fromItem = list[fromPositionInSource];
-				SetObserveChanges(itemsSource, false);
-				list.RemoveAt(fromPositionInSource);
-				list.Insert(toPositionInSource, fromItem);
-				NotifyItemMoved(fromPosition, toPosition);
-				SetObserveChanges(itemsSource, true);
-				itemsView.SendReorderCompleted();
-				return true;
+				bool notifyMove;
+				try
+				{
+					var fromItem = list[fromPositionInSource];
+					SetObserveChanges(itemsSource, false);
+					list.RemoveAt(fromPositionInSource);
+					list.Insert(toPositionInSource, fromItem);
+					notifyMove = !reorderAhead || CollectionChangedDispatcher.ReorderAheadUpdatedSnapshots;
+					if (notifyMove)
+						NotifyItemMoved(fromPosition, toPosition);
+				}
+				finally
+				{
+					SetObserveChanges(itemsSource, true);
+					if (reorderAhead)
+						CollectionChangedDispatcher.EndReorderAhead();
+				}
+				return CompleteReorder(itemsView, notifyMove);
 			}
 			return false;
+		}
+
+		bool CompleteReorder(TItemsView itemsView, bool notifiedMove)
+		{
+			// A deferred reset will refresh the adapter; do not tell ItemTouchHelper to animate a stale move.
+			if (notifiedMove || !CollectionChangedDispatcher.TryDispatchAfterPendingChanges(itemsView.SendReorderCompleted))
+				itemsView.SendReorderCompleted();
+			return notifiedMove;
 		}
 
 		void SetObserveChanges(IItemsViewSource itemsSource, bool enable)

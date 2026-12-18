@@ -4,7 +4,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	// Lets observable items sources notify observers about dataset changes
 	internal interface ICollectionChangedNotifier
 	{
-		void NotifyDataSetChanged();
+		void NotifyDataSetChanged(bool itemsInserted = false);
 		void NotifyItemChanged(IItemsViewSource source, int startIndex);
 		void NotifyItemInserted(IItemsViewSource source, int startIndex);
 		void NotifyItemMoved(IItemsViewSource source, int fromPosition, int toPosition);
