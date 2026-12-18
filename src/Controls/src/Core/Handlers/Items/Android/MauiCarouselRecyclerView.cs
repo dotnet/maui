@@ -465,7 +465,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
-			bool removingCurrentElement = currentItemPosition == -1;
+			var keepLastItemInView = Carousel.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView;
+			// A replacement earlier in this batch can leave CurrentItem pointing at the old
+			// instance until its callback runs. An insertion into a nonempty source doesn't
+			// remove that selection, and KeepLastItemInView will select the new tail anyway.
+			bool insertingIntoNonemptyTailFollowingLoop = Carousel.Loop && keepLastItemInView &&
+				e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Add && e.NewItems.Count < count;
+			bool removingCurrentElement = currentItemPosition == -1 && !insertingIntoNonemptyTailFollowingLoop;
 			bool removingLastElement = e.OldStartingIndex == count;
 			bool removingFirstElement = e.OldStartingIndex == 0;
 			bool removingAnyPrevious =
@@ -552,7 +558,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			// While Modifying the collection we should consider the ItemsUpdatingScrollMode to update the position
-			var keepLastItemInView = Carousel.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView;
 			if (Carousel.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView)
 			{
 				// Removing the current item falls back to the first item. A CurrentItem

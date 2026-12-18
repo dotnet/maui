@@ -1809,6 +1809,7 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges &&
 						carousel.Position == finalPosition && Equals(carousel.CurrentItem, items[finalPosition]) &&
 						GetPlatformPosition(handler) > 0 && GetPlatformPosition(handler) % items.Count == finalPosition);
+					Assert.Same(adapter, recycler.GetAdapter());
 					var insertion = observer.Events.IndexOf("insert:3:1");
 					var replacement = observer.Events.IndexOf($"change:{replacementPosition}:1");
 					Assert.True(insertion >= 0 && replacement >= 0);
@@ -1818,7 +1819,8 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					adapter.UnregisterAdapterDataObserver(observer);
+					if (!adapter.IsDisposed())
+						adapter.UnregisterAdapterDataObserver(observer);
 				}
 			});
 		}
