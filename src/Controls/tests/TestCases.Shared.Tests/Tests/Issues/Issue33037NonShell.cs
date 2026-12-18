@@ -35,7 +35,16 @@ public class Issue33037NonShell : _IssuesUITest
 			var x = list.CenterX();
 			var y = expanded.Bottom + 50;
 			var bottom = Math.Min(list.Bottom, App.WaitForElement("CloseScenario").GetRect().Top);
-			App.DragCoordinates(x, y + (bottom - y) / 3, x, y);
+			if (scenario == "FullHeightWrappers")
+			{
+				var dragStart = App.WaitForElement("Item 4").GetRect();
+				Assert.That(dragStart.CenterY(), Is.LessThan(bottom));
+				DragWithoutFling(dragStart.CenterX(), dragStart.CenterY(), firstRow.CenterY());
+			}
+			else
+			{
+				App.DragCoordinates(x, y + (bottom - y) / 3, x, y);
+			}
 			GetTitle(expanded: false);
 			AssertStableList(list);
 
