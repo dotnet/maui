@@ -95,6 +95,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 				=> member.MemberType,
 			MemberAccess { IsGetterAccessible: true, ExtensionResolvesInGeneratedCode: true } member => member.MemberType,
 			IndexAccess index when index.NamedArgumentExpression is not null || index.Index is int or string or EnumIndex => index.ResultType,
+			AttachedPropertyAccess attached => attached.PropertyType,
 			Cast { TargetType.IsValueType: false } cast => cast.TargetType,
 			MethodCall method when !method.IsExtension || method.ExtensionIsGloballyImported || method.FileLocalExtensionType is not null => method.ResultType,
 			ConditionalAccess conditional => conditional.Part is MemberAccess { IsExtension: false } bound
@@ -390,6 +391,7 @@ public sealed record Getter(string[] PatternMatchingExpressions, int ReadPrefixL
 		MemberAccess member => !(member.MemberType?.IsValueType ?? member.IsValueType),
 		IndexAccess index => !(index.ResultType?.IsValueType ?? index.IsValueType),
 		MethodCall method => !method.ResultType.IsValueType,
+		AttachedPropertyAccess attached => !attached.PropertyType.IsValueType,
 		_ => false,
 	};
 }
