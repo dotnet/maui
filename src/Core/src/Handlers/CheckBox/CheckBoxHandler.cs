@@ -28,7 +28,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IViewHandler.ContainerView)] = static (handler, view) =>
 			{
 				var hadContainer = handler.HasContainer;
-				ViewHandler.MapContainerView(handler, view);
+				PropertyMapper.GetPropertyDirect(ViewMapper, nameof(IViewHandler.ContainerView))?.Invoke(handler, view);
 				if (hadContainer != handler.HasContainer)
 				{
 					handler.UpdateValue(nameof(IView.Opacity));
