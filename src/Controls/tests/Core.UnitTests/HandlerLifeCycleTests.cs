@@ -15,6 +15,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class HandlerLifeCycleTests : BaseTestFixture
 	{
+		static IDisposable SetDisconnectRemovedViews(bool enabled = true)
+		{
+			AppContext.TryGetSwitch(TemplateUtilities.DisconnectRemovedViewsSwitch, out var previous);
+			AppContext.SetSwitch(TemplateUtilities.DisconnectRemovedViewsSwitch, enabled);
+			return new ActionDisposable(() => AppContext.SetSwitch(TemplateUtilities.DisconnectRemovedViewsSwitch, previous));
+		}
+
 		[Fact]
 		public void DisconnectTemplatedItemViewsSkipsReparentedViews()
 		{
@@ -46,6 +53,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public void ReplacingContentViewContentDisconnectsOldContentTree()
 		{
+			using var cleanup = SetDisconnectRemovedViews();
 			var checkBox = new CheckBox { Handler = new HandlerStub() };
 			var oldContent = new ContentView
 			{
@@ -63,11 +71,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(newContentHandler, newContent.Handler);
 		}
 
+		[Fact]
+		public void ReusingWebViewContentPreservesHandlerWithoutCleanupOptIn()
+		{
+			using var cleanup = SetDisconnectRemovedViews(false);
+			var webView = new WebView { Handler = new HandlerStub() };
+			var handler = webView.Handler;
+			var container = new ContentView { Content = webView };
+
+			container.Content = new Label();
+			Assert.Same(handler, webView.Handler);
+
+			container.Content = webView;
+			Assert.Same(handler, webView.Handler);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public void ReplacingPresentedContentDisconnectsOldContentTree(bool clearContent)
 		{
+			using var cleanup = SetDisconnectRemovedViews();
 			var checkBox = new CheckBox { Handler = new HandlerStub() };
 			var oldContent = new ContentView
 			{
@@ -98,6 +122,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public void ChangingControlTemplatePreservesPresentedContentHandler()
 		{
+			using var cleanup = SetDisconnectRemovedViews();
 			var content = new CheckBox { Handler = new HandlerStub() };
 			var contentHandler = content.Handler;
 			var oldPresenter = new ContentPresenter { Handler = new HandlerStub() };
@@ -121,6 +146,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public void ReplacingContentViewContentSkipsReparentedOldContent()
 		{
+			using var cleanup = SetDisconnectRemovedViews();
 			var oldContent = new Button { Handler = new HandlerStub() };
 			var oldContentHandler = oldContent.Handler;
 			var container = new ContentView { Handler = new HandlerStub(), Content = oldContent };
@@ -135,6 +161,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public void ReplacingContentViewContentRespectsManualDisconnectPolicy()
 		{
+			using var cleanup = SetDisconnectRemovedViews();
 			var oldContent = new Button { Handler = new HandlerStub() };
 			var oldContentHandler = oldContent.Handler;
 			HandlerProperties.SetDisconnectPolicy(oldContent, HandlerDisconnectPolicy.Manual);
@@ -148,6 +175,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public void ChangingControlTemplateDisconnectsOldTemplateRoot()
 		{
+			using var cleanup = SetDisconnectRemovedViews();
 			CheckBox oldTemplateCheckBox = null;
 			var contentView = new ContentView
 			{

@@ -8,6 +8,11 @@ namespace Microsoft.Maui.Controls
 {
 	internal static class TemplateUtilities
 	{
+		internal const string DisconnectRemovedViewsSwitch = "Microsoft.Maui.Controls.DisconnectRemovedViews";
+
+		static bool DisconnectRemovedViewsEnabled =>
+			AppContext.TryGetSwitch(DisconnectRemovedViewsSwitch, out var enabled) && enabled;
+
 		public static async Task<Element> FindTemplatedParentAsync(Element element)
 		{
 			if (element.RealParent is Application)
@@ -173,8 +178,8 @@ namespace Microsoft.Maui.Controls
 
 		internal static void DisconnectRemovedView(Element element)
 		{
-			// Skip views that were reparented or already disconnected.
-			if (element is not IView view || view.Handler is not { } handler || element.RealParent is not null)
+			if (element is not IView view || view.Handler is not { } handler || element.RealParent is not null
+				|| !DisconnectRemovedViewsEnabled)
 				return;
 
 #if PLATFORM
@@ -182,16 +187,23 @@ namespace Microsoft.Maui.Controls
 			// so wait for the platform unload to keep Handler available during Unloaded.
 			if (element.IsLoadedOnPlatform())
 			{
-				element.OnUnloaded(() =>
-				{
-					if (element.RealParent is null && view.Handler == handler)
-						view.DisconnectHandlers();
-				});
+				DisconnectAfterUnload(element, view, handler);
 				return;
 			}
 #endif
 
 			view.DisconnectHandlers();
+
+#if PLATFORM
+			static void DisconnectAfterUnload(Element element, IView view, IElementHandler handler)
+			{
+				element.OnUnloaded(() =>
+				{
+					if (element.RealParent is null && view.Handler == handler)
+						view.DisconnectHandlers();
+				});
+			}
+#endif
 		}
 	}
 }
