@@ -267,11 +267,12 @@ namespace Microsoft.Maui.Platform
 			if ((widthIsExplicit || heightIsExplicit) && view.Handler is IButtonHandler &&
 				CrossPlatformLayout is not null && child is UIButton { CurrentImage: not null })
 			{
-				// Keep the parent's constraint on auto-sized axes so minimums don't inflate the other dimension.
+				// On explicit axes, leave maximums to final size resolution so they don't
+				// reduce the other axis's automatic size.
 				if (widthIsExplicit)
-					widthConstraint = ViewHandlerExtensions.ResolveConstraints(widthConstraint, virtualViewWidth, view.MinimumWidth, view.MaximumWidth);
+					widthConstraint = Math.Max(widthConstraint, ResolveMinimum(view.MinimumWidth));
 				if (heightIsExplicit)
-					heightConstraint = ViewHandlerExtensions.ResolveConstraints(heightConstraint, virtualViewHeight, view.MinimumHeight, view.MaximumHeight);
+					heightConstraint = Math.Max(heightConstraint, ResolveMinimum(view.MinimumHeight));
 			}
 
 			if (child is null)

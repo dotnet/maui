@@ -215,6 +215,38 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task ButtonMeasuresAutomaticDimensionFromRequestedSizeWhenCapped(bool capWidth)
+		{
+			var button = new Button { Padding = 0 };
+			if (capWidth)
+			{
+				button.WidthRequest = 64;
+				button.MaximumWidthRequest = 32;
+			}
+			else
+			{
+				button.HeightRequest = 64;
+				button.MaximumHeightRequest = 32;
+			}
+
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var nativeButton = GetPlatformButton(handler);
+				var imageSize = capWidth ? new CGSize(128, 64) : new CGSize(64, 128);
+				using var renderer = new UIGraphicsImageRenderer(imageSize);
+				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, imageSize.Width, imageSize.Height)));
+				nativeButton.SetImage(image, UIControlState.Normal);
+
+				var view = (IView)button;
+				var measured = capWidth ? view.Measure(32, double.PositiveInfinity) : view.Measure(double.PositiveInfinity, 32);
+				Assert.Equal(new Size(32, 32), measured);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, TextTransform.Default, "Initial", "Updated")]
 		[InlineData(true, TextTransform.Default, "Initial", "Updated")]
 		[InlineData(false, TextTransform.Uppercase, "INITIAL", "UPDATED")]
