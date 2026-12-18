@@ -49,6 +49,8 @@ namespace Microsoft.Maui.Platform
 		{
 		}
 
+		internal virtual UIView HostedViewParent => this;
+
 		internal bool IsMeasureValid(double widthConstraint, double heightConstraint)
 		{
 			// Check the last constraints this View was measured with; if they're the same,

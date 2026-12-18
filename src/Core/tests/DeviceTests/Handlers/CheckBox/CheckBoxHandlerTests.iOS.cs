@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Threading.Tasks;
+using CoreAnimation;
 using CoreGraphics;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
@@ -12,6 +13,37 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CheckBoxHandlerTests
 	{
+		[Fact]
+		public Task ClipMasksGlyphAndViewContentTogether()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LabelStub { Text = "Clipped content" };
+				var checkBox = new CheckBoxStub { Content = content, Clip = new RectangleShapeStub(10, 10) };
+				var handler = CreateHandler(checkBox);
+				var host = handler.ContainerView;
+				host.Frame = new CGRect(0, 0, 200, 60);
+				host.LayoutSubviews();
+
+				var glyph = GetNativeCheckBox(handler);
+				var child = Assert.IsAssignableFrom<UIView>(content.Handler.PlatformView);
+				var group = glyph.Superview;
+				Assert.Same(group, child.Superview);
+				Assert.Same(host, group.Superview);
+				var mask = Assert.IsAssignableFrom<CAShapeLayer>(group.Layer.Mask);
+				Assert.Equal(group.Bounds.Size, mask.Path.BoundingBox.Size);
+
+				checkBox.Clip = null;
+				handler.UpdateValue(nameof(IView.Clip));
+				Assert.Null(group.Layer.Mask);
+
+				checkBox.Content = "Text";
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.Null(handler.ContainerView);
+				Assert.Null(glyph.Superview);
+			});
+		}
+
 		[Fact(DisplayName = "Accessibility Value Sets Correctly")]
 		public async Task AccessibilityValueSetsCorrectly()
 		{

@@ -47,7 +47,7 @@ namespace Microsoft.Maui.Handlers
 			PlatformView.RemoveFromSuperview();
 
 			ContainerView = createWrapperView(PlatformView.Bounds);
-			ContainerView.AddSubview(PlatformView);
+			ContainerView.HostedViewParent.AddSubview(PlatformView);
 
 			// Re-apply transforms from the cross-platform view model so the wrapper
 			// becomes the transform owner when shadows require a container.
@@ -69,7 +69,7 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			if (PlatformView.Superview != ContainerView)
+			if (PlatformView.Superview != ContainerView.HostedViewParent)
 			{
 				CleanupContainerView(ContainerView);
 				ContainerView = null;
@@ -89,8 +89,10 @@ namespace Microsoft.Maui.Handlers
 
 			if (oldIndex is int idx && idx >= 0)
 				oldParent?.InsertSubview(PlatformView, idx);
+			else if (oldParent is not null)
+				oldParent.AddSubview(PlatformView);
 			else
-				oldParent?.AddSubview(PlatformView);
+				PlatformView.RemoveFromSuperview();
 
 			PlatformView.UpdateTransformation(VirtualView);
 

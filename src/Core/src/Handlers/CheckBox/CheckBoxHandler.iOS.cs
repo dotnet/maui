@@ -198,10 +198,14 @@ namespace Microsoft.Maui.Handlers
 
 			public bool HasContent => _nativeContent is not null;
 
-			MauiCheckBox? Glyph => Subviews is [MauiCheckBox glyph, ..] ? glyph : null;
+			internal override UIView HostedViewParent { get; }
+
+			MauiCheckBox? Glyph => HostedViewParent.Subviews is [MauiCheckBox glyph, ..] ? glyph : null;
 
 			public CheckBoxContentHost(CGRect bounds) : base(bounds)
 			{
+				// WrapperView masks its first child, leaving the wrapper's shadow unclipped.
+				AddSubview(HostedViewParent = new UIView(bounds));
 			}
 
 			public void SetContent(IView? content, UIView? nativeContent)
@@ -211,7 +215,7 @@ namespace Microsoft.Maui.Handlers
 					_nativeContent?.RemoveFromSuperview();
 					if (nativeContent is not null)
 					{
-						AddSubview(nativeContent);
+						HostedViewParent.AddSubview(nativeContent);
 					}
 				}
 
@@ -262,12 +266,17 @@ namespace Microsoft.Maui.Handlers
 
 			public override CGSize SizeThatFits(CGSize size)
 			{
-				if (_content is null || !_content.TryGetTarget(out var content) || Glyph is not { } glyph)
+				if (Glyph is not { } glyph)
 				{
 					return base.SizeThatFits(size);
 				}
 
 				var glyphSize = glyph.SizeThatFits(size);
+				if (_content is null || !_content.TryGetTarget(out var content))
+				{
+					return glyphSize;
+				}
+
 				var measured = MeasureContent(content, new Size(glyphSize.Width, glyphSize.Height), size.Width, size.Height);
 				return new CGSize(measured.Width, measured.Height);
 			}
@@ -276,18 +285,25 @@ namespace Microsoft.Maui.Handlers
 			{
 				base.LayoutSubviews();
 
-				if (_content is null || !_content.TryGetTarget(out var content) || Glyph is not { } glyph)
+				if (Glyph is not { } glyph)
 				{
 					return;
 				}
 
-				var size = glyph.SizeThatFits(Bounds.Size);
-				var width = Math.Min(size.Width, Bounds.Width);
-				var height = Math.Min(size.Height, Bounds.Height);
+				var bounds = HostedViewParent.Bounds;
+				if (_content is null || !_content.TryGetTarget(out var content))
+				{
+					glyph.Frame = bounds;
+					return;
+				}
+
+				var size = glyph.SizeThatFits(bounds.Size);
+				var width = Math.Min(size.Width, bounds.Width);
+				var height = Math.Min(size.Height, bounds.Height);
 				var isRightToLeft = glyph.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
-				var x = isRightToLeft ? Bounds.Right - width : Bounds.Left;
-				glyph.Frame = new CGRect(x, Bounds.Y + (Bounds.Height - height) / 2, width, height);
-				content.Arrange(GetContentBounds(width, Bounds.ToRectangle(), isRightToLeft));
+				var x = isRightToLeft ? bounds.Right - width : bounds.Left;
+				glyph.Frame = new CGRect(x, bounds.Y + (bounds.Height - height) / 2, width, height);
+				content.Arrange(GetContentBounds(width, bounds.ToRectangle(), isRightToLeft));
 			}
 		}
 	}
