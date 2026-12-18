@@ -15,7 +15,6 @@ namespace UITest.Appium
 		readonly object _serverLock = new object();
 		AppiumLocalService? _server;
 		bool _sessionRetriesExhausted;
-		bool _catalystTipsCleanupAttempted;
 
 		public IUIClientContext CreateUIClientContext(IConfig config)
 		{
@@ -37,11 +36,11 @@ namespace UITest.Appium
 			var testDevice = config.GetProperty<TestDevice>("TestDevice");
 			var driverUri = new Uri($"http://localhost:{Port}/wd/hub");
 
-			if (testDevice == TestDevice.Mac && !_catalystTipsCleanupAttempted &&
-				Environment.GetEnvironmentVariable("MAUI_DISMISS_CATALYST_TIPS_ALERT") == "true")
+			// Callers dispose the previous HostApp session first, so the shared Mac2 WebDriverAgent is free here.
+			if (testDevice == TestDevice.Mac && AppiumCatalystApp.ScreenshotTipsCleanupEnabled)
 			{
-				_catalystTipsCleanupAttempted = true;
-				AppiumCatalystApp.DismissScreenshotTipsAlert(driverUri);
+				AppiumCatalystApp.DismissScreenshotTipsAlert(driverUri,
+					$"before HostApp session for {config.GetProperty<string>("TestName") ?? "unknown test"}");
 			}
 
 			while (true)
