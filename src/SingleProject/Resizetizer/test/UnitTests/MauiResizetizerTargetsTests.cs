@@ -47,6 +47,72 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			Assert.False(Directory.Exists(intermediateDirectory), "Design-time builds must not create resource outputs, input caches or stamps.");
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void WindowsDesignTimeBuildLeavesPackageManifestUntouched(bool existingOutputs)
+		{
+			Directory.CreateDirectory(DestinationDirectory);
+			var projectFile = Path.Combine(DestinationDirectory, "DesignTimeManifest.proj");
+			var manifest = Path.Combine(DestinationDirectory, "Source.appxmanifest");
+			File.Copy(Path.Combine(AppContext.BaseDirectory, "testdata", "appxmanifest", "empty.appxmanifest"), manifest);
+
+			var intermediateDirectory = Path.Combine(DestinationDirectory, "obj");
+			var manifestDirectory = Path.Combine(intermediateDirectory, "resizetizer", "m");
+			var generatedManifest = Path.Combine(manifestDirectory, "Package.appxmanifest");
+			var stamp = Path.Combine(intermediateDirectory, "mauimanifest.stamp");
+			var oldTimestamp = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+			if (existingOutputs)
+			{
+				Directory.CreateDirectory(manifestDirectory);
+				File.Copy(manifest, generatedManifest);
+				File.WriteAllText(stamp, "");
+				File.SetLastWriteTimeUtc(generatedManifest, oldTimestamp);
+				File.SetLastWriteTimeUtc(stamp, oldTimestamp);
+			}
+
+			File.WriteAllText(projectFile,
+				$$"""
+				<Project>
+				  <PropertyGroup>
+				    <DesignTimeBuild>true</DesignTimeBuild>
+				    <IntermediateOutputPath>{{intermediateDirectory}}/</IntermediateOutputPath>
+				    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+				    <TargetFrameworkIdentifier>.NETCoreApp</TargetFrameworkIdentifier>
+				    <OutputType>WinExe</OutputType>
+				    <MicrosoftWindowsAppSDKPackageDir>WindowsAppSdk/</MicrosoftWindowsAppSDKPackageDir>
+				    <ApplicationId>com.example.manifest</ApplicationId>
+				  </PropertyGroup>
+				  <Import Project="{{GetTargetFile()}}" />
+				  <PropertyGroup>
+				    <_MauiIntermediateManifest>{{manifestDirectory}}/</_MauiIntermediateManifest>
+				  </PropertyGroup>
+				  <ItemGroup>
+				    <AppxManifest Include="Source.appxmanifest" />
+				    <MauiIcon Include="appicon.svg" />
+				  </ItemGroup>
+				  <Target Name="GetAssemblyAttributes" />
+				  <Target Name="Validate" DependsOnTargets="GetAssemblyAttributes">
+				    <Error Condition="'$(_ResizetizerIsWindowsAppSdk)' != 'True'" Text="Expected Windows App SDK Resizetizer targets to be enabled." />
+				  </Target>
+				</Project>
+				""");
+
+			RunDotnetMSBuild(projectFile);
+
+			if (existingOutputs)
+			{
+				Assert.Equal(File.ReadAllText(manifest), File.ReadAllText(generatedManifest));
+				Assert.Equal(oldTimestamp, File.GetLastWriteTimeUtc(generatedManifest));
+				Assert.Equal(oldTimestamp, File.GetLastWriteTimeUtc(stamp));
+			}
+			else
+			{
+				Assert.False(File.Exists(generatedManifest));
+				Assert.False(File.Exists(stamp));
+			}
+		}
+
 		[Fact]
 		public void DesignTimeBuildDoesNotInvalidateExistingResourceCaches()
 		{
