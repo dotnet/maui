@@ -79,7 +79,8 @@ namespace Microsoft.Maui.Controls.Platform
 			var more = controller.MoreNavigationController;
 			var destination = useMore ? more : section;
 			if (destination.TopViewController == top)
-				return false;
+				// UIKit may have already moved the stack. The caller still needs to wire up its More back actions.
+				return useMore;
 			var source = useMore ? section : more;
 			if (top.NavigationController is { } owner && owner != source && owner != destination)
 				return false;

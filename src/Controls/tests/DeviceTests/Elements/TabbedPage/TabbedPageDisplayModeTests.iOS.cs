@@ -62,6 +62,7 @@ namespace Microsoft.Maui.DeviceTests
 					if (args.PropertyName == nameof(TabbedPage.TabBarDisplayMode))
 						renderer.Dispose();
 				};
+				((IElementHandler)renderer).SetMauiContext(MauiContext);
 				renderer.SetElement(page);
 
 				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
