@@ -119,7 +119,7 @@ namespace Microsoft.Maui.Controls
 				if (eventInfo.GetAddMethod(true).IsStatic)
 				{
 					lock (s_staticEventSubscriptionsLock)
-						s_staticEventSubscriptions.Add(new StaticEventSubscription(bindable, eventInfo, handler));
+						s_staticEventSubscriptions.Add(new StaticEventSubscription(this, bindable, eventInfo, handler));
 				}
 			}
 		}
@@ -138,11 +138,11 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		static StaticEventSubscription[] GetStaticEventSubscriptions(BindableObject bindable)
+		StaticEventSubscription[] GetStaticEventSubscriptions(BindableObject bindable)
 		{
 			lock (s_staticEventSubscriptionsLock)
 				return s_staticEventSubscriptions.Where(subscription =>
-					subscription.Target.TryGetTarget(out var target) && target == bindable).ToArray();
+					subscription.Owner == this && subscription.Target.TryGetTarget(out var target) && target == bindable).ToArray();
 		}
 
 		static void PruneDeadStaticEventSubscriptions(EventInfo eventInfo)
@@ -154,7 +154,14 @@ namespace Microsoft.Maui.Controls
 
 			foreach (var subscription in deadSubscriptions)
 			{
-				RemoveStaticEventSubscription(subscription);
+				try
+				{
+					RemoveStaticEventSubscription(subscription);
+				}
+				catch (Exception exception)
+				{
+					MauiLogger<EventTrigger>.Log(LogLevel.Warning, exception, $"Failed to remove a dead EventTrigger subscription from {eventInfo.DeclaringType}.{eventInfo.Name}.");
+				}
 			}
 		}
 
@@ -180,13 +187,15 @@ namespace Microsoft.Maui.Controls
 
 		sealed class StaticEventSubscription
 		{
-			public StaticEventSubscription(BindableObject target, EventInfo eventInfo, Delegate handler)
+			public StaticEventSubscription(EventTrigger owner, BindableObject target, EventInfo eventInfo, Delegate handler)
 			{
+				Owner = owner;
 				Target = new WeakReference<BindableObject>(target);
 				EventInfo = eventInfo;
 				Handler = handler;
 			}
 
+			public EventTrigger Owner { get; }
 			public WeakReference<BindableObject> Target { get; }
 			public EventInfo EventInfo { get; }
 			public Delegate Handler { get; }

@@ -113,6 +113,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 	}
 
+	internal class MockViewWithThrowingRemove : Label
+	{
+		static EventHandler _pulse;
+
+		public static bool ThrowOnRemove { get; set; }
+
+		public static event EventHandler Pulse
+		{
+			add => _pulse += value;
+			remove
+			{
+				if (ThrowOnRemove)
+					throw new InvalidOperationException("Cannot remove handler");
+				_pulse -= value;
+			}
+		}
+
+		public static int HandlerCount => _pulse?.GetInvocationList().Length ?? 0;
+
+		public static void ClearHandlers()
+		{
+			ThrowOnRemove = false;
+			_pulse = null;
+		}
+	}
+
 	internal class MockViewWithInstancePulse : Label
 	{
 		public event EventHandler Pulse;
@@ -333,6 +359,72 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		[Fact]
+		public void EventTrigger_Event_DetachingOneTriggerPreservesAnotherOnSameView()
+		{
+			var calls = new List<string>();
+			var target = new MockViewWithStaticEvent();
+			var triggerA = new EventTrigger
+			{
+				Event = nameof(MockViewWithStaticEvent.Pulse),
+				Actions = { new RecordingTriggerAction(calls, "A") }
+			};
+			var triggerB = new EventTrigger
+			{
+				Event = nameof(MockViewWithStaticEvent.Pulse),
+				Actions = { new RecordingTriggerAction(calls, "B") }
+			};
+
+			try
+			{
+				target.Triggers.Add(triggerA);
+				target.Triggers.Add(triggerB);
+				target.Triggers.Remove(triggerA);
+
+				Assert.Equal(1, MockViewWithStaticEvent.HandlerCount);
+				MockViewWithStaticEvent.Fire(target);
+				Assert.Equal(new[] { "B" }, calls);
+				Assert.Contains(triggerB, target.Triggers);
+			}
+			finally
+			{
+				target.Triggers.Remove(triggerB);
+				MockViewWithStaticEvent.ClearHandlers();
+			}
+		}
+
+		[Fact, Category(TestCategory.Memory)]
+		public void EventTrigger_Event_FailedPruneDoesNotBlockNewAttachment()
+		{
+			var staleTrigger = new EventTrigger { Event = nameof(MockViewWithThrowingRemove.Pulse) };
+			var newTrigger = new EventTrigger { Event = nameof(MockViewWithThrowingRemove.Pulse) };
+
+			try
+			{
+				var staleTarget = AttachTransientThrowingRemoveTarget(staleTrigger);
+				CollectTargets();
+				Assert.False(staleTarget.IsAlive);
+
+				MockViewWithThrowingRemove.ThrowOnRemove = true;
+				var newTarget = new MockViewWithThrowingRemove();
+				newTarget.Triggers.Add(newTrigger);
+				Assert.Equal(2, MockViewWithThrowingRemove.HandlerCount);
+
+				MockViewWithThrowingRemove.ThrowOnRemove = false;
+				var sweep = new MockViewWithThrowingRemove();
+				sweep.Triggers.Add(newTrigger);
+				Assert.Equal(2, MockViewWithThrowingRemove.HandlerCount);
+				sweep.Triggers.Remove(newTrigger);
+				newTarget.Triggers.Remove(newTrigger);
+				Assert.Equal(0, MockViewWithThrowingRemove.HandlerCount);
+				GC.KeepAlive(staleTrigger);
+			}
+			finally
+			{
+				MockViewWithThrowingRemove.ClearHandlers();
+			}
+		}
+
 		[Fact, Category(TestCategory.Memory)]
 		public void EventTrigger_Event_ReentrantAddTracksOriginalStaticRegistration()
 		{
@@ -386,6 +478,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		static WeakReference AttachTransientStaticEventTarget(EventTrigger trigger)
 		{
 			var target = new MockViewWithStaticEvent();
+			target.Triggers.Add(trigger);
+			return new WeakReference(target);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference AttachTransientThrowingRemoveTarget(EventTrigger trigger)
+		{
+			var target = new MockViewWithThrowingRemove();
 			target.Triggers.Add(trigger);
 			return new WeakReference(target);
 		}
