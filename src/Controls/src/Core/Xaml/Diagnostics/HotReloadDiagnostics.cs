@@ -37,7 +37,24 @@ public static class HotReloadDiagnostics
 	static int _version;
 
 	/// <summary>Raised when the MUH receives an update request from the runtime.</summary>
+	/// <remarks>
+	/// This static event keeps subscribers alive until they unsubscribe. Unsubscribe when
+	/// the subscriber no longer needs updates. When subscribing with a lambda, keep
+	/// the delegate so you can use it to unsubscribe.
+	/// </remarks>
 	public static event EventHandler<HotReloadRequestedEventArgs>? UpdateRequested;
+
+	/// <summary>Subscribes to update requests until the returned subscription is disposed.</summary>
+	/// <param name="handler">The handler to call when an update is requested.</param>
+	/// <returns>A subscription that removes only this registration when disposed.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="handler"/> is <see langword="null"/>.</exception>
+	internal static IDisposable SubscribeUpdateRequested(EventHandler<HotReloadRequestedEventArgs> handler)
+	{
+		if (handler is null)
+			throw new ArgumentNullException(nameof(handler));
+
+		return new UpdateRequestedSubscription(handler);
+	}
 
 	/// <summary>Raised after UpdateComponent() has been applied to all live instances.</summary>
 	public static event EventHandler<HotReloadAppliedEventArgs>? UpdateApplied;
@@ -96,6 +113,25 @@ public static class HotReloadDiagnostics
 				System.Diagnostics.Debug.WriteLine($"[XIHR] HotReloadDiagnostics subscriber threw: {ex.Message}");
 			}
 #pragma warning restore CA1031
+		}
+	}
+
+	sealed class UpdateRequestedSubscription : IDisposable
+	{
+		EventHandler<HotReloadRequestedEventArgs>? _registration;
+
+		public UpdateRequestedSubscription(EventHandler<HotReloadRequestedEventArgs> handler)
+		{
+			// A distinct delegate target ensures disposal removes only this registration.
+			_registration = (_, args) => Raise(handler, args);
+			UpdateRequested += _registration;
+		}
+
+		public void Dispose()
+		{
+			var registration = Interlocked.Exchange(ref _registration, null);
+			if (registration is not null)
+				UpdateRequested -= registration;
 		}
 	}
 }
