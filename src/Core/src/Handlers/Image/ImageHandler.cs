@@ -6,7 +6,7 @@ using PlatformView = UIKit.UIImageView;
 using PlatformView = Android.Widget.ImageView;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.Image;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -28,11 +28,8 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IImage.Source)] = MapSource,
 		};
 
-		internal const string ReloadCommand = "Reload";
-
 		public static CommandMapper<IImage, IImageHandler> CommandMapper = new(ViewHandler.ViewCommandMapper)
 		{
-			[ReloadCommand] = MapReload,
 		};
 
 		ImageSourcePartLoader? _imageSourcePartLoader;
@@ -54,15 +51,6 @@ namespace Microsoft.Maui.Handlers
 		{
 		}
 
-
-		/// <summary>
-		/// Loads the image source again, for example after it failed to load.
-		/// </summary>
-		/// <param name="handler">The handler of the image.</param>
-		/// <param name="image">The image to reload.</param>
-		/// <param name="args">Not used.</param>
-		public static void MapReload(IImageHandler handler, IImage image, object? args) =>
-			handler.UpdateValue(nameof(IImage.Source));
 
 		// TODO MAUI: Should we remove all shadowing? 
 		IImage IImageHandler.VirtualView => VirtualView;

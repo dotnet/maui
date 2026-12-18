@@ -26,8 +26,7 @@ namespace Microsoft.Maui.Resizetizer
 	/// may not have created yet. Existing deletion candidates never use that permissive path.
 	/// </para>
 	/// </remarks>
-	[MSBuildMultiThreadableTask]
-	public class DeleteStaleOutputFilesTask : MauiTask
+	public class DeleteStaleOutputFilesTask : Task
 	{
 		/// <summary>The directory whose stale files may be removed.</summary>
 		[Required]
@@ -36,10 +35,6 @@ namespace Microsoft.Maui.Resizetizer
 		/// <summary>The files the current build expects beneath <see cref="Root"/>.</summary>
 		public ITaskItem[] KnownOutputs { get; set; }
 
-		/// <summary>Whether cleanup deleted or quarantined at least one file.</summary>
-		[Output]
-		public bool DeletedFiles { get; set; }
-
 		public override bool Execute() => Execute(null, null);
 
 		internal bool Execute(Action beforeDeletion) =>
@@ -47,8 +42,6 @@ namespace Microsoft.Maui.Resizetizer
 
 		internal bool Execute(Action beforeDeletion, Action afterIdentityValidation)
 		{
-			DeletedFiles = false;
-
 			var lexicalRoot = NormalizePath(Root);
 			if (lexicalRoot is null)
 			{
@@ -56,7 +49,7 @@ namespace Microsoft.Maui.Resizetizer
 				return true;
 			}
 
-			using var session = StaleOutputDeletionSession.TryOpen(lexicalRoot, out var openError);
+			using var session = StaleOutputDeletionSession.TryOpen(Root, out var openError);
 			if (session is null)
 			{
 				Log.LogMessage(MessageImportance.Low, $"Skipping stale file cleanup because the root '{Root}' could not be opened safely: {openError}");
@@ -110,12 +103,10 @@ namespace Microsoft.Maui.Resizetizer
 				switch (candidate.Delete(AfterIdentityValidation, out var deleteError))
 				{
 					case StaleFileDeletionResult.Deleted:
-						DeletedFiles = true;
 						Log.LogMessage(MessageImportance.Low, $"Deleted stale output file '{path}'.");
 						break;
 
 					case StaleFileDeletionResult.Quarantined:
-						DeletedFiles = true;
 						Log.LogMessage(MessageImportance.Low, $"Moved stale output file '{path}' out of the Resizetizer output tree.");
 						break;
 
@@ -151,7 +142,7 @@ namespace Microsoft.Maui.Resizetizer
 					continue;
 				}
 
-				var key = canonicalizer.GetComparisonKey(path);
+				var key = canonicalizer.GetComparisonKey(item?.ItemSpec);
 				if (key is not null &&
 					TryGetRelativePath(key, physicalRoot, PathComparison, out var physicalRelative))
 				{
@@ -175,7 +166,7 @@ namespace Microsoft.Maui.Resizetizer
 
 				try
 				{
-					entries = Directory.GetFileSystemEntries(new AbsolutePath(directory));
+					entries = Directory.GetFileSystemEntries(directory);
 				}
 				catch (Exception ex)
 				{
@@ -188,7 +179,7 @@ namespace Microsoft.Maui.Resizetizer
 					FileAttributes attributes;
 					try
 					{
-						attributes = File.GetAttributes(new AbsolutePath(entry));
+						attributes = File.GetAttributes(entry);
 					}
 					catch (Exception ex)
 					{
@@ -217,14 +208,14 @@ namespace Microsoft.Maui.Resizetizer
 				? StringComparison.Ordinal
 				: StringComparison.OrdinalIgnoreCase;
 
-		string NormalizePath(string path)
+		static string NormalizePath(string path)
 		{
 			if (string.IsNullOrWhiteSpace(path))
 				return null;
 
 			try
 			{
-				return TrimTrailingSeparators(Path.GetFullPath(TaskEnvironment.GetAbsolutePath(path).Value));
+				return TrimTrailingSeparators(Path.GetFullPath(path));
 			}
 			catch (Exception)
 			{
