@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Platform
 		RectF _bounds;
 		bool _gestureHandled;
 		bool _enabledAtUpDispatch;
+		bool _disabledByGesture;
 		bool _touchSequenceStarted;
 		bool _dragStarted;
 		PointF[] _lastMovedViewPoints = Array.Empty<PointF>();
@@ -52,12 +53,21 @@ namespace Microsoft.Maui.Platform
 
 		internal bool IsProcessingGestureTouch { get; set; }
 
+		internal bool IsEnabledDuringRelease => _enabledAtUpDispatch && _graphicsView?.IsEnabled == true;
+
+		internal void RecordGestureEnabledChange(bool wasEnabled)
+		{
+			_disabledByGesture |= wasEnabled && _graphicsView?.IsEnabled == false;
+		}
+
 		public override bool DispatchTouchEvent(MotionEvent? e)
 		{
 			var previousGestureHandled = _gestureHandled;
 			var previousEnabledAtUpDispatch = _enabledAtUpDispatch;
+			var previousDisabledByGesture = _disabledByGesture;
 			var previousIsProcessingGestureTouch = IsProcessingGestureTouch;
 			_gestureHandled = false;
+			_disabledByGesture = false;
 			IsProcessingGestureTouch = false;
 			try
 			{
@@ -69,6 +79,7 @@ namespace Microsoft.Maui.Platform
 			{
 				_gestureHandled = previousGestureHandled;
 				_enabledAtUpDispatch = previousEnabledAtUpDispatch;
+				_disabledByGesture = previousDisabledByGesture;
 				IsProcessingGestureTouch = previousIsProcessingGestureTouch;
 			}
 		}
@@ -81,8 +92,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			var actionMasked = e.ActionMasked;
-			// A recognizer can disable the view during dispatch of the same Up event.
-			var completesEnabledDispatch = actionMasked == MotionEventActions.Up && _touchSequenceStarted && _enabledAtUpDispatch;
+			var completesEnabledDispatch = actionMasked == MotionEventActions.Up && _touchSequenceStarted && _disabledByGesture;
 			if (actionMasked is MotionEventActions.Up or MotionEventActions.Cancel)
 				_touchSequenceStarted = false;
 

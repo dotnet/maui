@@ -735,6 +735,54 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task GraphicsViewIgnoresReleaseWhenNativeTouchListenerDisablesView(bool withTapRecognizer)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<GraphicsView, GraphicsViewHandler>()));
+
+			var graphicsView = new GraphicsView { WidthRequest = 160, HeightRequest = 160 };
+			if (withTapRecognizer)
+				graphicsView.GestureRecognizers.Add(new TapGestureRecognizer());
+
+			var interactions = new List<string>();
+			graphicsView.StartInteraction += (_, _) => interactions.Add("Start");
+			graphicsView.EndInteraction += (_, _) => interactions.Add("End");
+			graphicsView.CancelInteraction += (_, _) => interactions.Add("Cancel");
+
+			await CreateHandlerAndAddToWindow<GraphicsViewHandler>(graphicsView, async handler =>
+			{
+				var target = handler.PlatformView;
+				await target.WaitForLayoutOrNonZeroSize();
+				float x = target.Width / 2f;
+				float y = target.Height / 2f;
+				long downTime = global::Android.OS.SystemClock.UptimeMillis();
+
+				target.Touch += DisableOnUp;
+				try
+				{
+					DispatchTouchEvent(target, downTime, downTime, MotionEventActions.Down, x, y);
+					DispatchTouchEvent(target, downTime, downTime + 50, MotionEventActions.Up, x, y);
+				}
+				finally
+				{
+					target.Touch -= DisableOnUp;
+				}
+
+				Assert.False(graphicsView.IsEnabled);
+				Assert.Equal(new[] { "Start" }, interactions);
+			});
+
+			void DisableOnUp(object sender, global::Android.Views.View.TouchEventArgs e)
+			{
+				if (e.Event?.ActionMasked == MotionEventActions.Up)
+					graphicsView.IsEnabled = false;
+				e.Handled = false;
+			}
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(false, true)]

@@ -380,11 +380,13 @@ namespace Microsoft.Maui.Controls.Platform
 				if (sender is PlatformTouchGraphicsView graphicsView)
 				{
 					var wasProcessingGestureTouch = graphicsView.IsProcessingGestureTouch;
+					var wasEnabledDuringRelease = graphicsView.IsEnabledDuringRelease;
 					graphicsView.IsProcessingGestureTouch = true;
 					try
 					{
 						if (OnTouchEvent(e.Event))
 							graphicsView.MarkGestureHandled();
+						graphicsView.RecordGestureEnabledChange(wasEnabledDuringRelease);
 					}
 					finally
 					{
