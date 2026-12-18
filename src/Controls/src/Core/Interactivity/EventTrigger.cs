@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Internals;
 
@@ -16,6 +17,7 @@ namespace Microsoft.Maui.Controls
 	{
 		static readonly MethodInfo s_handlerinfo = typeof(EventTrigger).GetRuntimeMethods().Single(mi => mi.Name == "OnEventTriggered" && mi.IsPublic == false);
 		readonly List<WeakReference<BindableObject>> _associatedObjects = new List<WeakReference<BindableObject>>();
+		readonly ConditionalWeakTable<BindableObject, StaticEventSubscriptions> _staticEventSubscriptions = new();
 
 		EventInfo _eventinfo;
 
@@ -93,13 +95,46 @@ namespace Microsoft.Maui.Controls
 				MauiLogger<EventTrigger>.Log(LogLevel.Warning, $"Cannot attach EventTrigger to {bindable.GetType()}.{Event}. Check if the handler exists and if the signature is right.");
 			}
 			if (_eventinfo != null && _handlerdelegate != null)
+			{
 				_eventinfo.AddEventHandler(bindable, _handlerdelegate);
+				if (_eventinfo.GetAddMethod(true).IsStatic)
+				{
+					_staticEventSubscriptions.GetValue(bindable, _ => new StaticEventSubscriptions()).Add(_eventinfo, _handlerdelegate);
+				}
+			}
 		}
 
 		void DetachHandlerFrom(BindableObject bindable)
 		{
-			if (_eventinfo != null && _handlerdelegate != null)
+			if (_staticEventSubscriptions.TryGetValue(bindable, out var subscriptions))
+			{
+				subscriptions.UnsubscribeAll();
+				_staticEventSubscriptions.Remove(bindable);
+			}
+			else if (_eventinfo is not null && _handlerdelegate is not null && !_eventinfo.GetAddMethod(true).IsStatic)
+			{
 				_eventinfo.RemoveEventHandler(bindable, _handlerdelegate);
+			}
+		}
+
+		sealed class StaticEventSubscriptions
+		{
+			readonly List<(EventInfo EventInfo, Delegate Handler)> _registrations = new();
+
+			~StaticEventSubscriptions() => UnsubscribeAll();
+
+			public void Add(EventInfo eventInfo, Delegate handler) => _registrations.Add((eventInfo, handler));
+
+			public void UnsubscribeAll()
+			{
+				foreach (var (eventInfo, handler) in _registrations)
+				{
+					eventInfo.RemoveEventHandler(null, handler);
+				}
+
+				_registrations.Clear();
+				GC.SuppressFinalize(this);
+			}
 		}
 
 		void OnEventTriggered(object sender, EventArgs e)

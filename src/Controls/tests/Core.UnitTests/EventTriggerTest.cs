@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -49,6 +50,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		public event EventHandler MockEvent;
+	}
+
+	internal class MockViewWithStaticEvent : Label
+	{
+		public static event EventHandler Pulse;
+
+		public static int HandlerCount => Pulse?.GetInvocationList().Length ?? 0;
+
+		public static void ClearHandlers() => Pulse = null;
 	}
 
 
@@ -142,6 +152,90 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			view.FireEvent();
 
 			Assert.Equal(1, triggerAction.InvokeCount);
+		}
+
+		[Fact, Category(TestCategory.Memory)]
+		public void EventTrigger_Event_DoesNotRetainDeadStaticEventRegistrations()
+		{
+			const int batchSize = 20;
+			var trigger = new EventTrigger { Event = nameof(MockViewWithStaticEvent.Pulse) };
+
+			try
+			{
+				var control = CreateStaticEventTargets(trigger, batchSize, attach: false);
+				CollectTargets();
+				Assert.All(control, reference => Assert.False(reference.IsAlive));
+				Assert.Equal(0, MockViewWithStaticEvent.HandlerCount);
+
+				var detached = CreateStaticEventTargets(trigger, batchSize, attach: true, detach: true);
+				CollectTargets();
+				Assert.All(detached, reference => Assert.False(reference.IsAlive));
+				Assert.Equal(0, MockViewWithStaticEvent.HandlerCount);
+
+				for (var batch = 1; batch <= 3; batch++)
+				{
+					var targets = CreateStaticEventTargets(trigger, batchSize, attach: true);
+					CollectTargets();
+					Assert.All(targets, reference => Assert.False(reference.IsAlive));
+					Assert.Equal(0, MockViewWithStaticEvent.HandlerCount);
+				}
+
+				GC.KeepAlive(trigger);
+			}
+			finally
+			{
+				MockViewWithStaticEvent.ClearHandlers();
+			}
+		}
+
+		[Fact, Category(TestCategory.Memory)]
+		public void EventTrigger_Event_CollectionPreservesLiveStaticEventRegistration()
+		{
+			var trigger = new EventTrigger { Event = nameof(MockViewWithStaticEvent.Pulse) };
+			var liveTarget = new MockViewWithStaticEvent();
+			liveTarget.Triggers.Add(trigger);
+
+			try
+			{
+				var collected = CreateStaticEventTargets(trigger, 1, attach: true);
+				CollectTargets();
+
+				Assert.False(collected[0].IsAlive);
+				Assert.Equal(1, MockViewWithStaticEvent.HandlerCount);
+				GC.KeepAlive(liveTarget);
+			}
+			finally
+			{
+				liveTarget.Triggers.Remove(trigger);
+				MockViewWithStaticEvent.ClearHandlers();
+			}
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference[] CreateStaticEventTargets(EventTrigger trigger, int count, bool attach, bool detach = false)
+		{
+			var references = new WeakReference[count];
+			for (var i = 0; i < count; i++)
+			{
+				var target = new MockViewWithStaticEvent();
+				references[i] = new WeakReference(target);
+				if (attach)
+					target.Triggers.Add(trigger);
+				if (detach)
+					target.Triggers.Remove(trigger);
+			}
+
+			return references;
+		}
+
+		static void CollectTargets()
+		{
+			for (var i = 0; i < 3; i++)
+			{
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+				GC.Collect();
+			}
 		}
 	}
 }
