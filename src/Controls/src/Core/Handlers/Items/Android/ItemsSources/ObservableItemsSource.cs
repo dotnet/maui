@@ -43,6 +43,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal event Action DeferredChangesDrained;
 		internal event Action DeferredSnapshotNeedsSeeding;
 
+		internal IEnumerable OriginalCollection => (_itemsSource as MarshalingObservableCollection)?.OriginalCollection;
+		internal IEnumerable SourceCollection => OriginalCollection ?? _itemsSource;
+		internal MarshalingObservableCollection Snapshot => _itemsSource as MarshalingObservableCollection;
+		internal int GroupOccurrenceVersion { get; set; }
+
 		public int Count => ItemsCount() + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
 
 		public bool HasHeader { get; set; }
@@ -194,7 +199,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			var dispatcher = _container.Dispatcher;
-			if (dispatcher.IsDispatchRequired || HasQueuedDeferredChanges)
+			if (_itemsSource is not MarshalingObservableCollection && (dispatcher.IsDispatchRequired || HasQueuedDeferredChanges))
 			{
 				var positionsChange = deferred &&
 					(args.Action != NotifyCollectionChangedAction.Replace || IsUnequalReplace(args));
@@ -284,6 +289,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			var logicalChange = (args as MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs)?.OriginalChange;
 			if (overlappingSnapshot is not null)
 				_deferredItems = _deferredItems is not null || ShouldMaterializeItems ? overlappingSnapshot : null;
 			else if (_deferredItems is not null && !DeferredItemsSnapshot.TryUpdate(_deferredItems, _itemsSource, args, captured))
@@ -303,7 +309,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Move(args);
 					break;
 				case NotifyCollectionChangedAction.Reset:
-					_notifier.NotifyDataSetChanged();
+					_notifier.NotifyDataSetChanged(logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 });
 					break;
 				default:
 					throw new ArgumentOutOfRangeException();
@@ -311,7 +317,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// An unequal replacement triggers a full rebind; its old holder positions are not safe to seed.
 			if (overlappingSnapshot is not null && _deferredItems is not null && !IsUnequalReplace(args))
 				DeferredSnapshotNeedsSeeding?.Invoke();
-			CollectionItemsSourceChanged?.Invoke(this, args);
+			// A snapshot refresh may still represent an Add or Replace to CarouselView.
+			CollectionItemsSourceChanged?.Invoke(this,
+				logicalChange is { Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Replace } ? logicalChange : args);
 		}
 
 		void Move(NotifyCollectionChangedEventArgs args)
@@ -353,10 +361,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			var startIndex = args.OldStartingIndex;
 
-			if (startIndex < 0)
+			// Removing a source item changes its mapping in every virtual cycle, not the
+			// virtual adapter count by the number of items in this notification.
+			if (startIndex < 0 || (_container is CarouselView { Loop: true } && _notifier is AdapterNotifier { UsesCarouselAdapter: true }))
 			{
-				// INCC implementation isn't giving us enough information to know where the removed items were in the
-				// collection. So the best we can do is a NotifyDataSetChanged()
 				_notifier.NotifyDataSetChanged();
 				return;
 			}
@@ -385,6 +393,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void Replace(NotifyCollectionChangedEventArgs args)
 		{
+			// A live looping carousel cannot infer which virtual cells changed from an indexless notification.
+			if (args.NewStartingIndex < 0 && HasLiveCount && _container is CarouselView { Loop: true })
+			{
+				_notifier.NotifyDataSetChanged();
+				return;
+			}
+
 			var startIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _itemsSource.IndexOf(args.NewItems[0]);
 			startIndex = AdjustPositionForHeader(startIndex);
 			var newCount = args.NewItems.Count;
