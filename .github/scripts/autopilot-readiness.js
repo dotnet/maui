@@ -270,6 +270,20 @@ module.exports = async ({ github, context, core }) => {
     return finish(number, pr, record, 'incomplete', { headline: 'The AI triage of the failing tests ended without a verdict. A maintainer can comment `/review readiness` to try again.' });
   };
 
+  // Autopilot has run on the PR: it runs its own tests, so the readiness gate steps aside. Stops the gate's runs,
+  // removes its labels and hides its comment, so the PR doesn't show a readiness verdict next to Autopilot's.
+  const withdraw = async (number, labels, record, comments, requester) => {
+    if (record && ACTIVE_STATES.includes(record.state)) await stopPrevious(number, record, comments);
+    for (const name of [TESTING_LABEL, ...VERDICT_LABELS].filter(n => labels.includes(n)))
+      await act(`#${number}: remove ${name}`, () => removeLabel(number, name));
+    for (const c of comments.filter(c => isBot(c) && (c.body || '').includes(MARK)))
+      await act(`#${number}: hide readiness comment ${c.id}`, () => github.graphql(
+        'mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: OUTDATED }) { minimizedComment { isMinimized } } }', { id: c.node_id }).catch(() => {}));
+    if (requester) await act(`#${number}: reply to ${requester}`, () => github.rest.issues.createComment({ ...repo, issue_number: number,
+      body: `@${requester} MAUI Autopilot has run on this PR and runs its own tests, so the readiness check doesn't run here.` }));
+    return core.info(`#${number}: Autopilot has run on this PR; readiness withdrawn.`);
+  };
+
   const evaluate = async (number, { force = false, requester = '' } = {}) => {
     const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
     const head = pr.head.sha;
@@ -279,7 +293,8 @@ module.exports = async ({ github, context, core }) => {
 
     const files = await github.paginate(github.rest.pulls.listFiles, { ...repo, pull_number: number, per_page: 100 });
     const skip = await ineligible(pr, files);
-    const autopilot = labels.some(l => l === 's/autopilot-running' || l === 's/autopilot-queued');
+    // Once Autopilot has run on a PR (any s/autopilot-* label, or its comments below), it owns the PR's test runs.
+    let autopilot = labels.some(l => l.startsWith('s/autopilot-'));
     // Why an automatic run can't start on this head yet ('' when it can).
     const notYet = async () => {
       const { data: commit } = await github.rest.repos.getCommit({ ...repo, ref: head });
@@ -291,17 +306,19 @@ module.exports = async ({ github, context, core }) => {
     if (!tracked && !force) {
       // Cheap checks first: most PRs stop here without reading their comments.
       if (skip) return core.info(`#${number}: skipped (${skip}).`);
-      if (autopilot) return core.info(`#${number}: Autopilot is already running.`);
+      if (autopilot) return core.info(`#${number}: Autopilot has run on this PR.`);
       const wait = await notYet();
       if (wait) return core.info(`#${number}: ${wait}.`);
     }
 
     const comments = await listComments(number);
     const record = getRecord(comments);
+    autopilot ||= comments.some(c => isBot(c) && /<!-- maui-expert-autopilot-(status|result)/.test(c.body || ''));
+    if (autopilot) return withdraw(number, labels, record, comments, force && requester);
 
     // A new commit supersedes the previous one: its label no longer applies and its runs stop.
     if (record && record.sha && record.sha !== head && !['superseded', ...FINAL_STATES.filter(s => s !== 'ready')].includes(record.state)) {
-      if (ACTIVE_STATES.includes(record.state) && !autopilot) await stopPrevious(number, record, comments);
+      if (ACTIVE_STATES.includes(record.state)) await stopPrevious(number, record, comments);
       await writeRecord(number, record, {
         sha: record.sha, state: 'superseded', runs: [], attempts: 0,
         title: 'Superseded',
@@ -328,7 +345,6 @@ module.exports = async ({ github, context, core }) => {
         body: `@${requester} The readiness check can't run: ${skip}.` }));
       return core.info(`#${number}: skipped (${skip}).`);
     }
-    if (autopilot) return core.info(`#${number}: Autopilot is already running.`);
 
     if (current && !force) {
       if (current.state === 'testing') return checkTests(number, pr, current, comments);
@@ -376,6 +392,13 @@ module.exports = async ({ github, context, core }) => {
 
   const mode = env.MODE;
   const number = Number(env.PR_NUMBER);
+  // A maintainer commented /review autopilot: Autopilot takes over the PR's tests from here.
+  if (mode === 'withdraw') {
+    if (!Number.isSafeInteger(number) || number < 1) return core.setFailed('pr_number is required.');
+    const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
+    const comments = await listComments(number);
+    return withdraw(number, pr.labels.map(l => l.name), getRecord(comments), comments, '');
+  }
   if (mode === 'verdict') {
     if (context.actor !== 'github-actions[bot]') return core.setFailed('Only the triage workflow reports verdicts.');
     if (!/^[0-9a-f]{40}$/.test(env.HEAD_SHA || '')) return core.setFailed('head_sha must be a commit SHA.');
