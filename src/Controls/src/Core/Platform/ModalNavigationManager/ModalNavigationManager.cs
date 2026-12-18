@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,8 +26,6 @@ namespace Microsoft.Maui.Controls.Platform
 		// request is removed from _modalPages as soon as the pop is requested, so without this the
 		// deferred reconciliation pass has nothing left to read the caller's intent from.
 		Dictionary<Page, bool> _pendingPopAnimations = new Dictionary<Page, bool>();
-		// Per-navigation page transitions of dismissals the platform runs later.
-		Dictionary<Page, Animations.PageTransition> _pendingPopTransitions = new Dictionary<Page, Animations.PageTransition>();
 
 		Page? _currentPage;
 
@@ -104,6 +103,127 @@ namespace Microsoft.Maui.Controls.Platform
 		// generation is stale and must be dropped rather than run against a disconnected scope.
 		int _scopeGeneration;
 		int ScopeGeneration => Volatile.Read(ref _scopeGeneration);
+		TaskCompletionSource<bool> _scopeInvalidated = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		sealed class PushAttemptState
+		{
+			public PushAttemptState(NavigationStepRequest request, IModalNavigationPlatformWithPushLifecycle platform, int generation)
+			{
+				Request = request;
+				Platform = platform;
+				Generation = generation;
+				Attempt = new ModalNavigationPushAttempt(request.Page);
+			}
+
+			public NavigationStepRequest Request { get; }
+			public IModalNavigationPlatformWithPushLifecycle Platform { get; }
+			public int Generation { get; }
+			public ModalNavigationPushAttempt Attempt { get; }
+			public TaskCompletionSource<bool> Invalidated { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			public bool Publishing { get; set; }
+			public bool PublicationStarted { get; set; }
+			public bool PlatformSucceeded { get; set; }
+			public bool ResyncRequested { get; set; }
+			public int PlatformIndex { get; set; } = -1;
+			public bool Completed { get; set; }
+			public Exception? CallbackException { get; set; }
+		}
+
+		readonly List<PushAttemptState> _activePushAttempts = new();
+		readonly List<PushAttemptState> _abortingPushCallbacks = new();
+		readonly List<NavigationStepRequest> _deferredPopTargets = new();
+		readonly HashSet<NavigationStepRequest> _syncBlockedByDeferredPop = new();
+		readonly Dictionary<NavigationStepRequest, Page?> _unpublishedPushes = new();
+		Task _queuedModalOperation = Task.CompletedTask;
+		int _queuedModalOperationCount;
+
+		sealed class QueueExecution
+		{
+			public bool Active { get; set; } = true;
+		}
+
+		sealed class PlatformPushScope
+		{
+			public PlatformPushScope(QueueExecution owner) => Owner = owner;
+			public QueueExecution Owner { get; }
+			public bool Active { get; set; } = true;
+		}
+
+		readonly AsyncLocal<QueueExecution?> _executingQueuedOperation = new();
+		readonly AsyncLocal<PlatformPushScope?> _platformPushScope = new();
+		object? _runningQueuedOperation;
+		int _queuedCallbackDepth;
+
+		bool IsNavigationCallback =>
+			(_platformPushScope.Value is { Active: true } scope && scope.Owner.Active) ||
+			(_executingQueuedOperation.Value?.Active == true && _queuedCallbackDepth > 0);
+
+		bool HasEarlierQueuedOperation => _queuedModalOperationCount > 0 && !IsNavigationCallback;
+
+		bool HasDeferredPopFor(Page page)
+		{
+			foreach (var request in _deferredPopTargets)
+				if (ReferenceEquals(request.Page, page))
+					return true;
+			return false;
+		}
+
+		T InvokeQueuedCallback<T>(Func<T> callback)
+		{
+			bool executing = _executingQueuedOperation.Value?.Active == true;
+			if (executing)
+				_queuedCallbackDepth++;
+			try
+			{
+				return callback();
+			}
+			finally
+			{
+				if (executing)
+					_queuedCallbackDepth--;
+			}
+		}
+
+		void InvokeQueuedCallback(Action callback) => InvokeQueuedCallback(() =>
+		{
+			callback();
+			return true;
+		});
+
+		Task InvokePlatformPushCallback(Func<Task> callback, QueueExecution? owner)
+		{
+			if (owner is null)
+				return InvokeQueuedCallback(callback);
+
+			var previous = _platformPushScope.Value;
+			var scope = new PlatformPushScope(owner);
+			_platformPushScope.Value = scope;
+			try
+			{
+				return CompletePlatformPushCallbackAsync(InvokeQueuedCallback(callback), scope);
+			}
+			catch
+			{
+				scope.Active = false;
+				throw;
+			}
+			finally
+			{
+				_platformPushScope.Value = previous;
+			}
+		}
+
+		static async Task CompletePlatformPushCallbackAsync(Task task, PlatformPushScope scope)
+		{
+			try
+			{
+				await task;
+			}
+			finally
+			{
+				scope.Active = false;
+			}
+		}
 
 		// The page handler the current override (or the built-in platform) has been notified about.
 		IElementHandler? _pageAttachedNotifiedForHandler;
@@ -111,12 +231,27 @@ namespace Microsoft.Maui.Controls.Platform
 		void InvalidateWindowScope()
 		{
 			Interlocked.Increment(ref _scopeGeneration);
+			SignalScopeInvalidated();
 
 			// Block resolution until a new handler is actually installed.
 			_platformOverride = null;
 			_platformOverrideResolved = true;
 			_useBuiltInPlatform = false;
 			_pageAttachedNotifiedForHandler = null;
+			foreach (var attempt in _activePushAttempts.ToArray())
+			{
+				if (attempt.PublicationStarted)
+					continue;
+				attempt.Invalidated.TrySetResult(true);
+				FinishPushAttempt(attempt, ModalNavigationPushOutcome.Invalidated);
+			}
+		}
+
+		void SignalScopeInvalidated()
+		{
+			var previous = _scopeInvalidated;
+			_scopeInvalidated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			previous.TrySetResult(true);
 		}
 
 		// Resolved lazily because a Window is constructed long before it has a handler, and therefore
@@ -326,6 +461,7 @@ namespace Microsoft.Maui.Controls.Platform
 		void OnWindowHandlerChanged(object? sender, EventArgs e)
 		{
 			Interlocked.Increment(ref _scopeGeneration);
+			SignalScopeInvalidated();
 
 			if (_window.Handler is null)
 				return;
@@ -405,11 +541,11 @@ namespace Microsoft.Maui.Controls.Platform
 
 			// Removed before dismissing so that CurrentPlatformPage already refers to the page being
 			// revealed while the override runs. This matches the ordering of the built-in platforms.
-			_platformModalPages.Remove(modal);
+			RemovePlatformModalAt(_platformModalPages.IndexOf(modal));
 
 			try
 			{
-				await platformOverride.PopModalAsync(modal, animated);
+				await InvokeQueuedCallback(() => platformOverride.PopModalAsync(modal, animated));
 			}
 			catch
 			{
@@ -428,7 +564,7 @@ namespace Microsoft.Maui.Controls.Platform
 			return modal;
 		}
 
-		Task PushModalPlatformAsync(Page modal, bool animated)
+		Task PushModalPlatformAsync(Page modal, bool animated, PushAttemptState? attempt = null, QueueExecution? owner = null)
 		{
 			var platformOverride = PlatformOverride;
 			if (platformOverride is null)
@@ -438,17 +574,21 @@ namespace Microsoft.Maui.Controls.Platform
 					: Task.FromException(new InvalidOperationException("Modal presentation is unavailable for the current window scope."));
 			}
 
-			return PushModalWithOverrideAsync(platformOverride, modal, animated);
+			return PushModalWithOverrideAsync(platformOverride, modal, animated, attempt, owner);
 		}
 
-		async Task PushModalWithOverrideAsync(IModalNavigationPlatform platformOverride, Page modal, bool animated)
+		async Task PushModalWithOverrideAsync(IModalNavigationPlatform platformOverride, Page modal, bool animated, PushAttemptState? attempt, QueueExecution? owner)
 		{
 			var generation = ScopeGeneration;
 			_platformModalPages.Add(modal);
+			attempt?.PlatformIndex = _platformModalPages.Count - 1;
 
 			try
 			{
-				await platformOverride.PushModalAsync(modal, animated);
+				if (attempt is null)
+					await InvokePlatformPushCallback(() => platformOverride.PushModalAsync(modal, animated), owner);
+				else
+					await InvokePlatformPushCallback(() => attempt.Platform.PushModalAsync(modal, animated, attempt.Attempt), owner);
 			}
 			catch
 			{
@@ -456,7 +596,7 @@ namespace Microsoft.Maui.Controls.Platform
 				// tracks what is presented, so drop the entry again; the requested stack still contains
 				// the modal, and the next reconciliation pass retries the presentation.
 				if (IsCurrentPlatformScope(platformOverride, generation))
-					_platformModalPages.Remove(modal);
+					RemovePlatformModalAt(attempt is null ? _platformModalPages.IndexOf(modal) : attempt.PlatformIndex);
 
 				throw;
 			}
@@ -465,6 +605,229 @@ namespace Microsoft.Maui.Controls.Platform
 		bool IsCurrentPlatformScope(IModalNavigationPlatform platformOverride, int generation) =>
 			generation == ScopeGeneration &&
 			ReferenceEquals(platformOverride, _platformOverride);
+
+		void RemovePlatformModalAt(int index)
+		{
+			if (index < 0 || index >= _platformModalPages.Count)
+				return;
+
+			_platformModalPages.RemoveAt(index);
+			foreach (var active in _activePushAttempts)
+			{
+				if (active.PlatformIndex == index)
+					active.PlatformIndex = -1;
+				else if (active.PlatformIndex > index)
+					active.PlatformIndex--;
+			}
+		}
+
+		void FinishPushAttempt(PushAttemptState attempt, ModalNavigationPushOutcome outcome)
+		{
+			if (attempt.Completed)
+				return;
+
+			attempt.Completed = true;
+			_activePushAttempts.Remove(attempt);
+
+			// A failed platform push can be retried only while its managed request still exists.
+			if (outcome == ModalNavigationPushOutcome.Aborted &&
+				IsCurrentPlatformScope(attempt.Platform, attempt.Generation) &&
+				(attempt.PlatformSucceeded || !_modalPages.Contains(attempt.Request)))
+			{
+				_abortingPushCallbacks.Add(attempt);
+				if (attempt.PlatformSucceeded)
+					RemovePlatformModalAt(attempt.PlatformIndex);
+				if (!_platformModalPages.Contains(attempt.Request.Page))
+					_pendingPopAnimations.Remove(attempt.Request.Page);
+				attempt.CallbackException = RemoveUnpublishedRequest(attempt);
+			}
+
+			try
+			{
+				if (attempt.PlatformSucceeded || outcome == ModalNavigationPushOutcome.Invalidated)
+					InvokeQueuedCallback(() => attempt.Platform.OnModalPushCompleted(attempt.Attempt, outcome));
+			}
+			catch (Exception exception)
+			{
+				attempt.CallbackException = attempt.CallbackException is null
+					? exception : new AggregateException(attempt.CallbackException, exception);
+			}
+			finally
+			{
+				_abortingPushCallbacks.Remove(attempt);
+				attempt.Attempt.Complete(outcome);
+			}
+
+			if (attempt.ResyncRequested && IsCurrentPlatformScope(attempt.Platform, attempt.Generation))
+				SyncModalStackWhenPlatformIsReady();
+		}
+
+		Exception? RemoveUnpublishedRequest(PushAttemptState attempt)
+		{
+			_unpublishedPushes.Remove(attempt.Request);
+			int index = _modalPages.IndexOf(attempt.Request);
+			bool wasTop = index >= 0 && index == _modalPages.Count - 1;
+			if (index >= 0)
+				_modalPages.RemoveAt(index);
+			var revealedPage = wasTop ? CurrentPage : null;
+			Exception? failure = null;
+			var modal = attempt.Request.Page;
+			// A root replacement clears the request stack before the abandoned modal disappears.
+			if (IsAbandonedModalPage(modal) &&
+				((wasTop && FireLifeCycleEvents) || (index < 0 && ReferenceEquals(modal.Parent, _window))))
+			{
+				try
+				{
+					InvokeQueuedCallback(() => modal.SendDisappearing());
+				}
+				catch (Exception exception)
+				{
+					failure = exception;
+				}
+
+				try
+				{
+					if (revealedPage is not null && IsCurrentPlatformScope(attempt.Platform, attempt.Generation) &&
+						ReferenceEquals(revealedPage, CurrentPage))
+						InvokeQueuedCallback(() => revealedPage.SendAppearing());
+				}
+				catch (Exception exception)
+				{
+					failure = failure is null ? exception : new AggregateException(failure, exception);
+				}
+			}
+			if (IsAbandonedModalPage(modal) && ReferenceEquals(modal.Parent, _window))
+			{
+				try
+				{
+					InvokeQueuedCallback(() => _window.RemoveLogicalChild(modal));
+				}
+				catch (Exception exception)
+				{
+					failure = failure is null ? exception : new AggregateException(failure, exception);
+				}
+			}
+			return failure;
+		}
+
+		async Task PushPlatformAttemptAsync(Page modal, bool animated, PushAttemptState attempt, QueueExecution? owner = null)
+		{
+			var platformTask = PushModalPlatformAsync(modal, animated, attempt, owner);
+			if (await Task.WhenAny(platformTask, attempt.Invalidated.Task) != platformTask)
+			{
+				platformTask.FireAndForget(_platformOverrideLogger, nameof(PushModalAsync));
+				throw new OperationCanceledException("The modal navigation scope was invalidated.");
+			}
+
+			await platformTask;
+			if (attempt.Completed)
+				throw new OperationCanceledException("The modal navigation scope was invalidated.");
+			attempt.PlatformSucceeded = true;
+		}
+
+		async Task PushReconciledModalAsync(NavigationStepRequest request)
+		{
+			bool unpublished = _unpublishedPushes.TryGetValue(request, out var previousPage);
+			var generation = ScopeGeneration;
+			if (PlatformOverride is not IModalNavigationPlatformWithPushLifecycle platform)
+			{
+				await PushModalPlatformAsync(request.Page, request.IsAnimated);
+				if (unpublished && generation == ScopeGeneration)
+					PublishReconciledModal(request, previousPage, generation);
+				return;
+			}
+
+			var attempt = new PushAttemptState(request, platform, ScopeGeneration) { Publishing = !unpublished };
+			_activePushAttempts.Add(attempt);
+			Exception? failure = null;
+			try
+			{
+				await PushPlatformAttemptAsync(request.Page, request.IsAnimated, attempt);
+				if (unpublished)
+					PublishReconciledModal(request, previousPage, attempt.Generation, attempt);
+			}
+			catch (Exception exception)
+			{
+				failure = attempt.Completed && attempt.Generation != ScopeGeneration
+					? new OperationCanceledException("The modal navigation scope was invalidated.", exception)
+					: exception;
+			}
+			finally
+			{
+				FinishPushAttempt(attempt, attempt.PlatformSucceeded && attempt.Publishing
+					? ModalNavigationPushOutcome.Published : ModalNavigationPushOutcome.Aborted);
+			}
+			if (attempt.CallbackException is Exception callbackException)
+				failure = failure is null ? callbackException : new AggregateException(failure, callbackException);
+			if (failure is not null)
+				ExceptionDispatchInfo.Capture(failure).Throw();
+		}
+
+		void PublishReconciledModal(NavigationStepRequest request, Page? previousPage, int generation, PushAttemptState? attempt = null)
+		{
+			if (!_modalPages.Contains(request))
+				return;
+
+			Exception? notificationFailure = null;
+			if (FireLifeCycleEvents)
+			{
+				try
+				{
+					InvokeQueuedCallback(() => previousPage?.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, NavigationType.Push)));
+					if (_modalPages.Contains(request) && generation == ScopeGeneration)
+						InvokeQueuedCallback(() => SendModalNavigatedTo(previousPage, request));
+				}
+				catch (Exception exception) when (attempt is null)
+				{
+					// The legacy backend has accepted the modal and has no abort callback.
+					// Publish its managed counterpart before reporting the notification failure.
+					notificationFailure = exception;
+				}
+			}
+
+			if (attempt?.Completed == true)
+				throw new OperationCanceledException("The modal navigation scope was invalidated.");
+			if (generation == ScopeGeneration && _modalPages.Contains(request))
+			{
+				if (attempt is not null)
+				{
+					attempt.Publishing = true;
+					attempt.PublicationStarted = true;
+				}
+				_unpublishedPushes.Remove(request);
+				try
+				{
+					InvokeQueuedCallback(() => _window.OnModalPushed(request.Page));
+				}
+				catch (Exception exception) when (notificationFailure is not null)
+				{
+					throw new AggregateException(notificationFailure, exception);
+				}
+			}
+			if (notificationFailure is not null)
+				ExceptionDispatchInfo.Capture(notificationFailure).Throw();
+		}
+
+		void SendModalNavigatedTo(Page? previousPage, NavigationStepRequest? unpublishedRequest)
+		{
+			var page = CurrentPage;
+			if (page is null)
+				return;
+
+			var args = new NavigatedToEventArgs(previousPage, NavigationType.Push);
+			// Only the unpublished modal can be retried if its notification fails or replaces the root.
+			if (ReferenceEquals(page, unpublishedRequest?.Page))
+				SendUnpublishedModalNavigatedTo(page, args);
+			else
+				page.SendNavigatedTo(args);
+		}
+
+		void SendUnpublishedModalNavigatedTo(Page modal, NavigatedToEventArgs args) =>
+			modal.SendNavigatedTo(args,
+				shouldResetNavigationState: failed => failed ? !IsModalRoot(modal) : IsAbandonedModalPage(modal));
+
+		bool IsAbandonedModalPage(Page modal) =>
+			!IsModalRoot(modal) && !_modalPages.TryGetValue(modal, out _);
 
 		void SyncPlatformModalStack([CallerMemberName] string? callerName = null)
 		{
@@ -535,6 +898,14 @@ namespace Microsoft.Maui.Controls.Platform
 				// matches the platform modals
 				if (_platformModalPages.Count > popTo && IsModalReady)
 				{
+					foreach (var attempt in _activePushAttempts)
+					{
+						if (!attempt.PublicationStarted && attempt.PlatformIndex == _platformModalPages.Count - 1)
+						{
+							attempt.ResyncRequested = true;
+							return;
+						}
+					}
 					var platformModal = CurrentPlatformModalPage;
 
 					bool animated = false;
@@ -556,15 +927,13 @@ namespace Microsoft.Maui.Controls.Platform
 					// animates the way the caller asked.
 					_pendingPopAnimations[platformModal] = animated;
 
-					// A deferred dismissal runs with the transition it was requested with.
-					if (_pendingPopTransitions.TryGetValue(platformModal, out var popTransition))
-						Animations.PageTransitionResolver.Restage(platformModal, Animations.NavigationTransitionKind.PopModal, popTransition);
-
+					var operationVersion = GetModalOperationVersion();
 					var page = await PopModalPlatformAsync(animated);
-					_pendingPopAnimations.Remove(page);
-					_pendingPopTransitions.Remove(page);
-					Animations.PageTransitionResolver.DropPending(page, Animations.NavigationTransitionKind.PopModal);
-					page.Parent?.RemoveLogicalChild(page);
+					if (!IsModalOperationInvalidated(operationVersion))
+					{
+						_pendingPopAnimations.Remove(page);
+						page.Parent?.RemoveLogicalChild(page);
+					}
 					syncAgain = true;
 				}
 
@@ -575,15 +944,12 @@ namespace Microsoft.Maui.Controls.Platform
 					if (i < _modalPages.Count && IsModalReady)
 					{
 						var nextRequest = _modalPages[i];
-						var nextPage = nextRequest.Page;
-						bool animated = nextRequest.IsAnimated;
-
-						// A deferred presentation runs with the transition it was requested with.
-						Animations.PageTransitionResolver.Restage(nextPage, Animations.NavigationTransitionKind.PushModal, nextRequest.Transition);
-						nextRequest.Transition = null;
-
-						await PushModalPlatformAsync(nextPage, animated);
-						Animations.PageTransitionResolver.DropPending(nextPage, Animations.NavigationTransitionKind.PushModal);
+						if (_deferredPopTargets.Contains(nextRequest) && _unpublishedPushes.ContainsKey(nextRequest))
+						{
+							_syncBlockedByDeferredPop.Add(nextRequest);
+							return;
+						}
+						await PushReconciledModalAsync(nextRequest);
 						syncAgain = true;
 					}
 				}
@@ -611,248 +977,257 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		/// <summary>The per-navigation transition a modal request waiting for the platform holds, for tests.</summary>
-		internal Animations.PageTransition? GetDeferredTransition(Page page)
-			=> _modalPages.TryGetValue(page, out var request) ? request.Transition : null;
+		Task _waitForModalToFinishTask = Task.CompletedTask;
+		Task _waitForModalPopToFinishTask = Task.CompletedTask;
 
-		/// <summary>
-		/// Brings the modal stacks in line with a modal the user dismissed on the platform, for example by swiping a sheet down.
-		/// </summary>
-		/// <remarks>
-		/// The modal is popped like any other. If navigation code cancels the pop, the modal is presented again so that what is
-		/// on screen keeps matching the modal stack. A notification for a page that is no longer a modal is ignored.
-		/// </remarks>
-		internal async Task OnPlatformModalDismissedAsync(Page modal, bool isBottomSheet = true)
+		partial void CaptureModalOperationVersion(ref int version);
+		partial void CheckModalOperationInvalidated(int version, bool requirePendingModal, ref bool invalidated);
+		partial void CheckModalPushAbandoned(NavigationStepRequest request, int operationVersion, ref bool abandoned);
+		partial void TrackStartingModalPush(Page modal);
+		partial void UntrackStartingModalPush(Page modal);
+
+		int GetModalOperationVersion()
 		{
-			if (!_modalPages.TryGetValue(modal, out var request))
+			int version = 0;
+			CaptureModalOperationVersion(ref version);
+			return version;
+		}
+
+		bool IsModalOperationInvalidated(int version, bool requirePendingModal = false)
+		{
+			bool invalidated = false;
+			CheckModalOperationInvalidated(version, requirePendingModal, ref invalidated);
+			return invalidated;
+		}
+
+		public Task<Page?> PopModalAsync(bool animated)
+		{
+			var topPage = _modalPages.Count > 0 ? _modalPages[_modalPages.Count - 1].Page : null;
+			bool alreadyDeferred = topPage is not null && HasDeferredPopFor(topPage);
+			var target = !alreadyDeferred && (!HasEarlierQueuedOperation ||
+				(_queuedModalOperationCount == 1 && _runningQueuedOperation is not null))
+					? FindUnpublishedTopAttempt() : null;
+
+			if (target is not null || alreadyDeferred || HasEarlierQueuedOperation)
+				return QueueModalPopAsync(animated, target);
+
+			return PopModalNowAsync(animated);
+		}
+
+		PushAttemptState? FindUnpublishedTopAttempt()
+		{
+			if (_modalPages.Count == 0)
+				return null;
+			var request = _modalPages[_modalPages.Count - 1];
+			for (int i = _activePushAttempts.Count - 1; i >= 0; i--)
 			{
-#if ANDROID
-				// Navigation removed the modal while the user was dismissing it: only its platform views are left to release.
-				if (_platformModalPages.Remove(modal))
-				{
-					OnPlatformModalRemoved(modal);
-					_pendingPopAnimations.Remove(modal);
-					_pendingPopTransitions.Remove(modal);
-				}
-				ReleasePlatformModal(modal);
-#endif
-				return;
+				var attempt = _activePushAttempts[i];
+				if (!attempt.Publishing && !attempt.Completed && ReferenceEquals(attempt.Request, request))
+					return attempt;
 			}
+			return null;
+		}
 
-			var stack = ModalStack;
-			bool isTop = stack[stack.Count - 1] == modal;
+		void ReleaseDeferredPopTarget(NavigationStepRequest request)
+		{
+			if (_deferredPopTargets.Remove(request) && !_deferredPopTargets.Contains(request) &&
+				_syncBlockedByDeferredPop.Remove(request))
+				SyncModalStackWhenPlatformIsReady();
+		}
 
-#if ANDROID
-			// A modal is only presented over a loaded platform page, which the dismissed one no longer is, so it leaves the
-			// platform stack before it is popped.
-			bool removed = _platformModalPages.Remove(modal);
-			if (removed)
-				OnPlatformModalRemoved(modal);
-
-			if (!isTop)
-			{
-				// Another modal was pushed while this one was being dismissed: it leaves the stack without disturbing the one on top.
-				RemoveCoveredModal(modal);
-				if (removed)
-					ReleasePlatformModal(modal);
-
-				if (_window.Page is IShellController shellController)
-					shellController.UpdateCurrentState(ShellNavigationSource.Pop);
-
-				return;
-			}
-#else
-			if (!isTop)
-				return;
-#endif
-
+		async Task<Page?> QueueModalPopAsync(bool animated, PushAttemptState? target)
+		{
+			if (target is not null)
+				_deferredPopTargets.Add(target.Request);
 			try
 			{
-				// For native bottom sheets, ask before Shell unwinds a NavigationPage inside the sheet.
-				// Ordinary iOS modals keep raising Shell.Navigating before Window.ModalPopping.
-				bool canceled = isBottomSheet && _window.OnModalPopping(modal);
-				if (canceled)
-					_window.OnPopCanceled();
-				else if (isBottomSheet)
-					_approvedModalPops.Add(request);
-
-				if (!canceled && _window.Page is Shell shell &&
-					shell.CurrentItem is ShellItem item && item.CurrentItem is ShellSection section)
+				return await QueueModalOperationAsync(async _ =>
 				{
-					// The modal might host a NavigationPage, so popping isn't enough: build the location Shell has once the
-					// modal is removed and navigate there.
-					var content = section.CurrentItem;
-					var sectionStack = new List<Page>(section.Stack);
-					var modalStack = new List<Page>(section.Navigation.ModalStack);
-					if (modalStack.Count > 0)
-						modalStack.RemoveAt(modalStack.Count - 1);
-
-					var modalNavigationStacks = new List<Page>[modalStack.Count];
-					for (int i = 0; i < modalStack.Count; i++)
-						modalNavigationStacks[i] = new List<Page>(modalStack[i].Navigation.NavigationStack);
-
-					var result = ShellNavigationManager.GetNavigationParameters(
-						item,
-						section,
-						content,
-						sectionStack,
-						modalStack,
-						isBottomSheetDismissal: isBottomSheet);
-
-					// Replaying the captured route could undo a new Shell selection or restore a removed page.
-					result.DismissalStillApplies = () => IsTopModalRequest(request) && SurvivingStacksMatch(dismissed: false);
-					result.DismissalDestinationStillApplies = () => !_modalPages.Contains(request) && SurvivingStacksMatch(dismissed: true);
-					await shell.NavigationManager.GoToAsync(result);
-
-					bool SurvivingStacksMatch(bool dismissed)
+					var actualTarget = target ?? FindUnpublishedTopAttempt();
+					bool addedTarget = target is null && actualTarget is not null;
+					if (addedTarget)
+						_deferredPopTargets.Add(actualTarget!.Request);
+					try
 					{
-						if (shell.CurrentItem != item ||
-							item.CurrentItem != section || section.CurrentItem != content)
-							return false;
-
-						var currentModals = section.Navigation.ModalStack;
-						if (!StacksMatch(section.Stack, sectionStack) || currentModals.Count != modalStack.Count + (dismissed ? 0 : 1))
-							return false;
-
-						for (int i = 0; i < modalStack.Count; i++)
+						if (actualTarget is not null)
 						{
-							// Shell encodes each surviving modal and its pushed pages, but not its root page.
-							if (!ReferenceEquals(currentModals[i], modalStack[i]) ||
-								!StacksMatch(currentModals[i].Navigation.NavigationStack, modalNavigationStacks[i], startIndex: 1))
-								return false;
+							var outcome = await actualTarget.Attempt.Completion;
+							if (outcome == ModalNavigationPushOutcome.Invalidated)
+								throw new OperationCanceledException("The modal navigation scope was invalidated.");
+							if (outcome == ModalNavigationPushOutcome.Aborted)
+							{
+								var cleanupFailure = RemoveUnpublishedRequest(actualTarget);
+								if (cleanupFailure is not null)
+									ExceptionDispatchInfo.Capture(cleanupFailure).Throw();
+								return null;
+							}
+							if (_modalPages.Count == 0 || !ReferenceEquals(_modalPages[_modalPages.Count - 1], actualTarget.Request))
+							{
+								if (_modalPages.Contains(actualTarget.Request))
+									throw new OperationCanceledException("The modal is no longer the top modal.");
+								return null;
+							}
 						}
-
-						return true;
+						return await PopModalNowAsync(animated);
 					}
-
-					static bool StacksMatch(IReadOnlyList<Page> current, IReadOnlyList<Page> captured, int startIndex = 0)
+					finally
 					{
-						if (current.Count != captured.Count)
-							return false;
-
-						for (int i = startIndex; i < current.Count; i++)
-						{
-							if (!ReferenceEquals(current[i], captured[i]))
-								return false;
-						}
-
-						return true;
+						if (actualTarget is not null)
+							ReleaseDeferredPopTarget(actualTarget.Request);
 					}
+				}, target?.Attempt.Completion);
+			}
+			finally
+			{
+				if (target is not null)
+					ReleaseDeferredPopTarget(target.Request);
+			}
+		}
+
+		async Task<T> QueueModalOperationAsync<T>(Func<Action, Task<T>> operation, Task? gate = null)
+		{
+			var previous = _queuedModalOperation;
+			// Successors must start inline at the platform callback's return boundary.
+			var finished = new TaskCompletionSource<bool>();
+			_queuedModalOperation = finished.Task;
+			_queuedModalOperationCount++;
+			var generation = ScopeGeneration;
+			var scopeInvalidated = _scopeInvalidated.Task;
+			bool released = false;
+			void ReleaseSuccessor()
+			{
+				if (released)
+					return;
+				released = true;
+				_queuedModalOperationCount--;
+				finished.TrySetResult(true);
+			}
+			try
+			{
+				if (await Task.WhenAny(previous, scopeInvalidated) != previous)
+					throw new OperationCanceledException("The modal navigation scope was invalidated.");
+				await previous;
+				if (gate is not null)
+				{
+					if (await Task.WhenAny(gate, scopeInvalidated) != gate)
+						throw new OperationCanceledException("The modal navigation scope was invalidated.");
+					await gate;
 				}
-				else if (!canceled)
+				if (generation != ScopeGeneration)
+					throw new OperationCanceledException("The modal navigation scope was invalidated.");
+				var running = new QueueExecution();
+				var previousExecution = _executingQueuedOperation.Value;
+				_runningQueuedOperation = running;
+				_executingQueuedOperation.Value = running;
+				try
 				{
-					// A push in progress finishes first; the pop must not take the modal it puts on top.
-					await _waitForModalToFinishTask;
-					if (IsTopModalRequest(request))
-						await PopModalAsync(false);
+					var task = InvokeQueuedCallback(() => operation(ReleaseSuccessor));
+					return await task;
+				}
+				finally
+				{
+					_executingQueuedOperation.Value = previousExecution;
+					running.Active = false;
+					if (ReferenceEquals(_runningQueuedOperation, running))
+						_runningQueuedOperation = null;
 				}
 			}
 			finally
 			{
-				_approvedModalPops.Remove(request);
-
-#if ANDROID
-				if (removed)
-					ReleasePlatformModal(modal);
-#endif
-
-				// Only the presentation the user dismissed: the same page pushed again since is another presentation.
-				if (_modalPages.Contains(request))
-				{
-					// The modal wasn't popped, but the presentation the user dismissed is gone.
-#if !ANDROID
-					// The platform stack still lists it.
-					if (_platformModalPages.Remove(modal))
-					{
-#if IOS || MACCATALYST
-						// The dismissed presentation still holds the page's view controller.
-						Handlers.Compatibility.DisposeHelpers.DisposeModalAndChildHandlers(modal);
-#endif
-					}
-#endif
-
-					if (_platformModalPages.Contains(modal))
-					{
-						// It left the platform stack when it was dismissed, so this is a new presentation that reconciliation
-						// made meanwhile (the app was resumed, for example): the modal is already back on screen.
-					}
-					else if (IsTopModalRequest(request))
-					{
-						// The pop was canceled, or failed: present it again.
-						SyncModalStackWhenPlatformIsReady();
-					}
-					else
-					{
-						// A modal pushed meanwhile covers it, and it can't be presented again underneath: the dismissal stands.
-						_pendingPopAnimations.Remove(modal);
-						_pendingPopTransitions.Remove(modal);
-						RemoveCoveredModal(modal);
-						if (_window.Page is IShellController shellController)
-							shellController.UpdateCurrentState(ShellNavigationSource.Pop);
-					}
-				}
+				ReleaseSuccessor();
 			}
 		}
 
-		readonly HashSet<NavigationStepRequest> _approvedModalPops = new();
-
-		bool IsTopModalRequest(NavigationStepRequest request) =>
-			_modalPages.Count > 0 && _modalPages[_modalPages.Count - 1] == request;
-
-		// Removes a modal another modal covers, which can't be popped, from the modal stack.
-		void RemoveCoveredModal(Page modal)
+		async Task<Page?> PopModalNowAsync(bool animated)
 		{
-			_modalPages.Remove(modal);
-			modal.Parent?.RemoveLogicalChild(modal);
-			_window.OnModalPopped(modal);
+			var operationVersion = GetModalOperationVersion();
+			var previousPop = _waitForModalPopToFinishTask;
+			bool hadPendingModal = _modalPages.Count > 0;
+			await WaitForModalTransitionsAsync();
 
-			if (FireLifeCycleEvents)
-				modal.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, NavigationType.Pop));
-		}
-
-		/// <summary>Updates the platform bookkeeping for a modal the user dismissed on the platform, before it is popped.</summary>
-		partial void OnPlatformModalRemoved(Page modal);
-
-		/// <summary>Releases the platform views of a modal the user dismissed on the platform, once it has been popped.</summary>
-		partial void ReleasePlatformModal(Page modal);
-
-		Task _waitForModalToFinishTask = Task.CompletedTask;
-
-		public async Task<Page?> PopModalAsync(bool animated)
-		{
-			if (_modalPages.Count <= 0)
-				throw new InvalidOperationException("PopModalAsync failed because modal stack is currently empty.");
-
-			await _waitForModalToFinishTask;
-
-			var request = _modalPages[_modalPages.Count - 1];
-			Page modal = request.Page;
-
-			// PopModalAsync(transition): attached now that the modal being dismissed is known.
-			var explicitTransition = Animations.PageTransitionResolver.ModalPopTransition;
-			Animations.PageTransitionResolver.ModalPopTransition = null;
-			var explicitToken = explicitTransition is null ? null : Animations.PageTransitionResolver.SetPending(modal, Animations.NavigationTransitionKind.PopModal, explicitTransition);
-
-			// A modal the user dismissed on the platform was already allowed to pop.
-			bool approved = _approvedModalPops.Remove(request);
-
-			if (!approved && _window.OnModalPopping(modal))
+			// An intervening pop can legitimately drain the stack; only treat an otherwise
+			// cleared stack as invalidation of a request that started with a modal.
+			if (IsModalOperationInvalidated(operationVersion,
+				requirePendingModal: hadPendingModal && previousPop == _waitForModalPopToFinishTask))
 			{
-				if (explicitToken is not null)
-					Animations.PageTransitionResolver.ClearPending(modal, explicitToken);
-
 				_window.OnPopCanceled();
 				return null;
 			}
 
+			if (_modalPages.Count <= 0)
+				throw new InvalidOperationException("PopModalAsync failed because modal stack is currently empty.");
+
+			// Lifecycle callbacks can request another modal before the platform dismissal starts.
+			var popFinished = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			_waitForModalPopToFinishTask = popFinished.Task;
+
+			try
+			{
+				return await PopModalCoreAsync(animated, operationVersion, popFinished);
+			}
+			finally
+			{
+				popFinished.TrySetResult(true);
+			}
+		}
+
+		async Task WaitForModalTransitionsAsync()
+		{
+			Task popTask;
+			Task presentationTask;
+			do
+			{
+				popTask = _waitForModalPopToFinishTask;
+				presentationTask = _waitForModalToFinishTask;
+				await popTask;
+				await presentationTask;
+			}
+			while (popTask != _waitForModalPopToFinishTask || presentationTask != _waitForModalToFinishTask);
+		}
+
+		async Task<Page?> PopModalCoreAsync(bool animated, int operationVersion, TaskCompletionSource<bool> popFinished)
+		{
+			var request = _modalPages[_modalPages.Count - 1];
+			Page modal = request.Page;
+
+			if (InvokeQueuedCallback(() => _window.OnModalPopping(modal)))
+			{
+				_window.OnPopCanceled();
+				return null;
+			}
+
+			if (IsModalOperationInvalidated(operationVersion))
+			{
+				_window.OnPopCanceled();
+				return null;
+			}
 			_modalPages.Remove(modal);
+			_unpublishedPushes.Remove(request);
 
 			if (FireLifeCycleEvents)
 			{
-				modal.SendNavigatingFrom(new NavigatingFromEventArgs(CurrentPage, NavigationType.Pop));
+				InvokeQueuedCallback(() => modal.SendNavigatingFrom(new NavigatingFromEventArgs(CurrentPage, NavigationType.Pop)));
 			}
 
-			modal.SendDisappearing();
+			if (IsModalOperationInvalidated(operationVersion))
+			{
+				// Root promotion owns the page after OnModalPopping has fired, so do not
+				// complete it as a modal pop or detach the new window root.
+				if (!IsModalRoot(modal))
+				{
+					InvokeQueuedCallback(() => modal.SendDisappearing());
+					CompleteModalPop(modal, popFinished);
+				}
+				return modal;
+			}
+			InvokeQueuedCallback(() => modal.SendDisappearing());
+
+			if (IsModalOperationInvalidated(operationVersion))
+			{
+				if (!IsModalRoot(modal))
+					CompleteModalPop(modal, popFinished);
+				return modal;
+			}
 
 			// With shell we want to make sure to only fire the appearing event
 			// on the final page that will be visible after the pop has completed
@@ -860,14 +1235,20 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				if (!shell.CurrentItem.CurrentItem.IsPoppingModalStack)
 				{
-					CurrentPage?.SendAppearing();
+					InvokeQueuedCallback(() => CurrentPage?.SendAppearing());
 				}
 			}
 			else
 			{
-				CurrentPage?.SendAppearing();
+				InvokeQueuedCallback(() => CurrentPage?.SendAppearing());
 			}
 
+			if (IsModalOperationInvalidated(operationVersion))
+			{
+				if (!IsModalRoot(modal))
+					CompleteModalPop(modal, popFinished);
+				return modal;
+			}
 			bool isPlatformReady = IsModalReady;
 			bool isPresented = _platformModalPages.Contains(modal);
 			bool applyNow = isPlatformReady && !syncing && isPresented;
@@ -880,32 +1261,22 @@ namespace Microsoft.Maui.Controls.Platform
 			if (isPresented)
 				_pendingPopAnimations[modal] = animated;
 
-			// A dismissal the platform runs later keeps its per-navigation transition until then, whether it was passed to
-			// PopModalAsync or comes from the GoToAsync that routed back (which ends before the dismissal runs).
-			if (isPresented && !applyNow
-				&& (Animations.PageTransitionResolver.TakePendingTransition(modal, Animations.NavigationTransitionKind.PopModal)
-					?? Animations.PageTransitionResolver.GetShellOverride(modal)) is { } deferredTransition)
-				_pendingPopTransitions[modal] = deferredTransition;
-
 			Task popTask = applyNow ? PopModalPlatformAsync(animated) : Task.CompletedTask;
 
 			await popTask;
 
-			// Whatever the platform didn't consume (a no-op, or a platform that doesn't animate modals).
-			if (explicitToken is not null)
-				Animations.PageTransitionResolver.ClearPending(modal, explicitToken);
+			if (IsModalOperationInvalidated(operationVersion))
+			{
+				_pendingPopAnimations.Remove(modal);
+				if (!IsModalRoot(modal))
+					CompleteModalPop(modal, popFinished);
+				return modal;
+			}
 
 			if (applyNow)
 				_pendingPopAnimations.Remove(modal);
 
-			modal.Parent?.RemoveLogicalChild(modal);
-			_window.OnModalPopped(modal);
-
-			if (FireLifeCycleEvents)
-			{
-				modal.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, NavigationType.Pop));
-				CurrentPage?.SendNavigatedTo(new NavigatedToEventArgs(modal, NavigationType.Pop));
-			}
+			CompleteModalPop(modal, popFinished);
 
 			if (!applyNow)
 				SyncModalStackWhenPlatformIsReady();
@@ -913,21 +1284,81 @@ namespace Microsoft.Maui.Controls.Platform
 			return modal;
 		}
 
-		public async Task PushModalAsync(Page modal, bool animated)
-		{
-			await _waitForModalToFinishTask;
+		bool IsModalRoot(Page modal) => ReferenceEquals(_window.Page, modal);
 
-			_window.OnModalPushing(modal);
+		void CompleteModalPop(Page modal, TaskCompletionSource<bool> popFinished)
+		{
+			InvokeQueuedCallback(() => modal.Parent?.RemoveLogicalChild(modal));
+			// Preserve reentrant navigation from ModalPopped once the dismissal is finished.
+			popFinished.SetResult(true);
+			InvokeQueuedCallback(() => _window.OnModalPopped(modal));
+
+			if (FireLifeCycleEvents)
+			{
+				InvokeQueuedCallback(() => modal.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, NavigationType.Pop)));
+				InvokeQueuedCallback(() => CurrentPage?.SendNavigatedTo(new NavigatedToEventArgs(modal, NavigationType.Pop)));
+			}
+		}
+
+		public Task PushModalAsync(Page modal, bool animated)
+		{
+			PushAttemptState? aborting = null;
+			for (int i = _abortingPushCallbacks.Count - 1; i >= 0; i--)
+			{
+				if (ReferenceEquals(_abortingPushCallbacks[i].Request.Page, modal))
+				{
+					aborting = _abortingPushCallbacks[i];
+					break;
+				}
+			}
+
+			// A callback may run independent navigation inline, but cannot cover a modal whose pop is already queued.
+			if (HasEarlierQueuedOperation || HasDeferredPopFor(modal) || aborting is not null ||
+				(_modalPages.Count > 0 && _deferredPopTargets.Contains(_modalPages[_modalPages.Count - 1])))
+				return QueueModalOperationAsync(async release =>
+				{
+					await PushModalNowAsync(modal, animated, release, _executingQueuedOperation.Value);
+					return true;
+				}, aborting?.Attempt.Completion);
+			return PushModalNowAsync(modal, animated);
+		}
+
+		async Task PushModalNowAsync(Page modal, bool animated, Action? releaseSuccessor = null, QueueExecution? owner = null)
+		{
+			var operationVersion = GetModalOperationVersion();
+			await WaitForModalTransitionsAsync();
+
+			if (IsModalOperationInvalidated(operationVersion))
+				return;
+
+			TrackStartingModalPush(modal);
+			try
+			{
+				InvokeQueuedCallback(() => _window.OnModalPushing(modal));
+			}
+			finally
+			{
+				UntrackStartingModalPush(modal);
+			}
+
+			if (IsModalOperationInvalidated(operationVersion))
+				return;
 
 			var previousPage = CurrentPage;
 			var request = new NavigationStepRequest(modal, true, animated);
 			_modalPages.Add(request);
-			_window.AddLogicalChild(modal);
+			InvokeQueuedCallback(() => _window.AddLogicalChild(modal));
+
+			if (IsModalPushAbandoned(request, operationVersion))
+				return;
 
 			if (FireLifeCycleEvents)
 			{
-				previousPage?.SendNavigatingFrom(new NavigatingFromEventArgs(CurrentPage, NavigationType.Push));
+				InvokeQueuedCallback(() => previousPage?.SendNavigatingFrom(new NavigatingFromEventArgs(CurrentPage, NavigationType.Push)));
 			}
+
+			if (IsModalPushAbandoned(request, operationVersion))
+				return;
 
 			if (_window.Page is Shell shell)
 			{
@@ -935,49 +1366,110 @@ namespace Microsoft.Maui.Controls.Platform
 				// on the final page that will be visible after the pop has completed
 				if (!shell.CurrentItem.CurrentItem.IsPushingModalStack)
 				{
-					previousPage?.SendDisappearing();
-					CurrentPage?.SendAppearing();
+					InvokeQueuedCallback(() => previousPage?.SendDisappearing());
+					InvokeQueuedCallback(() => CurrentPage?.SendAppearing());
 				}
 			}
 			else
 			{
-				previousPage?.SendDisappearing();
-				CurrentPage?.SendAppearing();
+				InvokeQueuedCallback(() => previousPage?.SendDisappearing());
+				InvokeQueuedCallback(() => CurrentPage?.SendAppearing());
+			}
+
+			// Root replacement can invalidate this request even if the page is replaced again.
+			if (IsModalPushAbandoned(request, operationVersion))
+			{
+				return;
 			}
 
 			bool isPlatformReady = IsModalReady;
-			if (!(isPlatformReady && !syncing))
+			PushAttemptState? attempt = null;
+			if (isPlatformReady && !syncing && PlatformOverride is IModalNavigationPlatformWithPushLifecycle lifecyclePlatform)
 			{
-				// Presented later, by the sync: it keeps its per-navigation transition until then, whether it was passed to
-				// PushModalAsync or comes from the GoToAsync that routed to it (which ends before the sync runs).
-				request.Transition = Animations.PageTransitionResolver.TakePendingTransition(modal, Animations.NavigationTransitionKind.PushModal)
-					?? Animations.PageTransitionResolver.GetShellOverride(modal);
+				attempt = new PushAttemptState(request, lifecyclePlatform, ScopeGeneration);
+				_activePushAttempts.Add(attempt);
+				_unpublishedPushes[request] = previousPage;
 			}
 
-			if (isPlatformReady && !syncing)
+			Exception? failure = null;
+			try
 			{
-				if (ModalStack.Count == 0)
+				if (isPlatformReady && !syncing)
 				{
-					modal.NavigationProxy.Inner = _window.Navigation;
-					await PushModalPlatformAsync(modal, animated);
+					bool setNavigationBeforePush = ModalStack.Count == 0;
+					if (setNavigationBeforePush)
+						modal.NavigationProxy.Inner = _window.Navigation;
+
+					var platformTask = attempt is null
+						? PushModalPlatformAsync(modal, animated, owner: owner)
+						: PushPlatformAttemptAsync(modal, animated, attempt, owner);
+					if (!platformTask.IsCompleted)
+						releaseSuccessor?.Invoke();
+					await platformTask;
+
+					if (!setNavigationBeforePush && !IsModalPushAbandoned(request, operationVersion))
+						modal.NavigationProxy.Inner = _window.Navigation;
+
+					if (attempt?.Completed == true)
+						throw new OperationCanceledException("The modal navigation scope was invalidated.");
+
+					// The modal may have become the window root while it was being presented.
+					if ((attempt is not null && !_modalPages.Contains(request)) ||
+						IsModalPushAbandoned(request, operationVersion))
+						goto PushDone;
 				}
-				else
+
+				if (FireLifeCycleEvents)
 				{
-					await PushModalPlatformAsync(modal, animated);
-					modal.NavigationProxy.Inner = _window.Navigation;
+					InvokeQueuedCallback(() => previousPage?.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, NavigationType.Push)));
+					if ((attempt is not null && !_modalPages.Contains(request)) ||
+						IsModalPushAbandoned(request, operationVersion))
+						goto PushDone;
+
+					InvokeQueuedCallback(() => SendModalNavigatedTo(previousPage, attempt?.Request));
 				}
-			}
 
-			if (FireLifeCycleEvents)
+				if (attempt?.Completed == true)
+					throw new OperationCanceledException("The modal navigation scope was invalidated.");
+				if ((attempt is not null && !_modalPages.Contains(request)) ||
+					IsModalPushAbandoned(request, operationVersion))
+					goto PushDone;
+
+				if (attempt is not null)
+				{
+					attempt.Publishing = true;
+					attempt.PublicationStarted = true;
+					_unpublishedPushes.Remove(request);
+				}
+				InvokeQueuedCallback(() => _window.OnModalPushed(modal));
+
+				if (!isPlatformReady)
+					SyncModalStackWhenPlatformIsReady();
+			}
+			catch (Exception exception)
 			{
-				previousPage?.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, NavigationType.Push));
-				CurrentPage?.SendNavigatedTo(new NavigatedToEventArgs(previousPage, NavigationType.Push));
+				failure = attempt?.Completed == true && attempt.Generation != ScopeGeneration
+					? new OperationCanceledException("The modal navigation scope was invalidated.", exception)
+					: exception;
+			}
+			finally
+			{
+				if (attempt is not null)
+					FinishPushAttempt(attempt, attempt.Publishing ? ModalNavigationPushOutcome.Published : ModalNavigationPushOutcome.Aborted);
 			}
 
-			_window.OnModalPushed(modal);
+		PushDone:
+			if (attempt?.CallbackException is Exception callbackException)
+				failure = failure is null ? callbackException : new AggregateException(failure, callbackException);
+			if (failure is not null)
+				ExceptionDispatchInfo.Capture(failure).Throw();
+		}
 
-			if (!isPlatformReady)
-				SyncModalStackWhenPlatformIsReady();
+		bool IsModalPushAbandoned(NavigationStepRequest request, int operationVersion)
+		{
+			bool abandoned = false;
+			CheckModalPushAbandoned(request, operationVersion, ref abandoned);
+			return abandoned;
 		}
 
 		void SettingNewPage()
@@ -1029,22 +1521,21 @@ namespace Microsoft.Maui.Controls.Platform
 		void ClearModalPages(bool xplat = false, bool platform = false)
 		{
 			if (xplat)
+			{
 				_modalPages.Clear();
+				_unpublishedPushes.Clear();
+			}
 
 			if (platform)
 			{
 				_platformModalPages.Clear();
+				foreach (var attempt in _activePushAttempts)
+					attempt.PlatformIndex = -1;
 
 				// Nothing is presented any more, so there are no deferred dismissals left to describe.
 				_pendingPopAnimations.Clear();
-				_pendingPopTransitions.Clear();
-
-				OnPlatformModalPagesCleared();
 			}
 		}
-
-		/// <summary>Releases the platform state of every presented modal once the platform modal stack is cleared.</summary>
-		partial void OnPlatformModalPagesCleared();
 
 		// Windows and Android have basically the same requirement that
 		// we need to wait for the current page to finish loading before
