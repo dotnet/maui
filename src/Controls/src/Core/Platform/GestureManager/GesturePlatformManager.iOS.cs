@@ -13,6 +13,7 @@ using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform.iOS;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 using PlatformView = UIKit.UIView;
@@ -27,6 +28,7 @@ namespace Microsoft.Maui.Controls.Platform
 		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
 
 		readonly Dictionary<IGestureRecognizer, List<UIGestureRecognizer?>> _gestureRecognizers = new Dictionary<IGestureRecognizer, List<UIGestureRecognizer?>>();
+		Dictionary<UIGestureRecognizer, bool>? _itemTapCancellationDefaults;
 		readonly List<INativeObject> _interactions = new List<INativeObject>();
 		readonly IPlatformViewHandler _handler;
 		readonly View _view;
@@ -136,6 +138,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_interactions.Clear();
 			_gestureRecognizers.Clear();
+			_itemTapCancellationDefaults?.Clear();
 
 			if (_view is IEntry entry &&
 				_handler.PlatformView is Microsoft.Maui.Platform.MauiTextField textField &&
@@ -1018,6 +1021,7 @@ namespace Microsoft.Maui.Controls.Platform
 						continue;
 
 					PlatformView?.RemoveGestureRecognizer(uiRecognizer);
+					_itemTapCancellationDefaults?.Remove(uiRecognizer);
 
 					if (TryGetSwipeGestureRecognizer(gestureRecognizer, out SwipeGestureRecognizer? swipeGestureRecognizer) &&
 						swipeGestureRecognizer != null)
@@ -1151,6 +1155,23 @@ namespace Microsoft.Maui.Controls.Platform
 				if (!virtualView.IsEnabled)
 				{
 					return false;
+				}
+
+				if (recognizer is UITapGestureRecognizer)
+				{
+					// Keep native item selection alive when the template root also recognizes taps.
+					if (virtualView is View { Parent: SelectableItemsView { SelectionMode: not SelectionMode.None } } &&
+						platformView.GetParentOfType<UICollectionViewCell>() is { } cell &&
+						cell.GetParentOfType<UICollectionView>()?.IndexPathForCell(cell) is not null)
+					{
+						manager._itemTapCancellationDefaults ??= new();
+						manager._itemTapCancellationDefaults.TryAdd(recognizer, recognizer.CancelsTouchesInView);
+						recognizer.CancelsTouchesInView = false;
+					}
+					else if (manager._itemTapCancellationDefaults?.Remove(recognizer, out var cancelsTouches) == true)
+					{
+						recognizer.CancelsTouchesInView = cancelsTouches;
+					}
 				}
 
 				if (recognizer is UITapGestureRecognizer &&
