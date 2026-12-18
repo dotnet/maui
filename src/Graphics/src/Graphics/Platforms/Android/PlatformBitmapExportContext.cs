@@ -8,7 +8,6 @@ namespace Microsoft.Maui.Graphics.Platform
 		private Bitmap _bitmap;
 		private Canvas _androidCanvas;
 		private readonly ScalingCanvas _canvas;
-		private readonly PlatformCanvas _platformCanvas;
 		private readonly bool _disposeBitmap;
 
 		public PlatformBitmapExportContext(int width, int height, float displayScale = 1, int dpi = 72, bool disposeBitmap = true, bool transparent = true) : base(width, height, dpi)
@@ -21,9 +20,10 @@ namespace Microsoft.Maui.Graphics.Platform
 					: Bitmap.Config.Rgb565);
 
 			_androidCanvas = new Canvas(_bitmap);
-			var platformCanvas = new PlatformCanvas(null);
-			_platformCanvas = platformCanvas;
-			platformCanvas.SetBitmap(_androidCanvas, _bitmap);
+			var platformCanvas = new PlatformCanvas(null)
+			{
+				Canvas = _androidCanvas,
+			};
 			_canvas = new ScalingCanvas(platformCanvas)
 			{
 				DisplayScale = displayScale
@@ -41,7 +41,6 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public override void Dispose()
 		{
-			_platformCanvas.Dispose();
 			_androidCanvas?.Dispose();
 			_androidCanvas = null;
 

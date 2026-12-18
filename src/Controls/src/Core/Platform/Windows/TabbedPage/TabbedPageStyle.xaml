@@ -1,11 +1,9 @@
 <ResourceDictionary
 	xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
 	xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:platform="using:Microsoft.Maui.Controls.Platform">
+    xmlns:maui="using:Microsoft.Maui.Controls.Platform">
     <DataTemplate x:Key="TabBarNavigationViewMenuItem">
-        <NavigationViewItem 
-            x:Name="navViewItem"
-            platform:NavigationViewItemBinding.ViewModel="{Binding}">
+        <NavigationViewItem x:Name="navViewItem" maui:ShellNavigationViewItem.IsMauiTabItem="True" IsSelected="{Binding IsSelected, Mode=TwoWay}">
             <NavigationViewItem.InfoBadge>
                 <InfoBadge />
             </NavigationViewItem.InfoBadge>
