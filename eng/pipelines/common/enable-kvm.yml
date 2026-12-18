@@ -9,8 +9,8 @@ steps:
 
 # 1ESPT-Ubuntu24.04 does not preinstall the X11/audio libraries the emulator loads, even with -no-window.
 - bash: |
-    sudo apt-get update || true
-    sudo apt-get install -y --no-install-recommends \
+    sudo apt-get -o DPkg::Lock::Timeout=600 update || true
+    sudo apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends \
       libx11-xcb1 libxkbfile1 libxcomposite1 libxcursor1 libxdamage1 libxi6 libxrandr2 libxtst6 \
       libgl1 libnss3 libpulse0 libasound2t64
   displayName: Install Android emulator dependencies
