@@ -7,40 +7,39 @@ using Microsoft.Maui.Controls.Internals;
 
 namespace Microsoft.Maui.Controls
 {
-	[ElementHandler(typeof(MenuBarItemHandler))]
 	public partial class MenuBarItem : BaseMenuItem, IMenuBarItem
 	{
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
 		public static readonly BindableProperty TextProperty =
-			BindableProperty<string>.CreateCompatible(nameof(Text), typeof(MenuBarItem), null,
+			BindableProperty.Create(nameof(Text), typeof(string), typeof(MenuBarItem), null,
 				propertyChanged: (bindable, oldValue, newValue) => MenuBar.UpdateWindowMenuBar((Element)bindable));
 
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
-		public static readonly BindableProperty IsEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsEnabled), typeof(MenuBarItem), true);
+		public static readonly BindableProperty IsEnabledProperty = BindableProperty.Create(nameof(IsEnabled), typeof(bool),
+			typeof(MenuBarItem), BooleanBoxes.TrueBox);
 
-		static readonly BindableProperty PriorityProperty = BindableProperty<int>.CreateCompatible(nameof(Priority), typeof(ToolbarItem), 0);
+		static readonly BindableProperty PriorityProperty = BindableProperty.Create(nameof(Priority), typeof(int), typeof(ToolbarItem), 0);
 		public MenuBarItem()
 		{
-			MenuBarTracker.ItemsCollector ??= static tracker => tracker.CollectMenuBarItems();
 			LogicalChildrenInternalBackingStore = new CastingList<Element, IMenuElement>(_menus);
 		}
 
 		public int Priority
 		{
-			get { return GetValue((BindableProperty<int>)PriorityProperty); }
-			set { SetValue((BindableProperty<int>)PriorityProperty, value); }
+			get { return (int)GetValue(PriorityProperty); }
+			set { SetValue(PriorityProperty, value); }
 		}
 
 		public bool IsEnabled
 		{
-			get { return GetValue((BindableProperty<bool>)IsEnabledProperty); }
-			set { SetValue((BindableProperty<bool>)IsEnabledProperty, value); }
+			get { return (bool)GetValue(IsEnabledProperty); }
+			set { SetValue(IsEnabledProperty, BooleanBoxes.Box(value)); }
 		}
 
 		public string Text
 		{
-			get => GetValue((BindableProperty<string>)TextProperty);
-			set => SetValue((BindableProperty<string>)TextProperty, value);
+			get => (string)GetValue(TextProperty);
+			set => SetValue(TextProperty, value);
 		}
 
 		readonly List<IMenuElement> _menus = new List<IMenuElement>();
