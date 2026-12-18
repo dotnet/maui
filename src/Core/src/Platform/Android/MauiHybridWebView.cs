@@ -11,6 +11,9 @@ namespace Microsoft.Maui.Platform
 	{
 		private readonly WeakReference<HybridWebViewHandler> _handler;
 		private static readonly AUri AndroidAppOriginUri = AUri.Parse(HybridWebViewHandler.AppOrigin)!;
+		MauiWebChromeClient? _mauiChromeClient;
+		int _chromeClientVersion;
+		bool _isDisposing;
 		volatile bool _detachPending;
 
 		public MauiHybridWebView(HybridWebViewHandler handler, Context context) : base(context)
@@ -25,6 +28,30 @@ namespace Microsoft.Maui.Platform
 			// the window hierarchy, so the bridge is invisible to JS.
 			// Attach is idempotent, so later calls from OnAttachedToWindow are safe no-ops.
 			RefreshViewWebViewScrollCapture.Attach(this);
+		}
+
+		public override void SetWebChromeClient(WebChromeClient? client)
+		{
+			if (_isDisposing)
+			{
+				return;
+			}
+
+			var version = ++_chromeClientVersion;
+			// The native WebChromeClient getter isn't available before API 26.
+			if (!ReferenceEquals(_mauiChromeClient, client))
+			{
+				_mauiChromeClient?.CleanUpDetachedView();
+			}
+
+			// Fullscreen cleanup can synchronously clear or replace the client.
+			if (version != _chromeClientVersion)
+			{
+				return;
+			}
+
+			base.SetWebChromeClient(client);
+			_mauiChromeClient = client as MauiWebChromeClient;
 		}
 
 		protected override void OnSizeChanged(int width, int height, int oldWidth, int oldHeight)
@@ -91,6 +118,11 @@ namespace Microsoft.Maui.Platform
 		{
 			if (disposing)
 			{
+				_isDisposing = true;
+				_chromeClientVersion++;
+				var chromeClient = _mauiChromeClient;
+				_mauiChromeClient = null;
+				chromeClient?.CleanUpDetachedView();
 				_detachPending = false;
 				RefreshViewWebViewScrollCapture.Detach(this);
 			}
