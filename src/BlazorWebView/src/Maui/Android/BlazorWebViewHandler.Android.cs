@@ -25,6 +25,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		private AndroidWebKitWebViewManager? _webviewManager;
 		internal AndroidWebKitWebViewManager? WebviewManager => _webviewManager;
 		private OnBackPressedCallback? _backPressedCallback;
+		private bool _backNavigationRefreshPending;
 
 		private ILogger? _logger;
 		internal ILogger Logger => _logger ??= Services!.GetService<ILogger<BlazorWebViewHandler>>() ?? NullLogger<BlazorWebViewHandler>.Instance;
@@ -76,7 +77,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// Uses AndroidX <see cref="OnBackPressedCallback"/> with <c>Enabled</c> as the sole
 		/// authority for whether this callback intercepts back presses. When <c>Enabled = false</c>
 		/// (WebView has no back history), the system predictive back-to-home animation plays naturally.
-		/// <c>Enabled</c> is updated after every navigation via <see cref="UpdateBackNavigationState"/>.
+		/// <c>Enabled</c> is updated after navigation and after touch input that can make skipped history reachable.
 		/// <para>
 		/// The callback is lifecycle-scoped to the <see cref="AndroidX.Activity.ComponentActivity"/>
 		/// so it is automatically removed when the activity is destroyed.
@@ -106,6 +107,11 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				var weakPlatformView = new WeakReference<AWebView>(platformView);
 				_backPressedCallback = new BlazorWebViewBackCallback(weakPlatformView, activity.OnBackPressedDispatcher);
 				activity.OnBackPressedDispatcher.AddCallback(activity, _backPressedCallback);
+
+				if (platformView is BlazorAndroidWebView blazorWebView)
+				{
+					blazorWebView.TouchCompleted += OnWebViewTouchCompleted;
+				}
 			}
 		}
 
@@ -115,9 +121,15 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		{
 			DisconnectRootComponents();
 
+			if (platformView is BlazorAndroidWebView blazorWebView)
+			{
+				blazorWebView.TouchCompleted -= OnWebViewTouchCompleted;
+			}
+
 			_backPressedCallback?.Remove();
 			_backPressedCallback?.Dispose();
 			_backPressedCallback = null;
+			_backNavigationRefreshPending = false;
 
 			(_webChromeClient as BlazorWebChromeClient)?.Disconnect();
 
@@ -311,6 +323,58 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			}
 		}
 
+		private void OnWebViewTouchCompleted(AWebView webView)
+		{
+			if (_backPressedCallback is not { Enabled: false } callback || _backNavigationRefreshPending)
+			{
+				return;
+			}
+
+			if (webView.CanGoBack())
+			{
+				callback.Enabled = true;
+				return;
+			}
+
+			using var history = webView.CopyBackForwardList();
+			if (history?.CurrentIndex > 0)
+			{
+				RefreshBackNavigationAfterTouchAsync(webView, callback).FireAndForget(_logger);
+			}
+		}
+
+		private async Task RefreshBackNavigationAfterTouchAsync(AWebView webView, OnBackPressedCallback callback)
+		{
+			_backNavigationRefreshPending = true;
+			try
+			{
+				// Chromium can make skipped history reachable asynchronously after handling the tap.
+				// Recheck briefly without enabling the callback before CanGoBack reports true.
+				var deadline = Environment.TickCount64 + 500;
+				do
+				{
+					await Task.Delay(16).ConfigureAwait(true);
+					if (_backPressedCallback != callback || !webView.IsAttachedToWindow || callback.Enabled)
+					{
+						return;
+					}
+
+					if (webView.CanGoBack())
+					{
+						callback.Enabled = true;
+						return;
+					}
+				} while (Environment.TickCount64 < deadline);
+			}
+			finally
+			{
+				if (_backPressedCallback == callback)
+				{
+					_backNavigationRefreshPending = false;
+				}
+			}
+		}
+
 		sealed class BlazorWebViewBackCallback : OnBackPressedCallback
 		{
 			readonly WeakReference<AWebView> _weakWebView;
@@ -337,7 +401,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				// callback in the LIFO dispatcher stack can handle this back press. This is important
 				// for multiple BlazorWebView instances: the last-added callback fires first; if it
 				// can't handle the press it must yield rather than silently consuming the event.
-				// UpdateBackNavigationState() will re-enable this callback on the next navigation.
+				// The callback can be re-enabled by a later navigation or touch.
 				Enabled = false;
 
 				// Redispatch this same back press so it is not swallowed when this callback was
