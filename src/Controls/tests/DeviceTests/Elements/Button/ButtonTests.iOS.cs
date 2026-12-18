@@ -2,6 +2,7 @@
 using System;
 using System.ComponentModel;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -59,6 +60,32 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(() => handler.PlatformView.SendActionForControlEvents(UIControlEvent.TouchUpInside));
 			Assert.True(fired, "Button.Clicked did not fire!");
+		}
+
+		[Fact]
+		public async Task ImageButtonAspectFitMeasuresHeightFromRequestedWidth()
+		{
+			var imageButton = new ImageButton
+			{
+				Aspect = Aspect.AspectFit,
+				Padding = 0,
+				WidthRequest = 80,
+				MaximumWidthRequest = 40
+			};
+
+			var handler = await CreateHandlerAsync<ImageButtonHandler>(imageButton);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var nativeButton = handler.PlatformView;
+				using var renderer = new UIGraphicsImageRenderer(new CGSize(120, 60));
+				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, 120, 60)));
+				nativeButton.SetImage(image, UIControlState.Normal);
+				nativeButton.LayoutIfNeeded();
+				Assert.NotNull(nativeButton.ImageView.Image);
+				Assert.Equal(UIViewContentMode.ScaleAspectFit, nativeButton.ImageView.ContentMode);
+
+				Assert.Equal(new Size(40, 40), ((IView)imageButton).Measure(40, double.PositiveInfinity));
+			});
 		}
 
 		[Theory("Button with image lays out correctly")]

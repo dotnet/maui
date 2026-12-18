@@ -262,7 +262,7 @@ namespace Microsoft.Maui.Platform
 			CGSize returnSize;
 			var widthConstraint = IsExplicitSet(virtualViewWidth) ? virtualViewWidth : originalSpec.Width;
 			var heightConstraint = IsExplicitSet(virtualViewHeight) ? virtualViewHeight : originalSpec.Height;
-			var button = view is IButton && CrossPlatformLayout is not null ? child as UIButton : null;
+			var button = view.Handler is IButtonHandler && CrossPlatformLayout is not null ? child as UIButton : null;
 			var imageBeforeMeasure = button?.CurrentImage;
 
 			if (imageBeforeMeasure is not null)
