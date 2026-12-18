@@ -200,8 +200,9 @@ namespace Microsoft.Maui.Controls
 		void SetStyle(IStyle implicitStyle, IList<Style> classStyles, IStyle style)
 		{
 #if WINDOWS
-			if (Target is Label { Handler: ILabelHandler } label)
+			if (Target is Label { Handler: ILabelHandler handler } label)
 			{
+				var initialContainer = handler.ContainerView;
 				label.BeginStyleUpdate();
 				try
 				{
@@ -209,7 +210,7 @@ namespace Microsoft.Maui.Controls
 				}
 				finally
 				{
-					label.EndStyleUpdate();
+					label.EndStyleUpdate(handler, initialContainer);
 				}
 
 				return;

@@ -278,9 +278,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(0d)]
-		[InlineData(30d)]
-		public async Task StyleAddingBackgroundMovesTransformToContainer(double rotationY)
+		[InlineData(0d, false)]
+		[InlineData(30d, false)]
+		[InlineData(0d, true)]
+		[InlineData(30d, true)]
+		public async Task StyleAddingBackgroundMovesTransformToContainer(double rotationY, bool centerVertically)
 		{
 			SetupBuilder();
 			var label = new Label { Text = "Label" };
@@ -292,15 +294,25 @@ namespace Microsoft.Maui.DeviceTests
 				var handler = Assert.IsType<LabelHandler>(label.Handler);
 				Assert.Null(handler.ContainerView);
 
-				label.Style = new Style(typeof(Label))
+				var style = new Style(typeof(Label))
 				{
 					Setters =
 					{
 						new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.White },
-						new Setter { Property = VisualElement.TranslationXProperty, Value = translationX },
-						new Setter { Property = VisualElement.RotationYProperty, Value = rotationY }
+						new Setter { Property = VisualElement.TranslationXProperty, Value = translationX }
 					}
 				};
+				if (rotationY != 0)
+				{
+					style.Setters.Add(new Setter { Property = VisualElement.RotationYProperty, Value = rotationY });
+				}
+
+				if (centerVertically)
+				{
+					style.Setters.Add(new Setter { Property = Label.VerticalTextAlignmentProperty, Value = TextAlignment.Center });
+				}
+
+				label.Style = style;
 
 				var container = Assert.IsType<WrapperView>(handler.ContainerView);
 				Assert.Same(container, handler.PlatformView.Parent);

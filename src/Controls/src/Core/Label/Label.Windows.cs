@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Platform;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.Maui.Controls
@@ -15,7 +16,7 @@ namespace Microsoft.Maui.Controls
 
 		internal void BeginStyleUpdate() => _styleUpdateDepth++;
 
-		internal void EndStyleUpdate()
+		internal void EndStyleUpdate(ILabelHandler initialHandler, object initialContainer)
 		{
 			if (--_styleUpdateDepth != 0)
 			{
@@ -32,7 +33,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			var handler = Handler as ILabelHandler;
-			var hadContainer = handler?.ContainerView is not null;
+			var containerBeforeFlush = handler?.ContainerView;
 
 			if (updateBackground)
 			{
@@ -45,14 +46,20 @@ namespace Microsoft.Maui.Controls
 			}
 
 			var container = handler?.ContainerView;
-			if (handler is null || !ReferenceEquals(Handler, handler) || hadContainer == (container is not null))
+			if (handler is null || !ReferenceEquals(Handler, handler))
 			{
 				return;
 			}
 
-			// The transform belongs to the outermost native view, which changed during the flush.
+			// A setter such as VerticalTextAlignment can change the outermost native view before the background flush.
+			if (ReferenceEquals(containerBeforeFlush, container) &&
+				(!ReferenceEquals(initialHandler, handler) || ReferenceEquals(initialContainer, container)))
+			{
+				return;
+			}
+
 			handler.UpdateValue(nameof(TranslationX));
-			if (container?.RenderTransform is not null && ReferenceEquals(Handler, handler) &&
+			if (container is FrameworkElement { RenderTransform: not null } && ReferenceEquals(Handler, handler) &&
 				handler.PlatformView is { } textBlock && ReferenceEquals(textBlock.Parent, container))
 			{
 				textBlock.ClearTransformation();
