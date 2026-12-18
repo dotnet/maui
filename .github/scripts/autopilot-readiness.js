@@ -130,6 +130,8 @@ module.exports = async ({ github, context, core }) => {
     if (DENIED_AUTHORS.includes(author.toLowerCase())) return `PRs by @${author} are excluded`;
     if (/^\s*\[autopilot\]/i.test(pr.title) || /^autopilot\//.test(pr.head.ref)) return 'the PR is an Autopilot follow-up';
     if (!files.some(f => /^src\//.test(f.filename))) return 'the PR changes no files under `src/`';
+    // run-tests builds the PR's test-merge commit, which GitHub doesn't create while the PR conflicts.
+    if (pr.mergeable === false && pr.mergeable_state === 'dirty') return `the PR has merge conflicts with \`${pr.base.ref}\`; resolve them and push`;
     if (!(await baseSupportsRunTests(pr.base.ref))) return `\`/review run-tests\` can't run on PRs that target \`${pr.base.ref}\` yet`;
     return '';
   };
