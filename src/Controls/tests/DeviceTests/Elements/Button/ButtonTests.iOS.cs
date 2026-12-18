@@ -161,20 +161,27 @@ namespace Microsoft.Maui.DeviceTests
 				var wrapper = Assert.IsType<WrapperView>(handler.ContainerView);
 				var bounds = new Rect(0, 0, arrangedSize, arrangedSize);
 
-				// The second measure must schedule layout without relying on a bounds change.
 				for (var pass = 0; pass < 2; pass++)
 				{
+					var imageHandle = nativeButton.CurrentImage!.Handle;
 					Assert.Equal(new Size(44, 44), view.Measure(arrangedSize, arrangedSize));
-					AssertImageSize(32);
+					Assert.Equal(imageHandle, nativeButton.CurrentImage!.Handle);
 
-					if (pass == 0)
-						view.Arrange(bounds);
-
+					view.Arrange(bounds);
 					wrapper.LayoutIfNeeded();
 
 					Assert.Equal(arrangedSize, (double)nativeButton.Bounds.Width);
 					Assert.Equal(arrangedSize, (double)nativeButton.Bounds.Height);
 					AssertImageSize(expectedImageSize);
+					if (pass != 0)
+						Assert.Equal(imageHandle, nativeButton.CurrentImage!.Handle);
+				}
+
+				if (arrangedSize == 20)
+				{
+					view.Arrange(new Rect(0, 0, 44, 44));
+					wrapper.LayoutIfNeeded();
+					AssertImageSize(32);
 				}
 
 				void AssertImageSize(double expectedSize)
@@ -184,6 +191,24 @@ namespace Microsoft.Maui.DeviceTests
 					var largestSide = Math.Max((double)image.Size.Width, (double)image.Size.Height);
 					Assert.InRange(largestSide, expectedSize - 0.1, expectedSize + 0.1);
 				}
+			});
+		}
+
+		[Fact]
+		public async Task ButtonMeasuresFittedImageWithoutChangingNativeImage()
+		{
+			var button = new Button { MinimumWidthRequest = 44, Padding = 6 };
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var nativeButton = GetPlatformButton(handler);
+				using var renderer = new UIGraphicsImageRenderer(new CGSize(50, 50));
+				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, 50, 50)));
+				nativeButton.SetImage(image, UIControlState.Normal);
+				var originalImage = nativeButton.CurrentImage!.Handle;
+
+				Assert.Equal(new Size(44, 44), ((IView)button).Measure(20, double.PositiveInfinity));
+				Assert.Equal(originalImage, nativeButton.CurrentImage!.Handle);
 			});
 		}
 
