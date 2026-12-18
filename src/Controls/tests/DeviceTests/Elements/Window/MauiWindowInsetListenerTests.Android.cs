@@ -1,5 +1,7 @@
 #nullable enable
+using System.Collections.Generic;
 using System.Threading.Tasks;
+using Android.Views;
 using AndroidX.Core.View;
 using Microsoft.Maui.Platform;
 using Xunit;
@@ -304,6 +306,54 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			});
 		}
+
+		[Theory]
+		[InlineData(SoftInput.AdjustResize, 600, 300, 300)]
+		[InlineData(SoftInput.AdjustResize, 300, 600, FrozenBottomPadding)]
+		[InlineData(SoftInput.AdjustNothing, 600, 300, 300)]
+		[InlineData(SoftInput.AdjustPan, 600, 300, FrozenBottomPadding)]
+		public async Task BottomPaddingDuringImeAnimationDependsOnSoftInputMode(SoftInput softInputMode, int previousImeBottom, int imeBottom, int expectedBottomPadding)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var window = MauiContext.Context!.GetActivity()!.Window!;
+				var originalSoftInputMode = window.Attributes!.SoftInputMode;
+				var listener = new MauiWindowInsetListener();
+				var view = new ContentViewGroup(MauiContext.Context!)
+				{
+					CrossPlatformLayout = new Microsoft.Maui.Controls.Grid { SafeAreaEdges = SafeAreaEdges.All }
+				};
+				view.SetPadding(0, 0, 0, FrozenBottomPadding);
+				var animation = CreateImeAnimation();
+				IList<WindowInsetsAnimationCompat> running = new List<WindowInsetsAnimationCompat> { animation };
+
+				WindowInsetsCompat ImeInsets(int bottom) =>
+					new WindowInsetsCompat.Builder()
+						.SetInsets(WindowInsetsCompat.Type.SystemBars(), AInsets.Of(0, 60, 0, 30))!
+						.SetInsets(WindowInsetsCompat.Type.Ime(), AInsets.Of(0, 0, 0, bottom))!
+						.Build()!;
+
+				try
+				{
+					window.SetSoftInputMode(softInputMode);
+					listener.OnPrepare(animation);
+					listener.OnApplyWindowInsets(view, ImeInsets(previousImeBottom));
+					listener.OnProgress(ImeInsets(previousImeBottom), running);
+					view.SetPadding(0, 0, 0, FrozenBottomPadding);
+
+					listener.OnProgress(ImeInsets(imeBottom), running);
+
+					Assert.Equal(expectedBottomPadding, view.PaddingBottom);
+				}
+				finally
+				{
+					listener.OnEnd(animation);
+					window.SetSoftInputMode(originalSoftInputMode);
+				}
+			});
+		}
+
+		const int FrozenBottomPadding = 800;
 
 		[Fact]
 		public async Task EmptyInsetsReachTrackedViewsOnly()
