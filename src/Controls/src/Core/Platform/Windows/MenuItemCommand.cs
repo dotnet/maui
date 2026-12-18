@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Controls.Platform
 			_elementPropertyChangedProxy = new WeakNotifyPropertyChangedProxy(_menuItem, _elementPropertyChanged);
 		}
 
-		~MenuItemCommand() => _elementPropertyChangedProxy.Unsubscribe();
+		~MenuItemCommand() => _elementPropertyChangedProxy?.Unsubscribe();
 
 		public virtual bool CanExecute(object parameter)
 		{
