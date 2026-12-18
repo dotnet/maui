@@ -379,7 +379,7 @@ public class GraphicsViewFeatureTests : _GalleryUITest
 		Assert.That(graphicsView.IsEnabled(), Is.True);
 	}
 
-#if TEST_FAILS_ON_MACCATALYST && TEST_FAILS_ON_IOS && TEST_FAILS_ON_ANDROID
+#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS && TEST_FAILS_ON_ANDROID
 //See Issue : https://github.com/dotnet/maui/issues/30649
 		[Test]
 		[Category(UITestCategories.GraphicsView)]
