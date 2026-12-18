@@ -48,7 +48,7 @@ public static class HotReloadDiagnostics
 	/// <param name="handler">The handler to call when an update is requested.</param>
 	/// <returns>A subscription that removes only this registration when disposed.</returns>
 	/// <exception cref="ArgumentNullException"><paramref name="handler"/> is <see langword="null"/>.</exception>
-	public static IDisposable SubscribeUpdateRequested(EventHandler<HotReloadRequestedEventArgs> handler)
+	internal static IDisposable SubscribeUpdateRequested(EventHandler<HotReloadRequestedEventArgs> handler)
 	{
 		if (handler is null)
 			throw new ArgumentNullException(nameof(handler));
