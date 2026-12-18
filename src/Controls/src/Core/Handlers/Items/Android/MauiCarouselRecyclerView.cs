@@ -489,8 +489,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				if (removingFirstElement)
 					carouselPosition = 0;
-				else if (removingLastElement)
-					carouselPosition = Carousel.Position - 1;
+				// A preceding replacement can leave CurrentItem stale even though its slot was not removed.
+				else if (removingLastElement && carouselPosition >= count)
+					carouselPosition = Math.Max(0, count - 1);
 
 				if (Carousel.Loop)
 				{

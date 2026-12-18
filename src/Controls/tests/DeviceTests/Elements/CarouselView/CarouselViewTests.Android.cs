@@ -223,6 +223,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, 1, true)]
 		[InlineData(3, 4, false)]
 		[InlineData(0, 1, false, 2, 2)]
+		[InlineData(0, 1, false, 3, 3)]
 		[InlineData(1, 2, true, 0)]
 		[InlineData(1, 2, true, 0, 3)]
 		[InlineData(0, 1, false, 0, -1, false)]
