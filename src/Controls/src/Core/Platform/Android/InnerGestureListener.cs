@@ -134,15 +134,18 @@ namespace Microsoft.Maui.Controls.Platform
 
 		bool GestureDetector.IOnGestureListener.OnFling(MotionEvent e1, MotionEvent e2, float velocityX, float velocityY)
 		{
-			EndScrolling();
+			EndScrolling(e2);
 			return false;
 		}
 
 		void GestureDetector.IOnGestureListener.OnLongPress(MotionEvent e)
 		{
+			if (_disposed)
+				return;
+
 			SetStartingPosition(e);
-			_dragAndDropGestureHandler.OnLongPress(e);
-			_longPressGestureHandler.OnLongPress(e);
+			_dragAndDropGestureHandler?.OnLongPress(e);
+			_longPressGestureHandler?.OnLongPress(e);
 		}
 
 		bool GestureDetector.IOnGestureListener.OnScroll(MotionEvent e1, MotionEvent e2, float distanceX, float distanceY)
@@ -269,13 +272,13 @@ namespace Microsoft.Maui.Controls.Platform
 			return _scrollDelegate(totalX, totalY, e2.PointerCount) || _swipeDelegate(totalX, totalY);
 		}
 
-		internal void EndScrolling()
+		internal void EndScrolling(MotionEvent e)
 		{
 			if (_isScrolling && _scrollCompleteDelegate != null)
 				_scrollCompleteDelegate();
 
-			if (_isScrolling && _swipeCompletedDelegate != null)
-				_swipeCompletedDelegate();
+			if (_isScrolling && _swipeCompletedDelegate?.Invoke() == true && e != null)
+				LayoutViewGroup.NotifySwipeRecognized(e);
 
 			_isScrolling = false;
 		}
