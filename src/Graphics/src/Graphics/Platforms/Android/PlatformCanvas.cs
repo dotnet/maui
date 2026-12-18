@@ -662,12 +662,12 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (value == null)
 				return;
 
-			_blendRenderer.Save();
+			ChangeCanvasState(canvas => canvas.Save());
 			float top = y - CurrentState.ScaledFontSize;
 			ChangeCanvasState(canvas => canvas.Translate(x, top));
 			using var layout = TextLayoutUtils.CreateLayout(value, CurrentState.FontPaint, 512, Layout.Alignment.AlignNormal);
 			DrawLayout(layout);
-			_blendRenderer.Restore();
+			ChangeCanvasState(canvas => canvas.Restore());
 		}
 
 		public override void DrawString(
@@ -684,7 +684,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (value == null || value.Length == 0 || width == 0 || height == 0)
 				return;
 
-			_blendRenderer.Save();
+			ChangeCanvasState(canvas => canvas.Save());
 
 			var alignment = Layout.Alignment.AlignNormal;
 			if (horizAlignment == HorizontalAlignment.Center)
@@ -700,12 +700,12 @@ namespace Microsoft.Maui.Graphics.Platform
 			var offset = layout.GetOffsetsToDrawText(x, y, width, height, horizAlignment, vertAlignment);
 			ChangeCanvasState(canvas => canvas.Translate(offset.Width, offset.Height));
 			DrawLayout(layout);
-			_blendRenderer.Restore();
+			ChangeCanvasState(canvas => canvas.Restore());
 		}
 
 		public override void DrawText(IAttributedText value, float x, float y, float width, float height)
 		{
-			_blendRenderer.Save();
+			ChangeCanvasState(canvas => canvas.Save());
 			var span = value.AsSpannableString();
 			var layout = TextLayoutUtils.CreateLayoutForSpannedString(span, CurrentState.FontPaint, (int)width, Layout.Alignment.AlignNormal);
 			var offset = layout.GetOffsetsToDrawText(x, y, width, height, HorizontalAlignment.Left, VerticalAlignment.Top);
@@ -713,12 +713,12 @@ namespace Microsoft.Maui.Graphics.Platform
 			DrawLayout(layout);
 			layout.Dispose();
 			span.Dispose();
-			_blendRenderer.Restore();
+			ChangeCanvasState(canvas => canvas.Restore());
 		}
 
 		protected override void StateRestored(PlatformCanvasState state)
 		{
-			_blendRenderer?.Restore();
+			_blendRenderer?.ChangeState(canvas => canvas.Restore());
 		}
 
 		public override void ResetState() => base.ResetState();
@@ -815,7 +815,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public override void SaveState()
 		{
-			_blendRenderer.Save();
+			ChangeCanvasState(canvas => canvas.Save());
 			base.SaveState();
 		}
 
@@ -836,7 +836,7 @@ namespace Microsoft.Maui.Graphics.Platform
 					var scaleX = CurrentState.ScaleX < 0 ? -1 : 1;
 					var scaleY = CurrentState.ScaleY < 0 ? -1 : 1;
 
-					_blendRenderer.Save();
+					ChangeCanvasState(canvas => canvas.Save());
 					//canvas.Scale (scaleX, scaleY);
 					var srcRect = _scratchSourceRect ??= new global::Android.Graphics.Rect();
 					srcRect.Set(0, 0, bitmap.Width, bitmap.Height);
@@ -856,7 +856,7 @@ namespace Microsoft.Maui.Graphics.Platform
 					var paint = CurrentState.ConfigureImagePaint(ref _imagePaint) ? _imagePaint : null;
 					Draw((canvas, imagePaint) => DrawBitmap(canvas, bitmap, srcRect, destRect, imagePaint), paint,
 						(canvas, coveragePaint) => canvas.DrawRect(destRect, coveragePaint));
-					_blendRenderer.Restore();
+					ChangeCanvasState(canvas => canvas.Restore());
 				}
 			}
 		}
