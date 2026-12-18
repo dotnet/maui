@@ -1325,17 +1325,17 @@ namespace Microsoft.Maui.Media
 
 		async Task ProcessAndWriteFileAsync()
 		{
-			byte[] originalData;
-			using (var originalStream = await _originalResult.OpenReadAsync())
-			using (var buffer = new MemoryStream())
-			{
-				await originalStream.CopyToAsync(buffer);
-				originalData = buffer.ToArray();
-			}
-
 			Stream processedStream = null;
 			try
 			{
+				byte[] originalData;
+				using (var originalStream = await _originalResult.OpenReadAsync())
+				using (var buffer = new MemoryStream())
+				{
+					await originalStream.CopyToAsync(buffer);
+					originalData = buffer.ToArray();
+				}
+
 				// processedStream is always an independent MemoryStream from ImageProcessor.ProcessImageAsync;
 				// it does not reference or depend on originalStream after this call completes.
 				using var originalForProcessing = new MemoryStream(originalData, writable: false);
@@ -1356,12 +1356,7 @@ namespace Microsoft.Maui.Media
 
 			if (processedStream is null)
 			{
-				lock (_processLock)
-				{
-					ThrowIfDisposedNoLock();
-					_isProcessed = true;
-				}
-
+				KeepOriginalFile();
 				return;
 			}
 
@@ -1378,10 +1373,11 @@ namespace Microsoft.Maui.Media
 						? "image/jpeg"
 						: _originalResult.ContentType;
 
-				var processedPath = PHPickerFileResult.CreateTemporaryFilePath(outputExtension);
-
+				string processedPath = null;
 				try
 				{
+					processedPath = PHPickerFileResult.CreateTemporaryFilePath(outputExtension);
+
 					if (processedStream.CanSeek)
 					{
 						processedStream.Position = 0;
@@ -1393,29 +1389,42 @@ namespace Microsoft.Maui.Media
 					}
 
 					File.SetLastWriteTimeUtc(processedPath, DateTime.UtcNow);
+				}
+				catch (Exception ex)
+				{
+					// For example when the device is out of space; the original is still intact.
+					Debug.WriteLine($"Unable to write processed image '{_originalResult.FileName}': {ex}");
+					PHPickerFileResult.TryDeleteTemporaryFile(processedPath);
+					KeepOriginalFile();
+					return;
+				}
 
-					lock (_processLock)
+				lock (_processLock)
+				{
+					if (_disposed)
 					{
-						if (_disposed)
-						{
-							PHPickerFileResult.TryDeleteTemporaryFile(processedPath);
-							throw new ObjectDisposedException(nameof(PHPickerProcessedFileResult));
-						}
-
-						FileName = processedFileName;
-						ContentType = processedContentType;
-						FullPath = processedPath;
-						_isProcessed = true;
+						PHPickerFileResult.TryDeleteTemporaryFile(processedPath);
+						throw new ObjectDisposedException(nameof(PHPickerProcessedFileResult));
 					}
 
-					PHPickerFileResult.TryDeleteTemporaryFile(_originalResult.FullPath);
-					(_originalResult as IDisposable)?.Dispose();
+					FileName = processedFileName;
+					ContentType = processedContentType;
+					FullPath = processedPath;
+					_isProcessed = true;
 				}
-				catch
-				{
-					PHPickerFileResult.TryDeleteTemporaryFile(processedPath);
-					throw;
-				}
+
+				PHPickerFileResult.TryDeleteTemporaryFile(_originalResult.FullPath);
+				(_originalResult as IDisposable)?.Dispose();
+			}
+		}
+
+		// Reading, processing or writing failed: return the original file unchanged.
+		void KeepOriginalFile()
+		{
+			lock (_processLock)
+			{
+				ThrowIfDisposedNoLock();
+				_isProcessed = true;
 			}
 		}
 
