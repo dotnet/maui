@@ -49,14 +49,10 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			if (_listener != null && ev?.Action == MotionEventActions.Up)
-				_listener.EndScrolling();
+				_listener.EndScrolling(ev);
 
 			return baseHandled || pointerHandled;
 		}
-
-		// Only the detector itself: the pointer handler isn't told, as the view didn't take the touch
-		internal void CancelLongPress(MotionEvent cancel) =>
-			base.OnTouchEvent(cancel);
 
 		protected override void Dispose(bool disposing)
 		{
