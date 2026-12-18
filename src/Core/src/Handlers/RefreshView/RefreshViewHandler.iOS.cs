@@ -32,6 +32,9 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void ConnectHandler(MauiRefreshView platformView)
 		{
+			if (platformView.PaintBackgroundOnContainer)
+				platformView.DefaultContainerBackgroundColor = platformView.BackgroundColor;
+
 			_proxy.Connect(VirtualView, platformView);
 
 			base.ConnectHandler(platformView);
@@ -49,10 +52,22 @@ namespace Microsoft.Maui.Handlers
 		public static void MapBackground(IRefreshViewHandler handler, IRefreshView view)
 		{
 			var platformView = handler.PlatformView;
-			if (platformView.PaintBackgroundOnContainer)
-				platformView.UpdateBackground(view);
-			else
+			if (!platformView.PaintBackgroundOnContainer)
+			{
 				platformView.RefreshControl.UpdateBackground(view);
+				return;
+			}
+
+			var background = view.Background;
+			if (background.IsNullOrEmpty())
+			{
+				platformView.RemoveBackgroundLayer();
+				platformView.BackgroundColor = platformView.DefaultContainerBackgroundColor;
+			}
+			else
+			{
+				platformView.UpdateBackground(background, view as IButtonStroke);
+			}
 		}
 
 		public static void MapIsRefreshing(IRefreshViewHandler handler, IRefreshView refreshView)

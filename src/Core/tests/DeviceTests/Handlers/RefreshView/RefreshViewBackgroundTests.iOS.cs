@@ -30,7 +30,7 @@ public class RefreshViewBackgroundTests : CoreHandlerTestBase<RefreshViewHandler
 		try
 		{
 			var view = new RefreshViewStub();
-			var handler = CreateHandler(view);
+			var handler = CreateHandler<RefreshViewHandlerWithNativeBackground>(view);
 			var platformView = handler.PlatformView;
 			UIView paintedView = paintContainer ? platformView : platformView.RefreshControl;
 			UIView untouchedView = paintContainer ? platformView.RefreshControl : platformView;
@@ -45,10 +45,28 @@ public class RefreshViewBackgroundTests : CoreHandlerTestBase<RefreshViewHandler
 			handler.UpdateValue(nameof(IView.Background));
 			Assert.Equal(Colors.Blue.ToPlatform(), paintedView.BackgroundColor);
 			Assert.Equal(untouchedBackground, untouchedView.BackgroundColor);
+
+			if (paintContainer)
+			{
+				view.Background = null;
+				handler.UpdateValue(nameof(IView.Background));
+				Assert.Equal(Colors.Green.ToPlatform(), platformView.BackgroundColor);
+				Assert.Equal(untouchedBackground, untouchedView.BackgroundColor);
+			}
 		}
 		finally
 		{
 			AppContext.SetSwitch(switchName, previousValue);
 		}
 	});
+
+	class RefreshViewHandlerWithNativeBackground : RefreshViewHandler
+	{
+		protected override MauiRefreshView CreatePlatformView()
+		{
+			var platformView = base.CreatePlatformView();
+			platformView.BackgroundColor = Colors.Green.ToPlatform();
+			return platformView;
+		}
+	}
 }

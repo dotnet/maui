@@ -17,6 +17,8 @@ namespace Microsoft.Maui.Platform
 		internal bool PaintBackgroundOnContainer { get; } =
 			AppContext.TryGetSwitch(PaintBackgroundOnContainerSwitch, out var enabled) && enabled;
 
+		internal UIColor? DefaultContainerBackgroundColor { get; set; }
+
 		bool _isRefreshing;
 		bool _isEnabled = true;
 		bool _isRefreshEnabled = true;
