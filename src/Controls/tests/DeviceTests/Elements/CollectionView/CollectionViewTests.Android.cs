@@ -1658,7 +1658,8 @@ namespace Microsoft.Maui.DeviceTests
 					ItemsSource = grouped ? new[] { items } : items,
 					SelectionMode = SelectionMode.Multiple
 				};
-				void OnTap(object sender, ItemTappedEventArgs args) { }
+				void OnTap(object sender, ItemTappedEventArgs args)
+				{ }
 				view.ItemTemplate = new DataTemplate(() =>
 				{
 					var label = new Label();
@@ -1703,7 +1704,8 @@ namespace Microsoft.Maui.DeviceTests
 					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
 					SelectionMode = SelectionMode.Multiple
 				};
-				void OnTap(object sender, ItemTappedEventArgs args) { }
+				void OnTap(object sender, ItemTappedEventArgs args)
+				{ }
 				if (!enableAfterHandlerCreation)
 					view.ItemTapped += OnTap;
 
@@ -2273,7 +2275,8 @@ namespace Microsoft.Maui.DeviceTests
 					ItemsSource = new[] { "Keep taps enabled", optOutItem },
 					SelectionMode = SelectionMode.None
 				};
-				void OnTap(object sender, ItemTappedEventArgs args) { }
+				void OnTap(object sender, ItemTappedEventArgs args)
+				{ }
 				if (useCommand)
 					view.ItemTappedCommand = new Command(() => { });
 				else
@@ -2464,7 +2467,8 @@ namespace Microsoft.Maui.DeviceTests
 				var handler = CreateHandler<CollectionViewHandler>(collectionView);
 				var view = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
 				using var listener = new TestRowClickListener();
-				void OnItemTapped(object sender, ItemTappedEventArgs args) { }
+				void OnItemTapped(object sender, ItemTappedEventArgs args)
+				{ }
 
 				if (!replaceFrameworkListener)
 					view.SetOnClickListener(listener);
@@ -2626,7 +2630,8 @@ namespace Microsoft.Maui.DeviceTests
 
 				var original = new global::Android.Graphics.Drawables.ColorDrawable(global::Android.Graphics.Color.Red);
 				itemView.Foreground = original;
-				void OnItemTapped(object sender, ItemTappedEventArgs args) { }
+				void OnItemTapped(object sender, ItemTappedEventArgs args)
+				{ }
 				collectionView.ItemTapped += OnItemTapped;
 
 				var ripple = itemView.Foreground;
@@ -3017,7 +3022,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(SelectionMode.None)]
 		[InlineData(SelectionMode.Multiple)]
-		public Task BindingObservedDeferredGroupEnumeratesPrecedingGroupOnce(SelectionMode mode)
+		public Task BindingObservedDeferredGroupReusesCachedOffset(SelectionMode mode)
 		{
 			SetupBuilder();
 			return InvokeOnMainThreadAsync(() =>
@@ -3041,7 +3046,7 @@ namespace Microsoft.Maui.DeviceTests
 				var textHolder = Assert.IsType<TextViewHolder>(holder);
 				Assert.Equal("Item 1", textHolder.TextView.Text);
 				Assert.False(textHolder.IsSelected);
-				Assert.Equal(1, group.Enumerations - previousEnumerations);
+				Assert.Equal(previousEnumerations, group.Enumerations);
 				adapter.OnViewRecycled(holder);
 			});
 		}
@@ -3294,7 +3299,8 @@ namespace Microsoft.Maui.DeviceTests
 					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
 					SelectionMode = selectionMode
 				};
-				void OnTap(object sender, ItemTappedEventArgs args) { }
+				void OnTap(object sender, ItemTappedEventArgs args)
+				{ }
 				if (!subscribeAfterLayout)
 					collectionView.ItemTapped += OnTap;
 
@@ -3447,7 +3453,8 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsSource = groups,
 				SelectionMode = SelectionMode.Multiple
 			};
-			void OnTap(object sender, ItemTappedEventArgs args) { }
+			void OnTap(object sender, ItemTappedEventArgs args)
+			{ }
 			collectionView.ItemTapped += OnTap;
 
 			return InvokeOnMainThreadAsync(() =>
@@ -3563,7 +3570,8 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new DataTemplate(() => new Label()),
 				SelectionMode = SelectionMode.Multiple
 			};
-			void OnTap(object sender, ItemTappedEventArgs args) { }
+			void OnTap(object sender, ItemTappedEventArgs args)
+			{ }
 			collectionView.ItemTapped += OnTap;
 
 			await InvokeOnMainThreadAsync(() =>
@@ -3613,7 +3621,8 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
 				SelectionMode = SelectionMode.Multiple
 			};
-			void OnTap(object sender, ItemTappedEventArgs args) { }
+			void OnTap(object sender, ItemTappedEventArgs args)
+			{ }
 			if (!initiallyEmpty)
 				collectionView.ItemTapped += OnTap;
 
@@ -3794,7 +3803,7 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.True(view.Dispatcher.Dispatch(() =>
 			{
 				var drained = source.GetGroupItemsViewSource(0) is ObservableItemsSource
-					{ HasQueuedDeferredChanges: false, DeferredGroupSnapshot: null } &&
+				{ HasQueuedDeferredChanges: false, DeferredGroupSnapshot: null } &&
 					source.GetGroupItemsViewSource(1) is ObservableItemsSource { HasQueuedDeferredChanges: true };
 				groups.RemoveAt(0);
 				groups.RemoveAt(0);
@@ -3827,7 +3836,8 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40, Text = "Row" }),
 				SelectionMode = SelectionMode.Multiple
 			};
-			void OnTap(object sender, ItemTappedEventArgs args) { }
+			void OnTap(object sender, ItemTappedEventArgs args)
+			{ }
 			collectionView.ItemTapped += OnTap;
 
 			return InvokeOnMainThreadAsync(() =>
@@ -5089,18 +5099,22 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true)]
 		public async Task ScrolledOutItemViewsStayLogicalChildrenWhilePooled(bool keepParented)
 		{
-			SetupBuilder();
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView>(_ => new RecyclingCollectionViewHandler(keepParented));
+			}));
 
 			var itemViews = new List<Label>();
 			var bindings = 0;
 			var collectionView = CreateRecyclingCollectionView(itemViews, () => bindings++);
-			await CreateRecyclingHandler(collectionView, keepParented);
 			var layout = new Grid { HeightRequest = 300, WidthRequest = 300 };
 			layout.Add(collectionView);
 
 			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
 			{
 				var recyclerView = await GetLaidOutRecyclerView(collectionView);
+				Assert.Equal(keepParented, Assert.IsAssignableFrom<IItemViewRecycling>(recyclerView).KeepItemViewsParented);
 				recyclerView.GetLayoutManager().ItemPrefetchEnabled = false;
 
 				var initialItemViews = itemViews.Count;
@@ -5683,21 +5697,23 @@ namespace Microsoft.Maui.DeviceTests
 				})
 			};
 
-		Task CreateRecyclingHandler(CollectionView collectionView, bool keepParented) =>
-			InvokeOnMainThreadAsync(() =>
+		sealed class RecyclingCollectionViewHandler(bool keepParented) : CollectionViewHandler
+		{
+			protected override RecyclerView CreatePlatformView()
 			{
 				const string switchName = "Microsoft.Maui.RuntimeFeature.UseLegacyAndroidItemViewLifecycle";
 				System.AppContext.TryGetSwitch(switchName, out var previousValue);
 				System.AppContext.SetSwitch(switchName, !keepParented);
 				try
 				{
-					CreateHandler<CollectionViewHandler>(collectionView);
+					return base.CreatePlatformView();
 				}
 				finally
 				{
 					System.AppContext.SetSwitch(switchName, previousValue);
 				}
-			});
+			}
+		}
 
 		static async Task<RecyclerView> GetLaidOutRecyclerView(CollectionView collectionView)
 		{

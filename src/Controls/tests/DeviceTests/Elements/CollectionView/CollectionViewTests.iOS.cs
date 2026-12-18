@@ -670,7 +670,7 @@ namespace Microsoft.Maui.DeviceTests
 				var nativeView = handler.Controller.CollectionView;
 				await AssertEventually(() => nativeView.Window is not null && nativeView.Bounds.Height > 0 &&
 					nativeView.NumberOfSections() == groups.Length);
-				using var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
+				var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
 				Assert.Null(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
 
 				collectionView.ScrollToGroup(targetIndex, animate: false);
@@ -1890,7 +1890,8 @@ namespace Microsoft.Maui.DeviceTests
 						return grid;
 					})
 				};
-				void OnItemTapped(object sender, ItemTappedEventArgs args) { }
+				void OnItemTapped(object sender, ItemTappedEventArgs args)
+				{ }
 				collectionView.ItemTapped += OnItemTapped;
 
 				var handler = CreateHandler<CollectionViewHandler>(collectionView);
@@ -2435,7 +2436,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
 		[Theory]
 		[InlineData(false, SelectionMode.Single)]
 		[InlineData(true, SelectionMode.Single)]
@@ -2949,7 +2950,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		#pragma warning restore CS0618
+#pragma warning restore CS0618
 
 		[Theory]
 		[InlineData(false, false)]
@@ -3075,7 +3076,7 @@ namespace Microsoft.Maui.DeviceTests
 			public IEnumerator GetEnumerator() => Enumerable.Range(0, count).Select(_ => new object()).GetEnumerator();
 		}
 
-		#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
 		[Theory]
 		[InlineData(false, false, true, SelectionMode.Multiple)]
 		[InlineData(true, false, true, SelectionMode.Multiple)]
@@ -3373,7 +3374,7 @@ namespace Microsoft.Maui.DeviceTests
 				return drained.Task;
 			}
 		}
-		#pragma warning restore CS0618
+#pragma warning restore CS0618
 
 		[Theory]
 		[InlineData(NotifyCollectionChangedAction.Add)]
@@ -4095,8 +4096,9 @@ namespace Microsoft.Maui.DeviceTests
 			var taps = new List<object>();
 			collectionView.ItemTapped += (_, e) => taps.Add(e.Item);
 
-			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
+			await CreateHandlerAndAddToWindow(collectionView, async () =>
 			{
+				var handler = collectionView.Handler;
 				var platform = useItems2
 					? ((CollectionViewHandler2)handler).Controller.CollectionView
 					: ((CollectionViewHandler)handler).Controller.CollectionView;
