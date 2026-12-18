@@ -91,125 +91,64 @@ namespace UITest.Appium
 			}
 		}
 
-		const string NotificationCenterBundleId = "com.apple.notificationcenterui";
-		public static bool ScreenshotTipsCleanupEnabled =>
-			Environment.GetEnvironmentVariable("MAUI_DISMISS_CATALYST_TIPS_ALERT") == "true";
-
 		internal static void DismissScreenshotTipsAlert(Uri remoteAddress)
-		{
-			// A separate startup session keeps Notification Center out of the HostApp's lifecycle.
-			var options = new AppiumOptions { PlatformName = "mac", AutomationName = "mac2" };
-			options.AddAdditionalAppiumOption("skipAppKill", true);
-			options.AddAdditionalAppiumOption("showServerLogs", true);
-
-			LogTipsCleanup("checking Notification Center at session startup.");
-			try
-			{
-				using var driver = new MacDriver(remoteAddress, options);
-				TryDismissScreenshotTipsAlert(driver);
-			}
-			catch (WebDriverException ex)
-			{
-				LogTipsCleanup($"startup check failed: {ex.Message}");
-			}
-		}
-
-		public bool TryDismissScreenshotTipsAlert(string snapshotName)
-		{
-			var appId = Config.GetProperty<string>("AppId")
-				?? throw new InvalidOperationException("The Catalyst HostApp bundle ID is required for Tips cleanup.");
-
-			LogTipsCleanup($"checking Notification Center after a mismatch for '{snapshotName}'.");
-			// Mac2 supports only one active WDA session. Restore its app target even if cleanup fails.
-			return TryDismissScreenshotTipsAlert(_driver, appId);
-		}
-
-		static bool TryDismissScreenshotTipsAlert(AppiumDriver driver, string? restoreAppId = null)
 		{
 			const string title = "Learn how to take a screenshot";
 			const string tip = $"//*[contains(@label,'{title}') or contains(@value,'{title}')]";
 			const string alert = $"{tip}/ancestor-or-self::*[@identifier='AXNotificationCenterAlert' or self::XCUIElementTypeWindow][1]";
 			const string close = $"{alert}//*[self::XCUIElementTypeButton or self::XCUIElementTypeMenuButton]"
-				+ "[@label='Close' or @label='Close Notification' or @label='Dismiss' or @label='Clear' or @label='Clear Notification'"
-				+ " or @identifier='AXCloseButton' or @identifier='close' or @identifier='close-button' or @identifier='xmark']";
-			var notificationCenter = new Dictionary<string, object> { ["bundleId"] = NotificationCenterBundleId };
-			bool restoreApp = false;
+				+ "[@label='Close' or @label='Close Notification' or @label='Dismiss' or @identifier='close' or @identifier='close-button' or @identifier='xmark']";
+			var notificationCenter = new Dictionary<string, object> { ["bundleId"] = "com.apple.notificationcenterui" };
+
+			// A separate session keeps Notification Center out of the HostApp's lifecycle.
+			var options = new AppiumOptions { PlatformName = "mac", AutomationName = "mac2" };
+			options.AddAdditionalAppiumOption("skipAppKill", true);
+			options.AddAdditionalAppiumOption("showServerLogs", true);
 
 			try
 			{
+				using var driver = new MacDriver(remoteAddress, options);
 				if (Convert.ToInt32(driver.ExecuteScript("macos: queryAppState", notificationCenter)) is not (2 or 3 or 4))
 				{
-					LogTipsCleanup("Notification Center is not running.");
-					return false;
+					Console.WriteLine("Catalyst Tips cleanup: Notification Center is not running.");
+					return;
 				}
 
-				restoreApp = true;
 				driver.ExecuteScript("macos: activateApp", notificationCenter);
 				var tipLabel = driver.FindElements(By.XPath(tip)).LastOrDefault();
 				if (tipLabel is null)
 				{
-					LogTipsCleanup("screenshot tip not found.");
-					return false;
+					Console.WriteLine("Catalyst Tips cleanup: screenshot tip not found.");
+					return;
 				}
 
 				var gesture = new Dictionary<string, object> { ["elementId"] = tipLabel.Id };
 				driver.ExecuteScript("macos: hover", gesture);
-				var wait = new OpenQA.Selenium.Support.UI.WebDriverWait(driver, TimeSpan.FromSeconds(2))
+				var buttons = driver.FindElements(By.XPath(close));
+				if (buttons.Count == 1)
 				{
-					PollingInterval = TimeSpan.FromMilliseconds(200),
-				};
-				try
-				{
-					// The close control is revealed by hover and is not always in the first accessibility snapshot.
-					var button = wait.Until(d =>
-					{
-						var buttons = d.FindElements(By.XPath(close));
-						return buttons.Count == 1 ? buttons[0] : null;
-					});
-					button.Click();
-					LogTipsCleanup("clicked the screenshot tip's close control.");
+					buttons[0].Click();
 				}
-				catch (WebDriverTimeoutException)
+				else
 				{
-					LogTipsCleanup("no unique close control appeared; swiping the screenshot tip.");
-					if (driver.FindElements(By.XPath(tip)).LastOrDefault() is { } visibleTip)
-					{
-						gesture["elementId"] = visibleTip.Id;
-						gesture["direction"] = "right";
-						driver.ExecuteScript("macos: swipe", gesture);
-					}
+					// The hovering close control may not appear in the accessibility tree.
+					gesture["direction"] = "right";
+					driver.ExecuteScript("macos: swipe", gesture);
 				}
 
-				wait.Until(d => d.FindElements(By.XPath(tip)).Count == 0);
-				LogTipsCleanup("screenshot tip dismissed (verified in Notification Center).");
-				return true;
+				var wait = new OpenQA.Selenium.Support.UI.WebDriverWait(driver, TimeSpan.FromSeconds(2));
+				if (wait.Until(d => d.FindElements(By.XPath(tip)).Count == 0))
+				{
+					Console.WriteLine("Catalyst Tips cleanup: screenshot tip dismissed (verified in Notification Center).");
+				}
 			}
 			catch (WebDriverTimeoutException)
 			{
-				LogTipsCleanup("timed out waiting for the screenshot tip to disappear.");
-				return false;
+				Console.WriteLine("Catalyst Tips cleanup: timed out waiting for the screenshot tip to disappear.");
 			}
 			catch (WebDriverException ex)
 			{
-				LogTipsCleanup($"check failed: {ex.Message}");
-				return false;
-			}
-			finally
-			{
-				if (restoreApp && restoreAppId is not null)
-				{
-					driver.ExecuteScript("macos: activateApp", new Dictionary<string, object> { ["bundleId"] = restoreAppId });
-				}
-			}
-		}
-
-		static void LogTipsCleanup(string message)
-		{
-			message = $"Catalyst Tips cleanup: {message}";
-			Console.WriteLine(message);
-			if (Environment.GetEnvironmentVariable("MAUI_CATALYST_TIPS_CLEANUP_LOG") is { Length: > 0 } logPath)
-			{
-				File.AppendAllText(logPath, $"{DateTime.UtcNow:O} {message}{Environment.NewLine}");
+				Console.WriteLine($"Catalyst Tips cleanup failed: {ex.Message}");
 			}
 		}
 
