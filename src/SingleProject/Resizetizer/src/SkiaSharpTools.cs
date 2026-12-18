@@ -210,6 +210,11 @@ namespace Microsoft.Maui.Resizetizer
 
 		void Save(string destination, SKBitmap tempBitmap)
 		{
+			var extension = Path.GetExtension(destination);
+			var isJpeg = extension.Equals(".jpg", StringComparison.OrdinalIgnoreCase) ||
+				extension.Equals(".jpeg", StringComparison.OrdinalIgnoreCase);
+			var format = isJpeg && IsFullyOpaque(tempBitmap)
+				? SKEncodedImageFormat.Jpeg : SKEncodedImageFormat.Png;
 			int attempt = 0;
 			int attempts = GetFileWriteRetryAttempts();
 			int delay = GetFileWriteRetryDelay();
@@ -218,7 +223,7 @@ namespace Microsoft.Maui.Resizetizer
 				try
 				{
 					using var stream = File.Create(destination);
-					tempBitmap.Encode(stream, SKEncodedImageFormat.Png, 100);
+					tempBitmap.Encode(stream, format, 100);
 					return;
 				}
 				catch (Exception ex)
@@ -240,6 +245,19 @@ namespace Microsoft.Maui.Resizetizer
 					Thread.Sleep(delay);
 				}
 			}
+		}
+
+		static bool IsFullyOpaque(SKBitmap bitmap)
+		{
+			// Resize allocates a tightly packed, native 32-bit bitmap (RGBA or BGRA), with alpha in the fourth byte.
+			var pixels = bitmap.GetPixelSpan();
+			for (var i = 3; i < pixels.Length; i += 4)
+			{
+				if (pixels[i] != byte.MaxValue)
+					return false;
+			}
+
+			return true;
 		}
 
 		public abstract SKSize GetOriginalSize();
