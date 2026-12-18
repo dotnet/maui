@@ -129,7 +129,11 @@ namespace Microsoft.Maui.Controls
 			if (collection == null)
 				throw new ArgumentNullException(nameof(collection));
 
-			SynchronizedCollections.Remove(collection);
+			if (SynchronizedCollections.TryGetValue(collection, out var synchronizationContext))
+			{
+				SynchronizedCollections.Remove(collection);
+				synchronizationContext.Release();
+			}
 		}
 
 		/// <summary>Enables synchronized (thread-safe) access to <paramref name="collection" /> using the supplied callback.</summary>
@@ -137,8 +141,11 @@ namespace Microsoft.Maui.Controls
 		/// <param name="context">A context object (optionally a lock object) passed to <paramref name="callback" />; may be <see langword="null" />.</param>
 		/// <param name="callback">Delegate invoked by the framework to perform collection access under synchronization.</param>
 		/// <remarks>
-		/// The framework holds only a weak reference to the collection. The callback receives parameters indicating whether write access is required;
+		/// The framework holds only weak references to the collection and the context. The callback receives parameters indicating whether write access is required;
 		/// implementers should perform appropriate locking (often on <paramref name="context" />) before invoking the supplied access delegate.
+		/// When <paramref name="context" /> is not <see langword="null" />, the callback is kept alive only while both the collection and the context are alive,
+		/// so an instance-method callback does not keep its target (for example a view-model owning the context) alive. Keep the context alive for as long as
+		/// synchronization is needed, and call <see cref="DisableCollectionSynchronization(IEnumerable)" /> when the owner of the callback is done with the collection.
 		/// </remarks>
 		public static void EnableCollectionSynchronization(IEnumerable collection, object context, CollectionSynchronizationCallback callback)
 		{
