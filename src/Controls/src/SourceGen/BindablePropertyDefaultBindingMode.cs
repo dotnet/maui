@@ -80,6 +80,7 @@ static class BindablePropertyDefaultBindingMode
 		{ "Microsoft.Maui.Controls.SwitchCell.OnProperty", "TwoWay" },
 		{ "Microsoft.Maui.Controls.TimePicker.IsOpenProperty", "TwoWay" },
 		{ "Microsoft.Maui.Controls.TimePicker.TimeProperty", "TwoWay" },
+		{ "Microsoft.Maui.Controls.TriStateCheckbox.IsCheckedProperty", "TwoWay" },
 		{ "Microsoft.Maui.Controls.VisualElement.BehaviorsProperty", "OneWayToSource" },
 		{ "Microsoft.Maui.Controls.VisualElement.HeightProperty", "OneWayToSource" },
 		{ "Microsoft.Maui.Controls.VisualElement.IsFocusedProperty", "OneWayToSource" },

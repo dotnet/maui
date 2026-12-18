@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Threading;
 using System.Threading.Tasks;
 using CoreAnimation;
 using CoreGraphics;
@@ -446,18 +447,39 @@ namespace Microsoft.Maui.Platform
 			platformView.Frame = new CoreGraphics.CGRect(currentFrame.X, currentFrame.Y, view.Width, view.Height);
 		}
 
-		public static async Task UpdateBackgroundImageSourceAsync(this UIView platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider)
+		public static Task UpdateBackgroundImageSourceAsync(this UIView platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider) =>
+			platformView.UpdateBackgroundImageSourceAsync(imageSource, provider, null);
+
+		internal static async Task UpdateBackgroundImageSourceAsync(this UIView platformView, IImageSource? imageSource,
+			IImageSourceServiceProvider? provider, Action<CoreAnimation.CALayer>? apply, Func<bool>? isCurrent = null,
+			CancellationToken cancellationToken = default)
 		{
 			if (provider == null)
 				return;
 
-			platformView.RemoveBackgroundLayer();
+			if (apply is null)
+				platformView.RemoveBackgroundLayer();
 			if (imageSource != null)
 			{
 				var service = provider.GetRequiredImageSourceService(imageSource);
 
 				var scale = platformView.GetDisplayDensity();
-				var result = await service.GetImageAsync(imageSource, scale);
+				IImageSourceServiceResult<UIImage>? result;
+				try
+				{
+					result = await service.GetImageAsync(imageSource, scale, cancellationToken);
+				}
+				catch (OperationCanceledException) when (apply is not null)
+				{
+					return;
+				}
+				if (cancellationToken.IsCancellationRequested || platformView.Handle == IntPtr.Zero ||
+					(isCurrent is not null && !isCurrent()))
+				{
+					result?.Dispose();
+					return;
+				}
+
 				var backgroundImage = result?.Value;
 
 				if (backgroundImage == null)
@@ -483,10 +505,17 @@ namespace Microsoft.Maui.Platform
 					ContentsGravity = CoreAnimation.CALayer.GravityResize
 				};
 
-				platformView.BackgroundColor = UIColor.Clear;
-				// Image backgrounds use the view's clip, not their own. Keep the image layer's
-				// native radius for apps that enable clipping on that layer themselves.
-				platformView.InsertBackgroundLayer(imageLayer, 0);
+				if (apply is null)
+				{
+					platformView.BackgroundColor = UIColor.Clear;
+					// Image backgrounds use the view's clip, not their own. Keep the image layer's
+					// native radius for apps that enable clipping on that layer themselves.
+					platformView.InsertBackgroundLayer(imageLayer, 0);
+				}
+				else
+				{
+					apply(imageLayer);
+				}
 
 				// Dispose the CGImage if we created it via CreateCGImage.
 				if (shouldDisposeCGImage)

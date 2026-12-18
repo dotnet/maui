@@ -442,6 +442,7 @@ namespace Microsoft.Maui.Controls
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
+				var beforeChanging = property.RecoerceAfterPropertyChanging ? context.Values.GetValue() : null;
 				bool reprojectOnRelease = mutation == AnimationMutation.Remove &&
 					property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true;
 				var addedClearFlag = reprojectOnRelease &&
@@ -460,16 +461,30 @@ namespace Microsoft.Maui.Controls
 				}
 				bool canceled = projection?.IsCanceled == true;
 
+				if (property.RecoerceAfterPropertyChanging)
+				{
+					// A reentrant clear can already have published a change before the first frame is stored.
+					var afterChanging = context.Values.GetValue();
+					if (!IsSameValue(property, beforeChanging, afterChanging))
+						oldValue = afterChanging;
+				}
+
 				if (mutation == AnimationMutation.Remove)
 				{
 					if (reprojectOnRelease)
 						newValue = CoerceRevealedAnimationBase(context);
 					context.Values.Remove(SetterSpecificity.Animation);
+					if (property.RecoerceAfterPropertyChanging)
+						newValue = context.Values.GetValue();
 				}
 				else if (ReferenceEquals(context.AnimationOwner, projection?.AnimationOwner ?? owner))
 				{
 					if (!canceled)
+					{
+						if (property.RecoerceAfterPropertyChanging)
+							newValue = property.CoerceValue(this, newValue);
 						StoreAnimationValue(context, newValue, projection is null ? request : context.AnimationRequest);
+					}
 				}
 				else
 				{
@@ -487,7 +502,8 @@ namespace Microsoft.Maui.Controls
 
 				// A superseded projection never changed the value; only publish its replacement.
 				bool didChange = !canceled && !IsSameValue(property, newValue, oldValue);
-				OnBindablePropertySet(property, oldValue, newValue, didChange, !canceled && (!reprojectOnRelease || didChange));
+				OnBindablePropertySet(property, oldValue, newValue, didChange,
+					!canceled && (didChange || (!reprojectOnRelease && !property.RecoerceAfterPropertyChanging)));
 
 				Queue<SetValueArgs> delayQueue = nested ? null : context.DelayedSetters;
 				if (delayQueue != null)

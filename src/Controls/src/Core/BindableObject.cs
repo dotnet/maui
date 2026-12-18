@@ -163,7 +163,7 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
-			if (bpcontext.IsTyped)
+			if (bpcontext.IsTyped && !property.RecoerceAfterPropertyChanging)
 			{
 				property.ClearTypedValue(this, bpcontext, specificity);
 				return;
@@ -177,19 +177,34 @@ namespace Microsoft.Maui.Controls
 
 			var newValue = bpcontext.Values.GetClearedValue(specificity);
 			var changed = !IsSameValue(property, original.Value, newValue);
+			var oldValue = original.Value;
 			if (changed)
 			{
+				var beforeChanging = property.RecoerceAfterPropertyChanging ? bpcontext.Values.GetValue() : null;
 				property.PropertyChanging?.Invoke(this, original.Value, newValue);
 				NotifyPropertyChanging(property);
+
+				if (property.RecoerceAfterPropertyChanging)
+				{
+					var afterChanging = bpcontext.Values.GetValue();
+					if (!IsSameValue(property, beforeChanging, afterChanging))
+						oldValue = afterChanging;
+				}
 			}
 
 			bpcontext.Values.Remove(specificity);
+
+			if (property.RecoerceAfterPropertyChanging)
+			{
+				newValue = bpcontext.Values.GetValue();
+				changed = !IsSameValue(property, oldValue, newValue);
+			}
 
 			//there's some side effect implemented in CoerceValue (see IsEnabled) that we need to trigger here
 			if (property.CoerceValue != null)
 				property.CoerceValue(this, newValue);
 
-			OnBindablePropertySet(property, original.Value, newValue, changed, changed);
+			OnBindablePropertySet(property, oldValue, newValue, changed, changed);
 		}
 
 		// BindingContext and VisualStateGroups are compared by reference: VisualStateGroupList has value
@@ -945,7 +960,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		internal void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool coerceOnReplay = false, object styleRequest = null, bool isValueProjection = false)
+		internal void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool coerceOnReplay = false, object styleRequest = null, bool isValueProjection = false, bool onlyIfNull = false)
 		{
 			bool currentlyApplying = _applying;
 
@@ -955,7 +970,7 @@ namespace Microsoft.Maui.Controls
 				if (delayQueue == null)
 					context.DelayedSetters = delayQueue = new Queue<SetValueArgs>();
 
-				var pending = new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, coerceOnReplay, styleRequest)
+				var pending = new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, coerceOnReplay, styleRequest, onlyIfNull: onlyIfNull)
 				{
 					IsValueProjection = isValueProjection
 				};
@@ -967,18 +982,18 @@ namespace Microsoft.Maui.Controls
 			else
 			{
 				var silent = (privateAttributes & SetValuePrivateFlags.Silent) != 0;
-				SetValueObjectGuarded(property, context, value, currentlyApplying, attributes, specificity, silent, styleRequest, isValueProjection);
+				SetValueObjectGuarded(property, context, value, currentlyApplying, attributes, specificity, silent, styleRequest, isValueProjection, onlyIfNull);
 			}
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		void SetValueObjectGuarded(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, object styleRequest, bool isValueProjection)
+		void SetValueObjectGuarded(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, object styleRequest, bool isValueProjection, bool onlyIfNull)
 		{
 			bool notifyAfterSet;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
-				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent, styleRequest: styleRequest, isValueProjection: isValueProjection);
+				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent, styleRequest: styleRequest, isValueProjection: isValueProjection, onlyIfNull: onlyIfNull);
 				if (context.DelayedSetters is { } delayQueue)
 					ApplyDelayedSetters(delayQueue, silent);
 			}
@@ -1020,16 +1035,16 @@ namespace Microsoft.Maui.Controls
 		{
 		}
 
-		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false, SetValueArgs deferredProjection = null, object styleRequest = null, bool isValueProjection = false)
+		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false, SetValueArgs deferredProjection = null, object styleRequest = null, bool isValueProjection = false, bool onlyIfNull = false)
 		{
 			// One body, specialized per store: untyped contexts touch ObjectValues directly, with no per-operation IsTyped branch.
 			if (context.IsTyped)
-				SetValueActual(new ValuesViewStore(context.Values), property, context, value, currentlyApplying, attributes, specificity, silent, deferredProjection, styleRequest, isValueProjection);
+				SetValueActual(new ValuesViewStore(context.Values), property, context, value, currentlyApplying, attributes, specificity, silent, deferredProjection, styleRequest, isValueProjection, onlyIfNull);
 			else
-				SetValueActual(new ObjectValuesStore(context), property, context, value, currentlyApplying, attributes, specificity, silent, deferredProjection, styleRequest, isValueProjection);
+				SetValueActual(new ObjectValuesStore(context), property, context, value, currentlyApplying, attributes, specificity, silent, deferredProjection, styleRequest, isValueProjection, onlyIfNull);
 		}
 
-		void SetValueActual<TStore>(TStore values, BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, SetValueArgs deferredProjection, object styleRequest, bool isValueProjection)
+		void SetValueActual<TStore>(TStore values, BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, SetValueArgs deferredProjection, object styleRequest, bool isValueProjection, bool onlyIfNull)
 			where TStore : struct, IValueStore
 		{
 			var specificityAndValue = values.GetSpecificityAndValue();
@@ -1041,6 +1056,10 @@ namespace Microsoft.Maui.Controls
 			var original = specificityAndValue.Value;
 			var originalSpecificity = specificityAndValue.Key;
 			bool handlerWrite = specificity.IsHandler && !isValueProjection;
+			bool normalizingAnimation = specificity == SetterSpecificity.Animation;
+			var animationVersion = normalizingAnimation ? context.AnimationVersion : 0;
+			if (normalizingAnimation && !context.StillHoldsAnimationFrame(animationVersion))
+				return;
 
 			// Guarded: only while an animation holds this property (see BindableObject.Animations.cs).
 			bool holdLostToHandler = false;
@@ -1124,6 +1143,10 @@ namespace Microsoft.Maui.Controls
 
 			bool sameValue = IsSameValue(context.Property, value, original);
 			var pendingProjection = isValueProjection ? context.PendingValueProjection : null;
+			bool notifyChanging = !silent && (!sameValue || raiseOnEqual);
+			bool trackChangingValue = notifyChanging && property.RecoerceAfterPropertyChanging;
+			var beforeChanging = trackChangingValue ? values.GetSpecificityAndValue().Value : null;
+			var afterChanging = beforeChanging;
 			if (holdLostToHandler)
 			{
 				// Guarded: only for a handler write that ends an animation hold or claim. Ownership ends first, so nothing
@@ -1134,10 +1157,12 @@ namespace Microsoft.Maui.Controls
 				context.AnimationOwner = null;
 				try
 				{
-					if (!silent && (!sameValue || raiseOnEqual))
+					if (notifyChanging)
 					{
 						property.PropertyChanging?.Invoke(this, original, value);
 						NotifyPropertyChanging(property);
+						if (trackChangingValue)
+							afterChanging = values.GetSpecificityAndValue().Value;
 					}
 				}
 				finally
@@ -1146,12 +1171,30 @@ namespace Microsoft.Maui.Controls
 					formerOwner?.OnHoldLost(this, property, Microsoft.Maui.Controls.Animations.AnimationHoldLossReason.HandlerWrite);
 				}
 			}
-			else if (!silent && (!sameValue || raiseOnEqual))
+			else if (notifyChanging)
 			{
 				using var notification = TrackProjectedSetterNotification(context, specificity);
 				property.PropertyChanging?.Invoke(this, original, value);
 
 				NotifyPropertyChanging(property);
+				if (trackChangingValue)
+					afterChanging = values.GetSpecificityAndValue().Value;
+			}
+
+			if (normalizingAnimation && !context.StillHoldsAnimationFrame(animationVersion))
+				return;
+
+			// PropertyChanging can clear or hide the slot while a conditional write is in progress.
+			if (onlyIfNull && !PrepareNullSlotWrite(context, specificity, value))
+				return;
+
+			if (property.RecoerceAfterPropertyChanging && (!sameValue || notifyChanging))
+			{
+				value = property.CoerceValue(this, value);
+				// A reentrant ClearValue may already have published the new effective value.
+				if (trackChangingValue && !IsSameValue(property, beforeChanging, afterChanging))
+					original = afterChanging;
+				sameValue = IsSameValue(property, value, original);
 			}
 
 			// A grid change during PropertyChanging queued a replacement for this projection.
@@ -1914,6 +1957,15 @@ namespace Microsoft.Maui.Controls
 			public SetterSpecificity GetSpecificity() => Count >= 1 ? TopSpecificity : default;
 			public SetterSpecificity GetClearedSpecificity() => Count >= 2 ? SecondSpecificity : default;
 
+			public KeyValuePair<SetterSpecificity, object> GetEntryAt(int index)
+			{
+				if (index == Count - 1)
+					return new(TopSpecificity, GetBoxedValue());
+				if (index == Count - 2)
+					return new(SecondSpecificity, GetBoxedSlot(1));
+				return new(Rare.Overflow.GetSpecificityAt(index), Rare.Overflow.GetValueAt(index));
+			}
+
 			// The only per-T members of the object view. slot: 0 is the highest value, 1 the second one, anything else default(T).
 			private protected abstract object GetBoxedSlot(int slot);
 			private protected abstract void SetBoxedValueCore(SetterSpecificity specificity, object value);
@@ -2192,6 +2244,9 @@ namespace Microsoft.Maui.Controls
 			// object read, so box identity can't tell.
 			public int AnimationVersion => _rare?.AnimationVersion ?? 0;
 
+			public bool StillHoldsAnimationFrame(int version) =>
+				AnimationOwner is not null && AnimationVersion == version && Values.GetSpecificity() == SetterSpecificity.Animation;
+
 			public void IncrementAnimationVersion() => Rare.AnimationVersion++;
 
 			// The number of values a typed context stores. Here rather than in TypedBindablePropertyContext so it shares
@@ -2292,6 +2347,8 @@ namespace Microsoft.Maui.Controls
 					=> _context.IsTyped ? Typed.GetValueBelow(upper, excluded) : _context.ObjectValues.GetValueBelow(upper, excluded);
 				public KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue()
 					=> _context.IsTyped ? new KeyValuePair<SetterSpecificity, object>(Typed.GetSpecificity(), Typed.GetBoxedValue()) : _context.ObjectValues.GetSpecificityAndValue();
+				public KeyValuePair<SetterSpecificity, object> GetEntryAt(int index)
+					=> _context.IsTyped ? Typed.GetEntryAt(index) : new(_context.ObjectValues.GetSpecificityAt(index), _context.ObjectValues.GetValueAt(index));
 
 				public void SetValue(SetterSpecificity specificity, object value)
 				{
@@ -2350,13 +2407,36 @@ namespace Microsoft.Maui.Controls
 			Default = None
 		}
 
+		static bool PrepareNullSlotWrite(BindablePropertyContext context, SetterSpecificity specificity, object value)
+		{
+			var values = context.Values;
+			for (int i = values.Count - 1; i >= 0; i--)
+			{
+				var entry = values.GetEntryAt(i);
+				if (entry.Key != specificity)
+					continue;
+				if (entry.Value is not null)
+					return false;
+				if (i == values.Count - 1)
+					return true;
+
+				// Normalize the hidden value without evicting the effective value.
+				values.SetValue(specificity, value);
+				return false;
+			}
+
+			return false;
+		}
+
 		internal sealed class SetValueArgs
 		{
+			readonly int _animationVersion;
+			public readonly bool OnlyIfNull;
 			public readonly SetValueFlags Attributes;
 			public readonly BindablePropertyContext Context;
 			public readonly bool CurrentlyApplying;
 			public readonly BindableProperty Property;
-			public readonly object Value;
+			public object Value { get; set; }
 			public readonly SetterSpecificity Specificity;
 			public readonly bool CoerceOnReplay;
 			public readonly object StyleRequest;
@@ -2364,7 +2444,11 @@ namespace Microsoft.Maui.Controls
 			public bool IsCanceled;
 			public bool IsValueProjection;
 
-			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool coerceOnReplay, object styleRequest, Microsoft.Maui.Controls.Animations.IAnimationHoldOwner animationOwner = null)
+			public bool TryPrepareWrite() =>
+				(Specificity != SetterSpecificity.Animation || Context.StillHoldsAnimationFrame(_animationVersion))
+				&& (!OnlyIfNull || PrepareNullSlotWrite(Context, Specificity, Value));
+
+			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool coerceOnReplay, object styleRequest, Microsoft.Maui.Controls.Animations.IAnimationHoldOwner animationOwner = null, bool onlyIfNull = false)
 			{
 				Property = property;
 				Context = context;
@@ -2375,6 +2459,9 @@ namespace Microsoft.Maui.Controls
 				CoerceOnReplay = coerceOnReplay;
 				StyleRequest = styleRequest;
 				AnimationOwner = animationOwner;
+				OnlyIfNull = onlyIfNull;
+				if (specificity == SetterSpecificity.Animation)
+					_animationVersion = context.AnimationVersion;
 			}
 		}
 	}

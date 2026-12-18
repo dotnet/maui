@@ -310,8 +310,10 @@ flowchart TD
     P["New commit"] -. "stops the old run,<br/>removes the label" .-> E
 ```
 
-- **Which PRs:** open, not draft, changing files under `src/`, targeting a branch whose `maui-pr-uitests` pipeline
-  builds run-tests dispatches (today `main`). Bots, `[autopilot]` follow-ups and PRs by simonrozsival are skipped,
+- **Which PRs:** open, changing files under `src/`, targeting a branch whose `maui-pr-uitests` pipeline
+  builds run-tests dispatches (today `main`). Drafts aren't tested automatically, but `/review readiness` (or a forced
+  `workflow_dispatch`) tests any PR, draft or not. A PR with merge conflicts is skipped until a new push resolves them,
+  because `/review run-tests` builds the PR's test-merge commit. Bots, `[autopilot]` follow-ups and PRs by simonrozsival are skipped,
   as are PRs MAUI Autopilot has run on (any `s/autopilot-*` label or Autopilot status comment): Autopilot runs their
   tests itself. When a maintainer comments `/review autopilot`, the gate stops its runs for the PR, removes its labels
   and hides its comments. A fork PR runs automatically only when its author has write access

@@ -236,7 +236,7 @@ namespace Microsoft.Maui.Controls
 
 			// The common case: a plain property, set manually, nothing above the manual value (trigger, animation,
 			// handler), no binding argument and no set in progress. Everything else goes to SetValueTypedSlow.
-			if (property.IsPlainTypedSet && (typeof(T).IsValueType || value is not BindingBase))
+			if (property.IsPlainTypedSet && !property.RecoerceAfterPropertyChanging && (typeof(T).IsValueType || value is not BindingBase))
 			{
 				var context = (BindablePropertyContext<T>)(_properties.TryGetValue(property.InternalId, out var existing) ? existing : CreateContextForWrite(property));
 				var originalSpecificity = context.GetSpecificity();
@@ -341,6 +341,7 @@ namespace Microsoft.Maui.Controls
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		static bool RequiresObjectPipeline(BindablePropertyContext context, SetterSpecificity specificity, SetterSpecificity originalSpecificity)
 			=> (context.Attributes & (BindableContextAttributes.IsBeingSet | BindableContextAttributes.IsDynamicResource)) != 0
+				|| context.Property.RecoerceAfterPropertyChanging
 				|| context.AnimationOwner is not null
 				|| specificity == SetterSpecificity.Animation
 				|| specificity == SetterSpecificity.FromHandler
@@ -454,7 +455,7 @@ namespace Microsoft.Maui.Controls
 				OnBindablePropertySetCompleted(property, false);
 		}
 
-		// Unlike SetValueCoreAfterCoerce, a throwing notification must not leave the property stuck in IsBeingSet
+		// A throwing notification must not leave the property stuck in IsBeingSet
 		// (every later set would be queued forever) or the object stuck applying a binding. Typed properties are new
 		// API, so they start exception-safe.
 		// box: the object the value of an object write came in, kept for object reads if it becomes the highest value.
@@ -500,9 +501,12 @@ namespace Microsoft.Maui.Controls
 						TryApplyAnimationProjection(s, currentOwner))
 						continue;
 
+					if (!s.TryPrepareWrite())
+						continue;
+
 					object value = s.CoerceOnReplay ? s.Property.CoerceValueForSet(this, s.Value, s.Specificity) : s.Value;
 					SetValueActual(s.Property, s.Context, value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent,
-						deferredProjection: s.CoerceOnReplay ? s : null, styleRequest: s.StyleRequest, isValueProjection: s.IsValueProjection);
+						deferredProjection: s.CoerceOnReplay ? s : null, styleRequest: s.StyleRequest, isValueProjection: s.IsValueProjection, onlyIfNull: s.OnlyIfNull);
 				}
 			}
 		}
@@ -675,7 +679,7 @@ namespace Microsoft.Maui.Controls
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
 			internal static object Box(T value)
-				=> typeof(T) == typeof(bool) && value is bool b ? BooleanBoxes.Box(b) : value;
+				=> (typeof(T) == typeof(bool) || typeof(T) == typeof(bool?)) && value is bool b ? BooleanBoxes.Box(b) : value;
 
 			// _top is default(T) while Count is 0 (Remove clears it), so reads need no count check.
 			public T GetValue() => _top;

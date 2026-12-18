@@ -126,11 +126,12 @@ module.exports = async ({ github, context, core }) => {
   const ineligible = async (pr, files) => {
     const author = pr.user?.login || '';
     if (pr.state !== 'open') return 'the PR is not open';
-    if (pr.draft) return 'the PR is a draft';
     if (pr.user?.type === 'Bot' || /\[bot\]$/.test(author)) return 'the PR is from a bot';
     if (DENIED_AUTHORS.includes(author.toLowerCase())) return `PRs by @${author} are excluded`;
     if (/^\s*\[autopilot\]/i.test(pr.title) || /^autopilot\//.test(pr.head.ref)) return 'the PR is an Autopilot follow-up';
     if (!files.some(f => /^src\//.test(f.filename))) return 'the PR changes no files under `src/`';
+    // run-tests builds the PR's test-merge commit, which GitHub doesn't create while the PR conflicts.
+    if (pr.mergeable === false && pr.mergeable_state === 'dirty') return `the PR has merge conflicts with \`${pr.base.ref}\`; resolve them and push`;
     if (!(await baseSupportsRunTests(pr.base.ref))) return `\`/review run-tests\` can't run on PRs that target \`${pr.base.ref}\` yet`;
     return '';
   };
@@ -306,6 +307,8 @@ module.exports = async ({ github, context, core }) => {
     if (!tracked && !force) {
       // Cheap checks first: most PRs stop here without reading their comments.
       if (skip) return core.info(`#${number}: skipped (${skip}).`);
+      // Drafts run only when a maintainer asks: /review readiness or a forced dispatch.
+      if (pr.draft) return core.info(`#${number}: draft; waiting for /review readiness.`);
       if (autopilot) return core.info(`#${number}: Autopilot has run on this PR.`);
       const wait = await notYet();
       if (wait) return core.info(`#${number}: ${wait}.`);
@@ -364,6 +367,7 @@ module.exports = async ({ github, context, core }) => {
       return checkTests(number, pr, { ...next, comment: written, at: new Date(0).toISOString() }, comments);
     }
     if (!force) {
+      if (pr.draft) return core.info(`#${number}: draft; waiting for /review readiness.`);
       if (tracked) { const wait = await notYet(); if (wait) return core.info(`#${number}: ${wait}.`); }
       if (dispatched >= maxDispatch) return core.info(`#${number}: dispatch cap reached for this sweep.`);
       if ((await countInFlight()) >= maxInFlight) return core.info(`#${number}: ${maxInFlight} readiness runs already in flight.`);
