@@ -417,8 +417,32 @@ namespace Microsoft.Maui.Graphics.Platform
 			_point1.X = x;
 			_point1.Y = y;
 
-			Draw(ctx => ctx.DrawTextLayout(textLayout, _point1, CurrentState.PlatformFontBrush),
-				(ctx, brush) => ctx.DrawTextLayout(textLayout, _point1, brush));
+			var adjustToDrawBounds = false;
+			// Win2D centres the layout box, not the glyph ink; shift by the difference between their centres.
+			if (verticalAlignment == VerticalAlignment.Center)
+			{
+				var layoutBounds = textLayout.LayoutBounds;
+				var drawBounds = textLayout.DrawBounds;
+				if (layoutBounds.Height > 0 && drawBounds.Height > 0)
+				{
+					_point1.Y += (float)((layoutBounds.Top + layoutBounds.Height / 2) - (drawBounds.Top + drawBounds.Height / 2));
+					adjustToDrawBounds = true;
+				}
+			}
+
+			// Moving the layout moves its clip; keep ClipBounds at the caller's rectangle.
+			if (adjustToDrawBounds && textFlow == TextFlow.ClipBounds)
+			{
+				textLayout.Options = CanvasDrawTextOptions.Default;
+				using var layer = _session.CreateLayer(1f, new WRect(x, y, width, height));
+				Draw(ctx => ctx.DrawTextLayout(textLayout, _point1, CurrentState.PlatformFontBrush),
+					(ctx, brush) => ctx.DrawTextLayout(textLayout, _point1, brush));
+			}
+			else
+			{
+				Draw(ctx => ctx.DrawTextLayout(textLayout, _point1, CurrentState.PlatformFontBrush),
+					(ctx, brush) => ctx.DrawTextLayout(textLayout, _point1, brush));
+			}
 		}
 
 		public override void DrawText(IAttributedText value, float x, float y, float width, float height)
