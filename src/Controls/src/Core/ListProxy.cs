@@ -211,9 +211,10 @@ namespace Microsoft.Maui.Controls
 				};
 			}
 
-			if (BindingBase.TryGetSynchronizedCollection(ProxiedEnumerable, out var sync) && sync.Callback is { } callback)
+			CollectionSynchronizationContext sync;
+			if (BindingBase.TryGetSynchronizedCollection(ProxiedEnumerable, out sync))
 			{
-				callback(ProxiedEnumerable, sync.Context, () =>
+				sync.Callback(ProxiedEnumerable, sync.Context, () =>
 				{
 					e = e.WithCount(Count);
 					_dispatcher.DispatchIfRequired(action);
@@ -244,8 +245,8 @@ namespace Microsoft.Maui.Controls
 		{
 			value = null;
 
-			BindingBase.TryGetSynchronizedCollection(ProxiedEnumerable, out var syncContext);
-			var callback = syncContext?.Callback;
+			CollectionSynchronizationContext syncContext;
+			BindingBase.TryGetSynchronizedCollection(ProxiedEnumerable, out syncContext);
 
 			if (_list != null)
 			{
@@ -260,14 +261,10 @@ namespace Microsoft.Maui.Controls
 					inRange = true;
 				};
 
-				if (callback is not null)
-				{
-					callback(ProxiedEnumerable, syncContext.Context, getFromList, false);
-				}
+				if (syncContext != null)
+					syncContext.Callback(ProxiedEnumerable, syncContext.Context, getFromList, false);
 				else
-				{
 					getFromList();
-				}
 
 				value = indexedValue;
 				return inRange;
@@ -342,14 +339,10 @@ namespace Microsoft.Maui.Controls
 					}
 				};
 
-				if (callback is null)
-				{
+				if (syncContext == null)
 					move();
-				}
 				else
-				{
-					callback(ProxiedEnumerable, syncContext.Context, move, false);
-				}
+					syncContext.Callback(ProxiedEnumerable, syncContext.Context, move, false);
 
 				if (!moved)
 					break;
