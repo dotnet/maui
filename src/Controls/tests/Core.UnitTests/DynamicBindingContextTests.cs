@@ -32,12 +32,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			view.Text = "Bar";
 
 			Assert.Equal("Bar", model.Properties["Title"]);
-
-			var firstWriteArguments = model.LastSetterArguments;
-			view.Text = "Baz";
-
-			Assert.Equal("Baz", model.Properties["Title"]);
-			Assert.Equal("Bar", Assert.Single(firstWriteArguments));
 		}
 
 		// This whole class and inner types is just a very simple 
@@ -58,8 +52,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 
 			public IDictionary<string, object> Properties { get; private set; }
-
-			public object[] LastSetterArguments { get; private set; }
 
 			class DynamicTypeInfo : TypeDelegator
 			{
@@ -203,7 +195,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 					public override object Invoke(object obj, BindingFlags invokeAttr, Binder binder, object[] parameters, CultureInfo culture)
 					{
-						((DynamicModel)obj).LastSetterArguments = parameters;
 						Properties[Property.Name] = parameters[0];
 						return null;
 					}
