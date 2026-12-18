@@ -2838,7 +2838,9 @@ namespace Microsoft.Maui.DeviceTests
 					var cell = platform.CellForItem(index);
 					var view = useItems2
 						? Assert.IsAssignableFrom<TemplatedCell2>(cell).PlatformHandler.VirtualView
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
 						: Assert.IsAssignableFrom<TemplatedCell>(cell).PlatformHandler.VirtualView;
+#pragma warning restore CS0618
 					return Assert.IsType<Label>(view).BindingContext;
 				}
 			});
