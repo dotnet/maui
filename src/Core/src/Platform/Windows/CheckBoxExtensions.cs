@@ -37,21 +37,32 @@ namespace Microsoft.Maui.Platform
 			platformCheckBox.RefreshThemeResources();
 		}
 
-		internal static void UpdateBackgroundStateResources(this CheckBox platformCheckBox, Brush? brush)
+		static readonly ConditionalWeakTable<CheckBox, StateBrushOverride> s_backgroundOverrides = new();
+
+		internal static void UpdateBackgroundStateResources(this CheckBox platformCheckBox, Paint? paint)
 		{
 			var resources = platformCheckBox.Resources;
-			if (brush is null)
+			s_backgroundOverrides.TryGetValue(platformCheckBox, out var state);
+			if (state is not null && (paint is null || !ReferenceEquals(state.Resources, resources)))
 			{
-				if (!resources.ContainsKey(_backgroundResourceKeys[0]))
+				s_backgroundOverrides.Remove(platformCheckBox);
+				state.RestoreResources();
+				state = null;
+			}
+			else if (state is null && paint is null)
+			{
+				return;
+			}
+
+			if (paint is not null)
+			{
+				if (state is null)
 				{
-					return;
+					state = new StateBrushOverride(resources);
+					s_backgroundOverrides.Add(platformCheckBox, state);
 				}
 
-				resources.RemoveKeys(_backgroundResourceKeys);
-			}
-			else
-			{
-				resources.SetValueForAllKey(_backgroundResourceKeys, brush);
+				state.Apply(paint, _backgroundResourceKeys);
 			}
 
 			platformCheckBox.RefreshThemeResources();
@@ -149,24 +160,29 @@ namespace Microsoft.Maui.Platform
 				if (tint.AppliedBrush is null || binding is not null || !ReferenceEquals(localForeground, tint.AppliedBrush))
 					tint.OriginalForeground = binding ?? localForeground;
 
-				tint.Apply(foreground, brush);
+				tint.Apply(foreground, TriStateTintColorResourceKeys);
+				tint.AppliedBrush = brush;
 				checkBox.Foreground = brush;
 			}
 
 			checkBox.RefreshThemeResources();
 		}
 
-		sealed class TriStateTintOverride(ResourceDictionary resources)
+		sealed class TriStateTintOverride(ResourceDictionary resources) : StateBrushOverride(resources)
+		{
+			public Brush? AppliedBrush { get; set; }
+			public object? OriginalForeground { get; set; }
+		}
+
+		class StateBrushOverride(ResourceDictionary resources)
 		{
 			readonly Dictionary<string, (Brush Applied, bool HadOriginal, object? Original)> _entries = new();
 
 			public ResourceDictionary Resources { get; } = resources;
-			public Brush? AppliedBrush { get; private set; }
-			public object? OriginalForeground { get; set; }
 
-			public void Apply(Paint foreground, Brush brush)
+			public void Apply(Paint paint, string[] keys)
 			{
-				foreach (var key in TriStateTintColorResourceKeys)
+				foreach (var key in keys)
 				{
 					var hadOriginal = TryGetLocal(key, out var original);
 					if (hadOriginal && _entries.TryGetValue(key, out var entry) && ReferenceEquals(original, entry.Applied))
@@ -174,12 +190,10 @@ namespace Microsoft.Maui.Platform
 
 					// WinUI removes dictionary values by object identity. Sharing a brush
 					// across keys can remove a different entry and leave the key occupied.
-					var applied = foreground.ToPlatform()!;
+					var applied = paint.ToPlatform()!;
 					Resources[key] = applied;
 					_entries[key] = (applied, hadOriginal, original);
 				}
-
-				AppliedBrush = brush;
 			}
 
 			public void RestoreResources()

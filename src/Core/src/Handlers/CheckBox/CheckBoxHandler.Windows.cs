@@ -56,6 +56,7 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				UpdateValue(nameof(ICheckBox.Foreground));
+				UpdateValue(nameof(ICheckBox.Background));
 			}
 
 			UpdateGlyphMargin(native);
@@ -149,6 +150,7 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			platformView.Content = null;
+			platformView.UpdateBackgroundStateResources(null);
 			_glyphOnlyRoot = null;
 		}
 
@@ -158,7 +160,9 @@ namespace Microsoft.Maui.Handlers
 			if (handler.PlatformView is { } native)
 			{
 				var paint = check.Background;
-				native.UpdateBackgroundStateResources(paint.IsNullOrEmpty() || paint is ImageSourcePaint ? null : native.Background);
+				native.UpdateBackgroundStateResources(native.Content is not null && native.Background is not null &&
+					!paint.IsNullOrEmpty() && paint is not ImageSourcePaint
+					? paint : null);
 			}
 		}
 
