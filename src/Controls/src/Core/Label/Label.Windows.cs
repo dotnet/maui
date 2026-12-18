@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Platform;
-using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.Maui.Controls
@@ -65,10 +64,11 @@ namespace Microsoft.Maui.Controls
 				handler.UpdateValue(nameof(IToolTipElement.ToolTip));
 			}
 
-			if (container is FrameworkElement { RenderTransform: not null } && ReferenceEquals(Handler, handler) &&
+			if (container is not null && ReferenceEquals(Handler, handler) &&
+				ReferenceEquals(handler.ContainerView, container) &&
 				handler.PlatformView is { } textBlock && ReferenceEquals(textBlock.Parent, container))
 			{
-				textBlock.ClearTransformation();
+				textBlock.ClearMappedTextBlockTransformation();
 			}
 		}
 

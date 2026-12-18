@@ -366,6 +366,47 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task StyleAddingContainerClearsChildTransformWhenFinalTranslationIsZero()
+		{
+			SetupBuilder();
+			var label = new Label { Text = "Label" };
+			var baseStyle = new Style(typeof(Label))
+			{
+				Setters =
+				{
+					new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.White },
+					new Setter { Property = VisualElement.TranslationXProperty, Value = 24d }
+				}
+			};
+			var style = new Style(typeof(Label))
+			{
+				BasedOn = baseStyle,
+				Setters =
+				{
+					new Setter { Property = Label.VerticalTextAlignmentProperty, Value = TextAlignment.Center },
+					new Setter { Property = VisualElement.TranslationXProperty, Value = 0d }
+				}
+			};
+
+			await AttachAndRun(new VerticalStackLayout { label }, _ =>
+			{
+				var handler = Assert.IsType<LabelHandler>(label.Handler);
+				Assert.Null(handler.ContainerView);
+				var nativeProjection = new Microsoft.UI.Xaml.Media.PlaneProjection { RotationY = 15 };
+				handler.PlatformView.Projection = nativeProjection;
+
+				label.Style = style;
+
+				var container = Assert.IsType<WrapperView>(handler.ContainerView);
+				Assert.Same(container, handler.PlatformView.Parent);
+				Assert.Equal(0d, label.TranslationX);
+				var origin = new global::Windows.Foundation.Point(0, 0);
+				Assert.Equal(origin, handler.PlatformView.RenderTransform?.TransformPoint(origin) ?? origin);
+				Assert.Same(nativeProjection, handler.PlatformView.Projection);
+			});
+		}
+
+		[Fact]
 		public async Task ContainerHitTestingIsRestoredWhenHandlerReconnects()
 		{
 			var label = new Label
