@@ -43,7 +43,7 @@ namespace Microsoft.Maui.DeviceTests
 #elif IOS || MACCATALYST
 			((UIKit.UIView)nativeView).Superview;
 #else
-			((Microsoft.UI.Xaml.FrameworkElement)nativeView).Parent;
+			Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent((Microsoft.UI.Xaml.DependencyObject)nativeView);
 #endif
 #endif
 
