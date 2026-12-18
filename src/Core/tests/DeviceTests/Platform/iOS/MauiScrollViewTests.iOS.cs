@@ -160,8 +160,11 @@ namespace Microsoft.Maui.DeviceTests
 				GC.KeepAlive(layout);
 			});
 
-		[Fact]
-		public Task ChangingBottomSafeAreaEdgeRefreshesActiveKeyboardInsets() =>
+		[Theory]
+		[InlineData(false, 120, 86)]
+		[InlineData(true, 42, 42)]
+		public Task ChangingBottomSafeAreaEdgeRefreshesActiveKeyboardInsets(
+			bool disconnect, int expectedSoftInputInset, int expectedAllInset) =>
 			InvokeOnMainThreadAsync(async () =>
 			{
 				var layout = new SafeAreaLayoutStub { Edges = SafeAreaEdges.All };
@@ -181,15 +184,22 @@ namespace Microsoft.Maui.DeviceTests
 					var lastScrollViewField = typeof(KeyboardAutoManagerScroll).GetField("LastScrollView", Flags);
 					var entryField = typeof(KeyboardAutoManagerScroll).GetField("View", Flags);
 					var containerField = typeof(KeyboardAutoManagerScroll).GetField("ContainerView", Flags);
+					var observerField = typeof(KeyboardAutoManagerScroll).GetField("TextFieldToken", Flags);
 					Assert.NotNull(lastScrollViewField);
 					Assert.NotNull(entryField);
 					Assert.NotNull(containerField);
+					Assert.NotNull(observerField);
 					var originalScrollView = lastScrollViewField.GetValue(null);
 					var originalEntry = entryField.GetValue(null);
 					var originalContainer = containerField.GetValue(null);
+					var wasConnected = observerField.GetValue(null) is not null;
+					var originalDisconnectLifecycle = KeyboardAutoManagerScroll.ShouldDisconnectLifecycle;
+					var originalHandling = KeyboardAutoManagerScroll.IsKeyboardAutoScrollHandling;
 
 					try
 					{
+						KeyboardAutoManagerScroll.Connect();
+
 						// Simulate an already-managed keyboard overlapping the last 100 points of the view.
 						lastScrollViewField.SetValue(null, scrollView);
 						entryField.SetValue(null, entry);
@@ -200,17 +210,25 @@ namespace Microsoft.Maui.DeviceTests
 						scrollView.ContentInset = initialInsets;
 						scrollView.VerticalScrollIndicatorInsets = initialInsets;
 
+						if (disconnect)
+						{
+							KeyboardAutoManagerScroll.Disconnect();
+							var appInsets = new UIEdgeInsets(0, 0, 42, 0);
+							scrollView.ContentInset = appInsets;
+							scrollView.VerticalScrollIndicatorInsets = appInsets;
+						}
+
 						layout.Edges = new SafeAreaEdges(SafeAreaRegions.All, SafeAreaRegions.All, SafeAreaRegions.All, SafeAreaRegions.SoftInput);
 						scrollView.InvalidateSafeArea();
 						scrollView.LayoutSubviews();
-						Assert.Equal(120, (double)scrollView.ContentInset.Bottom);
-						Assert.Equal(120, (double)scrollView.VerticalScrollIndicatorInsets.Bottom);
+						Assert.Equal(expectedSoftInputInset, (double)scrollView.ContentInset.Bottom);
+						Assert.Equal(expectedSoftInputInset, (double)scrollView.VerticalScrollIndicatorInsets.Bottom);
 
 						layout.Edges = SafeAreaEdges.All;
 						scrollView.InvalidateSafeArea();
 						scrollView.LayoutSubviews();
-						Assert.Equal(86, (double)scrollView.ContentInset.Bottom);
-						Assert.Equal(86, (double)scrollView.VerticalScrollIndicatorInsets.Bottom);
+						Assert.Equal(expectedAllInset, (double)scrollView.ContentInset.Bottom);
+						Assert.Equal(expectedAllInset, (double)scrollView.VerticalScrollIndicatorInsets.Bottom);
 					}
 					finally
 					{
@@ -219,6 +237,12 @@ namespace Microsoft.Maui.DeviceTests
 						containerField.SetValue(null, originalContainer);
 						entryField.SetValue(null, originalEntry);
 						lastScrollViewField.SetValue(null, originalScrollView);
+						if (wasConnected)
+							KeyboardAutoManagerScroll.Connect();
+						else
+							KeyboardAutoManagerScroll.Disconnect();
+						KeyboardAutoManagerScroll.ShouldDisconnectLifecycle = originalDisconnectLifecycle;
+						KeyboardAutoManagerScroll.IsKeyboardAutoScrollHandling = originalHandling;
 					}
 				});
 			});

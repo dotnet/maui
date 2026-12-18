@@ -796,7 +796,7 @@ public static class KeyboardAutoManagerScroll
 
 	internal static void RefreshKeyboardInsets(MauiScrollView scrollView)
 	{
-		if (IsKeyboardShowing && scrollView == LastScrollView
+		if (TextFieldToken is not null && IsKeyboardShowing && scrollView == LastScrollView
 			&& View?.IsDescendantOfView(scrollView) == true)
 		{
 			ApplyContentInset(scrollView, scrollView, didMove: false, isInnerEditor: false);
