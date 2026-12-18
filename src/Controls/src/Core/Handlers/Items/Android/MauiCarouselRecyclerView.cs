@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		(int Position, object Item, Action Replay, int ScrollCounter, int ItemCounter)? _pendingPosition;
 		PendingItemRequest _pendingItemRequest;
 		(ScrollToRequestEventArgs Args, int Position)? _replayingApplicationScroll;
-		(int Position, int Jump, int ScrollRequest, int PositionRequest, int ItemCounter)? _applicationJump;
+		(int Jump, int ScrollRequest, int PositionRequest, int ItemCounter)? _applicationJump;
 		int _currentItemUpdateCounter;
 		bool _noNeedForScroll;
 		bool _initialized;
@@ -410,7 +410,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				ScrollHelper.JumpScrollToPosition(position, args.ScrollToPosition);
 				if (applicationRequest && validTarget)
-					_applicationJump = (position, ScrollHelper.Jumps, _applicationScrollCounter, _positionRequest, _currentItemUpdateCounter);
+					_applicationJump = (ScrollHelper.Jumps, _applicationScrollCounter, _positionRequest, _currentItemUpdateCounter);
 			}
 
 			if (applicationRequest)
@@ -1120,6 +1120,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_isInternalPositionUpdate)
 				return;
 
+			if (IsCurrentApplicationJump() && ScrollHelper.IsJumpPending)
+				return;
+
 			_noNeedForScroll = false;
 			var index = e.CenterItemIndex;
 			if (index == -1)
@@ -1717,15 +1720,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_isInternalPositionUpdate = false;
 			_noNeedForScroll = false;
 			_gotoPosition = -1;
-			if (Carousel.Position == position)
+			// A completed native move is not a new mapped request. In particular,
+			// mapping Position can overwrite the offset supplied by a ScrollTo override.
+			var adapter = ItemsViewAdapter;
+			var scrollCounter = _applicationScrollCounter;
+			var positionRequest = _positionRequest;
+			var itemCounter = _currentItemUpdateCounter;
+			SetReplayPosition(position);
+			if (IsReplayTargetCurrent(adapter, positionRequest, scrollCounter, itemCounter) &&
+				Carousel.Position == position)
 				SetCurrentItem(position);
-			else
-				UpdatePosition(position);
 		}
 
 		void ReportApplicationJump()
 		{
-			if (_applicationJump is not { } jump || ScrollHelper.IsJumpPending)
+			if (_applicationJump is null || ScrollHelper.IsJumpPending)
 				return;
 
 			var isCurrent = IsCurrentApplicationJump();
@@ -1736,10 +1745,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!isCurrent || !_isVisible || Carousel.IsDragging)
 				return;
 
-			// A jump to a different item at the same native coordinates need not raise OnScrolled.
-			if (this.GetCenteredView() is { } centered && GetChildAdapterPosition(centered) == jump.Position &&
-				ItemsViewAdapter.ItemsSource.Count is > 0 and var count)
-				ReportCompletedReplay(Carousel.Loop ? jump.Position % count : jump.Position);
+			// The requested alignment (or a native override) can settle on a different
+			// center, and a layout at the same coordinates need not raise OnScrolled.
+			var centeredIndex = GetCarouselViewCurrentIndex();
+			if (centeredIndex != RecyclerView.NoPosition)
+				ReportCompletedReplay(centeredIndex);
 		}
 
 		bool IsCurrentApplicationJump() => _applicationJump is { } jump &&

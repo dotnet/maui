@@ -2631,6 +2631,35 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task NonAnimatedCenterJumpAlignsPartiallyVisiblePage()
+		{
+			SetupBuilder();
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				ItemsSource = new[] { "A", "B", "C" },
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => GetPlatformPosition(handler) == 0);
+				var layout = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
+				layout.ScrollToPositionWithOffset(1, recycler.Width / 4);
+				await AssertEventually(() => layout.FindViewByPosition(1) is { Left: > 0 } page &&
+					page.Right > recycler.Width);
+
+				carousel.ScrollTo(1, position: ScrollToPosition.Center, animate: false);
+
+				await AssertEventually(() => GetPlatformPosition(handler) == 1 &&
+					carousel.Position == 1 && Equals(carousel.CurrentItem, "B"));
+			});
+		}
+
+		[Fact]
 		public async Task NonloopingReplayKeepsSelectedOccurrenceThroughIndexlessInsertion()
 		{
 			SetupBuilder();
