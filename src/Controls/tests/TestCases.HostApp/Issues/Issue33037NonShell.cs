@@ -1387,17 +1387,9 @@ class Issue33037ListPage : ContentPage
 			controller.AdditionalSafeAreaInsets = additionalInsets;
 			table.ContentInsetAdjustmentBehavior = behavior;
 			owner.SetContentScrollView(table, NSDirectionalRectEdge.Top);
-			if (usesNativeAdjustment)
-				AddNativeTopInset(owner);
 			if (!overlapsBar)
 				list.IsVisible = true;
 			LayoutNativeTable(owner, nativeGrid, table);
-			if (usesNativeAdjustment &&
-				table.AdjustedContentInset.Top - table.ContentInset.Top <= 30)
-			{
-				show.Text = $"Expected a UIKit top inset for {behavior}; safe area {table.SafeAreaInsets.Top}";
-				return;
-			}
 
 			grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
 			LayoutNativeTable(owner, nativeGrid, table);
@@ -1447,6 +1439,8 @@ class Issue33037ListPage : ContentPage
 			try
 			{
 				grid.SafeAreaEdges = SafeAreaEdges.None;
+				// Put the extra safe area on the controller whose root view is the table.
+				AddNativeTopInset(controller);
 				LayoutNativeTable(owner, root, table);
 				if (table.AdjustedContentInset.Top - table.ContentInset.Top <= 30)
 				{
@@ -1475,6 +1469,7 @@ class Issue33037ListPage : ContentPage
 			}
 			finally
 			{
+				controller.AdditionalSafeAreaInsets = additionalInsets;
 				grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
 				LayoutNativeTable(owner, root, table);
 				table.SetContentOffset(offset, false);
@@ -1630,18 +1625,18 @@ class Issue33037ListPage : ContentPage
 		UIView grid, UITableView table, Action sample)
 	{
 		var offset = table.ContentOffset;
-		var additionalInsets = owner.AdditionalSafeAreaInsets;
+		var additionalInsets = controller.AdditionalSafeAreaInsets;
 		page.AddChildViewController(controller);
 		try
 		{
 			controller.DidMoveToParentViewController(page);
-			AddNativeTopInset(owner);
+			AddNativeTopInset(controller);
 			LayoutNativeTable(owner, grid, table);
 			sample();
 		}
 		finally
 		{
-			owner.AdditionalSafeAreaInsets = additionalInsets;
+			controller.AdditionalSafeAreaInsets = additionalInsets;
 			controller.WillMoveToParentViewController(null);
 			controller.RemoveFromParentViewController();
 			LayoutNativeTable(owner, grid, table);
@@ -1649,11 +1644,11 @@ class Issue33037ListPage : ContentPage
 		}
 	}
 
-	static void AddNativeTopInset(UIViewController owner)
+	static void AddNativeTopInset(UITableViewController controller)
 	{
-		var insets = owner.AdditionalSafeAreaInsets;
-		owner.AdditionalSafeAreaInsets = new UIEdgeInsets(insets.Top + 40, insets.Left, insets.Bottom, insets.Right);
-		owner.View.SetNeedsLayout();
+		var insets = controller.AdditionalSafeAreaInsets;
+		controller.AdditionalSafeAreaInsets = new UIEdgeInsets(insets.Top + 40, insets.Left, insets.Bottom, insets.Right);
+		controller.TableView.SetNeedsLayout();
 	}
 
 	static void LayoutNativeTable(UIViewController owner, UIView grid, UITableView table)
