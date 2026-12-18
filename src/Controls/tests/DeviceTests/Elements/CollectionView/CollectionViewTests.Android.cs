@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Linq;
@@ -165,6 +166,279 @@ namespace Microsoft.Maui.DeviceTests
 					collectionView.Handler?.DisconnectHandler();
 				}
 			});
+		}
+
+		[Fact]
+		public async Task SynchronousGroupHeaderLookupDoesNotAllocateReplayCallback()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { new[] { "Item" } },
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 60, Text = "Item" }),
+				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 60, Text = "Group" })
+			};
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var recycler = Assert.IsAssignableFrom<RecyclerView>(collectionView.ToPlatform(MauiContext));
+				using var host = new LinearLayout(recycler.Context);
+				int viewport = (int)recycler.Context.ToPixels(240);
+				host.AddView(recycler, viewport, viewport);
+				try
+				{
+					await host.AttachAndRun(async () =>
+					{
+						await AssertEventually(() => recycler.IsAttachedToWindow && recycler.IsLaidOut &&
+							recycler.GetLayoutManager()?.FindViewByPosition(0) is not null);
+						var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>>(recycler.GetAdapter());
+						Assert.IsType<ObservableGroupedSource>(adapter.ItemsSource);
+						Assert.False(adapter.CollectionChangedDispatcher.HasPendingChanges);
+						var scrollHandler = Assert.IsAssignableFrom<IGroupHeaderScrollHandler>(collectionView.Handler);
+
+						// An absent group exercises replay bookkeeping without triggering native scrolling.
+						const int missingGroup = 1;
+						Assert.False(scrollHandler.TryScrollToGroupHeader(missingGroup, null, animate: false));
+						for (int i = 0; i < 64; i++)
+							scrollHandler.TryScrollToGroupHeader(missingGroup, null, animate: false);
+
+						long start = GC.GetAllocatedBytesForCurrentThread();
+						for (int i = 0; i < 256; i++)
+							scrollHandler.TryScrollToGroupHeader(missingGroup, null, animate: false);
+						long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+
+						Assert.InRange(allocated, 0, 512);
+					});
+				}
+				finally
+				{
+					host.RemoveAllViews();
+					collectionView.Handler?.DisconnectHandler();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ScrollToGroupResolvesHeaderAfterPendingCollectionChanges(bool appendGroup)
+		{
+			SetupBuilder();
+			var first = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => $"First {i}"));
+			var second = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => $"Second {i}"));
+			var groups = new ObservableCollection<ObservableCollection<string>> { first };
+			if (!appendGroup)
+				groups.Add(second);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				AnchorMode = ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 60, Text = "Item" }),
+				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 60, Text = "Group" })
+			};
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var recycler = Assert.IsAssignableFrom<RecyclerView>(collectionView.ToPlatform(MauiContext));
+				using var host = new LinearLayout(recycler.Context);
+				var viewport = (int)recycler.Context.ToPixels(240);
+				host.AddView(recycler, viewport, viewport);
+				try
+				{
+					await host.AttachAndRun(async () =>
+					{
+						var layout = recycler.GetLayoutManager();
+						await AssertEventually(() => recycler.IsLaidOut && layout.FindViewByPosition(0) is not null);
+						Task.Run(() => first[0] = "Replacement").GetAwaiter().GetResult();
+						if (appendGroup)
+						{
+							groups.Add(second);
+							collectionView.ScrollToGroup(second, animate: false);
+						}
+						else
+						{
+							first.Add("Added item");
+							collectionView.ScrollToGroup(1, animate: false);
+						}
+
+						var headerPosition = first.Count + 1;
+						await AssertEventually(() => layout.FindViewByPosition(headerPosition) is { } header &&
+							Math.Abs(layout.GetDecoratedTop(header) - recycler.PaddingTop) <= 1);
+					});
+				}
+				finally
+				{
+					host.RemoveAllViews();
+					collectionView.Handler?.DisconnectHandler();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ScrollToGroupCanUseLiveLookupInAnEarlierRootSubscriber(bool changesGroupOrdinal)
+		{
+			SetupBuilder();
+			var first = new ObservableCollection<string>(Enumerable.Repeat("first", 100));
+			var second = new ObservableCollection<string>(Enumerable.Repeat("second", 100));
+			var replacement = new ObservableCollection<string>(Enumerable.Repeat("replacement", 100));
+			var groups = new ObservableCollection<object> { first, second };
+			if (changesGroupOrdinal)
+				groups.Insert(0, "Not a group");
+			var view = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				AnchorMode = ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode = changesGroupOrdinal ? ItemsUpdatingScrollMode.KeepScrollOffset : ItemsUpdatingScrollMode.KeepItemsInView,
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 60 }),
+				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 60 })
+			};
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				MauiRecyclerView<ReorderableItemsView, GroupableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>, IGroupableItemsViewSource> recycler = null;
+				bool? jumpRequested = null;
+				groups.CollectionChanged += (_, _) =>
+				{
+					view.ScrollToGroup(changesGroupOrdinal ? first : replacement, animate: false);
+					jumpRequested = recycler.ScrollHelper.IsJumpPending;
+				};
+
+				const string switchName = ObservableGroupedSource.LiveGroupedRootLookupSwitch;
+				AppContext.TryGetSwitch(switchName, out var previous);
+				AppContext.SetSwitch(switchName, true);
+				try
+				{
+					recycler = Assert.IsAssignableFrom<MauiRecyclerView<ReorderableItemsView, GroupableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>, IGroupableItemsViewSource>>(view.ToPlatform(MauiContext));
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, previous);
+				}
+
+				using var host = new LinearLayout(recycler.Context);
+				var viewport = (int)recycler.Context.ToPixels(240);
+				host.AddView(recycler, viewport, viewport);
+				try
+				{
+					await host.AttachAndRun(async () =>
+					{
+						var layout = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
+						await AssertEventually(() => recycler.IsLaidOut && layout.FindViewByPosition(0) is not null);
+						var initialPosition = changesGroupOrdinal ? 25 : 101;
+						layout.ScrollToPositionWithOffset(initialPosition, 0);
+						await AssertEventually(() => layout.FindFirstVisibleItemPosition() == initialPosition && !recycler.HasPendingAdapterUpdates);
+						groups[0] = replacement;
+						Assert.Equal(!changesGroupOrdinal, jumpRequested);
+						if (changesGroupOrdinal)
+							await AssertEventually(() => recycler.GetAdapter()?.ItemCount == 303 && !recycler.HasPendingAdapterUpdates);
+						else
+							await AssertEventually(() => layout.FindFirstVisibleItemPosition() == 0);
+					});
+				}
+				finally
+				{
+					host.RemoveAllViews();
+					view.Handler?.DisconnectHandler();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(true, false, true)]
+		[InlineData(true, false, true, true)]
+		public async Task ScrollToGroupFollowsHeaderMovedByInsertionObserver(bool indexed, bool removeFirstGroup,
+			bool repeated = false, bool mixedRoot = false)
+		{
+			SetupBuilder();
+			var first = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => $"First {i}"));
+			var second = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => $"Second {i}"));
+			var groups = new ObservableCollection<object> { first, second };
+			if (repeated)
+				groups.Add(second);
+			if (mixedRoot)
+				groups.Insert(0, "Not a group");
+			var firstGroupIndex = mixedRoot ? 1 : 0;
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				AnchorMode = ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 60 }),
+				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 60 })
+			};
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var recycler = Assert.IsAssignableFrom<RecyclerView>(collectionView.ToPlatform(MauiContext));
+				using var host = new LinearLayout(recycler.Context);
+				var viewport = (int)recycler.Context.ToPixels(240);
+				host.AddView(recycler, viewport, viewport);
+				try
+				{
+					await host.AttachAndRun(async () =>
+					{
+						var layout = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
+						await AssertEventually(() => recycler.IsLaidOut && layout.FindViewByPosition(0) is not null);
+						layout.ScrollToPositionWithOffset(25, 0);
+						await AssertEventually(() => layout.FindFirstVisibleItemPosition() == 25);
+
+						var adapter = Assert.IsAssignableFrom<RecyclerView.Adapter>(recycler.GetAdapter());
+						using var observer = new FirstInsertionObserver(() =>
+						{
+							if (removeFirstGroup)
+								groups.RemoveAt(firstGroupIndex);
+							else
+								groups.Move(firstGroupIndex, groups.Count - 1);
+						});
+						adapter.RegisterAdapterDataObserver(observer);
+						try
+						{
+							Task.Run(() => first[0] = "Replacement").GetAwaiter().GetResult();
+							first.Add("Added item");
+							Assert.Equal(repeated ? 303 : 202, adapter.ItemCount);
+							if (indexed)
+								collectionView.ScrollToGroup(firstGroupIndex + (repeated ? 2 : 1), animate: false);
+							else
+								collectionView.ScrollToGroup(second, animate: false);
+
+							await AssertEventually(() => ReferenceEquals(groups[firstGroupIndex], second) &&
+								adapter.ItemCount == (removeFirstGroup ? 101 : repeated ? 304 : 203) &&
+								layout.FindViewByPosition(repeated ? 101 : 0) is { } header &&
+								Math.Abs(layout.GetDecoratedTop(header) - recycler.PaddingTop) <= 1);
+						}
+						finally
+						{
+							adapter.UnregisterAdapterDataObserver(observer);
+						}
+					});
+				}
+				finally
+				{
+					host.RemoveAllViews();
+					collectionView.Handler?.DisconnectHandler();
+				}
+			});
+		}
+
+		sealed class FirstInsertionObserver(Action callback) : RecyclerView.AdapterDataObserver
+		{
+			Action _callback = callback;
+
+			public override void OnItemRangeInserted(int positionStart, int itemCount)
+			{
+				var onInsert = _callback;
+				_callback = null;
+				onInsert?.Invoke();
+			}
 		}
 
 		[Fact]
@@ -5580,6 +5854,33 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public void GroupMovePreparationDoesNotAllocateDeliveryCallback()
+		{
+			var group = new ObservableCollection<string> { "item" };
+			var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
+			var source = new ObservableGroupedSource(view, new MockCollectionChangedNotifier());
+			try
+			{
+				var move = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, (object)group, 0, 0);
+				Action deliver = static () => { };
+				Assert.Same(deliver, source.PrepareGroupChange(move, deferred: false, deliver));
+				for (int i = 0; i < 64; i++)
+					source.PrepareGroupChange(move, deferred: false, deliver);
+
+				long start = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 256; i++)
+					source.PrepareGroupChange(move, deferred: false, deliver);
+				long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+
+				Assert.InRange(allocated, 0, 512);
+			}
+			finally
+			{
+				source.Dispose();
+			}
+		}
+
+		[Fact]
 		public async Task GroupHeaderPositionUsesOriginalSourceIndexes()
 		{
 			SetupBuilder();
@@ -5610,7 +5911,7 @@ namespace Microsoft.Maui.DeviceTests
 			public (int Position, int Count)? ChangedRange;
 			public (int Position, int Count)? RemovedPositionAndCount;
 
-			public void NotifyDataSetChanged()
+			public void NotifyDataSetChanged(bool itemsInserted = false)
 			{
 			}
 
