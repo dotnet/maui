@@ -50,6 +50,7 @@ on:
       if: github.event_name == 'issue_comment'
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       with:
+        retries: 3
         script: |
           const MAX_LOOPS = 20;
           const repo = context.repo;
@@ -119,6 +120,7 @@ on:
 
           </details>
       with:
+        retries: 3
         script: |
           const LABEL = 's/autopilot-running';
           const COMMAND = /^\s*\/review\s+autopilot\s*$/i;
@@ -460,6 +462,7 @@ jobs:
           REQUESTED_BY: ${{ needs.pre_activation.outputs.autopilot_requested_by }}
           FULL_REVIEW: ${{ needs.pre_activation.outputs.autopilot_full_review }}
         with:
+          retries: 3
           script: |
             const review = process.env.STAGE === 'review';
             await github.rest.actions.createWorkflowDispatch({
@@ -478,6 +481,7 @@ jobs:
         env:
           PR_NUMBER: ${{ needs.pre_activation.outputs.autopilot_pr }}
         with:
+          retries: 3
           script: |
             await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
               ref: context.payload.repository.default_branch, inputs: { pr_number: process.env.PR_NUMBER } });
@@ -705,6 +709,7 @@ jobs:
         env:
           PR_NUMBER: ${{ needs.pre_activation.outputs.autopilot_pr }}
         with:
+          retries: 3
           script: |
             const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
               repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(last: 100) { nodes {
@@ -741,6 +746,7 @@ jobs:
           REQUESTED_BY: ${{ needs.pre_activation.outputs.autopilot_requested_by }}
           SOURCE: ${{ needs.pre_activation.outputs.autopilot_source }}
         with:
+          retries: 3
           script: |
             // Every error is reported on the PR, pinging the maintainer who started the loop.
             const runUrlForErrors = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
@@ -1036,8 +1042,9 @@ models:
 engine:
   id: copilot
   # Without these the CLI asks to approve each AzDO URL; with --no-ask-user that denies the request, so
-  # the fixer cannot read the raw device/UI test logs that explain a failure.
-  args: ["--allow-url", "dev.azure.com", "--allow-url", "vstmr.dev.azure.com"]
+  # the fixer cannot read the raw device/UI test logs that explain a failure. Build artifacts (device
+  # logcat, crash logs) download from artprod*.artifacts.visualstudio.com; --allow-url matches exact hosts.
+  args: ["--allow-url", "dev.azure.com", "--allow-url", "vstmr.dev.azure.com", "--allow-url", "*.artifacts.visualstudio.com"]
   env:
     # gh-aw uses engine env references to add custom jobs to detection.needs.
     MAUI_AUTOPILOT_TARGET_PR: ${{ needs.publication_context.outputs.pr_number }}
@@ -1066,7 +1073,8 @@ tools:
   edit:
   # node/npm/npx: PRs that change JavaScript (HybridWebView, the JS SDK) build and test it with npm.
   # curl: reads the raw Azure DevOps test logs and timelines (with the engine --allow-url args).
-  bash: ["dotnet", "node", "npm", "npx", "curl", "git", "find", "ls", "cat", "grep", "head", "tail", "wc", "jq", "tee", "sed", "awk", "tr", "cut", "sort", "uniq", "xargs", "echo", "date", "mkdir", "test", "env", "basename", "dirname", "bash", "sh", "diff", "cp", "rm", "exit"]
+  # unzip: opens downloaded build artifacts such as device test logcat logs.
+  bash: ["dotnet", "node", "npm", "npx", "curl", "unzip", "git", "find", "ls", "cat", "grep", "head", "tail", "wc", "jq", "tee", "sed", "awk", "tr", "cut", "sort", "uniq", "xargs", "echo", "date", "mkdir", "test", "env", "basename", "dirname", "bash", "sh", "diff", "cp", "rm", "exit"]
 
 checkout:
   fetch-depth: 0
@@ -1553,6 +1561,8 @@ network:
     - dev.azure.com
     - pkgs.dev.azure.com
     - "*.blob.core.windows.net"
+    # Azure DevOps build artifact downloads (device test logcat and crash logs).
+    - "*.artifacts.visualstudio.com"
 
 safe-outputs:
   needs: [publication_context]

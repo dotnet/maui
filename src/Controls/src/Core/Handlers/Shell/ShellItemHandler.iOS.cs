@@ -1211,9 +1211,10 @@ namespace Microsoft.Maui.Controls.Handlers
             bool useMore = renderer.Handler.IsMoreTabIndex && _tabBarController.UsesLegacyMoreNavigation(item);
             if (renderer.Handler.ReconcileMoreNavigationStack(_tabBarController, useMore))
             {
-                var destination = useMore ? _tabBarController.MoreNavigationController : renderer.ViewController;
-                if (_tabBarController.SelectedViewController != destination)
-                    SetSelectedViewController(destination);
+                var selected = _tabBarController.SelectedViewController;
+                // Select the registered section, not UIKit's synthetic More controller.
+                if (selected != renderer.ViewController && (!useMore || selected != _tabBarController.MoreNavigationController))
+                    SetSelectedViewController(renderer.ViewController);
             }
         }
 

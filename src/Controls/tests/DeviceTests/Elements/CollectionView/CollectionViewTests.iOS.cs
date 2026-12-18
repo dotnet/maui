@@ -670,7 +670,7 @@ namespace Microsoft.Maui.DeviceTests
 				var nativeView = handler.Controller.CollectionView;
 				await AssertEventually(() => nativeView.Window is not null && nativeView.Bounds.Height > 0 &&
 					nativeView.NumberOfSections() == groups.Length);
-				using var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
+				var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
 				Assert.Null(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
 
 				collectionView.ScrollToGroup(targetIndex, animate: false);
@@ -747,7 +747,7 @@ namespace Microsoft.Maui.DeviceTests
 				var nativeView = handler.Controller.CollectionView;
 				await AssertEventually(() => nativeView.Window is not null &&
 					nativeView.Bounds.Height > 0 && nativeView.NumberOfSections() == groups.Count);
-				using var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
+				var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
 				Assert.Null(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
 				Assert.Equal(emptyTarget ? 0 : 5, (int)nativeView.NumberOfItemsInSection(targetIndex));
 				double initialOffset = nativeView.ContentOffset.Y;
@@ -2838,7 +2838,9 @@ namespace Microsoft.Maui.DeviceTests
 					var cell = platform.CellForItem(index);
 					var view = useItems2
 						? Assert.IsAssignableFrom<TemplatedCell2>(cell).PlatformHandler.VirtualView
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
 						: Assert.IsAssignableFrom<TemplatedCell>(cell).PlatformHandler.VirtualView;
+#pragma warning restore CS0618
 					return Assert.IsType<Label>(view).BindingContext;
 				}
 			});
@@ -4093,8 +4095,9 @@ namespace Microsoft.Maui.DeviceTests
 			var taps = new List<object>();
 			collectionView.ItemTapped += (_, e) => taps.Add(e.Item);
 
-			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
+			await CreateHandlerAndAddToWindow(collectionView, async () =>
 			{
+				var handler = collectionView.Handler;
 				var platform = useItems2
 					? ((CollectionViewHandler2)handler).Controller.CollectionView
 					: ((CollectionViewHandler)handler).Controller.CollectionView;
