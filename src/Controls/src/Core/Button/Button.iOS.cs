@@ -18,6 +18,10 @@ namespace Microsoft.Maui.Controls
 		CGImage _originalCGImage = null;
 		CGSize _originalImageSize = CGSize.Empty;
 
+		// Keep measure-time resizing for buttons outside the minimum-size font icon fix.
+		bool FitsFontImageDuringArrange =>
+			ImageSource is FontImageSource && (MinimumWidthRequest > 0 || MinimumHeightRequest > 0);
+
 		/// <summary>
 		/// Measure the desired size of the button based on the image and title size taking into account
 		/// the padding, spacing, margins, borders, and image placement.
@@ -80,7 +84,25 @@ namespace Microsoft.Maui.Controls
 			}
 			platformButton.UpdateContentEdgeInsets(button, contentEdgeInsets);
 
-			var imageSize = GetFittedImageSize(image, padding, layout, borderWidth, hasTitle, widthConstraint, heightConstraint);
+			CGSize? imageSize;
+			if (FitsFontImageDuringArrange)
+			{
+				imageSize = GetFittedImageSize(image, padding, layout, borderWidth, hasTitle, widthConstraint, heightConstraint);
+			}
+			else
+			{
+				if (image is null)
+				{
+					_originalCGImage = null;
+					_originalImageSize = CGSize.Empty;
+				}
+				else if (ResizeImageDuringMeasure(platformButton, image, padding, layout, borderWidth, hasTitle, widthConstraint, heightConstraint))
+				{
+					image = platformButton.CurrentImage;
+				}
+
+				imageSize = image?.Size;
+			}
 
 			platformButton.ImageView.ContentMode = contentMode;
 
@@ -185,13 +207,14 @@ namespace Microsoft.Maui.Controls
 			if (padding.IsNaN)
 				padding = ButtonHandler.DefaultPadding;
 
-			var fittedSize = GetFittedImageSize(image, padding, layout, borderWidth, hasTitle, actualSize.Width, actualSize.Height);
-			if (image is not null && fittedSize is { } targetSize)
+			var arrangedImageSize = image?.Size;
+			if (image is not null && FitsFontImageDuringArrange &&
+				GetFittedImageSize(image, padding, layout, borderWidth, hasTitle, actualSize.Width, actualSize.Height) is { } targetSize)
 			{
-				fittedSize = ApplyFittedImageSize(platformButton, image, targetSize);
+				arrangedImageSize = ApplyFittedImageSize(platformButton, image, targetSize);
 			}
 
-			if (fittedSize is { } imageSize && hasTitle)
+			if (arrangedImageSize is { } imageSize && hasTitle)
 			{
 				var titleRect = ComputeTitleRect(platformButton, button, imageSize, size.Width, size.Height, borderWidth, padding);
 
@@ -325,26 +348,18 @@ namespace Microsoft.Maui.Controls
 			return titleRect;
 		}
 
-		CGSize? GetFittedImageSize(UIImage image, Thickness padding, ButtonContentLayout layout, double borderWidth, bool hasTitle, double widthConstraint, double heightConstraint)
+		void RememberOriginalImage(UIImage image, CGImage cgImage)
 		{
-			var cgImage = image?.CGImage;
-			if (cgImage is null)
-			{
-				_originalCGImage = null;
-				_originalImageSize = CGSize.Empty;
-				return image?.Size;
-			}
-
 			// Resized UIImages share the original CGImage.
-			if (cgImage != _originalCGImage)
+			if (_originalImageSize == CGSize.Empty || _originalCGImage is null || cgImage != _originalCGImage)
 			{
 				_originalCGImage = cgImage;
 				_originalImageSize = image.Size;
 			}
+		}
 
-			if (_originalImageSize.Width <= 0 || _originalImageSize.Height <= 0)
-				return image.Size;
-
+		static (double Width, double Height) GetSpaceAroundImage(Thickness padding, ButtonContentLayout layout, double borderWidth, bool hasTitle)
+		{
 			var horizontalSpace = padding.HorizontalThickness + borderWidth * 2;
 			var verticalSpace = padding.VerticalThickness + borderWidth * 2;
 			if (hasTitle)
@@ -355,6 +370,51 @@ namespace Microsoft.Maui.Controls
 					verticalSpace += layout.Spacing;
 			}
 
+			return (horizontalSpace, verticalSpace);
+		}
+
+		bool ResizeImageDuringMeasure(UIButton platformButton, UIImage image, Thickness padding, ButtonContentLayout layout, double borderWidth, bool hasTitle, double widthConstraint, double heightConstraint)
+		{
+			RememberOriginalImage(image, image.CGImage);
+			var currentSize = image.Size;
+			var (horizontalSpace, verticalSpace) = GetSpaceAroundImage(padding, layout, borderWidth, hasTitle);
+			var contentWidth = widthConstraint - horizontalSpace;
+			var contentHeight = heightConstraint - verticalSpace;
+			const double tolerance = 0.1;
+			var availableWidth = Math.Max(currentSize.Width - contentWidth > tolerance ? contentWidth : widthConstraint, 0.1f);
+			var availableHeight = Math.Max(currentSize.Height - contentHeight > tolerance ? contentHeight : heightConstraint, 0.1f);
+
+			if (currentSize.Height - availableHeight > tolerance || currentSize.Width - availableWidth > tolerance)
+			{
+				return TryResizeImage(platformButton, image, new CGSize(availableWidth, availableHeight), shouldScaleUp: false, out _);
+			}
+
+			if (availableHeight - verticalSpace - currentSize.Height > tolerance &&
+				availableWidth - horizontalSpace - currentSize.Width > tolerance &&
+				currentSize.Height != _originalImageSize.Height &&
+				currentSize.Width != _originalImageSize.Width)
+			{
+				return TryResizeImage(platformButton, image, new CGSize(contentWidth, contentHeight), shouldScaleUp: true, out _);
+			}
+
+			return false;
+		}
+
+		CGSize? GetFittedImageSize(UIImage image, Thickness padding, ButtonContentLayout layout, double borderWidth, bool hasTitle, double widthConstraint, double heightConstraint)
+		{
+			var cgImage = image?.CGImage;
+			if (cgImage is null)
+			{
+				_originalCGImage = null;
+				_originalImageSize = CGSize.Empty;
+				return image?.Size;
+			}
+
+			RememberOriginalImage(image, cgImage);
+			if (_originalImageSize.Width <= 0 || _originalImageSize.Height <= 0)
+				return image.Size;
+
+			var (horizontalSpace, verticalSpace) = GetSpaceAroundImage(padding, layout, borderWidth, hasTitle);
 			var widthScale = double.IsNaN(widthConstraint) ? 1 : Math.Max(widthConstraint - horizontalSpace, 0.1) / (double)_originalImageSize.Width;
 			var heightScale = double.IsNaN(heightConstraint) ? 1 : Math.Max(heightConstraint - verticalSpace, 0.1) / (double)_originalImageSize.Height;
 			var scale = Math.Min(1, Math.Min(widthScale, heightScale));
@@ -372,26 +432,32 @@ namespace Microsoft.Maui.Controls
 				return currentSize;
 			}
 
+			return TryResizeImage(platformButton, image, fittedSize, shouldScaleUp: true, out var resizedImage)
+				? resizedImage?.Size ?? currentSize
+				: currentSize;
+		}
+
+		bool TryResizeImage(UIButton platformButton, UIImage image, CGSize size, bool shouldScaleUp, out UIImage resizedImage)
+		{
 			try
 			{
-				var resizedImage = image.ResizeImageSource(fittedSize.Width, fittedSize.Height, _originalImageSize, shouldScaleUp: true);
-				if (resizedImage is null)
-					return currentSize;
+				resizedImage = image.ResizeImageSource(size.Width, size.Height, _originalImageSize, shouldScaleUp);
 
 				// Preserve AlwaysTemplate if explicitly set (e.g., by a tint behavior),
 				// otherwise use AlwaysOriginal to prevent unwanted default tinting
-				if (resizedImage.RenderingMode == UIImageRenderingMode.Automatic)
-					resizedImage = resizedImage.ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
+				if (resizedImage?.RenderingMode != UIImageRenderingMode.AlwaysTemplate)
+					resizedImage = resizedImage?.ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
 
 				platformButton.SetImage(resizedImage, UIControlState.Normal);
-				return resizedImage.Size;
+				return true;
 			}
 			catch (Exception)
 			{
 				Handler?.MauiContext?.CreateLogger<ButtonHandler>()?.LogWarning("Can not load Button ImageSource");
 			}
 
-			return currentSize;
+			resizedImage = null;
+			return false;
 		}
 
 		public static void MapText(ButtonHandler handler, Button button) =>

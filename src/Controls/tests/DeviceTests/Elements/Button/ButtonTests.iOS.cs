@@ -195,11 +195,17 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(-1, 16)]
-		[InlineData(32, 22)]
-		public async Task ButtonMeasuresFittedImageWithoutChangingNativeImage(double widthRequest, double expectedHeight)
+		[InlineData(-1)]
+		[InlineData(44)]
+		public async Task BitmapButtonKeepsMeasuredImageWhenArrangedAtDifferentBounds(double minimumWidth)
 		{
-			var button = new Button { WidthRequest = widthRequest, MinimumWidthRequest = 44, Padding = 6 };
+			var button = new Button
+			{
+				Text = "Caption",
+				Padding = 6,
+				MinimumWidthRequest = minimumWidth,
+				ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Top, 4)
+			};
 			var handler = await CreateHandlerAsync<ButtonHandler>(button);
 			await InvokeOnMainThreadAsync(() =>
 			{
@@ -207,10 +213,32 @@ namespace Microsoft.Maui.DeviceTests
 				using var renderer = new UIGraphicsImageRenderer(new CGSize(100, 50));
 				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, 100, 50)));
 				nativeButton.SetImage(image, UIControlState.Normal);
-				var originalImage = nativeButton.CurrentImage!.Handle;
+				Assert.Equal("Caption", nativeButton.CurrentTitle);
+
+				var layout = (ICrossPlatformLayout)button;
+				layout.CrossPlatformMeasure(120, 100);
+				var measuredImage = nativeButton.CurrentImage!.Handle;
+				layout.CrossPlatformArrange(new Rect(0, 0, 120, 45));
+
+				Assert.Equal(measuredImage, nativeButton.CurrentImage!.Handle);
+			});
+		}
+
+		[Theory]
+		[InlineData(-1, 16)]
+		[InlineData(28, 20)]
+		public async Task BitmapButtonMeasuresHeightUsingWidthBeforeApplyingMinimum(double widthRequest, double expectedHeight)
+		{
+			var button = new Button { WidthRequest = widthRequest, MinimumWidthRequest = 44, Padding = 6 };
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var nativeButton = GetPlatformButton(handler);
+				using var renderer = new UIGraphicsImageRenderer(new CGSize(128, 64));
+				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, 128, 64)));
+				nativeButton.SetImage(image, UIControlState.Normal);
 
 				Assert.Equal(new Size(44, expectedHeight), ((IView)button).Measure(20, double.PositiveInfinity));
-				Assert.Equal(originalImage, nativeButton.CurrentImage!.Handle);
 			});
 		}
 
