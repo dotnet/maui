@@ -2,6 +2,11 @@
 
 namespace Microsoft.Maui
 {
+	internal interface ICheckBoxContent
+	{
+		object? Content { get; }
+	}
+
 	/// <summary>
 	/// Represents a View which allows the user to select a binary choice.
 	/// </summary>
