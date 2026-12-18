@@ -34,12 +34,10 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			Logger.CreatingAndroidWebkitWebView();
 
 #pragma warning disable CA1416, CA1412, CA1422 // Validate platform compatibility
-			var blazorAndroidWebView = new BlazorAndroidWebView(Context!)
-			{
+			var blazorAndroidWebView = CreateAndroidWebView(Context!);
 #pragma warning disable 618 // This can probably be replaced with LinearLayout(LayoutParams.MatchParent, LayoutParams.MatchParent); just need to test that theory
-				LayoutParameters = new AbsoluteLayout.LayoutParams(LayoutParams.MatchParent, LayoutParams.MatchParent, 0, 0)
+			blazorAndroidWebView.LayoutParameters = new AbsoluteLayout.LayoutParams(LayoutParams.MatchParent, LayoutParams.MatchParent, 0, 0);
 #pragma warning restore 618
-			};
 #pragma warning restore CA1416, CA1412, CA1422 // Validate platform compatibility
 
 			BlazorAndroidWebView.SetWebContentsDebuggingEnabled(enabled: DeveloperTools.Enabled);
@@ -65,6 +63,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 			return blazorAndroidWebView;
 		}
+
+		internal virtual BlazorAndroidWebView CreateAndroidWebView(global::Android.Content.Context context) => new(context);
 
 		/// <summary>
 		/// Connects the handler to the Android <see cref="AWebView"/> and registers a

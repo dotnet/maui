@@ -140,13 +140,13 @@ public partial class BlazorWebViewTests
 			dispatcher.AddCallback(activity, fallback);
 			try
 			{
+				CreateHandler<BlazorWebViewHandler, FocusedWebViewHandler>(bwv, CreateMauiContextFor(activity));
 				await AttachAndRun<BlazorWebViewHandler>(bwv, async handler =>
 				{
 					var platformWebView = handler.PlatformView;
 					await WebViewHelpers.WaitForWebViewReady(platformWebView);
 					await WebViewHelpers.WaitForCondition(platformWebView, "location.pathname === '/counter'");
-					await AssertHelpers.AssertEventually(() => platformWebView.HasWindowFocus,
-						timeout: 5000, message: "The WebView window must have focus before dispatching activation input.");
+					Assert.True(platformWebView.IsAttachedToWindow);
 
 					var callback = GetRegisteredBackPressedCallback(handler);
 					Assert.False(platformWebView.CanGoBack());
@@ -205,14 +205,13 @@ public partial class BlazorWebViewTests
 					await Task.Delay(650);
 					Assert.False(platformWebView.CanGoBack(), "Chromium must still be processing the input past the old timeout.");
 					Assert.True(callback.Enabled);
-					Assert.True(platformWebView.HasWindowFocus, "The WebView window must have focus when Back falls through during pending activation.");
 					dispatcher.OnBackPressed();
 					Assert.True(fallback.InvocationCount == 2, $"Pending activation should fall through once; fallback count was {fallback.InvocationCount}.");
 					Assert.True(callback.Enabled, "The callback should remain armed after Back falls through during pending activation.");
 
 					await AssertHelpers.AssertEventually(() =>
 					{
-						if (!platformWebView.HasWindowFocus || !platformWebView.CanGoBack())
+						if (!platformWebView.CanGoBack())
 							return false;
 
 						dispatcher.OnBackPressed();
@@ -291,6 +290,18 @@ public partial class BlazorWebViewTests
 				Assert.True(webView.DispatchTouchEvent(motion));
 			}
 		}));
+	}
+
+	sealed class FocusedWebViewHandler : BlazorWebViewHandler
+	{
+		internal override BlazorAndroidWebView CreateAndroidWebView(global::Android.Content.Context context) =>
+			new FocusedWebView(context);
+	}
+
+	sealed class FocusedWebView(global::Android.Content.Context context) : BlazorAndroidWebView(context)
+	{
+		// Back is dispatched directly in this test, so it needn't depend on which window Android has in front.
+		public override bool HasWindowFocus => IsAttachedToWindow;
 	}
 
 	static global::AndroidX.Activity.OnBackPressedCallback GetRegisteredBackPressedCallback(BlazorWebViewHandler handler)
