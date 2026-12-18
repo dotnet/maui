@@ -26,6 +26,7 @@ namespace Microsoft.Maui
 			try
 			{
 				using var stream = await streamImageSource.GetStreamAsync(cancellationToken);
+				cancellationToken.ThrowIfCancellationRequested();
 
 				if (stream == null)
 					throw new InvalidOperationException("Unable to load image stream.");
@@ -39,7 +40,7 @@ namespace Microsoft.Maui
 
 				return result;
 			}
-			catch (Exception ex)
+			catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
 			{
 				Logger?.LogWarning(ex, "Unable to load image URI '{Uri}'.", imageSource.Uri);
 				throw;

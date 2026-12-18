@@ -31,11 +31,13 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ShellTests : ControlsHandlerTestBase
 	{
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task FlyoutIconForegroundChangeSupersedesPendingStreamLoad(bool returnsNullOnCancellation)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(true, true, true)]
+		public async Task FlyoutIconForegroundChangeSupersedesPendingStreamLoad(bool returnsNullOnCancellation, bool startsUntinted, bool useUriService)
 		{
-			SetupBuilder();
+			SetupBuilder(builder => builder.ConfigureImageSources(services => services.AddService<FlyoutUriImageSource, UriImageSourceService>()));
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
@@ -43,7 +45,8 @@ namespace Microsoft.Maui.DeviceTests
 				var icon = new AnimatedIcon();
 				var firstLoad = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
 				var loadCount = 0;
-				var source = ImageSource.FromStream(async token =>
+				StreamImageSource source = useUriService ? new FlyoutUriImageSource() : new StreamImageSource();
+				source.Stream = async token =>
 				{
 					if (++loadCount == 1)
 					{
@@ -59,9 +62,9 @@ namespace Microsoft.Maui.DeviceTests
 					}
 
 					return typeof(ShellTests).Assembly.GetManifestResourceStream("red-embedded.png");
-				});
+				};
 
-				var first = icon.UpdateFlyoutIconAsync(source, provider, Colors.Blue);
+				var first = icon.UpdateFlyoutIconAsync(source, provider, startsUntinted ? null : Colors.Blue);
 				var firstToken = await firstLoad.Task.WaitAsync(TimeSpan.FromSeconds(5));
 				await icon.UpdateFlyoutIconAsync(source, provider, Colors.Green);
 				await first;
@@ -72,8 +75,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task FlyoutIconCurrentStreamLoadReportsMissingStream()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task FlyoutIconCurrentStreamLoadReportsMissingStream(bool tint)
 		{
 			SetupBuilder();
 
@@ -83,9 +88,16 @@ namespace Microsoft.Maui.DeviceTests
 				var icon = new AnimatedIcon();
 				var source = ImageSource.FromStream(() => null);
 
-				var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => icon.UpdateFlyoutIconAsync(source, provider, Colors.Blue));
-				Assert.Equal("Unable to load flyout icon stream for tinting.", exception.Message);
+				var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => icon.UpdateFlyoutIconAsync(source, provider, tint ? Colors.Blue : null));
+				Assert.Equal(tint ? "Unable to load flyout icon stream for tinting." : "Unable to load image stream.", exception.Message);
 			});
+		}
+
+		sealed class FlyoutUriImageSource : StreamImageSource, IUriImageSource
+		{
+			public Uri Uri { get; } = new("https://example.com/flyout.png");
+			public TimeSpan CacheValidity => TimeSpan.Zero;
+			public bool CachingEnabled => false;
 		}
 
 		[Fact]

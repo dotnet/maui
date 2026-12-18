@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
@@ -406,6 +407,8 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			var request = FlyoutIconRequests.Begin(platformView);
+			if (!FlyoutIconRequests.IsCurrent(platformView, request))
+				return;
 
 			if (provider is not null && imageSource is not null)
 			{
@@ -415,13 +418,18 @@ namespace Microsoft.Maui.Platform
 				Stream? stream = null;
 				IconSource fallbackIconSource;
 				bool usesNativeImageSource;
-				// Only built-in URI and stream services expose a stream we can decode without changing custom service behavior.
+				var usesBuiltInStreamService = imageSource is IStreamImageSource && !imageSource.IsEmpty &&
+					(service.GetType() == typeof(UriImageSourceService) || service.GetType() == typeof(StreamImageSourceService));
+				using var cancellation = usesBuiltInStreamService ? new CancellationTokenSource() : null;
+				if (cancellation is not null)
+					FlyoutIconRequests.SetCleanup(platformView, request, cancellation.Cancel);
+
 				try
 				{
-					if (foregroundColor is not null && !imageSource.IsEmpty && imageSource is IStreamImageSource streamSource &&
-						(service.GetType() == typeof(UriImageSourceService) || service.GetType() == typeof(StreamImageSourceService)))
+					// Only built-in URI and stream services allow bypassing the service to decode a tinted bitmap.
+					if (foregroundColor is not null && cancellation is not null && imageSource is IStreamImageSource streamSource)
 					{
-						stream = await streamSource.GetStreamAsync();
+						stream = await streamSource.GetStreamAsync(cancellation.Token);
 						if (stream is null && FlyoutIconRequests.IsCurrent(platformView, request))
 							throw new InvalidOperationException("Unable to load flyout icon stream for tinting.");
 					}
@@ -430,12 +438,17 @@ namespace Microsoft.Maui.Platform
 						nativeImageSource = foregroundColor is not null && imageSource is IFontImageSource fontSource &&
 							service is FontImageSourceService fontService && service.GetType() == typeof(FontImageSourceService)
 							? await fontService.GetImageSourceAsync(fontSource, colorOverride: foregroundColor)
-							: await service.GetImageSourceAsync(imageSource);
+							: await service.GetImageSourceAsync(imageSource, cancellationToken: cancellation?.Token ?? default);
 					}
 				}
 				catch (OperationCanceledException) when (!FlyoutIconRequests.IsCurrent(platformView, request))
 				{
 					return;
+				}
+				finally
+				{
+					if (cancellation is not null)
+						FlyoutIconRequests.SetCleanup(platformView, request, null);
 				}
 
 				if (!FlyoutIconRequests.IsCurrent(platformView, request))
