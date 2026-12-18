@@ -1235,8 +1235,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				var tasks = self._completionTasks;
 				var popTask = self._popCompletionTask;
 
-				// UIKit can report a nil controller when the stack moved into the tab bar's More controller mid-transition.
-				if (viewController is not null && tasks.TryGetValue(viewController, out var source))
+				if (tasks.TryGetValue(viewController, out var source))
 				{
 					source.TrySetResult(true);
 					tasks.Remove(viewController);
