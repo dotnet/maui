@@ -67,7 +67,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				Scale = 0.5,
 				AnchorX = 0.25,
-				AnchorY = 0.75
+				AnchorY = 0.75,
+				SafeAreaEdges = SafeAreaEdges.None
 			};
 
 			await CreateHandlerAndAddToWindow<PageHandler>(page, handler =>
@@ -76,7 +77,7 @@ namespace Microsoft.Maui.DeviceTests
 				var platformView = handler.PlatformView;
 				var parent = Assert.IsAssignableFrom<UIView>(platformView.Superview);
 
-				// Inject insets into native layout without relying on the simulator's safe area.
+				// Use only the injected insets, regardless of the window's native safe area.
 				platformView.CellSafeAreaOverride = new SafeAreaPadding(0, 0, verticalInset, verticalInset);
 				platformView.SetNeedsLayout();
 				platformView.LayoutIfNeeded();
