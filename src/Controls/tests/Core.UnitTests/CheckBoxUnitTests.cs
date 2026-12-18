@@ -15,6 +15,83 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ReplacingViewContentUpdatesLogicalChildAndBindingContext()
+		{
+			var context = new object();
+			var first = new Label();
+			var second = new Label();
+			var checkBox = new CheckBox { BindingContext = context, Content = first };
+
+			Assert.Same(first, Assert.Single(checkBox.LogicalChildrenInternal));
+			Assert.Same(checkBox, first.Parent);
+			Assert.Same(context, first.BindingContext);
+
+			checkBox.Content = second;
+
+			Assert.Same(second, Assert.Single(checkBox.LogicalChildrenInternal));
+			Assert.Same(checkBox, second.Parent);
+			Assert.Same(context, second.BindingContext);
+			Assert.Null(first.Parent);
+		}
+
+		[Fact]
+		public void SwitchingToTextReleasesViewForReuse()
+		{
+			var view = new Label();
+			var checkBox = new CheckBox { Content = view };
+			var other = new CheckBox();
+
+			checkBox.Content = "Enable notifications";
+
+			Assert.Equal("Enable notifications", checkBox.Content);
+			Assert.Null(view.Parent);
+			Assert.Empty(checkBox.LogicalChildrenInternal);
+
+			other.Content = view;
+			Assert.Same(view, other.Content);
+			Assert.Same(other, view.Parent);
+
+			other.Content = null;
+			checkBox.Content = null;
+
+			Assert.Null(checkBox.Content);
+			Assert.Null(other.Content);
+			Assert.Null(view.Parent);
+			Assert.Empty(other.LogicalChildrenInternal);
+		}
+
+		[Fact]
+		public void RejectingInvalidContentPreservesExistingView()
+		{
+			var current = new Label();
+			var owned = new Label();
+			var checkBox = new CheckBox { Content = current };
+			var owner = new CheckBox { Content = owned };
+
+			checkBox.Content = owned;
+			Assert.Same(current, checkBox.Content);
+			Assert.Same(owner, owned.Parent);
+
+			checkBox.Content = checkBox;
+			Assert.Same(current, checkBox.Content);
+
+			checkBox.Content = 42;
+			Assert.Same(current, checkBox.Content);
+			Assert.Same(current, Assert.Single(checkBox.LogicalChildrenInternal));
+			Assert.Same(checkBox, current.Parent);
+		}
+
+		[Fact]
+		public void RejectsUnparentedAncestorAsContent()
+		{
+			var checkBox = new CheckBox();
+			var ancestor = new Grid { Children = { new Grid { Children = { checkBox } } } };
+
+			// Check validation before assigning to avoid creating a cycle if validation regresses.
+			Assert.False(checkBox.ValidateValue(CheckBox.ContentProperty, ancestor));
+		}
+
+		[Fact]
 		public void TestOnEvent()
 		{
 			var checkBox = new CheckBox();

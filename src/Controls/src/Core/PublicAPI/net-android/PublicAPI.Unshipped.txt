@@ -640,3 +640,6 @@ Microsoft.Maui.Controls.SelectableItemsView.ItemTapped -> System.EventHandler<Mi
 ~static readonly Microsoft.Maui.Controls.SelectableItemsView.ItemTappedCommandProperty -> Microsoft.Maui.Controls.BindableProperty
 ~override Microsoft.Maui.Controls.Handlers.Items.SelectableItemsViewAdapter<TItemsView, TItemsSource>.OnAttachedToRecyclerView(AndroidX.RecyclerView.Widget.RecyclerView recyclerView) -> void
 ~override Microsoft.Maui.Controls.Handlers.Items.SelectableItemsViewAdapter<TItemsView, TItemsSource>.OnDetachedFromRecyclerView(AndroidX.RecyclerView.Widget.RecyclerView recyclerView) -> void
+Microsoft.Maui.Controls.CheckBox.Content.get -> object?
+Microsoft.Maui.Controls.CheckBox.Content.set -> void
+static readonly Microsoft.Maui.Controls.CheckBox.ContentProperty -> Microsoft.Maui.Controls.BindableProperty!

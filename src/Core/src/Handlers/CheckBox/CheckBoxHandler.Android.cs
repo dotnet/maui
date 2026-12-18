@@ -1,12 +1,71 @@
-﻿using Android.Views;
+﻿using System;
+using Android.Content;
+using Android.Views;
 using Android.Widget;
 using AndroidX.AppCompat.Widget;
 using Google.Android.Material.CheckBox;
+using Microsoft.Maui.Graphics;
+using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Handlers
 {
 	public partial class CheckBoxHandler : ViewHandler<ICheckBox, AppCompatCheckBox>
 	{
+		public override bool NeedsContainer =>
+			(VirtualView as ICheckBoxContent)?.Content is IView || base.NeedsContainer;
+
+		protected override void SetupContainer() =>
+			WrapperView.SetupContainer(PlatformView, Context, ContainerView, SetContainerView, static context => new CheckBoxContentHost(context));
+
+		void InvalidateContentLayout()
+		{
+			if (ContainerView is CheckBoxContentHost host)
+			{
+				host.RequestLayout();
+			}
+		}
+
+		protected override void RemoveContainer()
+		{
+			if (ContainerView is CheckBoxContentHost host)
+			{
+				host.SetContent(null, null);
+				ClearBackground(host);
+			}
+
+			base.RemoveContainer();
+		}
+
+		partial void UpdateContent(object? content)
+		{
+			if (PlatformView is not { } native)
+			{
+				return;
+			}
+
+			var text = content as string;
+			if (!string.IsNullOrEmpty(text))
+			{
+				var fontSize = this.GetRequiredService<IFontManager>().GetFontSize(Font.Default);
+				native.SetTextSize(fontSize.Unit, fontSize.Value);
+			}
+
+			var hadViewContent = ContainerView is CheckBoxContentHost { HasContent: true };
+			native.Text = text ?? string.Empty;
+			UpdateValue(nameof(IViewHandler.ContainerView));
+
+			if (ContainerView is CheckBoxContentHost host)
+			{
+				var child = content as IView;
+				host.SetContent(child, child?.ToPlatform(MauiContext ?? throw new InvalidOperationException("CheckBox content requires a MAUI context.")));
+			}
+
+			if (hadViewContent != (ContainerView is CheckBoxContentHost { HasContent: true }))
+			{
+				UpdateValue(nameof(ICheckBox.Background));
+			}
+		}
+
 		protected override AppCompatCheckBox CreatePlatformView()
 		{
 			var platformCheckBox = new MaterialCheckBox(MauiMaterialContextThemeWrapper.Create(Context))
@@ -31,7 +90,43 @@ namespace Microsoft.Maui.Handlers
 		// This is an Android-specific mapping
 		public static partial void MapBackground(ICheckBoxHandler handler, ICheckBox check)
 		{
-			handler.PlatformView?.UpdateBackground(check);
+			if (handler.PlatformView is not { } native)
+			{
+				return;
+			}
+
+			if (handler.ContainerView is CheckBoxContentHost host)
+			{
+				if (host.HasContent)
+				{
+					ClearBackground(native);
+					var paint = check.Background;
+					if (paint.IsNullOrEmpty())
+					{
+						ClearBackground(host);
+					}
+					else
+					{
+						host.UpdateBackground(paint);
+					}
+
+					return;
+				}
+
+				ClearBackground(host);
+			}
+
+			native.UpdateBackground(check);
+		}
+
+		static void ClearBackground(AView view)
+		{
+			var background = view.Background;
+			if (background is not null)
+			{
+				view.Background = null;
+				(background as MauiDrawable)?.Dispose();
+			}
 		}
 
 		public static partial void MapIsChecked(ICheckBoxHandler handler, ICheckBox check)
@@ -48,6 +143,109 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (VirtualView != null)
 				VirtualView.IsChecked = e.IsChecked;
+		}
+
+		sealed class CheckBoxContentHost(Context context) : WrapperView(context)
+		{
+			IView? _content;
+			ContentSlot? _contentSlot;
+			Size _glyph;
+
+			public bool HasContent => _content is not null;
+
+			internal override void RestoreChildrenVisibility()
+			{
+				if (GetChildAt(0) is AppCompatCheckBox glyph)
+				{
+					glyph.Visibility = ViewStates.Visible;
+				}
+			}
+
+			public void SetContent(IView? content, AView? nativeContent)
+			{
+				if (nativeContent is null)
+				{
+					if (_contentSlot is { } slot)
+					{
+						slot.RemoveAllViews();
+						RemoveView(slot);
+						_contentSlot = null;
+					}
+				}
+				else
+				{
+					if (_contentSlot is null)
+					{
+						_contentSlot = new ContentSlot(Context ?? throw new InvalidOperationException("CheckBox content requires an Android context."));
+						_contentSlot.SetClipChildren(false);
+						AddView(_contentSlot);
+					}
+
+					if (_contentSlot.GetChildAt(0) != nativeContent)
+					{
+						_contentSlot.RemoveAllViews();
+						_contentSlot.AddView(nativeContent);
+					}
+				}
+
+				_content = content;
+				Clickable = content is not null;
+				ImportantForAccessibility = ImportantForAccessibility.No;
+				RequestLayout();
+			}
+
+			protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
+			{
+				if (_content is not { } content || GetChildAt(0) is not AppCompatCheckBox glyph || Context is not { } context)
+				{
+					base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
+					return;
+				}
+
+				var unconstrained = MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified);
+				glyph.Measure(unconstrained, unconstrained);
+				_glyph = context.FromPixels(glyph.MeasuredWidth, glyph.MeasuredHeight);
+				var size = MeasureContent(content, _glyph, widthMeasureSpec.ToDouble(context), heightMeasureSpec.ToDouble(context));
+				SetMeasuredDimension(
+					ResolveSize((int)Math.Ceiling(context.ToPixels(size.Width)), widthMeasureSpec),
+					ResolveSize((int)Math.Ceiling(context.ToPixels(size.Height)), heightMeasureSpec));
+			}
+
+			protected override void OnLayout(bool changed, int left, int top, int right, int bottom)
+			{
+				base.OnLayout(changed, left, top, right, bottom);
+
+				if (_content is not { } content || _contentSlot is not { } slot ||
+					GetChildAt(0) is not AppCompatCheckBox glyph || Context is not { } context)
+				{
+					return;
+				}
+
+				var bounds = new Rect(0, 0, context.FromPixels(right - left), context.FromPixels(bottom - top));
+				var width = Math.Min(right - left, (int)context.ToPixels(_glyph.Width));
+				var height = Math.Min(bottom - top, (int)context.ToPixels(_glyph.Height));
+				var isRightToLeft = glyph.LayoutDirection == LayoutDirection.Rtl;
+				var x = isRightToLeft ? right - left - width : 0;
+				var y = (bottom - top - height) / 2;
+				glyph.Measure(MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.Exactly), MeasureSpec.MakeMeasureSpec(height, MeasureSpecMode.Exactly));
+				glyph.Layout(x, y, x + width, y + height);
+				slot.Measure(MeasureSpec.MakeMeasureSpec(right - left, MeasureSpecMode.Exactly), MeasureSpec.MakeMeasureSpec(bottom - top, MeasureSpecMode.Exactly));
+				slot.Layout(0, 0, right - left, bottom - top);
+				// Android mirrors child coordinates relative to the slot, not the glyph.
+				var slotMirrors = slot.LayoutDirection == LayoutDirection.Rtl;
+				content.Arrange(GetContentBounds(context.FromPixels(width), bounds, isRightToLeft != slotMirrors));
+			}
+
+			public override bool PerformClick() =>
+				GetChildAt(0) is AppCompatCheckBox { Enabled: true } glyph && glyph.PerformClick();
+
+			sealed class ContentSlot(Context context) : ViewGroup(context)
+			{
+				protected override void OnLayout(bool changed, int left, int top, int right, int bottom)
+				{
+					// The check box arranges the MAUI child after positioning this slot.
+				}
+			}
 		}
 	}
 }
