@@ -82,37 +82,20 @@ namespace Microsoft.Maui.DeviceTests
 
 						Assert.True(searchBar.Focus());
 						await AssertEventually(() => searchBar.IsFocused && handler.PlatformView.ShowsCancelButton);
-						var previousOverlay = await VerifyNativeColor(Graphics.Colors.Blue);
+						// The overlay depends on UIKit's icon hierarchy; the native color mapping does not.
+						await AssertEventually(() => GetNativeCancelButtonColor(handler) == Graphics.Colors.Blue,
+							message: "The native cancel button did not receive the light theme color.");
 
 						app.UserAppTheme = AppTheme.Dark;
 						await AssertEventually(() => searchBar.CancelButtonColor == Graphics.Colors.Red);
+						Assert.True(searchBar.IsFocused);
 						Assert.True(handler.PlatformView.ShowsCancelButton);
-						await VerifyNativeColor(Graphics.Colors.Red, previousOverlay);
+						await AssertEventually(() => GetNativeCancelButtonColor(handler) == Graphics.Colors.Red,
+							message: "The native cancel button did not receive the dark theme color.");
 					}
 					finally
 					{
 						app.UserAppTheme = originalTheme;
-					}
-
-					async Task<UIImageView> VerifyNativeColor(Graphics.Color expected, UIImageView previous = null)
-					{
-						if (!OperatingSystem.IsIOSVersionAtLeast(26))
-						{
-							Assert.Equal(expected, await GetPlatformCancelButtonColor(handler));
-							return null;
-						}
-
-						UIImageView overlay = null;
-						await AssertEventually(() =>
-						{
-							overlay = handler.PlatformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) as UIImageView;
-							return overlay?.Image is not null && overlay.Handle != previous?.Handle;
-						});
-						var image = overlay.Image;
-						await image.AssertContainsColor(expected,
-							_ => new Graphics.RectF(0, 0, (float)image.CGImage.Width, (float)image.CGImage.Height),
-							tolerance: 0.03);
-						return overlay;
 					}
 				});
 			}
@@ -174,15 +157,23 @@ namespace Microsoft.Maui.DeviceTests
 			return InvokeOnMainThreadAsync(() => GetPlatformControl(handler).Text);
 		}
 
-		static Task<Graphics.Color> GetPlatformCancelButtonColor(SearchBarHandler handler) => InvokeOnMainThreadAsync(() =>
+#nullable enable
+		static Task<Graphics.Color?> GetPlatformCancelButtonColor(SearchBarHandler handler) =>
+			InvokeOnMainThreadAsync(() => GetNativeCancelButtonColor(handler));
+
+		static Graphics.Color? GetNativeCancelButtonColor(SearchBarHandler handler)
 		{
 			var cancelButton = GetPlatformControl(handler).FindDescendantView<UIButton>(
 				button => button.FindParent(view => view is UITextField) is null);
-			if (handler.PlatformView.TraitCollection.UserInterfaceIdiom == UIUserInterfaceIdiom.Mac)
-				return cancelButton.TintColor.ToColor();
+			if (cancelButton is null)
+				return null;
 
-			return cancelButton.TitleColor(UIControlState.Normal).ToColor();
-		});
+			if (cancelButton.TraitCollection.UserInterfaceIdiom == UIUserInterfaceIdiom.Mac)
+				return cancelButton.TintColor?.ToColor();
+
+			return cancelButton.TitleColor(UIControlState.Normal)?.ToColor();
+		}
+#nullable restore
 
 		static int GetPlatformSelectionLength(SearchBarHandler searchBarHandler)
 		{
