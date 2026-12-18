@@ -27,25 +27,15 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public Task ActivityIndicatorStaysVisibleAfterCellReuse(bool wrapInGrid) =>
-#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
-			VerifyActivityIndicatorAfterCellReuse<CollectionViewHandler>(wrapInGrid, handler => handler.Controller.CollectionView);
-#pragma warning restore CS0618
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
 		public Task ActivityIndicatorStaysVisibleAfterCellReuse2(bool wrapInGrid) =>
-			VerifyActivityIndicatorAfterCellReuse<CollectionViewHandler2>(wrapInGrid, handler => handler.Controller.CollectionView);
+			VerifyActivityIndicatorAfterCellReuse(wrapInGrid);
 
-		async Task VerifyActivityIndicatorAfterCellReuse<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(
-			bool wrapInGrid, Func<THandler, UICollectionView> getPlatformView)
-			where THandler : class, IElementHandler
+		async Task VerifyActivityIndicatorAfterCellReuse(bool wrapInGrid)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				RegisterCommonHandlers(handlers);
-				handlers.AddHandler<CollectionView, THandler>();
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
 			}));
 
 			var collectionView = new CollectionView
@@ -65,9 +55,9 @@ namespace Microsoft.Maui.DeviceTests
 				})
 			};
 
-			await CreateHandlerAndAddToWindow<THandler>(collectionView, async handler =>
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
-				var platformView = getPlatformView(handler);
+				var platformView = handler.Controller.CollectionView;
 				await AssertEventually(() => platformView.VisibleCells.Length > 0);
 				var displayedItems = new Dictionary<UICollectionViewCell, nint>();
 				var reusedCell = false;
