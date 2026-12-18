@@ -78,6 +78,20 @@
 
   </Target>
 
+  <!--
+    The static web assets SDK creates $(_StaticWebAssetsIntermediateOutputPath) only once per project
+    instance, in ResolveStaticWebAssetsConfiguration. iOS builds paired to a Mac run Clean during the first
+    Build (_VerifyBuildSignature -> _CleanMacBuild), which deletes $(IntermediateOutputPath). If static web
+    assets were configured before that, the directory is gone when the pack files are written, and the
+    build fails with MSB4018 DirectoryNotFoundException.
+    See: https://github.com/dotnet/maui/issues/31369
+  -->
+  <Target Name="_MauiEnsureStaticWebAssetsIntermediateDirectory"
+      BeforeTargets="GenerateStaticWebAssetsPackFiles"
+      Condition="'$(IsPackable)' == 'true' and '$(_StaticWebAssetsIntermediateOutputPath)' != ''">
+    <MakeDir Directories="$(_StaticWebAssetsIntermediateOutputPath)" />
+  </Target>
+
   <Target Name="_RemoveStaticWebAssetsDevelopmentManifest" BeforeTargets="GetCopyToOutputDirectoryItems">
     <!-- Remove the development manifest from the output since its not used and it will otherwise get incorrectly loaded in production. -->
     <ItemGroup>
