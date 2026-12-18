@@ -13,6 +13,31 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CheckBoxHandlerTests
 	{
+		[Theory]
+		[InlineData(UISemanticContentAttribute.ForceRightToLeft)]
+		[InlineData(UISemanticContentAttribute.ForceLeftToRight)]
+		public Task RightToLeftContentIsPlacedBesideGlyph(UISemanticContentAttribute groupDirection)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LabelStub { Text = "Content" };
+				var handler = CreateHandler(new CheckBoxStub { Content = content, FlowDirection = FlowDirection.RightToLeft });
+				var host = handler.ContainerView;
+				return host.AttachAndRun(() =>
+				{
+					var glyph = GetNativeCheckBox(handler);
+					glyph.Superview.SemanticContentAttribute = groupDirection;
+					host.Frame = new CGRect(0, 0, 220, 60);
+					host.LayoutSubviews();
+
+					var child = Assert.IsAssignableFrom<UIView>(content.Handler.PlatformView);
+					Assert.Equal(UIUserInterfaceLayoutDirection.RightToLeft, glyph.EffectiveUserInterfaceLayoutDirection);
+					Assert.True(child.Frame.Width > 0);
+					Assert.True(child.Frame.Right < glyph.Frame.Left);
+				});
+			});
+		}
+
 		[Fact]
 		public Task ClipMasksGlyphAndViewContentTogether()
 		{

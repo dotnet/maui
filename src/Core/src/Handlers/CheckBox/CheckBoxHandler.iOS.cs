@@ -301,7 +301,9 @@ namespace Microsoft.Maui.Handlers
 				var isRightToLeft = glyph.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
 				var x = isRightToLeft ? bounds.Right - width : bounds.Left;
 				glyph.Frame = new CGRect(x, bounds.Y + (bounds.Height - height) / 2, width, height);
-				content.Arrange(GetContentBounds(width, bounds.ToRectangle(), isRightToLeft));
+				// PlatformArrange mirrors child coordinates relative to the group, not the glyph.
+				var groupMirrors = HostedViewParent.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
+				content.Arrange(GetContentBounds(width, bounds.ToRectangle(), isRightToLeft != groupMirrors));
 			}
 		}
 	}
