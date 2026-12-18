@@ -34,6 +34,7 @@ namespace Microsoft.Maui.Platform
 			var userActivity = state.ToUserActivity(MauiUIApplicationDelegate.MauiSceneConfigurationKey);
 
 			Action<NSError> errorAction = err => application.Handler?.MauiContext?.CreateLogger<IApplication>()?.LogError(new NSErrorException(err), err.Description);
+#if NET8_0_OR_GREATER
 			if (OperatingSystem.IsIOSVersionAtLeast(17))
 			{
 				var request = UISceneSessionActivationRequest.Create();
@@ -41,14 +42,15 @@ namespace Microsoft.Maui.Platform
 				UIApplication.SharedApplication.ActivateSceneSession(request, errorAction);
 			}
 			else
-				if (OperatingSystem.IsIOSVersionAtLeast(13) || OperatingSystem.IsMacCatalystVersionAtLeast(13, 1))
-				{
-					UIApplication.SharedApplication.RequestSceneSessionActivation(
-						null,
-						userActivity,
-						null,
-						errorAction);
-				}
+#endif
+			if (OperatingSystem.IsIOSVersionAtLeast(13) || OperatingSystem.IsMacCatalystVersionAtLeast(13, 1))
+			{
+				UIApplication.SharedApplication.RequestSceneSessionActivation(
+					null,
+					userActivity,
+					null,
+					errorAction);
+			}
 		}
 
 		public static void CreatePlatformWindow(this IUIApplicationDelegate platformApplication, IApplication application, UIApplication uiApplication, NSDictionary? launchOptions)
@@ -115,9 +117,7 @@ namespace Microsoft.Maui.Platform
 #pragma warning disable CA1416 // UIWindow(windowScene) is only supported on: ios 13.0 and later
 				? new UIWindow(windowScene)
 #pragma warning restore CA1416
-#pragma warning disable CA1422 // UIWindow() is obsolete on Mac Catalyst 26+; only used when no window scene is available
 				: new UIWindow();
-#pragma warning restore CA1422
 
 			var mauiContext = applicationContext.MakeWindowScope(uiWindow, out var windowScope);
 

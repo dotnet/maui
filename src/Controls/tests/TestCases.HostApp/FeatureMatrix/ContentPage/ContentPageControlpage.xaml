@@ -7,6 +7,7 @@
              Title="{Binding Title}"
              IconImageSource="{Binding IconImageSource}"
              Background="{Binding BackgroundImageSource}"
+             IsBusy="{Binding IsBusy}"
              Padding="{Binding Padding}"
              HideSoftInputOnTapped="{Binding HideSoftInputOnTapped}"
              IsVisible="{Binding IsVisible}"
@@ -74,8 +75,6 @@
                      <Label Text="{Binding IsBusy, StringFormat='({0})'}"
                             FontSize="12"
                             VerticalOptions="Center"/>
-                     <ActivityIndicator IsRunning="{Binding IsBusy}"
-                                        IsVisible="{Binding IsBusy}"/>
               </HorizontalStackLayout>
 
               <!-- IsVisible Property -->
