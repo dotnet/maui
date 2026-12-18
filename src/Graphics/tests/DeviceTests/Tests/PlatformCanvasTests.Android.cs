@@ -53,6 +53,26 @@ public class PlatformCanvasTests
 	}
 
 	[Theory]
+	[InlineData(1, 0, 90, 50)]
+	[InlineData(1, 10, 100, 60)]
+	[InlineData(2, 10, 215, 120)]
+	public void ConcatenateTransformWithScalePreservesCompositionOrder(int displayScale, int offsetX, int expectedX, int incorrectX)
+	{
+		using var context = new PlatformBitmapExportContext(230, 40);
+		var canvas = context.Canvas;
+		canvas.Scale(displayScale, displayScale);
+		canvas.FillColor = Colors.Red;
+		canvas.Translate(40, 0);
+		var transform = Matrix3x2.CreateScale(2);
+		transform.M31 = offsetX;
+		canvas.ConcatenateTransform(transform);
+		canvas.FillRectangle(0, 0, 5, 5);
+
+		Assert.Equal(AColor.Red, context.Bitmap.GetPixel(expectedX, 10));
+		Assert.Equal(AColor.Transparent, context.Bitmap.GetPixel(incorrectX, 10));
+	}
+
+	[Theory]
 	[InlineData("Rectangle")]
 	[InlineData("RoundedRectangle")]
 	[InlineData("Ellipse")]

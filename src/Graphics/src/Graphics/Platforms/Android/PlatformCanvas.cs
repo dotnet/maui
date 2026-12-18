@@ -14,7 +14,9 @@ namespace Microsoft.Maui.Graphics.Platform
 		private Shader _shader;
 		private bool _strokeWithFillShader;
 
-		private readonly Matrix _shaderMatrix = new Matrix();
+		private readonly Matrix _scratchMatrix = new Matrix();
+		private Matrix _transformMatrix;
+		private float[] _transformValues;
 		private readonly PlatformCanvasStateService _stateService;
 
 		public PlatformCanvas(Context context = null)
@@ -29,6 +31,8 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public override void Dispose()
 		{
+			_transformMatrix?.Dispose();
+			_scratchMatrix.Dispose();
 			_stateService.Dispose();
 			base.Dispose();
 		}
@@ -297,9 +301,9 @@ namespace Microsoft.Maui.Graphics.Platform
 						CurrentState.SetFillPaintFilterBitmap(true);
 
 						_shader = new BitmapShader(bitmap, Shader.TileMode.Repeat, Shader.TileMode.Repeat);
-						_shaderMatrix.Reset();
-						_shaderMatrix.PreScale(CurrentState.ScaleX, CurrentState.ScaleY);
-						_shader.SetLocalMatrix(_shaderMatrix);
+						_scratchMatrix.Reset();
+						_scratchMatrix.PreScale(CurrentState.ScaleX, CurrentState.ScaleY);
+						_shader.SetLocalMatrix(_scratchMatrix);
 
 						CurrentState.SetFillPaintShader(_shader);
 					}
@@ -328,9 +332,9 @@ namespace Microsoft.Maui.Graphics.Platform
 							CurrentState.SetFillPaintFilterBitmap(true);
 
 							_shader = new BitmapShader(bitmap, Shader.TileMode.Repeat, Shader.TileMode.Repeat);
-							_shaderMatrix.Reset();
-							_shaderMatrix.PreScale(CurrentState.ScaleX, CurrentState.ScaleY);
-							_shader.SetLocalMatrix(_shaderMatrix);
+							_scratchMatrix.Reset();
+							_scratchMatrix.PreScale(CurrentState.ScaleX, CurrentState.ScaleY);
+							_shader.SetLocalMatrix(_scratchMatrix);
 
 							CurrentState.SetFillPaintShader(_shader);
 						}
@@ -739,12 +743,22 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		protected override void PlatformConcatenateTransform(Matrix3x2 transform)
 		{
-			// The display density is tracked in CurrentState rather than applied to the native canvas,
-			// so convert the translation to pixels like PlatformTranslate does.
+			if (transform.M11 == 1 && transform.M22 == 1 && transform.M12 == 0 && transform.M21 == 0)
+			{
+				PlatformTranslate(transform.M31, transform.M32);
+				return;
+			}
+
+			// Preserve the legacy composition order for scale, rotation, and skew.
 			transform.M31 *= CurrentState.ScaleX;
 			transform.M32 *= CurrentState.ScaleY;
-			using var matrix = transform.AsMatrix();
-			_canvas.Concat(matrix);
+			_transformMatrix ??= new Matrix();
+			_transformMatrix.SetFromMatrix3x2(transform, _transformValues ??= new float[9]);
+#pragma warning disable CS0618 // Canvas.GetMatrix is deprecated but needed for legacy post-concatenation.
+			_canvas.GetMatrix(_scratchMatrix);
+#pragma warning restore CS0618
+			_scratchMatrix.PostConcat(_transformMatrix);
+			_canvas.Matrix = _scratchMatrix;
 		}
 
 		public override void SaveState()
