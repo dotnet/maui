@@ -1,5 +1,4 @@
-﻿#nullable enable
-using System;
+﻿using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml.Controls;
@@ -9,6 +8,7 @@ namespace Microsoft.Maui.MauiBlazorWebView.DeviceTests
 {
 	public static partial class WebViewHelpers
 	{
+#nullable enable
 		public static async Task WaitForWebViewReady(WebView2 wv2)
 		{
 			ArgumentNullException.ThrowIfNull(wv2);
@@ -120,6 +120,7 @@ namespace Microsoft.Maui.MauiBlazorWebView.DeviceTests
 			void OnBrowserProcessExited(CoreWebView2Environment sender, CoreWebView2BrowserProcessExitedEventArgs args) =>
 				browserExit = $"{args.BrowserProcessExitKind}, PID={args.BrowserProcessId}";
 		}
+#nullable restore
 
 		public static async Task<string> ExecuteScriptAsync(WebView2 webView2, string script)
 		{
