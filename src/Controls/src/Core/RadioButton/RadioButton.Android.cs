@@ -7,12 +7,25 @@ namespace Microsoft.Maui.Controls
 {
 	public partial class RadioButton
 	{
+		internal bool HasFallbackControlTemplate { get; private set; }
+
+		bool HasResolvedControlTemplate() => HasFallbackControlTemplate || ResolveControlTemplate() is not null;
+
+		internal ControlTemplate? UpdateFallbackControlTemplate(ControlTemplate? template)
+		{
+			// A templated native host needs a root, even when the bound template becomes null.
+			HasFallbackControlTemplate = template is null
+				&& TemplateUtilities.DisconnectRemovedViewsEnabled
+				&& Handler is IRadioButtonHandler { PlatformView: ContentViewGroup };
+			return HasFallbackControlTemplate ? DefaultTemplate : template;
+		}
+
 		public static void MapContent(RadioButtonHandler handler, RadioButton radioButton)
 			=> MapContent((IRadioButtonHandler)handler, radioButton);
 
 		public static void MapContent(IRadioButtonHandler handler, RadioButton radioButton)
 		{
-			if (radioButton.ResolveControlTemplate() != null)
+			if (radioButton.HasResolvedControlTemplate())
 			{
 				if (handler.PlatformView is ContentViewGroup vg && handler.MauiContext != null)
 				{
@@ -23,14 +36,6 @@ namespace Microsoft.Maui.Controls
 						vg.AddView(view.ToPlatform(handler.MauiContext));
 				}
 
-				return;
-			}
-
-			if (handler.PlatformView is ContentViewGroup && TemplateUtilities.DisconnectRemovedViewsEnabled)
-			{
-				// A templated handler cannot map native radio button text. Applying the default
-				// template replaces the old native child through the normal content mapper.
-				radioButton.ControlTemplate = DefaultTemplate;
 				return;
 			}
 
@@ -52,7 +57,7 @@ namespace Microsoft.Maui.Controls
 			if (radioButton.VirtualView is not RadioButton rb)
 				return null;
 
-			if (rb.ResolveControlTemplate() == null)
+			if (!rb.HasResolvedControlTemplate())
 			{
 				return null;
 			}

@@ -14,6 +14,12 @@ namespace Microsoft.Maui.Controls
 		internal static bool DisconnectRemovedViewsEnabled =>
 			RuntimeFeature.DisconnectRemovedViewsEnabled;
 
+		internal static bool HasControlTemplate(IControlTemplated controlTemplated) =>
+#if ANDROID
+			controlTemplated is RadioButton { HasFallbackControlTemplate: true } ||
+#endif
+			controlTemplated?.ControlTemplate is not null;
+
 		public static async Task<Element> FindTemplatedParentAsync(Element element)
 		{
 			if (element.RealParent is Application)
@@ -24,7 +30,7 @@ namespace Microsoft.Maui.Controls
 			while (!Application.IsApplicationOrNull(element))
 			{
 				var controlTemplated = element as IControlTemplated;
-				if (controlTemplated?.ControlTemplate != null)
+				if (HasControlTemplate(controlTemplated))
 				{
 					if (skipCount == 0)
 						return element;
@@ -114,7 +120,7 @@ namespace Microsoft.Maui.Controls
 
 			// First make sure any old ContentPresenters are no longer bound up. This MUST be
 			// done before we attempt to make the new template.
-			if (oldValue != null)
+			if (oldValue != null || self.TemplateRoot is not null)
 			{
 				var queue = new Queue<Element>(16);
 				queue.Enqueue((Element)self);
@@ -130,7 +136,7 @@ namespace Microsoft.Maui.Controls
 						var presenter = child as ContentPresenter;
 						if (presenter != null)
 							presenter.Clear();
-						else if (controlTemplated == null || controlTemplated.ControlTemplate == null)
+						else if (!HasControlTemplate(controlTemplated))
 							queue.Enqueue(child);
 					}
 				}
@@ -143,6 +149,10 @@ namespace Microsoft.Maui.Controls
 			}
 
 			ControlTemplate template = self.ControlTemplate;
+#if ANDROID
+			if (self is RadioButton androidRadioButton)
+				template = androidRadioButton.UpdateFallbackControlTemplate(template);
+#endif
 			if (template == null)
 			{
 				if (DisconnectRemovedViewsEnabled && bindable is IContentView contentView)

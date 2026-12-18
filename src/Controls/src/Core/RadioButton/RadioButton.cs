@@ -401,7 +401,7 @@ namespace Microsoft.Maui.Controls
 		[Obsolete("Use MeasureOverride instead")]
 		protected override SizeRequest OnMeasure(double widthConstraint, double heightConstraint)
 		{
-			if (ControlTemplate == null)
+			if (!TemplateUtilities.HasControlTemplate(this))
 			{
 				return Handler?.GetDesiredSize(widthConstraint, heightConstraint) ?? new();
 			}
@@ -428,7 +428,7 @@ namespace Microsoft.Maui.Controls
 
 		void UpdateIsEnabled()
 		{
-			if (ControlTemplate == null)
+			if (!TemplateUtilities.HasControlTemplate(this))
 			{
 				return;
 			}
@@ -724,7 +724,7 @@ namespace Microsoft.Maui.Controls
 			var content = Content;
 			// Only log warning if Content is a View AND no ControlTemplate is set
 			// When ControlTemplate is set, View content IS supported (per documentation)
-			if (content is View && ResolveControlTemplate() == null)
+			if (content is View && !HasResolvedControlTemplate())
 			{
 				MauiLogger<RadioButton>.Log(LogLevel.Warning, $"Warning - {DeviceInfo.Platform} does not support View as the {ContentProperty.PropertyName} property of RadioButton; the return value of the ToString() method will be displayed instead.");
 			}
@@ -739,7 +739,7 @@ namespace Microsoft.Maui.Controls
 		{
 			get
 			{
-				if (ResolveControlTemplate() == null)
+				if (!HasResolvedControlTemplate())
 					return ContentAsString();
 
 				return Content;
@@ -748,6 +748,10 @@ namespace Microsoft.Maui.Controls
 #endif
 
 		IView IContentView.PresentedContent => ((this as IControlTemplated).TemplateRoot as IView) ?? (Content as IView);
+
+#if !ANDROID
+		bool HasResolvedControlTemplate() => ResolveControlTemplate() is not null;
+#endif
 
 		double IButtonStroke.StrokeThickness => (double)GetValue(BorderWidthProperty);
 
@@ -771,7 +775,7 @@ namespace Microsoft.Maui.Controls
 		{
 			var semantics = base.UpdateSemantics();
 
-			if (ControlTemplate != null)
+			if (TemplateUtilities.HasControlTemplate(this))
 			{
 				string contentAsString = ContentAsString();
 

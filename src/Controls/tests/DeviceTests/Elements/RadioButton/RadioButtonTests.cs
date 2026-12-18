@@ -32,11 +32,17 @@ namespace Microsoft.Maui.DeviceTests
 
 			const string content = "Untemplated content";
 			var root = new Label { Text = "Template content" };
+			var template = new ControlTemplate(() => root);
 			var radioButton = new RadioButton
 			{
 				Content = content,
-				ControlTemplate = new ControlTemplate(() => root),
 			};
+#if ANDROID
+			var source = new TemplateSource { Template = template };
+			radioButton.SetBinding(RadioButton.ControlTemplateProperty, static (TemplateSource source) => source.Template, source: source);
+#else
+			radioButton.ControlTemplate = template;
+#endif
 			IElementHandler handlerDuringUnload = null;
 			root.Unloaded += (_, _) => handlerDuringUnload = root.Handler;
 
@@ -54,7 +60,11 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					AppContext.SetSwitch(switchName, true);
+#if ANDROID
+					source.Template = null;
+#else
 					radioButton.ControlTemplate = null;
+#endif
 				}
 				finally
 				{
@@ -74,8 +84,43 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(content, label.Text);
 				Assert.IsType<TapGestureRecognizer>(Assert.Single(radioButton.GestureRecognizers));
 #endif
+#if ANDROID
+				Assert.Null(radioButton.ControlTemplate);
+				var reboundRoot = new Label { Text = "Rebound template content" };
+				var reboundTemplate = new ControlTemplate(() => reboundRoot);
+				try
+				{
+					AppContext.SetSwitch(switchName, true);
+					source.Template = reboundTemplate;
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, previous);
+				}
+
+				Assert.Same(reboundTemplate, radioButton.ControlTemplate);
+				await AssertEventually(() => reboundRoot.IsLoaded && replacement.Handler is null,
+					message: "The rebound template did not replace the default template.");
+#endif
 			});
 		}
+
+#if ANDROID
+		internal sealed class TemplateSource : BindableObject
+		{
+			ControlTemplate _template;
+
+			public ControlTemplate Template
+			{
+				get => _template;
+				set
+				{
+					_template = value;
+					OnPropertyChanged();
+				}
+			}
+		}
+#endif
 
 #if WINDOWS
 		[Theory(DisplayName = "IsChecked Initializes Correctly")]
