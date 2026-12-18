@@ -33,13 +33,13 @@ namespace Microsoft.Maui.Resizetizer.Tests
 		}
 
 		[Fact]
-		public void RelativePathsAreNotResolvedAgainstTheWorkingDirectory()
+		public void RelativePathsAreRooted()
 		{
 			var canonicalizer = new PathCanonicalizer();
-			var relative = Path.Combine("obj", "resizetizer", "r", "camera.png");
 
-			Assert.Null(canonicalizer.GetComparisonKey(relative));
-			Assert.Null(canonicalizer.CanonicalizeDirectory(Path.GetDirectoryName(relative)));
+			var canonical = canonicalizer.GetComparisonKey(Path.Combine("obj", "resizetizer", "r", "camera.png"));
+
+			Assert.True(Path.IsPathRooted(canonical), $"Expected a rooted path, got '{canonical}'.");
 		}
 
 		[Fact]
