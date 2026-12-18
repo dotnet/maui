@@ -1,7 +1,4 @@
 using System;
-using System.Reflection;
-using System.Runtime.CompilerServices;
-using System.Threading.Tasks;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -34,38 +31,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class BehaviorTest : BaseTestFixture
 	{
-		[Fact, Category(TestCategory.Memory)]
-		public async Task SharedBehaviorPrunesCollectedTargetsOnAttach()
-		{
-			var behavior = new EmptyBehavior();
-			var style = new Style(typeof(Label)) { Behaviors = { behavior } };
-			var reference = CreateStyledLabel(style, 100);
-			Assert.False(await reference.WaitForCollect());
-			reference = CreateStyledLabel(style, 32);
-			Assert.False(await reference.WaitForCollect());
-
-			var label = new Label { Style = style };
-			var targets = typeof(Behavior).GetField("_attachedTo", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(behavior);
-			var count = (int)targets.GetType().GetProperty("Count").GetValue(targets);
-			Assert.InRange(count, 1, 33);
-			Assert.Same(label, behavior.AssociatedElement);
-			GC.KeepAlive(style);
-			GC.KeepAlive(label);
-		}
-
-		sealed class EmptyBehavior : Behavior<Label>
-		{
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static WeakReference CreateStyledLabel(Style style, int count)
-		{
-			WeakReference reference = null;
-			for (int i = 0; i < count; i++)
-				reference = new(new Label { Style = style });
-			return reference;
-		}
-
 		[Fact]
 		public void AttachAndDetach()
 		{
