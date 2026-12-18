@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 using NSubstitute;
 using Xunit;
 
@@ -70,28 +71,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(child2, contentView.Content);
 		}
 
-		[Fact]
-		public void ClearingControlTemplateRemapsContentWhenCleanupIsEnabled()
+		[Theory]
+		[InlineData(nameof(ContentView))]
+		[InlineData(nameof(ContentPage))]
+		[InlineData(nameof(TemplatedView))]
+		public void ClearingControlTemplateRemapsContentWhenCleanupIsEnabled(string controlType)
 		{
 			var switchName = TemplateUtilities.DisconnectRemovedViewsSwitch;
 			AppContext.TryGetSwitch(switchName, out var previous);
 			AppContext.SetSwitch(switchName, true);
 			try
 			{
-				var handler = Substitute.For<IViewHandler>();
-				var content = new Label();
-				var contentView = new ContentView
+				IViewHandler handler = controlType == nameof(ContentView)
+					? Substitute.For<IViewHandler>()
+					: Substitute.For<IContentViewHandler>();
+				var content = controlType == nameof(TemplatedView) ? null : new Label();
+				IContentView contentView = controlType switch
 				{
-					Content = content,
-					ControlTemplate = new ControlTemplate(() => new Grid()),
-					Handler = handler,
+					nameof(ContentView) => new ContentView { Content = content },
+					nameof(ContentPage) => new ContentPage { Content = content },
+					nameof(TemplatedView) => new TemplatedView(),
+					_ => throw new ArgumentOutOfRangeException(nameof(controlType)),
 				};
+				var templated = (IControlTemplated)contentView;
+				var root = new Grid();
+				templated.ControlTemplate = new ControlTemplate(() => root);
+				contentView.Handler = handler;
+				Assert.Same(root, contentView.PresentedContent);
 				handler.ClearReceivedCalls();
 
-				contentView.ControlTemplate = null;
+				templated.ControlTemplate = null;
 
-				Assert.Same(contentView, content.Parent);
 				handler.Received().UpdateValue(nameof(IContentView.Content));
+				Assert.Same(content, contentView.PresentedContent);
+				if (content is not null)
+					Assert.Same(contentView, content.RealParent);
 			}
 			finally
 			{

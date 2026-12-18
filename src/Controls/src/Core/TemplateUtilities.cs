@@ -144,12 +144,21 @@ namespace Microsoft.Maui.Controls
 			ControlTemplate template = self.ControlTemplate;
 			if (template == null)
 			{
-				if (bindable is ContentView contentView && DisconnectRemovedViewsEnabled)
+				if (DisconnectRemovedViewsEnabled && bindable is IContentView contentView)
 				{
-					if (contentView.Content is { RealParent: null } content)
+					var content = bindable switch
+					{
+						ContentView view => view.Content,
+						ContentPage page => page.Content,
+						_ => null
+					};
+					if (content is { RealParent: null })
 						self.AddLogicalChild(content);
 
-					contentView.Handler?.UpdateValue(nameof(IContentView.Content));
+					// Other templated controls can have their own Content mapping (for example, RadioButton).
+					if (contentView.Handler is { } handler
+						&& (bindable is ContentView or ContentPage || handler is IContentViewHandler))
+						handler.UpdateValue(nameof(IContentView.Content));
 				}
 			}
 			else
