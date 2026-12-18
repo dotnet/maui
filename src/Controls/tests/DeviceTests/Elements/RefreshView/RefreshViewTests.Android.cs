@@ -208,7 +208,10 @@ namespace Microsoft.Maui.DeviceTests
 
 		void SetupCallbackRefreshHandler() =>
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
-				handlers.AddHandler<RefreshView, CallbackRefreshViewHandler>()));
+			{
+				handlers.AddHandler<RefreshView, CallbackRefreshViewHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
 
 		class CallbackRefreshViewHandler : RefreshViewHandler
 		{
