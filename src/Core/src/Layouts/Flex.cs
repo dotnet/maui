@@ -463,6 +463,7 @@ namespace Microsoft.Maui.Layouts.Flex
 
 			int last_layout_child = 0;
 			int relative_children_count = 0;
+			bool line_has_explicit_size = false;
 			bool line_has_explicit_shrink = false;
 			for (int i = 0; i < item.Count; i++)
 			{
@@ -565,6 +566,7 @@ namespace Microsoft.Maui.Layouts.Flex
 					// Explicitly sized views keep their measured size when arranged, even when
 					// the engine shrinks their slots. Only rely on shrink from auto-sized views.
 					bool use_outer_size = layout.size_dim > 0 && (line_has_explicit_shrink ||
+						(line_has_explicit_size && layout.flex_shrinks == 0 && child.Shrink == 0) ||
 						(has_explicit_size && child.Basis.IsAuto && (layout.flex_shrinks == 0 || child.Shrink > 0)));
 					if (flex_tolerance < (use_outer_size ? child_outer_size : child_size))
 					{
@@ -575,9 +577,11 @@ namespace Microsoft.Maui.Layouts.Flex
 						layout.reset();
 						last_layout_child = i;
 						relative_children_count = 0;
+						line_has_explicit_size = false;
 						line_has_explicit_shrink = false;
 					}
 
+					line_has_explicit_size |= has_explicit_size;
 					line_has_explicit_shrink |= has_explicit_size && child.Shrink > 0;
 
 					float child_size2 = child.Frame[layout.frame_size2_i];
