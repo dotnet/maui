@@ -36,11 +36,8 @@ namespace Microsoft.Maui.Platform
 			WImageSource imageSource = ThumbImageSource;
 			if (imageSource != null)
 			{
-				var style = ImageThumbStyle;
-				var image = (_thumb.Style == style ? _thumb.Tag as Image : null) ?? new Image { Name = "ThumbImage" };
-				image.Source = imageSource;
-				_thumb.Tag = image;
-				_thumb.Style = style;
+				_thumb.Style = ImageThumbStyle;
+				_thumb.Tag = imageSource;
 			}
 			else
 			{
