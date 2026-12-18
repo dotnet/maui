@@ -178,12 +178,6 @@ namespace Microsoft.Maui.Controls.Platform
 			return base.ArrangeOverride(finalSize);
 		}
 
-		protected override void PrepareContainerForItemOverride(DependencyObject element, object item)
-		{
-			GroupFooterItemTemplateContext.EnsureSelectionDisabled(element, item);
-			base.PrepareContainerForItemOverride(element, item);
-		}
-
 		void UpdateEmptyViewVisibility(WVisibility visibility)
 		{
 			if (_emptyViewContentControl is null)
