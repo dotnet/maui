@@ -134,14 +134,16 @@ namespace Microsoft.Maui.DeviceTests
 				var wrapper = Assert.IsType<WrapperView>(handler.ContainerView);
 				var bounds = new Rect(0, 0, arrangedSize, arrangedSize);
 
-				// A repeated measure can resize the image even when the arranged bounds do not change.
+				// The second measure must schedule layout without relying on a bounds change.
 				for (var pass = 0; pass < 2; pass++)
 				{
 					Assert.Equal(new Size(44, 44), view.Measure(arrangedSize, arrangedSize));
 					AssertImageSize(32);
 
-					view.Arrange(bounds);
-					wrapper.LayoutSubviews();
+					if (pass == 0)
+						view.Arrange(bounds);
+
+					wrapper.LayoutIfNeeded();
 
 					Assert.Equal(arrangedSize, (double)nativeButton.Bounds.Width);
 					Assert.Equal(arrangedSize, (double)nativeButton.Bounds.Height);
