@@ -49,13 +49,6 @@ dotnet build ./src/Provisioning/Provisioning.csproj -t:ProvisionAppium -p:SkipAp
 - Xcode with command-line tools installed
 - iOS Simulator configured
 
-On Catalyst CI agents where setup leaves Notification Center responsive
-(`MAUI_DISMISS_CATALYST_TIPS_ALERT=true`), the harness checks for the macOS
-screenshot Tips alert at startup. A snapshot mismatch can trigger one more
-check; the harness recaptures only after verifying that the tip disappeared.
-The same baseline and comparison settings still apply. Search the Catalyst job
-log for `Catalyst Tips cleanup:` to see the outcome.
-
 ## Android Shell Handler and Renderer Lanes
 
 The main Android UI-test stage runs `Shell1` and `Shell2` as separate matrix jobs
