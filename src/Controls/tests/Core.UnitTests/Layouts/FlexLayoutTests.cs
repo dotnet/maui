@@ -8,6 +8,10 @@ using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 {
+	[CollectionDefinition(nameof(FlexLayoutTests), DisableParallelization = true)]
+	public sealed class FlexLayoutTestCollection;
+
+	[Collection(nameof(FlexLayoutTests))]
 	[Category("Layout")]
 	public class FlexLayoutTests
 	{
@@ -707,6 +711,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			return new View { Handler = handler };
 		}
 
+		static IFlexLayout AttachWithExplicitContentSizing(Layout parent, FlexLayout layout)
+		{
+			const string switchName = "Microsoft.Maui.Controls.FlexLayout.UseExplicitContentSize";
+			bool wasEnabled = AppContext.TryGetSwitch(switchName, out var enabled) && enabled;
+			AppContext.SetSwitch(switchName, true);
+			try
+			{
+				parent.Add(layout);
+				return layout;
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, wasEnabled);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ExplicitItemsWithSymmetricMarginsKeepLegacyLineBreakUnlessOptedIn(bool optIn)
+		{
+			var root = new Grid();
+			var layout = new FlexLayout { Wrap = FlexWrap.Wrap };
+			if (optIn)
+				AttachWithExplicitContentSizing(root, layout);
+			else
+				root.Add(layout);
+
+			var first = CreateHandlerBackedView(new Size(40, 40));
+			var second = CreateHandlerBackedView(new Size(40, 40));
+			foreach (var view in new[] { first, second })
+			{
+				view.WidthRequest = 40;
+				view.HeightRequest = 40;
+				view.Margin = new Thickness(5, 0);
+				layout.Add(view);
+			}
+
+			_ = layout.CrossPlatformMeasure(92, double.PositiveInfinity);
+			layout.CrossPlatformArrange(new Rect(0, 0, 92, 80));
+
+			Assert.Equal(new Rect(optIn ? 5 : 3, 0, 40, 40), first.Frame);
+			Assert.Equal(optIn ? new Rect(5, 40, 40, 40) : new Rect(49, 0, 40, 40), second.Frame);
+		}
+
 		// A wrapping FlexLayout whose items have an explicit size and a margin was measured
 		// taller than it is arranged: the measure pass counted each item's margin twice
 		// (DesiredSize already includes it), so fewer items fit per line and the extra height
@@ -723,9 +772,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			const double containerSize = 10 * slot;
 
 			var root = new Grid();
-			var controlsFlexLayout = new FlexLayout { Direction = direction, Wrap = FlexWrap.Wrap };
-			var flexLayout = controlsFlexLayout as IFlexLayout;
-			root.Add(controlsFlexLayout);
+			var flexLayout = AttachWithExplicitContentSizing(root, new FlexLayout { Direction = direction, Wrap = FlexWrap.Wrap });
 
 			var items = new View[itemCount];
 			for (int i = 0; i < itemCount; i++)
@@ -763,9 +810,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void ExplicitlySizedItemWithAsymmetricMarginIsArrangedWithinMeasuredSize()
 		{
 			var root = new Grid();
-			var controlsFlexLayout = new FlexLayout();
-			var flexLayout = controlsFlexLayout as IFlexLayout;
-			root.Add(controlsFlexLayout);
+			var flexLayout = AttachWithExplicitContentSizing(root, new FlexLayout());
 
 			var view = CreateHandlerBackedView(new Size(40, 20));
 			view.WidthRequest = 40;
@@ -788,9 +833,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void ExplicitlySizedItemsWrapWhenTheirMarginsDoNotFit(FlexDirection direction, double available, bool wraps)
 		{
 			var root = new Grid();
-			var controlsFlexLayout = new FlexLayout { Direction = direction, Wrap = FlexWrap.Wrap };
-			root.Add(controlsFlexLayout);
-			var flexLayout = (IFlexLayout)controlsFlexLayout;
+			var flexLayout = AttachWithExplicitContentSizing(root, new FlexLayout { Direction = direction, Wrap = FlexWrap.Wrap });
 
 			var items = new View[2];
 			for (int i = 0; i < items.Length; i++)
@@ -826,9 +869,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			FlexDirection direction, bool firstHasShrink, bool secondHasShrink)
 		{
 			var root = new Grid();
-			var controlsFlexLayout = new FlexLayout { Direction = direction, Wrap = FlexWrap.Wrap };
-			root.Add(controlsFlexLayout);
-			var flexLayout = (IFlexLayout)controlsFlexLayout;
+			var flexLayout = AttachWithExplicitContentSizing(root, new FlexLayout { Direction = direction, Wrap = FlexWrap.Wrap });
 
 			bool isRow = direction == FlexDirection.Row;
 			var items = new View[2];
@@ -861,9 +902,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void ExplicitlySizedItemKeepsItsLineOnlyWhenShrinkGoesToTheAutoSizedItem(bool explicitItemHasShrink)
 		{
 			var root = new Grid();
-			var controlsFlexLayout = new FlexLayout { Wrap = FlexWrap.Wrap };
-			root.Add(controlsFlexLayout);
-			var flexLayout = (IFlexLayout)controlsFlexLayout;
+			var flexLayout = AttachWithExplicitContentSizing(root, new FlexLayout { Wrap = FlexWrap.Wrap });
 
 			var firstLine = CreateHandlerBackedView(new Size(85, 40));
 			firstLine.WidthRequest = 85;
@@ -890,9 +929,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void ExplicitSizeIsClampedByMinimumSize()
 		{
 			var root = new Grid();
-			var controlsFlexLayout = new FlexLayout { Wrap = FlexWrap.Wrap };
-			var flexLayout = controlsFlexLayout as IFlexLayout;
-			root.Add(controlsFlexLayout);
+			var flexLayout = AttachWithExplicitContentSizing(root, new FlexLayout { Wrap = FlexWrap.Wrap });
 
 			var views = new View[2];
 			for (int i = 0; i < views.Length; i++)
@@ -917,9 +954,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void ExplicitCrossAxisSizeIsMeasuredAtArrangedSize()
 		{
 			var root = new Grid();
-			var controlsFlexLayout = new FlexLayout { Direction = FlexDirection.Column };
-			var flexLayout = controlsFlexLayout as IFlexLayout;
-			root.Add(controlsFlexLayout);
+			var flexLayout = AttachWithExplicitContentSizing(root, new FlexLayout { Direction = FlexDirection.Column });
 
 			double handlerMeasuredWidth = double.NaN;
 			var handler = Substitute.For<IViewHandler>();
@@ -952,9 +987,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void ExplicitCrossAxisSizeClampedToZeroDoesNotStretch(FlexDirection direction)
 		{
 			var root = new Grid();
-			var controlsFlexLayout = new FlexLayout { Direction = direction };
-			root.Add(controlsFlexLayout);
-			var flexLayout = (IFlexLayout)controlsFlexLayout;
+			var flexLayout = AttachWithExplicitContentSizing(root, new FlexLayout { Direction = direction });
 
 			bool isRow = direction == FlexDirection.Row;
 			var view = CreateHandlerBackedView(isRow ? new Size(40, 0) : new Size(0, 40));
@@ -979,8 +1012,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		{
 			var root = new Grid();
 			var controlsFlexLayout = new FlexLayout();
-			var flexLayout = controlsFlexLayout as IFlexLayout;
-			root.Add(controlsFlexLayout);
+			var flexLayout = AttachWithExplicitContentSizing(root, controlsFlexLayout);
 
 			var nested = new FlexLayout
 			{
@@ -990,7 +1022,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 				VerticalOptions = LayoutOptions.Start,
 				Margin = new Thickness(20, 10, 0, 0)
 			};
-			flexLayout.Add(nested);
+			AttachWithExplicitContentSizing(controlsFlexLayout, nested);
 			nested.Position = FlexPosition.Absolute;
 
 			_ = flexLayout.CrossPlatformMeasure(200, 200);
@@ -1005,11 +1037,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		{
 			var root = new Grid();
 			var controlsFlexLayout = new FlexLayout { Direction = FlexDirection.Column };
-			var flexLayout = controlsFlexLayout as IFlexLayout;
-			root.Add(controlsFlexLayout);
+			var flexLayout = AttachWithExplicitContentSizing(root, controlsFlexLayout);
 
-			var nested = new FlexLayout { Direction = FlexDirection.Column };
-			flexLayout.Add(nested);
+			var nested = AttachWithExplicitContentSizing(controlsFlexLayout, new FlexLayout { Direction = FlexDirection.Column });
 
 			double handlerMeasuredWidth = double.NaN;
 			var handler = Substitute.For<IViewHandler>();
@@ -1021,7 +1051,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 				});
 
 			var view = new View { Handler = handler };
-			(nested as IFlexLayout).Add(view);
+			nested.Add(view);
 
 			view.WidthRequest = 80;
 			view.Margin = new Thickness(10, 0);
@@ -1030,7 +1060,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			flexLayout.CrossPlatformArrange(new Rect(Point.Zero, measured));
 
 			Assert.Equal(80, handlerMeasuredWidth);
-			Assert.Equal(80, (nested as IFlexLayout).GetFlexFrame(view).Width);
+			Assert.Equal(80, nested.GetFlexFrame(view).Width);
 		}
 	}
 }
