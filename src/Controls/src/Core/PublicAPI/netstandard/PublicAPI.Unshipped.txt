@@ -1,0 +1,12 @@
+#nullable enable
+Microsoft.Maui.Controls.Platform.IModalNavigationPlatformWithPushLifecycle
+Microsoft.Maui.Controls.Platform.IModalNavigationPlatformWithPushLifecycle.OnModalPushCompleted(Microsoft.Maui.Controls.Platform.ModalNavigationPushAttempt! attempt, Microsoft.Maui.Controls.Platform.ModalNavigationPushOutcome outcome) -> void
+Microsoft.Maui.Controls.Platform.IModalNavigationPlatformWithPushLifecycle.PushModalAsync(Microsoft.Maui.Controls.Page! modal, bool animated, Microsoft.Maui.Controls.Platform.ModalNavigationPushAttempt! attempt) -> System.Threading.Tasks.Task!
+Microsoft.Maui.Controls.Platform.ModalNavigationPushAttempt
+Microsoft.Maui.Controls.Platform.ModalNavigationPushAttempt.Completion.get -> System.Threading.Tasks.Task<Microsoft.Maui.Controls.Platform.ModalNavigationPushOutcome>!
+Microsoft.Maui.Controls.Platform.ModalNavigationPushAttempt.Page.get -> Microsoft.Maui.Controls.Page!
+Microsoft.Maui.Controls.Platform.ModalNavigationPushOutcome
+Microsoft.Maui.Controls.Platform.ModalNavigationPushOutcome.Aborted = 1 -> Microsoft.Maui.Controls.Platform.ModalNavigationPushOutcome
+Microsoft.Maui.Controls.Platform.ModalNavigationPushOutcome.Invalidated = 2 -> Microsoft.Maui.Controls.Platform.ModalNavigationPushOutcome
+Microsoft.Maui.Controls.Platform.ModalNavigationPushOutcome.Published = 0 -> Microsoft.Maui.Controls.Platform.ModalNavigationPushOutcome
+~static Microsoft.Maui.Controls.ResourceDictionary.CreateMergedDictionary<T>(Microsoft.Maui.Controls.ResourceDictionary mergeTarget) -> T

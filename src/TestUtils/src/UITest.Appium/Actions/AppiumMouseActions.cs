@@ -102,6 +102,8 @@ namespace UITest.Appium
 			if (_appiumApp.Driver is MacDriver)
 				identifier = element.GetAttribute("identifier");
 
+			AppiumTouchActions.WaitForStablePosition(_appiumApp, element);
+
 			try
 			{
 				element.Click();
@@ -120,6 +122,9 @@ namespace UITest.Appium
 
 			CommandResponse ProcessException()
 			{
+				if (_appiumApp.GetTestDevice() == TestDevice.iOS)
+					return AppiumTouchActions.TapIOSCenter(_appiumApp, element);
+
 				// Appium elements will sometimes become stale
 				// Which appears to happen if click fails, so, we retrieve it here
 				if (!String.IsNullOrWhiteSpace(identifier))

@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.Text.Json;
 using Maui.Controls.Sample.Issues;
 using Microsoft.Extensions.Logging;
 
@@ -19,6 +20,18 @@ namespace Maui.Controls.Sample
 
 		public static MauiApp CreateMauiApp()
 		{
+#if WINDOWS
+			const string prefix = "--uitest-configuration=";
+			var startupArgument = Environment.GetCommandLineArgs()
+				.LastOrDefault(argument => argument.StartsWith(prefix, StringComparison.Ordinal));
+			if (startupArgument is not null)
+			{
+				var configuration = JsonSerializer.Deserialize<Dictionary<string, string>>(
+					Uri.UnescapeDataString(startupArgument[prefix.Length..])) ?? new();
+				foreach (var argument in configuration)
+					Environment.SetEnvironmentVariable(argument.Key, argument.Value);
+			}
+#endif
 			var appBuilder = MauiApp.CreateBuilder();
 
 #if IOS || ANDROID || MACCATALYST
@@ -47,7 +60,7 @@ namespace Maui.Controls.Sample
 				.Issue38361RegisterServices()
 				.Issue34392AddHandlers();
 
-#if IOS || MACCATALYST || WINDOWS
+#if IOS || MACCATALYST
 			appBuilder.ConfigureCollectionViewHandlers();
 #endif
 
@@ -70,6 +83,11 @@ namespace Maui.Controls.Sample
 #endif
 #if IOS
 				handlers.AddHandler(typeof(Issue30147CustomScrollView), typeof(Issue30147CustomScrollViewHandler));
+				handlers.AddHandler(typeof(Issue33037CompatibilityNavigationPage),
+					typeof(Microsoft.Maui.Controls.Handlers.Compatibility.NavigationRenderer));
+				handlers.AddHandler(typeof(Issue33037CustomList), typeof(Issue33037CustomListHandler));
+				handlers.AddHandler(typeof(Issue33037InsetProbeTable), typeof(Issue33037InsetProbeTableHandler));
+				handlers.AddHandler(typeof(Issue33037ControllerTable), typeof(Issue33037ControllerTableRenderer));
 #endif
 #if IOS || MACCATALYST || ANDROID || WINDOWS
 				handlers.AddHandler(typeof(Issue34310NativeHostView), typeof(Issue34310NativeHostViewHandler));
@@ -107,10 +125,20 @@ namespace Maui.Controls.Sample
 		{
 			Page mainPage = null;
 			OverrideMainPage(ref mainPage);
-#if MACCATALYST
-			// Check for startup test argument from environment variables (passed by test runner)
-			var testName = System.Environment.GetEnvironmentVariable("test");
+			return mainPage ?? new CoreNavigationPage();
+		}
 
+		public static string GetStartupTest()
+		{
+#if ANDROID
+			return Microsoft.Maui.ApplicationModel.Platform.CurrentActivity?.Intent?.GetStringExtra("test");
+#else
+			return Environment.GetEnvironmentVariable("test");
+#endif
+		}
+
+		public static Page CreateStartupPage(string testName)
+		{
 			if (!string.IsNullOrEmpty(testName))
 			{
 				// Try to get the test page directly from issues/test cases
@@ -130,9 +158,10 @@ namespace Maui.Controls.Sample
 					// Return the gallery page
 					return galleryPage;
 				}
+
+				Debug.WriteLine($"Unknown startup test target: {testName}");
 			}
-#endif
-			return mainPage ?? new CoreNavigationPage();
+			return null;
 		}
 	}
 
@@ -154,7 +183,31 @@ namespace Maui.Controls.Sample
 
 		protected override Window CreateWindow(IActivationState activationState)
 		{
-			var window = new Window(MauiProgram.CreateDefaultMainPage());
+			var startupTest = MauiProgram.GetStartupTest();
+#if ANDROID || IOS
+			if (string.IsNullOrEmpty(startupTest))
+				return new Window(MauiProgram.CreateDefaultMainPage());
+
+			var initialPage = new ContentPage();
+			var window = new Window(initialPage);
+			// Fixtures can navigate during OnAppearing and need a registered, laid-out window.
+			initialPage.SizeChanged += OpenFixture;
+
+			void OpenFixture(object sender, EventArgs args)
+			{
+				if (initialPage.Width <= 0 || initialPage.Height <= 0)
+					return;
+
+				initialPage.SizeChanged -= OpenFixture;
+				window.Dispatcher.Dispatch(() =>
+				{
+					if (window.Page == initialPage)
+						window.Page = MauiProgram.CreateStartupPage(startupTest) ?? MauiProgram.CreateDefaultMainPage();
+				});
+			}
+#else
+			var window = new Window(MauiProgram.CreateStartupPage(startupTest) ?? MauiProgram.CreateDefaultMainPage());
+#endif
 #if WINDOWS || MACCATALYST
 
 			// For desktop use a fixed window size, so that screenshots are deterministic,
@@ -171,6 +224,8 @@ namespace Maui.Controls.Sample
 			int screenHeight = (int)(info.Height / info.Density);
 
 #if WINDOWS
+			// WinCore 3.3.2 skips untitled windows when attaching to a launched app.
+			window.Title = "Controls.TestCases.HostApp";
 			window.Width = desktopWindowWidth;
 			window.Height = desktopWindowHeight;
 
