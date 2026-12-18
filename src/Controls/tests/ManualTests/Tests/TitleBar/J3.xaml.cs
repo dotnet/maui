@@ -15,6 +15,7 @@ public partial class J3 : ContentPage
 		this.ShowFirstPageBtn.IsEnabled = FirstPage != null;
 	}
 
+#if NET9_0_OR_GREATER
 	Microsoft.Maui.Controls.TitleBar TitleBar = new Microsoft.Maui.Controls.TitleBar()
 	{
 		Title = "[TitleBar.TitleBar]",
@@ -44,6 +45,7 @@ public partial class J3 : ContentPage
 			window.TitleBar = null;
 		}
 	}
+#endif
 
 	private void AssignNewPage(object sender, EventArgs e)
 	{
