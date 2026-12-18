@@ -582,8 +582,11 @@ public class Issue33037NonShell : _IssuesUITest
 				App.WaitForElement("TemplateRefreshPull").Click();
 			else
 			{
+				var firstRow = App.WaitForElement(
+					() => App.FindElements("Item 0").FirstOrDefault(e => Math.Abs(e.GetRect().Y - firstRowY) <= 2),
+					"The forward-travel sample must return the list to its resting position before the pull.").GetRect();
 				var bottom = Math.Min(list.Bottom, App.WaitForElement("CloseScenario").GetRect().Top);
-				DragWithoutFling(x, expanded.Bottom + 50, bottom - 24);
+				DragWithoutFling(x, firstRow.CenterY(), bottom - 24);
 			}
 			App.WaitForElement(
 				() => App.FindElements("RefreshCount").FirstOrDefault(e => e.GetText() == "Refreshes: 1"),

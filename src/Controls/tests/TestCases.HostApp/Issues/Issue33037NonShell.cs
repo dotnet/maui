@@ -348,6 +348,8 @@ class Issue33037ListPage : ContentPage
 				travel.Text = observed && Math.Abs((double)(table.ContentOffset.Y - target)) < 1
 					? "Scrolled within inset"
 					: "Expected a forward scroll event within the inset";
+				if (!templated)
+					table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -table.AdjustedContentInset.Top), false);
 			};
 			var probes = new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { travel } };
 			if (templated)
