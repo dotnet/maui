@@ -345,6 +345,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_scrollToCounter++;
 			if (applicationRequest && position >= 0 && position < ItemsViewAdapter.ItemCount)
 			{
+				if (_pendingItemRequest is { CorrectingReplay: true })
+					_gotoPosition = -1;
 				_applicationScrollCounter++;
 				CancelStartupIndexScroll();
 				_pendingItemRequest = null;

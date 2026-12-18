@@ -2057,7 +2057,8 @@ namespace Microsoft.Maui.DeviceTests
 
 					await AssertEventually(() => layout.Targets.IndexOf(3) >= 0 &&
 						layout.Targets.LastIndexOf(0) > layout.Targets.IndexOf(3) &&
-						carousel.Position == 0 && Equals(carousel.CurrentItem, "replacement") && GetPlatformPosition(handler) == 0);
+						carousel.Position == 0 && Equals(carousel.CurrentItem, "replacement") && GetPlatformPosition(handler) == 0,
+						message: "The removal observer's newer jump did not supersede the replayed selection.");
 					Assert.DoesNotContain(2, layout.Targets);
 				}
 				finally
