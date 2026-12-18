@@ -63,12 +63,12 @@ namespace Microsoft.Maui.TestCases.Tests
 		/// </summary>
 		public void ClickScrollViewSafeAreaButton()
 		{
-			var isButtonPresent = App.FindElement("ScrollViewSafeAreaButton");
-			if (isButtonPresent != null)
-			{
-				App.WaitForElement("ScrollViewSafeAreaButton");
-				App.Tap("ScrollViewSafeAreaButton");
-			}
+			const string entryButtonId = "ScrollViewSafeAreaButton";
+			IUIElement? entryButton = null;
+			App.WaitForElement(() => App.FindElement("SafeAreaNoneButton") ?? (entryButton = App.FindElement(entryButtonId)),
+				"Timed out waiting for the SafeArea gallery or its ScrollView page");
+			if (entryButton is not null)
+				App.Tap(entryButtonId);
 		}
 
 		private (int Width, int Height) GetScreenSize()
