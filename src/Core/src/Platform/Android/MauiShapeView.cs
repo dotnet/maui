@@ -5,6 +5,8 @@ namespace Microsoft.Maui.Platform
 {
 	public class MauiShapeView : PlatformGraphicsView
 	{
+		internal Graphics.RectF? RenderingBounds => (Drawable as Graphics.ShapeDrawable)?.RenderingBounds;
+
 		public MauiShapeView(Context? context) : base(context)
 		{
 			ClipToOutline = true;
