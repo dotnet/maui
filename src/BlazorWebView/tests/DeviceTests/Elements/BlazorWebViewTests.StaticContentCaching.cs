@@ -616,11 +616,6 @@ public partial class BlazorWebViewTests
 			FileOpened = fileOpened,
 		};
 
-#if WINDOWS
-		var initialized = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		blazorWebView.BlazorWebViewInitialized += (_, _) => initialized.TrySetResult();
-#endif
-
 		blazorWebView.RootComponents.Add(new RootComponent
 		{
 			ComponentType = typeof(NoOpComponent),
@@ -634,12 +629,7 @@ public partial class BlazorWebViewTests
 			var blazorWebViewHandler = handler as BlazorWebViewHandler;
 			var platformWebView = blazorWebViewHandler.PlatformView;
 
-#if WINDOWS
-			// Wait for the handler's initialization rather than calling EnsureCoreWebView2Async while it is starting.
-			await initialized.Task.WaitAsync(TimeSpan.FromSeconds(30));
-#else
 			await WebViewHelpers.WaitForWebViewReady(platformWebView);
-#endif
 			await WebViewHelpers.WaitForControlDiv(platformWebView, controlValueToWaitFor: "Static");
 
 			cacheControl = await WebViewHelpers.ExecuteAsyncScriptAndWaitForResult<string>(platformWebView,
