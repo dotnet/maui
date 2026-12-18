@@ -292,9 +292,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 		}
 
-		[System.Runtime.Versioning.ObsoletedOSPlatform("ios17.0")]
-		[System.Runtime.Versioning.ObsoletedOSPlatform("maccatalyst17.0")]
-		[System.Runtime.Versioning.ObsoletedOSPlatform("tvos17.0")]
 		public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)
 		{
 			base.TraitCollectionDidChange(previousTraitCollection);
@@ -425,6 +422,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		}
 
 		public UIViewController ViewController => this;
+
+		/// <summary>The default flyout items table, or <see langword="null"/> when custom FlyoutContent is shown.</summary>
+		internal UITableView DefaultItemsTableView =>
+			!_disposed && _shellFlyoutContentManager is not null && _shellFlyoutContentManager.Content is null
+				? _tableViewController?.TableView
+				: null;
 
 		public override void ViewDidLayoutSubviews()
 		{

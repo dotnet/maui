@@ -10,6 +10,9 @@ namespace Microsoft.Maui.Platform
 {
 	public class PlatformTouchGraphicsView : PlatformGraphicsView
 	{
+		const string UseLegacyRtlMirroringSwitch = "Microsoft.Maui.Platform.Android.GraphicsView.UseLegacyRtlMirroring";
+
+		readonly bool _useLegacyRtlMirroring;
 		IGraphicsView? _graphicsView;
 		RectF _bounds;
 		bool _dragStarted;
@@ -19,11 +22,15 @@ namespace Microsoft.Maui.Platform
 
 		public PlatformTouchGraphicsView(Context context) : base(context)
 		{
+			_useLegacyRtlMirroring = AppContext.TryGetSwitch(UseLegacyRtlMirroringSwitch, out var enabled) && enabled;
 		}
 
 		// Override to use MAUI's cached density (Context.GetDisplayDensity) so that
 		// dirtyRect, touch coords and _bounds stay consistent with GraphicsView.Width/Height.
 		internal override float GetDisplayDensity() => Context!.GetDisplayDensity();
+
+		// By default drawing and interaction points use the same physical coordinate system.
+		internal override bool ShouldMirrorDrawing => _useLegacyRtlMirroring;
 
 		protected override void OnLayout(bool changed, int left, int top, int right, int bottom)
 		{

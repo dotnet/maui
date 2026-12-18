@@ -32,18 +32,15 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Color"/>.</summary>
-		public static readonly BindableProperty ColorProperty = BindableProperty<Color>.CreateCompatible(
-			nameof(Color), typeof(SolidColorBrush), null);
+		public static readonly BindableProperty ColorProperty = BindableProperty.Create(
+			nameof(Color), typeof(Color), typeof(SolidColorBrush), null);
 
 		/// <summary>Gets or sets the color of this brush. This is a bindable property.</summary>
 		public virtual Color Color
 		{
-			get => GetValue((BindableProperty<Color>)ColorProperty);
-			set => SetValue((BindableProperty<Color>)ColorProperty, value);
+			get => (Color)GetValue(ColorProperty);
+			set => SetValue(ColorProperty, value);
 		}
-
-		private protected override bool IsCachedPaintValid(Paint paint) =>
-			paint is SolidPaint solidPaint && ReferenceEquals(solidPaint.Color, Color);
 
 		// Explicit crefs replace legacy unqualified inheritdoc entries during mdoc import.
 		/// <inheritdoc cref="object.Equals(object)"/>
