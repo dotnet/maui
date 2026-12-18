@@ -426,7 +426,10 @@ namespace Microsoft.Maui.Platform
 					}
 					else
 					{
-						nativeImageSource = await service.GetImageSourceAsync(imageSource);
+						nativeImageSource = foregroundColor is not null && imageSource is IFontImageSource fontSource &&
+							service is FontImageSourceService fontService && service.GetType() == typeof(FontImageSourceService)
+							? await fontService.GetImageSourceAsync(fontSource, colorOverride: foregroundColor)
+							: await service.GetImageSourceAsync(imageSource);
 					}
 				}
 				catch (OperationCanceledException) when (!FlyoutIconRequests.IsCurrent(platformView, request))
