@@ -18,6 +18,7 @@ public partial class J2 : ContentPage
 		Title = $"Modal Page {ModalPageCount2}";
 	}
 
+#if NET9_0_OR_GREATER
 	Microsoft.Maui.Controls.TitleBar TitleBar = new Microsoft.Maui.Controls.TitleBar()
 	{
 		Title = "[TitleBar.TitleBar]",
@@ -44,6 +45,7 @@ public partial class J2 : ContentPage
 			window.TitleBar = null;
 		}
 	}
+#endif
 
 	private async void PushModalClicked(object sender, EventArgs e)
 	{
