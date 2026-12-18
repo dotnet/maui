@@ -1,14 +1,18 @@
 ﻿using System;
+using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
 namespace Microsoft.Maui.Platform;
 
 public static class TransformationExtensions
 {
+	static readonly ConditionalWeakTable<FrameworkElement, PlaneProjection> s_mauiProjections = new();
+	static readonly ConditionalWeakTable<TextBlock, Transform> s_mauiTextBlockTransforms = new();
+
 	public static void UpdateTransformation(this FrameworkElement frameworkElement, IView view)
 	{
-		TransformationDiagnostics.OnRebuilt(view);
 		double rotationX = view.RotationX;
 		double rotationY = view.RotationY;
 		double rotation = view.Rotation;
@@ -22,6 +26,9 @@ public static class TransformationExtensions
 		{
 			if (!view.IsConnectingHandler())
 			{
+				s_mauiProjections.Remove(frameworkElement);
+				if (frameworkElement is TextBlock textBlock)
+					s_mauiTextBlockTransforms.Remove(textBlock);
 				frameworkElement.Projection = null;
 				frameworkElement.RenderTransform = null;
 			}
@@ -32,7 +39,6 @@ public static class TransformationExtensions
 			double anchorY = view.AnchorY;
 
 			frameworkElement.RenderTransformOrigin = new global::Windows.Foundation.Point(anchorX, anchorY);
-			frameworkElement.RenderTransform = new ScaleTransform { ScaleX = scaleX, ScaleY = scaleY };
 
 			// PlaneProjection removes touch and scrollwheel functionality on scrollable views such
 			// as ScrollView, ListView, and TableView. If neither RotationX or RotationY are set
@@ -41,11 +47,12 @@ public static class TransformationExtensions
 			// rotation values are set, but the aforementioned functionality will be lost.
 			if (Math.Abs(rotationX) != 0 || Math.Abs(rotationY) != 0)
 			{
+				SetRenderTransform(frameworkElement, new ScaleTransform { ScaleX = scaleX, ScaleY = scaleY });
 				if (double.IsNaN(rotationX) || double.IsNaN(rotationY) || double.IsNaN(rotation))
 				{
 					return;
 				}
-				frameworkElement.Projection = new PlaneProjection
+				var projection = new PlaneProjection
 				{
 					CenterOfRotationX = anchorX,
 					CenterOfRotationY = anchorY,
@@ -55,18 +62,50 @@ public static class TransformationExtensions
 					RotationY = -rotationY,
 					RotationZ = -rotation
 				};
+				s_mauiProjections.AddOrUpdate(frameworkElement, projection);
+				frameworkElement.Projection = projection;
 			}
 			else
 			{
-				frameworkElement.RenderTransform = new CompositeTransform
+				ClearMappedProjection(frameworkElement);
+
+				SetRenderTransform(frameworkElement, new CompositeTransform
 				{
 					Rotation = rotation,
 					ScaleX = scaleX,
 					ScaleY = scaleY,
 					TranslateX = translationX,
 					TranslateY = translationY
-				};
+				});
 			}
+		}
+	}
+
+	static void SetRenderTransform(FrameworkElement frameworkElement, Transform transform)
+	{
+		if (frameworkElement is TextBlock textBlock)
+			s_mauiTextBlockTransforms.AddOrUpdate(textBlock, transform);
+		frameworkElement.RenderTransform = transform;
+	}
+
+	static void ClearMappedProjection(FrameworkElement frameworkElement)
+	{
+		if (s_mauiProjections.TryGetValue(frameworkElement, out var projection))
+		{
+			s_mauiProjections.Remove(frameworkElement);
+			if (ReferenceEquals(frameworkElement.Projection, projection))
+				frameworkElement.ClearValue(UIElement.ProjectionProperty);
+		}
+	}
+
+	internal static void ClearMappedTextBlockTransformation(this TextBlock textBlock)
+	{
+		ClearMappedProjection(textBlock);
+		if (s_mauiTextBlockTransforms.TryGetValue(textBlock, out var transform))
+		{
+			s_mauiTextBlockTransforms.Remove(textBlock);
+			if (ReferenceEquals(textBlock.RenderTransform, transform))
+				textBlock.ClearValue(UIElement.RenderTransformProperty);
 		}
 	}
 }
