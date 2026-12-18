@@ -37,7 +37,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				Content = content,
 			};
-#if ANDROID
+#if ANDROID || IOS || MACCATALYST
 			var source = new TemplateSource { Template = template };
 			radioButton.SetBinding(RadioButton.ControlTemplateProperty, static (TemplateSource source) => source.Template, source: source);
 #else
@@ -60,7 +60,7 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					AppContext.SetSwitch(switchName, true);
-#if ANDROID
+#if ANDROID || IOS || MACCATALYST
 					source.Template = null;
 #else
 					radioButton.ControlTemplate = null;
@@ -84,7 +84,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(content, label.Text);
 				Assert.IsType<TapGestureRecognizer>(Assert.Single(radioButton.GestureRecognizers));
 #endif
-#if ANDROID
+#if ANDROID || IOS || MACCATALYST
 				Assert.Null(radioButton.ControlTemplate);
 				var reboundRoot = new Label { Text = "Rebound template content" };
 				var reboundTemplate = new ControlTemplate(() => reboundRoot);
@@ -105,7 +105,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-#if ANDROID
+#if ANDROID || IOS || MACCATALYST
 		internal sealed class TemplateSource : BindableObject
 		{
 			ControlTemplate _template;

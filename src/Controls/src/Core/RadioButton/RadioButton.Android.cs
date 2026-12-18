@@ -7,19 +7,6 @@ namespace Microsoft.Maui.Controls
 {
 	public partial class RadioButton
 	{
-		internal bool HasFallbackControlTemplate { get; private set; }
-
-		bool HasResolvedControlTemplate() => HasFallbackControlTemplate || ResolveControlTemplate() is not null;
-
-		internal ControlTemplate? UpdateFallbackControlTemplate(ControlTemplate? template)
-		{
-			// A templated native host needs a root, even when the bound template becomes null.
-			HasFallbackControlTemplate = template is null
-				&& TemplateUtilities.DisconnectRemovedViewsEnabled
-				&& Handler is IRadioButtonHandler { PlatformView: ContentViewGroup };
-			return HasFallbackControlTemplate ? DefaultTemplate : template;
-		}
-
 		public static void MapContent(RadioButtonHandler handler, RadioButton radioButton)
 			=> MapContent((IRadioButtonHandler)handler, radioButton);
 

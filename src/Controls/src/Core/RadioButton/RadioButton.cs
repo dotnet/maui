@@ -749,9 +749,29 @@ namespace Microsoft.Maui.Controls
 
 		IView IContentView.PresentedContent => ((this as IControlTemplated).TemplateRoot as IView) ?? (Content as IView);
 
-#if !ANDROID
-		bool HasResolvedControlTemplate() => ResolveControlTemplate() is not null;
+#if ANDROID || IOS || MACCATALYST
+		internal bool HasFallbackControlTemplate { get; private set; }
+
+		internal ControlTemplate UpdateFallbackControlTemplate(ControlTemplate template)
+		{
+			// Templated native hosts need a root even when the bound template is null.
+			HasFallbackControlTemplate = template is null
+				&& TemplateUtilities.DisconnectRemovedViewsEnabled
+				&& Handler is IRadioButtonHandler handler
+#if ANDROID
+				&& handler.PlatformView is ContentViewGroup;
+#else
+				&& handler.PlatformView is not null;
 #endif
+			return HasFallbackControlTemplate ? DefaultTemplate : template;
+		}
+#endif
+
+		bool HasResolvedControlTemplate() =>
+#if ANDROID || IOS || MACCATALYST
+			HasFallbackControlTemplate ||
+#endif
+			ResolveControlTemplate() is not null;
 
 		double IButtonStroke.StrokeThickness => (double)GetValue(BorderWidthProperty);
 

@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Controls
 			RuntimeFeature.DisconnectRemovedViewsEnabled;
 
 		internal static bool HasControlTemplate(IControlTemplated controlTemplated) =>
-#if ANDROID
+#if ANDROID || IOS || MACCATALYST
 			controlTemplated is RadioButton { HasFallbackControlTemplate: true } ||
 #endif
 			controlTemplated?.ControlTemplate is not null;
@@ -149,9 +149,9 @@ namespace Microsoft.Maui.Controls
 			}
 
 			ControlTemplate template = self.ControlTemplate;
-#if ANDROID
-			if (self is RadioButton androidRadioButton)
-				template = androidRadioButton.UpdateFallbackControlTemplate(template);
+#if ANDROID || IOS || MACCATALYST
+			if (self is RadioButton templatedRadioButton)
+				template = templatedRadioButton.UpdateFallbackControlTemplate(template);
 #endif
 			if (template == null)
 			{
@@ -180,18 +180,22 @@ namespace Microsoft.Maui.Controls
 			}
 			else
 			{
-				var content = template.CreateContent() as View;
-				if (content == null)
-				{
-					throw new NotSupportedException("ControlTemplate must return a type derived from View.");
-				}
-
-				self.AddLogicalChild(content);
-				var controlTemplated = (IControlTemplated)bindable;
-				controlTemplated.OnControlTemplateChanged((ControlTemplate)oldValue, (ControlTemplate)newValue);
-				controlTemplated.TemplateRoot = content;
-				controlTemplated.OnApplyTemplate();
+				ApplyControlTemplate(self, template, (ControlTemplate)oldValue, (ControlTemplate)newValue);
 			}
+		}
+
+		internal static void ApplyControlTemplate(IControlTemplated self, ControlTemplate template, ControlTemplate oldValue, ControlTemplate newValue)
+		{
+			var content = template.CreateContent() as View;
+			if (content == null)
+			{
+				throw new NotSupportedException("ControlTemplate must return a type derived from View.");
+			}
+
+			self.AddLogicalChild(content);
+			self.OnControlTemplateChanged(oldValue, newValue);
+			self.TemplateRoot = content;
+			self.OnApplyTemplate();
 		}
 
 		public static object GetTemplateChild(this IControlTemplated controlTemplated, string name)
