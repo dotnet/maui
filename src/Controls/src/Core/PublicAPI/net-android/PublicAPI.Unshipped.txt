@@ -640,3 +640,6 @@ Microsoft.Maui.Controls.SelectableItemsView.ItemTapped -> System.EventHandler<Mi
 ~static readonly Microsoft.Maui.Controls.SelectableItemsView.ItemTappedCommandProperty -> Microsoft.Maui.Controls.BindableProperty
 ~override Microsoft.Maui.Controls.Handlers.Items.SelectableItemsViewAdapter<TItemsView, TItemsSource>.OnAttachedToRecyclerView(AndroidX.RecyclerView.Widget.RecyclerView recyclerView) -> void
 ~override Microsoft.Maui.Controls.Handlers.Items.SelectableItemsViewAdapter<TItemsView, TItemsSource>.OnDetachedFromRecyclerView(AndroidX.RecyclerView.Widget.RecyclerView recyclerView) -> void
+Microsoft.Maui.Controls.SearchBar.ClearButtonVisibility.get -> Microsoft.Maui.ClearButtonVisibility
+Microsoft.Maui.Controls.SearchBar.ClearButtonVisibility.set -> void
+~static readonly Microsoft.Maui.Controls.SearchBar.ClearButtonVisibilityProperty -> Microsoft.Maui.Controls.BindableProperty

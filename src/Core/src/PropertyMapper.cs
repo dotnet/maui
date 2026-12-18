@@ -524,7 +524,7 @@ namespace Microsoft.Maui
 #if HANDLER_INSTRUMENTATION
 				if (!HandlerInstrumentation.HasListeners)
 				{
-					for (int i = 0; i < mappers.Count; i++)
+					for (int i = 0; i < mappers.Count && !pass.Cancelled; i++)
 					{
 						pass.CurrentKeyIndex = i;
 						InvokeMapping(mappers[i], viewHandler, virtualView);
@@ -533,7 +533,7 @@ namespace Microsoft.Maui
 					return;
 				}
 
-				for (int i = 0; i < mappers.Count; i++)
+				for (int i = 0; i < mappers.Count && !pass.Cancelled; i++)
 				{
 					pass.CurrentKeyIndex = i;
 					using (HandlerInstrumentation.StartWhenListening("MapProperty", viewHandler, virtualView, keys[i]))
@@ -542,7 +542,7 @@ namespace Microsoft.Maui
 					}
 				}
 #else
-				for (int i = 0; i < mappers.Count; i++)
+				for (int i = 0; i < mappers.Count && !pass.Cancelled; i++)
 				{
 					pass.CurrentKeyIndex = i;
 					InvokeMapping(mappers[i], viewHandler, virtualView);
@@ -1341,6 +1341,7 @@ namespace Microsoft.Maui
 			pass.Handler = handler;
 			pass.Keys = keys;
 			pass.CurrentKeyIndex = -1;
+			pass.Cancelled = false;
 
 			t_depth = depth + 1;
 
@@ -1359,6 +1360,20 @@ namespace Microsoft.Maui
 			pass.CurrentKeyIndex = -1;
 
 			t_depth = pass.Depth;
+		}
+
+		/// <summary>Stops active passes when an opted-in handler leaves its attachment.</summary>
+		public static void CancelPassesFor(IElementHandler handler)
+		{
+			var passes = t_passes;
+			if (passes is null)
+				return;
+
+			for (int i = t_depth - 1; i >= 0; i--)
+			{
+				if (ReferenceEquals(passes[i].Handler, handler))
+					passes[i].Cancelled = true;
+			}
 		}
 
 		/// <summary>
@@ -1400,7 +1415,7 @@ namespace Microsoft.Maui
 			}
 
 			var pass = Current;
-			if (pass is null || !ReferenceEquals(pass.Handler, handler))
+			if (pass is null || pass.Cancelled || !ReferenceEquals(pass.Handler, handler))
 			{
 				return false;
 			}
@@ -1450,6 +1465,8 @@ namespace Microsoft.Maui
 
 		/// <summary>The index in <see cref="Keys"/> of the key currently being mapped, or -1 if none.</summary>
 		public int CurrentKeyIndex;
+
+		public bool Cancelled;
 	}
 
 	public interface IPropertyMapper
