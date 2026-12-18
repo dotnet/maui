@@ -52,4 +52,34 @@ public class EntryDisconnectFocusTests : ControlsHandlerTestBase
 				Assert.Equal(Colors.CornflowerBlue, entry.BackgroundColor);
 		});
 	}
+
+	[Fact]
+	public async Task UnfocusedCanClearHandlerDuringDisconnect()
+	{
+		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Entry, EntryHandler>()));
+		var entry = new Entry { Text = "1234", WidthRequest = 200, HeightRequest = 60 };
+		var unfocused = 0;
+
+		await CreateHandlerAndAddToWindow<EntryHandler>(entry, async handler =>
+		{
+			Assert.True(handler.PlatformView.Focus(FocusState.Programmatic));
+			await AssertHelpers.AssertEventually(() => entry.IsFocused);
+
+			entry.Unfocused += (_, _) =>
+			{
+				unfocused++;
+				entry.Text = "1,234";
+				Assert.Equal("1,234", handler.PlatformView.Text);
+				entry.Handler = null;
+			};
+
+			((IElementHandler)handler).DisconnectHandler();
+
+			Assert.False(entry.IsFocused);
+			Assert.Equal(1, unfocused);
+			Assert.Null(entry.Handler);
+			Assert.Null(((IElementHandler)handler).PlatformView);
+			Assert.Null(((IElementHandler)handler).VirtualView);
+		});
+	}
 }
