@@ -1036,8 +1036,9 @@ models:
 engine:
   id: copilot
   # Without these the CLI asks to approve each AzDO URL; with --no-ask-user that denies the request, so
-  # the fixer cannot read the raw device/UI test logs that explain a failure.
-  args: ["--allow-url", "dev.azure.com", "--allow-url", "vstmr.dev.azure.com"]
+  # the fixer cannot read the raw device/UI test logs that explain a failure. Build artifacts (device
+  # logcat, crash logs) download from artprod*.artifacts.visualstudio.com; --allow-url matches exact hosts.
+  args: ["--allow-url", "dev.azure.com", "--allow-url", "vstmr.dev.azure.com", "--allow-url", "*.artifacts.visualstudio.com"]
   env:
     # gh-aw uses engine env references to add custom jobs to detection.needs.
     MAUI_AUTOPILOT_TARGET_PR: ${{ needs.publication_context.outputs.pr_number }}
@@ -1066,7 +1067,8 @@ tools:
   edit:
   # node/npm/npx: PRs that change JavaScript (HybridWebView, the JS SDK) build and test it with npm.
   # curl: reads the raw Azure DevOps test logs and timelines (with the engine --allow-url args).
-  bash: ["dotnet", "node", "npm", "npx", "curl", "git", "find", "ls", "cat", "grep", "head", "tail", "wc", "jq", "tee", "sed", "awk", "tr", "cut", "sort", "uniq", "xargs", "echo", "date", "mkdir", "test", "env", "basename", "dirname", "bash", "sh", "diff", "cp", "rm", "exit"]
+  # unzip: opens downloaded build artifacts such as device test logcat logs.
+  bash: ["dotnet", "node", "npm", "npx", "curl", "unzip", "git", "find", "ls", "cat", "grep", "head", "tail", "wc", "jq", "tee", "sed", "awk", "tr", "cut", "sort", "uniq", "xargs", "echo", "date", "mkdir", "test", "env", "basename", "dirname", "bash", "sh", "diff", "cp", "rm", "exit"]
 
 checkout:
   fetch-depth: 0
@@ -1553,6 +1555,8 @@ network:
     - dev.azure.com
     - pkgs.dev.azure.com
     - "*.blob.core.windows.net"
+    # Azure DevOps build artifact downloads (device test logcat and crash logs).
+    - "*.artifacts.visualstudio.com"
 
 safe-outputs:
   needs: [publication_context]
