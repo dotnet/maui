@@ -1439,12 +1439,16 @@ class Issue33037ListPage : ContentPage
 			try
 			{
 				grid.SafeAreaEdges = SafeAreaEdges.None;
-				// Put the extra safe area on the controller whose root view is the table.
 				AddNativeTopInset(controller);
 				LayoutNativeTable(owner, root, table);
+				if (table.SafeAreaInsets.Top == 0)
+				{
+					InstallContainedTable(table);
+					LayoutNativeTable(owner, root, table);
+				}
 				if (table.AdjustedContentInset.Top - table.ContentInset.Top <= 30)
 				{
-					sample.Text = "App list has no UIKit inset";
+					sample.Text = $"App list has no UIKit inset (table: {table.SafeAreaInsets.Top}, parent: {table.Superview?.SafeAreaInsets.Top})";
 					return;
 				}
 
@@ -1526,7 +1530,7 @@ class Issue33037ListPage : ContentPage
 					if (table.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always ||
 						systemInset <= 0 || offset >= -10 || offset + systemInset <= -10)
 					{
-						sample.Text = "System inset did not distinguish thresholds";
+						sample.Text = $"System inset did not distinguish thresholds (offset: {offset}, system inset: {systemInset})";
 						return;
 					}
 
@@ -1599,7 +1603,8 @@ class Issue33037ListPage : ContentPage
 						owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table ||
 						!list.IsRefreshing || !refresh.Refreshing)
 					{
-						status.Text = "Expected an active, unregistered refresh with an app inset and a UIKit top inset";
+						status.Text = $"Expected an active, unregistered refresh (app inset: {table.ContentInset.Top}, " +
+							$"adjusted inset: {table.AdjustedContentInset.Top}, managed: {list.IsRefreshing}, native: {refresh.Refreshing})";
 						return;
 					}
 
@@ -1629,8 +1634,9 @@ class Issue33037ListPage : ContentPage
 		page.AddChildViewController(controller);
 		try
 		{
-			controller.DidMoveToParentViewController(page);
 			AddNativeTopInset(controller);
+			InstallContainedTable(table);
+			controller.DidMoveToParentViewController(page);
 			LayoutNativeTable(owner, grid, table);
 			sample();
 		}
@@ -1642,6 +1648,13 @@ class Issue33037ListPage : ContentPage
 			LayoutNativeTable(owner, grid, table);
 			table.SetContentOffset(offset, false);
 		}
+	}
+
+	static void InstallContainedTable(UITableView table)
+	{
+		var parent = table.Superview;
+		table.RemoveFromSuperview();
+		parent.AddSubview(table);
 	}
 
 	static void AddNativeTopInset(UITableViewController controller)
