@@ -9,10 +9,10 @@ namespace Microsoft.Maui.Controls
 {
 	internal static class TemplateUtilities
 	{
-		internal const string DisconnectRemovedViewsSwitch = "Microsoft.Maui.Controls.DisconnectRemovedViews";
+		internal const string DisconnectRemovedViewsSwitch = RuntimeFeature.DisconnectRemovedViewsSwitch;
 
 		internal static bool DisconnectRemovedViewsEnabled =>
-			AppContext.TryGetSwitch(DisconnectRemovedViewsSwitch, out var enabled) && enabled;
+			RuntimeFeature.DisconnectRemovedViewsEnabled;
 
 		public static async Task<Element> FindTemplatedParentAsync(Element element)
 		{

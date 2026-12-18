@@ -28,10 +28,10 @@ namespace Microsoft.Maui.Handlers
 			_ = handler.VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
 
 
-			if (handler.VirtualView.PresentedContent is not IView presentedView)
-				return;
-
-			handler.PlatformView.Content = presentedView.ToPlatform(handler.MauiContext);
+			if (handler.VirtualView.PresentedContent is IView presentedView)
+				handler.PlatformView.Content = presentedView.ToPlatform(handler.MauiContext);
+			else if (RuntimeFeature.DisconnectRemovedViewsEnabled)
+				handler.PlatformView.Content = null;
 		}
 
 		public static void MapSwipeTransitionMode(ISwipeViewHandler handler, ISwipeView swipeView)
