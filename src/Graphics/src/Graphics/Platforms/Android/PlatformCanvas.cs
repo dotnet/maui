@@ -743,13 +743,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		protected override void PlatformConcatenateTransform(Matrix3x2 transform)
 		{
-			if (transform.M11 == 1 && transform.M22 == 1 && transform.M12 == 0 && transform.M21 == 0)
-			{
-				PlatformTranslate(transform.M31, transform.M32);
-				return;
-			}
-
-			// Preserve the legacy composition order for scale, rotation, and skew.
+			// Scale the offsets to pixels without changing the order of composition.
 			transform.M31 *= CurrentState.ScaleX;
 			transform.M32 *= CurrentState.ScaleY;
 			_transformMatrix ??= new Matrix();

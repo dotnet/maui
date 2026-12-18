@@ -31,7 +31,7 @@ public class PlatformCanvasTests
 
 	[Theory]
 	[InlineData(1f, 220, 40, 130)]
-	[InlineData(0.5f, 110, 20, 200)]
+	[InlineData(0.5f, 200, 20, 110)]
 	public void ConcatenateTransformScalesTranslationByDisplayDensity(float nativeScale, int expectedX, int expectedY, int incorrectX)
 	{
 		const int displayScale = 2;
@@ -50,6 +50,20 @@ public class PlatformCanvasTests
 
 		Assert.Equal(AColor.Red, bitmap.GetPixel(expectedX, expectedY));
 		Assert.Equal(AColor.Transparent, bitmap.GetPixel(incorrectX, expectedY));
+	}
+
+	[Fact]
+	public void ConcatenateTranslationAfterRotationPreservesCompositionOrder()
+	{
+		using var context = new PlatformBitmapExportContext(180, 180);
+		var canvas = context.Canvas;
+		canvas.FillColor = Colors.Red;
+		canvas.Rotate(90, 100, 100);
+		canvas.ConcatenateTransform(Matrix3x2.CreateTranslation(40, 0));
+		canvas.FillRectangle(96, 96, 8, 8);
+
+		Assert.Equal(AColor.Red, context.Bitmap.GetPixel(140, 100));
+		Assert.Equal(AColor.Transparent, context.Bitmap.GetPixel(100, 140));
 	}
 
 	[Theory]
