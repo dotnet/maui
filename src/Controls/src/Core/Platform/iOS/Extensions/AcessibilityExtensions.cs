@@ -7,67 +7,40 @@ internal static class AccessibilityExtensions
 {
 	static readonly ConditionalWeakTable<UICollectionViewCell, AccessibilityTraitState> AccessibilityTraitStates = new();
 
-	internal static void TransferAccessibilityTraitState(this UICollectionViewCell cell, UICollectionViewCell source)
-	{
-		if (ReferenceEquals(cell, source))
-			return;
-
-		if (AccessibilityTraitStates.TryGetValue(cell, out var previousState))
-		{
-			ResetAccessibilityTraitState(previousState);
-			AccessibilityTraitStates.Remove(cell);
-		}
-
-		if (AccessibilityTraitStates.TryGetValue(source, out var state))
-		{
-			AccessibilityTraitStates.Remove(source);
-			AccessibilityTraitStates.Add(cell, state);
-		}
-	}
-
-	internal static void UpdateAccessibilityTraits(this UICollectionView collectionView, SelectableItemsView itemsView, bool updateSelectionTraitForDefaultCell = true)
+	internal static void UpdateAccessibilityTraits(this UICollectionView collectionView, SelectableItemsView itemsView)
 	{
 		foreach (var subview in collectionView.Subviews)
 		{
 			if (subview is UICollectionViewCell cell)
 			{
-				cell.UpdateAccessibilityTraits(itemsView, updateSelectionTraitForDefaultCell: updateSelectionTraitForDefaultCell);
+				cell.UpdateAccessibilityTraits(itemsView);
 			}
 		}
 	}
 
-	internal static void UpdateAccessibilityTraits(this UICollectionViewCell cell, ItemsView itemsView, bool invalidateAccessibilityTarget = false, bool updateSelectionTraitForDefaultCell = true)
+	internal static void UpdateAccessibilityTraits(this UICollectionViewCell cell, ItemsView itemsView, bool invalidateAccessibilityTarget = false)
 	{
 		var selectionMode = (itemsView as CollectionView)?.SelectionMode;
-		var selectionEnabled = selectionMode is not null and not SelectionMode.None;
-		var isDefaultItemCell = IsDefaultItemCell(cell);
-		// Binding and tap refresh must not introduce a selection-only role on a default cell.
-		var selectionAddsButtonTrait = selectionEnabled && (!isDefaultItemCell || updateSelectionTraitForDefaultCell ||
-			(AccessibilityTraitStates.TryGetValue(cell, out var selectionState) && selectionState.DefaultCellSelectionTrait));
-		var needsButtonTrait = selectionMode.HasValue && (selectionAddsButtonTrait ||
-			(itemsView is SelectableItemsView { IsItemTapEnabled: true, IsEnabled: true } && !IsSupplementaryView(cell)));
-		var subviews = needsButtonTrait ? cell.ContentView?.Subviews : null;
+		var traitState = AccessibilityTraitStates.GetValue(cell, static _ => new AccessibilityTraitState());
 
-		if (subviews is not { Length: > 0 })
+		if (selectionMode is null || cell.ContentView is null || cell.ContentView.Subviews.Length == 0)
 		{
-			if (AccessibilityTraitStates.TryGetValue(cell, out var previousState))
-			{
-				ClearButtonTrait(previousState);
-				AccessibilityTraitStates.Remove(cell);
-			}
+			ResetAccessibilityTraitState(traitState);
 			return;
 		}
 
-		var traitState = AccessibilityTraitStates.GetValue(cell, static _ => new AccessibilityTraitState());
-		var accessibilityRoot = subviews[0];
+		var accessibilityRoot = cell.ContentView.Subviews[0];
 		if (!ReferenceEquals(traitState.AccessibilityRoot, accessibilityRoot))
 		{
 			ResetAccessibilityTraitState(traitState);
 			traitState.AccessibilityRoot = accessibilityRoot;
 		}
 
-		if (isDefaultItemCell && updateSelectionTraitForDefaultCell)
-			traitState.DefaultCellSelectionTrait = selectionEnabled;
+		if (selectionMode == SelectionMode.None)
+		{
+			ClearButtonTrait(traitState);
+			return;
+		}
 
 		if (!traitState.HasResolvedAccessibilityTarget)
 		{
@@ -98,20 +71,6 @@ internal static class AccessibilityExtensions
 		}
 	}
 
-#pragma warning disable CS0618 // The legacy handler remains supported.
-	static bool IsDefaultItemCell(UICollectionViewCell cell) =>
-		cell is (Handlers.Items.DefaultCell or Handlers.Items2.DefaultCell2) && !IsSupplementaryView(cell);
-#pragma warning restore CS0618
-
-	static bool IsSupplementaryView(UICollectionViewCell cell) =>
-		cell is Handlers.Items2.TemplatedCell2 { isSupplementaryView: true }
-			or Handlers.Items2.VerticalDefaultSupplementalView2
-			or Handlers.Items2.HorizontalDefaultSupplementalView2
-			or Handlers.Items.VerticalSupplementaryView
-			or Handlers.Items.HorizontalSupplementaryView
-			or Handlers.Items.VerticalDefaultSupplementalView
-			or Handlers.Items.HorizontalDefaultSupplementalView;
-
 	static void ClearButtonTrait(AccessibilityTraitState traitState)
 	{
 		if (traitState.AddedButtonTrait && traitState.Target is not null)
@@ -129,7 +88,6 @@ internal static class AccessibilityExtensions
 		traitState.AccessibilityRoot = null;
 		traitState.AccessibilityTarget = null;
 		traitState.HasResolvedAccessibilityTarget = false;
-		traitState.DefaultCellSelectionTrait = false;
 	}
 
 	static UIView? FindAccessibilityElement(UIView view)
@@ -172,7 +130,5 @@ internal static class AccessibilityExtensions
 		public UIView? Target { get; set; }
 
 		public bool AddedButtonTrait { get; set; }
-
-		public bool DefaultCellSelectionTrait { get; set; }
 	}
 }
