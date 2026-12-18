@@ -145,6 +145,8 @@ public partial class BlazorWebViewTests
 					var platformWebView = handler.PlatformView;
 					await WebViewHelpers.WaitForWebViewReady(platformWebView);
 					await WebViewHelpers.WaitForCondition(platformWebView, "location.pathname === '/counter'");
+					await AssertHelpers.AssertEventually(() => platformWebView.HasWindowFocus,
+						timeout: 5000, message: "The WebView window must have focus before dispatching activation input.");
 
 					var callback = GetRegisteredBackPressedCallback(handler);
 					Assert.False(platformWebView.CanGoBack());
@@ -203,19 +205,20 @@ public partial class BlazorWebViewTests
 					await Task.Delay(650);
 					Assert.False(platformWebView.CanGoBack(), "Chromium must still be processing the input past the old timeout.");
 					Assert.True(callback.Enabled);
+					Assert.True(platformWebView.HasWindowFocus, "The WebView window must have focus when Back falls through during pending activation.");
 					dispatcher.OnBackPressed();
-					Assert.Equal(2, fallback.InvocationCount);
+					Assert.True(fallback.InvocationCount == 2, $"Pending activation should fall through once; fallback count was {fallback.InvocationCount}.");
+					Assert.True(callback.Enabled, "The callback should remain armed after Back falls through during pending activation.");
 
 					await AssertHelpers.AssertEventually(() =>
 					{
-						if (!platformWebView.CanGoBack())
+						if (!platformWebView.HasWindowFocus || !platformWebView.CanGoBack())
 							return false;
 
 						dispatcher.OnBackPressed();
 						return true;
-					}, timeout: 5000, interval: 10, message: "The input did not make the skipped history reachable.");
-
-					Assert.Equal(2, fallback.InvocationCount);
+					}, timeout: 5000, interval: 10, message: "The focused WebView did not expose reachable history after activation.");
+					Assert.True(fallback.InvocationCount == 2, $"Back should navigate reachable WebView history without falling through; fallback count was {fallback.InvocationCount}.");
 					await WebViewHelpers.WaitForCondition(platformWebView, "location.pathname === '/'");
 					await AssertHelpers.AssertEventually(() => !callback.Enabled, message: "Back should become disabled after returning to the first history entry.");
 					dispatcher.OnBackPressed();
