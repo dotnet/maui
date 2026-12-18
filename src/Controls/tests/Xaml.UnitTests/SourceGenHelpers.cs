@@ -10,7 +10,7 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests;
 static class SourceGenHelpers
 {
 	static readonly CSharpParseOptions ParseOptions = new CSharpParseOptions(LanguageVersion.Preview).WithFeatures(
-				[new KeyValuePair<string, string>("InterceptorsNamespaces", "Microsoft.Maui.Controls.Generated")]);
+				[new KeyValuePair<string, string>("InterceptorsPreviewNamespaces", "Microsoft.Maui.Controls.Generated")]);
 
 	static Compilation CreateCompilationFromSyntaxTrees(List<SyntaxTree> syntaxTrees)
 	=> CSharpCompilation.Create("compilation",
