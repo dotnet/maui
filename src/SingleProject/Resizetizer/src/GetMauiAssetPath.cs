@@ -14,8 +14,7 @@ namespace Microsoft.Maui.Resizetizer
 	/// C:\src\code\MyProject\Resources\foo.mp3 -> Resources\foo.mp3
 	/// C:\some\random\path\foo.mp3 -> foo.mp3
 	/// </summary>
-	[MSBuildMultiThreadableTask]
-	public class GetMauiAssetPath : MauiTask
+	public class GetMauiAssetPath : Task
 	{
 		/// <summary>
 		/// The value for $(MSBuildProjectDirectory) in the current project
@@ -50,9 +49,7 @@ namespace Microsoft.Maui.Resizetizer
 						: Normalize(link);
 					if (Path.IsPathRooted(path))
 					{
-						// On Windows, rooted paths are not always fully qualified (\Assets\foo.mp3, C:foo.mp3),
-						// so resolve them through the task environment instead of constructing an AbsolutePath.
-						path = Path.GetFullPath(TaskEnvironment.GetAbsolutePath(path).Value);
+						path = Path.GetFullPath(path);
 						var project = Normalize(item.GetMetadata("ProjectDirectory"));
 						if (!MakeRelative(project, ref path) && !MakeRelative(ProjectDirectory, ref path))
 						{
@@ -76,12 +73,12 @@ namespace Microsoft.Maui.Resizetizer
 		static string Normalize(string path) =>
 			path?.Replace('\\', Path.DirectorySeparatorChar)?.Replace('/', Path.DirectorySeparatorChar);
 
-		bool MakeRelative(string projectDirectory, ref string path)
+		static bool MakeRelative(string projectDirectory, ref string path)
 		{
 			if (string.IsNullOrEmpty(projectDirectory))
 				return false;
 
-			projectDirectory = Path.GetFullPath(TaskEnvironment.GetAbsolutePath(projectDirectory).Value);
+			projectDirectory = Path.GetFullPath(projectDirectory);
 			if (!projectDirectory.EndsWith(Path.DirectorySeparatorChar.ToString()))
 			{
 				projectDirectory += Path.DirectorySeparatorChar;
