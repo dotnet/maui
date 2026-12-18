@@ -3,11 +3,34 @@ using System;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
 using UIKit;
+using MauiActivityIndicator = Microsoft.Maui.Platform.MauiActivityIndicator;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	internal static class TemplateHelpers
 	{
+		internal static void ResumeActivityIndicators(IVisualTreeElement element)
+		{
+			if (element is IActivityIndicator activityIndicator)
+			{
+				if (activityIndicator is { IsRunning: true, Visibility: Visibility.Visible } &&
+					activityIndicator.Handler is { PlatformView: MauiActivityIndicator indicator } handler &&
+					(!indicator.IsAnimating || indicator.Hidden))
+				{
+					handler.UpdateValue(nameof(IActivityIndicator.IsRunning));
+				}
+
+				return;
+			}
+
+			// Nested item views manage the display lifecycle of their own cells.
+			if (element is ItemsView)
+				return;
+
+			var children = element.GetVisualChildren();
+			for (var i = 0; i < children.Count; i++)
+				ResumeActivityIndicators(children[i]);
+		}
 
 		public static IPlatformViewHandler GetHandler(View view, IMauiContext context)
 		{
