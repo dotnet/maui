@@ -138,8 +138,12 @@ namespace Microsoft.Maui.Controls
 		/// <param name="context">A context object (optionally a lock object) passed to <paramref name="callback" />; may be <see langword="null" />.</param>
 		/// <param name="callback">Delegate invoked by the framework to perform collection access under synchronization.</param>
 		/// <remarks>
-		/// The framework holds only a weak reference to the collection. The callback receives parameters indicating whether write access is required;
-		/// implementers should perform appropriate locking (often on <paramref name="context" />) before invoking the supplied access delegate.
+		/// <para>The framework holds weak references to the collection and <paramref name="context" />. If a single callback targets the
+		/// context object itself, synchronization stops when that object is collected. Other callbacks are held strongly until the collection
+		/// is collected or synchronization is disabled, so a callback that captures the context can keep it alive. Use a static callback
+		/// to avoid capturing the context, or call <see cref="DisableCollectionSynchronization(IEnumerable)" /> when finished.</para>
+		/// <para>The callback receives parameters indicating whether write access is required. Implementers should perform appropriate
+		/// locking (often on <paramref name="context" />) before invoking the supplied access delegate.</para>
 		/// </remarks>
 		public static void EnableCollectionSynchronization(IEnumerable collection, object context, CollectionSynchronizationCallback callback)
 		{

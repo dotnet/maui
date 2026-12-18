@@ -1,5 +1,7 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
@@ -801,6 +803,101 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.False(weakCollection.IsAlive);
 			Assert.False(weakContext.IsAlive);
+		}
+
+		[Fact]
+		public void CollectionSynchronizationDoesNotRetainInstanceCallbackTarget()
+		{
+			const int scenarioSize = 20;
+			var collections = Enumerable.Range(0, scenarioSize * 3)
+				.Select(_ => new ObservableCollection<int>())
+				.ToArray();
+			try
+			{
+				var staticCallback = CreateSynchronizationTargets(collections, 0, scenarioSize, useInstanceCallback: false, disable: false);
+				var instanceCallback = CreateSynchronizationTargets(collections, scenarioSize, scenarioSize, useInstanceCallback: true, disable: false);
+				var disabledInstanceCallback = CreateSynchronizationTargets(collections, scenarioSize * 2, scenarioSize, useInstanceCallback: true, disable: true);
+
+				for (var i = 0; i < 3; i++)
+				{
+					GC.Collect();
+					GC.WaitForPendingFinalizers();
+					GC.Collect();
+				}
+
+				Assert.Equal(0, staticCallback.Count(reference => reference.IsAlive));
+				Assert.Equal(0, disabledInstanceCallback.Count(reference => reference.IsAlive));
+				Assert.Equal(0, instanceCallback.Count(reference => reference.IsAlive));
+			}
+			finally
+			{
+				foreach (var collection in collections)
+					BindingBase.DisableCollectionSynchronization(collection);
+
+				GC.KeepAlive(collections);
+			}
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference[] CreateSynchronizationTargets(ObservableCollection<int>[] collections, int offset, int count, bool useInstanceCallback, bool disable)
+		{
+			var references = new WeakReference[count];
+			for (var i = 0; i < references.Length; i++)
+			{
+				var target = new CollectionSynchronizationTarget();
+				references[i] = new WeakReference(target);
+				if (useInstanceCallback)
+					BindingBase.EnableCollectionSynchronization(collections[offset + i], target, target.Synchronize);
+				else
+					BindingBase.EnableCollectionSynchronization(collections[offset + i], target, static (collection, context, accessMethod, writeAccess) => accessMethod());
+
+				if (disable)
+					BindingBase.DisableCollectionSynchronization(collections[offset + i]);
+			}
+
+			return references;
+		}
+
+		sealed class CollectionSynchronizationTarget
+		{
+			public void Synchronize(IEnumerable collection, object context, Action accessMethod, bool writeAccess) => accessMethod();
+		}
+
+		sealed class TrackingSynchronizationTarget
+		{
+			public int AccessCount { get; private set; }
+
+			public void Synchronize(IEnumerable collection, object context, Action accessMethod, bool writeAccess)
+			{
+				Assert.Same(this, context);
+				AccessCount++;
+				accessMethod();
+			}
+		}
+
+		[Fact]
+		public void CollectionSynchronizationInvokesInstanceCallbackWhileContextIsAlive()
+		{
+			var collection = new ObservableCollection<int> { 42 };
+			var target = new TrackingSynchronizationTarget();
+			Register(collection, target);
+
+			try
+			{
+				GC.Collect();
+
+				var list = new ListProxy(collection);
+				Assert.Equal(42, Assert.IsType<int>(list[0]));
+				Assert.Equal(1, target.AccessCount);
+			}
+			finally
+			{
+				BindingBase.DisableCollectionSynchronization(collection);
+			}
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static void Register(ObservableCollection<int> collection, TrackingSynchronizationTarget target)
+				=> BindingBase.EnableCollectionSynchronization(collection, target, target.Synchronize);
 		}
 
 		[Fact]
