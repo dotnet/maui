@@ -8,33 +8,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public class SafeAreaTests : BaseTestFixture
 	{
-		[Fact]
-		public void PageIgnoresSafeAreaByDefault()
-		{
-			Assert.True(((ISafeAreaView)new ContentPage()).IgnoreSafeArea);
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void PageIgnoreSafeAreaTracksPlatformSpecificProperty(bool useSafeArea)
-		{
-			var page = new ContentPage();
-			var otherPage = new ContentPage();
-			var safeAreaView = (ISafeAreaView)page;
-
-			PlatformConfiguration.iOSSpecific.Page.SetUseSafeArea(page, useSafeArea);
-
-			Assert.Equal(!useSafeArea, safeAreaView.IgnoreSafeArea);
-			Assert.True(((ISafeAreaView)otherPage).IgnoreSafeArea);
-
-			page.SetValue(PlatformConfiguration.iOSSpecific.Page.UseSafeAreaProperty, !useSafeArea);
-			Assert.Equal(useSafeArea, safeAreaView.IgnoreSafeArea);
-
-			page.ClearValue(PlatformConfiguration.iOSSpecific.Page.UseSafeAreaProperty);
-			Assert.True(safeAreaView.IgnoreSafeArea);
-		}
-
 		public static TheoryData<Type> SafeAreaView2Types =>
 			new()
 			{
@@ -426,6 +399,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(SafeAreaRegions.All, safeAreaView2.GetSafeAreaRegionsForEdge(1));  // Top = All
 			Assert.Equal(SafeAreaRegions.None, safeAreaView2.GetSafeAreaRegionsForEdge(2)); // Right = None
 			Assert.Equal(SafeAreaRegions.All, safeAreaView2.GetSafeAreaRegionsForEdge(3));  // Bottom = All
+		}
+
+		[Fact]
+		public void Page_GetSafeAreaRegionsForEdge_ExplicitDefaultResolvesToNone()
+		{
+			var page = new ContentPage { SafeAreaEdges = SafeAreaEdges.Default };
+			var safeAreaView2 = (ISafeAreaView2)page;
+
+			for (var edge = 0; edge < 4; edge++)
+				Assert.Equal(SafeAreaRegions.None, safeAreaView2.GetSafeAreaRegionsForEdge(edge));
 		}
 
 		[Fact]
