@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		public int Count => _source.Count;
+		internal MarshalingObservableCollection Snapshot => (_source as ObservableItemsSource)?.Snapshot;
 
 		internal ObservableItemsSource DeferredItemsSource => _source is ObservableItemsSource { HasDeferredItems: true } observable ? observable : null;
 
