@@ -293,11 +293,18 @@ namespace Microsoft.Maui.Platform
 
 			var dropShadow = _dropShadow = compositor.CreateDropShadow();
 			var shadowHost = _shadowHost;
-			if (!await SetShadowPropertiesAsync(dropShadow, Shadow) || !ReferenceEquals(_shadowHost, shadowHost))
+			// Retry for the replacement child only if a reconnect retained this shadow.
+			while (!await SetShadowPropertiesAsync(dropShadow, Shadow))
+			{
+				if (!ReferenceEquals(_dropShadow, dropShadow))
+					return;
+			}
+
+			if (!ReferenceEquals(_shadowHost, shadowHost))
 				return;
 
 			_shadowVisual = compositor.CreateSpriteVisual();
-			_shadowVisual.Size = new Vector2((float)width, (float)height);
+			_shadowVisual.Size = new Vector2((float)shadowHost.Width, (float)shadowHost.Height);
 
 			_shadowVisual.Shadow = dropShadow;
 
