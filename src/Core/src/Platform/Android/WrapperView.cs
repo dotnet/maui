@@ -148,16 +148,19 @@ namespace Microsoft.Maui.Platform
 			{
 				base.Visibility = value;
 
-				if (value != ViewStates.Visible)
+				if (value == ViewStates.Visible)
 				{
-					return;
+					RestoreChildrenVisibility();
 				}
+			}
+		}
 
-				for (int n = 0; n < this.ChildCount; n++)
-				{
-					var child = GetChildAt(n);
-					child.Visibility = ViewStates.Visible;
-				}
+		internal virtual void RestoreChildrenVisibility()
+		{
+			for (int n = 0; n < ChildCount; n++)
+			{
+				var child = GetChildAt(n);
+				child.Visibility = ViewStates.Visible;
 			}
 		}
 

@@ -153,6 +153,14 @@ namespace Microsoft.Maui.Handlers
 
 			public bool HasContent => _nativeContent is not null;
 
+			internal override void RestoreChildrenVisibility()
+			{
+				if (GetChildAt(0) is AppCompatCheckBox glyph)
+				{
+					glyph.Visibility = ViewStates.Visible;
+				}
+			}
+
 			public void SetContent(IView? content, AView? nativeContent)
 			{
 				if (_nativeContent != nativeContent)

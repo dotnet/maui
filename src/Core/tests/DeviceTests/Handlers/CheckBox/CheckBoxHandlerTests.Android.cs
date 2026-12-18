@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Threading.Tasks;
+using Android.Views;
 using AndroidX.AppCompat.Widget;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
@@ -10,6 +11,31 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CheckBoxHandlerTests
 	{
+		[Theory]
+		[InlineData(Visibility.Hidden, ViewStates.Invisible)]
+		[InlineData(Visibility.Collapsed, ViewStates.Gone)]
+		public Task ShowingCheckBoxPreservesContentVisibility(Visibility visibility, ViewStates nativeVisibility)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LabelStub { Text = "Hidden content", Visibility = visibility };
+				var checkBox = new CheckBoxStub { Content = content };
+				var handler = CreateHandler(checkBox);
+				var child = Assert.IsAssignableFrom<View>(content.Handler.PlatformView);
+				Assert.Equal(nativeVisibility, child.Visibility);
+
+				checkBox.Visibility = Visibility.Collapsed;
+				handler.UpdateValue(nameof(IView.Visibility));
+				Assert.Equal(ViewStates.Gone, handler.ContainerView.Visibility);
+
+				checkBox.Visibility = Visibility.Visible;
+				handler.UpdateValue(nameof(IView.Visibility));
+				Assert.Equal(ViewStates.Visible, handler.ContainerView.Visibility);
+				Assert.Equal(ViewStates.Visible, GetNativeCheckBox(handler).Visibility);
+				Assert.Equal(nativeVisibility, child.Visibility);
+			});
+		}
+
 		[Fact(DisplayName = "Disabled unchecked color is used when pressed state is present")]
 		public void DisabledUncheckedColorIsUsedWhenPressed()
 		{
