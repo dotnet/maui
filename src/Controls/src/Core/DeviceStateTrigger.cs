@@ -20,13 +20,13 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public string Device
 		{
-			get => GetValue((BindableProperty<string>)DeviceProperty);
-			set => SetValue((BindableProperty<string>)DeviceProperty, value);
+			get => (string)GetValue(DeviceProperty);
+			set => SetValue(DeviceProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="Device"/>.</summary>
 		public static readonly BindableProperty DeviceProperty =
-			BindableProperty<string>.CreateCompatible(nameof(Device), typeof(DeviceStateTrigger), string.Empty,
+			BindableProperty.Create(nameof(Device), typeof(string), typeof(DeviceStateTrigger), string.Empty,
 				propertyChanged: OnDeviceChanged);
 
 		static void OnDeviceChanged(BindableObject bindable, object oldvalue, object newvalue)
