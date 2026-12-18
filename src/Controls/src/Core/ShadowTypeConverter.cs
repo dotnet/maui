@@ -412,10 +412,18 @@ namespace Microsoft.Maui.Controls
 		}
 
 		static bool IsAsciiLetter(char value)
+#if NET
 			=> char.IsAsciiLetter(value);
+#else
+			=> value is >= 'a' and <= 'z' or >= 'A' and <= 'Z';
+#endif
 
 		static bool IsHexDigit(char value)
+#if NET
 			=> char.IsAsciiHexDigit(value);
+#else
+			=> value is >= '0' and <= '9' or >= 'a' and <= 'f' or >= 'A' and <= 'F';
+#endif
 
 		/// <summary>
 		/// Converts a Shadow to a string.
