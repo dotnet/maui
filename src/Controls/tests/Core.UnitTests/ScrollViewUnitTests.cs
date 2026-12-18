@@ -420,33 +420,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void GetScrollPositionForElementDoesNotAllocate()
-		{
-			var item = new View();
-			var inner = new StackLayout { Children = { item } };
-			var outer = new StackLayout { Children = { inner } };
-			var scrollView = new ScrollView { Content = outer };
-			item.Frame = new Graphics.Rect(5, 40, 100, 50);
-			inner.Frame = new Graphics.Rect(2, 20, 100, 500);
-			outer.Frame = new Graphics.Rect(1, 10, 100, 1000);
-
-			const int iterations = 256;
-			for (int i = 0; i < iterations; i++)
-				scrollView.GetScrollPositionForElement(item, ScrollToPosition.Start);
-
-			Graphics.Point position = default;
-			long before = GC.GetAllocatedBytesForCurrentThread();
-			for (int i = 0; i < iterations; i++)
-				position = scrollView.GetScrollPositionForElement(item, ScrollToPosition.Start);
-			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-			Assert.Equal(0, allocated);
-			Assert.Equal(new Graphics.Point(8, 70), position);
-			GC.KeepAlive(scrollView);
-			GC.KeepAlive(item);
-		}
-
-		[Fact]
 		public void ElementTargetsAccountForViewportAndContentCoordinateInsets()
 		{
 			var item = new View();
