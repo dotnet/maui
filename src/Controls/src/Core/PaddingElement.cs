@@ -4,56 +4,67 @@ namespace Microsoft.Maui.Controls
 	static class PaddingElement
 	{
 		/// <summary>Bindable property for <see cref="IPaddingElement.Padding"/>.</summary>
-		public static readonly BindableProperty PaddingProperty = BindableProperty<Thickness>.CreateCompatible(nameof(IPaddingElement.Padding), typeof(IPaddingElement), default(Thickness),
-			propertyChanged: (bindable, oldValue, newValue) => ((IPaddingElement)bindable).OnPaddingPropertyChanged(oldValue, newValue),
-			defaultValueCreator: bindable => ((IPaddingElement)bindable).PaddingDefaultValueCreator());
+		public static readonly BindableProperty PaddingProperty =
+			BindableProperty.Create(nameof(IPaddingElement.Padding), typeof(Thickness), typeof(IPaddingElement), default(Thickness),
+									propertyChanged: OnPaddingPropertyChanged,
+									defaultValueCreator: PaddingDefaultValueCreator);
+
+		static void OnPaddingPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		{
+			((IPaddingElement)bindable).OnPaddingPropertyChanged((Thickness)oldValue, (Thickness)newValue);
+		}
+
+		static object PaddingDefaultValueCreator(BindableObject bindable)
+		{
+			return ((IPaddingElement)bindable).PaddingDefaultValueCreator();
+		}
 
 		/// <summary>Bindable property for attached property <c>PaddingLeft</c>.</summary>
 		public static readonly BindableProperty PaddingLeftProperty =
-			BindableProperty<double>.CreateCompatible("PaddingLeft", typeof(IPaddingElement), default(double),
+			BindableProperty.Create("PaddingLeft", typeof(double), typeof(IPaddingElement), default(double),
 									propertyChanged: OnPaddingLeftChanged);
 
-		static void OnPaddingLeftChanged(BindableObject bindable, double oldValue, double newValue)
+		static void OnPaddingLeftChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			var padding = bindable.GetValue((BindableProperty<Thickness>)PaddingProperty);
-			padding.Left = newValue;
-			bindable.SetValue((BindableProperty<Thickness>)PaddingProperty, padding);
+			var padding = (Thickness)bindable.GetValue(PaddingProperty);
+			padding.Left = (double)newValue;
+			bindable.SetValue(PaddingProperty, padding);
 		}
 
 		/// <summary>Bindable property for attached property <c>PaddingTop</c>.</summary>
 		public static readonly BindableProperty PaddingTopProperty =
-			BindableProperty<double>.CreateCompatible("PaddingTop", typeof(IPaddingElement), default(double),
+			BindableProperty.Create("PaddingTop", typeof(double), typeof(IPaddingElement), default(double),
 									propertyChanged: OnPaddingTopChanged);
 
-		static void OnPaddingTopChanged(BindableObject bindable, double oldValue, double newValue)
+		static void OnPaddingTopChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			var padding = bindable.GetValue((BindableProperty<Thickness>)PaddingProperty);
-			padding.Top = newValue;
-			bindable.SetValue((BindableProperty<Thickness>)PaddingProperty, padding);
+			var padding = (Thickness)bindable.GetValue(PaddingProperty);
+			padding.Top = (double)newValue;
+			bindable.SetValue(PaddingProperty, padding);
 		}
 
 		/// <summary>Bindable property for attached property <c>PaddingRight</c>.</summary>
 		public static readonly BindableProperty PaddingRightProperty =
-			BindableProperty<double>.CreateCompatible("PaddingRight", typeof(IPaddingElement), default(double),
+			BindableProperty.Create("PaddingRight", typeof(double), typeof(IPaddingElement), default(double),
 									propertyChanged: OnPaddingRightChanged);
 
-		static void OnPaddingRightChanged(BindableObject bindable, double oldValue, double newValue)
+		static void OnPaddingRightChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			var padding = bindable.GetValue((BindableProperty<Thickness>)PaddingProperty);
-			padding.Right = newValue;
-			bindable.SetValue((BindableProperty<Thickness>)PaddingProperty, padding);
+			var padding = (Thickness)bindable.GetValue(PaddingProperty);
+			padding.Right = (double)newValue;
+			bindable.SetValue(PaddingProperty, padding);
 		}
 
 		/// <summary>Bindable property for attached property <c>PaddingBottom</c>.</summary>
 		public static readonly BindableProperty PaddingBottomProperty =
-			BindableProperty<double>.CreateCompatible("PaddingBottom", typeof(IPaddingElement), default(double),
+			BindableProperty.Create("PaddingBottom", typeof(double), typeof(IPaddingElement), default(double),
 									propertyChanged: OnPaddingBottomChanged);
 
-		static void OnPaddingBottomChanged(BindableObject bindable, double oldValue, double newValue)
+		static void OnPaddingBottomChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			var padding = bindable.GetValue((BindableProperty<Thickness>)PaddingProperty);
-			padding.Bottom = newValue;
-			bindable.SetValue((BindableProperty<Thickness>)PaddingProperty, padding);
+			var padding = (Thickness)bindable.GetValue(PaddingProperty);
+			padding.Bottom = (double)newValue;
+			bindable.SetValue(PaddingProperty, padding);
 		}
 	}
 }
