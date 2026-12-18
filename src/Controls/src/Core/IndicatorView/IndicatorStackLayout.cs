@@ -15,11 +15,12 @@ namespace Microsoft.Maui.Controls
 
 		PropertyChangedEventHandler _propertyChangedEventHandler;
 
+		~IndicatorStackLayout() => _propertyChangedProxy.Unsubscribe();
+
 		public IndicatorStackLayout(IndicatorView indicatorView)
 		{
 			_indicatorView = indicatorView;
 			_propertyChangedEventHandler ??= IndicatorViewPropertyChanged;
-			TrackWeakEventProxy(_propertyChangedProxy);
 			_propertyChangedProxy.Subscribe(_indicatorView, _propertyChangedEventHandler);
 			Orientation = StackOrientation.Horizontal;
 		}
@@ -140,8 +141,8 @@ namespace Microsoft.Maui.Controls
 					? GetColorOrDefault(_indicatorView.SelectedIndicatorColor, Colors.Gray)
 					: GetColorOrDefault(_indicatorView.IndicatorColor, Colors.Silver);
 
-				visualElement.IsItemSelected = isSelected;
 
+				visualElement.IsItemSelected = isSelected;
 
 			}
 
