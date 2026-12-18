@@ -2,6 +2,8 @@
 using System.Numerics;
 using Microsoft.Maui.Graphics.Platform;
 using Xunit;
+using ABitmap = Android.Graphics.Bitmap;
+using ACanvas = Android.Graphics.Canvas;
 using AColor = Android.Graphics.Color;
 
 namespace Microsoft.Maui.Graphics.DeviceTests;
@@ -35,16 +37,19 @@ public class PlatformCanvasTests
 		const int displayScale = 2;
 		const int offsetX = 90;
 
-		using var context = new PlatformBitmapExportContext(260, 100);
-		var canvas = context.Canvas;
+		using var bitmap = ABitmap.CreateBitmap(260, 100, ABitmap.Config.Argb8888);
+		using var nativeCanvas = new ACanvas(bitmap);
+		// Seed the native matrix without changing the wrapper's drawing scale.
+		nativeCanvas.Scale(nativeScale, nativeScale);
+		using var platformCanvas = new PlatformCanvas { Canvas = nativeCanvas };
+		var canvas = new ScalingCanvas(platformCanvas);
 		canvas.Scale(displayScale, displayScale);
-		canvas.ConcatenateTransform(Matrix3x2.CreateScale(nativeScale));
 		canvas.FillColor = Colors.Red;
 		canvas.ConcatenateTransform(Matrix3x2.CreateTranslation(offsetX, 0));
 		canvas.FillRectangle(10, 10, 20, 20);
 
-		Assert.Equal(AColor.Red, context.Bitmap.GetPixel(expectedX, expectedY));
-		Assert.Equal(AColor.Transparent, context.Bitmap.GetPixel(incorrectX, expectedY));
+		Assert.Equal(AColor.Red, bitmap.GetPixel(expectedX, expectedY));
+		Assert.Equal(AColor.Transparent, bitmap.GetPixel(incorrectX, expectedY));
 	}
 
 	[Theory]
