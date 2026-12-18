@@ -1066,7 +1066,7 @@ namespace Microsoft.Maui.DeviceTests
 			var host = new ContentView();
 			await CreateHandlerAndAddToWindow(host, async () =>
 			{
-				var handler = CreateHandler<AdapterTrackingCarouselHandler>(carousel);
+				var handler = CreateHandler<AdapterTrackingCarouselHandler>(carousel, host.Handler.MauiContext);
 				var recycler = Assert.IsType<AdapterTrackingCarouselRecyclerView>(handler.PlatformView);
 				carousel.ScrollToRequested += (_, args) =>
 				{
@@ -1101,6 +1101,7 @@ namespace Microsoft.Maui.DeviceTests
 				};
 
 				host.Content = carousel;
+				Assert.Same(handler, carousel.Handler);
 				await AssertEventually(() => recycler.IsInitialized && carousel.Position == targetIndex &&
 					ReferenceEquals(carousel.CurrentItem, target) && GetPlatformPosition(handler) % items.Count == targetIndex);
 				Assert.Null(recycler.AfterLayout);
@@ -1130,8 +1131,8 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow(host, async () =>
 			{
 				var handler = useItemTemplate
-					? CreateHandler<AdapterTrackingCarouselHandler>(carousel)
-					: CreateHandler<TextCellTrackingCarouselHandler>(carousel);
+					? CreateHandler<AdapterTrackingCarouselHandler>(carousel, host.Handler.MauiContext)
+					: CreateHandler<TextCellTrackingCarouselHandler>(carousel, host.Handler.MauiContext);
 				var recycler = Assert.IsType<AdapterTrackingCarouselRecyclerView>(handler.PlatformView);
 				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
 				recycler.AfterLayout = () =>
@@ -1147,6 +1148,7 @@ namespace Microsoft.Maui.DeviceTests
 				};
 
 				host.Content = carousel;
+				Assert.Same(handler, carousel.Handler);
 				await AssertEventually(() => recycler.IsInitialized && (useItemTemplate
 					? (recycler.GetCenteredView() as ItemContentView)?.View is Label label && Equals(label.BindingContext, items[2])
 					: recycler.GetCenteredView() is TextView { Text: "C" }));
@@ -1185,7 +1187,7 @@ namespace Microsoft.Maui.DeviceTests
 			var host = new ContentView();
 			await CreateHandlerAndAddToWindow(host, async () =>
 			{
-				var handler = CreateHandler<AdapterTrackingCarouselHandler>(carousel);
+				var handler = CreateHandler<AdapterTrackingCarouselHandler>(carousel, host.Handler.MauiContext);
 				var recycler = Assert.IsType<AdapterTrackingCarouselRecyclerView>(handler.PlatformView);
 				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
 				const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
