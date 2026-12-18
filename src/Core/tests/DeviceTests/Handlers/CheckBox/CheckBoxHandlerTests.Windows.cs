@@ -12,6 +12,23 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CheckBoxHandlerTests
 	{
 		[Fact]
+		public Task NativeCheckBoxStartsAtGlyphOnlySize()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var native = new NativeCheckBoxFactory().CreateNative();
+				Assert.Equal(0d, native.MinWidth);
+				Assert.Equal(0d, native.MinHeight);
+				Assert.Equal(new Microsoft.UI.Xaml.Thickness(0), native.Padding);
+			});
+		}
+
+		sealed class NativeCheckBoxFactory : CheckBoxHandler
+		{
+			public CheckBox CreateNative() => base.CreatePlatformView();
+		}
+
+		[Fact]
 		public Task StateBackgroundOverridesOnlyApplyWithContent()
 		{
 			return InvokeOnMainThreadAsync(() =>

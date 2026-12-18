@@ -12,7 +12,12 @@ namespace Microsoft.Maui.Handlers
 		Grid? _glyphOnlyRoot;
 		UI.Xaml.Thickness _defaultRootMargin;
 
-		protected override CheckBox CreatePlatformView() => new();
+		protected override CheckBox CreatePlatformView()
+		{
+			var checkBox = new CheckBox();
+			SetGlyphOnlySize(checkBox);
+			return checkBox;
+		}
 
 		partial void UpdateContent(object? content)
 		{
@@ -22,6 +27,11 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			var wasGlyphOnly = native.Content is null;
+			if (wasGlyphOnly && (content is null or ""))
+			{
+				return;
+			}
+
 			if (native.Content is CheckBoxContentHost previous)
 			{
 				previous.DetachContent();
