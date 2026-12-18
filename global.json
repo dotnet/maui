@@ -14,6 +14,6 @@
   "msbuild-sdks": {
     "MSBuild.Sdk.Extras": "3.0.44",
     "Microsoft.Build.NoTargets": "3.7.0",
-    "Microsoft.DotNet.Arcade.Sdk": "11.0.0-beta.26615.123"
+    "Microsoft.DotNet.Arcade.Sdk": "11.0.0-beta.26616.125"
   }
 }
