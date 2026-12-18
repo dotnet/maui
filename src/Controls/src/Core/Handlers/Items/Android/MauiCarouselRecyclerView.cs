@@ -143,8 +143,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_carouselViewLoopManager == null)
 				return -1;
 
-			var carouselPosition = GetCarouselViewCurrentIndex(Carousel.Position);
-			var getGoIndex = _carouselViewLoopManager.GetGoToIndex(this, carouselPosition, args.Index);
+			var getGoIndex = _carouselViewLoopManager.GetGoToIndex(this, Carousel.Position, args.Index);
 
 			return getGoIndex;
 		}
@@ -581,16 +580,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							var selectionReplayPending = HasProtectedSelectionReplay();
 							if (!scrollRequested && !currentItemUpdated && !selectionReplayPending)
 							{
-								// A younger queued edit may have changed the last item before this callback runs.
-								var currentCount = keepLastItemInView ? ItemsViewAdapter.ItemsSource.Count : count;
-								var position = keepLastItemInView ? Math.Max(0, currentCount - 1) : carouselPosition;
+								// The source may have shrunk again since this change was delivered.
+								var currentCount = ItemsViewAdapter.ItemsSource.Count;
+								var lastPosition = Math.Max(0, currentCount - 1);
+								var position = keepLastItemInView ? lastPosition : Math.Clamp(carouselPosition, 0, lastPosition);
 								SetCurrentItem(position);
 								UpdatePosition(position);
 								if (Carousel.Loop)
 								{
 									UpdateLoopCentering(currentCount);
 								}
-								else
+								else if (currentCount > 0)
 								{
 									ScrollToPosition(position);
 								}
@@ -1072,11 +1072,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_noNeedForScroll = false;
 			var index = e.CenterItemIndex;
-			if (Carousel?.Loop == true)
-			{
-				index = GetCarouselViewCurrentIndex(index);
-			}
-
 			if (index == -1)
 				return;
 
@@ -1084,22 +1079,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			UpdateVisualStates();
 		}
 
-		int GetCarouselViewCurrentIndex(int index)
-		{
-			var centeredView = this.GetCenteredView();
-
-			if (centeredView is ItemContentView templatedCell)
-			{
-				var bContext = (templatedCell?.View as VisualElement)?.BindingContext;
-				index = ItemsViewAdapter.GetPositionForItem(bContext);
-			}
-			else
-			{
-				return -1;
-			}
-
-			return index;
-		}
+		int GetCarouselViewCurrentIndex() =>
+			ItemsViewAdapter is { } adapter && GetAdapter() == adapter
+				? CarouselViewOnScrollListener.GetItemIndex(this, this.GetCenteredView(), adapter.ItemsSource.Count, Carousel.Loop)
+				: RecyclerView.NoPosition;
 
 		void UpdatePosition(int position)
 		{
@@ -1115,10 +1098,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void SetCurrentItem(int carouselPosition)
 		{
-			if (ItemsViewAdapter?.ItemsSource?.Count == 0 || carouselPosition < 0)
+			if (ItemsViewAdapter?.ItemsSource is not { } source || (uint)carouselPosition >= (uint)source.Count)
 				return;
 
-			var item = ItemsViewAdapter.ItemsSource.GetItem(carouselPosition);
+			var item = source.GetItem(carouselPosition);
 			SetCurrentItemFromRenderer(item);
 		}
 
@@ -1720,6 +1703,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_scrollToCounter++;
 			_noNeedForScroll = false;
 			_gotoPosition = -1;
+			ScrollHelper.CancelPendingOffsetAdjustment();
 			if (rebuiltAdapter || (!_initialized && Carousel.Loop))
 			{
 				// Startup and a rebuilt looping adapter can both lack a realized center cell.
@@ -1764,7 +1748,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 			}
 
-			var centerPosition = GetCarouselViewCurrentIndex(carouselPosition);
+			var centerPosition = GetCarouselViewCurrentIndex();
 			var scroll = _gotoPosition == -1 && !Carousel.IsDragging && !Carousel.IsScrolling && centerPosition != carouselPosition;
 			// A realized center cell can supply the loop index before the first global layout callback.
 			if (scroll && (_initialized || !Carousel.Loop || centerPosition >= 0 || this.GetCenteredView() is not null))

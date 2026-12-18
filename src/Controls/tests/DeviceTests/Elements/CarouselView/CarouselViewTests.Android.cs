@@ -2387,6 +2387,35 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ScrollToIndexReportsTheCenteredOccurrenceOfADuplicateItem(bool loop)
+		{
+			SetupBuilder();
+			var carousel = new CarouselView
+			{
+				ItemsSource = new ObservableCollection<string> { "A", "B", "B" },
+				Loop = loop,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = Assert.IsAssignableFrom<MauiCarouselRecyclerView>(handler.PlatformView);
+				await AssertEventually(() => recycler.IsInitialized && GetPlatformPosition(handler) >= 0 &&
+					Equals(carousel.CurrentItem, "A"));
+
+				var reportedCenter = -1;
+				carousel.Scrolled += (_, args) => reportedCenter = args.CenterItemIndex;
+				carousel.ScrollTo(2, position: ScrollToPosition.Center, animate: false);
+
+				await AssertEventually(() => GetPlatformPosition(handler) is var position && position >= 0 &&
+					position % 3 == 2 && reportedCenter == 2 &&
+					carousel.Position == 2 && Equals(carousel.CurrentItem, "B"));
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false, false, false)]
 		[InlineData(true, true, false, false)]
 		[InlineData(false, false, true, false)]
