@@ -1,17 +1,16 @@
 #nullable disable
+using System;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific;
-using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WBrush = Microsoft.UI.Xaml.Media.Brush;
-using WContentPresenter = Microsoft.UI.Xaml.Controls.ContentPresenter;
 using WImageSource = Microsoft.UI.Xaml.Media.ImageSource;
-using WValueConverter = Microsoft.UI.Xaml.Data.IValueConverter;
 using WVisibility = Microsoft.UI.Xaml.Visibility;
 
 namespace Microsoft.Maui.Controls.Platform
 {
+	[WinRT.GeneratedBindableCustomProperty(new[] { nameof(TitleView) }, new Type[] { })]
 	public sealed partial class PageControl : ContentControl, IToolbarProvider, ITitleViewRendererController
 	{
 		public static readonly DependencyProperty TitleVisibilityProperty = DependencyProperty.Register(nameof(TitleVisibility), typeof(WVisibility), typeof(PageControl), new PropertyMetadata(WVisibility.Visible));
@@ -36,7 +35,6 @@ namespace Microsoft.Maui.Controls.Platform
 
 		CommandBar _commandBar;
 		FrameworkElement _titleViewPresenter;
-		Microsoft.UI.Xaml.Controls.ContentPresenter _titleViewContent;
 
 		ToolbarPlacement _toolbarPlacement;
 		bool _toolbarDynamicOverflowEnabled = true;
@@ -162,9 +160,6 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_titleViewPresenter = GetTemplateChild("TitleViewPresenter") as FrameworkElement;
 
-			_titleViewContent = GetTemplateChild("TitleViewContent") as Microsoft.UI.Xaml.Controls.ContentPresenter;
-			UpdateTitleViewContent();
-
 			_commandBar = GetTemplateChild("CommandBar") as CommandBar;
 
 			_titleViewManager = new TitleViewManager(this);
@@ -178,16 +173,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		static void OnTitleViewPropertyChanged(DependencyObject dependencyObject, DependencyPropertyChangedEventArgs e)
 		{
-			var pageControl = (PageControl)dependencyObject;
-			pageControl.UpdateTitleViewContent();
-			pageControl._titleViewManager?.OnTitleViewPropertyChanged();
-		}
-
-		void UpdateTitleViewContent()
-		{
-			if (_titleViewContent is { Tag: WValueConverter converter } presenter &&
-				TemplatePropertyValues.CanSet(presenter, WContentPresenter.ContentProperty))
-				TemplatePropertyValues.Set(presenter, WContentPresenter.ContentProperty, converter.Convert(TitleView, typeof(object), null, string.Empty));
+			((PageControl)dependencyObject)._titleViewManager?.OnTitleViewPropertyChanged();
 		}
 
 		void UpdateToolbarDynamicOverflowEnabled()
