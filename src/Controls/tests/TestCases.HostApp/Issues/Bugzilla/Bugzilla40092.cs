@@ -43,6 +43,9 @@ public class Bugzilla40092 : TestContentPage
 	protected override async void OnAppearing()
 	{
 		base.OnAppearing();
+#if IOS
+		await Task.Delay(500);
+#endif
 		await DisplayAlertAsync("Instruction", "If you see just the black color, the test pass. (Ignore the navigation bar)", Ok);
 	}
 }
