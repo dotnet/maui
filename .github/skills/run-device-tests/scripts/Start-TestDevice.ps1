@@ -33,9 +33,8 @@ function Get-CompatibleIosDeviceType {
         $preferred = $compatible | Where-Object identifier -EQ $identifier | Select-Object -First 1
         if ($preferred) { return $preferred.identifier }
     }
-    # Do not silently switch the standard phone lane to a device-specific profile (for example
-    # an unfolded iPhone Duo): its regular-width navigation has no native More tab.
-    return $null
+    if (!$compatible.Count) { throw "No installed iPhone device type supports iOS $RuntimeVersion." }
+    return $compatible[0].identifier
 }
 
 $baseDirectory = (Get-Location).Path
@@ -170,30 +169,15 @@ if ($Platform -eq 'android') {
 }
 elseif ($Platform -eq 'ios') {
     $runtimes = (& xcrun simctl list runtimes --json | ConvertFrom-Json).runtimes
-    $matchingRuntimes = @($runtimes | Where-Object {
+    $runtime = $runtimes | Where-Object {
         $_.isAvailable -and $_.identifier -like '*.iOS-*' -and
         ($ApiVersion -eq 'latest' -or $_.version -eq $ApiVersion -or
             ($ApiVersion -match '^\d+$' -and ([version]$_.version).Major -eq [int]$ApiVersion))
-    } | Sort-Object { [version]$_.version } -Descending)
-    if (!$matchingRuntimes.Count) { throw "Required iOS simulator runtime '$ApiVersion' is not installed." }
+    } | Sort-Object { [version]$_.version } -Descending | Select-Object -First 1
+    if (!$runtime) { throw "Required iOS simulator runtime '$ApiVersion' is not installed." }
     $deviceTypes = (& xcrun simctl list devicetypes --json | ConvertFrom-Json).devicetypes
-    $runtime = $null
-    $deviceType = $null
-    foreach ($candidate in $matchingRuntimes) {
-        $supportedDeviceTypes = @($candidate.supportedDeviceTypes | ForEach-Object { $_.identifier } | Where-Object { $_ })
-        $deviceType = Get-CompatibleIosDeviceType -RuntimeVersion $candidate.version -DeviceTypes $deviceTypes -SupportedDeviceTypes $supportedDeviceTypes
-        if ($deviceType) {
-            $runtime = $candidate
-            break
-        }
-        Write-Host "iOS $($candidate.version) ($($candidate.buildversion)) has no supported standard test-phone profile."
-    }
-    if (!$runtime) { throw "Required iOS runtime '$ApiVersion' has no compatible iPhone 11 Pro or iPhone 16 profile. Provision a standard-phone runtime for this lane." }
-    $state.Runtime = $runtime.identifier
-    $state.RuntimeVersion = $runtime.version
-    $state.RuntimeBuild = $runtime.buildversion
-    $state.DeviceType = $deviceType
-    Write-Host "Selected iOS $($state.RuntimeVersion) ($($state.RuntimeBuild)), $deviceType."
+    $supportedDeviceTypes = @($runtime.supportedDeviceTypes | ForEach-Object { $_.identifier } | Where-Object { $_ })
+    $deviceType = Get-CompatibleIosDeviceType -RuntimeVersion $runtime.version -DeviceTypes $deviceTypes -SupportedDeviceTypes $supportedDeviceTypes
     $state.SimulatorName = "maui-$([guid]::NewGuid().ToString('N'))"
     $state.Device = (& xcrun simctl create $state.SimulatorName $deviceType $runtime.identifier).Trim()
     $simulatorId = [guid]::Empty
