@@ -153,7 +153,24 @@ void ExecuteUITests(string project, string app, string device, string resultsDir
 	SetEnvironmentVariable("APPIUM_LOG_FILE", appiumLog);
 
 	Information("Run UITests project {0}", project);
-	RunUITestsWithRetry(project, config, toolPath, resultsFileName);
+	var tipsCleanupLog = appiumLog + ".tips-cleanup.log";
+	System.IO.File.Delete(tipsCleanupLog);
+	SetEnvironmentVariable("MAUI_CATALYST_TIPS_CLEANUP_LOG", tipsCleanupLog);
+	if (EnvironmentVariable("MAUI_DISMISS_CATALYST_TIPS_ALERT") != "true")
+		Information("Catalyst Tips cleanup: not enabled by runner setup.");
+	try
+	{
+		RunUITestsWithRetry(project, config, toolPath, resultsFileName);
+	}
+	finally
+	{
+		// MTP can capture test stdout without writing it to the job log.
+		if (System.IO.File.Exists(tipsCleanupLog))
+		{
+			foreach (var line in System.IO.File.ReadLines(tipsCleanupLog))
+				Information("{0}", line);
+		}
+	}
 	Information("UI Tests completed.");
 }
 
