@@ -376,7 +376,7 @@ namespace Microsoft.Maui.Graphics
 		/// </remarks>
 		public void Close()
 		{
-			if (!Closed)
+			if (_subPathCount > 0 && !Closed)
 			{
 				_subPathsClosed.RemoveAt(_subPathCount - 1);
 				_subPathsClosed.Add(true);
@@ -391,7 +391,7 @@ namespace Microsoft.Maui.Graphics
 		/// </summary>
 		public void Open()
 		{
-			if (_operations[_operations.Count - 1] == PathOperation.Close)
+			if (_operations.Count > 0 && _operations[_operations.Count - 1] == PathOperation.Close)
 			{
 				_subPathsClosed.RemoveAt(_subPathCount - 1);
 				_subPathsClosed.Add(false);
@@ -917,35 +917,33 @@ namespace Microsoft.Maui.Graphics
 			return null;
 		}
 
+		void RebuildSubPathState()
+		{
+			_subPathCount = 0;
+			_subPathsClosed.Clear();
+			for (var i = 0; i < _operations.Count; i++)
+			{
+				var operation = _operations[i];
+				if (operation == PathOperation.Move ||
+					(operation == PathOperation.Arc && (i == 0 || _operations[i - 1] == PathOperation.Close)))
+				{
+					_subPathCount++;
+					_subPathsClosed.Add(false);
+				}
+				else if (operation == PathOperation.Close && _subPathCount > 0)
+				{
+					_subPathsClosed[_subPathCount - 1] = true;
+				}
+			}
+		}
+
 		private void RemoveAllAfter(int pointIndex, int segmentIndex, int arcIndex, int arcClockwiseIndex)
 		{
 			_points.RemoveRange(pointIndex, _points.Count - pointIndex);
 			_operations.RemoveRange(segmentIndex, _operations.Count - segmentIndex);
 			_arcAngles.RemoveRange(arcIndex, _arcAngles.Count - arcIndex);
 			_arcClockwise.RemoveRange(arcClockwiseIndex, _arcClockwise.Count - arcClockwiseIndex);
-
-			_subPathCount = 0;
-			_subPathsClosed.Clear();
-
-			foreach (var operation in _operations)
-			{
-				if (operation == PathOperation.Move)
-				{
-					_subPathCount++;
-					_subPathsClosed.Add(false);
-				}
-				else if (operation == PathOperation.Close)
-				{
-					_subPathsClosed.RemoveAt(_subPathCount);
-					_subPathsClosed.Add(true);
-				}
-			}
-
-			if (_subPathCount > 0)
-			{
-				_subPathCount--;
-			}
-
+			RebuildSubPathState();
 			Invalidate();
 		}
 
@@ -1050,6 +1048,7 @@ namespace Microsoft.Maui.Graphics
 								}
 							}
 
+							RebuildSubPathState();
 							return;
 						}
 
@@ -1061,6 +1060,7 @@ namespace Microsoft.Maui.Graphics
 						{
 							_points.RemoveAt(pointIndex);
 							_operations.RemoveAt(segmentIndex);
+							RebuildSubPathState();
 							return;
 						}
 
@@ -1073,6 +1073,7 @@ namespace Microsoft.Maui.Graphics
 							_points.RemoveAt(pointIndex);
 							_points.RemoveAt(pointIndex);
 							_operations.RemoveAt(segmentIndex);
+							RebuildSubPathState();
 							return;
 						}
 
@@ -1086,6 +1087,7 @@ namespace Microsoft.Maui.Graphics
 							_points.RemoveAt(pointIndex);
 							_points.RemoveAt(pointIndex);
 							_operations.RemoveAt(segmentIndex);
+							RebuildSubPathState();
 							return;
 						}
 
@@ -1101,6 +1103,7 @@ namespace Microsoft.Maui.Graphics
 							_arcAngles.RemoveAt(arcIndex);
 							_arcAngles.RemoveAt(arcIndex);
 							_arcClockwise.RemoveAt(arcClockwiseIndex);
+							RebuildSubPathState();
 							return;
 						}
 
@@ -1113,6 +1116,7 @@ namespace Microsoft.Maui.Graphics
 						if (segment == segmentIndex)
 						{
 							_operations.RemoveAt(segmentIndex);
+							RebuildSubPathState();
 							return;
 						}
 					}

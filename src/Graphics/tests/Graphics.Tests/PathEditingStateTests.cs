@@ -1,0 +1,120 @@
+using Xunit;
+
+namespace Microsoft.Maui.Graphics.Tests;
+
+public class PathEditingStateTests
+{
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void TruncationPreservesRemainingFigureState(bool closed)
+	{
+		var path = new PathF(0, 0).LineTo(10, 10);
+		if (closed)
+			path.Close();
+		var remaining = path.OperationCount;
+		path.MoveTo(20, 20).LineTo(30, 30);
+
+		path.RemoveAllSegmentsAfter(remaining);
+
+		Assert.Equal(remaining, path.OperationCount);
+		Assert.Equal(1, path.SubPathCount);
+		Assert.Equal(closed, path.IsSubPathClosed(0));
+		Assert.Equal(closed, path.Closed);
+		path.Close();
+		Assert.True(path.IsSubPathClosed(0));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void TruncationPreservesStandaloneArc(bool closed)
+	{
+		var path = new PathF().AddArc(0, 0, 20, 30, 10, 120, true);
+		if (closed)
+			path.Close();
+		var remaining = path.OperationCount;
+		path.MoveTo(40, 40).LineTo(50, 50);
+
+		path.RemoveAllSegmentsAfter(remaining);
+
+		Assert.Equal(1, path.SubPathCount);
+		Assert.Equal(closed, path.IsSubPathClosed(0));
+		Assert.Equal(10, path.GetArcAngle(0));
+		Assert.Equal(120, path.GetArcAngle(1));
+		Assert.True(path.GetArcClockwise(0));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void RemovingLastMoveUpdatesFigureCount(bool previousFigure)
+	{
+		var path = new PathF();
+		if (previousFigure)
+			path.MoveTo(0, 0).LineTo(10, 10);
+		path.MoveTo(20, 20);
+
+		path.RemoveSegment(path.OperationCount - 1);
+
+		Assert.Equal(previousFigure ? 1 : 0, path.SubPathCount);
+		Assert.False(path.IsSubPathClosed(0));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void RemovingStandaloneArcUpdatesFigureCount(bool previousFigure)
+	{
+		var path = new PathF();
+		if (previousFigure)
+		{
+			path.MoveTo(0, 0).LineTo(10, 10);
+			path.Close();
+		}
+		path.AddArc(20, 20, 40, 40, 0, 90, false);
+
+		path.RemoveSegment(path.OperationCount - 1);
+
+		Assert.Equal(previousFigure ? 1 : 0, path.SubPathCount);
+		Assert.Equal(previousFigure, path.IsSubPathClosed(0));
+	}
+
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	public void RemovingCloseReopensOnlyItsFigure(int figure)
+	{
+		var path = new PathF(0, 0).LineTo(10, 10);
+		path.Close();
+		path.MoveTo(20, 20).LineTo(30, 30);
+		path.Close();
+
+		path.RemoveSegment(figure == 0 ? 2 : 5);
+
+		Assert.Equal(2, path.SubPathCount);
+		Assert.Equal(figure != 0, path.IsSubPathClosed(0));
+		Assert.Equal(figure != 1, path.IsSubPathClosed(1));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void EmptyPathCanBeOpenedAndClosed(bool truncate)
+	{
+		var path = new PathF();
+		if (truncate)
+		{
+			path.MoveTo(0, 0).LineTo(10, 10);
+			path.Close();
+			path.RemoveAllSegmentsAfter(0);
+		}
+
+		path.Open();
+		path.Close();
+
+		Assert.Equal(0, path.OperationCount);
+		Assert.Equal(0, path.SubPathCount);
+		Assert.False(path.Closed);
+	}
+}
