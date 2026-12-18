@@ -8,6 +8,7 @@ using Android.Views;
 using AndroidX.Core.View;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Graphics.Platform;
+using AView = Android.Views.View;
 using Rectangle = Microsoft.Maui.Graphics.Rect;
 
 namespace Microsoft.Maui.Platform
@@ -137,10 +138,11 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
-			if (layout is IView { Handler: IPageHandler } page)
+			if (layout is IView { Handler: IPageHandler handler } page)
 			{
-				this.UpdateAnchorX(page);
-				this.UpdateAnchorY(page);
+				var transformView = handler.ContainerView as AView ?? this;
+				transformView.UpdateAnchorX(page);
+				transformView.UpdateAnchorY(page);
 			}
 
 			var destination = _context.ToCrossPlatformRectInReferenceFrame(left, top, right, bottom);
