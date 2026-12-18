@@ -30,9 +30,11 @@ public class PlatformCanvasTests
 	}
 
 	[Theory]
-	[InlineData(1f, 220, 40, 130)]
-	[InlineData(0.5f, 200, 20, 110)]
-	public void ConcatenateTransformScalesTranslationByDisplayDensity(float nativeScale, int expectedX, int expectedY, int incorrectX)
+	[InlineData(1f, true, 220, 40, 130)]
+	[InlineData(1f, false, 220, 40, 130)]
+	[InlineData(0.5f, true, 200, 20, 110)]
+	[InlineData(0.5f, false, 110, 20, 200)]
+	public void TranslationAtDisplayDensityPreservesCompositionOrder(float nativeScale, bool concatenate, int expectedX, int expectedY, int incorrectX)
 	{
 		const int displayScale = 2;
 		const int offsetX = 90;
@@ -45,7 +47,12 @@ public class PlatformCanvasTests
 		var canvas = new ScalingCanvas(platformCanvas);
 		canvas.Scale(displayScale, displayScale);
 		canvas.FillColor = Colors.Red;
-		canvas.ConcatenateTransform(Matrix3x2.CreateTranslation(offsetX, 0));
+		// Concatenation applies the pixel offset after the native scale; Translate applies it before.
+		if (concatenate)
+			canvas.ConcatenateTransform(Matrix3x2.CreateTranslation(offsetX, 0));
+		else
+			canvas.Translate(offsetX, 0);
+
 		canvas.FillRectangle(10, 10, 20, 20);
 
 		Assert.Equal(AColor.Red, bitmap.GetPixel(expectedX, expectedY));
