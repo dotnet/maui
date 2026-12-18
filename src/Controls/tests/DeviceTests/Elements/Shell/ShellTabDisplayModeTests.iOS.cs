@@ -279,6 +279,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				void AssertVisibility(string step, bool hidden, bool sidebarHidden)
 				{
+					var sidebarHiddenBeforeLayout = controller.Sidebar.Hidden;
 					for (int i = 0; i < 2; i++)
 					{
 						controller.View.SetNeedsLayout();
@@ -286,7 +287,8 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.True(hidden == controller.TabBarHidden,
 							$"{step}: expected TabBarHidden={hidden}, actual {controller.TabBarHidden}.");
 						Assert.True(sidebarHidden == controller.Sidebar.Hidden,
-							$"{step}: expected Sidebar.Hidden={sidebarHidden}, actual {controller.Sidebar.Hidden}.");
+							$"{step} (layout pass {i}): expected Sidebar.Hidden={sidebarHidden}, actual {controller.Sidebar.Hidden}; " +
+							$"before layout {sidebarHiddenBeforeLayout}, mode {controller.Mode}.");
 					}
 				}
 			});
@@ -542,8 +544,10 @@ namespace Microsoft.Maui.DeviceTests
 
 				var more = controller.MoreNavigationController;
 				var nativeDetail = Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController;
-				await AssertEventually(() => more.TopViewController == nativeDetail,
-					message: "The pushed detail must move to More when the section overflows.");
+				// UIKit defers (and returns null from) navigation calls made while a transition is running.
+				await AssertEventually(() => more.TopViewController == nativeDetail &&
+					more.GetTransitionCoordinator() is null && controller.GetTransitionCoordinator() is null,
+					timeout: 5000, message: "The pushed detail must move to More when the section overflows.");
 				if (popToMoreList)
 				{
 					var list = more.ViewControllers[0];
@@ -555,7 +559,7 @@ namespace Microsoft.Maui.DeviceTests
 						shell.PropertyChanged += DisconnectOnCurrentStateChange;
 						try
 						{
-							Assert.Contains(nativeDetail, Assert.IsType<UIViewController[]>(more.PopToRootViewController(true)));
+							Assert.Contains(nativeDetail, PopMoreToList());
 							await AssertEventually(() => ((IElementHandler)itemHandler).VirtualView is null,
 								message: "Disconnecting during the More pop must disconnect the item handler.");
 						}
@@ -574,8 +578,8 @@ namespace Microsoft.Maui.DeviceTests
 							}
 						}
 					}
-					Assert.Contains(nativeDetail, Assert.IsType<UIViewController[]>(more.PopToRootViewController(true)));
-					await AssertEventually(() => section.Stack.Count == 1,
+					Assert.Contains(nativeDetail, PopMoreToList());
+					await AssertEventually(() => section.Stack.Count == 1, timeout: 5000,
 						message: "Popping More to its list must pop the section to its root.");
 					controller.View.SetNeedsLayout();
 					controller.View.LayoutIfNeeded();
@@ -586,7 +590,7 @@ namespace Microsoft.Maui.DeviceTests
 				using var backSender = new UIButton();
 				backSender.SendAction(Assert.IsType<UIAction>(nativeDetail.NavigationItem.BackAction));
 				await AssertEventually(() => shell.CurrentPage == root && section.Stack.Count == 1 &&
-					more.TopViewController == nativeRoot,
+					more.TopViewController == nativeRoot, timeout: 5000,
 					message: "The More back action must pop the section to its root.");
 
 				if (returnWithRootOnly)
@@ -626,8 +630,18 @@ namespace Microsoft.Maui.DeviceTests
 				Shell.SetBackButtonBehavior(nextDetail, null);
 				backSender.SendAction(retainedAction);
 				await AssertEventually(() => shell.CurrentPage == root && section.Stack.Count == 1 &&
-					navigation.TopViewController == nativeRoot,
+					navigation.TopViewController == nativeRoot, timeout: 5000,
 					message: "The retained back action must pop the returned section.");
+
+				UIViewController[] PopMoreToList()
+				{
+					var stackLength = more.ViewControllers?.Length ?? 0;
+					var transitioning = more.GetTransitionCoordinator() is not null;
+					var popped = more.PopToRootViewController(true);
+					Assert.True(popped is not null,
+						$"More did not pop to its list: {stackLength} controllers, transition running: {transitioning}.");
+					return popped;
+				}
 			});
 		}
 
