@@ -1,5 +1,6 @@
 ﻿#nullable enable
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
@@ -27,11 +28,11 @@ public partial class ViewHandler
 		}
 	}
 
+	[SuppressMessage("Performance", "CA1822", Justification = "Implements the instance disconnect hook shared across platforms.")]
 	partial void DisconnectingHandler(PlatformView platformView)
 	{
 		ControlExtensions.BackgroundImageRequests.Begin(platformView);
 		FocusManagerMapping.Remove(platformView);
-		UpdateIsFocused(false);
 	}
 
 	static partial void MappingFrame(IViewHandler handler, IView view)
