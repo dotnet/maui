@@ -1,6 +1,9 @@
 using System;
 using System.Threading.Tasks;
 using Android.Content;
+using Android.Graphics;
+using Android.OS;
+using Android.Views;
 using AndroidX.SwipeRefreshLayout.Widget;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
@@ -10,6 +13,12 @@ using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
 {
+	[CollectionDefinition(nameof(RefreshViewTests), DisableParallelization = true)]
+	public sealed class RefreshViewTestCollection
+	{
+	}
+
+	[Collection(nameof(RefreshViewTests))]
 	public partial class RefreshViewTests
 	{
 		[Fact]
@@ -81,6 +90,78 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task NativePullToRefreshReplacesContentAfterDrawing()
+		{
+			SetupCallbackRefreshHandler();
+			var original = new Label { Text = "Before refresh" };
+			var replacement = new Label { Text = "After refresh" };
+			var refreshView = new RefreshView { Content = original };
+
+			const string switchName = RefreshViewHandler.DeferRefreshCallbacksSwitch;
+			AppContext.TryGetSwitch(switchName, out var previous);
+			AppContext.SetSwitch(switchName, true);
+			try
+			{
+				await CreateHandlerAndAddToWindow<CallbackRefreshViewHandler>(refreshView, async handler =>
+				{
+					var nativeView = Assert.IsType<CallbackRefreshLayout>(handler.PlatformView);
+					var originalPlatformView = original.ToPlatform();
+					Assert.Same(nativeView, originalPlatformView.Parent);
+
+					var refreshRaisedDuringDraw = false;
+					void ObserveRefresh(object sender, EventArgs args) =>
+						refreshRaisedDuringDraw = nativeView.IsDrawingChildren;
+
+					var commandRanDuringDraw = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+					refreshView.Command = new Command(() =>
+					{
+						var isDrawing = nativeView.IsDrawingChildren;
+						// Fail the test instead of mutating the child list mid-draw if the regression returns.
+						if (!isDrawing)
+							refreshView.Content = replacement;
+						commandRanDuringDraw.SetResult(isDrawing);
+					});
+
+					nativeView.Refresh += ObserveRefresh;
+					try
+					{
+						PullToRefresh(nativeView);
+						var ranDuringDraw = await commandRanDuringDraw.Task.WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.True(refreshRaisedDuringDraw, "The native swipe must notify during child drawing.");
+						Assert.False(ranDuringDraw, "The refresh command must run after child drawing.");
+						Assert.Null(originalPlatformView.Parent);
+						Assert.Same(nativeView, replacement.ToPlatform().Parent);
+					}
+					finally
+					{
+						nativeView.Refresh -= ObserveRefresh;
+					}
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
+		static void PullToRefresh(CallbackRefreshLayout nativeView)
+		{
+			Assert.True(nativeView.Width > 0 && nativeView.Height > 0, "The refresh view must be laid out before pulling.");
+			nativeView.SetDistanceToTriggerSync(1);
+			var x = nativeView.Width / 2f;
+			var startY = nativeView.Height / 4f;
+			var endY = nativeView.Height * 3 / 4f;
+			var downTime = SystemClock.UptimeMillis();
+
+			using var down = MotionEvent.Obtain(downTime, downTime, MotionEventActions.Down, x, startY, MetaKeyStates.None);
+			using var move = MotionEvent.Obtain(downTime, downTime + 16, MotionEventActions.Move, x, endY, MetaKeyStates.None);
+			using var up = MotionEvent.Obtain(downTime, downTime + 32, MotionEventActions.Up, x, endY, MetaKeyStates.None);
+			Assert.True(nativeView.OnTouchEvent(down));
+			Assert.True(nativeView.OnTouchEvent(move));
+			nativeView.OnTouchEvent(up);
+		}
+
 		void SetupCallbackRefreshHandler() =>
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 				handlers.AddHandler<RefreshView, CallbackRefreshViewHandler>()));
@@ -93,6 +174,21 @@ namespace Microsoft.Maui.DeviceTests
 		class CallbackRefreshLayout(Context context) : MauiSwipeRefreshLayout(context)
 		{
 			SwipeRefreshLayout.IOnRefreshListener _listener;
+
+			public bool IsDrawingChildren { get; private set; }
+
+			protected override void DispatchDraw(Canvas canvas)
+			{
+				IsDrawingChildren = true;
+				try
+				{
+					base.DispatchDraw(canvas);
+				}
+				finally
+				{
+					IsDrawingChildren = false;
+				}
+			}
 
 			public override void SetOnRefreshListener(SwipeRefreshLayout.IOnRefreshListener listener)
 			{
