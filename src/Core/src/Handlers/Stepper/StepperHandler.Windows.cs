@@ -1,5 +1,6 @@
 ﻿#nullable disable
 using System;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -59,12 +60,16 @@ namespace Microsoft.Maui.Handlers
 			if (sender is not MauiStepper stepper || stepper != PlatformView)
 				return;
 
-			// A button can lose focus to another button in the same template.
-			var focusedElement = stepper.XamlRoot is { } root
-				? FocusManager.GetFocusedElement(root) as DependencyObject
-				: null;
+			// WinUI retains the focused element for restoration when its content island loses focus.
+			if (stepper.XamlRoot is not { ContentIsland: { } island } root ||
+				!InputFocusController.GetForIsland(island).HasFocus)
+			{
+				UpdateIsFocused(false);
+				return;
+			}
 
-			for (var element = focusedElement; element is UIElement; element = VisualTreeHelper.GetParent(element))
+			for (var element = FocusManager.GetFocusedElement(root) as DependencyObject;
+				element is UIElement; element = VisualTreeHelper.GetParent(element))
 			{
 				if (element == stepper)
 				{

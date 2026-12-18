@@ -11,19 +11,25 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class StepperHandlerTests
 	{
 		[Fact]
-		public Task StepperControlIsNotTabStopWhileButtonsRemainTabStops() =>
+		public Task TabFromSliderMovesDirectlyToStepperButtons() =>
 			InvokeOnMainThreadAsync(async () =>
 			{
 				var stepper = CreateHandler(new StepperStub { Maximum = 10, Value = 0.5, Interval = 0.1 }).PlatformView;
+				var slider = new Slider();
+				var panel = new StackPanel { Width = 300, Children = { slider, stepper } };
 
-				await stepper.AttachAndRun(() =>
+				await panel.AttachAndRun(() =>
 				{
 					var minus = Assert.IsType<Button>(stepper.GetDescendantByName<Button>("Minus"));
 					var plus = Assert.IsType<Button>(stepper.GetDescendantByName<Button>("Plus"));
+					var root = panel.XamlRoot;
+					var options = new FindNextElementOptions { SearchRoot = root.Content };
 
-					Assert.False(stepper.IsTabStop);
-					Assert.True(minus.IsTabStop);
-					Assert.True(plus.IsTabStop);
+					Assert.True(slider.Focus(FocusState.Keyboard));
+					Assert.True(FocusManager.TryMoveFocus(FocusNavigationDirection.Next, options));
+					Assert.Same(minus, FocusManager.GetFocusedElement(root));
+					Assert.True(FocusManager.TryMoveFocus(FocusNavigationDirection.Next, options));
+					Assert.Same(plus, FocusManager.GetFocusedElement(root));
 				}, MauiContext);
 			});
 
@@ -55,6 +61,38 @@ namespace Microsoft.Maui.DeviceTests
 
 					Assert.True(slider.Focus(FocusState.Programmatic));
 					await AssertEventually(() => !stepper.IsFocused);
+				}, MauiContext);
+			});
+
+		[Fact]
+		public Task StepperClearsAndRestoresFocusWhenWindowActivationChanges() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var stepper = new StepperStub { Maximum = 10, Value = 0.5, Interval = 0.1 };
+				var nativeStepper = CreateHandler(stepper).PlatformView;
+				var slider = new Slider();
+				var panel = new StackPanel { Width = 300, Children = { slider, nativeStepper } };
+
+				await panel.AttachAndRun<bool>(async window =>
+				{
+					Assert.True(slider.Focus(FocusState.Programmatic));
+					Assert.True(stepper.Focus());
+					await AssertEventually(() => stepper.IsFocused);
+
+					var otherWindow = new Window { Content = new Button { Content = "Other window" } };
+					try
+					{
+						otherWindow.Activate();
+						await AssertEventually(() => !stepper.IsFocused);
+					}
+					finally
+					{
+						otherWindow.Close();
+					}
+
+					window.Activate();
+					await AssertEventually(() => stepper.IsFocused);
+					return true;
 				}, MauiContext);
 			});
 
