@@ -192,11 +192,38 @@ sealed class LargeTitleScrollCoordinator
 		var initialInset = scrollView.AdjustedContentInset.Top;
 
 		// A UITableViewController needs containment to inherit the page's safe area.
-		if (host.Handler is IPlatformViewHandler { ViewController: { ParentViewController: null } child })
+		if (host.Handler is IPlatformViewHandler { ViewController: { ParentViewController: null } child } platformHandler)
 		{
 			pageController.AddChildViewController(child);
-			child.DidMoveToParentViewController(pageController);
 			_childController = new(child);
+			if (platformHandler is Handlers.Compatibility.ListViewRenderer &&
+				child.ViewIfLoaded == scrollView && scrollView.Window is not null &&
+				scrollView.SafeAreaInsets.Top == 0 && platformHandler.ContainerView is { } parent &&
+				scrollView.Superview == parent && root.SafeAreaInsets.Top > 0)
+			{
+				// A table already in the window can retain its uncontained safe area.
+				// Install the controller's root view after AddChild, as UIKit containment requires.
+				var index = Array.IndexOf(parent.Subviews, scrollView);
+				if (index >= 0)
+				{
+					scrollView.RemoveFromSuperview();
+					if (host.Handler == platformHandler && GetSupportedScrollView(host) == scrollView &&
+						parent.Handle != IntPtr.Zero && scrollView.Superview is null)
+						parent.InsertSubview(scrollView, index);
+				}
+			}
+			if (_scrollView != registration)
+				return;
+			child.DidMoveToParentViewController(pageController);
+			if (_scrollView != registration)
+				return;
+			if (!IsCurrentOwner(root, pageController, owner) || !IsInPreparedBranch(host, topChild, layout) ||
+				GetSupportedScrollView(host) != scrollView)
+			{
+				ResetRegistration();
+				root.SetNeedsLayout();
+				return;
+			}
 		}
 
 		if (host is VisualElement element)
