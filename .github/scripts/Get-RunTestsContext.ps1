@@ -20,9 +20,7 @@ param(
     [switch]$PostUnsupportedComment,
     # 'ui' (/review run-ui-tests, maui-pr-uitests), 'device' (/review run-device-tests, maui-pr-devicetests)
     # or 'all' (/review run-tests: both, each suite's inventory and hints under `ui` and `device`).
-    [ValidateSet('ui', 'device', 'all')][string]$Suite = 'ui',
-    # The readiness gate also runs the whole maui-pr pipeline (only with -Suite all).
-    [switch]$IncludeMauiPr
+    [ValidateSet('ui', 'device', 'all')][string]$Suite = 'ui'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -65,8 +63,7 @@ if (-not $suites.Count) {
         $posted = $body | & gh api -X POST "repos/$Repository/issues/$PrNumber/comments" --input -
         if ($LASTEXITCODE -eq 0) { Hide-RunTestsOutdatedComments -Repository $Repository -PrNumber $PrNumber -KeepId (($posted -join "`n") | ConvertFrom-Json).id }
     }
-    # unsupported=true: the base can't run these tests at all, so MAUI Autopilot finishes instead of retrying.
-    if ($env:GITHUB_OUTPUT) { "ready=false", "unsupported=true" | Add-Content -LiteralPath $env:GITHUB_OUTPUT }
+    if ($env:GITHUB_OUTPUT) { "ready=false" | Add-Content -LiteralPath $env:GITHUB_OUTPUT }
     return
 }
 
@@ -209,13 +206,6 @@ $counts = foreach ($part in $suites) {
 if ($combined) {
     # The suites that can run on this PR's target branch, and why any other cannot.
     $context.suites = @($suites)
-    # Suites that run in full, without an AI selection.
-    $context.fullSuites = @()
-    if ($IncludeMauiPr) {
-        Set-RunTestsSuite 'mauipr' -Combined
-        if (Test-RunTestsDispatchAt $pr.base.ref) { $context.fullSuites = @('mauipr') }
-        else { $notes.Add("``maui-pr`` can't run on PRs that target ``$($pr.base.ref)`` yet: that branch's $($script:RunTestsPipelinePath) doesn't build $($script:RunTestsDispatchBranchPrefix)* dispatches.") }
-    }
     $context.notes = @($notes)
 }
 
