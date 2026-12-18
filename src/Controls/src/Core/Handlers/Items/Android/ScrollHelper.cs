@@ -32,6 +32,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_lastScrollY = _recyclerView.ComputeVerticalScrollOffset();
 		}
 
+		// An explicit scroll supersedes an earlier collection update's attempt to keep the old offset.
+		public void CancelPendingOffsetAdjustment() => _undoNextScrollAdjustment = false;
+
 		public void AdjustScroll()
 		{
 			// This is the layout that makes the jumps requested before it.
@@ -249,6 +252,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_pendingScrollAdjustment = null;
 
+			if (TryCenterCarouselItem(index, scrollToPosition, horizontal: false))
+				return;
+
 			var viewRect = GetViewRect(index);
 
 			if (viewRect == null)
@@ -277,6 +283,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_pendingScrollAdjustment = null;
 
+			if (TryCenterCarouselItem(index, scrollToPosition, horizontal: true))
+				return;
+
 			var viewRect = GetViewRect(index);
 
 			if (viewRect == null)
@@ -299,6 +308,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			_recyclerView.ScrollBy(offset, 0);
+		}
+
+		bool TryCenterCarouselItem(int index, ScrollToPosition position, bool horizontal)
+		{
+			if (position != ScrollToPosition.Center || _recyclerView is not MauiCarouselRecyclerView)
+				return false;
+
+			// A full-page item may already be partly visible; its clipped rectangle
+			// would move it only halfway to the requested center.
+			if (_recyclerView.FindViewHolderForAdapterPosition(index)?.ItemView is { } view)
+			{
+				if (horizontal)
+					_recyclerView.ScrollBy((view.Left + view.Right - _recyclerView.Width) / 2, 0);
+				else
+					_recyclerView.ScrollBy(0, (view.Top + view.Bottom - _recyclerView.Height) / 2);
+			}
+
+			return true;
 		}
 
 		void TrackOffsets()
