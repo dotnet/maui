@@ -4,7 +4,7 @@ using PlatformView = Microsoft.Maui.Platform.MauiPicker;
 using PlatformView = Microsoft.Maui.Platform.MauiPicker;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.ComboBox;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -12,23 +12,13 @@ namespace Microsoft.Maui.Handlers
 {
 	public partial class PickerHandler : IPickerHandler
 	{
-		static readonly PropertyMapper<IPicker, PickerHandler> DefaultMapper = new PropertyMapper<IPicker, PickerHandler>(ViewMapper)
+		public static IPropertyMapper<IPicker, IPickerHandler> Mapper = new PropertyMapper<IPicker, PickerHandler>(ViewMapper)
 		{
 #if __ANDROID__ || WINDOWS
 			[nameof(IPicker.Background)] = MapBackground,
 #endif
 #if __ANDROID__
 			[nameof(IView.IsEnabled)] = MapIsEnabled,
-#endif
-#if IOS || MACCATALYST
-			[nameof(IView.IsEnabled)] = static (handler, picker) =>
-			{
-				MapMenuIsEnabled(handler, picker);
-				handler.UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible));
-			},
-			[nameof(IView.Semantics)] = MapMenuSemantics,
-			[nameof(IView.AutomationId)] = MapMenuAutomationId,
-			[IsInAccessibleTreeKey] = MapMenuIsInAccessibleTree,
 #endif
 			[nameof(IPicker.CharacterSpacing)] = MapCharacterSpacing,
 			[nameof(IPicker.Font)] = MapFont,
@@ -39,25 +29,18 @@ namespace Microsoft.Maui.Handlers
 			[nameof(ITextAlignment.HorizontalTextAlignment)] = MapHorizontalTextAlignment,
 			[nameof(ITextAlignment.VerticalTextAlignment)] = MapVerticalTextAlignment,
 			[nameof(IPicker.Items)] = MapItems,
-			[nameof(IPicker.PresentationMode)] = MapPresentationMode,
 			[nameof(IPicker.IsOpen)] = MapIsOpen,
-			[nameof(IPickerClearButton.IsClearButtonVisible)] = MapIsClearButtonVisible,
-		}.WithFrameworkMappingsSealed();
+		};
 
-		public static IPropertyMapper<IPicker, IPickerHandler> Mapper = DefaultMapper;
-
-		static readonly CommandMapper<IPicker, IPickerHandler> DefaultCommandMapper = new(ViewCommandMapper)
+		public static CommandMapper<IPicker, IPickerHandler> CommandMapper = new(ViewCommandMapper)
 		{
 #if ANDROID
 			[nameof(IPicker.Focus)] = MapFocus,
 			[nameof(IPicker.Unfocus)] = MapUnfocus
-#elif IOS || MACCATALYST
-			[nameof(IPicker.Focus)] = MapFocus,
+#elif MACCATALYST
 			[nameof(IPicker.Unfocus)] = MapUnfocus
 #endif
 		};
-
-		public static CommandMapper<IPicker, IPickerHandler> CommandMapper = DefaultCommandMapper;
 
 		public PickerHandler() : base(Mapper, CommandMapper)
 		{
@@ -76,16 +59,5 @@ namespace Microsoft.Maui.Handlers
 		IPicker IPickerHandler.VirtualView => VirtualView;
 
 		PlatformView IPickerHandler.PlatformView => PlatformView;
-
-		/// <summary>Updates the optional clear-selection affordance.</summary>
-		/// <param name="handler">The picker handler.</param>
-		/// <param name="picker">The picker.</param>
-		public static void MapIsClearButtonVisible(IPickerHandler handler, IPicker picker)
-		{
-			if (handler is PickerHandler pickerHandler)
-				pickerHandler.UpdateClearButton();
-		}
-
-		partial void UpdateClearButton();
 	}
 }
