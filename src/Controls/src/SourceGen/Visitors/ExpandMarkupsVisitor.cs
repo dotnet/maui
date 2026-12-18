@@ -7,8 +7,6 @@ using Microsoft.Maui.Controls.Xaml;
 
 namespace Microsoft.Maui.Controls.SourceGen;
 
-internal sealed record ParentContextSource(bool HasArguments);
-
 class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 {
 	record XmlLineInfoProvider(IXmlLineInfo XmlLineInfo) : IXmlLineInfoProvider
@@ -32,10 +30,8 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 	public bool StopOnDataTemplate => false;
 	public bool StopOnResourceDictionary => false;
 	public bool VisitNodeOnDataTemplate => true;
-	public bool StopOnStyle => false;
 	public bool SkipChildren(INode node, INode parentNode) => false;
 	public bool IsResourceDictionary(ElementNode node) => node.IsResourceDictionary(Context);
-	public bool IsStyle(ElementNode node) => node.IsStyle(Context);
 
 	public void Visit(ValueNode node, INode parentNode)
 	{
@@ -58,17 +54,10 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 		if (Skips.Contains(propertyName))
 			return;
 
-		// A trailing ", BindBack=Method" clause is not part of the C# expression
-		string? bindBack = null;
-		if (CSharpExpressionHelpers.TrySplitBindBack(trimmed, out var withoutBindBack, out var splitBindBack)
-			&& CSharpExpressionHelpers.IsExpression(withoutBindBack, name => TryResolveMarkupExtensionType(name, node.NamespaceResolver)))
-		{
-			trimmed = withoutBindBack;
-			bindBack = splitBindBack;
-		}
-
 		// Check if it's a C# expression
-		if (CSharpExpressionHelpers.IsExpression(trimmed, name => TryResolveMarkupExtensionType(name, node.NamespaceResolver)))
+		if (CSharpExpressionHelpers.IsExpression(trimmed,
+			name => TryResolveMarkupType(name, node.NamespaceResolver, out _),
+			name => TryResolveMarkupType(name, node.NamespaceResolver, out var type) && type!.AcceptsPositionalMarkup(Context.Compilation)))
 		{
 			// Async lambda event handlers are not supported
 			if (CSharpExpressionHelpers.IsAsyncLambdaEventHandler(trimmed))
@@ -79,14 +68,14 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			}
 
 			// Extract expression code - single quotes are always transformed to double quotes
-			var expressionCode = CSharpExpressionHelpers.GetExpressionCode(trimmed);
 			ResolveExpressionContext(parentNode, out var thisType, out var dataType);
+			var expressionCode = CSharpExpressionHelpers.GetExpressionCode(trimmed, Context.Compilation, dataType, thisType);
 			// Resolve xmlns prefixes (e.g., local:Helper → fully qualified) before ABP syntax (e.g., target.(Grid.Row) → Grid.GetRow(target)).
 			expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, node.NamespaceResolver, Context, dataType, thisType);
 			if (ReportStandaloneAttachedProperty(node, expressionCode))
 				return;
 			expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
-			node.Value = new Expression(expressionCode, bindBack);
+			node.Value = new Expression(expressionCode);
 		}
 	}
 
@@ -107,48 +96,22 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 
 		// Check if this is a C# expression (consolidates all detection logic)
 		var classification = CSharpExpressionHelpers.ClassifyExpression(
-			markupString,
-			name => TryResolveMarkupExtensionType(name, markupnode.NamespaceResolver),
-			name => CanResolveAsProperty(name, thisType, dataType));
-
-		// In element form this can also be a C# identifier, including a globally imported static member.
-		var isParentContextSource = Context.ProjectItem.EnablePreviewFeatures
-			&& propertyName.LocalName == "Source"
-			&& CSharpExpressionHelpers.IsBareIdentifier(markupString)
-			&& CSharpExpressionHelpers.ParseBareIdentifier(markupString) is (null, "ParentContext")
-			&& markupnode.NamespaceResolver.LookupNamespace("") is XamlParser.MauiUri or XamlParser.MauiGlobalUri
-			&& parentElement.XmlType.TryResolveTypeSymbol(null, Context.Compilation, Context.XmlnsCache, Context.TypeCache, out var parentType)
-			&& SymbolEqualityComparer.Default.Equals(parentType, Context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.BindingExtension"))
-			&& !TryResolveMarkupExtensionType("ParentContext", markupnode.NamespaceResolver)
-			&& (thisType is null || !MemberResolver.HasMember(thisType, "ParentContext", includeMethods: false, Context.Compilation));
-
-		// A trailing ", BindBack=Method" clause is not part of the C# expression
-		string? bindBack = null;
-		if (CSharpExpressionHelpers.TrySplitBindBack(markupString, out var withoutBindBack, out var splitBindBack))
-		{
-			var bindBackClassification = CSharpExpressionHelpers.ClassifyExpression(
-				withoutBindBack,
-				name => TryResolveMarkupExtensionType(name, markupnode.NamespaceResolver),
-				name => CanResolveAsProperty(name, thisType, dataType));
-			if (bindBackClassification.IsExpression)
-			{
-				classification = bindBackClassification;
-				markupString = withoutBindBack;
-				bindBack = splitBindBack;
-			}
-		}
+			markupString, 
+			name => TryResolveMarkupType(name, markupnode.NamespaceResolver, out _),
+			name => CanResolveAsProperty(name, thisType, dataType),
+			name => TryResolveMarkupType(name, markupnode.NamespaceResolver, out var type) && type!.AcceptsPositionalMarkup(Context.Compilation));
 
 		// Report ambiguity warning if both markup extension and property exist
 		if (classification.IsAmbiguous && classification.Name != null)
 		{
 			var location = LocationHelpers.LocationCreate(Context.ProjectItem.RelativePath!, markupnode, markupString);
 			Context.ReportDiagnostic(Diagnostic.Create(
-				Descriptors.AmbiguousExpressionOrMarkup,
-				location,
+				Descriptors.AmbiguousExpressionOrMarkup, 
+				location, 
 				classification.Name));
 		}
 
-		if (classification.IsExpression && !isParentContextSource)
+		if (classification.IsExpression)
 		{
 			// Async lambda event handlers are not supported
 			if (CSharpExpressionHelpers.IsAsyncLambdaEventHandler(markupString))
@@ -160,13 +123,13 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			else
 			{
 				// Extract expression code - single quotes are always transformed to double quotes
-				var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
+				var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString, Context.Compilation, dataType, thisType);
 				// Resolve xmlns prefixes before ABP syntax so prefixed ABPs become fully qualified type names.
 				expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, markupnode.NamespaceResolver, Context, dataType, thisType);
 				if (ReportStandaloneAttachedProperty(markupnode, expressionCode))
 					return;
 				expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
-				node = new ValueNode(new Expression(expressionCode, bindBack), markupnode.NamespaceResolver, markupnode.LineNumber, markupnode.LinePosition);
+				node = new ValueNode(new Expression(expressionCode), markupnode.NamespaceResolver, markupnode.LineNumber, markupnode.LinePosition);
 			}
 		}
 
@@ -250,20 +213,17 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 		return true;
 	}
 
-	bool TryResolveMarkupExtensionType(string name, IXmlNamespaceResolver nsResolver)
-		=> TryResolveMarkupExtensionType(name, nsResolver, Context);
-
-	internal static bool TryResolveMarkupExtensionType(string name, IXmlNamespaceResolver nsResolver, SourceGenContext context)
+	bool TryResolveMarkupType(string name, IXmlNamespaceResolver nsResolver, out INamedTypeSymbol? type)
 	{
 		// Try to resolve FooExtension first, then Foo
 		var namespaceUri = nsResolver.LookupNamespace("") ?? "";
-
+		
 		var xmlTypeExt = new XmlType(namespaceUri, name + "Extension", null);
-		if (xmlTypeExt.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out _))
+		if (xmlTypeExt.TryResolveTypeSymbol(null, Context.Compilation, Context.XmlnsCache, Context.TypeCache, out type))
 			return true;
 
 		var xmlType = new XmlType(namespaceUri, name, null);
-		if (xmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out _))
+		if (xmlType.TryResolveTypeSymbol(null, Context.Compilation, Context.XmlnsCache, Context.TypeCache, out type))
 			return true;
 
 		return false;
@@ -281,7 +241,7 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 	{
 	}
 
-	internal INode? ParseExpression(ref string expression, IXmlNamespaceResolver nsResolver, IXmlLineInfo xmlLineInfo, INode node, INode parentNode)
+	INode? ParseExpression(ref string expression, IXmlNamespaceResolver nsResolver, IXmlLineInfo xmlLineInfo, INode node, INode parentNode)
 	{
 		// Capture the original expression so diagnostics point at the full markup, even after `expression` is consumed below.
 		var originalExpression = expression;
@@ -422,16 +382,7 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			var xmltype = new XmlType(namespaceuri, name + "Extension", typeArguments);
 
 			if (!xmltype.TryResolveTypeSymbol(null, contextProvider!.Context.Compilation, contextProvider!.Context.XmlnsCache, contextProvider!.Context.TypeCache, out _))
-			{
 				xmltype = new XmlType(namespaceuri, name, typeArguments);
-				if (name == "ParentContext"
-					&& namespaceuri is XamlParser.MauiUri or XamlParser.MauiGlobalUri
-					&& !xmltype.TryResolveTypeSymbol(null, contextProvider.Context.Compilation, contextProvider.Context.XmlnsCache, contextProvider.Context.TypeCache, out _))
-				{
-					return new ValueNode(new ParentContextSource(childnodes.Count > 0),
-						nsResolver, xmlLineInfo?.LineNumber ?? -1, xmlLineInfo?.LinePosition ?? -1);
-				}
-			}
 
 			if (xmltype == null)
 				throw new NotSupportedException();

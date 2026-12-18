@@ -39,9 +39,7 @@ namespace Microsoft.Maui.Controls.Platform
 						platformLabel.AttributedText = label.ToNSAttributedString();
 					else
 					{
-						// A label that never had attributed text has none to clear, and reading AttributedText would
-						// build one from the plain text.
-						if (platformLabel is not MauiLabel { HasHadAttributedText: false } && platformLabel.AttributedText is not null)
+						if (platformLabel.AttributedText is not null)
 						{
 							platformLabel.AttributedText = null;
 						}

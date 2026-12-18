@@ -28,7 +28,7 @@ namespace Microsoft.Maui.Storage
 		/// when sharing or launching a private file, or when a picked file cannot be read directly,
 		/// are always stored in the app's internal cache.
 		/// </remarks>
-		public static FileProviderLocation TemporaryLocation { get; set; } = FileProviderLocation.Internal;
+		public static FileProviderLocation TemporaryLocation { get; set; } = FileProviderLocation.PreferExternal;
 
 		internal static string Authority => Application.Context.PackageName + ".fileProvider";
 
@@ -49,9 +49,12 @@ namespace Microsoft.Maui.Storage
 				AndroidEnvironment.ExternalStorageDirectory?.CanonicalPath,
 #pragma warning restore CS0618 // Type or member is obsolete
 #endif
-				Application.Context?.ExternalCacheDir?.CanonicalPath,
-				Application.Context?.CacheDir?.CanonicalPath
+				Application.Context?.ExternalCacheDir?.CanonicalPath
 			};
+
+			// the internal cache path is available only by file provider in N+
+			if (OperatingSystem.IsAndroidVersionAtLeast(24))
+				publicLocations.Add(Application.Context?.CacheDir?.CanonicalPath);
 
 			foreach (var location in publicLocations)
 			{
