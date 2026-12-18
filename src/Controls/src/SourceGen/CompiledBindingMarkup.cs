@@ -422,6 +422,11 @@ internal struct CompiledBindingMarkup
 			{
 				AppendSetterLambda(code, binding);
 			}
+			else if (_context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.TypedBinding`2")
+				?.GetMembers("ReadOnlySetter").Length > 0)
+			{
+				code.WriteLine($"global::Microsoft.Maui.Controls.Internals.TypedBinding<{binding.SourceType}, {binding.PropertyType}>.ReadOnlySetter;");
+			}
 			else
 			{
 				code.WriteLine("static (source, value) =>");
@@ -452,7 +457,26 @@ internal struct CompiledBindingMarkup
 		if (IsParentContextBinding)
 			AppendParentContextGetter(code, binding);
 		else
-			code.WriteLine($"getter: source => ({GenerateGetterExpression(binding, sourceVariableName: "source", targetNullValueExpression)}, true),");
+		{
+			var argumentGuard = new MethodArgumentGuard("source");
+			var expression = GenerateGetterExpression(binding, "source", targetNullValueExpression, argumentGuard);
+			if (argumentGuard.HasChecks)
+			{
+				code.WriteLine("getter: source =>");
+				code.WriteLine("{");
+				code.Indent++;
+				foreach (var line in argumentGuard.GetSetup().Split('\n'))
+					code.WriteLine(line);
+				code.WriteLine($"try {{ return ({expression}, true); }}");
+				code.WriteLine($"{MethodArgumentGuard.Catch} {{ return (default!, false); }}");
+				code.Indent--;
+				code.WriteLine("},");
+			}
+			else
+			{
+				code.WriteLine($"getter: source => ({expression}, true),");
+			}
+		}
 		code.WriteLine("setter,");
 		if (isOneTime)
 		{
@@ -562,14 +586,13 @@ internal struct CompiledBindingMarkup
 		var expression = "source";
 		var nextVariable = 0;
 		var previousWasCast = false;
+		var checks = new List<(string Expression, string Pattern, string Variable)>();
+		var argumentGuard = new MethodArgumentGuard("source");
 
 		void RequireValue(string pattern)
 		{
 			var variable = $"__path{nextVariable++}";
-			code.WriteLine($"if ({expression} is not {pattern} {variable})");
-			code.Indent++;
-			code.WriteLine("return (default!, false);");
-			code.Indent--;
+			checks.Add((expression, pattern, variable));
 			expression = variable;
 		}
 
@@ -589,14 +612,35 @@ internal struct CompiledBindingMarkup
 						RequireValue("{ }");
 					access = conditional.Part;
 				}
-				expression = AccessExpressionBuilder.ExtendExpression(expression, access);
+				expression = argumentGuard.Extend(expression, access);
 				previousWasCast = false;
 			}
 		}
 
 		if (IsSourceSelfPath)
 			RequireValue(ReferencedBindingContextType!.CreateTypeDescription(enabledNullable: true).GlobalName);
+		if (argumentGuard.HasChecks)
+		{
+			foreach (var line in argumentGuard.GetSetup().Split('\n'))
+				code.WriteLine(line);
+			code.WriteLine("try");
+			code.WriteLine("{");
+			code.Indent++;
+		}
+		foreach (var (receiver, pattern, variable) in checks)
+		{
+			code.WriteLine($"if ({receiver} is not {pattern} {variable})");
+			code.Indent++;
+			code.WriteLine("return (default!, false);");
+			code.Indent--;
+		}
 		code.WriteLine($"return ({expression}, true);");
+		if (argumentGuard.HasChecks)
+		{
+			code.Indent--;
+			code.WriteLine("}");
+			code.WriteLine($"{MethodArgumentGuard.Catch} {{ return (default!, false); }}");
+		}
 		code.Indent--;
 		code.WriteLine("},");
 	}
@@ -699,8 +743,7 @@ internal struct CompiledBindingMarkup
 				if (!previousPartType.TryGetProperty(p, _context, out var property, out var currentPropertyType, out var isAssumedWritable)
 					|| currentPropertyType is null)
 				{
-					// Don't emit directly — let the caller decide whether to report this.
-					// For x:Reference bindings, the caller silently falls back to runtime.
+					// Let the caller decide whether the source is known well enough to report this.
 					propertyNotFoundDiagnostic = Diagnostic.Create(Descriptors.BindingPropertyNotFound, GetLocation(_node), p, previousPartType.ToFQDisplayString());
 					return false;
 				}
@@ -1139,7 +1182,8 @@ internal struct CompiledBindingMarkup
 	string GenerateGetterExpression(
 		BindingInvocationDescription binding,
 		string sourceVariableName,
-		string? targetNullValueExpression = null)
+		string? targetNullValueExpression = null,
+		MethodArgumentGuard? argumentGuard = null)
 	{
 		string expression = sourceVariableName;
 		bool forceConditionalAccessToNextPart = false;
@@ -1149,7 +1193,8 @@ internal struct CompiledBindingMarkup
 		{
 			// Note: AccessExpressionBuilder will happily call unsafe accessors and it expects them to be available.
 			// By calling BindingCodeWriter.GenerateBindingMethod(...), we are ensuring that the unsafe accessors are available.
-			expression = AccessExpressionBuilder.ExtendExpression(expression, MaybeWrapInConditionalAccess(part, forceConditionalAccessToNextPart));
+			var access = MaybeWrapInConditionalAccess(part, forceConditionalAccessToNextPart);
+			expression = argumentGuard?.Extend(expression, access) ?? AccessExpressionBuilder.ExtendExpression(expression, access);
 			forceConditionalAccessToNextPart = part is Cast;
 			hasConditionalAccess |= forceConditionalAccessToNextPart || part is ConditionalAccess;
 		}
@@ -1211,7 +1256,16 @@ internal struct CompiledBindingMarkup
 			}
 		}
 
-		var setter = Setter.From(binding.Path, "source", assignedValueExpression);
+		var argumentGuard = new MethodArgumentGuard("source");
+		var setter = Setter.From(binding.Path, "source", assignedValueExpression, guardDereferences: true, argumentGuard);
+		if (argumentGuard.HasChecks)
+		{
+			foreach (var line in argumentGuard.GetSetup().Split('\n'))
+				code.WriteLine(line);
+			code.WriteLine("try");
+			code.WriteLine("{");
+			code.Indent++;
+		}
 		if (setter.PatternMatchingExpressions.Length > 0)
 		{
 			code.Write("if (");
@@ -1246,6 +1300,12 @@ internal struct CompiledBindingMarkup
 			}
 		}
 
+		if (argumentGuard.HasChecks)
+		{
+			code.Indent--;
+			code.WriteLine("}");
+			code.WriteLine($"{MethodArgumentGuard.Catch} {{ }}");
+		}
 		code.Indent--;
 		code.WriteLine("};");
 	}

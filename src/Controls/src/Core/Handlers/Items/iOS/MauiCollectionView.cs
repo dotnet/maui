@@ -397,3 +397,16 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 #endif
 	}
 }
+
+internal sealed class ReloadAwareCollectionView(CGRect frame, UICollectionViewLayout layout) : MauiCollectionView(frame, layout)
+{
+	internal WeakReference<ObservableGroupedSource>? GroupedSource { get; set; }
+
+	public override void ReloadData()
+	{
+		if (GroupedSource?.TryGetTarget(out var source) == true)
+			source.ReconcileOuterGroupsForReload();
+
+		base.ReloadData();
+	}
+}

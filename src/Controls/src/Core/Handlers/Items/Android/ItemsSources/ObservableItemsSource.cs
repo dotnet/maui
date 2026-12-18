@@ -1,21 +1,31 @@
 ﻿#nullable disable
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Threading;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	internal class ObservableItemsSource : IItemsViewSource, IObservableItemsViewSource
 	{
+		const int Observing = 0;
+		const int ObservationPaused = 1;
+		const int ObservationPausedWithChanges = 2;
+
 		readonly IEnumerable _itemsSource;
 		readonly bool _disposeItemsSource;
 		readonly BindableObject _container;
 		readonly ICollectionChangedNotifier _notifier;
-		readonly WeakNotifyCollectionChangedProxy _proxy = new();
-		readonly NotifyCollectionChangedEventHandler _collectionChanged;
+		ChangeSubscription _subscription;
 		bool _disposed;
+		volatile List<object> _deferredItems;
+		int _queuedDeferredChanges;
+		int _queuedDeferredPositionChanges;
+		int _observationState;
+		int _snapshotVersion;
 
-		~ObservableItemsSource() => _proxy.Unsubscribe();
+		~ObservableItemsSource() => _subscription?.Detach(_itemsSource);
 
 		public ObservableItemsSource(IEnumerable itemSource, BindableObject container, ICollectionChangedNotifier notifier, bool disposeItemsSource = false)
 		{
@@ -23,21 +33,66 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_disposeItemsSource = disposeItemsSource;
 			_container = container;
 			_notifier = notifier;
-			_collectionChanged = CollectionChanged;
-			_proxy.Subscribe((INotifyCollectionChanged)itemSource, _collectionChanged);
+			_subscription = new(this);
+			_subscription.Attach(itemSource);
 		}
 
 
 		internal event NotifyCollectionChangedEventHandler CollectionItemsSourceChanged;
+		internal event Action<int, int> ItemsInvalidating;
+		internal event Action DeferredChangesDrained;
+		internal event Action DeferredSnapshotNeedsSeeding;
 
 		public int Count => ItemsCount() + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
 
 		public bool HasHeader { get; set; }
 		public bool HasFooter { get; set; }
 
-		public bool ObserveChanges { get; set; } = true;
+		public bool ObserveChanges
+		{
+			get => Volatile.Read(ref _observationState) == Observing;
+			set
+			{
+				if (!value)
+				{
+					Interlocked.CompareExchange(ref _observationState, ObservationPaused, Observing);
+					return;
+				}
+
+				if (Interlocked.Exchange(ref _observationState, Observing) == ObservationPausedWithChanges)
+				{
+					Interlocked.Increment(ref _snapshotVersion);
+					ReleaseDeferredItems();
+				}
+			}
+		}
 
 		internal bool HasLiveCount => _itemsSource is not MarshalingObservableCollection;
+		internal bool HasDeferredItems => _itemsSource is not IList;
+		internal bool HasQueuedDeferredChanges => Volatile.Read(ref _queuedDeferredChanges) != 0;
+		internal bool HasQueuedDeferredPositionChanges => Volatile.Read(ref _queuedDeferredPositionChanges) != 0;
+		internal bool IsDisposed => _disposed;
+		internal IList DeferredGroupSnapshot => _deferredItems;
+
+		bool ShouldMaterializeItems => _container is SelectableItemsView { IsItemTapEnabled: true };
+
+		internal void InitializeDeferredItems() => GetOrCreateDeferredItems();
+
+		internal void KeepDisplayedItem(int position, object item)
+		{
+			var snapshot = GetOrCreateDeferredItems();
+			if (snapshot is null)
+				return;
+
+			var index = AdjustIndexForHeader(position);
+			if ((uint)index < (uint)snapshot.Count)
+				snapshot[index] = item;
+		}
+
+		internal void ReleaseDeferredItems()
+		{
+			_deferredItems = null;
+		}
 
 		public void Dispose()
 		{
@@ -56,6 +111,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int GetPosition(object item)
 		{
+			if (_deferredItems is { } snapshot)
+			{
+				var index = snapshot.IndexOf(item);
+				return index < 0 ? -1 : AdjustPositionForHeader(index);
+			}
+
 			if (_itemsSource is not IList)
 			{
 				int position = 0;
@@ -99,7 +160,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (disposing)
 			{
-				_proxy.Unsubscribe();
+				_subscription.Detach(_itemsSource);
+				ItemsInvalidating = null;
+				DeferredChangesDrained = null;
+				DeferredSnapshotNeedsSeeding = null;
 
 				if (_disposeItemsSource)
 				{
@@ -121,18 +185,109 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return position + (HasHeader ? 1 : 0);
 		}
 
-		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
+		void CollectionChanged(ChangeSubscription subscription, NotifyCollectionChangedEventArgs args)
 		{
-			if (!ObserveChanges)
+			var snapshotVersion = Volatile.Read(ref _snapshotVersion);
+			var deferred = HasDeferredItems;
+			if (_disposed || (!ObserveChanges && (!deferred ||
+				Interlocked.CompareExchange(ref _observationState, ObservationPausedWithChanges, ObservationPaused) != Observing)))
+				return;
+
+			var dispatcher = _container.Dispatcher;
+			if (dispatcher.IsDispatchRequired || HasQueuedDeferredChanges)
 			{
+				var positionsChange = deferred &&
+					(args.Action != NotifyCollectionChangedAction.Replace || IsUnequalReplace(args));
+				if (deferred)
+					Interlocked.Increment(ref _queuedDeferredChanges);
+				if (positionsChange)
+					Interlocked.Increment(ref _queuedDeferredPositionChanges);
+				var dispatched = false;
+				try
+				{
+					var overlappingSnapshot = CaptureOverlappingSnapshot(subscription, args);
+					var captured = overlappingSnapshot is null && _deferredItems is not null
+						? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
+						: default;
+					dispatched = dispatcher.Dispatch(() =>
+					{
+						try
+						{
+							if (!_disposed && snapshotVersion == _snapshotVersion)
+								CollectionChanged(args, captured, overlappingSnapshot);
+							else if (!_disposed && Volatile.Read(ref _queuedDeferredChanges) == 1)
+								_notifier.NotifyDataSetChanged();
+						}
+						finally
+						{
+							if (positionsChange)
+								Interlocked.Decrement(ref _queuedDeferredPositionChanges);
+							if (deferred)
+								Interlocked.Decrement(ref _queuedDeferredChanges);
+						}
+
+						if (deferred && !HasQueuedDeferredChanges && !_disposed)
+						{
+							DeferredChangesDrained?.Invoke();
+							if (_notifier is ObservableGroupedSource grouped)
+								grouped.OnChildDeferredChangesDrained(this);
+						}
+					});
+				}
+				finally
+				{
+					if (!dispatched)
+					{
+						if (positionsChange)
+							Interlocked.Decrement(ref _queuedDeferredPositionChanges);
+						if (deferred)
+							Interlocked.Decrement(ref _queuedDeferredChanges);
+					}
+				}
+			}
+			else
+			{
+				CollectionChanged(args, overlappingSnapshot: CaptureOverlappingSnapshot(subscription, args));
+			}
+		}
+
+		List<object> CaptureOverlappingSnapshot(ChangeSubscription subscription, NotifyCollectionChangedEventArgs args)
+		{
+			if (ReferenceEquals(subscription, Volatile.Read(ref _subscription)) ||
+				(args.Action is not (NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Move) &&
+					!IsUnequalReplace(args)) ||
+				_deferredItems is not { } snapshot)
+				return null;
+
+			if (args.Action != NotifyCollectionChangedAction.Move && snapshot.Count != LiveItemsCount())
+				return null;
+
+			return args.Action == NotifyCollectionChangedAction.Move
+				? DeferredItemsSnapshot.CaptureOverlappingMove(snapshot, _itemsSource, args)
+				: MaterializeItems();
+		}
+
+		static bool IsUnequalReplace(NotifyCollectionChangedEventArgs args) =>
+			args.Action == NotifyCollectionChangedAction.Replace && args.NewItems.Count != args.OldItems.Count;
+
+		void CollectionChanged(NotifyCollectionChangedEventArgs args, DeferredItemsSnapshot.CapturedChange captured = default,
+			List<object> overlappingSnapshot = null)
+		{
+			if (_disposed)
+				return;
+
+			if (captured.Replacement is { } replacement)
+			{
+				_deferredItems = _deferredItems is not null || ShouldMaterializeItems ? replacement : null;
+				_notifier.NotifyDataSetChanged();
+				CollectionItemsSourceChanged?.Invoke(this, args);
 				return;
 			}
 
-			_container.Dispatcher.DispatchIfRequired(() => CollectionChanged(args));
-		}
-
-		void CollectionChanged(NotifyCollectionChangedEventArgs args)
-		{
+			if (overlappingSnapshot is not null)
+				_deferredItems = _deferredItems is not null || ShouldMaterializeItems ? overlappingSnapshot : null;
+			else if (_deferredItems is not null && !DeferredItemsSnapshot.TryUpdate(_deferredItems, _itemsSource, args, captured))
+				_deferredItems = null;
 			switch (args.Action)
 			{
 				case NotifyCollectionChangedAction.Add:
@@ -153,6 +308,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				default:
 					throw new ArgumentOutOfRangeException();
 			}
+			// An unequal replacement triggers a full rebind; its old holder positions are not safe to seed.
+			if (overlappingSnapshot is not null && _deferredItems is not null && !IsUnequalReplace(args))
+				DeferredSnapshotNeedsSeeding?.Invoke();
 			CollectionItemsSourceChanged?.Invoke(this, args);
 		}
 
@@ -168,8 +326,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var start = AdjustPositionForHeader(Math.Min(args.OldStartingIndex, args.NewStartingIndex));
-			var end = AdjustPositionForHeader(Math.Max(args.OldStartingIndex, args.NewStartingIndex) + count);
-			_notifier.NotifyItemRangeChanged(this, start, end);
+			var affectedCount = Math.Abs(args.OldStartingIndex - args.NewStartingIndex) + count;
+			ItemsInvalidating?.Invoke(start, affectedCount);
+			if (HasDeferredItems && _notifier is ObservableGroupedSource grouped)
+				grouped.NotifyChildItemsChanged(this, start, affectedCount);
+			else
+				_notifier.NotifyItemRangeChanged(this, start, affectedCount);
 		}
 
 		void Add(NotifyCollectionChangedEventArgs args)
@@ -203,6 +365,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// If we have a start index, we can be more clever about removing the item(s) (and get the nifty animations)
 			var count = args.OldItems.Count;
+			if (HasDeferredItems && _notifier is ObservableGroupedSource grouped)
+			{
+				ItemsInvalidating?.Invoke(startIndex, count);
+				grouped.NotifyChildItemsRemoved(this, startIndex, count);
+				return;
+			}
+
+			ItemsInvalidating?.Invoke(startIndex, count);
 
 			if (count == 1)
 			{
@@ -221,6 +391,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (newCount == args.OldItems.Count)
 			{
+				if (HasDeferredItems && _notifier is ObservableGroupedSource grouped)
+				{
+					ItemsInvalidating?.Invoke(startIndex, newCount);
+					grouped.NotifyChildItemsChanged(this, startIndex, newCount);
+					return;
+				}
+
+				ItemsInvalidating?.Invoke(startIndex, newCount);
 				// We are replacing one set of items with a set of equal size; we can do a simple item or range 
 				// notification to the adapter
 				if (newCount == 1)
@@ -241,6 +419,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal int ItemsCount()
+		{
+			// While edits are queued, advertise the same applied rows as ElementAt.
+			if (_deferredItems is { } snapshot)
+				return snapshot.Count;
+
+			return LiveItemsCount();
+		}
+
+		int LiveItemsCount()
 		{
 			if (_itemsSource is ICollection collection)
 				return collection.Count;
@@ -265,6 +452,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_itemsSource is IList list)
 				return (index >= 0 && index < list.Count) ? list[index] : null;
 
+			var snapshot = _deferredItems ?? (ShouldMaterializeItems ? GetOrCreateDeferredItems() : null);
+			if (snapshot is not null)
+				return (uint)index < (uint)snapshot.Count ? snapshot[index] : null;
+
 			int count = 0;
 			foreach (var item in _itemsSource)
 			{
@@ -274,6 +465,48 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			return null;
+		}
+
+		List<object> GetOrCreateDeferredItems()
+		{
+			if (_deferredItems is { } existing)
+				return existing;
+
+			// A live snapshot already includes queued changes; do not replay them into it or seed it with old holder positions.
+			if (HasQueuedDeferredChanges)
+				return null;
+
+			_deferredItems = MaterializeItems();
+			// A notification already invoking an earlier subscriber still reaches the old
+			// subscription. Future notifications belong to the snapshot's new subscription.
+			var subscription = new ChangeSubscription(this);
+			var previous = Interlocked.Exchange(ref _subscription, subscription);
+			previous.Detach(_itemsSource);
+			subscription.Attach(_itemsSource);
+			return _deferredItems;
+		}
+
+		sealed class ChangeSubscription(ObservableItemsSource owner)
+		{
+			readonly WeakReference<ObservableItemsSource> _owner = new(owner);
+
+			internal void Attach(IEnumerable source) => ((INotifyCollectionChanged)source).CollectionChanged += OnCollectionChanged;
+
+			internal void Detach(IEnumerable source) => ((INotifyCollectionChanged)source).CollectionChanged -= OnCollectionChanged;
+
+			void OnCollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
+			{
+				if (_owner.TryGetTarget(out var source))
+					source.CollectionChanged(this, args);
+			}
+		}
+
+		List<object> MaterializeItems()
+		{
+			var snapshot = new List<object>();
+			foreach (var item in _itemsSource)
+				snapshot.Add(item);
+			return snapshot;
 		}
 	}
 }

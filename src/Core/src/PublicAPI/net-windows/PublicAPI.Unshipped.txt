@@ -93,3 +93,4 @@ override Microsoft.Maui.Handlers.TriStateCheckboxHandler.DisconnectHandler(Micro
 Microsoft.Maui.IPickerClearButton
 Microsoft.Maui.IPickerClearButton.IsClearButtonVisible.get -> bool
 static Microsoft.Maui.Handlers.PickerHandler.MapIsClearButtonVisible(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
+override Microsoft.Maui.Handlers.TabbedViewHandler.UpdateValue(string! property) -> void

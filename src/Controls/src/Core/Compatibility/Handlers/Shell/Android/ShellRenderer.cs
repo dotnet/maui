@@ -216,12 +216,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 			((IShellController)shell).AddAppearanceObserver(this, shell);
 
-			if (_shellItemInsetsCallbacks is null)
-			{
-				_shellItemInsetsCallbacks = new ShellItemInsetsCallbacks(this);
-				FragmentManager.RegisterFragmentLifecycleCallbacks(_shellItemInsetsCallbacks, false);
-			}
-
 			SwitchFragment(FragmentManager, _frameLayout, shell.CurrentItem, false);
 		}
 
@@ -262,6 +256,13 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			_currentView = CreateShellItemRenderer(newItem);
 			_currentView.ShellItem = newItem;
 			var fragment = _currentView.Fragment;
+
+			// ShellItemRendererBase refreshes insets in OnResume; custom IShellItemRenderer fragments need the callback.
+			if (fragment is not ShellItemRendererBase && _shellItemInsetsCallbacks is null)
+			{
+				_shellItemInsetsCallbacks = new ShellItemInsetsCallbacks(this);
+				FragmentManager.RegisterFragmentLifecycleCallbacks(_shellItemInsetsCallbacks, false);
+			}
 
 			FragmentTransaction transaction = manager.BeginTransactionEx();
 
@@ -407,7 +408,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			// FragmentManager owns deferred destruction, which still reads IShellContext.Shell.
 		}
 
-		// TODO (.NET 12): Move the inset refresh to ShellItemRenderer.OnResume.
 		sealed class ShellItemInsetsCallbacks : FragmentManager.FragmentLifecycleCallbacks
 		{
 			readonly ShellRenderer _renderer;
@@ -421,10 +421,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			{
 				base.OnFragmentResumed(fm, fragment);
 
-				if (_renderer._disposed || !ReferenceEquals(_renderer._currentView?.Fragment, fragment))
+				if (_renderer._disposed || fragment is ShellItemRendererBase || !ReferenceEquals(_renderer._currentView?.Fragment, fragment))
 					return;
 
-				// Entering effects can leave safe-area padding based on transient screen coordinates.
 				if (fragment.View is { } view && !view.IsDisposed() && view.IsAttachedToWindow)
 					ViewCompat.RequestApplyInsets(view);
 			}

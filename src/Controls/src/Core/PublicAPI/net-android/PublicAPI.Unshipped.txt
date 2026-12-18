@@ -1,6 +1,9 @@
 #nullable enable
 Microsoft.Maui.Controls.ToolbarItem.IsVisible.get -> bool
 Microsoft.Maui.Controls.ToolbarItem.IsVisible.set -> void
+Microsoft.Maui.Controls.ToolbarItem.Group.get -> string?
+Microsoft.Maui.Controls.ToolbarItem.Group.set -> void
+static readonly Microsoft.Maui.Controls.ToolbarItem.GroupProperty -> Microsoft.Maui.Controls.BindableProperty!
 ~static readonly Microsoft.Maui.Controls.ToolbarItem.IsVisibleProperty -> Microsoft.Maui.Controls.BindableProperty
 Microsoft.Maui.Controls.ScrollAnchorMode
 ~static Microsoft.Maui.Controls.FlyoutBase.GetMenu(Microsoft.Maui.Controls.BindableObject bindable) -> Microsoft.Maui.Controls.MenuFlyout
@@ -42,6 +45,7 @@ Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific.ContentButton
 override Microsoft.Maui.Controls.ContentButton.ChangeVisualState() -> void
 override Microsoft.Maui.Controls.ContentButton.IsEnabledCore.get -> bool
 override Microsoft.Maui.Controls.ContentButton.OnPropertyChanged(string? propertyName = null) -> void
+override Microsoft.Maui.Controls.Platform.Compatibility.ShellItemRendererBase.OnResume() -> void
 static Microsoft.Maui.Controls.ContentButton.MapRippleColor(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.Controls.ContentButton! button) -> void
 static Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific.ContentButton.GetRippleColor(Microsoft.Maui.Controls.BindableObject! element) -> Microsoft.Maui.Graphics.Color?
 static Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific.ContentButton.GetRippleColor(this Microsoft.Maui.Controls.IPlatformElementConfiguration<Microsoft.Maui.Controls.PlatformConfiguration.Android!, Microsoft.Maui.Controls.ContentButton!>! config) -> Microsoft.Maui.Graphics.Color?
@@ -392,6 +396,7 @@ Microsoft.Maui.Controls.Label.IsTextSelectable.set -> void
 ~Microsoft.Maui.Controls.Internals.TypedBinding<TSource, TProperty>.TypedBinding(System.Func<TSource, (TProperty value, bool success)> getter, System.Action<TSource, TProperty> setter, int listenerCount, Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource> subscriber) -> void
 Microsoft.Maui.Controls.Internals.TypedBindingListeners
 static Microsoft.Maui.Controls.Internals.TypedBindingBase.CanUseGeneratedConversion(Microsoft.Maui.Controls.BindableProperty! property) -> bool
+static Microsoft.Maui.Controls.Internals.TypedBinding<TSource, TProperty>.ReadOnlySetter.get -> System.Action<TSource, TProperty>!
 Microsoft.Maui.Controls.Internals.TypedBindingListeners.Listen<T>(T part, string! propertyName) -> void
 Microsoft.Maui.Controls.Internals.TypedBindingListeners.TypedBindingListeners() -> void
 Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource>
@@ -600,3 +605,38 @@ static readonly Microsoft.Maui.Controls.TriStateCheckbox.TriStateProperty -> Mic
 *REMOVED*~Microsoft.Maui.Controls.IPinchGestureController.SendPinchStarted(Microsoft.Maui.Controls.Element sender, Microsoft.Maui.Graphics.Point intialScalePoint) -> void
 ~Microsoft.Maui.Controls.IPinchGestureController.SendPinchStarted(Microsoft.Maui.Controls.Element sender, Microsoft.Maui.Graphics.Point initialScalePoint) -> void
 *REMOVED*~virtual Microsoft.Maui.Controls.Platform.Compatibility.ShellToolbarTracker.UpdateDrawerArrowFromFlyoutIcon(Android.Content.Context context, AndroidX.AppCompat.App.ActionBarDrawerToggle actionBarDrawerToggle) -> System.Threading.Tasks.Task
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorContext
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorContext.Progress.get -> double
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorContext.PropertyChanged -> System.ComponentModel.PropertyChangedEventHandler?
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorContext.State.get -> Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState.Armed = 2 -> Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState.Completing = 4 -> Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState.Idle = 0 -> Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState.Pulling = 1 -> Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState.Refreshing = 3 -> Microsoft.Maui.Controls.RefreshIndicatorState
+Microsoft.Maui.Controls.RefreshView.IndicatorTemplate.get -> Microsoft.Maui.Controls.DataTemplate?
+Microsoft.Maui.Controls.RefreshView.IndicatorTemplate.set -> void
+[MAUIREFRESH0001]static readonly Microsoft.Maui.Controls.RefreshView.IndicatorTemplateProperty -> Microsoft.Maui.Controls.BindableProperty!
+override Microsoft.Maui.Controls.RefreshView.ComputeConstraintForView(Microsoft.Maui.Controls.View! view) -> Microsoft.Maui.Controls.LayoutConstraint
+Microsoft.Maui.Controls.TabBarDisplayMode
+Microsoft.Maui.Controls.TabBarDisplayMode.Automatic = 1 -> Microsoft.Maui.Controls.TabBarDisplayMode
+Microsoft.Maui.Controls.TabBarDisplayMode.Default = 0 -> Microsoft.Maui.Controls.TabBarDisplayMode
+Microsoft.Maui.Controls.TabBarDisplayMode.Sidebar = 3 -> Microsoft.Maui.Controls.TabBarDisplayMode
+Microsoft.Maui.Controls.TabBarDisplayMode.TabBar = 2 -> Microsoft.Maui.Controls.TabBarDisplayMode
+Microsoft.Maui.Controls.TabbedPage.TabBarDisplayMode.get -> Microsoft.Maui.Controls.TabBarDisplayMode
+Microsoft.Maui.Controls.TabbedPage.TabBarDisplayMode.set -> void
+static Microsoft.Maui.Controls.Shell.GetTabBarDisplayMode(Microsoft.Maui.Controls.BindableObject! obj) -> Microsoft.Maui.Controls.TabBarDisplayMode?
+static Microsoft.Maui.Controls.Shell.SetTabBarDisplayMode(Microsoft.Maui.Controls.BindableObject! obj, Microsoft.Maui.Controls.TabBarDisplayMode? value) -> void
+static readonly Microsoft.Maui.Controls.Shell.TabBarDisplayModeProperty -> Microsoft.Maui.Controls.BindableProperty!
+~static readonly Microsoft.Maui.Controls.TabbedPage.TabBarDisplayModeProperty -> Microsoft.Maui.Controls.BindableProperty
+~override Microsoft.Maui.Controls.Handlers.Items.ItemContentView.SetOnClickListener(Android.Views.View.IOnClickListener listener) -> void
+Microsoft.Maui.Controls.SelectableItemsView.ItemTapped -> System.EventHandler<Microsoft.Maui.Controls.ItemTappedEventArgs>
+~Microsoft.Maui.Controls.SelectableItemsView.ItemTappedCommand.get -> System.Windows.Input.ICommand
+~Microsoft.Maui.Controls.SelectableItemsView.ItemTappedCommand.set -> void
+~Microsoft.Maui.Controls.SelectableItemsView.ItemTappedCommandParameter.get -> object
+~Microsoft.Maui.Controls.SelectableItemsView.ItemTappedCommandParameter.set -> void
+~static readonly Microsoft.Maui.Controls.SelectableItemsView.ItemTappedCommandParameterProperty -> Microsoft.Maui.Controls.BindableProperty
+~static readonly Microsoft.Maui.Controls.SelectableItemsView.ItemTappedCommandProperty -> Microsoft.Maui.Controls.BindableProperty
+~override Microsoft.Maui.Controls.Handlers.Items.SelectableItemsViewAdapter<TItemsView, TItemsSource>.OnAttachedToRecyclerView(AndroidX.RecyclerView.Widget.RecyclerView recyclerView) -> void
+~override Microsoft.Maui.Controls.Handlers.Items.SelectableItemsViewAdapter<TItemsView, TItemsSource>.OnDetachedFromRecyclerView(AndroidX.RecyclerView.Widget.RecyclerView recyclerView) -> void

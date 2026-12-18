@@ -885,16 +885,7 @@ namespace Microsoft.Maui.Controls
 			else
 			{
 				var silent = (privateAttributes & SetValuePrivateFlags.Silent) != 0;
-				if (property.RecoerceAfterPropertyChanging)
-				{
-					SetValueCoreGuarded(property, context, value, currentlyApplying, attributes, specificity, silent, onlyIfNull);
-					return;
-				}
-
-				context.Attributes |= BindableContextAttributes.IsBeingSet;
-				SetValueAndApplyDelayedSetters(property, context, value, currentlyApplying, attributes, specificity, silent, onlyIfNull);
-				if (EndPropertySet(context))
-					OnPropertySetSettled(property);
+				SetValueCoreGuarded(property, context, value, currentlyApplying, attributes, specificity, silent, onlyIfNull);
 			}
 		}
 
@@ -930,8 +921,6 @@ namespace Microsoft.Maui.Controls
 				if (s != null && s.TryPrepareWrite())
 					SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent, s.OnlyIfNull);
 			}
-
-			context.DelayedSetters = null;
 		}
 
 		private protected void NotifyWhenPropertySetSettles(BindableProperty property)
@@ -1119,8 +1108,14 @@ namespace Microsoft.Maui.Controls
 				if (binding != null && !currentlyApplying && specificity != SetterSpecificity.Animation)
 				{
 					_applying = true;
-					binding.Apply(true);
-					_applying = false;
+					try
+					{
+						binding.Apply(true);
+					}
+					finally
+					{
+						_applying = currentlyApplying;
+					}
 				}
 
 				OnBindablePropertySet(property, original, value, !sameValue, true);
