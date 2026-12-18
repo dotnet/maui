@@ -518,10 +518,35 @@ namespace Microsoft.Maui.DeviceTests
 			return controller;
 		}
 
-		static ButtonMenu.Presentation GetPopup(object controller) =>
-			(ButtonMenu.Presentation)controller.GetType().GetField("_popup", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(controller);
+		// REVERT PROBE ONLY: adapts the #42025 test helpers to the pre-fix PopupMenu field type.
+		static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AndroidX.AppCompat.Widget.PopupMenu, ProbePopup> s_probePopups = new();
 
-		static async Task ClickFirstPopupRow(ButtonMenu.Presentation popup)
+#pragma warning disable XAOBS001
+		sealed class ProbePopup
+		{
+			readonly AndroidX.AppCompat.Widget.PopupMenu _popup;
+			public ProbePopup(AndroidX.AppCompat.Widget.PopupMenu popup) => _popup = popup;
+			AndroidX.AppCompat.View.Menu.MenuPopupHelper Helper
+			{
+				get
+				{
+					using var popupField = _popup.Class.GetDeclaredField("mPopup");
+					popupField.Accessible = true;
+					return global::Android.Runtime.Extensions.JavaCast<AndroidX.AppCompat.View.Menu.MenuPopupHelper>(popupField.Get(_popup));
+				}
+			}
+			public global::Android.Views.IMenu Menu => _popup.Menu;
+			public bool IsShowing => Helper.IsShowing;
+			public global::Android.Widget.ListView ListView => IsShowing ? Helper.ListView : null;
+		}
+#pragma warning restore XAOBS001
+
+		static ProbePopup GetPopup(object controller) =>
+			controller.GetType().GetField("_popup", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(controller) is AndroidX.AppCompat.Widget.PopupMenu popup
+				? s_probePopups.GetValue(popup, p => new ProbePopup(p))
+				: null;
+
+		static async Task ClickFirstPopupRow(ProbePopup popup)
 		{
 			// The ListView supplies the preferred presenter and submenu flags to AppCompat.
 			var list = Assert.IsAssignableFrom<global::Android.Widget.ListView>(popup.ListView);
@@ -530,10 +555,10 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.True(list.PerformItemClick(row, 0, list.GetItemIdAtPosition(0)));
 		}
 
-		static async Task<ButtonMenu.Presentation> WaitForPopup(IElementHandler handler)
+		static async Task<ProbePopup> WaitForPopup(IElementHandler handler)
 		{
 			var controller = GetMenuController(handler);
-			ButtonMenu.Presentation popup = null;
+			ProbePopup popup = null;
 			await AssertEventually(() =>
 			{
 				popup = GetPopup(controller);
