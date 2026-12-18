@@ -35,28 +35,34 @@ public class Issue33037NonShell : _IssuesUITest
 			var x = list.CenterX();
 			var y = expanded.Bottom + 50;
 			var bottom = Math.Min(list.Bottom, App.WaitForElement("CloseScenario").GetRect().Top);
-			if (scenario == "FullHeightWrappers")
+			var wrapped = scenario == "FullHeightWrappers";
+			if (wrapped)
 			{
+				var expandedBar = GetNavigationBar(expanded);
 				DragWithoutFling(x, bottom - 24, y);
+				var collapsed = GetTitle(expanded: false, expandedFrame: expanded);
+				var collapsedBar = GetNavigationBar(collapsed);
+				Assert.That(collapsedBar.Height, Is.LessThan(expandedBar.Height));
+				Assert.That(collapsed.Bottom, Is.LessThanOrEqualTo(collapsedBar.Bottom));
 			}
 			else
 			{
 				App.DragCoordinates(x, y + (bottom - y) / 3, x, y);
+				GetTitle(expanded: false);
 			}
-			GetTitle(expanded: false);
 			AssertStableList(list);
 
 			for (var i = 0; i < 3; i++)
 			{
 				App.DragCoordinates(x, y, x, y + 40);
-				AssertValidTitle(expanded);
+				AssertValidTitle(expanded, wrapped);
 				AssertStableList(list);
 				App.DragCoordinates(x, y + 40, x, y);
-				AssertValidTitle(expanded);
+				AssertValidTitle(expanded, wrapped);
 				AssertStableList(list);
 			}
 
-			ReturnToTop(list, expanded);
+			ReturnToTop(list, expanded, wrapped);
 		}
 		finally
 		{
@@ -825,13 +831,13 @@ public class Issue33037NonShell : _IssuesUITest
 		((AppiumIOSApp)App).Driver.PerformActions([sequence]);
 	}
 
-	void ReturnToTop(System.Drawing.Rectangle list, System.Drawing.Rectangle expanded)
+	void ReturnToTop(System.Drawing.Rectangle list, System.Drawing.Rectangle expanded, bool allowRaisedTitle = false)
 	{
 		var x = list.CenterX();
 		var bottom = Math.Min(list.Bottom, App.WaitForElement("CloseScenario").GetRect().Top);
 		for (var i = 0; i < 3; i++)
 			App.DragCoordinates(x, expanded.Bottom + 50, x, bottom - 50);
-		var restored = GetTitle(expanded: true);
+		var restored = GetTitle(expanded: true, expandedFrame: allowRaisedTitle ? expanded : null);
 		Assert.That(restored.Y, Is.EqualTo(expanded.Y).Within(2));
 		Assert.That(restored.Height, Is.EqualTo(expanded.Height).Within(2));
 		Assert.That(App.WaitForElement("Item 0").GetRect().Y, Is.InRange(restored.Bottom - 2, restored.Bottom + 50));
@@ -845,21 +851,27 @@ public class Issue33037NonShell : _IssuesUITest
 		Assert.That(actual.Height, Is.EqualTo(expected.Height).Within(2));
 	}
 
-	void AssertValidTitle(System.Drawing.Rectangle expanded)
+	void AssertValidTitle(System.Drawing.Rectangle expanded, bool allowRaisedTitle)
 	{
 		var title = GetTitle();
 		Assert.That(title.Height, Is.GreaterThan(0));
 		Assert.That(title.Height < 30 && title.Y < expanded.Y - 5 ||
-			title.Height > 30 && Math.Abs(title.Y - expanded.Y) <= 5, Is.True,
+			title.Height > 30 && Math.Abs(title.Y - expanded.Y) <= 5 ||
+			allowRaisedTitle && title.Bottom <= expanded.Top, Is.True,
 			$"Malformed title geometry near the collapse threshold: {title}");
 	}
 
-	System.Drawing.Rectangle GetTitle(bool? expanded = null, string title = Title)
+	System.Drawing.Rectangle GetTitle(bool? expanded = null, string title = Title, System.Drawing.Rectangle? expandedFrame = null)
 	{
 		var element = App.WaitForElement(
-			() => App.FindElements(title).OrderBy(e => e.GetRect().Height)
-				.FirstOrDefault(e => e.GetRect().Height is > 0 and < 50 &&
-					(expanded is null || (expanded.Value ? e.GetRect().Height > 30 : e.GetRect().Height < 30))),
+			() => App.FindElements(title).OrderBy(e => e.GetRect().Height).FirstOrDefault(e =>
+			{
+				var frame = e.GetRect();
+				// UIKit can move the large label into the compact bar instead of replacing it.
+				return frame.Height is > 0 and < 50 && (expanded is null ||
+					(expanded.Value ? frame.Height > 30 && (expandedFrame is null || Math.Abs(frame.Y - expandedFrame.Value.Y) <= 2) :
+						frame.Height < 30 || expandedFrame is { } original && frame.Bottom <= original.Top));
+			}),
 			$"The navigation title '{title}' must remain visible in the {(expanded == true ? "expanded" : expanded == false ? "collapsed" : "current")} state.");
 		return element.GetRect();
 	}
