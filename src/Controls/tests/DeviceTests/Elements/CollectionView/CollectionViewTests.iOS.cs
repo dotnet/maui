@@ -537,8 +537,10 @@ namespace Microsoft.Maui.DeviceTests
 				SafeAreaEdges = SafeAreaEdges.None,
 				Content = collectionView
 			};
-			var navigationPage = new NavigationPage(page);
-			Controls.PlatformConfiguration.iOSSpecific.NavigationPage.SetIsNavigationBarTranslucent(navigationPage, true);
+			var navigationPage = new NavigationPage(page)
+			{
+				BarBackgroundColor = Colors.Transparent
+			};
 
 			await CreateHandlerAndAddToWindow(navigationPage, async () =>
 			{
