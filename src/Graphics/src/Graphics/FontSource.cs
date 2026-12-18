@@ -53,7 +53,9 @@ namespace Microsoft.Maui.Graphics
 		/// </summary>
 		/// <returns>A hash code for the current font source.</returns>
 		public override int GetHashCode() => Name.GetHashCode(
+#if !NETSTANDARD2_0
 					StringComparison.Ordinal
+#endif
 				)
 				^ Weight.GetHashCode() ^ FontStyleType.GetHashCode();
 

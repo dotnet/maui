@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public PropertyCondition()
 		{
-			_stateProperty = BindableProperty<bool>.CreateCompatible("State", typeof(PropertyCondition), false, propertyChanged: OnStatePropertyChanged);
+			_stateProperty = BindableProperty.CreateAttached("State", typeof(bool), typeof(PropertyCondition), BooleanBoxes.FalseBox, propertyChanged: OnStatePropertyChanged);
 		}
 
 		/// <summary>
@@ -50,7 +50,7 @@ namespace Microsoft.Maui.Controls
 						}
 						catch (AmbiguousMatchException e)
 						{
-							throw new XamlParseException($"Multiple properties with name '{Property.DeclaringType}.{Property.PropertyName}' found.", default(XamlLineInfo), innerException: e);
+							throw new XamlParseException($"Multiple properties with name '{Property.DeclaringType}.{Property.PropertyName}' found.", new XmlLineInfo(), innerException: e);
 						}
 					};
 					Value = s_valueConverter.Convert(Value, Property.ReturnType, minforetriever, null);
@@ -82,7 +82,7 @@ namespace Microsoft.Maui.Controls
 						}
 						catch (AmbiguousMatchException e)
 						{
-							throw new XamlParseException($"Multiple properties with name '{Property.DeclaringType}.{Property.PropertyName}' found.", default(XamlLineInfo), innerException: e);
+							throw new XamlParseException($"Multiple properties with name '{Property.DeclaringType}.{Property.PropertyName}' found.", new XmlLineInfo(), innerException: e);
 						}
 					};
 					value = s_valueConverter.Convert(value, Property.ReturnType, minforetriever, null);
@@ -93,7 +93,7 @@ namespace Microsoft.Maui.Controls
 
 		internal override bool GetState(BindableObject bindable)
 		{
-			return bindable.GetValue((BindableProperty<bool>)_stateProperty);
+			return (bool)bindable.GetValue(_stateProperty);
 		}
 
 		static IValueConverterProvider s_valueConverter = DependencyService.Get<IValueConverterProvider>();
@@ -102,7 +102,7 @@ namespace Microsoft.Maui.Controls
 		{
 			object newvalue = bindable.GetValue(Property);
 			bool newState = (newvalue == Value) || (newvalue != null && newvalue.Equals(Value));
-			bindable.SetValue((BindableProperty<bool>)_stateProperty, newState);
+			bindable.SetValue(_stateProperty, newState);
 			bindable.PropertyChanged += OnAttachedObjectPropertyChanged;
 		}
 
@@ -115,7 +115,7 @@ namespace Microsoft.Maui.Controls
 		void OnAttachedObjectPropertyChanged(object sender, PropertyChangedEventArgs e)
 		{
 			var bindable = (BindableObject)sender;
-			var oldState = bindable.GetValue((BindableProperty<bool>)_stateProperty);
+			var oldState = (bool)bindable.GetValue(_stateProperty);
 
 			if (Property == null)
 				return;
@@ -124,15 +124,15 @@ namespace Microsoft.Maui.Controls
 			object newvalue = bindable.GetValue(Property);
 			bool newstate = (newvalue == Value) || (newvalue != null && newvalue.Equals(Value));
 			if (oldState != newstate)
-				bindable.SetValue((BindableProperty<bool>)_stateProperty, newstate);
+				bindable.SetValue(_stateProperty, newstate);
 		}
 
-		void OnStatePropertyChanged(BindableObject bindable, bool oldValue, bool newValue)
+		void OnStatePropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			if (oldValue == newValue)
+			if ((bool)oldValue == (bool)newValue)
 				return;
 
-			ConditionChanged?.Invoke(bindable, oldValue, newValue);
+			ConditionChanged?.Invoke(bindable, (bool)oldValue, (bool)newValue);
 		}
 	}
 }
