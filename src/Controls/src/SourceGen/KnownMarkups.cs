@@ -47,7 +47,8 @@ internal class KnownMarkups
 
 		if (IsNullOrEmpty(member) || !member!.Contains("."))
 		{
-			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, markupNode, member ?? string.Empty), "Syntax for x:Static is [Member=][prefix:]typeName.staticMemberName"));
+			//FIXME
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, null));
 			value = string.Empty;
 			return false;
 		}
@@ -96,7 +97,8 @@ internal class KnownMarkups
 				return true;
 			}
 
-			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, markupNode, member), $"x:Static: type '{typename}' not found"));
+			//FIXME
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, null, $"Type not found {typename}"));
 			value = string.Empty;
 			return false;
 		}
@@ -107,7 +109,8 @@ internal class KnownMarkups
 		//TODO handle enums, or contstants
 		if (field == null && property == null)
 		{
-			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, markupNode, member), $"x:Static: static field or property '{typeSymbol!.ToFQDisplayString()}.{membername}' not found"));
+			//FIXME
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, null, "Member not found"));
 			value = string.Empty;
 			return false;
 		}
