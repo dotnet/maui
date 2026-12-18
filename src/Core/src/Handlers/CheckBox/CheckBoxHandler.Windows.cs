@@ -21,6 +21,7 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
+			var wasGlyphOnly = native.Content is null;
 			if (native.Content is CheckBoxContentHost previous)
 			{
 				previous.Content = null;
@@ -45,6 +46,16 @@ namespace Microsoft.Maui.Handlers
 				native.ClearValue(Control.PaddingProperty);
 				// MAUI positions the control in its layout slot; WinUI's default Left alignment narrows it again.
 				native.HorizontalAlignment = UI.Xaml.HorizontalAlignment.Stretch;
+			}
+
+			if (wasGlyphOnly != (native.Content is null))
+			{
+				if (wasGlyphOnly)
+				{
+					native.ClearValue(Control.ForegroundProperty);
+				}
+
+				UpdateValue(nameof(ICheckBox.Foreground));
 			}
 
 			UpdateGlyphMargin(native);

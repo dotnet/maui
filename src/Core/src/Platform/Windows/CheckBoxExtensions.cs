@@ -28,7 +28,12 @@ namespace Microsoft.Maui.Platform
 				platformCheckBox.Resources.SetValueForAllKey(_tintColorResourceKeys, tintBrush);
 			}
 
-			// Leave Foreground to the native style: the unchecked content presenter binds to it.
+			// The unchecked content presenter binds to Foreground; only set the legacy tint without content.
+			if (platformCheckBox.Content is null)
+			{
+				platformCheckBox.Foreground = tintBrush;
+			}
+
 			platformCheckBox.RefreshThemeResources();
 		}
 
