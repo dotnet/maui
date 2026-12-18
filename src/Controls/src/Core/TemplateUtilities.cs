@@ -155,9 +155,12 @@ namespace Microsoft.Maui.Controls
 					if (content is { RealParent: null })
 						self.AddLogicalChild(content);
 
-					// Other templated controls can have their own Content mapping (for example, RadioButton).
 					if (contentView.Handler is { } handler
-						&& (bindable is ContentView or ContentPage || handler is IContentViewHandler))
+						&& (bindable is ContentView or ContentPage || handler is IContentViewHandler
+#if WINDOWS
+							|| (bindable is RadioButton && handler is Handlers.IRadioButtonHandler)
+#endif
+						))
 						handler.UpdateValue(nameof(IContentView.Content));
 				}
 			}
