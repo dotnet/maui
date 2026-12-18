@@ -18,8 +18,6 @@ static class NodeSGExtensions
 {
 	public delegate string ConverterDelegate(string value, BaseNode node, ITypeSymbol toType, IndentedTextWriter writer, SourceGenContext context, ILocalValue? parentVar = null);
 
-	public readonly record struct KnownSGTypeConverter(ConverterDelegate Convert, ITypeSymbol ReturnType, bool CompilesLiteral = false);
-
 	public delegate ILocalValue GetNodeValueDelegate(INode node, ITypeSymbol toType);
 
 	public delegate bool ProvideValueDelegate(ElementNode markupNode, IndentedTextWriter writer, SourceGenContext context, GetNodeValueDelegate? getNodeValue, out ITypeSymbol? returnType, out string value);
@@ -47,61 +45,41 @@ static class NodeSGExtensions
 	static string ConvertEnum(string value, BaseNode node, ITypeSymbol toType, IndentedTextWriter writer, SourceGenContext context, ILocalValue? parentVar = null) =>
 		_lazyEnumConverter.Value.Convert(value, node, toType, writer, context, parentVar);
 
-	public static Dictionary<ITypeSymbol, KnownSGTypeConverter> GetKnownSGTypeConverters(SourceGenContext context)
+	public static Dictionary<ITypeSymbol, (ConverterDelegate converter, ITypeSymbol returnType)> GetKnownSGTypeConverters(SourceGenContext context)
 		=> context.knownSGTypeConverters ??= new(SymbolEqualityComparer.Default)
 	{
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Graphics.Converters.RectTypeConverter")!, new(CreateLazyConverter<RectConverter>(), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Graphics.Rect")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Graphics.Converters.ColorTypeConverter")!, new(CreateLazyConverter<ColorConverter>(), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Graphics.Color")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Graphics.Converters.PointTypeConverter")!, new(CreateLazyConverter<PointConverter>(), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Graphics.Point")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.CornerRadiusTypeConverter")!, new(CreateLazyRegistryConverter("Microsoft.Maui.CornerRadius"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.CornerRadius")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.EasingTypeConverter")!, new(CreateLazyRegistryConverter("Microsoft.Maui.Easing"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Easing")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.FlexJustifyTypeConverter")!, new(ConvertEnum, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Layouts.FlexJustify")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.FlexDirectionTypeConverter")!, new(ConvertEnum, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Layouts.FlexDirection")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.FlexAlignContentTypeConverter")!, new(ConvertEnum, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Layouts.FlexAlignContent")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.FlexAlignItemsTypeConverter")!, new(ConvertEnum, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Layouts.FlexAlignItems")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.FlexAlignSelfTypeConverter")!, new(ConvertEnum, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Layouts.FlexAlignSelf")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.FlexWrapTypeConverter")!, new(ConvertEnum, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Layouts.FlexWrap")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.FlexBasisTypeConverter")!, new(CreateLazyRegistryConverter("Microsoft.Maui.Layouts.FlexBasis"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Layouts.FlexBasis")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.GridLengthTypeConverter")!, new(CreateLazyConverter<GridLengthConverter>(), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.GridLength")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.ThicknessTypeConverter")!, new(CreateLazyConverter<ThicknessConverter>(), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Thickness")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ColumnDefinitionCollectionTypeConverter")!, new(CreateLazyRegistryConverter("Microsoft.Maui.Controls.ColumnDefinitionCollection"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ColumnDefinitionCollection")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindablePropertyConverter")!, new(CreateLazyConverter<BindablePropertyConverter>(), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableProperty")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.FlowDirectionConverter")!, new(CreateLazyRegistryConverter("Microsoft.Maui.FlowDirection"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.FlowDirection")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.FontSizeConverter")!, new(CreateLazyRegistryConverter("System.Double"), context.Compilation.GetTypeByMetadataName("System.Double")!) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.GridLengthTypeConverter")!, new(CreateLazyConverter<GridLengthConverter>(), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.GridLength")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ImageSourceConverter")!, new(CreateLazyRegistryConverter("Microsoft.Maui.Controls.ImageSource"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ImageSource")!) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.LayoutOptionsConverter")!, new(CreateLazyRegistryConverter("Microsoft.Maui.Controls.LayoutOptions"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.LayoutOptions")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ListStringTypeConverter")!, new(CreateLazyRegistryConverter("System.Collections.Generic.IList`1[System.String]"), context.Compilation.GetTypeByMetadataName("System.Collections.Generic.IList`1")!.Construct(context.Compilation.GetSpecialType(SpecialType.System_String))!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary+RDSourceTypeConverter")!, new(CreateLazyRegistryConverter("System.Uri"), context.Compilation.GetTypeByMetadataName("System.Uri")!) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.RowDefinitionCollectionTypeConverter")!, new(CreateLazyRegistryConverter("Microsoft.Maui.Controls.RowDefinitionCollection"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.RowDefinitionCollection")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shapes.PointCollectionConverter")!, new(CreateLazyRegistryConverter("Microsoft.Maui.Controls.PointCollection"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.PointCollection")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.TypeTypeConverter")!, new(CreateLazyConverter<TypeTypeConverter>(), context.Compilation.GetTypeByMetadataName("System.Type")!, CompilesLiteral: true) },
-		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Compatibility.ConstraintTypeConverter")!, new(CreateLazyRegistryConverter("Microsoft.Maui.Controls.Compatibility.Constraint"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Compatibility.Constraint")!, CompilesLiteral: true) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Graphics.Converters.RectTypeConverter")!, (CreateLazyConverter<RectConverter>(), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Graphics.Rect")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Graphics.Converters.ColorTypeConverter")!, (CreateLazyConverter<ColorConverter>(), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Graphics.Color")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Graphics.Converters.PointTypeConverter")!, (CreateLazyConverter<PointConverter>(), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Graphics.Point")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.CornerRadiusTypeConverter")!, (CreateLazyRegistryConverter("Microsoft.Maui.CornerRadius"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.CornerRadius")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.EasingTypeConverter")!, (CreateLazyRegistryConverter("Microsoft.Maui.Easing"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Easing")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.FlexJustifyTypeConverter")!, (ConvertEnum, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Layouts.FlexJustify")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.FlexDirectionTypeConverter")!, (ConvertEnum, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Layouts.FlexDirection")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.FlexAlignContentTypeConverter")!, (ConvertEnum, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Layouts.FlexAlignContent")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.FlexAlignItemsTypeConverter")!, (ConvertEnum, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Layouts.FlexAlignItems")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.FlexAlignSelfTypeConverter")!, (ConvertEnum, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Layouts.FlexAlignSelf")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.FlexWrapTypeConverter")!, (ConvertEnum, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Layouts.FlexWrap")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.FlexBasisTypeConverter")!, (CreateLazyRegistryConverter("Microsoft.Maui.Layouts.FlexBasis"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Layouts.FlexBasis")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.GridLengthTypeConverter")!, (CreateLazyConverter<GridLengthConverter>(), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.GridLength")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Converters.ThicknessTypeConverter")!, (CreateLazyConverter<ThicknessConverter>(), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Thickness")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ColumnDefinitionCollectionTypeConverter")!, (CreateLazyRegistryConverter("Microsoft.Maui.Controls.ColumnDefinitionCollection"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ColumnDefinitionCollection")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindablePropertyConverter")!, (CreateLazyConverter<BindablePropertyConverter>(), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableProperty")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.FlowDirectionConverter")!, (CreateLazyRegistryConverter("Microsoft.Maui.FlowDirection"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.FlowDirection")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.FontSizeConverter")!, (CreateLazyRegistryConverter("System.Double"), context.Compilation.GetTypeByMetadataName("System.Double")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.GridLengthTypeConverter")!, (CreateLazyConverter<GridLengthConverter>(), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.GridLength")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ImageSourceConverter")!, (CreateLazyRegistryConverter("Microsoft.Maui.Controls.ImageSource"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ImageSource")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.LayoutOptionsConverter")!, (CreateLazyRegistryConverter("Microsoft.Maui.Controls.LayoutOptions"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.LayoutOptions")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ListStringTypeConverter")!, (CreateLazyRegistryConverter("System.Collections.Generic.IList`1[System.String]"), context.Compilation.GetTypeByMetadataName("System.Collections.Generic.IList`1")!.Construct(context.Compilation.GetSpecialType(SpecialType.System_String))!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary+RDSourceTypeConverter")!, (CreateLazyRegistryConverter("System.Uri"), context.Compilation.GetTypeByMetadataName("System.Uri")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.RowDefinitionCollectionTypeConverter")!, (CreateLazyRegistryConverter("Microsoft.Maui.Controls.RowDefinitionCollection"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.RowDefinitionCollection")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shapes.PointCollectionConverter")!, (CreateLazyRegistryConverter("Microsoft.Maui.Controls.PointCollection"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.PointCollection")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.TypeTypeConverter")!, (CreateLazyConverter<TypeTypeConverter>(), context.Compilation.GetTypeByMetadataName("System.Type")!) },
+		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Compatibility.ConstraintTypeConverter")!, (CreateLazyRegistryConverter("Microsoft.Maui.Controls.Compatibility.Constraint"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Compatibility.Constraint")!) },
 		// TODO: PathFigureCollectionConverter (used for PathGeometry and StrokeShape) is very complex, skipping for now, apart from that one all other shapes work though.
-		// StrokeShapeTypeConverter, BrushTypeConverter and VisibilityConverter values are compiled by GetKnownSGTryTypeConverters when possible.
+		// Add StrokeShapeConverter's numeric RoundRectangle fallback before registering it here.
+			//{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shapes.PathGeometryConverter")!, (CreateRegistryConverter("Microsoft.Maui.Controls.Shapes.Geometry"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shapes.Geometry")!) },
+			//{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shapes.StrokeShapeTypeConverter")!, (CreateRegistryConverter("Microsoft.Maui.Controls.Shapes.Shape"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shapes.Shape")!) },
 		};
-
-	/// <summary>
-	/// Converters that compile only the values they can convert exactly like the runtime type converter.
-	/// Other values keep using the runtime type converter. They are not used for <c>OnIdiom</c> type inference.
-	/// </summary>
-	public static Dictionary<ITypeSymbol, ISGTryTypeConverter> GetKnownSGTryTypeConverters(SourceGenContext context)
-	{
-		if (context.knownSGTryTypeConverters is { } converters)
-			return converters;
-
-		converters = new(SymbolEqualityComparer.Default);
-		Add("Microsoft.Maui.Controls.Shapes.StrokeShapeTypeConverter", new StrokeShapeLiteralConverter());
-		Add("Microsoft.Maui.Controls.BrushTypeConverter", new BrushConverter());
-		Add("Microsoft.Maui.Controls.VisualElement+VisibilityConverter", new VisibilityConverter());
-		return context.knownSGTryTypeConverters = converters;
-
-		void Add(string converterTypeName, ISGTryTypeConverter converter)
-		{
-			if (context.Compilation.GetTypeByMetadataName(converterTypeName) is { } converterType)
-				converters[converterType] = converter;
-		}
-	}
 
 	public static Dictionary<ITypeSymbol, IKnownMarkupValueProvider> GetKnownValueProviders(SourceGenContext context)
 		=> context.knownSGValueProviders ??= new(SymbolEqualityComparer.Default)
@@ -209,10 +187,8 @@ static class NodeSGExtensions
 	/// <param name="node">The element node to check.</param>
 	/// <param name="parentNode">The parent node.</param>
 	/// <param name="context">The source generation context.</param>
-	/// <param name="preserveLegacyKey">Whether a hot addition can use the cold-load factory key.</param>
-	/// <param name="includeEagerVariants">Whether to include resources that a previous edit could have made lazy.</param>
 	/// <returns>True if the node should be a lazy resource; false otherwise.</returns>
-	public static bool IsLazyResource(this ElementNode node, INode parentNode, SourceGenContext context, bool preserveLegacyKey = false, bool includeEagerVariants = false)
+	public static bool IsLazyResource(this ElementNode node, INode parentNode, SourceGenContext context)
 	{
 		// Feature flag must be enabled
 		if (!context.ProjectItem.LazyRD)
@@ -223,16 +199,13 @@ static class NodeSGExtensions
 		if (context.ParentContext != null)
 			return false;
 
-		if (!IsInResourceDictionaryContext(node, parentNode, context))
-			return false;
-
 		// Check if node has x:Key or is an implicit style (Style without x:Key)
 		bool hasKey = node.Properties.ContainsKey(XmlName.xKey);
 		bool isImplicitStyle = !hasKey && node.XmlType.Name == "Style";
 
 		// Styles with Class attribute need special handling - can't be lazy
 		// The Add method processes the Class property to add to class styles list
-		if (!includeEagerVariants && node.XmlType.Name == "Style" && node.Properties.ContainsKey(new XmlName("", "Class")))
+		if (node.XmlType.Name == "Style" && node.Properties.ContainsKey(new XmlName("", "Class")))
 			return false;
 
 		// Must have x:Key OR be an implicit style to be considered lazy
@@ -240,20 +213,8 @@ static class NodeSGExtensions
 			return false;
 
 		// Items with x:Name need a variable for field assignment - can't be lazy
-		if (!includeEagerVariants && node.Properties.ContainsKey(XmlName.xName))
+		if (node.Properties.ContainsKey(XmlName.xName))
 			return false;
-
-		// A runtime-valued TargetType must be evaluated before its implicit resource key is known.
-		if (!includeEagerVariants && isImplicitStyle && SetPropertyHelpers.GetStyleTargetType(node, context, reportDiagnostics: false) is null)
-		{
-			var hasLegacyKey = SetPropertyHelpers.GetLegacyLazyStyleTargetType(node, context) is not null;
-			var shared = SetPropertyHelpers.IsSharedResource(node);
-			// Hot additions without a preserved key probe for the actual key. Keep
-			// x:Shared=False deferred even if a cold load must initialize it eagerly.
-			if ((shared || (context.ProjectItem.TrimmableStyles && !context.UseLocalResourceFactories))
-				&& (!hasLegacyKey || (context.UseLocalResourceFactories && !preserveLegacyKey)))
-				return false;
-		}
 
 		// ResourceDictionary elements themselves are containers, not resources
 		if (node.XmlType.Name == "ResourceDictionary")
@@ -273,7 +234,8 @@ static class NodeSGExtensions
 		if (typeSymbol.SpecialType == SpecialType.System_String)
 			return false;
 
-		return true;
+		// Check if in ResourceDictionary context
+		return IsInResourceDictionaryContext(node, parentNode, context);
 	}
 
 	/// <summary>
@@ -321,14 +283,6 @@ static class NodeSGExtensions
 		}
 
 		return false;
-	}
-
-	public static bool IsStyle(this ElementNode node, SourceGenContext context)
-	{
-		if (!node.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var type) || type is null)
-			return false;
-		var styleType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Style");
-		return styleType != null && type.InheritsFrom(styleType, context);
 	}
 
 	public static bool CanConvertTo(this ValueNode valueNode, IFieldSymbol bpFieldSymbol, SourceGenContext context, out ITypeSymbol? converter)
@@ -447,34 +401,12 @@ static class NodeSGExtensions
 	}
 
 	public static string ConvertTo(this ValueNode valueNode, ITypeSymbol toType, IndentedTextWriter writer, SourceGenContext context, ILocalValue? parentVar = null)
-		=> valueNode.ConvertTo(toType, GetTypeConverter(toType), writer, context, parentVar);
-
-	internal static ITypeSymbol? GetTypeConverter(ITypeSymbol type)
-		=> type.GetAttributes().FirstOrDefault(ad => ad.AttributeClass?.ToString() == "System.ComponentModel.TypeConverterAttribute")?.ConstructorArguments[0].Value as ITypeSymbol;
-
-	internal static bool CanCompileLiteral(string literal, ITypeSymbol toType, ITypeSymbol? typeConverter, SourceGenContext context)
 	{
-		if (typeConverter is not null)
-		{
-			// Some registered converters still emit runtime lookups or other context-dependent code.
-			if (GetKnownSGTypeConverters(context).TryGetValue(typeConverter, out var knownConverter))
-				return knownConverter.CompilesLiteral;
+		List<AttributeData> attributes = [.. toType.GetAttributes()];
 
-			return GetKnownSGTryTypeConverters(context).TryGetValue(typeConverter, out var tryConverter)
-				&& tryConverter.TryConvert(literal, toType, context, out _);
-		}
+		var typeConverter = attributes.FirstOrDefault(ad => ad.AttributeClass?.ToString() == "System.ComponentModel.TypeConverterAttribute")?.ConstructorArguments[0].Value as ITypeSymbol;
 
-		if (toType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullableType)
-			toType = nullableType.TypeArguments[0];
-
-		return toType.TypeKind == TypeKind.Enum
-			|| toType.SpecialType is SpecialType.System_String or SpecialType.System_Object
-				or SpecialType.System_Boolean or SpecialType.System_Char
-				or SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16
-				or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64
-				or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal or SpecialType.System_DateTime
-			|| toType.Equals(context.Compilation.GetTypeByMetadataName("System.TimeSpan"), SymbolEqualityComparer.Default)
-			|| toType.Equals(context.Compilation.GetTypeByMetadataName("System.Type"), SymbolEqualityComparer.Default);
+		return valueNode.ConvertTo(toType, typeConverter, writer, context, parentVar);
 	}
 
 	public static string ConvertTo(this ValueNode valueNode, ITypeSymbol toType, ITypeSymbol? typeConverter, IndentedTextWriter writer, SourceGenContext context, ILocalValue? parentVar = null, INode? serviceProviderNode = null)
@@ -491,18 +423,13 @@ static class NodeSGExtensions
 
 		if (typeConverter is not null && GetKnownSGTypeConverters(context).TryGetValue(typeConverter, out var converterAndReturnType))
 		{
-			var returntype = converterAndReturnType.ReturnType;
+			var returntype = converterAndReturnType.returnType;
 			if (!context.Compilation.HasImplicitConversion(returntype, toType))
 				//this could be left to the compiler to figure, but I've yet to find a way to test the compiler...
 				//FIXME: better error message
 				context.ReportDiagnostic(Diagnostic.Create(Descriptors.MemberResolution, LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)valueNode, valueString), $"Cannot convert {returntype} to {toType}"));
-			return converterAndReturnType.Convert(valueString, valueNode, toType, writer, context, parentVar);
+			return converterAndReturnType.converter.Invoke(valueString, valueNode, toType, writer, context, parentVar);
 		}
-
-		if (typeConverter is not null
-			&& GetKnownSGTryTypeConverters(context).TryGetValue(typeConverter, out var tryConverter)
-			&& tryConverter.TryConvert(valueString, toType, context, out var convertedValue))
-			return convertedValue;
 
 		if (typeConverter is not null)
 			return serviceProviderNode is not null
@@ -517,10 +444,8 @@ static class NodeSGExtensions
 
 	public static string ValueForLanguagePrimitive(string valueString, ITypeSymbol toType, SourceGenContext context, IXmlLineInfo lineInfo)
 	{
-#pragma warning disable RS0030 // Do not use banned APIs
 		void reportDiagnostic()
-			=> context.ReportDiagnostic(Diagnostic.Create(Descriptors.ConversionFailed, LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, lineInfo, valueString), valueString, toType.ToDisplayString()));
-#pragma warning restore RS0030 // Do not use banned APIs
+			=> context.ReportConversionFailed(lineInfo, valueString, toType, Descriptors.ConversionFailed);
 
 		if (toType.NullableAnnotation == NullableAnnotation.Annotated
 			&& toType.SpecialType == SpecialType.None
@@ -570,7 +495,7 @@ static class NodeSGExtensions
 			if (string.IsNullOrEmpty(valueString))
 				return "default";
 			if (int.TryParse(valueString, NumberStyles.Number, CultureInfo.InvariantCulture, out var intValue))
-				return SymbolDisplay.FormatPrimitive(intValue, true, false)!;
+				return SymbolDisplay.FormatPrimitive(intValue, true, false);
 			else
 				reportDiagnostic();
 		}
@@ -644,7 +569,7 @@ static class NodeSGExtensions
 			if (string.IsNullOrEmpty(valueString))
 				return "default";
 			if (bool.TryParse(valueString, out var boolValue))
-				return SymbolDisplay.FormatPrimitive(boolValue, true, false)!;
+				return SymbolDisplay.FormatPrimitive(boolValue, true, false);
 			else
 				reportDiagnostic();
 		}
@@ -653,7 +578,7 @@ static class NodeSGExtensions
 			if (string.IsNullOrEmpty(valueString))
 				return "default";
 			if (char.TryParse(valueString, out var charValue))
-				return SymbolDisplay.FormatPrimitive(charValue, true, false)!;
+				return SymbolDisplay.FormatPrimitive(charValue, true, false);
 			else
 				reportDiagnostic();
 		}
@@ -825,32 +750,28 @@ static class NodeSGExtensions
 		return true;
 	}
 
-	internal const string SourceInfoUriFieldName = "__xamlSourceInfoUri";
-
 	public static void RegisterSourceInfo(this INode node, SourceGenContext context, IndentedTextWriter writer, bool update = true)
 	{
-		if (!context.ProjectItem.EnableDiagnostics)
+		if (context.Variables.TryGetValue(node, out var variable))
+			node.RegisterSourceInfo(writer, context.ProjectItem, context.Compilation.Assembly.Name, variable.ValueAccessor, update);
+	}
+
+	public static void RegisterSourceInfo(this INode node, IndentedTextWriter writer, ProjectItem? projectItem, string assembly, string valueAccessor, bool update = true)
+	{
+		if (projectItem?.EnableDiagnostics != true)
 			return;
 
-		if (!context.Variables.TryGetValue(node, out var variable))
-			return;
-
-		if (variable.Type?.IsValueType == true)
-			return;
-
-		var assembly = context.Compilation.Assembly.Name;
-		var filePath = context.ProjectItem.RelativePath;
+		var filePath = projectItem.RelativePath;
 		var lineInfo = node as IXmlLineInfo;
 
 		if (!update)
 		{
-			writer.WriteLine($"if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo({variable.ValueAccessor}!) == null)");
+			writer.WriteLine($"if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo({valueAccessor}!) == null)");
 			writer.Indent++;
 		}
 		// on other inflators, we do not replace path separator, so keep the bug for compat
 		// filePath = new UriBuilder() { Path = filePath }.Path; // ensure the file use the right separator
-		// The Uri is shared by every object of this XAML file (and every instance of the page).
-		writer.WriteLine($"global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo({variable.ValueAccessor}!, {SourceInfoUriFieldName} ??= new global::System.Uri(@\"{filePath};assembly={assembly}\", global::System.UriKind.Relative), {lineInfo?.LineNumber ?? -1}, {lineInfo?.LinePosition ?? -1});");
+		writer.WriteLine($"global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo({valueAccessor}!, new global::System.Uri(@\"{filePath};assembly={assembly}\", global::System.UriKind.Relative), {lineInfo?.LineNumber ?? -1}, {lineInfo?.LinePosition ?? -1});");
 		if (!update)
 			writer.Indent--;
 	}
