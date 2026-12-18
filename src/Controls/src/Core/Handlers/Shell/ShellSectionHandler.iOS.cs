@@ -312,7 +312,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
         void INavigationManagerDelegate.OnNavigationComplete(
             UINavigationController navigationController,
-            UIViewController? viewController)
+            UIViewController viewController)
         {
             if (_reconcilingMoreStack)
                 return;
@@ -1717,8 +1717,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
         void SetMoreNavigationBackAction(UIViewController controller)
         {
-            if ((OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16)) &&
-                controller.NavigationItem.BackAction is null)
+            if (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
             {
                 var handler = new WeakReference<ShellSectionHandler>(this);
                 controller.NavigationItem.BackAction = UIAction.Create(_ =>

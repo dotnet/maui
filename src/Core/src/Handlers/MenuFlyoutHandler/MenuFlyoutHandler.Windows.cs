@@ -8,9 +8,6 @@ namespace Microsoft.Maui.Handlers
 	{
 		bool _populatingItems;
 
-		// Collection mutations can be raised by child HandlerChanged callbacks during disconnect.
-		MenuFlyout? ConnectedFlyout => ((IElementHandler)this).PlatformView as MenuFlyout;
-
 		protected override MenuFlyout CreatePlatformElement()
 		{
 			return new MenuFlyout();
@@ -102,28 +99,27 @@ namespace Microsoft.Maui.Handlers
 
 		public void Add(IMenuElement view)
 		{
-			if (!_populatingItems && ConnectedFlyout is { } platformView)
+			if (!_populatingItems && PlatformView is { } platformView)
 				platformView.Items.Add((MenuFlyoutItemBase)view.ToPlatform(MauiContext!));
 		}
 
 		public void Remove(IMenuElement view)
 		{
-			if (!_populatingItems && ConnectedFlyout is { } platformView &&
-				view.Handler?.PlatformView is MenuFlyoutItemBase nativeItem)
+			if (!_populatingItems && PlatformView is { } platformView && view.Handler != null)
 			{
-				platformView.Items.Remove(nativeItem);
+				platformView.Items.Remove((MenuFlyoutItemBase)view.ToPlatform());
 			}
 		}
 
 		public void Clear()
 		{
 			if (!_populatingItems)
-				ConnectedFlyout?.Items.Clear();
+				PlatformView?.Items.Clear();
 		}
 
 		public void Insert(int index, IMenuElement view)
 		{
-			if (!_populatingItems && ConnectedFlyout is { } platformView)
+			if (!_populatingItems && PlatformView is { } platformView)
 				platformView.Items.Insert(index, (MenuFlyoutItemBase)view.ToPlatform(MauiContext!));
 		}
 	}

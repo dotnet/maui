@@ -105,8 +105,8 @@ public class ToolbarItem : MenuItem
 
 #nullable enable
 	/// <summary>Bindable property for <see cref="Group"/>.</summary>
-	public static readonly BindableProperty GroupProperty = BindableProperty<string?>.CreateCompatible(
-		nameof(Group), typeof(ToolbarItem), default(string));
+	public static readonly BindableProperty GroupProperty = BindableProperty.Create(
+		nameof(Group), typeof(string), typeof(ToolbarItem));
 
 	/// <summary>
 	/// Gets or sets the group key used to separate adjacent sections in the toolbar overflow menu.
@@ -119,8 +119,8 @@ public class ToolbarItem : MenuItem
 	/// </remarks>
 	public string? Group
 	{
-		get => GetValue((BindableProperty<string?>)GroupProperty);
-		set => SetValue((BindableProperty<string?>)GroupProperty, value);
+		get => (string?)GetValue(GroupProperty);
+		set => SetValue(GroupProperty, value);
 	}
 #nullable disable
 

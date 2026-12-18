@@ -23,6 +23,37 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#if ANDROID || IOS || MACCATALYST
+		[Fact]
+		public Task GestureManagerFollowsContainerWhenContentChanges()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var checkBox = new CheckBox
+				{
+					Content = "Text",
+					GestureRecognizers = { new TapGestureRecognizer() },
+				};
+				var handler = CreateHandler<CheckBoxHandler>(checkBox);
+				var gestures = checkBox.GestureManagerForTesting;
+				var textManager = gestures.GesturePlatformManager;
+				Assert.NotNull(textManager);
+				Assert.Null(handler.ContainerView);
+
+				checkBox.Content = new Label { Text = "View content" };
+				var contentManager = gestures.GesturePlatformManager;
+				Assert.NotNull(handler.ContainerView);
+				Assert.NotNull(contentManager);
+				Assert.NotSame(textManager, contentManager);
+
+				checkBox.Content = "Text again";
+				Assert.Null(handler.ContainerView);
+				Assert.NotNull(gestures.GesturePlatformManager);
+				Assert.NotSame(contentManager, gestures.GesturePlatformManager);
+			});
+		}
+#endif
+
 		[Theory("Checkbox Background Updates Correctly With BackgroundColor Property"
 #if WINDOWS
 			,Skip = "Failing"

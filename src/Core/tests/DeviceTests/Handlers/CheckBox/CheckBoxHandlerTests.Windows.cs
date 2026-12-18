@@ -1,5 +1,8 @@
 ﻿using System;
 using System.Threading.Tasks;
+using Microsoft.Maui.DeviceTests.Stubs;
+using Microsoft.Maui.Graphics;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Xunit;
@@ -8,6 +11,77 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CheckBoxHandlerTests
 	{
+		[Fact]
+		public Task NativeCheckBoxStartsAtGlyphOnlySize()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var native = new NativeCheckBoxFactory().CreateNative();
+				Assert.Equal(0d, native.MinWidth);
+				Assert.Equal(0d, native.MinHeight);
+				Assert.Equal(new Microsoft.UI.Xaml.Thickness(0), native.Padding);
+			});
+		}
+
+		sealed class NativeCheckBoxFactory : CheckBoxHandler
+		{
+			public CheckBox CreateNative() => base.CreatePlatformView();
+		}
+
+		[Fact]
+		public Task StateBackgroundOverridesOnlyApplyWithContent()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				const string hoverKey = "CheckBoxBackgroundUncheckedPointerOver";
+				const string pressedKey = "CheckBoxBackgroundUncheckedPressed";
+				var checkBox = new CheckBoxStub { Background = new SolidPaint(Colors.Red) };
+				var handler = CreateHandler(checkBox);
+				var native = GetNativeCheckBox(handler);
+
+				Assert.Equal(Colors.Red, Assert.IsType<SolidColorBrush>(native.Background).Color.ToColor());
+				Assert.DoesNotContain(native.Resources, entry => hoverKey.Equals(entry.Key));
+				var originalHover = new SolidColorBrush(Colors.Green.ToWindowsColor());
+				native.Resources[hoverKey] = originalHover;
+
+				checkBox.Content = "Label";
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				checkBox.Background = new SolidPaint(Colors.Blue);
+				handler.UpdateValue(nameof(IView.Background));
+				Assert.Equal(Colors.Blue, Assert.IsType<SolidColorBrush>(native.Resources[hoverKey]).Color.ToColor());
+				Assert.Equal(Colors.Blue, Assert.IsType<SolidColorBrush>(native.Resources[pressedKey]).Color.ToColor());
+
+				checkBox.Content = null;
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.Same(originalHover, native.Resources[hoverKey]);
+				Assert.DoesNotContain(native.Resources, entry => pressedKey.Equals(entry.Key));
+				Assert.Equal(Colors.Blue, Assert.IsType<SolidColorBrush>(native.Background).Color.ToColor());
+			});
+		}
+
+		[Fact]
+		public Task ForegroundFollowsGlyphOnlyContent()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var checkBox = new CheckBoxStub { Foreground = new SolidPaint(Colors.Red) };
+				var handler = CreateHandler(checkBox);
+				var native = GetNativeCheckBox(handler);
+
+				Assert.Equal(Colors.Red, Assert.IsType<SolidColorBrush>(native.Foreground).Color.ToColor());
+
+				checkBox.Content = "Label";
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				checkBox.Foreground = new SolidPaint(Colors.Blue);
+				handler.UpdateValue(nameof(ICheckBox.Foreground));
+				Assert.Equal(DependencyProperty.UnsetValue, native.ReadLocalValue(Control.ForegroundProperty));
+
+				checkBox.Content = null;
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.Equal(Colors.Blue, Assert.IsType<SolidColorBrush>(native.Foreground).Color.ToColor());
+			});
+		}
+
 		CheckBox GetNativeCheckBox(CheckBoxHandler checkBoxHandler) =>
 			checkBoxHandler.PlatformView;
 

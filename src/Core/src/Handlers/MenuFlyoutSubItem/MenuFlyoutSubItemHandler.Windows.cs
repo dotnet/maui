@@ -93,7 +93,7 @@ namespace Microsoft.Maui.Handlers
 		// workaround WinUI bug https://github.com/microsoft/microsoft-ui-xaml/issues/7797
 		void Reset()
 		{
-			if (_populatingItems || ((IElementHandler)this).PlatformView is not MenuFlyoutSubItem platformView)
+			if (_populatingItems || PlatformView is null)
 				return;
 
 			if (VirtualView.Parent?.Handler is IElementHandler pvh)
@@ -116,7 +116,7 @@ namespace Microsoft.Maui.Handlers
 
 				if (items is not null)
 				{
-					var index = items.IndexOf(platformView);
+					var index = items.IndexOf(PlatformView);
 
 					if (index < 0)
 						return;

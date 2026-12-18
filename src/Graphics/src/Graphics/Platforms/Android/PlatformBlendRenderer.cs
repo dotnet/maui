@@ -12,8 +12,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		bool _deferred;
 		readonly int _width;
 		readonly int _height;
-		readonly List<(Action<Canvas> Apply, Path Clip)> _stateChanges = new();
-		readonly Stack<int> _savedStateChangeCounts = new();
+		readonly List<Action<Canvas>> _stateChanges = new List<Action<Canvas>>();
 		readonly List<IDisposable> _resources = new List<IDisposable>();
 		Picture _picture;
 		Canvas _recording;
@@ -51,11 +50,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 		}
 
-		bool NeedsStateReplay => PlatformBlendModes.IsEnabled && (_deferred || _sourceCanvas is null);
-
-		internal void ChangeState(Action<Canvas> change) => ChangeState(change, NeedsStateReplay);
-
-		void ChangeState(Action<Canvas> change, bool record)
+		internal void ChangeState(Action<Canvas> change)
 		{
 			_hasStateChanges = true;
 			if (!_deferred)
@@ -77,9 +72,9 @@ namespace Microsoft.Maui.Graphics.Platform
 			{
 				change(_sourceCanvas);
 			}
-			if (record)
+			if (PlatformBlendModes.IsEnabled && (_deferred || _sourceCanvas is null))
 			{
-				_stateChanges.Add((change, null));
+				_stateChanges.Add(change);
 			}
 
 			if (_coverageCanvas is not null)
@@ -90,53 +85,9 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		internal void ClipPath(Path path)
 		{
-			if (NeedsStateReplay)
-			{
-				var copy = new Path(path);
-				Action<Canvas> clip = canvas => canvas.ClipPath(copy);
-				_stateChanges.Add((clip, copy));
-				ChangeState(clip, record: false);
-			}
-			else
-			{
-				ChangeState(canvas => canvas.ClipPath(path), record: false);
-			}
-		}
-
-		internal void Save()
-		{
-			if (NeedsStateReplay)
-				_savedStateChangeCounts.Push(_stateChanges.Count);
-
-			ChangeState(static canvas => canvas.Save());
-		}
-
-		internal void Restore()
-		{
-			if (_savedStateChangeCounts.TryPop(out int count))
-			{
-				ChangeState(static canvas => canvas.Restore(), record: false);
-				// A restored native save scope has no effect on a surface created later.
-				RemoveStateChangesFrom(count);
-			}
-			else
-			{
-				ChangeState(static canvas => canvas.Restore());
-			}
-		}
-
-		void RemoveStateChangesFrom(int count)
-		{
-			for (int i = count; i < _stateChanges.Count; i++)
-				_stateChanges[i].Clip?.Dispose();
-
-			_stateChanges.RemoveRange(count, _stateChanges.Count - count);
-		}
-
-		void ClearStateChanges()
-		{
-			RemoveStateChangesFrom(0);
-			_savedStateChangeCounts.Clear();
+			var copy = new Path(path);
+			_resources.Add(copy);
+			ChangeState(canvas => canvas.ClipPath(copy));
 		}
 
 		/// <summary>
@@ -219,7 +170,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				_recording.DrawPicture(prefix);
 			}
 
-			foreach (var (change, _) in _stateChanges)
+			foreach (var change in _stateChanges)
 			{
 				change(_target);
 				if (_recording is not null)
@@ -229,7 +180,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 			if (_sourceCanvas is not null)
 			{
-				ClearStateChanges();
+				_stateChanges.Clear();
 			}
 
 			_deferred = false;
@@ -305,7 +256,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				_recording = null;
 				_picture.Dispose();
 				_picture = null;
-				foreach (var (change, _) in _stateChanges)
+				foreach (var change in _stateChanges)
 				{
 					change(_destinationCanvas);
 				}
@@ -315,14 +266,14 @@ namespace Microsoft.Maui.Graphics.Platform
 			_sourceCanvas = new Canvas(_source);
 			_coverage = Bitmap.CreateBitmap(width, height, Bitmap.Config.Argb8888);
 			_coverageCanvas = new Canvas(_coverage);
-			foreach (var (change, _) in _stateChanges)
+			foreach (var change in _stateChanges)
 			{
 				change(_sourceCanvas);
 				change(_coverageCanvas);
 			}
 			if (!_deferred)
 			{
-				ClearStateChanges();
+				_stateChanges.Clear();
 			}
 
 			_sourcePixels = new int[checked(width * height)];
@@ -394,7 +345,6 @@ namespace Microsoft.Maui.Graphics.Platform
 				_destination.Dispose();
 			}
 			_initialMatrix.Dispose();
-			ClearStateChanges();
 			foreach (var resource in _resources)
 			{
 				resource.Dispose();

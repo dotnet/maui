@@ -2393,17 +2393,9 @@ namespace Microsoft.Maui.DeviceTests
 				var scroller = handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>();
 				Assert.NotNull(scroller);
 				double GetOffset() => horizontal ? scroller.HorizontalOffset : scroller.VerticalOffset;
-				var initialOffset = GetOffset();
-				handler.PlatformView.StartBringItemIntoView(20, new UI.Xaml.BringIntoViewOptions
-				{
-					AnimationDesired = false,
-					HorizontalAlignmentRatio = 0,
-					VerticalAlignmentRatio = 0
-				});
-				await AssertEventually(() => GetOffset() > initialOffset + 100);
-				await DrainLayout();
-				var offsetBeforeObservationChange = GetOffset();
-				Assert.True(offsetBeforeObservationChange > initialOffset + 100);
+				await AssertEventually(() => (horizontal ? scroller.ScrollableWidth : scroller.ScrollableHeight) > 400);
+				Assert.True(scroller.ChangeView(horizontal ? 400 : null, horizontal ? null : 400, null, disableAnimation: true));
+				await AssertEventually(() => Math.Abs(GetOffset() - 400) < 1);
 
 				foreach (var enable in new[] { true, false })
 				{
@@ -2416,19 +2408,15 @@ namespace Microsoft.Maui.DeviceTests
 						collectionView.ItemTapped -= OnTap;
 					Assert.NotSame(rows, handler.PlatformView.ItemsSource);
 
-					await DrainLayout();
-					await AssertEventually(() => Math.Abs(GetOffset() - offsetBeforeObservationChange) < 1);
-					Assert.Same(displayedRow, ((UI.Xaml.Data.ICollectionView)handler.PlatformView.ItemsSource)[1]);
-					Assert.Same(displayedRow, Assert.Single(handler.PlatformView.SelectedItems));
-					Assert.Same(displayedRow, Assert.Single(collectionView.SelectedItems));
-				}
-
-				async Task DrainLayout()
-				{
+					// Observe the settled view, not the offset before WinUI lays out the replacement source.
 					handler.PlatformView.UpdateLayout();
 					var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 					Assert.True(scroller.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => idle.SetResult()));
 					await idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() => Math.Abs(GetOffset() - 400) < 1);
+					Assert.Same(displayedRow, ((UI.Xaml.Data.ICollectionView)handler.PlatformView.ItemsSource)[1]);
+					Assert.Same(displayedRow, Assert.Single(handler.PlatformView.SelectedItems));
+					Assert.Same(displayedRow, Assert.Single(collectionView.SelectedItems));
 				}
 			});
 		}

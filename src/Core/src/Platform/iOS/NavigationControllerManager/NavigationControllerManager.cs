@@ -434,9 +434,8 @@ namespace Microsoft.Maui.Platform
                 manager._interactivePopGesturePending = false;
                 manager._transitionDriver.TransitionEnded();
 
-                // UIKit can report a nil controller when the stack moved elsewhere during the
-                // transition (for example, into a tab bar's More navigation controller).
-                if (viewController is not null && manager._completionTasks.TryGetValue(viewController, out var source))
+                // Resolve completion tasks
+                if (manager._completionTasks.TryGetValue(viewController, out var source))
                 {
                     source.TrySetResult(true);
                     manager._completionTasks.Remove(viewController);
@@ -455,8 +454,7 @@ namespace Microsoft.Maui.Platform
                 }
 
                 // Update cached top VC for status bar delegation after pop.
-                if (viewController is not null)
-                    (navigationController as MauiNavigationController)?.UpdateCurrentTopVC(viewController);
+                (navigationController as MauiNavigationController)?.UpdateCurrentTopVC(viewController);
 
                 // Notify consumer
                 manager._delegate.OnNavigationComplete(navigationController, viewController);

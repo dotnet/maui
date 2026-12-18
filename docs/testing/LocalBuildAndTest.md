@@ -100,8 +100,8 @@ the same command releases them.
   `x:SuppressXamlTrimWarnings`; use `TemplateBinding`, or set values from code
   or an attached property when no bindable source type is available.
   Use `TemplateBinding` only when the source and target types are compatible.
-  The slider thumb assigns `Image.Source` in code and presents the image with
-  an object-to-object `TemplateBinding` to the native `Tag` property.
+  The slider thumb uses a WinUI `Binding` to the native `Tag` dependency
+  property from its attached property so WinUI still converts the image source.
   An internal model in another assembly cannot be used as `x:DataType`.
   Bind the whole object (with no property path) to an attached property and
   read its members from typed code; detach notifications on unload and

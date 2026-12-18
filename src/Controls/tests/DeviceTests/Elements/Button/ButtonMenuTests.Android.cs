@@ -4,13 +4,15 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Android.Graphics.Drawables;
+using Android.Runtime;
+using AndroidX.AppCompat.View.Menu;
 using AndroidX.Core.View;
 using Microsoft.Maui.Controls;
-using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using PopupMenu = AndroidX.AppCompat.Widget.PopupMenu;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -42,12 +44,13 @@ namespace Microsoft.Maui.DeviceTests
 				native.PerformClick();
 				var first = await WaitForPopup(handler);
 				Assert.Equal("First", first.Menu.GetItem(0).TitleFormatted.ToString());
+				var firstPresentation = GetPresentation(first);
 
 				FlyoutBase.SetMenu(button, new MenuFlyout
 				{
 					new MenuFlyoutItem { Text = "Replacement", Command = new Command(() => replacementCount++) }
 				});
-				Assert.False(first.IsShowing);
+				Assert.False(firstPresentation.IsShowing);
 				native.PerformClick();
 				var replacement = await WaitForPopup(handler);
 				Assert.Equal(1, replacement.Menu.Size());
@@ -98,8 +101,7 @@ namespace Microsoft.Maui.DeviceTests
 				var moreItem = popup.Menu.GetItem(0);
 				var submenu = Assert.IsAssignableFrom<global::Android.Views.ISubMenu>(moreItem.SubMenu);
 				Assert.Equal(2, submenu.Size());
-				await ClickFirstPopupRow(popup);
-				Assert.Same(popup, GetPopup(GetMenuController(handler)));
+				Assert.True(popup.Menu.PerformIdentifierAction(moreItem.ItemId, 0));
 				var unavailable = submenu.GetItem(1);
 				Assert.False(unavailable.IsEnabled);
 				Assert.False(submenu.PerformIdentifierAction(unavailable.ItemId, 0));
@@ -147,8 +149,7 @@ namespace Microsoft.Maui.DeviceTests
 					native.PerformClick();
 					var popup = await WaitForPopup(handler);
 					var parent = popup.Menu.GetItem(0);
-					await ClickFirstPopupRow(popup);
-					Assert.Same(popup, GetPopup(GetMenuController(handler)));
+					Assert.True(popup.Menu.PerformIdentifierAction(parent.ItemId, 0));
 					return Assert.IsAssignableFrom<global::Android.Views.ISubMenu>(parent.SubMenu);
 				}
 			});
@@ -282,7 +283,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					button.IsEnabled = false;
 					release.SetResult();
-					await AssertEventually(() => GetPopup(controller) is not { } popup || popup.IsShowing);
+					await AssertEventually(() => GetPopup(controller) is not { } popup || GetPresentation(popup).IsShowing);
 					Assert.Null(GetPopup(controller));
 					Assert.Same(menu, FlyoutBase.GetMenu(button));
 
@@ -323,7 +324,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(menu, FlyoutBase.GetMenu(button));
 				Assert.True(item.IsEnabled);
 				Assert.True(nativeItem.IsEnabled);
-				Assert.True(popup.IsShowing);
+				Assert.True(GetPresentation(popup).IsShowing);
 				Assert.False(popup.Menu.PerformIdentifierAction(nativeItem.ItemId, 0));
 				Assert.Equal(0, commands);
 				Assert.Equal(0, clicks);
@@ -518,26 +519,26 @@ namespace Microsoft.Maui.DeviceTests
 			return controller;
 		}
 
-		static ButtonMenu.Presentation GetPopup(object controller) =>
-			(ButtonMenu.Presentation)controller.GetType().GetField("_popup", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(controller);
+		static PopupMenu GetPopup(object controller) =>
+			(PopupMenu)controller.GetType().GetField("_popup", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(controller);
 
-		static async Task ClickFirstPopupRow(ButtonMenu.Presentation popup)
+#pragma warning disable XAOBS001 // Observe actual popup visibility, not just the populated menu model.
+		static MenuPopupHelper GetPresentation(PopupMenu popup)
 		{
-			// The ListView supplies the preferred presenter and submenu flags to AppCompat.
-			var list = Assert.IsAssignableFrom<global::Android.Widget.ListView>(popup.ListView);
-			global::Android.Views.View row = null;
-			await AssertEventually(() => (row = list.GetChildAt(0)) is not null);
-			Assert.True(list.PerformItemClick(row, 0, list.GetItemIdAtPosition(0)));
+			using var field = popup.Class.GetDeclaredField("mPopup");
+			field.Accessible = true;
+			return field.Get(popup).JavaCast<MenuPopupHelper>();
 		}
+#pragma warning restore XAOBS001
 
-		static async Task<ButtonMenu.Presentation> WaitForPopup(IElementHandler handler)
+		static async Task<PopupMenu> WaitForPopup(IElementHandler handler)
 		{
 			var controller = GetMenuController(handler);
-			ButtonMenu.Presentation popup = null;
+			PopupMenu popup = null;
 			await AssertEventually(() =>
 			{
 				popup = GetPopup(controller);
-				return popup is not null && popup.IsShowing;
+				return popup is not null && GetPresentation(popup).IsShowing;
 			});
 			return popup;
 		}

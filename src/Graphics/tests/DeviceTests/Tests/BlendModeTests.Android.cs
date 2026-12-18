@@ -181,35 +181,6 @@ public class BlendModeTests
 		}
 	}
 
-	[Fact]
-	public void PlusDarkerReplaysActivePathClipsButNotRestoredClips()
-	{
-		if (!OperatingSystem.IsAndroidVersionAtLeast(29))
-			return;
-
-		using var context = new PlatformBitmapExportContext(12, 12);
-		var canvas = context.Canvas;
-		canvas.FillColor = Color.FromRgb(192, 192, 192);
-		canvas.FillRectangle(0, 0, 12, 12);
-
-		using var path = new PathF();
-		path.AppendRectangle(0, 0, 8, 12);
-		canvas.SaveState();
-		canvas.ClipPath(path);
-		using var innerPath = new PathF();
-		innerPath.AppendRectangle(0, 0, 4, 12);
-		canvas.SaveState();
-		canvas.ClipPath(innerPath);
-		canvas.RestoreState();
-
-		canvas.BlendMode = BlendMode.PlusDarker;
-		canvas.FillRectangle(0, 0, 12, 12);
-		canvas.RestoreState();
-
-		AssertGrayPixel(new AColor(context.Bitmap.GetPixel(6, 6)), 129, 255);
-		AssertGrayPixel(new AColor(context.Bitmap.GetPixel(10, 6)), 192, 255);
-	}
-
 	static void AssertGrayPixel(AColor pixel, int gray, int alpha, int tolerance = 2)
 	{
 		Assert.InRange((int)pixel.R, gray - tolerance, gray + tolerance);
