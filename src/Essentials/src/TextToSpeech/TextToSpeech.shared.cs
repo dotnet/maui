@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using Debug = System.Diagnostics.Debug;
 
 namespace Microsoft.Maui.Media
 {
@@ -73,65 +72,45 @@ namespace Microsoft.Maui.Media
 
 		internal static List<string> SplitSpeak(string text, int max)
 		{
-			var parts = new List<string>();
+			if (max <= 0)
+			{
+				throw new ArgumentOutOfRangeException(nameof(max));
+			}
+
 			if (text.Length <= max)
 			{
-				// no need to split
-				parts.Add(text);
+				return new List<string> { text };
 			}
-			else
+
+			var parts = new List<string>();
+			for (var start = 0; start < text.Length;)
 			{
-				var positionbegin = 0;
-				var positionend = max;
-				var position = positionbegin;
-
-				var p = string.Empty;
-				while (position != text.Length)
+				var length = Math.Min(max, text.Length - start);
+				var end = start + length;
+				if (end < text.Length)
 				{
-					while (positionend > positionbegin)
+					if (char.IsSurrogatePair(text[end - 1], text[end]))
 					{
-						if (positionend >= text.Length)
-						{
-							// we just need the rest of it
-							p = text.Substring(positionbegin, text.Length - positionbegin);
-							parts.Add(p);
-							return parts;
-						}
-
-						var ch = text[positionend];
-						if (char.IsWhiteSpace(ch) || char.IsPunctuation(ch))
-						{
-							p = text.Substring(positionbegin, positionend - positionbegin);
-							break;
-						}
-						else if (positionend == positionbegin)
-						{
-							// no whitespace or punctuation found
-							// grab the whole buffer (max)
-							p = text.Substring(positionbegin, positionbegin + max);
-							break;
-						}
-
-						positionend--;
+						length--;
 					}
 
-					Debug.WriteLine($"p             = {p}");
-					Debug.WriteLine($"p.Length      = {p.Length}");
-					Debug.WriteLine($"positionbegin = {positionbegin}");
-					Debug.WriteLine($"positionend   = {positionend}");
-					Debug.WriteLine($"position      = {position}");
-
-					positionbegin = positionbegin + p.Length + 1;
-					positionend = positionbegin + max;
-					position = positionbegin;
-
-					Debug.WriteLine($"------------------------------");
-					Debug.WriteLine($"positionbegin = {positionbegin}");
-					Debug.WriteLine($"positionend   = {positionend}");
-					Debug.WriteLine($"position      = {position}");
-
-					parts.Add(p);
+					for (var i = start + length - 1; i > start; i--)
+					{
+						if (char.IsWhiteSpace(text[i]) || char.IsPunctuation(text[i]))
+						{
+							length = i - start + 1;
+							break;
+						}
+					}
 				}
+
+				if (length == 0)
+				{
+					throw new ArgumentOutOfRangeException(nameof(max), "The limit is too small for a UTF-16 surrogate pair.");
+				}
+
+				parts.Add(text.Substring(start, length));
+				start += length;
 			}
 
 			return parts;
@@ -198,7 +177,7 @@ namespace Microsoft.Maui.Media
 			return "x-fast";
 		}
 
-		SemaphoreSlim? semaphore;
+		readonly SemaphoreSlim semaphore = new(1, 1);
 
 		public Task<IEnumerable<Locale>> GetLocalesAsync() =>
 			PlatformGetLocalesAsync();
@@ -226,18 +205,19 @@ namespace Microsoft.Maui.Media
 					throw new ArgumentOutOfRangeException(nameof(options), $"Rate must be >= {RateMin} and <= {RateMax}");
 			}
 
-			if (semaphore == null)
-				semaphore = new SemaphoreSlim(1, 1);
+			await QueueSpeechAsync(() => PlatformSpeakAsync(text, options, cancelToken), cancelToken);
+		}
 
+		internal async Task QueueSpeechAsync(Func<Task> speak, CancellationToken cancelToken)
+		{
+			await semaphore.WaitAsync(cancelToken);
 			try
 			{
-				await semaphore.WaitAsync(cancelToken);
-				await PlatformSpeakAsync(text, options, cancelToken);
+				await speak();
 			}
 			finally
 			{
-				if (semaphore.CurrentCount == 0)
-					semaphore.Release();
+				semaphore.Release();
 			}
 		}
 	}
