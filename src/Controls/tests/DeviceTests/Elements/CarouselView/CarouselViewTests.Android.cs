@@ -2381,12 +2381,16 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
 				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
 				var scrolls = new List<(int Position, int Count)>();
-				if (removeTarget)
-					recycler.SetLayoutManager(new ScrollRecordingLayoutManager(recycler.Context,
-						position => scrolls.Add((position, adapter.ItemsSource.Count))));
 
 				handler.OnNextInsertion = () =>
 				{
+					if (removeTarget)
+					{
+						recycler.SetLayoutManager(new ScrollRecordingLayoutManager(recycler.Context,
+							position => scrolls.Add((position, adapter.ItemsSource.Count))));
+						Assert.Null(recycler.GetCenteredView());
+					}
+
 					if (resetRemovals == 0)
 						items.RemoveAt(removeTarget ? 3 : 0);
 					else

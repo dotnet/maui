@@ -1410,8 +1410,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var position = positionRequest != null ? DetermineTargetPosition(positionRequest) :
 				ItemsViewAdapter.ItemsSource.GetPosition(pending.Item);
-			if (position < 0 && rebuiltScrollIndex >= 0 && rebuiltScrollIndex < ItemsViewAdapter.ItemsSource.Count)
-				position = LoopedPosition(ItemsViewAdapter.ItemsSource.Count) + rebuiltScrollIndex;
+			if (position < 0)
+			{
+				var source = ItemsViewAdapter.ItemsSource;
+				var itemCount = source.Count;
+				if (rebuiltScrollIndex >= 0 && rebuiltScrollIndex < itemCount)
+					position = LoopedPosition(itemCount) + rebuiltScrollIndex;
+				// A collection notification can invalidate the laid-out center before replay,
+				// even when it keeps the same adapter.
+				else if (Carousel.Loop && scroll is { Mode: ScrollToMode.Position } &&
+					(uint)scroll.Index < (uint)itemCount &&
+					ItemsViewCollectionChangedDispatcher.SameSnapshotItem(source.GetItem(scroll.Index), pending.Item))
+					position = LoopedPosition(itemCount) + scroll.Index;
+			}
 
 			if (position < 0 || position >= ItemsViewAdapter.ItemCount)
 				return;
