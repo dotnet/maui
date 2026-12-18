@@ -1,5 +1,4 @@
 #nullable enable
-~static Microsoft.Maui.Controls.BindingBase.EnableCollectionSynchronization(System.Collections.IEnumerable collection, object context, Microsoft.Maui.Controls.CollectionSynchronizationCallback callback, Microsoft.Maui.Controls.CollectionSynchronizationCallback fallbackCallback) -> void
 Microsoft.Maui.Controls.Platform.IModalNavigationPlatformWithPushLifecycle
 Microsoft.Maui.Controls.Platform.IModalNavigationPlatformWithPushLifecycle.OnModalPushCompleted(Microsoft.Maui.Controls.Platform.ModalNavigationPushAttempt! attempt, Microsoft.Maui.Controls.Platform.ModalNavigationPushOutcome outcome) -> void
 Microsoft.Maui.Controls.Platform.IModalNavigationPlatformWithPushLifecycle.PushModalAsync(Microsoft.Maui.Controls.Page! modal, bool animated, Microsoft.Maui.Controls.Platform.ModalNavigationPushAttempt! attempt) -> System.Threading.Tasks.Task!

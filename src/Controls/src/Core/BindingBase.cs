@@ -165,7 +165,7 @@ namespace Microsoft.Maui.Controls
 		/// Both callbacks must use the same synchronization mechanism as the collection's writers.
 		/// The fallback must not reference <paramref name="context" /> directly or indirectly.
 		/// </remarks>
-		public static void EnableCollectionSynchronization(IEnumerable collection, object context, CollectionSynchronizationCallback callback, CollectionSynchronizationCallback fallbackCallback)
+		internal static void EnableCollectionSynchronization(IEnumerable collection, object context, CollectionSynchronizationCallback callback, CollectionSynchronizationCallback fallbackCallback)
 		{
 			if (collection is null)
 			{
