@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using Microsoft.Maui.Controls.Core.UnitTests;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Xaml.Diagnostics;
 using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.UnitTests;
 using Xunit;
@@ -10,7 +13,10 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests;
 public static class Maui9156Layout
 {
 	public static readonly BindableProperty TagProperty =
-		BindableProperty.CreateAttached("Tag", typeof(string), typeof(Maui9156Layout), null);
+		BindableProperty.CreateAttached("Tag", typeof(string), typeof(Maui9156Layout), null,
+			defaultValueCreator: static bindable => bindable is Label { ClassId: "throw" }
+				? throw new NullReferenceException("attached getter failed")
+				: null);
 
 	public static string GetTag(BindableObject bindable) => (string)bindable.GetValue(TagProperty);
 	public static void SetTag(BindableObject bindable, string value) => bindable.SetValue(TagProperty, value);
@@ -80,6 +86,34 @@ public partial class Maui9156 : ContentPage
 
 		[Theory]
 		[XamlInflatorData]
+		internal void AttachedPropertyGetterExceptionIsThrownAndReported(XamlInflator inflator)
+		{
+			var page = new Maui9156(inflator);
+			var diagnostics = RuntimeFeature.EnableMauiDiagnostics;
+			var failures = new List<string>();
+
+			void OnBindingFailed(object sender, BindingBaseErrorEventArgs e) =>
+				failures.Add(string.Format(CultureInfo.InvariantCulture, e.Message, e.MessageArgs));
+
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
+			BindingDiagnostics.BindingFailed += OnBindingFailed;
+			try
+			{
+				var ex = Assert.Throws<NullReferenceException>(() =>
+					page.BindingContext = new Maui9156ViewModel { Item = new Label { ClassId = "throw" } });
+
+				Assert.Equal("attached getter failed", ex.Message);
+				Assert.Contains("Exception thrown from getter: attached getter failed", failures);
+			}
+			finally
+			{
+				BindingDiagnostics.BindingFailed -= OnBindingFailed;
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", diagnostics);
+			}
+		}
+
+		[Theory]
+		[XamlInflatorData]
 		internal void ReflectionBindingToAttachedPropertyInPath(XamlInflator inflator)
 		{
 			var item = new Label();
@@ -115,6 +149,7 @@ public partial class Maui9156 : ContentPage
 				(page.tagLabel, Label.TextProperty),
 				(page.tagEntry, Entry.TextProperty),
 				(page.nestedLabel, Label.TextProperty),
+				(page.nestedTagLabel, Label.TextProperty),
 				(page.untypedTagLabel, Label.TextProperty),
 			})
 			{

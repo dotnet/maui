@@ -28,7 +28,10 @@ public class ReferenceTypesConditionalAccessTransformer : IBindingInvocationTran
 			}
 			else if (sourceIsReferenceType || previousPartIsReferenceType)
 			{
-				newPath.Add(new ConditionalAccess(pathPart));
+				newPath.Add(new ConditionalAccess(pathPart)
+				{
+					DeferSyntheticIndexCheck = pathPart is IndexAccess { UserDefinedConversionType: not null },
+				});
 			}
 			else
 			{
