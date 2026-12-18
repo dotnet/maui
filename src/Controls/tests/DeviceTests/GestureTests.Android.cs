@@ -783,10 +783,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		public async Task GraphicsViewDisconnectOutsideGestureDoesNotCancelInteraction(bool disableBeforeDisconnect, bool disconnectDuringRelease)
+		[InlineData(false, null)]
+		[InlineData(true, null)]
+		[InlineData(false, MotionEventActions.Up)]
+		[InlineData(false, MotionEventActions.Move)]
+		public async Task GraphicsViewDisconnectOutsideGestureDoesNotCancelInteraction(bool disableBeforeDisconnect, MotionEventActions? disconnectDuringTouch)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 				handlers.AddHandler<GraphicsView, GraphicsViewHandler>()));
@@ -809,21 +810,21 @@ namespace Microsoft.Maui.DeviceTests
 				if (disableBeforeDisconnect)
 					graphicsView.IsEnabled = false;
 
-				if (disconnectDuringRelease)
+				if (disconnectDuringTouch is MotionEventActions action)
 				{
-					EventHandler<global::Android.Views.View.TouchEventArgs> disconnectOnUp = (_, e) =>
+					EventHandler<global::Android.Views.View.TouchEventArgs> disconnectOnTouch = (_, e) =>
 					{
-						if (e.Event?.ActionMasked == MotionEventActions.Up)
+						if (e.Event?.ActionMasked == action)
 							((IElementHandler)handler).DisconnectHandler();
 					};
-					target.Touch += disconnectOnUp;
+					target.Touch += disconnectOnTouch;
 					try
 					{
-						DispatchTouchEvent(target, downTime, downTime + 50, MotionEventActions.Up, x, y);
+						DispatchTouchEvent(target, downTime, downTime + 50, action, x, y);
 					}
 					finally
 					{
-						target.Touch -= disconnectOnUp;
+						target.Touch -= disconnectOnTouch;
 					}
 				}
 				else
@@ -869,6 +870,51 @@ namespace Microsoft.Maui.DeviceTests
 				DispatchTouchEvent(target, downTime, downTime, MotionEventActions.Down, x, y);
 				DispatchTouchEvent(target, downTime, downTime + 50, MotionEventActions.Up, x, y);
 
+				Assert.Equal(new[] { "Start", "Cancel" }, interactions);
+			});
+		}
+
+		[Fact]
+		public async Task GraphicsViewInteractionCancelsWhenPanDisconnectsHandler()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<GraphicsView, GraphicsViewHandler>()));
+
+			var pan = new PanGestureRecognizer();
+			var graphicsView = new GraphicsView
+			{
+				WidthRequest = 160,
+				HeightRequest = 160,
+				GestureRecognizers = { pan },
+			};
+			var interactions = new List<string>();
+			graphicsView.StartInteraction += (_, _) => interactions.Add("Start");
+			graphicsView.DragInteraction += (_, _) => interactions.Add("Drag");
+			graphicsView.EndInteraction += (_, _) => interactions.Add("End");
+			graphicsView.CancelInteraction += (_, _) => interactions.Add("Cancel");
+
+			await CreateHandlerAndAddToWindow<GraphicsViewHandler>(graphicsView, async handler =>
+			{
+				var target = handler.PlatformView;
+				await target.WaitForLayoutOrNonZeroSize();
+				pan.PanUpdated += (_, e) =>
+				{
+					if (e.StatusType == GestureStatus.Started)
+						((IElementHandler)handler).DisconnectHandler();
+				};
+
+				float x = target.Width / 4f;
+				float y = target.Height / 2f;
+				float dragEndX = target.Width * 3 / 4f;
+				long downTime = global::Android.OS.SystemClock.UptimeMillis();
+				DispatchTouchEvent(target, downTime, downTime, MotionEventActions.Down, x, y);
+				Assert.Equal(new[] { "Start" }, interactions);
+
+				DispatchTouchEvent(target, downTime, downTime + 40, MotionEventActions.Move, dragEndX, y);
+				Assert.Null(((IElementHandler)handler).PlatformView);
+				Assert.Equal(new[] { "Start", "Cancel" }, interactions);
+
+				DispatchTouchEvent(target, downTime, downTime + 80, MotionEventActions.Up, dragEndX, y);
 				Assert.Equal(new[] { "Start", "Cancel" }, interactions);
 			});
 		}

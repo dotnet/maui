@@ -16,7 +16,7 @@ namespace Microsoft.Maui.Platform
 		IGraphicsView? _graphicsView;
 		RectF _bounds;
 		bool _gestureHandled;
-		bool _enabledAtUpDispatch;
+		MotionEventActions? _enabledInteractionDispatchAction;
 		bool _disabledByGesture;
 		bool _touchSequenceStarted;
 		bool _dragStarted;
@@ -53,7 +53,7 @@ namespace Microsoft.Maui.Platform
 
 		internal bool IsProcessingGestureTouch { get; set; }
 
-		internal bool IsEnabledDuringRelease => _enabledAtUpDispatch && _graphicsView?.IsEnabled == true;
+		internal bool IsEnabledDuringRelease => _enabledInteractionDispatchAction == MotionEventActions.Up && _graphicsView?.IsEnabled == true;
 
 		internal void RecordGestureEnabledChange(bool wasEnabled)
 		{
@@ -63,7 +63,7 @@ namespace Microsoft.Maui.Platform
 		public override bool DispatchTouchEvent(MotionEvent? e)
 		{
 			var previousGestureHandled = _gestureHandled;
-			var previousEnabledAtUpDispatch = _enabledAtUpDispatch;
+			var previousEnabledInteractionDispatchAction = _enabledInteractionDispatchAction;
 			var previousDisabledByGesture = _disabledByGesture;
 			var previousIsProcessingGestureTouch = IsProcessingGestureTouch;
 			_gestureHandled = false;
@@ -71,14 +71,17 @@ namespace Microsoft.Maui.Platform
 			IsProcessingGestureTouch = false;
 			try
 			{
-				_enabledAtUpDispatch = _touchSequenceStarted && e?.ActionMasked == MotionEventActions.Up && _graphicsView?.IsEnabled == true;
+				var action = _touchSequenceStarted ? e?.ActionMasked : null;
+				_enabledInteractionDispatchAction = (action is MotionEventActions.Move or MotionEventActions.Up) && _graphicsView?.IsEnabled == true
+					? action
+					: null;
 				// Let Android dispatch native touch once, then honor MAUI's gesture claim separately.
 				return base.DispatchTouchEvent(e) || _gestureHandled;
 			}
 			finally
 			{
 				_gestureHandled = previousGestureHandled;
-				_enabledAtUpDispatch = previousEnabledAtUpDispatch;
+				_enabledInteractionDispatchAction = previousEnabledInteractionDispatchAction;
 				_disabledByGesture = previousDisabledByGesture;
 				IsProcessingGestureTouch = previousIsProcessingGestureTouch;
 			}
@@ -213,7 +216,7 @@ namespace Microsoft.Maui.Platform
 		public void Disconnect()
 		{
 			var graphicsView = _graphicsView;
-			var cancelInteraction = _touchSequenceStarted && _enabledAtUpDispatch && IsProcessingGestureTouch;
+			var cancelInteraction = _touchSequenceStarted && _enabledInteractionDispatchAction.HasValue && IsProcessingGestureTouch;
 			_graphicsView = null;
 			_touchSequenceStarted = false;
 			_pressedContained = false;
