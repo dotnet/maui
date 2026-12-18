@@ -10,6 +10,11 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 	/// </summary>
 	internal class BlazorAndroidWebView : AWebView
 	{
+		int? _touchSlopSquared;
+		float _touchDownX;
+		float _touchDownY;
+		bool _isTapCandidate;
+
 		internal event Action<AWebView>? UserActivationInput;
 
 		/// <summary>
@@ -23,12 +28,54 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		public override bool OnTouchEvent(MotionEvent? e)
 		{
 			var handled = base.OnTouchEvent(e);
-			if (handled && e?.ActionMasked == MotionEventActions.Up)
+			if (UserActivationInput is { } onActivation && IsHandledTap(e, handled))
 			{
-				UserActivationInput?.Invoke(this);
+				onActivation(this);
 			}
 
 			return handled;
+		}
+
+		bool IsHandledTap(MotionEvent? e, bool handled)
+		{
+			switch (e?.ActionMasked)
+			{
+				case MotionEventActions.Down when handled:
+					if (_touchSlopSquared is null)
+					{
+						var touchSlop = Context is { } context ? ViewConfiguration.Get(context)?.ScaledTouchSlop ?? 0 : 0;
+						_touchSlopSquared = touchSlop * touchSlop;
+					}
+
+					_touchDownX = e.GetX();
+					_touchDownY = e.GetY();
+					_isTapCandidate = true;
+					break;
+				case MotionEventActions.Move when _isTapCandidate:
+					// A batched move can cross touch slop and return before the latest sample.
+					for (int i = 0, count = e.HistorySize; i < count && _isTapCandidate; i++)
+					{
+						_isTapCandidate = IsWithinTouchSlop(e.GetHistoricalX(i), e.GetHistoricalY(i));
+					}
+					_isTapCandidate = _isTapCandidate && IsWithinTouchSlop(e.GetX(), e.GetY());
+					break;
+				case MotionEventActions.Up:
+					var isTap = handled && _isTapCandidate && IsWithinTouchSlop(e.GetX(), e.GetY());
+					_isTapCandidate = false;
+					return isTap;
+				default:
+					_isTapCandidate = false;
+					break;
+			}
+
+			return false;
+		}
+
+		bool IsWithinTouchSlop(float x, float y)
+		{
+			var dx = x - _touchDownX;
+			var dy = y - _touchDownY;
+			return dx * dx + dy * dy <= _touchSlopSquared;
 		}
 
 		public override bool DispatchKeyEvent(KeyEvent? e)

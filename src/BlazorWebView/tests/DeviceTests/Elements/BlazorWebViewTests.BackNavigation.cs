@@ -229,6 +229,67 @@ public partial class BlazorWebViewTests
 		});
 	}
 
+	[Fact]
+	public async Task ScrollingDoesNotEnableBackCallbackForSkippedHistory()
+	{
+		EnsureHandlerCreated(additionalCreationActions: appBuilder =>
+		{
+			appBuilder.Services.AddMauiBlazorWebView();
+		});
+
+		var bwv = new BlazorWebViewWithCustomFiles
+		{
+			HostPage = "wwwroot/index.html",
+			WidthRequest = 200,
+			HeightRequest = 200,
+			CustomFiles = new Dictionary<string, string>
+			{
+				{ "index.html", TestStaticFilesContents.DefaultMauiIndexHtmlContent.Replace("</body>",
+					"""
+					<div style="height: 300vh"></div>
+					<script>history.pushState(null, '', '/counter');</script>
+					</body>
+					""", StringComparison.Ordinal) },
+			},
+		};
+		bwv.RootComponents.Add(new RootComponent { ComponentType = typeof(MauiBlazorWebView.DeviceTests.Components.NoOpComponent), Selector = "#app", });
+
+		await InvokeOnMainThreadAsync(() => AttachAndRun<BlazorWebViewHandler>(bwv, async handler =>
+		{
+			var webView = handler.PlatformView;
+			await WebViewHelpers.WaitForWebViewReady(webView);
+			await WebViewHelpers.WaitForCondition(webView, "location.pathname === '/counter'");
+
+			var callback = GetRegisteredBackPressedCallback(handler);
+			using (var history = webView.CopyBackForwardList())
+				Assert.True(history.CurrentIndex > 0);
+			Assert.False(webView.CanGoBack());
+			Assert.False(callback.Enabled);
+
+			var downTime = SystemClock.UptimeMillis();
+			DispatchTouch(MotionEventActions.Down, webView.Height * 0.8f);
+			await Task.Delay(50);
+			DispatchTouch(MotionEventActions.Move, webView.Height * 0.5f);
+			await Task.Delay(50);
+			DispatchTouch(MotionEventActions.Move, webView.Height * 0.2f);
+			await Task.Delay(50);
+			DispatchTouch(MotionEventActions.Up, webView.Height * 0.2f);
+
+			var callbackEnabledAtRelease = callback.Enabled;
+			await WebViewHelpers.WaitForCondition(webView, "window.scrollY > 0");
+			Assert.False(callbackEnabledAtRelease, "Finishing a scroll must not arm the back callback.");
+			Assert.False(webView.CanGoBack());
+			Assert.False(callback.Enabled);
+
+			void DispatchTouch(MotionEventActions action, float y)
+			{
+				using var motion = MotionEvent.Obtain(downTime, SystemClock.UptimeMillis(), action, webView.Width / 2f, y, MetaKeyStates.None);
+				motion.SetSource(InputSourceType.Touchscreen);
+				Assert.True(webView.DispatchTouchEvent(motion));
+			}
+		}));
+	}
+
 	static global::AndroidX.Activity.OnBackPressedCallback GetRegisteredBackPressedCallback(BlazorWebViewHandler handler)
 	{
 		var field = typeof(BlazorWebViewHandler).GetField("_backPressedCallback", BindingFlags.Instance | BindingFlags.NonPublic);
