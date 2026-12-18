@@ -34,6 +34,7 @@ on:
       id: command
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       with:
+        retries: 3
         github-token: ${{ github.token }}
         script: |
           core.setOutput('authorized', 'false');
@@ -166,6 +167,7 @@ jobs:
           REQUESTED_BY: ${{ github.event.inputs.requested_by }}
           UNSUPPORTED: ${{ needs.pre_activation.result == 'success' && needs.pre_activation.outputs.context_unsupported == 'true' }}
         with:
+          retries: 3
           script: |
             // Every error is reported on the PR, pinging the maintainer who started the loop.
             const runUrlForErrors = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
