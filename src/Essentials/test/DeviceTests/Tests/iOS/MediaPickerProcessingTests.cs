@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using CoreGraphics;
@@ -46,6 +47,63 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task WriteFailureKeepsOriginalAndStillResizesTheNextPhoto()
+		{
+			var photo = await MainThread.InvokeOnMainThreadAsync(CreatePhotoWithLocation);
+			var originalPath = PHPickerFileResult.CreateTemporaryFilePath(".jpg");
+			var nextPath = PHPickerFileResult.CreateTemporaryFilePath(".jpg");
+			string? partialPath = null;
+			List<FileResult>? results = null;
+			try
+			{
+				await File.WriteAllBytesAsync(originalPath, photo);
+				await File.WriteAllBytesAsync(nextPath, photo);
+				var options = new MediaPickerOptions { MaximumWidth = 8, CompressionQuality = 80, PreserveMetaData = true };
+				results = await MediaPickerImplementation.ProcessPickedFilesAsync(
+					[new FileResult(originalPath), new FileResult(nextPath)], options, async (image, path) =>
+					{
+						if (partialPath is null)
+						{
+							partialPath = path;
+							await WritePartialFileAsync(image, path);
+							throw new IOException("Unable to finish writing the resized image.");
+						}
+
+						await PHPickerProcessedFileResult.WriteProcessedFileAsync(image, path);
+					});
+
+				Assert.Equal(2, results.Count);
+				Assert.NotNull(partialPath);
+				Assert.False(File.Exists(partialPath));
+				Assert.Equal(originalPath, results[0].FullPath);
+				using var original = await results[0].OpenReadAsync();
+				using var originalBytes = new MemoryStream();
+				await original.CopyToAsync(originalBytes);
+				Assert.Equal(photo, originalBytes.ToArray());
+
+				Assert.NotEqual(nextPath, results[1].FullPath);
+				using var resized = await results[1].OpenReadAsync();
+				using var data = NSData.FromStream(resized);
+				using var source = CGImageSource.FromData(data!);
+				using var image = source!.CreateImage(0, new CGImageOptions());
+				Assert.NotNull(image);
+				Assert.Equal(8d, (double)image.Width);
+			}
+			finally
+			{
+				if (results is not null)
+				{
+					foreach (var result in results)
+						(result as IDisposable)?.Dispose();
+				}
+
+				PHPickerFileResult.TryDeleteTemporaryFile(partialPath);
+				PHPickerFileResult.TryDeleteTemporaryFile(originalPath);
+				PHPickerFileResult.TryDeleteTemporaryFile(nextPath);
+			}
+		}
+
 		static async Task WritePartialFileAsync(Stream image, string path)
 		{
 			using var file = File.Create(path);
@@ -64,10 +122,14 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			using var longitude = NSNumber.FromDouble(90);
 			using var north = new NSString("N");
 			using var east = new NSString("E");
-			location["Latitude"] = latitude;
-			location["Longitude"] = longitude;
-			location["LatitudeRef"] = north;
-			location["LongitudeRef"] = east;
+			using var latitudeKey = new NSString("Latitude");
+			using var longitudeKey = new NSString("Longitude");
+			using var latitudeRefKey = new NSString("LatitudeRef");
+			using var longitudeRefKey = new NSString("LongitudeRef");
+			location[latitudeKey] = latitude;
+			location[longitudeKey] = longitude;
+			location[latitudeRefKey] = north;
+			location[longitudeRefKey] = east;
 			using var gpsKey = new NSString("{GPS}");
 			using var properties = NSDictionary.FromObjectAndKey(location, gpsKey);
 			using var data = NSMutableData.FromCapacity(0);
