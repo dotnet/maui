@@ -20,6 +20,10 @@ parameters:
   - src/TestUtils/tests/UITest.NUnit.Tests/UITest.NUnit.Tests.csproj
   - src/TestUtils/tests/TestUtils.UnitTests/TestUtils.UnitTests.csproj
 
+  windowsProjects:
+  - src/BlazorWebView/tests/BlazorWebView.Windows.UnitTests/BlazorWebView.Windows.UnitTests.csproj
+  - src/Controls/tests/Windows.UnitTests/Controls.Windows.UnitTests.csproj
+
 stages:
 - stage: UnitTests
   displayName: Run Unit Tests
@@ -52,7 +56,12 @@ stages:
             foreach ($project in $projects) {
                 New-Item -ItemType Directory -Force -Path (Join-Path $root $project.Replace('/', '_')) | Out-Null
             }
-            New-Item -ItemType Directory -Force -Path (Join-Path $root 'BlazorWebView.Windows.UnitTests') | Out-Null
+            $windowsProjects = @'
+            ${{ convertToJson(parameters.windowsProjects) }}
+            '@ | ConvertFrom-Json
+            foreach ($project in $windowsProjects) {
+                New-Item -ItemType Directory -Force -Path (Join-Path $root $project.Replace('/', '_')) | Out-Null
+            }
             New-Item -ItemType Directory -Force -Path "${{ parameters.repoLogPath }}" | Out-Null
           displayName: Initialize job results
 
@@ -83,9 +92,12 @@ stages:
               arguments: >-
                 --configuration ${{ configuration }}
                 --report-trx
+                --hangdump --hangdump-timeout 10m --hangdump-type Mini
                 --results-directory "$(Build.ArtifactStagingDirectory)/tests/$(System.JobId)/$(System.JobAttempt)/${{ replace(project, '/', '_') }}"
                 -bl:"$(Build.ArtifactStagingDirectory)/tests/$(System.JobId)/$(System.JobAttempt)/${{ replace(project, '/', '_') }}/test.binlog"
                 -p:_SkipUpdateBuildNumber=true
+                -p:EnableUnitTestHangDump=true
+              timeoutInMinutes: 30
               continueOnError: false
               useExitCodeForErrors: true
               condition: succeededOrFailed()
@@ -98,27 +110,31 @@ stages:
             condition: always()
 
         - ${{ if eq(job.testOS, 'windows') }}:
-          - template: /eng/pipelines/common/run-dotnet-preview.yml@self
-            parameters:
-              displayName: Test BlazorWebView.Windows.UnitTests
-              mauiSourcePath: ${{ parameters.mauiSourcePath }}
-              command: test
-              project: --project "${{ parameters.mauiSourcePath }}/src/BlazorWebView/tests/BlazorWebView.Windows.UnitTests/BlazorWebView.Windows.UnitTests.csproj"
-              arguments: >-
-                --configuration ${{ configuration }}
-                --report-trx
-                --results-directory "$(Build.ArtifactStagingDirectory)/tests/$(System.JobId)/$(System.JobAttempt)/BlazorWebView.Windows.UnitTests"
-                -bl:"$(Build.ArtifactStagingDirectory)/tests/$(System.JobId)/$(System.JobAttempt)/BlazorWebView.Windows.UnitTests/test.binlog"
-                -p:_SkipUpdateBuildNumber=true
-              continueOnError: false
-              useExitCodeForErrors: true
-              condition: succeededOrFailed()
-              envVariables:
-                DOTNET_MODIFIABLE_ASSEMBLIES: debug
-          - pwsh: |
-              & "${{ parameters.mauiSourcePath }}/eng/scripts/Assert-TestResults.ps1" -ResultsDirectory "$(Build.ArtifactStagingDirectory)/tests/$(System.JobId)/$(System.JobAttempt)/BlazorWebView.Windows.UnitTests"
-            displayName: Validate Windows-only results
-            condition: always()
+          - ${{ each project in parameters.windowsProjects }}:
+            - template: /eng/pipelines/common/run-dotnet-preview.yml@self
+              parameters:
+                displayName: Test ${{ project }}
+                mauiSourcePath: ${{ parameters.mauiSourcePath }}
+                command: test
+                project: --project "${{ parameters.mauiSourcePath }}/${{ project }}"
+                arguments: >-
+                  --configuration ${{ configuration }}
+                  --report-trx
+                  --hangdump --hangdump-timeout 10m --hangdump-type Mini
+                  --results-directory "$(Build.ArtifactStagingDirectory)/tests/$(System.JobId)/$(System.JobAttempt)/${{ replace(project, '/', '_') }}"
+                  -bl:"$(Build.ArtifactStagingDirectory)/tests/$(System.JobId)/$(System.JobAttempt)/${{ replace(project, '/', '_') }}/test.binlog"
+                  -p:_SkipUpdateBuildNumber=true
+                  -p:EnableUnitTestHangDump=true
+                timeoutInMinutes: 30
+                continueOnError: false
+                useExitCodeForErrors: true
+                condition: succeededOrFailed()
+                envVariables:
+                  DOTNET_MODIFIABLE_ASSEMBLIES: debug
+            - pwsh: |
+                & "${{ parameters.mauiSourcePath }}/eng/scripts/Assert-TestResults.ps1" -ResultsDirectory "$(Build.ArtifactStagingDirectory)/tests/$(System.JobId)/$(System.JobAttempt)/${{ replace(project, '/', '_') }}"
+              displayName: Validate ${{ project }} results
+              condition: always()
 
         - task: PublishTestResults@2
           condition: always()
@@ -132,7 +148,7 @@ stages:
 
         - task: ${{ parameters.publishTaskPrefix }}PublishPipelineArtifact@1
           condition: always()
-          displayName: Publish results
+          displayName: Publish results and hang dumps
           inputs:
             targetPath: $(Build.ArtifactStagingDirectory)/tests/$(System.JobId)/$(System.JobAttempt)
             artifact: UnitTests-${{ job.name }}-${{ configuration }}-$(System.JobAttempt)
