@@ -110,8 +110,9 @@ namespace Microsoft.Maui.Media
 
 			tcsUtterances = new TaskCompletionSource<bool>();
 
-			using var registration = cancelToken.CanBeCanceled
-				? cancelToken.Register(() =>
+			if (cancelToken != default)
+			{
+				cancelToken.Register(() =>
 				{
 					try
 					{
@@ -122,8 +123,8 @@ namespace Microsoft.Maui.Media
 					catch
 					{
 					}
-				})
-				: default;
+				});
+			}
 
 			if (!string.IsNullOrWhiteSpace(options?.Locale?.Language))
 			{
@@ -146,15 +147,12 @@ namespace Microsoft.Maui.Media
 			{
 				var voice = tts.Voices.FirstOrDefault(v => v.Name == options.Locale.Id);
 				if (voice is not null)
-				{
+				{				
 					tts.SetVoice(voice);
 				}
 			}
 
-			if (options?.Pitch.HasValue ?? false)
-				tts.SetPitch(options.Pitch.Value);
-			else
-				tts.SetPitch(TextToSpeechImplementation.PitchDefault);
+			ApplyPitch(options, tts.SetPitch);
 
 			if (options?.Rate.HasValue ?? false)
 				tts.SetSpeechRate((float)options.Rate);
@@ -188,6 +186,21 @@ namespace Microsoft.Maui.Media
 			await tcsUtterances.Task;
 		}
 
+		internal static void ApplyPitch(SpeechOptions options, Func<float, OperationResult> setPitch)
+		{
+			if (options?.Pitch.HasValue ?? false)
+			{
+				const float minimumPitch = 0.01f;
+				var pitch = options.Pitch.Value;
+				// Android truncates pitch * 100 to an integer and rejects zero without updating the pitch.
+				setPitch(pitch < minimumPitch ? minimumPitch : pitch);
+			}
+			else
+			{
+				setPitch(TextToSpeechImplementation.PitchDefault);
+			}
+		}
+
 		public void OnInit(OperationResult status)
 		{
 			if (status == OperationResult.Success)
@@ -201,9 +214,9 @@ namespace Microsoft.Maui.Media
 			await Initialize();
 
 			try
-			{
+			{	
 				// Attempt to use the new API to get the voices and their locales, a.Name is the voice's identifier
-				return tts.Voices.Select(a => new Locale(a.Locale.Language, a.Locale.Country, a.Locale.DisplayName, a.Name));
+				return tts.Voices.Select(a => new Locale( a.Locale.Language, a.Locale.Country, a.Locale.DisplayName, a.Name));
 			}
 			catch (Exception ex)
 			{

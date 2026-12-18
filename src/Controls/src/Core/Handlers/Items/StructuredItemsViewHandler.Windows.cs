@@ -99,7 +99,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public static void MapItemSizingStrategy(StructuredItemsViewHandler<TItemsView> handler, StructuredItemsView itemsView)
 		{
-
+			if (handler.ListViewBase is FormsGridView gridView)
+			{
+				gridView.ItemSizingStrategy = itemsView.ItemSizingStrategy;
+			}
 		}
 
 		protected override void UpdateItemsLayout()
@@ -122,7 +125,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			switch (VirtualView.ItemsLayout)
 			{
 				case GridItemsLayout gridItemsLayout:
-					return CreateGridView(gridItemsLayout);
+					return CreateGridView(gridItemsLayout, VirtualView.ItemSizingStrategy);
 				case LinearItemsLayout listItemsLayout when listItemsLayout.Orientation == ItemsLayoutOrientation.Vertical:
 					return CreateVerticalListView(listItemsLayout);
 				case LinearItemsLayout listItemsLayout when listItemsLayout.Orientation == ItemsLayoutOrientation.Horizontal:
@@ -135,19 +138,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected virtual void UpdateHeader()
 		{
 			if (ListViewBase == null)
-			{
-				return;
+			{				return;
 			}
 
-			var header = ItemsView.Header ?? ItemsView.HeaderTemplate;
+			var header = ItemsView.Header;
+			var headerTemplate = ItemsView.HeaderTemplate;
 
 			// Header and HeaderTemplate both map here, so the same view comes through again. Taking it out
 			// of the logical tree and back would set its inherited BindingContext to null in between.
-			if (_currentHeader != null && !ReferenceEquals(_currentHeader, header))
+			if (_currentHeader != null && (headerTemplate != null || !ReferenceEquals(_currentHeader, header)))
 			{
 				Element.RemoveLogicalChild(_currentHeader);
 				_currentHeader.Cleanup();
 				_currentHeader = null;
+			}
+
+			if (headerTemplate != null)
+			{
+				ListViewBase.HeaderTemplate = ItemsViewTemplate;
+				ListViewBase.Header = new ItemTemplateContext(headerTemplate, header ?? headerTemplate, Element,
+					mauiContext: MauiContext, isHeaderOrFooter: true);
+				return;
 			}
 
 			switch (header)
@@ -172,17 +183,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					break;
 
 				default:
-					var headerTemplate = ItemsView.HeaderTemplate;
-					if (headerTemplate != null)
-					{
-						ListViewBase.HeaderTemplate = ItemsViewTemplate;
-						ListViewBase.Header = new ItemTemplateContext(headerTemplate, header, Element, mauiContext: MauiContext);
-					}
-					else
-					{
-						ListViewBase.HeaderTemplate = null;
-						ListViewBase.Header = null;
-					}
+					ListViewBase.HeaderTemplate = null;
+					ListViewBase.Header = null;
 					break;
 			}
 		}
@@ -194,14 +196,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			var footer = ItemsView.Footer ?? ItemsView.FooterTemplate;
+			var footer = ItemsView.Footer;
+			var footerTemplate = ItemsView.FooterTemplate;
 
 			// the same as for the header: keep a view that comes through again in the logical tree
-			if (_currentFooter != null && !ReferenceEquals(_currentFooter, footer))
+			if (_currentFooter != null && (footerTemplate != null || !ReferenceEquals(_currentFooter, footer)))
 			{
 				Element.RemoveLogicalChild(_currentFooter);
 				_currentFooter.Cleanup();
 				_currentFooter = null;
+			}
+
+			if (footerTemplate != null)
+			{
+				ListViewBase.FooterTemplate = ItemsViewTemplate;
+				ListViewBase.Footer = new ItemTemplateContext(footerTemplate, footer ?? footerTemplate, Element,
+					mauiContext: MauiContext, isHeaderOrFooter: true);
+				return;
 			}
 
 			switch (footer)
@@ -226,24 +237,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					break;
 
 				default:
-					var footerTemplate = ItemsView.FooterTemplate;
-					if (footerTemplate != null)
-					{
-						ListViewBase.FooterTemplate = ItemsViewTemplate;
-						ListViewBase.Footer = new ItemTemplateContext(footerTemplate, footer, Element, mauiContext: MauiContext);
-					}
-					else
-					{
-						ListViewBase.FooterTemplate = null;
-						ListViewBase.Footer = null;
-					}
+					ListViewBase.FooterTemplate = null;
+					ListViewBase.Footer = null;
 					break;
 			}
 		}
 
-		static ListViewBase CreateGridView(GridItemsLayout gridItemsLayout)
+		static ListViewBase CreateGridView(GridItemsLayout gridItemsLayout, ItemSizingStrategy itemSizingStrategy)
 		{
-			var gridView = new FormsGridView();
+			var gridView = new FormsGridView { ItemSizingStrategy = itemSizingStrategy };
 			ConfigureGridView(gridView, gridItemsLayout, isInitialLayout: true);
 			return gridView;
 		}
