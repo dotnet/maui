@@ -1599,8 +1599,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task PositionRedirectOverridesQueuedCurrentItemReplay()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PositionRedirectOverridesQueuedCurrentItemReplay(bool isScrolling)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<string> { "A", "B", "C" };
@@ -1626,6 +1628,7 @@ namespace Microsoft.Maui.DeviceTests
 					if (!redirected && args.CurrentPosition == 3)
 					{
 						redirected = true;
+						carousel.IsScrolling = isScrolling;
 						carousel.Position = 1;
 					}
 				};

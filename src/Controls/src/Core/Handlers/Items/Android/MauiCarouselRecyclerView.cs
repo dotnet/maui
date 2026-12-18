@@ -1232,7 +1232,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (carouselPosition >= itemCount || carouselPosition < 0)
 				throw new IndexOutOfRangeException($"Can't set CarouselView to position {carouselPosition}. ItemsSource has {itemCount} items.");
 
-			ApplyPosition(carouselPosition);
+			// A PositionChanged callback can redirect an accepted replay before its native jump.
+			var redirectingReplay = _replayingSelectionPosition.HasValue;
+			if (redirectingReplay)
+			{
+				_gotoPosition = -1;
+				_noNeedForScroll = false;
+			}
+			ApplyPosition(carouselPosition, replayingPosition: redirectingReplay);
 		}
 
 		bool TryQueuePosition(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter,
@@ -1818,7 +1825,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var centerPosition = GetCarouselViewCurrentIndex();
-			var scroll = _gotoPosition == -1 && !Carousel.IsDragging && !Carousel.IsScrolling && centerPosition != carouselPosition;
+			var scroll = _gotoPosition == -1 && !Carousel.IsDragging &&
+				(replayingPosition || !Carousel.IsScrolling) && centerPosition != carouselPosition;
 			// A realized center cell can supply the loop index before the first global layout callback.
 			if (scroll && (_initialized || !Carousel.Loop || centerPosition >= 0 || this.GetCenteredView() is not null))
 			{
