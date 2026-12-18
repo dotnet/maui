@@ -1552,20 +1552,16 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var platform = handler.PlatformView;
 				icon.Frame = new CGRect(0, 0, 20, 18);
+				var parent = button.Superview!;
+				var expectedSize = parent.ConvertRectFromView(icon.Frame, icon.Superview).Size;
 				Assert.True(platform.HasStaleCancelButtonOverlay());
 				handler.QueryEditor.SendActionForControlEvents(UIControlEvent.EditingChanged);
 				await DrainSearchBarMainQueue();
 				var resized = Assert.IsType<UIImageView>(platform.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
 				Assert.NotEqual(original.Handle, resized.Handle);
-				var expectedSize = button.Superview!.ConvertRectFromView(icon.Frame, icon.Superview).Size;
-				// UIKit also contributes lower-priority constraints for the image's intrinsic size.
-				const float requiredPriority = 1000;
-				var width = Assert.Single(resized.Constraints, constraint =>
-					constraint.FirstAttribute == NSLayoutAttribute.Width && constraint.Priority == requiredPriority);
-				var height = Assert.Single(resized.Constraints, constraint =>
-					constraint.FirstAttribute == NSLayoutAttribute.Height && constraint.Priority == requiredPriority);
-				Assert.Equal((double)expectedSize.Width, (double)width.Constant, 0.01);
-				Assert.Equal((double)expectedSize.Height, (double)height.Constant, 0.01);
+				parent.LayoutIfNeeded();
+				Assert.Equal((double)expectedSize.Width, (double)resized.Bounds.Width, 0.01);
+				Assert.Equal((double)expectedSize.Height, (double)resized.Bounds.Height, 0.01);
 			});
 		}
 
