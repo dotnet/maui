@@ -1347,6 +1347,9 @@ namespace Microsoft.Maui.DeviceTests
 		}
 #endif
 
+		static UIListContentView GetListContentView(UITableViewCell cell) =>
+			cell.ContentView as UIListContentView ?? cell.ContentView.FindDescendantView<UIListContentView>();
+
 		static async Task AssertCompactIconRow(UITableViewController page)
 		{
 			using var path = NSIndexPath.FromRowSection(0, 0);
