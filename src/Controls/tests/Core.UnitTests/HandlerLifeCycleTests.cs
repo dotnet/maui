@@ -120,6 +120,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ReplacingTemplatedRadioButtonTextDisconnectsConvertedLabel()
+		{
+			using var cleanup = SetDisconnectRemovedViews();
+			var presenter = new ContentPresenter();
+			var radioButton = new RadioButton
+			{
+				Content = "Old text",
+				ControlTemplate = new ControlTemplate(() => presenter)
+			};
+			var oldLabel = Assert.IsAssignableFrom<Label>(presenter.Content);
+			Assert.Equal("Old text", oldLabel.Text);
+			oldLabel.Handler = new HandlerStub();
+
+			radioButton.Content = "New text";
+
+			var newLabel = Assert.IsAssignableFrom<Label>(presenter.Content);
+			Assert.Equal("New text", newLabel.Text);
+			Assert.Null(oldLabel.Handler);
+		}
+
+		[Fact]
 		public void ChangingControlTemplatePreservesPresentedContentHandler()
 		{
 			using var cleanup = SetDisconnectRemovedViews();

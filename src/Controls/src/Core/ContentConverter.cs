@@ -137,7 +137,7 @@ namespace Microsoft.Maui.Controls
 		// the lookup finds it locally and short-circuits — the global Label style (even with ApplyToDerivedTypes)
 		// is never reached. This keeps properties like TextColor unset, so ShouldSetBinding returns true
 		// and the binding to the templated parent (e.g. RadioButton.TextColor) can be established.
-		class ContentLabel : Label
+		internal sealed class ContentLabel : Label
 		{
 			static readonly Style s_style = new Style(typeof(ContentLabel));
 			public ContentLabel()

@@ -113,10 +113,14 @@ namespace Microsoft.Maui.Controls
 
 			var oldView = (View)oldValue;
 			var newView = (View)newValue;
-			// A template change clears the old presenter without replacing the templated parent's content.
-			bool replacedTemplatedContent = oldView?.RealParent == self
-				&& oldView.ParentOverride is IContentView templatedParent
-				&& ReferenceEquals(templatedParent.Content, newView);
+			// A template change can reuse view content, but labels generated from strings belong to this presenter.
+			bool replacedTemplatedContent = false;
+			if (oldView?.RealParent == self && oldView.ParentOverride is IContentView templatedParent)
+			{
+				var content = templatedParent.Content;
+				replacedTemplatedContent = ReferenceEquals(content, newView)
+					|| (content is not View && oldView is ContentConverter.ContentLabel);
+			}
 
 			if (oldView is not null)
 			{
