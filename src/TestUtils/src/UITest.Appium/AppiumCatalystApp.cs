@@ -130,7 +130,8 @@ namespace UITest.Appium
 			const string tip = $"//*[contains(@label,'{title}') or contains(@value,'{title}')]";
 			const string alert = $"{tip}/ancestor-or-self::*[@identifier='AXNotificationCenterAlert' or self::XCUIElementTypeWindow][1]";
 			const string close = $"{alert}//*[self::XCUIElementTypeButton or self::XCUIElementTypeMenuButton]"
-				+ "[@label='Close' or @label='Close Notification' or @label='Dismiss' or @identifier='close' or @identifier='close-button' or @identifier='xmark']";
+				+ "[@label='Close' or @label='Close Notification' or @label='Dismiss' or @label='Clear' or @label='Clear Notification'"
+				+ " or @identifier='AXCloseButton' or @identifier='close' or @identifier='close-button' or @identifier='xmark']";
 			var notificationCenter = new Dictionary<string, object> { ["bundleId"] = NotificationCenterBundleId };
 			bool restoreApp = false;
 
@@ -153,19 +154,32 @@ namespace UITest.Appium
 
 				var gesture = new Dictionary<string, object> { ["elementId"] = tipLabel.Id };
 				driver.ExecuteScript("macos: hover", gesture);
-				var buttons = driver.FindElements(By.XPath(close));
-				if (buttons.Count == 1)
+				var wait = new OpenQA.Selenium.Support.UI.WebDriverWait(driver, TimeSpan.FromSeconds(2))
 				{
-					buttons[0].Click();
+					PollingInterval = TimeSpan.FromMilliseconds(200),
+				};
+				try
+				{
+					// The close control is revealed by hover and is not always in the first accessibility snapshot.
+					var button = wait.Until(d =>
+					{
+						var buttons = d.FindElements(By.XPath(close));
+						return buttons.Count == 1 ? buttons[0] : null;
+					});
+					button.Click();
+					LogTipsCleanup("clicked the screenshot tip's close control.");
 				}
-				else
+				catch (WebDriverTimeoutException)
 				{
-					// The hovering close control may not appear in the accessibility tree.
-					gesture["direction"] = "right";
-					driver.ExecuteScript("macos: swipe", gesture);
+					LogTipsCleanup("no unique close control appeared; swiping the screenshot tip.");
+					if (driver.FindElements(By.XPath(tip)).LastOrDefault() is { } visibleTip)
+					{
+						gesture["elementId"] = visibleTip.Id;
+						gesture["direction"] = "right";
+						driver.ExecuteScript("macos: swipe", gesture);
+					}
 				}
 
-				var wait = new OpenQA.Selenium.Support.UI.WebDriverWait(driver, TimeSpan.FromSeconds(2));
 				wait.Until(d => d.FindElements(By.XPath(tip)).Count == 0);
 				LogTipsCleanup("screenshot tip dismissed (verified in Notification Center).");
 				return true;
