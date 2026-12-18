@@ -145,6 +145,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return -1;
 
 			var getGoIndex = _carouselViewLoopManager.GetGoToIndex(this, Carousel.Position, args.Index);
+			// A reset can invalidate the native center before an accepted selection is replayed.
+			if (getGoIndex < 0 && args is SelectionReplayScrollRequest)
+			{
+				var count = ItemsViewAdapter.ItemsSource.Count;
+				if ((uint)args.Index < (uint)count)
+					return LoopedPosition(count) + args.Index;
+			}
 
 			return getGoIndex;
 		}
@@ -1773,8 +1780,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				var request = _positionRequest;
 				var animate = Carousel.AnimatePositionChanges && !_isInternalPositionUpdate;
-				if (ApplyPosition(position, replayingPosition: true) &&
-					ItemsViewAdapter == adapter && Carousel is
+				var scrolled = ApplyPosition(position, replayingPosition: true);
+				// Even when this occurrence is already centered, a younger loop count change
+				// can change the meaning of its native index before the next layout.
+				if ((scrolled || Carousel is { Loop: true }) &&
+					IsReplayTargetCurrent(adapter, request, pending.ScrollCounter, pending.ItemCounter) &&
+					Carousel.Position == position && Carousel is
 						({ Loop: false, ItemsUpdatingScrollMode: not ItemsUpdatingScrollMode.KeepLastItemInView } or
 						 { Loop: true, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView }) &&
 					adapter.CollectionChangedDispatcher.HasPendingChanges)

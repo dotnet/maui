@@ -1731,7 +1731,8 @@ namespace Microsoft.Maui.DeviceTests
 
 				await AssertEventually(() =>
 					carousel.Position == 2 && Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) % items.Count == 2 &&
-					recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f) is ItemContentView { View: Label { Text: "D" } });
+					recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f) is ItemContentView { View: Label { Text: "D" } },
+					message: "The queued selection did not center the remapped occurrence of D on the existing adapter.");
 				Assert.Same(adapter, recycler.GetAdapter());
 			});
 		}
