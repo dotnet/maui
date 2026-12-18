@@ -119,6 +119,27 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
+		[InlineData(SafeAreaRegions.SoftInput, 0, 0, 0, 0)]
+		[InlineData(SafeAreaRegions.All, 44, 36, 24, 34)]
+		public Task SafeAreaEdgesApplyOnlyTheirConfiguredInsets(
+			SafeAreaRegions region, int expectedLeft, int expectedTop, int expectedRight, int expectedBottom) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var layout = new SafeAreaLayoutStub
+				{
+					Edges = new SafeAreaEdges(region)
+				};
+				using var scrollView = CreateScrollView(layout, null, 0);
+				scrollView.SafeAreaInsetsValue = new UIEdgeInsets(top: 36, left: 44, bottom: 34, right: 24);
+
+				Arrange(scrollView);
+
+				Assert.Equal(
+					new Rect(expectedLeft, expectedTop, 240 - expectedLeft - expectedRight, 600 - expectedTop - expectedBottom),
+					layout.ArrangedBounds);
+			});
+
+		[Theory]
 		[InlineData(UIModalPresentationStyle.PageSheet, 580)]
 		[InlineData(UIModalPresentationStyle.FullScreen, 601)]
 		public Task NativePresentationControlsInsetStabilization(UIModalPresentationStyle style, int expectedHeight) =>
@@ -225,11 +246,24 @@ namespace Microsoft.Maui.DeviceTests
 
 		class SafeAreaLayoutStub : StubBase, ICrossPlatformLayout, ISafeAreaView2
 		{
-			public bool HasExplicitSafeAreaEdges => false;
+			public SafeAreaEdges Edges { get; set; } = SafeAreaEdges.Default;
+			public Rect ArrangedBounds { get; private set; }
+			public bool HasExplicitSafeAreaEdges => Edges != SafeAreaEdges.Default;
 			public Thickness SafeAreaInsets { private get; set; }
-			public SafeAreaRegions GetSafeAreaRegionsForEdge(int edge) => SafeAreaRegions.Default;
+			public SafeAreaRegions GetSafeAreaRegionsForEdge(int edge) => edge switch
+			{
+				0 => Edges.Left,
+				1 => Edges.Top,
+				2 => Edges.Right,
+				3 => Edges.Bottom,
+				_ => SafeAreaRegions.None
+			};
 			public Size CrossPlatformMeasure(double widthConstraint, double heightConstraint) => new Size(240, 580);
-			public Size CrossPlatformArrange(Rect bounds) => new Size(240, 580);
+			public Size CrossPlatformArrange(Rect bounds)
+			{
+				ArrangedBounds = bounds;
+				return new Size(240, 580);
+			}
 		}
 	}
 }

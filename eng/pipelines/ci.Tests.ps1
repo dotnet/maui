@@ -67,9 +67,13 @@ Describe 'CI provisioning' {
   }
 
   It 'executes all previously submitted unit projects directly with Hot Reload enabled' {
-    @([regex]::Matches($unitStage, '(?m)^  - src/.*\.csproj$')).Count | Should -Be 14
+    $projects = [regex]::Match($unitStage, '(?s)  projects:\r?\n(.*?)\r?\n  windowsProjects:').Groups[1].Value
+    @([regex]::Matches($projects, '(?m)^  - src/.*\.csproj\r?$')).Count | Should -Be 14
+    $windowsProjects = [regex]::Match($unitStage, '(?s)  windowsProjects:\r?\n(.*?)\r?\nstages:').Groups[1].Value
+    @([regex]::Matches($windowsProjects, '(?m)^  - src/.*\.csproj\r?$')).Count | Should -Be 2
     $unitStage | Should -Match 'VisualTestUtils.MagickNet.Tests.csproj'
     $unitStage | Should -Match 'BlazorWebView.Windows.UnitTests.csproj'
+    $windowsProjects | Should -Match 'Controls.Windows.UnitTests.csproj'
     $unitStage | Should -Match 'src/TestUtils/tests/UITest.NUnit.Tests/UITest.NUnit.Tests.csproj'
     $unitStage | Should -Match 'src/TestUtils/tests/TestUtils.UnitTests/TestUtils.UnitTests.csproj'
     $unitStage | Should -Match 'buildConfigurations: \[ Debug, Release \]'
@@ -77,6 +81,37 @@ Describe 'CI provisioning' {
     $unitStage | Should -Match 'command: test'
     $unitStage | Should -Match 'failTaskOnMissingResultsFile: true'
     $unitStage | Should -Not -Match 'Helix|XHarness|--logger'
+  }
+
+  It 'bounds each unit-test invocation and collects hang diagnostics in its published results directory' {
+    $testSteps = [regex]::Matches($unitStage,
+      '(?ms)^\s+- template: /eng/pipelines/common/run-dotnet-preview.yml@self\r?\n.*?(?=^\s+- (?:pwsh|template):|\z)')
+    $testSteps.Count | Should -Be 2
+    foreach ($step in $testSteps) {
+      $step.Value | Should -Match '--hangdump --hangdump-timeout 10m --hangdump-type Mini'
+      $step.Value | Should -Match '-p:EnableUnitTestHangDump=true'
+      $step.Value | Should -Match 'timeoutInMinutes: 30'
+      $step.Value | Should -Match 'condition: succeededOrFailed\(\)'
+      $step.Value | Should -Match '--results-directory "\$\(Build.ArtifactStagingDirectory\)/tests/\$\(System.JobId\)/\$\(System.JobAttempt\)/'
+    }
+    $unitStage | Should -Match '(?s)condition: always\(\).*?displayName: Publish results and hang dumps.*?targetPath: \$\(Build.ArtifactStagingDirectory\)/tests/\$\(System.JobId\)/\$\(System.JobAttempt\)'
+
+    $dotnetStep = Get-Content -Raw -LiteralPath (
+      Join-Path $PSScriptRoot 'common/run-dotnet-preview.yml')
+    $dotnetStep | Should -Match '(?m)^    timeoutInMinutes: 0$'
+    $dotnetStep | Should -Match ([regex]::Escape('timeoutInMinutes: ${{ parameters.timeoutInMinutes }}'))
+  }
+
+  It 'makes HangDump opt-in for MTP projects and aligns its version with the platform' {
+    [xml]$targets = Get-Content -Raw -LiteralPath (
+      Join-Path $PSScriptRoot '../../Directory.Build.targets')
+    $reference = $targets.SelectSingleNode(
+      "/Project/ItemGroup/PackageReference[@Include='Microsoft.Testing.Extensions.HangDump']")
+    $reference | Should -Not -BeNullOrEmpty
+    $reference.Version | Should -Be '$(MicrosoftTestingPlatformVersion)'
+    $reference.ParentNode.Condition | Should -Be "'`$(UseMicrosoftTestingPlatformRunner)' == 'true'"
+    $reference.Condition | Should -Match ([regex]::Escape("'`$(EnableUnitTestHangDump)' == 'true'"))
+    $reference.Condition | Should -Match "WithMetadataValue\('Identity', 'Microsoft.Testing.Extensions.HangDump'\)"
   }
 
   It 'uses the emulator-capable Android execution pool rather than a build-only image' {
