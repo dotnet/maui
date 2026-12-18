@@ -17,8 +17,28 @@ namespace Microsoft.Maui.Handlers
 		static ColorStateList? DefaultPlaceholderTextColors { get; set; }
 
 		MauiSearchView? _platformSearchView;
+		bool _updatingQuery;
 
 		public EditText? QueryEditor => _platformSearchView?._queryEditor;
+
+		/// <inheritdoc/>
+		public override void SetVirtualView(IView view)
+		{
+			var handler = (IElementHandler)this;
+			var retainedPlatformView = handler.PlatformView;
+			var replacing = !ReferenceEquals(handler.VirtualView, view);
+			base.SetVirtualView(view);
+
+			if (replacing && ReferenceEquals(handler.VirtualView, view) &&
+				handler.PlatformView is SearchView searchView &&
+				(retainedPlatformView is null || ReferenceEquals(retainedPlatformView, searchView)))
+			{
+				var isFocused = searchView is MauiSearchView mauiSearchView
+					? mauiSearchView.IsNativeQueryEditorFocused
+					: searchView.FindViewById<EditText>(Resource.Id.search_src_text) is { HasFocus: true };
+				handler.SynchronizeRetainedFocus(view, searchView, isFocused);
+			}
+		}
 
 		protected override SearchView CreatePlatformView()
 		{
@@ -54,6 +74,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(SearchView platformView)
 		{
+			FocusListener.CancelPendingVisibilityUpdate();
 			FocusListener.Handler = null;
 			platformView.SetOnQueryTextFocusChangeListener(null);
 
@@ -70,6 +91,10 @@ namespace Microsoft.Maui.Handlers
 				_queryEditorKeyListener?.Dispose();
 				_queryEditorKeyListener = null;
 			}
+
+			platformView.RestoreCancelButtonVisibility();
+
+			base.DisconnectHandler(platformView);
 		}
 
 		public static void MapBackground(ISearchBarHandler handler, ISearchBar searchBar)
@@ -84,8 +109,36 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		public static void MapText(ISearchBarHandler handler, ISearchBar searchBar)
+			=> UpdateTextAndClearButtonVisibility(handler, searchBar, searchBar.Text);
+
+		internal static void UpdateTextAndClearButtonVisibility(ISearchBarHandler handler, ISearchBar searchBar, string? query)
 		{
-			handler.PlatformView?.UpdateText(searchBar);
+			if (handler is not SearchBarHandler searchBarHandler)
+			{
+				handler.PlatformView?.UpdateQueryText(query);
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				return;
+			}
+
+			IElementHandler elementHandler = handler;
+			if (!ReferenceEquals(elementHandler.VirtualView, searchBar) ||
+				elementHandler.PlatformView is not SearchView platformView)
+				return;
+
+			bool updatingQuery = searchBarHandler._updatingQuery;
+			searchBarHandler._updatingQuery = true;
+			try
+			{
+				platformView.UpdateQueryText(query);
+			}
+			finally
+			{
+				searchBarHandler._updatingQuery = updatingQuery;
+			}
+
+			if (!updatingQuery && ReferenceEquals(elementHandler.VirtualView, searchBar) &&
+				ReferenceEquals(elementHandler.PlatformView, platformView))
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 		}
 
 		public static void MapPlaceholder(ISearchBarHandler handler, ISearchBar searchBar)
@@ -156,15 +209,47 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapMaxLength(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			handler.PlatformView?.UpdateMaxLength(searchBar, handler.QueryEditor);
+			if (handler is not SearchBarHandler searchBarHandler)
+			{
+				handler.PlatformView?.UpdateMaxLength(searchBar, handler.QueryEditor);
+				return;
+			}
+
+			IElementHandler elementHandler = handler;
+			if (!ReferenceEquals(elementHandler.VirtualView, searchBar) ||
+				elementHandler.PlatformView is not SearchView platformView)
+				return;
+
+			var query = platformView.Query;
+			bool updatingQuery = searchBarHandler._updatingQuery;
+			searchBarHandler._updatingQuery = true;
+			try
+			{
+				platformView.UpdateMaxLength(searchBar, handler.QueryEditor);
+			}
+			finally
+			{
+				searchBarHandler._updatingQuery = updatingQuery;
+			}
+
+			if (!updatingQuery && ReferenceEquals(elementHandler.VirtualView, searchBar) &&
+				ReferenceEquals(elementHandler.PlatformView, platformView) && platformView.Query != query)
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 		}
 
 		public static void MapIsReadOnly(ISearchBarHandler handler, ISearchBar searchBar)
 		{
+			IElementHandler elementHandler = handler;
+			var platformView = elementHandler.PlatformView as SearchView;
 			handler.UpdateValue(nameof(ISearchBar.Text));
 
+			if (platformView is null || !ReferenceEquals(elementHandler.PlatformView, platformView) ||
+				!ReferenceEquals(elementHandler.VirtualView, searchBar))
+				return;
+
 			handler.QueryEditor?.UpdateIsReadOnly(searchBar);
-			handler.PlatformView?.UpdateCancelButtonState(searchBar);
+			if (ReferenceEquals(elementHandler.PlatformView, platformView) && ReferenceEquals(elementHandler.VirtualView, searchBar))
+				platformView.UpdateCancelButtonState(searchBar);
 		}
 
 		public static void MapCursorPosition(ISearchBarHandler handler, ISearchBar searchBar)
@@ -182,6 +267,16 @@ namespace Microsoft.Maui.Handlers
 			handler.PlatformView?.UpdateCancelButtonColor(searchBar);
 		}
 
+		/// <summary>Maps the search bar's cancel and clear button visibility.</summary>
+		/// <param name="handler">The search bar handler.</param>
+		/// <param name="searchBar">The search bar.</param>
+		public static void MapClearButtonVisibility(ISearchBarHandler handler, ISearchBar searchBar)
+		{
+			var elementHandler = (IElementHandler)handler;
+			if (ReferenceEquals(elementHandler.VirtualView, searchBar) && elementHandler.PlatformView is SearchView platformView)
+				platformView.UpdateCancelButtonVisibility(searchBar);
+		}
+
 		internal static void MapSearchIconColor(ISearchBarHandler handler, ISearchBar searchBar)
 		{
 			handler.PlatformView?.UpdateSearchIconColor(searchBar);
@@ -189,9 +284,13 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapKeyboard(ISearchBarHandler handler, ISearchBar searchBar)
 		{
+			IElementHandler elementHandler = handler;
+			var platformView = elementHandler.PlatformView as SearchView;
 			handler.UpdateValue(nameof(ISearchBar.Text));
 
-			handler.PlatformView?.UpdateKeyboard(searchBar);
+			if (platformView is not null && ReferenceEquals(elementHandler.PlatformView, platformView) &&
+				ReferenceEquals(elementHandler.VirtualView, searchBar))
+				platformView.UpdateKeyboard(searchBar);
 		}
 
 		public static void MapFocus(ISearchBarHandler handler, ISearchBar searchBar, object? args)
@@ -216,7 +315,15 @@ namespace Microsoft.Maui.Handlers
 
 		void OnQueryTextChange(object? sender, QueryTextChangeEventArgs e)
 		{
-			VirtualView.UpdateText(e.NewText);
+			IViewHandler handler = this;
+			if (handler.VirtualView is ISearchBar searchBar && handler.PlatformView is SearchView platformView)
+			{
+				searchBar.UpdateText(e.NewText);
+				// SetQuery finishes updating the native selection after this callback returns.
+				if (!_updatingQuery && ReferenceEquals(handler.VirtualView, searchBar) &&
+					ReferenceEquals(handler.PlatformView, platformView))
+					UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+			}
 			e.Handled = true;
 			// Typing always repositions the cursor; schedule a deferred cursor/selection read.
 			OnQueryEditorSelectionChanged();
@@ -224,9 +331,15 @@ namespace Microsoft.Maui.Handlers
 
 		internal void OnQueryEditorSelectionChanged()
 		{
+			if (((IViewHandler)this).VirtualView is not ISearchBar ||
+				((IViewHandler)this).PlatformView is not SearchView)
+				return;
+
 			QueryEditor?.Post(() =>
 			{
-				if (((IElementHandler)this).VirtualView is ISearchBar searchBar && QueryEditor is EditText queryEditor)
+				if (((IViewHandler)this).VirtualView is ISearchBar searchBar &&
+					((IViewHandler)this).PlatformView is SearchView &&
+					QueryEditor is EditText queryEditor)
 				{
 					var cursorPosition = queryEditor.GetCursorPosition();
 					var selectedTextLength = queryEditor.GetSelectedTextLength();
@@ -303,22 +416,48 @@ namespace Microsoft.Maui.Handlers
 				keyCode == Keycode.A && e.IsCtrlPressed;
 		}
 
-		class FocusChangeListener : Java.Lang.Object, SearchView.IOnFocusChangeListener
+		class FocusChangeListener : Java.Lang.Object, SearchView.IOnFocusChangeListener, Java.Lang.IRunnable
 		{
+			SearchView? _pendingVisibilityView;
+
 			public SearchBarHandler? Handler { get; set; }
+
+			public void CancelPendingVisibilityUpdate()
+			{
+				_pendingVisibilityView?.RemoveCallbacks(this);
+				_pendingVisibilityView = null;
+			}
 
 			public void OnFocusChange(View? v, bool hasFocus)
 			{
-				if (Handler == null)
+				if (Handler is not SearchBarHandler handler ||
+					((IViewHandler)handler).VirtualView is not ISearchBar virtualView ||
+					((IViewHandler)handler).PlatformView is not SearchView platformView)
 					return;
 
-				var virtualView = Handler.VirtualView;
-
-				if (virtualView != null)
-				{
-					virtualView.IsFocused = hasFocus;
+				virtualView.IsFocused = hasFocus;
+				if (ReferenceEquals(((IViewHandler)handler).VirtualView, virtualView) &&
+					ReferenceEquals(((IViewHandler)handler).PlatformView, platformView))
 					v?.HideSoftInputIfReadOnly(virtualView, hasFocus);
+
+				// SearchAutoComplete updates the close button after the external focus listener.
+				if (Handler == handler &&
+					ReferenceEquals(((IViewHandler)handler).PlatformView, platformView) &&
+					_pendingVisibilityView is null)
+				{
+					_pendingVisibilityView = platformView;
+					if (!platformView.Post(this))
+						_pendingVisibilityView = null;
 				}
+			}
+
+			public void Run()
+			{
+				var platformView = _pendingVisibilityView;
+				_pendingVisibilityView = null;
+				if (platformView is not null && Handler is { } handler &&
+					ReferenceEquals(((IViewHandler)handler).PlatformView, platformView))
+					handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 			}
 		}
 	}

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="horizontal">
+  <EditText
+      android:id="@+id/auxiliary_search_editor"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content" />
+  <ImageView
+      android:id="@+id/search_button"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content" />
+  <LinearLayout
+      android:id="@+id/search_edit_frame"
+      android:layout_width="0dp"
+      android:layout_height="match_parent"
+      android:layout_weight="1"
+      android:orientation="horizontal">
+    <ImageView
+        android:id="@+id/search_mag_icon"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content" />
+    <LinearLayout
+        android:id="@+id/search_plate"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+      <view
+          class="androidx.appcompat.widget.SearchView$SearchAutoComplete"
+          android:id="@+id/search_src_text"
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:layout_weight="1" />
+      <ImageView
+          android:id="@+id/search_close_btn"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content" />
+    </LinearLayout>
+    <LinearLayout
+        android:id="@+id/submit_area"
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:orientation="horizontal">
+      <ImageView
+          android:id="@+id/search_go_btn"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content" />
+      <ImageView
+          android:id="@+id/search_voice_btn"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content" />
+    </LinearLayout>
+  </LinearLayout>
+</LinearLayout>
