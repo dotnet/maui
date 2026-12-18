@@ -956,7 +956,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void SetMoreNavigationBackAction(UIViewController controller)
 		{
-			if (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
+			if ((OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16)) &&
+				controller.NavigationItem.BackAction is null)
 				controller.NavigationItem.BackAction = UIAction.Create((e) => SendPop(ActiveNavigationController().TopViewController));
 		}
 
