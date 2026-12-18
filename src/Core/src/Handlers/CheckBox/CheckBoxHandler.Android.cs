@@ -231,7 +231,9 @@ namespace Microsoft.Maui.Handlers
 				glyph.Layout(x, y, x + width, y + height);
 				slot.Measure(MeasureSpec.MakeMeasureSpec(right - left, MeasureSpecMode.Exactly), MeasureSpec.MakeMeasureSpec(bottom - top, MeasureSpecMode.Exactly));
 				slot.Layout(0, 0, right - left, bottom - top);
-				content.Arrange(GetContentBounds(context.FromPixels(width), bounds, isRightToLeft));
+				// Android mirrors child coordinates relative to the slot, not the glyph.
+				var slotMirrors = slot.LayoutDirection == LayoutDirection.Rtl;
+				content.Arrange(GetContentBounds(context.FromPixels(width), bounds, isRightToLeft != slotMirrors));
 			}
 
 			public override bool PerformClick() =>

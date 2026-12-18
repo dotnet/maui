@@ -81,10 +81,10 @@ namespace Microsoft.Maui.Handlers
 			return new Size(glyph.Width + ContentSpacing + child.Width, System.Math.Max(glyph.Height, child.Height));
 		}
 
-		static Rect GetContentBounds(double glyphWidth, Rect bounds, bool isRightToLeft)
+		static Rect GetContentBounds(double glyphWidth, Rect bounds, bool contentStartsAtLeft)
 		{
 			var offset = glyphWidth + ContentSpacing;
-			var x = isRightToLeft ? bounds.X : bounds.X + System.Math.Min(offset, bounds.Width);
+			var x = contentStartsAtLeft ? bounds.X : bounds.X + System.Math.Min(offset, bounds.Width);
 			return new Rect(x, bounds.Y, System.Math.Max(0, bounds.Width - offset), bounds.Height);
 		}
 #endif

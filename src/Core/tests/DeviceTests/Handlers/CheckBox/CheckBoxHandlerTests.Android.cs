@@ -12,6 +12,34 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CheckBoxHandlerTests
 	{
 		[Theory]
+		[InlineData(FlowDirection.MatchParent)]
+		[InlineData(FlowDirection.RightToLeft)]
+		public Task RightToLeftContentIsPlacedBesideGlyph(FlowDirection flowDirection)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LabelStub { Text = "Content" };
+				var handler = CreateHandler(new CheckBoxStub { Content = content, FlowDirection = flowDirection });
+				var host = handler.ContainerView;
+				host.LayoutDirection = flowDirection == FlowDirection.MatchParent ? LayoutDirection.Rtl : LayoutDirection.Ltr;
+				return host.AttachAndRun(() =>
+				{
+					var width = (int)host.Context.ToPixels(220);
+					var height = (int)host.Context.ToPixels(60);
+					host.Measure(View.MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.Exactly),
+						View.MeasureSpec.MakeMeasureSpec(height, MeasureSpecMode.Exactly));
+					host.Layout(0, 0, width, height);
+
+					var glyph = GetNativeCheckBox(handler);
+					var child = Assert.IsAssignableFrom<View>(content.Handler.PlatformView);
+					Assert.Equal(LayoutDirection.Rtl, glyph.LayoutDirection);
+					Assert.True(child.Width > 0);
+					Assert.True(child.Right < glyph.Left);
+				});
+			});
+		}
+
+		[Theory]
 		[InlineData(Visibility.Hidden, ViewStates.Invisible)]
 		[InlineData(Visibility.Collapsed, ViewStates.Gone)]
 		public Task ShowingCheckBoxPreservesContentVisibility(Visibility visibility, ViewStates nativeVisibility)
