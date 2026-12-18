@@ -86,7 +86,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_getItemsLayout = getItemsLayout ?? throw new ArgumentNullException(nameof(getItemsLayout));
 			CreateAdapter = getAdapter ?? throw new ArgumentNullException(nameof(getAdapter));
 
-			_emptyCollectionObserver = new DataChangeObserver(_ => UpdateEmptyViewVisibility());
+			_emptyCollectionObserver = new DataChangeObserver(_ => OnEmptyCollectionChanged());
 			_itemsUpdateScrollObserver = new DataChangeObserver(AdjustScrollForItemUpdate);
 			_scrollAnchorObserver = new DataChangeObserver(_ => ScrollAnchorItemsChanged());
 			if (!AppContext.TryGetSwitch("Microsoft.Maui.RuntimeFeature.UseLegacyAndroidItemViewLifecycle", out var useLegacy) || !useLegacy)
@@ -1932,6 +1932,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_dispatcher.RequestDisallowInterceptTouchEvent(disallowIntercept);
 				}
 			}
+		}
+
+		void OnEmptyCollectionChanged()
+		{
+			if (ItemsView is CarouselView { Loop: true } carousel &&
+				_emptyViewAdapter is not null && ItemsViewAdapter?.ItemCount == 0 &&
+				GetAdapter() == ItemsViewAdapter &&
+				(carousel.EmptyView is not null || carousel.EmptyViewTemplate is not null))
+			{
+				// Swapping adapters unregisters RecyclerView's observer while the reset is still notifying it.
+				carousel.Dispatcher.Dispatch(UpdateEmptyViewVisibility);
+				return;
+			}
+
+			UpdateEmptyViewVisibility();
 		}
 
 		internal void UpdateEmptyViewVisibility()

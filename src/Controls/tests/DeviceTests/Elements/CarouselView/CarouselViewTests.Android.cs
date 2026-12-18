@@ -880,8 +880,10 @@ namespace Microsoft.Maui.DeviceTests
 				=> Events.Add($"move:{fromPosition}:{toPosition}:{itemCount}");
 		}
 
-		[Fact]
-		public async Task RemovingLastLoopingItemResetsVirtualAdapterAndShowsEmptyView()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RemovingLastLoopingItemResetsVirtualAdapterAndShowsEmptyView(bool clear)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<string> { "A" };
@@ -905,9 +907,13 @@ namespace Microsoft.Maui.DeviceTests
 
 				try
 				{
-					items.RemoveAt(0);
+					if (clear)
+						items.Clear();
+					else
+						items.RemoveAt(0);
 					Assert.Equal(new[] { "reset" }, observer.Events);
 					await AssertEventually(() => recycler.GetAdapter() is EmptyViewAdapter && emptyView.Handler is not null);
+					Assert.Equal(new[] { "reset" }, observer.Events);
 				}
 				finally
 				{
