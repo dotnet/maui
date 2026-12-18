@@ -106,6 +106,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(32, 20)]
+		[InlineData(44, 32)]
+		public async Task FontImageFitsButtonMinimumSize(double minimumSize, double expectedImageSize)
+		{
+			var button = new Button
+			{
+				WidthRequest = 32,
+				HeightRequest = 32,
+				MinimumWidthRequest = minimumSize,
+				MinimumHeightRequest = minimumSize,
+				Padding = 6,
+				ImageSource = new FontImageSource { Glyph = "M", Size = 40 }
+			};
+
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var nativeButton = GetPlatformButton(handler);
+				await AssertEventually(() => nativeButton.CurrentImage is not null);
+
+				var desiredSize = handler.GetDesiredSize(double.PositiveInfinity, double.PositiveInfinity);
+				Assert.Equal(new Size(minimumSize, minimumSize), desiredSize);
+
+				var image = nativeButton.CurrentImage;
+				Assert.NotNull(image);
+				var largestSide = Math.Max((double)image.Size.Width, (double)image.Size.Height);
+				Assert.InRange(largestSide, expectedImageSize - 0.1, expectedImageSize + 0.1);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, TextTransform.Default, "Initial", "Updated")]
 		[InlineData(true, TextTransform.Default, "Initial", "Updated")]
 		[InlineData(false, TextTransform.Uppercase, "INITIAL", "UPDATED")]
