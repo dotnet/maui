@@ -14,16 +14,18 @@ public partial class ViewHandler
 {
 	readonly static ConditionalWeakTable<PlatformView, ViewHandler> FocusManagerMapping = new();
 
-	static ViewHandler()
+	static readonly Lazy<bool> FocusManagerEventsSubscribed = new(() =>
 	{
 		FocusManager.GotFocus += FocusManager_GotFocus;
 		FocusManager.LostFocus += FocusManager_LostFocus;
-	}
+		return true;
+	});
 
 	partial void ConnectingHandler(PlatformView? platformView)
 	{
 		if (platformView is not null)
 		{
+			_ = FocusManagerEventsSubscribed.Value;
 			FocusManagerMapping.Add(platformView, this);
 		}
 	}
