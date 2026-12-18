@@ -27,24 +27,24 @@ public class PlatformCanvasTests
 		Assert.Equal(AColor.Transparent, context.Bitmap.GetPixel(70, 70));
 	}
 
-	[Fact]
-	public void ConcatenateTransformScalesTranslationByDisplayDensity()
+	[Theory]
+	[InlineData(1f, 220, 40, 130)]
+	[InlineData(0.5f, 110, 20, 200)]
+	public void ConcatenateTransformScalesTranslationByDisplayDensity(float nativeScale, int expectedX, int expectedY, int incorrectX)
 	{
 		const int displayScale = 2;
 		const int offsetX = 90;
-		const int start = 10;
-		const int size = 20;
 
 		using var context = new PlatformBitmapExportContext(260, 100);
 		var canvas = context.Canvas;
 		canvas.Scale(displayScale, displayScale);
+		canvas.ConcatenateTransform(Matrix3x2.CreateScale(nativeScale));
 		canvas.FillColor = Colors.Red;
 		canvas.ConcatenateTransform(Matrix3x2.CreateTranslation(offsetX, 0));
-		canvas.FillRectangle(start, start, size, size);
+		canvas.FillRectangle(10, 10, 20, 20);
 
-		var center = (start + size / 2) * displayScale;
-		Assert.Equal(AColor.Red, context.Bitmap.GetPixel(center + offsetX * displayScale, center));
-		Assert.Equal(AColor.Transparent, context.Bitmap.GetPixel(center + offsetX, center));
+		Assert.Equal(AColor.Red, context.Bitmap.GetPixel(expectedX, expectedY));
+		Assert.Equal(AColor.Transparent, context.Bitmap.GetPixel(incorrectX, expectedY));
 	}
 
 	[Theory]
