@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public TypedBindingUnitTests()
 		{
 			_enableDiagnosticsInitialState = RuntimeFeature.EnableMauiDiagnostics;
-			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
+			RuntimeFeature.EnableMauiDiagnostics = true;
 			ApplicationExtensions.CreateAndSetMockApplication();
 		}
 
@@ -31,7 +31,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			if (disposing)
 			{
-				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", _enableDiagnosticsInitialState);
+				RuntimeFeature.EnableMauiDiagnostics = _enableDiagnosticsInitialState;
 				Application.ClearCurrent();
 			}
 
@@ -1223,6 +1223,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void TypedBindingOnBindingContextClearsWithInheritedContext()
+		{
+			var label = new Label();
+			label.SetBinding(BindableObject.BindingContextProperty, new TypedBinding<string, string>(s => (s, true), null, null));
+			var parent = new StackLayout { Children = { label }, BindingContext = "item" };
+			Assert.Equal("item", label.BindingContext);
+
+			parent.BindingContext = null;
+
+			Assert.Null(label.BindingContext);
+		}
+
+		[Fact]
 		public void SetBindingContextAfterContextBindingAndInnerBindings()
 		{
 			var label = new Label();
@@ -1452,7 +1465,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public async Task BindingDoesNotStayAliveForDeadTarget()
 		{
 			var viewModel = new TestViewModel();
-			WeakReference bindingRef = null, buttonRef = null, subscriptionsRef = null;
+			WeakReference bindingRef = null, buttonRef = null, proxyRef = null;
 
 			int i = 0;
 			Action create = null;
@@ -1474,10 +1487,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				bindingRef = new WeakReference(binding);
 				buttonRef = new WeakReference(button);
 
+				// Access private members:
+				// WeakPropertyChangedProxy proxy = binding._handlers[0].Listener;
 				var flags = BindingFlags.NonPublic | BindingFlags.Instance;
-				var subscriptions = typeof(TypedBindingBase).GetField("_subscriptions", flags).GetValue(binding);
-				Assert.NotNull(subscriptions);
-				subscriptionsRef = new WeakReference(subscriptions);
+				var handlers = binding.GetType().GetField("_handlers", flags).GetValue(binding) as object[];
+				Assert.NotNull(handlers);
+				var handler = handlers[0];
+				var proxy = handler.GetType().GetProperty("Listener").GetValue(handler);
+				Assert.NotNull(proxy);
+				proxyRef = new WeakReference(proxy);
 			};
 
 			create();
@@ -1488,7 +1506,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(await bindingRef.WaitForCollect(), "Binding should not be alive!");
 			Assert.False(await buttonRef.WaitForCollect(), "Button should not be alive!");
 
-			Assert.False(await subscriptionsRef.WaitForCollect(), "TypedBindingSubscriptions should not be alive!");
+			// WeakPropertyChangedProxy won't go away until the second GC, PropertyChangedProxy unsubscribes in its finalizer
+			Assert.False(await proxyRef.WaitForCollect(), "WeakPropertyChangedProxy should not be alive!");
 		}
 
 		[Fact]
@@ -1849,6 +1868,53 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			// Changing the NEW intermediate SHOULD fire the binding
 			child2.Text = "Child2Updated";
 			Assert.Equal("Child2Updated", (string)bindable.GetValue(property));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TypedBinding_NestedProperty_UnsubscribesWhenIntermediateBecomesNull(bool useSentinel)
+		{
+			var child = new ComplexMockViewModel { Text = "Child", Model = new ComplexMockViewModel() };
+			var vm = new ComplexMockViewModel { Model = child, Text = "Fallback" };
+			var getterCalls = 0;
+			var property = BindableProperty.Create("Text", typeof(string), typeof(MockBindable), null);
+			var binding = new TypedBinding<ComplexMockViewModel, string>(
+				source =>
+				{
+					getterCalls++;
+					return (source.Model?.Text ?? source.Text, true);
+				},
+				null,
+				[
+					new(static source => source, nameof(ComplexMockViewModel.Model)),
+					new(source => (object)source.Model ?? (useSentinel ? "" : null), nameof(ComplexMockViewModel.Text)),
+					new(source => useSentinel ? source : source.Model.Model, nameof(ComplexMockViewModel.Text))
+				]);
+			var bindable = new MockBindable();
+			bindable.SetBinding(property, binding);
+			bindable.BindingContext = vm;
+
+			var grandchild = child.Model;
+			var callsBeforeGrandchildChange = getterCalls;
+			grandchild.Text = "Grandchild updated";
+			Assert.Equal(callsBeforeGrandchildChange + (useSentinel ? 0 : 1), getterCalls);
+
+			child.Text = "Updated";
+			Assert.Equal("Updated", bindable.GetValue(property));
+			vm.Model = null;
+			Assert.Equal("Fallback", bindable.GetValue(property));
+
+			var callsAfterRemoval = getterCalls;
+			child.Text = "Detached";
+			grandchild.Text = "Grandchild detached";
+			Assert.Equal(callsAfterRemoval, getterCalls);
+
+			if (useSentinel)
+			{
+				vm.Text = "New fallback";
+				Assert.Equal("New fallback", bindable.GetValue(property));
+			}
 		}
 
 		[Theory]
