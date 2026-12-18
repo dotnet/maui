@@ -81,7 +81,7 @@ namespace Microsoft.Maui.Graphics.Skia
 		/// <returns>A new image instance with the specified dimensions.</returns>
 		public IImage Resize(float width, float height, ResizeMode resizeMode = ResizeMode.Fit, bool disposeOriginal = false)
 		{
-			using (var context = new SkiaBitmapExportContext((int)width, (int)height, 1))
+			using (var context = new SkiaBitmapExportContext((int)width, (int)height, 1, disposeBitmap: false))
 			{
 				var fx = width / Width;
 				var fy = height / Height;
@@ -131,7 +131,12 @@ namespace Microsoft.Maui.Graphics.Skia
 				}
 
 				context.Canvas.DrawImage(this, x, y, w, h);
-				return context.Image;
+				// The result owns the bitmap; the temporary snapshot is still ours to dispose.
+				using var snapshot = context.SKImage;
+				var resized = context.Image;
+				if (disposeOriginal)
+					Dispose();
+				return resized;
 			}
 		}
 
