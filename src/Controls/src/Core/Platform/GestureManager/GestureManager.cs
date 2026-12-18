@@ -18,6 +18,9 @@ namespace Microsoft.Maui.Controls.Platform
 		object? _platformView;
 		object? _handler;
 		bool _didHaveWindow;
+#if ANDROID
+		INotifyCollectionChanged? _deferredRecognizers;
+#endif
 
 		public bool IsConnected => GesturePlatformManager != null;
 		public IGesturePlatformManager? GesturePlatformManager { get; private set; }
@@ -47,6 +50,16 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void DisconnectGestures()
 		{
+#if ANDROID
+			if (_deferredRecognizers is not null)
+			{
+				_deferredRecognizers.CollectionChanged -= OnDeferredRecognizersChanged;
+				if (_view is VisualElement element)
+					element.PropertyChanged -= OnDeferredElementPropertyChanged;
+
+				_deferredRecognizers = null;
+			}
+#endif
 			GesturePlatformManager?.Dispose();
 			GesturePlatformManager = null;
 			_handler = null;
@@ -77,7 +90,11 @@ namespace Microsoft.Maui.Controls.Platform
 			if (_handler is not null)
 				return;
 
+#if ANDROID
+			GesturePlatformManager = NeedsGesturePlatformManager(handler) ? CreateGesturePlatformManager(handler) : null;
+#else
 			GesturePlatformManager = CreateGesturePlatformManager(handler);
+#endif
 
 			_handler = handler;
 			_containerView = handler.ContainerView;
@@ -118,32 +135,65 @@ namespace Microsoft.Maui.Controls.Platform
 			return new GesturePlatformManager(handler);
 		}
 
-		/// <summary>
-		/// Whether a view without gesture recognizers still needs a gesture platform manager for this handler.
-		/// Views create their <see cref="GestureManager"/> lazily, once they have gesture recognizers or when this returns true.
-		/// </summary>
-		internal static bool IsRequiredWithoutGestures(IViewHandler handler)
+#if ANDROID
+		bool NeedsGesturePlatformManager(IViewHandler handler)
 		{
-			// Custom gesture managers are created for every handler connection, as documented
+			if (_view is not Element element ||
+				element.GetCompositeGestureRecognizers() is not { Count: 0 } recognizers ||
+				recognizers is not INotifyCollectionChanged observable)
+			{
+				return true;
+			}
+
 			if (handler is IGesturePlatformManagerProvider ||
 				GetOptionalGesturePlatformManagerFactory(handler.MauiContext?.Services) is not null)
 			{
 				return true;
 			}
 
-#if WINDOWS
-			// These handlers stop taps from bubbling to the parent's gestures even without gestures of their own.
-			// A CollectionView's PreventGestureBubbling follows its SelectionMode, which can change later.
-			if (handler is Microsoft.Maui.Handlers.ViewHandler { PreventGestureBubbling: true } || handler.VirtualView is SelectableItemsView)
-				return true;
-
-			// Taps on child elements (GetChildElements) are dispatched through this view's manager
-			if (handler.VirtualView is View view && view.GetChildElements(Point.Zero) is { Count: > 0 })
-				return true;
-#endif
+			if (_deferredRecognizers is null)
+			{
+				// Subscribe at connection so native state updates before later subscribers.
+				_deferredRecognizers = observable;
+				observable.CollectionChanged += OnDeferredRecognizersChanged;
+				if (element is VisualElement visualElement)
+					visualElement.PropertyChanged += OnDeferredElementPropertyChanged;
+			}
 
 			return false;
 		}
+
+		void OnDeferredRecognizersChanged(object? sender, NotifyCollectionChangedEventArgs e)
+		{
+			if (!ReferenceEquals(sender, _deferredRecognizers))
+				return;
+
+			if (GesturePlatformManager is GesturePlatformManager platformManager)
+			{
+				platformManager.UpdateGestureRecognizers();
+				return;
+			}
+
+			if (_handler is not IViewHandler handler ||
+				sender is not IList<IGestureRecognizer> { Count: > 0 })
+			{
+				return;
+			}
+
+			GesturePlatformManager = new GesturePlatformManager(handler, subscribeToElementChanges: false);
+			_didHaveWindow |= _view.Window is not null;
+			if (_view is View view)
+			{
+				view.AddOrRemoveControlsAccessibilityDelegate();
+			}
+		}
+
+		void OnDeferredElementPropertyChanged(object? sender, PropertyChangedEventArgs e)
+		{
+			if (_deferredRecognizers is not null && GesturePlatformManager is GesturePlatformManager platformManager)
+				platformManager.UpdateProperty(e.PropertyName);
+		}
+#endif
 
 		// Resolves the optional gesture factory. Uses the non-generic GetService with a cast
 		// to return null on both unregistered services and type mismatches, without swallowing
