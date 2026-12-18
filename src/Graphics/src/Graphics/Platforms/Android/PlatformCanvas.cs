@@ -29,6 +29,8 @@ namespace Microsoft.Maui.Graphics.Platform
 		static PlatformCanvasStateService CreateStateService(out PlatformCanvasStateService stateService) =>
 			stateService = new PlatformCanvasStateService();
 
+		internal (float X, float Y) DisplayTransformScale { get; set; } = (1, 1);
+
 		public override void Dispose()
 		{
 			_transformMatrix?.Dispose();
@@ -743,9 +745,9 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		protected override void PlatformConcatenateTransform(Matrix3x2 transform)
 		{
-			// Scale the offsets to pixels without changing the order of composition.
-			transform.M31 *= CurrentState.ScaleX;
-			transform.M32 *= CurrentState.ScaleY;
+			// Post-concatenated offsets are in output coordinates, so drawable zoom does not apply.
+			transform.M31 *= DisplayTransformScale.X;
+			transform.M32 *= DisplayTransformScale.Y;
 			_transformMatrix ??= new Matrix();
 			_transformMatrix.SetFromMatrix3x2(transform, _transformValues ??= new float[9]);
 #pragma warning disable CS0618 // Canvas.GetMatrix is deprecated but needed for legacy post-concatenation.
