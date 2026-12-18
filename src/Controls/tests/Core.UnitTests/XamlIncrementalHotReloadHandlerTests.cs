@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Xaml;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
@@ -138,6 +139,62 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				HotReloadDiagnostics.UpdateFailed -= _onFailed;
 				HotReloadDiagnostics.UpdateSkipped -= _onSkipped;
 			}
+		}
+
+		[Fact]
+		public void UpdateRequestedDoesNotRootSubscriber()
+		{
+			var subscriber = SubscribeToUpdateRequested();
+
+			try
+			{
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+				GC.Collect();
+
+				Assert.False(subscriber.TryGetTarget(out _));
+			}
+			finally
+			{
+				if (subscriber.TryGetTarget(out var retained))
+					HotReloadDiagnostics.UpdateRequested -= retained.OnUpdateRequested;
+			}
+		}
+
+		[Fact]
+		public void UpdateRequestedPreservesMulticastRemovalAndIsolatesExceptions()
+		{
+			var subscriber = new UpdateRequestedSubscriber();
+			EventHandler<HotReloadRequestedEventArgs> handlers = static (_, _) => throw new InvalidOperationException();
+			handlers += subscriber.OnUpdateRequested;
+			HotReloadDiagnostics.UpdateRequested += handlers;
+			HotReloadDiagnostics.UpdateRequested += handlers;
+			try
+			{
+				HotReloadDiagnostics.UpdateRequested -= handlers;
+				HotReloadDiagnostics.OnUpdateRequested(Array.Empty<Type>(), Array.Empty<Type>());
+
+				Assert.Equal(1, subscriber.Calls);
+			}
+			finally
+			{
+				HotReloadDiagnostics.UpdateRequested -= handlers;
+			}
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference<UpdateRequestedSubscriber> SubscribeToUpdateRequested()
+		{
+			var subscriber = new UpdateRequestedSubscriber();
+			HotReloadDiagnostics.UpdateRequested += subscriber.OnUpdateRequested;
+			return new(subscriber);
+		}
+
+		sealed class UpdateRequestedSubscriber
+		{
+			public int Calls { get; private set; }
+
+			public void OnUpdateRequested(object? sender, HotReloadRequestedEventArgs args) => Calls++;
 		}
 
 		[Fact]
