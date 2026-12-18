@@ -1268,7 +1268,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var adapter = ItemsViewAdapter;
 			if (adapter?.CollectionChangedDispatcher is not { HasPendingChanges: true } dispatcher ||
 				adapter.ItemsSource is not ObservableItemsSource { OriginalCollection: { } items } ||
-				(!dispatcher.HasPendingMainThreadChanges && adapter.ItemsSource.GetPosition(item) >= 0) ||
+				// A pending collection callback cannot be trusted to apply this selection after the queue drains.
+				(!dispatcher.HasPendingMainThreadChanges && !_isInternalPositionUpdate && adapter.ItemsSource.GetPosition(item) >= 0) ||
 				!ContainsItem(items, item))
 				return false;
 
