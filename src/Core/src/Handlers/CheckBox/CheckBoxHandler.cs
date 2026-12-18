@@ -25,12 +25,37 @@ namespace Microsoft.Maui.Handlers
 			[nameof(ICheckBox.Background)] = MapBackground,
 #endif
 #if __ANDROID__ || __IOS__ || MACCATALYST
+			[nameof(IViewHandler.ContainerView)] = static (handler, view) =>
+			{
+				var hadContainer = handler.HasContainer;
+				ViewHandler.MapContainerView(handler, view);
+				if (hadContainer != handler.HasContainer)
+				{
+					handler.UpdateValue(nameof(IView.Opacity));
+				}
+			},
 			[nameof(IView.FlowDirection)] = static (handler, view) =>
 			{
 				ViewHandler.MapFlowDirection(handler, view);
 				if (handler is CheckBoxHandler checkBoxHandler)
 				{
 					checkBoxHandler.InvalidateContentLayout();
+				}
+			},
+#endif
+#if __ANDROID__
+			[nameof(IView.Opacity)] = static (handler, view) =>
+			{
+				if (handler.IsConnectingHandler() && handler.ContainerView is CheckBoxContentHost host &&
+					handler.PlatformView is { } native && view.Opacity != 1)
+				{
+					// Android's batched initialization applies opacity to the glyph.
+					host.UpdateOpacity(view);
+					native.UpdateOpacity(1);
+				}
+				else
+				{
+					ViewHandler.MapOpacity(handler, view);
 				}
 			},
 #endif

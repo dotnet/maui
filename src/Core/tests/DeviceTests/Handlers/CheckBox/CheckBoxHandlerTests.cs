@@ -9,6 +9,45 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.CheckBox)]
 	public partial class CheckBoxHandlerTests : CoreHandlerTestBase<CheckBoxHandler, CheckBoxStub>
 	{
+#if ANDROID || IOS || MACCATALYST
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task OpacityFollowsContainerWhenContentChanges(bool startsWithView)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var label = new LabelStub { Text = "View" };
+				var checkBox = new CheckBoxStub { Content = startsWithView ? label : "Text", Opacity = 0.5 };
+				var handler = CreateHandler(checkBox);
+				var native = GetNativeCheckBox(handler);
+				if (startsWithView)
+				{
+					Assert.NotNull(handler.ContainerView);
+					Assert.Equal(0.5, (double)handler.ContainerView.Alpha);
+					Assert.Equal(1.0, (double)native.Alpha);
+
+					checkBox.Content = "Text";
+					handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				}
+
+				Assert.Null(handler.ContainerView);
+				Assert.Equal(0.5, (double)native.Alpha);
+
+				checkBox.Content = label;
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.NotNull(handler.ContainerView);
+				Assert.Equal(0.5, (double)handler.ContainerView.Alpha);
+				Assert.Equal(1.0, (double)native.Alpha);
+
+				checkBox.Content = "Text again";
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.Null(handler.ContainerView);
+				Assert.Equal(0.5, (double)native.Alpha);
+			});
+		}
+#endif
+
 		[Theory(DisplayName = "IsChecked Initializes Correctly")]
 		[InlineData(true)]
 		[InlineData(false)]
