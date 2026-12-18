@@ -20,10 +20,10 @@ namespace Microsoft.Maui.Dispatching
 			_dispatcher.IsDispatchRequired;
 
 		bool DispatchImplementation(Action action) =>
-			_dispatcher.Post(() => action());
+			_dispatcher.Post(action);
 
 		bool DispatchDelayedImplementation(TimeSpan delay, Action action) =>
-			_dispatcher.PostDelayed(() => action(), (long)delay.TotalMilliseconds);
+			_dispatcher.PostDelayed(action, (long)delay.TotalMilliseconds);
 
 		DispatcherTimer CreateTimerImplementation()
 		{

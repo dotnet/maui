@@ -16,7 +16,7 @@ namespace Microsoft.Maui.ApplicationModel
 			if (dispatcher == null)
 				throw new InvalidOperationException("Unable to find main thread.");
 
-			if (!dispatcher.TryEnqueue(DispatcherQueuePriority.Normal, () => action()))
+			if (!dispatcher.TryEnqueue(DispatcherQueuePriority.Normal, new DispatcherQueueHandler(action)))
 				throw new InvalidOperationException("Unable to queue on the main thread.");
 		}
 
