@@ -23,7 +23,7 @@ namespace Microsoft.Maui.DeviceTests
 				var native = GetNativeCheckBox(handler);
 
 				Assert.Equal(Colors.Red, Assert.IsType<SolidColorBrush>(native.Background).Color.ToColor());
-				Assert.False(native.Resources.ContainsKey(hoverKey));
+				Assert.DoesNotContain(native.Resources, entry => hoverKey.Equals(entry.Key));
 				var originalHover = new SolidColorBrush(Colors.Green.ToWindowsColor());
 				native.Resources[hoverKey] = originalHover;
 
@@ -37,7 +37,7 @@ namespace Microsoft.Maui.DeviceTests
 				checkBox.Content = null;
 				handler.UpdateValue(nameof(ICheckBoxContent.Content));
 				Assert.Same(originalHover, native.Resources[hoverKey]);
-				Assert.False(native.Resources.ContainsKey(pressedKey));
+				Assert.DoesNotContain(native.Resources, entry => pressedKey.Equals(entry.Key));
 				Assert.Equal(Colors.Blue, Assert.IsType<SolidColorBrush>(native.Background).Color.ToColor());
 			});
 		}
