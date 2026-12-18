@@ -1,1 +1,10 @@
 #nullable enable
+Microsoft.Maui.Devices.HapticFeedbackType.Selection = 2 -> Microsoft.Maui.Devices.HapticFeedbackType
+Microsoft.Maui.Devices.HapticFeedbackType.Success = 3 -> Microsoft.Maui.Devices.HapticFeedbackType
+Microsoft.Maui.Devices.HapticFeedbackType.Warning = 4 -> Microsoft.Maui.Devices.HapticFeedbackType
+Microsoft.Maui.Devices.HapticFeedbackType.Error = 5 -> Microsoft.Maui.Devices.HapticFeedbackType
+Microsoft.Maui.Devices.HapticFeedbackType.LightImpact = 6 -> Microsoft.Maui.Devices.HapticFeedbackType
+Microsoft.Maui.Devices.HapticFeedbackType.MediumImpact = 7 -> Microsoft.Maui.Devices.HapticFeedbackType
+Microsoft.Maui.Devices.HapticFeedbackType.HeavyImpact = 8 -> Microsoft.Maui.Devices.HapticFeedbackType
+Microsoft.Maui.Devices.HapticFeedbackType.SoftImpact = 9 -> Microsoft.Maui.Devices.HapticFeedbackType
+Microsoft.Maui.Devices.HapticFeedbackType.RigidImpact = 10 -> Microsoft.Maui.Devices.HapticFeedbackType
