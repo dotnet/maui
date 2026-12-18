@@ -1825,7 +1825,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ItemsView.Scrolled += CarouselViewScrolled;
 				if (Carousel.Loop)
 				{
-					_carouselViewLoopManager.CenterIfNeeded(this, IsHorizontal);
+					// A jump requested at the end of native layout has not landed yet.
+					if (!ScrollHelper.IsJumpPending)
+						_carouselViewLoopManager.CenterIfNeeded(this, IsHorizontal);
 					_carouselViewLoopManager.CheckPendingScrollToEvents(this);
 				}
 				_initialized = true;

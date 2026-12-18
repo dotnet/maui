@@ -1112,7 +1112,8 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
-		public async Task LoopingPositionScrollsBeforeFirstGlobalLayout(bool useItemTemplate)
+		[InlineData(true, true)]
+		public async Task LoopingPositionScrollsBeforeFirstGlobalLayout(bool useItemTemplate, bool layoutAtOrigin = false)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1135,10 +1136,16 @@ namespace Microsoft.Maui.DeviceTests
 					: CreateHandler<TextCellTrackingCarouselHandler>(carousel, host.Handler.MauiContext);
 				var recycler = Assert.IsType<AdapterTrackingCarouselRecyclerView>(handler.PlatformView);
 				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				var layoutManager = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
+				if (layoutAtOrigin)
+					layoutManager.ScrollToPositionWithOffset(0, 0);
+
 				recycler.AfterLayout = () =>
 				{
 					Assert.False(recycler.IsInitialized);
 					Assert.False(adapter.CollectionChangedDispatcher.HasPendingChanges);
+					if (layoutAtOrigin)
+						Assert.Equal(0, layoutManager.FindFirstCompletelyVisibleItemPosition());
 					if (useItemTemplate)
 						Assert.Equal("A", (recycler.GetCenteredView() as ItemContentView)?.View is Label label ? label.BindingContext : null);
 					else
