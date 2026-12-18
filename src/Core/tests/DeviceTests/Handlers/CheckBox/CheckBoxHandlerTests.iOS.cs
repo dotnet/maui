@@ -100,6 +100,12 @@ namespace Microsoft.Maui.DeviceTests
 				handler.UpdateValue(nameof(ICheckBoxContent.Content));
 				Assert.Null(handler.ContainerView);
 				Assert.Null(glyph.Superview);
+				Assert.Null(child.Superview);
+
+				checkBox.Content = content;
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.NotSame(group, glyph.Superview);
+				Assert.Same(glyph.Superview, child.Superview);
 			});
 		}
 

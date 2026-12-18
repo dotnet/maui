@@ -196,27 +196,30 @@ namespace Microsoft.Maui.Handlers
 
 			public bool HasContent => _content is not null;
 
-			internal override UIView HostedViewParent { get; }
+			internal override UIView HostedViewParent => base.MeasurementView!;
 
 			internal override UIView? MeasurementView => HasContent ? base.MeasurementView : Glyph;
 
-			MauiCheckBox? Glyph => HostedViewParent.Subviews is [MauiCheckBox glyph, ..] ? glyph : null;
+			MauiCheckBox? Glyph => base.MeasurementView is { } group ? GetGlyph(group) : null;
+
+			static MauiCheckBox? GetGlyph(UIView group) => group.Subviews is [MauiCheckBox glyph, ..] ? glyph : null;
 
 			public CheckBoxContentHost(CGRect bounds) : base(bounds)
 			{
 				// WrapperView masks its first child, leaving the wrapper's shadow unclipped.
-				AddSubview(HostedViewParent = new UIView(bounds));
+				AddSubview(new UIView(bounds));
 			}
 
 			public void SetContent(IView? content, UIView? nativeContent)
 			{
-				var current = HostedViewParent.Subviews is [_, var child, ..] ? child : null;
+				var group = HostedViewParent;
+				var current = group.Subviews is [_, var child, ..] ? child : null;
 				if (current != nativeContent)
 				{
 					current?.RemoveFromSuperview();
 					if (nativeContent is not null)
 					{
-						HostedViewParent.AddSubview(nativeContent);
+						group.AddSubview(nativeContent);
 					}
 				}
 
@@ -280,12 +283,12 @@ namespace Microsoft.Maui.Handlers
 			{
 				base.LayoutSubviews();
 
-				if (Glyph is not { } glyph)
+				if (base.MeasurementView is not { } group || GetGlyph(group) is not { } glyph)
 				{
 					return;
 				}
 
-				var bounds = HostedViewParent.Bounds;
+				var bounds = group.Bounds;
 				if (_content is null || !_content.TryGetTarget(out var content))
 				{
 					glyph.Frame = bounds;
@@ -299,7 +302,7 @@ namespace Microsoft.Maui.Handlers
 				var x = isRightToLeft ? bounds.Right - width : bounds.Left;
 				glyph.Frame = new CGRect(x, bounds.Y + (bounds.Height - height) / 2, width, height);
 				// PlatformArrange mirrors child coordinates relative to the group, not the glyph.
-				var groupMirrors = HostedViewParent.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
+				var groupMirrors = group.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
 				content.Arrange(GetContentBounds(width, bounds.ToRectangle(), isRightToLeft != groupMirrors));
 			}
 		}
