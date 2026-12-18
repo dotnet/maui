@@ -118,11 +118,7 @@ class MauiTestApplication : Application
 	{
 		Console.Out.Flush();
 		Console.Error.Flush();
-		unsafe
-		{
-			// SAFETY: GetCurrentProcess returns a pseudo-handle that needs no lifetime management.
-			TerminateProcess(GetCurrentProcess(), unchecked((uint)exitCode));
-		}
+		TerminateProcess(GetCurrentProcess(), unchecked((uint)exitCode));
 		Environment.Exit(exitCode);
 	}
 
@@ -151,12 +147,7 @@ class MauiTestApplication : Application
 		try
 		{
 			using var process = Process.GetCurrentProcess();
-			uint gdiObjects;
-			unsafe
-			{
-				// SAFETY: queries a counter for the current process handle, which the using declaration keeps open.
-				gdiObjects = GetGuiResources(process.Handle, 0);
-			}
+			var gdiObjects = GetGuiResources(process.Handle, 0);
 			var error = Marshal.GetLastPInvokeError();
 			if (gdiObjects == 0 && error != 0)
 				throw new Win32Exception(error);
@@ -190,15 +181,8 @@ class MauiTestApplication : Application
 				{
 					const MiniDumpType flags = MiniDumpType.WithFullMemory | MiniDumpType.WithHandleData |
 						MiniDumpType.WithFullMemoryInfo | MiniDumpType.WithThreadInfo;
-					bool written;
-					unsafe
-					{
-						// SAFETY: the process and file handles are owned by the enclosing using blocks, and the optional
-						// exception, user-stream and callback pointers are all null.
-						written = MiniDumpWriteDump(process.Handle, process.Id, dump.SafeFileHandle, flags,
-							IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-					}
-					if (!written)
+					if (!MiniDumpWriteDump(process.Handle, process.Id, dump.SafeFileHandle, flags,
+						IntPtr.Zero, IntPtr.Zero, IntPtr.Zero))
 					{
 						var error = Marshal.GetLastPInvokeError();
 						throw new Win32Exception(error, $"MiniDumpWriteDump failed with 0x{error:X8}.");
@@ -227,22 +211,22 @@ class MauiTestApplication : Application
 	[DllImport("dbghelp.dll", SetLastError = true)]
 	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 	[return: MarshalAs(UnmanagedType.Bool)]
-	static unsafe extern bool MiniDumpWriteDump(IntPtr process, int processId,
+	static extern bool MiniDumpWriteDump(IntPtr process, int processId,
 		Microsoft.Win32.SafeHandles.SafeFileHandle file, MiniDumpType dumpType,
 		IntPtr exceptionParameters, IntPtr userStreams, IntPtr callback);
 
 	[DllImport("user32.dll", SetLastError = true)]
 	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-	static unsafe extern uint GetGuiResources(IntPtr process, uint flags);
+	static extern uint GetGuiResources(IntPtr process, uint flags);
 
 	[DllImport("kernel32.dll")]
 	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-	static unsafe extern IntPtr GetCurrentProcess();
+	static extern IntPtr GetCurrentProcess();
 
 	[DllImport("kernel32.dll", SetLastError = true)]
 	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 	[return: MarshalAs(UnmanagedType.Bool)]
-	static unsafe extern bool TerminateProcess(IntPtr process, uint exitCode);
+	static extern bool TerminateProcess(IntPtr process, uint exitCode);
 #endif
 
 #if MACCATALYST
@@ -251,21 +235,16 @@ class MauiTestApplication : Application
 	// complete reliably, so activate the app like 'open' (and XHarness) did.
 	static void ActivateCatalystApplication()
 	{
-		// SAFETY: NSApplication is a valid class, sharedApplication returns the process-lifetime singleton (or nil,
-		// which is checked), and both signatures match the selectors' Objective-C types.
-		unsafe
-		{
-			var application = IntPtr_objc_msgSend(ObjCRuntime.Class.GetHandle("NSApplication"), ObjCRuntime.Selector.GetHandle("sharedApplication"));
-			if (application != IntPtr.Zero)
-				void_objc_msgSend_bool(application, ObjCRuntime.Selector.GetHandle("activateIgnoringOtherApps:"), true);
-		}
+		var application = IntPtr_objc_msgSend(ObjCRuntime.Class.GetHandle("NSApplication"), ObjCRuntime.Selector.GetHandle("sharedApplication"));
+		if (application != IntPtr.Zero)
+			void_objc_msgSend_bool(application, ObjCRuntime.Selector.GetHandle("activateIgnoringOtherApps:"), true);
 	}
 
 	[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-	static unsafe extern IntPtr IntPtr_objc_msgSend(IntPtr receiver, IntPtr selector);
+	static extern IntPtr IntPtr_objc_msgSend(IntPtr receiver, IntPtr selector);
 
 	[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-	static unsafe extern void void_objc_msgSend_bool(IntPtr receiver, IntPtr selector, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.I1)] bool value);
+	static extern void void_objc_msgSend_bool(IntPtr receiver, IntPtr selector, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.I1)] bool value);
 #endif
 
 #if IOS || MACCATALYST
