@@ -1,14 +1,12 @@
 #nullable disable
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Controls.Handlers;
 
 namespace Microsoft.Maui.Controls.Shapes
 {
 	/// <summary>
 	/// A shape that draws a series of connected straight lines. Unlike <see cref="Polygon"/>, a polyline is not automatically closed.
 	/// </summary>
-	[ElementHandler(typeof(PolylineHandler))]
 	public sealed partial class Polyline : Shape, IShape
 	{
 		/// <summary>
@@ -25,19 +23,19 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Points"/>.</summary>
 		public static readonly BindableProperty PointsProperty =
-			BindableProperty<PointCollection>.CreateCompatible(nameof(Points), typeof(Polyline), null, defaultValueCreator: bindable => new PointCollection());
+			BindableProperty.Create(nameof(Points), typeof(PointCollection), typeof(Polyline), null, defaultValueCreator: bindable => new PointCollection());
 
 		/// <summary>Bindable property for <see cref="FillRule"/>.</summary>
 		public static readonly BindableProperty FillRuleProperty =
-			BindableProperty<FillRule>.CreateCompatible(nameof(FillRule), typeof(Polyline), FillRule.EvenOdd);
+			BindableProperty.Create(nameof(FillRule), typeof(FillRule), typeof(Polyline), FillRule.EvenOdd);
 
 		/// <summary>
 		/// Gets or sets the collection of <see cref="Point"/> values that define the vertices of the polyline. This is a bindable property.
 		/// </summary>
 		public PointCollection Points
 		{
-			set { SetValue((BindableProperty<PointCollection>)PointsProperty, value); }
-			get { return GetValue((BindableProperty<PointCollection>)PointsProperty); }
+			set { SetValue(PointsProperty, value); }
+			get { return (PointCollection)GetValue(PointsProperty); }
 		}
 
 		/// <summary>
@@ -45,8 +43,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public FillRule FillRule
 		{
-			set { SetValue((BindableProperty<FillRule>)FillRuleProperty, value); }
-			get { return GetValue((BindableProperty<FillRule>)FillRuleProperty); }
+			set { SetValue(FillRuleProperty, value); }
+			get { return (FillRule)GetValue(FillRuleProperty); }
 		}
 
 		// TODO this should move to a remapped mapper
