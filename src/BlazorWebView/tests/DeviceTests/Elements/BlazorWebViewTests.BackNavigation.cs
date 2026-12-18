@@ -108,7 +108,7 @@ public partial class BlazorWebViewTests
 	}
 
 	[Fact]
-	public async Task BackCallbackEnablesAfterTapWithoutNavigation()
+	public async Task BackDispatcherNavigatesAfterTapWithoutWaitingForCallbackRefresh()
 	{
 		EnsureHandlerCreated(additionalCreationActions: appBuilder =>
 		{
@@ -128,34 +128,59 @@ public partial class BlazorWebViewTests
 		};
 		bwv.RootComponents.Add(new RootComponent { ComponentType = typeof(MauiBlazorWebView.DeviceTests.Components.NoOpComponent), Selector = "#app", });
 
-		await AttachAndRun<BlazorWebViewHandler>(bwv, async handler =>
+		await InvokeOnMainThreadAsync(async () =>
 		{
-			var platformWebView = handler.PlatformView;
-			await WebViewHelpers.WaitForWebViewReady(platformWebView);
-			await WebViewHelpers.WaitForCondition(platformWebView, "location.pathname === '/counter'");
+			var activity = Assert.IsAssignableFrom<global::AndroidX.Activity.ComponentActivity>(
+				ApplicationModel.Platform.CurrentActivity);
+			var dispatcher = activity.OnBackPressedDispatcher;
+			using var fallback = new RecordingBackPressedCallback();
+			dispatcher.AddCallback(activity, fallback);
+			try
+			{
+				await AttachAndRun<BlazorWebViewHandler>(bwv, async handler =>
+				{
+					var platformWebView = handler.PlatformView;
+					await WebViewHelpers.WaitForWebViewReady(platformWebView);
+					await WebViewHelpers.WaitForCondition(platformWebView, "location.pathname === '/counter'");
 
-			var callback = GetRegisteredBackPressedCallback(handler);
-			Assert.False(platformWebView.CanGoBack());
-			Assert.False(callback.Enabled);
+					var callback = GetRegisteredBackPressedCallback(handler);
+					Assert.False(platformWebView.CanGoBack());
+					Assert.False(callback.Enabled);
+					dispatcher.OnBackPressed();
+					Assert.Equal(1, fallback.InvocationCount);
 
-			var now = SystemClock.UptimeMillis();
-			var x = platformWebView.Width / 2f;
-			var y = platformWebView.Height / 2f;
-			using var down = MotionEvent.Obtain(now, now, MotionEventActions.Down, x, y, MetaKeyStates.None);
-			down.SetSource(InputSourceType.Touchscreen);
-			Assert.True(platformWebView.DispatchTouchEvent(down));
-			await Task.Delay(50);
-			using var up = MotionEvent.Obtain(now, SystemClock.UptimeMillis(), MotionEventActions.Up, x, y, MetaKeyStates.None);
-			up.SetSource(InputSourceType.Touchscreen);
-			Assert.True(platformWebView.DispatchTouchEvent(up));
+					var now = SystemClock.UptimeMillis();
+					var x = platformWebView.Width / 2f;
+					var y = platformWebView.Height / 2f;
+					using var down = MotionEvent.Obtain(now, now, MotionEventActions.Down, x, y, MetaKeyStates.None);
+					down.SetSource(InputSourceType.Touchscreen);
+					Assert.True(platformWebView.DispatchTouchEvent(down));
+					await Task.Delay(50);
+					using var up = MotionEvent.Obtain(now, SystemClock.UptimeMillis(), MotionEventActions.Up, x, y, MetaKeyStates.None);
+					up.SetSource(InputSourceType.Touchscreen);
+					Assert.True(platformWebView.DispatchTouchEvent(up));
+					Assert.True(callback.Enabled, "The dispatcher must be able to reach the callback as soon as the touch ends.");
 
-			await WebViewHelpers.WaitForCondition(platformWebView, "navigator.userActivation.hasBeenActive");
-			Assert.True(platformWebView.CanGoBack());
-			await AssertHelpers.AssertEventually(() => callback.Enabled, message: "Back should become enabled after a tap without navigation.");
+					await AssertHelpers.AssertEventually(() =>
+					{
+						if (!platformWebView.CanGoBack())
+							return false;
 
-			callback.HandleOnBackPressed();
-			await WebViewHelpers.WaitForCondition(platformWebView, "location.pathname === '/'");
-			await AssertHelpers.AssertEventually(() => !callback.Enabled, message: "Back should become disabled after returning to the first history entry.");
+						dispatcher.OnBackPressed();
+						return true;
+					}, interval: 1, message: "The tap did not make the skipped history reachable.");
+
+					Assert.Equal(1, fallback.InvocationCount);
+					await WebViewHelpers.WaitForCondition(platformWebView, "location.pathname === '/'");
+					await AssertHelpers.AssertEventually(() => !callback.Enabled, message: "Back should become disabled after returning to the first history entry.");
+					dispatcher.OnBackPressed();
+					Assert.Equal(2, fallback.InvocationCount);
+				});
+			}
+			finally
+			{
+				fallback.Remove();
+			}
 		});
 	}
 
