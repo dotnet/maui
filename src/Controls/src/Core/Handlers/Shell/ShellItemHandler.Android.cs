@@ -59,7 +59,6 @@ namespace Microsoft.Maui.Controls.Handlers
             [nameof(ShellItem.CurrentItem)] = MapCurrentItem,
             [nameof(Element.AutomationId)] = MapAutomationId,
             [Shell.TabBarIsVisibleProperty.PropertyName] = MapTabBarIsVisible,
-            [Shell.TabBarDisplayModeProperty.PropertyName] = MapTabBarDisplayMode,
         };
 
         /// <summary>
@@ -213,7 +212,6 @@ namespace Microsoft.Maui.Controls.Handlers
                     OnTabReselected(sections[position]);
                 }
             };
-            _tabbedViewManager.ShouldReselectMoreTab = static () => RuntimeFeature.IsShellTabReselectionEnabled;
 
             // Wire "More" bottom sheet creation so consumers can override CreateMoreBottomSheet
             // to provide a custom overflow UI (matching legacy ShellItemRenderer).
@@ -368,7 +366,9 @@ namespace Microsoft.Maui.Controls.Handlers
                 return;
             }
 
-            // Keep fragment-level resources available while rebinding the handler.
+            // Set flag to preserve fragment-level resources during disconnect/connect cycle.
+            // SetVirtualView triggers DisconnectHandler → ConnectHandler. Without this flag,
+            // DisconnectHandler would destroy toolbar, adapter, and fragment references.
             _preserveFragmentResources = true;
 
             // Suppress MapCurrentItem → SwitchToSection during SetVirtualView.
@@ -415,8 +415,10 @@ namespace Microsoft.Maui.Controls.Handlers
             // Re-register appearance observer with new ShellItem
             RegisterAppearanceObserver();
 
-            // Replay displayed-page state after registering the new appearance pivot,
-            // even if the new item displays the same page.
+            // Reset _displayedPage so the final SwitchToSection → AddDisplayedPageObserver →
+            // UpdateDisplayedPage runs fully (not early-returning due to same page reference).
+            // During SetVirtualView above, MapCurrentItem fired and set _displayedPage, but at
+            // that point the appearance observer was removed — so the toolbar update was lost.
             _displayedPage = null;
 
             // Switch to the new item's current section
@@ -435,10 +437,6 @@ namespace Microsoft.Maui.Controls.Handlers
         /// </summary>
         protected virtual void OnTabReselected(ShellSection shellSection)
         {
-            if (((IElementHandler)this).VirtualView is ShellItem shellItem)
-            {
-                shellItem.SendTabReselectedAsync(shellSection).FireAndForget(this);
-            }
         }
 
         /// <summary>
@@ -517,7 +515,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 handler.UpdateTabBarAutomationIds();
         }
 
-        internal static string? GetAutomationId(ShellSection shellSection) =>
+        static string? GetAutomationId(ShellSection shellSection) =>
             shellSection.AutomationId ?? shellSection.CurrentItem?.AutomationId;
 
         static void SetAutomationIdAccessibilityDelegate(AView view, string? automationId)
@@ -760,11 +758,6 @@ namespace Microsoft.Maui.Controls.Handlers
             handler.UpdateTabBarVisibility();
         }
 
-        static void MapTabBarDisplayMode(ShellItemHandler handler, ShellItem item)
-        {
-            handler._tabbedViewManager?.UpdateTabBarDisplayMode();
-        }
-
         /// <summary>
         /// Called when ViewPager2 settles on a page (section).
         /// Re-applies toolbar properties (title, back button behavior, custom icons)
@@ -909,9 +902,9 @@ namespace Microsoft.Maui.Controls.Handlers
             var existingTabbedViewManager = _tabbedViewManager;
             SetupTabbedViewManager();
 
-            // Refresh after the pager adapter is updated and before replaying app mappings.
-            // A newly created manager was already populated by SetElement.
-            existingTabbedViewManager?.RefreshTabs(e);
+            // Rebuild an existing bottom navigation menu. A newly-created manager was
+            // already populated by SetElement in SetupTabbedViewManager.
+            existingTabbedViewManager?.RefreshTabs();
             UpdateValue(nameof(Element.AutomationId));
             UpdateTabBarVisibility();
 
@@ -1018,13 +1011,6 @@ namespace Microsoft.Maui.Controls.Handlers
         /// </summary>
         void IAppearanceObserver.OnAppearanceChanged(ShellAppearance appearance)
         {
-            bool sidebarVisible = _tabbedViewManager?.IsSidebarVisible == true;
-            // A stock tracker keeps the native instance for in-place brush updates.
-            // A custom tracker can mutate the drawable for any appearance input.
-            bool mutatesBackgroundInPlace = sidebarVisible &&
-                (appearance?.TabBarBackgroundBrushChanged == true ||
-                    _appearanceTracker?.GetType() != typeof(ShellBottomNavViewAppearanceTracker));
-            var previousBackground = sidebarVisible && !mutatesBackgroundInPlace ? _bottomNavigationView?.Background : null;
             BottomNavigationViewUtils.UpdateActiveIndicatorColor(_bottomNavigationView);
 
             if (appearance is not null)
@@ -1037,9 +1023,6 @@ namespace Microsoft.Maui.Controls.Handlers
                 ResetAppearance();
                 ResetToolbarAppearance();
             }
-            if (sidebarVisible)
-                _tabbedViewManager?.UpdateSidebarAppearance(mutatesBackgroundInPlace ||
-                    !ReferenceEquals(previousBackground, _bottomNavigationView?.Background));
         }
 
         /// <summary>
@@ -1089,12 +1072,6 @@ namespace Microsoft.Maui.Controls.Handlers
         /// </summary>
         internal void RegisterAppearanceObserver()
         {
-            if (_registeredShell is not null)
-            {
-                ((IShellController)_registeredShell).RemoveAppearanceObserver(this);
-                _registeredShell = null;
-            }
-
             var shell = VirtualView?.FindParentOfType<Shell>();
             if (shell is not null)
             {
