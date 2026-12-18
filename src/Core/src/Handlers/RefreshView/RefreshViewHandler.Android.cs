@@ -41,8 +41,13 @@ namespace Microsoft.Maui.Handlers
 			// SwipeRefreshLayout can notify while its parent's draw pass is still using the child list.
 			platformView.Post(() =>
 			{
-				if (ReferenceEquals(handler.VirtualView, refreshView) && ReferenceEquals(handler.PlatformView, platformView))
+				if (!ReferenceEquals(handler.VirtualView, refreshView) || !ReferenceEquals(handler.PlatformView, platformView))
+					return;
+
+				if (refreshView.IsEnabled && refreshView.IsRefreshEnabled)
 					refreshView.IsRefreshing = true;
+				else
+					handler.UpdateValue(nameof(IRefreshView.IsRefreshing));
 			});
 		}
 

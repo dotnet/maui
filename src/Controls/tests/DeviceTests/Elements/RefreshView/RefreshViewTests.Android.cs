@@ -91,6 +91,50 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task DeferredNativeRefreshStopsSpinnerWhenCommandBecomesDisabled()
+		{
+			SetupCallbackRefreshHandler();
+			var canExecute = true;
+			var executed = false;
+			var command = new Command(() => executed = true, () => canExecute);
+			var refreshView = new RefreshView { Command = command };
+
+			const string switchName = RefreshViewHandler.DeferRefreshCallbacksSwitch;
+			AppContext.TryGetSwitch(switchName, out var previous);
+			AppContext.SetSwitch(switchName, true);
+			try
+			{
+				await CreateHandlerAndAddToWindow<CallbackRefreshViewHandler>(refreshView, async handler =>
+				{
+					var nativeView = Assert.IsType<CallbackRefreshLayout>(handler.PlatformView);
+					Assert.True(refreshView.IsRefreshEnabled);
+
+					// Android starts the spinner before notifying the listener.
+					nativeView.Refreshing = true;
+					nativeView.RaiseRefresh();
+					Assert.True(nativeView.Refreshing);
+					Assert.False(refreshView.IsRefreshing);
+
+					canExecute = false;
+					command.ChangeCanExecute();
+					Assert.False(refreshView.IsRefreshEnabled);
+
+					var posted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					Assert.True(nativeView.Post(() => posted.SetResult()));
+					await posted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+					Assert.False(executed);
+					Assert.False(refreshView.IsRefreshing);
+					Assert.False(nativeView.Refreshing);
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
+		[Fact]
 		public async Task NativePullToRefreshReplacesContentAfterDrawing()
 		{
 			SetupCallbackRefreshHandler();
