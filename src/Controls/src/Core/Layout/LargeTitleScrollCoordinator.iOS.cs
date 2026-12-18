@@ -166,9 +166,17 @@ sealed class LargeTitleScrollCoordinator
 
 		ResetRegistration();
 		// Restoring the previous inset can synchronously call application code.
-		if (state.Version != _arrangeVersion || GetSupportedScrollView(host) != scrollView || layout.Handler?.PlatformView != root ||
-			!IsCurrentOwner(root, pageController, owner))
+		if (!CanRegister())
 			return;
+
+		// The compatibility renderer arranges its table inside a wrapper. Flush the wrapper's
+		// new bounds before capturing or changing the table's native safe-area inset.
+		if (host.Handler is IPlatformViewHandler { ContainerView: { } container } && container == scrollView.Superview)
+		{
+			container.LayoutIfNeeded();
+			if (!CanRegister())
+				return;
+		}
 
 		if (!IsInPreparedBranch(host, topChild, layout) ||
 			(owner.GetContentScrollView(NSDirectionalRectEdge.Top) is { } selected && selected != scrollView))
@@ -256,6 +264,10 @@ sealed class LargeTitleScrollCoordinator
 		{
 			scrollView.SetContentOffset(new CoreGraphics.CGPoint(initialOffset.X, -scrollView.AdjustedContentInset.Top), false);
 		}
+
+		bool CanRegister() =>
+			_scrollView is null && state.Version == _arrangeVersion && GetSupportedScrollView(host) == scrollView &&
+			layout.Handler?.PlatformView == root && IsCurrentOwner(root, pageController, owner);
 	}
 
 	static bool IsCurrentOwner(UIView root, UIViewController pageController, UIViewController owner) =>

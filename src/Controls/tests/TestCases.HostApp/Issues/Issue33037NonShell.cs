@@ -248,7 +248,9 @@ class Issue33037ListPage : ContentPage
 				clear.Text = "Waiting for list registration";
 				grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
 				for (var attempt = 0; attempt < 30 &&
-					(owner.GetContentScrollView(NSDirectionalRectEdge.Top) != table || table.AdjustedContentInset.Top <= initialInset);
+					(owner.GetContentScrollView(NSDirectionalRectEdge.Top) != table ||
+						table.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always ||
+						table.AdjustedContentInset.Top <= initialInset);
 					attempt++)
 				{
 					await Task.Delay(100);
@@ -256,7 +258,8 @@ class Issue33037ListPage : ContentPage
 
 				var adjustedInset = table.AdjustedContentInset.Top;
 				var distanceFromTop = (double)(table.ContentOffset.Y + adjustedInset);
-				var registered = owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table;
+				var registered = owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table &&
+					table.ContentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentBehavior.Always;
 				if (registered && Math.Abs(initialDistanceFromTop) <= 2 && adjustedInset > 0 && Math.Abs(distanceFromTop) <= 2)
 				{
 					clear.Text = "List at adjusted top";
@@ -266,6 +269,7 @@ class Issue33037ListPage : ContentPage
 				clear.Text = registered && initialDistanceFromTop > 100 && distanceFromTop > 100 && adjustedInset > initialInset
 					? "List stayed scrolled"
 					: $"Registered: {registered}; grid top inset: {nativeGrid.SafeAreaInsets.Top}; " +
+						$"table Y: {table.ConvertRectToView(table.Bounds, nativeGrid).Y}; native safe area: {table.SafeAreaInsets.Top}; " +
 						$"table inset: {initialInset} -> {adjustedInset}; distance from top: {initialDistanceFromTop} -> {distanceFromTop}";
 			};
 			grid.Add(scroller);
