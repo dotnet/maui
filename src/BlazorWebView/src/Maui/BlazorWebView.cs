@@ -177,6 +177,71 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			return GetBlazorWebViewHandler(handler);
 		}
 
+#if !WINDOWS
+		// Windows has its own Window_Destroying (BlazorWebView.Windows.cs), and there Window.Destroying
+		// already disconnects the page's handlers.
+		private Window? _windowWatchedForDestroying;
+
+		/// <inheritdoc/>
+		protected override void OnPropertyChanged(string? propertyName = null)
+		{
+			base.OnPropertyChanged(propertyName);
+
+			if (propertyName == nameof(Window))
+			{
+				WatchWindowForDestroying(Window);
+			}
+		}
+
+		private void WatchWindowForDestroying(Window? window)
+		{
+			if (_windowWatchedForDestroying is not null)
+			{
+				_windowWatchedForDestroying.Destroying -= OnWindowDestroying;
+			}
+
+			_windowWatchedForDestroying = window;
+
+			if (_windowWatchedForDestroying is not null)
+			{
+				_windowWatchedForDestroying.Destroying += OnWindowDestroying;
+			}
+		}
+
+		/// <summary>
+		/// Window.Destroying disconnects the window's own handler but not this view's: on Android the window
+		/// keeps its scope so a recreated activity can reuse it, and on iOS and Mac Catalyst the page stays
+		/// connected (https://github.com/dotnet/maui/issues/40928). Nothing else disposes the WebViewManager
+		/// then, so the Razor components, their timers and JS calls would keep running next to the app the
+		/// next window starts, for the life of the process (https://github.com/dotnet/maui/issues/40056).
+		/// </summary>
+		private void OnWindowDestroying(object? sender, EventArgs e)
+		{
+			// A destroyed window keeps no callback into this view, so raising Destroying again cannot reach it.
+			WatchWindowForDestroying(null);
+
+			if (Handler is null || IsHandlerDisconnectPolicyManual())
+			{
+				return;
+			}
+
+			this.DisconnectHandlers();
+		}
+
+		private bool IsHandlerDisconnectPolicyManual()
+		{
+			for (Element? element = this; element is not null and not Microsoft.Maui.Controls.Window; element = element.Parent)
+			{
+				if (HandlerProperties.GetDisconnectPolicy(element) == HandlerDisconnectPolicy.Manual)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+#endif
+
 		private static IBlazorWebViewHandler GetBlazorWebViewHandler(IViewHandler handler) =>
 			handler as IBlazorWebViewHandler ??
 				throw new InvalidOperationException(
