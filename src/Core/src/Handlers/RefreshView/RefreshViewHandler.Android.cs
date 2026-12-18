@@ -1,9 +1,12 @@
-﻿using Microsoft.Maui.Graphics;
+﻿using System;
+using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Handlers
 {
 	public partial class RefreshViewHandler : ViewHandler<IRefreshView, MauiSwipeRefreshLayout>
 	{
+		internal const string DeferRefreshCallbacksSwitch = "Microsoft.Maui.Platform.Android.RefreshView.DeferRefreshCallbacks";
+
 		protected override MauiSwipeRefreshLayout CreatePlatformView()
 		{
 			return new MauiSwipeRefreshLayout(Context);
@@ -21,10 +24,19 @@ namespace Microsoft.Maui.Handlers
 			platformView.Refresh += OnSwipeRefresh;
 		}
 
-		void OnSwipeRefresh(object? sender, System.EventArgs e)
+		void OnSwipeRefresh(object? sender, EventArgs e)
 		{
-			var refreshView = VirtualView;
-			var platformView = PlatformView;
+			if (VirtualView is not { } refreshView || PlatformView is not { } platformView)
+				return;
+
+			if (AppContext.TryGetSwitch(DeferRefreshCallbacksSwitch, out var enabled) && enabled)
+				PostRefresh(refreshView, platformView);
+			else
+				refreshView.IsRefreshing = true;
+		}
+
+		void PostRefresh(IRefreshView refreshView, MauiSwipeRefreshLayout platformView)
+		{
 			IElementHandler handler = this;
 			// SwipeRefreshLayout can notify while its parent's draw pass is still using the child list.
 			platformView.Post(() =>
