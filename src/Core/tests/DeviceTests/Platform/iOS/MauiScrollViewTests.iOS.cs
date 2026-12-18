@@ -140,6 +140,26 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
+		[InlineData(SafeAreaRegions.SoftInput, SafeAreaRegions.SoftInput, 320, 340)]
+		[InlineData(SafeAreaRegions.Container, SafeAreaRegions.SoftInput, 320, 340)]
+		[InlineData(SafeAreaRegions.All, SafeAreaRegions.All, 286, 306)]
+		public Task KeyboardInsetsRespectSoftInputOnlyBottomEdge(
+			SafeAreaRegions top, SafeAreaRegions bottom, int expectedContent, int expectedScrollIndicator) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var layout = new SafeAreaLayoutStub { Edges = new SafeAreaEdges(bottom, top, bottom, bottom) };
+				using var scrollView = CreateScrollView(layout, null, 0);
+				scrollView.SafeAreaInsetsValue = new UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 0);
+				Arrange(scrollView);
+
+				var insets = KeyboardAutoManagerScroll.AdjustKeyboardBottomInsets(scrollView, 320, 340);
+
+				Assert.Equal(expectedContent, (double)insets.Content);
+				Assert.Equal(expectedScrollIndicator, (double)insets.ScrollIndicator);
+				GC.KeepAlive(layout);
+			});
+
+		[Theory]
 		[InlineData(UIModalPresentationStyle.PageSheet, 580)]
 		[InlineData(UIModalPresentationStyle.FullScreen, 601)]
 		public Task NativePresentationControlsInsetStabilization(UIModalPresentationStyle style, int expectedHeight) =>

@@ -208,6 +208,8 @@ namespace Microsoft.Maui.Platform
 		SafeAreaRegions GetSafeAreaRegionForEdge(int edge)
 			=> View.GetSafeAreaRegionForEdge(edge);
 
+		internal bool HasSoftInputOnlyBottomEdge => SafeAreaEdges.IsOnlySoftInput(GetSafeAreaRegionForEdge(3));
+
 		SafeAreaEdges? _previousEdges;
 
 		/// <summary>

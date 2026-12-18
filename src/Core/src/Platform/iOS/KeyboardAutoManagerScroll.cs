@@ -825,11 +825,7 @@ public static class KeyboardAutoManagerScroll
 		bottomInset = isMauiTextViewInCV ? bottomInset : nfloat.Max(StartingContentInsets.Bottom, bottomInset);
 		bottomScrollIndicatorInset = nfloat.Max(StartingScrollIndicatorInsets.Bottom, bottomScrollIndicatorInset);
 
-		if (OperatingSystem.IsIOSVersionAtLeast(11, 0))
-		{
-			bottomInset -= scrolledView.SafeAreaInsets.Bottom;
-			bottomScrollIndicatorInset -= scrolledView.SafeAreaInsets.Bottom;
-		}
+		(bottomInset, bottomScrollIndicatorInset) = AdjustKeyboardBottomInsets(scrolledView, bottomInset, bottomScrollIndicatorInset);
 
 		var movedInsets = scrolledView.ContentInset;
 		movedInsets.Bottom = bottomInset;
@@ -853,6 +849,24 @@ public static class KeyboardAutoManagerScroll
 		{
 			UIView.Animate(AnimationDuration, 0, UIViewAnimationOptions.CurveEaseOut, () => AnimateInset(scrolledView, movedInsets, bottomScrollIndicatorInset), () => { });
 		}
+	}
+
+	internal static (nfloat Content, nfloat ScrollIndicator) AdjustKeyboardBottomInsets(
+		UIScrollView scrollView, nfloat contentInset, nfloat scrollIndicatorInset)
+	{
+		// In Never mode neither UIKit nor a SoftInput-only bottom edge reserves the container inset.
+		if (!OperatingSystem.IsIOSVersionAtLeast(11, 0)
+			|| scrollView is MauiScrollView
+			{
+				ContentInsetAdjustmentBehavior: UIScrollViewContentInsetAdjustmentBehavior.Never,
+				HasSoftInputOnlyBottomEdge: true
+			})
+		{
+			return (contentInset, scrollIndicatorInset);
+		}
+
+		var safeAreaBottom = scrollView.SafeAreaInsets.Bottom;
+		return (contentInset - safeAreaBottom, scrollIndicatorInset - safeAreaBottom);
 	}
 
 	static UIScrollView? FindParentScroll(UIScrollView? view)
