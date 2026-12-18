@@ -559,9 +559,10 @@ namespace Microsoft.Maui.Layouts.Flex
 				float child_outer_size = child_size + child.MarginThickness(layout.vertical);
 				if (layout.wrap)
 				{
-					// Explicit requests are content sizes. Keep the existing fit test for
-					// measured sizes, basis overrides, and unconstrained axes.
+					// Explicit requests are content sizes. Keep the legacy fit test when
+					// any item on the prospective line participates in shrink.
 					bool use_outer_size = item.UseExplicitContentSize && layout.size_dim > 0 &&
+						layout.flex_shrinks == 0 && child.Shrink == 0 &&
 						child.Basis.IsAuto && !float.IsNaN(layout.vertical ? child.Height : child.Width);
 					if (flex_tolerance < (use_outer_size ? child_outer_size : child_size))
 					{

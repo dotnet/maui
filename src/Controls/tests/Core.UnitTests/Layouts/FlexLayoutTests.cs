@@ -817,6 +817,49 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(new Rect(secondPosition, new Size(40, 40)), items[1].Frame);
 		}
 
+		[Theory]
+		[InlineData(FlexDirection.Row, true, true)]
+		[InlineData(FlexDirection.Column, true, true)]
+		[InlineData(FlexDirection.Row, true, false)]
+		[InlineData(FlexDirection.Row, false, true)]
+		public void ExplicitlySizedItemsKeepTheirLineWhenMarginsCanBeAbsorbedByShrink(
+			FlexDirection direction, bool firstCanShrink, bool secondCanShrink)
+		{
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout { Direction = direction, Wrap = FlexWrap.Wrap };
+			root.Add(controlsFlexLayout);
+			var flexLayout = (IFlexLayout)controlsFlexLayout;
+
+			var items = new View[2];
+			for (int i = 0; i < items.Length; i++)
+			{
+				var item = CreateHandlerBackedView(new Size(40, 40));
+				item.WidthRequest = 40;
+				item.HeightRequest = 40;
+				item.Margin = new Thickness(5);
+				if (!(i == 0 ? firstCanShrink : secondCanShrink))
+					FlexLayout.SetShrink(item, 0);
+				flexLayout.Add(item);
+				items[i] = item;
+			}
+
+			bool isRow = direction == FlexDirection.Row;
+			var measured = isRow
+				? flexLayout.CrossPlatformMeasure(92, double.PositiveInfinity)
+				: flexLayout.CrossPlatformMeasure(double.PositiveInfinity, 92);
+			Assert.Equal(isRow ? new Size(92, 50) : new Size(50, 92), measured);
+
+			flexLayout.CrossPlatformArrange(new Rect(Point.Zero, measured));
+
+			int shrink = firstCanShrink && secondCanShrink ? 4 : 8;
+			int firstSize = firstCanShrink ? 40 - shrink : 40;
+			int secondSize = secondCanShrink ? 40 - shrink : 40;
+			Assert.Equal(isRow ? new Rect(5, 5, firstSize, 40) : new Rect(5, 5, 40, firstSize),
+				flexLayout.GetFlexFrame(items[0]));
+			Assert.Equal(isRow ? new Rect(firstSize + 15, 5, secondSize, 40) : new Rect(5, firstSize + 15, 40, secondSize),
+				flexLayout.GetFlexFrame(items[1]));
+		}
+
 		[Fact]
 		public void ExplicitSizeIsClampedByMinimumSize()
 		{
