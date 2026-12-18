@@ -338,8 +338,7 @@ The four canonical waves are preserved: code-first briefing and platform/
 dimension routing, independent passes in batches of at most two, candidate
 validation against surrounding source/callers/tests/blame, and required
 findings-file output. Path routing takes the union of matching rows; Logic
-and Correctness and Regression Prevention always run; Complexity Reduction runs
-when a PR adds 300 or more lines of shipped source.
+and Correctness, Regression Prevention and Complexity Reduction always run.
 The trusted collector freezes the expected dimension set from the union of
 canonical path rules and conservative conditional triggers; publication rejects
 a model-selected subset. The mapping is tied to the canonical routing section's
