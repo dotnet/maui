@@ -16,7 +16,6 @@ namespace Microsoft.Maui.Controls
 	public sealed class EventTrigger : TriggerBase
 	{
 		static readonly MethodInfo s_handlerinfo = typeof(EventTrigger).GetRuntimeMethods().Single(mi => mi.Name == "OnEventTriggered" && mi.IsPublic == false);
-		readonly List<WeakReference<BindableObject>> _associatedObjects = new List<WeakReference<BindableObject>>();
 		readonly ConditionalWeakTable<BindableObject, List<(EventInfo EventInfo, Delegate Handler)>> _instanceEventSubscriptions = new();
 		readonly ConditionalWeakTable<BindableObject, List<Delegate>> _staticEventHandlers = new();
 		static readonly List<StaticEventSubscription> s_staticEventSubscriptions = new();
@@ -58,25 +57,13 @@ namespace Microsoft.Maui.Controls
 		internal override void OnAttachedTo(BindableObject bindable)
 		{
 			base.OnAttachedTo(bindable);
-			_associatedObjects.RemoveAll(wr => !wr.TryGetTarget(out _));
 			if (!string.IsNullOrEmpty(Event))
 				AttachHandlerTo(bindable);
-			_associatedObjects.Add(new WeakReference<BindableObject>(bindable));
 		}
 
 		internal override void OnDetachingFrom(BindableObject bindable)
 		{
-			_associatedObjects.RemoveAll(wr =>
-			{
-				if (!wr.TryGetTarget(out var target))
-					return true;
-				if (target == bindable)
-				{
-					DetachHandlerFrom(bindable);
-					return true;
-				}
-				return false;
-			});
+			DetachHandlerFrom(bindable);
 			base.OnDetachingFrom(bindable);
 		}
 
@@ -130,11 +117,14 @@ namespace Microsoft.Maui.Controls
 
 		void DetachHandlerFrom(BindableObject bindable)
 		{
-			foreach (var subscription in GetStaticEventSubscriptions(bindable))
+			if (_staticEventHandlers.TryGetValue(bindable, out _))
 			{
-				RemoveStaticEventSubscription(subscription);
+				foreach (var subscription in GetStaticEventSubscriptions(bindable))
+				{
+					RemoveStaticEventSubscription(subscription);
+				}
+				_staticEventHandlers.Remove(bindable);
 			}
-			_staticEventHandlers.Remove(bindable);
 			if (_instanceEventSubscriptions.TryGetValue(bindable, out var subscriptions))
 			{
 				foreach (var (eventInfo, handler) in subscriptions)
