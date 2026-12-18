@@ -36,6 +36,13 @@ namespace UITest.Appium
 			var testDevice = config.GetProperty<TestDevice>("TestDevice");
 			var driverUri = new Uri($"http://localhost:{Port}/wd/hub");
 
+			// Callers dispose the previous HostApp session first, so the shared Mac2 WebDriverAgent is free here.
+			if (testDevice == TestDevice.Mac && AppiumCatalystApp.ScreenshotTipsCleanupEnabled)
+			{
+				AppiumCatalystApp.DismissScreenshotTipsAlert(driverUri,
+					$"before HostApp session for {config.GetProperty<string>("TestName") ?? "unknown test"}");
+			}
+
 			while (true)
 			{
 				try

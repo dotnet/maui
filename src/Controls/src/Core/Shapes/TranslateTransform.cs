@@ -27,12 +27,12 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="X"/>.</summary>
 		public static readonly BindableProperty XProperty =
-			BindableProperty<double>.CreateCompatible(nameof(X), typeof(TranslateTransform), 0.0,
+			BindableProperty.Create(nameof(X), typeof(double), typeof(TranslateTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="Y"/>.</summary>
 		public static readonly BindableProperty YProperty =
-			BindableProperty<double>.CreateCompatible(nameof(Y), typeof(TranslateTransform), 0.0,
+			BindableProperty.Create(nameof(Y), typeof(double), typeof(TranslateTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>
@@ -40,8 +40,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double X
 		{
-			set { SetValue((BindableProperty<double>)XProperty, value); }
-			get { return GetValue((BindableProperty<double>)XProperty); }
+			set { SetValue(XProperty, value); }
+			get { return (double)GetValue(XProperty); }
 		}
 
 		/// <summary>
@@ -49,11 +49,11 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double Y
 		{
-			set { SetValue((BindableProperty<double>)YProperty, value); }
-			get { return GetValue((BindableProperty<double>)YProperty); }
+			set { SetValue(YProperty, value); }
+			get { return (double)GetValue(YProperty); }
 		}
 
-		static void OnTransformPropertyChanged(BindableObject bindable, double oldValue, double newValue)
+		static void OnTransformPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			(bindable as TranslateTransform).OnTransformPropertyChanged();
 		}
