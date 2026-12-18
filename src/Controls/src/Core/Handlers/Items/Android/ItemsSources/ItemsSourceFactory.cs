@@ -1,14 +1,21 @@
 ﻿#nullable disable
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using AndroidX.RecyclerView.Widget;
+using Microsoft.Maui.Dispatching;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	internal static class ItemsSourceFactory
 	{
+		internal const string LiveEnumerableSwitch = "Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewLiveEnumerableEnabled";
+
 		public static IItemsViewSource Create(IEnumerable itemsSource, BindableObject container, ICollectionChangedNotifier notifier)
+			=> Create(itemsSource, container, notifier, null);
+
+		internal static IItemsViewSource Create(IEnumerable itemsSource, BindableObject container, ICollectionChangedNotifier notifier, IDispatcher dispatcher)
 		{
 			if (itemsSource == null)
 			{
@@ -17,10 +24,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			switch (itemsSource)
 			{
-				case IList list when itemsSource is INotifyCollectionChanged:
-					return new ObservableItemsSource(new MarshalingObservableCollection(list), container, notifier, disposeItemsSource: true);
-				case IEnumerable _ when itemsSource is INotifyCollectionChanged:
+				case INotifyCollectionChanged when itemsSource is not IList &&
+					(container is CollectionView && notifier is (AdapterNotifier or ObservableGroupedSource) ||
+					 container is CarouselView && notifier is AdapterNotifier) &&
+					AppContext.TryGetSwitch(LiveEnumerableSwitch, out var liveEnumerable) && liveEnumerable:
 					return new ObservableItemsSource(itemsSource, container, notifier);
+				case IEnumerable observable when itemsSource is INotifyCollectionChanged:
+					// During RecyclerView layout, defer the snapshot mutation together with its adapter notification.
+					return new ObservableItemsSource(new MarshalingObservableCollection.OwnedSnapshot(observable, dispatcher ?? container.Dispatcher,
+						recoverIndexlessAdd: container is CollectionView or CarouselView,
+						recoverIndexlessReplace: container is CollectionView or CarouselView)
+					{
+						PreserveSynchronousIndexlessInsert = observable is not IList &&
+							(container is CollectionView && notifier is (AdapterNotifier or ObservableGroupedSource) ||
+							 container is CarouselView { Loop: false } && notifier is AdapterNotifier)
+					}, container, notifier, disposeItemsSource: true);
 				case IList list:
 					return new ListSource(list);
 				case IEnumerable<object> generic:
@@ -41,15 +59,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		public static IGroupableItemsViewSource Create(GroupableItemsView itemsView, RecyclerView.Adapter adapter)
+			=> Create(itemsView, adapter, null);
+
+		internal static IGroupableItemsViewSource Create(GroupableItemsView itemsView, RecyclerView.Adapter adapter, IDispatcher dispatcher)
 		{
 			var source = itemsView.ItemsSource;
 
 			if (itemsView.IsGrouped && source != null)
 			{
-				return new ObservableGroupedSource(itemsView, new AdapterNotifier(adapter));
+				return new ObservableGroupedSource(itemsView, new AdapterNotifier(adapter, dispatcher as ItemsViewCollectionChangedDispatcher), dispatcher);
 			}
 
-			return new UngroupedItemsSource(Create(itemsView.ItemsSource, itemsView, adapter));
+			return new UngroupedItemsSource(Create(itemsView.ItemsSource, itemsView, new AdapterNotifier(adapter, dispatcher as ItemsViewCollectionChangedDispatcher), dispatcher));
 		}
 	}
 }
