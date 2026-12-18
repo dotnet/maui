@@ -1,28 +1,54 @@
+using System;
 using System.Threading.Tasks;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
+using UIKit;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests;
 
-public partial class RefreshViewHandlerTests
+[CollectionDefinition(nameof(RefreshViewBackgroundTests), DisableParallelization = true)]
+public class RefreshViewBackgroundTestCollection
 {
-	[Fact]
-	public Task BackgroundPaintsContainerAndPreservesSpinnerBackground() => InvokeOnMainThreadAsync(() =>
+}
+
+[Category(TestCategory.RefreshView)]
+[Collection(nameof(RefreshViewBackgroundTests))]
+public class RefreshViewBackgroundTests : CoreHandlerTestBase<RefreshViewHandler, RefreshViewStub>
+{
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task BackgroundPaintsOnlyTheSelectedNativeView(bool paintContainer) => InvokeOnMainThreadAsync(() =>
 	{
-		var view = new RefreshViewStub { Background = new SolidPaint(Colors.Red) };
-		var handler = CreateHandler(view);
-		var platformView = handler.PlatformView;
-		var spinnerBackground = platformView.RefreshControl.BackgroundColor;
+		var switchName = MauiRefreshView.PaintBackgroundOnContainerSwitch;
+		AppContext.TryGetSwitch(switchName, out var previousValue);
+		AppContext.SetSwitch(switchName, paintContainer);
 
-		Assert.Equal(Colors.Red.ToPlatform(), platformView.BackgroundColor);
-		Assert.True(spinnerBackground is null || spinnerBackground.CGColor.Alpha == 0);
+		try
+		{
+			var view = new RefreshViewStub();
+			var handler = CreateHandler(view);
+			var platformView = handler.PlatformView;
+			UIView paintedView = paintContainer ? platformView : platformView.RefreshControl;
+			UIView untouchedView = paintContainer ? platformView.RefreshControl : platformView;
+			var untouchedBackground = untouchedView.BackgroundColor;
 
-		view.Background = new SolidPaint(Colors.Blue);
-		handler.UpdateValue(nameof(IView.Background));
+			view.Background = new SolidPaint(Colors.Red);
+			handler.UpdateValue(nameof(IView.Background));
+			Assert.Equal(Colors.Red.ToPlatform(), paintedView.BackgroundColor);
+			Assert.Equal(untouchedBackground, untouchedView.BackgroundColor);
 
-		Assert.Equal(Colors.Blue.ToPlatform(), platformView.BackgroundColor);
-		Assert.Equal(spinnerBackground, platformView.RefreshControl.BackgroundColor);
+			view.Background = new SolidPaint(Colors.Blue);
+			handler.UpdateValue(nameof(IView.Background));
+			Assert.Equal(Colors.Blue.ToPlatform(), paintedView.BackgroundColor);
+			Assert.Equal(untouchedBackground, untouchedView.BackgroundColor);
+		}
+		finally
+		{
+			AppContext.SetSwitch(switchName, previousValue);
+		}
 	});
 }

@@ -12,6 +12,11 @@ namespace Microsoft.Maui.Platform
 {
 	public class MauiRefreshView : MauiView
 	{
+		internal const string PaintBackgroundOnContainerSwitch = "Microsoft.Maui.Platform.iOS.RefreshView.PaintBackgroundOnContainer";
+
+		internal bool PaintBackgroundOnContainer { get; } =
+			AppContext.TryGetSwitch(PaintBackgroundOnContainerSwitch, out var enabled) && enabled;
+
 		bool _isRefreshing;
 		bool _isEnabled = true;
 		bool _isRefreshEnabled = true;
