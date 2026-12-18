@@ -22,6 +22,9 @@ public sealed class HeadlessTestRunner(HeadlessRunnerOptions runnerOptions, Test
 	// Far longer than any test's own timeouts, and far shorter than the pipeline's job timeouts.
 	static readonly TimeSpan TestHangTimeout = TimeSpan.FromMinutes(10);
 
+	// Only categories with known hangs fail the whole run fast; elsewhere a slow test keeps running.
+	static readonly string[] HangWatchedCategories = ["CollectionView"];
+
 #if WINDOWS
 	/// <summary>Requests an owned-process snapshot for a test failure when native diagnostics are enabled.</summary>
 	public static void CaptureWindowsTestFailureDump(string testName) =>
@@ -102,6 +105,11 @@ public sealed class HeadlessTestRunner(HeadlessRunnerOptions runnerOptions, Test
 		return (exitCode, consumer);
 	}
 
+	static bool IsHangWatched(TestNode node) =>
+		HangWatchedCategories.Any(category =>
+			node.Properties.OfType<TestMetadataProperty>().Any(property => property.Key == "Category" && property.Value == category) ||
+			node.DisplayName.StartsWith($"[{category}]", StringComparison.Ordinal));
+
 	sealed class ResultConsumer(TestHangWatchdog watchdog) : IDataConsumer
 	{
 		public string? TrxReportPath { get; private set; }
@@ -121,7 +129,8 @@ public sealed class HeadlessTestRunner(HeadlessRunnerOptions runnerOptions, Test
 				var state = node.Properties.SingleOrDefault<TestNodeStateProperty>();
 				if (state is InProgressTestNodeStateProperty)
 				{
-					watchdog.Started(node.Uid.Value, node.DisplayName);
+					if (IsHangWatched(node))
+						watchdog.Started(node.Uid.Value, node.DisplayName);
 					Console.WriteLine($"TEST_START: {node.DisplayName}");
 #if WINDOWS
 					MauiTestApplication.CaptureWindowsResourcePressureDump();

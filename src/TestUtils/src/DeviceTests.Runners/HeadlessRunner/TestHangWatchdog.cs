@@ -14,7 +14,7 @@ using UIKit;
 namespace Microsoft.Maui.TestUtils.DeviceTests.Runners.HeadlessRunner;
 
 /// <summary>
-/// Ends the run when one test does not finish. Without it, a test that blocks the main thread or awaits
+/// Ends the run when a watched test does not finish (see HeadlessTestRunner.HangWatchedCategories). Without it, a test that blocks the main thread or awaits
 /// work that never completes keeps the job running until the pipeline timeout, and the run produces no
 /// results for the remaining tests and no stack. Failing fast lets the OS record a native crash report.
 /// </summary>
