@@ -1,7 +1,8 @@
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" 
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    x:Class="Microsoft.Maui.Controls.Platform.ListViewStyles"
+    x:Class="Microsoft.Maui.Controls.Platform.Compatibility.ListViewStyles"
+    xmlns:controls="using:Microsoft.Maui.Controls"
     xmlns:winui="using:Microsoft.UI.Xaml.Controls"
     xmlns:contract4Present="http://schemas.microsoft.com/winfx/2006/xaml/presentation?IsApiContractPresent(Windows.Foundation.UniversalApiContract,4)"
     xmlns:primitives="using:Microsoft.UI.Xaml.Controls.Primitives"
@@ -9,7 +10,6 @@
     xmlns:contract7NotPresent="http://schemas.microsoft.com/winfx/2006/xaml/presentation?IsApiContractNotPresent(Windows.Foundation.UniversalApiContract,7)"
     xmlns:primitiveContract7Present="using:Microsoft.UI.Xaml.Controls.Primitives?IsApiContractPresent(Windows.Foundation.UniversalApiContract,7)"
     xmlns:maui="using:Microsoft.Maui.Controls.Platform"
-    xmlns:controls="using:Microsoft.Maui.Controls"
 	xmlns:platform="using:Microsoft.Maui.Controls.Platform.Compatibility">
 
 
@@ -32,7 +32,7 @@
     </DataTemplate>
 
     <DataTemplate x:Key="CellTemplate">
-        <platform:CellControl HorizontalContentAlignment="Stretch" platform:CellTemplateSizing.UseRenderHeight="True" />
+        <platform:CellControl x:Name="MauiRenderHeightCell" HorizontalContentAlignment="Stretch" />
     </DataTemplate>
     
     <GroupStyle x:Key="ListViewGroup" HidesIfEmpty="False">
@@ -54,7 +54,6 @@
         </GroupStyle.HeaderTemplate>
     </GroupStyle>
 
-    <!-- CellControl sets the ViewCell as the DataContext of this template's root. -->
     <DataTemplate x:Key="ViewCell" x:DataType="controls:ViewCell">
         <ContentControl>
             <ContentPresenter Height="{Binding RenderHeight, Converter={StaticResource HeightConverter}}" Content="{Binding View, Converter={StaticResource ViewToRenderer}}" />
@@ -108,7 +107,9 @@
             </Grid.RowDefinitions>
 
             <Image Grid.Column="0" Grid.RowSpan="2"
-				platform:CellImage.Source="{Binding ImageSource}"
+				DataContext="{Binding ImageSource, Converter={StaticResource ImageConverter}}"
+				x:DataType="maui:ImageSourceContext"
+				Source="{Binding Value}"
 				VerticalAlignment="Center" />
 
             <TextBlock Grid.Column="1" Grid.Row="0"
@@ -135,7 +136,7 @@
 
             <TextBlock Grid.Column="0" Text="{Binding Text}" VerticalAlignment="Center" Style="{ThemeResource BaseTextBlockStyle}" />
 
-            <ToggleSwitch Grid.Column="1" IsOn="{Binding On, Mode=TwoWay}" OnContent="" OffContent="" VerticalAlignment="Center" IsEnabled="{Binding IsEnabled}" />
+            <ToggleSwitch Grid.Column="1" IsOn="{Binding On, Mode=TwoWay}" OnContent="" OffContent="" VerticalAlignment="Center" FlowDirection="{Binding FlowDirection, ElementName=ParentGrid }" IsEnabled="{Binding IsEnabled}" />
         </Grid>
     </DataTemplate>
 

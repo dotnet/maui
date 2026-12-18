@@ -37,7 +37,7 @@ namespace Microsoft.Maui.Graphics
 		public MauiDrawable(AContext? context) : base(context)
 		{
 			_context = context;
-
+			
 			// Initialize cached values
 			_strokeWidth = 0;
 			_strokeMiterLimit = 0;
@@ -92,7 +92,7 @@ namespace Microsoft.Maui.Graphics
 			}
 
 			_background = solidPaint;
-
+			
 			if (solidPaint.Color is { } color)
 			{
 				SetSolidBackground(color.ToPlatform());
@@ -111,9 +111,9 @@ namespace Microsoft.Maui.Graphics
 			}
 
 			_background = linearGradientPaint;
-
+			
 			var gradientData = linearGradientPaint.GetGradientData(null);
-
+			
 			SetLinearGradientBackground(gradientData.X1, gradientData.Y1, gradientData.X2, gradientData.Y2, gradientData.Colors, gradientData.Offsets);
 		}
 
@@ -177,9 +177,6 @@ namespace Microsoft.Maui.Graphics
 
 			_shape = shape;
 
-			var kind = shape.GetNativeShape(_context.GetDisplayDensity(), out var cornerRadius, out var shapeStrokeThickness);
-			SetNativeShape((int)kind, cornerRadius, shapeStrokeThickness);
-
 			ShapeChanged(shape != null);
 		}
 
@@ -228,9 +225,9 @@ namespace Microsoft.Maui.Graphics
 			{
 				return;
 			}
-
+			
 			_stroke = solidPaint;
-
+			
 			if (solidPaint.Color is { } color)
 			{
 				SetSolidBorder(color.ToPlatform());
@@ -247,11 +244,11 @@ namespace Microsoft.Maui.Graphics
 			{
 				return;
 			}
-
+			
 			_stroke = linearGradientPaint;
-
+			
 			var gradientData = linearGradientPaint.GetGradientData(null);
-
+			
 			SetLinearGradientBorder(gradientData.X1, gradientData.Y1, gradientData.X2, gradientData.Y2, gradientData.Colors, gradientData.Offsets);
 		}
 
@@ -261,7 +258,7 @@ namespace Microsoft.Maui.Graphics
 			{
 				return;
 			}
-
+			
 			_stroke = radialGradientPaint;
 
 			var gradientData = radialGradientPaint.GetGradientData(null);
@@ -275,7 +272,7 @@ namespace Microsoft.Maui.Graphics
 			{
 				return;
 			}
-
+			
 			_stroke = null;
 
 			SetNoBorder();
@@ -312,10 +309,10 @@ namespace Microsoft.Maui.Graphics
 			{
 				return;
 			}
-
+			
 			_strokeDashArray = strokeDashArray;
 			_strokeDashOffset = strokeDashOffset;
-
+			
 			PathEffect? pathEffect = null;
 			if (strokeDashArray is not null && strokeDashArray.Length > 0)
 			{

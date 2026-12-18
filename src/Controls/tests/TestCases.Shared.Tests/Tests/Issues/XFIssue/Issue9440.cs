@@ -18,11 +18,23 @@ public class Issue9440 : _IssuesUITest
 	public void GitHubIssue9440()
 	{
 		App.TapShellFlyoutIcon();
+#if IOS
+		var flyoutRow = AppiumQuery.ByXPath("//XCUIElementTypeButton[@name='Test 1']");
+		var bounds = App.WaitForElementAndGetRect(flyoutRow);
+
+		// Send the same native double-tap without asking XCTest to rebind the flyout row.
+		((AppiumIOSApp)App).Driver.ExecuteScript("mobile: doubleTap", new Dictionary<string, object>
+		{
+			{ "x", bounds.CenterX() },
+			{ "y", bounds.CenterY() }
+		});
+#else
 		App.WaitForElement("Test 1");
 #if ANDROID // In Android Double Tap does not performs in Appium, which does not closes the flyout, but in manual testing it closes. So, we are using DoubleClick instead of DoubleTap as make this test run.
 		App.DoubleClick("Test 1");
 #else
 		App.DoubleTap("Test 1");
+#endif
 #endif
 
 		App.WaitForElement("Test 1");
