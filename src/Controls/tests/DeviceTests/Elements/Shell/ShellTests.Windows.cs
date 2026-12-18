@@ -108,9 +108,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task FlyoutIconDecodeFailureOnlySurfacesForCurrentRequest(bool clear)
+		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		public Task FlyoutIconDecodeFailureOnlySurfacesForCurrentRequest(bool supersede, bool startsUntinted, bool useUriService)
 		{
 			SetupBuilder(builder => builder.ConfigureImageSources(services => services.AddService<FlyoutUriImageSource, UriImageSourceService>()));
 
@@ -119,32 +123,48 @@ namespace Microsoft.Maui.DeviceTests
 				var provider = MauiContext.Services.GetRequiredService<IImageSourceServiceProvider>();
 				var icon = new AnimatedIcon();
 				using var stream = new InvalidFlyoutImageStream();
-				var source = new FlyoutUriImageSource { Stream = _ => Task.FromResult<Stream>(stream) };
-				var pending = icon.UpdateFlyoutIconAsync(source, provider, Colors.Blue, cancelSupersededLoads: true);
+				var loadCount = 0;
+				StreamImageSource source = useUriService ? new FlyoutUriImageSource() : new StreamImageSource();
+				source.Stream = _ => Task.FromResult<Stream>(++loadCount == 1
+					? stream
+					: typeof(ShellTests).Assembly.GetManifestResourceStream("red-embedded.png"));
+				var pending = icon.UpdateFlyoutIconAsync(source, provider, startsUntinted ? null : Colors.Blue, cancelSupersededLoads: true);
+				IconSource replacement = null;
 
 				try
 				{
 					await stream.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
 					Assert.False(pending.IsCompleted);
-					if (clear)
+					if (supersede && startsUntinted)
+					{
+						await icon.UpdateFlyoutIconAsync(source, provider, Colors.Green, cancelSupersededLoads: true)
+							.WaitAsync(TimeSpan.FromSeconds(10));
+						var fallback = Assert.IsType<ImageIconSource>(icon.FallbackIconSource);
+						Assert.IsType<Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap>(fallback.ImageSource);
+						replacement = fallback;
+					}
+					else if (supersede)
+					{
 						await icon.UpdateFlyoutIconAsync(null, provider);
+						replacement = Assert.IsType<FontIconSource>(icon.FallbackIconSource);
+					}
 				}
 				finally
 				{
 					stream.FinishRead.TrySetResult();
 				}
 
-				if (clear)
+				if (supersede)
 				{
-					var fallback = Assert.IsType<FontIconSource>(icon.FallbackIconSource);
 					await pending.WaitAsync(TimeSpan.FromSeconds(10));
-					Assert.Same(fallback, icon.FallbackIconSource);
+					Assert.Same(replacement, icon.FallbackIconSource);
 				}
 				else
 				{
 					var error = await Record.ExceptionAsync(() => pending.WaitAsync(TimeSpan.FromSeconds(10)));
 					Assert.NotNull(error);
 					Assert.IsNotType<TimeoutException>(error);
+					Assert.IsNotAssignableFrom<OperationCanceledException>(error);
 				}
 			});
 		}

@@ -1,10 +1,8 @@
 ﻿#nullable enable
 using System;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using Microsoft.UI.Xaml.Media.Imaging;
 using WImageSource = Microsoft.UI.Xaml.Media.ImageSource;
 
 namespace Microsoft.Maui
@@ -31,10 +29,7 @@ namespace Microsoft.Maui
 				if (stream == null)
 					throw new InvalidOperationException("Unable to load image stream.");
 
-				var image = new BitmapImage();
-
-				using var ras = stream.AsRandomAccessStream();
-				await image.SetSourceAsync(ras);
+				var image = await ImageSourceExtensions.DecodeBitmapImageAsync(stream, cancellationToken);
 
 				var result = new ImageSourceServiceResult(image);
 
