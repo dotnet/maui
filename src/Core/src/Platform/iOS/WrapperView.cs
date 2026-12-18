@@ -260,20 +260,8 @@ namespace Microsoft.Maui.Platform
 		{
 			var child = FirstSubview;
 			CGSize returnSize;
-			var widthIsExplicit = IsExplicitSet(virtualViewWidth);
-			var heightIsExplicit = IsExplicitSet(virtualViewHeight);
-			var widthConstraint = widthIsExplicit ? virtualViewWidth : originalSpec.Width;
-			var heightConstraint = heightIsExplicit ? virtualViewHeight : originalSpec.Height;
-			if ((widthIsExplicit || heightIsExplicit) && view.Handler is IButtonHandler &&
-				CrossPlatformLayout is not null && child is UIButton { CurrentImage: not null })
-			{
-				// On explicit axes, leave maximums to final size resolution so they don't
-				// reduce the other axis's automatic size.
-				if (widthIsExplicit)
-					widthConstraint = Math.Max(widthConstraint, ResolveMinimum(view.MinimumWidth));
-				if (heightIsExplicit)
-					heightConstraint = Math.Max(heightConstraint, ResolveMinimum(view.MinimumHeight));
-			}
+			var widthConstraint = IsExplicitSet(virtualViewWidth) ? virtualViewWidth : originalSpec.Width;
+			var heightConstraint = IsExplicitSet(virtualViewHeight) ? virtualViewHeight : originalSpec.Height;
 
 			if (child is null)
 			{
@@ -306,7 +294,6 @@ namespace Microsoft.Maui.Platform
 			}
 
 			CacheMeasureConstraints(widthConstraint, heightConstraint);
-
 			return returnSize;
 		}
 

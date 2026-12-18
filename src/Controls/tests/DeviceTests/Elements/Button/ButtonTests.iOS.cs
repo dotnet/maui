@@ -196,7 +196,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(-1, 16)]
-		[InlineData(32, 28)]
+		[InlineData(32, 22)]
 		public async Task ButtonMeasuresFittedImageWithoutChangingNativeImage(double widthRequest, double expectedHeight)
 		{
 			var button = new Button { WidthRequest = widthRequest, MinimumWidthRequest = 44, Padding = 6 };
@@ -215,34 +215,39 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task ButtonMeasuresAutomaticDimensionFromRequestedSizeWhenCapped(bool capWidth)
+		[InlineData(true, 64, -1, 32, 32, 32)]
+		[InlineData(false, 64, -1, 32, 32, 32)]
+		[InlineData(true, 32, 44, double.PositiveInfinity, 44, 16)]
+		[InlineData(false, 32, 44, double.PositiveInfinity, 44, 16)]
+		public async Task ButtonMeasuresAutomaticDimensionFromRequestedSize(bool requestWidth, double request, double minimum, double maximum, double expectedExplicit, double expectedAutomatic)
 		{
 			var button = new Button { Padding = 0 };
-			if (capWidth)
+			if (requestWidth)
 			{
-				button.WidthRequest = 64;
-				button.MaximumWidthRequest = 32;
+				button.WidthRequest = request;
+				button.MinimumWidthRequest = minimum;
+				button.MaximumWidthRequest = maximum;
 			}
 			else
 			{
-				button.HeightRequest = 64;
-				button.MaximumHeightRequest = 32;
+				button.HeightRequest = request;
+				button.MinimumHeightRequest = minimum;
+				button.MaximumHeightRequest = maximum;
 			}
 
 			var handler = await CreateHandlerAsync<ButtonHandler>(button);
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var nativeButton = GetPlatformButton(handler);
-				var imageSize = capWidth ? new CGSize(128, 64) : new CGSize(64, 128);
+				var imageSize = requestWidth ? new CGSize(128, 64) : new CGSize(64, 128);
 				using var renderer = new UIGraphicsImageRenderer(imageSize);
 				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, imageSize.Width, imageSize.Height)));
 				nativeButton.SetImage(image, UIControlState.Normal);
 
 				var view = (IView)button;
-				var measured = capWidth ? view.Measure(32, double.PositiveInfinity) : view.Measure(double.PositiveInfinity, 32);
-				Assert.Equal(new Size(32, 32), measured);
+				var measured = requestWidth ? view.Measure(maximum, double.PositiveInfinity) : view.Measure(double.PositiveInfinity, maximum);
+				var expected = requestWidth ? new Size(expectedExplicit, expectedAutomatic) : new Size(expectedAutomatic, expectedExplicit);
+				Assert.Equal(expected, measured);
 			});
 		}
 
