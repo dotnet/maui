@@ -756,6 +756,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(optIn ? new Rect(5, 40, 40, 40) : new Rect(49, 0, 40, 40), second.Frame);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void AutoSizedItemWrapsWhenPrecedingFixedItemCannotShrink(bool hasBasis)
+		{
+			var flexLayout = AttachWithExplicitContentSizing(new Grid(), new FlexLayout { Wrap = FlexWrap.Wrap });
+			var fixedSize = CreateHandlerBackedView(new Size(40, 40));
+			fixedSize.WidthRequest = 40;
+			fixedSize.Margin = new Thickness(10, 0, 0, 0);
+			var autoSize = CreateHandlerBackedView(new Size(40, 40));
+			autoSize.Margin = new Thickness(0, 0, 5, 0);
+			FlexLayout.SetShrink(autoSize, 0);
+			if (hasBasis)
+				FlexLayout.SetBasis(autoSize, new FlexBasis(50));
+			flexLayout.Add(fixedSize);
+			flexLayout.Add(autoSize);
+
+			var measured = flexLayout.CrossPlatformMeasure(95, double.PositiveInfinity);
+			Assert.Equal(80, measured.Height);
+
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 95, measured.Height));
+
+			Assert.Equal(new Rect(10, 0, 40, 40), fixedSize.Frame);
+			Assert.Equal(new Rect(0, 40, 40, 40), autoSize.Frame);
+		}
+
 		// A wrapping FlexLayout whose items have an explicit size and a margin was measured
 		// taller than it is arranged: the measure pass counted each item's margin twice
 		// (DesiredSize already includes it), so fewer items fit per line and the extra height

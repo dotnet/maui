@@ -564,8 +564,8 @@ namespace Microsoft.Maui.Layouts.Flex
 						!float.IsNaN(layout.vertical ? child.Height : child.Width);
 					// Explicitly sized views keep their measured size when arranged, even when
 					// the engine shrinks their slots. Only rely on shrink from auto-sized views.
-					bool use_outer_size = has_explicit_size && layout.size_dim > 0 && child.Basis.IsAuto &&
-						(layout.flex_shrinks == 0 || line_has_explicit_shrink || child.Shrink > 0);
+					bool use_outer_size = layout.size_dim > 0 && (line_has_explicit_shrink ||
+						(has_explicit_size && child.Basis.IsAuto && (layout.flex_shrinks == 0 || child.Shrink > 0)));
 					if (flex_tolerance < (use_outer_size ? child_outer_size : child_size))
 					{
 						// Not enough space for this child on this line, layout the
