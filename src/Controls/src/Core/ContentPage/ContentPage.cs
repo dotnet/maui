@@ -17,18 +17,18 @@ namespace Microsoft.Maui.Controls
 	public partial class ContentPage : TemplatedPage, IContentView, HotReload.IHotReloadableView, ISafeAreaElementController, ISafeAreaView2
 	{
 		/// <summary>Bindable property for <see cref="Content"/>.</summary>
-		public static readonly BindableProperty ContentProperty = BindableProperty<View>.CreateCompatible(nameof(Content), typeof(ContentPage), null, propertyChanged: TemplateUtilities.OnContentChanged);
+		public static readonly BindableProperty ContentProperty = BindableProperty.Create(nameof(Content), typeof(View), typeof(ContentPage), null, propertyChanged: TemplateUtilities.OnContentChanged);
 
 		/// <summary>Gets or sets the view that contains the content of the page. This is a bindable property.</summary>
 		public View Content
 		{
-			get { return GetValue((BindableProperty<View>)ContentProperty); }
-			set { SetValue((BindableProperty<View>)ContentProperty, value); }
+			get { return (View)GetValue(ContentProperty); }
+			set { SetValue(ContentProperty, value); }
 		}
 
 		/// <summary>Bindable property for <see cref="HideSoftInputOnTapped"/>.</summary>
 		public static readonly BindableProperty HideSoftInputOnTappedProperty
-			= BindableProperty<bool>.CreateCompatible(nameof(HideSoftInputOnTapped), typeof(ContentPage), false);
+			= BindableProperty.Create(nameof(HideSoftInputOnTapped), typeof(bool), typeof(ContentPage), BooleanBoxes.FalseBox);
 
 		/// <summary>Bindable property for <see cref="SafeAreaEdges"/>.</summary>
 		public static readonly BindableProperty SafeAreaEdgesProperty = SafeAreaElement.SafeAreaEdgesProperty;
@@ -38,8 +38,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool HideSoftInputOnTapped
 		{
-			get { return GetValue((BindableProperty<bool>)HideSoftInputOnTappedProperty); }
-			set { SetValue((BindableProperty<bool>)HideSoftInputOnTappedProperty, value); }
+			get { return (bool)GetValue(HideSoftInputOnTappedProperty); }
+			set { SetValue(HideSoftInputOnTappedProperty, BooleanBoxes.Box(value)); }
 		}
 
 		/// <summary>
@@ -53,8 +53,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public SafeAreaEdges SafeAreaEdges
 		{
-			get => GetValue((BindableProperty<SafeAreaEdges>)SafeAreaElement.SafeAreaEdgesProperty);
-			set => SetValue((BindableProperty<SafeAreaEdges>)SafeAreaElement.SafeAreaEdgesProperty, value);
+			get => (SafeAreaEdges)GetValue(SafeAreaElement.SafeAreaEdgesProperty);
+			set => SetValue(SafeAreaElement.SafeAreaEdgesProperty, value);
 		}
 
 		public ContentPage()
@@ -136,16 +136,12 @@ namespace Microsoft.Maui.Controls
 
 		#region HotReload
 
-		IView IReplaceableView.ReplacedView =>
-			RuntimeFeature.IsHotReloadEnabled ? HotReload.MauiHotReloadHelper.GetReplacedView(this) ?? this : this;
+		IView IReplaceableView.ReplacedView => HotReload.MauiHotReloadHelper.GetReplacedView(this) ?? this;
 
 		HotReload.IReloadHandler HotReload.IHotReloadableView.ReloadHandler { get; set; }
 
 		void HotReload.IHotReloadableView.TransferState(IView newView)
 		{
-			if (!RuntimeFeature.IsHotReloadEnabled)
-				return;
-
 			//TODO: Let you hot reload the the ViewModel
 			//TODO: Lets do a real state transfer
 			if (newView is View v)
@@ -154,9 +150,6 @@ namespace Microsoft.Maui.Controls
 
 		void HotReload.IHotReloadableView.Reload()
 		{
-			if (!RuntimeFeature.IsHotReloadEnabled)
-				return;
-
 			Dispatcher.Dispatch(() =>
 			{
 				this.CheckHandlers();

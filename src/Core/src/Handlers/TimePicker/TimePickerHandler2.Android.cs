@@ -98,14 +98,12 @@ public partial class TimePickerHandler2 : ViewHandler<ITimePicker, MauiMaterialT
     {
         if (args is FocusRequest request)
         {
-            ViewHandler.RememberForFocusTracking(handler);
             handler.PlatformView?.FocusInput(request);
         }
     }
 
     public static void MapUnfocus(TimePickerHandler2 handler, ITimePicker picker, object? args)
     {
-        ViewHandler.RememberForFocusTracking(handler);
         handler.PlatformView?.ClearInputFocus();
     }
 
