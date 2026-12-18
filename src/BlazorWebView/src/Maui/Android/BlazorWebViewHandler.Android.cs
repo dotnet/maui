@@ -128,7 +128,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			if (_backPressedCallback is { } callback)
 			{
 				_backPressedCallback = null;
-				callback.CheckingTouchActivation = false;
+				callback.TouchActivationGuard = null;
 				callback.Remove();
 				callback.Dispose();
 			}
@@ -319,15 +319,21 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// </summary>
 		internal void UpdateBackNavigationState()
 		{
-			if (_backPressedCallback is not null && PlatformView is not null)
+			if (_backPressedCallback is { } callback && PlatformView is { } webView)
 			{
-				_backPressedCallback.Enabled = PlatformView.CanGoBack();
+				var canGoBack = webView.CanGoBack();
+				if (!canGoBack && callback.TouchActivationGuard is not null && !HasPriorHistoryEntry(webView))
+				{
+					callback.TouchActivationGuard = null;
+				}
+
+				callback.Enabled = canGoBack || callback.TouchActivationGuard is not null;
 			}
 		}
 
 		private void OnWebViewTouchCompleted(AWebView webView)
 		{
-			if (_backPressedCallback is not { Enabled: false, CheckingTouchActivation: false } callback)
+			if (_backPressedCallback is not { Enabled: false, TouchActivationGuard: null } callback)
 			{
 				return;
 			}
@@ -338,23 +344,29 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				return;
 			}
 
-			using var history = webView.CopyBackForwardList();
-			if (history?.CurrentIndex > 0)
+			if (HasPriorHistoryEntry(webView))
 			{
 				RefreshBackNavigationAfterTouchAsync(webView, callback).FireAndForget(_logger);
 			}
 		}
 
+		private static bool HasPriorHistoryEntry(AWebView webView)
+		{
+			using var history = webView.CopyBackForwardList();
+			return history?.CurrentIndex > 0;
+		}
+
 		private async Task RefreshBackNavigationAfterTouchAsync(AWebView webView, BlazorWebViewBackCallback callback)
 		{
 			// A disabled callback cannot see Back while Chromium is processing the touch.
-			callback.CheckingTouchActivation = true;
+			var guard = new object();
+			callback.TouchActivationGuard = guard;
 			callback.Enabled = true;
 
 			await Task.Delay(500).ConfigureAwait(true);
-			if (_backPressedCallback == callback)
+			if (callback.TouchActivationGuard == guard)
 			{
-				callback.CheckingTouchActivation = false;
+				callback.TouchActivationGuard = null;
 				callback.Enabled = webView.IsAttachedToWindow && webView.CanGoBack();
 			}
 		}
@@ -364,7 +376,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			readonly WeakReference<AWebView> _weakWebView;
 			readonly OnBackPressedDispatcher _dispatcher;
 
-			internal bool CheckingTouchActivation { get; set; }
+			internal object? TouchActivationGuard { get; set; }
 
 			public BlazorWebViewBackCallback(WeakReference<AWebView> weakWebView, OnBackPressedDispatcher dispatcher) : base(false)
 			{
@@ -396,7 +408,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				}
 				finally
 				{
-					if (CheckingTouchActivation && webView is { IsAttachedToWindow: true, HasWindowFocus: true })
+					if (TouchActivationGuard is not null && webView is { IsAttachedToWindow: true, HasWindowFocus: true })
 					{
 						Enabled = true;
 					}

@@ -107,8 +107,10 @@ public partial class BlazorWebViewTests
 		});
 	}
 
-	[Fact]
-	public async Task BackDispatcherNavigatesAfterTapWithoutWaitingForCallbackRefresh()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task BackDispatcherUsesCurrentHistoryWhenRefreshedDuringTouchActivation(bool clearHistory)
 	{
 		EnsureHandlerCreated(additionalCreationActions: appBuilder =>
 		{
@@ -160,6 +162,20 @@ public partial class BlazorWebViewTests
 					up.SetSource(InputSourceType.Touchscreen);
 					Assert.True(platformWebView.DispatchTouchEvent(up));
 					Assert.True(callback.Enabled, "The dispatcher must be able to reach the callback as soon as the touch ends.");
+
+					Assert.False(platformWebView.CanGoBack(), "The history refresh must happen before Chromium processes the tap.");
+					if (clearHistory)
+						platformWebView.ClearHistory();
+
+					handler.UpdateBackNavigationState();
+
+					if (clearHistory)
+					{
+						Assert.False(callback.Enabled);
+						dispatcher.OnBackPressed();
+						Assert.Equal(2, fallback.InvocationCount);
+						return;
+					}
 
 					await AssertHelpers.AssertEventually(() =>
 					{
