@@ -53,11 +53,15 @@ namespace UITest.Appium
 		private static AppiumOptions GetOptions(IConfig config)
 		{
 			config.SetProperty("PlatformName", "Windows");
-			config.SetProperty("AutomationName", "Windows");
+			config.SetProperty("AutomationName", "Wincore");
 			config.SetProperty("DeviceName", "WindowsPC");
 
 			var options = new AppiumOptions();
 			SetGeneralAppiumOptions(config, options);
+			options.AddAdditionalAppiumOption("ms:waitForAppLaunch", 50);
+			var args = config.GetProperty<Dictionary<string, string>>("TestConfigurationArgs");
+			if (args is { Count: > 0 })
+				options.AddAdditionalAppiumOption("appArguments", StartupArguments.ToCommandLine(args));
 			return options;
 		}
 	}

@@ -32,6 +32,12 @@ namespace Microsoft.Maui.Controls.Platform
 
 			public UI.Xaml.Window PlatformView { get; }
 
+			// TODO: Remove this obsolete method in a future release.
+			public partial void OnPageBusy(Page sender, bool enabled)
+			{
+				// TODO: Wrap the pages in a Canvas, and dynamically add a ProgressBar
+			}
+
 			public async partial void OnAlertRequested(Page sender, AlertArguments arguments)
 			{
 				if (!PageIsInThisWindow(sender))
@@ -106,8 +112,7 @@ namespace Microsoft.Maui.Controls.Platform
 					Placeholder = arguments.Placeholder ?? string.Empty,
 					MaxLength = arguments.MaxLength >= 0 ? arguments.MaxLength : 0,
 					InputScope = arguments.Keyboard.ToInputScope(),
-					DefaultButton = ContentDialogButton.Primary,
-					InitialSelection = arguments.InitialSelection
+					DefaultButton = ContentDialogButton.Primary
 				};
 
 				if (PlatformView.Content is FrameworkElement windowContent)

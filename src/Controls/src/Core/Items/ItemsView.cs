@@ -4,6 +4,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
@@ -38,7 +39,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="EmptyViewTemplate"/>.</summary>
 		public static readonly BindableProperty EmptyViewTemplateProperty =
-			BindableProperty<DataTemplate>.CreateCompatible(nameof(EmptyViewTemplate), typeof(ItemsView), null);
+			BindableProperty.Create(nameof(EmptyViewTemplate), typeof(DataTemplate), typeof(ItemsView), null);
 
 		/// <summary>
 		/// Gets or sets the <see cref="DataTemplate"/> used to render the <see cref="EmptyView"/>.
@@ -50,13 +51,13 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public DataTemplate EmptyViewTemplate
 		{
-			get => GetValue((BindableProperty<DataTemplate>)EmptyViewTemplateProperty);
-			set => SetValue((BindableProperty<DataTemplate>)EmptyViewTemplateProperty, value);
+			get => (DataTemplate)GetValue(EmptyViewTemplateProperty);
+			set => SetValue(EmptyViewTemplateProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="ItemsSource"/>.</summary>
 		public static readonly BindableProperty ItemsSourceProperty =
-			BindableProperty<IEnumerable>.CreateCompatible(nameof(ItemsSource), typeof(ItemsView), null);
+			BindableProperty.Create(nameof(ItemsSource), typeof(IEnumerable), typeof(ItemsView), null);
 
 		/// <summary>
 		/// Gets or sets the collection of items to be displayed.
@@ -68,13 +69,13 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public IEnumerable ItemsSource
 		{
-			get => GetValue((BindableProperty<IEnumerable>)ItemsSourceProperty);
-			set => SetValue((BindableProperty<IEnumerable>)ItemsSourceProperty, value);
+			get => (IEnumerable)GetValue(ItemsSourceProperty);
+			set => SetValue(ItemsSourceProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="RemainingItemsThresholdReachedCommand"/>.</summary>
 		public static readonly BindableProperty RemainingItemsThresholdReachedCommandProperty =
-			BindableProperty<ICommand>.CreateCompatible(nameof(RemainingItemsThresholdReachedCommand), typeof(ItemsView), null);
+			BindableProperty.Create(nameof(RemainingItemsThresholdReachedCommand), typeof(ICommand), typeof(ItemsView), null);
 
 		/// <summary>
 		/// Gets or sets the command to execute when the remaining items threshold is reached during scrolling.
@@ -87,8 +88,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public ICommand RemainingItemsThresholdReachedCommand
 		{
-			get => GetValue((BindableProperty<ICommand>)RemainingItemsThresholdReachedCommandProperty);
-			set => SetValue((BindableProperty<ICommand>)RemainingItemsThresholdReachedCommandProperty, value);
+			get => (ICommand)GetValue(RemainingItemsThresholdReachedCommandProperty);
+			set => SetValue(RemainingItemsThresholdReachedCommandProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="RemainingItemsThresholdReachedCommandParameter"/>.</summary>
@@ -105,8 +106,9 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="HorizontalScrollBarVisibility"/>.</summary>
-		public static readonly BindableProperty HorizontalScrollBarVisibilityProperty = BindableProperty<ScrollBarVisibility>.CreateCompatible(
+		public static readonly BindableProperty HorizontalScrollBarVisibilityProperty = BindableProperty.Create(
 			nameof(HorizontalScrollBarVisibility),
+			typeof(ScrollBarVisibility),
 			typeof(ItemsView),
 			ScrollBarVisibility.Default);
 
@@ -116,13 +118,14 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="ScrollBarVisibility"/> value. The default is <see cref="ScrollBarVisibility.Default"/>.</value>
 		public ScrollBarVisibility HorizontalScrollBarVisibility
 		{
-			get => GetValue((BindableProperty<ScrollBarVisibility>)HorizontalScrollBarVisibilityProperty);
-			set => SetValue((BindableProperty<ScrollBarVisibility>)HorizontalScrollBarVisibilityProperty, value);
+			get => (ScrollBarVisibility)GetValue(HorizontalScrollBarVisibilityProperty);
+			set => SetValue(HorizontalScrollBarVisibilityProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="VerticalScrollBarVisibility"/>.</summary>
-		public static readonly BindableProperty VerticalScrollBarVisibilityProperty = BindableProperty<ScrollBarVisibility>.CreateCompatible(
+		public static readonly BindableProperty VerticalScrollBarVisibilityProperty = BindableProperty.Create(
 			nameof(VerticalScrollBarVisibility),
+			typeof(ScrollBarVisibility),
 			typeof(ItemsView),
 			ScrollBarVisibility.Default);
 
@@ -132,13 +135,13 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="ScrollBarVisibility"/> value. The default is <see cref="ScrollBarVisibility.Default"/>.</value>
 		public ScrollBarVisibility VerticalScrollBarVisibility
 		{
-			get => GetValue((BindableProperty<ScrollBarVisibility>)VerticalScrollBarVisibilityProperty);
-			set => SetValue((BindableProperty<ScrollBarVisibility>)VerticalScrollBarVisibilityProperty, value);
+			get => (ScrollBarVisibility)GetValue(VerticalScrollBarVisibilityProperty);
+			set => SetValue(VerticalScrollBarVisibilityProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="RemainingItemsThreshold"/>.</summary>
 		public static readonly BindableProperty RemainingItemsThresholdProperty =
-			BindableProperty<int>.CreateCompatible(nameof(RemainingItemsThreshold), typeof(ItemsView), -1, validateValue: (bindable, value) => value >= -1);
+			BindableProperty.Create(nameof(RemainingItemsThreshold), typeof(int), typeof(ItemsView), -1, validateValue: (bindable, value) => (int)value >= -1);
 
 		/// <summary>
 		/// Gets or sets the number of remaining items in the view that trigger the <see cref="RemainingItemsThresholdReached"/> event.
@@ -150,14 +153,14 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public int RemainingItemsThreshold
 		{
-			get => GetValue((BindableProperty<int>)RemainingItemsThresholdProperty);
-			set => SetValue((BindableProperty<int>)RemainingItemsThresholdProperty, value);
+			get => (int)GetValue(RemainingItemsThresholdProperty);
+			set => SetValue(RemainingItemsThresholdProperty, value);
 		}
 
 		internal static readonly BindableProperty InternalItemsLayoutProperty =
-			BindableProperty<IItemsLayout>.CreateCompatible(nameof(ItemsLayout), typeof(ItemsView),
+			BindableProperty.Create(nameof(ItemsLayout), typeof(IItemsLayout), typeof(ItemsView),
 				null, propertyChanged: OnInternalItemsLayoutPropertyChanged,
-				defaultValueCreator: (b) => LinearItemsLayout.CreateVerticalDefault()).WithDeferredDefaultValueCreation();
+				defaultValueCreator: (b) => LinearItemsLayout.CreateVerticalDefault());
 
 		static void OnInternalItemsLayoutPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
@@ -166,20 +169,17 @@ namespace Microsoft.Maui.Controls
 
 			if (newValue is BindableObject boNew)
 				SetInheritedBindingContext(boNew, bindable.BindingContext);
-
-			// The item constraints depend on the layout orientation.
-			((ItemsView)bindable).ComputeConstrainsForChildren();
 		}
 
 		protected IItemsLayout InternalItemsLayout
 		{
-			get => GetValue((BindableProperty<IItemsLayout>)InternalItemsLayoutProperty);
-			set => SetValue((BindableProperty<IItemsLayout>)InternalItemsLayoutProperty, value);
+			get => (IItemsLayout)GetValue(InternalItemsLayoutProperty);
+			set => SetValue(InternalItemsLayoutProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="ItemTemplate"/>.</summary>
 		public static readonly BindableProperty ItemTemplateProperty =
-			BindableProperty<DataTemplate>.CreateCompatible(nameof(ItemTemplate), typeof(ItemsView));
+			BindableProperty.Create(nameof(ItemTemplate), typeof(DataTemplate), typeof(ItemsView));
 
 		/// <summary>
 		/// Gets or sets the <see cref="DataTemplate"/> used to render each item in the collection.
@@ -191,13 +191,13 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public DataTemplate ItemTemplate
 		{
-			get => GetValue((BindableProperty<DataTemplate>)ItemTemplateProperty);
-			set => SetValue((BindableProperty<DataTemplate>)ItemTemplateProperty, value);
+			get => (DataTemplate)GetValue(ItemTemplateProperty);
+			set => SetValue(ItemTemplateProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="ItemsUpdatingScrollMode"/>.</summary>
 		public static readonly BindableProperty ItemsUpdatingScrollModeProperty =
-			BindableProperty<ItemsUpdatingScrollMode>.CreateCompatible(nameof(ItemsUpdatingScrollMode), typeof(ItemsView),
+			BindableProperty.Create(nameof(ItemsUpdatingScrollMode), typeof(ItemsUpdatingScrollMode), typeof(ItemsView),
 				default(ItemsUpdatingScrollMode));
 
 		/// <summary>
@@ -210,8 +210,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public ItemsUpdatingScrollMode ItemsUpdatingScrollMode
 		{
-			get => GetValue((BindableProperty<ItemsUpdatingScrollMode>)ItemsUpdatingScrollModeProperty);
-			set => SetValue((BindableProperty<ItemsUpdatingScrollMode>)ItemsUpdatingScrollModeProperty, value);
+			get => (ItemsUpdatingScrollMode)GetValue(ItemsUpdatingScrollModeProperty);
+			set => SetValue(ItemsUpdatingScrollModeProperty, value);
 		}
 
 		/// <summary>
@@ -271,23 +271,6 @@ namespace Microsoft.Maui.Controls
 			OnScrolled(e);
 		}
 
-		/// <summary>
-		/// Whether scroll notifications may be observed. Custom types always receive notifications so that
-		/// overrides of <see cref="OnScrolled"/> are preserved without reflecting over their methods.
-		/// </summary>
-		internal bool HasScrolledObservers
-		{
-			get
-			{
-				var type = GetType();
-				return Scrolled is not null ||
-					(type != typeof(ItemsView) && type != typeof(StructuredItemsView) &&
-					type != typeof(SelectableItemsView) && type != typeof(GroupableItemsView) &&
-					type != typeof(ReorderableItemsView) && type != typeof(CollectionView) &&
-					type != typeof(CarouselView));
-			}
-		}
-
 		public event EventHandler<ScrollToRequestEventArgs> ScrollToRequested;
 
 		public event EventHandler<ItemsViewScrolledEventArgs> Scrolled;
@@ -340,6 +323,88 @@ namespace Microsoft.Maui.Controls
 		private bool DismissScroll()
 		{
 			return Handler is null || ItemsSource is null;
+		}
+
+		List<WeakReference<View>> _templatedItemViews;
+		ConditionalWeakTable<IVisualTreeElement, View> _unboundTemplateRoots;
+
+		internal void TrackTemplatedItemView(View view)
+		{
+			_templatedItemViews ??= new();
+
+			if (_templatedItemViews.Count == _templatedItemViews.Capacity)
+				_templatedItemViews.RemoveAll(reference => !reference.TryGetTarget(out _));
+
+			_templatedItemViews.Add(new(view));
+		}
+
+		internal void PreserveUnboundTemplateRoot(View root)
+		{
+			if (_templatedItemViews is null)
+				return;
+
+			PreserveForDescendants(root, root);
+
+			void PreserveForDescendants(IVisualTreeElement element, View root)
+			{
+				var children = element.GetVisualChildren();
+				for (var i = 0; i < children.Count; i++)
+				{
+					var child = children[i];
+					var roots = _unboundTemplateRoots ??= new();
+					// A surviving descendant must keep its detached root reachable, but
+					// a template tree with no surviving members should still be collectible.
+					if (!roots.TryGetValue(child, out var previousRoot) || !ReferenceEquals(previousRoot, root))
+					{
+						roots.Remove(child);
+						roots.Add(child, root);
+					}
+
+					PreserveForDescendants(child, root);
+				}
+			}
+		}
+
+		internal void DisconnectSupersededTemplatedItemView(View view)
+		{
+			if (_templatedItemViews is not { } references)
+				return;
+
+			var wasTracked = false;
+			for (var i = references.Count - 1; i >= 0; i--)
+			{
+				if (references[i].TryGetTarget(out var target) && ReferenceEquals(target, view))
+				{
+					references.RemoveAt(i);
+					wasTracked = true;
+				}
+			}
+
+			// A retired weak root may die before teardown even while a descendant survives.
+			if (wasTracked && view.Parent is null)
+				view.DisconnectHandlers();
+		}
+
+		internal void DisconnectTemplatedItemViews(Maui.ViewExtensions.HandlerDisconnectTraversal traversal = null)
+		{
+			if (_templatedItemViews is null)
+				return;
+
+			var references = _templatedItemViews;
+			_templatedItemViews = null;
+			var unboundRoots = _unboundTemplateRoots;
+			_unboundTemplateRoots = null;
+
+			foreach (var reference in references)
+			{
+				// Leave cells in the original tree snapshot to its ordered traversal,
+				// even if native teardown has already removed them from our logical children.
+				if (reference.TryGetTarget(out var view) && (view.Parent is null || view.Parent == this) &&
+					traversal?.Contains(view) != true)
+					view.DisconnectHandlers();
+			}
+
+			GC.KeepAlive(unboundRoots);
 		}
 	}
 }
