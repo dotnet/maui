@@ -1,11 +1,14 @@
 #nullable disable
 using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using WSize = Windows.Foundation.Size;
 using WThickness = Microsoft.UI.Xaml.Thickness;
 
@@ -13,16 +16,112 @@ namespace Microsoft.Maui.Controls.Platform
 {
 	public partial class ItemContentControl : ContentControl
 	{
+		static readonly ConditionalWeakTable<ListViewBase, StrongBox<WSize>> EstimatedItemSizes = new();
+
 		VisualElement _visualElement;
 		IViewHandler _handler;
 		DataTemplate _currentTemplate;
 		bool _isMeasureInvalidationPending;
+		ItemTemplateContext _templateContext;
 
 		public ItemContentControl()
 		{
 			DefaultStyleKey = typeof(ItemContentControl);
 			IsTabStop = false;
+			DataContextChanged += OnDataContextChanged;
 		}
+
+		internal bool IsHeaderOrFooter => DataContext is ItemTemplateContext { IsHeaderOrFooter: true };
+
+		void OnDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+		{
+			var previousContext = _templateContext;
+			var context = args.NewValue as ItemTemplateContext;
+			_templateContext = context;
+
+			var previousContainer = previousContext?.Container;
+			if (context is null)
+			{
+				if (previousContext is not null)
+				{
+					Realize(FormsDataContext, FormsDataTemplate, FormsContainer, MauiContext, previousContainer as ItemsView);
+				}
+
+				return;
+			}
+
+			var container = context.Container;
+			if (previousContext is null ||
+				!ReferenceEquals(previousContext.Item, context.Item) ||
+				!ReferenceEquals(previousContext.FormsDataTemplate, context.FormsDataTemplate) ||
+				!ReferenceEquals(previousContainer, container) ||
+				!ReferenceEquals(previousContext.MauiContext, context.MauiContext) ||
+				previousContext.IsHeaderOrFooter != context.IsHeaderOrFooter)
+			{
+				Realize(context.Item, context.FormsDataTemplate, container, context.MauiContext,
+					previousContainer as ItemsView, context.IsHeaderOrFooter);
+			}
+
+			if (context is not { RefreshBindingsAfterReset: true, Item: { } resetItem })
+			{
+				return;
+			}
+
+			context.RefreshBindingsAfterReset = false;
+			if (_visualElement is not { } element ||
+				!ReferenceEquals(context, _templateContext) ||
+				container is null || context.FormsDataTemplate is null || context.MauiContext is null ||
+				!ReferenceEquals(resetItem, element.BindingContext))
+			{
+				return;
+			}
+
+			RefreshItemBindings(element, resetItem);
+		}
+
+		static void RefreshItemBindings(Element element, object item)
+		{
+			if (!ReferenceEquals(element.BindingContext, item))
+			{
+				return;
+			}
+
+			List<BindableProperty> properties = null;
+			using (var values = element.GetLocalValueEnumerator())
+			{
+				while (values.MoveNext())
+				{
+					var property = values.Current.Property;
+					if (element.GetContext(property)?.Bindings.GetValue() is not null)
+					{
+						(properties ??= new()).Add(property);
+					}
+				}
+			}
+
+			// Applying a binding can change the element's property store.
+			if (properties is not null)
+			{
+				foreach (var property in properties)
+				{
+					element.RefreshBindingFromContext(property);
+				}
+			}
+
+			var children = element.LogicalChildrenInternal;
+			for (int i = 0; i < children.Count; i++)
+			{
+				RefreshItemBindings(children[i], item);
+			}
+
+			// Label propagates its context to FormattedText outside the logical children.
+			if (element is Label { FormattedText: { } formattedText })
+			{
+				RefreshItemBindings(formattedText, item);
+			}
+		}
+
+		internal object ItemDataContext => DataContext is ItemTemplateContext context ? context.Item : FormsDataContext;
 
 		public static readonly DependencyProperty MauiContextProperty = DependencyProperty.Register(
 			nameof(MauiContext), typeof(IMauiContext), typeof(ItemContentControl),
@@ -36,7 +135,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			var itemContentControl = (ItemContentControl)d;
-			itemContentControl.Realize();
+			itemContentControl.RealizeFromExplicitProperties();
 		}
 
 		public IMauiContext MauiContext
@@ -57,7 +156,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			var itemContentControl = (ItemContentControl)d;
-			itemContentControl.Realize();
+			itemContentControl.RealizeFromExplicitProperties();
 		}
 
 		public DataTemplate FormsDataTemplate
@@ -73,7 +172,7 @@ namespace Microsoft.Maui.Controls.Platform
 		static void FormsDataContextChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
 		{
 			var formsContentControl = (ItemContentControl)d;
-			formsContentControl.Realize();
+			formsContentControl.RealizeFromExplicitProperties();
 		}
 
 		public object FormsDataContext
@@ -89,7 +188,7 @@ namespace Microsoft.Maui.Controls.Platform
 		static void FormsContainerChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
 		{
 			var formsContentControl = (ItemContentControl)d;
-			formsContentControl.Realize();
+			formsContentControl.RealizeFromExplicitProperties();
 		}
 
 		public BindableObject FormsContainer
@@ -156,18 +255,23 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		internal void Realize()
+		void RealizeFromExplicitProperties()
 		{
-			var dataContext = FormsDataContext;
-			var dataTemplate = FormsDataTemplate;
-			var container = FormsContainer;
-			var mauiContext = MauiContext;
+			// WinUI updates individual bindings before DataContextChanged, including when a row leaves a template context.
+			if (_templateContext is null && DataContext is not ItemTemplateContext)
+			{
+				Realize(FormsDataContext, FormsDataTemplate, FormsContainer, MauiContext);
+			}
+		}
 
+		void Realize(object dataContext, DataTemplate dataTemplate, BindableObject container, IMauiContext mauiContext,
+			ItemsView previousItemsView = null, bool isHeaderOrFooter = false)
+		{
 			var itemsView = container as ItemsView;
 
-			if (itemsView != null && _handler?.VirtualView is Element e)
+			if ((previousItemsView ?? itemsView) is { } realizedOwner && _handler?.VirtualView is Element e)
 			{
-				itemsView.RemoveLogicalChild(e);
+				realizedOwner.RemoveLogicalChild(e);
 			}
 
 			if (dataContext is null || dataTemplate is null || container is null || mauiContext is null)
@@ -179,7 +283,7 @@ namespace Microsoft.Maui.Controls.Platform
 			// for our recycle check below
 			dataTemplate = dataTemplate.SelectDataTemplate(dataContext, container);
 
-			if (Content is null || _currentTemplate != dataTemplate)
+			if (Content is null || _currentTemplate != dataTemplate || !ReferenceEquals(_handler?.MauiContext, mauiContext))
 			{
 				// If the content has never been realized (i.e., this is a new instance), 
 				// or if we need to switch DataTemplates (because this instance is being recycled)
@@ -226,13 +330,13 @@ namespace Microsoft.Maui.Controls.Platform
 				Content = new ContentLayoutPanel(_handler.VirtualView);
 			}
 
-			if (itemsView is SelectableItemsView selectableItemsView && selectableItemsView.SelectionMode is not SelectionMode.None)
+			if (!isHeaderOrFooter && itemsView is SelectableItemsView selectableItemsView && selectableItemsView.SelectionMode is not SelectionMode.None)
 			{
 				bool isSelected = false;
 				if (selectableItemsView.SelectionMode == SelectionMode.Single)
-					isSelected = object.Equals(selectableItemsView.SelectedItem, FormsDataContext);
+					isSelected = object.Equals(selectableItemsView.SelectedItem, dataContext);
 				else
-					isSelected = selectableItemsView.SelectedItems.Contains(FormsDataContext);
+					isSelected = selectableItemsView.SelectedItems.Contains(dataContext);
 
 				if (isSelected)
 					UpdateIsSelected(isSelected);
@@ -346,11 +450,11 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			if (_handler is null)
 			{
-				// Make sure we supply a real number for sizes otherwise virtualization won't function
+				// Reuse a realized item's size to reduce changes to the estimated scroll extent.
 				if (double.IsFinite(availableSize.Width) && !double.IsFinite(availableSize.Height))
-					return new WSize(availableSize.Width, 32);
+					return new WSize(availableSize.Width, GetEstimatedItemSize()?.Height ?? 32);
 				else if (!double.IsFinite(availableSize.Width) && double.IsFinite(availableSize.Height))
-					return new WSize(88, availableSize.Height);
+					return new WSize(GetEstimatedItemSize()?.Width ?? 88, availableSize.Height);
 
 				return base.MeasureOverride(availableSize);
 			}
@@ -365,7 +469,54 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var measureSize = base.MeasureOverride(new WSize(width, height));
 
-			return new WSize(Max(measureSize.Width, width), Max(measureSize.Height, height));
+			var desiredSize = new WSize(Max(measureSize.Width, width), Max(measureSize.Height, height));
+
+			UpdateEstimatedItemSize(desiredSize);
+
+			return desiredSize;
+		}
+
+		internal static void ClearEstimatedItemSize(ListViewBase owner)
+		{
+			EstimatedItemSizes.Remove(owner);
+		}
+
+		WSize? GetEstimatedItemSize()
+		{
+			if (GetOwner() is ListViewBase owner && EstimatedItemSizes.TryGetValue(owner, out var estimate))
+			{
+				return estimate.Value;
+			}
+
+			return null;
+		}
+
+		void UpdateEstimatedItemSize(WSize desiredSize)
+		{
+			if (FormsContainer is not CollectionView collectionView || desiredSize.Width <= 0 || desiredSize.Height <= 0
+				|| DataContext is ItemTemplateContext { IsHeaderOrFooter: true } or GroupHeaderItemTemplateContext or GroupFooterItemTemplateContext
+				|| !double.IsFinite(desiredSize.Width) || !double.IsFinite(desiredSize.Height))
+			{
+				return;
+			}
+
+			if (collectionView.Handler?.PlatformView is ListViewBase owner && ReferenceEquals(owner, GetOwner()))
+			{
+				EstimatedItemSizes.GetOrCreateValue(owner).Value = desiredSize;
+			}
+		}
+
+		ListViewBase GetOwner()
+		{
+			// An ancestor can move to another list without changing this control's immediate parent.
+			DependencyObject parent = VisualTreeHelper.GetParent(this);
+
+			while (parent is not null and not ListViewBase)
+			{
+				parent = VisualTreeHelper.GetParent(parent);
+			}
+
+			return parent as ListViewBase;
 		}
 
 		double Max(double requested, double available)
