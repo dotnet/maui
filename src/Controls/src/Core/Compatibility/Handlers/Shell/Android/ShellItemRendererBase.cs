@@ -7,7 +7,6 @@ using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
 using Android.Views;
-using AndroidX.Core.View;
 using AndroidX.Fragment.App;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform.Compatibility;
@@ -114,15 +113,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			DisplayedPage = null;
 
 			Destroyed?.Invoke(this, EventArgs.Empty);
-		}
-
-		public override void OnResume()
-		{
-			base.OnResume();
-
-			// Entering effects can leave safe-area padding based on transient screen coordinates.
-			if (View is { } view && !view.IsDisposed() && view.IsAttachedToWindow)
-				ViewCompat.RequestApplyInsets(view);
 		}
 
 		public override void OnDestroy()

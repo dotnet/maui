@@ -18,13 +18,13 @@ namespace Microsoft.Maui.Dispatching
 
 		bool DispatchImplementation(Action action)
 		{
-			_dispatchQueue.DispatchAsync(() => action());
+			_dispatchQueue.DispatchAsync(action);
 			return true;
 		}
 
 		bool DispatchDelayedImplementation(TimeSpan delay, Action action)
 		{
-			_dispatchQueue.DispatchAfter(new DispatchTime(DispatchTime.Now, delay), () => action());
+			_dispatchQueue.DispatchAfter(new DispatchTime(DispatchTime.Now, delay), action);
 			return true;
 		}
 
