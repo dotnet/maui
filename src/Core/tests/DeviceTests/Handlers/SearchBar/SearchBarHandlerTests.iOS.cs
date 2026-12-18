@@ -1558,8 +1558,12 @@ namespace Microsoft.Maui.DeviceTests
 				var resized = Assert.IsType<UIImageView>(platform.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
 				Assert.NotEqual(original.Handle, resized.Handle);
 				var expectedSize = button.Superview!.ConvertRectFromView(icon.Frame, icon.Superview).Size;
-				var width = Assert.Single(resized.Constraints, constraint => constraint.FirstAttribute == NSLayoutAttribute.Width);
-				var height = Assert.Single(resized.Constraints, constraint => constraint.FirstAttribute == NSLayoutAttribute.Height);
+				// UIKit also contributes lower-priority constraints for the image's intrinsic size.
+				const float requiredPriority = 1000;
+				var width = Assert.Single(resized.Constraints, constraint =>
+					constraint.FirstAttribute == NSLayoutAttribute.Width && constraint.Priority == requiredPriority);
+				var height = Assert.Single(resized.Constraints, constraint =>
+					constraint.FirstAttribute == NSLayoutAttribute.Height && constraint.Priority == requiredPriority);
 				Assert.Equal((double)expectedSize.Width, (double)width.Constant, 0.01);
 				Assert.Equal((double)expectedSize.Height, (double)height.Constant, 0.01);
 			});
