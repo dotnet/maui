@@ -1,5 +1,6 @@
 ﻿#nullable disable
 using AndroidX.RecyclerView.Widget;
+using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
@@ -47,30 +48,32 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var lastVisibleItemIndex = -1;
 			var centerItemIndex = -1;
 
-			if (recyclerView.GetLayoutManager() is LinearLayoutManager linearLayoutManager)
+			if (ItemsViewAdapter is { } adapter && recyclerView.GetAdapter() == adapter &&
+				recyclerView.GetLayoutManager() is LinearLayoutManager linearLayoutManager)
 			{
 				var firstView = recyclerView.FindViewHolderForAdapterPosition(linearLayoutManager.FindFirstVisibleItemPosition());
 				var lastView = recyclerView.FindViewHolderForAdapterPosition(linearLayoutManager.FindLastVisibleItemPosition());
 				var centerView = recyclerView.GetCenteredView();
-				firstVisibleItemIndex = GetIndexFromTemplatedCell(firstView?.ItemView);
-				lastVisibleItemIndex = GetIndexFromTemplatedCell(lastView?.ItemView);
-				centerItemIndex = GetIndexFromTemplatedCell(centerView);
+				var count = adapter.ItemsSource.Count;
+				firstVisibleItemIndex = GetItemIndex(recyclerView, firstView?.ItemView, count, _carouselView.Loop);
+				lastVisibleItemIndex = GetItemIndex(recyclerView, lastView?.ItemView, count, _carouselView.Loop);
+				centerItemIndex = GetItemIndex(recyclerView, centerView, count, _carouselView.Loop);
 			}
 
 			return (firstVisibleItemIndex, centerItemIndex, lastVisibleItemIndex);
 		}
 
-		int GetIndexFromTemplatedCell(global::Android.Views.View view)
+		internal static int GetItemIndex(RecyclerView recyclerView, AView view, int count, bool loop)
 		{
-			int itemIndex = -1;
+			if (view is not ItemContentView || count == 0)
+				return RecyclerView.NoPosition;
 
-			if (view is ItemContentView templatedCell && ItemsViewAdapter != null)
-			{
-				var bContext = (templatedCell?.View as VisualElement)?.BindingContext;
-				itemIndex = ItemsViewAdapter.GetPositionForItem(bContext);
-			}
+			// Looking up the binding context would report the first equal item, not this occurrence.
+			var position = recyclerView.GetChildAdapterPosition(view);
+			if (position < 0 || (!loop && position >= count))
+				return RecyclerView.NoPosition;
 
-			return itemIndex;
+			return loop ? position % count : position;
 		}
 	}
 }
