@@ -107,9 +107,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(32, 44, 32)]
-		[InlineData(-1, 20, 8)]
-		public async Task FontImageFitsButtonAfterMeasureAndArrange(double requestedSize, double arrangedSize, double expectedImageSize)
+		[InlineData(32, 44, 32, null)]
+		[InlineData(-1, 20, 8, null)]
+		[InlineData(-1, 20, 8, "Delete")]
+		public async Task FontImageFitsButtonAfterMeasureAndArrange(double requestedSize, double arrangedSize, double expectedImageSize, string? text)
 		{
 			var button = new Button
 			{
@@ -118,6 +119,8 @@ namespace Microsoft.Maui.DeviceTests
 				MinimumWidthRequest = 44,
 				MinimumHeightRequest = 44,
 				Padding = 6,
+				Text = text,
+				ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Left, 0),
 				ImageSource = new FontImageSource { Glyph = "M", Size = 40 }
 			};
 
