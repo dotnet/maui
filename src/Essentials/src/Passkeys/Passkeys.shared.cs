@@ -111,8 +111,13 @@ public sealed class PasskeyCreationResponse
 	internal PasskeyCreationResponse(string registrationResponseJson)
 	{
 		_json = registrationResponseJson ?? throw new ArgumentNullException(nameof(registrationResponseJson));
+#if NETSTANDARD
+		// Passkeys are not supported on this target; a response is never constructed here at runtime.
+		_id = string.Empty;
+#else
 		_id = WebAuthn.ResponseReader.ReadRegistration(_json).Id
 			?? throw new InvalidOperationException("The registration response JSON did not contain a credential 'id'.");
+#endif
 	}
 
 	/// <summary>
@@ -139,10 +144,16 @@ public sealed class PasskeyAssertionResponse
 	internal PasskeyAssertionResponse(string authenticationResponseJson)
 	{
 		_json = authenticationResponseJson ?? throw new ArgumentNullException(nameof(authenticationResponseJson));
+#if NETSTANDARD
+		// Passkeys are not supported on this target; a response is never constructed here at runtime.
+		_id = string.Empty;
+		_userHandle = null;
+#else
 		var parsed = WebAuthn.ResponseReader.ReadAssertion(_json);
 		_id = parsed.Id
 			?? throw new InvalidOperationException("The authentication response JSON did not contain a credential 'id'.");
 		_userHandle = parsed.Response?.UserHandle;
+#endif
 	}
 
 	/// <summary>
