@@ -2620,9 +2620,13 @@ namespace Microsoft.Maui.DeviceTests
 					items.Add("second append");
 				}).GetAwaiter().GetResult();
 
-				await AssertEventually(() => recycler.GetAdapter().ItemCount == 102 &&
-					carousel.Position == 0 && Equals(carousel.CurrentItem, "0") && GetPlatformPosition(handler) == 0);
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				await AssertEventually(() => adapter.ItemCount == 102 && !adapter.CollectionChangedDispatcher.HasPendingChanges);
 				Assert.True(jumpedInObserver);
+				Assert.Equal("replacement", adapter.ItemsSource.GetItem(99));
+				await AssertEventually(() =>
+					carousel.Position == 0 && Equals(carousel.CurrentItem, "0") && GetPlatformPosition(handler) == 0,
+					message: "The queued replacement restored a position that the insertion policy had superseded.");
 			});
 		}
 

@@ -585,6 +585,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				carouselPosition = 0;
 			}
 
+			var adapter = ItemsViewAdapter;
 			Carousel.
 				Handler.
 				MauiContext.
@@ -593,6 +594,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					{
 						try
 						{
+							if (Carousel is null || ItemsViewAdapter != adapter)
+								return;
+
 							bool scrollRequested = _scrollToCounter != savedScrollToCounter;
 							bool currentItemUpdated = _currentItemUpdateCounter != savedCurrentItemUpdateCounter;
 
@@ -605,8 +609,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 								var currentCount = ItemsViewAdapter.ItemsSource.Count;
 								var lastPosition = Math.Max(0, currentCount - 1);
 								var position = keepLastItemInView ? lastPosition : Math.Clamp(carouselPosition, 0, lastPosition);
+								var positionRequest = _positionRequest;
+								var applicationScroll = _applicationScrollCounter;
 								SetCurrentItem(position);
-								UpdatePosition(position);
+								if (_scrollToCounter != savedScrollToCounter ||
+									!IsReplayTargetCurrent(adapter, positionRequest, applicationScroll, savedCurrentItemUpdateCounter))
+									return;
+
+								// The collection policy owns the native scroll. Mapping Position
+								// here could also scroll, depending on flags left by older callbacks.
+								SetReplayPosition(position);
+								if (_scrollToCounter != savedScrollToCounter || Carousel?.Position != position ||
+									!IsReplayTargetCurrent(adapter, positionRequest, applicationScroll, savedCurrentItemUpdateCounter))
+									return;
+
+								if (_applicationJump is not null)
+								{
+									// This policy was captured after the observer's scroll and takes
+									// precedence; discard that jump's pending alignment as well.
+									_applicationJump = null;
+									ScrollHelper.CancelPendingAdjustment();
+								}
+
 								if (Carousel.Loop)
 								{
 									UpdateLoopCentering(currentCount);
@@ -952,12 +976,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						}
 						else if (!selectionReplayPending)
 						{
-							// Replace preserves the current position — no scroll needed.
-							// A preceding append can have moved KeepLastItemInView to the new end by now.
-							var position = Carousel.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView
-								? Carousel.Position : carouselPosition;
-							SetCurrentItem(position);
-							UpdatePosition(position);
+							// A prior add or removal can have already selected another position.
+							// Refresh its item without restoring the captured pre-change position.
+							SetCurrentItem(Carousel.Position);
 						}
 
 						UpdateVisualStates();
