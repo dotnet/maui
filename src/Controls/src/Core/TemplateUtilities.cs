@@ -144,7 +144,13 @@ namespace Microsoft.Maui.Controls
 			ControlTemplate template = self.ControlTemplate;
 			if (template == null)
 			{
-				// do nothing for now
+				if (bindable is ContentView contentView && DisconnectRemovedViewsEnabled)
+				{
+					if (contentView.Content is { RealParent: null } content)
+						self.AddLogicalChild(content);
+
+					contentView.Handler?.UpdateValue(nameof(IContentView.Content));
+				}
 			}
 			else
 			{

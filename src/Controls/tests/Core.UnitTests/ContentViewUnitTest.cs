@@ -71,6 +71,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ClearingControlTemplateRemapsContentWhenCleanupIsEnabled()
+		{
+			var switchName = TemplateUtilities.DisconnectRemovedViewsSwitch;
+			AppContext.TryGetSwitch(switchName, out var previous);
+			AppContext.SetSwitch(switchName, true);
+			try
+			{
+				var handler = Substitute.For<IViewHandler>();
+				var content = new Label();
+				var contentView = new ContentView
+				{
+					Content = content,
+					ControlTemplate = new ControlTemplate(() => new Grid()),
+					Handler = handler,
+				};
+				handler.ClearReceivedCalls();
+
+				contentView.ControlTemplate = null;
+
+				Assert.Same(contentView, content.Parent);
+				handler.Received().UpdateValue(nameof(IContentView.Content));
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
+		[Fact]
 		public void TestFrameLayout()
 		{
 			View child;
