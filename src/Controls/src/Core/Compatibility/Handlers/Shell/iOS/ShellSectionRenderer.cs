@@ -25,20 +25,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		#region IShellContentRenderer
 
-		bool _isInMoreTab;
-		bool _reconcilingMoreStack;
-		bool _transferredStackToMore;
-
-		internal bool IsMoreTabIndex => _isInMoreTab;
-
-		public bool IsInMoreTab
-		{
-			get => ParentViewController is UITabBarController controller
-				? (_isInMoreTab || _transferredStackToMore) &&
-					controller.UsesMoreNavigationForStack(this, ShellSection, _isInMoreTab, _renderer?.ViewController)
-				: _isInMoreTab;
-			set => _isInMoreTab = value;
-		}
+		public bool IsInMoreTab { get; set; }
 
 		public ShellSection ShellSection
 		{
@@ -118,7 +105,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		// Once a back-navigation dispatch is in flight, all subsequent calls are blocked
 		// until it completes (success or cancel).
 		bool _sendPopPending;
-		Microsoft.Maui.Platform.NavigationTransitionDriver _transitionDriver;
+		bool _isPushingViewController;
 		readonly NativeElementRegistrationSet _nativeNavigationRegistrations = new NativeElementRegistrationSet();
 		readonly NativeElementRegistrationSet _nativeTabRegistrations = new NativeElementRegistrationSet();
 		int _tabRegistrationGeneration;
@@ -136,7 +123,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		public ShellSectionRenderer(IShellContext context) : base(typeof(MauiNavigationBar), null)
 		{
-			_transitionDriver = new Microsoft.Maui.Platform.NavigationTransitionDriver(this);
 			Delegate = new NavDelegate(this);
 			_context = context;
 			_context.Shell.PropertyChanged += HandleShellPropertyChanged;
@@ -147,7 +133,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		public ShellSectionRenderer(IShellContext context, Type navigationBarType, Type toolbarType)
 			: base(navigationBarType, toolbarType)
 		{
-			_transitionDriver = new Microsoft.Maui.Platform.NavigationTransitionDriver(this);
 			Delegate = new NavDelegate(this);
 			_context = context;
 			_context.Shell.PropertyChanged += HandleShellPropertyChanged;
@@ -165,6 +150,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		bool DidPopItem(UINavigationBar _, UINavigationItem __)
 		{
 			if (_shellSection?.Stack is null || NavigationBar?.Items is null)
+				return true;
+
+			// UIKit finishes a running pop inside PushViewController. The stacks only differ because
+			// the new page is already in the Shell stack, so this is not a user-initiated back.
+			if (_isPushingViewController)
 				return true;
 
 			// If stacks are in sync, nothing to do
@@ -370,9 +360,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 		}
 
-		[System.Runtime.Versioning.ObsoletedOSPlatform("ios17.0")]
-		[System.Runtime.Versioning.ObsoletedOSPlatform("maccatalyst17.0")]
-		[System.Runtime.Versioning.ObsoletedOSPlatform("tvos17.0")]
 		public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)
 		{
 			base.TraitCollectionDidChange(previousTraitCollection);
@@ -404,7 +391,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					NativeElementDiscriminators.RealizedView);
 			}
 			InteractivePopGestureRecognizer.Delegate = new GestureDelegate(this);
-			_transitionDriver.AttachInteractivePop();
 			UpdateFlowDirection();
 		}
 
@@ -421,7 +407,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void IDisconnectable.Disconnect()
 		{
-			_transferredStackToMore = false;
 			_tabRegistrationGeneration++;
 			_nativeNavigationRegistrations.Clear();
 			_nativeTabRegistrations.Clear();
@@ -459,7 +444,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				this.RemoveFromParentViewController();
 				_disposed = true;
-				_transitionDriver.Detach();
 				_renderer.Dispose();
 				_appearanceTracker.Dispose();
 				(this as IDisconnectable).Disconnect();
@@ -619,16 +603,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				ProcessPopToRoot();
 			}
 
-			if (IsInMoreTab && ParentViewController is UITabBarController tabBarController)
-			{
-				var more = tabBarController.MoreNavigationController;
-				if (tabBarController is ShellItemRenderer item)
-					item.MoreNavigationRunsPageTransition = false;
-				var popped = more.PopToViewController(_renderer.ViewController, animated);
-				CompleteMoreNavigationAfterTransition(tabBarController, _renderer.ViewController);
-				return popped;
-			}
-
 			return base.PopToRootViewController(animated);
 		}
 
@@ -741,10 +715,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				_nativeTabRegistrations.Clear();
 
 				var image = TabbedViewExtensions.AutoResizeTabBarImage(TraitCollection, icon?.Value);
-				var tabBarItem = new UITabBarItem(ShellSection.Title, image, null);
-				if (TabBarController is ShellItemRenderer { UsingAdaptiveTabs: true })
-					tabBarItem.Enabled = shellSection.IsEnabled;
-				TabBarItem = tabBarItem;
+				TabBarItem = new UITabBarItem(ShellSection.Title, image, null);
 				TabBarItem.AccessibilityIdentifier = ShellSection.AutomationId ?? ShellSection.CurrentItem?.AutomationId ?? ShellSection.Title;
 				_nativeTabRegistrations.Register(
 					shellSection,
@@ -778,26 +749,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 
 			page?.DisconnectHandlers();
-		}
-
-		internal Page PageForViewController(UIViewController viewController)
-		{
-			var element = ElementForViewController(viewController);
-			if (element is ShellSection section)
-				return (section.CurrentItem as IShellContentController)?.Page;
-
-			if (element is Page page)
-				return page;
-
-			// Shell takes a popped page off its stack before the native pop runs, so the outgoing controller is only
-			// found among the trackers, which are kept until the pop completes.
-			foreach (var tracker in _trackers)
-			{
-				if (tracker.Value.ViewController == viewController)
-					return tracker.Key as Page;
-			}
-
-			return null;
 		}
 
 		Element ElementForViewController(UIViewController viewController)
@@ -861,71 +812,42 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		public override void PushViewController(UIViewController viewController, bool animated)
 		{
 			_pendingViewControllers = null;
-
-			// UIKit asks for no animator for an unanimated push, so its transition is resolved and recorded here.
-			if (!animated && ActiveNavigationController().TopViewController is { } top)
-			{
-				Microsoft.Maui.Platform.NavigationTransitionDriver.OnUnanimatedNavigation(
-					ShellSection as IView, UINavigationControllerOperation.Push, PageForViewController(top), PageForViewController(viewController));
-			}
-
 			if (IsInMoreTab && ParentViewController is UITabBarController tabBarController)
 			{
-				if (tabBarController is ShellItemRenderer pushingItem)
-					pushingItem.MoreNavigationRunsPageTransition = false;
-
 				tabBarController.MoreNavigationController.PushViewController(viewController, animated);
 				// UINavigationItem.BackAction requires iOS 16.0+; UIAction.Create requires iOS 14.0+.
 				if (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
 				{
-					SetMoreNavigationBackAction(viewController);
+					viewController.NavigationItem.BackAction = UIAction.Create((e) => SendPop(tabBarController.MoreNavigationController.TopViewController));
 				}
-				CompleteMoreNavigationAfterTransition(tabBarController, viewController);
+				HandleMoreNavigationCompletionTasks(viewController);
 			}
 			else
 			{
-				base.PushViewController(viewController, animated);
+				_isPushingViewController = true;
+
+				try
+				{
+					base.PushViewController(viewController, animated);
+				}
+				finally
+				{
+					_isPushingViewController = false;
+				}
 			}
 		}
 
 		public override UIViewController PopViewController(bool animated)
 		{
 			_pendingViewControllers = null;
-
-			if (!animated && ViewControllers is { Length: > 1 } stack)
-			{
-				Microsoft.Maui.Platform.NavigationTransitionDriver.OnUnanimatedNavigation(
-					ShellSection as IView, UINavigationControllerOperation.Pop, PageForViewController(stack[stack.Length - 1]), PageForViewController(stack[stack.Length - 2]));
-			}
-
 			if (IsInMoreTab && ParentViewController is UITabBarController tabBarController)
 			{
-				if (tabBarController is ShellItemRenderer poppingItem)
-					poppingItem.MoreNavigationRunsPageTransition = false;
-
 				var viewController = tabBarController.MoreNavigationController.PopViewController(animated);
-				CompleteMoreNavigationAfterTransition(tabBarController, viewController);
+				HandleMoreNavigationCompletionTasks(viewController);
 				return viewController;
 			}
 
 			return base.PopViewController(animated);
-		}
-
-		// With a page transition running, the navigation task completes when it has finished. Otherwise (UIKit's own
-		// animation, or none) it completes straight away, as it always has under the More tab.
-		void CompleteMoreNavigationAfterTransition(UITabBarController tabBarController, UIViewController viewController)
-		{
-			var moreNavigationController = tabBarController.MoreNavigationController;
-
-			// AnimateAlongsideTransition returns false when no transition is running; complete straight away then.
-			if (tabBarController is ShellItemRenderer { MoreNavigationRunsPageTransition: true }
-				&& moreNavigationController.GetTransitionCoordinator() is { } coordinator
-				&& coordinator.AnimateAlongsideTransition(_ => { }, _ => HandleMoreNavigationCompletionTasks(viewController)))
-			{
-				return;
-			}
-
-			HandleMoreNavigationCompletionTasks(viewController);
 		}
 
 		private void HandleMoreNavigationCompletionTasks(UIViewController viewController)
@@ -952,89 +874,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 
 			return this;
-		}
-
-		void SetMoreNavigationBackAction(UIViewController controller)
-		{
-			if ((OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16)) &&
-				controller.NavigationItem.BackAction is null)
-				controller.NavigationItem.BackAction = UIAction.Create((e) => SendPop(ActiveNavigationController().TopViewController));
-		}
-
-		internal void OnMoreNavigationCompleted(UINavigationController more, UIViewController popped, UIViewController shown)
-		{
-			if (_disposed || _reconcilingMoreStack || _renderer?.ViewController is not { } root ||
-				_shellSection is not { } section)
-				return;
-
-			var stack = section.Stack;
-			int destination = more.GetMorePopDestinationIndex(popped, shown, root, stack);
-			if (destination < 0)
-				return;
-
-			CompleteNativePop(section, destination);
-		}
-
-		void CompleteNativePop(ShellSection section, int destination)
-		{
-			var stack = section.Stack;
-			if (destination < stack.Count - 2)
-			{
-				for (int i = stack.Count - 1; i > destination; i--)
-				{
-					if (_trackers.Remove(stack[i], out var tracker))
-						tracker.Dispose();
-				}
-				if (destination == 0)
-					((IShellSectionController)section).SendPoppingToRoot(Task.CompletedTask);
-				else
-					section.SendCompletedNativePopTo(destination);
-			}
-			else
-			{
-				SendPoppedOnCompletion(Task.CompletedTask);
-			}
-		}
-
-		void CompleteSectionOwnedNativePop(UINavigationController navigation, UIViewController shown)
-		{
-			if (_reconcilingMoreStack || _pendingViewControllers is not null || !_isInMoreTab || _renderer?.ViewController is not { } root ||
-				_shellSection is not { } section || ParentViewController is not ShellItemRenderer item ||
-				!item.UsingAdaptiveTabs || item.SelectedViewController != this || item.UsesLegacyMoreNavigation(section.Parent as ShellItem))
-				return;
-
-			int destination = navigation.GetNativePopDestinationIndex(shown, root, section.Stack);
-			if (destination >= 0)
-				CompleteNativePop(section, destination);
-		}
-
-		internal bool ReconcileMoreNavigationStack(UITabBarController controller, bool useMore)
-		{
-			if (_reconcilingMoreStack || (!_isInMoreTab && !_transferredStackToMore) || _renderer?.ViewController is not { } root)
-				return false;
-
-			_reconcilingMoreStack = true;
-			try
-			{
-				if (!controller.ReconcileMoreNavigationStack(this, root, ShellSection.Stack, useMore))
-					return false;
-
-				_transferredStackToMore = useMore;
-				if (useMore)
-				{
-					for (int i = 1; i < ShellSection.Stack.Count; i++)
-					{
-						if (ShellSection.Stack[i]?.Handler is IPlatformViewHandler { ViewController: { } pageController })
-							SetMoreNavigationBackAction(pageController);
-					}
-				}
-				_pendingViewControllers = null;
-				return true;
-			}
-			finally
-			{
-				_reconcilingMoreStack = false;
-			}
 		}
 
 		UIViewController[] NavigationViewControllers()
@@ -1097,13 +936,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_trackers[page] = tracker;
 
 			var parentTabBar = ParentViewController as UITabBarController;
-
-			// A section under the More tab is shown by the tab bar's More controller (which is then selected), not by
-			// this renderer: its pushes are visible too, and complete through HandleMoreNavigationCompletionTasks, after
-			// a page transition when one runs.
-			var showsPresentation = parentTabBar == null
-				|| ReferenceEquals(parentTabBar.SelectedViewController, this)
-				|| (IsInMoreTab && ReferenceEquals(parentTabBar.SelectedViewController, parentTabBar.MoreNavigationController));
+			var showsPresentation = parentTabBar == null || ReferenceEquals(parentTabBar.SelectedViewController, this);
 			if (completionSource != null && showsPresentation)
 				_completionTasks[pageViewController] = completionSource;
 
@@ -1201,25 +1034,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			[Foundation.Preserve(Conditional = true)]
 			public new IUIViewControllerAnimatedTransitioning GetAnimationControllerForOperation(UINavigationController navigationController, UINavigationControllerOperation operation, UIViewController fromViewController, UIViewController toViewController)
 			{
-				if (!_self.TryGetTarget(out var self) || self._disposed)
-					return null;
-
-				// The page-transition properties and the provider chain; null keeps UIKit's own animation.
-				return self._transitionDriver.GetAnimationController(
-					self.ShellSection as IView,
-					operation,
-					self.PageForViewController(fromViewController),
-					self.PageForViewController(toViewController));
-			}
-
-			[Export("navigationController:interactionControllerForAnimationController:")]
-			[Foundation.Preserve(Conditional = true)]
-			public new IUIViewControllerInteractiveTransitioning GetInteractionControllerForAnimationController(UINavigationController navigationController, IUIViewControllerAnimatedTransitioning animationController)
-			{
-				if (!_self.TryGetTarget(out var self) || self._disposed)
-					return null;
-
-				return self._transitionDriver.GetInteractionController();
+				return null;
 			}
 
 			public override void DidShowViewController(UINavigationController navigationController, [Transient] UIViewController viewController, bool animated)
@@ -1227,26 +1042,21 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				if (!_self.TryGetTarget(out var self) || self._disposed)
 					return;
 
-				bool wasInteractivePop = self._interactivePopGesturePending;
 				self._interactivePopGesturePending = false;
-				self._transitionDriver.TransitionEnded();
 				(navigationController.NavigationBar as MauiNavigationBar)?.RefreshIfNeeded();
 
 				var tasks = self._completionTasks;
 				var popTask = self._popCompletionTask;
 
-				// UIKit can report a nil controller when the stack moved into the tab bar's More controller mid-transition.
-				if (viewController is not null && tasks.TryGetValue(viewController, out var source))
+				if (tasks.TryGetValue(viewController, out var source))
 				{
 					source.TrySetResult(true);
 					tasks.Remove(viewController);
 				}
-				else if (popTask is { Task.IsCompleted: false })
+				else
 				{
-					popTask.TrySetResult(true);
+					popTask?.TrySetResult(true);
 				}
-				else if (!wasInteractivePop && tasks.Count == 0)
-					self.CompleteSectionOwnedNativePop(navigationController, viewController);
 			}
 
 			public override void WillShowViewController(UINavigationController navigationController, [Transient] UIViewController viewController, bool animated)
@@ -1300,9 +1110,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			void OnInteractionChanged(IUIViewControllerTransitionCoordinatorContext context)
 			{
-				if (context.IsCancelled && _self.TryGetTarget(out var cancelled) && !cancelled._disposed)
-					cancelled._transitionDriver.TransitionEnded();
-
 				if (!context.IsCancelled)
 				{
 					if (!_self.TryGetTarget(out var self) || self._disposed)
