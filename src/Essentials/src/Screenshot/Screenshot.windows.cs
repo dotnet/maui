@@ -101,6 +101,9 @@ namespace Microsoft.Maui.Media
 			return EncodeAsync(format, ms);
 		}
 
+		Task<byte[]> PlatformToPixelBufferAsync() =>
+			Task.FromResult(_bytes);
+
 		async Task EncodeAsync(ScreenshotFormat format, IRandomAccessStream ms)
 		{
 			var f = ToBitmapEncoder(format);
