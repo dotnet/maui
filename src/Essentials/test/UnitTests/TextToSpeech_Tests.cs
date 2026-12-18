@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Media;
@@ -11,6 +12,45 @@ namespace Tests
 		[Fact]
 		public async Task TextToSpeech_Speak_Fail_On_NetStandard() =>
 			await Assert.ThrowsAsync<NotImplementedInReferenceAssemblyException>(() => TextToSpeech.SpeakAsync("Xamarin Essentials!", cancelToken: TestContext.Current.CancellationToken));
+
+		[Fact]
+		public async Task CancelingQueuedSpeechDoesNotLetNextSpeechStartEarly()
+		{
+			var textToSpeech = new TextToSpeechImplementation();
+			using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+			timeout.CancelAfter(TimeSpan.FromSeconds(10));
+			using var queuedCancellation = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+			var finishActive = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var nextStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			var active = textToSpeech.QueueSpeechAsync(() => finishActive.Task, timeout.Token);
+			Task next;
+			try
+			{
+				var queued = textToSpeech.QueueSpeechAsync(
+					() => throw new InvalidOperationException("The canceled utterance should not start."),
+					queuedCancellation.Token);
+
+				queuedCancellation.Cancel();
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued.WaitAsync(timeout.Token));
+				Assert.True(queued.IsCanceled);
+
+				next = textToSpeech.QueueSpeechAsync(() =>
+				{
+					nextStarted.SetResult();
+					return Task.CompletedTask;
+				}, timeout.Token);
+
+				Assert.False(nextStarted.Task.IsCompleted, "The next utterance started while the active utterance was still running.");
+			}
+			finally
+			{
+				finishActive.SetResult();
+			}
+
+			await Task.WhenAll(active, next).WaitAsync(timeout.Token);
+			Assert.True(nextStarted.Task.IsCompleted);
+		}
 
 		[Theory]
 		[InlineData(-0.1f, null, null)]
@@ -120,6 +160,31 @@ namespace Tests
 		public void ProsodyRate_DefaultRate_ReturnsMedium()
 		{
 			Assert.Equal("medium", TextToSpeechImplementation.ProsodyRate(1.0f));
+		}
+
+		[Theory]
+		[InlineData("abcdefghijkl", 4, "abcd", "efgh", "ijkl")]
+		[InlineData("abc,defg", 4, "abc,", "defg")]
+		[InlineData("abc,defg", 3, "abc", ",de", "fg")]
+		[InlineData("ab cdef", 4, "ab ", "cdef")]
+		[InlineData("abc\U0001F600def", 4, "abc", "\U0001F600de", "f")]
+		public void SplitSpeak_PreservesTextAndRespectsChunkLimit(string text, int max, params string[] expected)
+		{
+			var chunks = TextToSpeech.SplitSpeak(text, max);
+
+			Assert.Equal(expected, chunks);
+		}
+
+		[Fact]
+		public void SplitSpeak_HandlesLongTextAtAndroidLimit()
+		{
+			const int max = 4000;
+			var text = new string('a', 4500);
+
+			var chunks = TextToSpeech.SplitSpeak(text, max);
+
+			Assert.Equal(text, string.Concat(chunks));
+			Assert.All(chunks, chunk => Assert.InRange(chunk.Length, 1, max));
 		}
 
 		[Fact]
