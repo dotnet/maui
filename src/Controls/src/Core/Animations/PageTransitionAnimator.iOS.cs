@@ -278,7 +278,7 @@ namespace Microsoft.Maui.Controls.Animations
 			static HeroFlight? Create(UIView container, VisualElement from, VisualElement to, UIView source, UIView target)
 			{
 				var fromSnapshot = source.SnapshotView(false);
-				var toSnapshot = target.SnapshotView(true);
+				var toSnapshot = Render(target);
 				if (fromSnapshot is null || toSnapshot is null)
 				{
 					return null;
@@ -300,6 +300,34 @@ namespace Microsoft.Maui.Controls.Animations
 				source.Hidden = true;
 				target.Hidden = true;
 				return flight;
+			}
+
+			/// <summary>
+			/// <paramref name="view"/> drawn now, as an image. The target can't be a snapshot view taken after screen updates:
+			/// that is only rendered at the next screen update, by which time the target is hidden, so it would fly empty.
+			/// </summary>
+			internal static UIImageView Render(UIView view)
+			{
+				var bounds = view.Bounds;
+				var format = new UIGraphicsImageRendererFormat { Opaque = false };
+				if (view.TraitCollection.DisplayScale > 0)
+				{
+					format.Scale = view.TraitCollection.DisplayScale;
+				}
+
+				using var renderer = new UIGraphicsImageRenderer(bounds.Size, format);
+				var image = renderer.CreateImage(context =>
+				{
+					// Drawn at the image's origin: the bounds origin isn't zero when the view is scrolled.
+					if (!view.DrawViewHierarchy(new CGRect(CGPoint.Empty, bounds.Size), true))
+					{
+						// Not in a window (nothing to draw the hierarchy from): the layer tree is still drawn.
+						context.CGContext.TranslateCTM(-bounds.X, -bounds.Y);
+						view.Layer.RenderInContext(context.CGContext);
+					}
+				});
+
+				return new UIImageView(image) { ContentMode = UIViewContentMode.ScaleToFill };
 			}
 
 			static UIView? PlatformView(VisualElement element)
