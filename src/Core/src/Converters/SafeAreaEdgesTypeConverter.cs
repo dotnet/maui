@@ -25,61 +25,53 @@ namespace Microsoft.Maui.Converters
 			{
 				strValue = strValue.Trim();
 
-				// Split by comma - if no comma, we get a single part.
-				// Every part is validated, but only the first four are kept since that's the most we can use.
-				Span<SafeAreaRegions> regions = stackalloc SafeAreaRegions[4];
-				int count = 0;
+				// Split by comma - if no comma, we get array with single element
+				var parts = strValue.Split(',');
+				var regions = new SafeAreaRegions[parts.Length];
 
-				foreach (Range range in strValue.AsSpan().Split(','))
+				for (int i = 0; i < parts.Length; i++)
 				{
-					var region = ParseRegion(strValue.AsSpan(range).Trim());
-					if (count < regions.Length)
-					{
-						regions[count] = region;
-					}
+					var part = parts[i].Trim();
 
-					count++;
+					// Performance optimization: use string comparison instead of Enum.TryParse
+					// since SafeAreaRegions has specific values
+					if (string.Equals(part, "All", StringComparison.OrdinalIgnoreCase))
+					{
+						regions[i] = SafeAreaRegions.All;
+					}
+					else if (string.Equals(part, "None", StringComparison.OrdinalIgnoreCase))
+					{
+						regions[i] = SafeAreaRegions.None;
+					}
+					else if (string.Equals(part, "Container", StringComparison.OrdinalIgnoreCase))
+					{
+						regions[i] = SafeAreaRegions.Container;
+					}
+					else if (string.Equals(part, "SoftInput", StringComparison.OrdinalIgnoreCase))
+					{
+						regions[i] = SafeAreaRegions.SoftInput;
+					}
+					else if (string.Equals(part, "Default", StringComparison.OrdinalIgnoreCase))
+					{
+						regions[i] = SafeAreaRegions.Default;
+					}
+					else
+					{
+						throw new FormatException($"Cannot convert \"{part}\" into {typeof(SafeAreaRegions)}");
+					}
 				}
 
 				// Convert array to SafeAreaEdges using the same logic as before
-				return count switch
+				return regions.Length switch
 				{
 					1 => new SafeAreaEdges(regions[0]),
 					2 => new SafeAreaEdges(regions[0], regions[1]), // horizontal, vertical
 					4 => new SafeAreaEdges(regions[0], regions[1], regions[2], regions[3]), // left, top, right, bottom
-					_ => throw new FormatException($"SafeAreaEdges must have 1, 2, or 4 values, but got {count}")
+					_ => throw new FormatException($"SafeAreaEdges must have 1, 2, or 4 values, but got {regions.Length}")
 				};
 			}
 
 			throw new FormatException($"Cannot convert \"{strValue}\" into {typeof(SafeAreaEdges)}");
-		}
-
-		static SafeAreaRegions ParseRegion(ReadOnlySpan<char> part)
-		{
-			// Performance optimization: use string comparison instead of Enum.TryParse
-			// since SafeAreaRegions has specific values
-			if (part.Equals("All", StringComparison.OrdinalIgnoreCase))
-			{
-				return SafeAreaRegions.All;
-			}
-			else if (part.Equals("None", StringComparison.OrdinalIgnoreCase))
-			{
-				return SafeAreaRegions.None;
-			}
-			else if (part.Equals("Container", StringComparison.OrdinalIgnoreCase))
-			{
-				return SafeAreaRegions.Container;
-			}
-			else if (part.Equals("SoftInput", StringComparison.OrdinalIgnoreCase))
-			{
-				return SafeAreaRegions.SoftInput;
-			}
-			else if (part.Equals("Default", StringComparison.OrdinalIgnoreCase))
-			{
-				return SafeAreaRegions.Default;
-			}
-
-			throw new FormatException($"Cannot convert \"{part.ToString()}\" into {typeof(SafeAreaRegions)}");
 		}
 
 		public override object ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture, object? value, Type destinationType)
