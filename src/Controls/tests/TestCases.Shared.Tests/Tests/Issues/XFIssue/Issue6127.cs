@@ -1,4 +1,4 @@
-﻿#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS // Secondary ToolBar still not supported for Shell page of iOS and Catalyst Issue Link: https://github.com/dotnet/maui/issues/30674
+﻿#if TEST_FAILS_ON_CATALYST // Secondary ToolBar still not supported for Shell page of Catalyst Issue Link: https://github.com/dotnet/maui/issues/30674
 using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;
@@ -18,14 +18,31 @@ public class Issue6127 : _IssuesUITest
 	[Category(UITestCategories.ToolbarItem)]
 	public void Issue6127Test()
 	{
-		//AutomationId for ToolBarIcon is not works in android
-#if ANDROID
-		App.WaitForElement(AppiumQuery.ByXPath("//android.widget.Button[@content-desc='PrimaryToolbarIcon']"));
-#else
-		App.WaitForElement("PrimaryToolbarIcon");
-#endif
+		var device = App.GetTestDevice();
+		WaitForPrimaryToolbarItem(device);
+		App.WaitForMoreButton();
 		App.TapMoreButton();
-		App.WaitForElement("Coffee");
+		WaitForSecondaryToolbarItem(device);
+	}
+
+	void WaitForPrimaryToolbarItem(TestDevice device)
+	{
+		const string message = "The primary item did not appear in the toolbar.";
+		if (device == TestDevice.Android)
+			App.WaitForElement(AppiumQuery.ByXPath("//android.widget.Button[@content-desc='PrimaryToolbarIcon']"), timeoutMessage: message);
+		else if (device == TestDevice.iOS)
+			App.WaitForElement(AppiumQuery.ByXPath("//*[@label='Primary Coffee']"), timeoutMessage: message);
+		else
+			App.WaitForElement("PrimaryToolbarIcon", timeoutMessage: message);
+	}
+
+	void WaitForSecondaryToolbarItem(TestDevice device)
+	{
+		const string message = "The Coffee item did not appear in the toolbar overflow.";
+		if (device == TestDevice.iOS)
+			App.WaitForElement(AppiumQuery.ByXPath("//*[@name='Coffee' or @label='Coffee' or @name='SecondaryToolbarIcon' or @identifier='SecondaryToolbarIcon']"), timeoutMessage: message);
+		else
+			App.WaitForElement("Coffee", timeoutMessage: message);
 	}
 }
 #endif

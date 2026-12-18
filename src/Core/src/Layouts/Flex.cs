@@ -9,6 +9,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Microsoft.Maui.Layouts.Flex
 {
@@ -241,45 +242,6 @@ namespace Microsoft.Maui.Layouts.Flex
 		public Item? Parent { get; private set; }
 		bool ShouldOrderChildren { get; set; }
 
-		sealed class OrderedKeysBuffer
-		{
-			long[] _keys = Array.Empty<long>();
-			int _count;
-
-			public int Count => _count;
-
-			public int GetItemIndex(int index)
-			{
-#if NET8_0_OR_GREATER
-				ArgumentOutOfRangeException.ThrowIfNegative(index);
-				ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, _count);
-#else
-				if ((uint)index >= (uint)_count)
-					throw new ArgumentOutOfRangeException(nameof(index));
-#endif
-
-				// The low 32 bits of each sort key store the original child index.
-				return (int)(uint)_keys[index];
-			}
-
-			public void SetKeys(Item item)
-			{
-				_count = item.Count;
-				if (_keys.Length < _count)
-					Array.Resize(ref _keys, _count);
-
-				for (int i = 0; i < _count; i++)
-					// Pack Order in the high 32 bits and the original index in the low 32 bits,
-					// so sorting also preserves insertion order for equal Order values.
-					_keys[i] = ((long)item[i].Order << 32) | (uint)i;
-
-				Array.Sort(_keys, 0, _count);
-			}
-		}
-
-		// Reused across layout passes to avoid allocating when children must be reordered.
-		OrderedKeysBuffer? orderedKeysBuffer;
-
 		///<summary>This property defines how the layout engine will distribute space between and around child items that have been arranged on multiple lines. This property is ignored if the root item does not have its <see cref="P:Microsoft.Maui.Controls.Flex.Item.Wrap" /> property set to Wrap or WrapReverse.</summary>
 		///<remarks>The default value for this property is Stretch.</remarks>
 		/// <value>The content of the align.</value>
@@ -320,9 +282,6 @@ namespace Microsoft.Maui.Layouts.Flex
 		public float Height { get; set; } = float.NaN;
 
 		public bool IsVisible { get; set; } = true;
-
-		/// <summary>Gets or sets whether the owner must re-read this item's flex properties (order, grow, shrink, basis and align-self) before the next layout.</summary>
-		internal bool NeedsFlexPropertiesUpdate { get; set; }
 
 		/// <summary>This property defines how the layout engine will distribute space between and around child items along the main-axis.</summary>
 		/// <value>Any value part of the<see cref="T:Microsoft.Maui.Controls.Flex.Align" /> enumeration, with the exception of Stretch and Auto.</value>
@@ -547,17 +506,16 @@ namespace Microsoft.Maui.Layouts.Flex
 				// is set to stretch, ignore the value returned by the callback.
 				if (child.SelfSizing != null)
 				{
-					float self_width = child.Frame[2];
-					float self_height = child.Frame[3];
+					float[] size = { child.Frame[2], child.Frame[3] };
 
-					child.SelfSizing(child, ref self_width, ref self_height, inMeasureMode);
+					child.SelfSizing(child, ref size[0], ref size[1], inMeasureMode);
 
 					for (int j = 0; j < 2; j++)
 					{
 						int size_off = j + 2;
 						if (size_off == layout.frame_size2_i && child_align(child, item) == AlignItems.Stretch && layout.align_dim > 0)
 							continue;
-						float val = j == 0 ? self_width : self_height;
+						float val = size[j];
 						if (!float.IsNaN(val))
 							child.Frame[size_off] = val;
 					}
@@ -645,13 +603,13 @@ namespace Microsoft.Maui.Layouts.Flex
 			// In wrap mode we may need to tweak the position of each line according to
 			// the align_content property as well as the cross-axis size of items that
 			// haven't been set yet.
-			if (layout.need_lines && layout.lines_count > 0)
+			if (layout.need_lines && (layout.lines?.Length ?? 0) > 0)
 			{
 				float pos = 0;
 				float spacing = 0;
 				float flex_dim = layout.align_dim - layout.lines_sizes;
 				if (flex_dim > 0)
-					layout_align(item.AlignContent, flex_dim, (uint)layout.lines_count, ref pos, ref spacing);
+					layout_align(item.AlignContent, flex_dim, (uint)(layout.lines?.Length ?? 0), ref pos, ref spacing);
 
 				float old_pos = 0;
 				if (layout.reverse2)
@@ -660,7 +618,7 @@ namespace Microsoft.Maui.Layouts.Flex
 					old_pos = layout.align_dim;
 				}
 
-				for (int i = 0; i < layout.lines_count; i++)
+				for (uint i = 0; i < (layout.lines?.Length ?? 0); i++)
 				{
 
 					flex_layout.flex_layout_line line = layout.lines![i];
@@ -701,7 +659,7 @@ namespace Microsoft.Maui.Layouts.Flex
 				}
 			}
 
-			layout.cleanup(item);
+			layout.cleanup();
 		}
 
 		float MarginThickness(bool vertical) =>
@@ -926,20 +884,9 @@ namespace Microsoft.Maui.Layouts.Flex
 
 			if (layout.need_lines)
 			{
-				if (layout.lines is null || layout.lines_count == layout.lines.Length)
-				{
-					// Grow geometrically: growing by one line at a time allocated O(n^2) bytes for n lines.
-					// The last line of the pass (child_end == item.Count) only needs room for itself, so a
-					// single line still takes one 1-element array. If doubling could overflow, grow by one
-					// line as before.
-					int capacity = layout.lines_count + 1;
-					if (child_end != item.Count && layout.lines_count <= int.MaxValue / 2)
-						capacity = Math.Max(2, layout.lines_count * 2);
+				Array.Resize(ref layout.lines, (layout.lines?.Length ?? 0) + 1);
 
-					Array.Resize(ref layout.lines, capacity);
-				}
-
-				ref flex_layout.flex_layout_line line = ref layout.lines[layout.lines_count++];
+				ref flex_layout.flex_layout_line line = ref layout.lines[layout.lines.Length - 1];
 
 				line.child_begin = child_begin;
 				line.child_end = child_end;
@@ -993,7 +940,7 @@ namespace Microsoft.Maui.Layouts.Flex
 			public uint frame_pos2_i;           // cross axis position
 			public uint frame_size_i;           // main axis size
 			public uint frame_size2_i;          // cross axis size
-			OrderedKeysBuffer? ordered_keys;
+			int[]? ordered_indices;
 
 			// Set for each line layout.
 			public float line_dim;              // the cross axis size
@@ -1015,7 +962,6 @@ namespace Microsoft.Maui.Layouts.Flex
 			};
 
 			public flex_layout_line[]? lines;
-			public int lines_count;             // number of recorded lines (lines may have spare capacity)
 			public float lines_sizes;
 
 			//LAYOUT_RESET
@@ -1065,10 +1011,15 @@ namespace Microsoft.Maui.Layouts.Flex
 						break;
 				}
 
-				ordered_keys = null;
+				ordered_indices = null;
 				if (item.ShouldOrderChildren && item.Count > 0)
 				{
-					ordered_keys = GetOrderedKeys(item);
+					// Sort original indices by each child's Order using a stable sort.
+					// OrderBy is guaranteed stable in .NET, preserving insertion order
+					// for children with equal Order values.
+					ordered_indices = Enumerable.Range(0, item.Count)
+						.OrderBy(i => item[i].Order)
+						.ToArray();
 				}
 
 				flex_dim = 0;
@@ -1092,47 +1043,16 @@ namespace Microsoft.Maui.Layouts.Flex
 
 				need_lines = wrap && item.AlignContent != AlignContent.Start;
 				lines = null;
-				lines_count = 0;
 				lines_sizes = 0;
 			}
 
-			// Returns null when the children are already in order. Otherwise each key packs
-			// (Order, original index), so sorting the unique keys is equivalent to a stable sort
-			// by Order that preserves insertion order for equal values.
-			static OrderedKeysBuffer? GetOrderedKeys(Item item)
-			{
-				int count = item.Count;
-				bool sorted = true;
-				for (int i = 1; i < count; i++)
-				{
-					if (item[i - 1].Order > item[i].Order)
-					{
-						sorted = false;
-						break;
-					}
-				}
-
-				if (sorted)
-					return null;
-
-				// Lease the buffer for this pass so a reentrant layout of the same item cannot overwrite it.
-				var keys = item.orderedKeysBuffer;
-				item.orderedKeysBuffer = null;
-				keys ??= new OrderedKeysBuffer();
-				keys.SetKeys(item);
-				return keys;
-			}
-
 			public Item child_at(Item item, int i) =>
-				item[ordered_keys is null ? i : ordered_keys.GetItemIndex(i)];
+				item[ordered_indices?[i] ?? i];
 
-			public void cleanup(Item item)
+			public void cleanup()
 			{
-				if (ordered_keys is not null)
-					item.orderedKeysBuffer = ordered_keys;
-				ordered_keys = null;
+				ordered_indices = null;
 				lines = null;
-				lines_count = 0;
 			}
 		}
 	}
