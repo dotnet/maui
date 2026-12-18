@@ -194,20 +194,22 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ButtonMeasuresFittedImageWithoutChangingNativeImage()
+		[Theory]
+		[InlineData(-1, 16)]
+		[InlineData(32, 28)]
+		public async Task ButtonMeasuresFittedImageWithoutChangingNativeImage(double widthRequest, double expectedHeight)
 		{
-			var button = new Button { MinimumWidthRequest = 44, Padding = 6 };
+			var button = new Button { WidthRequest = widthRequest, MinimumWidthRequest = 44, Padding = 6 };
 			var handler = await CreateHandlerAsync<ButtonHandler>(button);
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var nativeButton = GetPlatformButton(handler);
-				using var renderer = new UIGraphicsImageRenderer(new CGSize(50, 50));
-				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, 50, 50)));
+				using var renderer = new UIGraphicsImageRenderer(new CGSize(100, 50));
+				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, 100, 50)));
 				nativeButton.SetImage(image, UIControlState.Normal);
 				var originalImage = nativeButton.CurrentImage!.Handle;
 
-				Assert.Equal(new Size(44, 44), ((IView)button).Measure(20, double.PositiveInfinity));
+				Assert.Equal(new Size(44, expectedHeight), ((IView)button).Measure(20, double.PositiveInfinity));
 				Assert.Equal(originalImage, nativeButton.CurrentImage!.Handle);
 			});
 		}

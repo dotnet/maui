@@ -260,13 +260,18 @@ namespace Microsoft.Maui.Platform
 		{
 			var child = FirstSubview;
 			CGSize returnSize;
-			var widthConstraint = IsExplicitSet(virtualViewWidth) ? virtualViewWidth : originalSpec.Width;
-			var heightConstraint = IsExplicitSet(virtualViewHeight) ? virtualViewHeight : originalSpec.Height;
-			if (view.Handler is IButtonHandler && CrossPlatformLayout is not null && child is UIButton { CurrentImage: not null })
+			var widthIsExplicit = IsExplicitSet(virtualViewWidth);
+			var heightIsExplicit = IsExplicitSet(virtualViewHeight);
+			var widthConstraint = widthIsExplicit ? virtualViewWidth : originalSpec.Width;
+			var heightConstraint = heightIsExplicit ? virtualViewHeight : originalSpec.Height;
+			if ((widthIsExplicit || heightIsExplicit) && view.Handler is IButtonHandler &&
+				CrossPlatformLayout is not null && child is UIButton { CurrentImage: not null })
 			{
-				// Fit the image to the resolved desired-size constraints. LayoutSubviews still uses actual bounds.
-				widthConstraint = ViewHandlerExtensions.ResolveConstraints(widthConstraint, virtualViewWidth, view.MinimumWidth, view.MaximumWidth);
-				heightConstraint = ViewHandlerExtensions.ResolveConstraints(heightConstraint, virtualViewHeight, view.MinimumHeight, view.MaximumHeight);
+				// Keep the parent's constraint on auto-sized axes so minimums don't inflate the other dimension.
+				if (widthIsExplicit)
+					widthConstraint = ViewHandlerExtensions.ResolveConstraints(widthConstraint, virtualViewWidth, view.MinimumWidth, view.MaximumWidth);
+				if (heightIsExplicit)
+					heightConstraint = ViewHandlerExtensions.ResolveConstraints(heightConstraint, virtualViewHeight, view.MinimumHeight, view.MaximumHeight);
 			}
 
 			if (child is null)
