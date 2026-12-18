@@ -12,7 +12,6 @@ using Microsoft.Maui;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
@@ -22,15 +21,20 @@ namespace Microsoft.Maui.Controls
 	/// <remarks><see cref = "Page" /> is primarily a base class for more useful derived types. Objects that are derived from the <see cref="Page"/> class are most prominently used as the top level UI element in .NET MAUI applications. In addition to their role as the main pages of applications, <see cref="Page"/> objects and their descendants can be used with navigation classes, such as <see cref="NavigationPage"/> or <see cref="FlyoutPage"/>, among others, to provide rich user experiences that conform to the expected behaviors on each platform.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	[ElementHandler(typeof(PageHandler))]
 #if WINDOWS
-	[WinRT.GeneratedBindableCustomProperty(["Title"], [])]
+	[WinRT.GeneratedBindableCustomProperty(new[] { nameof(Title) }, new Type[] { })]
 #endif
 	public partial class Page : VisualElement, ILayout, IPageController, IElementConfiguration<Page>, IPaddingElement, ISafeAreaView2, IView, ITitledElement, IToolbarElement, ISafeAreaView, IConstrainedView
 #if IOS
 	,IiOSPageSpecifics
 #endif
 	{
+		/// <summary>
+		/// The identifier used by the internal messaging system to set <see cref="IsBusy"/>.
+		/// </summary>
+		/// <remarks>For internal use only. This API can be changed or removed without notice at any time.</remarks>
+		public const string BusySetSignalName = "Microsoft.Maui.Controls.BusySet";
+
 		/// <summary>
 		/// The identifier used by the internal messaging system to display an alert dialog.
 		/// </summary>
@@ -49,19 +53,23 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>For internal use only. This API can be changed or removed without notice at any time.</remarks>
 		public const string ActionSheetSignalName = "Microsoft.Maui.Controls.ShowActionSheet";
 
-		internal static readonly BindableProperty IgnoresContainerAreaProperty = BindableProperty<bool>.CreateCompatible(nameof(IgnoresContainerArea), typeof(Page), false);
+		internal static readonly BindableProperty IgnoresContainerAreaProperty = BindableProperty.Create(nameof(IgnoresContainerArea), typeof(bool), typeof(Page), BooleanBoxes.FalseBox);
 
 		/// <summary>Bindable property for <see cref="BackgroundImageSource"/>.</summary>
-		public static readonly BindableProperty BackgroundImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(BackgroundImageSource), typeof(Page), default(ImageSource));
+		public static readonly BindableProperty BackgroundImageSourceProperty = BindableProperty.Create(nameof(BackgroundImageSource), typeof(ImageSource), typeof(Page), default(ImageSource));
+
+		/// <summary>Bindable property for <see cref="IsBusy"/>.</summary>
+		[Obsolete("Page.IsBusy is obsolete and has no replacement. Remove usage. This property will be removed in a future release.")]
+		public static readonly BindableProperty IsBusyProperty = BindableProperty.Create(nameof(IsBusy), typeof(bool), typeof(Page), BooleanBoxes.FalseBox, propertyChanged: (bo, o, n) => ((Page)bo).OnPageBusyChanged());
 
 		/// <summary>Bindable property for <see cref="Padding"/>.</summary>
 		public static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
 
 		/// <summary>Bindable property for <see cref="Title"/>.</summary>
-		public static readonly BindableProperty TitleProperty = BindableProperty<string>.CreateCompatible(nameof(Title), typeof(Page), null);
+		public static readonly BindableProperty TitleProperty = BindableProperty.Create(nameof(Title), typeof(string), typeof(Page), null);
 
 		/// <summary>Bindable property for <see cref="IconImageSource"/>.</summary>
-		public static readonly BindableProperty IconImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(IconImageSource), typeof(Page), default(ImageSource), propertyChanged: OnImageSourceChanged);
+		public static readonly BindableProperty IconImageSourceProperty = BindableProperty.Create(nameof(IconImageSource), typeof(ImageSource), typeof(Page), default(ImageSource), propertyChanged: OnImageSourceChanged);
 
 		readonly Lazy<PlatformConfigurationRegistry<Page>> _platformConfigurationRegistry;
 
@@ -70,7 +78,8 @@ namespace Microsoft.Maui.Controls
 
 		internal View TitleView;
 
-		List<Action> _pendingActions = new List<Action>();
+		readonly List<Action> _pendingActions = new List<Action>();
+		bool _waitingForPendingActionsLoad;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="Page"/> class.
@@ -99,8 +108,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ImageSource BackgroundImageSource
 		{
-			get { return GetValue((BindableProperty<ImageSource>)BackgroundImageSourceProperty); }
-			set { SetValue((BindableProperty<ImageSource>)BackgroundImageSourceProperty, value); }
+			get { return (ImageSource)GetValue(BackgroundImageSourceProperty); }
+			set { SetValue(BackgroundImageSourceProperty, value); }
 		}
 
 		/// <summary>
@@ -109,8 +118,22 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>For example, this icon might be shown in the flyout menu or a tab bar together with <see cref="Title"/>.</remarks>
 		public ImageSource IconImageSource
 		{
-			get { return GetValue((BindableProperty<ImageSource>)IconImageSourceProperty); }
-			set { SetValue((BindableProperty<ImageSource>)IconImageSourceProperty, value); }
+			get { return (ImageSource)GetValue(IconImageSourceProperty); }
+			set { SetValue(IconImageSourceProperty, value); }
+		}
+
+		/// <summary>
+		/// Gets or sets the page busy state. This will cause the platform specific global activity indicator to show a busy state.
+		/// This is a bindable property.
+		/// </summary>
+		/// <remarks>
+		/// <para>Setting <see cref="IsBusy"/> to <see langword="true"/> on multiple pages at once will cause the global activity indicator to run until all are set back to <see langword="false"/>. It is the developer's responsibility to unset the <see cref="IsBusy"/> flag before cleaning up a page.</para>
+		/// </remarks>
+		[Obsolete("Page.IsBusy is obsolete and has no replacement. Remove usage. This property will be removed in a future release.")]
+		public bool IsBusy
+		{
+			get { return (bool)GetValue(IsBusyProperty); }
+			set { SetValue(IsBusyProperty, BooleanBoxes.Box(value)); }
 		}
 
 		/// <summary>
@@ -118,8 +141,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public Thickness Padding
 		{
-			get { return GetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty); }
-			set { SetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty, value); }
+			get { return (Thickness)GetValue(PaddingElement.PaddingProperty); }
+			set { SetValue(PaddingElement.PaddingProperty, value); }
 		}
 
 
@@ -141,8 +164,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>For example, this title might be shown in the flyout menu or a tab bar together with <see cref="IconImageSource"/>.</remarks>
 		public string Title
 		{
-			get { return GetValue((BindableProperty<string>)TitleProperty); }
-			set { SetValue((BindableProperty<string>)TitleProperty, value); }
+			get { return (string)GetValue(TitleProperty); }
+			set { SetValue(TitleProperty, value); }
 		}
 
 		/// <summary>
@@ -177,8 +200,8 @@ namespace Microsoft.Maui.Controls
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		public bool IgnoresContainerArea
 		{
-			get { return GetValue((BindableProperty<bool>)IgnoresContainerAreaProperty); }
-			set { SetValue((BindableProperty<bool>)IgnoresContainerAreaProperty, value); }
+			get { return (bool)GetValue(IgnoresContainerAreaProperty); }
+			set { SetValue(IgnoresContainerAreaProperty, BooleanBoxes.Box(value)); }
 		}
 
 		/// <summary>
@@ -189,18 +212,10 @@ namespace Microsoft.Maui.Controls
 		// TODO: Mark this obsolete and fix everywhere that references this property to use the more correct add/remove logical children
 		public ObservableCollection<Element> InternalChildren { get; } = new ObservableCollection<Element>();
 
-#if IOS || MACCATALYST
 		/// <inheritdoc/>
 #pragma warning disable CS0618 // Type or member is obsolete
 		bool ISafeAreaView.IgnoreSafeArea => !On<PlatformConfiguration.iOS>().UsingSafeArea();
 #pragma warning restore CS0618 // Type or member is obsolete
-#else
-		// Installed only when an app uses the iOS platform-specific API.
-		internal static Func<Page, bool> UsingSafeArea { get; set; }
-
-		/// <inheritdoc/>
-		bool ISafeAreaView.IgnoreSafeArea => !(UsingSafeArea?.Invoke(this) ?? false);
-#endif
 
 		bool IConstrainedView.HasFixedConstraints => true;
 
@@ -318,7 +333,7 @@ namespace Microsoft.Maui.Controls
 			args.FlowDirection = flowDirection;
 
 			var window = Window;
-			if (IsPlatformEnabled)
+			if (IsPlatformEnabled && !IsWaitingForRootPageLoad)
 			{
 				if (window is null)
 				{
@@ -330,7 +345,7 @@ namespace Microsoft.Maui.Controls
 			}
 			else
 			{
-				_pendingActions.Add(() =>
+				QueuePendingDialog(() =>
 				{
 					var w = Window;
 					if (w is not null)
@@ -389,6 +404,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="flowDirection">The flow direction to be used by the alert.</param>
 		/// <returns>A <see cref="Task"/> that contains the user's choice as a <see cref="bool"/> value. <see langword="true"/> indicates that the user accepted the alert. <see langword="false"/> indicates that the user cancelled the alert.</returns>
 		/// <exception cref="ArgumentNullException">Thrown when <paramref name="cancel"/> is <see langword="null"/> or empty.</exception>
+		/// <remarks>An alert requested during startup of a window's root page is deferred until the page is loaded.</remarks>
 		public Task<bool> DisplayAlertAsync(string title, string message, string accept, string cancel, FlowDirection flowDirection)
 		{
 			if (string.IsNullOrEmpty(cancel))
@@ -400,7 +416,7 @@ namespace Microsoft.Maui.Controls
 			args.FlowDirection = flowDirection;
 
 			var window = Window;
-			if (IsPlatformEnabled)
+			if (IsPlatformEnabled && !IsWaitingForRootPageLoad)
 			{
 				if (window is null)
 				{
@@ -412,7 +428,7 @@ namespace Microsoft.Maui.Controls
 			}
 			else
 			{
-				_pendingActions.Add(() =>
+				QueuePendingDialog(() =>
 				{
 					var w = Window;
 					if (w is not null)
@@ -441,61 +457,11 @@ namespace Microsoft.Maui.Controls
 		/// <param name="initialValue">A pre-defined response that will be displayed, and which can be edited by the user.</param>
 		/// <returns>A <see cref="Task"/> that displays a prompt display and returns the string value as entered by the user.</returns>
 		public Task<string> DisplayPromptAsync(string title, string message, string accept = "OK", string cancel = "Cancel", string placeholder = null, int maxLength = -1, Keyboard keyboard = default(Keyboard), string initialValue = "")
-			=> DisplayPromptAsync(title, message, accept, cancel, placeholder, maxLength, keyboard, initialValue, initialSelection: null);
-
-		/// <summary>
-		/// Displays a prompt dialog to the application user with the intent to capture a single string value.
-		/// </summary>
-		/// <param name="title">The title of the prompt dialog.</param>
-		/// <param name="message">The body text of the prompt dialog.</param>
-		/// <param name="accept">Text to be displayed on the 'Accept' button.</param>
-		/// <param name="cancel">Text to be displayed on the 'Cancel' button.</param>
-		/// <param name="placeholder">The placeholder text to display in the prompt. Can be <see langword="null"/> when no placeholder is desired.</param>
-		/// <param name="maxLength">The maximum length of the user response.</param>
-		/// <param name="keyboard">The keyboard type to use for the user response.</param>
-		/// <param name="initialValue">A pre-defined response that will be displayed, and which can be edited by the user.</param>
-		/// <param name="initialSelection">The selection preset to apply once when the prompt is initially presented. <see cref="PromptTextSelection.None"/> places the caret at the end without selecting text.</param>
-		/// <returns>A <see cref="Task"/> that displays a prompt display and returns the string value as entered by the user.</returns>
-		/// <exception cref="ArgumentOutOfRangeException"><paramref name="initialSelection"/> is not a defined preset.</exception>
-		/// <remarks>All arguments are required to preserve overload resolution for existing calls with null or default arguments.</remarks>
-		/// <example>
-		/// <code>
-		/// await DisplayPromptAsync("Rename", "File name:", "OK", "Cancel", null, -1, null,
-		///     "Report.pdf", initialSelection: PromptTextSelection.All);
-		/// </code>
-		/// </example>
-		public Task<string> DisplayPromptAsync(string title, string message, string accept, string cancel, string placeholder, int maxLength, Keyboard keyboard, string initialValue, PromptTextSelectionPreset initialSelection)
-			=> DisplayPromptAsync(title, message, accept, cancel, placeholder, maxLength, keyboard, initialValue, PromptTextSelection.FromPreset(initialSelection));
-
-		/// <summary>Displays a prompt dialog with an optional one-time initial text selection.</summary>
-		/// <param name="title">The title of the prompt dialog.</param>
-		/// <param name="message">The body text of the prompt dialog.</param>
-		/// <param name="accept">Text to be displayed on the 'Accept' button.</param>
-		/// <param name="cancel">Text to be displayed on the 'Cancel' button.</param>
-		/// <param name="placeholder">The placeholder text, or null when no placeholder is desired.</param>
-		/// <param name="maxLength">The maximum length of the user response.</param>
-		/// <param name="keyboard">The keyboard type to use for the user response.</param>
-		/// <param name="initialValue">A pre-defined response that can be edited by the user.</param>
-		/// <param name="initialSelection">The initial range or caret position, or null to keep native selection behavior.</param>
-		/// <returns>A task returning the entered text, or null if the prompt is canceled.</returns>
-		/// <remarks>
-		/// Selection uses UTF-16 offsets clamped to the displayed text and is not reapplied on refocus.
-		/// All arguments are required to preserve overload resolution for existing calls with null or default arguments.
-		/// </remarks>
-		/// <example>
-		/// <code>
-		/// await DisplayPromptAsync("Rename", "File name:", "OK", "Cancel", null, -1, null,
-		///     "Report.pdf", initialSelection: new PromptTextSelection(0, 6));
-		/// await DisplayPromptAsync("Rename", "File name:", "OK", "Cancel", null, -1, null,
-		///     "Report.pdf", initialSelection: new PromptTextSelection(6, 0));
-		/// </code>
-		/// </example>
-		public Task<string> DisplayPromptAsync(string title, string message, string accept, string cancel, string placeholder, int maxLength, Keyboard keyboard, string initialValue, PromptTextSelection initialSelection)
 		{
-			var args = new PromptArguments(title, message, accept, cancel, placeholder, maxLength, keyboard, initialValue, initialSelection);
+			var args = new PromptArguments(title, message, accept, cancel, placeholder, maxLength, keyboard, initialValue);
 
 			var window = Window;
-			if (IsPlatformEnabled)
+			if (IsPlatformEnabled && !IsWaitingForRootPageLoad)
 			{
 				if (window is null)
 				{
@@ -507,7 +473,7 @@ namespace Microsoft.Maui.Controls
 			}
 			else
 			{
-				_pendingActions.Add(() =>
+				QueuePendingDialog(() =>
 				{
 					var w = Window;
 					if (w is not null)
@@ -523,17 +489,53 @@ namespace Microsoft.Maui.Controls
 			return args.Result.Task;
 		}
 
-		void FlushPendingActions(object sender, EventArgs e)
+		bool IsWaitingForRootPageLoad => Window?.Page == this && !IsLoaded;
+
+		void QueuePendingDialog(Action action)
 		{
-			if (_pendingActions.Count > 0)
+			_pendingActions.Add(action);
+			if (IsPlatformEnabled && IsWaitingForRootPageLoad)
 			{
-				var actionsToProcess = _pendingActions.ToList();
-				_pendingActions.Clear();
-				foreach (var pendingAction in actionsToProcess)
-					pendingAction();
+				FlushPendingActionsWhenLoaded();
+			}
+		}
+
+		internal void FlushPendingActionsWhenLoaded()
+		{
+			if (_pendingActions.Count == 0 || _waitingForPendingActionsLoad)
+			{
+				return;
 			}
 
-			this.NavigatedTo -= FlushPendingActions;
+			_waitingForPendingActionsLoad = true;
+			Loaded += FlushPendingActions;
+		}
+
+		void FlushPendingActions(object sender, EventArgs e)
+		{
+			if (IsWaitingForRootPageLoad)
+			{
+				return;
+			}
+
+			NavigatedTo -= FlushPendingActions;
+			if (_waitingForPendingActionsLoad)
+			{
+				_waitingForPendingActionsLoad = false;
+				Loaded -= FlushPendingActions;
+			}
+
+			if (_pendingActions.Count == 0)
+			{
+				return;
+			}
+
+			var actionsToProcess = _pendingActions.ToList();
+			_pendingActions.Clear();
+			foreach (var pendingAction in actionsToProcess)
+			{
+				pendingAction();
+			}
 		}
 
 		/// <summary>
@@ -550,6 +552,10 @@ namespace Microsoft.Maui.Controls
 		/// <returns><see langword="true"/> when the back navigation was handled by the <see cref="OnBackButtonPressed"/> override, otherwise <see langword="false"/>.</returns>
 		public bool SendBackButtonPressed()
 		{
+#if WINDOWS
+			if (this is Shell shell)
+				return shell.SendBackButtonPressedWithOrigin(null);
+#endif
 			return OnBackButtonPressed();
 		}
 
@@ -595,10 +601,6 @@ namespace Microsoft.Maui.Controls
 			var window = RealParent as Window;
 			if (window == null || this == window.Page)
 				return false;
-
-			// A sheet the user may not dismiss consumes the back button, as it does the dismissal gestures.
-			if (BottomSheet.IsPresentedAsBottomSheet(this) && !BottomSheet.GetIsDismissible(this))
-				return true;
 
 			var canceled = false;
 			EventHandler handler = (sender, args) => { canceled = true; };
@@ -740,6 +742,16 @@ namespace Microsoft.Maui.Controls
 
 			_hasAppeared = true;
 
+#pragma warning disable CS0618 // TODO: Remove this API in a future release. Issue Link: https://github.com/dotnet/maui/issues/30155
+			if (IsBusy)
+			{
+				if (IsPlatformEnabled)
+					Window.AlertManager.RequestPageBusy(this, true);
+				else
+					_pendingActions.Add(() => Window.AlertManager.RequestPageBusy(this, true));
+			}
+#pragma warning restore CS0618 // Type or member is obsolete
+
 			OnAppearing();
 			Appearing?.Invoke(this, EventArgs.Empty);
 
@@ -769,6 +781,13 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			_hasAppeared = false;
+			// Disappearing callbacks can detach the page before the application is notified.
+			var application = FindApplication(this);
+
+#pragma warning disable CS0618 // TODO: Remove this API in a future release. Issue Link: https://github.com/dotnet/maui/issues/30155
+			if (IsBusy)
+				Window.AlertManager.RequestPageBusy(this, false);
+#pragma warning restore CS0618 // Type or member is obsolete
 
 			var pageContainer = this as IPageContainer<Page>;
 			pageContainer?.CurrentPage?.SendDisappearing();
@@ -776,7 +795,7 @@ namespace Microsoft.Maui.Controls
 			OnDisappearing();
 			Disappearing?.Invoke(this, EventArgs.Empty);
 
-			FindApplication(this)?.OnPageDisappearing(this);
+			application?.OnPageDisappearing(this);
 		}
 
 		Application FindApplication(Element element)
@@ -820,6 +839,15 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		void OnPageBusyChanged()
+		{
+			if (!_hasAppeared)
+				return;
+#pragma warning disable CS0618 // TODO: Remove this API in a future release. Issue Link: https://github.com/dotnet/maui/issues/30155
+			Window.AlertManager.RequestPageBusy(this, IsBusy);
+#pragma warning restore CS0618 // Type or member is obsolete
+		}
+
 		void OnToolbarItemsCollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
 		{
 			if (args.NewItems != null)
@@ -857,9 +885,8 @@ namespace Microsoft.Maui.Controls
 					return Background;
 				if (!ImageSource.IsNullOrEmpty(BackgroundImageSource))
 					return new ImageSourcePaint(BackgroundImageSource);
-				var backgroundColor = BackgroundColor;
-				if (backgroundColor.IsNotDefault())
-					return new SolidPaint(backgroundColor);
+				if (BackgroundColor.IsNotDefault())
+					return new SolidColorBrush(BackgroundColor);
 
 				return null;
 			}
@@ -878,7 +905,7 @@ namespace Microsoft.Maui.Controls
 			set => ToolbarElement.SetValue(ref _toolbar, value, Handler);
 		}
 
-		internal void SendNavigatedTo(NavigatedToEventArgs args)
+		internal void SendNavigatedTo(NavigatedToEventArgs args, Func<bool, bool> shouldResetNavigationState = null)
 		{
 			// Prevent duplicate OnNavigatedTo during a single navigation burst (fixes #23902).
 			if (HasNavigatedTo)
@@ -887,22 +914,39 @@ namespace Microsoft.Maui.Controls
 			}
 
 			HasNavigatedTo = true;
-			NavigatedTo?.Invoke(this, args);
-			OnNavigatedTo(args);
-
-			// Cascade to child page (e.g. TabbedPage → CurrentPage).
-			// On Pop, reset the child flag first — a prior tab change while a modal was open
-			// can leave it true, which would incorrectly block the pop-return (fixes #35756).
-			// PopToRoot is excluded: SendNavigatedFrom already resets all flags before PopToRoot cascades.
-			var containerChild = (this as IPageContainer<Page>)?.CurrentPage;
-			if (containerChild is not null)
+			try
 			{
-				if (args.NavigationType == NavigationType.Pop)
+				NavigatedTo?.Invoke(this, args);
+				OnNavigatedTo(args);
+
+				if (shouldResetNavigationState?.Invoke(false) == true)
 				{
-					containerChild.HasNavigatedTo = false;
+					HasNavigatedTo = false;
+					return;
 				}
 
-				containerChild.SendNavigatedTo(args);
+				// Cascade to child page (e.g. TabbedPage → CurrentPage).
+				// On Pop, reset the child flag first — a prior tab change while a modal was open
+				// can leave it true, which would incorrectly block the pop-return (fixes #35756).
+				// PopToRoot is excluded: SendNavigatedFrom already resets all flags before PopToRoot cascades.
+				var containerChild = (this as IPageContainer<Page>)?.CurrentPage;
+				if (containerChild is not null)
+				{
+					if (args.NavigationType == NavigationType.Pop)
+					{
+						containerChild.HasNavigatedTo = false;
+					}
+
+					containerChild.SendNavigatedTo(args, shouldResetNavigationState);
+				}
+
+				if (shouldResetNavigationState?.Invoke(false) == true)
+					HasNavigatedTo = false;
+			}
+			catch when (shouldResetNavigationState?.Invoke(true) == true)
+			{
+				HasNavigatedTo = false;
+				throw;
 			}
 		}
 
@@ -928,6 +972,13 @@ namespace Microsoft.Maui.Controls
 			if (args.NavigationType == NavigationType.Pop ||
 				args.NavigationType == NavigationType.PopToRoot)
 			{
+				// The root page of a ShellContent is never popped and isn't listed in ShellSection.Stack.
+				// It gets here when a pop completes after another page was pushed on top of it.
+				if (Parent is ShellContent)
+				{
+					return;
+				}
+
 #if IOS
 				// Don't dispose Handlers too early on iOS!
 				// iOS aggressively cleans up page Handlers during navigation, but if the page
@@ -945,7 +996,7 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 #endif
-
+				
 				if (!this.IsLoaded)
 				{
 					this.DisconnectHandlers();
