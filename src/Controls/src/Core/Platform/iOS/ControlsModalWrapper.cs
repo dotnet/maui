@@ -9,25 +9,20 @@ using UIKit;
 
 namespace Microsoft.Maui.Controls.Platform
 {
-	internal class ControlsModalWrapper : ModalWrapper, IUIAdaptivePresentationControllerDelegate, IUISheetPresentationControllerDelegate
+	internal class ControlsModalWrapper : ModalWrapper, IUIAdaptivePresentationControllerDelegate
 	{
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The modal handler is owned by this wrapper while presented and is released in Dispose.")]
 		IPlatformViewHandler? _modal;
-		BottomSheetPresentation? _bottomSheet;
 		bool _isDisposed;
-		Rect _arrangedBounds;
+		internal bool IsDisposed => _isDisposed;
+		internal bool IsModalDetached { get; private set; }
 		Page Page => ((Page?)_modal?.VirtualView) ?? throw new InvalidOperationException("Page cannot be null here");
 
 		internal ControlsModalWrapper(IPlatformViewHandler modal)
 		{
 			_modal = modal;
 
-			if (_modal.VirtualView is Page sheetPage && BottomSheet.GetIsEnabled(sheetPage))
-			{
-				// Configured before anything reads a presentation controller, which UIKit creates for the style set at that time.
-				_bottomSheet = new BottomSheetPresentation(this, sheetPage);
-			}
-			else if (_modal.VirtualView is IElementConfiguration<Page> elementConfiguration)
+			if (_modal.VirtualView is IElementConfiguration<Page> elementConfiguration)
 			{
 				if (elementConfiguration.On<PlatformConfiguration.iOS>()?.ModalPresentationStyle() is PlatformConfiguration.iOSSpecific.UIModalPresentationStyle style)
 				{
@@ -89,15 +84,31 @@ namespace Microsoft.Maui.Controls.Platform
 		[Microsoft.Maui.Controls.Internals.Preserve(Conditional = true)]
 		public void DidDismiss(UIPresentationController _)
 		{
-			if (_modal?.VirtualView is Page page && page.Window is Window window)
-				window.ModalNavigationManager.OnPlatformModalDismissedAsync(page, isBottomSheet: _bottomSheet is not null).FireAndForget();
-		}
+			if (_modal is null)
+			{
+				return;
+			}
 
-		[Export("sheetPresentationControllerDidChangeSelectedDetentIdentifier:")]
-		[Microsoft.Maui.Controls.Internals.Preserve(Conditional = true)]
-		public void DidChangeSelectedDetentIdentifier(UISheetPresentationController sheetPresentationController)
-		{
-			_bottomSheet?.OnPlatformSelectedDetentChanged(sheetPresentationController);
+			var window = (_modal?.VirtualView as Page)?.Window;
+			if (window?.Page is Shell shell)
+			{
+				// The modal page might have a NavigationPage so it's not enough to just send
+				// GotoAsync(..) we need build up what the uri will be once the last modal page is removed
+				// and then submit that to shell
+				var modalStack = new List<Page>(shell.CurrentItem.CurrentItem.Navigation.ModalStack);
+				if (modalStack.Count > 0)
+					modalStack.RemoveAt(modalStack.Count - 1);
+
+				var result = ShellNavigationManager.GetNavigationParameters(
+					shell.CurrentItem,
+					shell.CurrentItem.CurrentItem,
+					shell.CurrentItem.CurrentItem.CurrentItem,
+					shell.CurrentItem.CurrentItem.Stack, modalStack);
+
+				shell.NavigationManager.GoToAsync(result).FireAndForget();
+			}
+			else
+				Page.Navigation.PopModalAsync(false).FireAndForget();
 		}
 
 		public override void DismissViewController(bool animated, Action? completionHandler)
@@ -155,17 +166,8 @@ namespace Microsoft.Maui.Controls.Platform
 			// when VirtualView may be disposed during app state transitions
 			if (_modal?.VirtualView is Page)
 			{
-				var bounds = new Rect(0, 0, View!.Bounds.Width, View.Bounds.Height);
-
-				// While a sheet animates, arranging the page again at the same size makes UIKit lay the sheet out again, endlessly.
-				if (_bottomSheet is null || bounds != _arrangedBounds)
-				{
-					_arrangedBounds = bounds;
-					_modal?.PlatformArrange(bounds);
-				}
+				_modal?.PlatformArrange(new Rect(0, 0, View!.Bounds.Width, View.Bounds.Height));
 			}
-
-			_bottomSheet?.OnLayout();
 		}
 
 		public override void ViewWillAppear(bool animated)
@@ -174,12 +176,6 @@ namespace Microsoft.Maui.Controls.Platform
 				UpdateBackgroundColor();
 
 			base.ViewWillAppear(animated);
-		}
-
-		public override void ViewDidAppear(bool animated)
-		{
-			base.ViewDidAppear(animated);
-			_bottomSheet?.OnAppeared();
 		}
 
 		protected override void Dispose(bool disposing)
@@ -191,9 +187,6 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (disposing)
 			{
-				_bottomSheet?.Dispose();
-				_bottomSheet = null;
-
 				if (_modal?.VirtualView is Page modalPage)
 				{
 					modalPage.PropertyChanged -= OnModalPagePropertyChanged;
@@ -214,7 +207,26 @@ namespace Microsoft.Maui.Controls.Platform
 
 		public override UIViewController ChildViewControllerForStatusBarStyle()
 		{
-			return ChildViewControllers.Last();
+			var children = ChildViewControllers;
+			return children is { Length: > 0 } ? children[children.Length - 1] : base.ChildViewControllerForStatusBarStyle()!;
+		}
+
+		internal void DetachModal()
+		{
+			if (_modal?.VirtualView is Page modalPage)
+			{
+				modalPage.PropertyChanged -= OnModalPagePropertyChanged;
+			}
+
+			if (_modal?.ViewController is UIViewController controller && controller.ParentViewController == this)
+			{
+				controller.WillMoveToParentViewController(null);
+				controller.ViewIfLoaded?.RemoveFromSuperview();
+				controller.RemoveFromParentViewController();
+			}
+
+			_modal = null;
+			IsModalDetached = true;
 		}
 
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The modal page PropertyChanged subscription is removed in Dispose before the modal handler is released.")]
@@ -226,7 +238,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void UpdateBackgroundColor()
 		{
-			if (_isDisposed)
+			if (_isDisposed || _modal is null)
 				return;
 
 			if (ModalPresentationStyle == UIKit.UIModalPresentationStyle.FullScreen)
@@ -237,15 +249,6 @@ namespace Microsoft.Maui.Controls.Platform
 			else
 			{
 				View!.BackgroundColor = UIColor.Clear;
-			}
-
-			// Since iOS 26 the sheet draws its own adaptive material, which an opaque page background would hide.
-			if (_bottomSheet is not null &&
-				(OperatingSystem.IsIOSVersionAtLeast(26) || OperatingSystem.IsMacCatalystVersionAtLeast(26)) &&
-				Brush.IsNullOrEmpty(Page.Background) && Page.BackgroundColor is null &&
-				_modal?.ViewController?.View is UIView pageView)
-			{
-				pageView.BackgroundColor = UIColor.Clear;
 			}
 		}
 	}

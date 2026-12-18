@@ -57,13 +57,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected override void DisconnectHandler(ListViewBase platformView)
 		{
 			VirtualView.ScrollToRequested -= ScrollToRequested;
-			CleanUpCollectionViewSource(platformView);
+			CleanUpCollectionViewSource(platformView, disconnecting: true);
 			_formsEmptyView?.Handler?.DisconnectHandler();
 			base.DisconnectHandler(platformView);
 		}
 
 		public static void MapItemsSource(ItemsViewHandler<TItemsView> handler, ItemsView itemsView)
 		{
+			if (itemsView is CollectionView && handler.PlatformView is { } platformView)
+			{
+				ItemContentControl.ClearEstimatedItemSize(platformView);
+			}
+
 			handler.UpdateItemsSource();
 		}
 
@@ -79,6 +84,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public static void MapItemTemplate(ItemsViewHandler<TItemsView> handler, ItemsView itemsView)
 		{
+			if (itemsView is CollectionView && handler.PlatformView is { } platformView)
+			{
+				ItemContentControl.ClearEstimatedItemSize(platformView);
+			}
+
 			handler.UpdateItemTemplate();
 		}
 
@@ -214,10 +224,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected virtual void CleanUpCollectionViewSource()
 		{
-			CleanUpCollectionViewSource(ListViewBase);
+			CleanUpCollectionViewSource(ListViewBase, disconnecting: false);
 		}
 
-		private void CleanUpCollectionViewSource(ListViewBase platformView)
+		private void CleanUpCollectionViewSource(ListViewBase platformView, bool disconnecting)
 		{
 			if (CollectionViewSource is not null)
 			{
@@ -235,11 +245,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				CollectionViewSource = null;
 			}
 
-			// Remove all children inside the ItemsSource
+			// Header and footer templates belong to the ListViewBase, not to the ItemsSource.
 			if (VirtualView is not null)
 			{
 				foreach (var item in platformView.GetChildren<ItemContentControl>())
 				{
+					if (!disconnecting && item.IsHeaderOrFooter)
+					{
+						continue;
+					}
+
 					var element = item.GetVisualElement();
 
 					if (element is not null)
@@ -416,13 +431,34 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			FindScrollViewer(ListViewBase);
 
-			_defaultHorizontalScrollVisibility = null;
-			_defaultVerticalScrollVisibility = null;
+			ResetDefaultScrollBarVisibility();
 
 			UpdateItemTemplate();
 			UpdateItemsSource();
 			UpdateScrollBarVisibility();
 			UpdateEmptyView();
+		}
+
+		private protected void ResetDefaultScrollBarVisibility()
+		{
+			_defaultHorizontalScrollVisibility = null;
+			_defaultVerticalScrollVisibility = null;
+		}
+
+		// Updates only the cached defaults; the control keeps the values the mapper applied last.
+		private protected void SetDefaultScrollBarVisibility(WASDKScrollBarVisibility horizontal, WASDKScrollBarVisibility vertical)
+		{
+			_defaultHorizontalScrollVisibility = horizontal;
+			_defaultVerticalScrollVisibility = vertical;
+		}
+
+		private protected void ReleaseScrollViewer()
+		{
+			if (_scrollViewer is not null)
+			{
+				_scrollViewer.ViewChanged -= ScrollViewChanged;
+				_scrollViewer = null;
+			}
 		}
 
 		void RemoveEmptyView()
@@ -529,6 +565,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_scrollViewer = scrollViewer;
 			_scrollViewer.ViewChanged += ScrollViewChanged;
+			_previousHorizontalOffset = scrollViewer.HorizontalOffset;
+			_previousVerticalOffset = scrollViewer.VerticalOffset;
 		}
 
 		void ScrollViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
