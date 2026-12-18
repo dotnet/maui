@@ -148,10 +148,10 @@ namespace Microsoft.Maui.Handlers
 		sealed class CheckBoxContentHost(Context context) : WrapperView(context)
 		{
 			IView? _content;
-			AView? _nativeContent;
+			ContentSlot? _contentSlot;
 			Size _glyph;
 
-			public bool HasContent => _nativeContent is not null;
+			public bool HasContent => _content is not null;
 
 			internal override void RestoreChildrenVisibility()
 			{
@@ -163,21 +163,32 @@ namespace Microsoft.Maui.Handlers
 
 			public void SetContent(IView? content, AView? nativeContent)
 			{
-				if (_nativeContent != nativeContent)
+				if (nativeContent is null)
 				{
-					if (_nativeContent is not null)
+					if (_contentSlot is { } slot)
 					{
-						RemoveView(_nativeContent);
+						slot.RemoveAllViews();
+						RemoveView(slot);
+						_contentSlot = null;
+					}
+				}
+				else
+				{
+					if (_contentSlot is null)
+					{
+						_contentSlot = new ContentSlot(Context ?? throw new InvalidOperationException("CheckBox content requires an Android context."));
+						_contentSlot.SetClipChildren(false);
+						AddView(_contentSlot);
 					}
 
-					if (nativeContent is not null)
+					if (_contentSlot.GetChildAt(0) != nativeContent)
 					{
-						AddView(nativeContent);
+						_contentSlot.RemoveAllViews();
+						_contentSlot.AddView(nativeContent);
 					}
 				}
 
 				_content = content;
-				_nativeContent = nativeContent;
 				Clickable = content is not null;
 				ImportantForAccessibility = ImportantForAccessibility.No;
 				RequestLayout();
@@ -204,7 +215,8 @@ namespace Microsoft.Maui.Handlers
 			{
 				base.OnLayout(changed, left, top, right, bottom);
 
-				if (_content is not { } content || GetChildAt(0) is not AppCompatCheckBox glyph || Context is not { } context)
+				if (_content is not { } content || _contentSlot is not { } slot ||
+					GetChildAt(0) is not AppCompatCheckBox glyph || Context is not { } context)
 				{
 					return;
 				}
@@ -217,11 +229,21 @@ namespace Microsoft.Maui.Handlers
 				var y = (bottom - top - height) / 2;
 				glyph.Measure(MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.Exactly), MeasureSpec.MakeMeasureSpec(height, MeasureSpecMode.Exactly));
 				glyph.Layout(x, y, x + width, y + height);
+				slot.Measure(MeasureSpec.MakeMeasureSpec(right - left, MeasureSpecMode.Exactly), MeasureSpec.MakeMeasureSpec(bottom - top, MeasureSpecMode.Exactly));
+				slot.Layout(0, 0, right - left, bottom - top);
 				content.Arrange(GetContentBounds(context.FromPixels(width), bounds, isRightToLeft));
 			}
 
 			public override bool PerformClick() =>
 				GetChildAt(0) is AppCompatCheckBox { Enabled: true } glyph && glyph.PerformClick();
+
+			sealed class ContentSlot(Context context) : ViewGroup(context)
+			{
+				protected override void OnLayout(bool changed, int left, int top, int right, int bottom)
+				{
+					// The check box arranges the MAUI child after positioning this slot.
+				}
+			}
 		}
 	}
 }

@@ -191,12 +191,10 @@ namespace Microsoft.Maui.Handlers
 		sealed class CheckBoxContentHost : WrapperView
 		{
 			WeakReference<IView>? _content;
-			[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The native child is owned by this host and detached and cleared when replaced or disconnected.")]
-			UIView? _nativeContent;
 			[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The host removes and disposes the recognizer when the content is cleared or the handler disconnects.")]
 			UITapGestureRecognizer? _tap;
 
-			public bool HasContent => _nativeContent is not null;
+			public bool HasContent => _content is not null;
 
 			internal override UIView HostedViewParent { get; }
 
@@ -210,9 +208,10 @@ namespace Microsoft.Maui.Handlers
 
 			public void SetContent(IView? content, UIView? nativeContent)
 			{
-				if (_nativeContent != nativeContent)
+				var current = HostedViewParent.Subviews is [_, var child, ..] ? child : null;
+				if (current != nativeContent)
 				{
-					_nativeContent?.RemoveFromSuperview();
+					current?.RemoveFromSuperview();
 					if (nativeContent is not null)
 					{
 						HostedViewParent.AddSubview(nativeContent);
@@ -220,7 +219,6 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				_content = content is null ? null : new WeakReference<IView>(content);
-				_nativeContent = nativeContent;
 
 				if (content is not null && _tap is null)
 				{

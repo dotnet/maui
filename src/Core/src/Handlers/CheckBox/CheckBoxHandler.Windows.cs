@@ -24,7 +24,7 @@ namespace Microsoft.Maui.Handlers
 			var wasGlyphOnly = native.Content is null;
 			if (native.Content is CheckBoxContentHost previous)
 			{
-				previous.Content = null;
+				previous.DetachContent();
 			}
 
 			native.Content = content switch
@@ -146,7 +146,7 @@ namespace Microsoft.Maui.Handlers
 
 			if (platformView.Content is CheckBoxContentHost host)
 			{
-				host.Content = null;
+				host.DetachContent();
 			}
 
 			platformView.Content = null;
@@ -184,7 +184,7 @@ namespace Microsoft.Maui.Handlers
 
 		internal override bool PreventGestureBubbling => true;
 
-		sealed partial class CheckBoxContentHost : ContentPanel, ICrossPlatformLayout
+		sealed partial class CheckBoxContentHost : MauiPanel, ICrossPlatformLayout
 		{
 			readonly IView _view;
 
@@ -192,8 +192,11 @@ namespace Microsoft.Maui.Handlers
 			{
 				_view = view;
 				CrossPlatformLayout = this;
-				Content = view.ToPlatform(context);
+				Background = new SolidColorBrush(Colors.Transparent.ToWindowsColor());
+				CachedChildren.Add(view.ToPlatform(context));
 			}
+
+			public void DetachContent() => CachedChildren.Clear();
 
 			public Size CrossPlatformMeasure(double widthConstraint, double heightConstraint) =>
 				_view.Measure(widthConstraint, heightConstraint);
