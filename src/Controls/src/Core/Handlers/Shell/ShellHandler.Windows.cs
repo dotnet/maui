@@ -209,12 +209,25 @@ namespace Microsoft.Maui.Controls.Handlers
 			handler.PlatformView.UpdateBackgroundImageSourceAsync(view.FlyoutBackgroundImage, provider, view.FlyoutBackgroundImageAspect).FireAndForget(handler);
 		}
 
+		static bool TintFlyoutIcon =>
+			AppContext.TryGetSwitch("Microsoft.Maui.Controls.Windows.TintShellFlyoutIcon", out var enabled) && enabled;
+
+		static void MapFlyoutIconForeground(ShellHandler handler, Shell view)
+		{
+			if (TintFlyoutIcon && view?.FlyoutIcon is not null)
+				handler.UpdateValue(nameof(Shell.FlyoutIcon));
+		}
+
 		public static void MapFlyoutIcon(ShellHandler handler, Shell view)
 		{
+			if (handler.PlatformView is null || view is null)
+				return;
+
 			var flyoutIcon = view.FlyoutIcon;
 			var provider = handler.GetRequiredService<IImageSourceServiceProvider>();
+			var foreground = TintFlyoutIcon ? Shell.GetForegroundColor(view) : null;
 
-			handler.PlatformView.UpdateFlyoutIconAsync(flyoutIcon, provider, Shell.GetForegroundColor(view)).FireAndForget(handler);
+			handler.PlatformView.UpdateFlyoutIconAsync(flyoutIcon, provider, foreground).FireAndForget(handler);
 		}
 
 		public static void MapFlyoutVerticalScrollMode(ShellHandler handler, Shell view)
