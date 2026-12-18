@@ -302,25 +302,8 @@ namespace Microsoft.Maui.Media
 				throw;
 			}
 
-			var fileResults = new List<FileResult>(pickerResults.Count);
-			try
-			{
-				foreach (var pickerResult in pickerResults)
-				{
-					await pickerResult.LoadFileRepresentationAsync().ConfigureAwait(false);
-					fileResults.Add(pickerResult);
-				}
-			}
-			catch
-			{
-				// Dispose the loaded results, then the ones left unloaded by the failure.
-				DisposeFileResults(fileResults);
-				for (var i = fileResults.Count; i < pickerResults.Count; i++)
-				{
-					pickerResults[i].Dispose();
-				}
-				throw;
-			}
+			var fileResults = await MediaPickerResultLoader.LoadAsync(pickerResults,
+				static result => result.LoadFileRepresentationAsync()).ConfigureAwait(false);
 
 			var processingNeeded = ImageProcessor.IsProcessingNeeded(options?.MaximumWidth, options?.MaximumHeight, options?.CompressionQuality ?? 100);
 
