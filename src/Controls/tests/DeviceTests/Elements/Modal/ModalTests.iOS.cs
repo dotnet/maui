@@ -3,17 +3,111 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
+using Microsoft.Maui.Controls.PlatformConfiguration;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
+#if IOS
+using ObjCRuntime;
+using Foundation;
+#endif
 using UIKit;
 using Xunit;
+using MauiModalPresentationStyle = Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific.UIModalPresentationStyle;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ModalTests : ControlsHandlerTestBase
 	{
+#if IOS
+		[Theory]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, false)]
+		[InlineData(false, true, true)]
+		[InlineData(false, false, true)]
+		public async Task DismissingSheetNotifiesModalPagePresentationDelegate(bool navigationPage, bool handlesDismiss, bool replaceDelegate)
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			Page modal = navigationPage
+				? new NavigationPage(new ContentPage())
+				: new ContentPage();
+			Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific.Page.SetModalPresentationStyle(
+				modal.On<iOS>(), MauiModalPresentationStyle.PageSheet);
+			var window = new Window(root);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await OnLoadedAsync(root);
+				await root.Navigation.PushModalAsync(modal, false);
+				await OnLoadedAsync(modal);
+
+				var wrapper = GetModalWrapper(modal);
+				var presentation = Assert.IsAssignableFrom<UIPresentationController>(wrapper.PresentationController);
+				Assert.Same(wrapper, presentation.Delegate);
+
+				var controller = ((IPlatformViewHandler)modal.Handler).ViewController;
+				var pagePresentation = Assert.IsAssignableFrom<UIPresentationController>(controller.PresentationController);
+				Assert.NotSame(presentation, pagePresentation);
+				int dismissCount = 0;
+				UIPresentationController observedPresentation = null;
+				IUIAdaptivePresentationControllerDelegate observer = handlesDismiss
+					? new DismissTrackingDelegate(dismissedPresentation =>
+					{
+						dismissCount++;
+						observedPresentation = dismissedPresentation;
+					})
+					: new AdaptiveStyleOnlyDelegate();
+				pagePresentation.Delegate = observer;
+
+				Assert.Equal(handlesDismiss, pagePresentation.WeakDelegate.RespondsToSelector(new Selector("presentationControllerDidDismiss:")));
+
+				int modalPoppingCount = 0;
+				int replacementDismissCount = 0;
+				if (replaceDelegate)
+				{
+					IUIAdaptivePresentationControllerDelegate replacement = handlesDismiss
+						? new AdaptiveStyleOnlyDelegate()
+						: new DismissTrackingDelegate(dismissedPresentation => replacementDismissCount++);
+					window.ModalPopping += (_, _) =>
+					{
+						pagePresentation.Delegate = replacement;
+						modalPoppingCount++;
+					};
+				}
+
+				// UIKit calls the wrapper's delegate when the sheet is swiped away.
+				wrapper.DidDismiss(presentation);
+				GC.KeepAlive(observer);
+
+				Assert.Equal(replaceDelegate ? 1 : 0, modalPoppingCount);
+				Assert.Equal(0, replacementDismissCount);
+				Assert.Equal(handlesDismiss ? 1 : 0, dismissCount);
+				if (handlesDismiss)
+					Assert.Same(presentation, observedPresentation);
+				await AssertHelpers.AssertEventually(() => window.Navigation.ModalStack.Count == 0);
+			});
+		}
+
+		sealed class AdaptiveStyleOnlyDelegate : NSObject, IUIAdaptivePresentationControllerDelegate
+		{
+			[Export("adaptivePresentationStyleForPresentationController:")]
+			public UIKit.UIModalPresentationStyle GetAdaptivePresentationStyle(UIPresentationController presentationController)
+				=> UIKit.UIModalPresentationStyle.PageSheet;
+		}
+
+		sealed class DismissTrackingDelegate : UIAdaptivePresentationControllerDelegate
+		{
+			readonly Action<UIPresentationController> _onDismiss;
+
+			public DismissTrackingDelegate(Action<UIPresentationController> onDismiss) => _onDismiss = onDismiss;
+
+			public override void DidDismiss(UIPresentationController presentationController) => _onDismiss(presentationController);
+		}
+#endif
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
