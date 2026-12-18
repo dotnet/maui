@@ -1,6 +1,8 @@
 #nullable enable
 using System;
 using System.Threading.Tasks;
+using Android.App;
+using Android.Content;
 using Android.Views;
 using Android.Webkit;
 using Microsoft.Maui.Platform;
@@ -125,8 +127,57 @@ public partial class HybridWebViewTests_Initialization
 			}
 		});
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task ReplacingChromeClientCancelsOnlyPendingFileChooser(bool resultAlreadyDelivered) =>
+		RunTest(_ => { }, (handler, _) =>
+		{
+			var platformView = handler.PlatformView;
+			using var result = new Java.Lang.String("selected file");
+			using var client = new CustomChromeClient(handler) { FileChooserResult = result };
+			using var replacement = new WebChromeClient();
+			using var callback = new RecordingFileChooserCallback();
+			using var intent = new Intent();
+			platformView.SetWebChromeClient(client);
+
+			try
+			{
+				var requestCode = client.RegisterFileChooserCallback(callback);
+				if (resultAlreadyDelivered)
+					ActivityResultCallbackRegistry.InvokeCallback(requestCode, Result.Ok, intent);
+
+				platformView.SetWebChromeClient(replacement);
+
+				Assert.Equal(1, callback.Count);
+				Assert.Same(resultAlreadyDelivered ? result : null, callback.Value);
+
+				ActivityResultCallbackRegistry.InvokeCallback(requestCode, Result.Ok, intent);
+				Assert.Equal(1, callback.Count);
+			}
+			finally
+			{
+				platformView.SetWebChromeClient(null);
+			}
+		});
+
 	sealed class CustomChromeClient(IViewHandler handler) : MauiWebChromeClient(handler)
 	{
+		public Java.Lang.Object? FileChooserResult { get; init; }
+
+		protected override Java.Lang.Object? ParseResult(Result resultCode, Intent data) => FileChooserResult;
+	}
+
+	sealed class RecordingFileChooserCallback : Java.Lang.Object, IValueCallback
+	{
+		public int Count { get; private set; }
+		public Java.Lang.Object? Value { get; private set; }
+
+		public void OnReceiveValue(Java.Lang.Object? value)
+		{
+			Count++;
+			Value = value;
+		}
 	}
 
 	sealed class RecordingCustomViewCallback(Action? onHidden) : Java.Lang.Object, WebChromeClient.ICustomViewCallback

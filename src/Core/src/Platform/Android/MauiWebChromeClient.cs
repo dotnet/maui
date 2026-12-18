@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Platform
 	public class MauiWebChromeClient : WebChromeClient
 	{
 		WeakReference<Activity> _activityRef;
-		List<int> _requestCodes;
+		Dictionary<int, IValueCallback> _fileChooserCallbacks;
 		readonly WebViewFullScreenPresenter _fullScreenPresenter = new();
 
 		public MauiWebChromeClient(IWebViewHandler handler)
@@ -34,7 +34,7 @@ namespace Microsoft.Maui.Platform
 		/// client on its <see cref="IHybridWebViewHandler.PlatformView"/> instead of casting to
 		/// <see cref="IWebViewHandler"/>. A custom client subclass should accept an
 		/// <see cref="IViewHandler"/> and pass it to this constructor.
-		/// The default Android HybridWebView ends the outgoing client's fullscreen session and unregisters
+		/// The default Android HybridWebView ends the outgoing client's fullscreen session and cancels
 		/// pending file chooser callbacks when the client is replaced or cleared. The app that creates
 		/// the client still owns its disposal.
 		/// </remarks>
@@ -51,17 +51,21 @@ namespace Microsoft.Maui.Platform
 			return ChooseFile(filePathCallback, fileChooserParams.CreateIntent(), fileChooserParams.Title);
 		}
 
-		public void UnregisterCallbacks()
-		{
-			if (_requestCodes is null)
-				return;
+		public void UnregisterCallbacks() => DetachFileChooserCallbacks();
 
-			foreach (int requestCode in _requestCodes)
+		Dictionary<int, IValueCallback> DetachFileChooserCallbacks()
+		{
+			var pendingCallbacks = _fileChooserCallbacks;
+			_fileChooserCallbacks = null;
+			if (pendingCallbacks is null)
+				return null;
+
+			foreach (int requestCode in pendingCallbacks.Keys)
 			{
 				ActivityResultCallbackRegistry.UnregisterActivityResultCallback(requestCode);
 			}
 
-			_requestCodes = null;
+			return pendingCallbacks;
 		}
 
 		protected bool ChooseFile(IValueCallback filePathCallback, Intent intent, string title)
@@ -69,26 +73,38 @@ namespace Microsoft.Maui.Platform
 			if (!_activityRef.TryGetTarget(out Activity activity))
 				return false;
 
-			Action<Result, Intent> callback = (resultCode, intentData) =>
+			var requestCode = RegisterFileChooserCallback(filePathCallback);
+			try
 			{
-				if (filePathCallback is null)
+				activity.StartActivityForResult(Intent.CreateChooser(intent, title), requestCode);
+			}
+			catch
+			{
+				ActivityResultCallbackRegistry.UnregisterActivityResultCallback(requestCode);
+				_fileChooserCallbacks?.Remove(requestCode);
+				throw;
+			}
+
+			return true;
+		}
+
+		internal int RegisterFileChooserCallback(IValueCallback filePathCallback)
+		{
+			var pendingCallbacks = _fileChooserCallbacks ??= new();
+			int requestCode = 0;
+			requestCode = ActivityResultCallbackRegistry.RegisterActivityResultCallback((resultCode, intentData) =>
+			{
+				if (_fileChooserCallbacks != pendingCallbacks ||
+					!pendingCallbacks.Remove(requestCode, out var callback) || callback is null)
 					return;
 
 				Object result = IsFileChooserResultValid(intentData)
 					? ParseResult(resultCode, intentData)
 					: null;
-				filePathCallback.OnReceiveValue(result);
-			};
-
-			_requestCodes ??= new List<int>();
-
-			int newRequestCode = ActivityResultCallbackRegistry.RegisterActivityResultCallback(callback);
-
-			_requestCodes.Add(newRequestCode);
-
-			activity.StartActivityForResult(Intent.CreateChooser(intent, title), newRequestCode);
-
-			return true;
+				callback.OnReceiveValue(result);
+			});
+			pendingCallbacks.Add(requestCode, filePathCallback);
+			return requestCode;
 		}
 
 		internal static bool IsFileChooserResultValid(Intent intent)
@@ -155,8 +171,16 @@ namespace Microsoft.Maui.Platform
 
 		internal void CleanUpDetachedView()
 		{
+			// Fullscreen and file chooser callbacks can reenter client replacement.
+			var pendingCallbacks = DetachFileChooserCallbacks();
 			HideFullScreen();
-			UnregisterCallbacks();
+			if (pendingCallbacks is not null)
+			{
+				foreach (var callback in pendingCallbacks.Values)
+				{
+					callback?.OnReceiveValue(null);
+				}
+			}
 		}
 
 		internal void Disconnect()
