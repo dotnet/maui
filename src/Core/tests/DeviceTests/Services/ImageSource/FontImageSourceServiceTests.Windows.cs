@@ -56,7 +56,7 @@ namespace Microsoft.Maui.DeviceTests
 				var icon = new AnimatedIcon();
 				var image = new WImage { Width = 60, Height = 60 };
 
-				await icon.UpdateFlyoutIconAsync(source, provider, Colors.Blue);
+				await icon.UpdateFlyoutIconAsync(source, provider, Colors.Blue, cancelSupersededLoads: true);
 				image.Source = Assert.IsType<ImageIconSource>(icon.FallbackIconSource).ImageSource;
 				using var tinted = await image.AssertContainsColor(Colors.Blue, context);
 				Assert.Equal(Colors.Red, source.Color);

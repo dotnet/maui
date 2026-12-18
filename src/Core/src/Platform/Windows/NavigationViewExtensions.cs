@@ -382,8 +382,9 @@ namespace Microsoft.Maui.Platform
 		}
 
 		public static Task UpdateFlyoutIconAsync(this MauiNavigationView navigationView, IImageSource? imageSource, IImageSourceServiceProvider? provider) =>
-					navigationView.UpdateFlyoutIconAsync(imageSource, provider, null);
-		internal static async Task UpdateFlyoutIconAsync(this MauiNavigationView navigationView, IImageSource? imageSource, IImageSourceServiceProvider? provider, Color? foregroundColor)
+			navigationView.UpdateFlyoutIconAsync(imageSource, provider, null, cancelSupersededLoads: false);
+
+		internal static async Task UpdateFlyoutIconAsync(this MauiNavigationView navigationView, IImageSource? imageSource, IImageSourceServiceProvider? provider, Color? foregroundColor, bool cancelSupersededLoads)
 		{
 			var togglePaneButton = navigationView.TogglePaneButton;
 
@@ -395,13 +396,13 @@ namespace Microsoft.Maui.Platform
 			if (animatedIcon is null)
 				return;
 
-			await animatedIcon.UpdateFlyoutIconAsync(imageSource, provider, foregroundColor);
+			await animatedIcon.UpdateFlyoutIconAsync(imageSource, provider, foregroundColor, cancelSupersededLoads);
 		}
 
 		public static Task UpdateFlyoutIconAsync(this AnimatedIcon platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider) =>
-					platformView.UpdateFlyoutIconAsync(imageSource, provider, null);
+			platformView.UpdateFlyoutIconAsync(imageSource, provider, null, cancelSupersededLoads: false);
 
-		internal static async Task UpdateFlyoutIconAsync(this AnimatedIcon platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider, Color? foregroundColor)
+		internal static async Task UpdateFlyoutIconAsync(this AnimatedIcon platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider, Color? foregroundColor, bool cancelSupersededLoads)
 		{
 			if (platformView is null)
 				return;
@@ -418,7 +419,7 @@ namespace Microsoft.Maui.Platform
 				Stream? stream = null;
 				IconSource fallbackIconSource;
 				bool usesNativeImageSource;
-				var usesBuiltInStreamService = imageSource is IStreamImageSource && !imageSource.IsEmpty &&
+				var usesBuiltInStreamService = cancelSupersededLoads && imageSource is IStreamImageSource && !imageSource.IsEmpty &&
 					(service.GetType() == typeof(UriImageSourceService) || service.GetType() == typeof(StreamImageSourceService));
 				using var cancellation = usesBuiltInStreamService ? new CancellationTokenSource() : null;
 				if (cancellation is not null)

@@ -64,14 +64,45 @@ namespace Microsoft.Maui.DeviceTests
 					return typeof(ShellTests).Assembly.GetManifestResourceStream("red-embedded.png");
 				};
 
-				var first = icon.UpdateFlyoutIconAsync(source, provider, startsUntinted ? null : Colors.Blue);
+				var first = icon.UpdateFlyoutIconAsync(source, provider, startsUntinted ? null : Colors.Blue, cancelSupersededLoads: true);
 				var firstToken = await firstLoad.Task.WaitAsync(TimeSpan.FromSeconds(5));
-				await icon.UpdateFlyoutIconAsync(source, provider, Colors.Green);
+				await icon.UpdateFlyoutIconAsync(source, provider, Colors.Green, cancelSupersededLoads: true);
 				await first;
 
 				Assert.True(firstToken.IsCancellationRequested);
 				Assert.IsType<Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap>(
 					Assert.IsType<ImageIconSource>(icon.FallbackIconSource).ImageSource);
+			});
+		}
+
+		[Fact]
+		public Task ReplacingUntintedFlyoutIconDoesNotCancelStreamFactory()
+		{
+			SetupBuilder();
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var provider = MauiContext.Services.GetRequiredService<IImageSourceServiceProvider>();
+				var icon = new AnimatedIcon();
+				var firstLoad = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+				var finishLoad = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var source = ImageSource.FromStream(async token =>
+				{
+					firstLoad.SetResult(token);
+					await finishLoad.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+					return typeof(ShellTests).Assembly.GetManifestResourceStream("red-embedded.png");
+				});
+
+				var first = icon.UpdateFlyoutIconAsync(source, provider);
+				var token = await firstLoad.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await icon.UpdateFlyoutIconAsync(ImageSource.FromFile("red.png"), provider);
+				var replacement = Assert.IsType<ImageIconSource>(icon.FallbackIconSource);
+				var wasCancelled = token.IsCancellationRequested;
+				finishLoad.SetResult();
+				await first;
+
+				Assert.False(wasCancelled);
+				Assert.Same(replacement, icon.FallbackIconSource);
 			});
 		}
 
@@ -88,7 +119,7 @@ namespace Microsoft.Maui.DeviceTests
 				var icon = new AnimatedIcon();
 				var source = ImageSource.FromStream(() => null);
 
-				var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => icon.UpdateFlyoutIconAsync(source, provider, tint ? Colors.Blue : null));
+				var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => icon.UpdateFlyoutIconAsync(source, provider, tint ? Colors.Blue : null, cancelSupersededLoads: tint));
 				Assert.Equal(tint ? "Unable to load flyout icon stream for tinting." : "Unable to load image stream.", exception.Message);
 			});
 		}
