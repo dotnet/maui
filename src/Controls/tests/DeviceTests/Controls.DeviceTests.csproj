@@ -45,11 +45,6 @@
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
   </PropertyGroup>
 
-  <PropertyGroup>
-    <MauiTestClasses>Microsoft.Maui.DeviceTests.ButtonTests</MauiTestClasses>
-    <MauiTestMethods>FontImageFitsButtonMinimumSize</MauiTestMethods>
-  </PropertyGroup>
-
   <ItemGroup>
     <ProjectReference Include="..\..\..\Core\tests\DeviceTests.Shared\Core.DeviceTests.Shared.csproj" />
     <ProjectReference Include="..\..\..\TestUtils\src\DeviceTests\TestUtils.DeviceTests.csproj" />
