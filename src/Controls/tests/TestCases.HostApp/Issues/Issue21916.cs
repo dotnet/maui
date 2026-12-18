@@ -17,10 +17,10 @@ namespace Maui.Controls.Sample.Issues
 			public Issue21916_MainPage()
 			{
 				var stack = new StackLayout();
-				label = new Label();
+				label = new Label { AutomationId = "LifecycleCounts" };
 				var Button = new Button();
 				Button.Text = "Click to navigate new page";
-				Button.AutomationId = "Button";
+				Button.AutomationId = "NavigateToNewPage";
 				Button.Clicked += Clicked;
 				stack.Children.Add(Button);
 				stack.Children.Add(label);
@@ -57,7 +57,7 @@ namespace Maui.Controls.Sample.Issues
 				var stack = new StackLayout();
 				var Button = new Button();
 				Button.Text = "Click to navigate main page";
-				Button.AutomationId = "Button";
+				Button.AutomationId = "NavigateToMainPage";
 				Button.Clicked += Clicked;
 				stack.Children.Add(Button);
 				this.Content = stack;
