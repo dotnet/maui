@@ -2,6 +2,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -104,6 +105,64 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(wasCancelled);
 				Assert.Same(replacement, icon.FallbackIconSource);
 			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task FlyoutIconDecodeFailureOnlySurfacesForCurrentRequest(bool clear)
+		{
+			SetupBuilder(builder => builder.ConfigureImageSources(services => services.AddService<FlyoutUriImageSource, UriImageSourceService>()));
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var provider = MauiContext.Services.GetRequiredService<IImageSourceServiceProvider>();
+				var icon = new AnimatedIcon();
+				using var stream = new InvalidFlyoutImageStream();
+				var source = new FlyoutUriImageSource { Stream = _ => Task.FromResult<Stream>(stream) };
+				var pending = icon.UpdateFlyoutIconAsync(source, provider, Colors.Blue, cancelSupersededLoads: true);
+
+				try
+				{
+					await stream.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+					Assert.False(pending.IsCompleted);
+					if (clear)
+						await icon.UpdateFlyoutIconAsync(null, provider);
+				}
+				finally
+				{
+					stream.FinishRead.TrySetResult();
+				}
+
+				if (clear)
+				{
+					var fallback = Assert.IsType<FontIconSource>(icon.FallbackIconSource);
+					await pending.WaitAsync(TimeSpan.FromSeconds(10));
+					Assert.Same(fallback, icon.FallbackIconSource);
+				}
+				else
+				{
+					var error = await Record.ExceptionAsync(() => pending.WaitAsync(TimeSpan.FromSeconds(10)));
+					Assert.NotNull(error);
+					Assert.IsNotType<TimeoutException>(error);
+				}
+			});
+		}
+
+		sealed class InvalidFlyoutImageStream() : MemoryStream(new byte[64])
+		{
+			public TaskCompletionSource ReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			public TaskCompletionSource FinishRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+				ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+			public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+			{
+				ReadStarted.TrySetResult();
+				await FinishRead.Task.WaitAsync(cancellationToken);
+				return base.Read(buffer.Span);
+			}
 		}
 
 		[Theory]

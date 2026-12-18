@@ -416,7 +416,7 @@ namespace Microsoft.Maui.Platform
 				// Custom Icon
 				var service = provider.GetRequiredImageSourceService(imageSource);
 				IImageSourceServiceResult<Microsoft.UI.Xaml.Media.ImageSource>? nativeImageSource = null;
-				Stream? stream = null;
+				WriteableBitmap? tintedImage = null;
 				IconSource fallbackIconSource;
 				bool usesNativeImageSource;
 				var usesBuiltInStreamService = cancelSupersededLoads && imageSource is IStreamImageSource && !imageSource.IsEmpty &&
@@ -430,9 +430,21 @@ namespace Microsoft.Maui.Platform
 					// Only built-in URI and stream services allow bypassing the service to decode a tinted bitmap.
 					if (foregroundColor is not null && cancellation is not null && imageSource is IStreamImageSource streamSource)
 					{
-						stream = await streamSource.GetStreamAsync(cancellation.Token);
-						if (stream is null && FlyoutIconRequests.IsCurrent(platformView, request))
+						using var stream = await streamSource.GetStreamAsync(cancellation.Token);
+						if (!FlyoutIconRequests.IsCurrent(platformView, request))
+							return;
+						if (stream is null)
 							throw new InvalidOperationException("Unable to load flyout icon stream for tinting.");
+
+						try
+						{
+							tintedImage = await TintFlyoutImageAsync(stream, foregroundColor);
+						}
+						catch (Exception ex) when (cancellation.IsCancellationRequested &&
+							ex is COMException or IOException or ArgumentException or InvalidOperationException)
+						{
+							return;
+						}
 					}
 					else
 					{
@@ -454,15 +466,13 @@ namespace Microsoft.Maui.Platform
 
 				if (!FlyoutIconRequests.IsCurrent(platformView, request))
 				{
-					stream?.Dispose();
 					nativeImageSource?.Dispose();
 					return;
 				}
 
-				if (stream is not null)
+				if (tintedImage is not null)
 				{
-					using (stream)
-						fallbackIconSource = new ImageIconSource { ImageSource = await TintFlyoutImageAsync(stream, foregroundColor!) };
+					fallbackIconSource = new ImageIconSource { ImageSource = tintedImage };
 					usesNativeImageSource = false;
 				}
 				else
