@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Microsoft.Maui.Controls.Xaml.UnitTests"
+             x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.Maui9156"
+             x:DataType="local:Maui9156ViewModel">
+    <Grid>
+        <Label x:Name="label0" Grid.Row="1" local:Maui9156Layout.Tag="initial" />
+        <Label x:Name="rowLabel" Text="{Binding (Grid.Row), Source={x:Reference label0}}" />
+        <Label x:Name="tagLabel" Text="{Binding (local:Maui9156Layout.Tag), Source={x:Reference label0}}" />
+        <Entry x:Name="tagEntry" Text="{Binding (local:Maui9156Layout.Tag), Source={x:Reference label0}, Mode=TwoWay}" />
+        <Label x:Name="nestedLabel" Text="{Binding Item.(Grid.Row)}" />
+        <Label x:Name="nestedTagLabel" Text="{Binding Item.(local:Maui9156Layout.Tag), Mode=OneTime}" />
+        <Label x:Name="untypedRowLabel" x:DataType="{x:Null}" Text="{Binding Item.(Grid.Row)}" />
+        <Label x:Name="untypedTagLabel" x:DataType="{x:Null}" BindingContext="{x:Reference label0}" Text="{Binding (local:Maui9156Layout.Tag)}" />
+    </Grid>
+</ContentPage>
