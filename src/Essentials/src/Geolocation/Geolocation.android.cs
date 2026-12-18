@@ -72,7 +72,7 @@ namespace Microsoft.Maui.Devices.Sensors
 			if (LocationManager is null)
 				throw new FeatureNotSupportedException("Android LocationManager is not available");
 
-			await Permissions.EnsureGrantedOrRestrictedAsync<Permissions.LocationWhenInUse>();
+			var permissionStatus = await Permissions.EnsureGrantedOrRestrictedAsync<Permissions.LocationWhenInUse>();
 
 			var enabledProviders = LocationManager.GetProviders(true);
 			if (!enabledProviders.Any(p => !ignoredProviders.Contains(p)))
@@ -92,11 +92,13 @@ namespace Microsoft.Maui.Devices.Sensors
 			var availableProviders = useExplicitProvider ? enabledProviders : LocationManager.GetProviders(false);
 			var providers = GetProviders(availableProviders, providerInfo.Provider, useExplicitProvider);
 
-			var listener = new SingleLocationListener(LocationManager, providerInfo.Accuracy, providers);
+			var listener = new SingleLocationListener(LocationManager, providerInfo.Accuracy, providers,
+				acceptApproximateFix: ShouldAcceptApproximateFix(permissionStatus, request.Timeout, cancellationToken,
+					AppContext.TryGetSwitch("Microsoft.Maui.Essentials.Android.AcceptApproximateLocationBeforeTimeout", out var enabled) && enabled));
 			listener.LocationHandler = HandleLocation;
 
-			using var timeoutTokenSource = Utils.TimeoutTokenSource(cancellationToken, request.Timeout);
-			using var cancellationRegistration = timeoutTokenSource.Token.Register(Cancel);
+			cancellationToken = Utils.TimeoutToken(cancellationToken, request.Timeout);
+			cancellationToken.Register(Cancel);
 
 			// start getting location updates
 			// make sure to use a thread with a looper
@@ -134,6 +136,11 @@ namespace Microsoft.Maui.Devices.Sensors
 			}
 		}
 
+		internal static bool ShouldAcceptApproximateFix(PermissionStatus permissionStatus, TimeSpan timeout,
+			CancellationToken cancellationToken, bool acceptBeforeTimeout) =>
+			permissionStatus == PermissionStatus.Restricted &&
+			(acceptBeforeTimeout || (timeout <= TimeSpan.Zero && !cancellationToken.CanBeCanceled));
+
 		/// <summary>
 		/// Starts listening to location updates using the <see cref="Geolocation.LocationChanged"/>
 		/// event or the <see cref="Geolocation.ListeningFailed"/> event. Events may only sent when
@@ -156,7 +163,7 @@ namespace Microsoft.Maui.Devices.Sensors
 			if (IsListeningForeground)
 				throw new InvalidOperationException("Already listening to location changes.");
 
-			await Permissions.EnsureGrantedOrRestrictedAsync<Permissions.LocationWhenInUse>();
+			var permissionStatus = await Permissions.EnsureGrantedOrRestrictedAsync<Permissions.LocationWhenInUse>();
 
 			var enabledProviders = LocationManager.GetProviders(true);
 			if (!enabledProviders.Any(p => !ignoredProviders.Contains(p)))
@@ -173,7 +180,8 @@ namespace Microsoft.Maui.Devices.Sensors
 			var availableProviders = useExplicitProvider ? enabledProviders : LocationManager.GetProviders(false);
 			listeningProviders = GetProviders(availableProviders, providerInfo.Provider, useExplicitProvider);
 
-			continuousListener = new ContinuousLocationListener(LocationManager, providerInfo.Accuracy, listeningProviders);
+			continuousListener = new ContinuousLocationListener(LocationManager, providerInfo.Accuracy, listeningProviders,
+				reducedAccuracy: permissionStatus == PermissionStatus.Restricted);
 			continuousListener.LocationHandler = HandleLocation;
 			continuousListener.ErrorHandler = HandleError;
 
@@ -274,7 +282,7 @@ namespace Microsoft.Maui.Devices.Sensors
 			return (provider, accuracyDistance);
 		}
 
-		// LocationManager.FusedProvider is annotated as API 31+, but some older devices already expose the "fused" provider.
+		// Some devices expose the fused provider before Android added the public API 31 constant.
 		const string FusedProvider = "fused";
 
 		internal static string? SelectProvider(IList<string>? enabledProviders, GeolocationAccuracy accuracy)
@@ -402,6 +410,8 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		float desiredAccuracy;
 
+		readonly bool acceptApproximateFix;
+
 		internal AndroidLocation? BestLocation { get; set; }
 
 		HashSet<string> activeProviders = new HashSet<string>();
@@ -410,9 +420,10 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		internal Action<AndroidLocation>? LocationHandler { get; set; }
 
-		internal SingleLocationListener(LocationManager? manager, float desiredAccuracy, IEnumerable<string> activeProviders)
+		internal SingleLocationListener(LocationManager? manager, float desiredAccuracy, IEnumerable<string> activeProviders, bool acceptApproximateFix)
 		{
 			this.desiredAccuracy = desiredAccuracy;
+			this.acceptApproximateFix = acceptApproximateFix;
 
 			this.activeProviders = new HashSet<string>(activeProviders);
 
@@ -426,7 +437,8 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		void ILocationListener.OnLocationChanged(AndroidLocation location)
 		{
-			if (location.Accuracy <= desiredAccuracy)
+			// Approximate locations may never meet the requested accuracy.
+			if (acceptApproximateFix || location.Accuracy <= desiredAccuracy)
 			{
 				if (wasRaised)
 					return;
@@ -478,15 +490,18 @@ namespace Microsoft.Maui.Devices.Sensors
 	{
 		float desiredAccuracy;
 
+		readonly bool reducedAccuracy;
+
 		HashSet<string> activeProviders = new HashSet<string>();
 
 		internal Action<AndroidLocation>? LocationHandler { get; set; }
 
 		internal Action<GeolocationError>? ErrorHandler { get; set; }
 
-		internal ContinuousLocationListener(LocationManager? manager, float desiredAccuracy, IEnumerable<string> providers)
+		internal ContinuousLocationListener(LocationManager? manager, float desiredAccuracy, IEnumerable<string> providers, bool reducedAccuracy)
 		{
 			this.desiredAccuracy = desiredAccuracy;
+			this.reducedAccuracy = reducedAccuracy;
 
 			foreach (var provider in providers)
 			{
@@ -497,7 +512,7 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		void ILocationListener.OnLocationChanged(AndroidLocation location)
 		{
-			if (location.Accuracy <= desiredAccuracy)
+			if (reducedAccuracy || location.Accuracy <= desiredAccuracy)
 			{
 				LocationHandler?.Invoke(location);
 				return;
