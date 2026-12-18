@@ -65,7 +65,7 @@ jobs:
       (!contains(fromJSON('["schedule","workflow_run"]'), github.event_name) || vars.AUTOPILOT_READINESS_ENABLED == 'true') &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') &&
       (github.event_name != 'issue_comment' ||
-       (github.event.issue.pull_request && startsWith(github.event.comment.body, '/review readiness')))
+       (github.event.issue.pull_request && (startsWith(github.event.comment.body, '/review readiness') || startsWith(github.event.comment.body, '/review autopilot'))))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -84,11 +84,16 @@ jobs:
         with:
           script: |
             core.setOutput('authorized', 'false');
-            if (!/^\s*\/review\s+readiness\s*$/i.test(context.payload.comment?.body || '')) return;
+            const body = context.payload.comment?.body || '';
+            // /review autopilot: Autopilot takes over the PR's tests, so the gate only steps aside (no reaction;
+            // maui-expert-autopilot acknowledges its own command).
+            const autopilot = /^\s*\/review\s+autopilot\s*$/i.test(body);
+            if (!autopilot && !/^\s*\/review\s+readiness\s*$/i.test(body)) return;
             const username = context.payload.comment.user?.login || '';
             const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ ...context.repo, username }).catch(() => ({ data: {} }));
             if (!['admin', 'maintain', 'write'].includes(data.permission)) return core.info(`${username} needs write access.`);
-            await github.rest.reactions.createForIssueComment({ ...context.repo, comment_id: context.payload.comment.id, content: 'eyes' }).catch(() => {});
+            core.setOutput('mode', autopilot ? 'withdraw' : 'command');
+            if (!autopilot) await github.rest.reactions.createForIssueComment({ ...context.repo, comment_id: context.payload.comment.id, content: 'eyes' }).catch(() => {});
             core.setOutput('authorized', 'true');
 
       - name: Read the PR of the event
@@ -123,7 +128,7 @@ jobs:
         if: (github.event_name != 'issue_comment' || steps.command.outputs.authorized == 'true') && (github.event_name != 'workflow_run' || steps.event.outputs.pr_number != '')
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          MODE: ${{ github.event_name == 'issue_comment' && 'command' || github.event_name == 'workflow_run' && 'event' || (inputs.verdict != '' && 'verdict') || (inputs.pr_number != '' && 'pr') || 'sweep' }}
+          MODE: ${{ github.event_name == 'issue_comment' && steps.command.outputs.mode || github.event_name == 'workflow_run' && 'event' || (inputs.verdict != '' && 'verdict') || (inputs.pr_number != '' && 'pr') || 'sweep' }}
           PR_NUMBER: ${{ github.event.issue.number || steps.event.outputs.pr_number || inputs.pr_number }}
           FORCE: ${{ github.event_name == 'issue_comment' || inputs.force }}
           REQUESTER: ${{ github.event.comment.user.login }}
