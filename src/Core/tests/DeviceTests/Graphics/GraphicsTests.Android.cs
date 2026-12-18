@@ -36,8 +36,6 @@ public partial class GraphicsTests : TestBase
 				_ => throw new ArgumentOutOfRangeException(nameof(operation))
 			};
 
-			// Warm up first so shared, lazily created paints (e.g. the cached measuring paint) are not counted as leaks or disposed below.
-			run();
 			var existingPeers = GetTextPeers();
 			for (int i = 0; i < 20; i++)
 				run();
