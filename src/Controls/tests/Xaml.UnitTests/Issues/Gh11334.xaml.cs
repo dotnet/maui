@@ -21,18 +21,18 @@ public partial class Gh11334 : ContentPage
 	[Collection("Issue")]
 	public class Tests : IDisposable
 	{
-		bool enableMauiDiagnosticsInitialState;
+		bool enableDiagnosticsInitialState;
 		bool eventTriggered;
 
 		public Tests()
 		{
-			enableMauiDiagnosticsInitialState = RuntimeFeature.EnableMauiDiagnostics;
-			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
+			enableDiagnosticsInitialState = RuntimeFeature.EnableDiagnostics;
+			RuntimeFeature.EnableMauiDiagnostics = true;
 		}
 
 		public void Dispose()
 		{
-			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", enableMauiDiagnosticsInitialState);
+			RuntimeFeature.EnableMauiDiagnostics = enableDiagnosticsInitialState;
 			VisualDiagnostics.VisualTreeChanged -= OnVTChanged;
 		}
 
