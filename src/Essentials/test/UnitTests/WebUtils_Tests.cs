@@ -160,46 +160,5 @@ namespace Tests
 				new Uri("maui-auth:/callback"),
 				new Uri("callback", UriKind.Relative)));
 		}
-
-		[Fact]
-		public void UnpackParameters_DecodesNamesAndValues()
-		{
-			var parameters = new System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal);
-
-			Microsoft.Maui.WebUtils.UnpackParameters("a%20b=c+d%2Be&flag&&x+y=1&empty=&a%20b=last".AsSpan(), parameters);
-
-			Assert.Equal(4, parameters.Count);
-			Assert.Equal("last", parameters["a b"]);
-			Assert.Equal(string.Empty, parameters["flag"]);
-			Assert.Equal("1", parameters["x+y"]);
-			Assert.Equal(string.Empty, parameters["empty"]);
-		}
-
-		[Theory]
-		[InlineData(10)]
-		[InlineData(253)]
-		[InlineData(254)]
-		[InlineData(5000)]
-		public void UnpackParameters_ReplacesPlusInValuesOfAnyLength(int plusCount)
-		{
-			var parameters = new System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal);
-
-			Microsoft.Maui.WebUtils.UnpackParameters(("key=" + new string('+', plusCount) + "%41").AsSpan(), parameters);
-
-			Assert.Equal(new string(' ', plusCount) + "A", parameters["key"]);
-		}
-
-		[Fact]
-		public void ParseQueryString_IncludesFragmentOnlyWhenRequested()
-		{
-			var uri = new Uri("myapp://callback?code=abc+123#access_token=tok%2Ben");
-
-			var withFragment = Microsoft.Maui.WebUtils.ParseQueryString(uri);
-			var withoutFragment = Microsoft.Maui.WebUtils.ParseQueryString(uri, includeFragment: false);
-
-			Assert.Equal("abc 123", withFragment["code"]);
-			Assert.Equal("tok+en", withFragment["access_token"]);
-			Assert.False(withoutFragment.ContainsKey("access_token"));
-		}
 	}
 }

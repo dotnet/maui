@@ -7,10 +7,7 @@ description: "Direct dotnet test device execution, matrix preservation, ownershi
 
 Device tests execute in the pipeline job using `dotnet test`, not a remote Helix
 submission or XHarness. Keep vendored `eng/common` and historical/external Helix
-log readers unchanged. The only exception is the opt-in, default-off
-`runOnHelix` lane (`stage-device-tests-helix.yml`, `eng/helix/devicetests/`),
-which runs the same `dotnet test` command on Helix machines to measure Helix as
-extra capacity. Never enable it by default or route the direct lanes through it.
+log readers unchanged.
 
 ## Coverage
 
@@ -18,9 +15,9 @@ All five suites are required: Controls, Core, Graphics, Essentials and
 MauiBlazorWebView. The explicit minimum matrix is in
 `eng/pipelines/arcade/stage-device-tests.yml`:
 
-- Release Android API 33 on Linux x64: CoreCLR.
+- Release Android API 33 on Linux x64: CoreCLR and Mono.
 - Release iOS simulator on the configured macOS 27 arm64 execution image:
-  CoreCLR. The former macOS 15/26 host coverage is an explicit gap,
+  CoreCLR and Mono. The former macOS 15/26 host coverage is an explicit gap,
   not equivalent coverage under a different label.
 - Release Catalyst on the same Apple OS/architecture rows: CoreCLR.
 - Release interactive Windows x64: packaged and unpackaged, each suite. Packaged rows use
