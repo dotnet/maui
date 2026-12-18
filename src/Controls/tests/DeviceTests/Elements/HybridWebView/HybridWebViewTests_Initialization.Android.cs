@@ -70,7 +70,7 @@ public partial class HybridWebViewTests_Initialization
 		RunTest(_ => { }, (handler, _) =>
 		{
 			var platformView = handler.PlatformView;
-			var activity = platformView.Context.GetActivity();
+			var activity = platformView.Context?.GetActivity();
 			Assert.NotNull(activity);
 			var orientation = activity.RequestedOrientation;
 			var insetsController = OperatingSystem.IsAndroidVersionAtLeast(30) ? activity.Window?.InsetsController : null;
