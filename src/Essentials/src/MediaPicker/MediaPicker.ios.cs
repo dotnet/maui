@@ -351,36 +351,40 @@ namespace Microsoft.Maui.Media
 
 			// Apply resizing and compression if specified and dealing with images
 			if (processingNeeded)
-			{
-				var compressedResults = new List<FileResult>();
-				PHPickerProcessedFileResult compressedResult = null;
-				try
-				{
-					foreach (var result in fileResults)
-					{
-						if (!IsImageFile(result.FileName))
-						{
-							compressedResults.Add(result);
-							continue;
-						}
-
-						compressedResult = new PHPickerProcessedFileResult(result, options?.MaximumWidth, options?.MaximumHeight, options?.CompressionQuality ?? 100, options?.RotateImage ?? false, options?.PreserveMetaData ?? true);
-						await compressedResult.LoadProcessedFileAsync().ConfigureAwait(false);
-						compressedResults.Add(compressedResult);
-						compressedResult = null;
-					}
-				}
-				catch
-				{
-					compressedResult?.Dispose();
-					DisposeFileResults(compressedResults);
-					DisposeFileResults(fileResults);
-					throw;
-				}
-				return compressedResults;
-			}
+				return await ProcessPickedFilesAsync(fileResults, options).ConfigureAwait(false);
 
 			return fileResults;
+		}
+
+		internal static async Task<List<FileResult>> ProcessPickedFilesAsync(List<FileResult> fileResults, MediaPickerOptions options, Func<Stream, string, Task> writeProcessedFileAsync = null)
+		{
+			var compressedResults = new List<FileResult>();
+			PHPickerProcessedFileResult compressedResult = null;
+			try
+			{
+				foreach (var result in fileResults)
+				{
+					if (!IsImageFile(result.FileName))
+					{
+						compressedResults.Add(result);
+						continue;
+					}
+
+					compressedResult = new PHPickerProcessedFileResult(result, options?.MaximumWidth, options?.MaximumHeight, options?.CompressionQuality ?? 100, options?.RotateImage ?? false, options?.PreserveMetaData ?? true, writeProcessedFileAsync);
+					await compressedResult.LoadProcessedFileAsync().ConfigureAwait(false);
+					compressedResults.Add(compressedResult);
+					compressedResult = null;
+				}
+			}
+			catch
+			{
+				compressedResult?.Dispose();
+				DisposeFileResults(compressedResults);
+				DisposeFileResults(fileResults);
+				throw;
+			}
+
+			return compressedResults;
 		}
 
 		static void DisposeFileResults(IEnumerable<FileResult> fileResults)
@@ -1256,12 +1260,13 @@ namespace Microsoft.Maui.Media
 		readonly int _compressionQuality;
 		readonly bool _rotateImage;
 		readonly bool _preserveMetaData;
+		readonly Func<Stream, string, Task> _writeProcessedFileAsync;
 		readonly object _processLock = new();
 		Task _processFileTask;
 		bool _isProcessed;
 		bool _disposed;
 
-		internal PHPickerProcessedFileResult(FileResult originalResult, int? maximumWidth, int? maximumHeight, int compressionQuality, bool rotateImage, bool preserveMetaData)
+		internal PHPickerProcessedFileResult(FileResult originalResult, int? maximumWidth, int? maximumHeight, int compressionQuality, bool rotateImage, bool preserveMetaData, Func<Stream, string, Task> writeProcessedFileAsync)
 			: base()
 		{
 			_originalResult = originalResult;
@@ -1270,6 +1275,7 @@ namespace Microsoft.Maui.Media
 			_compressionQuality = compressionQuality;
 			_rotateImage = rotateImage;
 			_preserveMetaData = preserveMetaData;
+			_writeProcessedFileAsync = writeProcessedFileAsync ?? WriteProcessedFileAsync;
 
 			FileName = originalResult.FileName;
 			FullPath = originalResult.FullPath;
@@ -1348,7 +1354,7 @@ namespace Microsoft.Maui.Media
 					_rotateImage,
 					_preserveMetaData);
 			}
-			catch (Exception ex)
+			catch (Exception ex) when (_preserveMetaData && ex is not OperationCanceledException)
 			{
 				Debug.WriteLine($"Unable to process picked image '{_originalResult.FileName}': {ex}");
 				processedStream = null;
@@ -1356,6 +1362,9 @@ namespace Microsoft.Maui.Media
 
 			if (processedStream is null)
 			{
+				if (!_preserveMetaData)
+					throw new InvalidDataException("Unable to process the picked image without its original metadata.");
+
 				KeepOriginalFile();
 				return;
 			}
@@ -1383,18 +1392,17 @@ namespace Microsoft.Maui.Media
 						processedStream.Position = 0;
 					}
 
-					using (var fileStream = File.Create(processedPath))
-					{
-						await processedStream.CopyToAsync(fileStream).ConfigureAwait(false);
-					}
+					await _writeProcessedFileAsync(processedStream, processedPath).ConfigureAwait(false);
 
 					File.SetLastWriteTimeUtc(processedPath, DateTime.UtcNow);
 				}
 				catch (Exception ex)
 				{
-					// For example when the device is out of space; the original is still intact.
-					Debug.WriteLine($"Unable to write processed image '{_originalResult.FileName}': {ex}");
 					PHPickerFileResult.TryDeleteTemporaryFile(processedPath);
+					if (!_preserveMetaData || ex is not (IOException or UnauthorizedAccessException))
+						throw;
+
+					Debug.WriteLine($"Unable to write processed image '{_originalResult.FileName}': {ex}");
 					KeepOriginalFile();
 					return;
 				}
@@ -1416,6 +1424,12 @@ namespace Microsoft.Maui.Media
 				PHPickerFileResult.TryDeleteTemporaryFile(_originalResult.FullPath);
 				(_originalResult as IDisposable)?.Dispose();
 			}
+		}
+
+		internal static async Task WriteProcessedFileAsync(Stream processedStream, string processedPath)
+		{
+			using var fileStream = File.Create(processedPath);
+			await processedStream.CopyToAsync(fileStream).ConfigureAwait(false);
 		}
 
 		// Reading, processing or writing failed: return the original file unchanged.
