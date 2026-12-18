@@ -10,9 +10,9 @@ using Microsoft.Maui.Platform;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Hosting;
-using Microsoft.UI.Xaml.Media;
 using Xunit;
 using Canvas = Microsoft.UI.Xaml.Controls.Canvas;
+using VisualTreeHelper = Microsoft.UI.Xaml.Media.VisualTreeHelper;
 
 namespace Microsoft.Maui.DeviceTests;
 
