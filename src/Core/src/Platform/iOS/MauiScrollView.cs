@@ -254,6 +254,8 @@ namespace Microsoft.Maui.Platform
 			if (_previousEdges is not null && _previousEdges.Equals(safeAreaEdges))
 				return false;
 
+			var bottomKeyboardPolicyChanged = _previousEdges is { } previousEdges
+				&& SafeAreaEdges.IsOnlySoftInput(previousEdges.Bottom) != SafeAreaEdges.IsOnlySoftInput(bottomRegion);
 			_previousEdges = safeAreaEdges;
 
 			// Check if all edges have the same SafeAreaRegions value
@@ -277,6 +279,11 @@ namespace Microsoft.Maui.Platform
 			{
 				// Mixed edges - use manual calculation
 				ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
+			}
+
+			if (bottomKeyboardPolicyChanged)
+			{
+				KeyboardAutoManagerScroll.RefreshKeyboardInsets(this);
 			}
 
 			return true;

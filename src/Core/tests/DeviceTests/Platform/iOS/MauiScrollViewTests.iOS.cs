@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using System.Threading.Tasks;
 using CoreGraphics;
 using Microsoft.Maui.DeviceTests.Stubs;
@@ -157,6 +158,69 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(expectedContent, (double)insets.Content);
 				Assert.Equal(expectedScrollIndicator, (double)insets.ScrollIndicator);
 				GC.KeepAlive(layout);
+			});
+
+		[Fact]
+		public Task ChangingBottomSafeAreaEdgeRefreshesActiveKeyboardInsets() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var layout = new SafeAreaLayoutStub { Edges = SafeAreaEdges.All };
+				using var scrollView = CreateScrollView(layout, null, 0);
+				using var entry = new UITextField(new CGRect(0, 0, 200, 40));
+				scrollView.AddSubview(entry);
+				scrollView.SafeAreaInsetsValue = new UIEdgeInsets(0, 0, 34, 0);
+
+				await scrollView.AttachAndRun(() =>
+				{
+					Arrange(scrollView);
+					Assert.False(KeyboardAutoManagerScroll.IsKeyboardShowing);
+					var container = scrollView.Superview;
+					var frame = container.ConvertRectToView(scrollView.Frame, null);
+					var originalKeyboardFrame = KeyboardAutoManagerScroll.KeyboardFrame;
+					const BindingFlags Flags = BindingFlags.NonPublic | BindingFlags.Static;
+					var lastScrollViewField = typeof(KeyboardAutoManagerScroll).GetField("LastScrollView", Flags);
+					var entryField = typeof(KeyboardAutoManagerScroll).GetField("View", Flags);
+					var containerField = typeof(KeyboardAutoManagerScroll).GetField("ContainerView", Flags);
+					Assert.NotNull(lastScrollViewField);
+					Assert.NotNull(entryField);
+					Assert.NotNull(containerField);
+					var originalScrollView = lastScrollViewField.GetValue(null);
+					var originalEntry = entryField.GetValue(null);
+					var originalContainer = containerField.GetValue(null);
+
+					try
+					{
+						// Simulate an already-managed keyboard overlapping the last 100 points of the view.
+						lastScrollViewField.SetValue(null, scrollView);
+						entryField.SetValue(null, entry);
+						containerField.SetValue(null, container);
+						KeyboardAutoManagerScroll.KeyboardFrame = new CGRect(frame.X, frame.Bottom - 100, frame.Width, 100);
+						KeyboardAutoManagerScroll.IsKeyboardShowing = true;
+						var initialInsets = new UIEdgeInsets(0, 0, 86, 0); // 100 overlap + 20 clearance - 34 safe area
+						scrollView.ContentInset = initialInsets;
+						scrollView.VerticalScrollIndicatorInsets = initialInsets;
+
+						layout.Edges = new SafeAreaEdges(SafeAreaRegions.All, SafeAreaRegions.All, SafeAreaRegions.All, SafeAreaRegions.SoftInput);
+						scrollView.InvalidateSafeArea();
+						scrollView.LayoutSubviews();
+						Assert.Equal(120, (double)scrollView.ContentInset.Bottom);
+						Assert.Equal(120, (double)scrollView.VerticalScrollIndicatorInsets.Bottom);
+
+						layout.Edges = SafeAreaEdges.All;
+						scrollView.InvalidateSafeArea();
+						scrollView.LayoutSubviews();
+						Assert.Equal(86, (double)scrollView.ContentInset.Bottom);
+						Assert.Equal(86, (double)scrollView.VerticalScrollIndicatorInsets.Bottom);
+					}
+					finally
+					{
+						KeyboardAutoManagerScroll.IsKeyboardShowing = false;
+						KeyboardAutoManagerScroll.KeyboardFrame = originalKeyboardFrame;
+						containerField.SetValue(null, originalContainer);
+						entryField.SetValue(null, originalEntry);
+						lastScrollViewField.SetValue(null, originalScrollView);
+					}
+				});
 			});
 
 		[Theory]
