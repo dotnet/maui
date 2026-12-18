@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Xunit;
 using ResourceDictionary = Microsoft.Maui.Controls.ResourceDictionary;
+using Setter = Microsoft.Maui.Controls.Setter;
 using Style = Microsoft.Maui.Controls.Style;
 
 namespace Microsoft.Maui.DeviceTests
