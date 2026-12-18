@@ -128,16 +128,22 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => nativeButton.CurrentImage is not null);
 
 				var view = (IView)button;
-				Assert.Equal(new Size(44, 44), view.Measure(arrangedSize, arrangedSize));
-				AssertImageSize(32);
-
-				view.Arrange(new Rect(0, 0, arrangedSize, arrangedSize));
 				var wrapper = Assert.IsType<WrapperView>(handler.ContainerView);
-				wrapper.LayoutSubviews();
+				var bounds = new Rect(0, 0, arrangedSize, arrangedSize);
 
-				Assert.Equal(arrangedSize, (double)nativeButton.Bounds.Width);
-				Assert.Equal(arrangedSize, (double)nativeButton.Bounds.Height);
-				AssertImageSize(expectedImageSize);
+				// A repeated measure can resize the image even when the arranged bounds do not change.
+				for (var pass = 0; pass < 2; pass++)
+				{
+					Assert.Equal(new Size(44, 44), view.Measure(arrangedSize, arrangedSize));
+					AssertImageSize(32);
+
+					view.Arrange(bounds);
+					wrapper.LayoutSubviews();
+
+					Assert.Equal(arrangedSize, (double)nativeButton.Bounds.Width);
+					Assert.Equal(arrangedSize, (double)nativeButton.Bounds.Height);
+					AssertImageSize(expectedImageSize);
+				}
 
 				void AssertImageSize(double expectedSize)
 				{
