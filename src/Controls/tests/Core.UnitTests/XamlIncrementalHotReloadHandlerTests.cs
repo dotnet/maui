@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Xaml;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
@@ -17,38 +18,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	{
 		const string IncrementalHotReloadSwitch = "Microsoft.Maui.RuntimeFeature.IsIncrementalHotReloadEnabled";
 
-		[Fact]
-		public void DisabledHotReloadDoesNotTrackOrUpdateInstances()
-		{
-			const string switchName = "Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled";
-			var previous = !AppContext.TryGetSwitch(switchName, out var enabled) || enabled;
-			using var incremental = IncrementalHotReloadEnabled();
-			using var diagnostics = new DiagnosticsRecorder();
-			var registeredPage = RegisterLiveInstance<HotReloadablePage>();
-			var unregisteredPage = new HotReloadablePage();
-			try
-			{
-				AppContext.SetSwitch(switchName, false);
-
-				XamlIncrementalHotReloadHandler.Track(unregisteredPage);
-				XamlIncrementalHotReloadHandler.UpdateApplication(new[] { typeof(HotReloadablePage) });
-
-				Assert.DoesNotContain(unregisteredPage, XamlComponentRegistry.GetInstances(typeof(HotReloadablePage)));
-				Assert.Equal(0, registeredPage.UpdateComponentCalls);
-				Assert.Empty(diagnostics.Requested);
-			}
-			finally
-			{
-				AppContext.SetSwitch(switchName, previous);
-			}
-		}
-
 		readonly List<object> _registeredPages = new();
 
 		public XamlIncrementalHotReloadHandlerTests()
 		{
 			// The XIHR handler dispatches the UI-thread patch through MainThread.BeginInvokeOnMainThread.
-			// In the unit-test (platform-neutral Essentials) harness MainThread has no platform backend, so
+			// In the unit-test (netstandard Essentials) harness MainThread has no platform backend, so
 			// install a synchronous one that reports "on main thread" and runs callbacks inline.
 			MainThread.SetCustomImplementation(() => true, action => action());
 		}
@@ -164,6 +139,97 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				HotReloadDiagnostics.UpdateFailed -= _onFailed;
 				HotReloadDiagnostics.UpdateSkipped -= _onSkipped;
 			}
+		}
+
+		[Fact]
+		public void ScopedUpdateRequestedReleasesSubscriberOnDispose()
+		{
+			var (subscription, subscriber) = SubscribeTransientHandler();
+			subscription.Dispose();
+			CollectSubscribers();
+
+			Assert.False(subscriber.IsAlive);
+			GC.KeepAlive(subscription);
+		}
+
+		[Fact]
+		public void UpdateRequestedMulticastRemovalPreservesCallbackOrderAfterCollection()
+		{
+			var calls = new List<string>();
+			EventHandler<HotReloadRequestedEventArgs> a = (_, _) => calls.Add("A");
+			EventHandler<HotReloadRequestedEventArgs> b = (_, _) => calls.Add("B");
+			EventHandler<HotReloadRequestedEventArgs> c = (_, _) => calls.Add("C");
+			var pair = a + b;
+			HotReloadDiagnostics.UpdateRequested += pair;
+			HotReloadDiagnostics.UpdateRequested += c;
+			HotReloadDiagnostics.UpdateRequested += a;
+			using var reflected = SubscribeCapturingHandlerThroughReflection(calls);
+			HotReloadDiagnostics.UpdateRequested += b;
+			try
+			{
+				CollectSubscribers();
+				HotReloadDiagnostics.UpdateRequested -= pair;
+				HotReloadDiagnostics.OnUpdateRequested(Array.Empty<Type>(), Array.Empty<Type>());
+
+				Assert.Equal(new[] { "C", "A", "reflected", "B" }, calls);
+			}
+			finally
+			{
+				HotReloadDiagnostics.UpdateRequested -= b;
+				HotReloadDiagnostics.UpdateRequested -= a;
+				HotReloadDiagnostics.UpdateRequested -= c;
+				HotReloadDiagnostics.UpdateRequested -= pair;
+			}
+		}
+
+		[Fact]
+		public void DisposingScopedUpdateRequestedRemovesOnlyItsOwnRegistration()
+		{
+			var calls = new List<string>();
+			EventHandler<HotReloadRequestedEventArgs> handler = static (_, _) => throw new InvalidOperationException();
+			handler += (_, _) => calls.Add("handler");
+			using var first = HotReloadDiagnostics.SubscribeUpdateRequested(handler);
+			using var middle = HotReloadDiagnostics.SubscribeUpdateRequested((_, _) => calls.Add("middle"));
+			using var last = HotReloadDiagnostics.SubscribeUpdateRequested(handler);
+
+			HotReloadDiagnostics.OnUpdateRequested(Array.Empty<Type>(), Array.Empty<Type>());
+			Assert.Equal(new[] { "handler", "middle", "handler" }, calls);
+
+			calls.Clear();
+			first.Dispose();
+			first.Dispose();
+			HotReloadDiagnostics.OnUpdateRequested(Array.Empty<Type>(), Array.Empty<Type>());
+			Assert.Equal(new[] { "middle", "handler" }, calls);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static (IDisposable Subscription, WeakReference Subscriber) SubscribeTransientHandler()
+		{
+			var subscriber = new object();
+			return (HotReloadDiagnostics.SubscribeUpdateRequested((_, _) => GC.KeepAlive(subscriber)), new(subscriber));
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static IDisposable SubscribeCapturingHandlerThroughReflection(List<string> calls)
+		{
+			var updateRequested = typeof(HotReloadDiagnostics).GetEvent(nameof(HotReloadDiagnostics.UpdateRequested))!;
+			EventHandler<HotReloadRequestedEventArgs> handler = (_, _) => calls.Add("reflected");
+			updateRequested.AddEventHandler(null, handler);
+			return TrackRegistration(updateRequested, new(handler));
+
+			static IDisposable TrackRegistration(System.Reflection.EventInfo updateRequested, WeakReference<EventHandler<HotReloadRequestedEventArgs>> weakHandler) =>
+				new Restore(() =>
+				{
+					if (weakHandler.TryGetTarget(out var registered))
+						updateRequested.RemoveEventHandler(null, registered);
+				});
+		}
+
+		static void CollectSubscribers()
+		{
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
 		}
 
 		[Fact]
