@@ -14,7 +14,7 @@ using AWebView = Android.Webkit.WebView;
 
 namespace Microsoft.Maui.Platform
 {
-	public class MauiSwipeRefreshLayout : SwipeRefreshLayout, IVisualTreeElementProvidable
+	public class MauiSwipeRefreshLayout : SwipeRefreshLayout
 	{
 		readonly Context _context;
 		AView? _contentView;
@@ -23,7 +23,6 @@ namespace Microsoft.Maui.Platform
 		RefreshViewWebViewScrollCapture.ScrollCaptureState? _activeTouchScrollState;
 		bool _webViewOwnsGesture;
 		bool _touchStartedInWebView;
-		MauiRefreshIndicatorHost? _indicatorHost;
 
 		public MauiSwipeRefreshLayout(Context context) : base(context)
 		{
@@ -42,7 +41,15 @@ namespace Microsoft.Maui.Platform
 			set;
 		}
 
-		IVisualTreeElement? IVisualTreeElementProvidable.GetElement() => CrossPlatformLayout as IVisualTreeElement;
+		public override void BringChildToFront(AView? child)
+		{
+			if (child is not null && ChildCount > 0 && ReferenceEquals(child, GetChildAt(ChildCount - 1)))
+			{
+				return;
+			}
+	
+			base.BringChildToFront(child);
+		}
 
 		public override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 		{
@@ -50,8 +57,6 @@ namespace Microsoft.Maui.Platform
 			// SwipeRefreshLayout.onMeasure internally measures its spinner indicator
 			// (mCircleView). Skipping this leaves the spinner at 0x0, making it invisible.
 			base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
-
-			_indicatorHost?.MeasureIndicator(MeasureSpec.MakeMeasureSpec(MeasuredWidth, MeasureSpecMode.Exactly));
 
 			if (CrossPlatformLayout is null)
 			{
@@ -89,7 +94,6 @@ namespace Microsoft.Maui.Platform
 			// spinner indicator (mCircleView) centered horizontally. Without this,
 			// the spinner won't appear or will be mispositioned.
 			base.OnLayout(changed, left, top, right, bottom);
-			_indicatorHost?.LayoutIndicator(right - left);
 			if (CrossPlatformLayout is null)
 			{
 				return;
@@ -105,63 +109,16 @@ namespace Microsoft.Maui.Platform
 			set => _refreshEnabled = value;
 		}
 
-		public void UpdateContent(IView? content, IMauiContext? mauiContext) =>
-			UpdateContent(content, mauiContext, forHandler: false);
-
-		internal void UpdateContentForHandler(IView? content, IMauiContext? mauiContext) =>
-			UpdateContent(content, mauiContext, forHandler: true);
-
-		void UpdateContent(IView? content, IMauiContext? mauiContext, bool forHandler)
+		public void UpdateContent(IView? content, IMauiContext? mauiContext)
 		{
 			_contentView?.RemoveFromParent();
 
 			if (content != null && mauiContext != null)
 			{
-				_contentView = forHandler ? content.ToPlatformForHandler(mauiContext) : content.ToPlatform(mauiContext);
+				_contentView = content.ToPlatform(mauiContext);
 				var layoutParams = new LayoutParams(LayoutParams.MatchParent, LayoutParams.MatchParent);
 				AddView(_contentView, layoutParams);
 			}
-		}
-
-		internal MauiRefreshIndicatorHost? IndicatorHost => _indicatorHost;
-
-		/// <summary>
-		/// Shows <paramref name="indicator"/> instead of the native spinner, or restores the native spinner when null.
-		/// </summary>
-		/// <param name="indicator">The cross-platform view to show, or null to restore the native spinner.</param>
-		/// <param name="mauiContext">The context used to create the indicator's platform view.</param>
-		/// <param name="onChanged">
-		/// Receives the pull progress (1 = refresh threshold), whether the native layout is refreshing and whether the indicator is active.
-		/// It is stored by a native view, so it must not hold a strong reference to the virtual view.
-		/// </param>
-		internal void SetCustomIndicator(IView? indicator, IMauiContext? mauiContext, Action<double, bool, bool>? onChanged)
-		{
-			if (indicator is null || mauiContext is null || onChanged is null)
-			{
-				_indicatorHost?.Detach();
-				_indicatorHost = null;
-				return;
-			}
-
-			if (_indicatorHost is null)
-			{
-				if (CircleImageView is not ImageView circle)
-					return;
-
-				_indicatorHost = new MauiRefreshIndicatorHost(_context, this, circle);
-			}
-
-			_indicatorHost.Attach(indicator, mauiContext, onChanged);
-		}
-
-		/// <summary>
-		/// Restores the native spinner if <paramref name="indicator"/> is still the custom indicator, so a
-		/// virtual view leaving a reused handler doesn't remove the indicator of the view that replaced it.
-		/// </summary>
-		internal void ClearCustomIndicator(IView indicator)
-		{
-			if (_indicatorHost is not null && ReferenceEquals(_indicatorHost.Indicator, indicator))
-				SetCustomIndicator(null, null, null);
 		}
 
 		internal ImageView? CircleImageView
@@ -190,6 +147,29 @@ namespace Microsoft.Maui.Platform
 				return base.CanChildScrollUp();
 
 			return CanScrollUp(_contentView);
+		}
+
+		// SwipeRefreshLayout passes the distance on to its own parent before using the rest for the refresh pull.
+		// If the distance comes from a scrollable CollectionView, an enclosing ScrollView sees this layout as the
+		// target, so mark the dispatch to keep that ScrollView from scrolling (see ScrollableListNestedScroll).
+		public override void OnNestedScroll(AView? target, int dxConsumed, int dyConsumed, int dxUnconsumed, int dyUnconsumed, int type, int[]? consumed)
+		{
+			if (dyUnconsumed == 0 || !ScrollableListNestedScroll.IsFromScrollableList(target))
+			{
+				base.OnNestedScroll(target, dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed, type, consumed);
+				return;
+			}
+
+			ScrollableListNestedScroll.BeginForwarding(this);
+
+			try
+			{
+				base.OnNestedScroll(target, dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed, type, consumed);
+			}
+			finally
+			{
+				ScrollableListNestedScroll.EndForwarding();
+			}
 		}
 
 		public override bool OnInterceptTouchEvent(MotionEvent? ev)
