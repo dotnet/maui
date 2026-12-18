@@ -25,6 +25,14 @@ namespace Microsoft.Maui.Controls
 			var updateBackgroundColor = _backgroundColorUpdatePending;
 			_backgroundUpdatePending = _backgroundColorUpdatePending = false;
 
+			if (!updateBackground && !updateBackgroundColor)
+			{
+				return;
+			}
+
+			var handler = Handler as ILabelHandler;
+			var hadContainer = handler?.ContainerView is not null;
+
 			if (updateBackground)
 			{
 				base.UpdateHandlerValue(nameof(Background), true);
@@ -33,6 +41,12 @@ namespace Microsoft.Maui.Controls
 			if (updateBackgroundColor)
 			{
 				base.UpdateHandlerValue(nameof(BackgroundColor), true);
+			}
+
+			// Transform setters ran against the wrapper; reapply the full transform to the bare TextBlock.
+			if (hadContainer && handler is { ContainerView: null } && ReferenceEquals(Handler, handler))
+			{
+				handler.UpdateValue(nameof(TranslationX));
 			}
 		}
 

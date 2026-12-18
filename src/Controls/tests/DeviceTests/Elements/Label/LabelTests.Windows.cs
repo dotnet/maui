@@ -221,9 +221,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ClearingBackgroundReplacesContainerWithTextBlock(bool throughStyle)
+		[InlineData(false, 0d)]
+		[InlineData(true, 0d)]
+		[InlineData(true, 24d)]
+		public async Task ClearingBackgroundReplacesContainerWithTextBlock(bool throughStyle, double translationX)
 		{
 			SetupBuilder();
 			var label = new Label { Text = "Label" };
@@ -251,7 +252,13 @@ namespace Microsoft.Maui.DeviceTests
 
 				if (throughStyle)
 				{
-					label.Style = new Style(typeof(Label));
+					var replacement = new Style(typeof(Label));
+					if (translationX != 0)
+					{
+						replacement.Setters.Add(new Setter { Property = VisualElement.TranslationXProperty, Value = translationX });
+					}
+
+					label.Style = replacement;
 				}
 				else
 				{
@@ -262,6 +269,11 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(handler.ContainerView);
 				Assert.Same(handler.PlatformView, label.ToPlatform(MauiContext));
 				Assert.Same(handler.PlatformView, panel.CachedChildren[index]);
+				if (translationX != 0)
+				{
+					var transform = Assert.IsType<Microsoft.UI.Xaml.Media.CompositeTransform>(handler.PlatformView.RenderTransform);
+					Assert.Equal(translationX, transform.TranslateX);
+				}
 			});
 		}
 
