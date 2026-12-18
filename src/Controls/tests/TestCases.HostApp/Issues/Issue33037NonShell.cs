@@ -1565,7 +1565,7 @@ class Issue33037ListPage : ContentPage
 			if (list.Handler is not IPlatformViewHandler
 				{
 					ViewController: UITableViewController { ParentViewController: null, RefreshControl: { } refresh } controller,
-					PlatformView: UITableView table
+					PlatformView: UITableView { Source: { } source } table
 				} ||
 				grid.Handler?.PlatformView is not UIView nativeGrid ||
 				Handler is not IPlatformViewHandler { ViewController: { NavigationController.TopViewController: { } owner } pageController })
@@ -1585,31 +1585,33 @@ class Issue33037ListPage : ContentPage
 					refresh.BeginRefreshing();
 					list.BeginRefresh();
 					table.ContentInset = new UIEdgeInsets(40, 0, 0, 0);
+					table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, 20), false);
+					var nativeY = (double)table.ContentOffset.Y;
 					double? reportedY = null;
 					void RecordScroll(object sender, ScrolledEventArgs args) => reportedY = args.ScrollY;
 
 					list.Scrolled += RecordScroll;
 					try
 					{
-						table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -7), false);
+						source.Scrolled(table);
 					}
 					finally
 					{
 						list.Scrolled -= RecordScroll;
 					}
-					if (reportedY != -7)
+					if (reportedY != nativeY)
 					{
-						status.Text = "Expected an unadjusted scroll event at -7";
+						status.Text = $"Expected an unadjusted scroll event (native Y: {nativeY}, reported Y: {reportedY})";
 						return;
 					}
 
 					if (table.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always ||
 						table.ContentInset.Top != 40 || table.AdjustedContentInset.Top - table.ContentInset.Top <= 2 ||
 						owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table ||
-						!list.IsRefreshing || !refresh.Refreshing)
+						!list.IsRefreshing || !refresh.Refreshing || nativeY == -1)
 					{
 						status.Text = $"Expected an active, unregistered refresh (app inset: {table.ContentInset.Top}, " +
-							$"adjusted inset: {table.AdjustedContentInset.Top}, managed: {list.IsRefreshing}, native: {refresh.Refreshing})";
+							$"adjusted inset: {table.AdjustedContentInset.Top}, managed: {list.IsRefreshing}, native: {refresh.Refreshing}, Y: {nativeY})";
 						return;
 					}
 
