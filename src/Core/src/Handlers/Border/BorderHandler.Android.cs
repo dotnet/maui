@@ -1,4 +1,5 @@
 ﻿using System;
+using Android.Views;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -13,11 +14,12 @@ namespace Microsoft.Maui.Handlers
 
 			var viewGroup = new ContentViewGroup(Context)
 			{
-				CrossPlatformLayout = VirtualView,
-				// Shapes whose clip path is built in .NET use a hardware layer, because it's quite
-				// likely the view will invalidate the Drawable (Draw) several times.
-				UseHardwareLayerForManagedClip = true,
+				CrossPlatformLayout = VirtualView
 			};
+
+			// We only want to use a hardware layer for the entering view because its quite likely
+			// the view will invalidate several times the Drawable (Draw).
+			viewGroup.SetLayerType(LayerType.Hardware, null);
 
 			return viewGroup;
 		}
@@ -42,7 +44,7 @@ namespace Microsoft.Maui.Handlers
 
 			if (handler.VirtualView.PresentedContent is IView view)
 			{
-				var platformView = view.ToPlatformForHandler(handler.MauiContext);
+				var platformView = view.ToPlatform(handler.MauiContext);
 				// Ensure the view is detached from any existing parent before adding it
 				platformView.RemoveFromParent();
 				handler.PlatformView.AddView(platformView);
