@@ -277,6 +277,53 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(0d)]
+		[InlineData(30d)]
+		public async Task StyleAddingBackgroundMovesTransformToContainer(double rotationY)
+		{
+			SetupBuilder();
+			var label = new Label { Text = "Label" };
+			var layout = new VerticalStackLayout { label };
+			const double translationX = 24;
+
+			await AttachAndRun(layout, _ =>
+			{
+				var handler = Assert.IsType<LabelHandler>(label.Handler);
+				Assert.Null(handler.ContainerView);
+
+				label.Style = new Style(typeof(Label))
+				{
+					Setters =
+					{
+						new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.White },
+						new Setter { Property = VisualElement.TranslationXProperty, Value = translationX },
+						new Setter { Property = VisualElement.RotationYProperty, Value = rotationY }
+					}
+				};
+
+				var container = Assert.IsType<WrapperView>(handler.ContainerView);
+				Assert.Same(container, handler.PlatformView.Parent);
+				Assert.Null(handler.PlatformView.Projection);
+				var origin = new global::Windows.Foundation.Point(0, 0);
+				var unit = new global::Windows.Foundation.Point(1, 1);
+				var childTransform = handler.PlatformView.RenderTransform;
+				Assert.Equal(origin, childTransform?.TransformPoint(origin) ?? origin);
+				Assert.Equal(unit, childTransform?.TransformPoint(unit) ?? unit);
+				if (rotationY == 0)
+				{
+					var transform = Assert.IsType<Microsoft.UI.Xaml.Media.CompositeTransform>(container.RenderTransform);
+					Assert.Equal(translationX, transform.TranslateX);
+				}
+				else
+				{
+					var projection = Assert.IsType<Microsoft.UI.Xaml.Media.PlaneProjection>(container.Projection);
+					Assert.Equal(translationX, projection.GlobalOffsetX);
+					Assert.Equal(-rotationY, projection.RotationY);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task ContainerHitTestingIsRestoredWhenHandlerReconnects()
 		{

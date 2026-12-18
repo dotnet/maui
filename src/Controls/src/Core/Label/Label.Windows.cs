@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.Maui.Controls
@@ -43,10 +44,18 @@ namespace Microsoft.Maui.Controls
 				base.UpdateHandlerValue(nameof(BackgroundColor), true);
 			}
 
-			// Transform setters ran against the wrapper; reapply the full transform to the bare TextBlock.
-			if (hadContainer && handler is { ContainerView: null } && ReferenceEquals(Handler, handler))
+			var container = handler?.ContainerView;
+			if (handler is null || !ReferenceEquals(Handler, handler) || hadContainer == (container is not null))
 			{
-				handler.UpdateValue(nameof(TranslationX));
+				return;
+			}
+
+			// The transform belongs to the outermost native view, which changed during the flush.
+			handler.UpdateValue(nameof(TranslationX));
+			if (container?.RenderTransform is not null && ReferenceEquals(Handler, handler) &&
+				handler.PlatformView is { } textBlock && ReferenceEquals(textBlock.Parent, container))
+			{
+				textBlock.ClearTransformation();
 			}
 		}
 

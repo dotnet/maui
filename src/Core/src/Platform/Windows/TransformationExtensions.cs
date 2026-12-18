@@ -24,9 +24,7 @@ public static class TransformationExtensions
 		{
 			if (!view.IsConnectingHandler())
 			{
-				s_mauiProjections.Remove(frameworkElement);
-				frameworkElement.Projection = null;
-				frameworkElement.RenderTransform = null;
+				frameworkElement.ClearTransformation();
 			}
 		}
 		else
@@ -80,5 +78,12 @@ public static class TransformationExtensions
 				};
 			}
 		}
+	}
+
+	internal static void ClearTransformation(this FrameworkElement frameworkElement)
+	{
+		s_mauiProjections.Remove(frameworkElement);
+		frameworkElement.Projection = null;
+		frameworkElement.RenderTransform = null;
 	}
 }
