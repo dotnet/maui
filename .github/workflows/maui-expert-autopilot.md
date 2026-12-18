@@ -50,6 +50,7 @@ on:
       if: github.event_name == 'issue_comment'
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       with:
+        retries: 3
         script: |
           const MAX_LOOPS = 20;
           const repo = context.repo;
@@ -119,6 +120,7 @@ on:
 
           </details>
       with:
+        retries: 3
         script: |
           const LABEL = 's/autopilot-running';
           const COMMAND = /^\s*\/review\s+autopilot\s*$/i;
@@ -460,6 +462,7 @@ jobs:
           REQUESTED_BY: ${{ needs.pre_activation.outputs.autopilot_requested_by }}
           FULL_REVIEW: ${{ needs.pre_activation.outputs.autopilot_full_review }}
         with:
+          retries: 3
           script: |
             const review = process.env.STAGE === 'review';
             await github.rest.actions.createWorkflowDispatch({
@@ -478,6 +481,7 @@ jobs:
         env:
           PR_NUMBER: ${{ needs.pre_activation.outputs.autopilot_pr }}
         with:
+          retries: 3
           script: |
             await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
               ref: context.payload.repository.default_branch, inputs: { pr_number: process.env.PR_NUMBER } });
@@ -705,6 +709,7 @@ jobs:
         env:
           PR_NUMBER: ${{ needs.pre_activation.outputs.autopilot_pr }}
         with:
+          retries: 3
           script: |
             const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
               repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(last: 100) { nodes {
@@ -741,6 +746,7 @@ jobs:
           REQUESTED_BY: ${{ needs.pre_activation.outputs.autopilot_requested_by }}
           SOURCE: ${{ needs.pre_activation.outputs.autopilot_source }}
         with:
+          retries: 3
           script: |
             // Every error is reported on the PR, pinging the maintainer who started the loop.
             const runUrlForErrors = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;

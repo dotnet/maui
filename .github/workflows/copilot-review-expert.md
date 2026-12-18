@@ -46,6 +46,7 @@ on:
       id: command
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       with:
+        retries: 3
         script: |
           core.setOutput('authorized', 'false');
           if (process.env.GITHUB_RUN_ATTEMPT !== '1') {
@@ -222,6 +223,7 @@ jobs:
           PR_NUMBER: ${{ github.event.inputs.pr_number }}
           REQUESTED_BY: ${{ github.event.inputs.requested_by }}
         with:
+          retries: 3
           script: |
             // Every error is reported on the PR, pinging the maintainer who started the loop.
             const runUrlForErrors = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
@@ -353,6 +355,7 @@ jobs:
         env:
           PR_NUMBER: ${{ needs.pre_activation.outputs.review_pr }}
         with:
+          retries: 3
           script: |
             const number = Number(process.env.PR_NUMBER);
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
