@@ -146,6 +146,9 @@ namespace Microsoft.Maui.Controls
 			{
 				if (DisconnectRemovedViewsEnabled && bindable is IContentView contentView)
 				{
+					if (bindable is RadioButton radioButton)
+						radioButton.ClearCachedTemplateRoot();
+
 					var content = bindable switch
 					{
 						ContentView view => view.Content,

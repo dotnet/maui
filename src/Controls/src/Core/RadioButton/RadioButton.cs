@@ -419,6 +419,8 @@ namespace Microsoft.Maui.Controls
 			UpdateIsEnabled();
 		}
 
+		internal void ClearCachedTemplateRoot() => _templateRoot = null;
+
 		internal override void OnControlTemplateChanged(ControlTemplate oldValue, ControlTemplate newValue)
 		{
 			base.OnControlTemplateChanged(oldValue, newValue);
