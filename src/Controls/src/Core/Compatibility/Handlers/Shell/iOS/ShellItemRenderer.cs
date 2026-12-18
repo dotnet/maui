@@ -586,9 +586,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			bool useMore = renderer.IsMoreTabIndex && this.UsesLegacyMoreNavigation(ShellItem);
 			if (renderer.ReconcileMoreNavigationStack(this, useMore))
 			{
-				var destination = useMore ? MoreNavigationController : (UINavigationController)renderer;
-				if (SelectedViewController != destination)
-					SelectedViewController = destination;
+				var selected = SelectedViewController;
+				// Select the registered section, not UIKit's synthetic More controller.
+				if (selected != renderer && (!useMore || selected != MoreNavigationController))
+					SelectedViewController = renderer;
 			}
 		}
 
