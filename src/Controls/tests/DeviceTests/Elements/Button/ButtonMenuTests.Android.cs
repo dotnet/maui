@@ -101,7 +101,8 @@ namespace Microsoft.Maui.DeviceTests
 				var moreItem = popup.Menu.GetItem(0);
 				var submenu = Assert.IsAssignableFrom<global::Android.Views.ISubMenu>(moreItem.SubMenu);
 				Assert.Equal(2, submenu.Size());
-				Assert.True(popup.Menu.PerformIdentifierAction(moreItem.ItemId, 0));
+				await ClickFirstPopupRow(popup);
+				Assert.Same(popup, GetPopup(GetMenuController(handler)));
 				var unavailable = submenu.GetItem(1);
 				Assert.False(unavailable.IsEnabled);
 				Assert.False(submenu.PerformIdentifierAction(unavailable.ItemId, 0));
@@ -149,7 +150,8 @@ namespace Microsoft.Maui.DeviceTests
 					native.PerformClick();
 					var popup = await WaitForPopup(handler);
 					var parent = popup.Menu.GetItem(0);
-					Assert.True(popup.Menu.PerformIdentifierAction(parent.ItemId, 0));
+					await ClickFirstPopupRow(popup);
+					Assert.Same(popup, GetPopup(GetMenuController(handler)));
 					return Assert.IsAssignableFrom<global::Android.Views.ISubMenu>(parent.SubMenu);
 				}
 			});
@@ -521,6 +523,15 @@ namespace Microsoft.Maui.DeviceTests
 
 		static PopupMenu GetPopup(object controller) =>
 			(PopupMenu)controller.GetType().GetField("_popup", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(controller);
+
+		static async Task ClickFirstPopupRow(PopupMenu popup)
+		{
+			// The ListView supplies the preferred presenter and submenu flags to AppCompat.
+			var list = GetPresentation(popup).ListView;
+			global::Android.Views.View row = null;
+			await AssertEventually(() => (row = list.GetChildAt(0)) is not null);
+			Assert.True(list.PerformItemClick(row, 0, list.GetItemIdAtPosition(0)));
+		}
 
 #pragma warning disable XAOBS001 // Observe actual popup visibility, not just the populated menu model.
 		static MenuPopupHelper GetPresentation(PopupMenu popup)

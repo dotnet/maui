@@ -49,7 +49,9 @@ without that icon. Dismissal or teardown cancels any pending icon loads.
 Menu items execute their own commands. Changes made between openings are
 reflected the next time the menu opens. Apple and Android resolve a snapshot
 on opening; changing a menu while it is visible is not a portable live-update
-contract. Clearing/replacing the menu or disconnecting the button tears down
+contract. On Android, a stale snapshot item does not dispatch if it has been
+removed or if the button, item, or one of its parent submenus is now disabled.
+Clearing/replacing the menu or disconnecting the button tears down
 its presentation; clearing restores any pre-existing native button menu/flyout.
 
 ## Handler contract

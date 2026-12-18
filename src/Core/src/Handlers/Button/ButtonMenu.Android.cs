@@ -157,6 +157,7 @@ namespace Microsoft.Maui.Handlers
 
 		void OnMenuItemClick(object? sender, PopupMenu.MenuItemClickEventArgs e)
 		{
+			e.Handled = false;
 			if (!_disconnected && _handler.VirtualView is { IsEnabled: true } &&
 				e.Item is { } nativeItem && _items.TryGetValue(nativeItem.ItemId, out var item) &&
 				item is not IMenuFlyoutSubItem && ContainsEnabledItem(_menu, item))
