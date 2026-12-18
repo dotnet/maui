@@ -1,7 +1,5 @@
 using System.Xml;
 using Microsoft.CodeAnalysis;
-using Microsoft.Maui.Controls.Xaml;
-using static Microsoft.Maui.Controls.SourceGen.LocationHelpers;
 
 namespace Microsoft.Maui.Controls.SourceGen.TypeConverters;
 
@@ -10,6 +8,9 @@ namespace Microsoft.Maui.Controls.SourceGen.TypeConverters;
 /// </summary>
 internal static class SourceGenContextExtensions
 {
+	static Location GetConversionLocation(SourceGenContext context, IXmlLineInfo lineInfo, string value)
+		=> XamlDiagnosticHelpers.CreateConversionLocation(context.ProjectItem, lineInfo, value, context.SourceProductionContext.CancellationToken);
+
 	/// <summary>
 	/// Reports a conversion failure diagnostic.
 	/// </summary>
@@ -19,7 +20,7 @@ internal static class SourceGenContextExtensions
 	/// <param name="descriptor">The diagnostic descriptor</param>
 	public static void ReportConversionFailed(this SourceGenContext context, IXmlLineInfo xmlLineInfo, string value, DiagnosticDescriptor descriptor)
 	{
-		context.ReportDiagnostic(Diagnostic.Create(descriptor, LocationCreate(context.ProjectItem.RelativePath!, xmlLineInfo, value), value));
+		context.ReportDiagnostic(Diagnostic.Create(descriptor, GetConversionLocation(context, xmlLineInfo, value), value));
 	}
 
 	/// <summary>
@@ -33,7 +34,7 @@ internal static class SourceGenContextExtensions
 	public static void ReportConversionFailed(this SourceGenContext context, IXmlLineInfo xmlLineInfo, string value, ITypeSymbol? toType, DiagnosticDescriptor descriptor)
 	{
 #pragma warning disable RS0030 // Do not use banned APIs
-		context.ReportDiagnostic(Diagnostic.Create(descriptor, LocationCreate(context.ProjectItem.RelativePath!, xmlLineInfo, value), value, toType?.ToDisplayString()));
+		context.ReportDiagnostic(Diagnostic.Create(descriptor, GetConversionLocation(context, xmlLineInfo, value), value, toType?.ToDisplayString()));
 #pragma warning restore RS0030 // Do not use banned APIs
 	}
 
@@ -49,7 +50,7 @@ internal static class SourceGenContextExtensions
 	public static void ReportConversionFailed(this SourceGenContext context, IXmlLineInfo xmlLineInfo, string value, string additionalInfo, ITypeSymbol? toType, DiagnosticDescriptor descriptor)
 	{
 #pragma warning disable RS0030 // Do not use banned APIs
-		context.ReportDiagnostic(Diagnostic.Create(descriptor, LocationCreate(context.ProjectItem.RelativePath!, xmlLineInfo, value), value, additionalInfo, toType?.ToDisplayString()));
+		context.ReportDiagnostic(Diagnostic.Create(descriptor, GetConversionLocation(context, xmlLineInfo, value), value, additionalInfo, toType?.ToDisplayString()));
 #pragma warning restore RS0030 // Do not use banned APIs
 	}
 }

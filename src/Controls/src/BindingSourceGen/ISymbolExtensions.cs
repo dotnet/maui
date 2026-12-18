@@ -1,27 +1,9 @@
-using System.Reflection;
 using Microsoft.CodeAnalysis;
 
 namespace Microsoft.Maui.Controls.BindingSourceGen;
 
 internal static class ISymbolExtensions
 {
-	// ISymbol.RequiresUnsafeContext is experimental and newer than the Roslyn version this generator references.
-	static readonly PropertyInfo? RequiresUnsafeContextProperty = typeof(ISymbol).GetProperty("RequiresUnsafeContext");
-
-	/// <summary>
-	/// Determines whether reading a field or property requires an unsafe context under the updated memory safety rules.
-	/// </summary>
-	internal static bool RequiresUnsafeContextToRead(this ISymbol symbol)
-		=> RequiresUnsafeContext(symbol)
-			|| symbol is IPropertySymbol property && RequiresUnsafeContext(property.GetMethod);
-
-	internal static bool RequiresUnsafeContextToWrite(this ISymbol symbol)
-		=> RequiresUnsafeContext(symbol)
-			|| symbol is IPropertySymbol property && RequiresUnsafeContext(property.SetMethod);
-
-	static bool RequiresUnsafeContext(ISymbol? symbol)
-		=> symbol is not null && RequiresUnsafeContextProperty?.GetValue(symbol) is true;
-
 	internal static bool IsAccessible(this ISymbol symbol) =>
 		symbol.DeclaredAccessibility == Accessibility.Public
 		|| symbol.DeclaredAccessibility == Accessibility.Internal
