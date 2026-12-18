@@ -1486,6 +1486,9 @@ class Issue33037ListPage : ContentPage
 
 	Grid CreateUnownedRefreshLayout(ListView list, Button close)
 	{
+		// Keep the navigation page's legacy large-title refresh path without letting
+		// UIKit move the probe offset to expand or collapse this page's title.
+		Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific.Page.SetLargeTitleDisplay(this, LargeTitleDisplayMode.Never);
 		var grid = new Grid
 		{
 			// Overlap the native safe area without opting in to MAUI's scroll-host registration.
@@ -1518,7 +1521,9 @@ class Issue33037ListPage : ContentPage
 				table.ContentInset = new UIEdgeInsets(40, 0, 0, 0);
 				WithUnregisteredTableInset(owner, pageController, controller, nativeGrid, table, () =>
 				{
-					table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -20), false);
+					var systemInset = table.AdjustedContentInset.Top - table.ContentInset.Top;
+					// Sample halfway between the raw and inset-adjusted refresh thresholds.
+					table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -10 - systemInset / 2), false);
 					if (owner.GetContentScrollView(NSDirectionalRectEdge.Top) == table)
 					{
 						sample.Text = "List was registered";
@@ -1526,7 +1531,7 @@ class Issue33037ListPage : ContentPage
 					}
 
 					var offset = table.ContentOffset.Y;
-					var systemInset = table.AdjustedContentInset.Top - table.ContentInset.Top;
+					systemInset = table.AdjustedContentInset.Top - table.ContentInset.Top;
 					if (table.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always ||
 						systemInset <= 0 || offset >= -10 || offset + systemInset <= -10)
 					{
