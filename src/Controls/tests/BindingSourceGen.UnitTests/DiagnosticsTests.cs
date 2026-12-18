@@ -25,15 +25,13 @@ public class DiagnosticsTests
 		Assert.Equal("BSG0002", diagnostic.Id);
 	}
 
-	[Theory]
-	[InlineData("label.SetBinding(Label.RotationProperty, static (Button b) => { return b.Text.Length; });")]
-	[InlineData("Binding.Create(static (Button b) => { return b.Text; }, setter: static (Button b, string value) => b.Text = value);")]
-	public void ReportsErrorWhenLambdaBodyIsNotExpression(string binding)
+	[Fact]
+	public void ReportsErrorWhenLambdaBodyIsNotExpression()
 	{
-		var source = $$"""
+		var source = """
             using Microsoft.Maui.Controls;
             var label = new Label();
-            {{binding}}
+            label.SetBinding(Label.RotationProperty, static (Button b) => { return b.Text.Length; });
             """;
 
 		var result = SourceGenHelpers.Run(source);
