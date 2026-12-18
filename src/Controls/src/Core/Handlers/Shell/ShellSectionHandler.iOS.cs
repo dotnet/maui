@@ -312,7 +312,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
         void INavigationManagerDelegate.OnNavigationComplete(
             UINavigationController navigationController,
-            UIViewController viewController)
+            UIViewController? viewController)
         {
             if (_reconcilingMoreStack)
                 return;
