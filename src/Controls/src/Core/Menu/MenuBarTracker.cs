@@ -11,14 +11,6 @@ namespace Microsoft.Maui.Controls
 		Element _parent;
 		string _handlerProperty;
 
-		// Installed by the MenuBarItem constructor: a page cannot have menu bar items before one exists.
-		internal static Func<MenuBarTracker, IList<MenuBarItem>> ItemsCollector { get; set; }
-
-		public override IList<MenuBarItem> ToolbarItems =>
-			ItemsCollector is { } collector ? collector(this) : Array.Empty<MenuBarItem>();
-
-		internal IList<MenuBarItem> CollectMenuBarItems() => base.ToolbarItems;
-
 		public MenuBarTracker() : this(null, null)
 		{
 		}
