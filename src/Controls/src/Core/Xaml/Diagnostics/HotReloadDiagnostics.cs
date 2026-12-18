@@ -1,7 +1,6 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using System.Threading;
 
 namespace Microsoft.Maui.Controls.Xaml.Diagnostics;
@@ -36,17 +35,25 @@ namespace Microsoft.Maui.Controls.Xaml.Diagnostics;
 public static class HotReloadDiagnostics
 {
 	static int _version;
-	static readonly UpdateRequestedSubscriptions _updateRequested = new();
 
 	/// <summary>Raised when the MUH receives an update request from the runtime.</summary>
 	/// <remarks>
-	/// The event does not keep instance subscribers alive. Keep the subscriber, or the delegate
-	/// for a capturing lambda, alive independently for as long as it should receive updates.
+	/// This static event keeps subscribers alive until they unsubscribe. Unsubscribe when
+	/// the subscriber no longer needs updates. When subscribing with a lambda, keep
+	/// the delegate so you can use it to unsubscribe.
 	/// </remarks>
-	public static event EventHandler<HotReloadRequestedEventArgs>? UpdateRequested
+	public static event EventHandler<HotReloadRequestedEventArgs>? UpdateRequested;
+
+	/// <summary>Subscribes to update requests until the returned subscription is disposed.</summary>
+	/// <param name="handler">The handler to call when an update is requested.</param>
+	/// <returns>A subscription that removes only this registration when disposed.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="handler"/> is <see langword="null"/>.</exception>
+	public static IDisposable SubscribeUpdateRequested(EventHandler<HotReloadRequestedEventArgs> handler)
 	{
-		add => _updateRequested.Add(value);
-		remove => _updateRequested.Remove(value);
+		if (handler is null)
+			throw new ArgumentNullException(nameof(handler));
+
+		return new UpdateRequestedSubscription(handler);
 	}
 
 	/// <summary>Raised after UpdateComponent() has been applied to all live instances.</summary>
@@ -69,7 +76,7 @@ public static class HotReloadDiagnostics
 
 	internal static void OnUpdateRequested(IReadOnlyList<Type> updatedTypes, IReadOnlyList<Type> handledTypes)
 	{
-		Raise(_updateRequested.Snapshot(), new HotReloadRequestedEventArgs(updatedTypes, handledTypes, DateTimeOffset.Now));
+		Raise(UpdateRequested, new HotReloadRequestedEventArgs(updatedTypes, handledTypes, DateTimeOffset.Now));
 	}
 
 	internal static void OnUpdateApplied(IReadOnlyList<Type> updatedTypes, int instanceCount, int fromVersion, int toVersion, TimeSpan duration)
@@ -109,78 +116,22 @@ public static class HotReloadDiagnostics
 		}
 	}
 
-	sealed class UpdateRequestedSubscriptions
+	sealed class UpdateRequestedSubscription : IDisposable
 	{
-		readonly List<(EventHandler<HotReloadRequestedEventArgs>? Static, WeakReference<EventHandler<HotReloadRequestedEventArgs>>? Instance)> _subscriptions = new();
-		ConditionalWeakTable<object, List<EventHandler<HotReloadRequestedEventArgs>>> _handlersByTarget = new();
+		EventHandler<HotReloadRequestedEventArgs>? _registration;
 
-		public void Add(EventHandler<HotReloadRequestedEventArgs>? handler)
+		public UpdateRequestedSubscription(EventHandler<HotReloadRequestedEventArgs> handler)
 		{
-			if (handler is null)
-				return;
-
-			lock (_subscriptions)
-			{
-				_subscriptions.RemoveAll(static entry => entry.Instance is not null && !entry.Instance.TryGetTarget(out _));
-				AddHandlers(handler);
-			}
+			// A distinct delegate target ensures disposal removes only this registration.
+			_registration = (_, args) => Raise(handler, args);
+			UpdateRequested += _registration;
 		}
 
-		public void Remove(EventHandler<HotReloadRequestedEventArgs>? handler)
+		public void Dispose()
 		{
-			if (handler is null)
-				return;
-
-			lock (_subscriptions)
-			{
-				var current = Snapshot();
-				var remaining = current - handler;
-				if (ReferenceEquals(current, remaining))
-					return;
-
-				// Delegate subtraction preserves standard multicast and duplicate removal semantics.
-				_subscriptions.Clear();
-				_handlersByTarget = new();
-				if (remaining is not null)
-					AddHandlers(remaining);
-			}
-		}
-
-		public EventHandler<HotReloadRequestedEventArgs>? Snapshot()
-		{
-			lock (_subscriptions)
-			{
-				EventHandler<HotReloadRequestedEventArgs>? snapshot = null;
-				for (int i = 0; i < _subscriptions.Count; i++)
-				{
-					var entry = _subscriptions[i];
-					if (entry.Instance is null)
-						snapshot += entry.Static;
-					else if (entry.Instance.TryGetTarget(out var handler))
-						snapshot += handler;
-					else
-						_subscriptions.RemoveAt(i--);
-				}
-
-				return snapshot;
-			}
-		}
-
-		void AddHandlers(EventHandler<HotReloadRequestedEventArgs> handlers)
-		{
-			foreach (EventHandler<HotReloadRequestedEventArgs> handler in handlers.GetInvocationList())
-			{
-				if (handler.Target is { } target)
-				{
-					// Keep the delegate callable while its target is alive, without rooting the target.
-					_handlersByTarget.GetOrCreateValue(target).Add(handler);
-					_subscriptions.Add((null, new(handler)));
-				}
-				else
-				{
-					_subscriptions.Add((handler, null));
-				}
-			}
+			var registration = Interlocked.Exchange(ref _registration, null);
+			if (registration is not null)
+				UpdateRequested -= registration;
 		}
 	}
 }

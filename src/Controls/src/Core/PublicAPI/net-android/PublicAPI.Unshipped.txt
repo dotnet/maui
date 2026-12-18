@@ -1,4 +1,5 @@
 #nullable enable
+static Microsoft.Maui.Controls.Xaml.Diagnostics.HotReloadDiagnostics.SubscribeUpdateRequested(System.EventHandler<Microsoft.Maui.Controls.Xaml.Diagnostics.HotReloadRequestedEventArgs!>! handler) -> System.IDisposable!
 Microsoft.Maui.Controls.Platform.IModalNavigationPlatformWithPushLifecycle
 Microsoft.Maui.Controls.Platform.IModalNavigationPlatformWithPushLifecycle.OnModalPushCompleted(Microsoft.Maui.Controls.Platform.ModalNavigationPushAttempt! attempt, Microsoft.Maui.Controls.Platform.ModalNavigationPushOutcome outcome) -> void
 Microsoft.Maui.Controls.Platform.IModalNavigationPlatformWithPushLifecycle.PushModalAsync(Microsoft.Maui.Controls.Page! modal, bool animated, Microsoft.Maui.Controls.Platform.ModalNavigationPushAttempt! attempt) -> System.Threading.Tasks.Task!
