@@ -15,9 +15,13 @@
 	</PropertyGroup>
 
 	<!-- Appium Drivers -->
+	<PropertyGroup Condition="'$(IsWindows)' == 'True'">
+		<AppiumVersion>$(AppiumWinCoreServerVersion)</AppiumVersion>
+	</PropertyGroup>
+
 	<ItemGroup>
 		<AppiumDrivers Include="uiautomator2" Version="$(AppiumUIAutomator2DriverVersion)" Condition=" '$(AppiumUIAutomator2DriverVersion)' != '' " />
-		<AppiumDrivers Include="windows" Version="$(AppiumWindowsDriverVersion)" Condition=" '$(IsWindows)' == 'True' AND '$(AppiumWindowsDriverVersion)' != '' " />
+		<AppiumDrivers Include="wincore" Version="$(AppiumWinCoreDriverVersion)" NpmPackage="appium-wincore-driver" Condition=" '$(IsWindows)' == 'True' " />
 		<AppiumDrivers Include="mac2" Version="$(AppiumMac2DriverVersion)" Condition=" '$(IsMacOS)' == 'True' AND '$(AppiumMac2DriverVersion)' != '' " />
 		<AppiumDrivers Include="xcuitest" Version="$(AppiumXCUITestDriverVersion)" Condition=" '$(IsMacOS)' == 'True' AND '$(AppiumXCUITestDriverVersion)' != '' " />
 	</ItemGroup>
@@ -165,9 +169,9 @@
 
        <!-- Get the groups of drivers to install vs update based on the versions resolved and expected -->  
        <ItemGroup>  
-           <AppiumDriversToInstall Include="@(AppiumDrivers)" KeepMetadata="Version"  
-                                    Condition=" '$(_AppiumVersion_%(AppiumDrivers.Identity))' == '' " />  
-           <AppiumDriversToUpdate Include="@(AppiumDrivers)" KeepMetadata="Version"  
+           <AppiumDriversToInstall Include="@(AppiumDrivers)" KeepMetadata="Version;NpmPackage"
+                                    Condition=" '$(_AppiumVersion_%(AppiumDrivers.Identity))' == '' OR ('%(AppiumDrivers.NpmPackage)' != '' AND '$(_AppiumVersion_%(AppiumDrivers.Identity))' != '%(AppiumDrivers.Version)') " />
+           <AppiumDriversToUpdate Include="@(AppiumDrivers)" KeepMetadata="Version;NpmPackage"
                                    Condition=" '$(_AppiumVersion_%(AppiumDrivers.Identity))' != '' AND   
                                                 '$(_AppiumVersion_%(AppiumDrivers.Identity))' != '%(AppiumDrivers.Version)' " />  
        </ItemGroup>  
@@ -186,22 +190,33 @@
        <!-- Update any drivers needing an update (if any) with timeout -->  
        <Exec  
            Command="appium driver update %(AppiumDriversToUpdate.Identity)"  
-           Condition="'@(AppiumDriversToUpdate)' != ''"  
+           Condition="'%(AppiumDriversToUpdate.Identity)' != '' AND '%(AppiumDriversToUpdate.NpmPackage)' == ''"
            Timeout="300000"  
            StandardOutputImportance="normal"  
            StandardErrorImportance="high">  
            <Output TaskParameter="ExitCode" PropertyName="_UpdateExitCode_%(AppiumDriversToUpdate.Identity)" />  
        </Exec>  
 
+       <!-- Reinstall a mismatched WinCore driver because update does not honor the version pin. -->
+       <Exec
+           Command="appium driver uninstall %(AppiumDriversToUpdate.Identity)"
+           Condition="'%(AppiumDriversToUpdate.NpmPackage)' != ''"
+           Timeout="300000" />
+
        <!-- Install any drivers not yet installed (if any) with timeout -->  
        <Exec  
            Command="appium driver install %(AppiumDriversToInstall.Identity)@%(AppiumDriversToInstall.Version)"  
-           Condition="'@(AppiumDriversToInstall)' != ''"  
+           Condition="'%(AppiumDriversToInstall.Identity)' != '' AND '%(AppiumDriversToInstall.NpmPackage)' == ''"
            Timeout="300000"  
            StandardOutputImportance="normal"  
            StandardErrorImportance="high">  
            <Output TaskParameter="ExitCode" PropertyName="_InstallExitCode_%(AppiumDriversToInstall.Identity)" />  
        </Exec>  
+
+       <Exec
+           Command="appium driver install --source=npm %(AppiumDriversToInstall.NpmPackage)@%(AppiumDriversToInstall.Version)"
+           Condition="'%(AppiumDriversToInstall.NpmPackage)' != ''"
+           Timeout="300000" />
 
        <!-- Run doctor command just as a batch for all drivers rather than one by one -->  
        <PropertyGroup>  
