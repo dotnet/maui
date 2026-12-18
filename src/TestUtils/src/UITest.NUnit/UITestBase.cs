@@ -80,17 +80,17 @@ namespace UITest.Appium.NUnit
 		{
 			try
 			{
-				
-				if (Device is TestDevice.Mac)
+
+				if (Device is TestDevice.Mac || App.Config.GetProperty<bool>("DirectLaunch"))
 				{
-					// For Mac, here needed to close the app itself, re-open happens on InitialSetup
+					// The next fixture supplies its own startup target before relaunching.
 					Close();
 				}
 				else if (!ResetAfterEachTest)
 				{
 					Reset();
 				}
-					 
+
 			}
 			catch (Exception e)
 			{

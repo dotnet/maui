@@ -16,6 +16,30 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SearchBarHandlerTests
 	{
+		[Theory(DisplayName = "Default Text Color Follows IsEnabled")]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task DefaultTextColorFollowsIsEnabled(bool initiallyEnabled)
+		{
+			var changing = new SearchBarStub { Text = "Test", IsEnabled = initiallyEnabled };
+			var expected = new SearchBarStub { Text = "Test", IsEnabled = !initiallyEnabled };
+
+			var changingHandler = await CreateHandlerAsync(changing);
+			var expectedHandler = await CreateHandlerAsync(expected);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var initialColor = changingHandler.QueryEditor.CurrentTextColor;
+				var expectedColor = expectedHandler.QueryEditor.CurrentTextColor;
+				Assert.NotEqual(initialColor, expectedColor);
+
+				changing.IsEnabled = !initiallyEnabled;
+				changingHandler.UpdateValue(nameof(IView.IsEnabled));
+
+				Assert.Equal(expectedColor, changingHandler.QueryEditor.CurrentTextColor);
+			});
+		}
+
 		[Fact(DisplayName = "ReadOnly SearchBar Is Still Focusable")]
 		public async Task ReadOnlySearchBarIsFocusable()
 		{
