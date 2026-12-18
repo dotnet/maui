@@ -365,7 +365,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				adapter.ItemsSource is not ObservableItemsSource { OriginalCollection: { } items })
 				return false;
 
-			var hasPendingMainThreadChanges = dispatcher.HasPendingMainThreadChanges;
+			// A non-animated index jump in a background observer can run before
+			// younger replacements that don't shift the target's index.
+			var hasPendingMainThreadChanges = !Carousel.Loop && !args.IsAnimated && args.Mode == ScrollToMode.Position
+				? dispatcher.HasPendingMainThreadChangesBeforeIndexScroll
+				: dispatcher.HasPendingMainThreadChanges;
 			if (!_initialized && Carousel.Loop && args.Mode == ScrollToMode.Position && !hasPendingMainThreadChanges)
 				return false;
 

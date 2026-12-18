@@ -2601,11 +2601,13 @@ namespace Microsoft.Maui.DeviceTests
 
 				var nativeScrolls = new ScrollRecordingLayoutManager(recycler.Context);
 				recycler.SetLayoutManager(nativeScrolls);
+				var jumpedInObserver = false;
 				handler.OnNextInsertion = () =>
 				{
 					items[99] = "replacement";
 					Assert.False(recycler.IsComputingLayout);
 					carousel.ScrollTo(60, position: ScrollToPosition.Center, animate: false);
+					jumpedInObserver = nativeScrolls.Targets.Contains(60);
 				};
 				Task.Run(() =>
 				{
@@ -2613,8 +2615,9 @@ namespace Microsoft.Maui.DeviceTests
 					items.Add("second append");
 				}).GetAwaiter().GetResult();
 
-				await AssertEventually(() => nativeScrolls.Targets.Contains(60) && recycler.GetAdapter().ItemCount == 102 &&
+				await AssertEventually(() => recycler.GetAdapter().ItemCount == 102 &&
 					carousel.Position == 0 && Equals(carousel.CurrentItem, "0") && GetPlatformPosition(handler) == 0);
+				Assert.True(jumpedInObserver);
 			});
 		}
 
