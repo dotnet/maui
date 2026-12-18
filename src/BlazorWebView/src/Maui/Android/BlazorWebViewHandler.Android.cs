@@ -74,9 +74,9 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// <param name="platformView">The native Android <see cref="AWebView"/> instance associated with this handler.</param>
 		/// <remarks>
 		/// The callback normally stays disabled when there is no reachable back history so the
-		/// predictive back-to-home animation can play. After a touch with skipped history,
-		/// it briefly stays enabled to check the live history if Back arrives before Chromium
-		/// reports that the history has become reachable.
+		/// predictive back-to-home animation can play. After input that can activate skipped
+		/// history, it stays enabled until the history becomes reachable or is removed.
+		/// Back still falls through while there is no reachable entry.
 		/// <para>
 		/// The callback is lifecycle-scoped to the <see cref="AndroidX.Activity.ComponentActivity"/>
 		/// so it is automatically removed when the activity is destroyed.
@@ -109,7 +109,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 				if (platformView is BlazorAndroidWebView blazorWebView)
 				{
-					blazorWebView.TouchCompleted += OnWebViewTouchCompleted;
+					blazorWebView.UserActivationInput += OnWebViewUserActivationInput;
 				}
 			}
 		}
@@ -122,13 +122,13 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 			if (platformView is BlazorAndroidWebView blazorWebView)
 			{
-				blazorWebView.TouchCompleted -= OnWebViewTouchCompleted;
+				blazorWebView.UserActivationInput -= OnWebViewUserActivationInput;
 			}
 
 			if (_backPressedCallback is { } callback)
 			{
 				_backPressedCallback = null;
-				callback.TouchActivationGuard = null;
+				callback.IsAwaitingActivation = false;
 				callback.Remove();
 				callback.Dispose();
 			}
@@ -313,27 +313,22 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		}
 
 		/// <summary>
-		/// Updates the back navigation callback's enabled state based on the WebView's current
-		/// <see cref="AWebView.CanGoBack"/> status. Call this after any navigation that may
-		/// change the WebView's history.
+		/// Updates the back callback after a history change, preserving pending activation
+		/// only while there is a skipped prior entry.
 		/// </summary>
 		internal void UpdateBackNavigationState()
 		{
 			if (_backPressedCallback is { } callback && PlatformView is { } webView)
 			{
 				var canGoBack = webView.CanGoBack();
-				if (!canGoBack && callback.TouchActivationGuard is not null && !HasPriorHistoryEntry(webView))
-				{
-					callback.TouchActivationGuard = null;
-				}
-
-				callback.Enabled = canGoBack || callback.TouchActivationGuard is not null;
+				callback.IsAwaitingActivation = !canGoBack && callback.IsAwaitingActivation && HasPriorHistoryEntry(webView);
+				callback.Enabled = canGoBack || callback.IsAwaitingActivation;
 			}
 		}
 
-		private void OnWebViewTouchCompleted(AWebView webView)
+		private void OnWebViewUserActivationInput(AWebView webView)
 		{
-			if (_backPressedCallback is not { Enabled: false, TouchActivationGuard: null } callback)
+			if (_backPressedCallback is not { Enabled: false } callback)
 			{
 				return;
 			}
@@ -344,10 +339,9 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				return;
 			}
 
-			if (HasPriorHistoryEntry(webView))
-			{
-				RefreshBackNavigationAfterTouchAsync(webView, callback).FireAndForget(_logger);
-			}
+			// WebView has no activation-completed notification; the renderer can take arbitrarily long.
+			callback.IsAwaitingActivation = HasPriorHistoryEntry(webView);
+			callback.Enabled = callback.IsAwaitingActivation;
 		}
 
 		private static bool HasPriorHistoryEntry(AWebView webView)
@@ -356,27 +350,12 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			return history?.CurrentIndex > 0;
 		}
 
-		private async Task RefreshBackNavigationAfterTouchAsync(AWebView webView, BlazorWebViewBackCallback callback)
-		{
-			// A disabled callback cannot see Back while Chromium is processing the touch.
-			var guard = new object();
-			callback.TouchActivationGuard = guard;
-			callback.Enabled = true;
-
-			await Task.Delay(500).ConfigureAwait(true);
-			if (callback.TouchActivationGuard == guard)
-			{
-				callback.TouchActivationGuard = null;
-				callback.Enabled = webView.IsAttachedToWindow && webView.CanGoBack();
-			}
-		}
-
 		sealed class BlazorWebViewBackCallback : OnBackPressedCallback
 		{
 			readonly WeakReference<AWebView> _weakWebView;
 			readonly OnBackPressedDispatcher _dispatcher;
 
-			internal object? TouchActivationGuard { get; set; }
+			internal bool IsAwaitingActivation { get; set; }
 
 			public BlazorWebViewBackCallback(WeakReference<AWebView> weakWebView, OnBackPressedDispatcher dispatcher) : base(false)
 			{
@@ -389,6 +368,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				_weakWebView.TryGetTarget(out var webView);
 				if (webView is { IsAttachedToWindow: true, HasWindowFocus: true } && webView.CanGoBack())
 				{
+					IsAwaitingActivation = false;
 					webView.GoBack();
 					return;
 				}
@@ -397,7 +377,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				// callback in the LIFO dispatcher stack can handle this back press. This is important
 				// for multiple BlazorWebView instances: the last-added callback fires first; if it
 				// can't handle the press it must yield rather than silently consuming the event.
-				// The callback can be re-enabled by a later navigation or touch.
+				// The callback can be re-enabled by a later navigation or activation input.
 				Enabled = false;
 
 				// Redispatch this same back press so it is not swallowed when this callback was
@@ -408,9 +388,10 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				}
 				finally
 				{
-					if (TouchActivationGuard is not null && webView is { IsAttachedToWindow: true, HasWindowFocus: true })
+					if (IsAwaitingActivation && webView is { IsAttachedToWindow: true, HasWindowFocus: true })
 					{
-						Enabled = true;
+						IsAwaitingActivation = HasPriorHistoryEntry(webView);
+						Enabled = IsAwaitingActivation;
 					}
 				}
 			}

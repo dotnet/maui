@@ -108,9 +108,10 @@ public partial class BlazorWebViewTests
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public async Task BackDispatcherUsesCurrentHistoryWhenRefreshedDuringTouchActivation(bool clearHistory)
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	public async Task BackDispatcherUsesCurrentHistoryDuringUserActivation(bool clearHistory, bool useKeyboard)
 	{
 		EnsureHandlerCreated(additionalCreationActions: appBuilder =>
 		{
@@ -151,19 +152,41 @@ public partial class BlazorWebViewTests
 					dispatcher.OnBackPressed();
 					Assert.Equal(1, fallback.InvocationCount);
 
-					var now = SystemClock.UptimeMillis();
-					var x = platformWebView.Width / 2f;
-					var y = platformWebView.Height / 2f;
-					using var down = MotionEvent.Obtain(now, now, MotionEventActions.Down, x, y, MetaKeyStates.None);
-					down.SetSource(InputSourceType.Touchscreen);
-					Assert.True(platformWebView.DispatchTouchEvent(down));
-					await Task.Delay(50);
-					using var up = MotionEvent.Obtain(now, SystemClock.UptimeMillis(), MotionEventActions.Up, x, y, MetaKeyStates.None);
-					up.SetSource(InputSourceType.Touchscreen);
-					Assert.True(platformWebView.DispatchTouchEvent(up));
-					Assert.True(callback.Enabled, "The dispatcher must be able to reach the callback as soon as the touch ends.");
+					if (useKeyboard)
+						Assert.True(platformWebView.RequestFocus());
 
-					Assert.False(platformWebView.CanGoBack(), "The history refresh must happen before Chromium processes the tap.");
+					// Keep the renderer busy past the old 500 ms activation timeout.
+					await WebViewHelpers.ExecuteScriptAsync(platformWebView, """
+						setTimeout(() => {
+							const end = performance.now() + 2000;
+							while (performance.now() < end) { }
+						}, 0);
+						true;
+						""");
+
+					if (useKeyboard)
+					{
+						using var keyDown = new KeyEvent(KeyEventActions.Down, Keycode.A);
+						using var keyUp = new KeyEvent(KeyEventActions.Up, Keycode.A);
+						platformWebView.DispatchKeyEvent(keyDown);
+						platformWebView.DispatchKeyEvent(keyUp);
+					}
+					else
+					{
+						var now = SystemClock.UptimeMillis();
+						var x = platformWebView.Width / 2f;
+						var y = platformWebView.Height / 2f;
+						using var down = MotionEvent.Obtain(now, now, MotionEventActions.Down, x, y, MetaKeyStates.None);
+						down.SetSource(InputSourceType.Touchscreen);
+						Assert.True(platformWebView.DispatchTouchEvent(down));
+						await Task.Delay(50);
+						using var up = MotionEvent.Obtain(now, SystemClock.UptimeMillis(), MotionEventActions.Up, x, y, MetaKeyStates.None);
+						up.SetSource(InputSourceType.Touchscreen);
+						Assert.True(platformWebView.DispatchTouchEvent(up));
+					}
+
+					Assert.True(callback.Enabled, "The dispatcher must be able to reach the callback as soon as input is delivered.");
+					Assert.False(platformWebView.CanGoBack(), "The history refresh must happen before Chromium processes the input.");
 					if (clearHistory)
 						platformWebView.ClearHistory();
 
@@ -177,6 +200,12 @@ public partial class BlazorWebViewTests
 						return;
 					}
 
+					await Task.Delay(650);
+					Assert.False(platformWebView.CanGoBack(), "Chromium must still be processing the input past the old timeout.");
+					Assert.True(callback.Enabled);
+					dispatcher.OnBackPressed();
+					Assert.Equal(2, fallback.InvocationCount);
+
 					await AssertHelpers.AssertEventually(() =>
 					{
 						if (!platformWebView.CanGoBack())
@@ -184,13 +213,13 @@ public partial class BlazorWebViewTests
 
 						dispatcher.OnBackPressed();
 						return true;
-					}, interval: 1, message: "The tap did not make the skipped history reachable.");
+					}, timeout: 5000, interval: 10, message: "The input did not make the skipped history reachable.");
 
-					Assert.Equal(1, fallback.InvocationCount);
+					Assert.Equal(2, fallback.InvocationCount);
 					await WebViewHelpers.WaitForCondition(platformWebView, "location.pathname === '/'");
 					await AssertHelpers.AssertEventually(() => !callback.Enabled, message: "Back should become disabled after returning to the first history entry.");
 					dispatcher.OnBackPressed();
-					Assert.Equal(2, fallback.InvocationCount);
+					Assert.Equal(3, fallback.InvocationCount);
 				});
 			}
 			finally
