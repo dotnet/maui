@@ -1,5 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Maui.Graphics;
@@ -7,6 +10,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.AnimatedVisuals;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.Imaging;
 using WBrush = Microsoft.UI.Xaml.Media.Brush;
 using WScrollMode = Microsoft.UI.Xaml.Controls.ScrollMode;
 using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
@@ -32,7 +37,7 @@ namespace Microsoft.Maui.Platform
 			navigationView.UpdateTopNavigationViewItemTextColor(paint, null);
 		}
 
-		internal static void UpdateTopNavigationViewItemTextColor(this MauiNavigationView navigationView, Paint? paint, Paint? disabledPaint, bool resourcesOnly = false)
+		internal static void UpdateTopNavigationViewItemTextColor(this MauiNavigationView navigationView, Paint? paint, Paint? disabledPaint)
 		{
 			var brush = paint?.ToPlatform();
 			var disabledBrush = disabledPaint?.ToPlatform() ?? brush;
@@ -70,11 +75,10 @@ namespace Microsoft.Maui.Platform
 					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundDisabled"] = disabledBrush;
 				}
 
-				if (!resourcesOnly)
-					navigationView.TopNavArea.RefreshThemeResources();
+				navigationView.TopNavArea.RefreshThemeResources();
 			}
 
-			if (!resourcesOnly && navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
+			if (navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
 			{
 				foreach (var item in items)
 				{
@@ -88,7 +92,7 @@ namespace Microsoft.Maui.Platform
 			navigationView.UpdateTopNavigationViewItemTextSelectedColor(paint, null);
 		}
 
-		internal static void UpdateTopNavigationViewItemTextSelectedColor(this MauiNavigationView navigationView, Paint? paint, Paint? disabledPaint, bool resourcesOnly = false)
+		internal static void UpdateTopNavigationViewItemTextSelectedColor(this MauiNavigationView navigationView, Paint? paint, Paint? disabledPaint)
 		{
 			var brush = paint?.ToPlatform();
 			var disabledBrush = disabledPaint?.ToPlatform() ?? brush;
@@ -117,11 +121,10 @@ namespace Microsoft.Maui.Platform
 					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundSelectedDisabled"] = disabledBrush;
 				}
 
-				if (!resourcesOnly)
-					navigationView.TopNavArea.RefreshThemeResources();
+				navigationView.TopNavArea.RefreshThemeResources();
 			}
 
-			if (!resourcesOnly && navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
+			if (navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
 			{
 				foreach (var item in items)
 				{
@@ -377,7 +380,9 @@ namespace Microsoft.Maui.Platform
 			});
 		}
 
-		public static async Task UpdateFlyoutIconAsync(this MauiNavigationView navigationView, IImageSource? imageSource, IImageSourceServiceProvider? provider)
+		public static Task UpdateFlyoutIconAsync(this MauiNavigationView navigationView, IImageSource? imageSource, IImageSourceServiceProvider? provider) =>
+					navigationView.UpdateFlyoutIconAsync(imageSource, provider, null);
+		internal static async Task UpdateFlyoutIconAsync(this MauiNavigationView navigationView, IImageSource? imageSource, IImageSourceServiceProvider? provider, Color? foregroundColor)
 		{
 			var togglePaneButton = navigationView.TogglePaneButton;
 
@@ -389,10 +394,13 @@ namespace Microsoft.Maui.Platform
 			if (animatedIcon is null)
 				return;
 
-			await animatedIcon.UpdateFlyoutIconAsync(imageSource, provider);
+			await animatedIcon.UpdateFlyoutIconAsync(imageSource, provider, foregroundColor);
 		}
 
-		public static async Task UpdateFlyoutIconAsync(this AnimatedIcon platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider)
+		public static Task UpdateFlyoutIconAsync(this AnimatedIcon platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider) =>
+					platformView.UpdateFlyoutIconAsync(imageSource, provider, null);
+
+		internal static async Task UpdateFlyoutIconAsync(this AnimatedIcon platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider, Color? foregroundColor)
 		{
 			if (platformView is null)
 				return;
@@ -403,7 +411,56 @@ namespace Microsoft.Maui.Platform
 			{
 				// Custom Icon
 				var service = provider.GetRequiredImageSourceService(imageSource);
-				var nativeImageSource = await service.GetImageSourceAsync(imageSource);
+				IImageSourceServiceResult<Microsoft.UI.Xaml.Media.ImageSource>? nativeImageSource = null;
+				IconSource fallbackIconSource;
+				bool usesNativeImageSource;
+				// Only built-in URI and stream services expose a stream we can decode without changing custom service behavior.
+				if (foregroundColor is not null && !imageSource.IsEmpty && imageSource is IStreamImageSource streamSource &&
+				 (service.GetType() == typeof(UriImageSourceService) || service.GetType() == typeof(StreamImageSourceService)))
+				{
+					using var stream = await streamSource.GetStreamAsync() ??
+					 throw new InvalidOperationException("Unable to load flyout icon stream for tinting.");
+					fallbackIconSource = new ImageIconSource { ImageSource = await TintFlyoutImageAsync(stream, foregroundColor) };
+					usesNativeImageSource = false;
+				}
+				else
+				{
+					nativeImageSource = await service.GetImageSourceAsync(imageSource);
+					if (!FlyoutIconRequests.IsCurrent(platformView, request))
+					{
+						nativeImageSource?.Dispose();
+						return;
+					}
+
+					if (foregroundColor is not null && nativeImageSource?.Value is BitmapImage { UriSource: { } uri })
+					{
+						fallbackIconSource = new BitmapIconSource { UriSource = uri, ShowAsMonochrome = true, Foreground = foregroundColor.ToPlatform() };
+						usesNativeImageSource = false;
+					}
+					else if (foregroundColor is not null && nativeImageSource is not null &&
+					 imageSource is IFileImageSource file && service.GetType() == typeof(FileImageSourceService) &&
+					 Path.IsPathRooted(file.File) && File.Exists(file.File))
+					{
+						try
+						{
+							using var stream = File.OpenRead(file.File);
+							fallbackIconSource = new ImageIconSource { ImageSource = await TintFlyoutImageAsync(stream, foregroundColor) };
+							usesNativeImageSource = false;
+						}
+						catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or InvalidOperationException or ArgumentException)
+						{
+							System.Diagnostics.Trace.TraceWarning($"Unable to tint local flyout icon '{file.File}': {ex}");
+							fallbackIconSource = new ImageIconSource { ImageSource = nativeImageSource.Value };
+							usesNativeImageSource = true;
+						}
+					}
+					else
+					{
+						fallbackIconSource = new ImageIconSource { ImageSource = nativeImageSource?.Value };
+						usesNativeImageSource = true;
+					}
+				}
+
 				if (!FlyoutIconRequests.IsCurrent(platformView, request))
 				{
 					nativeImageSource?.Dispose();
@@ -411,11 +468,10 @@ namespace Microsoft.Maui.Platform
 				}
 
 				platformView.Source = null;
-
-				var fallbackIconSource = new ImageIconSource { ImageSource = nativeImageSource?.Value };
-
 				platformView.Height = platformView.Width = double.NaN;
 				platformView.FallbackIconSource = fallbackIconSource;
+				if (!usesNativeImageSource)
+					nativeImageSource?.Dispose();
 			}
 			else
 			{
@@ -427,5 +483,32 @@ namespace Microsoft.Maui.Platform
 				platformView.FallbackIconSource = fallbackIconSource;
 			}
 		}
+
+		static async Task<WriteableBitmap> TintFlyoutImageAsync(Stream stream, Color foregroundColor)
+		{
+			using var randomAccessStream = stream.AsRandomAccessStream();
+			var decoder = await BitmapDecoder.CreateAsync(randomAccessStream);
+			var pixels = (await decoder.GetPixelDataAsync(
+			 BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight, new BitmapTransform(),
+			 ExifOrientationMode.RespectExifOrientation, ColorManagementMode.DoNotColorManage)).DetachPixelData();
+			var color = foregroundColor.ToWindowsColor();
+
+			// Each BGRA pixel keeps its transparency while the foreground color is premultiplied by alpha.
+			for (int pixelOffset = 0; pixelOffset < pixels.Length; pixelOffset += 4)
+			{
+				var alpha = pixels[pixelOffset + 3] * color.A / 255;
+				pixels[pixelOffset] = (byte)(color.B * alpha / 255);
+				pixels[pixelOffset + 1] = (byte)(color.G * alpha / 255);
+				pixels[pixelOffset + 2] = (byte)(color.R * alpha / 255);
+				pixels[pixelOffset + 3] = (byte)alpha;
+			}
+
+			var tinted = new WriteableBitmap(checked((int)decoder.OrientedPixelWidth), checked((int)decoder.OrientedPixelHeight));
+			using (var pixelStream = tinted.PixelBuffer.AsStream())
+				pixelStream.Write(pixels, 0, pixels.Length);
+			tinted.Invalidate();
+			return tinted;
+		}
+
 	}
 }
