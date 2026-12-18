@@ -242,13 +242,12 @@ namespace Microsoft.Maui.Graphics
 		{
 			if (!string.IsNullOrEmpty(value))
 			{
-				var span = value.AsSpan();
-				Span<Range> xywh = stackalloc Range[5];
-				if (span.Split(xywh, ',') == 4
-					&& float.TryParse(span[xywh[0]], NumberStyles.Number, CultureInfo.InvariantCulture, out float x)
-					&& float.TryParse(span[xywh[1]], NumberStyles.Number, CultureInfo.InvariantCulture, out float y)
-					&& float.TryParse(span[xywh[2]], NumberStyles.Number, CultureInfo.InvariantCulture, out float w)
-					&& float.TryParse(span[xywh[3]], NumberStyles.Number, CultureInfo.InvariantCulture, out float h))
+				string[] xywh = value.Split(',');
+				if (xywh.Length == 4
+					&& float.TryParse(xywh[0], NumberStyles.Number, CultureInfo.InvariantCulture, out float x)
+					&& float.TryParse(xywh[1], NumberStyles.Number, CultureInfo.InvariantCulture, out float y)
+					&& float.TryParse(xywh[2], NumberStyles.Number, CultureInfo.InvariantCulture, out float w)
+					&& float.TryParse(xywh[3], NumberStyles.Number, CultureInfo.InvariantCulture, out float h))
 				{
 					rectangleF = new RectF(x, y, w, h);
 					return true;
