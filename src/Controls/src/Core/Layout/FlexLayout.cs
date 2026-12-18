@@ -751,7 +751,7 @@ namespace Microsoft.Maui.Controls
 
 		void InitLayoutProperties(Flex.Item item)
 		{
-			item.PreserveExplicitZeroCrossSize = true;
+			item.UseExplicitContentSize = true;
 			item.AlignContent = (Flex.AlignContent)(FlexAlignContent)GetValue(AlignContentProperty);
 			item.AlignItems = (Flex.AlignItems)(FlexAlignItems)GetValue(AlignItemsProperty);
 			item.Direction = (Flex.Direction)(FlexDirection)GetValue(DirectionProperty);

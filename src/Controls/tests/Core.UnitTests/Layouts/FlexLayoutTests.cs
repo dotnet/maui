@@ -780,6 +780,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(new Rect(20, 10, 40, 20), view.Frame);
 		}
 
+		[Theory]
+		[InlineData(FlexDirection.Row, 92, true)]
+		[InlineData(FlexDirection.Row, 100, false)]
+		[InlineData(FlexDirection.Column, 92, true)]
+		[InlineData(FlexDirection.Column, 100, false)]
+		public void ExplicitlySizedItemsWrapWhenTheirMarginsDoNotFit(FlexDirection direction, double available, bool wraps)
+		{
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout { Direction = direction, Wrap = FlexWrap.Wrap };
+			root.Add(controlsFlexLayout);
+			var flexLayout = (IFlexLayout)controlsFlexLayout;
+
+			var items = new View[2];
+			for (int i = 0; i < items.Length; i++)
+			{
+				var item = CreateHandlerBackedView(new Size(40, 40));
+				item.WidthRequest = 40;
+				item.HeightRequest = 40;
+				item.Margin = new Thickness(5);
+				FlexLayout.SetShrink(item, 0);
+				flexLayout.Add(item);
+				items[i] = item;
+			}
+
+			bool isRow = direction == FlexDirection.Row;
+			var measured = isRow
+				? flexLayout.CrossPlatformMeasure(available, double.PositiveInfinity)
+				: flexLayout.CrossPlatformMeasure(double.PositiveInfinity, available);
+			Assert.Equal(wraps ? 100 : 50, isRow ? measured.Height : measured.Width);
+
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, isRow ? available : measured.Width, isRow ? measured.Height : available));
+
+			Assert.Equal(new Rect(5, 5, 40, 40), items[0].Frame);
+			var secondPosition = isRow != wraps ? new Point(55, 5) : new Point(5, 55);
+			Assert.Equal(new Rect(secondPosition, new Size(40, 40)), items[1].Frame);
+		}
+
 		[Fact]
 		public void ExplicitSizeIsClampedByMinimumSize()
 		{

@@ -242,7 +242,7 @@ namespace Microsoft.Maui.Layouts.Flex
 		public Item? Parent { get; private set; }
 		bool ShouldOrderChildren { get; set; }
 
-		internal bool PreserveExplicitZeroCrossSize { get; set; }
+		internal bool UseExplicitContentSize { get; set; }
 
 		///<summary>This property defines how the layout engine will distribute space between and around child items that have been arranged on multiple lines. This property is ignored if the root item does not have its <see cref="P:Microsoft.Maui.Controls.Flex.Item.Wrap" /> property set to Wrap or WrapReverse.</summary>
 		///<remarks>The default value for this property is Stretch.</remarks>
@@ -556,9 +556,14 @@ namespace Microsoft.Maui.Layouts.Flex
 				float flex_tolerance = layout.flex_dim;
 #endif
 				float child_size = child.Frame[layout.frame_size_i];
+				float child_outer_size = child_size + child.MarginThickness(layout.vertical);
 				if (layout.wrap)
 				{
-					if (flex_tolerance < child_size)
+					// Explicit requests are content sizes. Keep the existing fit test for
+					// measured sizes, basis overrides, and unconstrained axes.
+					bool use_outer_size = item.UseExplicitContentSize && layout.size_dim > 0 &&
+						child.Basis.IsAuto && !float.IsNaN(layout.vertical ? child.Height : child.Width);
+					if (flex_tolerance < (use_outer_size ? child_outer_size : child_size))
 					{
 						// Not enough space for this child on this line, layout the
 						// remaining items and move it to a new line.
@@ -588,7 +593,7 @@ namespace Microsoft.Maui.Layouts.Flex
 					// If flex_dim is zero, it's because we're measuring unconstrained in that direction
 					// So we don't need to keep a running tally of available space
 
-					layout.flex_dim -= child_size + child.MarginThickness(layout.vertical);
+					layout.flex_dim -= child_outer_size;
 				}
 
 				relative_children_count++;
@@ -841,7 +846,7 @@ namespace Microsoft.Maui.Layouts.Flex
 
 					case AlignItems.Stretch:
 						// Compatibility layouts still use zero as a stretch sentinel, even for explicit sizes.
-						if (align_size == 0 && (!item.PreserveExplicitZeroCrossSize ||
+						if (align_size == 0 && (!item.UseExplicitContentSize ||
 							float.IsNaN(layout.vertical ? child.Width : child.Height)))
 						{
 							child.Frame[layout.frame_size2_i] = layout.line_dim
