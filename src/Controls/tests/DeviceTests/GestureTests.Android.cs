@@ -704,6 +704,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(MotionEventActions.Up)]
+		[InlineData(MotionEventActions.Cancel)]
+		public async Task GraphicsViewIgnoresTerminalTouchWhenDisabledBeforeDispatch(MotionEventActions terminalAction)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<GraphicsView, GraphicsViewHandler>()));
+
+			var graphicsView = new GraphicsView { WidthRequest = 160, HeightRequest = 160 };
+			var interactions = new List<string>();
+			graphicsView.StartInteraction += (_, _) => interactions.Add("Start");
+			graphicsView.EndInteraction += (_, _) => interactions.Add("End");
+			graphicsView.CancelInteraction += (_, _) => interactions.Add("Cancel");
+
+			await CreateHandlerAndAddToWindow<GraphicsViewHandler>(graphicsView, async handler =>
+			{
+				var target = handler.PlatformView;
+				await target.WaitForLayoutOrNonZeroSize();
+				float x = target.Width / 2f;
+				float y = target.Height / 2f;
+				long downTime = global::Android.OS.SystemClock.UptimeMillis();
+
+				DispatchTouchEvent(target, downTime, downTime, MotionEventActions.Down, x, y);
+				graphicsView.IsEnabled = false;
+				Assert.False(target.Enabled);
+				DispatchTouchEvent(target, downTime, downTime + 50, terminalAction, x, y);
+
+				Assert.Equal(new[] { "Start" }, interactions);
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task GraphicsViewInteractionCancelsWhenTapDisconnectsHandler(bool withShadow)

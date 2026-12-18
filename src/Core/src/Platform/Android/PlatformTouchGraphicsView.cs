@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Platform
 		IGraphicsView? _graphicsView;
 		RectF _bounds;
 		bool _gestureHandled;
+		bool _enabledAtUpDispatch;
 		bool _touchSequenceStarted;
 		bool _dragStarted;
 		PointF[] _lastMovedViewPoints = Array.Empty<PointF>();
@@ -52,15 +53,18 @@ namespace Microsoft.Maui.Platform
 		public override bool DispatchTouchEvent(MotionEvent? e)
 		{
 			var previousGestureHandled = _gestureHandled;
+			var previousEnabledAtUpDispatch = _enabledAtUpDispatch;
 			_gestureHandled = false;
 			try
 			{
+				_enabledAtUpDispatch = _touchSequenceStarted && e?.ActionMasked == MotionEventActions.Up && _graphicsView?.IsEnabled == true;
 				// Let Android dispatch native touch once, then honor MAUI's gesture claim separately.
 				return base.DispatchTouchEvent(e) || _gestureHandled;
 			}
 			finally
 			{
 				_gestureHandled = previousGestureHandled;
+				_enabledAtUpDispatch = previousEnabledAtUpDispatch;
 			}
 		}
 
@@ -72,18 +76,18 @@ namespace Microsoft.Maui.Platform
 			}
 
 			var actionMasked = e.ActionMasked;
-			var isTerminal = actionMasked is MotionEventActions.Up or MotionEventActions.Cancel;
+			// A recognizer can disable the view during dispatch of the same Up event.
+			var completesEnabledDispatch = actionMasked == MotionEventActions.Up && _touchSequenceStarted && _enabledAtUpDispatch;
+			if (actionMasked is MotionEventActions.Up or MotionEventActions.Cancel)
+				_touchSequenceStarted = false;
 
-			// A recognizer can disable the view before this same event reaches OnTouchEvent.
-			if (_graphicsView is null || (!_graphicsView.IsEnabled && !(_touchSequenceStarted && isTerminal)))
+			if (_graphicsView is null || (!_graphicsView.IsEnabled && !completesEnabledDispatch))
 			{
 				return false;
 			}
 
 			if (actionMasked == MotionEventActions.Down)
 				_touchSequenceStarted = true;
-			else if (isTerminal)
-				_touchSequenceStarted = false;
 
 			int touchCount = e.PointerCount;
 			var touchPoints = new PointF[touchCount];
