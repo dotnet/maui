@@ -1972,7 +1972,6 @@ namespace Microsoft.Maui.DeviceTests
 					await OnLoadedAsync(page);
 					var renderer = Assert.IsType<LateFlyoutCallbackShellRenderer>(shell.Handler);
 					var context = (IShellContext)renderer;
-					var controller = (IShellController)shell;
 					using var content = new AView(context.AndroidContext);
 					using var drawer = new ShellFlyoutRenderer(context, context.AndroidContext);
 					renderer.UseRetainedFlyoutContent = true;
@@ -1981,16 +1980,14 @@ namespace Microsoft.Maui.DeviceTests
 					drawer.Dispose();
 					Assert.Equal(IntPtr.Zero, drawer.Handle);
 
-					try
-					{
-						// Simulate a stale registration after disposal; the live window keeps its own drawer.
-						controller.AddFlyoutBehaviorObserver(drawer);
-						controller.AppearanceChanged(page, false);
-					}
-					finally
-					{
-						controller.RemoveFlyoutBehaviorObserver(drawer);
-					}
+					// Simulate a stale Shell that still holds the disposed drawer. A separate Shell avoids
+					// List.Remove comparing live Java peers with the disposed one during cleanup.
+					var stalePage = new ContentPage();
+					var staleShell = new Shell { FlyoutBehavior = FlyoutBehavior.Flyout, Items = { stalePage } };
+					Assert.Same(stalePage, staleShell.CurrentPage);
+					var staleController = (IShellController)staleShell;
+					staleController.AddFlyoutBehaviorObserver(drawer);
+					staleController.AppearanceChanged(stalePage, false);
 				});
 			});
 
