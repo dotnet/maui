@@ -440,6 +440,10 @@ namespace Microsoft.Maui.Controls
 
 			if (IsEnabled)
 			{
+				if (GestureRecognizers.Contains(_tapGestureRecognizer))
+					return;
+
+				_tapGestureRecognizer.Tapped -= SelectRadioButton;
 				_tapGestureRecognizer.Tapped += SelectRadioButton;
 				GestureRecognizers.Add(_tapGestureRecognizer);
 			}

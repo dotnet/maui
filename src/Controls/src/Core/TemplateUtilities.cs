@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Threading.Tasks;
+using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
@@ -10,7 +11,7 @@ namespace Microsoft.Maui.Controls
 	{
 		internal const string DisconnectRemovedViewsSwitch = "Microsoft.Maui.Controls.DisconnectRemovedViews";
 
-		static bool DisconnectRemovedViewsEnabled =>
+		internal static bool DisconnectRemovedViewsEnabled =>
 			AppContext.TryGetSwitch(DisconnectRemovedViewsSwitch, out var enabled) && enabled;
 
 		public static async Task<Element> FindTemplatedParentAsync(Element element)
@@ -160,8 +161,8 @@ namespace Microsoft.Maui.Controls
 
 					if (contentView.Handler is { } handler
 						&& (bindable is ContentView or ContentPage || handler is IContentViewHandler
-#if WINDOWS
-							|| (bindable is RadioButton && handler is Handlers.IRadioButtonHandler)
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+							|| (bindable is RadioButton && handler is IRadioButtonHandler)
 #endif
 						))
 						handler.UpdateValue(nameof(IContentView.Content));

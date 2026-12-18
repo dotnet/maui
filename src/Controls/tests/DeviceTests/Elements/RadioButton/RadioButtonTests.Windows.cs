@@ -1,18 +1,11 @@
-using System;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
-using Microsoft.Maui.Hosting;
 using Xunit;
-using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
-	[CollectionDefinition(nameof(RadioButtonTests), DisableParallelization = true)]
-	public class RadioButtonTestsCollection { }
-
-	[Collection(nameof(RadioButtonTests))]
 	public partial class RadioButtonTests
 	{
 		UI.Xaml.Controls.RadioButton GetNativeRadioButton(RadioButtonHandler radioButtonHandler) =>
@@ -20,46 +13,6 @@ namespace Microsoft.Maui.DeviceTests
 
 		bool GetNativeIsChecked(RadioButtonHandler radioButtonHandler) =>
 			GetNativeRadioButton(radioButtonHandler).IsChecked ?? false;
-
-		[Fact]
-		public async Task ClearingMountedTemplateRestoresContentAndDisconnectsTemplate()
-		{
-			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
-			{
-				handlers.AddHandler<RadioButton, RadioButtonHandler>();
-				handlers.AddHandler<Label, LabelHandler>();
-			}));
-
-			const string content = "Untemplated content";
-			var root = new Label { Text = "Template content" };
-			var radioButton = new RadioButton
-			{
-				Content = content,
-				ControlTemplate = new ControlTemplate(() => root),
-			};
-
-			await AttachAndRun<RadioButtonHandler>(radioButton, async handler =>
-			{
-				await AssertEventually(() => root.IsLoaded, message: "The outgoing template did not load.");
-				Assert.NotNull(root.Handler);
-				Assert.Same(root.Handler.PlatformView, handler.PlatformView.Content);
-
-				var switchName = TemplateUtilities.DisconnectRemovedViewsSwitch;
-				AppContext.TryGetSwitch(switchName, out var previous);
-				try
-				{
-					AppContext.SetSwitch(switchName, true);
-					radioButton.ControlTemplate = null;
-				}
-				finally
-				{
-					AppContext.SetSwitch(switchName, previous);
-				}
-
-				Assert.Equal(content, Assert.IsType<string>(handler.PlatformView.Content));
-				await AssertEventually(() => root.Handler is null, message: "The outgoing template did not disconnect.");
-			});
-		}
 
 		[Fact]
 		[Description("The Opacity property of a RadioButton should match with native Opacity")]

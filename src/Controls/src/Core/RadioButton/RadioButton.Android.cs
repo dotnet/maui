@@ -26,6 +26,14 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			if (handler.PlatformView is ContentViewGroup && TemplateUtilities.DisconnectRemovedViewsEnabled)
+			{
+				// A templated handler cannot map native radio button text. Applying the default
+				// template replaces the old native child through the normal content mapper.
+				radioButton.ControlTemplate = DefaultTemplate;
+				return;
+			}
+
 			RadioButtonHandler.MapContent(handler, radioButton);
 			if ((radioButton.TextTransform is TextTransform.Lowercase or TextTransform.Uppercase) && !string.IsNullOrEmpty(radioButton.Content?.ToString()))
 			{
