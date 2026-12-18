@@ -110,6 +110,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void IFlyoutBehaviorObserver.OnFlyoutBehaviorChanged(FlyoutBehavior behavior)
 		{
+			if (!this.IsAlive())
+				return;
+
 			AddFlyoutContentToLayoutIfNeeded(behavior);
 
 			if (_flyoutContent?.AndroidView == null)
