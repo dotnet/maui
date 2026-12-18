@@ -670,7 +670,7 @@ namespace Microsoft.Maui.DeviceTests
 				var nativeView = handler.Controller.CollectionView;
 				await AssertEventually(() => nativeView.Window is not null && nativeView.Bounds.Height > 0 &&
 					nativeView.NumberOfSections() == groups.Length);
-				var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
+				using var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
 				Assert.Null(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
 
 				collectionView.ScrollToGroup(targetIndex, animate: false);
@@ -747,7 +747,7 @@ namespace Microsoft.Maui.DeviceTests
 				var nativeView = handler.Controller.CollectionView;
 				await AssertEventually(() => nativeView.Window is not null &&
 					nativeView.Bounds.Height > 0 && nativeView.NumberOfSections() == groups.Count);
-				var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
+				using var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
 				Assert.Null(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
 				Assert.Equal(emptyTarget ? 0 : 5, (int)nativeView.NumberOfItemsInSection(targetIndex));
 				double initialOffset = nativeView.ContentOffset.Y;
@@ -4095,9 +4095,8 @@ namespace Microsoft.Maui.DeviceTests
 			var taps = new List<object>();
 			collectionView.ItemTapped += (_, e) => taps.Add(e.Item);
 
-			await CreateHandlerAndAddToWindow(collectionView, async () =>
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
-				var handler = collectionView.Handler;
 				var platform = useItems2
 					? ((CollectionViewHandler2)handler).Controller.CollectionView
 					: ((CollectionViewHandler)handler).Controller.CollectionView;

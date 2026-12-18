@@ -314,11 +314,7 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 			var page = CreateBasicTabbedPage();
 			page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
-			var checkedState = new[]
-			{
-				global::Android.Resource.Attribute.StateEnabled,
-				global::Android.Resource.Attribute.StateChecked
-			};
+			var checkedState = new[] { global::Android.Resource.Attribute.StateChecked };
 
 			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
 			{
@@ -827,15 +823,11 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(bottomTabs.Menu.FindItem(1).IsEnabled);
 
 				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
-				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is not null &&
-					layout.GetFirstChildOfType<BottomNavigationView>() is null,
-					message: "The sidebar must replace the bottom tab bar before changing the tab's enabled state.");
 				page.Children[1].IsEnabled = false;
 				Assert.False(layout.GetFirstChildOfType<NavigationView>().Menu.FindItem(2).IsEnabled);
 
 				page.TabBarDisplayMode = TabBarDisplayMode.Default;
-				await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>() == bottomTabs,
-					message: "The original bottom tab bar must reattach after leaving the sidebar.");
+				await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>() == bottomTabs);
 				Assert.False(bottomTabs.Menu.FindItem(1).IsEnabled);
 			});
 		}

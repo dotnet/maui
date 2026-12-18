@@ -9,7 +9,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="IndicatorTemplate"/>.</summary>
 		[Experimental(RefreshViewDiagnostics.Experimental)]
 		public static readonly BindableProperty IndicatorTemplateProperty =
-			BindableProperty<DataTemplate?>.CreateCompatible(nameof(IndicatorTemplate), typeof(RefreshView), null,
+			BindableProperty.Create(nameof(IndicatorTemplate), typeof(DataTemplate), typeof(RefreshView), null,
 				propertyChanged: static (bindable, _, _) => ((RefreshView)bindable).UpdateIndicator());
 
 		/// <summary>
@@ -39,8 +39,8 @@ namespace Microsoft.Maui.Controls
 		[Experimental(RefreshViewDiagnostics.Experimental)]
 		public DataTemplate? IndicatorTemplate
 		{
-			get => GetValue((BindableProperty<DataTemplate?>)IndicatorTemplateProperty);
-			set => SetValue((BindableProperty<DataTemplate?>)IndicatorTemplateProperty, value);
+			get => (DataTemplate?)GetValue(IndicatorTemplateProperty);
+			set => SetValue(IndicatorTemplateProperty, value);
 		}
 
 #pragma warning disable MAUIREFRESH0001

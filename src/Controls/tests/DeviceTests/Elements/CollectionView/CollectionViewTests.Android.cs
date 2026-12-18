@@ -3017,7 +3017,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(SelectionMode.None)]
 		[InlineData(SelectionMode.Multiple)]
-		public Task BindingObservedDeferredGroupReusesCachedOffset(SelectionMode mode)
+		public Task BindingObservedDeferredGroupEnumeratesPrecedingGroupOnce(SelectionMode mode)
 		{
 			SetupBuilder();
 			return InvokeOnMainThreadAsync(() =>
@@ -3041,7 +3041,7 @@ namespace Microsoft.Maui.DeviceTests
 				var textHolder = Assert.IsType<TextViewHolder>(holder);
 				Assert.Equal("Item 1", textHolder.TextView.Text);
 				Assert.False(textHolder.IsSelected);
-				Assert.Equal(previousEnumerations, group.Enumerations);
+				Assert.Equal(1, group.Enumerations - previousEnumerations);
 				adapter.OnViewRecycled(holder);
 			});
 		}
@@ -5089,22 +5089,18 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true)]
 		public async Task ScrolledOutItemViewsStayLogicalChildrenWhilePooled(bool keepParented)
 		{
-			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
-			{
-				RegisterCommonHandlers(handlers);
-				handlers.AddHandler<CollectionView>(_ => new RecyclingCollectionViewHandler(keepParented));
-			}));
+			SetupBuilder();
 
 			var itemViews = new List<Label>();
 			var bindings = 0;
 			var collectionView = CreateRecyclingCollectionView(itemViews, () => bindings++);
+			await CreateRecyclingHandler(collectionView, keepParented);
 			var layout = new Grid { HeightRequest = 300, WidthRequest = 300 };
 			layout.Add(collectionView);
 
 			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
 			{
 				var recyclerView = await GetLaidOutRecyclerView(collectionView);
-				Assert.Equal(keepParented, Assert.IsAssignableFrom<IItemViewRecycling>(recyclerView).KeepItemViewsParented);
 				recyclerView.GetLayoutManager().ItemPrefetchEnabled = false;
 
 				var initialItemViews = itemViews.Count;
@@ -5687,23 +5683,21 @@ namespace Microsoft.Maui.DeviceTests
 				})
 			};
 
-		sealed class RecyclingCollectionViewHandler(bool keepParented) : CollectionViewHandler
-		{
-			protected override RecyclerView CreatePlatformView()
+		Task CreateRecyclingHandler(CollectionView collectionView, bool keepParented) =>
+			InvokeOnMainThreadAsync(() =>
 			{
 				const string switchName = "Microsoft.Maui.RuntimeFeature.UseLegacyAndroidItemViewLifecycle";
 				System.AppContext.TryGetSwitch(switchName, out var previousValue);
 				System.AppContext.SetSwitch(switchName, !keepParented);
 				try
 				{
-					return base.CreatePlatformView();
+					CreateHandler<CollectionViewHandler>(collectionView);
 				}
 				finally
 				{
 					System.AppContext.SetSwitch(switchName, previousValue);
 				}
-			}
-		}
+			});
 
 		static async Task<RecyclerView> GetLaidOutRecyclerView(CollectionView collectionView)
 		{

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Threading.Tasks;
+using CoreAnimation;
 using CoreGraphics;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
@@ -12,6 +13,102 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CheckBoxHandlerTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task GlyphOnlyWithContainerMeasuresAtImageSize(bool useShadow)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var checkBox = new CheckBoxStub { IsChecked = true, Width = double.NaN, Height = double.NaN };
+				if (useShadow)
+					checkBox.Shadow = new ShadowStub { Paint = new SolidPaint(Colors.Black), Radius = 2, Opacity = 1 };
+				else
+					checkBox.Clip = new RectangleShapeStub(10, 10);
+
+				var handler = CreateHandler(checkBox);
+				var host = handler.ContainerView;
+				Assert.NotNull(host);
+				var image = GetNativeCheckBox(handler).ImageView.Image;
+				Assert.NotNull(image);
+				var expected = new Size(image.Size.Width, image.Size.Height);
+
+				Assert.Equal(expected, handler.GetDesiredSize(double.PositiveInfinity, double.PositiveInfinity));
+				Assert.Equal(new Size(10, 10), handler.GetDesiredSize(10, 30));
+
+				checkBox.Content = new LabelStub { Text = "View content" };
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.True(handler.GetDesiredSize(double.PositiveInfinity, double.PositiveInfinity).Width > expected.Width);
+
+				checkBox.Content = null;
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.Same(host, handler.ContainerView);
+				Assert.Equal(expected, handler.GetDesiredSize(double.PositiveInfinity, double.PositiveInfinity));
+			});
+		}
+
+		[Theory]
+		[InlineData(UISemanticContentAttribute.ForceRightToLeft)]
+		[InlineData(UISemanticContentAttribute.ForceLeftToRight)]
+		public Task RightToLeftContentIsPlacedBesideGlyph(UISemanticContentAttribute groupDirection)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LabelStub { Text = "Content" };
+				var handler = CreateHandler(new CheckBoxStub { Content = content, FlowDirection = FlowDirection.RightToLeft });
+				var host = handler.ContainerView;
+				return host.AttachAndRun(() =>
+				{
+					var glyph = GetNativeCheckBox(handler);
+					glyph.Superview.SemanticContentAttribute = groupDirection;
+					host.Frame = new CGRect(0, 0, 220, 60);
+					host.LayoutSubviews();
+
+					var child = Assert.IsAssignableFrom<UIView>(content.Handler.PlatformView);
+					Assert.Equal(UIUserInterfaceLayoutDirection.RightToLeft, glyph.EffectiveUserInterfaceLayoutDirection);
+					Assert.True(child.Frame.Width > 0);
+					Assert.True(child.Frame.Right < glyph.Frame.Left);
+				});
+			});
+		}
+
+		[Fact]
+		public Task ClipMasksGlyphAndViewContentTogether()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LabelStub { Text = "Clipped content" };
+				var checkBox = new CheckBoxStub { Content = content, Clip = new RectangleShapeStub(10, 10) };
+				var handler = CreateHandler(checkBox);
+				var host = handler.ContainerView;
+				host.Frame = new CGRect(0, 0, 200, 60);
+				host.LayoutSubviews();
+
+				var glyph = GetNativeCheckBox(handler);
+				var child = Assert.IsAssignableFrom<UIView>(content.Handler.PlatformView);
+				var group = glyph.Superview;
+				Assert.Same(group, child.Superview);
+				Assert.Same(host, group.Superview);
+				var mask = Assert.IsAssignableFrom<CAShapeLayer>(group.Layer.Mask);
+				Assert.Equal(group.Bounds.Size, mask.Path.BoundingBox.Size);
+
+				checkBox.Clip = null;
+				handler.UpdateValue(nameof(IView.Clip));
+				Assert.Null(group.Layer.Mask);
+
+				checkBox.Content = "Text";
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.Null(handler.ContainerView);
+				Assert.Null(glyph.Superview);
+				Assert.Null(child.Superview);
+
+				checkBox.Content = content;
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.NotSame(group, glyph.Superview);
+				Assert.Same(glyph.Superview, child.Superview);
+			});
+		}
+
 		[Fact(DisplayName = "Accessibility Value Sets Correctly")]
 		public async Task AccessibilityValueSetsCorrectly()
 		{

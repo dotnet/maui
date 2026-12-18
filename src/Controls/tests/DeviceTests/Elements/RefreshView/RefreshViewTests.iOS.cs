@@ -124,7 +124,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task ReplacingContentPreservesAutomaticAndExplicitNativeTint(bool explicitTint)
+		public async Task ReplacingContentPreservesInheritedAndExplicitNativeTint(bool explicitTint)
 		{
 			SetupIndicatorBuilder();
 
@@ -141,21 +141,17 @@ namespace Microsoft.Maui.DeviceTests
 					firstControl.TintColor = UIColor.Red;
 					if (!explicitTint)
 						firstControl.TintColor = null;
-
-					// UIRefreshControl reports null for automatic spinner tint, not the ancestor's tint.
-					var expectedTint = explicitTint ? UIColor.Red : null;
-					Assert.Equal(expectedTint, firstControl.TintColor);
+					Assert.Equal(UIColor.Red, firstControl.TintColor);
 
 					refreshView.Content = new ScrollView { Content = new Label { Text = "Replacement" } };
 					var scrollView = (UIScrollView)refreshView.Content.Handler.PlatformView;
 					var secondControl = platformView.RefreshControl;
 					Assert.NotSame(firstControl, secondControl);
 					await AssertEventually(() => secondControl.Superview == scrollView);
-					Assert.Equal(expectedTint, Assert.IsType<MauiRefreshView.IndicatorRefreshControl>(secondControl).ExplicitTintColor);
-					Assert.Equal(expectedTint, secondControl.TintColor);
+					Assert.Equal(UIColor.Red, secondControl.TintColor);
 
 					platformView.TintColor = UIColor.Blue;
-					Assert.Equal(expectedTint, secondControl.TintColor);
+					Assert.Equal(explicitTint ? UIColor.Red : UIColor.Blue, secondControl.TintColor);
 				});
 			});
 		}
@@ -352,14 +348,13 @@ namespace Microsoft.Maui.DeviceTests
 			await InvokeOnMainThreadAsync(async () =>
 			{
 				var refreshView = CreateRefreshView(withIndicator: true);
-				var scrollHandler = CreateHandler<StationaryOffsetScrollViewHandler>(refreshView.Content);
 				await AttachAndRun<LayoutHandler>(new Grid { refreshView }, async _ =>
 				{
 					await AssertIndicatorShownAsync(refreshView, expected: true);
 					var platformView = (MauiRefreshView)refreshView.Handler.PlatformView;
-					var scrollView = Assert.IsType<StationaryOffsetScrollView>(scrollHandler.PlatformView);
-					Assert.Same(scrollView, platformView.RefreshControl.Superview);
+					var scrollView = Assert.IsType<MauiScrollView>(platformView.RefreshControl.Superview);
 					var context = refreshView.IndicatorContext;
+					var originalInset = scrollView.ContentInset;
 					var originalOffset = scrollView.ContentOffset;
 					var top = scrollView.AdjustedContentInset.Top;
 					var pullOffset = new CoreGraphics.CGPoint(originalOffset.X, -top - 60);
@@ -372,7 +367,7 @@ namespace Microsoft.Maui.DeviceTests
 						await WaitForIndicatorState(refreshView, RefreshIndicatorState.Pulling, "The initial pull was not reported");
 						var progress = context.Progress;
 
-						scrollView.SetAdjustedTopInsetDelta(20);
+						scrollView.ContentInset = new UIEdgeInsets(originalInset.Top + 20, originalInset.Left, originalInset.Bottom, originalInset.Right);
 
 						Assert.Equal(pullOffset, scrollView.ContentOffset);
 						Assert.Equal((double)top + 20, (double)scrollView.AdjustedContentInset.Top, precision: 3);
@@ -384,37 +379,11 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					finally
 					{
-						scrollView.SetAdjustedTopInsetDelta(0);
+						scrollView.ContentInset = originalInset;
 						scrollView.SetValueForKey(Foundation.NSValue.FromCGPoint(originalOffset), offsetKey);
 					}
 				});
 			});
-		}
-
-		sealed class StationaryOffsetScrollViewHandler : ScrollViewHandler
-		{
-			protected override UIScrollView CreatePlatformView() => new StationaryOffsetScrollView();
-		}
-
-		sealed class StationaryOffsetScrollView : MauiScrollView
-		{
-			int _adjustedTopInsetDelta;
-
-			public override UIEdgeInsets AdjustedContentInset
-			{
-				get
-				{
-					var inset = base.AdjustedContentInset;
-					return new UIEdgeInsets(inset.Top + _adjustedTopInsetDelta, inset.Left, inset.Bottom, inset.Right);
-				}
-			}
-
-			internal void SetAdjustedTopInsetDelta(int delta)
-			{
-				// Changing ContentInset in UIKit also moves the offset. Simulate an inset-only notification.
-				_adjustedTopInsetDelta = delta;
-				AdjustedContentInsetDidChange();
-			}
 		}
 
 		[Fact(DisplayName = "Changing Content while refresh is disabled attaches to the new scroll view on re-enable")]

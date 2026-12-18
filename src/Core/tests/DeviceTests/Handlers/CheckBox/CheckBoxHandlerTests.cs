@@ -9,6 +9,83 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.CheckBox)]
 	public partial class CheckBoxHandlerTests : CoreHandlerTestBase<CheckBoxHandler, CheckBoxStub>
 	{
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+		[Fact]
+		public Task ReplacingContentDetachesItsCurrentNativeWrapper()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LabelStub { Text = "Original" };
+				var replacement = new LabelStub { Text = "Replacement" };
+				var checkBox = new CheckBoxStub { Content = content };
+				var handler = CreateHandler(checkBox);
+				var childHandler = content.Handler;
+
+				content.Shadow = new ShadowStub { Paint = new SolidPaint(Colors.Black), Radius = 2, Opacity = 1 };
+				childHandler.UpdateValue(nameof(IView.Shadow));
+				var wrapper = childHandler.ContainerView;
+				Assert.NotNull(wrapper);
+				Assert.NotNull(GetNativeParent(wrapper));
+
+				checkBox.Content = replacement;
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.Null(GetNativeParent(wrapper));
+				Assert.NotNull(GetNativeParent(replacement.Handler.PlatformView));
+
+				CreateHandler(new CheckBoxStub { Content = content });
+				Assert.NotNull(GetNativeParent(wrapper));
+			});
+		}
+
+		static object GetNativeParent(object nativeView) =>
+#if ANDROID
+			((global::Android.Views.View)nativeView).Parent;
+#elif IOS || MACCATALYST
+			((UIKit.UIView)nativeView).Superview;
+#else
+			Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent((Microsoft.UI.Xaml.DependencyObject)nativeView);
+#endif
+#endif
+
+#if ANDROID || IOS || MACCATALYST
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task OpacityFollowsContainerWhenContentChanges(bool startsWithView)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var label = new LabelStub { Text = "View" };
+				var checkBox = new CheckBoxStub { Content = startsWithView ? label : "Text", Opacity = 0.5 };
+				var handler = CreateHandler(checkBox);
+				var native = GetNativeCheckBox(handler);
+				if (startsWithView)
+				{
+					Assert.NotNull(handler.ContainerView);
+					Assert.Equal(0.5, (double)handler.ContainerView.Alpha);
+					Assert.Equal(1.0, (double)native.Alpha);
+
+					checkBox.Content = "Text";
+					handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				}
+
+				Assert.Null(handler.ContainerView);
+				Assert.Equal(0.5, (double)native.Alpha);
+
+				checkBox.Content = label;
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.NotNull(handler.ContainerView);
+				Assert.Equal(0.5, (double)handler.ContainerView.Alpha);
+				Assert.Equal(1.0, (double)native.Alpha);
+
+				checkBox.Content = "Text again";
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.Null(handler.ContainerView);
+				Assert.Equal(0.5, (double)native.Alpha);
+			});
+		}
+#endif
+
 		[Theory(DisplayName = "IsChecked Initializes Correctly")]
 		[InlineData(true)]
 		[InlineData(false)]
