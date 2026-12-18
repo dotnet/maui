@@ -119,6 +119,7 @@ namespace Microsoft.Maui.Controls
 			{
 				var content = templatedParent.Content;
 				replacedTemplatedContent = ReferenceEquals(content, newView)
+					|| (content is string && newView is ContentConverter.ContentLabel)
 					|| (content is not View && oldView is ContentConverter.ContentLabel);
 			}
 

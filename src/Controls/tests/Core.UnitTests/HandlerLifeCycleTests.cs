@@ -119,18 +119,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Assert.Same(newContentHandler, newContent.Handler);
 		}
 
-		[Fact]
-		public void ReplacingTemplatedRadioButtonTextDisconnectsConvertedLabel()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingTemplatedRadioButtonContentWithTextDisconnectsOldContent(bool replaceView)
 		{
 			using var cleanup = SetDisconnectRemovedViews();
 			var presenter = new ContentPresenter();
+			var oldView = new Label { Text = "Old text" };
 			var radioButton = new RadioButton
 			{
-				Content = "Old text",
+				Content = replaceView ? oldView : "Old text",
 				ControlTemplate = new ControlTemplate(() => presenter)
 			};
 			var oldLabel = Assert.IsAssignableFrom<Label>(presenter.Content);
 			Assert.Equal("Old text", oldLabel.Text);
+			if (replaceView)
+				Assert.Same(oldView, oldLabel);
 			oldLabel.Handler = new HandlerStub();
 
 			radioButton.Content = "New text";
