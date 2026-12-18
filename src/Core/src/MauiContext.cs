@@ -69,7 +69,7 @@ namespace Microsoft.Maui
 			{
 				_windowScope?.Dispose();
 			}
-			finally
+			finally 
 			{
 				_windowScope = null;
 			}
@@ -77,8 +77,7 @@ namespace Microsoft.Maui
 
 		class WrappedServiceProvider : IServiceProvider
 		{
-			// A reference-typed value shares ConcurrentDictionary<__Canon, __Canon> code under Native AOT.
-			readonly ConcurrentDictionary<Type, ScopedService> _scopeStatic = new();
+			readonly ConcurrentDictionary<Type, (object, Func<object, object?>)> _scopeStatic = new();
 
 			public WrappedServiceProvider(IServiceProvider serviceProvider)
 			{
@@ -91,7 +90,8 @@ namespace Microsoft.Maui
 			{
 				if (_scopeStatic.TryGetValue(serviceType, out var scope))
 				{
-					return scope.Getter.Invoke(scope.State);
+					var (state, getter) = scope;
+					return getter.Invoke(state);
 				}
 
 				return Inner.GetService(serviceType);
@@ -99,20 +99,7 @@ namespace Microsoft.Maui
 
 			public void AddSpecific(Type type, Func<object, object?> getter, object state)
 			{
-				_scopeStatic[type] = new ScopedService(state, getter);
-			}
-
-			sealed class ScopedService
-			{
-				public ScopedService(object state, Func<object, object?> getter)
-				{
-					State = state;
-					Getter = getter;
-				}
-
-				public object State { get; }
-
-				public Func<object, object?> Getter { get; }
+				_scopeStatic[type] = (state, getter);
 			}
 		}
 

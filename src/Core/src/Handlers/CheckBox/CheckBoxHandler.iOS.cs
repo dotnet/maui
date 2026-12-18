@@ -39,11 +39,10 @@ namespace Microsoft.Maui.Handlers
 			handler.PlatformView?.UpdateForeground(check);
 		}
 
-		public override Size GetDesiredSize(double widthConstraint, double heightConstraint) =>
-			ApplyMinimumSize(base.GetDesiredSize(widthConstraint, heightConstraint), widthConstraint, heightConstraint, MinimumSize);
-
-		internal static Size ApplyMinimumSize(Size size, double widthConstraint, double heightConstraint, double minimumSize)
+		public override Size GetDesiredSize(double widthConstraint, double heightConstraint)
 		{
+			var size = base.GetDesiredSize(widthConstraint, heightConstraint);
+
 			var set = false;
 
 			var width = widthConstraint;
@@ -53,7 +52,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				if (widthConstraint <= 0 || double.IsInfinity(widthConstraint))
 				{
-					width = minimumSize;
+					width = MinimumSize;
 					set = true;
 				}
 			}
@@ -62,7 +61,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				if (heightConstraint <= 0 || double.IsInfinity(heightConstraint))
 				{
-					height = minimumSize;
+					height = MinimumSize;
 					set = true;
 				}
 			}
