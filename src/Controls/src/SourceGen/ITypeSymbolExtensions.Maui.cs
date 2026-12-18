@@ -15,6 +15,21 @@ namespace Microsoft.Maui.Controls.SourceGen;
 
 static partial class ITypeSymbolExtensions
 {
+	/// <summary>
+	/// Returns true when <paramref name="type"/> is a markup extension or has a XAML content property.
+	/// </summary>
+	public static bool AcceptsPositionalMarkup(this ITypeSymbol type, Compilation compilation)
+	{
+		var markupExtension = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IMarkupExtension");
+		var valueProvider = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IValueProvider");
+		if (markupExtension == null && valueProvider == null)
+			return true;
+
+		return (markupExtension != null && type.Implements(markupExtension))
+			|| (valueProvider != null && type.Implements(valueProvider))
+			|| type.GetContentPropertyName(context: null) is not null;
+	}
+
 	public static string? GetContentPropertyName(this ITypeSymbol type, SourceGenContext? context)
 		=> type.GetAllAttributes(context).FirstOrDefault(ad => ad.AttributeClass?.ToString() == "Microsoft.Maui.Controls.ContentPropertyAttribute")?.ConstructorArguments[0].Value as string;
 
@@ -24,21 +39,7 @@ static partial class ITypeSymbolExtensions
 		//if the property assignment is attached one, like Grid.Row, update the localname and the bpParentType
 		attached = GetNameAndTypeRef(ref bpParentType, ns, ref localName, context, iXmlLineInfo);
 		var name = $"{localName}Property";
-		var bindablePropertyType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableProperty");
-		return bpParentType.GetAllFields(name, context).FirstOrDefault(fi => fi.IsStatic && IsBindablePropertyType(fi.Type, bindablePropertyType));
-	}
-
-	// BindableProperty<T> fields are BindableProperty fields too.
-	static bool IsBindablePropertyType(ITypeSymbol? type, INamedTypeSymbol? bindablePropertyType)
-	{
-		while (type is not null)
-		{
-			if (type.Equals(bindablePropertyType, SymbolEqualityComparer.Default))
-				return true;
-
-			type = type.BaseType;
-		}
-		return false;
+		return bpParentType.GetAllFields(name, context).FirstOrDefault(fi => fi.IsStatic && fi.Type.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableProperty"), SymbolEqualityComparer.Default));
 	}
 
 	/// <summary>
