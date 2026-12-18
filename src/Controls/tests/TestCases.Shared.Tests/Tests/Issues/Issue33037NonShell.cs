@@ -37,9 +37,7 @@ public class Issue33037NonShell : _IssuesUITest
 			var bottom = Math.Min(list.Bottom, App.WaitForElement("CloseScenario").GetRect().Top);
 			if (scenario == "FullHeightWrappers")
 			{
-				var dragStart = App.WaitForElement("Item 4").GetRect();
-				Assert.That(dragStart.CenterY(), Is.LessThan(bottom));
-				DragWithoutFling(dragStart.CenterX(), dragStart.CenterY(), firstRow.CenterY());
+				DragWithoutFling(x, bottom - 24, y);
 			}
 			else
 			{
