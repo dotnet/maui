@@ -234,6 +234,9 @@ namespace Microsoft.Maui.Graphics.Skia
 			{
 				using (var codec = SKCodec.Create(s))
 				{
+					if (codec == null)
+						throw new ArgumentException("The stream cannot be decoded as an image.", nameof(stream));
+
 					var info = codec.Info;
 					var bitmap = new SKBitmap(info.Width, info.Height, info.ColorType, info.IsOpaque ? SKAlphaType.Opaque : SKAlphaType.Premul);
 
@@ -242,10 +245,11 @@ namespace Microsoft.Maui.Graphics.Skia
 					{
 						return new SkiaImage(bitmap);
 					}
+					bitmap.Dispose();
 				}
 			}
 
-			return null;
+			throw new ArgumentException("The stream cannot be decoded as an image.", nameof(stream));
 		}
 	}
 }
