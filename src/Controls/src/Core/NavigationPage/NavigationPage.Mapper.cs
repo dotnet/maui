@@ -10,30 +10,23 @@ namespace Microsoft.Maui.Controls
 {
 	public partial class NavigationPage
 	{
-		static readonly OneTimeInitializationAction s_remappedForControls = new(RemapForControlsOnce);
-		internal override void RemapForControls()
-		{
-			base.RemapForControls();
-			s_remappedForControls.InvokeOnce();
-		}
-
-		static void RemapForControlsOnce()
+		internal static new void RemapForControls()
 		{
 			// Adjust the mappings to preserve Controls.NavigationPage legacy behaviors
 #if IOS || MACCATALYST
-			NavigationViewHandler.Mapper.ReplaceMappingForControls<NavigationPage, NavigationViewHandler>(PlatformConfiguration.iOSSpecific.NavigationPage.PrefersLargeTitlesProperty.PropertyName, MapPrefersLargeTitles);
-			NavigationViewHandler.Mapper.ReplaceMappingForControls<NavigationPage, NavigationViewHandler>(Page.TitleProperty.PropertyName, MapTitle);
-			NavigationViewHandler.Mapper.ReplaceMappingForControls<NavigationPage, NavigationViewHandler>(NavigationPage.BarBackgroundColorProperty.PropertyName, MapBarBackground);
-			NavigationViewHandler.Mapper.ReplaceMappingForControls<NavigationPage, NavigationViewHandler>(NavigationPage.BarBackgroundProperty.PropertyName, MapBarBackground);
-			NavigationViewHandler.Mapper.ReplaceMappingForControls<NavigationPage, NavigationViewHandler>(NavigationPage.BarTextColorProperty.PropertyName, MapBarTextColor);
-			NavigationViewHandler.Mapper.ReplaceMappingForControls<NavigationPage, NavigationViewHandler>(PlatformConfiguration.iOSSpecific.NavigationPage.HideNavigationBarSeparatorProperty.PropertyName, MapHideNavigationBarSeparator);
-			NavigationViewHandler.Mapper.ReplaceMappingForControls<NavigationPage, NavigationViewHandler>(PlatformConfiguration.iOSSpecific.NavigationPage.StatusBarTextColorModeProperty.PropertyName, MapStatusBarTextColorMode);
-			NavigationViewHandler.Mapper.ReplaceMappingForControls<NavigationPage, NavigationViewHandler>(PlatformConfiguration.iOSSpecific.Page.PrefersHomeIndicatorAutoHiddenProperty.PropertyName, MapPrefersHomeIndicatorAutoHidden);
-			NavigationViewHandler.Mapper.ReplaceMappingForControls<NavigationPage, NavigationViewHandler>(PlatformConfiguration.iOSSpecific.Page.PrefersStatusBarHiddenProperty.PropertyName, MapPrefersStatusBarHidden);
-			NavigationViewHandler.Mapper.ReplaceMappingForControls<NavigationPage, NavigationViewHandler>(PlatformConfiguration.iOSSpecific.Page.PreferredStatusBarUpdateAnimationProperty.PropertyName, MapPreferredStatusBarUpdateAnimation);
+			NavigationViewHandler.Mapper.ReplaceMapping<NavigationPage, NavigationViewHandler>(PlatformConfiguration.iOSSpecific.NavigationPage.PrefersLargeTitlesProperty.PropertyName, MapPrefersLargeTitles);
+			NavigationViewHandler.Mapper.ReplaceMapping<NavigationPage, NavigationViewHandler>(Page.TitleProperty.PropertyName, MapTitle);
+			NavigationViewHandler.Mapper.ReplaceMapping<NavigationPage, NavigationViewHandler>(NavigationPage.BarBackgroundColorProperty.PropertyName, MapBarBackground);
+			NavigationViewHandler.Mapper.ReplaceMapping<NavigationPage, NavigationViewHandler>(NavigationPage.BarBackgroundProperty.PropertyName, MapBarBackground);
+			NavigationViewHandler.Mapper.ReplaceMapping<NavigationPage, NavigationViewHandler>(NavigationPage.BarTextColorProperty.PropertyName, MapBarTextColor);
+			NavigationViewHandler.Mapper.ReplaceMapping<NavigationPage, NavigationViewHandler>(PlatformConfiguration.iOSSpecific.NavigationPage.HideNavigationBarSeparatorProperty.PropertyName, MapHideNavigationBarSeparator);
+			NavigationViewHandler.Mapper.ReplaceMapping<NavigationPage, NavigationViewHandler>(PlatformConfiguration.iOSSpecific.NavigationPage.StatusBarTextColorModeProperty.PropertyName, MapStatusBarTextColorMode);
+			NavigationViewHandler.Mapper.ReplaceMapping<NavigationPage, NavigationViewHandler>(PlatformConfiguration.iOSSpecific.Page.PrefersHomeIndicatorAutoHiddenProperty.PropertyName, MapPrefersHomeIndicatorAutoHidden);
+			NavigationViewHandler.Mapper.ReplaceMapping<NavigationPage, NavigationViewHandler>(PlatformConfiguration.iOSSpecific.Page.PrefersStatusBarHiddenProperty.PropertyName, MapPrefersStatusBarHidden);
+			NavigationViewHandler.Mapper.ReplaceMapping<NavigationPage, NavigationViewHandler>(PlatformConfiguration.iOSSpecific.Page.PreferredStatusBarUpdateAnimationProperty.PropertyName, MapPreferredStatusBarUpdateAnimation);
 
 #pragma warning disable CS0618 // Type or member is obsolete
-			NavigationViewHandler.Mapper.ReplaceMappingForControls<NavigationPage, NavigationViewHandler>(PlatformConfiguration.iOSSpecific.NavigationPage.IsNavigationBarTranslucentProperty.PropertyName, MapIsNavigationBarTranslucent);
+			NavigationViewHandler.Mapper.ReplaceMapping<NavigationPage, NavigationViewHandler>(PlatformConfiguration.iOSSpecific.NavigationPage.IsNavigationBarTranslucentProperty.PropertyName, MapIsNavigationBarTranslucent);
 #pragma warning restore CS0618 // Type or member is obsolete
 
 			// Wire all Controls-layer integration in one place.
@@ -43,10 +36,23 @@ namespace Microsoft.Maui.Controls
 			{
 				NavigationBarType = typeof(Handlers.Compatibility.MauiNavigationBar),
 				CreateViewControllerForPage = NavigationViewHandlerToolbarHelper.CreateViewControllerForPage,
-				OnNativePopCompleted = (navigationView, poppedPage) =>
+				HasQueuedNavigation = static navigationView => navigationView is NavigationPage { _waitingCount: > 1 },
+				OnNativePopsReconciled = static (navigationView, poppedPages, nativeRoot, retainedNativeRoot) =>
+				{
+					if (navigationView is NavigationPage navPage && nativeRoot is Page page)
+						navPage.ReconcileNativePopsInQueuedNavigation(poppedPages, page, retainedNativeRoot);
+				},
+				OnNativePopCompleted = (navigationView, poppedPage, completedDestination) =>
 				{
 					if (navigationView is NavigationPage navPage && poppedPage is Page page)
 					{
+						// Navigation completion handlers can already have pushed this page again.
+						if (navPage.InternalChildren.Contains(page))
+						{
+							navPage.Popped?.Invoke(navPage, new NavigationEventArgs(page));
+							return;
+						}
+
 						// Match renderer's RemoveAsyncInner — fire lifecycle events
 						// that NavigationFinished (stack sync) does not handle.
 						navPage.FireDisappearing(page);
@@ -54,14 +60,15 @@ namespace Microsoft.Maui.Controls
 						// Fire NavigatedFrom on the popped page directly, bypassing
 						// SendNavigatedFromHandler's HasNavigatedTo guard which blocks
 						// subsequent pages in a multi-pop scenario.
-						page.SendNavigatedFrom(new NavigatedFromEventArgs(navPage.CurrentPage, NavigationType.Pop));
+						var destination = completedDestination as Page;
+						page.SendNavigatedFrom(new NavigatedFromEventArgs(destination ?? navPage.CurrentPage, NavigationType.Pop));
 
-						// Fire NavigatedTo + Appearing on CurrentPage only if not already done
-						// (avoids duplicate events for multi-pop where this callback fires per page).
-						if (!navPage.CurrentPage.HasNavigatedTo)
+						// A newer navigation may have changed CurrentPage before or during these callbacks.
+						if (destination is not null && destination == navPage.CurrentPage && !destination.HasNavigatedTo)
 						{
-							navPage.FireAppearing(navPage.CurrentPage);
-							navPage.CurrentPage.SendNavigatedTo(new NavigatedToEventArgs(page, NavigationType.Pop));
+							navPage.FireAppearing(destination);
+							if (destination == navPage.CurrentPage)
+								destination.SendNavigatedTo(new NavigatedToEventArgs(page, NavigationType.Pop));
 						}
 
 						navPage.Popped?.Invoke(navPage, new NavigationEventArgs(page));
@@ -69,6 +76,9 @@ namespace Microsoft.Maui.Controls
 				},
 				OnControllerAppeared = (navigationView) =>
 				{
+					if (navigationView is NavigationPage appearedPage)
+						appearedPage.RefreshLargeTitleBarAfterReappearing();
+
 					if (navigationView is VisualElement ve)
 					{
 						ve.RefreshPlatformLoadedStatus();
@@ -88,6 +98,9 @@ namespace Microsoft.Maui.Controls
 				},
 				OnControllerDisappeared = (navigationView) =>
 				{
+					if (navigationView is NavigationPage disappearedPage)
+						disappearedPage.CaptureCoveredNavigationSize();
+
 					(navigationView as Page)?.SendDisappearing();
 				},
 				OnMidStackChanged = (topVC) =>
