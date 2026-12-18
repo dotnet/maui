@@ -306,6 +306,42 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task StyleAddingBackgroundMovesToolTipToContainer()
+		{
+			SetupBuilder();
+			var label = new Label { Text = "Label" };
+			const string toolTip = "Label hint";
+
+			await AttachAndRun(new VerticalStackLayout { label }, _ =>
+			{
+				var handler = Assert.IsType<LabelHandler>(label.Handler);
+				Assert.Null(handler.ContainerView);
+
+				label.Style = new Style(typeof(Label))
+				{
+					Setters =
+					{
+						new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.White },
+						new Setter { Property = ToolTipProperties.TextProperty, Value = toolTip }
+					}
+				};
+
+				var container = Assert.IsType<WrapperView>(handler.ContainerView);
+				Assert.Equal(toolTip, Assert.IsType<string>(ToolTipService.GetToolTip(container)));
+				Assert.Null(ToolTipService.GetToolTip(handler.PlatformView));
+
+				label.Style = new Style(typeof(Label))
+				{
+					Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.White } }
+				};
+
+				Assert.Same(container, handler.ContainerView);
+				Assert.Null(ToolTipService.GetToolTip(container));
+				Assert.Null(ToolTipService.GetToolTip(handler.PlatformView));
+			});
+		}
+
 		[Theory]
 		[InlineData(0d, false)]
 		[InlineData(30d, false)]

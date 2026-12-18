@@ -58,7 +58,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			handler.UpdateValue(nameof(TranslationX));
-			if (container is null && ReferenceEquals(Handler, handler) && handler.ContainerView is null &&
+			if (ReferenceEquals(Handler, handler) && ReferenceEquals(handler.ContainerView, container) &&
 				ToolTipProperties.GetText(this) is not null)
 			{
 				handler.UpdateValue(nameof(IToolTipElement.ToolTip));
@@ -69,6 +69,7 @@ namespace Microsoft.Maui.Controls
 				handler.PlatformView is { } textBlock && ReferenceEquals(textBlock.Parent, container))
 			{
 				textBlock.ClearMappedTextBlockTransformation();
+				textBlock.ClearMappedTextBlockToolTip();
 			}
 		}
 
