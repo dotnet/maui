@@ -57,7 +57,13 @@ namespace Microsoft.Maui.Platform
 					else
 					{
 						result = await service.GetDrawableAsync(imageSource, context, cancellationToken);
-						if (setImage is not null && result is IImageSourceServiceResult<Drawable> drawableResult)
+						applied = !cancellationToken.IsCancellationRequested && destinationContext.IsAlive() && imageSource == image.Source;
+						if (!applied)
+						{
+							result?.Dispose();
+							result = null;
+						}
+						else if (setImage is not null && result is IImageSourceServiceResult<Drawable> drawableResult)
 							setImage.Invoke(drawableResult.Value);
 					}
 
@@ -86,10 +92,9 @@ namespace Microsoft.Maui.Platform
 				// no-op
 				events?.LoadingCompleted(false);
 			}
-			catch (Exception) when (cancellationToken.IsCancellationRequested)
+			catch (Exception) when (cancellationToken.IsCancellationRequested || imageSource != image.Source || !destinationContext.IsAlive())
 			{
-				// The load was cancelled (for example, the handler was disconnected), but the
-				// image source service reported it as a failure; treat it as a cancellation
+				// Ignore late failures from a request that can no longer update this destination.
 				events?.LoadingCompleted(false);
 			}
 			catch (Exception ex)
