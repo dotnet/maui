@@ -247,7 +247,6 @@ class Issue33037ListPage : ContentPage
 				clear.IsEnabled = false;
 				clear.Text = "Waiting for list registration";
 				grid.ClearValue(Microsoft.Maui.Controls.Layout.SafeAreaEdgesProperty);
-				LayoutNativeTable(nativeGrid, table);
 				for (var attempt = 0; attempt < 30 &&
 					(owner.GetContentScrollView(NSDirectionalRectEdge.Top) != table || table.AdjustedContentInset.Top <= initialInset);
 					attempt++)
@@ -266,7 +265,8 @@ class Issue33037ListPage : ContentPage
 
 				clear.Text = registered && initialDistanceFromTop > 100 && distanceFromTop > 100 && adjustedInset > initialInset
 					? "List stayed scrolled"
-					: $"Inset: {initialInset} -> {adjustedInset}; distance from top: {initialDistanceFromTop} -> {distanceFromTop}";
+					: $"Registered: {registered}; grid top inset: {nativeGrid.SafeAreaInsets.Top}; " +
+						$"table inset: {initialInset} -> {adjustedInset}; distance from top: {initialDistanceFromTop} -> {distanceFromTop}";
 			};
 			grid.Add(scroller);
 			grid.Add(new HorizontalStackLayout { HorizontalOptions = LayoutOptions.Center, Children = { close, clear } }, 0, 1);

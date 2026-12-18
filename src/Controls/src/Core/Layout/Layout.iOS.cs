@@ -42,35 +42,41 @@ namespace Microsoft.Maui.Controls
 							rootView.SetNeedsLayout();
 					}
 				}
-				else if (root.Parent is ContentPage page && IsPresentedPageContent(page, root))
+				else if (root.GetPresentedLargeTitlePage() is not null)
 				{
-					// Ownership changed even though the effective edges did not. Invalidate safe area and measure.
+					// The effective inset did not change, but eligibility did. Revisit the hosted layout
+					// from its native parent even when that parent can reuse its previous measurement.
 					valueChanged = true;
-					if (root != this && root.Handler?.PlatformView is UIView rootView)
+					if (root.Handler?.PlatformView is UIView rootView)
+					{
+						rootView.Superview?.SetNeedsLayout();
 						rootView.SetNeedsLayout();
+					}
 				}
 			}
 
 			base.UpdateHandlerValue(property, valueChanged);
 		}
 
-		static bool IsPresentedPageContent(ContentPage page, Layout root)
+		internal ContentPage GetPresentedLargeTitlePage()
 		{
-			var presented = ((IContentView)page).PresentedContent;
-			if (presented == root)
-				return true;
+			if (RealParent is ContentPage page)
+				return ((IContentView)page).PresentedContent == this ? page : null;
 
-			if (presented is not Element templateRoot ||
-				root.RealParent is not ContentPresenter presenter || presenter.Content != root)
-				return false;
+			if (RealParent is not ContentPresenter presenter || presenter.Content != this)
+				return null;
 
-			for (Element ancestor = presenter; ancestor is not null && ancestor != page; ancestor = ancestor.RealParent)
+			// ParentOverride is installed by the presenter asynchronously. Use the actual
+			// template branch so eligibility and invalidation agree before and after that step.
+			for (Element branch = presenter; branch.RealParent is { } parent; branch = parent)
 			{
-				if (ancestor == templateRoot)
-					return true;
+				if (parent is ContentPage templatedPage)
+					return ((IContentView)templatedPage).PresentedContent == branch ? templatedPage : null;
+				if (parent is IControlTemplated { ControlTemplate: not null })
+					return null;
 			}
 
-			return false;
+			return null;
 		}
 
 		Size ArrangeWithLargeTitleScroll(Rect bounds)

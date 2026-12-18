@@ -53,11 +53,11 @@ sealed class LargeTitleScrollCoordinator
 	public static UIViewController GetEligibleOwner(Layout layout, Rect bounds)
 	{
 		if (!OperatingSystem.IsIOSVersionAtLeast(26) || OperatingSystem.IsMacCatalyst() ||
-			layout.Parent is not ContentPage page ||
 			layout is not ISafeAreaView2 { HasExplicitSafeAreaEdges: false } safeArea ||
 			safeArea.GetSafeAreaRegionsForEdge(1) != SafeAreaRegions.Container ||
 			layout.Handler?.PlatformView is not UIView root ||
-			Math.Abs(bounds.Top - root.SafeAreaInsets.Top) > 1)
+			Math.Abs(bounds.Top - root.SafeAreaInsets.Top) > 1 ||
+			layout.GetPresentedLargeTitlePage() is not { } page)
 			return null;
 
 		Element ancestor = page.RealParent;
