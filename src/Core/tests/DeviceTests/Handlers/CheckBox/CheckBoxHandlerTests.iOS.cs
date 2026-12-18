@@ -14,6 +14,40 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CheckBoxHandlerTests
 	{
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task GlyphOnlyWithContainerMeasuresAtImageSize(bool useShadow)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var checkBox = new CheckBoxStub { IsChecked = true, Width = double.NaN, Height = double.NaN };
+				if (useShadow)
+					checkBox.Shadow = new ShadowStub { Paint = new SolidPaint(Colors.Black), Radius = 2, Opacity = 1 };
+				else
+					checkBox.Clip = new RectangleShapeStub(10, 10);
+
+				var handler = CreateHandler(checkBox);
+				var host = handler.ContainerView;
+				Assert.NotNull(host);
+				var image = GetNativeCheckBox(handler).ImageView.Image;
+				Assert.NotNull(image);
+				var expected = new Size(image.Size.Width, image.Size.Height);
+
+				Assert.Equal(expected, handler.GetDesiredSize(double.PositiveInfinity, double.PositiveInfinity));
+				Assert.Equal(new Size(10, 10), handler.GetDesiredSize(10, 30));
+
+				checkBox.Content = new LabelStub { Text = "View content" };
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.True(handler.GetDesiredSize(double.PositiveInfinity, double.PositiveInfinity).Width > expected.Width);
+
+				checkBox.Content = null;
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.Same(host, handler.ContainerView);
+				Assert.Equal(expected, handler.GetDesiredSize(double.PositiveInfinity, double.PositiveInfinity));
+			});
+		}
+
+		[Theory]
 		[InlineData(UISemanticContentAttribute.ForceRightToLeft)]
 		[InlineData(UISemanticContentAttribute.ForceLeftToRight)]
 		public Task RightToLeftContentIsPlacedBesideGlyph(UISemanticContentAttribute groupDirection)

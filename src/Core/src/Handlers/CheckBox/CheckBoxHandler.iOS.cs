@@ -198,6 +198,8 @@ namespace Microsoft.Maui.Handlers
 
 			internal override UIView HostedViewParent { get; }
 
+			internal override UIView? MeasurementView => HasContent ? base.MeasurementView : Glyph;
+
 			MauiCheckBox? Glyph => HostedViewParent.Subviews is [MauiCheckBox glyph, ..] ? glyph : null;
 
 			public CheckBoxContentHost(CGRect bounds) : base(bounds)
@@ -264,17 +266,12 @@ namespace Microsoft.Maui.Handlers
 
 			public override CGSize SizeThatFits(CGSize size)
 			{
-				if (Glyph is not { } glyph)
+				if (_content is null || !_content.TryGetTarget(out var content) || Glyph is not { } glyph)
 				{
 					return base.SizeThatFits(size);
 				}
 
 				var glyphSize = glyph.SizeThatFits(size);
-				if (_content is null || !_content.TryGetTarget(out var content))
-				{
-					return glyphSize;
-				}
-
 				var measured = MeasureContent(content, new Size(glyphSize.Width, glyphSize.Height), size.Width, size.Height);
 				return new CGSize(measured.Width, measured.Height);
 			}
