@@ -6,6 +6,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -106,16 +107,16 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(32, 20)]
-		[InlineData(44, 32)]
-		public async Task FontImageFitsButtonMinimumSize(double minimumSize, double expectedImageSize)
+		[InlineData(32, 44, 32)]
+		[InlineData(-1, 20, 8)]
+		public async Task FontImageFitsButtonAfterMeasureAndArrange(double requestedSize, double arrangedSize, double expectedImageSize)
 		{
 			var button = new Button
 			{
-				WidthRequest = 32,
-				HeightRequest = 32,
-				MinimumWidthRequest = minimumSize,
-				MinimumHeightRequest = minimumSize,
+				WidthRequest = requestedSize,
+				HeightRequest = requestedSize,
+				MinimumWidthRequest = 44,
+				MinimumHeightRequest = 44,
 				Padding = 6,
 				ImageSource = new FontImageSource { Glyph = "M", Size = 40 }
 			};
@@ -126,13 +127,25 @@ namespace Microsoft.Maui.DeviceTests
 				var nativeButton = GetPlatformButton(handler);
 				await AssertEventually(() => nativeButton.CurrentImage is not null);
 
-				var desiredSize = handler.GetDesiredSize(double.PositiveInfinity, double.PositiveInfinity);
-				Assert.Equal(new Size(minimumSize, minimumSize), desiredSize);
+				var view = (IView)button;
+				Assert.Equal(new Size(44, 44), view.Measure(arrangedSize, arrangedSize));
+				AssertImageSize(32);
 
-				var image = nativeButton.CurrentImage;
-				Assert.NotNull(image);
-				var largestSide = Math.Max((double)image.Size.Width, (double)image.Size.Height);
-				Assert.InRange(largestSide, expectedImageSize - 0.1, expectedImageSize + 0.1);
+				view.Arrange(new Rect(0, 0, arrangedSize, arrangedSize));
+				var wrapper = Assert.IsType<WrapperView>(handler.ContainerView);
+				wrapper.LayoutSubviews();
+
+				Assert.Equal(arrangedSize, (double)nativeButton.Bounds.Width);
+				Assert.Equal(arrangedSize, (double)nativeButton.Bounds.Height);
+				AssertImageSize(expectedImageSize);
+
+				void AssertImageSize(double expectedSize)
+				{
+					var image = nativeButton.CurrentImage;
+					Assert.NotNull(image);
+					var largestSide = Math.Max((double)image.Size.Width, (double)image.Size.Height);
+					Assert.InRange(largestSide, expectedSize - 0.1, expectedSize + 0.1);
+				}
 			});
 		}
 

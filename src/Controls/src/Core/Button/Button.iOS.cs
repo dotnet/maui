@@ -9,7 +9,6 @@ using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Graphics.Platform;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Layouts;
-using Microsoft.Maui.Primitives;
 using UIKit;
 
 namespace Microsoft.Maui.Controls
@@ -85,12 +84,8 @@ namespace Microsoft.Maui.Controls
 
 			if (image is not null)
 			{
-				// The wrapper can measure at the requested size before arranging at the larger minimum size.
-				var imageWidthConstraint = Math.Max(widthConstraint, Dimension.ResolveMinimum(((IView)button).MinimumWidth));
-				var imageHeightConstraint = Math.Max(heightConstraint, Dimension.ResolveMinimum(((IView)button).MinimumHeight));
-
 				// Resize the image if necessary and then update the image variable
-				if (ResizeImageIfNecessary(platformButton, button, image, padding, spacing, borderWidth, imageWidthConstraint, imageHeightConstraint))
+				if (ResizeImageIfNecessary(platformButton, button, image, padding, spacing, borderWidth, widthConstraint, heightConstraint))
 				{
 					image = platformButton.CurrentImage;
 				}

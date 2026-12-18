@@ -263,6 +263,13 @@ namespace Microsoft.Maui.Platform
 			var widthConstraint = IsExplicitSet(virtualViewWidth) ? virtualViewWidth : originalSpec.Width;
 			var heightConstraint = IsExplicitSet(virtualViewHeight) ? virtualViewHeight : originalSpec.Height;
 
+			if (child is UIButton { CurrentImage: not null } && view is IButton && CrossPlatformLayout is not null)
+			{
+				// Fit the image to the resolved desired-size constraints. LayoutSubviews still uses actual bounds.
+				widthConstraint = ViewHandlerExtensions.ResolveConstraints(widthConstraint, virtualViewWidth, view.MinimumWidth, view.MaximumWidth);
+				heightConstraint = ViewHandlerExtensions.ResolveConstraints(heightConstraint, virtualViewHeight, view.MinimumHeight, view.MaximumHeight);
+			}
+
 			if (child is null)
 			{
 				returnSize = base.SizeThatFits(originalSpec);
