@@ -1,5 +1,6 @@
 ﻿using System;
 using Android.Views;
+using AndroidX.Core.View;
 using Microsoft.Maui.Platform;
 using PlatformView = Android.Views.View;
 
@@ -9,65 +10,25 @@ namespace Microsoft.Maui.Handlers
 	{
 		partial void ConnectingHandler(PlatformView? platformView)
 		{
-			// An app-supplied view can already be attached when an initial mapper requests focus.
-			if (platformView is not null)
-			{
-				PlatformFocusTracker.StartTracking(platformView, this);
-				RememberAttachedForFocusTracking(platformView);
-			}
-		}
-
-		partial void ConnectedHandler(PlatformView platformView)
-		{
-			// Custom handlers can also attach their platform view during ConnectHandler.
-			RememberAttachedForFocusTracking(platformView);
-		}
-
-		void RememberAttachedForFocusTracking(PlatformView platformView)
-		{
-			if (platformView.IsAttachedToWindow)
-			{
-				PlatformFocusTracker.Remember(platformView, this);
-				PlatformFocusTracker.Observe(platformView);
-			}
-		}
-
-		internal static void RememberFocusableForFocusTracking(IViewHandler handler)
-		{
-			if (handler.VirtualView is not null &&
-				handler.PlatformView is PlatformView { Focusable: true } platformView)
-			{
-				PlatformFocusTracker.Remember(platformView, handler);
-				PlatformFocusTracker.Observe(platformView);
-				PlatformFocusTracker.SubscribeToFocusChangesIfNeeded(platformView);
-			}
-		}
-
-		internal static void RememberForFocusTracking(IViewHandler handler)
-		{
-			if (handler.PlatformView is PlatformView platformView)
-				PlatformFocusTracker.Remember(platformView, handler);
+			platformView?.FocusChange += OnPlatformViewFocusChange;
 		}
 
 		partial void DisconnectingHandler(PlatformView platformView)
 		{
-			PlatformFocusTracker.StopTracking(platformView, this);
-
 			if (platformView.IsAlive())
 			{
-				MauiContextMenu.Remove(platformView);
+				platformView.FocusChange -= OnPlatformViewFocusChange;
 
-				SemanticAccessibilityDelegate.Remove(platformView.GetSemanticPlatformElement());
+				if (ViewCompat.GetAccessibilityDelegate(platformView) is MauiAccessibilityDelegateCompat ad)
+				{
+					ad.Handler = null;
+					ViewCompat.SetAccessibilityDelegate(platformView, null);
+				}
 			}
 
 			if (VirtualView is IToolbarElement te)
 			{
 				te.Toolbar?.Handler?.DisconnectHandler();
-			}
-
-			if (VirtualView is IContextFlyoutElement { ContextFlyout: not null })
-			{
-				ContextFlyoutManager.Detach(platformView);
 			}
 		}
 
@@ -194,29 +155,51 @@ namespace Microsoft.Maui.Handlers
 
 		static partial void MappingSemantics(IViewHandler handler, IView view)
 		{
+			if (handler.PlatformView == null)
+				return;
+
+			AccessibilityDelegateCompat? accessibilityDelegate = null;
+			if (handler.PlatformView is View viewPlatform)
+				accessibilityDelegate = ViewCompat.GetAccessibilityDelegate(viewPlatform) as MauiAccessibilityDelegateCompat;
+
 			if (handler.PlatformView is not PlatformView platformView)
 				return;
 
 			platformView = platformView.GetSemanticPlatformElement();
 
-			var hasDescriptionOrHint =
-				!string.IsNullOrWhiteSpace(view.Semantics?.Description) ||
-				!string.IsNullOrWhiteSpace(view.Semantics?.Hint);
+			var desc = view.Semantics?.Description;
+			var hint = view.Semantics?.Hint;
 
-			// AutomationId is written to the ContentDescription for UI testing, so the delegate is
-			// also needed to remove it from the accessibility node.
-			if (hasDescriptionOrHint ||
-				!string.IsNullOrWhiteSpace(view.AutomationId) ||
-				view is IButton { Menu: not null })
+			// We use MauiAccessibilityDelegateCompat to fix the issue of AutomationId breaking accessibility
+			// Because AutomationId gets set on the contentDesc we have to clear that out on the accessibility node via
+			// the use of our MauiAccessibilityDelegateCompat
+			if (!string.IsNullOrWhiteSpace(hint) ||
+				!string.IsNullOrWhiteSpace(desc) ||
+				!string.IsNullOrWhiteSpace(view.AutomationId))
 			{
-				SemanticAccessibilityDelegate.Install(platformView, handler);
+				if (accessibilityDelegate == null)
+				{
+					var currentDelegate = ViewCompat.GetAccessibilityDelegate(platformView);
+					if (currentDelegate is MauiAccessibilityDelegateCompat)
+						currentDelegate = null;
 
-				if (hasDescriptionOrHint)
+					accessibilityDelegate = new MauiAccessibilityDelegateCompat(currentDelegate)
+					{
+						Handler = handler
+					};
+
+					ViewCompat.SetAccessibilityDelegate(platformView, accessibilityDelegate);
+				}
+
+				if (!string.IsNullOrWhiteSpace(hint) ||
+					!string.IsNullOrWhiteSpace(desc))
+				{
 					platformView.ImportantForAccessibility = ImportantForAccessibility.Yes;
+				}
 			}
-			else
+			else if (accessibilityDelegate != null)
 			{
-				SemanticAccessibilityDelegate.Remove(platformView);
+				ViewCompat.SetAccessibilityDelegate(platformView, null);
 			}
 		}
 
@@ -263,24 +246,11 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapContextFlyout(IViewHandler handler, IView view)
 		{
-			if (handler.PlatformView is not PlatformView platformView)
-				return;
+		}
 
-			MauiContextMenu.Remove(platformView);
-			if (!RuntimeFeature.AreMobileContextFlyoutsEnabled ||
-				view is not IContextFlyoutElement contextFlyoutContainer)
-				return;
-
-			if (contextFlyoutContainer.ContextFlyout is null)
-			{
-				// Views without a context flyout never get a manager, so there is nothing to remove
-				if (!handler.IsConnectingHandler())
-					ContextFlyoutManager.Detach(platformView);
-			}
-			else
-			{
-				ContextFlyoutManager.Attach(handler, platformView);
-			}
+		void OnPlatformViewFocusChange(object? sender, PlatformView.FocusChangeEventArgs e)
+		{
+			VirtualView?.IsFocused = e.HasFocus;
 		}
 
 		internal static void MapSafeAreaEdges(IViewHandler handler, IView view)
@@ -313,11 +283,6 @@ namespace Microsoft.Maui.Handlers
 			{
 				listener?.ResetAppliedSafeAreas(msv);
 				msv.MarkSafeAreaEdgeConfigurationChanged();
-			}
-			else if (handler.PlatformView is MauiContentButton mcb)
-			{
-				listener?.ResetAppliedSafeAreas(mcb);
-				mcb.MarkSafeAreaEdgeConfigurationChanged();
 			}
 
 			view.InvalidateMeasure();
