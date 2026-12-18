@@ -84,7 +84,7 @@ namespace Microsoft.Maui.Platform
 				return new CGSize(0, 0);
 			}
 
-			CGSize imageSize = imageView.Image.GetLayoutSize();
+			CGSize imageSize = imageView.Image.Size;
 			double imageWidth = imageSize.Width;
 			double imageHeight = imageSize.Height;
 
