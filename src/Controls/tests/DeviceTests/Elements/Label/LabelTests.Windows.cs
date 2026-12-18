@@ -277,6 +277,35 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task StyleRemovingBackgroundMapsToolTipToTextBlock()
+		{
+			SetupBuilder();
+			var label = new Label
+			{
+				Text = "Label",
+				Style = new Style(typeof(Label))
+				{
+					Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.White } }
+				}
+			};
+
+			await AttachAndRun(new VerticalStackLayout { label }, _ =>
+			{
+				var handler = Assert.IsType<LabelHandler>(label.Handler);
+				Assert.IsType<WrapperView>(handler.ContainerView);
+				const string toolTip = "Label hint";
+
+				label.Style = new Style(typeof(Label))
+				{
+					Setters = { new Setter { Property = ToolTipProperties.TextProperty, Value = toolTip } }
+				};
+
+				Assert.Null(handler.ContainerView);
+				Assert.Equal(toolTip, Assert.IsType<string>(ToolTipService.GetToolTip(handler.PlatformView)));
+			});
+		}
+
 		[Theory]
 		[InlineData(0d, false)]
 		[InlineData(30d, false)]
