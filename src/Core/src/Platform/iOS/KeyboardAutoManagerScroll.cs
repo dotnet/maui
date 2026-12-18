@@ -794,6 +794,15 @@ public static class KeyboardAutoManagerScroll
 		}
 	}
 
+	internal static void RefreshKeyboardInsets(MauiScrollView scrollView)
+	{
+		if (IsKeyboardShowing && scrollView == LastScrollView
+			&& View?.IsDescendantOfView(scrollView) == true)
+		{
+			ApplyContentInset(scrollView, scrollView, didMove: false, isInnerEditor: false);
+		}
+	}
+
 	// Adjusts the ContentInset of our view that Scrolled so that we can still scroll to the top and bottom with the keyboard showing.
 	static void ApplyContentInset(UIScrollView? scrolledView, UIScrollView? lastScrollView, bool didMove, bool isInnerEditor)
 	{
