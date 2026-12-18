@@ -421,7 +421,8 @@ namespace Microsoft.Maui.Platform
 					if (foregroundColor is not null && !imageSource.IsEmpty && imageSource is IStreamImageSource streamSource &&
 						(service.GetType() == typeof(UriImageSourceService) || service.GetType() == typeof(StreamImageSourceService)))
 					{
-						stream = await streamSource.GetStreamAsync() ??
+						stream = await streamSource.GetStreamAsync();
+						if (stream is null && FlyoutIconRequests.IsCurrent(platformView, request))
 							throw new InvalidOperationException("Unable to load flyout icon stream for tinting.");
 					}
 					else

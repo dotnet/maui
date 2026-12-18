@@ -30,8 +30,10 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests : ControlsHandlerTestBase
 	{
-		[Fact]
-		public async Task FlyoutIconForegroundChangeSupersedesPendingStreamLoad()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task FlyoutIconForegroundChangeSupersedesPendingStreamLoad(bool returnsNullOnCancellation)
 		{
 			SetupBuilder();
 
@@ -46,7 +48,14 @@ namespace Microsoft.Maui.DeviceTests
 					if (++loadCount == 1)
 					{
 						firstLoad.SetResult(token);
-						await Task.Delay(TimeSpan.FromSeconds(10), token);
+						try
+						{
+							await Task.Delay(TimeSpan.FromSeconds(10), token);
+						}
+						catch (OperationCanceledException) when (returnsNullOnCancellation && token.IsCancellationRequested)
+						{
+							return null;
+						}
 					}
 
 					return typeof(ShellTests).Assembly.GetManifestResourceStream("red-embedded.png");
@@ -60,6 +69,22 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(firstToken.IsCancellationRequested);
 				Assert.IsType<Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap>(
 					Assert.IsType<ImageIconSource>(icon.FallbackIconSource).ImageSource);
+			});
+		}
+
+		[Fact]
+		public Task FlyoutIconCurrentStreamLoadReportsMissingStream()
+		{
+			SetupBuilder();
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var provider = MauiContext.Services.GetRequiredService<IImageSourceServiceProvider>();
+				var icon = new AnimatedIcon();
+				var source = ImageSource.FromStream(() => null);
+
+				var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => icon.UpdateFlyoutIconAsync(source, provider, Colors.Blue));
+				Assert.Equal("Unable to load flyout icon stream for tinting.", exception.Message);
 			});
 		}
 
