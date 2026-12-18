@@ -26,6 +26,42 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CollectionViewTests
 	{
 		[Fact]
+		public async Task ActivityIndicatorRestartsWhenCollectionViewCellIsDisplayed()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = Enumerable.Range(0, 100).ToArray(),
+				ItemTemplate = new DataTemplate(() => new ActivityIndicator
+				{
+					IsRunning = true,
+					WidthRequest = 32,
+					HeightRequest = 32
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platformView = handler.Controller.CollectionView;
+				using var indexPath = NSIndexPath.FromItemSection(50, 0);
+				collectionView.ScrollTo(50, position: ScrollToPosition.Center, animate: false);
+				await AssertEventually(() => platformView.CellForItem(indexPath) is TemplatedCell2);
+
+				var cell = (TemplatedCell2)platformView.CellForItem(indexPath);
+				var indicator = Assert.IsType<MauiActivityIndicator>(cell.PlatformView);
+				Assert.True(indicator.IsAnimating);
+
+				// UIKit can stop animating a view when its collection-view cell is recycled.
+				indicator.StopAnimating();
+
+				var delegator = Assert.IsType<ReorderableItemsViewDelegator2<ReorderableItemsView, ReorderableItemsViewController2<ReorderableItemsView>>>(platformView.Delegate);
+				delegator.WillDisplayCell(platformView, cell, indexPath);
+
+				Assert.True(indicator.IsAnimating);
+			});
+		}
+
+		[Fact]
 		public async Task DisconnectingOwnerDuringFirstBindRemovesUnwrappedNativeContent()
 		{
 			SetupBuilder();
