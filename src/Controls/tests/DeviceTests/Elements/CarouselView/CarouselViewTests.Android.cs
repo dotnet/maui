@@ -3087,7 +3087,7 @@ namespace Microsoft.Maui.DeviceTests
 						var centered = recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f);
 						return centered != null && recycler.GetChildAdapterPosition(centered) == 60 &&
 							carousel.Position == 60 && Equals(carousel.CurrentItem, prepend ? "59" : "60");
-					});
+					}, message: "The centered native item and CarouselView selection did not match after the custom offset.");
 			});
 		}
 

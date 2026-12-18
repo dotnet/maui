@@ -1689,13 +1689,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ReportCompletedReplay(int position)
 		{
-			// A younger collection callback can still be waiting when the explicit jump lays out.
-			_isInternalPositionUpdate = false;
-			_noNeedForScroll = false;
 			// Native layout may have reached the target while collection changes blocked selection reporting.
 			if (GetCarouselViewCurrentIndex() != position)
 				return;
 
+			_isInternalPositionUpdate = false;
+			_noNeedForScroll = false;
+			_gotoPosition = -1;
 			if (Carousel.Position == position)
 				SetCurrentItem(position);
 			else
@@ -1707,16 +1707,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_applicationJump is not { } jump || ScrollHelper.IsJumpPending)
 				return;
 
+			var isCurrent = IsCurrentApplicationJump();
+			if (isCurrent && (HasPendingPosition() || HasPendingItemRequest()))
+				return;
+
 			_applicationJump = null;
-			if (jump.Jump != ScrollHelper.Jumps || jump.ScrollRequest != _applicationScrollCounter ||
-				jump.PositionRequest != _positionRequest || jump.ItemCounter != _currentItemUpdateCounter ||
-				!_isVisible || Carousel.IsDragging || HasPendingPosition() || HasPendingItemRequest())
+			if (!isCurrent || !_isVisible || Carousel.IsDragging)
 				return;
 
 			// A jump to a different item at the same native coordinates need not raise OnScrolled.
 			if (this.GetCenteredView() is { } centered && GetChildAdapterPosition(centered) == jump.Position &&
 				ItemsViewAdapter.ItemsSource.Count is > 0 and var count)
 				ReportCompletedReplay(Carousel.Loop ? jump.Position % count : jump.Position);
+		}
+
+		bool IsCurrentApplicationJump() => _applicationJump is { } jump &&
+			jump.Jump == ScrollHelper.Jumps && jump.ScrollRequest == _applicationScrollCounter &&
+			jump.PositionRequest == _positionRequest && jump.ItemCounter == _currentItemUpdateCounter;
+
+		internal void PrepareApplicationJumpForLayout()
+		{
+			// Adapter observers can arm offset restoration after an observer requests the jump.
+			if (IsCurrentApplicationJump())
+				ScrollHelper.CancelPendingOffsetAdjustment();
 		}
 
 		bool IsReplayTargetCurrent(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter, int positionRequest, int scrollCounter, int itemCounter) =>
@@ -1898,11 +1911,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			UpdatePositionFromVisibilityChanges();
-			ReportApplicationJump();
-			UpdateVisualStates();
 			ItemsViewAdapter?.CollectionChangedDispatcher.ReleaseLayoutIndexScroll();
 			if (_pendingItemRequest is { AwaitingFirstLayout: true, TracksReplayedIndex: false })
 				ReplayPendingItemRequest(rebuiltAdapter: false);
+			ReportApplicationJump();
+			UpdateVisualStates();
 		}
 
 		void ClearLayoutListener()

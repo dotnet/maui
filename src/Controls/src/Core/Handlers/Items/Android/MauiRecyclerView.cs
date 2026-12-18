@@ -1285,6 +1285,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected override void OnLayout(bool changed, int l, int t, int r, int b)
 		{
 			_scrollAnchor?.LayoutStarting();
+			if (_scrollHelper is { IsJumpPending: true } && this is MauiCarouselRecyclerView carousel)
+				carousel.PrepareApplicationJumpForLayout();
 			var jumps = _scrollHelper?.Jumps ?? 0;
 			base.OnLayout(changed, l, t, r, b);
 			PlatformInterop.SetClipBounds(this, 0, 0, Width, Height);
