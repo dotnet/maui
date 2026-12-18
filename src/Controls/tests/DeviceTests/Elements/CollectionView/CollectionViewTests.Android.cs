@@ -27,6 +27,15 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
+		CollectionViewHandler CreateLiveEnumerableHandler(CollectionView view) => CreateEnumerableHandler(view, true);
+
+		CollectionViewHandler CreateEnumerableHandler(CollectionView view, bool useLiveEnumerable)
+		{
+			CollectionViewHandler handler = null;
+			WithLiveEnumerableCompatibility(useLiveEnumerable, () => handler = CreateHandler<CollectionViewHandler>(view));
+			return handler;
+		}
+
 		[Fact]
 		public async Task GroupedItemsSourceDoesNotKeepViewAlive()
 		{
@@ -1868,9 +1877,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task GroupedTapOptInDuringQueuedReplaceAndMoveKeepsRowsInTheirGroups(bool moveFirstGroup)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public Task GroupedTapOptInDuringQueuedReplaceAndMoveKeepsRowsInTheirGroups(bool moveFirstGroup, bool useLiveEnumerable)
 		{
 			SetupBuilder();
 			return InvokeOnMainThreadAsync(async () =>
@@ -1885,9 +1896,9 @@ namespace Microsoft.Maui.DeviceTests
 					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
 					SelectionMode = SelectionMode.Multiple
 				};
-				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
-				var adapter = platform.GetAdapter();
-				var grouped = Assert.IsType<ObservableGroupedSource>(Assert.IsAssignableFrom<IItemsViewAdapter>(adapter).ItemsSource);
+				var platform = CreateEnumerableHandler(view, useLiveEnumerable).PlatformView;
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>>(platform.GetAdapter());
+				var grouped = Assert.IsType<ObservableGroupedSource>(adapter.ItemsSource);
 				LayoutAndGetViewHolder(platform);
 				var siblingHolder = Assert.IsType<TemplatedItemViewHolder>(platform.FindViewHolderForAdapterPosition(2));
 				Assert.Equal("Sibling", siblingHolder.View.BindingContext);
@@ -1903,7 +1914,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTappedEventArgs tapped = null;
 				view.ItemTapped += (_, args) => tapped = args;
 				LayoutAndGetViewHolder(platform);
-				await AssertEventually(() => !grouped.HasQueuedDeferredChanges);
+				await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges && !grouped.HasQueuedDeferredChanges);
 
 				Assert.Same(sibling, grouped.GetGroup(0));
 				Assert.Equal("Sibling", grouped.GetItem(0));
@@ -1981,7 +1992,7 @@ namespace Microsoft.Maui.DeviceTests
 				if (!enableAfterHandlerCreation)
 					view.ItemTapped += OnTap;
 
-				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var platform = CreateLiveEnumerableHandler(view).PlatformView;
 				if (enableAfterHandlerCreation)
 					view.ItemTapped += OnTap;
 
@@ -2029,7 +2040,7 @@ namespace Microsoft.Maui.DeviceTests
 					ItemsSource = items,
 					ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 80, Text = "Row" })
 				};
-				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var platform = CreateLiveEnumerableHandler(view).PlatformView;
 				var adapter = Assert.IsAssignableFrom<IItemsViewAdapter>(platform.GetAdapter());
 				var source = Assert.IsType<ObservableItemsSource>(Assert.IsType<UngroupedItemsSource>(adapter.ItemsSource).DeferredItemsSource);
 
@@ -2092,11 +2103,11 @@ namespace Microsoft.Maui.DeviceTests
 				if (!lateOptIn)
 					view.ItemTapped += (_, _) => { };
 
-				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var platform = CreateLiveEnumerableHandler(view).PlatformView;
 				if (lateOptIn)
 					view.ItemTapped += (_, _) => { };
 				if (appendAfterHandlerCreation)
-					groups.Add(group);
+					WithLiveEnumerableCompatibility(true, () => groups.Add(group));
 
 				var adapter = platform.GetAdapter();
 				var source = Assert.IsType<ObservableGroupedSource>(Assert.IsAssignableFrom<IItemsViewAdapter>(adapter).ItemsSource);
@@ -2139,7 +2150,7 @@ namespace Microsoft.Maui.DeviceTests
 					ItemsSource = new[] { group },
 					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" })
 				};
-				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var platform = CreateLiveEnumerableHandler(view).PlatformView;
 				var adapter = platform.GetAdapter();
 				var source = Assert.IsType<ObservableGroupedSource>(Assert.IsAssignableFrom<IItemsViewAdapter>(adapter).ItemsSource);
 				var child = Assert.IsType<ObservableItemsSource>(source.GetGroupItemsViewSource(0));
@@ -2202,7 +2213,7 @@ namespace Microsoft.Maui.DeviceTests
 				};
 				var taps = new List<ItemTappedEventArgs>();
 				view.ItemTapped += (_, args) => taps.Add(args);
-				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var platform = CreateLiveEnumerableHandler(view).PlatformView;
 				var adapter = platform.GetAdapter();
 				var source = Assert.IsType<UngroupedItemsSource>(Assert.IsAssignableFrom<IItemsViewAdapter>(adapter).ItemsSource);
 				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
@@ -2234,7 +2245,7 @@ namespace Microsoft.Maui.DeviceTests
 					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
 					SelectionMode = SelectionMode.Multiple
 				};
-				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var platform = CreateLiveEnumerableHandler(view).PlatformView;
 				var adapter = platform.GetAdapter();
 				var source = Assert.IsType<UngroupedItemsSource>(Assert.IsAssignableFrom<IItemsViewAdapter>(adapter).ItemsSource);
 				var applied = false;
@@ -3193,7 +3204,7 @@ namespace Microsoft.Maui.DeviceTests
 				if (!lateOptIn)
 					collectionView.ItemTapped += OnTap;
 
-				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var platform = CreateLiveEnumerableHandler(collectionView).PlatformView;
 				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
 				if (lateOptIn)
 				{
@@ -3274,7 +3285,7 @@ namespace Microsoft.Maui.DeviceTests
 					IsGrouped = true,
 					ItemsSource = new System.Collections.IEnumerable[] { group, new[] { "Last" } }
 				};
-				var handler = CreateHandler<CollectionViewHandler>(view);
+				var handler = CreateLiveEnumerableHandler(view);
 				var recycler = handler.PlatformView;
 				var adapter = recycler.GetAdapter();
 				var holder = adapter.OnCreateViewHolder(recycler, adapter.GetItemViewType(2));
@@ -3304,7 +3315,7 @@ namespace Microsoft.Maui.DeviceTests
 					ItemsSource = new System.Collections.IEnumerable[] { group, new ProjectingNotifyingGroup() }
 				};
 				view.ItemTapped += (_, _) => { };
-				var recycler = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var recycler = CreateLiveEnumerableHandler(view).PlatformView;
 				var adapter = recycler.GetAdapter();
 				var holder = adapter.OnCreateViewHolder(recycler, adapter.GetItemViewType(2));
 				adapter.OnBindViewHolder(holder, 2);
@@ -3536,7 +3547,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var platform = CreateLiveEnumerableHandler(collectionView).PlatformView;
 				var first = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
 				var second = Assert.IsType<TemplatedItemViewHolder>(platform.FindViewHolderForAdapterPosition(1));
 				Assert.True(first.IsSelected);
@@ -3803,8 +3814,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task SelectionWithoutTapObserverKeepsLegacySourceLookup()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SelectionWithoutTapObserverUsesConfiguredEnumerableLookup(bool useLiveEnumerable)
 		{
 			SetupBuilder();
 			var collectionView = new CollectionView
@@ -3816,12 +3829,16 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var handler = CreateEnumerableHandler(collectionView, useLiveEnumerable);
+				var platform = handler.PlatformView;
 				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
 				var displayed = holder.View.BindingContext;
 
 				Assert.True(holder.ItemView.PerformClick());
-				Assert.NotSame(displayed, collectionView.SelectedItem);
+				if (useLiveEnumerable)
+					Assert.NotSame(displayed, collectionView.SelectedItem);
+				else
+					Assert.Same(displayed, collectionView.SelectedItem);
 			});
 		}
 
@@ -3842,7 +3859,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var platform = CreateLiveEnumerableHandler(collectionView).PlatformView;
 				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
 				var displayed = holder.View.BindingContext;
 
@@ -3949,7 +3966,7 @@ namespace Microsoft.Maui.DeviceTests
 			};
 			return InvokeOnMainThreadAsync(async () =>
 			{
-				var platform = CreateHandler<CollectionViewHandler>(collection).PlatformView;
+				var platform = CreateLiveEnumerableHandler(collection).PlatformView;
 				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
 				var adapter = platform.GetAdapter();
 				var source = Assert.IsType<ObservableGroupedSource>(Assert.IsAssignableFrom<IItemsViewAdapter>(adapter).ItemsSource);
@@ -4006,7 +4023,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			return InvokeOnMainThreadAsync(async () =>
 			{
-				var platform = CreateHandler<CollectionViewHandler>(collection).PlatformView;
+				var platform = CreateLiveEnumerableHandler(collection).PlatformView;
 				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
 				var source = Assert.IsType<UngroupedItemsSource>(
 					Assert.IsAssignableFrom<IItemsViewAdapter>(platform.GetAdapter()).ItemsSource).DeferredItemsSource;
@@ -4058,7 +4075,7 @@ namespace Microsoft.Maui.DeviceTests
 			var second = new ProjectingNotifyingGroup();
 			var groups = new ObservableCollection<System.Collections.IEnumerable> { first, second, new[] { "Remaining" } };
 			var view = new CollectionView { IsGrouped = true, ItemsSource = groups };
-			var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+			var platform = CreateLiveEnumerableHandler(view).PlatformView;
 			var adapter = Assert.IsAssignableFrom<IItemsViewAdapter>(platform.GetAdapter());
 			var source = Assert.IsType<ObservableGroupedSource>(adapter.ItemsSource);
 			var retired = new System.WeakReference(source.GetGroupItemsViewSource(0));
@@ -4106,7 +4123,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			return InvokeOnMainThreadAsync(() =>
 			{
-				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var platform = CreateLiveEnumerableHandler(collectionView).PlatformView;
 				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
 				Assert.True(holder.HasBoundItem);
 				Assert.True(platform.ChildCount > 1);
@@ -4133,8 +4150,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task BoundNullItemIsNotSelectedWithoutASingleSelection()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task BoundNullItemIsNotSelectedWithoutASingleSelection(bool useLiveEnumerable)
 		{
 			SetupBuilder();
 			var collectionView = new CollectionView
@@ -4147,11 +4166,13 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var handler = CreateEnumerableHandler(collectionView, useLiveEnumerable);
+				var platform = handler.PlatformView;
 				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
 
-				Assert.True(holder.HasBoundItem);
+				Assert.Equal(useLiveEnumerable, holder.HasBoundItem);
 				Assert.Null(holder.BoundItem);
+				Assert.Null(holder.View.BindingContext);
 				Assert.Null(collectionView.SelectedItem);
 				Assert.False(holder.IsSelected);
 				Assert.False(holder.ItemView.Activated);
