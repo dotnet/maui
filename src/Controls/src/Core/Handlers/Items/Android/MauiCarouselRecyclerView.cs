@@ -611,7 +611,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 								}
 								else if (currentCount > 0)
 								{
-									ScrollToPosition(position);
+									if (removingLastElement && removingCurrentElement &&
+										e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Remove)
+									{
+										// The removed tail has no offset to preserve; center its replacement.
+										ScrollHelper.CancelPendingOffsetAdjustment();
+										ScrollHelper.JumpScrollToPosition(position, Microsoft.Maui.Controls.ScrollToPosition.Center);
+									}
+									else
+										ScrollToPosition(position);
 								}
 							}
 							else if (!scrollRequested && currentItemUpdated && !selectionReplayPending)

@@ -609,7 +609,8 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges);
 					if (!remove || mode != ItemsUpdatingScrollMode.KeepItemsInView || position == 0)
 						await AssertEventually(() => carousel.Position == expectedPosition && GetPlatformPosition(handler) == expectedPosition &&
-							Equals(carousel.CurrentItem, items[expectedPosition]));
+							Equals(carousel.CurrentItem, items[expectedPosition]),
+							message: "The logical selection and visible item did not converge after the queued structural change.");
 					Assert.Equal(inline ? new[] { structuralEvent, replacementEvent } : new[] { replacementEvent, structuralEvent }, observer.Events);
 					Assert.Equal(items.Count, adapter.ItemCount);
 					for (var i = 0; i < items.Count; i++)
