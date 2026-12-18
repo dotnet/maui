@@ -3,7 +3,9 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Controls.Platform;
@@ -28,6 +30,39 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task FlyoutIconForegroundChangeSupersedesPendingStreamLoad()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var provider = MauiContext.Services.GetRequiredService<IImageSourceServiceProvider>();
+				var icon = new AnimatedIcon();
+				var firstLoad = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+				var loadCount = 0;
+				var source = ImageSource.FromStream(async token =>
+				{
+					if (++loadCount == 1)
+					{
+						firstLoad.SetResult(token);
+						await Task.Delay(TimeSpan.FromSeconds(10), token);
+					}
+
+					return typeof(ShellTests).Assembly.GetManifestResourceStream("red-embedded.png");
+				});
+
+				var first = icon.UpdateFlyoutIconAsync(source, provider, Colors.Blue);
+				var firstToken = await firstLoad.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await icon.UpdateFlyoutIconAsync(source, provider, Colors.Green);
+				await first;
+
+				Assert.True(firstToken.IsCancellationRequested);
+				Assert.IsType<Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap>(
+					Assert.IsType<ImageIconSource>(icon.FallbackIconSource).ImageSource);
+			});
+		}
+
 		[Fact]
 		public async Task OuterShellToolbarRestoredAfterNavigatingThroughNestedShell()
 		{

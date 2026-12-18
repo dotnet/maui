@@ -412,26 +412,43 @@ namespace Microsoft.Maui.Platform
 				// Custom Icon
 				var service = provider.GetRequiredImageSourceService(imageSource);
 				IImageSourceServiceResult<Microsoft.UI.Xaml.Media.ImageSource>? nativeImageSource = null;
+				Stream? stream = null;
 				IconSource fallbackIconSource;
 				bool usesNativeImageSource;
 				// Only built-in URI and stream services expose a stream we can decode without changing custom service behavior.
-				if (foregroundColor is not null && !imageSource.IsEmpty && imageSource is IStreamImageSource streamSource &&
-				 (service.GetType() == typeof(UriImageSourceService) || service.GetType() == typeof(StreamImageSourceService)))
+				try
 				{
-					using var stream = await streamSource.GetStreamAsync() ??
-					 throw new InvalidOperationException("Unable to load flyout icon stream for tinting.");
-					fallbackIconSource = new ImageIconSource { ImageSource = await TintFlyoutImageAsync(stream, foregroundColor) };
+					if (foregroundColor is not null && !imageSource.IsEmpty && imageSource is IStreamImageSource streamSource &&
+						(service.GetType() == typeof(UriImageSourceService) || service.GetType() == typeof(StreamImageSourceService)))
+					{
+						stream = await streamSource.GetStreamAsync() ??
+							throw new InvalidOperationException("Unable to load flyout icon stream for tinting.");
+					}
+					else
+					{
+						nativeImageSource = await service.GetImageSourceAsync(imageSource);
+					}
+				}
+				catch (OperationCanceledException) when (!FlyoutIconRequests.IsCurrent(platformView, request))
+				{
+					return;
+				}
+
+				if (!FlyoutIconRequests.IsCurrent(platformView, request))
+				{
+					stream?.Dispose();
+					nativeImageSource?.Dispose();
+					return;
+				}
+
+				if (stream is not null)
+				{
+					using (stream)
+						fallbackIconSource = new ImageIconSource { ImageSource = await TintFlyoutImageAsync(stream, foregroundColor!) };
 					usesNativeImageSource = false;
 				}
 				else
 				{
-					nativeImageSource = await service.GetImageSourceAsync(imageSource);
-					if (!FlyoutIconRequests.IsCurrent(platformView, request))
-					{
-						nativeImageSource?.Dispose();
-						return;
-					}
-
 					if (foregroundColor is not null && nativeImageSource?.Value is BitmapImage { UriSource: { } uri })
 					{
 						fallbackIconSource = new BitmapIconSource { UriSource = uri, ShowAsMonochrome = true, Foreground = foregroundColor.ToPlatform() };
@@ -443,8 +460,8 @@ namespace Microsoft.Maui.Platform
 					{
 						try
 						{
-							using var stream = File.OpenRead(file.File);
-							fallbackIconSource = new ImageIconSource { ImageSource = await TintFlyoutImageAsync(stream, foregroundColor) };
+							using var fileStream = File.OpenRead(file.File);
+							fallbackIconSource = new ImageIconSource { ImageSource = await TintFlyoutImageAsync(fileStream, foregroundColor) };
 							usesNativeImageSource = false;
 						}
 						catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or InvalidOperationException or ArgumentException)
