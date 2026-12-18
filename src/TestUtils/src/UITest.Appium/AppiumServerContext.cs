@@ -38,7 +38,7 @@ namespace UITest.Appium
 			var driverUri = new Uri($"http://localhost:{Port}/wd/hub");
 
 			if (testDevice == TestDevice.Mac && !_catalystTipsCleanupAttempted &&
-				Environment.GetEnvironmentVariable("MAUI_DISMISS_CATALYST_TIPS_ALERT") == "true")
+				AppiumCatalystApp.ScreenshotTipsCleanupEnabled)
 			{
 				_catalystTipsCleanupAttempted = true;
 				AppiumCatalystApp.DismissScreenshotTipsAlert(driverUri);

@@ -290,6 +290,9 @@ namespace Microsoft.Maui.TestCases.Tests
 		)
 		{
 			retryDelay ??= TimeSpan.FromMilliseconds(500);
+#if MACUITEST
+			bool tipsCleanupAttempted = false;
+#endif
 
 			// If retryTimeout is specified, keep retrying until timeout expires
 			// Otherwise, just retry once (backward compatible behavior)
@@ -340,6 +343,29 @@ namespace Microsoft.Maui.TestCases.Tests
 			}
 
 			void Verify(string? name)
+			{
+#if MACUITEST
+				try
+				{
+					VerifySnapshot(name);
+				}
+				catch (VisualTestFailedException ex) when (!tipsCleanupAttempted &&
+					AppiumCatalystApp.ScreenshotTipsCleanupEnabled &&
+					ex.Message.Contains("Snapshot different than baseline:", StringComparison.Ordinal) &&
+					App is AppiumCatalystApp catalyst)
+				{
+					tipsCleanupAttempted = true;
+					if (!catalyst.TryDismissScreenshotTipsAlert(name ?? TestContext.CurrentContext.Test.Name))
+						throw;
+
+					VerifySnapshot(name);
+				}
+#else
+				VerifySnapshot(name);
+#endif
+			}
+
+			void VerifySnapshot(string? name)
 			{
 				string deviceName = GetTestConfig().GetProperty<string>("DeviceName") ?? string.Empty;
 
