@@ -646,6 +646,40 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void DeferredIndexedEditsCaptureProjectedRowsBeforeTheNextEdit()
+		{
+			var dispatcher = new DeferredCollectionDispatcher();
+			var source = new RangeCollection { 1, 2 };
+			var collection = new MarshalingObservableCollection.OwnedSnapshot(new ProjectedCollection(source), dispatcher);
+			var survivor = collection[1];
+			var changes = new List<(NotifyCollectionChangedAction Action, object Item)>();
+			collection.CollectionChanged += (_, args) => changes.Add((args.Action, collection[1]));
+
+			source.Insert(1, 3);
+			source[1] = 4;
+			Assert.Same(survivor, collection[1]);
+
+			dispatcher.Drain();
+			Assert.Equal(new[]
+			{
+				(NotifyCollectionChangedAction.Add, (object)"Row 3"),
+				(NotifyCollectionChangedAction.Replace, (object)"Row 4")
+			}, changes);
+			Assert.Same(survivor, collection[2]);
+		}
+
+		sealed class ProjectedCollection(RangeCollection source) : IEnumerable, INotifyCollectionChanged
+		{
+			public event NotifyCollectionChangedEventHandler CollectionChanged
+			{
+				add => source.CollectionChanged += value;
+				remove => source.CollectionChanged -= value;
+			}
+
+			public IEnumerator GetEnumerator() => source.Select(item => $"Row {item}").GetEnumerator();
+		}
+
+		[Fact]
 		public void DeferredReplacementsCaptureBothReusedPayloads()
 		{
 			var dispatcher = new DeferredCollectionDispatcher();

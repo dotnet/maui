@@ -103,7 +103,29 @@ namespace Microsoft.Maui.Controls
 
 		void InternalCollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
 		{
-			if (args.Action == NotifyCollectionChangedAction.Reset ||
+			var invalidProjectedRange = false;
+			var capturedNewItems = false;
+			if (this is OwnedSnapshot && !_isGroupedRoot && _internalCollection is not IList &&
+				args.NewStartingIndex >= 0 && args.NewItems is { Count: > 0 } newItems &&
+				(args.Action == NotifyCollectionChangedAction.Add ||
+				 args.Action == NotifyCollectionChangedAction.Replace && args.NewStartingIndex == args.OldStartingIndex))
+			{
+				// A projecting enumerable can forward notifications from its backing collection.
+				var projectedItems = new object[newItems.Count];
+				if (Handlers.Items.DeferredItemsSnapshot.TryReadRange(_internalCollection, args.NewStartingIndex, projectedItems))
+				{
+					args = args.Action == NotifyCollectionChangedAction.Add
+						? new NotifyCollectionChangedEventArgs(args.Action, projectedItems, args.NewStartingIndex)
+						: new NotifyCollectionChangedEventArgs(args.Action, projectedItems, args.OldItems, args.NewStartingIndex);
+					capturedNewItems = true;
+				}
+				else
+				{
+					invalidProjectedRange = true;
+				}
+			}
+
+			if (invalidProjectedRange || args.Action == NotifyCollectionChangedAction.Reset ||
 				(args.NewStartingIndex < 0 && args.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Replace or NotifyCollectionChangedAction.Move) ||
 				(args.OldStartingIndex < 0 && args.Action is NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Replace or NotifyCollectionChangedAction.Move))
 			{
@@ -121,7 +143,7 @@ namespace Microsoft.Maui.Controls
 
 				// Android's scroll handling distinguishes insertions from resets, and CarouselView
 				// also distinguishes replacements.
-				var originalChange = args.Action switch
+				var originalChange = invalidProjectedRange ? null : args.Action switch
 				{
 					NotifyCollectionChangedAction.Add when _recoverIndexlessAdd => args,
 					NotifyCollectionChangedAction.Replace when _recoverIndexlessReplace || _isGroupedRoot => args,
@@ -135,7 +157,7 @@ namespace Microsoft.Maui.Controls
 			{
 				var deferred = _dispatcher.IsDispatchRequired;
 				if (deferred)
-					args = CaptureDeferredChange(args);
+					args = CaptureDeferredChange(args, capturedNewItems);
 				Action deliver = () => HandleCollectionChange(args, !deferred && this is OwnedSnapshot { PreserveSynchronousIndexlessInsert: true });
 				if (this is OwnedSnapshot { PrepareChange: { } prepare })
 					deliver = prepare(args, deferred, deliver);
@@ -158,11 +180,12 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		static NotifyCollectionChangedEventArgs CaptureDeferredChange(NotifyCollectionChangedEventArgs args) => args.Action switch
+		static NotifyCollectionChangedEventArgs CaptureDeferredChange(NotifyCollectionChangedEventArgs args, bool capturedNewItems = false) => args.Action switch
 		{
+			NotifyCollectionChangedAction.Add when capturedNewItems => args,
 			NotifyCollectionChangedAction.Add => new(args.Action, CopyItems(args.NewItems), args.NewStartingIndex),
 			NotifyCollectionChangedAction.Remove => new(args.Action, CopyItems(args.OldItems), args.OldStartingIndex),
-			NotifyCollectionChangedAction.Replace => new(args.Action, CopyItems(args.NewItems), CopyItems(args.OldItems), args.NewStartingIndex),
+			NotifyCollectionChangedAction.Replace => new(args.Action, capturedNewItems ? args.NewItems : CopyItems(args.NewItems), CopyItems(args.OldItems), args.NewStartingIndex),
 			NotifyCollectionChangedAction.Move => new(args.Action, CopyItems(args.NewItems), args.NewStartingIndex, args.OldStartingIndex),
 			NotifyCollectionChangedAction.Reset when args is ResetNotifyCollectionChangedEventArgs { OriginalChange: { } original } reset =>
 				new ResetNotifyCollectionChangedEventArgs(reset.Items, CaptureDeferredChange(original)),
