@@ -2017,8 +2017,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task NewScrollSupersedesQueuedSelectionCorrection()
+		[Theory]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView)]
+		public async Task NewScrollSupersedesQueuedSelectionCorrection(ItemsUpdatingScrollMode scrollMode)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<string> { "A", "B", "C" };
@@ -2026,7 +2028,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				ItemsSource = items,
 				Loop = false,
-				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemsUpdatingScrollMode = scrollMode,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};

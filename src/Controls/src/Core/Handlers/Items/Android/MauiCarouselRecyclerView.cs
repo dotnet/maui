@@ -21,6 +21,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		(int Position, object Item, Action Replay, int ScrollCounter, int ItemCounter)? _pendingPosition;
 		PendingItemRequest _pendingItemRequest;
 		(ScrollToRequestEventArgs Args, int Position)? _replayingApplicationScroll;
+		(int Position, int Jump, int ScrollRequest, int PositionRequest, int ItemCounter)? _applicationJump;
 		int _currentItemUpdateCounter;
 		bool _noNeedForScroll;
 		bool _initialized;
@@ -202,6 +203,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_lastLoopValue = null;
 			_pendingPosition = null;
 			_pendingItemRequest = null;
+			_applicationJump = null;
 
 			ClearLayoutListener();
 			UnsubscribeCollectionItemsSourceChanged(ItemsViewAdapter);
@@ -222,6 +224,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override void UpdateAdapter()
 		{
+			_applicationJump = null;
 			var preservePosition = _preserveSelectionOnNextAdapterUpdate;
 			_preserveSelectionOnNextAdapterUpdate = false;
 			if (!preservePosition)
@@ -378,8 +381,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ApplyScrollTo(ScrollToRequestEventArgs args, int position)
 		{
-			if ((uint)position < (uint)ItemsViewAdapter.ItemCount &&
-				(args is SelectionReplayScrollRequest || (args is not ItemsUpdateScrollRequest && !_isInternalPositionUpdate)))
+			_applicationJump = null;
+			var applicationRequest = args is not (ItemsUpdateScrollRequest or SelectionReplayScrollRequest);
+			var validTarget = (uint)position < (uint)ItemsViewAdapter.ItemCount;
+			if (validTarget && (args is SelectionReplayScrollRequest || (applicationRequest && !_isInternalPositionUpdate)))
 				ScrollHelper.CancelPendingOffsetAdjustment();
 
 			if (args.IsAnimated)
@@ -391,9 +396,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			else
 			{
 				ScrollHelper.JumpScrollToPosition(position, args.ScrollToPosition);
+				if (applicationRequest && validTarget)
+					_applicationJump = (position, ScrollHelper.Jumps, _applicationScrollCounter, _positionRequest, _currentItemUpdateCounter);
 			}
 
-			if (args is not (ItemsUpdateScrollRequest or SelectionReplayScrollRequest))
+			if (applicationRequest)
 				OnScrollToApplied(args, position);
 		}
 
@@ -1654,15 +1661,34 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ReportCompletedReplay(int position)
 		{
+			// A younger collection callback can still be waiting when the explicit jump lays out.
+			_isInternalPositionUpdate = false;
+			_noNeedForScroll = false;
 			// Native layout may have reached the target while collection changes blocked selection reporting.
 			if (GetCarouselViewCurrentIndex() != position)
 				return;
 
-			_noNeedForScroll = false;
 			if (Carousel.Position == position)
 				SetCurrentItem(position);
 			else
 				UpdatePosition(position);
+		}
+
+		void ReportApplicationJump()
+		{
+			if (_applicationJump is not { } jump || ScrollHelper.IsJumpPending)
+				return;
+
+			_applicationJump = null;
+			if (jump.Jump != ScrollHelper.Jumps || jump.ScrollRequest != _applicationScrollCounter ||
+				jump.PositionRequest != _positionRequest || jump.ItemCounter != _currentItemUpdateCounter ||
+				!_isVisible || Carousel.IsDragging || HasPendingPosition() || HasPendingItemRequest())
+				return;
+
+			// A jump to a different item at the same native coordinates need not raise OnScrolled.
+			if (this.GetCenteredView() is { } centered && GetChildAdapterPosition(centered) == jump.Position &&
+				ItemsViewAdapter.ItemsSource.Count is > 0 and var count)
+				ReportCompletedReplay(Carousel.Loop ? jump.Position % count : jump.Position);
 		}
 
 		bool IsReplayTargetCurrent(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter, int positionRequest, int scrollCounter, int itemCounter) =>
@@ -1839,6 +1865,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			UpdatePositionFromVisibilityChanges();
+			ReportApplicationJump();
 			UpdateVisualStates();
 			ItemsViewAdapter?.CollectionChangedDispatcher.ReleaseLayoutIndexScroll();
 			if (_pendingItemRequest is { AwaitingFirstLayout: true, TracksReplayedIndex: false })
