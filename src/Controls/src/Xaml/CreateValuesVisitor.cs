@@ -11,7 +11,9 @@ using Microsoft.Maui.Controls.Xaml.Internals;
 namespace Microsoft.Maui.Controls.Xaml
 {
 	[RequiresUnreferencedCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
+#if !NETSTANDARD
 	[RequiresDynamicCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
+#endif
 	class CreateValuesVisitor : IXamlNodeVisitor
 	{
 		public CreateValuesVisitor(HydrationContext context)
@@ -30,10 +32,8 @@ namespace Microsoft.Maui.Controls.Xaml
 		public bool StopOnDataTemplate => true;
 		public bool StopOnResourceDictionary => false;
 		public bool VisitNodeOnDataTemplate => false;
-		public bool StopOnStyle => false;
 		public bool SkipChildren(INode node, INode parentNode) => false;
 		public bool IsResourceDictionary(ElementNode node) => typeof(ResourceDictionary).IsAssignableFrom(Context.Types[node]);
-		public bool IsStyle(ElementNode node) => false;
 
 		public void Visit(ValueNode node, INode parentNode)
 		{
@@ -170,7 +170,9 @@ namespace Microsoft.Maui.Controls.Xaml
 				iElement.transientNamescope = node.NameScopeRef.NameScope;
 
 
-			XamlSourceInfoRegistrar.Register(value, Context.RootElement, Context.RootAssembly, (IXmlLineInfo)node);
+			var assemblyName = (Context.RootAssembly ?? Context.RootElement?.GetType().Assembly)?.GetName().Name;
+			if (assemblyName != null && value != null && !value.GetType().IsValueType && XamlFilePathAttribute.GetFilePathForObject(Context.RootElement) is string path)
+				VisualDiagnostics.RegisterSourceInfo(value, new Uri($"{path};assembly={assemblyName}", UriKind.Relative), ((IXmlLineInfo)node).LineNumber, ((IXmlLineInfo)node).LinePosition);
 
 		}
 
@@ -187,7 +189,9 @@ namespace Microsoft.Maui.Controls.Xaml
 					NameScope.SetNameScope(bindable, node.NameScopeRef?.NameScope);
 			}
 
-			XamlSourceInfoRegistrar.Register(rnode.Root, Context.RootElement, Context.RootAssembly, (IXmlLineInfo)node);
+			var assemblyName = (Context.RootAssembly ?? Context.RootElement.GetType().Assembly)?.GetName().Name;
+			if (rnode.Root != null && !rnode.Root.GetType().IsValueType && XamlFilePathAttribute.GetFilePathForObject(Context.RootElement) is string path)
+				VisualDiagnostics.RegisterSourceInfo(rnode.Root, new Uri($"{path};assembly={assemblyName}", UriKind.Relative), ((IXmlLineInfo)node).LineNumber, ((IXmlLineInfo)node).LinePosition);
 		}
 
 		public void Visit(ListNode node, INode parentNode)
