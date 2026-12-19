@@ -303,12 +303,17 @@ namespace Microsoft.Maui.DeviceTests
 
 			var layout = new Grid
 			{
+				// Without the header margin the layout sits under the Mac Catalyst title bar, and its
+				// default Container safe area would inset the labels; this test covers arranging only.
 				Margin = Thickness.Zero,
+				SafeAreaEdges = SafeAreaEdges.None,
 				HeightRequest = 120,
 				Children =
 				{
 					new VerticalStackLayout
 					{
+						// Every layout applies the title-bar inset itself, so the stack opts out too.
+						SafeAreaEdges = SafeAreaEdges.None,
 						WidthRequest = 180,
 						Spacing = 6,
 						HorizontalOptions = LayoutOptions.Center,
