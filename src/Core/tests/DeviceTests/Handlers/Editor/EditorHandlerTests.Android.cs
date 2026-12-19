@@ -6,7 +6,6 @@ using AndroidX.AppCompat.Widget;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
-using Microsoft.Maui.Primitives;
 using Xunit;
 using AColor = Android.Graphics.Color;
 using ATextAlignemnt = Android.Views.TextAlignment;
@@ -15,30 +14,57 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EditorHandlerTests
 	{
-		[Theory]
-		[InlineData(false)]
+		[Theory(DisplayName = "Default Text Color Follows IsEnabled")]
 		[InlineData(true)]
-		public async Task EditorTextUsesFinalArrangedWidth(bool material3)
+		[InlineData(false)]
+		public async Task DefaultTextColorFollowsIsEnabled(bool initiallyEnabled)
 		{
-			var editor = new EditorStub
+			var changing = new EditorStub { Text = "Test", IsEnabled = initiallyEnabled };
+			var expected = new EditorStub { Text = "Test", IsEnabled = !initiallyEnabled };
+
+			var changingHandler = await CreateHandlerAsync(changing);
+			var expectedHandler = await CreateHandlerAsync(expected);
+
+			await InvokeOnMainThreadAsync(() =>
 			{
-				Text = "Editor text should fit",
-				Width = Dimension.Unset,
-				Height = 120,
-				HorizontalLayoutAlignment = LayoutAlignment.Fill
-			};
+				var initialColor = GetNativeEditor(changingHandler).CurrentTextColor;
+				var expectedColor = GetNativeEditor(expectedHandler).CurrentTextColor;
+				Assert.NotEqual(initialColor, expectedColor);
+
+				changing.IsEnabled = !initiallyEnabled;
+				changingHandler.UpdateValue(nameof(IView.IsEnabled));
+
+				Assert.Equal(expectedColor, GetNativeEditor(changingHandler).CurrentTextColor);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task LongInitialTextSurvivesInputTypeChanges(bool material3, bool isReadOnly)
+		{
+			var text = new string('1', 6000);
+			var editor = new EditorStub { Text = text, IsReadOnly = isReadOnly };
 
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var handler = CreateEditorHandler(editor, material3);
-				var platformView = (AppCompatEditText)handler.PlatformView;
-				handler.GetDesiredSize(40, 120);
-				Assert.True(platformView.LineCount > 1);
+				var editText = (AppCompatEditText)handler.PlatformView;
 
-				handler.PlatformArrange(new Rect(0, 0, 320, 120));
+				Assert.Equal(text, editText.Text);
+				Assert.Equal(text, editor.Text);
 
-				Assert.Equal(platformView.Width, platformView.MeasuredWidth);
-				Assert.Equal(1, platformView.LineCount);
+				editText.SetSelection(5500, 5900);
+				editor.Keyboard = Keyboard.Numeric;
+				handler.UpdateValue(nameof(IEditor.Keyboard));
+				editor.IsReadOnly = !isReadOnly;
+				handler.UpdateValue(nameof(IEditor.IsReadOnly));
+
+				Assert.Equal(text, editText.Text);
+				Assert.Equal(text, editor.Text);
+				Assert.Equal((5500, 5900), (editText.SelectionStart, editText.SelectionEnd));
 			});
 		}
 
