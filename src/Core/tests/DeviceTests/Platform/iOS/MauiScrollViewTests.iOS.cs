@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using System.Threading.Tasks;
 using CoreGraphics;
 using Microsoft.Maui.DeviceTests.Stubs;
@@ -119,6 +120,200 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
+		[InlineData(SafeAreaRegions.SoftInput, 0, 0, 0, 0)]
+		[InlineData(SafeAreaRegions.All, 44, 36, 24, 34)]
+		public Task SafeAreaEdgesApplyOnlyTheirConfiguredInsets(
+			SafeAreaRegions region, int expectedLeft, int expectedTop, int expectedRight, int expectedBottom) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var layout = new SafeAreaLayoutStub
+				{
+					Edges = new SafeAreaEdges(region)
+				};
+				using var scrollView = CreateScrollView(layout, null, 0);
+				scrollView.SafeAreaInsetsValue = new UIEdgeInsets(top: 36, left: 44, bottom: 34, right: 24);
+
+				Arrange(scrollView);
+
+				Assert.Equal(
+					new Rect(expectedLeft, expectedTop, 240 - expectedLeft - expectedRight, 600 - expectedTop - expectedBottom),
+					layout.ArrangedBounds);
+			});
+
+		[Theory]
+		[InlineData(SafeAreaRegions.SoftInput, SafeAreaRegions.SoftInput, 20, 320, 320, 300)]
+		[InlineData(SafeAreaRegions.SoftInput, SafeAreaRegions.SoftInput, 34, 340, 320, 306)]
+		[InlineData(SafeAreaRegions.Container, SafeAreaRegions.SoftInput, 34, 340, 320, 306)]
+		[InlineData(SafeAreaRegions.All, SafeAreaRegions.All, 34, 340, 286, 306)]
+		public Task KeyboardInsetsRespectSoftInputOnlyBottomEdge(
+			SafeAreaRegions top, SafeAreaRegions bottom, int safeAreaBottom, int scrollIndicatorInset, int expectedContent, int expectedScrollIndicator) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var layout = new SafeAreaLayoutStub { Edges = new SafeAreaEdges(bottom, top, bottom, bottom) };
+				using var scrollView = CreateScrollView(layout, null, 0);
+				scrollView.SafeAreaInsetsValue = new UIEdgeInsets(top: 0, left: 0, bottom: safeAreaBottom, right: 0);
+				Arrange(scrollView);
+
+				var insets = KeyboardAutoManagerScroll.AdjustKeyboardBottomInsets(scrollView, 320, scrollIndicatorInset);
+
+				Assert.Equal(expectedContent, (double)insets.Content);
+				Assert.Equal(expectedScrollIndicator, (double)insets.ScrollIndicator);
+				GC.KeepAlive(layout);
+			});
+
+		[Theory]
+		[InlineData(false, false, false, false)]
+		[InlineData(false, true, false, false)]
+		[InlineData(false, true, true, false)]
+		[InlineData(false, true, false, true)]
+		[InlineData(true, false, false, false)]
+		public Task ChangingBottomSafeAreaEdgeRefreshesActiveKeyboardInsets(
+			bool disconnect, bool nested, bool focusLeavesAndReturns, bool innerHasTargetInset) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var layout = new SafeAreaLayoutStub { Edges = SafeAreaEdges.All };
+				using var scrollView = CreateScrollView(layout, null, 0);
+				using var innerScrollView = nested ? new UIScrollView(new CGRect(0, 0, 240, 450)) : null;
+				using var entry = new UITextField(new CGRect(0, 0, 200, 40));
+				using var outsideEntry = focusLeavesAndReturns ? new UITextField() : null;
+				if (innerScrollView is not null)
+					scrollView.AddSubview(innerScrollView);
+				(innerScrollView ?? scrollView).AddSubview(entry);
+				scrollView.SafeAreaInsetsValue = new UIEdgeInsets(0, 0, 34, 0);
+
+				await scrollView.AttachAndRun(() =>
+				{
+					Arrange(scrollView);
+					Assert.False(KeyboardAutoManagerScroll.IsKeyboardShowing);
+					var container = scrollView.Superview;
+					var frame = container.ConvertRectToView(scrollView.Frame, null);
+					var originalKeyboardFrame = KeyboardAutoManagerScroll.KeyboardFrame;
+					const BindingFlags Flags = BindingFlags.NonPublic | BindingFlags.Static;
+					var lastScrollViewField = typeof(KeyboardAutoManagerScroll).GetField("LastScrollView", Flags);
+					var entryField = typeof(KeyboardAutoManagerScroll).GetField("View", Flags);
+					var containerField = typeof(KeyboardAutoManagerScroll).GetField("ContainerView", Flags);
+					var observerField = typeof(KeyboardAutoManagerScroll).GetField("TextFieldToken", Flags);
+					var applyContentInset = typeof(KeyboardAutoManagerScroll).GetMethod("ApplyContentInset", Flags);
+					var restoreLastScrollView = typeof(KeyboardAutoManagerScroll).GetMethod("RestoreLastScrollView", Flags);
+					var refreshFocusedInsets = typeof(KeyboardAutoManagerScroll).GetMethod("RefreshKeyboardInsetsForFocusedView", Flags);
+					Assert.NotNull(lastScrollViewField);
+					Assert.NotNull(entryField);
+					Assert.NotNull(containerField);
+					Assert.NotNull(observerField);
+					Assert.NotNull(applyContentInset);
+					Assert.NotNull(restoreLastScrollView);
+					Assert.NotNull(refreshFocusedInsets);
+					var originalScrollView = lastScrollViewField.GetValue(null);
+					var originalEntry = entryField.GetValue(null);
+					var originalContainer = containerField.GetValue(null);
+					var wasConnected = observerField.GetValue(null) is not null;
+					var originalDisconnectLifecycle = KeyboardAutoManagerScroll.ShouldDisconnectLifecycle;
+					var originalHandling = KeyboardAutoManagerScroll.IsKeyboardAutoScrollHandling;
+					var startingOffsetField = typeof(KeyboardAutoManagerScroll).GetField("StartingContentOffset", Flags);
+					var startingContentInsetsField = typeof(KeyboardAutoManagerScroll).GetField("StartingContentInsets", Flags);
+					var startingIndicatorInsetsField = typeof(KeyboardAutoManagerScroll).GetField("StartingScrollIndicatorInsets", Flags);
+					Assert.NotNull(startingOffsetField);
+					Assert.NotNull(startingContentInsetsField);
+					Assert.NotNull(startingIndicatorInsetsField);
+					var originalStartingOffset = startingOffsetField.GetValue(null);
+					var originalStartingContentInsets = startingContentInsetsField.GetValue(null);
+					var originalStartingIndicatorInsets = startingIndicatorInsetsField.GetValue(null);
+
+					void SetBottomEdge(SafeAreaRegions bottom)
+					{
+						layout.Edges = new SafeAreaEdges(SafeAreaRegions.All, SafeAreaRegions.All, SafeAreaRegions.All, bottom);
+						scrollView.InvalidateSafeArea();
+						scrollView.LayoutSubviews();
+					}
+
+					try
+					{
+						KeyboardAutoManagerScroll.Connect();
+						startingOffsetField.SetValue(null, new CGPoint(0, 0));
+						startingContentInsetsField.SetValue(null, UIEdgeInsets.Zero);
+						startingIndicatorInsetsField.SetValue(null, UIEdgeInsets.Zero);
+
+						// Simulate an already-managed keyboard overlapping the last 100 points of the view.
+						lastScrollViewField.SetValue(null, innerScrollView ?? scrollView);
+						entryField.SetValue(null, entry);
+						containerField.SetValue(null, container);
+						KeyboardAutoManagerScroll.KeyboardFrame = new CGRect(frame.X, frame.Bottom - 100, frame.Width, 100);
+						KeyboardAutoManagerScroll.IsKeyboardShowing = true;
+						if (innerHasTargetInset)
+						{
+							Assert.NotNull(innerScrollView);
+							innerScrollView.ContentInset = new UIEdgeInsets(0, 0, 86, 0);
+							Assert.Equal(0, (double)scrollView.ContentInset.Bottom);
+						}
+
+						applyContentInset.Invoke(null, new object[] { scrollView, nested, false });
+						Assert.Equal(86, (double)scrollView.ContentInset.Bottom);
+						Assert.Equal(86, (double)scrollView.VerticalScrollIndicatorInsets.Bottom);
+
+						if (outsideEntry is not null)
+						{
+							Assert.NotNull(innerScrollView);
+							entryField.SetValue(null, outsideEntry);
+							restoreLastScrollView.Invoke(null, new object[] { innerScrollView });
+							Assert.Null(lastScrollViewField.GetValue(null));
+							SetBottomEdge(SafeAreaRegions.SoftInput);
+							Assert.Equal(86, (double)scrollView.ContentInset.Bottom);
+							Assert.Equal(86, (double)scrollView.VerticalScrollIndicatorInsets.Bottom);
+
+							entryField.SetValue(null, entry);
+							lastScrollViewField.SetValue(null, innerScrollView);
+							applyContentInset.Invoke(null, new object[] { innerScrollView, false, false });
+							refreshFocusedInsets.Invoke(null, null);
+						}
+
+						// Refresh compares against the receiver, not the inner view.
+						var innerInsets = new UIEdgeInsets(0, 0, 120, 0);
+						if (innerScrollView is not null)
+							innerScrollView.ContentInset = innerInsets;
+
+						if (disconnect)
+						{
+							KeyboardAutoManagerScroll.Disconnect();
+							var appInsets = new UIEdgeInsets(0, 0, 42, 0);
+							scrollView.ContentInset = appInsets;
+							scrollView.VerticalScrollIndicatorInsets = appInsets;
+						}
+
+						if (outsideEntry is null)
+							SetBottomEdge(SafeAreaRegions.SoftInput);
+						var expectedSoftInputInset = disconnect ? 42 : 120;
+						Assert.Equal(expectedSoftInputInset, (double)scrollView.ContentInset.Bottom);
+						Assert.Equal(disconnect ? 42 : 86, (double)scrollView.VerticalScrollIndicatorInsets.Bottom);
+
+						SetBottomEdge(SafeAreaRegions.All);
+						var expectedAllInset = disconnect ? 42 : 86;
+						Assert.Equal(expectedAllInset, (double)scrollView.ContentInset.Bottom);
+						Assert.Equal(expectedAllInset, (double)scrollView.VerticalScrollIndicatorInsets.Bottom);
+						if (innerScrollView is not null)
+							Assert.Equal(innerInsets, innerScrollView.ContentInset);
+					}
+					finally
+					{
+						KeyboardAutoManagerScroll.IsKeyboardShowing = false;
+						KeyboardAutoManagerScroll.KeyboardFrame = originalKeyboardFrame;
+						containerField.SetValue(null, originalContainer);
+						entryField.SetValue(null, originalEntry);
+						lastScrollViewField.SetValue(null, originalScrollView);
+						startingOffsetField.SetValue(null, originalStartingOffset);
+						startingContentInsetsField.SetValue(null, originalStartingContentInsets);
+						startingIndicatorInsetsField.SetValue(null, originalStartingIndicatorInsets);
+						if (wasConnected)
+							KeyboardAutoManagerScroll.Connect();
+						else
+							KeyboardAutoManagerScroll.Disconnect();
+						KeyboardAutoManagerScroll.ShouldDisconnectLifecycle = originalDisconnectLifecycle;
+						KeyboardAutoManagerScroll.IsKeyboardAutoScrollHandling = originalHandling;
+						GC.KeepAlive(layout);
+					}
+				});
+			});
+
+		[Theory]
 		[InlineData(UIModalPresentationStyle.PageSheet, 580)]
 		[InlineData(UIModalPresentationStyle.FullScreen, 601)]
 		public Task NativePresentationControlsInsetStabilization(UIModalPresentationStyle style, int expectedHeight) =>
@@ -225,11 +420,24 @@ namespace Microsoft.Maui.DeviceTests
 
 		class SafeAreaLayoutStub : StubBase, ICrossPlatformLayout, ISafeAreaView2
 		{
-			public bool HasExplicitSafeAreaEdges => false;
+			public SafeAreaEdges Edges { get; set; } = SafeAreaEdges.Default;
+			public Rect ArrangedBounds { get; private set; }
+			public bool HasExplicitSafeAreaEdges => Edges != SafeAreaEdges.Default;
 			public Thickness SafeAreaInsets { private get; set; }
-			public SafeAreaRegions GetSafeAreaRegionsForEdge(int edge) => SafeAreaRegions.Default;
+			public SafeAreaRegions GetSafeAreaRegionsForEdge(int edge) => edge switch
+			{
+				0 => Edges.Left,
+				1 => Edges.Top,
+				2 => Edges.Right,
+				3 => Edges.Bottom,
+				_ => SafeAreaRegions.None
+			};
 			public Size CrossPlatformMeasure(double widthConstraint, double heightConstraint) => new Size(240, 580);
-			public Size CrossPlatformArrange(Rect bounds) => new Size(240, 580);
+			public Size CrossPlatformArrange(Rect bounds)
+			{
+				ArrangedBounds = bounds;
+				return new Size(240, 580);
+			}
 		}
 	}
 }
