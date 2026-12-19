@@ -1102,19 +1102,13 @@ namespace Microsoft.Maui.Graphics
 								segmentIndex + 1 < _operations.Count)
 							{
 								var nextOperation = _operations[segmentIndex + 1];
-								if (nextOperation == PathOperation.Close)
-									_operations.RemoveAt(segmentIndex + 1);
-								else
-									keepFigureStart = nextOperation is PathOperation.Line or PathOperation.Quad or PathOperation.Cubic;
+								// Keep a start for Close too, so Open() cannot reopen the preceding figure.
+								keepFigureStart = nextOperation is PathOperation.Close or PathOperation.Line or PathOperation.Quad or PathOperation.Cubic;
 							}
 
 							if (keepFigureStart)
 							{
-								// The remaining segments still need a start point for this figure.
-								var topLeft = _points[pointIndex];
-								var bottomRight = _points[pointIndex + 1];
-								_points[pointIndex] = GeometryUtil.EllipseAngleToPoint(topLeft.X, topLeft.Y,
-									bottomRight.X - topLeft.X, bottomRight.Y - topLeft.Y, -_arcAngles[arcIndex + 1]);
+								_points[pointIndex] = GetArcPoint(pointIndex, arcIndex + 1);
 								_points.RemoveAt(pointIndex + 1);
 								_operations[segmentIndex] = PathOperation.Move;
 							}
@@ -1145,6 +1139,14 @@ namespace Microsoft.Maui.Graphics
 					}
 				}
 			}
+		}
+
+		PointF GetArcPoint(int pointIndex, int angleIndex)
+		{
+			var topLeft = _points[pointIndex];
+			var bottomRight = _points[pointIndex + 1];
+			return GeometryUtil.EllipseAngleToPoint(topLeft.X, topLeft.Y,
+				bottomRight.X - topLeft.X, bottomRight.Y - topLeft.Y, -_arcAngles[angleIndex]);
 		}
 
 		/// <summary>
