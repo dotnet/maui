@@ -32,9 +32,6 @@ parameters:
   - name: macosPool
     type: object
     default: {}
-  - name: maxParallel
-    type: number
-    default: 16
   - name: iosVersions
     type: object
     default: ['latest']
@@ -115,8 +112,7 @@ parameters:
       app: /optional/path/to/app.csproj
 
 stages:
-# iOS and Mac Catalyst share one sample build; Android builds in its own stage.
-- ${{ if and(or(containsValue(parameters.selectedPlatforms, 'ios'), containsValue(parameters.selectedPlatforms, 'catalyst')), or(eq(length(parameters.selectedCategories), 0), and(not(contains(join(',', parameters.selectedCategories), ':')), ne(join('', parameters.selectedCategories), 'Material3')), contains(join(',', parameters.selectedCategories), 'ios:'), contains(join(',', parameters.selectedCategories), 'catalyst:'))) }}:
+- ${{ if and(or(containsValue(parameters.selectedPlatforms, 'android'), containsValue(parameters.selectedPlatforms, 'ios'), containsValue(parameters.selectedPlatforms, 'catalyst')), or(eq(length(parameters.selectedCategories), 0), and(not(contains(join(',', parameters.selectedCategories), ':')), ne(join('', parameters.selectedCategories), 'Material3')), contains(replace(join(',', parameters.selectedCategories), 'android:Material3', ''), 'android:'), contains(join(',', parameters.selectedCategories), 'ios:'), contains(join(',', parameters.selectedCategories), 'catalyst:'))) }}:
   - stage: build_ui_tests_coreclr
     displayName: Build UITests CoreCLR Sample App
     dependsOn: []
@@ -130,29 +126,7 @@ stages:
           - template: ui-tests-build-sample.yml
             parameters:
                 runtimeVariant: "CoreCLR"
-                platforms:
-                  - ${{ if containsValue(parameters.selectedPlatforms, 'ios') }}:
-                    - ios
-                  - ${{ if containsValue(parameters.selectedPlatforms, 'catalyst') }}:
-                    - catalyst
-                skipProvisioning: ${{ parameters.skipProvisioning }}
-
-- ${{ if and(containsValue(parameters.selectedPlatforms, 'android'), or(eq(length(parameters.selectedCategories), 0), and(not(contains(join(',', parameters.selectedCategories), ':')), ne(join('', parameters.selectedCategories), 'Material3')), contains(replace(join(',', parameters.selectedCategories), 'android:Material3', ''), 'android:'))) }}:
-  - stage: build_ui_tests_android_coreclr
-    displayName: Build UITests Android CoreCLR Sample App
-    dependsOn: []
-    jobs:
-      - job: build_ui_tests_android
-        displayName: Build Sample App (Android)
-        pool: ${{ parameters.androidPool }}
-        variables:
-          APPIUM_HOME: $(System.DefaultWorkingDirectory)/.appium/
-        steps:
-          - template: ui-tests-build-sample.yml
-            parameters:
-                platform: android
-                runtimeVariant: "CoreCLR"
-                coreclrArtifactName: 'ui-tests-samples-android-coreclr'
+                platforms: ${{ parameters.selectedPlatforms }}
                 skipProvisioning: ${{ parameters.skipProvisioning }}
 
   # Material3 feature tests use their own category, not the corresponding control category.
@@ -237,7 +211,7 @@ stages:
 - ${{ if and(containsValue(parameters.selectedPlatforms, 'android'), or(eq(length(parameters.selectedCategories), 0), and(not(contains(join(',', parameters.selectedCategories), ':')), ne(replace(replace(join('', parameters.selectedCategories), 'Material3', ''), 'SafeAreaEdges', ''), '')), contains(replace(replace(join(',', parameters.selectedCategories), 'android:Material3', ''), 'android:SafeAreaEdges', ''), 'android:'))) }}:
   - stage: android_ui_tests_coreclr
     displayName: Android UITests CoreClr
-    dependsOn: build_ui_tests_android_coreclr
+    dependsOn: build_ui_tests_coreclr
     jobs:
       - ${{ each project in parameters.projects }}:
         - ${{ if ne(project.android, '') }}:
@@ -245,7 +219,6 @@ stages:
             - ${{ if not(containsValue(project.androidApiLevelsExclude, api)) }}:
               - job: android_ui_tests_${{ project.name }}_${{ api }}
                 strategy:
-                  maxParallel: ${{ parameters.maxParallel }}
                   matrix:
                     # SafeAreaEdges is excluded here; it runs on a dedicated Pixel 3 XL (notch) stage on Android
                     ${{ each categoryGroup in parameters.categoryGroupsToTest }}:
@@ -283,7 +256,6 @@ stages:
                       headless: ${{ parameters.headless }}
                       skipProvisioning: ${{ parameters.skipProvisioning }}
                       runtimeVariant: "CoreCLR"
-                      coreclrArtifactName: 'ui-tests-samples-android-coreclr'
                   
                   # Collect and publish Android snapshot diffs
                   - template: ui-tests-collect-snapshot-diffs.yml
@@ -294,7 +266,7 @@ stages:
 - ${{ if and(containsValue(parameters.selectedPlatforms, 'android'), or(eq(length(parameters.selectedCategories), 0), containsValue(parameters.selectedCategories, 'Shell'), containsValue(parameters.selectedCategories, 'Shell1'), containsValue(parameters.selectedCategories, 'Shell2'), containsValue(parameters.selectedCategories, 'android:Shell1'), containsValue(parameters.selectedCategories, 'android:Shell2'))) }}:
   - stage: android_ui_tests_shell_renderer
     displayName: Android UITests Shell Renderer
-    dependsOn: build_ui_tests_android_coreclr
+    dependsOn: build_ui_tests_coreclr
     jobs:
       - ${{ each project in parameters.projects }}:
         - ${{ if ne(project.android, '') }}:
@@ -302,7 +274,6 @@ stages:
             - ${{ if not(containsValue(project.androidApiLevelsExclude, api)) }}:
               - job: shell_renderer_android_ui_tests_${{ project.name }}_${{ api }}
                 strategy:
-                  maxParallel: ${{ parameters.maxParallel }}
                   matrix:
                     ${{ if or(eq(length(parameters.selectedCategories), 0), containsValue(parameters.selectedCategories, 'Shell'), containsValue(parameters.selectedCategories, 'Shell1'), containsValue(parameters.selectedCategories, 'android:Shell1')) }}:
                       Shell1:
@@ -336,7 +307,6 @@ stages:
                       headless: ${{ parameters.headless }}
                       skipProvisioning: ${{ parameters.skipProvisioning }}
                       runtimeVariant: "CoreCLR"
-                      coreclrArtifactName: 'ui-tests-samples-android-coreclr'
 
                   - template: ui-tests-collect-snapshot-diffs.yml
                     parameters:
@@ -389,7 +359,7 @@ stages:
 - ${{ if and(containsValue(parameters.selectedPlatforms, 'android'), or(eq(length(parameters.selectedCategories), 0), containsValue(parameters.selectedCategories, 'SafeAreaEdges'), containsValue(parameters.selectedCategories, 'android:SafeAreaEdges'))) }}:
   - stage: android_ui_tests_safeareaedges
     displayName: Android UITests SafeAreaEdges (API 36 Pixel 3 XL)
-    dependsOn: build_ui_tests_android_coreclr
+    dependsOn: build_ui_tests_coreclr
     jobs:
       - ${{ each project in parameters.projects }}:
         - ${{ if ne(project.android, '') }}:
@@ -414,7 +384,6 @@ stages:
                     deviceType: 'pixel_3_xl' # Pixel 3 XL has notch display for SafeAreaEdges tests
                     provisionatorChannel: ${{ parameters.provisionatorChannel }}
                     runtimeVariant: "CoreCLR"
-                    coreclrArtifactName: 'ui-tests-samples-android-coreclr'
                     testFilter: 'SafeAreaEdges'
                     requireExecutedTests: ${{ eq(parameters.selectedRun, true) }}
                     skipProvisioning: ${{ parameters.skipProvisioning }}
@@ -436,7 +405,6 @@ stages:
             - ${{ if not(containsValue(project.iosVersionsExclude, version)) }}:
               - job: ios_ui_tests_coreclr_${{ project.name }}_${{ replace(version, '.', '_') }}
                 strategy:
-                  maxParallel: ${{ parameters.maxParallel }}
                   matrix:
                     ${{ each categoryGroup in parameters.categoryGroupsToTest }}:
                       ${{ if eq(length(parameters.selectedCategories), 0) }}:
@@ -476,7 +444,6 @@ stages:
                       testFilter: $(CATEGORYGROUP)
                       headless: ${{ parameters.headless }}
                       skipProvisioning: ${{ parameters.skipProvisioning }}
-                      requirePinnedXcodeVersion: ${{ ne(parameters.iosXcodeVersion, '') }}
                   
                   # Collect and publish iOS snapshot diffs
                   - template: ui-tests-collect-snapshot-diffs.yml
@@ -496,7 +463,6 @@ stages:
               - ${{ if not(containsValue(project.iosVersionsExclude, version)) }}:
                 - job: ios_ui_tests_nativeaot_${{ project.name }}_${{ replace(version, '.', '_') }}
                   strategy:
-                    maxParallel: ${{ parameters.maxParallel }}
                     matrix:
                       ${{ each categoryGroup in parameters.categoryGroupsToTest }}:
                         ${{ if eq(length(parameters.selectedCategories), 0) }}:
@@ -534,7 +500,6 @@ stages:
                         testFilter: $(CATEGORYGROUP)
                         headless: ${{ parameters.headless }}
                         skipProvisioning: ${{ parameters.skipProvisioning }}
-                        requirePinnedXcodeVersion: ${{ ne(parameters.iosXcodeVersion, '') }}
 
 - ${{ if and(containsValue(parameters.selectedPlatforms, 'windows'), or(eq(length(parameters.selectedCategories), 0), and(not(contains(join(',', parameters.selectedCategories), ':')), ne(replace(replace(join('', parameters.selectedCategories), 'Material3', ''), 'WebView', ''), '')), contains(join(',', parameters.selectedCategories), 'windows:'))) }}:
   - stage: winui_ui_tests
@@ -545,7 +510,6 @@ stages:
         - ${{ if ne(project.winui, '') }}:
               - job: winui_ui_tests_${{ project.name }}
                 strategy:
-                  maxParallel: ${{ parameters.maxParallel }}
                   matrix:
                     # WebView is excluded on Windows: Appium driver cannot attach to WebView2
                     # (appium/appium#22217 / dotnet/maui#35334). Remove this filter once fixed.
@@ -596,7 +560,6 @@ stages:
         - ${{ if ne(project.winui, '') }}:
               - job: CV1_winui_ui_tests_${{ project.name }}
                 strategy:
-                  maxParallel: ${{ parameters.maxParallel }}
                   matrix:
                     ${{ each categoryGroup in parameters.categoryGroupsToTest }}:
                       ${{ if startsWith(categoryGroup, 'CollectionView') }}:
@@ -640,7 +603,6 @@ stages:
         - ${{ if ne(project.mac, '') }}:
               - job: maccatalyst_ui_tests_coreclr_${{ project.name }}
                 strategy:
-                  maxParallel: ${{ parameters.maxParallel }}
                   matrix:
                     ${{ each categoryGroup in parameters.categoryGroupsToTest }}:
                       ${{ if eq(length(parameters.selectedCategories), 0) }}:
