@@ -18,10 +18,11 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ImageTests
 	{
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		public Task DisconnectKeepsImageLoadingUntilRequestCompletes(bool reconnect, bool completeOnCancellation) =>
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, false, true)]
+		public Task DisconnectKeepsImageLoadingUntilRequestCompletes(bool reconnect, bool completeOnCancellation, bool clearSourceOnDisconnect) =>
 			InvokeOnMainThreadAsync(async () =>
 			{
 				var service = new DisconnectImageSourceService(completeOnCancellation);
@@ -36,7 +37,11 @@ namespace Microsoft.Maui.DeviceTests
 				image.HandlerChanged += (_, _) =>
 				{
 					if (image.Handler is null)
+					{
 						loadingAtDisconnect = image.IsLoading;
+						if (clearSourceOnDisconnect)
+							image.Source = null;
+					}
 				};
 				image.PropertyChanged += (_, args) =>
 				{
@@ -58,6 +63,8 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(!completeOnCancellation, loadingAtDisconnect);
 					Assert.Equal(!completeOnCancellation, image.IsLoading);
 					Assert.Equal(completeOnCancellation ? 1 : 0, loadingEnded);
+					if (clearSourceOnDisconnect)
+						Assert.Null(image.Source);
 
 					var replacement = reconnect ? CreateHandler<PendingLoadImageHandler>(image) : null;
 					var notificationsBeforeCompletion = loadingEnded;

@@ -111,10 +111,14 @@ namespace Microsoft.Maui.Platform
 					if (_resetToken == token)
 					{
 						_resetToken = default;
-						if (imageSource.Source == source &&
-							(imageSource is not IElement { Handler: { } attachedHandler } ||
-								(attachedHandler == handler &&
-									(attachedHandler.PlatformView is null || attachedHandler.PlatformView == platformView))))
+						if (imageSource switch
+						{
+							IElement { Handler: null } => true,
+							IElement { Handler: { } attachedHandler } => imageSource.Source == source &&
+								attachedHandler == handler &&
+								(attachedHandler.PlatformView is null || attachedHandler.PlatformView == platformView),
+							_ => imageSource.Source == source
+						})
 						{
 							imageSource.UpdateIsLoading(false);
 						}
