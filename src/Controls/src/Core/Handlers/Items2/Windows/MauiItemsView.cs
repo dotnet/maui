@@ -47,6 +47,43 @@ internal partial class MauiItemsView : UI.Xaml.Controls.ItemsView, IEmptyView
 	internal ScrollViewer? ScrollViewerControl => _scrollViewer;
 	internal event Action<int>? ContainerPrepared;
 
+	/// <summary>
+	/// Brings the item at <paramref name="index"/> into view like <see cref="UI.Xaml.Controls.ItemsView.StartBringItemIntoView(int, BringIntoViewOptions)"/>.
+	/// </summary>
+	/// <remarks>
+	/// When the target container is recycled during its layout pass, WinAppSDK 2.7's
+	/// ItemsView.GetElementIndex restarts its ancestor walk at the same container and never returns.
+	/// This template has no ScrollView part, so ItemsView's own anchoring does not apply and the
+	/// remaining steps can be done here, reading the index from the repeater directly.
+	/// </remarks>
+	internal void BringItemIntoView(int index, BringIntoViewOptions options)
+	{
+		if (ItemsRepeaterControl is not { ItemsSourceView: { } source } repeater || index < 0 || index >= source.Count)
+		{
+			// Let ItemsView report a missing repeater, source or an invalid index.
+			StartBringItemIntoView(index, options);
+			return;
+		}
+
+		var element = repeater.GetOrCreateElement(index);
+		element.UpdateLayout();
+
+		if (repeater.ItemsSourceView is not { } updatedSource || index >= updatedSource.Count)
+			return;
+
+		if (repeater.GetElementIndex(element) != index)
+		{
+			// The element was recycled during the layout; the replacement is already positioned.
+			element = repeater.GetOrCreateElement(index);
+			if (repeater.GetElementIndex(element) != index)
+				return;
+
+			options.AnimationDesired = false;
+		}
+
+		element.StartBringIntoView(options);
+	}
+
 	public MauiItemsView()
 	{
 		Template = (WControlTemplate)WApp.Current.Resources["MauiItemsViewTemplate"];

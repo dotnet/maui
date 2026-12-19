@@ -687,7 +687,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				}
 
 				// Keeps the first item in the list displayed when new items are added.
-				PlatformView.StartBringItemIntoView(0, new BringIntoViewOptions()
+				BringItemIntoView(PlatformView, 0, new BringIntoViewOptions()
 				{
 					AnimationDesired = false,
 					VerticalAlignmentRatio = AlignToStart,
@@ -719,7 +719,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 					if (scrollIndex >= 0)
 					{
-						PlatformView.StartBringItemIntoView(scrollIndex, new BringIntoViewOptions()
+						BringItemIntoView(PlatformView, scrollIndex, new BringIntoViewOptions()
 						{
 							AnimationDesired = false,
 							VerticalAlignmentRatio = AlignToEnd,
@@ -1931,12 +1931,20 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	void PerformScrollTo(WItemsView platformView, int index, double offset, bool animated)
 	{
-		platformView.StartBringItemIntoView(index, new BringIntoViewOptions()
+		BringItemIntoView(platformView, index, new BringIntoViewOptions()
 		{
 			AnimationDesired = animated,
 			VerticalAlignmentRatio = offset,
 			HorizontalAlignmentRatio = offset
 		});
+	}
+
+	static void BringItemIntoView(WItemsView platformView, int index, BringIntoViewOptions options)
+	{
+		if (platformView is MauiItemsView mauiItemsView)
+			mauiItemsView.BringItemIntoView(index, options);
+		else
+			platformView.StartBringItemIntoView(index, options);
 	}
 
 	private protected bool TryScrollToProjectedGroupHeader(int? groupIndex, object? group, bool animate)
