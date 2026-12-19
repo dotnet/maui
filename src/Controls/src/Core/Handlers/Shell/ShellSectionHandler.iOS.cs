@@ -953,6 +953,8 @@ namespace Microsoft.Maui.Controls.Handlers
                 var stack = navigationController.ViewControllers ?? Array.Empty<UIViewController>();
                 var popSource = new TaskCompletionSource<bool>();
                 var destination = stack.Length > 1 ? stack[^2] : null;
+                bool returningToCatalystRoot = OperatingSystem.IsMacCatalyst() && stack.Length == 3 &&
+                    destination is not null && destination == _rootViewController;
                 NavigateInMore(
                     navigationController,
                     UINavigationControllerOperation.Pop,
@@ -962,22 +964,34 @@ namespace Microsoft.Maui.Controls.Handlers
                     () => navigationController.PopViewController(animated),
                     () =>
                     {
-                        // Catalyst can return the destination root to its own controller but leave More showing its list.
-                        if (OperatingSystem.IsMacCatalyst() && destination is not null && destination == _rootViewController &&
-                            stack.Length == 3 && ((IElementHandler)this).VirtualView is ShellSection { IsManagedPopPending: true } section &&
-                            navigationController.ViewControllers is { Length: 1 } moreStack && moreStack[0] == stack[0] &&
-                            _navigationController.ParentViewController is UITabBarController tabs &&
-                            tabs.SelectedViewController == navigationController && _navigationController.TopViewController == destination &&
-                            section.Parent is ShellItem item && item.CurrentItem == section)
+                        if (!returningToCatalystRoot)
                         {
-                            _navigationController.SetViewControllers([], false);
-                            navigationController.SetViewControllers([moreStack[0], destination], false);
+                            popSource.TrySetResult(true);
+                            return;
                         }
 
-                        popSource.TrySetResult(true);
+                        // UIKit can move the root back to the section as the native More transition unwinds.
+                        if (navigationController.GetTransitionCoordinator() is not { } coordinator ||
+                            !coordinator.AnimateAlongsideTransition(_ => { }, _ => CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(CompleteRootPop)))
+                            CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(CompleteRootPop);
                     });
                 CompletePopImmediately();
                 popTask = popSource.Task;
+
+                void CompleteRootPop()
+                {
+                    if (destination is not null && ((IElementHandler)this).VirtualView is ShellSection { IsManagedPopPending: true } section &&
+                        section.Parent is ShellItem item && item.CurrentItem == section &&
+                        _navigationController.ParentViewController is UITabBarController tabs &&
+                        tabs.SelectedViewController == navigationController && _navigationController.TopViewController == destination &&
+                        navigationController.ViewControllers is { Length: 1 } moreStack && moreStack[0] == stack[0])
+                    {
+                        _navigationController.SetViewControllers([], false);
+                        navigationController.SetViewControllers([moreStack[0], destination], false);
+                    }
+
+                    popSource.TrySetResult(true);
+                }
             }
             else
             {
