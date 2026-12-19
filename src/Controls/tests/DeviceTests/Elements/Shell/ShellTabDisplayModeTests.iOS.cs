@@ -41,9 +41,14 @@ namespace Microsoft.Maui.DeviceTests
 				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
 
 				Assert.Equal(visibilityMappings + 1, tabs.VisibilityMappings);
-				Assert.True(controller.TabBarHidden,
-					$"The visibility override must keep the tab bar hidden. Hidden after override: {tabs.TabBarHiddenAfterOverride}, " +
-					$"mode {controller.Mode}, sidebar hidden {controller.Sidebar.Hidden}, size class {controller.TraitCollection.HorizontalSizeClass}.");
+				if (!controller.TabBarHidden)
+				{
+					var message = $"The visibility override must keep the tab bar hidden. Hidden after override: {tabs.TabBarHiddenAfterOverride}, " +
+						$"mode {controller.Mode}, sidebar hidden {controller.Sidebar.Hidden}, size class {controller.TraitCollection.HorizontalSizeClass}";
+					controller.View.LayoutIfNeeded();
+					controller.TabBarHidden = true;
+					Assert.Fail($"{message}, hidden when set again after layout: {controller.TabBarHidden}.");
+				}
 			});
 		}
 
@@ -356,7 +361,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true)]
 		public async Task ChangingOverflowTabModeFromAppearingKeepsPopDestination(bool useShellHandlerHierarchy, bool rootDestination)
 		{
-			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
+			// Default only overflows into More where Shell forces compact tabs (iPad and Mac Catalyst). With the
+			// Regular trait this test forces on an iPhone, UIKit shows all seven tabs and selects the section directly.
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
+				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
 				return;
 
 			if (useShellHandlerHierarchy)
@@ -848,10 +856,11 @@ namespace Microsoft.Maui.DeviceTests
 					"The top page must be shown in More.", DescribeState);
 				var retainedStack = more.ViewControllers[..^2];
 				Assert.Contains(nativeTop, more.PopToViewController(nativeDestination, false));
+				var stackAfterPop = DescribeStack(more, ("root", nativeRoot), ("destination", nativeDestination), ("top", nativeTop));
 
 				var section = shell.CurrentItem.CurrentItem;
 				await AssertEventuallyWithState(() => section.Stack.Count == 2 && section.Stack[1] == destination,
-					"The native pop must sync the Shell stack.", DescribeState);
+					"The native pop must sync the Shell stack.", () => $"{DescribeState()} More right after the pop: {stackAfterPop}.");
 				controller.View.SetNeedsLayout();
 				controller.View.LayoutIfNeeded();
 				Assert.Equal(retainedStack, more.ViewControllers);
@@ -865,7 +874,7 @@ namespace Microsoft.Maui.DeviceTests
 					var selectedName = ReferenceEquals(selected, more) ? "more" : selected?.GetType().Name;
 					return $"Selected {selectedName}, mode {controller.Mode}, size class {controller.TraitCollection.HorizontalSizeClass}, " +
 						$"more {DescribeStack(more, ("root", nativeRoot))}, current page {shell.CurrentPage?.Title}, " +
-						$"Shell stack {shell.CurrentItem.CurrentItem.Stack.Count}.";
+						$"Shell stack {shell.CurrentItem.CurrentItem.Stack.Count}, more delegate {more.WeakDelegate?.GetType().Name ?? "<none>"}.";
 				}
 			});
 		}
