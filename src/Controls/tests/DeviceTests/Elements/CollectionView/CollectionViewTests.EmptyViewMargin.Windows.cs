@@ -156,6 +156,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false, false, 300, 0)]
+		[InlineData(false, false, 160, 0)]
 		[InlineData(true, true, 155, 0)]
 		[InlineData(false, false, 50, 300)]
 		[InlineData(false, false, 100, 100)]
@@ -249,9 +250,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(160, 160, 40)]
-		[InlineData(200, 140, 90)]
-		public async Task OversizedEmptyViewDoesNotPaintOverHeader(double viewportHeight, double emptyHeight, double headerHeight)
+		[InlineData(160, 160, 40, 0)]
+		[InlineData(200, 140, 90, 0)]
+		[InlineData(200, 140, 90, 120)]
+		public async Task OversizedEmptyViewDoesNotPaintOverHeader(double viewportHeight, double emptyHeight, double headerHeight, double footerHeight)
 		{
 			SetupBuilder();
 			var empty = new Controls.Grid
@@ -268,6 +270,11 @@ namespace Microsoft.Maui.DeviceTests
 			var collection = MarginTestCollection(false, false, empty);
 			collection.HeightRequest = viewportHeight;
 			collection.Header = header;
+			if (footerHeight > 0)
+			{
+				collection.Footer = new Controls.Grid { HeightRequest = footerHeight };
+			}
+
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
 			{
 				var list = handler.PlatformView;
@@ -290,6 +297,53 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(global::Microsoft.UI.Colors.Blue, ReadColor(headerHeight - 10));
 				Assert.Equal(global::Microsoft.UI.Colors.Red, ReadColor(headerHeight + 20));
+			});
+		}
+
+		[Fact]
+		public async Task EmptyViewButtonPaintsAboveHeaderWhenTheGapCannotShowIt()
+		{
+			SetupBuilder();
+			var retry = new Button
+			{
+				Text = "Retry",
+				BackgroundColor = Microsoft.Maui.Graphics.Colors.Red,
+				WidthRequest = 120,
+				HeightRequest = 40,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Start,
+			};
+			var empty = new Controls.Grid { HeightRequest = 140, Children = { retry } };
+			var header = new Controls.Grid { HeightRequest = 150, BackgroundColor = Microsoft.Maui.Graphics.Colors.Blue };
+			var collection = MarginTestCollection(false, false, empty);
+			collection.HeightRequest = 200;
+			collection.Header = header;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				var list = handler.PlatformView;
+				WRect bounds = default;
+				await AssertEventually(() =>
+				{
+					if (retry.Handler?.PlatformView is not FrameworkElement { IsLoaded: true } button
+						|| header.Handler?.PlatformView is not FrameworkElement { IsLoaded: true } decoration)
+					{
+						return false;
+					}
+
+					bounds = MarginTestBounds(button, list);
+					var headerBounds = MarginTestBounds(decoration, list);
+					return Math.Abs(bounds.Top - 60) <= 1 && bounds.Height >= 39 && bounds.Bottom < headerBounds.Bottom;
+				});
+
+				var bitmap = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+				await bitmap.RenderAsync(list);
+				var pixels = (await bitmap.GetPixelsAsync()).ToArray();
+				int x = (int)((bounds.Left + 12) * bitmap.PixelWidth / list.ActualWidth);
+				int y = (int)((bounds.Top + bounds.Height / 2) * bitmap.PixelHeight / list.ActualHeight);
+				int offset = (y * bitmap.PixelWidth + x) * 4;
+				var color = global::Windows.UI.Color.FromArgb(pixels[offset + 3], pixels[offset + 2], pixels[offset + 1], pixels[offset]);
+				Assert.Equal(global::Microsoft.UI.Colors.Red, color);
 			});
 		}
 

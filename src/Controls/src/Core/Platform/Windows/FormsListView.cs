@@ -3,11 +3,13 @@ using System;
 using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using UwpApp = Microsoft.UI.Xaml.Application;
 using UwpControlTemplate = Microsoft.UI.Xaml.Controls.ControlTemplate;
 using UwpScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility;
 using WRect = global::Windows.Foundation.Rect;
 using WSize = global::Windows.Foundation.Size;
+using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
 using WThickness = Microsoft.UI.Xaml.Thickness;
 using WVisibility = Microsoft.UI.Xaml.Visibility;
 
@@ -98,7 +100,9 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			UpdateEmptyViewInset(this, _scrollViewer, _emptyViewContentControl, _emptyViewLayout);
 
-			return base.ArrangeOverride(finalSize);
+			var arrangedSize = base.ArrangeOverride(finalSize);
+			_emptyViewLayout.UpdatePaintOrder(this, _scrollViewer?.Content as ItemsPresenter);
+			return arrangedSize;
 		}
 
 		internal static void UpdateEmptyViewInset(ListViewBase listView, ScrollViewer scrollViewer, ContentControl emptyViewContentControl,
@@ -290,7 +294,7 @@ namespace Microsoft.Maui.Controls.Platform
 				for (int i = 0; i < stack.Count; i++)
 				{
 					var child = stack[i];
-					if (child.Visibility == Visibility.Collapsed)
+					if (child.Visibility == Microsoft.Maui.Visibility.Collapsed)
 					{
 						continue;
 					}
@@ -347,19 +351,6 @@ namespace Microsoft.Maui.Controls.Platform
 					var (x, width) = GetContentSlot(finalSize.Width, desired.Width, inset.Left, inset.Right);
 					var (y, height) = GetContentSlot(finalSize.Height, desired.Height, inset.Top, inset.Bottom);
 
-					if (DefaultListHost is { } host)
-					{
-						// Keep native decorations in front while there is space to show part of the EmptyView.
-						// Only raise smaller content when the decorations consume the entire viewport.
-						bool needsForeground = NeedsForeground(finalSize.Width, desired.Width, inset.Left + inset.Right)
-							|| NeedsForeground(finalSize.Height, desired.Height, inset.Top + inset.Bottom);
-						int zIndex = needsForeground ? 1 : 0;
-						if (Canvas.GetZIndex(host) != zIndex)
-						{
-							Canvas.SetZIndex(host, zIndex);
-						}
-					}
-
 					_formsContent?.Arrange(new Rect(0, 0, width, height));
 					_content.Arrange(new WRect(x, y, width, height));
 				}
@@ -367,8 +358,116 @@ namespace Microsoft.Maui.Controls.Platform
 				return finalSize;
 			}
 
-			static bool NeedsForeground(double available, double desired, double inset) =>
-				desired > 0 && desired < available && inset >= available;
+			internal void UpdatePaintOrder(FormsListView list, ItemsPresenter presenter)
+			{
+				if (DefaultListHost is not { } host)
+				{
+					return;
+				}
+
+				int zIndex = 0;
+				if (host.Visibility == WVisibility.Visible && _content is not null
+					&& presenter is not null && list.ItemsPanelRoot is { } itemsPanel)
+				{
+					var desired = _content.DesiredSize;
+					if ((UsesFallback(RenderSize.Width, desired.Width, _inset.Left + _inset.Right)
+							|| UsesFallback(RenderSize.Height, desired.Height, _inset.Top + _inset.Bottom))
+						&& IsContentCovered(_formsContent, _content, list, presenter, itemsPanel))
+					{
+						zIndex = 1;
+					}
+				}
+
+				if (Canvas.GetZIndex(host) != zIndex)
+				{
+					Canvas.SetZIndex(host, zIndex);
+				}
+			}
+
+			static bool UsesFallback(double available, double desired, double inset) =>
+				inset > 0 && desired > 0 && desired < available && desired > available - inset;
+
+			static bool IsContentCovered(IView view, FrameworkElement nativeView, FormsListView list, ItemsPresenter presenter, Panel itemsPanel)
+			{
+				if (nativeView.Visibility != WVisibility.Visible || nativeView.Opacity == 0)
+				{
+					return false;
+				}
+
+				// For a layout, consider its content rather than its background. An empty gap
+				// in the layout does not help a message or button that is entirely hidden.
+				if (view is ILayout { Count: > 0 } layout)
+				{
+					for (int i = 0; i < layout.Count; i++)
+					{
+						var child = layout[i];
+						if (child.Handler?.PlatformView is FrameworkElement nativeChild
+							&& IsContentCovered(child, nativeChild, list, presenter, itemsPanel))
+						{
+							return true;
+						}
+					}
+
+					return false;
+				}
+
+				var bounds = GetBounds(nativeView, list);
+				if (bounds.Width <= 0 || bounds.Height <= 0)
+				{
+					return false;
+				}
+
+				int count = VisualTreeHelper.GetChildrenCount(presenter);
+				for (int i = 0; i < count; i++)
+				{
+					if (VisualTreeHelper.GetChild(presenter, i) is FrameworkElement decoration
+						&& !ReferenceEquals(decoration, itemsPanel) && CoversContent(decoration, list, bounds))
+					{
+						return true;
+					}
+				}
+
+				return false;
+			}
+
+			static bool CoversContent(FrameworkElement element, FormsListView list, WRect contentBounds)
+			{
+				if (element.Visibility != WVisibility.Visible || element.Opacity < 1)
+				{
+					return false;
+				}
+
+				var background = element switch
+				{
+					Panel panel => panel.Background,
+					Border border => border.Background,
+					ContentPresenter presenter => presenter.Background,
+					_ => null,
+				};
+				if (background is WSolidColorBrush { Color.A: 255, Opacity: 1 })
+				{
+					var bounds = GetBounds(element, list);
+					if (bounds.Left <= contentBounds.Left && bounds.Right >= contentBounds.Right
+						&& bounds.Top <= contentBounds.Top && bounds.Bottom >= contentBounds.Bottom)
+					{
+						return true;
+					}
+				}
+
+				int count = VisualTreeHelper.GetChildrenCount(element);
+				for (int i = 0; i < count; i++)
+				{
+					if (VisualTreeHelper.GetChild(element, i) is FrameworkElement child && CoversContent(child, list, contentBounds))
+					{
+						return true;
+					}
+				}
+
+				return false;
+			}
+
+			static WRect GetBounds(FrameworkElement element, FormsListView list) =>
+				element.TransformToVisual(list).TransformBounds(new WRect(0, 0, element.ActualWidth, element.ActualHeight));
 
 			static (double Start, double Extent) GetContentSlot(double available, double desired, double leading, double trailing)
 			{
