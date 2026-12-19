@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
@@ -195,7 +194,6 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 				// refreshing, the wrapper keeps its original role, causing incorrect template or
 				// selectability behavior.
 				wrapper.IsHeaderOrFooter = isHeaderOrFooter;
-				wrapper.UpdateSupplementaryAccessibility(container, itemsView is SelectableItemsView { IsItemTapEnabled: true });
 				if (isHeaderOrFooter)
 				{
 					// Cache the default template once for later restoration
@@ -352,9 +350,7 @@ internal partial class ElementWrapper : ContentControl
 	SizeChangedEventHandler? _contentSizeChangedHandler;
 	FrameworkElement? _observedContent;
 	Microsoft.UI.Xaml.Media.RectangleGeometry? _uniformSizeClip;
-	ItemActivationOverride _supplementaryAccessibilityOverride;
-	ItemActivationOverride _contentAccessibilityOverride;
-	bool _isSupplementaryContentExposed;
+	WAccessibilityView? _defaultAccessibilityView;
 	bool _semanticsRefreshAttached;
 
 	/// <summary>
@@ -427,6 +423,7 @@ internal partial class ElementWrapper : ContentControl
 			}
 
 			var platformView = VirtualView.ToPlatform(_context);
+			_defaultAccessibilityView = WAutomationProperties.GetAccessibilityView(platformView);
 			Content = platformView;
 			UpdateAccessibilityView();
 		}
@@ -440,29 +437,12 @@ internal partial class ElementWrapper : ContentControl
 		}
 
 		var semantics = VirtualView.Semantics;
-		// The element mapper owns explicit accessibility. Only override duplicate semantics.
-		var hideDuplicateSemantics = AutomationProperties.GetIsInAccessibleTree(element) is null &&
-			!_isSupplementaryContentExposed &&
-			(!string.IsNullOrWhiteSpace(semantics?.Description) ||
-			!string.IsNullOrWhiteSpace(semantics?.Hint));
+		var accessibilityView = !string.IsNullOrWhiteSpace(semantics?.Description) ||
+			!string.IsNullOrWhiteSpace(semantics?.Hint)
+				? WAccessibilityView.Raw
+				: _defaultAccessibilityView;
 
-		_contentAccessibilityOverride.Update(platformView,
-			WAutomationProperties.AccessibilityViewProperty, hideDuplicateSemantics, WAccessibilityView.Raw);
-	}
-
-	internal void UpdateSupplementaryAccessibility(ItemContainer container, bool itemTapEnabled)
-	{
-		var exposeContent = IsHeaderOrFooter && itemTapEnabled;
-		if (_isSupplementaryContentExposed == exposeContent)
-			return;
-
-		_isSupplementaryContentExposed = exposeContent;
-		// WinUI advertises Invoke on the native container. Expose the supplementary content
-		// instead of the container in the accessibility tree, leaving its children operable.
-		_supplementaryAccessibilityOverride.Update(container,
-			WAutomationProperties.AccessibilityViewProperty, exposeContent, WAccessibilityView.Raw);
-
-		UpdateAccessibilityView();
+		platformView.SetAutomationPropertiesAccessibilityView(element, accessibilityView);
 	}
 
 	void OnLoadedCreatePlatformView(object sender, RoutedEventArgs e)

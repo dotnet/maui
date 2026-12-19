@@ -46,7 +46,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	CollectionViewSource? _collectionViewSource;
 	IList? _itemsSource;
 	ItemFactory? _itemFactory;
-	bool _preserveViewportOnSourceUpdate;
 
 	FrameworkElement? _emptyView;
 	View? _mauiEmptyView;
@@ -349,7 +348,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		base.DisconnectHandler(platformView);
 	}
 
-	CollectionViewSource CreateCollectionViewSource(GroupedItemTemplateCollection2? previousUntemplatedRows)
+	CollectionViewSource CreateCollectionViewSource()
 	{
 		var itemsSource = Element.ItemsSource;
 		var itemTemplate = Element.ItemTemplate;
@@ -390,13 +389,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		// but ItemsView cannot render them, resulting in an empty list.
 		if (itemsSource is not null &&
 			ItemsView is GroupableItemsView groupable && groupable.IsGrouped &&
-			(previousUntemplatedRows?.CanReuseOuterSnapshot(itemsSource) == true || IsItemsSourceGrouped(itemsSource)))
+			IsItemsSourceGrouped(itemsSource))
 		{
-			HasUntemplatedGroupedRows = true;
 			return new CollectionViewSource
 			{
-				Source = new GroupedItemTemplateCollection2(itemsSource, null, null, null, Element,
-					observeChanges: groupable.IsItemTapEnabled, previousUntemplatedRows: previousUntemplatedRows),
+				Source = FlattenGroupedItemsSource(itemsSource),
 				IsSourceGrouped = false
 			};
 		}
@@ -432,42 +429,14 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			ToList();
 	}
 
-	internal GroupedItemTemplateCollection2? GroupedRows =>
-		_collectionViewSource?.Source as GroupedItemTemplateCollection2;
-
-	internal bool HasUntemplatedGroupedRows { get; private set; }
-
-	private protected bool IsPreservingViewportOnSourceUpdate => _preserveViewportOnSourceUpdate;
-
-	internal void UpdateItemsSourcePreservingViewport()
-	{
-		_preserveViewportOnSourceUpdate = true;
-		try
-		{
-			UpdateValue(nameof(Controls.ItemsView.ItemsSource));
-		}
-		finally
-		{
-			_preserveViewportOnSourceUpdate = false;
-		}
-	}
 
 	protected virtual void UpdateItemsSource()
 	{
-		// Consume the request before rebuilding so a reentrant source change still resets the viewport.
-		var preserveViewport = _preserveViewportOnSourceUpdate;
-		_preserveViewportOnSourceUpdate = false;
 		CancelHeaderAlignment();
-		if (PlatformView is not { } platformView)
+		if (PlatformView is null)
 		{
 			return;
 		}
-
-		var scrollViewer = preserveViewport ? _scrollViewer : null;
-		var horizontalOffset = scrollViewer?.HorizontalOffset ?? 0;
-		var verticalOffset = scrollViewer?.VerticalOffset ?? 0;
-
-		var previousUntemplatedRows = preserveViewport && HasUntemplatedGroupedRows ? GroupedRows : null;
 
 		// Save reference before cleanup nulls the field
 		var oldCollectionViewSource = _collectionViewSource;
@@ -476,10 +445,10 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		CleanUpCollectionViewSource();
 
 		// Create the new CollectionViewSource
-		_collectionViewSource = CreateCollectionViewSource(previousUntemplatedRows);
+		_collectionViewSource = CreateCollectionViewSource();
 		_itemsSource = _collectionViewSource?.Source as IList;
 
-		if (_collectionViewSource?.Source is INotifyCollectionChanged incc and not GroupedItemTemplateCollection2 { ObservesChanges: false })
+		if (_collectionViewSource?.Source is INotifyCollectionChanged incc)
 		{
 			_itemsChanged ??= ItemsChanged;
 			_itemsChangedProxy = new WeakNotifyCollectionChangedProxy(incc, _itemsChanged);
@@ -518,30 +487,15 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			oldCollectionViewSource.Source = null;
 		}
 
-		if (!preserveViewport)
-		{
-			_scrollViewer?.ChangeView(0, 0, null, disableAnimation: true);
-			_previousHorizontalOffset = 0;
-			_previousVerticalOffset = 0;
-		}
+		_scrollViewer?.ChangeView(0, 0, null, disableAnimation: true);
+		_previousHorizontalOffset = 0;
+		_previousVerticalOffset = 0;
 
-		var source = _collectionViewSource;
 		UpdateEmptyViewVisibility();
-
-		if (scrollViewer is not null && (horizontalOffset != 0 || verticalOffset != 0) &&
-			ReferenceEquals(_collectionViewSource, source) && ReferenceEquals(_scrollViewer, scrollViewer))
-		{
-			// Restore against the replacement projection's extent, not the old layout.
-			platformView.UpdateLayout();
-			if (ReferenceEquals(_collectionViewSource, source) && ReferenceEquals(_scrollViewer, scrollViewer))
-				scrollViewer.ChangeView(horizontalOffset, verticalOffset, null, disableAnimation: true);
-		}
 	}
 
 	void CleanUpCollectionViewSource()
 	{
-		HasUntemplatedGroupedRows = false;
-
 		if (PlatformView is MauiItemsView mauiItemsViewClean)
 		{
 			mauiItemsViewClean.FlatTemplateCollection = null;
