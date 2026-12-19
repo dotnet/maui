@@ -330,6 +330,18 @@ flowchart TD
   sections of one run-tests comment. `maui-pr` dispatch builds get no MAUI variable group secrets and count their
   `OfficialBuildId` per branch, so they can't use up `maui-pr`'s daily counter. A target branch whose `ci.yml` doesn't
   build `run-mauipr/*` yet runs the other two suites and says so in a note.
+- **Tests run on the latest target branch.** Before it starts a run (on any trigger, including `/review readiness`),
+  the gate brings a PR that is behind its target branch up to date, the way MAUI Autopilot does, because the target
+  branch may already fix failures the PR would hit:
+  - a branch maintainers can push to is rebased and force-pushed (GitHub's "Update branch" with
+    `AUTOPILOT_PUSH_TOKEN`), or the target branch is merged in when the rebase conflicts;
+  - a fork PR with "Allow edits by maintainers" off continues in an `[autopilot]` follow-up PR from
+    `autopilot/pr-<number>`: one commit with the PR's net change on the latest target branch (GitHub's test-merge
+    tree), authored by the contributor with `Co-authored-by` credits. The original PR gets a "Superseded by" comment
+    and is closed, and the follow-up is tested instead. Only PRs that change nothing outside `src/` (and no protected
+    file) get a follow-up; others, and PRs that conflict, are tested on GitHub's merge with the latest target branch,
+    and the comment says why.
+  Existing `/review run-tests` results are only reused for a head that isn't behind.
 - **Only the latest commit is tested.** When a new commit arrives, the gate removes the verdict label, cancels the
   readiness runs for the old commit, deletes the dispatch branches it created for it, and tests the new commit. An
   Azure DevOps build already running for the old commit is not cancelled (GitHub has no Azure DevOps credentials),
