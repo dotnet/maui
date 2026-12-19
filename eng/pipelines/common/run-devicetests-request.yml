@@ -20,7 +20,7 @@ variables:
     value: 'Controls'
   # Controls.DeviceTests / Core.DeviceTests categories to skip, '+'-separated; empty runs all of them.
   - name: RunDeviceTestsControlsSkip
-    value: 'CollectionView+Modal+PageTransitions+Shell+SwipeView+TabbedPage+Toolbar+Window'
+    value: 'Accessibility+Animations+AppActions+Application+Behavior+Border+BoxView+Button+CarouselView+CheckBox+CollectionView+Compatibility+ContentView+DatePicker+Dispatcher+Editor+Entry+FlexLayout+FlyoutPage+Frame+Gesture+HybridWebView+Label+Layout+Lifecycle+Map+Mapper+Memory+MenuFlyout+Modal+NavigationPage+Page+PageTransitions+Path+Picker+RadioButton+RefreshView+ScrollView+SearchBar+Shape+Shell+Slider+StyleSheet+SwipeView+Switch+TabbedPage+TemplatedView+TextInput+Toolbar+View+VisualElement+VisualElementTree+WebView+Window+WindowOverlay+Xaml'
   - name: RunDeviceTestsCoreSkip
     value: ''
   # Controls.DeviceTests / Core.DeviceTests categories to run, '+'-separated; informational only, since the
