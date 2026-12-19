@@ -5469,6 +5469,56 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task SynchronousGroupedRootMoveOvertakesReplacementsInMultipleChildren()
+		{
+			var first = new ObservableCollection<string> { "a", "b" };
+			var second = new ObservableCollection<string> { "c", "d" };
+			var groups = new ObservableCollection<ObservableCollection<string>> { first, second };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						first[1] = "x";
+						second[1] = "y";
+					}).GetAwaiter().GetResult();
+
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousMoveSwitch;
+					AppContext.TryGetSwitch(switchName, out var previous);
+					AppContext.SetSwitch(switchName, true);
+					try
+					{
+						groups.Move(1, 0);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, previous);
+					}
+
+					Assert.Equal(2, adapter.GetPositionForItem("a"));
+					Assert.Equal(new[] { "change:0:4|c,d,a,b" }, observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "change:0:4|c,d,a,b", "change:3:1|c,d,a,x", "change:1:1|c,y,a,x" }, observer.Events);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, false)]

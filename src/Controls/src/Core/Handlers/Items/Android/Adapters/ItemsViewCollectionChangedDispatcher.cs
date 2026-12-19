@@ -131,7 +131,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			internal bool CanRemoveRootGroups(ObservableGroupedSource grouped, IList removed)
 			{
-				if (!HasOnlyUniqueNonShiftingChildChanges(grouped, allowMoves: false))
+				if (!HasOnlyUniqueChildReplacements(grouped))
 					return false;
 
 				for (int i = 0; i < removed.Count; i++)
@@ -143,6 +143,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			internal bool ContainsChild(MarshalingObservableCollection snapshot) => _children.ContainsKey(snapshot);
+
+			internal bool HasOnlyUniqueChildReplacements(ObservableGroupedSource grouped) =>
+				HasOnlyUniqueNonShiftingChildChanges(grouped, allowMoves: false);
 
 			bool HasOnlyUniqueNonShiftingChildChanges(ObservableGroupedSource grouped, bool allowMoves)
 			{
@@ -1659,12 +1662,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			!_deliveringBackgroundChange && !_deliveringMainThreadChange && !IsReorderingAhead &&
 			_indexScroll is null && _pendingSelectionCount == 0 &&
 			AppContext.TryGetSwitch(SynchronousMoveSwitch, out var enabled) && enabled &&
-			_pending.Count != 0 && _pending.Count == _pendingChangeCount &&
-			_indexedSuffixSnapshot is { IsGroupedRoot: false } child &&
-			// The replacement resolves its offset after the move, including header and group decoration slots.
-			HasOnlyBackgroundReplacements(child) &&
-			GroupedSource is { HasOnlyGroupedItems: true } grouped && grouped.IsUniqueGroupSnapshot(child) &&
-			MatchesStagedRootMove(snapshot, change);
+			_pendingMainThreadChangeCount == 0 && _pending.Count != 0 && _pending.Count == _pendingChangeCount &&
+			GroupedSource is { HasOnlyGroupedItems: true } grouped &&
+			MatchesStagedRootMove(snapshot, change) &&
+			// Each replacement resolves its flattened offset after the root move.
+			(_indexedSuffixCount == _pending.Count
+				? _indexedSuffixSnapshot is { IsGroupedRoot: false } child &&
+					HasOnlyBackgroundReplacements(child) && grouped.IsUniqueGroupSnapshot(child)
+				: GetIndexedBacklog().HasOnlyUniqueChildReplacements(grouped));
 
 		static bool MatchesStagedRootMove(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
 		{
