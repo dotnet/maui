@@ -109,24 +109,6 @@ function run(argv) {
 			}
 		}
 
-		// VALIDATION ONLY (throwaway commit): posts a real Notification Center banner.
-		public static void InjectBannerForValidation()
-		{
-			if (!Enabled)
-			{
-				Log("validation injection skipped: cleanup not enabled by runner setup.");
-				return;
-			}
-
-			var exit = RunTool("/usr/bin/osascript",
-				new[] { "-e", "display notification \"Validation banner for Issue22719\" with title \"Learn how to take a screenshot\"" },
-				out _, out var error);
-			Thread.Sleep(1500);
-			var pids = GetNotificationCenterPids() ?? Array.Empty<string>();
-			var windows = pids.Length == 0 ? 0 : CountVisibleWindows(pids, out _);
-			Log($"validation injection: display notification exit {exit?.ToString() ?? "timeout"} {error.Trim()}; Notification Center PIDs {string.Join(",", pids)}; visible windows after 1.5 s: {windows?.ToString() ?? "probe failed"}.");
-		}
-
 		static void Stop(string message)
 		{
 			s_stopped = true;

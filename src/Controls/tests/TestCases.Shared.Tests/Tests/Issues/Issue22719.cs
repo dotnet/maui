@@ -20,7 +20,6 @@ public class Issue22719 : _IssuesUITest
 		var window = ((AppiumApp)App).Driver.Manage().Window;
 		var windowedSize = window.Size;
 		App.EnterFullScreen();
-		CatalystTipsBannerCleanup.InjectBannerForValidation(); // VALIDATION ONLY (throwaway commit)
 		Exception? screenshotException = null;
 		VerifyScreenshotOrSetException(ref screenshotException, includeTitleBar: true);
 		// Exit fullscreen and tap the label to move cursor away from toolbar area and prevent unwanted hover effects for subsequent tests
