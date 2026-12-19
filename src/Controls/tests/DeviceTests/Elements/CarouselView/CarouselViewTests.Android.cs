@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Android.Views;
 using Android.Widget;
@@ -418,6 +419,51 @@ namespace Microsoft.Maui.DeviceTests
 					adapter.UnregisterAdapterDataObserver(observer);
 				}
 			});
+		}
+
+		[Fact]
+		public async Task ReplacingTemplateReleasesRetiredObservableSnapshot()
+		{
+			SetupBuilder();
+			var items = new IndexlessCarouselItems(new[] { "A", "B", "C" });
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var retired = ReplaceTemplateAndGetRetiredSnapshot(carousel, recycler);
+				var active = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+
+				items.Clear();
+				await AssertEventually(() => active.ItemsSource.Count == 0);
+				await AssertEventually(() =>
+				{
+					GC.Collect();
+					GC.WaitForPendingFinalizers();
+					GC.Collect();
+					return !retired.IsAlive;
+				}, message: "The active carousel retained the retired adapter's snapshot.");
+				GC.KeepAlive(recycler);
+				GC.KeepAlive(items);
+			});
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference ReplaceTemplateAndGetRetiredSnapshot(CarouselView carousel, RecyclerView recycler)
+		{
+			var oldAdapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+			var oldSource = Assert.IsType<ObservableItemsSource>(oldAdapter.ItemsSource);
+			var snapshot = Assert.IsType<MarshalingObservableCollection.OwnedSnapshot>(oldSource.Snapshot);
+			carousel.ItemTemplate = new DataTemplate(() => new Grid());
+			Assert.NotSame(oldAdapter, recycler.GetAdapter());
+			return new WeakReference(snapshot);
 		}
 
 		[Theory]
@@ -2679,35 +2725,6 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task NonAnimatedCenterJumpAlignsPartiallyVisiblePage()
-		{
-			SetupBuilder();
-			var carousel = new CarouselView
-			{
-				Loop = false,
-				ItemsSource = new[] { "A", "B", "C" },
-				IsScrollAnimated = false,
-				ItemTemplate = new DataTemplate(() => new Label())
-			};
-
-			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
-			{
-				var recycler = handler.PlatformView;
-				await recycler.WaitForLayoutOrNonZeroSize();
-				await AssertEventually(() => GetPlatformPosition(handler) == 0);
-				var layout = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
-				layout.ScrollToPositionWithOffset(1, recycler.Width / 4);
-				await AssertEventually(() => layout.FindViewByPosition(1) is { Left: > 0 } page &&
-					page.Right > recycler.Width);
-
-				carousel.ScrollTo(1, position: ScrollToPosition.Center, animate: false);
-
-				await AssertEventually(() => GetPlatformPosition(handler) == 1 &&
-					carousel.Position == 1 && Equals(carousel.CurrentItem, "B"));
-			});
-		}
-
-		[Fact]
 		public async Task ImmediateStartJumpReportsPositionBeforeScrolledSubscribers()
 		{
 			SetupBuilder();
@@ -2735,6 +2752,35 @@ namespace Microsoft.Maui.DeviceTests
 
 				await AssertEventually(() => positionInScrolled.HasValue);
 				Assert.Equal(1, positionInScrolled);
+			});
+		}
+
+		[Fact]
+		public async Task NonAnimatedCenterJumpAlignsPartiallyVisiblePage()
+		{
+			SetupBuilder();
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				ItemsSource = new[] { "A", "B", "C" },
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => GetPlatformPosition(handler) == 0);
+				var layout = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
+				layout.ScrollToPositionWithOffset(1, recycler.Width / 4);
+				await AssertEventually(() => layout.FindViewByPosition(1) is { Left: > 0 } page &&
+					page.Right > recycler.Width);
+
+				carousel.ScrollTo(1, position: ScrollToPosition.Center, animate: false);
+
+				await AssertEventually(() => GetPlatformPosition(handler) == 1 &&
+					carousel.Position == 1 && Equals(carousel.CurrentItem, "B"));
 			});
 		}
 
@@ -3724,6 +3770,12 @@ namespace Microsoft.Maui.DeviceTests
 			readonly List<string> _items = new(items);
 
 			public event NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public void Clear()
+			{
+				_items.Clear();
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+			}
 
 			public void AppendWithoutIndex(string item)
 			{

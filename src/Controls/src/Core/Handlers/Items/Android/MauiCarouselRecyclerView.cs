@@ -144,7 +144,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_carouselViewLoopManager == null)
 				return -1;
 
-			var getGoIndex = _carouselViewLoopManager.GetGoToIndex(this, Carousel.Position, args.Index);
+			var getGoIndex = _carouselViewLoopManager.GetGoToIndex(this, args.Index, ItemsViewAdapter?.ItemsSource.Count ?? 0);
 			// A reset can invalidate the native center before an accepted selection is replayed.
 			if (getGoIndex < 0 && args is SelectionReplayScrollRequest)
 			{
@@ -164,7 +164,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			if (Carousel.Loop)
-				_carouselViewLoopManager.CenterIfNeeded(this, IsHorizontal);
+				_carouselViewLoopManager.CenterIfNeeded(this, IsHorizontal, ItemsViewAdapter?.ItemsSource.Count ?? 0);
 
 			return base.OnTouchEvent(e);
 		}
@@ -174,7 +174,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (disposing && !_disposed)
 			{
 				_disposed = true;
-				_carouselViewLoopManager?.SetItemsSource(null);
 				_carouselViewLoopManager = null;
 
 				_itemDecoration?.Dispose();
@@ -281,7 +280,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			UpdateAdapter();
 			UpdateEmptyView();
-			_carouselViewLoopManager.SetItemsSource(ItemsViewAdapter.ItemsSource);
 		}
 
 		protected override ItemDecoration CreateSpacingDecoration(IItemsLayout itemsLayout)
@@ -564,10 +562,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					else
 						UpdateAdapter();
 
-					// Sync the loop manager's source so GetGoToIndex uses the correct item count
-					// after the adapter is rebuilt. Without this, _itemsSource stays stale and
-					// GetNearestAdapterPosition produces wrong results
-					_carouselViewLoopManager.SetItemsSource(ItemsViewAdapter.ItemsSource);
 					if (rebuiltPosition >= 0)
 						ReplayPendingPosition(rebuiltPosition);
 					else if (preserveItem)
@@ -1981,7 +1975,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					// A jump requested at the end of native layout has not landed yet.
 					if (!ScrollHelper.IsJumpPending)
-						_carouselViewLoopManager.CenterIfNeeded(this, IsHorizontal);
+						_carouselViewLoopManager.CenterIfNeeded(this, IsHorizontal, ItemsViewAdapter?.ItemsSource.Count ?? 0);
 					_carouselViewLoopManager.CheckPendingScrollToEvents(this);
 				}
 				_initialized = true;
