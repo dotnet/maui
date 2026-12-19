@@ -1132,17 +1132,7 @@ namespace Microsoft.Maui.Graphics
 					{
 						if (segment == segmentIndex)
 						{
-							if (segmentIndex + 1 < _operations.Count && _operations[segmentIndex + 1] == PathOperation.Arc)
-							{
-								// The Close used to separate these figures; start the arc's figure explicitly.
-								_points.Insert(pointIndex, GetArcPoint(pointIndex, arcIndex));
-								_operations[segmentIndex] = PathOperation.Move;
-							}
-							else
-							{
-								_operations.RemoveAt(segmentIndex);
-							}
-
+							_operations.RemoveAt(segmentIndex);
 							RebuildSubPathState();
 							return;
 						}

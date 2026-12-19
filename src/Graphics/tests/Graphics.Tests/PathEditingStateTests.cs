@@ -167,7 +167,7 @@ public class PathEditingStateTests
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
-	public void RemovingCloseKeepsFollowingArcInItsOwnFigure(bool firstFigureStartsWithArc)
+	public void RemovingCloseJoinsFollowingArcToThePreviousFigure(bool firstFigureStartsWithArc)
 	{
 		var path = new PathF();
 		if (firstFigureStartsWithArc)
@@ -183,17 +183,49 @@ public class PathEditingStateTests
 
 		path.RemoveSegment(closeIndex);
 
-		Assert.Equal(2, path.SubPathCount);
-		Assert.False(path.IsSubPathClosed(0));
-		Assert.True(path.IsSubPathClosed(1));
-		Assert.Equal(PathOperation.Move, path.GetSegmentType(closeIndex));
-		Assert.Equal(new PointF(30, 30), path[pointIndex]);
-		Assert.Equal(PathOperation.Arc, path.GetSegmentType(closeIndex + 1));
-		Assert.Equal(new PointF(20, 30), path[pointIndex + 1]);
-		Assert.Equal(new PointF(40, 60), path[pointIndex + 2]);
+		Assert.Equal(1, path.SubPathCount);
+		Assert.True(path.IsSubPathClosed(0));
+		Assert.Equal(PathOperation.Arc, path.GetSegmentType(closeIndex));
+		Assert.Equal(PathOperation.Close, path.GetSegmentType(closeIndex + 1));
+		Assert.Equal(new PointF(20, 30), path[pointIndex]);
+		Assert.Equal(new PointF(40, 60), path[pointIndex + 1]);
 		Assert.Equal(90, path.GetArcAngle(arcAngleIndex));
 		Assert.Equal(180, path.GetArcAngle(arcAngleIndex + 1));
 		Assert.False(path.GetArcClockwise(arcAngleIndex / 2));
+	}
+
+	[Fact]
+	public void RemovingCloseThenArcAtSameIndexKeepsOtherArcMetadata()
+	{
+		var path = new PathF(0, 0).LineTo(10, 10);
+		path.Close();
+		path.AddArc(20, 20, 40, 40, 0, 90, false);
+		path.MoveTo(60, 60).AddArc(60, 60, 80, 80, 180, 270, true);
+
+		path.RemoveSegment(2);
+		path.RemoveSegment(2);
+
+		Assert.Equal(new[] { PathOperation.Move, PathOperation.Line, PathOperation.Move, PathOperation.Arc }, path.SegmentTypes);
+		Assert.Equal(180, path.GetArcAngle(0));
+		Assert.Equal(270, path.GetArcAngle(1));
+		Assert.True(path.GetArcClockwise(0));
+	}
+
+	[Fact]
+	public void RemovingArcFromJoinedFigureDoesNotIntroduceAnArcStartPoint()
+	{
+		var path = new PathF(0, 0).LineTo(10, 10);
+		path.Close();
+		path.AddArc(20, 20, 40, 40, 0, 90, false).LineTo(50, 50);
+		path.Close();
+
+		path.RemoveSegment(2);
+		path.RemoveSegment(2);
+
+		Assert.Equal(new[] { PathOperation.Move, PathOperation.Line, PathOperation.Line, PathOperation.Close }, path.SegmentTypes);
+		Assert.Equal(new[] { new PointF(0, 0), new PointF(10, 10), new PointF(50, 50) }, path.Points);
+		Assert.Equal(1, path.SubPathCount);
+		Assert.True(path.IsSubPathClosed(0));
 	}
 
 	[Theory]
