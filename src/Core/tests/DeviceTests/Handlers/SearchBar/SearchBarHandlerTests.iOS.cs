@@ -1566,6 +1566,38 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task ReplacementCancelButtonReceivesMappedColor() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				if (!OperatingSystem.IsIOSVersionAtLeast(26) && !OperatingSystem.IsMacCatalyst())
+					return;
+
+				var searchBar = new SearchBarVisibilityStub { CancelButtonColor = Colors.Red };
+				using var platformView = new UISearchBar(new CGRect(0, 0, 320, 56)) { ShowsCancelButton = true };
+				using var original = new UIButton(new CGRect(0, 0, 24, 24));
+				using var replacement = new UIButton(new CGRect(0, 0, 24, 24));
+				var expectedColor = Colors.Red.ToPlatform();
+				replacement.SetTitleColor(UIColor.Blue, UIControlState.Normal);
+				replacement.TintColor = UIColor.Blue;
+
+				InsertOverlayTestButton(platformView, original);
+				platformView.UpdateCancelButtonColor(searchBar);
+				Assert.Equal(expectedColor, original.TitleColor(UIControlState.Normal));
+
+				// Replace the button before the queued update runs, without mapping the color again.
+				original.RemoveFromSuperview();
+				InsertOverlayTestButton(platformView, replacement);
+				Assert.Equal(UIColor.Blue, replacement.TitleColor(UIControlState.Normal));
+
+				await DrainSearchBarMainQueue();
+
+				Assert.Equal(expectedColor, replacement.TitleColor(UIControlState.Normal));
+				if (replacement.TraitCollection.UserInterfaceIdiom == UIUserInterfaceIdiom.Mac)
+					Assert.Equal(expectedColor, replacement.TintColor);
+				GC.KeepAlive(searchBar);
+			});
+
+		[Fact]
 		public async Task VisibleCancelButtonOverlayRendersUpdatedColor()
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
