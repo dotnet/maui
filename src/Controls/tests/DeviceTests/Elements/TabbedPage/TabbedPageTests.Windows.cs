@@ -384,14 +384,16 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => nav.TopNavArea is not null && nav.SelectedItem is NavigationViewItemViewModel);
 				var area = nav.TopNavArea;
 				var item = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem);
-				var nativeBrush = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
-				area.Resources[textKey] = area.Resources[indicatorKey] = nativeBrush;
-				item.UnselectedTitleColor = item.SelectedForeground = nativeBrush;
+				var nativeText = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				var nativeIndicator = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				area.Resources[textKey] = item.UnselectedTitleColor = nativeText;
+				area.Resources[indicatorKey] = item.SelectedForeground = nativeIndicator;
 				var watchedKey = exitDuringIndicatorUpdate ? indicatorKey : textKey;
+				var watchedBrush = exitDuringIndicatorUpdate ? nativeIndicator : nativeText;
 				bool restored = false;
 				long token = area.RegisterPropertyChangedCallback(WFrameworkElement.RequestedThemeProperty, (_, _) =>
 				{
-					if (restored || ReferenceEquals(area.Resources[watchedKey], nativeBrush))
+					if (restored || ReferenceEquals(area.Resources[watchedKey], watchedBrush))
 						return;
 					restored = true;
 					tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
@@ -402,10 +404,10 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(restored);
 					Assert.Equal(TabBarDisplayMode.Default, tabs.TabBarDisplayMode);
 					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
-					Assert.Same(nativeBrush, area.Resources[textKey]);
-					Assert.Same(nativeBrush, area.Resources[indicatorKey]);
-					Assert.Same(nativeBrush, item.UnselectedTitleColor);
-					Assert.Same(nativeBrush, item.SelectedForeground);
+					Assert.Same(nativeText, area.Resources[textKey]);
+					Assert.Same(nativeIndicator, area.Resources[indicatorKey]);
+					Assert.Same(nativeText, item.UnselectedTitleColor);
+					Assert.Same(nativeIndicator, item.SelectedForeground);
 				}
 				finally
 				{
@@ -3073,6 +3075,7 @@ namespace Microsoft.Maui.DeviceTests
 			int coveredTextUpdates = 0;
 			bool coveredBySidebar = false;
 			bool itemsSawReplayedColor = false;
+			MauiNavigationView? navigationView = null;
 			WSolidColorBrush? customBrush = null;
 			var expectedIndicator = indicatorOverride switch
 			{
@@ -3116,10 +3119,10 @@ namespace Microsoft.Maui.DeviceTests
 									new WSolidColorBrush(Colors.Green.ToWindowsColor());
 						}
 					});
-					mapper.AppendToMapping(nameof(TabbedPage.ItemsSource), (handler, view) =>
+					mapper.AppendToMapping(nameof(TabbedPage.ItemsSource), (_, view) =>
 					{
 						if (ReferenceEquals(view, covered) &&
-							GetMauiNavigationView(handler.MauiContext).TopNavArea?.Resources.TryGetValue(key, out var value) == true &&
+							navigationView?.TopNavArea?.Resources.TryGetValue(key, out var value) == true &&
 							value is WSolidColorBrush brush && brush.Color == expectedIndicator.ToWindowsColor())
 							itemsSawReplayedColor = true;
 					});
@@ -3133,8 +3136,8 @@ namespace Microsoft.Maui.DeviceTests
 			var navigation = new NavigationPage(covered);
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
 			{
+				var nav = navigationView = GetMauiNavigationView(handler.MauiContext);
 				await navigation.PushAsync(visible, false);
-				var nav = GetMauiNavigationView(handler.MauiContext);
 				var pane = nav.PaneContentGrid;
 				var selected = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem);
 				var icon = Assert.IsAssignableFrom<UI.Xaml.Controls.IconElement>(selected.Icon);
@@ -3495,15 +3498,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
-		public async Task PageControlTitleViewUsesDefaultTemplateConverter()
-		{
-			SetupBuilder();
-			var button = new Button { Text = "Title view host" };
-			await CreateHandlerAndAddToWindow<ButtonHandler>(button, async handler =>
+		public Task PageControlTitleViewUsesDefaultTemplateConverter() =>
+			InvokeOnMainThreadAsync(() =>
 			{
-				var control = new Controls.Platform.PageControl();
-				handler.PlatformView.Content = control;
-				await control.OnLoadedAsync();
+				var control = new Controls.Platform.PageControl { DataContext = new ContentPage() };
 				control.ApplyTemplate();
 
 				var presenter = Assert.IsType<WContentPresenter>(control.GetDescendantByName<WContentPresenter>("TitleViewContent"));
@@ -3528,7 +3526,6 @@ namespace Microsoft.Maui.DeviceTests
 				native.Content = "Updated native title";
 				Assert.Equal("Updated native title", presenter.Content);
 			});
-		}
 
 		sealed class TestTitleViewConverter : UI.Xaml.Data.IValueConverter
 		{
