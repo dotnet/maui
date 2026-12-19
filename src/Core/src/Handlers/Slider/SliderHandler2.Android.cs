@@ -90,16 +90,26 @@ public class SliderHandler2 : ViewHandler<ISlider, Slider>
 
     public static void MapMinimum(SliderHandler2 handler, ISlider slider)
     {
-        handler.PlatformView?.UpdateMinimum(slider);
-        if (SliderSteps.TryCreate(slider, out _))
-            handler.UpdateValue(nameof(ISlider.Value));
+        if (!TryMapSteppedRange(handler, slider))
+            handler.PlatformView?.UpdateMinimum(slider);
     }
 
     public static void MapMaximum(SliderHandler2 handler, ISlider slider)
     {
-        handler.PlatformView?.UpdateMaximum(slider);
-        if (SliderSteps.TryCreate(slider, out _))
-            handler.UpdateValue(nameof(ISlider.Value));
+        if (!TryMapSteppedRange(handler, slider))
+            handler.PlatformView?.UpdateMaximum(slider);
+    }
+
+    static bool TryMapSteppedRange(SliderHandler2 handler, ISlider slider)
+    {
+        if (handler.PlatformView is not { } platformView || !SliderSteps.TryCreate(slider, out _))
+            return false;
+
+        // An invalid grid can leave either native bound in logical coordinates.
+        platformView.UpdateMinimum(slider);
+        platformView.UpdateMaximum(slider);
+        handler.UpdateValue(nameof(ISlider.Value));
+        return true;
     }
 
     public static void MapMinimumTrackColor(SliderHandler2 handler, ISlider slider)

@@ -149,6 +149,33 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
+		[InlineData(true, 20d, 30d)]
+		[InlineData(false, -30d, -20d)]
+		public Task MaterialSteppedSliderRestoresNativeRangeAfterInvertedBounds(bool minimumFirst, double minimum, double maximum) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var slider = new Slider(0, 10, 4) { StepSize = 2 };
+				var native = CreateHandler<SliderHandler2>(slider).PlatformView;
+
+				if (minimumFirst)
+				{
+					slider.Minimum = minimum;
+					Assert.True(slider.Minimum > slider.Maximum);
+					slider.Maximum = maximum;
+				}
+				else
+				{
+					slider.Maximum = maximum;
+					Assert.True(slider.Minimum > slider.Maximum);
+					slider.Minimum = minimum;
+				}
+
+				Assert.Equal((0f, 1f), (native.ValueFrom, native.ValueTo));
+				slider.Value = minimum + 4;
+				Assert.Equal(0.4f, native.Value, 5);
+			});
+
+		[Theory]
 		[InlineData(null)]
 		[InlineData(3d)]
 		public Task MaterialBoundsChangeRespectsValueReplacement(double? stepSize) =>
