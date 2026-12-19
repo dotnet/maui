@@ -40,7 +40,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			var (visibleItems, firstVisibleItemIndex, centerItemIndex, lastVisibleItemIndex) = GetVisibleItemsIndex();
 
-			var contentInset = scrollView.ContentInset;
+			var contentInset = scrollView.AdjustedContentInset;
 			var contentOffsetX = !visibleItems ? 0 : scrollView.ContentOffset.X + contentInset.Left;
 			var contentOffsetY = !visibleItems ? 0 : scrollView.ContentOffset.Y + contentInset.Top;
 

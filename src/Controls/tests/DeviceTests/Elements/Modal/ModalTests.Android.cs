@@ -20,6 +20,71 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ModalTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task OpenModalFollowsWindowStatusBarThemeChanges()
+		{
+			Assert.True(RuntimeFeature.UseMauiAndroidSystemBarBackgrounds);
+			SetupBuilder();
+			var page = new ContentPage();
+			var modal = new ContentPage();
+			var window = new Window(page) { StatusBarTheme = StatusBarTheme.Light };
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async handler =>
+			{
+				await page.Navigation.PushModalAsync(modal, false);
+				try
+				{
+					var dialogWindow = GetModalDialogFragment(handler).Dialog.Window;
+					var controller = WindowCompat.GetInsetsController(dialogWindow, dialogWindow.DecorView);
+					var navigationBarAppearance = controller.AppearanceLightNavigationBars;
+					window.StatusBarTheme = StatusBarTheme.Dark;
+					await AssertEventually(() => !controller.AppearanceLightStatusBars);
+					window.StatusBarTheme = StatusBarTheme.Light;
+					await AssertEventually(() => controller.AppearanceLightStatusBars);
+					Assert.Equal(navigationBarAppearance, controller.AppearanceLightNavigationBars);
+				}
+				finally
+				{
+					await page.Navigation.PopModalAsync(false);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task OpenModalDefaultStatusBarThemeFollowsConfiguration(bool nightMode)
+		{
+			Assert.True(RuntimeFeature.UseMauiAndroidSystemBarBackgrounds);
+			SetupBuilder();
+			var page = new ContentPage();
+			var modal = new ContentPage();
+			var window = new Window(page);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async handler =>
+			{
+				await page.Navigation.PushModalAsync(modal, false);
+				try
+				{
+					var fragment = GetModalDialogFragment(handler);
+					var dialogWindow = fragment.Dialog.Window;
+					var controller = WindowCompat.GetInsetsController(dialogWindow, dialogWindow.DecorView);
+					controller.AppearanceLightStatusBars = nightMode;
+					var navigationBarAppearance = controller.AppearanceLightNavigationBars;
+					using var configuration = new global::Android.Content.Res.Configuration(handler.PlatformView.Resources.Configuration);
+					configuration.UiMode = (configuration.UiMode & ~global::Android.Content.Res.UiMode.NightMask) |
+						(nightMode ? global::Android.Content.Res.UiMode.NightYes : global::Android.Content.Res.UiMode.NightNo);
+
+					fragment.OnConfigurationChanged(configuration);
+
+					await AssertEventually(() => controller.AppearanceLightStatusBars == !nightMode);
+					Assert.Equal(navigationBarAppearance, controller.AppearanceLightNavigationBars);
+				}
+				finally
+				{
+					await page.Navigation.PopModalAsync(false);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]

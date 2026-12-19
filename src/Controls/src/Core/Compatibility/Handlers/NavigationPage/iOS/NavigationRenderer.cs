@@ -33,6 +33,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 	{
 		internal const string UpdateToolbarButtons = "Xamarin.UpdateToolbarButtons";
 		bool _appeared;
+		SizeF? _coveredSize;
 		bool _ignorePopCall;
 		FlyoutPage _parentFlyoutPage;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The controllers-to-remove array is transient navigation state cleared after UIKit removal completes.")]
@@ -175,6 +176,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 			base.ViewDidAppear(animated);
 
+			this.RefreshLargeTitleBarAfterCoveredResize(_coveredSize);
+			_coveredSize = null;
+
 			View.SetNeedsLayout();
 		}
 
@@ -189,6 +193,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			_interactivePopGesturePending = false;
 			CompletePendingNavigation(false);
+			_coveredSize = View.Bounds.Size;
 
 			base.ViewDidDisappear(animated);
 

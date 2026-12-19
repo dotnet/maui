@@ -288,7 +288,7 @@
 
     <!-- Collect MAUI resources from referenced projects -->
     <Target Name="ResizetizeCollectItems"
-        Condition="'$(DisableResizetizer)' != 'true'"
+        Condition="'$(DisableResizetizer)' != 'true' And '$(DesignTimeBuild)' != 'true'"
         BeforeTargets="$(ResizetizeCollectItemsBeforeTargets)"
         AfterTargets="$(ResizetizeCollectItemsAfterTargets)">
 
@@ -448,6 +448,21 @@
         DependsOnTargets="ResizetizeCollectItems;ProcessMauiAssets;ProcessMauiSplashScreens"
         Condition="'$(_ResizetizerIsCompatibleApp)' != 'True' And '$(ResizetizerPlatformType)' != ''" />
 
+    <Target Name="_CheckMauiFontOutputs"
+        BeforeTargets="ProcessMauiFonts"
+        Condition="'$(EnableMauiFontProcessing)' == 'true' And '@(MauiFont)' != ''">
+        <ItemGroup>
+            <_MauiFontForOutputCheck Include="@(MauiFont)" OutputName="%(MauiFont.Filename)%(MauiFont.Extension)" />
+        </ItemGroup>
+        <!-- Batch by output name only. Reading FullPath in a transform preserves each source's case. -->
+        <Warning
+            Code="MAUI1004"
+            Condition="'%(_MauiFontForOutputCheck.OutputName)' != '' And
+                ('@(_MauiFontForOutputCheck->'%(FullPath)'->Distinct()->Count())' &gt; '1' Or
+                 (!$([MSBuild]::IsOSPlatform('Windows')) And '@(_MauiFontForOutputCheck->'%(FullPath)'->DistinctWithCase()->Count())' &gt; '1'))"
+            Text="Different MauiFont sources map to output '%(_MauiFontForOutputCheck.OutputName)': @(_MauiFontForOutputCheck->DistinctWithCase(), ', '). Give these fonts distinct filenames." />
+    </Target>
+
     <Target Name="_PrepareExternalMauiImages"
         BeforeTargets="ResizetizeImages"
         DependsOnTargets="ResizetizeCollectItems;ProcessMauiSplashScreens;_ReadResizetizeImagesOutputs"
@@ -541,7 +556,7 @@
     </Target>
 
     <Target Name="_InvalidateMauiNativeAppleIconCache"
-        Condition="'$(_MauiNativeAppleIconActive)' == 'True'"
+        Condition="'$(_MauiNativeAppleIconActive)' == 'True' And '$(DesignTimeBuild)' != 'true'"
         BeforeTargets="_BeforeCoreCompileImageAssets"
         DependsOnTargets="_CollectMauiNativeAppleIcon"
         Inputs="$(_MauiNativeAppleIconInputsFile)"
@@ -550,7 +565,7 @@
     </Target>
 
     <Target Name="_InvalidateRemovedMauiNativeAppleIconCache"
-        Condition="'$(_MauiNativeAppleIconActive)' != 'True' And Exists('$(_MauiNativeAppleIconInputsFile)')"
+        Condition="'$(_MauiNativeAppleIconActive)' != 'True' And Exists('$(_MauiNativeAppleIconInputsFile)') And '$(DesignTimeBuild)' != 'true'"
         BeforeTargets="_BeforeCoreCompileImageAssets"
         DependsOnTargets="_CollectMauiNativeAppleIcon">
         <Delete Files="$(_ACTool_PartialAppManifestCache);$(_ACTool_BundleResourceCache);$(_MauiNativeAppleIconInputsFile)" />
@@ -568,7 +583,7 @@
     </Target>
 
     <Target Name="ProcessMauiAssets"
-        Condition="'$(EnableMauiAssetProcessing)' == 'true'"
+        Condition="'$(EnableMauiAssetProcessing)' == 'true' And '$(DesignTimeBuild)' != 'true'"
         DependsOnTargets="$(ProcessMauiAssetsDependsOnTargets)">
         <ItemGroup>
             <!--
@@ -588,6 +603,8 @@
         <GetMauiAssetPath
             ProjectDirectory="$(MSBuildProjectDirectory)"
             ItemMetadata="$(_MauiAssetItemMetadata)"
+            UseAppleBundleResourcePaths="$([System.String]::Equals('$(_ResizetizerIsiOSApp)', 'True'))"
+            AppleResourcePrefix="$(_ResourcePrefix)"
             Input="@(_MauiAssetWithLinkMetadata)">
             <Output ItemName="_MauiAssetItemWithMetadata" TaskParameter="Output" />
         </GetMauiAssetPath>
@@ -615,7 +632,7 @@
         Condition="'$(EnableMauiAssetProcessing)' == 'true' And '$(ResizetizerAfterAssetProcessingTargets)' != ''" />
 
     <Target Name="ProcessMauiSplashScreens"
-        Condition="'$(EnableMauiSplashScreenProcessing)' == 'true'"
+        Condition="'$(EnableMauiSplashScreenProcessing)' == 'true' And '$(DesignTimeBuild)' != 'true'"
         Inputs="$(MSBuildThisFileFullPath);$(_ResizetizerTaskAssemblyName);$(_MauiSplashInputsFile);@(MauiSplashScreen)"
         Outputs="$(_MauiSplashOutputsFile)"
         DependsOnTargets="$(ProcessMauiSplashScreensDependsOnTargets)">
@@ -659,11 +676,6 @@
             ErrorMessage="$(_ResizetizerDefaultInvalidFilenamesErrorMessage)"
         />
 
-        <Warning
-            Condition="'$(_MauiHasSplashScreens)' == 'true' and '@(MauiSplashScreen->Count())' &gt; '1'"
-            Text="More than one 'MauiSplashScreen' is defined; only the first will be used."
-        />
-
         <!-- Android -->
         <GenerateSplashAndroidResources
             Condition="'$(_ResizetizerIsAndroidApp)' == 'True' and '$(_MauiHasSplashScreens)' == 'true'"
@@ -696,6 +708,19 @@
               Exclude="@(_MauiSplashScreenWithHashesInFilename)"
               Link="%(Filename)_%(InputsFileHash)%(Extension)" />
         </ItemGroup>
+        <PropertyGroup Condition="'@(MauiSplashScreen->Count())' &gt; '1'">
+            <_MauiSelectedSplashScreen Condition="'$(_ResizetizerIsAndroidApp)' == 'True' Or '$(_ResizetizerIsWindowsAppSdk)' == 'True'">$(_MauiFirstSplashScreenIdentity)</_MauiSelectedSplashScreen>
+            <_MauiAppleSplashScreenIdentities>@(_MauiSplashScreenWithHashesInFilename->'%(Identity)', '|')</_MauiAppleSplashScreenIdentities>
+            <_MauiSelectedSplashScreen Condition="'$(_MauiAppleSplashScreenIdentities)' != '' And ('$(_ResizetizerIsiOSSpecificApp)' == 'True' Or '$(_MauiShouldUseThemedAppleSplashScreen)' == 'true')">$(_MauiAppleSplashScreenIdentities.Split('|')[0])</_MauiSelectedSplashScreen>
+        </PropertyGroup>
+        <Warning
+            Condition="'@(MauiSplashScreen->Count())' &gt; '1' And '$(_MauiSelectedSplashScreen)' != ''"
+            Text="More than one 'MauiSplashScreen' is defined; only '$(_MauiSelectedSplashScreen)' will be used. Remove additional Include entries or use Update to change metadata on the existing item."
+        />
+        <Warning
+            Condition="'@(MauiSplashScreen->Count())' &gt; '1' And '$(_MauiSelectedSplashScreen)' == ''"
+            Text="More than one 'MauiSplashScreen' is defined. No splash screen will be generated for this target."
+        />
         <GenerateSplashStoryboard
             Condition="'$(_ResizetizerIsiOSSpecificApp)' == 'True' and '$(_MauiShouldGenerateSplashScreen)' == 'true' and '$(_MauiShouldUseThemedAppleSplashScreen)' != 'true'"
             IntermediateOutputPath="$(_MauiIntermediateSplashScreen)"
@@ -788,7 +813,7 @@
 
     </Target>
 
-    <Target Name="_ReadMauiSplashOutputs">
+    <Target Name="_ReadMauiSplashOutputs" Condition="'$(DesignTimeBuild)' != 'true'">
         <ReadLinesFromFile File="$(_MauiSplashOutputsFile)" Condition="Exists ('$(_MauiSplashOutputsFile)')">
             <Output TaskParameter="Lines" ItemName="_MauiSplashOutputs" />
         </ReadLinesFromFile>
@@ -799,7 +824,7 @@
     </Target>
 
     <Target Name="ProcessMauiFonts"
-        Condition="'$(EnableMauiFontProcessing)' == 'true'"
+        Condition="'$(EnableMauiFontProcessing)' == 'true' And '$(DesignTimeBuild)' != 'true'"
         Inputs="$(MSBuildThisFileFullPath);$(_ResizetizerTaskAssemblyName);$(_MauiFontInputsFile);@(MauiFont)"
         Outputs="$(_MauiFontOutputsFile)"
         AfterTargets="$(ProcessMauiFontsAfterTargets)"
@@ -959,7 +984,7 @@
         </ItemGroup>
     </Target>
 
-    <Target Name="_ReadMauiFontOutputs">
+    <Target Name="_ReadMauiFontOutputs" Condition="'$(DesignTimeBuild)' != 'true'">
         <ReadLinesFromFile File="$(_MauiFontOutputsFile)" Condition="Exists ('$(_MauiFontOutputsFile)')">
             <Output TaskParameter="Lines" ItemName="_MauiFontOutputs" />
         </ReadLinesFromFile>
@@ -982,7 +1007,7 @@
     </Target>
 
     <Target Name="ResizetizeImages"
-        Condition="'$(EnableMauiImageProcessing)' == 'true'"
+        Condition="'$(EnableMauiImageProcessing)' == 'true' And '$(DesignTimeBuild)' != 'true'"
         Inputs="$(MSBuildThisFileFullPath);$(_ResizetizerTaskAssemblyName);$(_ResizetizerInputsFile);@(MauiImage)"
         Outputs="$(_ResizetizerStampFile);$(_ResizetizerOutputsFile);@(_ResizetizerOutputs)"
         AfterTargets="$(ResizetizeAfterTargets)"
@@ -1145,7 +1170,7 @@
             Condition="'$(_ResizetizerIsWindowsAppSdk)' == 'True'" />
 
     <Target Name="MauiGeneratePackageAppxManifest"
-            Condition="('$(_ResizetizerIsWindowsAppSdk)' == 'True') And ('@(AppxManifest)@(_MauiAppxManifest)' !='')"
+            Condition="('$(_ResizetizerIsWindowsAppSdk)' == 'True') And ('@(AppxManifest)@(_MauiAppxManifest)' !='') And '$(DesignTimeBuild)' != 'true'"
             DependsOnTargets="$(MauiGeneratePackageAppxManifestDependsOnTargets)"
             Inputs="$(MSBuildThisFileFullPath);$(_ResizetizerTaskAssemblyName);$(_ResizetizerInputsFile);$(_MauiSplashInputsFile);@(AppxManifest);@(_MauiAppxManifest)"
             Outputs="$(_MauiManifestStampFile);$(_MauiIntermediateManifest)Package.appxmanifest">
@@ -1191,7 +1216,7 @@
             Condition="'$(_ResizetizerIsWindowsAppSdk)' == 'True'" />
 
     <Target Name="_MauiGetAssemblyAttributesFromAppxManifest"
-            Condition="('@(AppxManifest)@(_MauiAppxManifest)' !='')">
+            Condition="('@(AppxManifest)@(_MauiAppxManifest)' !='') And '$(DesignTimeBuild)' != 'true'">
 
         <PropertyGroup>
             <_MauiAppxManifestContents>$([System.IO.File]::ReadAllText('$(_MauiIntermediateManifest)Package.appxmanifest'))</_MauiAppxManifestContents>

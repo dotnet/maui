@@ -163,6 +163,70 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(100, flexFrame.Width);
 		}
 
+		[Theory]
+		[InlineData(FlexDirection.Row, false, 0)]
+		[InlineData(FlexDirection.Column, false, 0)]
+		[InlineData(FlexDirection.Row, true, 8)]
+		public void CenterUnconstrainedCrossAxisIncludesChildPadding(FlexDirection direction, bool useAlignSelf, double padding)
+		{
+			var root = new Grid();
+			var flexLayout = new FlexLayout
+			{
+				Direction = direction,
+				AlignItems = useAlignSelf ? FlexAlignItems.Start : FlexAlignItems.Center,
+				Padding = padding
+			};
+			var smallChild = new FixedSizeLabel(100, 20);
+			var paddedChild = new Label { Padding = 12 };
+			var paddedSize = new Size(100 + paddedChild.Padding.HorizontalThickness, 20 + paddedChild.Padding.VerticalThickness);
+			var handler = Substitute.For<IViewHandler>();
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>()).Returns(paddedSize);
+			paddedChild.Handler = handler;
+
+			if (useAlignSelf)
+			{
+				FlexLayout.SetAlignSelf(smallChild, FlexAlignSelf.Center);
+				FlexLayout.SetAlignSelf(paddedChild, FlexAlignSelf.Center);
+			}
+
+			root.Add(flexLayout);
+			flexLayout.Add(smallChild);
+			flexLayout.Add(paddedChild);
+
+			var horizontal = direction == FlexDirection.Row || direction == FlexDirection.RowReverse;
+			var measure = flexLayout.CrossPlatformMeasure(
+				horizontal ? 400 : double.PositiveInfinity,
+				horizontal ? double.PositiveInfinity : 400);
+
+			Assert.Equal((horizontal ? paddedSize.Height : paddedSize.Width) + padding * 2, horizontal ? measure.Height : measure.Width);
+
+			flexLayout.CrossPlatformArrange(new Rect(Point.Zero, measure));
+
+			var smallFrame = flexLayout.GetFlexFrame(smallChild);
+			var paddedFrame = flexLayout.GetFlexFrame(paddedChild);
+			var expectedOffset = (horizontal ? paddedSize.Height - 20 : paddedSize.Width - 100) / 2;
+
+			Assert.Equal(expectedOffset, horizontal ? smallFrame.Y : smallFrame.X);
+			Assert.Equal(0, horizontal ? paddedFrame.Y : paddedFrame.X);
+			Assert.Equal(expectedOffset + padding, horizontal ? smallChild.Frame.Y : smallChild.Frame.X);
+			Assert.Equal(padding, horizontal ? paddedChild.Frame.Y : paddedChild.Frame.X);
+			Assert.Equal(paddedSize, paddedFrame.Size);
+		}
+
+		[Fact]
+		public void CenterWrappedUnconstrainedHeightIncludesAllLines()
+		{
+			var root = new Grid();
+			var flexLayout = new FlexLayout { AlignItems = FlexAlignItems.Center, Wrap = FlexWrap.Wrap };
+			root.Add(flexLayout);
+			flexLayout.Add(new FixedSizeLabel(100, 20));
+			flexLayout.Add(new FixedSizeLabel(124, 44));
+
+			var measure = flexLayout.CrossPlatformMeasure(150, double.PositiveInfinity);
+
+			Assert.Equal(64, measure.Height);
+		}
+
 		[Fact]
 		public void FlexLayoutPaddingShouldBeAppliedCorrectly_RowDirection()
 		{

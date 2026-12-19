@@ -495,6 +495,118 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CollectionViewDoesNotAdjustContentInsetsByDefault()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				WidthRequest = 300,
+				ItemsSource = new[] { "Item 1", "Item 2", "Item 3" }
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				var nativeCollectionView = handler.Controller.CollectionView;
+
+				Assert.Equal(
+					UIScrollViewContentInsetAdjustmentBehavior.Never,
+					nativeCollectionView.ContentInsetAdjustmentBehavior);
+			});
+		}
+
+#if IOS
+		[Fact]
+		public async Task CollectionViewKeepsFirstItemBelowNavigationBarWithAutomaticInsets()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, AutomaticInsetsCollectionViewHandler>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Item", HeightRequest = 50 }),
+				ItemsSource = Enumerable.Range(0, 100).ToArray()
+			};
+			var page = new ContentPage
+			{
+				Title = "CollectionView insets",
+				SafeAreaEdges = SafeAreaEdges.None,
+				Content = collectionView
+			};
+			var navigationPage = new NavigationPage(page)
+			{
+				BarBackgroundColor = Colors.Transparent
+			};
+
+			await CreateHandlerAndAddToWindow(navigationPage, async () =>
+			{
+				var handler = Assert.IsType<AutomaticInsetsCollectionViewHandler>(collectionView.Handler);
+				var nativeCollectionView = handler.Controller.CollectionView;
+				var navigationController = Assert.IsAssignableFrom<UINavigationController>(
+					((IPlatformViewHandler)navigationPage.Handler).ViewController);
+				var bar = navigationController.NavigationBar;
+				using var firstItem = NSIndexPath.FromItemSection(0, 0);
+
+				Assert.Equal(UIScrollViewContentInsetAdjustmentBehavior.Always,
+					nativeCollectionView.ContentInsetAdjustmentBehavior);
+				Assert.False(navigationController.NavigationBarHidden);
+				await AssertEventually(() => bar.Window is not null && bar.Bounds.Height > 0 &&
+					nativeCollectionView.Window == bar.Window && nativeCollectionView.AdjustedContentInset.Top > 0 &&
+					nativeCollectionView.CellForItem(firstItem) is not null,
+					message: "The navigation bar and the opted-in collection did not lay out with an adjusted top inset.");
+
+				AssertFirstItemBelowBar();
+
+				nativeCollectionView.SetContentOffset(new CGPoint(nativeCollectionView.ContentOffset.X, 250), false);
+				Assert.True(nativeCollectionView.ContentOffset.Y > 0, "The collection must be scrolled before replacing its source.");
+
+				collectionView.ItemsSource = Enumerable.Range(100, 90).ToArray();
+
+				Assert.InRange((double)(nativeCollectionView.ContentOffset.Y + nativeCollectionView.AdjustedContentInset.Top), -0.5, 0.5);
+				await AssertEventually(() => nativeCollectionView.NumberOfItemsInSection(0) == 90 &&
+					nativeCollectionView.CellForItem(firstItem) is not null,
+					message: "The collection did not lay out its first cell after replacing ItemsSource.");
+				AssertFirstItemBelowBar();
+
+				void AssertFirstItemBelowBar()
+				{
+					var window = nativeCollectionView.Window;
+					var barFrame = bar.ConvertRectToView(bar.Bounds, window);
+					var collectionFrame = nativeCollectionView.ConvertRectToView(nativeCollectionView.Bounds, window);
+					var cell = Assert.IsAssignableFrom<UICollectionViewCell>(nativeCollectionView.CellForItem(firstItem));
+					var cellFrame = cell.ConvertRectToView(cell.Bounds, window);
+
+					Assert.True(collectionFrame.Top < barFrame.Bottom - 0.5, "The collection must extend beneath the navigation bar.");
+					Assert.True(nativeCollectionView.AdjustedContentInset.Top > 0);
+					Assert.True(cellFrame.Top >= barFrame.Bottom - 0.5,
+						$"The first cell starts at y={cellFrame.Top}, under the navigation bar that ends at y={barFrame.Bottom}.");
+				}
+			});
+		}
+
+		public class AutomaticInsetsCollectionViewHandler : CollectionViewHandler2
+		{
+			protected override ItemsViewController2<ReorderableItemsView> CreateController(
+				ReorderableItemsView itemsView, UICollectionViewLayout layout) =>
+				new AutomaticInsetsCollectionViewController(itemsView, layout);
+		}
+
+		class AutomaticInsetsCollectionViewController(ReorderableItemsView itemsView, UICollectionViewLayout layout)
+			: ReorderableItemsViewController2<ReorderableItemsView>(itemsView, layout)
+		{
+			public override void LoadView()
+			{
+				base.LoadView();
+				CollectionView.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
+			}
+		}
+#endif
+
+		[Fact]
 		public async Task DisconnectingOwnerCleansUpDescendantAfterOrdinaryCellUnbind()
 		{
 			SetupBuilder();

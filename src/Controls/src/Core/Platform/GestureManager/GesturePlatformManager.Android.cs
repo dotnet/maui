@@ -40,7 +40,9 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			_handler = handler;
 			_subscribeToElementChanges = subscribeToElementChanges;
-			_control = new WeakReference<AView>(_handler.ToPlatform());
+			// A GraphicsView handles touch on its native view, bypassing the wrapper's touch listener.
+			var platformView = handler.PlatformView is PlatformTouchGraphicsView graphicsView ? graphicsView : handler.ToPlatform();
+			_control = new WeakReference<AView>(platformView);
 			_tapAndPanAndSwipeDetector = new Lazy<TapAndPanGestureDetector>(InitializeTapAndPanAndSwipeDetector);
 			_scaleDetector = new Lazy<ScaleGestureDetector>(InitializeScaleDetector);
 			_dragAndDropGestureHandler = new Lazy<DragAndDropGestureHandler>(InitializeDragAndDropHandler);
@@ -374,7 +376,29 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			if (e.Event != null)
-				e.Handled = OnTouchEvent(e.Event);
+			{
+				if (sender is PlatformTouchGraphicsView graphicsView)
+				{
+					var wasProcessingGestureTouch = graphicsView.IsProcessingGestureTouch;
+					var wasEnabledDuringRelease = graphicsView.IsEnabledDuringRelease;
+					graphicsView.IsProcessingGestureTouch = true;
+					try
+					{
+						if (OnTouchEvent(e.Event))
+							graphicsView.MarkGestureHandled();
+						graphicsView.RecordGestureEnabledChange(wasEnabledDuringRelease);
+					}
+					finally
+					{
+						graphicsView.IsProcessingGestureTouch = wasProcessingGestureTouch;
+					}
+					e.Handled = false;
+				}
+				else
+				{
+					e.Handled = OnTouchEvent(e.Event);
+				}
+			}
 		}
 
 		void OnChildTouched(MotionEvent e)

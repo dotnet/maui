@@ -382,7 +382,11 @@ namespace Microsoft.Maui.Controls
 
 		public Graphics.Size CrossPlatformArrange(Graphics.Rect bounds)
 		{
+#if IOS
+			return ArrangeWithLargeTitleScroll(bounds);
+#else
 			return LayoutManager.ArrangeChildren(bounds);
+#endif
 		}
 
 		/// <summary>Bindable property for <see cref="CascadeInputTransparent"/>.</summary>
