@@ -1457,8 +1457,10 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 	void UpdateGroupedRows(Action notifyChange, bool restoreTemplatedSelection = false)
 	{
-		if ((_itemTemplate is null || restoreTemplatedSelection) && _container.TryGetTarget(out var container) &&
-			container is CollectionView { Handler: CollectionViewHandler2 handler })
+		// A rebuild clears the native selection, so a native selection not yet synchronized must also be restored.
+		if (_container.TryGetTarget(out var container) &&
+			container is CollectionView { Handler: CollectionViewHandler2 handler } &&
+			(_itemTemplate is null || restoreTemplatedSelection || handler.HasQueuedPlatformSelectionUpdate))
 		{
 			handler.UpdateGroupedRows(this, notifyChange);
 		}
