@@ -290,6 +290,13 @@ namespace Microsoft.Maui.DeviceTests
 				Shell.SetTabBarIsVisible(first, true);
 				AssertVisibility("shown again", hidden: false, sidebarHidden: !initiallyOpen);
 
+				// A second hide can interrupt the sidebar restore before the next layout.
+				Shell.SetTabBarIsVisible(first, false);
+				Shell.SetTabBarIsVisible(first, true);
+				Shell.SetTabBarIsVisible(first, false);
+				Shell.SetTabBarIsVisible(first, true);
+				AssertVisibility("shown after an interrupted restore", hidden: false, sidebarHidden: !initiallyOpen);
+
 				void AssertVisibility(string step, bool hidden, bool sidebarHidden)
 				{
 					var sidebarHiddenBeforeLayout = controller.Sidebar.Hidden;

@@ -122,9 +122,12 @@ namespace Microsoft.Maui.Platform
 			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
 				return;
 
-			if (!visible && !_hidden)
-				_sidebarWasVisible = !controller.Sidebar.Hidden;
-			_pendingSidebarHidden = null;
+			if (!visible)
+			{
+				if (!_hidden)
+					_sidebarWasVisible = !(_pendingSidebarHidden ?? controller.Sidebar.Hidden);
+				_pendingSidebarHidden = null;
+			}
 
 			bool tabBarVisibilityChanged = controller.TabBarHidden != !visible;
 			if (tabBarVisibilityChanged)
