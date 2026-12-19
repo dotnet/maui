@@ -2,6 +2,7 @@
 using System.ComponentModel;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
@@ -50,6 +51,32 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(handler.ContainerView);
 				Assert.NotNull(gestures.GesturePlatformManager);
 				Assert.NotSame(contentManager, gestures.GesturePlatformManager);
+			});
+		}
+#endif
+
+#if ANDROID || WINDOWS
+		[Fact]
+		public Task ChildRemovedCanMoveContentToAnotherConnectedCheckBox()
+		{
+			var content = new Label { Text = "Moved content", Clip = new RectangleGeometry(new Rect(0, 0, 40, 20)) };
+			var source = new CheckBox { Content = content };
+			var destination = new CheckBox();
+			var layout = new VerticalStackLayout { Children = { source, destination } };
+
+			return AttachAndRun(layout, _ =>
+			{
+				var childHandler = content.Handler;
+				Assert.NotNull(childHandler);
+				Assert.NotNull(destination.Handler);
+				source.ChildRemoved += (_, args) => destination.Content = args.Element;
+
+				source.Content = null;
+
+				Assert.Null(source.Content);
+				Assert.Same(content, destination.Content);
+				Assert.Same(destination, content.Parent);
+				Assert.Same(childHandler, content.Handler);
 			});
 		}
 #endif

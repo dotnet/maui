@@ -162,6 +162,14 @@ namespace Microsoft.Maui.Handlers
 			_glyphOnlyRoot = null;
 		}
 
+		partial void DetachPlatformContent()
+		{
+			if (((IElementHandler)this).PlatformView is CheckBox { Content: CheckBoxContentHost host })
+			{
+				host.DetachContent();
+			}
+		}
+
 		static void MapBackground(ICheckBoxHandler handler, ICheckBox check)
 		{
 			ViewHandler.MapBackground(handler, check);

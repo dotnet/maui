@@ -117,6 +117,14 @@ namespace Microsoft.Maui.Handlers
 			_nativeCaption = null;
 		}
 
+		partial void DetachPlatformContent()
+		{
+			if (ContainerView is CheckBoxContentHost host)
+			{
+				host.DetachContent();
+			}
+		}
+
 		static void MapMinimumWidth(ICheckBoxHandler handler, ICheckBox check)
 		{
 			if (handler.ContainerView is CheckBoxContentHost host && (check as ICheckBoxContent)?.Content is IView)
@@ -197,7 +205,13 @@ namespace Microsoft.Maui.Handlers
 			ContentSlot? _contentSlot;
 			Size _glyph;
 
-			public bool HasContent => _content is not null;
+			public bool HasContent => _contentSlot is not null;
+
+			public void DetachContent()
+			{
+				_contentSlot?.RemoveAllViews();
+				_content = null;
+			}
 
 			internal override void RestoreChildrenVisibility()
 			{

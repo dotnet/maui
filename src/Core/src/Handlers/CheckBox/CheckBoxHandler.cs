@@ -76,6 +76,10 @@ namespace Microsoft.Maui.Handlers
 
 		partial void UpdateContent(object? content);
 
+		internal void DetachContentBeforeLogicalRemoval() => DetachPlatformContent();
+
+		partial void DetachPlatformContent();
+
 #if __ANDROID__ || __IOS__ || MACCATALYST
 		const double ContentSpacing = 8;
 

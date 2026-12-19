@@ -32,6 +32,12 @@ namespace Microsoft.Maui.Controls
 				var checkBox = (CheckBox)bindable;
 				if (oldValue is View oldView)
 				{
+					// ChildRemoved can immediately move the view to another connected host.
+					if (checkBox.Handler is CheckBoxHandler handler)
+					{
+						handler.DetachContentBeforeLogicalRemoval();
+					}
+
 					checkBox.RemoveLogicalChild(oldView);
 					if (oldView.RealParent is null)
 					{
