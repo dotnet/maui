@@ -1158,29 +1158,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Theory]
-		[InlineData(95, false)]
-		[InlineData(90, false)]
-		[InlineData(89, true)]
-		public void BasisCanShrinkWithoutCompressingDesiredContentAndMargin(double available, bool wraps)
+		[InlineData(95, false, false)]
+		[InlineData(90, false, false)]
+		[InlineData(89, true, false)]
+		[InlineData(95, false, true)]
+		[InlineData(90, false, true)]
+		[InlineData(89, true, true)]
+		public void BasisCanShrinkWithoutCompressingDesiredContentAndMargin(double available, bool wraps, bool basisFirst)
 		{
 			var flexLayout = AttachWithExplicitContentSizing(new Grid(), new FlexLayout { Wrap = FlexWrap.Wrap });
-			var first = CreateHandlerBackedView(new Size(40, 20));
-			first.WidthRequest = 40;
-			FlexLayout.SetShrink(first, 0);
-			var second = CreateHandlerBackedView(new Size(40, 20));
-			second.WidthRequest = 40;
-			second.HorizontalOptions = LayoutOptions.Start;
-			second.Margin = new Thickness(0, 0, 10, 0);
-			FlexLayout.SetBasis(second, new FlexBasis(60));
-			flexLayout.Add(first);
-			flexLayout.Add(second);
+			var fixedItem = CreateHandlerBackedView(new Size(40, 20));
+			fixedItem.WidthRequest = 40;
+			FlexLayout.SetShrink(fixedItem, 0);
+			var basisItem = CreateHandlerBackedView(new Size(40, 20));
+			basisItem.WidthRequest = 40;
+			basisItem.HorizontalOptions = LayoutOptions.Start;
+			basisItem.Margin = new Thickness(0, 0, 10, 0);
+			FlexLayout.SetBasis(basisItem, new FlexBasis(60));
+			flexLayout.Add(basisFirst ? basisItem : fixedItem);
+			flexLayout.Add(basisFirst ? fixedItem : basisItem);
 
 			var measured = flexLayout.CrossPlatformMeasure(available, double.PositiveInfinity);
 			flexLayout.CrossPlatformArrange(new Rect(0, 0, available, measured.Height));
 
 			Assert.Equal(wraps ? 40 : 20, measured.Height);
-			Assert.Equal(new Rect(0, 0, 40, 20), first.Frame);
-			Assert.Equal(wraps ? new Rect(0, 20, 40, 20) : new Rect(40, 0, 40, 20), second.Frame);
+			Assert.Equal(new Rect(basisFirst && !wraps ? available - 40 : 0, basisFirst && wraps ? 20 : 0, 40, 20), fixedItem.Frame);
+			Assert.Equal(new Rect(!basisFirst && !wraps ? 40 : 0, !basisFirst && wraps ? 20 : 0, 40, 20), basisItem.Frame);
 		}
 
 		[Fact]

@@ -471,6 +471,7 @@ namespace Microsoft.Maui.Layouts.Flex
 			int relative_children_count = 0;
 			bool line_has_fixed_size = false;
 			bool line_has_constrained_shrink = false;
+			float line_shrink_limit = float.PositiveInfinity;
 			for (int i = 0; i < item.Count; i++)
 			{
 				var child = layout.child_at(item, i);
@@ -579,14 +580,19 @@ namespace Microsoft.Maui.Layouts.Flex
 						(constrains_shrink && child.Shrink > 0) ||
 						((line_has_fixed_size || keeps_desired_size) && layout.flex_shrinks == 0 && child.Shrink == 0))));
 					bool wraps = flex_tolerance < (use_outer_size ? child_outer_size : child_size);
-					if (wraps && use_outer_size && layout.flex_shrinks == 0 && keeps_desired_size &&
-						!child.Basis.IsAuto && child.SelfSizing != null && child.Shrink > 0 &&
-						child_size > child_content_size)
+					float child_shrink_limit = float.PositiveInfinity;
+					if (item.UseExplicitContentSize && child.Shrink > 0)
 					{
-						// A basis slot can absorb its share of the deficit before it starts
-						// squeezing the desired content or its margins.
-						float shrink = (child_outer_size - layout.flex_dim) / (layout.flex_shrinks + child.Shrink) * child.Shrink;
-						wraps = shrink > child_size - child_content_size;
+						// Only unused basis space can be removed without squeezing measured content.
+						child_shrink_limit = !child.Basis.IsAuto && child.SelfSizing != null
+							? Math.Max(0, child_size - child_content_size) / child.Shrink : 0;
+					}
+					float total_shrink = layout.flex_shrinks + child.Shrink;
+					if (wraps && use_outer_size && layout.flex_dim > 0 && total_shrink > 0)
+					{
+						// Each participant must be able to give up its own share of the deficit.
+						float shrink_per_unit = (child_outer_size - layout.flex_dim) / total_shrink;
+						wraps = shrink_per_unit > Math.Min(line_shrink_limit, child_shrink_limit);
 					}
 					if (wraps)
 					{
@@ -599,10 +605,12 @@ namespace Microsoft.Maui.Layouts.Flex
 						relative_children_count = 0;
 						line_has_fixed_size = false;
 						line_has_constrained_shrink = false;
+						line_shrink_limit = float.PositiveInfinity;
 					}
 
 					line_has_fixed_size |= keeps_desired_size;
 					line_has_constrained_shrink |= constrains_shrink && child.Shrink > 0;
+					line_shrink_limit = Math.Min(line_shrink_limit, child_shrink_limit);
 
 					float child_size2 = child.Frame[layout.frame_size2_i];
 					if (!float.IsNaN(child_size2) && child_size2 + child.MarginThickness(!layout.vertical) > layout.line_dim)
