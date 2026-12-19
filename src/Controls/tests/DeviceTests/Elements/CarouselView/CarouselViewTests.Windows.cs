@@ -1840,6 +1840,10 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			var settled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 			int terminalViewChangedVersion = 0;
+			int viewChangingVersion = 0;
+
+			void OnViewChanging(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangingEventArgs args) =>
+				viewChangingVersion++;
 
 			void OnViewChanged(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
 			{
@@ -1847,17 +1851,25 @@ namespace Microsoft.Maui.DeviceTests
 					return;
 
 				int observedVersion = ++terminalViewChangedVersion;
-				_ = CompleteAfterQuietPeriodAsync(observedVersion);
+				_ = CompleteAfterQuietPeriodAsync(observedVersion, viewChangingVersion);
 			}
 
-			async Task CompleteAfterQuietPeriodAsync(int observedVersion)
+			async Task CompleteAfterQuietPeriodAsync(int observedVersion, int observedViewChangingVersion)
 			{
 				await Task.Delay(100);
 				await DrainDispatcherQueueAsync(scrollViewer);
-				if (observedVersion == terminalViewChangedVersion)
+
+				// The handler recenters from a low-priority callback that can run at the end of the quiet
+				// period. Its ChangeView raises ViewChanging synchronously, so a newer ViewChanging means a
+				// scroll is still in flight; its terminal ViewChanged restarts the quiet period.
+				if (observedVersion == terminalViewChangedVersion
+					&& observedViewChangingVersion == viewChangingVersion)
+				{
 					settled.TrySetResult(true);
+				}
 			}
 
+			scrollViewer.ViewChanging += OnViewChanging;
 			scrollViewer.ViewChanged += OnViewChanged;
 			try
 			{
@@ -1866,6 +1878,7 @@ namespace Microsoft.Maui.DeviceTests
 			}
 			finally
 			{
+				scrollViewer.ViewChanging -= OnViewChanging;
 				scrollViewer.ViewChanged -= OnViewChanged;
 			}
 		}
