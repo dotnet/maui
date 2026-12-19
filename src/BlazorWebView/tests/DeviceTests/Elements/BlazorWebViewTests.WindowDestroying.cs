@@ -21,8 +21,8 @@ public partial class BlazorWebViewTests
 			appBuilder.Services.AddMauiBlazorWebView();
 		});
 
-		DisposalTrackingComponent.Reset();
-		var bwv = CreateDisposalTrackingBlazorWebView();
+		var disposed = CreateDisposedSignal();
+		var bwv = CreateDisposalTrackingBlazorWebView(disposed);
 		IWindow window = new Window(new ContentPage { Content = bwv });
 
 		await InvokeOnMainThreadAsync(async () =>
@@ -33,7 +33,7 @@ public partial class BlazorWebViewTests
 
 			window.Destroying();
 
-			await DisposalTrackingComponent.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			await disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
 			Assert.Null(bwv.Handler);
 		});
 	}
@@ -46,8 +46,8 @@ public partial class BlazorWebViewTests
 			appBuilder.Services.AddMauiBlazorWebView();
 		});
 
-		DisposalTrackingComponent.Reset();
-		var bwv = CreateDisposalTrackingBlazorWebView();
+		var disposed = CreateDisposedSignal();
+		var bwv = CreateDisposalTrackingBlazorWebView(disposed);
 		var page = new ContentPage { Content = bwv };
 		HandlerProperties.SetDisconnectPolicy(page, HandlerDisconnectPolicy.Manual);
 		IWindow window = new Window(page);
@@ -64,7 +64,7 @@ public partial class BlazorWebViewTests
 
 				await Task.Delay(TimeSpan.FromSeconds(1));
 				Assert.Same(bwvHandler, bwv.Handler);
-				Assert.False(DisposalTrackingComponent.Disposed.Task.IsCompleted);
+				Assert.False(disposed.Task.IsCompleted);
 			}
 			finally
 			{
@@ -105,8 +105,8 @@ public partial class BlazorWebViewTests
 			appBuilder.Services.AddMauiBlazorWebView();
 		});
 
-		DisposalTrackingComponent.Reset();
-		var bwv = CreateDisposalTrackingBlazorWebView();
+		var disposed = CreateDisposedSignal();
+		var bwv = CreateDisposalTrackingBlazorWebView(disposed);
 		var page = new ContentPage { Content = bwv };
 		var previousWindow = new Window(page);
 
@@ -127,7 +127,7 @@ public partial class BlazorWebViewTests
 
 				await Task.Delay(TimeSpan.FromSeconds(1));
 				Assert.Same(bwvHandler, bwv.Handler);
-				Assert.False(DisposalTrackingComponent.Disposed.Task.IsCompleted);
+				Assert.False(disposed.Task.IsCompleted);
 			}
 			finally
 			{
@@ -180,8 +180,8 @@ public partial class BlazorWebViewTests
 			appBuilder.Services.AddMauiBlazorWebView();
 		});
 
-		DisposalTrackingComponent.Reset();
-		var bwv = CreateDisposalTrackingBlazorWebView();
+		var disposed = CreateDisposedSignal();
+		var bwv = CreateDisposalTrackingBlazorWebView(disposed);
 		var window = new Window(new ContentPage { Content = bwv });
 		Assert.Single(GetDestroyingSubscriptions(window, bwv));
 
@@ -193,12 +193,13 @@ public partial class BlazorWebViewTests
 
 			((IWindow)window).Destroying();
 
-			await DisposalTrackingComponent.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			await disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
 			Assert.Empty(GetDestroyingSubscriptions(window, bwv));
 
 			// The view is still in the destroyed window's page. Raising that window's Destroying again must
 			// leave a handler connected later alone.
-			DisposalTrackingComponent.Reset();
+			var secondDisposed = CreateDisposedSignal();
+			bwv.RootComponents[0].Parameters[nameof(DisposalTrackingComponent.Disposed)] = secondDisposed;
 			var secondHandler = CreateHandler<BlazorWebViewHandler>(bwv);
 			try
 			{
@@ -209,11 +210,87 @@ public partial class BlazorWebViewTests
 
 				await Task.Delay(TimeSpan.FromSeconds(1));
 				Assert.Same(secondHandler, bwv.Handler);
-				Assert.False(DisposalTrackingComponent.Disposed.Task.IsCompleted);
+				Assert.False(secondDisposed.Task.IsCompleted);
 			}
 			finally
 			{
 				((IElementHandler)secondHandler).DisconnectHandler();
+			}
+		});
+	}
+
+	[Fact]
+	public Task DestroyingWindowKeepsBlazorWebViewInManualContentPresenter()
+	{
+		EnsureHandlerCreated(additionalCreationActions: appBuilder =>
+		{
+			appBuilder.Services.AddMauiBlazorWebView();
+		});
+
+		return InvokeOnMainThreadAsync(() =>
+		{
+			var bwv = new BlazorWebView();
+			var page = new ContentPage
+			{
+				ControlTemplate = new ControlTemplate(() =>
+				{
+					var presenter = new ContentPresenter();
+					HandlerProperties.SetDisconnectPolicy(presenter, HandlerDisconnectPolicy.Manual);
+					return presenter;
+				}),
+				Content = bwv,
+			};
+			IWindow window = new Window(page);
+			var bwvHandler = CreateHandler<BlazorWebViewHandler>(bwv);
+			try
+			{
+				// The presenter makes the page the view's Parent, so the policy sits on an element Parent skips.
+				Assert.Same(page, bwv.Parent);
+				Assert.Same(window, bwv.Window);
+
+				window.Destroying();
+
+				Assert.Same(bwvHandler, bwv.Handler);
+			}
+			finally
+			{
+				((IElementHandler)bwvHandler).DisconnectHandler();
+			}
+		});
+	}
+
+	[Fact]
+	public Task DestroyingWindowKeepsBlazorWebViewMovedByEarlierDestroyingSubscriber()
+	{
+		EnsureHandlerCreated(additionalCreationActions: appBuilder =>
+		{
+			appBuilder.Services.AddMauiBlazorWebView();
+		});
+
+		return InvokeOnMainThreadAsync(() =>
+		{
+			var bwv = new BlazorWebView();
+			var page = new ContentPage { Content = bwv };
+			var previousWindow = new Window();
+			Window newWindow = null;
+			EventHandler movePageToNewWindow = (sender, args) => newWindow = new Window(page);
+
+			// Subscribed before the page arrives, so it runs before the view's own Destroying callback.
+			previousWindow.Destroying += movePageToNewWindow;
+			previousWindow.Page = page;
+			var bwvHandler = CreateHandler<BlazorWebViewHandler>(bwv);
+			try
+			{
+				((IWindow)previousWindow).Destroying();
+
+				Assert.Same(newWindow, bwv.Window);
+				Assert.Same(bwvHandler, bwv.Handler);
+				Assert.Single(GetDestroyingSubscriptions(newWindow, bwv));
+			}
+			finally
+			{
+				previousWindow.Destroying -= movePageToNewWindow;
+				((IElementHandler)bwvHandler).DisconnectHandler();
 			}
 		});
 	}
@@ -256,7 +333,11 @@ public partial class BlazorWebViewTests
 		return (EventHandler)field.GetValue(window);
 	}
 
-	static BlazorWebViewWithCustomFiles CreateDisposalTrackingBlazorWebView()
+	// One signal per rendered component: a component from an earlier test that disposes late cannot complete it.
+	static TaskCompletionSource CreateDisposedSignal() =>
+		new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+	static BlazorWebViewWithCustomFiles CreateDisposalTrackingBlazorWebView(TaskCompletionSource disposed)
 	{
 		var bwv = new BlazorWebViewWithCustomFiles
 		{
@@ -266,7 +347,15 @@ public partial class BlazorWebViewTests
 				{ "index.html", TestStaticFilesContents.DefaultMauiIndexHtmlContent },
 			},
 		};
-		bwv.RootComponents.Add(new RootComponent { ComponentType = typeof(DisposalTrackingComponent), Selector = "#app", });
+		bwv.RootComponents.Add(new RootComponent
+		{
+			ComponentType = typeof(DisposalTrackingComponent),
+			Selector = "#app",
+			Parameters = new Dictionary<string, object>
+			{
+				{ nameof(DisposalTrackingComponent.Disposed), disposed },
+			},
+		});
 		return bwv;
 	}
 }

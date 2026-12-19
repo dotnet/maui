@@ -239,6 +239,13 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// </summary>
 		private void OnWindowDestroying(object? sender, EventArgs e)
 		{
+			// An earlier Destroying subscriber can move the page into another window. The event still reaches
+			// this callback, because it was raised before the move unsubscribed it.
+			if (!ReferenceEquals(sender, _windowWatchedForDestroying))
+			{
+				return;
+			}
+
 			WatchWindowForDestroying(_windowWatchedForDestroying);
 
 			if (Handler is null || IsHandlerDisconnectPolicyManual())
@@ -251,7 +258,9 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 		private bool IsHandlerDisconnectPolicyManual()
 		{
-			for (Element? element = this; element is not null and not Microsoft.Maui.Controls.Window; element = element.Parent)
+			// RealParent, not Parent: a ContentPresenter makes its templated page the Parent of the view it hosts,
+			// while a page-level DisconnectHandlers() walks down through the presenter and stops at its policy.
+			for (Element? element = this; element is not null and not Microsoft.Maui.Controls.Window; element = element.RealParent)
 			{
 				if (HandlerProperties.GetDisconnectPolicy(element) == HandlerDisconnectPolicy.Manual)
 				{

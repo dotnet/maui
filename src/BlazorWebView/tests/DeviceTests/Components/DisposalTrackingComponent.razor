@@ -3,12 +3,8 @@
 <div id="controlDiv">Rendered</div>
 
 @code {
-	public static TaskCompletionSource Disposed { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-	public static void Reset()
-	{
-		Disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-	}
+	[Parameter, EditorRequired]
+	public TaskCompletionSource Disposed { get; set; }
 
 	public void Dispose()
 	{
