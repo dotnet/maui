@@ -313,12 +313,17 @@ namespace Microsoft.Maui.Controls.Handlers
 
         void ITabBarManagerDelegate.OnViewDidLayoutSubviews()
         {
-            _tabManager?.DisplayMode.ApplyPendingSidebarVisibility(_tabBarController);
+            var displayMode = _tabManager?.DisplayMode;
+            bool updateVisibility = displayMode?.TakePendingVisibilityUpdate() == true;
+            displayMode?.ApplyPendingSidebarVisibility(_tabBarController);
             ReconcileMoreNavigationStack();
             _appearanceTracker?.UpdateLayout(_tabBarController);
             UpdateNavBarHidden();
             UpdateTabBarAutomationIds();
             UpdateMoreCellsEnabled();
+            if (updateVisibility && displayMode is { HasPendingVisibilityUpdate: false } &&
+                ReferenceEquals(displayMode, _tabManager?.DisplayMode) && ((IElementHandler)this).VirtualView is ShellItem)
+                UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
         }
 
         void ITabBarManagerDelegate.OnTraitCollectionDidChange(UITraitCollection previousTraitCollection)
@@ -1208,13 +1213,14 @@ namespace Microsoft.Maui.Controls.Handlers
 
             var displayMode = _tabManager.DisplayMode;
             bool wasUsingAdaptiveTabs = displayMode.UsingAdaptiveTabs;
-            _tabBarController.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(shellItem), displayMode, layoutBeforeVisibilityUpdate: true);
+            _tabBarController.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(shellItem), displayMode, deferVisibilityUpdate: true);
             if (!wasUsingAdaptiveTabs && !displayMode.UsingAdaptiveTabs)
                 return;
 
             _hasUsedAdaptiveTabs |= displayMode.UsingAdaptiveTabs;
             ReconcileMoreNavigationStack();
-            UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
+            if (!displayMode.HasPendingVisibilityUpdate)
+                UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
         }
 
         void ReconcileMoreNavigationStack()

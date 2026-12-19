@@ -19,6 +19,14 @@ namespace Microsoft.Maui.Platform
 		bool? _pendingSidebarHidden;
 
 		internal bool UsingAdaptiveTabs { get; private set; }
+		internal bool HasPendingVisibilityUpdate { get; private set; }
+
+		internal bool TakePendingVisibilityUpdate()
+		{
+			bool pending = HasPendingVisibilityUpdate;
+			HasPendingVisibilityUpdate = false;
+			return pending;
+		}
 
 		internal void Initialize(UITabBarController controller)
 		{
@@ -35,7 +43,7 @@ namespace Microsoft.Maui.Platform
 
 		[SupportedOSPlatform("ios18.0")]
 		[SupportedOSPlatform("maccatalyst18.0")]
-		internal void Update(UITabBarController controller, UITabBarControllerMode? mode, bool showSidebar, bool layoutBeforeVisibilityUpdate)
+		internal void Update(UITabBarController controller, UITabBarControllerMode? mode, bool showSidebar, bool deferVisibilityUpdate)
 		{
 			// Earlier versions keep the same legacy tabs for every requested mode.
 			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
@@ -44,6 +52,7 @@ namespace Microsoft.Maui.Platform
 			_ = controller.View;
 			Initialize(controller);
 
+			var previousMode = controller.Mode;
 			bool managesHorizontalSizeClass = OperatingSystem.IsMacCatalystVersionAtLeast(18) ||
 				UIDevice.CurrentDevice.UserInterfaceIdiom == UIUserInterfaceIdiom.Pad;
 
@@ -63,12 +72,12 @@ namespace Microsoft.Maui.Platform
 			}
 			else
 			{
-				if (UsingAdaptiveTabs && controller.Mode == mode.Value && _showSidebar == showSidebar)
+				if (UsingAdaptiveTabs && previousMode == mode.Value && _showSidebar == showSidebar)
 					return;
 
 				if (!UsingAdaptiveTabs)
 				{
-					_defaultMode = controller.Mode;
+					_defaultMode = previousMode;
 					_defaultSidebarHidden = _hidden ? !_sidebarWasVisible : controller.Sidebar.Hidden;
 					if (managesHorizontalSizeClass)
 					{
@@ -78,23 +87,16 @@ namespace Microsoft.Maui.Platform
 				}
 
 				UsingAdaptiveTabs = true;
-				bool needsImmediateLayout = layoutBeforeVisibilityUpdate && controller.Mode != mode.Value;
 				controller.Mode = mode.Value;
 				_showSidebar = showSidebar;
 				_sidebarWasVisible = showSidebar;
 				_pendingSidebarHidden = null;
 				controller.Sidebar.Hidden = !showSidebar || _hidden;
-
-				// UIKit ignores tab bar visibility changes until it lays out a new mode, so the
-				// visibility update that follows a mode change would otherwise be lost.
-				if (needsImmediateLayout && controller.View is { Window: not null } view)
-				{
-					view.SetNeedsLayout();
-					view.LayoutIfNeeded();
-					return;
-				}
 			}
 
+			// UIKit can ignore tab bar visibility changes until it lays out the new mode.
+			HasPendingVisibilityUpdate |= deferVisibilityUpdate && controller.Mode != previousMode &&
+				controller.View?.Window is not null;
 			controller.View?.SetNeedsLayout();
 		}
 

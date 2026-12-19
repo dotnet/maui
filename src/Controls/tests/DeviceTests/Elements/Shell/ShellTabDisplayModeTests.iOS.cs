@@ -48,15 +48,18 @@ namespace Microsoft.Maui.DeviceTests
 					controller.View.LayoutIfNeeded();
 					var layoutCount = probe.LayoutCount;
 					var visibilityMappings = tabs.VisibilityMappings;
-					tabs.LayoutProbe = probe;
 					probe.SetNeedsLayout();
 
 					Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
 
 					Assert.Equal(UITabBarControllerMode.TabSidebar, controller.Mode);
+					Assert.Equal(layoutCount, probe.LayoutCount);
+					Assert.Equal(visibilityMappings, tabs.VisibilityMappings);
+
+					controller.View.LayoutIfNeeded();
+
+					Assert.True(probe.LayoutCount > layoutCount);
 					Assert.Equal(visibilityMappings + 1, tabs.VisibilityMappings);
-					Assert.True(tabs.LayoutCountAtVisibilityMapping > layoutCount,
-						"The native controller must lay out the new mode before invoking the visibility mapper.");
 
 					// Compact iPhone can reject TabBarHidden = true in TabSidebar mode.
 					Assert.NotNull(tabs.TabBarHiddenAfterOverride);
@@ -66,7 +69,6 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					tabs.LayoutProbe = null;
 					probe.RemoveFromSuperview();
 				}
 			});
@@ -142,8 +144,6 @@ namespace Microsoft.Maui.DeviceTests
 			public int InitialVisibilityMappings { get; private set; }
 			public int VisibilityMappings { get; private set; }
 			public bool? TabBarHiddenAfterOverride { get; private set; }
-			public LayoutCountingView? LayoutProbe { get; set; }
-			public int? LayoutCountAtVisibilityMapping { get; private set; }
 
 			PropertyMapper IPropertyMapperView.GetPropertyMapperOverrides()
 			{
@@ -151,7 +151,6 @@ namespace Microsoft.Maui.DeviceTests
 				mapper.AppendToMapping(Shell.TabBarIsVisibleProperty.PropertyName, (handler, _) =>
 				{
 					VisibilityMappings++;
-					LayoutCountAtVisibilityMapping = LayoutProbe?.LayoutCount;
 					if (ReferenceEquals(PropertyMapperPassScope.Current?.Handler, handler))
 						InitialVisibilityMappings++;
 					if ((OperatingSystem.IsIOSVersionAtLeast(18) || OperatingSystem.IsMacCatalystVersionAtLeast(18)) &&
