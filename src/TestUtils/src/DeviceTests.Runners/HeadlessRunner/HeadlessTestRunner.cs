@@ -150,6 +150,9 @@ public sealed class HeadlessTestRunner(HeadlessRunnerOptions runnerOptions, Test
 					{
 						foreach (var line in cvTrace)
 							Console.WriteLine($"CVTRACE: {line}");
+#if WINDOWS
+						MauiTestApplication.WriteWindowsTrace(node.DisplayName, cvTrace);
+#endif
 					}
 #if WINDOWS
 					if (state is FailedTestNodeStateProperty or ErrorTestNodeStateProperty)
