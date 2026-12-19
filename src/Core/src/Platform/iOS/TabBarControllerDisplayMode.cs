@@ -76,10 +76,20 @@ namespace Microsoft.Maui.Platform
 				}
 
 				UsingAdaptiveTabs = true;
+				bool modeChanged = controller.Mode != mode.Value;
 				controller.Mode = mode.Value;
 				_showSidebar = showSidebar;
 				_sidebarWasVisible = showSidebar;
 				controller.Sidebar.Hidden = !showSidebar || _hidden;
+
+				// UIKit ignores tab bar visibility changes until it lays out a new mode, so the
+				// visibility update that follows a mode change would otherwise be lost.
+				if (modeChanged && controller.View?.Window is not null)
+				{
+					controller.View.SetNeedsLayout();
+					controller.View.LayoutIfNeeded();
+					return;
+				}
 			}
 
 			controller.View?.SetNeedsLayout();
