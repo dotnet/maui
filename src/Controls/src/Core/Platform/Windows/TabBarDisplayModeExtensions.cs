@@ -234,6 +234,13 @@ namespace Microsoft.Maui.Controls.Platform
 				_spreadMethod == GetSpreadMethod(current) &&
 				System.Nullable.Equals(_gradientGeometry, GetGradientGeometry(current)) && GradientStopsMatch(current);
 
+			internal string Explain(object? current) =>
+				$"ref={ReferenceEquals(_value, current)} op={_opacity}/{(current as WBrush)?.Opacity} " +
+				$"tr={ReferenceEquals(_transform, (current as WBrush)?.Transform)}({_transform?.GetType().Name}#{(_transform is null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_transform))}/{((current as WBrush)?.Transform is { } t ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(t) : 0)}) " +
+				$"rtr={ReferenceEquals(_relativeTransform, (current as WBrush)?.RelativeTransform)}({_relativeTransform?.GetType().Name}) " +
+				$"col={_color == (current as WSolidColorBrush)?.Color} spread={_spreadMethod == GetSpreadMethod(current)} " +
+				$"geo={System.Nullable.Equals(_gradientGeometry, GetGradientGeometry(current))} stops={GradientStopsMatch(current)}";
+
 			static Microsoft.UI.Xaml.Media.GradientSpreadMethod? GetSpreadMethod(object? value) => value switch
 			{
 				Microsoft.UI.Xaml.Media.LinearGradientBrush linear => linear.SpreadMethod,
@@ -323,7 +330,7 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				bool wasApplied = _hasAppliedValue;
 				_hasAppliedValue = false;
-				AdaptiveTabDiagnostics.Write($"BG.Restore force={force} wasApplied={wasApplied} matches={_appliedValue.Matches(target.ReadLocalValue(property))} {AdaptiveTabDiagnostics.Describe(target, property)} savedBinding={_backgroundBinding is not null} sameBinding={ReferenceEquals(target.GetBindingExpression(property)?.ParentBinding, _backgroundBinding)}");
+				AdaptiveTabDiagnostics.Write($"BG.Restore force={force} wasApplied={wasApplied} matches={_appliedValue.Matches(target.ReadLocalValue(property))} [{_appliedValue.Explain(target.ReadLocalValue(property))}] {AdaptiveTabDiagnostics.Describe(target, property)} savedBinding={_backgroundBinding is not null} sameBinding={ReferenceEquals(target.GetBindingExpression(property)?.ParentBinding, _backgroundBinding)}");
 				if (!force && ((wasApplied && !_appliedValue.Matches(target.ReadLocalValue(property))) ||
 					(target.GetBindingExpression(property)?.ParentBinding is { } current &&
 						!ReferenceEquals(current, _backgroundBinding))))
