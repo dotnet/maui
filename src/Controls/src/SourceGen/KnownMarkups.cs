@@ -643,6 +643,15 @@ internal class KnownMarkups
 				}
 			}
 
+			// A leading attached property reads from a BindableObject even without an inferred source type.
+			var inferredAttachedPropertySource = false;
+			if (dataTypeSymbol is null && !isTemplateBinding
+				&& GetBindingPath(markupNode).TrimStart('.', ' ').StartsWith("(", StringComparison.Ordinal))
+			{
+				dataTypeSymbol = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject");
+				inferredAttachedPropertySource = dataTypeSymbol is not null;
+			}
+
 			if (dataTypeSymbol is not null)
 			{
 				var path = GetBindingPath(markupNode);
@@ -669,6 +678,7 @@ internal class KnownMarkups
 				//   no type inference was possible.
 				// - x:Reference bindings: emit only for a missing direct property on a known sealed type.
 				if (propertyNotFoundDiagnostic is not null
+					&& !inferredAttachedPropertySource
 					&& (xRefSourceType is null || IsMissingDirectXReferenceProperty(markupNode, xRefSourceType, path, context))
 					&& (!isRelativeSourceType || (ancestorTypeSymbol is not null && ancestorTypeSymbol.IsSealed)))
 				{

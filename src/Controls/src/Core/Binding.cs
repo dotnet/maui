@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -101,6 +102,11 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets or sets the property path to bind to on the source object.
 		/// </summary>
+		/// <remarks>
+		/// An attached property is written as <c>(Grid.Row)</c> or as a segment such as <c>Item.(Grid.Row)</c>.
+		/// String paths in code support unprefixed owner types in the <c>Microsoft.Maui.Controls</c> namespace.
+		/// Use a XAML namespace prefix in XAML to reference an owner from another namespace.
+		/// </remarks>
 		public string Path
 		{
 			get { return _path; }
@@ -148,6 +154,9 @@ namespace Microsoft.Maui.Controls
 		}
 
 		internal Type DataType { get; set; }
+
+		/// <summary>Owner types of attached properties in <see cref="Path"/>, keyed by their XAML name (e.g. <c>local:MyLayout</c>).</summary>
+		internal IReadOnlyDictionary<string, Type> AttachedPropertyOwnerTypes { get; set; }
 
 		internal override void Apply(bool fromTarget)
 		{
@@ -257,6 +266,7 @@ namespace Microsoft.Maui.Controls
 				UpdateSourceEventName = UpdateSourceEventName,
 				TargetNullValue = TargetNullValue,
 				FallbackValue = FallbackValue,
+				AttachedPropertyOwnerTypes = AttachedPropertyOwnerTypes,
 			};
 
 			if (VisualDiagnostics.IsEnabled && VisualDiagnostics.GetSourceInfo(this) is SourceInfo info)

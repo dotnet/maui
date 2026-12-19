@@ -272,44 +272,74 @@ namespace Microsoft.Maui.Controls
 				p = p.Slice(1);
 			}
 
-			foreach (Range range in p.Split('.'))
+			// Attached property parts, e.g. "(Grid.Row)", contain dots that don't separate parts.
+			if (p.IndexOf('(') < 0)
 			{
-				ReadOnlySpan<char> part = p[range].Trim();
-				if (part.IsEmpty)
-					throw new FormatException("Path contains an empty part");
+				foreach (Range range in p.Split('.'))
+					AddPart(p[range], ref last);
+				return;
+			}
 
-				BindingExpressionPart indexer = null;
-
-				int lbIndex = part.IndexOf('[');
-				if (lbIndex != -1)
+			int start = 0;
+			for (var i = 0; i < p.Length; i++)
+			{
+				var c = p[i];
+				if (c == '(' && p.Slice(start, i - start).Trim().IsEmpty)
 				{
-					int rbIndex = part.Length - 1;
-					if (part[rbIndex] != ']')
-						throw new FormatException("Indexer did not contain closing bracket");
-
-					int argLength = rbIndex - lbIndex - 1;
-					if (argLength == 0)
-						throw new FormatException("Indexer did not contain arguments");
-
-					string argString = part.Slice(lbIndex + 1, argLength).ToString();
-					indexer = new BindingExpressionPart(this, argString, true);
-
-					part = part.Slice(0, lbIndex).Trim();
+					int close = p.Slice(i + 1).IndexOf(')');
+					if (close < 0)
+						throw new FormatException("Attached property part did not contain matching parentheses");
+					i += close + 1;
 				}
-				if (part.Length > 0)
+				else if (c == '.')
 				{
-					// A single-part path without surrounding whitespace can reuse the original string
-					var next = new BindingExpressionPart(this, part.Length == Path.Length ? Path : part.ToString());
-					last.NextPart = next;
-					_parts.Add(next);
-					last = next;
+					AddPart(p.Slice(start, i - start), ref last);
+					start = i + 1;
 				}
-				if (indexer != null)
-				{
-					last.NextPart = indexer;
-					_parts.Add(indexer);
-					last = indexer;
-				}
+			}
+			AddPart(p.Slice(start), ref last);
+		}
+
+		void AddPart(ReadOnlySpan<char> part, ref BindingExpressionPart last)
+		{
+			part = part.Trim();
+			if (part.IsEmpty)
+				throw new FormatException("Path contains an empty part");
+
+			BindingExpressionPart indexer = null;
+
+			// Skip the "(Type.Property)" of an attached property part when looking for its indexer.
+			int searchFrom = part[0] == '(' ? part.IndexOf(')') + 1 : 0;
+			int lbIndex = part.Slice(searchFrom).IndexOf('[');
+			if (lbIndex != -1)
+			{
+				lbIndex += searchFrom;
+				int rbIndex = part.Length - 1;
+				if (part[rbIndex] != ']')
+					throw new FormatException("Indexer did not contain closing bracket");
+
+				int argLength = rbIndex - lbIndex - 1;
+				if (argLength == 0)
+					throw new FormatException("Indexer did not contain arguments");
+
+				string argString = part.Slice(lbIndex + 1, argLength).ToString();
+				indexer = new BindingExpressionPart(this, argString, true);
+
+				part = part.Slice(0, lbIndex).Trim();
+			}
+			if (part.Length > 0)
+			{
+				// A single-part path without surrounding whitespace can reuse the original string
+				var next = new BindingExpressionPart(this, part.Length == Path.Length ? Path : part.ToString());
+				last.NextPart = next;
+				_parts.Add(next);
+				last = next;
+			}
+			if (indexer != null)
+			{
+				last.NextPart = indexer;
+				_parts.Add(indexer);
+				last = indexer;
 			}
 		}
 
@@ -404,6 +434,12 @@ namespace Microsoft.Maui.Controls
 			part.LastGetter = null;
 			part.LastSetter = null;
 			part.UsesCustomReflection = usesCustomReflection;
+
+			if (part.IsAttached)
+			{
+				SetupAttachedPart(sourceType, part);
+				return;
+			}
 
 			PropertyInfo property = null;
 			if (part.IsIndexer)
@@ -533,6 +569,44 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 			}
+		}
+
+		static readonly MethodInfo s_getValueMethod = typeof(BindableObject).GetMethod(nameof(BindableObject.GetValue), new[] { typeof(BindableProperty) });
+		static readonly MethodInfo s_setValueMethod = typeof(BindableObject).GetMethod(nameof(BindableObject.SetValue), new[] { typeof(BindableProperty), typeof(object) });
+
+		void SetupAttachedPart(TypeInfo sourceType, BindingExpressionPart part)
+		{
+			part.IsBindablePropertySetter = false;
+			if (!typeof(BindableObject).IsAssignableFrom(sourceType))
+				return;
+
+			var property = part.AttachedProperty ??= ResolveAttachedProperty(part.AttachedOwnerTypeName, part.AttachedPropertyName);
+			if (property is null)
+				return;
+
+			part.AttachedPropertyName = property.PropertyName;
+			part.Arguments = new object[] { property };
+			part.LastGetter = s_getValueMethod;
+			if (!property.IsReadOnly)
+			{
+				part.LastSetter = s_setValueMethod;
+				part.SetterType = property.ReturnType;
+				part.IsBindablePropertySetter = true;
+				part.BindablePropertyField = property;
+			}
+		}
+
+		BindableProperty ResolveAttachedProperty(string ownerTypeName, string propertyName)
+		{
+			Type ownerType = null;
+			if (Binding is Binding { AttachedPropertyOwnerTypes: { } ownerTypes })
+				ownerTypes.TryGetValue(ownerTypeName, out ownerType);
+
+			// Without a XAML type resolver, unprefixed owners are looked up among the Microsoft.Maui.Controls types.
+			if (ownerType is null && !ownerTypeName.Contains(':', StringComparison.Ordinal))
+				ownerType = typeof(BindableObject).Assembly.GetType($"{typeof(BindableObject).Namespace}.{ownerTypeName}");
+
+			return ownerType?.GetField($"{propertyName}Property", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)?.GetValue(null) as BindableProperty;
 		}
 
 		// SubscribeToAncestryChanges, ClearAncestryChangeSubscriptions, FindAncestryIndex, and
@@ -697,6 +771,18 @@ namespace Microsoft.Maui.Controls
 				Content = content;
 				IsIndexer = isIndexer;
 
+				if (!isIndexer && content.Length > 2 && content[0] == '(' && content[^1] == ')')
+				{
+					var member = content.AsSpan(1, content.Length - 2).Trim();
+					var lastDot = member.LastIndexOf('.');
+					if (lastDot <= 0 || lastDot == member.Length - 1)
+						throw new FormatException($"Attached property part '{content}' must be of the form '(Type.Property)'");
+
+					IsAttached = true;
+					AttachedOwnerTypeName = member.Slice(0, lastDot).Trim().ToString();
+					AttachedPropertyName = member.Slice(lastDot + 1).Trim().ToString();
+				}
+
 				_changeHandler = PropertyChanged;
 			}
 
@@ -724,6 +810,14 @@ namespace Microsoft.Maui.Controls
 			}
 
 			public object[] Arguments { get; set; }
+
+			public BindableProperty AttachedProperty { get; set; }
+
+			public string AttachedOwnerTypeName { get; }
+
+			public string AttachedPropertyName { get; set; }
+
+			public bool IsAttached { get; }
 
 			public object BindablePropertyField { get; set; }
 
@@ -765,7 +859,7 @@ namespace Microsoft.Maui.Controls
 						else if (name != part.IndexerName)
 							return;
 					}
-					else if (name != part.Content)
+					else if (name != (part.IsAttached ? part.AttachedPropertyName : part.Content))
 					{
 						return;
 					}

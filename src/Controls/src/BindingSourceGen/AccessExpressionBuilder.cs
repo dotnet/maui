@@ -16,11 +16,13 @@ public static class AccessExpressionBuilder
 		=> nextPart switch
 		{
 			Cast { TargetType: var targetType } => $"({previousExpression} as {CastTargetName(targetType)})",
+			ConditionalAccess { Part: AttachedPropertyAccess attached } => $"(({attached.PropertyType.GlobalName}?){previousExpression}?.GetValue({attached.FieldExpression}))",
 			ConditionalAccess conditionalAccess => ExtendExpression($"{previousExpression}?", conditionalAccess.Part, sourceExpression, formatArgument),
 			IndexAccess index => FormatIndexAccess(previousExpression, index),
 			MemberAccess { Kind: AccessorKind.Field, IsGetterAccessible: false } memberAccess => $"{CreateUnsafeFieldAccessorMethodName(memberAccess.MemberName)}({previousExpression})",
 			MemberAccess { Kind: AccessorKind.Property, IsGetterAccessible: false } memberAccess => $"{CreateUnsafePropertyAccessorGetMethodName(memberAccess.MemberName)}({previousExpression})",
 			MemberAccess memberAccess => $"{previousExpression}.{memberAccess.MemberName}",
+			AttachedPropertyAccess attached => $"(({attached.PropertyType}){previousExpression}.GetValue({attached.FieldExpression}))",
 			MethodCall method => $"{previousExpression}.{method.MethodName}{method.TypeArguments}({(method.Arguments.Length == 0 ? "" : string.Join(", ", method.Arguments.Select(argument => formatArgument?.Invoke(argument) ?? ArgumentExpression(argument, sourceExpression))))})",
 			_ => throw new NotSupportedException($"Unsupported path part type: {nextPart.GetType()}"),
 		};

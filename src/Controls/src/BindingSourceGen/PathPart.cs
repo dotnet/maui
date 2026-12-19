@@ -171,6 +171,23 @@ public sealed record MethodCall(
 	public bool Equals(IPathPart other) => other is MethodCall method && Equals(method);
 }
 
+/// <summary>
+/// Reads or writes an attached bindable property, e.g. <c>(Grid.Row)</c>, on a <c>BindableObject</c>.
+/// </summary>
+/// <param name="OwnerType">The type declaring the <c>{PropertyName}Property</c> field.</param>
+/// <param name="PropertyName">The bindable property name, used to observe its changes.</param>
+/// <param name="PropertyType">The type of the attached property value.</param>
+public sealed record AttachedPropertyAccess(
+	TypeDescription OwnerType,
+	string PropertyName,
+	TypeDescription PropertyType) : IPathPart
+{
+	public string FieldExpression => $"{OwnerType.GlobalName}.{PropertyName}Property";
+
+	public bool Equals(IPathPart other)
+		=> other is AttachedPropertyAccess attached && Equals(attached);
+}
+
 public sealed record MethodArgument(string ParameterType, EquatableArray<IPathPart> Path, string? Constant = null)
 {
 	internal bool RequiresCallerScope { get; init; }
