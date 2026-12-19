@@ -199,6 +199,7 @@ jobs:
         env:
           PR_NUMBER: ${{ inputs.pr_number }}
         with:
+          retries: 3
           script: |
             const number = Number(process.env.PR_NUMBER);
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
@@ -213,6 +214,7 @@ jobs:
         env:
           PR_NUMBER: ${{ inputs.pr_number }}
         with:
+          retries: 3
           script: |
             const number = Number(process.env.PR_NUMBER);
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });

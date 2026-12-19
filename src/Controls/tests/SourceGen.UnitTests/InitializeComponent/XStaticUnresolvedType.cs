@@ -365,4 +365,67 @@ public partial class TestPage
 		Assert.False(result.Diagnostics.Any());
 		Assert.Equal(expected, generated, ignoreLineEndingDifferences: true);
 	}
+
+	const string TestPageCode =
+"""
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Test
+{
+	[XamlProcessing(XamlInflator.SourceGen)]
+	partial class TestPage : ContentPage
+	{
+		public TestPage()
+		{
+			InitializeComponent();
+		}
+	}
+}
+""";
+
+	[Fact]
+	public void XStaticMissingMemberReportsMemberAndXamlLocation()
+	{
+		var xaml =
+"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Test.TestPage">
+    <Label TextColor="{x:Static Colors.NoSuchColor}" />
+</ContentPage>
+""";
+
+		var (result, _) = RunGenerator(xaml, TestPageCode, assertNoCompilationErrors: false);
+
+		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIG1001");
+		Assert.Contains("Microsoft.Maui.Graphics.Colors.NoSuchColor", diagnostic.GetMessage(), StringComparison.Ordinal);
+		var span = diagnostic.Location.GetLineSpan();
+		Assert.Equal("Test.xaml", span.Path);
+		Assert.Equal(5, span.StartLinePosition.Line + 1);
+		Assert.Equal(12, span.StartLinePosition.Character);
+	}
+
+	[Fact]
+	public void XStaticMissingTypeReportsXamlLocation()
+	{
+		var xaml =
+"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Test.TestPage">
+    <Label Text="{x:Static NoSuchType.Value}" />
+</ContentPage>
+""";
+
+		var (result, _) = RunGenerator(xaml, TestPageCode, assertNoCompilationErrors: false);
+
+		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIG1001");
+		Assert.Contains("NoSuchType", diagnostic.GetMessage(), StringComparison.Ordinal);
+		var span = diagnostic.Location.GetLineSpan();
+		Assert.Equal("Test.xaml", span.Path);
+		Assert.Equal(5, span.StartLinePosition.Line + 1);
+	}
 }

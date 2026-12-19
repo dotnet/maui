@@ -82,6 +82,7 @@ jobs:
         if: github.event_name == 'issue_comment'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
+          retries: 3
           script: |
             core.setOutput('authorized', 'false');
             const body = context.payload.comment?.body || '';
@@ -101,6 +102,7 @@ jobs:
         if: github.event_name == 'workflow_run'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
+          retries: 3
           script: |
             // The trigger ran for PR code, so its artifact is untrusted: accept a PR number only, then re-read the PR.
             const { data } = await github.rest.actions.listWorkflowRunArtifacts({ ...context.repo, run_id: context.payload.workflow_run.id, name: 'readiness-pr' });
@@ -140,5 +142,6 @@ jobs:
           MAX_IN_FLIGHT: ${{ vars.AUTOPILOT_READINESS_MAX_IN_FLIGHT || '10' }}
           QUIET_MINUTES: ${{ vars.AUTOPILOT_READINESS_QUIET_MINUTES || '0' }}
         with:
+          retries: 3
           script: |
             await require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/autopilot-readiness.js`)({ github, context, core });

@@ -670,7 +670,7 @@ namespace Microsoft.Maui.DeviceTests
 				var nativeView = handler.Controller.CollectionView;
 				await AssertEventually(() => nativeView.Window is not null && nativeView.Bounds.Height > 0 &&
 					nativeView.NumberOfSections() == groups.Length);
-				using var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
+				var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
 				Assert.Null(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
 
 				collectionView.ScrollToGroup(targetIndex, animate: false);
@@ -747,7 +747,7 @@ namespace Microsoft.Maui.DeviceTests
 				var nativeView = handler.Controller.CollectionView;
 				await AssertEventually(() => nativeView.Window is not null &&
 					nativeView.Bounds.Height > 0 && nativeView.NumberOfSections() == groups.Count);
-				using var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
+				var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
 				Assert.Null(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
 				Assert.Equal(emptyTarget ? 0 : 5, (int)nativeView.NumberOfItemsInSection(targetIndex));
 				double initialOffset = nativeView.ContentOffset.Y;
@@ -2215,8 +2215,8 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
 				var platform = useItems2
-					? ((CollectionViewHandler2)handler).Controller.CollectionView
-					: ((CollectionViewHandler)handler).Controller.CollectionView;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.CollectionView
+					: ((CollectionViewHandler)collectionView.Handler).Controller.CollectionView;
 				UILabel[] GetLabels() => useItems2
 					? platform.VisibleCells.OfType<DefaultCell2>().Select(cell => cell.Label).ToArray()
 					: platform.VisibleCells.OfType<DefaultCell>().Select(cell => cell.Label).ToArray();
@@ -2415,8 +2415,8 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
 				var platform = useItems2
-					? ((CollectionViewHandler2)handler).Controller.CollectionView
-					: ((CollectionViewHandler)handler).Controller.CollectionView;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.CollectionView
+					: ((CollectionViewHandler)collectionView.Handler).Controller.CollectionView;
 #pragma warning restore CS0618
 				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
 				using var a = NSIndexPath.FromItemSection(0, 0);
@@ -2469,8 +2469,8 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
 				var platform = useItems2
-					? ((CollectionViewHandler2)handler).Controller.CollectionView
-					: ((CollectionViewHandler)handler).Controller.CollectionView;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.CollectionView
+					: ((CollectionViewHandler)collectionView.Handler).Controller.CollectionView;
 				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
 				using var previousIndex = NSIndexPath.FromItemSection(0, 1);
 				using var tappedIndex = NSIndexPath.FromItemSection(0, 2);
@@ -2579,11 +2579,11 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, handler =>
 			{
 				var platform = useItems2
-					? ((CollectionViewHandler2)handler).Controller.CollectionView
-					: ((CollectionViewHandler)handler).Controller.CollectionView;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.CollectionView
+					: ((CollectionViewHandler)collectionView.Handler).Controller.CollectionView;
 				var source = useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)collectionView.Handler).Controller.ItemsSource;
 				using var index = NSIndexPath.FromItemSection(0, 0);
 				Assert.Equal("A", source[index]);
 				backing[0] = "B";
@@ -2639,11 +2639,11 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, handler =>
 			{
 				var platform = useItems2
-					? ((CollectionViewHandler2)handler).Controller.CollectionView
-					: ((CollectionViewHandler)handler).Controller.CollectionView;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.CollectionView
+					: ((CollectionViewHandler)collectionView.Handler).Controller.CollectionView;
 				var source = useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)collectionView.Handler).Controller.ItemsSource;
 #pragma warning restore CS0618
 				using var index = NSIndexPath.FromItemSection(0, 0);
 				Assert.Equal("A", source[index]);
@@ -2696,11 +2696,11 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, handler =>
 			{
 				var platform = useItems2
-					? ((CollectionViewHandler2)handler).Controller.CollectionView
-					: ((CollectionViewHandler)handler).Controller.CollectionView;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.CollectionView
+					: ((CollectionViewHandler)collectionView.Handler).Controller.CollectionView;
 				var source = Assert.IsAssignableFrom<IObservableItemsViewSource>(useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource);
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)collectionView.Handler).Controller.ItemsSource);
 #pragma warning restore CS0618
 				using var index = NSIndexPath.FromItemSection(0, 0);
 				Assert.Equal("A", source[index]);
@@ -2753,11 +2753,11 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, handler =>
 			{
 				var platform = useItems2
-					? ((CollectionViewHandler2)handler).Controller.CollectionView
-					: ((CollectionViewHandler)handler).Controller.CollectionView;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.CollectionView
+					: ((CollectionViewHandler)collectionView.Handler).Controller.CollectionView;
 				var source = useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)collectionView.Handler).Controller.ItemsSource;
 #pragma warning restore CS0618
 				using var index = NSIndexPath.FromItemSection(0, 0);
 				var observedSource = Assert.IsAssignableFrom<IObservableItemsViewSource>(
@@ -2810,11 +2810,11 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
 				var platform = useItems2
-					? ((CollectionViewHandler2)handler).Controller.CollectionView
-					: ((CollectionViewHandler)handler).Controller.CollectionView;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.CollectionView
+					: ((CollectionViewHandler)collectionView.Handler).Controller.CollectionView;
 				var source = useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)collectionView.Handler).Controller.ItemsSource;
 #pragma warning restore CS0618
 				using var index = NSIndexPath.FromItemSection(0, 0);
 				var observedSource = Assert.IsAssignableFrom<IObservableItemsViewSource>(
@@ -2880,11 +2880,11 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, handler =>
 			{
 				platform = useItems2
-					? ((CollectionViewHandler2)handler).Controller.CollectionView
-					: ((CollectionViewHandler)handler).Controller.CollectionView;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.CollectionView
+					: ((CollectionViewHandler)collectionView.Handler).Controller.CollectionView;
 				var source = useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)collectionView.Handler).Controller.ItemsSource;
 #pragma warning restore CS0618
 				using var index = NSIndexPath.FromItemSection(1, 1);
 				var child = Assert.IsType<ObservableItemsSource>(source.GroupItemsViewSource(index));
@@ -2929,8 +2929,8 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, handler =>
 			{
 				var source = useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)collectionView.Handler).Controller.ItemsSource;
 #pragma warning restore CS0618
 				using var index = NSIndexPath.FromItemSection(0, 0);
 				Assert.Equal("Original", source[index]);
@@ -3041,11 +3041,11 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
 				var platform = useItems2
-					? ((CollectionViewHandler2)handler).Controller.CollectionView
-					: ((CollectionViewHandler)handler).Controller.CollectionView;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.CollectionView
+					: ((CollectionViewHandler)collectionView.Handler).Controller.CollectionView;
 				var source = useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)collectionView.Handler).Controller.ItemsSource;
 #pragma warning restore CS0618
 				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
 				using var index = NSIndexPath.FromItemSection(1, 1);
@@ -3110,11 +3110,11 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
 				var platform = useItems2
-					? ((CollectionViewHandler2)handler).Controller.CollectionView
-					: ((CollectionViewHandler)handler).Controller.CollectionView;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.CollectionView
+					: ((CollectionViewHandler)collectionView.Handler).Controller.CollectionView;
 				var source = useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)collectionView.Handler).Controller.ItemsSource;
 				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
 				using var index = NSIndexPath.FromItemSection(0, 0);
 				var item = source[index];
@@ -3205,11 +3205,11 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
 				var controller = useItems2
-					? (UICollectionViewController)((CollectionViewHandler2)handler).Controller
-					: ((CollectionViewHandler)handler).Controller;
+					? (UICollectionViewController)((CollectionViewHandler2)collectionView.Handler).Controller
+					: ((CollectionViewHandler)collectionView.Handler).Controller;
 				var source = useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)collectionView.Handler).Controller.ItemsSource;
 				using var last = NSIndexPath.FromItemSection(0, 1);
 				Assert.Equal("Second section", source[last]);
 
@@ -3261,11 +3261,11 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
 				var platform = useItems2
-					? ((CollectionViewHandler2)handler).Controller.CollectionView
-					: ((CollectionViewHandler)handler).Controller.CollectionView;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.CollectionView
+					: ((CollectionViewHandler)collectionView.Handler).Controller.CollectionView;
 				var source = useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)collectionView.Handler).Controller.ItemsSource;
 				using var initial = NSIndexPath.FromItemSection(0, 0);
 				var selected = source[initial];
 				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
@@ -3325,11 +3325,11 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
 				var platform = useItems2
-					? ((CollectionViewHandler2)handler).Controller.CollectionView
-					: ((CollectionViewHandler)handler).Controller.CollectionView;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.CollectionView
+					: ((CollectionViewHandler)collectionView.Handler).Controller.CollectionView;
 				var source = useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)collectionView.Handler).Controller.ItemsSource;
 				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
 				using var first = NSIndexPath.FromItemSection(0, 0);
 				using var second = NSIndexPath.FromItemSection(1, 0);
@@ -3583,8 +3583,8 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
 				var source = useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)collectionView.Handler).Controller.ItemsSource;
 #pragma warning restore CS0618
 				using var first = NSIndexPath.FromItemSection(0, 0);
 				var survivor = source[first];
@@ -3632,8 +3632,8 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
 				var source = useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)collectionView.Handler).Controller.ItemsSource;
 #pragma warning restore CS0618
 				using var first = NSIndexPath.FromItemSection(0, 0);
 				Assert.Equal(2, source.ItemCount);
@@ -3681,8 +3681,8 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
 				var source = useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)collectionView.Handler).Controller.ItemsSource;
 #pragma warning restore CS0618
 				var drained = new TaskCompletionSource();
 				var worker = new System.Threading.Thread(() =>
@@ -3739,8 +3739,8 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
 				var source = useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)collectionView.Handler).Controller.ItemsSource;
 #pragma warning restore CS0618
 				using var first = NSIndexPath.FromItemSection(0, 0);
 				using var second = NSIndexPath.FromItemSection(1, 0);
@@ -3813,11 +3813,11 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(view, handler =>
 			{
 				var platform = useItems2
-					? ((CollectionViewHandler2)handler).Controller.CollectionView
-					: ((CollectionViewHandler)handler).Controller.CollectionView;
+					? ((CollectionViewHandler2)view.Handler).Controller.CollectionView
+					: ((CollectionViewHandler)view.Handler).Controller.CollectionView;
 				var source = useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+					? ((CollectionViewHandler2)view.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)view.Handler).Controller.ItemsSource;
 				view.ItemTapped += (_, _) => { };
 				using var first = NSIndexPath.FromItemSection(0, 0);
 				using var second = NSIndexPath.FromItemSection(1, 0);
@@ -3882,11 +3882,11 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(view, handler =>
 			{
 				var controller = useItems2
-					? (UICollectionViewController)((CollectionViewHandler2)handler).Controller
-					: ((CollectionViewHandler)handler).Controller;
+					? (UICollectionViewController)((CollectionViewHandler2)view.Handler).Controller
+					: ((CollectionViewHandler)view.Handler).Controller;
 				var source = useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+					? ((CollectionViewHandler2)view.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)view.Handler).Controller.ItemsSource;
 				nativeView = controller.CollectionView;
 
 				if (move)
@@ -4017,11 +4017,11 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
 				var platform = useItems2
-					? ((CollectionViewHandler2)handler).Controller.CollectionView
-					: ((CollectionViewHandler)handler).Controller.CollectionView;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.CollectionView
+					: ((CollectionViewHandler)collectionView.Handler).Controller.CollectionView;
 				var source = useItems2
-					? ((CollectionViewHandler2)handler).Controller.ItemsSource
-					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+					? ((CollectionViewHandler2)collectionView.Handler).Controller.ItemsSource
+					: ((CollectionViewHandler)collectionView.Handler).Controller.ItemsSource;
 #pragma warning restore CS0618
 				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
 				using var originalIndex = NSIndexPath.FromItemSection(0, 0);
@@ -4095,8 +4095,9 @@ namespace Microsoft.Maui.DeviceTests
 			var taps = new List<object>();
 			collectionView.ItemTapped += (_, e) => taps.Add(e.Item);
 
-			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
+			await CreateHandlerAndAddToWindow(collectionView, async () =>
 			{
+				var handler = collectionView.Handler;
 				var platform = useItems2
 					? ((CollectionViewHandler2)handler).Controller.CollectionView
 					: ((CollectionViewHandler)handler).Controller.CollectionView;

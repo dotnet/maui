@@ -42,6 +42,7 @@ on:
         PR_NUMBER: ${{ inputs.pr_number }}
         HEAD_SHA: ${{ inputs.head_sha }}
       with:
+        retries: 3
         script: |
           core.setOutput('ready', 'false');
           const number = Number(process.env.PR_NUMBER);
@@ -157,6 +158,7 @@ safe-outputs:
             PR_NUMBER: ${{ github.event.inputs.pr_number }}
             HEAD_SHA: ${{ github.event.inputs.head_sha }}
           with:
+            retries: 3
             script: |
               const output = JSON.parse(require('fs').readFileSync(process.env.GH_AW_AGENT_OUTPUT, 'utf8'));
               const item = (output.items || []).filter(i => i.type === 'readiness_verdict').pop();

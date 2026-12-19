@@ -254,8 +254,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return false;
 
 			var layout = collectionView.CollectionViewLayout;
-			using var initialPath = NSIndexPath.FromItemSection(0, section);
-			var targetGroup = source.Group(initialPath);
+			// UIKit can return a shared index path. Disposing its managed peer invalidates
+			// it for other consumers, including a reentrant layout for the same header.
+			var path = NSIndexPath.FromItemSection(0, section);
+			var targetGroup = source.Group(path);
 			var template = ItemsView.GroupHeaderTemplate;
 			const int maxCorrections = 16;
 			int corrections = 0;
@@ -313,7 +315,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				frame = default;
 				LayoutGroupHeaderIfNeeded(collectionView);
 
-				using var path = NSIndexPath.FromItemSection(0, section);
 				if (!IsCurrentTarget(path))
 					return false;
 

@@ -69,6 +69,7 @@ jobs:
         env:
           FINISHED_PRS: ${{ steps.update.outputs.finished_prs }}
         with:
+          retries: 3
           script: |
             for (const value of process.env.FINISHED_PRS.split(',')) {
               const number = Number(value);
@@ -87,6 +88,7 @@ jobs:
         env:
           FINISHED_PRS: ${{ steps.update.outputs.finished_prs }}
         with:
+          retries: 3
           script: |
             for (const value of process.env.FINISHED_PRS.split(',')) {
               const number = Number(value);
