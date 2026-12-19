@@ -4,7 +4,6 @@ using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using static Microsoft.Maui.Primitives.Dimension;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -59,9 +58,6 @@ namespace Microsoft.Maui.Handlers
 
 			if (wasGlyphOnly != (native.Content is null))
 			{
-				UpdateValue(nameof(IView.MinimumWidth));
-				UpdateValue(nameof(IView.MinimumHeight));
-
 				if (wasGlyphOnly)
 				{
 					native.ClearValue(Control.ForegroundProperty);
@@ -95,22 +91,6 @@ namespace Microsoft.Maui.Handlers
 			native.MinWidth = 0;
 			native.MinHeight = 0;
 			native.Padding = new UI.Xaml.Thickness(0);
-		}
-
-		static void MapMinimumWidth(ICheckBoxHandler handler, ICheckBox check)
-		{
-			if (handler.PlatformView is { Content: null } native && !IsMinimumSet(check.MinimumWidth))
-				native.MinWidth = 0;
-			else
-				PropertyMapper.GetPropertyDirect(ViewMapper, nameof(IView.MinimumWidth))?.Invoke(handler, check);
-		}
-
-		static void MapMinimumHeight(ICheckBoxHandler handler, ICheckBox check)
-		{
-			if (handler.PlatformView is { Content: null } native && !IsMinimumSet(check.MinimumHeight))
-				native.MinHeight = 0;
-			else
-				PropertyMapper.GetPropertyDirect(ViewMapper, nameof(IView.MinimumHeight))?.Invoke(handler, check);
 		}
 
 		void OnCheckBoxLoaded(object sender, RoutedEventArgs e)

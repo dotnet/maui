@@ -19,6 +19,14 @@ namespace Microsoft.Maui.DeviceTests
 				var checkBox = new CheckBoxStub { MinimumWidth = 180, MinimumHeight = 75 };
 				var handler = CreateHandler(checkBox);
 				var native = GetNativeCheckBox(handler);
+				native.Style = new Style(typeof(CheckBox))
+				{
+					Setters =
+					{
+						new Setter(FrameworkElement.MinWidthProperty, 120d),
+						new Setter(FrameworkElement.MinHeightProperty, 40d),
+					},
+				};
 				Assert.Equal(180d, native.MinWidth);
 				Assert.Equal(75d, native.MinHeight);
 
@@ -36,8 +44,19 @@ namespace Microsoft.Maui.DeviceTests
 				checkBox.MinimumHeight = double.NaN;
 				handler.UpdateValue(nameof(IView.MinimumWidth));
 				handler.UpdateValue(nameof(IView.MinimumHeight));
-				Assert.Equal(0d, native.MinWidth);
-				Assert.Equal(0d, native.MinHeight);
+				Assert.Equal(120d, native.MinWidth);
+				Assert.Equal(40d, native.MinHeight);
+			});
+		}
+
+		[Fact]
+		public Task GlyphOnlyCheckBoxInheritsStyleMinimums()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var native = GetNativeCheckBox(CreateHandler(new CheckBoxStub()));
+				Assert.Same(DependencyProperty.UnsetValue, native.ReadLocalValue(FrameworkElement.MinWidthProperty));
+				Assert.Same(DependencyProperty.UnsetValue, native.ReadLocalValue(FrameworkElement.MinHeightProperty));
 			});
 		}
 

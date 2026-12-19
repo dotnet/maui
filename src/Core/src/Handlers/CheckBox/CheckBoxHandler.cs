@@ -59,7 +59,7 @@ namespace Microsoft.Maui.Handlers
 				}
 			},
 #endif
-#if __ANDROID__ || WINDOWS
+#if __ANDROID__
 			[nameof(IView.MinimumWidth)] = MapMinimumWidth,
 			[nameof(IView.MinimumHeight)] = MapMinimumHeight,
 #endif
