@@ -80,17 +80,18 @@ namespace Microsoft.Maui.DeviceTests
 						searchBar.SetBinding(Controls.SearchBar.CancelButtonColorProperty,
 							new Controls.AppThemeBinding { Light = Graphics.Colors.Blue, Dark = Graphics.Colors.Red });
 
+						await AssertEventually(() => searchBar.CancelButtonColor == Graphics.Colors.Blue);
 						Assert.True(searchBar.Focus());
 						await AssertEventually(() => searchBar.IsFocused && handler.PlatformView.ShowsCancelButton);
-						// The overlay depends on UIKit's icon hierarchy; the native color mapping does not.
-						await AssertEventually(() => GetNativeCancelButtonColor(handler) == Graphics.Colors.Blue,
+						// UIKit can replace the icon tint during layout. Assert the color stored on the native button.
+						await AssertEventually(() => GetNativeCancelButtonTitleColor(handler) == Graphics.Colors.Blue,
 							message: "The native cancel button did not receive the light theme color.");
 
 						app.UserAppTheme = AppTheme.Dark;
 						await AssertEventually(() => searchBar.CancelButtonColor == Graphics.Colors.Red);
 						Assert.True(searchBar.IsFocused);
 						Assert.True(handler.PlatformView.ShowsCancelButton);
-						await AssertEventually(() => GetNativeCancelButtonColor(handler) == Graphics.Colors.Red,
+						await AssertEventually(() => GetNativeCancelButtonTitleColor(handler) == Graphics.Colors.Red,
 							message: "The native cancel button did not receive the dark theme color.");
 					}
 					finally
@@ -163,8 +164,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		static Graphics.Color? GetNativeCancelButtonColor(SearchBarHandler handler)
 		{
-			var cancelButton = GetPlatformControl(handler).FindDescendantView<UIButton>(
-				button => button.FindParent(view => view is UITextField) is null);
+			var cancelButton = FindNativeCancelButton(handler);
 			if (cancelButton is null)
 				return null;
 
@@ -173,6 +173,13 @@ namespace Microsoft.Maui.DeviceTests
 
 			return cancelButton.TitleColor(UIControlState.Normal)?.ToColor();
 		}
+
+		static Graphics.Color? GetNativeCancelButtonTitleColor(SearchBarHandler handler) =>
+			FindNativeCancelButton(handler)?.TitleColor(UIControlState.Normal)?.ToColor();
+
+		static UIButton? FindNativeCancelButton(SearchBarHandler handler) =>
+			GetPlatformControl(handler).FindDescendantView<UIButton>(
+				button => button.FindParent(view => view is UITextField) is null);
 #nullable restore
 
 		static int GetPlatformSelectionLength(SearchBarHandler searchBarHandler)

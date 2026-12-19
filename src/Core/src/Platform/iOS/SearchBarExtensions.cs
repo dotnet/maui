@@ -212,58 +212,46 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
-			var attachmentVersion = (uiSearchBar as MauiSearchBar)?.AttachmentVersion;
-
 			// We can't cache the cancel button reference because iOS drops it when it's not displayed
 			// and creates a brand new one when necessary, so we have to look for it each time.
 			// Exclude UIButton instances that are descendants of UITextField — those are the
 			// text-clear button inside the search field, not the cancel button outside it.
 			var cancelButton = FindCancelButton(uiSearchBar);
+			var useOverlay = OperatingSystem.IsIOSVersionAtLeast(26);
 
-			if (cancelButton == null)
+			if (searchBar.CancelButtonColor is { } color)
 			{
-				// Cancel button is hidden — remove any overlay we previously added
-				if (OperatingSystem.IsIOSVersionAtLeast(26))
-					RemoveCancelButtonOverlay(uiSearchBar);
-				return;
-			}
+				if (cancelButton is not null)
+					ApplyCancelButtonColor(cancelButton, color.ToPlatform());
 
-			if (searchBar.CancelButtonColor != null)
-			{
-				var platformColor = searchBar.CancelButtonColor.ToPlatform();
-
-				cancelButton.SetTitleColor(platformColor, UIControlState.Normal);
-				cancelButton.SetTitleColor(platformColor, UIControlState.Highlighted);
-				cancelButton.SetTitleColor(platformColor, UIControlState.Disabled);
-
-				// On Mac, the cancel button is rendered as an icon (X mark) rather than text,
-				// so TintColor must be used to apply the color to the icon.
-				if (cancelButton.TraitCollection.UserInterfaceIdiom == UIUserInterfaceIdiom.Mac)
+				// UIKit may create or replace the button during layout or a theme transition.
+				if (useOverlay || OperatingSystem.IsMacCatalyst())
 				{
-					cancelButton.TintColor = platformColor;
-				}
-
-				// On iOS 26+, UIKit overrides TintColor/UIButtonConfiguration on every layout
-				// pass, making standard color APIs ineffective for the cancel button icon.
-				// Place a colored UIImageView sibling on top of the cancel button to apply
-				// the color outside UIButton's rendering pipeline.
-				// Defer via DispatchAsync so the cancel button frame is valid after layout.
-				// Capture the search bar (not the button) to always look up the current
-				// cancel button instance — iOS 26 may recreate it during theme transitions.
-				if (OperatingSystem.IsIOSVersionAtLeast(26))
-				{
-					ScheduleCancelButtonOverlay(new(uiSearchBar), new(searchBar), attachmentVersion, 0);
+					if (useOverlay && cancelButton is null)
+						RemoveCancelButtonOverlay(uiSearchBar);
+					ScheduleCancelButtonColor(new(uiSearchBar), new(searchBar), (uiSearchBar as MauiSearchBar)?.AttachmentVersion, useOverlay, 0);
 				}
 			}
-			else if (OperatingSystem.IsIOSVersionAtLeast(26))
+			else if (useOverlay)
 			{
 				// CancelButtonColor was cleared — remove any overlay we previously added
 				RemoveCancelButtonOverlay(uiSearchBar);
 			}
 		}
 
-		static void ScheduleCancelButtonOverlay(WeakReference<UISearchBar> nativeView, WeakReference<ISearchBar> virtualView,
-			int? attachmentVersion, int retryCount)
+		static void ApplyCancelButtonColor(UIButton button, UIColor color)
+		{
+			button.SetTitleColor(color, UIControlState.Normal);
+			button.SetTitleColor(color, UIControlState.Highlighted);
+			button.SetTitleColor(color, UIControlState.Disabled);
+
+			// Mac Catalyst uses an icon rather than a title.
+			if (button.TraitCollection.UserInterfaceIdiom == UIUserInterfaceIdiom.Mac)
+				button.TintColor = color;
+		}
+
+		static void ScheduleCancelButtonColor(WeakReference<UISearchBar> nativeView, WeakReference<ISearchBar> virtualView,
+			int? attachmentVersion, bool useOverlay, int retryCount)
 		{
 			CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() =>
 			{
@@ -275,10 +263,25 @@ namespace Microsoft.Maui.Platform
 
 				// The desired color may have changed since the update was queued.
 				if (view.CancelButtonColor is not { } color)
-					RemoveCancelButtonOverlay(searchBar);
-				else if (FindCancelButton(searchBar) is { } button &&
-					!TryApplyCancelButtonOverlay(searchBar, button, color.ToPlatform()) && retryCount < 2)
-					ScheduleCancelButtonOverlay(nativeView, virtualView, attachmentVersion, retryCount + 1);
+				{
+					if (useOverlay)
+						RemoveCancelButtonOverlay(searchBar);
+					return;
+				}
+
+				if (FindCancelButton(searchBar) is { } button)
+				{
+					var platformColor = color.ToPlatform();
+					if (!object.Equals(button.TitleColor(UIControlState.Normal), platformColor))
+						ApplyCancelButtonColor(button, platformColor);
+
+					// The overlay keeps the icon colored when UIKit reapplies its own tint.
+					if (!useOverlay || TryApplyCancelButtonOverlay(searchBar, button, platformColor))
+						return;
+				}
+
+				if (retryCount < 2)
+					ScheduleCancelButtonColor(nativeView, virtualView, attachmentVersion, useOverlay, retryCount + 1);
 			});
 		}
 
