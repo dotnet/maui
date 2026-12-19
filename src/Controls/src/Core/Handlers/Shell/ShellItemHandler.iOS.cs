@@ -1146,13 +1146,17 @@ namespace Microsoft.Maui.Controls.Handlers
 
         internal void OnTraitCollectionDidChange(UITraitCollection? previousTraitCollection)
         {
-            if (_tabBarController is null)
+            if (_tabManager is not { } manager || ((IElementHandler)this).VirtualView is not ShellItem shellItem)
             {
                 return;
             }
 
             if (previousTraitCollection?.HorizontalSizeClass != _tabBarController.TraitCollection.HorizontalSizeClass)
+            {
                 ReconcileMoreNavigationStack();
+                if (!ReferenceEquals(manager, _tabManager) || !ReferenceEquals(shellItem, ((IElementHandler)this).VirtualView))
+                    return;
+            }
 
             if (previousTraitCollection?.VerticalSizeClass == _tabBarController.TraitCollection.VerticalSizeClass)
             {

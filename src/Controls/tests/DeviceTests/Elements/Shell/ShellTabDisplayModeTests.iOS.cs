@@ -654,6 +654,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, false, true, false)]
 		[InlineData(true, false, false, true, false)]
 		[InlineData(true, false, false, true, true)]
+		[InlineData(true, true, false, true, true)]
 		public async Task AdaptiveSidebarOverflowSectionKeepsOwnNavigationStack(bool useShellHandlerHierarchy, bool resizeAutomatic, bool returnWithRootOnly, bool popToMoreList, bool disconnectDuringPop)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
@@ -719,12 +720,16 @@ namespace Microsoft.Maui.DeviceTests
 						shell.PropertyChanged += DisconnectOnCurrentStateChange;
 						try
 						{
-							// Leave the pop unreported until the item handler reconciles it from layout.
+							// Leave the pop unreported until the item handler reconciles it.
 							more.WeakDelegate = null;
 							Assert.Contains(nativeDetail, more.PopToRootViewController(false));
 							Assert.Same(detail, shell.CurrentPage);
-							((Microsoft.Maui.Platform.ITabBarManagerDelegate)itemHandler).OnViewDidLayoutSubviews();
+							if (resizeAutomatic)
+								itemHandler.OnTraitCollectionDidChange(previousTraitCollection: null);
+							else
+								((Microsoft.Maui.Platform.ITabBarManagerDelegate)itemHandler).OnViewDidLayoutSubviews();
 							Assert.Null(((IElementHandler)itemHandler).VirtualView);
+							Assert.Equal(IntPtr.Zero, (IntPtr)controller.Handle);
 						}
 						finally
 						{
