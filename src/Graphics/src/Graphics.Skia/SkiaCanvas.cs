@@ -46,7 +46,7 @@ namespace Microsoft.Maui.Graphics.Skia
 		/// </summary>
 		public override float DisplayScale => _displayScale;
 
-		internal float DisplayTransformScale { get; set; } = 1;
+		internal (float X, float Y) DisplayTransformScale { get; set; } = (1, 1);
 
 		/// <summary>
 		/// Gets or sets the underlying SkiaSharp canvas.
@@ -832,9 +832,9 @@ namespace Microsoft.Maui.Graphics.Skia
 
 		protected override void PlatformConcatenateTransform(Matrix3x2 transform)
 		{
-			// Post-concatenation uses output coordinates, so only display density scales its offset.
-			transform.M31 *= DisplayTransformScale;
-			transform.M32 *= DisplayTransformScale;
+			// Post-concatenation uses output coordinates, so rasterization scale, not drawable zoom, scales the offset.
+			transform.M31 *= DisplayTransformScale.X;
+			transform.M32 *= DisplayTransformScale.Y;
 			_canvas.SetMatrix(SKMatrix44.Concat(_canvas.TotalMatrix44, new SKMatrix44(transform.AsMatrix())));
 		}
 

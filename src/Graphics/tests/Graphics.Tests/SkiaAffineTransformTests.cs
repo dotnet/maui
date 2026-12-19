@@ -63,9 +63,11 @@ public class SkiaAffineTransformTests
 	}
 
 	[Theory]
-	[InlineData(1, 10, 5, 4)]
-	[InlineData(2, 20, 10, 8)]
-	public void PatternBitmapScalesRecordedAffineTranslation(float scale, int left, int top, int size)
+	[InlineData(1, null, 10, 5, 4, 4)]
+	[InlineData(2, null, 20, 10, 8, 8)]
+	[InlineData(2, 2f, 20, 10, 8, 8)]
+	[InlineData(2, 3f, 20, 15, 8, 12)]
+	public void PatternBitmapScalesRecordedAffineTranslation(float scaleX, float? scaleY, int left, int top, int width, int height)
 	{
 		using var recording = new PictureCanvas(0, 0, 30, 20);
 		recording.ConcatenateTransform(Matrix3x2.CreateTranslation(10, 5));
@@ -74,14 +76,16 @@ public class SkiaAffineTransformTests
 		recording.FillRectangle(0, 0, 4, 4);
 		var paint = new PatternPaint { Pattern = new PicturePattern(recording.Picture) };
 
-		using var bitmap = paint.GetPatternBitmap(scale);
+		using var bitmap = scaleY is float y
+			? paint.GetPatternBitmap(scaleX, y, currentFigure: null)
+			: paint.GetPatternBitmap(scaleX);
 
 		Assert.Equal(SKColors.Red, bitmap.GetPixel(left, top));
-		Assert.Equal(SKColors.Red, bitmap.GetPixel(left + size - 1, top + size - 1));
+		Assert.Equal(SKColors.Red, bitmap.GetPixel(left + width - 1, top + height - 1));
 		Assert.Equal(0, bitmap.GetPixel(left - 1, top).Alpha);
 		Assert.Equal(0, bitmap.GetPixel(left, top - 1).Alpha);
-		Assert.Equal(0, bitmap.GetPixel(left + size, top).Alpha);
-		Assert.Equal(0, bitmap.GetPixel(left, top + size).Alpha);
+		Assert.Equal(0, bitmap.GetPixel(left + width, top).Alpha);
+		Assert.Equal(0, bitmap.GetPixel(left, top + height).Alpha);
 	}
 
 	[Theory]
@@ -92,7 +96,7 @@ public class SkiaAffineTransformTests
 		using var bitmap = new SKBitmap(80, 60);
 		bitmap.Erase(SKColors.Transparent);
 		using var native = new SKCanvas(bitmap);
-		using var skia = new SkiaCanvas { Canvas = native, DisplayTransformScale = 2 };
+		using var skia = new SkiaCanvas { Canvas = native, DisplayTransformScale = (2, 2) };
 		var canvas = new ScalingCanvas(skia);
 		canvas.Scale(2, 2);
 		canvas.Scale(zoom, zoom);
