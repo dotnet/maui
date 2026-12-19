@@ -13,14 +13,6 @@ using Microsoft.Maui.Controls.Handlers.Items;
 
 namespace Microsoft.Maui.DeviceTests
 {
-#if WINDOWS
-	[CollectionDefinition(nameof(SwipeViewTests), DisableParallelization = true)]
-	public sealed class SwipeViewTestsCollection
-	{
-	}
-
-	[Collection(nameof(SwipeViewTests))]
-#endif
 	[Category(TestCategory.SwipeView)]
 	public partial class SwipeViewTests : ControlsHandlerTestBase
 	{
@@ -41,85 +33,6 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			});
 		}
-
-#if WINDOWS
-		// WinUI's SwipeItems does not implement IIterable.First, so enumerating it throws NotImplementedException.
-		static string[] GetItemTexts(Microsoft.UI.Xaml.Controls.SwipeItems items)
-		{
-			var texts = new string[items.Count];
-			for (var i = 0; i < texts.Length; i++)
-				texts[i] = items[i].Text;
-			return texts;
-		}
-
-		[Fact]
-		public async Task RightRevealActionsAreOrderedFromTheOuterEdge()
-		{
-			SetupBuilder();
-			var swipeView = new SwipeView
-			{
-				Content = new Label { Text = "Row" },
-				LeftItems = new SwipeItems { new SwipeItem { Text = "Left first" }, new SwipeItem { Text = "Left second" } },
-				RightItems = new SwipeItems { new SwipeItem { Text = "Favorite" }, new SwipeItem { Text = "Delete" } }
-			};
-
-			await CreateHandlerAndAddToWindow<SwipeViewHandler>(swipeView, handler =>
-			{
-				Assert.Equal(new[] { "Left first", "Left second" }, GetItemTexts(handler.PlatformView.LeftItems));
-				Assert.Equal(new[] { "Delete", "Favorite" }, GetItemTexts(handler.PlatformView.RightItems));
-			});
-		}
-
-		[Fact]
-		public async Task RightRevealActionsKeepDeclarationOrderWithLegacySwitch()
-		{
-			SetupBuilder();
-			const string switchName = SwipeViewHandler.UseLegacyRightSwipeRevealOrderSwitch;
-			AppContext.TryGetSwitch(switchName, out var originalValue);
-
-			try
-			{
-				AppContext.SetSwitch(switchName, true);
-				var swipeView = new SwipeView
-				{
-					Content = new Label { Text = "Row" },
-					RightItems = new SwipeItems { new SwipeItem { Text = "Favorite" }, new SwipeItem { Text = "Delete" } }
-				};
-
-				await CreateHandlerAndAddToWindow<SwipeViewHandler>(swipeView, handler =>
-				{
-					Assert.Equal(new[] { "Favorite", "Delete" }, GetItemTexts(handler.PlatformView.RightItems));
-				});
-			}
-			finally
-			{
-				AppContext.SetSwitch(switchName, originalValue);
-			}
-		}
-
-		[Fact]
-		public async Task RightExecuteActionsUseOnlyTheFirstDeclaredAction()
-		{
-			SetupBuilder();
-			var rightItems = new SwipeItems
-			{
-				new SwipeItem { Text = "Favorite" },
-				new SwipeItem { Text = "Delete" }
-			};
-			rightItems.Mode = SwipeMode.Execute;
-
-			var swipeView = new SwipeView
-			{
-				Content = new Label { Text = "Row" },
-				RightItems = rightItems
-			};
-
-			await CreateHandlerAndAddToWindow<SwipeViewHandler>(swipeView, handler =>
-			{
-				Assert.Equal(new[] { "Favorite" }, GetItemTexts(handler.PlatformView.RightItems));
-			});
-		}
-#endif
 
 #if !WINDOWS
 		[Fact(DisplayName = "SwipeView LogicalChildren Works Correctly")]

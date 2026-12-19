@@ -32,9 +32,10 @@ namespace Microsoft.Maui.Platform
 			navigationView.UpdateTopNavigationViewItemTextColor(paint, null);
 		}
 
-		internal static void UpdateTopNavigationViewItemTextColor(this MauiNavigationView navigationView, Paint? paint, Paint? disabledPaint, bool resourcesOnly = false)
+		internal static void UpdateTopNavigationViewItemTextColor(this MauiNavigationView navigationView, Paint? paint, Paint? disabledPaint)
 		{
 			var brush = paint?.ToPlatform();
+			var disabledBrush = disabledPaint?.ToPlatform() ?? brush;
 
 			if (navigationView.TopNavArea is not null)
 			{
@@ -50,19 +51,17 @@ namespace Microsoft.Maui.Platform
 				}
 				else
 				{
-					// WinUI replaces or removes a resource by finding the first entry with the same value, so
-					// sharing one brush between keys makes later single-key updates hit the wrong entry.
 					navigationView.TopNavArea.Resources["TopNavigationViewItemForeground"] = brush;
-					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundPointerOver"] = paint!.ToPlatform();
-					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundPressed"] = paint!.ToPlatform();
+					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundPointerOver"] = brush;
+					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundPressed"] = brush;
 
 					//The NavigationViewItemForeground color is applied to the Expand/Collapse Chevron icon
-					navigationView.TopNavArea.Resources["NavigationViewItemForeground"] = paint!.ToPlatform();
-					navigationView.TopNavArea.Resources["NavigationViewItemForegroundPointerOver"] = paint!.ToPlatform();
-					navigationView.TopNavArea.Resources["NavigationViewItemForegroundPressed"] = paint!.ToPlatform();
+					navigationView.TopNavArea.Resources["NavigationViewItemForeground"] = brush;
+					navigationView.TopNavArea.Resources["NavigationViewItemForegroundPointerOver"] = brush;
+					navigationView.TopNavArea.Resources["NavigationViewItemForegroundPressed"] = brush;
 				}
 
-				if ((disabledPaint?.ToPlatform() ?? paint?.ToPlatform()) is not { } disabledBrush)
+				if (disabledBrush is null)
 				{
 					navigationView.TopNavArea.Resources.Remove("TopNavigationViewItemForegroundDisabled");
 				}
@@ -71,11 +70,10 @@ namespace Microsoft.Maui.Platform
 					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundDisabled"] = disabledBrush;
 				}
 
-				if (!resourcesOnly)
-					navigationView.TopNavArea.RefreshThemeResources();
+				navigationView.TopNavArea.RefreshThemeResources();
 			}
 
-			if (!resourcesOnly && navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
+			if (navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
 			{
 				foreach (var item in items)
 				{
@@ -89,9 +87,10 @@ namespace Microsoft.Maui.Platform
 			navigationView.UpdateTopNavigationViewItemTextSelectedColor(paint, null);
 		}
 
-		internal static void UpdateTopNavigationViewItemTextSelectedColor(this MauiNavigationView navigationView, Paint? paint, Paint? disabledPaint, bool resourcesOnly = false)
+		internal static void UpdateTopNavigationViewItemTextSelectedColor(this MauiNavigationView navigationView, Paint? paint, Paint? disabledPaint)
 		{
 			var brush = paint?.ToPlatform();
+			var disabledBrush = disabledPaint?.ToPlatform() ?? brush;
 
 			if (navigationView.TopNavArea is not null)
 			{
@@ -104,11 +103,11 @@ namespace Microsoft.Maui.Platform
 				else
 				{
 					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundSelected"] = brush;
-					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundSelectedPointerOver"] = paint!.ToPlatform();
-					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundSelectedPressed"] = paint!.ToPlatform();
+					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundSelectedPointerOver"] = brush;
+					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundSelectedPressed"] = brush;
 				}
 
-				if ((disabledPaint?.ToPlatform() ?? paint?.ToPlatform()) is not { } disabledBrush)
+				if (disabledBrush is null)
 				{
 					navigationView.TopNavArea.Resources.Remove("TopNavigationViewItemForegroundSelectedDisabled");
 				}
@@ -117,11 +116,10 @@ namespace Microsoft.Maui.Platform
 					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundSelectedDisabled"] = disabledBrush;
 				}
 
-				if (!resourcesOnly)
-					navigationView.TopNavArea.RefreshThemeResources();
+				navigationView.TopNavArea.RefreshThemeResources();
 			}
 
-			if (!resourcesOnly && navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
+			if (navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
 			{
 				foreach (var item in items)
 				{
@@ -208,8 +206,8 @@ namespace Microsoft.Maui.Platform
 				else
 				{
 					navigationView.TopNavArea.Resources["NavigationViewItemBackground"] = brush;
-					navigationView.TopNavArea.Resources["TopNavigationViewItemBackgroundPointerOver"] = paint!.ToPlatform();
-					navigationView.TopNavArea.Resources["TopNavigationViewItemBackgroundPressed"] = paint!.ToPlatform();
+					navigationView.TopNavArea.Resources["TopNavigationViewItemBackgroundPointerOver"] = brush;
+					navigationView.TopNavArea.Resources["TopNavigationViewItemBackgroundPressed"] = brush;
 				}
 
 				navigationView.TopNavArea.RefreshThemeResources();
@@ -238,8 +236,8 @@ namespace Microsoft.Maui.Platform
 				else
 				{
 					navigationView.TopNavArea.Resources["TopNavigationViewItemBackgroundSelected"] = brush;
-					navigationView.TopNavArea.Resources["TopNavigationViewItemBackgroundSelectedPointerOver"] = paint!.ToPlatform();
-					navigationView.TopNavArea.Resources["TopNavigationViewItemBackgroundSelectedPressed"] = paint!.ToPlatform();
+					navigationView.TopNavArea.Resources["TopNavigationViewItemBackgroundSelectedPointerOver"] = brush;
+					navigationView.TopNavArea.Resources["TopNavigationViewItemBackgroundSelectedPressed"] = brush;
 				}
 
 				navigationView.TopNavArea.RefreshThemeResources();

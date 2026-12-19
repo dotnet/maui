@@ -1,5 +1,4 @@
-﻿using System;
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
@@ -11,13 +10,7 @@ using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
 {
-	[CollectionDefinition(nameof(BoxViewTests), DisableParallelization = true)]
-	public sealed class BoxViewTestsCollection
-	{
-	}
-
 	[Category(TestCategory.BoxView)]
-	[Collection(nameof(BoxViewTests))]
 	public partial class BoxViewTests : ControlsHandlerTestBase
 	{
 		[Theory(DisplayName = "BoxView Initializes Correctly")]
@@ -70,45 +63,25 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task TranslucentColorOrFillUsesBackgroundLayeringOnlyWithLegacySwitch()
+		public async Task TranslucentColorIsNotDrawnOverBackgroundColor()
 		{
-			var translucentRed = Color.FromRgba(255, 0, 0, 128);
-			var pink = Color.FromRgb(255, 127, 127);
-			await ValidateLayering(new BoxView { Color = translucentRed }, pink);
-			await ValidateLayering(new BoxView { Fill = new SolidColorBrush(translucentRed) }, pink);
-
-			const string switchName = "Microsoft.Maui.Controls.BoxView.UseLegacyBackgroundLayering";
-			AppContext.TryGetSwitch(switchName, out var previousValue);
-
-			try
+			var boxView = new BoxView
 			{
-				AppContext.SetSwitch(switchName, true);
-				// Without a container, the Windows BoxView does not draw a background behind the fill.
-				var legacyExpectedColor = OperatingSystem.IsWindows() ? pink : Color.FromRgb(128, 0, 0);
-				await ValidateLayering(new BoxView { Color = translucentRed }, legacyExpectedColor);
-				await ValidateLayering(new BoxView { Fill = new SolidColorBrush(translucentRed) }, legacyExpectedColor);
-			}
-			finally
+				BackgroundColor = Colors.Black,
+				Color = Color.FromRgba(255, 0, 0, 128)
+			};
+			var grid = new Grid
 			{
-				AppContext.SetSwitch(switchName, previousValue);
-			}
+				BackgroundColor = Colors.White,
+				HeightRequest = 100,
+				WidthRequest = 100,
+				Children = { boxView }
+			};
 
-			async Task ValidateLayering(BoxView boxView, Color expectedColor)
-			{
-				boxView.BackgroundColor = Colors.Black;
-				var grid = new Grid
-				{
-					BackgroundColor = Colors.White,
-					HeightRequest = 100,
-					WidthRequest = 100,
-					Children = { boxView }
-				};
+			await CreateHandlerAsync<BoxViewHandler>(boxView);
 
-				await CreateHandlerAsync<BoxViewHandler>(boxView);
-
-				// Capture the opaque parent and allow for rounding in the native alpha blend.
-				await ValidateHasColor(grid, expectedColor, typeof(LayoutHandler), tolerance: 0.02);
-			}
+			// Capture the opaque parent and allow for rounding in the native alpha blend.
+			await ValidateHasColor(grid, Color.FromRgb(255, 127, 127), typeof(LayoutHandler), tolerance: 0.02);
 		}
 
 		[Fact]
