@@ -93,6 +93,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			(IEnumerable? Source, int Start, int End, bool CanReplace) _repeatedReplacement;
 
 			internal bool HasMoves => _moveCount != 0;
+			internal bool HasUnsupportedChanges => _unsupported != 0;
 			internal int GroupShiftBoundsBuildCount { get; private set; }
 			internal int RepeatedReplacementScanCount { get; private set; }
 			internal int UnverifiedChildCount => _unverified.Count;
@@ -182,9 +183,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				HasMoves && !_children.ContainsKey(snapshot) && HasOnlyUniqueNonShiftingChildChanges(grouped, allowMoves: true);
 
 			internal bool OnlyUnrelatedGroups(ObservableGroupedSource grouped, int lastEndpointGroup,
-				MarshalingObservableCollection? endpoint, int endpointIndex, int moveBoundary)
+				MarshalingObservableCollection? endpoint, int endpointIndex, int moveBoundary, int disjointRootMoves)
 			{
-				if (_unsupported != 0)
+				if (_unsupported != disjointRootMoves)
 					return false;
 
 				VerifyGroups(grouped);
@@ -261,10 +262,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			internal bool CanOvertake(ObservableGroupedSource? grouped, MarshalingObservableCollection snapshot, int start, int end,
-				bool allowOtherGroupShifts, int groupIndex, bool replacementsOnly, bool reorder, bool replaceAcrossMoves)
+				bool allowOtherGroupShifts, int groupIndex, bool replacementsOnly, bool reorder, bool replaceAcrossMoves,
+				int disjointRootMoves)
 			{
-				// Wait for all queued root edits before revalidating group membership.
-				if (_unsupported != 0 || (HasMoves && !reorder && !replaceAcrossMoves) ||
+				if (_unsupported != disjointRootMoves || (HasMoves && !reorder && !replaceAcrossMoves) ||
 					(replacementsOnly && _shiftCount != 0))
 					return false;
 				if (grouped is null)
@@ -690,9 +691,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					{
 						// A root move strictly after both endpoints preserves their flattened positions.
 						if (pending.Kind == PendingKind.BackgroundChange && grouped.HasOnlyGroupedItems &&
-							snapshot.OriginalCollection is IList && IsIndexedMove(change) &&
-							Math.Min(change.OldStartingIndex, change.NewStartingIndex) > lastEndpointGroup &&
-							Math.Max(change.OldStartingIndex, change.NewStartingIndex) <= snapshot.Count - change.NewItems!.Count)
+							IsRootMoveAfter(snapshot, change, lastEndpointGroup))
 							continue;
 						return false;
 					}
@@ -737,7 +736,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (!grouped.IsUniquePlainGroup(list, groupIndex) ||
 					(destination is not null && !grouped.IsUniquePlainGroup(destination, destinationIndex)) ||
-					!OnlyUnrelatedGroupsForReorder(grouped, Math.Max(groupIndex, destinationIndex)))
+					!OnlyUnrelatedGroupsForReorder(grouped, Math.Max(groupIndex, destinationIndex), sameGroup: destination is null))
 					return false;
 
 				_reorderingPlainGroup = true;
@@ -772,7 +771,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		bool OnlyUnrelatedGroupsForReorder(ObservableGroupedSource grouped, int lastEndpointGroup,
-			MarshalingObservableCollection? endpoint = null, int endpointIndex = -1, int moveBoundary = -1)
+			MarshalingObservableCollection? endpoint = null, int endpointIndex = -1, int moveBoundary = -1, bool sameGroup = false)
 		{
 			if (_pendingMainThreadChangeCount != 0 || _pending.Count != _pendingChangeCount)
 				return false;
@@ -789,8 +788,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_replacementMaxEnd <= endpointIndex)
 					return true;
 			}
-			return GetIndexedBacklog().OnlyUnrelatedGroups(grouped, lastEndpointGroup, endpoint, endpointIndex, moveBoundary);
+			var backlog = GetIndexedBacklog();
+			var disjointRootMoves = sameGroup && backlog.HasUnsupportedChanges
+				? CountRootMovesAfter(grouped, lastEndpointGroup) : 0;
+			return backlog.OnlyUnrelatedGroups(grouped, lastEndpointGroup, endpoint, endpointIndex, moveBoundary, disjointRootMoves);
 		}
+
+		int CountRootMovesAfter(ObservableGroupedSource grouped, int groupIndex)
+		{
+			if (!grouped.HasOnlyGroupedItems)
+				return 0;
+
+			// Such moves leave both the dragged rows and their flattened positions unchanged.
+			var count = 0;
+			foreach (var pending in _pending)
+				if (pending.Kind == PendingKind.BackgroundChange && pending.Snapshot is { IsGroupedRoot: true } root &&
+					pending.Change is { } change && IsRootMoveAfter(root, change, groupIndex))
+					count++;
+			return count;
+		}
+
+		static bool IsRootMoveAfter(MarshalingObservableCollection root, NotifyCollectionChangedEventArgs change, int groupIndex) =>
+			root.OriginalCollection is IList && IsIndexedMove(change) &&
+			Math.Min(change.OldStartingIndex, change.NewStartingIndex) > groupIndex &&
+			Math.Max(change.OldStartingIndex, change.NewStartingIndex) <= root.Count - change.NewItems!.Count;
 
 		internal bool ReorderAheadUpdatedSnapshots => _reorderingPlainGroup || _reorderAhead is
 			{ Delivered: 2 } or { Delivered: 1, ToSnapshot: null };
@@ -1957,8 +1978,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var backlog = GetIndexedBacklog();
+			var disjointRootMoves = reorder && groupIndex >= 0 && backlog.HasUnsupportedChanges && GroupedSource is { } groupedSource
+				? CountRootMovesAfter(groupedSource, groupIndex) : 0;
 			if (!backlog.CanOvertake(allowOtherGroups && !snapshot.IsGroupedRoot ? GroupedSource : null, snapshot, start, end,
-				allowOtherGroupShifts, groupIndex, replacementsOnly, reorder, replaceAcrossMoves))
+				allowOtherGroupShifts, groupIndex, replacementsOnly, reorder, replaceAcrossMoves, disjointRootMoves))
 				return false;
 
 			if (reorder && backlog.HasMoves)

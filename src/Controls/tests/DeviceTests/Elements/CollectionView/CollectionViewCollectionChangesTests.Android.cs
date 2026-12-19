@@ -1731,13 +1731,17 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(3, true)]
 		[InlineData(0, false)]
-		public Task NativeCrossGroupReorderOvertakesOnlyDisjointRootMoves(int destination, bool movesInline)
+		[InlineData(3, true, true)]
+		[InlineData(0, false, true)]
+		[InlineData(3, true, true, true)]
+		public Task NativeGroupedReorderOvertakesOnlyDisjointRootMoves(int destination, bool movesInline,
+			bool sameGroup = false, bool plain = false)
 		{
-			var first = new ObservableCollection<string> { "a", "b" };
+			IList<string> first = plain ? new List<string> { "a", "b" } : new ObservableCollection<string> { "a", "b" };
 			var second = new ObservableCollection<string> { "c", "d" };
 			var third = new ObservableCollection<string> { "e" };
 			var fourth = new ObservableCollection<string> { "f" };
-			var groups = new ObservableCollection<ObservableCollection<string>> { first, second, third, fourth };
+			var groups = new ObservableCollection<IList<string>> { first, second, third, fourth };
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = view.CanReorderItems = view.CanMixGroups = true;
 			view.AnchorMode = ScrollAnchorMode.None;
@@ -1750,13 +1754,13 @@ namespace Microsoft.Maui.DeviceTests
 				Layout(handler.PlatformView);
 				Task.Run(() => groups.Move(2, destination)).GetAwaiter().GetResult();
 
-				Assert.Equal(movesInline, adapter.OnItemMove(1, 2));
+				Assert.Equal(movesInline, adapter.OnItemMove(1, sameGroup ? 0 : 2));
 				Assert.Equal(movesInline ? 1 : 0, completed);
 				if (movesInline)
 				{
-					Assert.Equal(new[] { "a" }, first);
-					Assert.Equal(new[] { "c", "b", "d" }, second);
-					AssertItems(adapter.ItemsSource, "a", "c", "b", "d", "e", "f");
+					Assert.Equal(sameGroup ? new[] { "b", "a" } : new[] { "a" }, first);
+					Assert.Equal(sameGroup ? new[] { "c", "d" } : new[] { "c", "b", "d" }, second);
+					AssertItems(adapter.ItemsSource, sameGroup ? ["b", "a", "c", "d", "e", "f"] : ["a", "c", "b", "d", "e", "f"]);
 				}
 
 				await DispatchBarrier(view);
