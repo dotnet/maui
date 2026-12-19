@@ -174,8 +174,8 @@ on:
           let fixTests = false;
           // Only the newest Autopilot comment stays visible.
           const comment = async (body, marker = 'maui-expert-autopilot-status') => {
-            // Restarting a stopped fix-tests loop keeps its mode; the result names the full loop on purpose.
-            if (fixTests && marker !== 'maui-expert-autopilot-result') body = body.replaceAll('`/review autopilot`', '`/review autopilot fix-tests`');
+            // Restarting a stopped fix-tests loop keeps its mode; the Started note and result name the full loop on purpose.
+            if (fixTests && marker !== 'maui-expert-autopilot-result' && !body.includes(ft.MARK)) body = body.replaceAll('`/review autopilot`', '`/review autopilot fix-tests`');
             const { repository: shown } = await github.graphql(`query($owner: String!, $repo: String!, $n: Int!) { repository(owner: $owner, name: $repo) {
               pullRequest(number: $n) { comments(last: 100) { nodes { id isMinimized body author { login } } } } } }`, { ...repo, n: number });
             const old = shown.pullRequest.comments.nodes.filter(c => c.author?.login === 'github-actions' &&
@@ -341,7 +341,7 @@ on:
                 else { stage = 'stop'; note = `## MAUI Autopilot — Stopped\n\n@${requester} ❌ The [tests](${tests.html_url}) could not run for 3 hours. Comment \`/review autopilot\` to try again.`; }
               } else {
                 stage = 'done';
-                note = fixTests ? ft.done({ pr, head, tests, results, comments, since: loopStart }) : await ready('No blocking findings', results.length && results.every(r => r === 'NOTHING TO RUN')
+                note = fixTests ? ft.done({ pr, head, tests, results, comments }) : await ready('No blocking findings', results.length && results.every(r => r === 'NOTHING TO RUN')
                   ? `[No UI or device tests affected](${tests.html_url})`
                   : results.includes('SELECTION ONLY') ? `[Selected](${tests.html_url}); this repository can't run them` : `[Passed](${tests.html_url})`);
               }
@@ -361,7 +361,7 @@ on:
             round = reviews.filter(r => r.user?.login === 'github-actions[bot]' && (r.submitted_at || '') > since &&
               blocking(r.body) > 0).length;
             if (source === 'tests' || source === 'threads') round++;
-            if (fixTests && source === 'tests') round = ft.round(await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }), loopStart);
+            if (fixTests && source === 'tests') round = ft.round(await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }));
             if (round > 6 && source !== 'conflicts') {
               // Not mergeable, so not "ready".
               stage = 'stop';

@@ -21,27 +21,28 @@ const isFixTests = comments => {
   return !!start && (!!COMMAND.exec(start.body || '')?.[1] || (isBot(start) && (start.body || '').includes(MARK)));
 };
 
-const testsComments = comments => comments.filter(c => isBot(c) && /<!-- review-run-tests-head: [0-9a-f]{40} -->/.test(c.body || ''));
-const failed = c => /<!-- run-tests-result: FAILED -->|alt="Result FAILED"/.test(c.body || '');
+// The loop's rounds count from the last command, result or Stopped comment, as in the full loop, so a loop that
+// reopens or restarts gets its own rounds.
+const since = comments => comments.filter(c => (c.user?.type === 'User' && COMMAND.test(c.body || '')) ||
+  (isBot(c) && /<!-- maui-expert-autopilot-result -->|^## MAUI Autopilot — Stopped/.test(c.body || ''))).map(c => c.created_at).sort().pop() || '';
 
-// Failed test runs of this loop: each one gets a fix round. The run the loop started from (usually the readiness
-// gate's, posted before the command) counts too.
-const loopFailures = (comments, since) => {
-  const all = testsComments(comments);
-  const before = all.filter(c => (c.created_at || '') < since).pop();
-  return all.filter(c => failed(c) && ((c.created_at || '') >= since || c === before));
+// Fix rounds that ran: a tests round always posts its triage table (or why it published nothing) as a comment.
+// Rebasing the branch, retries and test runs don't count.
+const fixRounds = comments => {
+  const from = since(comments);
+  return comments.filter(c => isBot(c) && (c.created_at || '') > from && /gh-aw-agentic-workflow: maui-expert-autopilot,/.test(c.body || '')).length;
 };
 
-// The number of the fix round for the current failed run.
-const round = (comments, since) => loopFailures(comments, since).length || 1;
+// The number of the next fix round.
+const round = comments => fixRounds(comments) + 1;
 
 const commitLink = (pr, head) => `[\`${head.slice(0, 7)}\`](${pr.html_url}/commits/${head})`;
 
 // Result comment when every selected test passes (or the AI found none to run) on the head.
-const done = ({ pr, head, tests, results, comments, since }) => {
+const done = ({ pr, head, tests, results, comments }) => {
   const none = results.length && results.every(r => r === 'NOTHING TO RUN');
   const selectionOnly = results.includes('SELECTION ONLY');
-  const fixed = loopFailures(comments, since).length;
+  const fixed = fixRounds(comments);
   const headline = fixed
     ? `The tests that failed on this PR now pass, after ${fixed} fix round${fixed === 1 ? '' : 's'}.`
     : 'The relevant tests already pass on this PR; nothing needed fixing.';
