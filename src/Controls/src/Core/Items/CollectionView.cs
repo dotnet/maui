@@ -94,8 +94,7 @@ namespace Microsoft.Maui.Controls
 	/// to restore immediate delivery outside native layout when the queue contains only indexed background moves
 	/// and replacements disjoint from the moved range in the same list.
 	/// An indexed UI-thread move in a grouped <c>IList</c> root normally waits behind pending child replacements.
-	/// With <see cref="ScrollAnchorMode.None"/> and <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or
-	/// <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, the same switch restores immediate root order for
+	/// With <see cref="ScrollAnchorMode.None"/> in any of the three scroll modes, the same switch restores immediate root order for
 	/// lookup outside native layout when the root contains only groups and the queue contains only indexed
 	/// background replacements in one uniquely occurring group. Fixed collection headers, fixed or templated
 	/// collection footers, and group header and footer templates are supported. There must be no pending
