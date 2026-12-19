@@ -735,6 +735,8 @@ public static class KeyboardAutoManagerScroll
 				UIView.Animate(AnimationDuration, 0, UIViewAnimationOptions.CurveEaseOut, () => AnimateRootView(rect), () => { });
 			}
 		}
+
+		RefreshKeyboardInsetsForFocusedView();
 	}
 
 	static void AnimateInset(UIScrollView? scrollView, UIEdgeInsets movedInsets, nfloat bottomScrollIndicatorInset)
@@ -802,9 +804,25 @@ public static class KeyboardAutoManagerScroll
 		}
 	}
 
+	static void RefreshKeyboardInsetsForFocusedView()
+	{
+		if (TextFieldToken is null || !IsKeyboardShowing)
+			return;
+
+		// Moving focus may only update the inner scroll view's inset. Retry any
+		// policy change that was skipped while focus was outside an outer receiver.
+		for (var ancestor = View?.Superview; ancestor is not null; ancestor = ancestor.Superview)
+		{
+			if (ancestor is MauiScrollView scrollView)
+				RefreshKeyboardInsets(scrollView);
+		}
+	}
+
 	internal static void RefreshKeyboardInsets(MauiScrollView scrollView)
 	{
-		if (TextFieldToken is not null && IsKeyboardShowing && scrollView.KeyboardInsetSession == KeyboardInsetSession
+		if (TextFieldToken is not null && IsKeyboardShowing
+			&& scrollView.KeyboardInsetSession == KeyboardInsetSession
+			&& scrollView.UsesFullKeyboardInset != ShouldUseFullKeyboardInset(scrollView)
 			&& View?.IsDescendantOfView(scrollView) == true)
 		{
 			ApplyContentInset(scrollView, didMove: false, isInnerEditor: false);
@@ -842,7 +860,8 @@ public static class KeyboardAutoManagerScroll
 		bottomInset = isMauiTextViewInCV ? bottomInset : nfloat.Max(StartingContentInsets.Bottom, bottomInset);
 		bottomScrollIndicatorInset = nfloat.Max(StartingScrollIndicatorInsets.Bottom, bottomScrollIndicatorInset);
 
-		(bottomInset, bottomScrollIndicatorInset) = AdjustKeyboardBottomInsets(scrolledView, bottomInset, bottomScrollIndicatorInset);
+		var useFullKeyboardInset = ShouldUseFullKeyboardInset(scrolledView);
+		(bottomInset, bottomScrollIndicatorInset) = AdjustKeyboardBottomInsets(scrolledView, bottomInset, bottomScrollIndicatorInset, useFullKeyboardInset);
 
 		var movedInsets = scrolledView.ContentInset;
 		movedInsets.Bottom = bottomInset;
@@ -866,6 +885,7 @@ public static class KeyboardAutoManagerScroll
 		if (IsKeyboardShowing && TextFieldToken is not null && scrolledView is MauiScrollView mauiScrollView)
 		{
 			mauiScrollView.KeyboardInsetSession = KeyboardInsetSession;
+			mauiScrollView.UsesFullKeyboardInset = useFullKeyboardInset;
 		}
 
 		if (scrolledView.ContentInset != movedInsets)
@@ -876,14 +896,21 @@ public static class KeyboardAutoManagerScroll
 
 	internal static (nfloat Content, nfloat ScrollIndicator) AdjustKeyboardBottomInsets(
 		UIScrollView scrollView, nfloat contentInset, nfloat scrollIndicatorInset)
+		=> AdjustKeyboardBottomInsets(scrollView, contentInset, scrollIndicatorInset, ShouldUseFullKeyboardInset(scrollView));
+
+	static bool ShouldUseFullKeyboardInset(UIScrollView scrollView) =>
+		// In Never mode a SoftInput-only bottom edge does not reserve the container inset.
+		!OperatingSystem.IsIOSVersionAtLeast(11, 0)
+		|| scrollView is MauiScrollView
+		{
+			ContentInsetAdjustmentBehavior: UIScrollViewContentInsetAdjustmentBehavior.Never,
+			HasSoftInputOnlyBottomEdge: true
+		};
+
+	static (nfloat Content, nfloat ScrollIndicator) AdjustKeyboardBottomInsets(
+		UIScrollView scrollView, nfloat contentInset, nfloat scrollIndicatorInset, bool useFullKeyboardInset)
 	{
-		// In Never mode neither UIKit nor a SoftInput-only bottom edge reserves the container inset.
-		if (!OperatingSystem.IsIOSVersionAtLeast(11, 0)
-			|| scrollView is MauiScrollView
-			{
-				ContentInsetAdjustmentBehavior: UIScrollViewContentInsetAdjustmentBehavior.Never,
-				HasSoftInputOnlyBottomEdge: true
-			})
+		if (useFullKeyboardInset)
 		{
 			return (contentInset, scrollIndicatorInset);
 		}

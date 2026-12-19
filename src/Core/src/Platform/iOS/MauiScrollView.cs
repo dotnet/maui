@@ -211,6 +211,7 @@ namespace Microsoft.Maui.Platform
 		internal bool HasSoftInputOnlyBottomEdge => SafeAreaEdges.IsOnlySoftInput(GetSafeAreaRegionForEdge(3));
 
 		internal uint KeyboardInsetSession { get; set; }
+		internal bool UsesFullKeyboardInset { get; set; }
 
 		SafeAreaEdges? _previousEdges;
 
@@ -256,8 +257,6 @@ namespace Microsoft.Maui.Platform
 			if (_previousEdges is not null && _previousEdges.Equals(safeAreaEdges))
 				return false;
 
-			var bottomKeyboardPolicyChanged = _previousEdges is { } previousEdges
-				&& SafeAreaEdges.IsOnlySoftInput(previousEdges.Bottom) != SafeAreaEdges.IsOnlySoftInput(bottomRegion);
 			_previousEdges = safeAreaEdges;
 
 			// Check if all edges have the same SafeAreaRegions value
@@ -283,10 +282,7 @@ namespace Microsoft.Maui.Platform
 				ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
 			}
 
-			if (bottomKeyboardPolicyChanged)
-			{
-				KeyboardAutoManagerScroll.RefreshKeyboardInsets(this);
-			}
+			KeyboardAutoManagerScroll.RefreshKeyboardInsets(this);
 
 			return true;
 		}
