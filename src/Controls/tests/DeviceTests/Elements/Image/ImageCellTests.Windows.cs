@@ -148,9 +148,11 @@ public class ImageCellTests : ControlsHandlerTestBase
 		await CreateHandlerAndAddToWindow<ButtonHandler>(button, async handler =>
 		{
 			var font = new FontImageSource { Glyph = "X", Parent = button };
+			// The release callback changes a different property than the test's update. A same-property write would be
+			// deferred by BindableObject until the update's handlers return, so it wouldn't start a load re-entrantly.
 			if (update == "ReentrantDispose")
 				service.Pending = Task.FromResult<IImageSourceServiceResult<WImageSource>?>(
-					new ImageSourceServiceResult(new WriteableBitmap(12, 18), () => font.Glyph = "Reentrant"));
+					new ImageSourceServiceResult(new WriteableBitmap(12, 18), () => font.Size = 42));
 #pragma warning disable CS0618 // ImageCell is the legacy control under test.
 			var cell = new ImageCell { ImageSource = font };
 #pragma warning restore CS0618
