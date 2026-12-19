@@ -55,8 +55,17 @@ namespace Microsoft.Maui.Handlers
 				host.SetContent(child, child?.ToPlatform(MauiContext ?? throw new InvalidOperationException("CheckBox content requires a MAUI context.")));
 			}
 
-			if (hadViewContent != (ContainerView is CheckBoxContentHost { HasContent: true }))
+			var hasViewContent = ContainerView is CheckBoxContentHost { HasContent: true };
+			if (hadViewContent != hasViewContent)
 			{
+				if (hasViewContent)
+				{
+					native.SetMinimumWidth(0);
+					native.SetMinimumHeight(0);
+				}
+
+				UpdateValue(nameof(IView.MinimumWidth));
+				UpdateValue(nameof(IView.MinimumHeight));
 				UpdateValue(nameof(ICheckBox.Background));
 			}
 		}
@@ -106,6 +115,22 @@ namespace Microsoft.Maui.Handlers
 		{
 			platformView.CheckedChange -= OnCheckedChange;
 			_nativeCaption = null;
+		}
+
+		static void MapMinimumWidth(ICheckBoxHandler handler, ICheckBox check)
+		{
+			if (handler.ContainerView is CheckBoxContentHost host && (check as ICheckBoxContent)?.Content is IView)
+				host.UpdateMinimumWidth(check);
+			else
+				PropertyMapper.GetPropertyDirect(ViewMapper, nameof(IView.MinimumWidth))?.Invoke(handler, check);
+		}
+
+		static void MapMinimumHeight(ICheckBoxHandler handler, ICheckBox check)
+		{
+			if (handler.ContainerView is CheckBoxContentHost host && (check as ICheckBoxContent)?.Content is IView)
+				host.UpdateMinimumHeight(check);
+			else
+				PropertyMapper.GetPropertyDirect(ViewMapper, nameof(IView.MinimumHeight))?.Invoke(handler, check);
 		}
 
 		// This is an Android-specific mapping
@@ -191,6 +216,8 @@ namespace Microsoft.Maui.Handlers
 						slot.RemoveAllViews();
 						RemoveView(slot);
 						_contentSlot = null;
+						SetMinimumWidth(0);
+						SetMinimumHeight(0);
 					}
 				}
 				else
@@ -228,8 +255,8 @@ namespace Microsoft.Maui.Handlers
 				_glyph = context.FromPixels(glyph.MeasuredWidth, glyph.MeasuredHeight);
 				var size = MeasureContent(content, _glyph, widthMeasureSpec.ToDouble(context), heightMeasureSpec.ToDouble(context));
 				SetMeasuredDimension(
-					ResolveSize((int)Math.Ceiling(context.ToPixels(size.Width)), widthMeasureSpec),
-					ResolveSize((int)Math.Ceiling(context.ToPixels(size.Height)), heightMeasureSpec));
+					ResolveSize(Math.Max(MinimumWidth, (int)Math.Ceiling(context.ToPixels(size.Width))), widthMeasureSpec),
+					ResolveSize(Math.Max(MinimumHeight, (int)Math.Ceiling(context.ToPixels(size.Height))), heightMeasureSpec));
 			}
 
 			protected override void OnLayout(bool changed, int left, int top, int right, int bottom)

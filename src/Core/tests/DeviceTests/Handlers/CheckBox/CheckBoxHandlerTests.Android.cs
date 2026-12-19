@@ -50,6 +50,38 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public Task MinimumWidthAppliesToTheWholeContentRow()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LabelStub { Text = "Content" };
+				var checkBox = new CheckBoxStub { Content = content, MinimumWidth = 180, MinimumHeight = 75 };
+				var handler = CreateHandler(checkBox);
+				var host = handler.ContainerView;
+				return host.AttachAndRun(() =>
+				{
+					var width = (int)host.Context.ToPixels(180);
+					var height = (int)host.Context.ToPixels(75);
+					var unbounded = View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified);
+					host.Measure(View.MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.AtMost), unbounded);
+					host.Layout(0, 0, host.MeasuredWidth, host.MeasuredHeight);
+
+					var glyph = GetNativeCheckBox(handler);
+					var child = Assert.IsAssignableFrom<View>(content.Handler.PlatformView);
+					Assert.Equal(width, host.MeasuredWidth);
+					Assert.Equal(height, host.MeasuredHeight);
+					Assert.True(child.Width > 0);
+					Assert.True(glyph.Width < width);
+
+					checkBox.Content = null;
+					handler.UpdateValue(nameof(ICheckBoxContent.Content));
+					Assert.Equal(width, glyph.MinimumWidth);
+					Assert.Equal(height, glyph.MinimumHeight);
+				});
+			});
+		}
+
 		[Theory]
 		[InlineData(FlowDirection.MatchParent)]
 		[InlineData(FlowDirection.RightToLeft)]
