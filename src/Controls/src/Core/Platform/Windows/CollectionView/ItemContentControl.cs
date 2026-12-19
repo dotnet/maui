@@ -22,6 +22,8 @@ namespace Microsoft.Maui.Controls.Platform
 		IViewHandler _handler;
 		DataTemplate _currentTemplate;
 		bool _isMeasureInvalidationPending;
+		bool _isGridWidthMeasurementPending;
+		DispatcherQueueHandler _remeasureGridItem;
 
 		public ItemContentControl()
 		{
@@ -336,6 +338,27 @@ namespace Microsoft.Maui.Controls.Platform
 		void OnViewMeasureInvalidated(object sender, EventArgs e)
 		{
 			InvalidateMeasure();
+
+			if (!_isGridWidthMeasurementPending && GetGridForWidthMeasurement() is not null)
+			{
+				// Bindings can invalidate measure during layout. Remeasure outside that pass.
+				_isGridWidthMeasurementPending = DispatcherQueue.TryEnqueue(_remeasureGridItem ??= RemeasureGridItem);
+			}
+		}
+
+		FormsGridView GetGridForWidthMeasurement() =>
+			IsLoaded && FormsContainer is CollectionView { Handler.PlatformView: FormsGridView { UsesMeasuredItemWidth: true } grid } &&
+			DataContext is ItemTemplateContext { IsHeaderOrFooter: false } and not GroupHeaderItemTemplateContext and not GroupFooterItemTemplateContext
+				? grid
+				: null;
+
+		void RemeasureGridItem()
+		{
+			_isGridWidthMeasurementPending = false;
+			if (GetGridForWidthMeasurement() is { } grid && this.GetParentOfType<GridViewItem>() is { } container)
+			{
+				grid.RemeasureRealizedItemWidth(container);
+			}
 		}
 
 		void InvalidateItemDimensionMeasure()

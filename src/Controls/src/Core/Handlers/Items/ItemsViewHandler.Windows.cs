@@ -274,6 +274,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ItemsChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
+			if (ListViewBase is FormsGridView formsGridView)
+			{
+				formsGridView.OnItemsChanged(sender, e);
+			}
+
 			UpdateEmptyViewVisibility();
 		}
 
