@@ -2005,7 +2005,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(unselectedTitle, item.UnselectedTitleColor);
 				Assert.Equal(Colors.Pink.ToWindowsColor(), selectedIcon.Color);
 				Assert.Equal(0.5, unselectedIcon.Opacity);
-				Assert.Equal(0.6, selectedTitle.Opacity);
+				// WinUI stores brush opacity in single precision, so 0.6 reads back as (float)0.6.
+				Assert.Equal((float)0.6, selectedTitle.Opacity);
 				Assert.Equal(Colors.Yellow.ToWindowsColor(), unselectedTitle.Color);
 			});
 		}
