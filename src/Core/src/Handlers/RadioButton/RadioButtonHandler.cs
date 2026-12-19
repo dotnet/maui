@@ -4,7 +4,7 @@ using PlatformView = Microsoft.Maui.Platform.ContentView;
 using PlatformView = Android.Views.View;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.RadioButton;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IRadioButton.StrokeColor)] = MapStrokeColor,
 			[nameof(IRadioButton.StrokeThickness)] = MapStrokeThickness,
 			[nameof(IRadioButton.CornerRadius)] = MapCornerRadius,
-		}.WithFrameworkMappingsSealed();
+		};
 
 		public static CommandMapper<IRadioButton, IRadioButtonHandler> CommandMapper = new(ViewCommandMapper)
 		{

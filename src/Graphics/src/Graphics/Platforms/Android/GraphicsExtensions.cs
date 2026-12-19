@@ -93,27 +93,13 @@ namespace Microsoft.Maui.Graphics.Platform
 			float scaleY = 1)
 		{
 			var platformPath = new Path();
-			path.AppendToAndroidPath(platformPath, offsetX, offsetY, scaleX, scaleY);
-			return platformPath;
-		}
 
-		internal static void AppendToAndroidPath(
-			this PathF path,
-			Path platformPath,
-			float offsetX,
-			float offsetY,
-			float scaleX,
-			float scaleY)
-		{
 			int pointIndex = 0;
 			int arcAngleIndex = 0;
 			int arcClockwiseIndex = 0;
 
-			var operationCount = path.OperationCount;
-			for (var operationIndex = 0; operationIndex < operationCount; operationIndex++)
+			foreach (PathOperation vType in path.SegmentTypes)
 			{
-				var vType = path.GetSegmentType(operationIndex);
-
 				if (vType == PathOperation.Move)
 				{
 					var point = path[pointIndex++];
@@ -175,6 +161,8 @@ namespace Microsoft.Maui.Graphics.Platform
 					platformPath.Close();
 				}
 			}
+
+			return platformPath;
 		}
 
 		public static Path AsAndroidPath(this PathF path, float ppu, float zoom)
