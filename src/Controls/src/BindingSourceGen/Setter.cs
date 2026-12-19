@@ -11,28 +11,11 @@ public sealed record Setter(
 		IEnumerable<IPathPart> path,
 		string sourceVariableName = "source",
 		string assignedValueExpression = "value")
-		=> From(path, sourceVariableName, assignedValueExpression, guardDereferences: false);
-
-	public static Setter From(
-		IEnumerable<IPathPart> path,
-		string sourceVariableName,
-		string assignedValueExpression,
-		bool guardDereferences,
-		MethodArgumentGuard? argumentGuard = null)
 	{
 		string accessAccumulator = sourceVariableName;
 		List<string> patternMatchingExpressions = new();
 		List<string> copyBackStatements = new();
 		bool skipNextConditionalAccess = false;
-		bool checkCallReceiver = false;
-
-		string Extend(string receiver, IPathPart part) => argumentGuard?.Extend(receiver, part, checkCallReceiver)
-			?? AccessExpressionBuilder.ExtendExpression(receiver, part, sourceVariableName);
-
-		string Assign(string receiver, IPathPart? part, string value, bool checkReceiver)
-			=> checkReceiver && part is IndexAccess && argumentGuard is not null
-				? $"{argumentGuard.Extend(receiver, part, checkCallReceiver: true)} = {value};"
-				: BuildAssignmentStatement(receiver, part, value);
 
 		void AddPatternMatchingExpression(string pattern)
 		{
@@ -42,22 +25,6 @@ public sealed record Setter(
 		}
 
 		var parts = path as IReadOnlyList<IPathPart> ?? path.ToArray();
-		var lastCopyBack = -1;
-		if (guardDereferences && argumentGuard is not null)
-		{
-			// A conditional access synthesized for an oblivious receiver must not short-circuit an ordinary index argument.
-			if (parts.Any(static part => part is ConditionalAccess { DeferSyntheticIndexCheck: true }))
-				parts = parts.Select(static part => part is ConditionalAccess { DeferSyntheticIndexCheck: true } conditional ? conditional.Part : part).ToArray();
-
-			for (int i = parts.Count - 1; i >= 0; i--)
-			{
-				if (RequiresCopyBack(parts, i))
-				{
-					lastCopyBack = i;
-					break;
-				}
-			}
-		}
 
 		for (int i = 0; i < parts.Count; i++)
 		{
@@ -82,67 +49,48 @@ public sealed record Setter(
 				}
 
 				var copyBackTarget = accessAccumulator;
-				accessAccumulator = Extend(accessAccumulator, innerPart);
+				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, innerPart);
 
 				// A value-type member/indexer result accessed mid-path through a possibly-null receiver
 				// is an rvalue, so a following inline member/index assignment would fail with CS1612
 				// ("cannot modify the return value ... because it is not a variable"). Capture it into a
 				// local first. If the next part is itself a conditional access, it introduces its own
 				// local, so no extra capture is needed.
-				if (RequiresCopyBack(parts, i))
+				if (!isLastPart
+					&& parts[i + 1] is not ConditionalAccess
+					&& NeedsValueTypeCapture(innerPart))
 				{
 					AddPatternMatchingExpression("{}");
 					copyBackStatements.Add(BuildAssignmentStatement(copyBackTarget, innerPart, accessAccumulator));
 				}
 			}
-			else if (RequiresCopyBack(parts, i))
+			else if (!isLastPart
+				&& parts[i + 1] is not ConditionalAccess
+				&& NeedsValueTypeCapture(part))
 			{
 				var copyBackTarget = accessAccumulator;
-				accessAccumulator = Extend(accessAccumulator, part);
+				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, part);
 				AddPatternMatchingExpression("{}");
-				copyBackStatements.Add(Assign(copyBackTarget, part, accessAccumulator, checkCallReceiver));
+				copyBackStatements.Add(BuildAssignmentStatement(copyBackTarget, part, accessAccumulator));
 			}
 			else if (!isLastPart)
 			{
 				// For non-last parts, extend the expression using the getter path
-				accessAccumulator = Extend(accessAccumulator, part);
+				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, part);
 			}
 			// For the last part, we don't extend the expression here
-			// The assignment is handled after the loop.
-			if (isLastPart)
-				break;
-
-			var valuePart = part is ConditionalAccess conditional ? conditional.Part : part;
-			checkCallReceiver = false;
-			if (guardDereferences && valuePart is not Cast
-				&& parts[i + 1] is not Cast && Getter.DereferencesReceiver(parts[i + 1]) && Getter.CanBeNull(valuePart))
-			{
-				if (MethodArgumentGuard.ChecksReceiverAfterArguments(parts[i + 1]) && argumentGuard is not null)
-					checkCallReceiver = true;
-				// A copy-back reevaluates its receiver. Check each read instead of sharing a pattern local.
-				else if (i < lastCopyBack && argumentGuard is not null)
-					accessAccumulator = argumentGuard.CheckReceiver(accessAccumulator) + "!";
-				else
-					AddPatternMatchingExpression("{}");
-			}
+			// The assignment is handled by BuildAssignmentStatement
 		}
 
 		return new Setter(
 			patternMatchingExpressions.ToArray(),
-			AssignmentStatement: Assign(accessAccumulator, parts.Count > 0 ? parts[parts.Count - 1] : null, assignedValueExpression, checkCallReceiver),
+			AssignmentStatement: BuildAssignmentStatement(accessAccumulator, parts.Count > 0 ? parts[parts.Count - 1] : null, assignedValueExpression),
 			CopyBackStatements: copyBackStatements.AsEnumerable().Reverse().ToArray());
-	}
 
-	// Fields and array elements are variables; value-type properties and indexers return a copy.
-	internal static bool RequiresCopyBack(IReadOnlyList<IPathPart> parts, int index)
-	{
-		if (index == parts.Count - 1 || parts[index + 1] is ConditionalAccess)
-		{
-			return false;
-		}
-
-		var part = parts[index] is ConditionalAccess conditional ? conditional.Part : parts[index];
-		return part switch
+		// Whether the value produced by this part is an rvalue that has to be captured into a local
+		// before a member of it can be assigned. Fields and array elements are variables (lvalues),
+		// so they can be assigned through directly; properties and indexers return a copy.
+		static bool NeedsValueTypeCapture(IPathPart part) => part switch
 		{
 			MemberAccess { IsValueType: true, Kind: not AccessorKind.Field } => true,
 			IndexAccess { IsValueType: true, IsArrayElement: false } => true,
@@ -156,7 +104,13 @@ public sealed record Setter(
 			MemberAccess { Kind: AccessorKind.Field, IsSetterAccessible: false } memberAccess => $"{CreateUnsafeFieldAccessorMethodName(memberAccess.MemberName)}({accessAccumulator}) = {assignedValueExpression};",
 			MemberAccess { Kind: AccessorKind.Property, IsSetterAccessible: false } memberAccess => $"{CreateUnsafePropertyAccessorSetMethodName(memberAccess.MemberName)}({accessAccumulator}, {assignedValueExpression});",
 			MemberAccess memberAccess => $"{accessAccumulator}.{memberAccess.MemberName} = {assignedValueExpression};",
-			IndexAccess indexAccess => $"{AccessExpressionBuilder.ExtendExpression(accessAccumulator, indexAccess)} = {assignedValueExpression};",
+			IndexAccess indexAccess => indexAccess.Index switch
+			{
+				int numericIndex => $"{accessAccumulator}[{numericIndex}] = {assignedValueExpression};",
+				EnumIndex enumIndex => $"{accessAccumulator}[{enumIndex.FullyQualifiedEnumValue}] = {assignedValueExpression};",
+				string stringIndex => $"{accessAccumulator}[\"{stringIndex}\"] = {assignedValueExpression};",
+				_ => throw new NotSupportedException($"Unsupported index type: {indexAccess.Index.GetType()}"),
+			},
 			_ => $"{accessAccumulator} = {assignedValueExpression};",
 		};
 }
