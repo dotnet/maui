@@ -55,9 +55,9 @@ namespace Microsoft.Maui.DeviceTests
 					((IElementHandler)handler).DisconnectHandler();
 
 					Assert.Null(image.Handler);
-					Assert.True(loadingAtDisconnect);
-					Assert.True(image.IsLoading);
-					Assert.Equal(0, loadingEnded);
+					Assert.Equal(!completeOnCancellation, loadingAtDisconnect);
+					Assert.Equal(!completeOnCancellation, image.IsLoading);
+					Assert.Equal(completeOnCancellation ? 1 : 0, loadingEnded);
 
 					var replacement = reconnect ? CreateHandler<PendingLoadImageHandler>(image) : null;
 					var notificationsBeforeCompletion = loadingEnded;
@@ -67,7 +67,7 @@ namespace Microsoft.Maui.DeviceTests
 					await pending.WaitAsync(TimeSpan.FromSeconds(5));
 
 					Assert.Equal(reconnect, image.IsLoading);
-					Assert.Equal(notificationsBeforeCompletion + (reconnect ? 0 : 1), loadingEnded);
+					Assert.Equal(notificationsBeforeCompletion + (reconnect || completeOnCancellation ? 0 : 1), loadingEnded);
 					if (replacement is not null)
 					{
 						Assert.False(replacement.SourceLoad.IsCompleted);

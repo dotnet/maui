@@ -108,16 +108,13 @@ namespace Microsoft.Maui.Platform
 				{
 					result?.Dispose();
 
-					// Cancellation can complete inline during disconnect, before HandlerChanged.
-					if (_resetToken == token && Setter.Handler is { PlatformView: null, VirtualView: not null })
-						await Task.Yield();
-
 					if (_resetToken == token)
 					{
 						_resetToken = default;
 						if (imageSource.Source == source &&
 							(imageSource is not IElement { Handler: { } attachedHandler } ||
-								(attachedHandler == Setter.Handler && attachedHandler.PlatformView == platformView)))
+								(attachedHandler == handler &&
+									(attachedHandler.PlatformView is null || attachedHandler.PlatformView == platformView))))
 						{
 							imageSource.UpdateIsLoading(false);
 						}

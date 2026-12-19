@@ -136,6 +136,12 @@ namespace Microsoft.Maui.Handlers
 			if (VirtualView == null)
 				return;
 
+#if ANDROID
+			// Inline image cancellation can notify observers after the platform view has been cleared.
+			if (_isDisconnecting && PlatformView is null && this is IImageHandler)
+				return;
+#endif
+
 			_mapper?.UpdateProperty(this, VirtualView, property);
 		}
 
