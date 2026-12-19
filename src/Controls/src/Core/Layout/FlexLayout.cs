@@ -623,7 +623,7 @@ namespace Microsoft.Maui.Controls
 					}
 
 					// The engine adds margins to the main-axis content size when laying out a line.
-					if (useMainAxisContentSize && it.Basis.IsAuto)
+					if (useMainAxisContentSize)
 					{
 						if (mainAxisIsHorizontal && float.IsNaN(it.Width))
 							request.Width = Math.Max(0, request.Width - (it.MarginLeft + it.MarginRight));

@@ -557,6 +557,7 @@ namespace Microsoft.Maui.Layouts.Flex
 				}
 
 				float child_margin = child.MarginThickness(layout.vertical);
+				float child_content_size = child.Frame[layout.frame_size_i];
 				// Basis overrides the main-axis content size, but does not change the desired size.
 				if (!child.Basis.IsAuto)
 					child.Frame[layout.frame_size_i] = basis - child_margin;
@@ -596,7 +597,17 @@ namespace Microsoft.Maui.Layouts.Flex
 						(layout.size_dim > 0 && (line_has_constrained_shrink ||
 						(constrains_shrink && child.Shrink > 0) ||
 						((line_has_fixed_size || keeps_desired_size) && layout.flex_shrinks == 0 && child.Shrink == 0))));
-					if (flex_tolerance < (use_outer_size ? child_outer_size : child_size))
+					bool wraps = flex_tolerance < (use_outer_size ? child_outer_size : child_size);
+					if (wraps && use_outer_size && !line_has_constrained_shrink && keeps_desired_size &&
+						!child.Basis.IsAuto && child.SelfSizing != null && child.Shrink > 0 &&
+						child_size > child_content_size)
+					{
+						// A basis slot can absorb its share of the deficit before it starts
+						// squeezing the desired content or its margins.
+						float shrink = (child_outer_size - layout.flex_dim) / (layout.flex_shrinks + child.Shrink) * child.Shrink;
+						wraps = shrink > child_size - child_content_size;
+					}
+					if (wraps)
 					{
 						// Not enough space for this child on this line, layout the
 						// remaining items and move it to a new line.

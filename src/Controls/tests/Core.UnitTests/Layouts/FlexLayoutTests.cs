@@ -1136,6 +1136,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(new Rect(0, 0, 85, 40), label.Frame);
 		}
 
+		[Theory]
+		[InlineData(95, false)]
+		[InlineData(90, false)]
+		[InlineData(89, true)]
+		public void BasisCanShrinkWithoutCompressingDesiredContentAndMargin(double available, bool wraps)
+		{
+			var flexLayout = AttachWithExplicitContentSizing(new Grid(), new FlexLayout { Wrap = FlexWrap.Wrap });
+			var first = CreateHandlerBackedView(new Size(40, 20));
+			first.WidthRequest = 40;
+			FlexLayout.SetShrink(first, 0);
+			var second = CreateHandlerBackedView(new Size(40, 20));
+			second.WidthRequest = 40;
+			second.HorizontalOptions = LayoutOptions.Start;
+			second.Margin = new Thickness(0, 0, 10, 0);
+			FlexLayout.SetBasis(second, new FlexBasis(60));
+			flexLayout.Add(first);
+			flexLayout.Add(second);
+
+			var measured = flexLayout.CrossPlatformMeasure(available, double.PositiveInfinity);
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, available, measured.Height));
+
+			Assert.Equal(wraps ? 40 : 20, measured.Height);
+			Assert.Equal(new Rect(0, 0, 40, 20), first.Frame);
+			Assert.Equal(wraps ? new Rect(0, 20, 40, 20) : new Rect(40, 0, 40, 20), second.Frame);
+		}
+
 		[Fact]
 		public void ExplicitSizeIsClampedByMinimumSize()
 		{
