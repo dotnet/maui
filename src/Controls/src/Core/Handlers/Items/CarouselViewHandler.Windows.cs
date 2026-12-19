@@ -79,8 +79,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			get
 			{
+				try
+				{
 				var panel = ListViewBase?.ItemsPanelRoot as ItemsStackPanel;
 				return $"off=({_scrollViewer?.HorizontalOffset:0.##},{_scrollViewer?.VerticalOffset:0.##}) vis={panel?.FirstVisibleIndex}-{panel?.LastVisibleIndex} pos={ItemsView?.Position} rec={_isRecentering}/{_recenteringAttemptCount} tgt=({_recenteringHorizontalOffset:0.##},{_recenteringVerticalOffset:0.##}) goto={_gotoPosition} cc={_isCollectionChanged}/{_isCollectionChangeScrollPending} cidx={_centerItemIndexFromScroll} crv={_centerRequestVersion} ovr={_collectionCurrentItemOverride is not null}@{_collectionCurrentItemOverridePosition}#{_collectionCurrentItemOverrideRetryCount} items={ListViewBase?.Items.Count} drag={ItemsView?.IsDragging}/{ItemsView?.IsScrolling}";
+				}
+				catch (Exception exception)
+				{
+					return $"state unavailable: {exception.GetType().Name}";
+				}
 			}
 		}
 
@@ -133,6 +140,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_currentItemUpdateFromScroll = null;
 			_hasCurrentItemUpdateFromCollection = false;
 			_currentItemUpdateFromCollection = null;
+			CvTrace("OverrideClear caller=ResetScrollState");
 			ClearCollectionCurrentItemOverride();
 			DisposeCollectionCurrentItemOverrideRetryTimer();
 			_collectionItemsSource = null;
@@ -609,6 +617,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_hasCurrentItemUpdateFromScroll)
 					return;
 
+				CvTrace("OverrideClear caller=UpdateCurrentItem");
 				ClearCollectionCurrentItemOverride();
 			}
 
@@ -822,6 +831,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (position == Element.Position)
 			{
+				CvTrace("OverrideClear caller=SetPositionFromScroll");
 				ClearCollectionCurrentItemOverride();
 				return;
 			}
@@ -836,6 +846,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					&& _collectionCurrentItemOverride is not null
 					&& !ReferenceEquals(_collectionCurrentItemOverride, itemsView.CurrentItem))
 				{
+					CvTrace("OverrideClear caller=SetPositionFromScroll");
 					ClearCollectionCurrentItemOverride();
 				}
 			}
@@ -890,6 +901,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_isCollectionChanged = false;
 			_isCollectionChangeScrollPending = false;
 			_centerItemIndexFromScroll = -1;
+			CvTrace("OverrideClear caller=OnUserScrollStarting");
 			ClearCollectionCurrentItemOverride();
 		}
 
@@ -1280,6 +1292,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 				else
 				{
+					CvTrace("OverrideClear caller=OnCollectionItemsSourceChanged");
 					ClearCollectionCurrentItemOverride();
 				}
 			}
@@ -1363,6 +1376,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				|| itemsView.Position != position)
 			{
 				CvTrace($"OverrideComplete selection moved pos={position} sameItem={ReferenceEquals(itemsView?.CurrentItem, currentItem)} {CvState}");
+				CvTrace("OverrideClear caller=CompleteCollectionCurrentItemOverrideScroll");
 				ClearCollectionCurrentItemOverride();
 				return;
 			}
@@ -1405,6 +1419,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			CvTrace($"OverrideComplete ScrollTo pos={position} {CvState}");
+			CvTrace("OverrideClear caller=CompleteCollectionCurrentItemOverrideScroll");
 			ClearCollectionCurrentItemOverride();
 			_centerLoopedCollectionCurrentItemOverride = itemsView.Loop;
 			try
@@ -1444,6 +1459,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_collectionCurrentItemOverrideRetryCount >= MaxCollectionCurrentItemOverrideRetries)
 			{
 				CvTrace($"OverrideRetry budget exhausted {CvState}");
+				CvTrace("OverrideClear caller=ScheduleCollectionCurrentItemOverrideRetry");
 				ClearCollectionCurrentItemOverride();
 				return;
 			}
@@ -1451,6 +1467,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var dispatcherQueue = ListViewBase?.DispatcherQueue;
 			if (dispatcherQueue is null)
 			{
+				CvTrace("OverrideClear caller=ScheduleCollectionCurrentItemOverrideRetry");
 				ClearCollectionCurrentItemOverride();
 				return;
 			}
@@ -1517,10 +1534,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		void ClearCollectionCurrentItemOverride([System.Runtime.CompilerServices.CallerMemberName] string caller = null)
+		void ClearCollectionCurrentItemOverride()
 		{
 			if (_collectionCurrentItemOverride is not null)
-				CvTrace($"OverrideClear from {caller} {CvState}");
+				CvTrace($"OverrideClear {CvState}");
 			_collectionCurrentItemOverride = null;
 			_collectionCurrentItemOverridePosition = -1;
 			_collectionCurrentItemOverrideVersion = -1;
