@@ -3742,6 +3742,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task RemovingTrailingGroupedRootPlaceholderDoesNotNotifyAdapter()
+		{
+			var group = new ObservableCollection<string> { "row" };
+			var groups = new ObservableCollection<object> { group, "placeholder" };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var source = Assert.IsType<ObservableGroupedSource>(adapter.ItemsSource);
+				var child = source.GetGroupItemsViewSource(0);
+				using var observer = new RecordingObserver(handler.PlatformView, source, 1);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					groups.RemoveAt(1);
+					await DispatchBarrier(view);
+					Assert.Empty(observer.Events);
+					Assert.True(source.HasOnlyGroupedItems);
+					Assert.Same(child, source.GetGroupItemsViewSource(0));
+					Assert.Equal(1, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, 1)]
 		[InlineData(true, 1)]

@@ -443,7 +443,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// A non-observable root may have changed without notifying the adapter.
 			if (!_disposeGroupSource && _groupSource is ListSource root)
 				root.RefreshMaterializedItems();
-			if (_disposeGroupSource || HasTrackedRootMembership())
+			if (_disposeGroupSource || (_hasNonGroupItems == (_groupSource.Count != _groups.Count) && HasTrackedRootMembership()))
 				RefreshMaterializedGroups();
 			else
 			{
@@ -472,16 +472,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (tracked == _groups.Count)
 					return false;
 
-				var trackedGroup = _groups[tracked++] switch
-				{
-					ObservableItemsSource observable => observable.SourceCollection,
-					ListSource list => list.OriginalSource,
-					_ => null,
-				};
-				if (!ReferenceEquals(group, trackedGroup))
+				if (!ReferenceEquals(group, GetGroupReference(_groups[tracked++])))
 					return false;
 			}
-			return tracked == _groups.Count && _hasNonGroupItems == (tracked != _groupSource.Count);
+			return tracked == _groups.Count;
 		}
 
 		public void NotifyItemChanged(IItemsViewSource group, int localIndex)
@@ -1085,6 +1079,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var rootRemovalIndex = logicalChange is { Action: NotifyCollectionChangedAction.Remove } ? rootEditIndex : -1;
+			if (_hasNonGroupItems && args is { Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0, OldItems.Count: > 0 } &&
+				ContainsOnlyNonGroupItems(args.OldItems) && HasTrackedRootMembership())
+			{
+				_hasNonGroupItems = _groupSource.Count != _groups.Count;
+				return;
+			}
+
 			if (_hasNonGroupItems || ContainsNonGroupItems(args.NewItems) || ContainsNonGroupItems(args.OldItems))
 			{
 				// Keep the full-refresh notification, but retain group identity across identifiable root edits.
@@ -1129,6 +1130,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return true;
 			}
 			return false;
+		}
+
+		static bool ContainsOnlyNonGroupItems(IList items)
+		{
+			for (int n = 0; n < items.Count; n++)
+			{
+				if (items[n] is IEnumerable and not string)
+					return false;
+			}
+			return true;
 		}
 
 		bool TryReconcileIndexedMixedRootChange(NotifyCollectionChangedEventArgs change,
