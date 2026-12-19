@@ -129,12 +129,14 @@ Describe 'declined findings' {
             @{ id = 2; user = $bot; in_reply_to_id = 1; body = $notChanged }
             @{ id = 3; user = $bot; path = 'src/B.cs'; line = 10; body = '**[major] Logic and Correctness Verification** - y' }
             @{ id = 4; user = $bot; in_reply_to_id = 3; body = "**MAUI Autopilot** $([char]0x00B7) round 2`n`n$([char]0x2705) Fixed in abc." }
+            @{ id = 5; user = $bot; path = 'src/D.cs'; line = 40; body = '**[major] Behavioral Change Disclosure** - z' }
+            @{ id = 6; user = $bot; in_reply_to_id = 5; body = "**MAUI Autopilot** $([char]0x00B7) round 2`n`n$([char]0x274C) Needs a maintainer decision. Opt-in on net11?" }
         )
         $declined = Get-ExpertDeclinedThreads $inline
     }
-    It 'finds only threads a fix round answered Not changed' {
-        @($declined).Count | Should -Be 1
-        $declined[0].path | Should -Be 'src/A.cs'
+    It 'finds only threads a fix round answered Not changed or left for a maintainer decision' {
+        @($declined).Count | Should -Be 2
+        @($declined.path) | Should -Be @('src/A.cs', 'src/D.cs')
     }
     It 'matches a reworded <Severity> finding at <Path>:<Line>: <Expected>' -ForEach @(
         @{ Severity = 'moderate'; Path = 'src/A.cs'; Line = 370; Expected = $true }

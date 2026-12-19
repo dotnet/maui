@@ -163,6 +163,16 @@ The items come from:
 - the expert review: its blocking findings, critical and major (critical only in the final full review). Moderate and
   minor findings are posted as suggestions for the author, marked "Suggestion; doesn't block MAUI Autopilot."; the
   loop doesn't fix or answer them,
+- **Behavioral Change Disclosure findings are maintainer decisions, not code.** Whether existing apps should get a
+  behavior change by default, or need an opt-in or opt-out, is a product decision. The round never adds an
+  `AppContext` switch, `RuntimeFeature` flag or other compatibility mode on its own (for any item, unless a maintainer
+  asked for one in the PR). It answers the thread `❌ Needs a maintainer decision.` with the question and leaves it
+  open. After the round, `next_round` lists each such finding, with its question and thread link, in a marked
+  **Behavioral changes** section of the PR description (`<!-- maui-autopilot-behavioral-changes -->`); the job
+  writes it, not the agent, and replaces only that section. The rulebook reports a change the description
+  already discloses at `moderate` at most, so the next review doesn't block on it and the loop can finish, with
+  the open question listed under **Needs a decision**. Before this rule, fix rounds answered these findings with
+  new switches, and later reviews found edge cases in the new opt-in paths (on #39495, 7 new feature switches),
 - **UI test screenshots**: for a screenshot failure (`Baseline snapshot not yet created` or `Snapshot different than
   baseline`) the round downloads the new screenshot from the build's `uitest-snapshot-results-*` artifact. If the PR
   causes the visual change, it commits the screenshot as the baseline,

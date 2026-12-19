@@ -741,6 +741,43 @@ jobs:
                 }
               }
             }
+      - name: Disclose behavior changes in the PR description
+        # A Behavioral Change Disclosure finding the round answered "❌ Needs a maintainer decision" is listed in a
+        # marked section of the PR description, so it is disclosed (the next review doesn't block on it) and the
+        # opt-in question stays visible. Written here, not by the agent, so no round can rewrite the description.
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ needs.pre_activation.outputs.autopilot_pr }}
+        with:
+          retries: 3
+          script: |
+            const number = Number(process.env.PR_NUMBER);
+            const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
+              repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(last: 100) { nodes {
+                comments(first: 30) { nodes { body url author { login } } } } } } } }`, { ...context.repo, number });
+            const bot = c => ['github-actions', 'github-actions[bot]'].includes(c?.author?.login);
+            const plain = t => t.replace(/<!--|-->/g, '').replace(/\s+/g, ' ').trim();
+            const items = [];
+            for (const t of repository.pullRequest.reviewThreads.nodes) {
+              const [first, ...rest] = t.comments.nodes;
+              const finding = /^\*\*\[[a-z]+\] Behavioral Change Disclosure\*\*\s*[—-]?\s*([\s\S]*?)(?:\n\n_Suggestion[\s\S]*)?$/.exec(bot(first) ? first.body || '' : '');
+              const reply = rest.filter(c => bot(c) && /MAUI Autopilot/.test(c.body || '')).pop();
+              const question = /❌ Needs a maintainer decision\.\s*([\s\S]*)/.exec(reply?.body || '');
+              if (finding && question) items.push(`- ${plain(finding[1])} ([thread](${first.url}))\n  - **Decision needed:** ${plain(question[1]) || 'Should existing apps get this change by default?'}`);
+            }
+            if (!items.length) return core.info('No behavior change needs a decision.');
+            const start = '<!-- maui-autopilot-behavioral-changes -->', end = '<!-- /maui-autopilot-behavioral-changes -->';
+            const section = [start, '### Behavioral changes', '',
+              'Existing apps would notice these changes. MAUI Autopilot doesn\'t add opt-ins or opt-outs on its own: a maintainer decides, in each thread, whether one is needed.',
+              '', ...items, end].join('\n');
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+            if (pr.state !== 'open') return;
+            const body = pr.body || '';
+            const at = body.indexOf(start), to = body.indexOf(end);
+            const next = at >= 0 && to > at ? body.slice(0, at) + section + body.slice(to + end.length) : `${body.trimEnd()}\n\n${section}\n`;
+            if (next === body) return core.info('The Behavioral changes section is current.');
+            await github.rest.pulls.update({ ...context.repo, pull_number: number, body: next });
+            core.info(`Listed ${items.length} behavior change(s) in the PR description.`);
       - name: Continue the loop
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -1721,6 +1758,16 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
      latest review's body). Fix those too; there is no thread to reply in, so describe them in the round's comment.
      A thread whose first comment ends "Suggestion; doesn't block MAUI Autopilot." is for the author: don't change
      code for it and don't reply to it, in any round.
+   - **Behavioral Change Disclosure findings are decisions, not code.** Whether existing apps should get the new
+     behavior, an opt-in, or an opt-out is a product decision for a maintainer. For each one, unless a maintainer
+     already decided it in the PR (then follow that decision):
+     - don't add an `AppContext` switch, `RuntimeFeature` flag, platform-specific, property or other opt-in, opt-out or
+       compatibility mode, and don't revert the author's behavior change;
+     - reply `❌ Needs a maintainer decision.` (step 7) with the question in one sentence, for example "Should existing
+       apps get the new placement by default on net11, or does it need an opt-in?", and leave the thread open. After
+       the round, the loop lists the finding in a `Behavioral changes` section of the PR description; the change is
+       then disclosed, so the next review reports it as a suggestion and doesn't block on it.
+     If the finding is wrong (the behavior doesn't change), answer `❌ Not changed` with why, as for any finding.
    - `tests`: every failing test or job in the run-tests comment. `/tmp/gh-aw/autopilot/test-failures.md` has each
      failed job, task, and its error lines. **Triage them before fixing anything:**
      - List the failures in `/tmp/gh-aw/autopilot/failures.md`.
@@ -1765,7 +1812,8 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
      the first 100 by `threads.json` order and leave the rest for the next round, which the loop starts on its own
      while open threads remain. Never stop as incomplete because of the count.
    Skip items that would change the approach the author chose. If a finding is wrong, don't fix it;
-   explain why in your comment. Read the full PR diff with `git diff <merge_base>..HEAD`.
+   explain why in your comment. Never add a new switch, feature flag, opt-in, opt-out or compatibility mode for any
+   item unless a maintainer asked for it in the PR: answer `❌ Needs a maintainer decision.` instead. Read the full PR diff with `git diff <merge_base>..HEAD`.
 2. **Fix the items** on `work_branch`. Write the item list to `/tmp/gh-aw/autopilot/items.md`. For each item, make
    the smallest change that keeps the contributor's approach, and add a regression test for every bug fix, next to
    existing tests of the same kind. Note per item the files you changed and why in
@@ -1858,6 +1906,9 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
    - Not changed:
      `**MAUI Autopilot** · round <round>`, then a blank line, then
      `❌ Not changed. <why: wrong, optional nit that matches the file's style, would change the author's approach, could not reproduce>.`
+   - Needs a maintainer decision (step 1):
+     `**MAUI Autopilot** · round <round>`, then a blank line, then
+     `❌ Needs a maintainer decision. <the question>.`
    Then call `resolve_pull_request_review_thread` with its `thread_id` for **every thread you answered with ✅**
    (fixed, already addressed, or no longer applies), whoever started it. Leave the ❌ threads unresolved; a
    maintainer decides those. Threads from maintainers, earlier expert reviews, MauiBot and Copilot code review all

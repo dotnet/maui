@@ -584,7 +584,9 @@ mounted read-only by the firewall, separately from writable runtime scratch.
 Finish and record your independent code-first briefing before opening
 `narrative.json`. Then reconcile PR intent, linked issues, and the complete
 `prior-feedback.json`: review bodies, inline review comments, and issue
-comments. Do not truncate review text. Historical evidence is in
+comments. Do not truncate review text. A `Behavioral Change Disclosure` finding whose change the PR description
+(`narrative.json` `body`) already discloses, with its before → after behavior and the configuration that triggers
+it, is at most `moderate`; whether it needs an opt-in or opt-out is a maintainer decision. Historical evidence is in
 `regression-check/risks.json` when collection succeeded; its absence or a
 context gap is not CLEAN. Verify suspected reverts against source/history.
 Missing historical cross-reference data is a disclosed context limitation, not
