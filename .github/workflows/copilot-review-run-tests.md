@@ -99,8 +99,8 @@ on:
         GH_TOKEN: ${{ github.token }}
         PR_NUMBER: ${{ github.event.issue.number || inputs.pr_number }}
         SUITE: ${{ steps.command.outputs.suite }}
-        # The readiness gate also runs the whole maui-pr pipeline.
-        MAUI_PR: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.origin == 'readiness' && steps.command.outputs.suite == 'all' }}
+        # The readiness gate and Autopilot's fix-tests mode also run the whole maui-pr pipeline.
+        MAUI_PR: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.origin == 'readiness' || github.event.inputs.origin == 'fix-tests') && steps.command.outputs.suite == 'all' }}
       run: pwsh -NoProfile -File .github/scripts/Get-RunTestsContext.ps1 -PrNumber "$PR_NUMBER" -Suite "$SUITE" -OutputDirectory "$RUNNER_TEMP/run-tests" -PostUnsupportedComment $([ "$MAUI_PR" = true ] && echo -IncludeMauiPr)
     - name: Upload context
       if: steps.context.outputs.ready == 'true'
@@ -127,7 +127,7 @@ on:
         type: string
         required: false
       origin:
-        description: "readiness when the readiness gate (autopilot-readiness.yml) requests the run"
+        description: "readiness when the readiness gate (autopilot-readiness.yml) requests the run; fix-tests for /review autopilot fix-tests"
         type: string
         required: false
 
@@ -223,7 +223,7 @@ jobs:
             const { data: pull } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
             if (!labels.some(l => l.name === 's/autopilot-running') || pull.state !== 'open') {
               // Removing s/autopilot-running stops the loop: clear the step labels it left behind.
-              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision', 's/autopilot-waiting-for-unblock-pr', 's/autopilot-paused', 's/autopilot-queued'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
+              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-tests-fixed', 's/autopilot-needs-maintainer-decision', 's/autopilot-waiting-for-unblock-pr', 's/autopilot-paused', 's/autopilot-queued'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
               return;
             }
             if (process.env.UNSUPPORTED === 'true') {
