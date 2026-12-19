@@ -3044,8 +3044,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, true, true, false, false)]
 		[InlineData(false, false, true, false, true, false)]
 		[InlineData(false, false, true, false, true, true)]
+		[InlineData(false, false, true, false, true, true, true)]
 		public async Task QueuedScrollPreservesCarouselViewOverrideOffset(bool useRequestHook, bool directPlatform,
-			bool concrete, bool synchronousAppend, bool replayOverride, bool prepend)
+			bool concrete, bool synchronousAppend, bool replayOverride, bool prepend, bool translateTarget = false)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -3067,7 +3068,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var recycler = (AdapterTrackingCarouselRecyclerView)handler.PlatformView;
 				await recycler.WaitForLayoutOrNonZeroSize();
-				await AssertEventually(() => Equals(carousel.CurrentItem, "40"));
+				await AssertEventually(() => Equals(carousel.CurrentItem, "40") && GetPlatformPosition(handler) == 40);
 				var manager = new ScrollOffsetRecordingLayoutManager(recycler.Context, 60);
 				recycler.SetLayoutManager(manager);
 				recycler.CustomScrollIndex = 60;
@@ -3115,19 +3116,51 @@ namespace Microsoft.Maui.DeviceTests
 					carousel.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
 				Assert.Equal(synchronousAppend || replayOverride ? 1 : 0, recycler.CustomScrolls);
 
-				await AssertEventually(() => recycler.GetAdapter() is ItemsViewAdapter<CarouselView, IItemsViewSource> adapter &&
-					adapter.ItemCount == (replayOverride && !prepend ? 99 : 101) && recycler.CustomScrolls == (replayOverride ? 2 : 1) &&
-					!adapter.CollectionChangedDispatcher.HasPendingChanges);
-				Assert.Equal(24, manager.LastOffset);
-				if (concrete)
-					Assert.Equal(replayOverride ? 2 : 1, recycler.TrackedPlatformScrolls);
+				global::Android.Views.View translatedTarget = null;
+				if (translateTarget)
+				{
+					recycler.ScrollApplied = _ => recycler.AfterLayout = () =>
+					{
+						translatedTarget = manager.FindViewByPosition(60);
+						if (translatedTarget is not null)
+							translatedTarget.TranslationX = recycler.Width;
+					};
+				}
+
+				try
+				{
+					await AssertEventually(() => recycler.GetAdapter() is ItemsViewAdapter<CarouselView, IItemsViewSource> adapter &&
+						adapter.ItemCount == (replayOverride && !prepend ? 99 : 101) && recycler.CustomScrolls == (replayOverride ? 2 : 1) &&
+						!adapter.CollectionChangedDispatcher.HasPendingChanges);
+					Assert.Equal(24, manager.LastOffset);
+					if (concrete)
+						Assert.Equal(replayOverride ? 2 : 1, recycler.TrackedPlatformScrolls);
+					if (translateTarget)
+						await AssertEventually(() => translatedTarget is { TranslationX: > 0 } &&
+							carousel.Position == 60 && Equals(carousel.CurrentItem, "59"),
+							message: "Transient native translation prevented reporting the laid-out selection.");
+				}
+				finally
+				{
+					if (translateTarget)
+					{
+						recycler.ScrollApplied = null;
+						recycler.AfterLayout = null;
+						if (translatedTarget is not null)
+							translatedTarget.TranslationX = 0;
+					}
+				}
+
 				if (replayOverride)
+				{
 					await AssertEventually(() =>
 					{
 						var centered = recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f);
-						return centered != null && recycler.GetChildAdapterPosition(centered) == 60 &&
-							carousel.Position == 60 && Equals(carousel.CurrentItem, prepend ? "59" : "60");
-					}, message: "The centered native item and CarouselView selection did not match after the custom offset.");
+						return centered != null && recycler.GetChildAdapterPosition(centered) == 60;
+					}, message: "The native carousel did not settle on the override's requested item and offset.");
+					await AssertEventually(() => carousel.Position == 60 && Equals(carousel.CurrentItem, prepend ? "59" : "60"),
+						message: "CarouselView selection did not match the centered native item after the custom offset.");
+				}
 			});
 		}
 

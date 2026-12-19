@@ -1128,7 +1128,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_isInternalPositionUpdate)
 				return;
 
-			if (IsCurrentApplicationJump() && ScrollHelper.IsJumpPending)
+			// A jump's alignment can raise Scrolled before the final layout report.
+			if (IsCurrentApplicationJump())
 				return;
 
 			_noNeedForScroll = false;
@@ -1724,9 +1725,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void ReportCompletedReplay(int position)
 		{
 			// Native layout may have reached the target while collection changes blocked selection reporting.
-			if (GetCarouselViewCurrentIndex() != position)
-				return;
+			if (GetCarouselViewCurrentIndex() == position)
+				ReportNativeSelection(position);
+		}
 
+		void ReportNativeSelection(int position)
+		{
 			_isInternalPositionUpdate = false;
 			_noNeedForScroll = false;
 			_gotoPosition = -1;
@@ -1757,9 +1761,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// The requested alignment (or a native override) can settle on a different
 			// center, and a layout at the same coordinates need not raise OnScrolled.
-			var centeredIndex = GetCarouselViewCurrentIndex();
-			if (centeredIndex != RecyclerView.NoPosition)
-				ReportCompletedReplay(centeredIndex);
+			if (ItemsViewAdapter is not { } adapter || GetAdapter() != adapter ||
+				GetLayoutManager() is not LinearLayoutManager layout)
+				return;
+
+			// Hit testing sees item animator translations and disappearing views. Use
+			// the layout manager's children and their settled bounds for the completed jump.
+			float centerX = Width / 2f;
+			float centerY = Height / 2f;
+			var count = adapter.ItemsSource.Count;
+			for (int i = 0; i < layout.ChildCount; i++)
+			{
+				var child = layout.GetChildAt(i);
+				if (child is null || centerX < child.Left || centerX >= child.Right ||
+					centerY < child.Top || centerY >= child.Bottom)
+					continue;
+
+				var centeredIndex = CarouselViewOnScrollListener.GetItemIndex(this, child, count, Carousel.Loop);
+				if (centeredIndex != RecyclerView.NoPosition)
+				{
+					ReportNativeSelection(centeredIndex);
+					break;
+				}
+			}
 		}
 
 		bool IsCurrentApplicationJump() => _applicationJump is { } jump &&
