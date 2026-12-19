@@ -327,6 +327,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		// ResourceDictionary.ContainsKey can also report framework theme resources, so check local entries.
+		static bool HasLocalResource(UI.Xaml.ResourceDictionary resources, string key)
+		{
+			foreach (var entry in resources)
+			{
+				if (Equals(entry.Key, key))
+					return true;
+			}
+			return false;
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TopTabTextResourcesCanBeReplacedIndividually(bool selected)
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				var first = selected ? "TopNavigationViewItemForegroundSelected" : "TopNavigationViewItemForeground";
+				var later = selected ? "TopNavigationViewItemForegroundSelectedPointerOver" : "TopNavigationViewItemForegroundPointerOver";
+				if (selected)
+					nav.UpdateTopNavigationViewItemTextSelectedColor(new SolidPaint(Colors.Purple));
+				else
+					nav.UpdateTopNavigationViewItemTextColor(new SolidPaint(Colors.Purple));
+				var resources = nav.TopNavArea.Resources;
+				var firstBrush = resources[first];
+
+				var replacement = new WSolidColorBrush(Colors.Pink.ToWindowsColor());
+				resources[later] = replacement;
+
+				Assert.Same(replacement, resources[later]);
+				Assert.True(HasLocalResource(resources, first));
+				Assert.Same(firstBrush, resources[first]);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -847,7 +887,7 @@ namespace Microsoft.Maui.DeviceTests
 				tabs.SelectedTabColor = Colors.Orange;
 				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[key]).Color);
 				tabs.SelectedTabColor = null;
-				Assert.False(nav.TopNavArea.Resources.ContainsKey(key));
+				Assert.False(HasLocalResource(nav.TopNavArea.Resources, key));
 			});
 		}
 
@@ -901,8 +941,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(item.SelectedTitleColor).Color);
 				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(item.UnselectedTitleColor).Color);
 				tabs.BarTextColor = null;
-				Assert.False(resources.ContainsKey(selectedKey));
-				Assert.False(resources.ContainsKey(unselectedKey));
+				Assert.False(HasLocalResource(resources, selectedKey));
+				Assert.False(HasLocalResource(resources, unselectedKey));
 				Assert.Null(item.SelectedTitleColor);
 				Assert.Null(item.UnselectedTitleColor);
 
@@ -1189,7 +1229,7 @@ namespace Microsoft.Maui.DeviceTests
 				if (hadNativeIndicator)
 					Assert.Same(nativeBrush, pane.Resources[key]);
 				else
-					Assert.False(pane.Resources.ContainsKey(key));
+					Assert.False(HasLocalResource(pane.Resources, key));
 
 				tabs.SelectedTabColor = Colors.Orange;
 				var liveBrush = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
@@ -1370,19 +1410,30 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					resources[key] = fallback;
 					top.SetBinding(property, binding);
+					using var trace = new DiagnosticPropertyTrace(top, property);
+					trace.Mark("bound");
 
-					mapped = default;
-					tabs.TabBarDisplayMode = mode;
-
-					Assert.Equal((true, true), mapped);
-					Assert.Equal(mode == TabBarDisplayMode.Sidebar ? UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left :
-						UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
-					if (clearReplayedColor)
+					try
 					{
-						Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(top.Background).Color);
-						tabs.BarBackgroundColor = null;
+						mapped = default;
+						tabs.TabBarDisplayMode = mode;
+						trace.Mark("mode");
+
+						Assert.Equal((true, true), mapped);
+						Assert.Equal(mode == TabBarDisplayMode.Sidebar ? UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left :
+							UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
+						if (clearReplayedColor)
+						{
+							Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(top.Background).Color);
+							tabs.BarBackgroundColor = null;
+							trace.Mark("cleared");
+						}
+						Assert.Same(binding, top.GetBindingExpression(property)?.ParentBinding);
 					}
-					Assert.Same(binding, top.GetBindingExpression(property)?.ParentBinding);
+					catch (Exception ex)
+					{
+						throw new Exception("TRACE" + trace, ex);
+					}
 					Assert.Same(native, top.Background);
 					Assert.Same(paneBackground, pane.Background);
 
@@ -2005,7 +2056,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(unselectedTitle, item.UnselectedTitleColor);
 				Assert.Equal(Colors.Pink.ToWindowsColor(), selectedIcon.Color);
 				Assert.Equal(0.5, unselectedIcon.Opacity);
-				Assert.Equal(0.6, selectedTitle.Opacity);
+				// WinUI stores brush opacity in single precision, so 0.6 reads back as (float)0.6.
+				Assert.Equal((float)0.6, selectedTitle.Opacity);
 				Assert.Equal(Colors.Yellow.ToWindowsColor(), unselectedTitle.Color);
 			});
 		}
@@ -2224,6 +2276,7 @@ namespace Microsoft.Maui.DeviceTests
 					nav.SetBinding(property, binding);
 				else
 					nav.ClearValue(property);
+				Microsoft.Maui.Controls.Platform.AdaptiveTabDiagnostics.Write($"TEST pane initial={nav.PaneDisplayMode} source={source.PaneDisplayMode}");
 
 				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
 				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);

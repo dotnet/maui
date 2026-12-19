@@ -341,7 +341,9 @@ steps:
       }
       foreach ($dump in $dumps) {
           $summary = "$($dump.FullName).analysis.txt"
-          & $analyzer analyze $dump.FullName -c 'dumpheap -stat' -c 'clrthreads' -c exit *> $summary
+          # A hang snapshot is analyzed for the managed stacks; the stack of the blocked UI thread is the evidence.
+          $commands = if ($dump.Name -like '*-hang.dmp') { @('-c', 'clrthreads', '-c', 'clrstack -all') } else { @('-c', 'dumpheap -stat', '-c', 'clrthreads') }
+          & $analyzer analyze $dump.FullName @commands -c exit *> $summary
           if ($LASTEXITCODE -ne 0) { throw "Dump analysis failed with exit code $LASTEXITCODE. See $summary." }
           $statistics = Get-Content -LiteralPath $summary
           foreach ($type in @('Microsoft.Maui.MauiWinUIWindow', 'Microsoft.Maui.WindowOverlay', 'Microsoft.Maui.Platform.WindowRootView', 'Microsoft.Maui.Controls.FlyoutPage', 'Microsoft.Maui.Controls.ContentPage')) {

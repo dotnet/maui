@@ -11,6 +11,8 @@ using WGradientStop = Microsoft.UI.Xaml.Media.GradientStop;
 using WGrid = Microsoft.UI.Xaml.Controls.Grid;
 using WPoint = Windows.Foundation.Point;
 using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
+using WMatrix = Microsoft.UI.Xaml.Media.Matrix;
+using WMatrixTransform = Microsoft.UI.Xaml.Media.MatrixTransform;
 using WTransform = Microsoft.UI.Xaml.Media.Transform;
 
 namespace Microsoft.Maui.Controls.Platform
@@ -86,9 +88,21 @@ namespace Microsoft.Maui.Controls.Platform
 		static void SetTopTextResource(FrameworkElement area, string key, object? value)
 		{
 			if (ReferenceEquals(value, DependencyProperty.UnsetValue))
-				area.Resources.Remove(key);
+			{
+				bool removed = area.Resources.Remove(key);
+				bool local = false;
+				foreach (var entry in area.Resources)
+				{
+					if (Equals(entry.Key, key))
+						local = true;
+				}
+				AdaptiveTabDiagnostics.Write($"TXT.Remove {key} removed={removed} containsKey={area.Resources.ContainsKey(key)} localEntry={local} merged={area.Resources.MergedDictionaries.Count} themes={area.Resources.ThemeDictionaries.Count}");
+			}
 			else
+			{
+				AdaptiveTabDiagnostics.Write($"TXT.Set {key}");
 				area.Resources[key] = value;
+			}
 		}
 
 		internal static void SetTopForegroundResource(FrameworkElement area, int index, WBrush? value) =>
@@ -180,8 +194,12 @@ namespace Microsoft.Maui.Controls.Platform
 
 			internal void RestoreMode()
 			{
+				AdaptiveTabDiagnostics.Write($"PANE.RestoreMode restoreLocal={restoreLocalMode} wasBound={_mode.WasBound} before={view.PaneDisplayMode} {AdaptiveTabDiagnostics.Describe(view, NavigationView.PaneDisplayModeProperty)}");
 				if (restoreLocalMode)
+				{
 					_mode.Restore(view, NavigationView.PaneDisplayModeProperty);
+					AdaptiveTabDiagnostics.Write($"PANE.Restored after={view.PaneDisplayMode} pin={view.PinPaneDisplayModeTo} {AdaptiveTabDiagnostics.Describe(view, NavigationView.PaneDisplayModeProperty)}");
+				}
 				else
 					view.PaneDisplayMode = NavigationViewPaneDisplayMode.Top;
 			}
@@ -218,8 +236,8 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			readonly object? _value = value;
 			readonly double? _opacity = (value as WBrush)?.Opacity;
-			readonly WTransform? _transform = (value as WBrush)?.Transform;
-			readonly WTransform? _relativeTransform = (value as WBrush)?.RelativeTransform;
+			readonly object? _transform = CaptureTransform((value as WBrush)?.Transform);
+			readonly object? _relativeTransform = CaptureTransform((value as WBrush)?.RelativeTransform);
 			readonly WColor? _color = (value as WSolidColorBrush)?.Color;
 			readonly Microsoft.UI.Xaml.Media.GradientSpreadMethod? _spreadMethod = GetSpreadMethod(value);
 			readonly (double Offset, WColor Color)[]? _gradientStops = CaptureGradientStops(value);
@@ -228,11 +246,27 @@ namespace Microsoft.Maui.Controls.Platform
 
 			internal bool Matches(object? current) =>
 				ReferenceEquals(_value, current) && _opacity == (current as WBrush)?.Opacity &&
-				ReferenceEquals(_transform, (current as WBrush)?.Transform) &&
-				ReferenceEquals(_relativeTransform, (current as WBrush)?.RelativeTransform) &&
+				TransformMatches(_transform, (current as WBrush)?.Transform) &&
+				TransformMatches(_relativeTransform, (current as WBrush)?.RelativeTransform) &&
 				_color == (current as WSolidColorBrush)?.Color &&
 				_spreadMethod == GetSpreadMethod(current) &&
 				System.Nullable.Equals(_gradientGeometry, GetGradientGeometry(current)) && GradientStopsMatch(current);
+
+			internal string Explain(object? current) =>
+				$"ref={ReferenceEquals(_value, current)} op={_opacity}/{(current as WBrush)?.Opacity} " +
+				$"tr={TransformMatches(_transform, (current as WBrush)?.Transform)} rtr={TransformMatches(_relativeTransform, (current as WBrush)?.RelativeTransform)} " +
+				$"col={_color == (current as WSolidColorBrush)?.Color} spread={_spreadMethod == GetSpreadMethod(current)} " +
+				$"geo={System.Nullable.Equals(_gradientGeometry, GetGradientGeometry(current))} stops={GradientStopsMatch(current)}";
+
+			// A brush's default transforms are native MatrixTransforms that get a new managed wrapper on
+			// every read, so compare matrix transforms by value. This still detects in-place matrix edits.
+			static object? CaptureTransform(WTransform? transform) =>
+				transform is WMatrixTransform matrix ? matrix.Matrix : transform;
+
+			static bool TransformMatches(object? captured, WTransform? current) =>
+				captured is WMatrix matrix
+					? current is WMatrixTransform currentMatrix && currentMatrix.Matrix.Equals(matrix)
+					: ReferenceEquals(captured, current);
 
 			static Microsoft.UI.Xaml.Media.GradientSpreadMethod? GetSpreadMethod(object? value) => value switch
 			{
@@ -310,6 +344,7 @@ namespace Microsoft.Maui.Controls.Platform
 			internal void SetOverride(WBrush? value)
 			{
 				PreserveLiveValue();
+				AdaptiveTabDiagnostics.Write($"BG.SetOverride {AdaptiveTabDiagnostics.Describe(target, property)} savedBinding={_backgroundBinding is not null} value#{(value is null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value))}");
 				// Background changes can synchronously exit Sidebar and restore the snapshot.
 				_appliedValue = new((object?)value ?? DependencyProperty.UnsetValue);
 				_hasAppliedValue = true;
@@ -322,6 +357,7 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				bool wasApplied = _hasAppliedValue;
 				_hasAppliedValue = false;
+				AdaptiveTabDiagnostics.Write($"BG.Restore force={force} wasApplied={wasApplied} matches={_appliedValue.Matches(target.ReadLocalValue(property))} [{_appliedValue.Explain(target.ReadLocalValue(property))}] {AdaptiveTabDiagnostics.Describe(target, property)} savedBinding={_backgroundBinding is not null} sameBinding={ReferenceEquals(target.GetBindingExpression(property)?.ParentBinding, _backgroundBinding)}");
 				if (!force && ((wasApplied && !_appliedValue.Matches(target.ReadLocalValue(property))) ||
 					(target.GetBindingExpression(property)?.ParentBinding is { } current &&
 						!ReferenceEquals(current, _backgroundBinding))))
@@ -372,7 +408,36 @@ namespace Microsoft.Maui.Controls.Platform
 				(_appliedResources ??= new AppliedValue[_keys.Length])[index] = new(brush);
 				_appliedMask |= 1 << index;
 				_liveMappingMask &= ~(1 << index);
-				_target.Resources[_keys[index]] = brush;
+				try
+				{
+					_target.Resources[_keys[index]] = brush;
+				}
+				catch (System.Exception ex)
+				{
+					string Try(System.Action action)
+					{
+						try { action(); return "ok"; }
+						catch (System.Exception e) { return $"0x{e.HResult:X8}"; }
+					}
+					var resources = _target.Resources;
+					var key = _keys[index];
+					bool hadKey = false;
+					object? oldValue = null;
+					foreach (var entry in resources)
+					{
+						if (Equals(entry.Key, key)) { hadKey = true; oldValue = entry.Value; }
+					}
+					AdaptiveTabDiagnostics.Write($"FG.Experiments hadKey={hadKey} oldSame={ReferenceEquals(oldValue, brush)} old={oldValue?.GetType().Name} " +
+						$"freshSameKey={Try(() => resources[key] = new WSolidColorBrush(Microsoft.UI.Colors.Red))} " +
+						$"sameBrushOtherKey={Try(() => resources["MauiDiagProbeKey"] = brush)} " +
+						$"freshOtherKey={Try(() => resources["MauiDiagProbeKey2"] = new WSolidColorBrush(Microsoft.UI.Colors.Red))} " +
+						$"removeThenInsert={Try(() => { resources.Remove(key); resources[key] = brush; })} " +
+						$"retry={Try(() => resources[key] = brush)}");
+					resources.Remove("MauiDiagProbeKey");
+					resources.Remove("MauiDiagProbeKey2");
+					AdaptiveTabDiagnostics.Write($"FG.SetReplayedResource THREW 0x{ex.HResult:X8} key={_keys[index]} target={_target.GetType().Name} loaded={_target.IsLoaded} count={_target.Resources.Count} brush#{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(brush)} inTree={_target.XamlRoot is not null}");
+					throw;
+				}
 			}
 
 			internal void MarkLiveResourceMapping(int index) => _liveMappingMask |= 1 << index;

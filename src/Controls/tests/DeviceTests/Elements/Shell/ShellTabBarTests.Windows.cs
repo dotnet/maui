@@ -550,15 +550,27 @@ namespace Microsoft.Maui.DeviceTests
 				var native = new UI.Xaml.Media.SolidColorBrush(Colors.Green.ToWindowsColor());
 				var binding = new UI.Xaml.Data.Binding { Source = native };
 				pane.SetBinding(property, binding);
+				using var trace = new DiagnosticPropertyTrace(pane, property);
+				trace.Mark("bound");
 
-				Shell.SetTabBarBackgroundColor(shell, Colors.Orange);
-				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
-				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(pane.Background).Color);
+				try
+				{
+					Shell.SetTabBarBackgroundColor(shell, Colors.Orange);
+					trace.Mark("orange");
+					Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+					trace.Mark("sidebar");
+					Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(pane.Background).Color);
 
-				shell.ClearValue(Shell.TabBarBackgroundColorProperty);
-				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
-				Assert.Same(binding, pane.GetBindingExpression(property)?.ParentBinding);
-				Assert.Same(native, pane.Background);
+					shell.ClearValue(Shell.TabBarBackgroundColorProperty);
+					trace.Mark("cleared");
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+					Assert.Same(binding, pane.GetBindingExpression(property)?.ParentBinding);
+					Assert.Same(native, pane.Background);
+				}
+				catch (Exception ex)
+				{
+					throw new Exception("TRACE" + trace, ex);
+				}
 			});
 		}
 

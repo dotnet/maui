@@ -152,7 +152,11 @@ namespace Microsoft.Maui.DeviceTests
 
 			TestRunnerLogger.LogDebug($"Before InvokeOnMainThreadAsync");
 
+#if WINDOWS
+			return WithAdaptiveTabDiagnostics(InvokeOnMainThreadAsync(async () =>
+#else
 			return InvokeOnMainThreadAsync(async () =>
+#endif
 			{
 				TestRunnerLogger.LogDebug($"Starting InvokeOnMainThreadAsync");
 				IWindow window = CreateWindowForContent(view);
@@ -286,8 +290,54 @@ namespace Microsoft.Maui.DeviceTests
 					if (stopwatch.ElapsedMilliseconds > 15000)
 						TestRunnerLogger.LogError($"Test took longer than 15 seconds to complete.");
 				}
+#if WINDOWS
+			}));
+#else
 			});
+#endif
 		}
+#if WINDOWS
+		// DIAGNOSTIC ONLY (draft PR): attach adaptive tab restore decisions to failures.
+		static async Task WithAdaptiveTabDiagnostics(Task task)
+		{
+			var log = new System.Text.StringBuilder();
+			Microsoft.Maui.Controls.Platform.AdaptiveTabDiagnostics.Log = log;
+			EventHandler<System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs> firstChance = (_, e) =>
+			{
+				if (e.Exception is System.Runtime.InteropServices.COMException com && ReferenceEquals(Microsoft.Maui.Controls.Platform.AdaptiveTabDiagnostics.Log, log))
+				{
+					var frames = new System.Diagnostics.StackTrace(1, false).GetFrames();
+					var names = new System.Text.StringBuilder();
+					for (int i = 0, n = 0; i < frames.Length && n < 10; i++)
+					{
+						var m = frames[i].GetMethod();
+						if (m?.DeclaringType?.Namespace?.StartsWith("Microsoft.Maui", StringComparison.Ordinal) != true)
+							continue;
+						names.Append(m.DeclaringType.Name).Append('.').Append(m.Name).Append(" < ");
+						n++;
+					}
+					log.Append(" | FIRSTCHANCE 0x").Append(com.HResult.ToString("X8")).Append(' ').Append(names);
+				}
+			};
+			AppDomain.CurrentDomain.FirstChanceException += firstChance;
+			try
+			{
+				await task;
+			}
+			catch (Exception ex) when (log.Length > 0)
+			{
+				var text = log.ToString();
+				if (text.Length > 9000)
+					text = text.Substring(0, 3000) + " ...... " + text.Substring(text.Length - 6000);
+				throw new Exception("DIAG" + text, ex);
+			}
+			finally
+			{
+				AppDomain.CurrentDomain.FirstChanceException -= firstChance;
+				Microsoft.Maui.Controls.Platform.AdaptiveTabDiagnostics.Log = null;
+			}
+		}
+#endif
 
 		/// <summary>
 		/// This is more complicated as we have different logic depending on the view being focused or not.

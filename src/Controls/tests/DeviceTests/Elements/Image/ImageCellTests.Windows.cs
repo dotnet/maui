@@ -78,7 +78,9 @@ public class ImageCellTests : ControlsHandlerTestBase
 				});
 
 			var tracksHeight = templateKind == "Default";
-			await Task.Run(() => cell.Height = 50);
+			// The cell's content template binds natively to the cell, and WinUI cannot marshal its
+			// PropertyChanged notifications from a worker thread, so update the cell on the UI thread.
+			cell.Height = 50;
 			if (tracksHeight)
 				await AssertionExtensions.AssertEventually(() => row.Height == 50);
 			else

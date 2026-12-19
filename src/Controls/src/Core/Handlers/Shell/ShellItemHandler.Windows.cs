@@ -1027,6 +1027,11 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		void IAppearanceObserver.OnAppearanceChanged(ShellAppearance appearance)
 		{
+			// Shell reports a null appearance once its last appearance value is cleared. Apply an empty
+			// appearance so the tabs return to their defaults and adaptive sidebar overrides are restored.
+			if (appearance is null && _shellAppearanceElement is not null)
+				appearance = new ShellAppearance();
+
 			if (appearance is IShellAppearanceElement a)
 			{
 				_shellAppearanceElement = a;

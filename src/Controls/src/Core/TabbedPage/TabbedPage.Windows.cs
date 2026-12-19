@@ -1251,6 +1251,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_skipReplayedBarBackgroundColor && property == nameof(BarBackgroundColor))
 			{
+				AdaptiveTabDiagnostics.Write("TP.UpdateBarBackground skipped replayed color");
 				_skipReplayedBarBackgroundColor = false;
 				return;
 			}
@@ -1261,6 +1262,7 @@ namespace Microsoft.Maui.Controls
 
 			if (DeferTabAppearanceMapping(property))
 			{
+				AdaptiveTabDiagnostics.Write($"TP.UpdateBarBackground deferred {property}");
 				_stageCoveredTabAppearance?.Invoke(property);
 				return;
 			}
@@ -1276,6 +1278,10 @@ namespace Microsoft.Maui.Controls
 				ReferenceEquals(prior.Area, navigationView.TopNavArea) ? prior.Background : null;
 			bool restoreBackground = !replaying && background is null && topSnapshot?.HasOverride == true &&
 				TabBarDisplayMode != TabBarDisplayMode.Default && GetActiveTabNavigationView() == navigationView;
+			AdaptiveTabDiagnostics.Write($"TP.UpdateBarBackground {property} replaying={replaying} background={(background is null ? "null" : "set")} " +
+				$"priorSnapshot={_topBackgroundBeforeOptIn is not null} topSnapshot={topSnapshot is not null} hasOverride={topSnapshot?.HasOverride} " +
+				$"mode={TabBarDisplayMode} active={GetActiveTabNavigationView() == navigationView} restore={restoreBackground} " +
+				(navigationView.TopNavArea is { } diagTop ? AdaptiveTabDiagnostics.Describe(diagTop, StackPanel.BackgroundProperty) : "noTop"));
 			if (!replaying)
 				_topBackgroundBeforeOptIn = null;
 
