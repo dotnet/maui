@@ -1846,6 +1846,10 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			var settled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 			int terminalViewChangedVersion = 0;
+			int viewChangingVersion = 0;
+
+			void OnViewChanging(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangingEventArgs args) =>
+				viewChangingVersion++;
 
 			void OnViewChanged(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
 			{
@@ -1854,18 +1858,26 @@ namespace Microsoft.Maui.DeviceTests
 
 				int observedVersion = ++terminalViewChangedVersion;
 				TestTrace($"TEST settle terminal VC v={observedVersion} off=({scrollViewer.HorizontalOffset:0.##},{scrollViewer.VerticalOffset:0.##})");
-				_ = CompleteAfterQuietPeriodAsync(observedVersion);
+				_ = CompleteAfterQuietPeriodAsync(observedVersion, viewChangingVersion);
 			}
 
-			async Task CompleteAfterQuietPeriodAsync(int observedVersion)
+			async Task CompleteAfterQuietPeriodAsync(int observedVersion, int observedViewChangingVersion)
 			{
 				await Task.Delay(100);
 				await DrainDispatcherQueueAsync(scrollViewer);
 				TestTrace($"TEST settle quiet v={observedVersion}/{terminalViewChangedVersion} off=({scrollViewer.HorizontalOffset:0.##},{scrollViewer.VerticalOffset:0.##})");
-				if (observedVersion == terminalViewChangedVersion)
+
+				// The handler recenters from a low-priority callback that can run at the end of the quiet
+				// period. Its ChangeView raises ViewChanging synchronously, so a newer ViewChanging means a
+				// scroll is still in flight; its terminal ViewChanged restarts the quiet period.
+				if (observedVersion == terminalViewChangedVersion
+					&& observedViewChangingVersion == viewChangingVersion)
+				{
 					settled.TrySetResult(true);
+				}
 			}
 
+			scrollViewer.ViewChanging += OnViewChanging;
 			scrollViewer.ViewChanged += OnViewChanged;
 			try
 			{
@@ -1875,6 +1887,7 @@ namespace Microsoft.Maui.DeviceTests
 			}
 			finally
 			{
+				scrollViewer.ViewChanging -= OnViewChanging;
 				scrollViewer.ViewChanged -= OnViewChanged;
 			}
 		}
