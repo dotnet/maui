@@ -430,15 +430,18 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task EmptySourceKeepsStringEmptyViewCenteredWhenItClearsHeader()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task StringEmptyViewKeepsViewportCenterWhenItClearsHeader(bool useNullSource)
 		{
 			SetupBuilder();
 			const string emptyText = "No items";
-			var items = new ObservableCollection<string>();
+			var header = new Label { HeightRequest = 40 };
+			var oldEmptyView = new Label { Text = "Previous empty view", Margin = new Thickness(0, 20, 0, 0) };
 			var collection = MarginTestCollection(false, false, emptyText);
-			collection.ItemsSource = items;
-			collection.Header = new Label { HeightRequest = 40 };
+			collection.ItemsSource = useNullSource ? null : new ObservableCollection<string>();
+			collection.Header = header;
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
 			{
 				var list = handler.PlatformView;
@@ -453,10 +456,13 @@ namespace Microsoft.Maui.DeviceTests
 				}, timeout: 2500, message: $"Expected EmptyView to be centered with offset {offset}");
 
 				await CheckCenter(0);
-				collection.ItemsSource = null;
-				await CheckCenter(20);
-				collection.ItemsSource = items;
+				collection.EmptyView = oldEmptyView;
+				await AssertEventually(() => oldEmptyView.Handler?.PlatformView is FrameworkElement { IsLoaded: true, ActualHeight: > 0 });
+				collection.EmptyView = emptyText;
 				await CheckCenter(0);
+
+				header.HeightRequest = 250;
+				await CheckCenter(125);
 			});
 		}
 
