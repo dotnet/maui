@@ -25,7 +25,7 @@ public class RefreshViewFeatureTests : _GalleryUITest
 		Assert.That(App.FindElement("RefreshStatusLabel").GetText(), Is.EqualTo("None"));
 	}
 
-#if TEST_FAILS_ON_WINDOWS
+#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_WINDOWS // Appium cannot trigger pull-to-refresh on Catalyst or Windows; a Catalyst mouse drag never refreshes.
 
 	[Test, Order(2)]
 	[Category(UITestCategories.RefreshView)]
