@@ -50,6 +50,42 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task DisconnectWhileIconIsLoadingDoesNotApplyDrawable()
+		{
+			var service = new DeferredButtonIconService();
+			EnsureHandlerCreated(builder => builder.ConfigureImageSources(
+				services => services.AddService<UriImageSource>(_ => service)));
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var button = new Button
+				{
+					ImageSource = new UriImageSource { Uri = new Uri("https://example.com/icon.png") }
+				};
+				var handler = CreateHandler<DeferredButtonIconHandler>(button);
+				var platformView = handler.PlatformView;
+				var request = Assert.Single(service.Requests);
+				var pending = handler.IconLoad;
+
+				try
+				{
+					Assert.False(pending.IsCompleted);
+					((IElementHandler)handler).DisconnectHandler();
+					Assert.Null(button.Handler);
+					Assert.True(request.Token.IsCancellationRequested);
+					request.Complete();
+					await pending.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Null(platformView.Icon);
+				}
+				finally
+				{
+					if (request.Completion.TrySetCanceled())
+						await pending.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+			});
+		}
+
+		[Fact]
 		public Task OverlappingLoadsForSameUriSourcePreserveIconLayout()
 		{
 			var service = new DeferredButtonIconService();
