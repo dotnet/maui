@@ -174,33 +174,40 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task LegacySearchBarRetainsStyleValueSourceOnHandlerReuse()
-		{
-			var legacy = new SearchBarStub { Text = "legacy" };
-			await AttachAndRun(legacy, async handler =>
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public Task LegacySearchBarRetainsStyleValueSourceOnHandlerReuse(bool styleEnabled) =>
+			InvokeOnMainThreadAsync(async () =>
 			{
-				await AssertEventually(() => handler.PlatformView.IsLoaded);
-				var platformView = handler.PlatformView;
+				var legacy = new SearchBarStub { Text = "legacy" };
+				var handler = new SearchBarHandler();
+				InitializeViewHandler(legacy, handler);
+				var platform = handler.PlatformView;
 				var property = MauiTextBox.IsDeleteButtonEnabledProperty;
-				platformView.Style = DeleteButtonStyle(true);
-				Assert.True(MauiTextBox.GetIsDeleteButtonEnabled(platformView));
+				platform.Style = new Microsoft.UI.Xaml.Style(typeof(AutoSuggestBox))
+				{
+					Setters = { new Setter(property, styleEnabled) }
+				};
 
-				handler.SetVirtualView(new SearchBarVisibilityStub { Text = "opt-in", ClearButtonVisibility = ClearButtonVisibility.Never });
-				Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(platformView));
-				handler.SetVirtualView(legacy);
-				Assert.Equal(DependencyProperty.UnsetValue, platformView.ReadLocalValue(property));
-				Assert.True(MauiTextBox.GetIsDeleteButtonEnabled(platformView));
-
-				platformView.Style = DeleteButtonStyle(false);
-				Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(platformView));
+				try
+				{
+					await platform.AttachAndRun(async () =>
+					{
+						await AssertEventually(() => platform.IsLoaded);
+						Assert.Equal(styleEnabled, MauiTextBox.GetIsDeleteButtonEnabled(platform));
+						handler.SetVirtualView(new SearchBarVisibilityStub { Text = legacy.Text, ClearButtonVisibility = ClearButtonVisibility.Never });
+						Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(platform));
+						handler.SetVirtualView(legacy);
+						Assert.Equal(DependencyProperty.UnsetValue, platform.ReadLocalValue(property));
+						Assert.Equal(styleEnabled, MauiTextBox.GetIsDeleteButtonEnabled(platform));
+					}, MauiContext);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
 			});
-
-			static Microsoft.UI.Xaml.Style DeleteButtonStyle(bool enabled) => new(typeof(AutoSuggestBox))
-			{
-				Setters = { new Setter(MauiTextBox.IsDeleteButtonEnabledProperty, enabled) }
-			};
-		}
 
 		[Theory]
 		[InlineData(false)]
