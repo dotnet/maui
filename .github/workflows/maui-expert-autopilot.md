@@ -357,20 +357,16 @@ on:
           // tests, only triages them, so failures the PR doesn't cause can still finish the loop as ready.
           let round = 0, triageOnly = false;
           if (stage === 'fix') {
-            const counted = rounds.countRounds({ reviews, source, blocking,
-              comments: await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }) });
+            const comments = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 });
+            const counted = rounds.countRounds({ reviews, source, blocking, comments });
             ({ round, triageOnly } = counted);
-            if (counted.capped) {
+            // Fixes that keep growing the PR stop the loop before another round (MAX_ADDED in autopilot-rounds.js).
+            const grown = !counted.capped && !triageOnly && source !== 'conflicts' ? await rounds.fixerAdditions({ github, repo, number, since: counted.since }) : 0;
+            if (counted.capped || grown > rounds.MAX_ADDED) {
               // Not mergeable, so not "ready".
               stage = 'stop';
-              const n = expert ? blocking(expert.body) : 0;
-              const t = (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
-                .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(`<!-- review-run-tests-head: ${head} -->`)).pop();
-              const left = [n && `${n} blocking review finding${n === 1 ? '' : 's'}`, source === 'tests' && 'failing tests', source === 'threads' && 'unanswered review threads'].filter(Boolean);
-              note = await ready(expert ? `[${n || 'No'} blocking finding${n === 1 ? '' : 's'}](${expert.html_url})` : 'Not reviewed',
-                t ? `[${/run-tests-result: FAILED/.test(t.body) ? 'Failed' : 'Not failed'}](${t.html_url})` : 'Not run',
-                `@${requester} ❌ Stopped after 6 fix rounds${left.length ? ` with ${left.join(' and ')} left` : ''}. Decide how to continue, or push a fix and comment \`/review autopilot\`.`)
-                .then(n => n.replace('— Ready for maintainer review', '— Stopped'));
+              note = await rounds.stopNote({ ready, expert, blocking, source, requester, grown: counted.capped ? 0 : grown,
+                tests: comments.filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(`<!-- review-run-tests-head: ${head} -->`)).pop() });
             }
           }
           core.setOutput('full_review', String(full));

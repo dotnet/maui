@@ -63,7 +63,11 @@ A loop runs at most 6 fix rounds. When the next round would be the 7th and it is
 **triage-only** round: it changes nothing, and judges each failure like any tests round. If every failure is unrelated
 to the PR (for example it also fails on the base branch or on other PRs), the loop finishes as **Ready for maintainer
 review**; otherwise it stops with the triage table. So a loop whose rounds went to review findings can still finish
-when the only failures left are not the PR's. The scheduled quota monitor still stops running loops at 50% usage.
+when the only failures left are not the PR's. Before each fix round the loop also adds up the lines that this
+loop's fix commits (authored by `github-actions[bot]`, merges excluded) added; past 1,500 it stops for a maintainer to
+check the approach, because fixes that keep growing the PR (new modes, switches, special cases) are a design question,
+not more rounds (#39495 grew by 1,800 lines in one loop and 19,000 over seven). The scheduled quota monitor still stops
+running loops at 50% usage.
 
 The loop stops when:
 
