@@ -220,11 +220,28 @@ namespace Microsoft.Maui.Controls.Platform
 					return default;
 				}
 
-				// Measure without the inset so it cannot obscure how much space the content needs.
 				_content.Measure(availableSize);
 				var desired = _content.DesiredSize;
+				double horizontalInset = _inset.Left + _inset.Right;
+				double gap = availableSize.Width - horizontalInset;
+				if (horizontalInset > 0 && gap > 0 && desired.Width > gap && desired.Height < availableSize.Height)
+				{
+					// A narrower slot may reflow content. Measure with unlimited height so clipping
+					// cannot make content that is too tall look as though it fits.
+					_content.Measure(new WSize(gap, double.PositiveInfinity));
+					var reflowed = _content.DesiredSize;
+					if (reflowed.Width <= gap && reflowed.Height > desired.Height && reflowed.Height <= availableSize.Height)
+					{
+						desired = reflowed;
+					}
+					else
+					{
+						_content.Measure(availableSize);
+					}
+				}
+
 				return new WSize(
-					Math.Min(availableSize.Width, desired.Width + _inset.Left + _inset.Right),
+					Math.Min(availableSize.Width, desired.Width + horizontalInset),
 					Math.Min(availableSize.Height, desired.Height + _inset.Top + _inset.Bottom));
 			}
 

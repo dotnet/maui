@@ -248,6 +248,41 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalEmptyViewWrapsBetweenHeaderAndFooter(bool grid)
+		{
+			SetupBuilder();
+			var empty = new Label
+			{
+				Text = "Empty view can wrap safely",
+				FontFamily = "Courier New",
+				FontSize = 16,
+				LineBreakMode = LineBreakMode.WordWrap,
+				VerticalOptions = LayoutOptions.Start,
+			};
+			var collection = MarginTestCollection(grid, true, empty);
+			collection.HeightRequest = 100;
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				var list = handler.PlatformView;
+				await AssertEventually(() => empty.Handler?.PlatformView is FrameworkElement { ActualHeight: > 0 });
+				var native = (FrameworkElement)empty.Handler.PlatformView;
+				double lineHeight = native.ActualHeight;
+
+				collection.Header = new Label { WidthRequest = 50 };
+				collection.Footer = new Label { WidthRequest = 50 };
+
+				await AssertEventually(() =>
+				{
+					var bounds = MarginTestBounds(native, list);
+					return bounds.Left >= 49 && bounds.Right <= list.ActualWidth - 49
+						&& bounds.Height > lineHeight + 1;
+				}, timeout: 2500, message: "EmptyView did not wrap into the gap between the decorations");
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, true)]
 		public async Task EmptyViewLayoutPreservesRuntimeMarginAndPadding(bool grid, bool horizontal)
