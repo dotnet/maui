@@ -170,6 +170,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task StandalonePageShowsAlertRequestedDuringStartup()
+		{
+			var (window, sub) = CreateStubbedWindow();
+			var page = new StartupAlertPage();
+			sub.When(x => x.OnAlertRequested(page, Arg.Any<AlertArguments>()))
+				.Do(x => x.Arg<AlertArguments>().SetResult(true));
+
+			sub.DidNotReceive().OnAlertRequested(page, Arg.Any<AlertArguments>());
+			window.Page = page;
+			Assert.NotNull(page.AppearingAlert);
+			sub.DidNotReceive().OnAlertRequested(page, Arg.Any<AlertArguments>());
+
+			page.Handler = Substitute.For<IViewHandler>();
+
+			Received.InOrder(() =>
+			{
+				sub.OnAlertRequested(page, Arg.Is<AlertArguments>(a => a.Title == "Constructor"));
+				sub.OnAlertRequested(page, Arg.Is<AlertArguments>(a => a.Title == "OnAppearing"));
+			});
+			Assert.True(await page.ConstructorAlert);
+			Assert.True(await page.AppearingAlert);
+		}
+
+		sealed class StartupAlertPage : ContentPage
+		{
+			public StartupAlertPage() =>
+				ConstructorAlert = DisplayAlertAsync("Constructor", "Message", "Accept", "Cancel");
+
+			public Task<bool> ConstructorAlert { get; }
+			public Task<bool> AppearingAlert { get; private set; }
+
+			protected override void OnAppearing()
+			{
+				base.OnAppearing();
+				AppearingAlert = DisplayAlertAsync("OnAppearing", "Message", "Accept", "Cancel");
+			}
+		}
+
+		[Fact]
 		public void DisplayAlert()
 		{
 			var (window, sub) = CreateStubbedWindow();
