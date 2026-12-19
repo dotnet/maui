@@ -38,6 +38,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			}
 		}
 
+		class BasisSettingView : View
+		{
+			protected override Size MeasureOverride(double widthConstraint, double heightConstraint)
+			{
+				FlexLayout.SetBasis(this, new FlexBasis(80));
+				return new Size(40, 20);
+			}
+		}
+
+		[Fact]
+		public void LegacyLayoutUsesBasisSetDuringMeasure()
+		{
+			var root = new Grid();
+			var layout = new FlexLayout();
+			root.Add(layout);
+			layout.Add(new BasisSettingView());
+
+			IFlexLayout flexLayout = layout;
+			Assert.Equal(new Size(80, 20), flexLayout.CrossPlatformMeasure(100, double.PositiveInfinity));
+		}
+
 		class FixedSizeLabel : Label
 		{
 			readonly double _width;

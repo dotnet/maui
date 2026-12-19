@@ -511,16 +511,7 @@ namespace Microsoft.Maui.Layouts.Flex
 						child.Frame[layout.frame_size2_i] = (layout.vertical ? width : height) - child.MarginThickness(!layout.vertical);
 				}
 
-				float basis = float.NaN;
 				float basis_dim = layout.vertical ? height : width;
-				if (!child.Basis.IsAuto)
-				{
-					if (child.Basis.Length < 0)
-						throw new Exception("basis should >=0");
-					if (child.Basis.IsRelative && child.Basis.Length > 1)
-						throw new Exception("relative basis should be <=1");
-					basis = child.Basis.IsRelative ? child.Basis.Length * basis_dim : child.Basis.Length;
-				}
 
 				// Call the self_sizing callback if provided. Only non-NAN values
 				// are taken into account. If the item's cross-axis align property
@@ -531,14 +522,15 @@ namespace Microsoft.Maui.Layouts.Flex
 					float childWidth = child.Frame[2];
 					float childHeight = child.Frame[3];
 
-					if (inMeasureMode && child.UsesContentSizeOnWrappingMainAxis && !child.Basis.IsAuto)
+					if (inMeasureMode && child.UsesContentSizeOnWrappingMainAxis && !child.Basis.IsAuto &&
+						float.IsNaN(layout.vertical ? child.Height : child.Width))
 					{
 						// Give auto-sized content the basis slot (including margins) as its
 						// measure constraint. Zero parent size represents an unbounded axis.
-						float basis_constraint = child.Basis.IsRelative && basis_dim == 0 ? float.NaN : basis;
-						if (layout.vertical && float.IsNaN(child.Height))
+						float basis_constraint = child.Basis.IsRelative && basis_dim == 0 ? float.NaN : basis_size(child.Basis, basis_dim);
+						if (layout.vertical)
 							childHeight = basis_constraint;
-						else if (!layout.vertical && float.IsNaN(child.Width))
+						else
 							childWidth = basis_constraint;
 					}
 
@@ -558,9 +550,9 @@ namespace Microsoft.Maui.Layouts.Flex
 
 				float child_margin = child.MarginThickness(layout.vertical);
 				float child_content_size = child.Frame[layout.frame_size_i];
-				// Basis overrides the main-axis content size, but does not change the desired size.
+				// Read the basis after the callback, since measuring the child can change it.
 				if (!child.Basis.IsAuto)
-					child.Frame[layout.frame_size_i] = basis - child_margin;
+					child.Frame[layout.frame_size_i] = basis_size(child.Basis, basis_dim) - child_margin;
 
 				// Account for rounding when comparing fractional slots. Preserve the existing
 				// tolerance for legacy layouts on Android and Windows.
@@ -719,6 +711,16 @@ namespace Microsoft.Maui.Layouts.Flex
 
 			switch (align)
 			{
+		static float basis_size(Basis basis, float dimension)
+		{
+			if (basis.Length < 0)
+				throw new Exception("basis should >=0");
+			if (basis.IsRelative && basis.Length > 1)
+				throw new Exception("relative basis should be <=1");
+
+			return basis.IsRelative ? basis.Length * dimension : basis.Length;
+		}
+
 				case Justify.Start:
 					return;
 				case Justify.End:
