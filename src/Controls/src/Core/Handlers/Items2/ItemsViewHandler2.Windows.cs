@@ -63,7 +63,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	bool _headerDisplayed;
 
 	ScrollViewer? _scrollViewer;
-	(int Index, ItemTemplateContext2 Header)? _pendingHorizontalHeaderAlignment;
+	(int Index, object Row, double Ratio, int Attempts)? _pendingHorizontalAlignment;
+	const int HorizontalAlignmentAttempts = 3;
 	int _headerScrollRequest;
 	PointerEventHandler? _cancelHeaderAlignmentOnPointer;
 	bool _isGroupHeaderScrolling;
@@ -1591,7 +1592,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	void CancelHeaderAlignment()
 	{
-		_pendingHorizontalHeaderAlignment = null;
+		_pendingHorizontalAlignment = null;
 		_isGroupHeaderScrolling = false;
 		_headerScrollRequest++;
 	}
@@ -1613,17 +1614,17 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	void FinishHorizontalHeaderAlignment(ScrollViewer scrollViewer)
 	{
-		if (_pendingHorizontalHeaderAlignment is not { } target)
+		if (_pendingHorizontalAlignment is not { } target)
 			return;
 
-		_pendingHorizontalHeaderAlignment = null;
+		_pendingHorizontalAlignment = null;
 		QueueHorizontalHeaderAlignment(scrollViewer, target, _headerScrollRequest);
 	}
 
-	void QueueHorizontalHeaderAlignment(ScrollViewer scrollViewer, (int Index, ItemTemplateContext2 Header) target, int request)
+	void QueueHorizontalHeaderAlignment(ScrollViewer scrollViewer, (int Index, object Row, double Ratio, int Attempts) target, int request)
 	{
-		// StackLayout can revise its estimated positions while the destination is being realized.
-		// Align once against the final layout, without starting a second animation.
+		// StackLayout can revise its estimated positions while the destination is being realized, including after
+		// an alignment. Align against the final layout, without animation, until it holds or attempts run out.
 		if (!scrollViewer.DispatcherQueue.TryEnqueue(() =>
 		{
 			if (request != _headerScrollRequest || _scrollViewer != scrollViewer)
@@ -1632,23 +1633,34 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			scrollViewer.UpdateLayout();
 			if (request != _headerScrollRequest ||
 				_collectionViewSource?.View is not { } view || target.Index >= view.Count ||
-				!ReferenceEquals(view[target.Index], target.Header) ||
+				!ReferenceEquals(view[target.Index], target.Row) ||
 				base.PlatformView is not MauiItemsView { ItemsRepeaterControl: { } repeater } ||
-				repeater.TryGetElement(target.Index) is not FrameworkElement { IsLoaded: true } header ||
+				repeater.TryGetElement(target.Index) is not FrameworkElement { IsLoaded: true } element ||
 				scrollViewer.Content is not UIElement content)
 				return;
 
-			double offset = GetHeaderScrollOffset(scrollViewer, content, header, horizontal: true);
+			double offset = GetHorizontalAlignmentOffset(scrollViewer, content, element, target.Ratio);
 			if (Math.Abs(offset - scrollViewer.HorizontalOffset) > 0.5)
 			{
 				_isGroupHeaderScrolling = true;
+				if (target.Attempts > 1)
+					_pendingHorizontalAlignment = (target.Index, target.Row, target.Ratio, target.Attempts - 1);
 				if (!scrollViewer.ChangeView(offset, null, null, disableAnimation: true) && request == _headerScrollRequest)
+				{
 					_isGroupHeaderScrolling = false;
+					_pendingHorizontalAlignment = null;
+				}
 			}
 		}))
 		{
 			Debug.WriteLine("Unable to schedule horizontal group header alignment.");
 		}
+	}
+
+	static double GetHorizontalAlignmentOffset(ScrollViewer scrollViewer, UIElement content, FrameworkElement element, double ratio)
+	{
+		var origin = element.TransformToVisual(content).TransformPoint(default);
+		return Math.Clamp(origin.X - ratio * (scrollViewer.ViewportWidth - element.ActualWidth), 0, scrollViewer.ScrollableWidth);
 	}
 
 	static double GetHeaderScrollOffset(ScrollViewer scrollViewer, UIElement content, FrameworkElement header, bool horizontal)
@@ -1888,6 +1900,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		if (platformView.IsLoaded)
 		{
+			QueueHorizontalItemAlignment(platformView, index, offset);
 			PerformScrollTo(platformView, index, offset, args.IsAnimated);
 		}
 		else
@@ -1927,6 +1940,24 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		}
 
 		return true;
+	}
+
+	// The bring-into-view target is positioned from StackLayout's estimates, which can change as items of
+	// differing sizes are realized on the way to it, so realign once that scroll completes.
+	void QueueHorizontalItemAlignment(WItemsView platformView, int index, double ratio)
+	{
+		if (double.IsNaN(ratio) || !IsLayoutHorizontal ||
+			_scrollViewer is not { Content: UIElement content } scrollViewer ||
+			_collectionViewSource?.View is not { } view || index >= view.Count || view[index] is not { } row)
+			return;
+
+		// Without a scroll there is no completion to align on.
+		if (platformView is MauiItemsView { ItemsRepeaterControl: { } repeater } &&
+			repeater.TryGetElement(index) is FrameworkElement { IsLoaded: true, ActualWidth: > 0 } element &&
+			Math.Abs(GetHorizontalAlignmentOffset(scrollViewer, content, element, ratio) - scrollViewer.HorizontalOffset) <= 0.5)
+			return;
+
+		_pendingHorizontalAlignment = (index, row, ratio, HorizontalAlignmentAttempts);
 	}
 
 	void PerformScrollTo(WItemsView platformView, int index, double offset, bool animated)
@@ -1970,7 +2001,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 			_isGroupHeaderScrolling = true;
 			if (horizontal)
-				_pendingHorizontalHeaderAlignment = (index, header);
+				_pendingHorizontalAlignment = (index, header, AlignToStart, HorizontalAlignmentAttempts);
 		}
 		PerformScrollTo(platformView, index, AlignToStart, animate);
 		return true;
