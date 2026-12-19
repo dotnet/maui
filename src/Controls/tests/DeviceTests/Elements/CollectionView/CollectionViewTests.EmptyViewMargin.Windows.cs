@@ -337,11 +337,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		public async Task AspectFitEmptyViewScalesBetweenHeaderAndFooter(bool grid, bool horizontal)
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, true)]
+		[InlineData(true, false, true)]
+		public async Task AspectFitEmptyViewScalesBetweenHeaderAndFooter(bool grid, bool horizontal, bool fixedCrossExtent)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -350,7 +352,17 @@ namespace Microsoft.Maui.DeviceTests
 				handlers.AddHandler<Image, Microsoft.Maui.Handlers.ImageHandler>();
 			}));
 			var empty = new Image { Aspect = Aspect.AspectFit };
-			var collection = MarginTestCollection(grid, horizontal, empty);
+			View overlay = empty;
+			if (fixedCrossExtent)
+			{
+				overlay = new Controls.Grid
+				{
+					WidthRequest = horizontal ? -1 : 110,
+					HeightRequest = horizontal ? 110 : -1,
+					Children = { empty },
+				};
+			}
+			var collection = MarginTestCollection(grid, horizontal, overlay);
 			collection.WidthRequest = horizontal ? 300 : 130;
 			collection.HeightRequest = horizontal ? 130 : 300;
 			if (horizontal)
@@ -375,12 +387,48 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() =>
 				{
 					var bounds = MarginTestBounds(native, list);
+					if (fixedCrossExtent)
+					{
+						var overlayBounds = MarginTestBounds((FrameworkElement)overlay.Handler.PlatformView, list);
+						if (horizontal
+							? Math.Abs(overlayBounds.Left - 50) > 1 || Math.Abs(overlayBounds.Width - 200) > 1 || Math.Abs(overlayBounds.Height - 110) > 1
+							: Math.Abs(overlayBounds.Top - 50) > 1 || Math.Abs(overlayBounds.Height - 200) > 1 || Math.Abs(overlayBounds.Width - 110) > 1)
+							return false;
+					}
+
 					return bounds.Width > 0 && bounds.Height > 0 && (horizontal
 						? bounds.Left >= 49 && bounds.Right <= list.ActualWidth - 49
 							&& bounds.Height < originalCrossExtent - 1
 						: bounds.Top >= 49 && bounds.Bottom <= list.ActualHeight - 49
 							&& bounds.Width < originalCrossExtent - 1);
 				}, timeout: 2500, message: "AspectFit EmptyView did not scale into the gap between the decorations");
+			});
+		}
+
+		[Fact]
+		public async Task FixedGridColumnEmptyViewKeepsItsWidthWhenGapIsTooSmall()
+		{
+			SetupBuilder();
+			var empty = new Controls.Grid
+			{
+				HeightRequest = 110,
+				ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(280) } },
+			};
+			var collection = MarginTestCollection(false, true, empty);
+			collection.HeightRequest = 130;
+			collection.Header = new Label { WidthRequest = 50 };
+			collection.Footer = new Label { WidthRequest = 50 };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				await AssertEventually(() =>
+				{
+					if (empty.Handler?.PlatformView is not FrameworkElement { IsLoaded: true } native)
+						return false;
+
+					var slot = Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetLayoutSlot(native);
+					return Math.Abs(slot.X - 20) <= 1 && Math.Abs(slot.Width - 280) <= 1;
+				}, timeout: 2500, message: "EmptyView lost its full-width fallback slot");
 			});
 		}
 

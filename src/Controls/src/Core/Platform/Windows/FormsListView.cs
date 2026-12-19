@@ -251,10 +251,8 @@ namespace Microsoft.Maui.Controls.Platform
 					double fittedCrossExtent = horizontal ? fitted.Height : fitted.Width;
 					double desiredCrossExtent = horizontal ? desired.Height : desired.Width;
 					double availableCrossExtent = horizontal ? availableSize.Height : availableSize.Width;
-					// At the constraint, a cross-axis size change distinguishes responsive content from
-					// fixed content whose DesiredSize WinUI capped.
 					if (fittedExtent <= gap && fittedCrossExtent <= availableCrossExtent
-						&& (fittedExtent < gap || fittedCrossExtent != desiredCrossExtent))
+						&& (fittedExtent < gap || fittedCrossExtent != desiredCrossExtent || FitsUnclippedLayout(gap, horizontal)))
 					{
 						desired = fitted;
 					}
@@ -267,6 +265,34 @@ namespace Microsoft.Maui.Controls.Platform
 				return new WSize(
 					Math.Min(availableSize.Width, desired.Width + horizontalInset),
 					Math.Min(availableSize.Height, desired.Height + verticalInset));
+			}
+
+			bool FitsUnclippedLayout(double gap, bool horizontal)
+			{
+				if (_content is not LayoutPanel { CrossPlatformLayout: { } layout } panel)
+				{
+					return false;
+				}
+
+				// WinUI can cap DesiredSize at the gap. If the cross axis stayed unchanged,
+				// check the MAUI layout's own measurement to tell a fit from a clipped layout.
+				var margin = panel.Margin;
+				double axisSpace = gap - (horizontal ? margin.Left + margin.Right : margin.Top + margin.Bottom);
+				double axisRequest = horizontal ? panel.Width : panel.Height;
+				if (axisSpace <= 0 || axisRequest > axisSpace || (horizontal ? panel.MinWidth : panel.MinHeight) > axisSpace)
+				{
+					return false;
+				}
+
+				double crossRequest = horizontal ? panel.Height : panel.Width;
+				double crossMaximum = horizontal ? panel.MaxHeight : panel.MaxWidth;
+				double crossSpace = double.IsNaN(crossRequest) ? crossMaximum : Math.Min(crossRequest, crossMaximum);
+				crossSpace = Math.Max(crossSpace, horizontal ? panel.MinHeight : panel.MinWidth);
+				double axisConstraint = Math.Min(double.IsNaN(axisRequest) ? axisSpace : axisRequest,
+					horizontal ? panel.MaxWidth : panel.MaxHeight);
+				var measured = horizontal ? layout.CrossPlatformMeasure(axisConstraint, crossSpace)
+					: layout.CrossPlatformMeasure(crossSpace, axisConstraint);
+				return (horizontal ? measured.Width : measured.Height) <= axisSpace;
 			}
 
 			protected override WSize ArrangeOverride(WSize finalSize)
