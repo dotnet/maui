@@ -48,7 +48,10 @@ namespace Microsoft.Maui.Devices
 		static ushort ConvertType(HapticFeedbackType type) =>
 			type switch
 			{
-				HapticFeedbackType.LongPress => KnownSimpleHapticsControllerWaveforms.Press,
+				HapticFeedbackType.LongPress or
+				HapticFeedbackType.Warning or
+				HapticFeedbackType.Error or
+				HapticFeedbackType.HeavyImpact => KnownSimpleHapticsControllerWaveforms.Press,
 				_ => KnownSimpleHapticsControllerWaveforms.Click
 			};
 	}

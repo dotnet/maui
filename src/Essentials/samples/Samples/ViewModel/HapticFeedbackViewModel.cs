@@ -8,17 +8,14 @@ namespace Samples.ViewModel
 {
 	public class HapticFeedbackViewModel : BaseViewModel
 	{
-		bool isSupported = true;
+		bool isSupported = HapticFeedback.IsSupported;
 
 		public HapticFeedbackViewModel()
 		{
-			ClickCommand = new Command(OnClick);
-			LongPressCommand = new Command(OnLongPress);
+			PerformCommand = new Command<HapticFeedbackType>(OnPerform);
 		}
 
-		public ICommand ClickCommand { get; }
-
-		public ICommand LongPressCommand { get; }
+		public ICommand PerformCommand { get; }
 
 		public bool IsSupported
 		{
@@ -26,27 +23,11 @@ namespace Samples.ViewModel
 			set => SetProperty(ref isSupported, value);
 		}
 
-		void OnClick()
+		void OnPerform(HapticFeedbackType type)
 		{
 			try
 			{
-				HapticFeedback.Perform(HapticFeedbackType.Click);
-			}
-			catch (FeatureNotSupportedException)
-			{
-				IsSupported = false;
-			}
-			catch (Exception ex)
-			{
-				DisplayAlertAsync($"Unable to HapticFeedback: {ex.Message}");
-			}
-		}
-
-		void OnLongPress()
-		{
-			try
-			{
-				HapticFeedback.Perform(HapticFeedbackType.LongPress);
+				HapticFeedback.Perform(type);
 			}
 			catch (FeatureNotSupportedException)
 			{
