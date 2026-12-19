@@ -39,7 +39,10 @@ namespace Microsoft.Maui.Platform
 
 			events?.LoadingStarted();
 			if (!OwnsLoadingState(sourceManager, cancellationToken))
+			{
+				events?.LoadingCompleted(false);
 				return null;
+			}
 
 			image.UpdateIsLoading(true);
 

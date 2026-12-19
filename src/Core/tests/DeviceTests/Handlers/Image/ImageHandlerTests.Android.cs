@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Android.Graphics.Drawables;
 using Android.Widget;
@@ -12,6 +13,36 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ImageHandlerTests
 	{
+		[Fact]
+		public Task ClearingSourceInLoadingStartedReportsUnsuccessfulCompletion() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var image = new ImageStub { Source = new CountedImageSourceStub(Colors.Blue) };
+				var events = new List<string>();
+				CancellationToken token = default;
+				image.LoadingStarted += () =>
+				{
+					events.Add("LoadingStarted");
+					var sourceHandler = (IImageHandler)image.Handler;
+					token = sourceHandler.SourceLoader.SourceManager.Token;
+					image.Source = null;
+					sourceHandler.UpdateValue(nameof(IImage.Source));
+				};
+				image.LoadingCompleted += successful => events.Add($"LoadingCompleted({successful})");
+				image.LoadingFailed += _ => events.Add("LoadingFailed");
+
+				var handler = CreateHandler<ImageHandler>(image);
+				var provider = handler.Services.GetRequiredService<IImageSourceServiceProvider>();
+				var service = Assert.IsType<CountedImageSourceServiceStub>(
+					provider.GetRequiredImageSourceService<CountedImageSourceStub>());
+
+				Assert.True(token.IsCancellationRequested);
+				Assert.Equal(new[] { "LoadingStarted", "LoadingCompleted(False)" }, events);
+				Assert.False(service.LoadCancellationToken.CanBeCanceled);
+				Assert.False(image.IsLoading);
+				Assert.Null(handler.PlatformView.Drawable);
+			});
+
 		[Theory]
 		[InlineData("File")]
 		[InlineData("Uri")]
