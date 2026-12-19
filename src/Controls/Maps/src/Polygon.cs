@@ -13,8 +13,9 @@ namespace Microsoft.Maui.Controls.Maps
 	public partial class Polygon : MapElement
 	{
 		/// <summary>Bindable property for <see cref="FillColor"/>.</summary>
-		public static readonly BindableProperty FillColorProperty = BindableProperty<Color?>.CreateCompatible(
+		public static readonly BindableProperty FillColorProperty = BindableProperty.Create(
 			nameof(FillColor),
+			typeof(Color),
 			typeof(Polygon),
 			default(Color));
 
@@ -23,8 +24,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public Color FillColor
 		{
-			get => GetValue((BindableProperty<Color>)FillColorProperty);
-			set => SetValue((BindableProperty<Color?>)FillColorProperty, value);
+			get => (Color)GetValue(FillColorProperty);
+			set => SetValue(FillColorProperty, value);
 		}
 
 		/// <summary>
