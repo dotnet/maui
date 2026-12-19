@@ -1,4 +1,6 @@
-﻿namespace Microsoft.Maui.IntegrationTests;
+﻿using System.Text.Json;
+
+namespace Microsoft.Maui.IntegrationTests;
 
 [Trait("Category", "MultiProject")]
 public class MultiProjectTemplateTest : BaseTemplateTests
@@ -15,6 +17,48 @@ public class MultiProjectTemplateTest : BaseTemplateTests
 			$"Unable to create template maui-multiproject. Check test output for errors.");
 
 		AssertIncludesRootGitIgnore(projectDir);
+	}
+
+	[Fact]
+	public void WindowsPublishProfilesEnableReadyToRunForRelease()
+	{
+		Assert.SkipUnless(TestEnvironment.IsWindows, "Windows publish profiles are only supported on Windows.");
+
+		var projectDir = TestDirectory;
+		var name = Path.GetFileName(projectDir);
+		var projectFile = Path.Combine(projectDir, $"{name}.WinUI", $"{name}.WinUI.csproj");
+
+		Assert.True(DotnetInternal.New("maui-multiproject --windows", projectDir, DotNetCurrent, output: _output),
+			"Unable to create the multi-project template.");
+
+		foreach (var platform in new[] { "x86", "x64", "ARM64" })
+		{
+			foreach (var (config, expectedValue) in new[] { ("Debug", "false"), ("Release", "true") })
+			{
+				var properties = GetPublishProperties(projectFile, platform, config);
+				Assert.Equal("true", properties.Imported, ignoreCase: true);
+				Assert.Equal($"win-{platform.ToLowerInvariant()}", properties.RuntimeIdentifier, ignoreCase: true);
+				Assert.Equal(expectedValue, properties.ReadyToRun, ignoreCase: true);
+			}
+		}
+	}
+
+	(string Imported, string RuntimeIdentifier, string ReadyToRun) GetPublishProperties(
+		string projectFile, string platform, string configuration)
+	{
+		var resultFile = Path.Combine(TestDirectory, "publish-properties.json");
+		var arguments = $"\"{projectFile}\" -nologo -verbosity:quiet " +
+			$"-p:SkipMauiWorkloadManifest=true -p:Platform={platform} -p:Configuration={configuration} " +
+			$"-getProperty:PublishProfileImported,RuntimeIdentifier,PublishReadyToRun -getResultOutputFile:\"{resultFile}\"";
+		var output = DotnetInternal.RunForOutput("msbuild", arguments, out var exitCode, output: _output);
+		Assert.True(exitCode == 0, $"MSBuild property evaluation failed:{Environment.NewLine}{output}");
+
+		using var result = JsonDocument.Parse(File.ReadAllText(resultFile));
+		var properties = result.RootElement.GetProperty("Properties");
+		return (
+			properties.GetProperty("PublishProfileImported").GetString() ?? "",
+			properties.GetProperty("RuntimeIdentifier").GetString() ?? "",
+			properties.GetProperty("PublishReadyToRun").GetString() ?? "");
 	}
 
 	[Theory]

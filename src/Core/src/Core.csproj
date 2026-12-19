@@ -130,6 +130,7 @@
     <ItemGroup>
       <_ValuesToReplace Include="VERSION" PropertyName="PackageReferenceVersion" />
       <_ValuesToReplace Include="MINIMUM_SUPPORTED_TFM" PropertyName="_MauiMinimumSupportedDotNetTfm" />
+      <_ValuesToReplace Include="MAUI_DOTNET_VERSION" PropertyName="_MauiDotNetVersion" />
       <_ValuesToReplace Include="MINIMUM_SUPPORTED_WORKLOAD" PropertyName="MicrosoftMauiMinimumSupportedWorkloadVersion" />
     </ItemGroup>
     <Copy

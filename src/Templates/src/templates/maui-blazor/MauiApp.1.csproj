@@ -59,9 +59,14 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
-        <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="$(MauiVersion)" />
+        <PackageReference Include="Microsoft.Maui.Controls" Version="MAUI_PACKAGE_VERSION" />
+        <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="MAUI_PACKAGE_VERSION" />
         <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="MS_EXT_LOG_DEBUG_VERSION" />
+    </ItemGroup>
+
+    <!-- Visual Studio needs this capability before NuGet restore. -->
+    <ItemGroup Condition="'$(DisableMsixProjectCapabilityAddedByProject)' != 'true'">
+        <ProjectCapability Include="Msix" />
     </ItemGroup>
 
 </Project>

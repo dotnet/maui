@@ -3,6 +3,7 @@
   <PropertyGroup>
     <MauiCorePackageVersion>@VERSION@</MauiCorePackageVersion>
     <MauiMinimumSupportedTargetFrameworkVersion>@MINIMUM_SUPPORTED_TFM@</MauiMinimumSupportedTargetFrameworkVersion>
+    <MauiCoreTargetFrameworkVersion>@MAUI_DOTNET_VERSION@</MauiCoreTargetFrameworkVersion>
     <MauiMinimumSupportedWorkloadVersion>@MINIMUM_SUPPORTED_WORKLOAD@</MauiMinimumSupportedWorkloadVersion>
   </PropertyGroup>
 

@@ -9,6 +9,143 @@ public class SimpleTemplateTest : BaseTemplateTests
 	public SimpleTemplateTest(IntegrationTestFixture fixture, ITestOutputHelper output) : base(fixture, output) { }
 
 	[Theory]
+	[InlineData(null, "Platforms/Android/AndroidManifest.xml")]
+	[InlineData("CustomManifest.xml", "CustomManifest.xml")]
+	public void AndroidDesignTimeBuildFindsManifestBeforeRestore(string? customManifest, string expectedManifest)
+	{
+		SetTestIdentifier(customManifest);
+		var projectDir = TestDirectory;
+		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
+		var framework = $"{DotNetCurrent}-android";
+
+		Assert.True(DotnetInternal.New("maui", projectDir, DotNetCurrent, "--no-restore", output: _output),
+			"Unable to create the MAUI app without restoring.");
+		Assert.False(File.Exists(Path.Combine(projectDir, "obj", "project.assets.json")));
+
+		if (customManifest is not null)
+		{
+			File.Copy(Path.Combine(projectDir, "Platforms", "Android", "AndroidManifest.xml"), Path.Combine(projectDir, customManifest));
+			var project = XDocument.Load(projectFile);
+			project.Root!.Add(new XElement("PropertyGroup", new XElement("AndroidManifest", customManifest)));
+			project.Save(projectFile);
+		}
+
+		var resultFile = Path.Combine(projectDir, "manifest-properties.json");
+		var arguments = $"\"{projectFile}\" -nologo -p:TargetFramework={framework} -p:DesignTimeBuild=true " +
+			$"-getProperty:AndroidManifest,MauiWorkloadTargetFramework -getResultOutputFile:\"{resultFile}\"";
+		var output = DotnetInternal.RunForOutput("msbuild", arguments, out var exitCode, output: _output);
+		Assert.True(exitCode == 0, $"MSBuild manifest evaluation failed:{Environment.NewLine}{output}");
+
+		using var result = JsonDocument.Parse(File.ReadAllText(resultFile));
+		var properties = result.RootElement.GetProperty("Properties");
+		Assert.Equal(DotNetCurrent, properties.GetProperty("MauiWorkloadTargetFramework").GetString());
+		Assert.Equal(expectedManifest, properties.GetProperty("AndroidManifest").GetString()?.Replace('\\', '/'));
+	}
+
+	[Theory]
+	[InlineData("maui")]
+	[InlineData("maui-blazor")]
+	[InlineData("maui-blazor-web")]
+	public void SingleProjectAppHasMsixCapabilityBeforeRestore(string id)
+	{
+		SetTestIdentifier(id);
+		var name = Path.GetFileName(TestDirectory);
+		var projectDirectory = id == "maui-blazor-web" ? Path.Combine(TestDirectory, name) : TestDirectory;
+		var projectFile = Path.Combine(projectDirectory, $"{name}.csproj");
+		Assert.True(DotnetInternal.New(id, TestDirectory, DotNetCurrent, id == "maui" ? "--no-restore" : null, output: _output),
+			$"Unable to create the {id} template without restoring.");
+		Assert.False(File.Exists(Path.Combine(projectDirectory, "obj", "project.assets.json")));
+
+		var resultFile = Path.Combine(TestDirectory, "capabilities.json");
+		foreach (var frameworkArgs in new[] { "", $"-p:TargetFramework={DotNetCurrent}-windows10.0.19041.0 -p:EnableWindowsTargeting=true " })
+		{
+			var arguments = $"\"{projectFile}\" -nologo -p:DesignTimeBuild=true -p:SkipMauiWorkloadManifest=true " +
+				$"{frameworkArgs}-getItem:ProjectCapability -getResultOutputFile:\"{resultFile}\"";
+			var output = DotnetInternal.RunForOutput("msbuild", arguments, out var exitCode, output: _output);
+			Assert.True(exitCode == 0, $"MSBuild capability evaluation failed:{Environment.NewLine}{output}");
+
+			using var result = JsonDocument.Parse(File.ReadAllText(resultFile));
+			var capabilities = result.RootElement.GetProperty("Items").GetProperty("ProjectCapability").EnumerateArray();
+			Assert.Single(capabilities, item => item.GetProperty("Identity").GetString() == "Msix");
+		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void WorkloadPreservesMsixCapabilityBeforeRestore(bool declaresCapability)
+	{
+		SetTestIdentifier(declaresCapability);
+		var projectFile = Path.Combine(TestDirectory, "ExistingApp.csproj");
+		var capability = declaresCapability ? """<ProjectCapability Include="Msix" />""" : "";
+		File.WriteAllText(projectFile, $"""
+			<Project Sdk="Microsoft.NET.Sdk">
+			  <PropertyGroup>
+			    <TargetFramework>{DotNetCurrent}-windows10.0.19041.0</TargetFramework>
+			    <UseMaui>true</UseMaui>
+			    <SingleProject>true</SingleProject>
+			  </PropertyGroup>
+			  <ItemGroup>
+			    <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+			    {capability}
+			  </ItemGroup>
+			</Project>
+			""");
+
+		var resultFile = Path.Combine(TestDirectory, "capabilities.json");
+		var arguments = $"\"{projectFile}\" -nologo -p:DesignTimeBuild=true -p:EnableWindowsTargeting=true " +
+			$"-getProperty:MauiWorkloadTargetFramework,MauiWorkloadVersion -getItem:ProjectCapability,PackageReference -getResultOutputFile:\"{resultFile}\"";
+		var output = DotnetInternal.RunForOutput("msbuild", arguments, out var exitCode, output: _output);
+		Assert.True(exitCode == 0, $"MSBuild capability evaluation failed:{Environment.NewLine}{output}");
+
+		using var result = JsonDocument.Parse(File.ReadAllText(resultFile));
+		var properties = result.RootElement.GetProperty("Properties");
+		Assert.Equal(DotNetCurrent, properties.GetProperty("MauiWorkloadTargetFramework").GetString());
+		var items = result.RootElement.GetProperty("Items");
+		var capabilities = items.GetProperty("ProjectCapability").EnumerateArray();
+		Assert.Single(capabilities, item => item.GetProperty("Identity").GetString() == "Msix");
+		var controls = Assert.Single(items.GetProperty("PackageReference").EnumerateArray(),
+			item => item.GetProperty("Identity").GetString() == "Microsoft.Maui.Controls");
+		var workloadVersion = properties.GetProperty("MauiWorkloadVersion").GetString();
+		Assert.False(string.IsNullOrEmpty(workloadVersion));
+		Assert.Equal(workloadVersion, controls.GetProperty("Version").GetString());
+	}
+
+	[Fact]
+	public void GeneratedAppPinsMauiPackageVersion()
+	{
+		SetTestIdentifier();
+		const string overrideVersion = "1.2.3";
+		var projectDirectory = TestDirectory;
+		var projectFile = Path.Combine(projectDirectory, $"{Path.GetFileName(projectDirectory)}.csproj");
+		Assert.True(DotnetInternal.New("maui", projectDirectory, DotNetCurrent, "--no-restore", output: _output),
+			"Unable to create the MAUI app without restoring.");
+
+		var project = XDocument.Load(projectFile);
+		Assert.Empty(project.Descendants("MauiVersion"));
+		var controlsReference = Assert.Single(GetMauiPackageReferences(project));
+		Assert.Equal("Microsoft.Maui.Controls", (string?)controlsReference.Attribute("Include"));
+		Assert.Equal(MauiPackageVersion, (string?)controlsReference.Attribute("Version"));
+
+		var propsFile = Path.Combine(projectDirectory, "Directory.Build.props");
+		var props = XDocument.Load(propsFile);
+		props.Root!.Add(new XElement("PropertyGroup", new XElement("MauiVersion", overrideVersion)));
+		props.Save(propsFile);
+
+		var resultFile = Path.Combine(projectDirectory, "package-references.json");
+		var arguments = $"\"{projectFile}\" -nologo -p:SkipMauiWorkloadManifest=true " +
+			$"-getProperty:MauiVersion -getItem:PackageReference -getResultOutputFile:\"{resultFile}\"";
+		var output = DotnetInternal.RunForOutput("msbuild", arguments, out var exitCode, output: _output);
+		Assert.True(exitCode == 0, $"MSBuild package reference evaluation failed:{Environment.NewLine}{output}");
+
+		using var result = JsonDocument.Parse(File.ReadAllText(resultFile));
+		Assert.Equal(overrideVersion, result.RootElement.GetProperty("Properties").GetProperty("MauiVersion").GetString());
+		var references = result.RootElement.GetProperty("Items").GetProperty("PackageReference").EnumerateArray();
+		var controls = Assert.Single(references, item => item.GetProperty("Identity").GetString() == "Microsoft.Maui.Controls");
+		Assert.Equal(MauiPackageVersion, controls.GetProperty("Version").GetString());
+	}
+
+	[Theory]
 	// Parameters: short name, target framework, build config, use pack target, additionalDotNetNewParams, additionalDotNetBuildParams
 	[InlineData("maui", DotNetPrevious, "Debug", false, "", "")]
 	[InlineData("maui", DotNetPrevious, "Release", false, "", "")]
@@ -172,11 +309,11 @@ public class SimpleTemplateTest : BaseTemplateTests
 			""");
 		File.WriteAllText(Path.Combine(legacyTemplateDir, "MauiApp.1.csproj"), "<Project />");
 
-		var templatePack = Path.Combine(
-			TestEnvironment.GetMauiDirectory(),
-			".dotnet",
-			"template-packs",
-			$"Microsoft.Maui.Templates.{DotNetCurrent.Split('.')[0]}.{MauiPackageVersion}.nupkg");
+		var mauiDirectory = TestEnvironment.GetMauiDirectory();
+		var templateFileName = $"Microsoft.Maui.Templates.{DotNetCurrent.Split('.')[0]}.{MauiPackageVersion}.nupkg";
+		var templatePack = Path.Combine(mauiDirectory, "artifacts", templateFileName);
+		if (!File.Exists(templatePack) && !TestEnvironment.IsRunningOnCI)
+			templatePack = Path.Combine(mauiDirectory, ".dotnet", "template-packs", templateFileName);
 		Assert.True(File.Exists(templatePack), $"Template pack '{templatePack}' does not exist.");
 
 		var installOutput = DotnetInternal.RunForOutput(
@@ -303,9 +440,7 @@ public class SimpleTemplateTest : BaseTemplateTests
 		Assert.True(DotnetInternal.New(id, projectDir, framework, output: _output),
 			$"Unable to create template {id}. Check test output for errors.");
 
-		FileUtilities.ReplaceInFile(projectFile,
-			"$(MauiVersion)",
-			MauiPackageVersion);
+		SetMauiPackageVersion(projectFile, MauiPackageVersion);
 
 		Assert.False(DotnetInternal.Build(projectFile, config, properties: BuildProps, msbuildWarningsAsErrors: true, output: _output),
 			$"Project {Path.GetFileName(projectFile)} built, but should not have. Check test output/attachments for why.");
@@ -354,21 +489,19 @@ public class SimpleTemplateTest : BaseTemplateTests
 	}
 
 	[Theory]
-	// Parameters: short name, target framework, build config, use pack target, additionalDotNetBuildParams
-	[InlineData("maui", DotNetPrevious, "Debug", false, "")]
-	[InlineData("maui", DotNetPrevious, "Release", false, "")]
-	[InlineData("maui", DotNetCurrent, "Debug", false, "")]
-	[InlineData("maui", DotNetCurrent, "Release", false, "TrimMode=partial")]
-	[InlineData("maui-blazor", DotNetPrevious, "Debug", false, "")]
-	[InlineData("maui-blazor", DotNetPrevious, "Release", false, "")]
-	[InlineData("maui-blazor", DotNetCurrent, "Debug", false, "")]
-	[InlineData("maui-blazor", DotNetCurrent, "Release", false, "TrimMode=partial")]
-	[InlineData("mauilib", DotNetPrevious, "Debug", true, "")]
-	[InlineData("mauilib", DotNetPrevious, "Release", true, "")]
-	[InlineData("mauilib", DotNetCurrent, "Debug", true, "")]
-	[InlineData("mauilib", DotNetCurrent, "Release", true, "TrimMode=partial")]
-	public void BuildWithMauiVersion(string id, string framework, string config, bool shouldPack, string additionalDotNetBuildParams)
+	[InlineData("maui", DotNetPrevious, "Debug", false)]
+	[InlineData("maui", DotNetPrevious, "Release", false)]
+	[InlineData("maui-blazor", DotNetPrevious, "Debug", false)]
+	[InlineData("maui-blazor", DotNetPrevious, "Release", false)]
+	[InlineData("mauilib", DotNetPrevious, "Debug", true)]
+	[InlineData("mauilib", DotNetPrevious, "Release", true)]
+	public void BuildWithExplicitMauiPackageVersion(string id, string framework, string config, bool shouldPack)
 	{
+		// Choose a release distinct from the version provisioned by the previous workload.
+		const string version = "11.0.0";
+		var versions = XDocument.Load(Path.Combine(TestEnvironment.GetMauiDirectory(), "eng", "Versions.props"));
+		Assert.NotEqual(version, versions.Descendants("MicrosoftMauiPreviousDotNetReleasedVersion").Single().Value);
+
 		var projectDir = TestDirectory;
 		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
 
@@ -380,42 +513,35 @@ public class SimpleTemplateTest : BaseTemplateTests
 				"</Project>",
 				"<PropertyGroup><Version>1.0.0-preview.1</Version></PropertyGroup></Project>");
 
-		// set <MauiVersion> in the csproj as that is the reccommended place
-		var mv = framework == DotNetPrevious ? MauiVersionPrevious : MauiVersionCurrent;
-		if (!string.IsNullOrEmpty(mv))
-		{
-			if (framework == DotNetPrevious)
-			{
-				var versions = XDocument.Load(Path.Combine(TestEnvironment.GetMauiDirectory(), "eng", "Versions.props"));
-				var defaultVersion = versions.Descendants("MicrosoftMauiPreviousDotNetReleasedVersion").Single().Value;
-				Assert.NotEqual(defaultVersion, mv);
-			}
-
-			FileUtilities.ReplaceInFile(projectFile,
-				"</Project>",
-				$"<PropertyGroup><MauiVersion>{mv}</MauiVersion></PropertyGroup></Project>");
-		}
-
-		string binlogDir = Path.Combine(TestEnvironment.GetMauiDirectory(), $"artifacts\\log\\{Path.GetFileName(projectDir)}.binlog");
-
-		var buildProps = BuildProps;
-
-		if (additionalDotNetBuildParams is not "" and not null)
-		{
-			additionalDotNetBuildParams.Split(" ").ToList().ForEach(p => buildProps.Add(p));
-		}
+		var packageIds = SetMauiPackageVersion(projectFile, version);
 
 		string target = shouldPack ? "Pack" : "";
-		Assert.True(DotnetInternal.Build(projectFile, config, target: target, binlogPath: binlogDir, properties: buildProps, output: _output),
+		Assert.True(DotnetInternal.Build(projectFile, config, target: target, properties: BuildProps, output: _output),
 			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
 
-		if (!string.IsNullOrEmpty(mv))
+		using var assets = JsonDocument.Parse(File.ReadAllText(Path.Combine(projectDir, "obj", "project.assets.json")));
+		foreach (var targetFramework in assets.RootElement.GetProperty("targets").EnumerateObject())
 		{
-			using var assets = JsonDocument.Parse(File.ReadAllText(Path.Combine(projectDir, "obj", "project.assets.json")));
-			foreach (var targetFramework in assets.RootElement.GetProperty("targets").EnumerateObject())
-				Assert.True(targetFramework.Value.TryGetProperty($"Microsoft.Maui.Controls/{mv}", out _),
-					$"Target {targetFramework.Name} did not resolve Microsoft.Maui.Controls version {mv}.");
+			foreach (var packageId in packageIds)
+				Assert.True(targetFramework.Value.TryGetProperty($"{packageId}/{version}", out _),
+					$"Target {targetFramework.Name} did not resolve {packageId} version {version}.");
 		}
+	}
+
+	static IEnumerable<XElement> GetMauiPackageReferences(XDocument project) =>
+		project.Descendants("PackageReference")
+			.Where(p => ((string?)p.Attribute("Include"))?.StartsWith("Microsoft.Maui.", StringComparison.Ordinal) == true ||
+				(string?)p.Attribute("Include") == "Microsoft.AspNetCore.Components.WebView.Maui");
+
+	static string[] SetMauiPackageVersion(string projectFile, string version)
+	{
+		var project = XDocument.Load(projectFile);
+		var references = GetMauiPackageReferences(project).ToArray();
+		Assert.NotEmpty(references);
+		foreach (var reference in references)
+			reference.SetAttributeValue("Version", version);
+		project.Save(projectFile);
+		return references.Select(reference => reference.Attribute("Include")!.Value).ToArray();
 	}
 
 #if ENABLE_PREVIOUS_TFM_BUILDS
@@ -439,12 +565,11 @@ public class SimpleTemplateTest : BaseTemplateTests
 				"</Project>",
 				"<PropertyGroup><Version>1.0.0-preview.1</Version></PropertyGroup></Project>");
 
-		// set <MauiVersion> in the csproj as that is the reccommended place
+		SetMauiPackageVersion(projectFile, MauiPackageVersion);
 		FileUtilities.ReplaceInFile(projectFile,
 			"</Project>",
-			$"""
+			"""
 			  <PropertyGroup>
-			    <MauiVersion>{MauiPackageVersion}</MauiVersion>
 				<NoWarn>$(NoWarn);CS0618</NoWarn>
 			  </PropertyGroup>
 			</Project>
@@ -494,8 +619,7 @@ public class SimpleTemplateTest : BaseTemplateTests
 		};
 		if (framework != "net7.0")
 		{
-			// On versions after net7.0 this package reference also has to be updated to ensure the version of the MAUI Core package
-			// is specified and avoids the MA002 warning.
+			// The project must reference the MAUI Core package explicitly; <UseMauiCore> does not add package references.
 			projectSectionsToReplace.Add("Include=\"Microsoft.Maui.Controls\"", "Include=\"Microsoft.Maui.Core\"");
 		}
 
@@ -504,29 +628,74 @@ public class SimpleTemplateTest : BaseTemplateTests
 
 		Assert.True(DotnetInternal.Build(projectFile, config, properties: BuildProps, msbuildWarningsAsErrors: true, output: _output),
 			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
+
+		if (framework == DotNetCurrent)
+		{
+			var resultFile = Path.Combine(projectDir, "core-capabilities.json");
+			var arguments = $"\"{projectFile}\" -nologo -p:TargetFramework={framework}-android -p:Configuration={config} " +
+				$"-p:SkipMauiWorkloadManifest=true -getItem:ProjectCapability -getResultOutputFile:\"{resultFile}\"";
+			var output = DotnetInternal.RunForOutput("msbuild", arguments, out var exitCode, output: _output);
+			Assert.True(exitCode == 0, $"MSBuild capability evaluation failed:{Environment.NewLine}{output}");
+
+			using var result = JsonDocument.Parse(File.ReadAllText(resultFile));
+			var capabilities = result.RootElement.GetProperty("Items").GetProperty("ProjectCapability").EnumerateArray();
+			Assert.Single(capabilities, item => item.GetProperty("Identity").GetString() == "MauiCore");
+		}
 	}
 
+	/// <summary>
+	/// The .NET MAUI NuGet packages provide everything needed to build, so a project with explicit
+	/// package references must build without the .NET MAUI workload SDK.
+	/// </summary>
 	[Theory]
-	[InlineData("maui", DotNetCurrent, "Debug")]
-	[InlineData("mauilib", DotNetCurrent, "Debug")]
-	[InlineData("maui-blazor", DotNetCurrent, "Debug")]
-	public void BuildWithoutPackageReference(string id, string framework, string config)
+	[InlineData("maui", "Debug")]
+	[InlineData("maui", "Release")]
+	[InlineData("maui-blazor", "Debug")]
+	[InlineData("mauilib", "Debug")]
+	public void BuildWithoutMauiWorkloadSdk(string id, string config)
 	{
 		var projectDir = TestDirectory;
 		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
 
-		Assert.True(DotnetInternal.New(id, projectDir, framework, output: _output),
+		Assert.True(DotnetInternal.New(id, projectDir, DotNetCurrent, output: _output),
 			$"Unable to create template {id}. Check test output for errors.");
 
-		FileUtilities.ReplaceInFile(projectFile,
-			"</Project>",
-			"<PropertyGroup><SkipValidateMauiImplicitPackageReferences>true</SkipValidateMauiImplicitPackageReferences></PropertyGroup></Project>");
-		FileUtilities.ReplaceInFile(projectFile,
-			"<PackageReference Include=\"Microsoft.Maui.Controls\" Version=\"$(MauiVersion)\" />",
-			"");
+		var buildProps = BuildProps;
+		buildProps.Add("SkipMauiWorkloadManifest=true");
 
-		Assert.True(DotnetInternal.Build(projectFile, config, properties: BuildProps, msbuildWarningsAsErrors: true, output: _output),
+		Assert.True(DotnetInternal.Build(projectFile, config, properties: buildProps, msbuildWarningsAsErrors: true, output: _output),
 			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
+	}
+
+	[Theory]
+	[InlineData("maui", DotNetPrevious)]
+	[InlineData("maui", DotNetCurrent)]
+	[InlineData("maui-blazor", DotNetCurrent)]
+	public void UseMauiDoesNotAddImplicitPackageReferences(string id, string framework)
+	{
+		var projectDir = TestDirectory;
+		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
+
+		var newParams = id == "maui" ? "--no-restore" : null;
+		Assert.True(DotnetInternal.New(id, projectDir, framework, newParams, output: _output),
+			$"Unable to create template {id}. Check test output for errors.");
+
+		var project = XDocument.Load(projectFile);
+		GetMauiPackageReferences(project).Remove();
+		project.Save(projectFile);
+
+		Assert.True(DotnetInternal.Build(projectFile, "Debug", target: "Restore", properties: BuildProps, msbuildWarningsAsErrors: true, output: _output),
+			$"Project {Path.GetFileName(projectFile)} failed to restore. Check test output/attachments for errors.");
+
+		using var assets = JsonDocument.Parse(File.ReadAllText(Path.Combine(projectDir, "obj", "project.assets.json")));
+		foreach (var targetFramework in assets.RootElement.GetProperty("project").GetProperty("frameworks").EnumerateObject())
+		{
+			if (!targetFramework.Value.TryGetProperty("dependencies", out var dependencies))
+				continue;
+			foreach (var dependency in dependencies.EnumerateObject())
+				Assert.False(dependency.Name.StartsWith("Microsoft.Maui.", StringComparison.Ordinal) || dependency.Name == "Microsoft.AspNetCore.Components.WebView.Maui",
+					$"Target {targetFramework.Name} has an implicit package reference to {dependency.Name}.");
+		}
 	}
 
 	[Theory]
@@ -599,7 +768,8 @@ public class SimpleTemplateTest : BaseTemplateTests
 
 		var mauiCoreReference = project.Descendants("PackageReference")
 			.Single(element => string.Equals((string?)element.Attribute("Include"), "Microsoft.Maui.Core", StringComparison.Ordinal));
-		Assert.Equal("$(MauiVersion)", (string?)mauiCoreReference.Attribute("Version"));
+		Assert.Empty(project.Descendants("MauiVersion"));
+		Assert.Equal(MauiPackageVersion, (string?)mauiCoreReference.Attribute("Version"));
 
 		Assert.True(DotnetInternal.Build(expectedProjectFile, "Debug", target: "Restore", properties: BuildProps, msbuildWarningsAsErrors: true, output: _output),
 			$"Project {Path.GetFileName(expectedProjectFile)} failed to restore. Check test output/attachments for errors.");
