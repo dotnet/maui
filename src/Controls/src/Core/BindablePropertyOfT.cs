@@ -76,7 +76,22 @@ namespace Microsoft.Maui.Controls
 		internal BindingPropertyChangedDelegate<T> TypedPropertyChanged { get; }
 		internal BindingPropertyChangingDelegate<T> TypedPropertyChanging { get; }
 		internal CoerceValueDelegate<T> TypedCoerceValue { get; }
+		internal Func<BindableObject, T, SetterSpecificity, T> TypedCoerceValueForSet { get; private set; }
 		internal CreateDefaultValueDelegate<BindableObject, T> TypedDefaultValueCreator { get; }
+
+		internal BindableProperty<T> WithCoercionForSet(Func<BindableObject, T, SetterSpecificity, T> coerce,
+			Func<BindableObject, bool> keepHandlerValueOnShadowedWrite)
+		{
+			TypedCoerceValueForSet = coerce;
+			KeepHandlerValueOnShadowedWrite = keepHandlerValueOnShadowedWrite;
+			CoerceValueForSet = (bindable, value, specificity) =>
+			{
+				T typed = (T)value;
+				T coerced = coerce(bindable, typed, specificity);
+				return IsIdentical(coerced, typed) ? value : BindableObject.BindablePropertyContext<T>.Box(coerced);
+			};
+			return this;
+		}
 
 		/// <summary>
 		/// The value of the property on an object that stores none, read from the object's own state. For properties
@@ -276,7 +291,7 @@ namespace Microsoft.Maui.Controls
 		// Typed counterpart of SetValueCore, used by SetValue<T> and by TypedBinding when the target is a BindableProperty<T>.
 		// Keep one body per T rather than inlining validation/coercion into every caller.
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		internal void SetValueTyped<T>(BindableProperty<T> property, T value, SetValueFlags flags, SetterSpecificity specificity)
+		internal void SetValueTyped<T>(BindableProperty<T> property, T value, SetValueFlags flags, SetterSpecificity specificity, bool isValueProjection = false)
 		{
 			if (property.TypedValidateValue != null && !property.TypedValidateValue(this, value))
 			{
@@ -284,7 +299,26 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			if (property.TypedCoerceValue != null)
+			if (property.TypedCoerceValueForSet is { } coerceForSet)
+			{
+				if (GetShadowedProjectionContext(property, specificity) is { } pendingContext)
+				{
+					SetValueCoreAfterCoerce(property, pendingContext, BindablePropertyContext<T>.Box(value), flags, SetValuePrivateFlags.Default, specificity, coerceOnReplay: true);
+					return;
+				}
+				var coerced = coerceForSet(this, value, specificity);
+				if (RetainsStyleRequest(property, specificity) &&
+					(!IsSameValue(property, coerced, value) || HasPendingOrStoredStyleRequest(property, specificity)))
+				{
+					var styleContext = GetOrCreateContextForWrite(property);
+					ReplaceDeferredDefaultValue(styleContext, specificity);
+					SetValueCoreAfterCoerce(property, styleContext, BindablePropertyContext<T>.Box(coerced), flags, SetValuePrivateFlags.Default, specificity,
+						styleRequest: BindablePropertyContext<T>.Box(value), isValueProjection: isValueProjection);
+					return;
+				}
+				value = coerced;
+			}
+			else if (property.TypedCoerceValue != null)
 				value = property.TypedCoerceValue(this, value);
 
 			var context = (BindablePropertyContext<T>)(_properties.TryGetValue(property.InternalId, out var existing) ? existing : CreateContextForWrite(property));
@@ -293,10 +327,14 @@ namespace Microsoft.Maui.Controls
 			// The same check as for object writes (BindableObject.SetTypedValue), inline: compiled bindings write through here.
 			var originalSpecificity = context.GetSpecificity();
 			if (RequiresObjectPipeline(context, specificity, originalSpecificity))
-				SetValueTypedFallback(property, context, BindablePropertyContext<T>.Box(value), flags, SetValuePrivateFlags.Default, specificity);
+				SetValueTypedFallback(property, context, BindablePropertyContext<T>.Box(value), flags, SetValuePrivateFlags.Default, specificity, isValueProjection);
 			else
 				SetValueTypedGuarded(property, context, value, flags, specificity, originalSpecificity);
 		}
+
+		bool HasPendingOrStoredStyleRequest(BindableProperty property, SetterSpecificity specificity)
+			=> GetContext(property) is { } context &&
+				((context.Attributes & BindableContextAttributes.IsBeingSet) != 0 || context.GetStyleRequest(specificity) is not null);
 
 		// Re-entrancy, dynamic resources, animations and handler writes are rare and intricate: typed writes hand those to
 		// the object pipeline.
@@ -312,20 +350,30 @@ namespace Microsoft.Maui.Controls
 
 		// Share the object fallback across typed instantiations without changing inlining on the legacy path.
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		internal void SetValueTypedFallback(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
-			=> SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity);
+		internal void SetValueTypedFallback(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool isValueProjection = false)
+			=> SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity, isValueProjection: isValueProjection);
 
 		// Typed mirror of ClearValueCore: same order of removal, comparison, callbacks and notifications, without boxing.
 		internal void ClearValueTyped<T>(BindableProperty<T> property, BindablePropertyContext<T> context, SetterSpecificity specificity)
 		{
 			T original = context.GetValue();
-			if (context.GetSpecificity() == SetterSpecificity.FromHandler)
+			bool keepHandlerValue = property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true;
+			bool removeHandlerValue = context.GetSpecificity() == SetterSpecificity.FromHandler
+				&& (!keepHandlerValue || specificity >= context.GetClearedSpecificity());
+			if (keepHandlerValue && (removeHandlerValue || context.Count == 0 || specificity == context.GetSpecificity()))
+			{
+				ClearProjectedValue(property, context, specificity, original, removeHandlerValue);
+				return;
+			}
+
+			if (removeHandlerValue)
 				context.Remove(SetterSpecificity.FromHandler);
 
 			// Removing a lower or absent specificity leaves the effective value unchanged.
 			T newValue = context.Count == 0 || specificity == context.GetSpecificity()
 				? context.GetClearedValue()
 				: context.GetValue();
+
 			bool changed = !IsSameValue(property, newValue, original);
 			if (changed)
 			{
@@ -335,8 +383,14 @@ namespace Microsoft.Maui.Controls
 
 			context.Remove(specificity);
 
-			// There's some side effect implemented in CoerceValue (see IsEnabled) that we need to trigger here.
-			property.TypedCoerceValue?.Invoke(this, newValue);
+			if (!keepHandlerValue)
+			{
+				// Some coercers (e.g. IsEnabled) perform side effects even when their result is unused.
+				if (property.TypedCoerceValueForSet is { } coerceForSet)
+					coerceForSet(this, newValue, specificity);
+				else
+					property.TypedCoerceValue?.Invoke(this, newValue);
+			}
 
 			if (changed)
 				OnBindablePropertySet(property, original, newValue);
@@ -344,7 +398,64 @@ namespace Microsoft.Maui.Controls
 				OnBindablePropertySetCompleted(property, false);
 		}
 
-		// Unlike the legacy object path, a throwing notification must not leave the property stuck in IsBeingSet
+		void ClearProjectedValue<T>(BindableProperty<T> property, BindablePropertyContext<T> context, SetterSpecificity specificity, T original, bool removeHandlerValue)
+		{
+			// A higher-priority setter is already notifying. Don't coerce the fallback or
+			// expose it to observers: keep the old effective slot until notification ends.
+			if (context.NotifyingSetterSpecificity > specificity)
+			{
+				var effective = context.GetSpecificity();
+				context.Rare.DeferredProjectedClear = effective;
+				if (specificity != effective)
+					context.Remove(specificity);
+				else
+					context.RemoveStyleRequest(specificity);
+				return;
+			}
+
+			var revealed = context.GetValueAfterProjectedClear(specificity, removeHandlerValue);
+			T projected = property.TypedCoerceValue(this, context.GetStyleRequest(revealed.Key) is T request ? request : revealed.Value);
+			bool notifiedChanging = !IsSameValue(property, projected, original);
+			if (notifiedChanging)
+			{
+				// Leave the current value visible until the notification returns. Grid changes made by subscribers
+				// are folded into this clear, rather than writing a separate handler value over the revealed setter.
+				bool wasNotifying = (context.Attributes & BindableContextAttributes.IsNotifyingProjectedClear) != 0;
+				context.Attributes |= BindableContextAttributes.IsNotifyingProjectedClear;
+				try
+				{
+					property.TypedPropertyChanging?.Invoke(this, original, projected);
+					NotifyPropertyChanging(property);
+				}
+				finally
+				{
+					if (!wasNotifying)
+						context.Attributes &= ~BindableContextAttributes.IsNotifyingProjectedClear;
+				}
+			}
+
+			if (removeHandlerValue)
+				context.Remove(SetterSpecificity.FromHandler);
+			context.Remove(specificity);
+			if (notifiedChanging)
+			{
+				revealed = new(context.GetSpecificity(), context.GetValue());
+				projected = property.TypedCoerceValue(this, context.GetStyleRequest(revealed.Key) is T requestAfterChanging ? requestAfterChanging : revealed.Value);
+			}
+
+			if (!IsSameValue(property, projected, revealed.Value))
+			{
+				context.SetValue(SetterSpecificity.FromHandler, projected);
+				context.Attributes |= BindableContextAttributes.IsValueProjection;
+			}
+
+			if (!IsSameValue(property, original, projected))
+				OnBindablePropertySet(property, original, projected);
+			else if (_tracksPropertySets)
+				OnBindablePropertySetCompleted(property, false);
+		}
+
+		// A throwing notification must not leave the property stuck in IsBeingSet
 		// (every later set would be queued forever) or the object stuck applying a binding. Typed properties are new
 		// API, so they start exception-safe.
 		// box: the object the value of an object write came in, kept for object reads if it becomes the highest value.
@@ -372,13 +483,31 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		void ApplyDelayedSetters(Queue<SetValueArgs> delayQueue)
+		void ApplyDelayedSetters(Queue<SetValueArgs> delayQueue, bool silent = false)
 		{
 			while (delayQueue.Count > 0)
 			{
 				SetValueArgs s = delayQueue.Dequeue();
-				if (s != null)
-					SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity);
+				if (s != null && !s.IsCanceled)
+				{
+					if (s.AnimationOwner is { } owner)
+					{
+						TryApplyAnimationProjection(s, owner);
+						continue;
+					}
+
+					// A grid change queued before the first frame was stored can now project onto that frame.
+					if (s.IsValueProjection && s.Context.AnimationOwner is { } currentOwner &&
+						TryApplyAnimationProjection(s, currentOwner))
+						continue;
+
+					if (!s.TryPrepareWrite())
+						continue;
+
+					object value = s.CoerceOnReplay ? s.Property.CoerceValueForSet(this, s.Value, s.Specificity) : s.Value;
+					SetValueActual(s.Property, s.Context, value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent,
+						deferredProjection: s.CoerceOnReplay ? s : null, styleRequest: s.StyleRequest, isValueProjection: s.IsValueProjection, onlyIfNull: s.OnlyIfNull);
+				}
 			}
 		}
 
@@ -393,10 +522,19 @@ namespace Microsoft.Maui.Controls
 				original = context.GetValue();
 			}
 
+			bool removeProjection = false;
 			if (originalSpecificity == SetterSpecificity.FromHandler)
 			{
-				context.Remove(SetterSpecificity.FromHandler);
-				originalSpecificity = context.GetSpecificity();
+				if (property.KeepHandlerValueOnShadowedWrite?.Invoke(this) != true)
+				{
+					context.Remove(SetterSpecificity.FromHandler);
+					originalSpecificity = context.GetSpecificity();
+				}
+				else if (specificity >= context.GetClearedSpecificity())
+				{
+					removeProjection = true;
+					originalSpecificity = context.GetClearedSpecificity();
+				}
 			}
 
 			if (specificity < originalSpecificity)
@@ -408,10 +546,13 @@ namespace Microsoft.Maui.Controls
 			bool sameValue = IsSameValue(property, value, original);
 			if (!sameValue)
 			{
+				using var notification = TrackProjectedSetterNotification(context, specificity);
 				property.TypedPropertyChanging?.Invoke(this, original, value);
 				NotifyPropertyChanging(property);
 			}
 
+			if (removeProjection)
+				context.Remove(SetterSpecificity.FromHandler);
 			context.SetValue(specificity, value);
 			// Now the highest value: object reads return the caller's box, as an object-storing property would. Not for
 			// bool, whose boxes are shared, nor for other structs (see KeepsBoxes).
@@ -546,6 +687,11 @@ namespace Microsoft.Maui.Controls
 			/// <summary>Returns what the value would be if the current value was removed.</summary>
 			public T GetClearedValue() => Count >= 2 ? _second : default;
 
+			public KeyValuePair<SetterSpecificity, T> GetValueAfterProjectedClear(SetterSpecificity specificity, bool removeHandlerValue)
+				=> removeHandlerValue && specificity == GetClearedSpecificity()
+					? Count >= 3 ? new(Rare.Overflow.GetSpecificity(), Unbox(Rare.Overflow.GetValue())) : default
+					: new(GetClearedSpecificity(), GetClearedValue());
+
 			public void SetValue(SetterSpecificity specificity, T value)
 			{
 				int count = Count;
@@ -603,6 +749,7 @@ namespace Microsoft.Maui.Controls
 
 			public override void Remove(SetterSpecificity specificity)
 			{
+				RemoveStyleRequest(specificity);
 				if (Count >= 1 && TopSpecificity == specificity)
 				{
 					if (Count == 1)

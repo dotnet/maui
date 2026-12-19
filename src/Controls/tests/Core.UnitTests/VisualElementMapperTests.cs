@@ -332,6 +332,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(3, semanticsCalls);
 		}
 
+		[Fact]
+		public void Connect_BackgroundColorMappingReentersItsOwnKeyAndRestoresBulkStep()
+		{
+			var mapped = new List<Color>();
+			var mapper = new PropertyMapper<IView, IViewHandler>(ViewHandler.ViewMapper)
+			{
+				[nameof(IView.Background)] = (_, v) => mapped.Add(Assert.IsType<SolidPaint>(v.Background).Color),
+			};
+			var commandMapper = new CommandMapper<IView, IViewHandler>(ViewHandler.ViewCommandMapper);
+			VisualElement.RemapForControls(mapper, commandMapper);
+			mapper.AppendToMapping<IView, IViewHandler>(nameof(VisualElement.BackgroundColor), (_, v) =>
+			{
+				var button = (Button)v;
+				if (button.BackgroundColor != Colors.Red)
+					return;
+
+				var pass = PropertyMapperPassScope.Current;
+				var outerIndex = pass.CurrentKeyIndex;
+				Assert.Equal(nameof(VisualElement.BackgroundColor), pass.Keys[outerIndex]);
+				button.BackgroundColor = Colors.Green;
+				Assert.Equal(outerIndex, pass.CurrentKeyIndex);
+			});
+
+			new HandlerStub(mapper, commandMapper).SetVirtualView(new Button { BackgroundColor = Colors.Red });
+
+			Assert.Equal(new[] { Colors.Red, Colors.Green }, mapped);
+		}
+
 		// Reproduces a mapper that runs *later* in the same bulk connect pass than BackgroundColor's own
 		// turn and legitimately changes BackgroundColor, forcing a further, re-entrant handler notification
 		// (property changes on VisualElement route straight to Handler.UpdateValue - see
