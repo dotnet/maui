@@ -230,8 +230,12 @@ How the fixes are published:
   about the PR, and a fix round on an old base rediscovers base breaks already fixed upstream), a PR branch that is behind its base (and has no
   conflicts) is rebased onto the latest base with GitHub's update-branch, or merged if the rebase can't apply, using
   `AUTOPILOT_PUSH_TOKEN`. The loop then runs again on the new head and posts an Updated comment. This happens at most
-  twice per `/review autopilot`, so a busy base doesn't keep restarting the review. Fork PRs are updated only when
-  maintainers can modify them.
+  twice per `/review autopilot`, so a busy base doesn't keep restarting the review. A fork PR maintainers can't push
+  to (**Allow edits by maintainers** is off) continues in an `[autopilot]` follow-up PR from `autopilot/pr-<number>`
+  instead: one commit with its net change on the latest base (GitHub's test-merge tree), authored by the contributor
+  with `Co-authored-by` credits. The original gets a "Superseded by" comment and is closed, and the loop moves to the
+  follow-up. Only PRs that change nothing outside `src/` get one. The readiness gate uses the same code
+  (`.github/scripts/autopilot-follow-up.js`).
 - **Merge conflicts:** the round merges the base into the PR branch, the agent resolves the conflicts
   (`PublicAPI.Unshipped.txt` entries are combined automatically), and `publish_direct` pushes the merge commit to the PR,
   same-repository or fork. A merge brings in the base's workflow changes, which `GITHUB_TOKEN` can't push.

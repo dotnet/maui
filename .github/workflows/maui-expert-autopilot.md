@@ -87,6 +87,14 @@ on:
           if (running.total_count >= MAX_LOOPS)
             return status('Queued', `${running.total_count} Autopilot loops are already running. This one starts automatically when one finishes (checked every 30 minutes); remove \`s/autopilot-queued\` to cancel.`,
               's/autopilot-queued', 'EDEDED', 'MAUI Autopilot: waiting for a free loop slot');
+    # Trusted scripts from the default branch (no PR code): the follow-up PR for a fork that is behind its base.
+    - name: Checkout trusted scripts
+      if: steps.gate.outputs.skip != 'true'
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ github.event.repository.default_branch }}
+        persist-credentials: false
+        sparse-checkout: .github/scripts
     - name: Decide the next step of the loop
       id: state
       if: steps.gate.outputs.skip != 'true'
@@ -376,20 +384,22 @@ on:
             current.add(LABEL);
             await comment(process.env.STARTED_NOTE);
           }
-          // Rebase (or merge) a branch behind its base, at most twice per loop.
+          // Bring a branch behind its base up to date, at most twice per loop: rebase (or merge) it, or for a fork maintainers
+          // can't push to, continue in a follow-up PR on the latest base (.github/scripts/autopilot-follow-up.js).
           const MARK = '<!-- maui-expert-autopilot-updated -->';
           const updates = (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
             .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(MARK) && c.created_at >= loopStart).length;
-          if ((['review', 'tests', 'fix'].includes(stage) || source === 'tests') && !conflicting && process.env.PUSH_TOKEN && updates < 2 &&
-              (pr.head.repo?.full_name === pr.base.repo.full_name || pr.maintainer_can_modify)) {
-            const behind = (await github.rest.repos.compareCommitsWithBasehead({ ...repo, basehead: `${pr.base.ref}...${head}` }).catch(() => null))?.data.behind_by;
-            for (const m of behind > 0 ? ['REBASE', 'MERGE'] : []) {
-              try {
-                await getOctokit(process.env.PUSH_TOKEN).graphql('mutation($id: ID!, $oid: GitObjectID!, $m: PullRequestBranchUpdateMethod!) { updatePullRequestBranch(input: { pullRequestId: $id, expectedHeadOid: $oid, updateMethod: $m }) { clientMutationId } }', { id: pr.node_id, oid: head, m });
-              } catch (e) { core.warning(`#${number}: ${m} onto ${pr.base.ref} failed: ${e.message}`); continue; }
-              await comment(`## MAUI Autopilot — Updated\n\n${m === 'REBASE' ? 'Rebased' : 'Merged'} the PR branch onto the latest \`${pr.base.ref}\` (${behind} commit(s) behind), so the review and tests run against it.\n\n${MARK}`);
+          if ((['review', 'tests', 'fix'].includes(stage) || source === 'tests') && !conflicting && process.env.PUSH_TOKEN && updates < 2) {
+            const u = await require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/autopilot-follow-up.js`).update({ github, push: getOctokit(process.env.PUSH_TOKEN), repo, pr, head, core });
+            if (u.followUp) {
+              await stopLoop('');
+              await github.rest.issues.addLabels({ ...repo, issue_number: u.followUp.number, labels: [LABEL] });
+              core.setOutput('stage', 'redispatch');
+              return core.setOutput('pr_number', String(u.followUp.number));
+            }
+            if (u.method) {
+              await comment(`## MAUI Autopilot — Updated\n\n${u.method === 'REBASE' ? 'Rebased' : 'Merged'} the PR branch onto the latest \`${pr.base.ref}\` (${u.behind} commit(s) behind), so the review and tests run against it.\n\n${MARK}`);
               stage = 'redispatch';
-              break;
             }
           }
           if (stage === 'done' || stage === 'stop') { await stopLoop(note, stage === 'done' ? 'waiting-for-maintainer-review' : 'needs-maintainer-decision'); stage = 'none'; }
