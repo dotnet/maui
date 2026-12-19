@@ -3512,15 +3512,21 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 			await CreateHandlerAndAddToWindow<ContentViewHandler>(new ContentView(), async handler =>
 			{
-				var control = new Controls.Platform.PageControl { DataContext = new ContentPage() };
+				var control = new Controls.Platform.PageControl
+				{
+					DataContext = new ContentPage(),
+					TitleViewVisibility = UI.Xaml.Visibility.Visible,
+				};
 				handler.PlatformView.Content = control;
 				control.ApplyTemplate();
 				await control.OnLoadedAsync();
 
 				var commandBar = Assert.IsAssignableFrom<UI.Xaml.Controls.CommandBar>(
 					control.GetDescendantByName<UI.Xaml.Controls.CommandBar>("CommandBar"));
+				commandBar.Visibility = UI.Xaml.Visibility.Visible;
 				var titleArea = Assert.IsType<UI.Xaml.Controls.Border>(commandBar.Content);
 				var presenter = Assert.IsType<WContentPresenter>(titleArea.GetDescendantByName<WContentPresenter>("TitleViewContent"));
+				await presenter.OnLoadedAsync();
 				Assert.IsAssignableFrom<UI.Xaml.Data.IValueConverter>(presenter.Tag);
 
 				var converter = new TestTitleViewConverter();
@@ -3530,17 +3536,22 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(view, converter.Value);
 				Assert.Same(converter.Result, presenter.Content);
 
-				var native = new UI.Xaml.Controls.TextBlock { Text = "Native title" };
-				presenter.SetBinding(WContentPresenter.ContentProperty, new UI.Xaml.Data.Binding
+				var native = new UI.Xaml.Controls.ContentControl { Content = "Native title" };
+				var property = WContentPresenter.ContentProperty;
+				var binding = new UI.Xaml.Data.Binding
 				{
 					Source = native,
-					Path = new UI.Xaml.PropertyPath(nameof(native.Text)),
+					Path = new UI.Xaml.PropertyPath(nameof(native.Content)),
 					Mode = UI.Xaml.Data.BindingMode.OneWay,
-				});
+				};
+				presenter.SetBinding(property, binding);
+				native.Content = "Before TitleView change";
+				await AssertEventually(() => Equals("Before TitleView change", presenter.Content));
+
 				control.TitleView = new Label { Text = "Other title" };
 				Assert.Same(view, converter.Value);
-				Assert.NotNull(presenter.GetBindingExpression(WContentPresenter.ContentProperty));
-				native.Text = "Updated native title";
+				Assert.Same(binding, presenter.GetBindingExpression(property)?.ParentBinding);
+				native.Content = "Updated native title";
 				await AssertEventually(() => Equals("Updated native title", presenter.Content));
 			});
 		}
