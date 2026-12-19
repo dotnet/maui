@@ -1517,10 +1517,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		void ClearCollectionCurrentItemOverride()
+		void ClearCollectionCurrentItemOverride([System.Runtime.CompilerServices.CallerMemberName] string caller = null)
 		{
 			if (_collectionCurrentItemOverride is not null)
-				CvTrace($"OverrideClear from {new System.Diagnostics.StackTrace(1, false).GetFrame(0)?.GetMethod()?.Name} {CvState}");
+				CvTrace($"OverrideClear from {caller} {CvState}");
 			_collectionCurrentItemOverride = null;
 			_collectionCurrentItemOverridePosition = -1;
 			_collectionCurrentItemOverrideVersion = -1;
