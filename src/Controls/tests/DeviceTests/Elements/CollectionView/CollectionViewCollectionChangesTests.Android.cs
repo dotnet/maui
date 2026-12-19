@@ -5076,9 +5076,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task SynchronousGroupedRootRemovalOnlyOvertakesSurvivingChildReplacement(bool replaceRemovedGroup)
+		[InlineData(false, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(true, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		public Task SynchronousGroupedRootRemovalOnlyOvertakesSurvivingChildReplacement(bool replaceRemovedGroup,
+			ItemsUpdatingScrollMode scrollMode)
 		{
 			var first = new ObservableCollection<string> { "a", "b" };
 			var second = new ObservableCollection<string> { "c", "d" };
@@ -5086,7 +5089,7 @@ namespace Microsoft.Maui.DeviceTests
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
 			view.AnchorMode = ScrollAnchorMode.None;
-			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			view.ItemsUpdatingScrollMode = scrollMode;
 
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{

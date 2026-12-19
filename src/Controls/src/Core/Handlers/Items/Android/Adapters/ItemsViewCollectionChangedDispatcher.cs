@@ -1696,7 +1696,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool CanDeliverRootRemovalInline(MarshalingObservableCollection snapshot, IList removed, int index, int count)
 		{
 			if (_collectionView is not { IsGrouped: true, AnchorMode: ScrollAnchorMode.None,
-					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } ||
+					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } ||
 				snapshot.OriginalCollection is not IList || _pendingMainThreadChangeCount != 0 ||
 				_pendingSelectionCount != 0 || _pending.Count == 0 || _pending.Count != _pendingChangeCount ||
 				GroupedSource is not { HasOnlyGroupedItems: true } grouped)
