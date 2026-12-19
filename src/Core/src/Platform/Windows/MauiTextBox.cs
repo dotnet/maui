@@ -49,8 +49,11 @@ namespace Microsoft.Maui.Platform
 			public static ButtonPropertyState Capture(Button button, DependencyProperty property, Binding? clearedBinding = null)
 			{
 				var localValue = button.ReadLocalValue(property);
-				var binding = (localValue as BindingExpression)?.ParentBinding ?? button.GetBindingExpression(property)?.ParentBinding;
-				// The outgoing expression can still be visible while WinUI finishes the clear.
+				var binding = (localValue as BindingExpression)?.ParentBinding;
+				// After ClearValue, a callback's local write takes precedence over a stale binding lookup.
+				if (binding is null && (clearedBinding is null || IsUnsetValue(localValue)))
+					binding = button.GetBindingExpression(property)?.ParentBinding;
+
 				if (clearedBinding is not null && object.Equals(binding, clearedBinding))
 				{
 					binding = null;

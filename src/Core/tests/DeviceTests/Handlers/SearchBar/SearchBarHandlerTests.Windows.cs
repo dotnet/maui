@@ -969,10 +969,19 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.False(button.IsEnabled);
 					Assert.Equal(NativeVisibility.Collapsed, button.Visibility);
 					Assert.Equal(0d, column.Width.Value);
-					Assert.NotSame(originalButton, button.GetBindingExpression(enabledProperty)?.ParentBinding.Source);
-					Assert.NotSame(originalButton, button.GetBindingExpression(visibilityProperty)?.ParentBinding.Source);
-					Assert.NotSame(replacementButton, button.GetBindingExpression(enabledProperty)?.ParentBinding.Source);
-					Assert.NotSame(replacementButton, button.GetBindingExpression(visibilityProperty)?.ParentBinding.Source);
+					if (useBindings)
+					{
+						Assert.NotSame(originalButton, button.GetBindingExpression(enabledProperty)?.ParentBinding.Source);
+						Assert.NotSame(originalButton, button.GetBindingExpression(visibilityProperty)?.ParentBinding.Source);
+						Assert.NotSame(replacementButton, button.GetBindingExpression(enabledProperty)?.ParentBinding.Source);
+						Assert.NotSame(replacementButton, button.GetBindingExpression(visibilityProperty)?.ParentBinding.Source);
+					}
+					else
+					{
+						Assert.Null(button.GetBindingExpression(enabledProperty));
+						Assert.Null(button.GetBindingExpression(visibilityProperty));
+						Assert.False(Assert.IsType<bool>(button.ReadLocalValue(enabledProperty)));
+					}
 
 					if (disconnect)
 						((IElementHandler)handler).DisconnectHandler();
