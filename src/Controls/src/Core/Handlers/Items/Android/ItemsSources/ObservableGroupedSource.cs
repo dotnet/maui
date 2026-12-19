@@ -754,12 +754,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					UpdateObservableGroupCounts(_observedGroupCounts, reset.Items, 1);
 					if (deferred)
 					{
+						Dictionary<IEnumerable, List<object>> resetRows = null;
 						foreach (var (group, count) in _observedGroupCounts)
 						{
 							previous.TryGetValue(group, out var previousCount);
+							if (previousCount > 0 && reset.OriginalChange is null && group is IList list)
+							{
+								// Capture silent edits now, without reading ahead of younger child notifications.
+								var rows = new List<object>(list.Count);
+								for (var i = 0; i < list.Count; i++)
+									rows.Add(list[i]);
+								(resetRows ??= new(ReferenceEqualityComparer.Instance)).Add(group, rows);
+							}
 							for (int i = previousCount; i < count; i++)
 								PrepareGroupSnapshot(ref snapshots, group);
 						}
+						if (resetRows is not null)
+							deliver = CreateResetRowsDelivery(resetRows, deliver);
 					}
 				}
 				else
@@ -785,6 +796,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		Action CreatePreparedGroupDelivery(Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, Action deliver) =>
 			() => DeliverPreparedGroupChange(snapshots, deliver);
+
+		Action CreateResetRowsDelivery(Dictionary<IEnumerable, List<object>> rows, Action deliver) => () =>
+		{
+			if (_disposed || _dispatchStopped)
+				return;
+
+			foreach (var group in _groups)
+			{
+				if (group is ObservableItemsSource { Snapshot: { } snapshot } &&
+					rows.TryGetValue(snapshot.OriginalCollection, out var items))
+				{
+					snapshot.Clear();
+					snapshot.AddRange(items);
+				}
+			}
+			deliver();
+		};
 
 		void PrepareNewGroupSnapshots(ref Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, IList newItems, IList replacedItems)
 		{
@@ -1297,8 +1325,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 			var isRootReset = !unstagedRoot && (logicalChange is null || logicalChange.Action == NotifyCollectionChangedAction.Reset);
-			// A synchronous root Reset can publish silent child edits. A queued Reset must not
-			// pull live rows into the snapshot before their own queued notifications are replayed.
+			// Deferred root Resets already captured retained list rows when the event was raised.
 			var refreshObservableLists = logicalChange is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs &&
 				_dispatcher is ItemsViewCollectionChangedDispatcher { CanReadLiveGroupedRoot: true };
 			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: preserveNonObservableGroups || isRootReset,

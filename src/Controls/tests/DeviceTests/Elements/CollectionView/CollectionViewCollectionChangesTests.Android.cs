@@ -802,6 +802,52 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task DeferredGroupedRootResetPublishesSilentChildEditBeforeYoungerInsertion(bool earlierReplacement)
+		{
+			var group = new RangeObservableCollection<string>("a", "b");
+			var groups = new RangeObservableCollection<ObservableCollection<string>>(group);
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = adapter.ItemsSource;
+				var child = source.GetGroupItemsViewSource(0);
+				using var observer = new RecordingObserver(recycler, source, earlierReplacement ? 3 : 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						if (earlierReplacement)
+							group[1] = "z";
+						group.SetSilently(0, "x");
+						groups.RaiseReset();
+						group.Add("y");
+					}).GetAwaiter().GetResult();
+
+					Assert.Empty(observer.Events);
+					Assert.Equal(-1, adapter.GetPositionForItem("x"));
+					await DispatchBarrier(view);
+					Assert.Equal(earlierReplacement
+						? new[] { "change:1:1|a,z", "reset|x,z", "insert:2:1|x,z,y" }
+						: new[] { "reset|x,b", "insert:2:1|x,b,y" }, observer.Events);
+					Assert.Same(child, source.GetGroupItemsViewSource(0));
+					Assert.Equal(0, adapter.GetPositionForItem("x"));
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public Task GroupedRootResetPreservesQueuedChildInsertion(bool genuineReset)
 		{
 			var first = new ObservableCollection<string> { "a" };
