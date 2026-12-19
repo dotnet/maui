@@ -1,5 +1,6 @@
 #if WINDOWS
 using NUnit.Framework;
+using OpenQA.Selenium.Appium;
 using UITest.Appium;
 using UITest.Core;
 
@@ -19,11 +20,15 @@ public class Issue22849 : _IssuesUITest
 
 		Assert.That(App.WaitForElement("GroupFooterCommandStatus").GetText(), Is.EqualTo("Not executed"));
 
-		// Exercise pointer hit testing rather than invoking the button through automation.
-		var button = App.WaitForElementAndGetRect("GroupFooterButton");
-		App.ClickCoordinates(button.CenterX(), button.CenterY());
+		const string footerButtonId = "GroupFooterButton";
+		App.WaitForElement(footerButtonId);
 
-		Assert.That(App.WaitForTextToBePresentInElement("GroupFooterCommandStatus", "Command executed"), Is.True);
+		// Let Windows resolve the pointer target at click time without invoking the button through UI Automation.
+		var driver = ((AppiumWindowsApp)App).Driver;
+		var button = driver.FindElement(MobileBy.AccessibilityId(footerButtonId));
+		driver.ExecuteScript("windows: click", new Dictionary<string, object> { ["elementId"] = button.Id });
+
+		Assert.That(App.WaitForTextEqualToElement("GroupFooterCommandStatus", "Command executed"), Is.True);
 	}
 }
 #endif
