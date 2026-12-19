@@ -106,6 +106,59 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Replaced ToolbarItem Commands Do Not Leak")]
+		public async Task ReplacedToolbarItemCommandsDoNotLeak()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Toolbar, ToolbarHandler>()));
+			var item = new ToolbarItem { Text = "Item" };
+			var replacedCommands = new List<WeakReference>();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var toolbar = new Toolbar(new ContentPage()) { ToolbarItems = new[] { item } };
+				var commandBar = CreateHandler<ToolbarHandler>(toolbar).PlatformView.CommandBar;
+
+				for (int i = 0; i < 3; i++)
+				{
+					replacedCommands.Add(new WeakReference(((AppBarButton)commandBar.PrimaryCommands[0]).Command));
+					toolbar.ToolbarItems = new[] { item };
+				}
+			});
+
+			// The long-lived ToolbarItem must not keep the commands of rebuilt toolbar buttons alive
+			await AssertionExtensions.WaitForGC(replacedCommands.ToArray());
+			GC.KeepAlive(item);
+		}
+
+		[Fact(DisplayName = "ToolbarItem IsEnabled Updates Button After GC")]
+		public async Task ToolbarItemIsEnabledUpdatesButtonAfterGC()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Toolbar, ToolbarHandler>()));
+			var item = new ToolbarItem { Text = "Item" };
+			AppBarButton button = null;
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var toolbar = new Toolbar(new ContentPage()) { ToolbarItems = new[] { item } };
+				button = (AppBarButton)CreateHandler<ToolbarHandler>(toolbar).PlatformView.CommandBar.PrimaryCommands[0];
+				Assert.True(button.IsEnabled);
+			});
+
+			for (int i = 0; i < 3; i++)
+			{
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+			}
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				item.IsEnabled = false;
+				Assert.False(button.IsEnabled);
+				item.IsEnabled = true;
+				Assert.True(button.IsEnabled);
+			});
+		}
+
 		sealed class WindowsTitleIconService : IImageSourceService<IFontImageSource>
 		{
 			public Task<IImageSourceServiceResult<UI.Xaml.Media.ImageSource>> Result { get; set; }
