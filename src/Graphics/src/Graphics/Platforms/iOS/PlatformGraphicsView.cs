@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			Drawable = drawable;
 			Renderer = renderer;
 			BackgroundColor = UIColor.White;
+			ContentMode = UIViewContentMode.Redraw;
 		}
 
 		public PlatformGraphicsView(IDrawable drawable = null, IGraphicsRenderer renderer = null)
@@ -25,11 +26,13 @@ namespace Microsoft.Maui.Graphics.Platform
 			Drawable = drawable;
 			Renderer = renderer;
 			BackgroundColor = UIColor.White;
+			ContentMode = UIViewContentMode.Redraw;
 		}
 
 		public PlatformGraphicsView(IntPtr aPtr) : base(aPtr)
 		{
 			BackgroundColor = UIColor.White;
+			ContentMode = UIViewContentMode.Redraw;
 		}
 
 		public IGraphicsRenderer Renderer
