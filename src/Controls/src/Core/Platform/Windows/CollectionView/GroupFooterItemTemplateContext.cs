@@ -1,24 +1,34 @@
 #nullable disable
+using System;
 using Microsoft.UI.Xaml;
 
 namespace Microsoft.Maui.Controls.Platform
 {
-	internal class GroupFooterItemTemplateContext : ItemTemplateContext
+	[WinRT.GeneratedBindableCustomProperty]
+	internal partial class GroupFooterItemTemplateContext : ItemTemplateContext
 	{
+		// Set before the native view is created to disable pointer hit testing and restore programmatic footer selection.
+		internal static bool UseLegacyBehavior =>
+			AppContext.TryGetSwitch("Microsoft.Maui.Controls.Windows.DisableLegacyCollectionViewGroupFooterHitTesting", out var disabled) && disabled;
+
+		internal static bool UsesLegacyBehavior(object platformView) =>
+			platformView is FormsListView { UsesLegacyGroupFooterBehavior: true } or FormsGridView { UsesLegacyGroupFooterBehavior: true };
+
 		public GroupFooterItemTemplateContext(DataTemplate formsDataTemplate, object item,
 			BindableObject container, double? height = null, double? width = null, Thickness? itemSpacing = null, IMauiContext mauiContext = null)
 			: base(formsDataTemplate, item, container, height, width, itemSpacing, mauiContext)
 		{
 		}
 
-		public static void EnsureSelectionDisabled(DependencyObject element, object item)
+		internal static void UpdateContainerHitTesting(DependencyObject element, object item, bool prepare)
 		{
-			if (item is GroupFooterItemTemplateContext)
-			{
-				// Prevent the group footer from being selectable
-				(element as FrameworkElement).IsHitTestVisible = false;
-			}
+			if (item is not GroupFooterItemTemplateContext || element is not UIElement container)
+				return;
 
+			if (prepare)
+				container.IsHitTestVisible = false;
+			else
+				container.ClearValue(UIElement.IsHitTestVisibleProperty);
 		}
 	}
 }

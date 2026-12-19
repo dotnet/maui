@@ -16,6 +16,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class HandlerLifeCycleTests : BaseTestFixture
 	{
 		[Fact]
+		public void DisconnectTemplatedItemViewsSkipsReparentedViews()
+		{
+			var collectionView = new CollectionView();
+			var newParent = new VerticalStackLayout { Handler = new HandlerStub() };
+			var orphaned = new Button { Handler = new HandlerStub() };
+			var reparented = new Button { Handler = new HandlerStub() };
+			var reparentedHandler = reparented.Handler;
+
+			collectionView.AddLogicalChild(orphaned);
+			collectionView.AddLogicalChild(reparented);
+			collectionView.TrackTemplatedItemView(orphaned);
+			collectionView.TrackTemplatedItemView(reparented);
+			collectionView.RemoveLogicalChild(orphaned);
+			collectionView.RemoveLogicalChild(reparented);
+			newParent.Add(reparented);
+
+			Assert.Null(orphaned.Parent);
+			Assert.Same(newParent, reparented.Parent);
+			Assert.NotNull(orphaned.Handler.PlatformView);
+			Assert.NotNull(reparentedHandler.PlatformView);
+
+			collectionView.DisconnectTemplatedItemViews();
+
+			Assert.Null(orphaned.Handler);
+			Assert.Same(reparentedHandler, reparented.Handler);
+		}
+
+		[Fact]
 		public void BasicVisualTreeDisconnects()
 		{
 			var mauiApp1 = MauiApp.CreateBuilder()
