@@ -65,8 +65,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	ScrollViewer? _scrollViewer;
 	(int Index, ItemTemplateContext2 Header)? _pendingHorizontalHeaderAlignment;
 	int _headerScrollRequest;
-	int _scrollToRequest;
-	bool _isBringingItemIntoView;
 	PointerEventHandler? _cancelHeaderAlignmentOnPointer;
 	bool _isGroupHeaderScrolling;
 	bool _isScrollInProgress;
@@ -689,7 +687,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				}
 
 				// Keeps the first item in the list displayed when new items are added.
-				PlatformView.StartBringItemIntoView(0, new BringIntoViewOptions()
+				BringItemIntoView(PlatformView, 0, new BringIntoViewOptions()
 				{
 					AnimationDesired = false,
 					VerticalAlignmentRatio = AlignToStart,
@@ -721,7 +719,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 					if (scrollIndex >= 0)
 					{
-						PlatformView.StartBringItemIntoView(scrollIndex, new BringIntoViewOptions()
+						BringItemIntoView(PlatformView, scrollIndex, new BringIntoViewOptions()
 						{
 							AnimationDesired = false,
 							VerticalAlignmentRatio = AlignToEnd,
@@ -1933,38 +1931,20 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	void PerformScrollTo(WItemsView platformView, int index, double offset, bool animated)
 	{
-		int request = ++_scrollToRequest;
-		if (_isBringingItemIntoView)
+		BringItemIntoView(platformView, index, new BringIntoViewOptions()
 		{
-			// WinUI can raise scroll callbacks while it is still bringing an item into view. Starting
-			// another bring-into-view from one of them keeps the first from ever completing, so run the
-			// newer request after the current one returns, unless an even newer request supersedes it.
-			if (!platformView.DispatcherQueue.TryEnqueue(() =>
-			{
-				if (request == _scrollToRequest && ReferenceEquals(base.PlatformView, platformView))
-					PerformScrollTo(platformView, index, offset, animated);
-			}))
-			{
-				Debug.WriteLine("Unable to schedule the requested item scroll.");
-			}
+			AnimationDesired = animated,
+			VerticalAlignmentRatio = offset,
+			HorizontalAlignmentRatio = offset
+		});
+	}
 
-			return;
-		}
-
-		_isBringingItemIntoView = true;
-		try
-		{
-			platformView.StartBringItemIntoView(index, new BringIntoViewOptions()
-			{
-				AnimationDesired = animated,
-				VerticalAlignmentRatio = offset,
-				HorizontalAlignmentRatio = offset
-			});
-		}
-		finally
-		{
-			_isBringingItemIntoView = false;
-		}
+	static void BringItemIntoView(WItemsView platformView, int index, BringIntoViewOptions options)
+	{
+		if (platformView is MauiItemsView mauiItemsView)
+			mauiItemsView.BringItemIntoView(index, options);
+		else
+			platformView.StartBringItemIntoView(index, options);
 	}
 
 	private protected bool TryScrollToProjectedGroupHeader(int? groupIndex, object? group, bool animate)
