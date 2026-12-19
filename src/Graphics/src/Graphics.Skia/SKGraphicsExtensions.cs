@@ -478,10 +478,8 @@ namespace Microsoft.Maui.Graphics.Skia
 
 			using (var context = new SkiaBitmapExportContext((int)(pattern.Width * scale), (int)(pattern.Height * scale), scale, disposeBitmap: false))
 			{
-				var canvas = context.Canvas;
-
-				canvas.Scale(scale, scale);
-				pattern.Draw(canvas);
+				context.ScaleForRasterization(scale);
+				pattern.Draw(context.Canvas);
 
 				return context.Bitmap;
 			}

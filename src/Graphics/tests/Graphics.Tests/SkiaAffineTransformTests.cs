@@ -63,6 +63,28 @@ public class SkiaAffineTransformTests
 	}
 
 	[Theory]
+	[InlineData(1, 10, 5, 4)]
+	[InlineData(2, 20, 10, 8)]
+	public void PatternBitmapScalesRecordedAffineTranslation(float scale, int left, int top, int size)
+	{
+		using var recording = new PictureCanvas(0, 0, 30, 20);
+		recording.ConcatenateTransform(Matrix3x2.CreateTranslation(10, 5));
+		recording.Antialias = false;
+		recording.FillColor = Colors.Red;
+		recording.FillRectangle(0, 0, 4, 4);
+		var paint = new PatternPaint { Pattern = new PicturePattern(recording.Picture) };
+
+		using var bitmap = paint.GetPatternBitmap(scale);
+
+		Assert.Equal(SKColors.Red, bitmap.GetPixel(left, top));
+		Assert.Equal(SKColors.Red, bitmap.GetPixel(left + size - 1, top + size - 1));
+		Assert.Equal(0, bitmap.GetPixel(left - 1, top).Alpha);
+		Assert.Equal(0, bitmap.GetPixel(left, top - 1).Alpha);
+		Assert.Equal(0, bitmap.GetPixel(left + size, top).Alpha);
+		Assert.Equal(0, bitmap.GetPixel(left, top + size).Alpha);
+	}
+
+	[Theory]
 	[InlineData(1, 10)]
 	[InlineData(2, 20)]
 	public void ConcatenatedTranslationUsesDisplayScaleInsteadOfDrawableZoom(float zoom, int expectedWidth)
