@@ -183,6 +183,11 @@ namespace Microsoft.Maui.Platform
 			{
 				platformView.SemanticContentAttribute = updateValue;
 
+				if (platformView is MauiCheckBox && view.Handler is CheckBoxHandler checkBoxHandler)
+				{
+					checkBoxHandler.UpdateContentFlowDirection();
+				}
+
 				// Refresh logical alignment without replaying an unset Button's mapper.
 				if (view is ITextAlignment &&
 					(view is not IButtonTextAlignment { HasHorizontalTextAlignment: false } ||
@@ -1130,7 +1135,9 @@ namespace Microsoft.Maui.Platform
 		private const nint NativeViewControlledByCrossPlatformLayout = 0x63D2A1;
 
 		internal static bool IsFinalMeasureHandledBySuperView(this UIView? view)
-			=> view?.Superview is ICrossPlatformLayoutBacking { CrossPlatformLayout: not null } or { Tag: NativeViewControlledByCrossPlatformLayout };
+			=> view?.Superview is ICrossPlatformLayoutBacking { CrossPlatformLayout: not null }
+				or { Tag: NativeViewControlledByCrossPlatformLayout }
+				or WrapperView { Superview.Tag: NativeViewControlledByCrossPlatformLayout };
 
 		internal static void MarkAsCrossPlatformLayoutBacking(this UIView view)
 		{
