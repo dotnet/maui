@@ -84,7 +84,11 @@ public sealed class HeadlessTestRunner(HeadlessRunnerOptions runnerOptions, Test
 			args.AddRange(["--filter-not-trait", category]);
 
 		// Captured on the runner's UI thread so a hang can tell a blocked main thread from a stalled await.
+#if MAUI_HEADLESS_RUNNER_WITHOUT_CONTROLS
+		var dispatcher = Dispatcher.GetForCurrentThread();
+#else
 		var dispatcher = Dispatcher.GetForCurrentThread() ?? Microsoft.Maui.Controls.Application.Current?.Dispatcher;
+#endif
 		using var watchdog = new TestHangWatchdog(dispatcher, TestHangTimeout);
 		var consumer = new ResultConsumer(watchdog);
 		Assembly.SetEntryAssembly(options.TestAssembly);
