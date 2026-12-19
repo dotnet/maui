@@ -1598,6 +1598,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task CatalystCancelButtonCreatedDuringLayoutReceivesTint() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				if (!OperatingSystem.IsMacCatalyst())
+					return;
+
+				var searchBar = new SearchBarVisibilityStub { CancelButtonColor = Colors.Red };
+				using var platformView = new LayoutCancelButtonSearchBar { ShowsCancelButton = true };
+				using var button = new UIButton(new CGRect(0, 0, 24, 24)) { TintColor = UIColor.Blue };
+
+				platformView.UpdateCancelButtonColor(searchBar);
+				platformView.PendingButton = button;
+				platformView.SetNeedsLayout();
+
+				await DrainSearchBarMainQueue();
+
+				Assert.Equal(platformView.Handle, Assert.IsAssignableFrom<UISearchBar>(button.Superview).Handle);
+				Assert.Equal(Colors.Red.ToPlatform(), button.TintColor);
+				GC.KeepAlive(searchBar);
+			});
+
+		sealed class LayoutCancelButtonSearchBar() : UISearchBar(new CGRect(0, 0, 320, 56))
+		{
+			public UIButton? PendingButton { get; set; }
+
+			public override void LayoutSubviews()
+			{
+				base.LayoutSubviews();
+				if (PendingButton is { } button)
+				{
+					PendingButton = null;
+					InsertSubview(button, 0);
+				}
+			}
+		}
+
+		[Fact]
 		public async Task VisibleCancelButtonOverlayRendersUpdatedColor()
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))

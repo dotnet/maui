@@ -83,15 +83,14 @@ namespace Microsoft.Maui.DeviceTests
 						await AssertEventually(() => searchBar.CancelButtonColor == Graphics.Colors.Blue);
 						Assert.True(searchBar.Focus());
 						await AssertEventually(() => searchBar.IsFocused && handler.PlatformView.ShowsCancelButton);
-						// UIKit can replace the icon tint during layout. Assert the color stored on the native button.
-						await AssertEventually(() => GetNativeCancelButtonTitleColor(handler) == Graphics.Colors.Blue,
+						await AssertEventually(() => GetNativeCancelButtonColor(handler) == Graphics.Colors.Blue,
 							message: "The native cancel button did not receive the light theme color.");
 
 						app.UserAppTheme = AppTheme.Dark;
 						await AssertEventually(() => searchBar.CancelButtonColor == Graphics.Colors.Red);
 						Assert.True(searchBar.IsFocused);
 						Assert.True(handler.PlatformView.ShowsCancelButton);
-						await AssertEventually(() => GetNativeCancelButtonTitleColor(handler) == Graphics.Colors.Red,
+						await AssertEventually(() => GetNativeCancelButtonColor(handler) == Graphics.Colors.Red,
 							message: "The native cancel button did not receive the dark theme color.");
 					}
 					finally
@@ -168,14 +167,11 @@ namespace Microsoft.Maui.DeviceTests
 			if (cancelButton is null)
 				return null;
 
-			if (cancelButton.TraitCollection.UserInterfaceIdiom == UIUserInterfaceIdiom.Mac)
+			if (OperatingSystem.IsMacCatalyst() || cancelButton.TraitCollection.UserInterfaceIdiom == UIUserInterfaceIdiom.Mac)
 				return cancelButton.TintColor?.ToColor();
 
 			return cancelButton.TitleColor(UIControlState.Normal)?.ToColor();
 		}
-
-		static Graphics.Color? GetNativeCancelButtonTitleColor(SearchBarHandler handler) =>
-			FindNativeCancelButton(handler)?.TitleColor(UIControlState.Normal)?.ToColor();
 
 		static UIButton? FindNativeCancelButton(SearchBarHandler handler) =>
 			GetPlatformControl(handler).FindDescendantView<UIButton>(

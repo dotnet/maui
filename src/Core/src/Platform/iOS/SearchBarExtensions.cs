@@ -246,7 +246,7 @@ namespace Microsoft.Maui.Platform
 			button.SetTitleColor(color, UIControlState.Disabled);
 
 			// Mac Catalyst uses an icon rather than a title.
-			if (button.TraitCollection.UserInterfaceIdiom == UIUserInterfaceIdiom.Mac)
+			if (OperatingSystem.IsMacCatalyst() || button.TraitCollection.UserInterfaceIdiom == UIUserInterfaceIdiom.Mac)
 				button.TintColor = color;
 		}
 
@@ -261,6 +261,15 @@ namespace Microsoft.Maui.Platform
 					!virtualView.TryGetTarget(out var view))
 					return;
 
+				var isMacCatalyst = OperatingSystem.IsMacCatalyst();
+				if (isMacCatalyst)
+				{
+					// UIKit can install the cancel button during layout rather than when it is shown.
+					searchBar.LayoutIfNeeded();
+					if ((searchBar as MauiSearchBar)?.AttachmentVersion != attachmentVersion || !searchBar.ShowsCancelButton)
+						return;
+				}
+
 				// The desired color may have changed since the update was queued.
 				if (view.CancelButtonColor is not { } color)
 				{
@@ -272,7 +281,8 @@ namespace Microsoft.Maui.Platform
 				if (FindCancelButton(searchBar) is { } button)
 				{
 					var platformColor = color.ToPlatform();
-					if (!object.Equals(button.TitleColor(UIControlState.Normal), platformColor))
+					var nativeColor = isMacCatalyst ? button.TintColor : button.TitleColor(UIControlState.Normal);
+					if (!object.Equals(nativeColor, platformColor))
 						ApplyCancelButtonColor(button, platformColor);
 
 					// The overlay keeps the icon colored when UIKit reapplies its own tint.
