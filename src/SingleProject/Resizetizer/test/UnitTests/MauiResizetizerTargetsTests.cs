@@ -251,6 +251,69 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			return output + error;
 		}
 
+		[Fact]
+		public void WindowsAppxManifestAttributesPersistAcrossIncrementalBuilds()
+		{
+			Directory.CreateDirectory(DestinationDirectory);
+			var sourceManifest = Path.Combine(DestinationDirectory, "Source.appxmanifest");
+			File.Copy(Path.Combine(AppContext.BaseDirectory, "testdata", "appxmanifest", "empty.appxmanifest"), sourceManifest);
+
+			var attributesFile = Path.Combine(DestinationDirectory, "assembly-attributes.txt");
+			var metadataFile = Path.Combine(DestinationDirectory, "obj", "mauimanifest.metadata");
+			var projectFile = Path.Combine(DestinationDirectory, "AppxAttributes.proj");
+
+			File.WriteAllText(projectFile,
+				$"""
+				<Project>
+				  <PropertyGroup>
+				    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+				    <TargetFrameworkIdentifier>.NETCoreApp</TargetFrameworkIdentifier>
+				    <OutputType>WinExe</OutputType>
+				    <MicrosoftWindowsAppSDKPackageDir>{SecurityElement.Escape(DestinationDirectory)}</MicrosoftWindowsAppSDKPackageDir>
+				    <IntermediateOutputPath>obj{Path.DirectorySeparatorChar}</IntermediateOutputPath>
+				    <ApplicationId>com.example.resizetizercached</ApplicationId>
+				    <ApplicationTitle>Cached = Manifest;Title</ApplicationTitle>
+				    <ApplicationDisplayVersion>2.4.6</ApplicationDisplayVersion>
+				    <ApplicationVersion>8</ApplicationVersion>
+				    <EnableMauiAssetProcessing>false</EnableMauiAssetProcessing>
+				    <EnableMauiSplashScreenProcessing>false</EnableMauiSplashScreenProcessing>
+				    <EnableMauiFontProcessing>false</EnableMauiFontProcessing>
+				    <EnableMauiImageProcessing>false</EnableMauiImageProcessing>
+				  </PropertyGroup>
+				  <ItemGroup>
+				    <AppxManifest Include="{SecurityElement.Escape(sourceManifest)}" />
+				  </ItemGroup>
+				  <Import Project="{SecurityElement.Escape(GetTargetFile())}" />
+				  <Target Name="GetAssemblyAttributes" />
+				  <Target Name="Validate" DependsOnTargets="GetAssemblyAttributes">
+				    <WriteLinesToFile File="{SecurityElement.Escape(attributesFile)}"
+				                      Lines="@(AssemblyAttribute->'%(_Parameter1)|%(_Parameter2)')"
+				                      Overwrite="true" />
+				  </Target>
+				</Project>
+				""");
+
+			var expectedAttributes = new[]
+			{
+				"Microsoft.Maui.ApplicationModel.AppInfo.PackageName|com.example.resizetizercached",
+				"Microsoft.Maui.ApplicationModel.AppInfo.PublisherName|.NET Foundation",
+				"Microsoft.Maui.ApplicationModel.AppInfo.Name|Cached = Manifest;Title",
+				"Microsoft.Maui.ApplicationModel.AppInfo.Version|2.4.6.8",
+			};
+
+			// First run: generates the manifest and writes mauimanifest.metadata.
+			_ = RunDotnetMSBuild(projectFile);
+			Assert.True(File.Exists(metadataFile), $"Expected metadata file at {metadataFile}.");
+			Assert.Equal(expectedAttributes, File.ReadAllLines(attributesFile));
+
+			// Second run: MauiGeneratePackageAppxManifest skips as up-to-date and reloads mauimanifest.metadata.
+			var firstMetadataTimestamp = File.GetLastWriteTimeUtc(metadataFile);
+			File.Delete(attributesFile);
+			_ = RunDotnetMSBuild(projectFile);
+			Assert.Equal(firstMetadataTimestamp, File.GetLastWriteTimeUtc(metadataFile));
+			Assert.Equal(expectedAttributes, File.ReadAllLines(attributesFile));
+		}
+
 		static string GetDotNetHost()
 		{
 			var dotnetHost = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
