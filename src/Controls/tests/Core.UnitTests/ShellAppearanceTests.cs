@@ -327,6 +327,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public void AppearanceObserverCanRemoveObserversWhileBeingNotified(bool removeSelf)
+		{
+			var shell = new Shell();
+			var shellItem = CreateShellItem<FlyoutItem>();
+			shell.Items.Add(shellItem);
+			var controller = (IShellController)shell;
+			var first = new CallbackAppearanceObserver();
+			var second = new TestAppearanceObserver();
+			var third = new TestAppearanceObserver();
+			controller.AddAppearanceObserver(first, shellItem);
+			controller.AddAppearanceObserver(second, shellItem);
+			controller.AddAppearanceObserver(third, shellItem);
+			var secondCount = second.UpdateCount;
+			var thirdCount = third.UpdateCount;
+			first.Callback = () =>
+			{
+				first.Callback = null;
+				Assert.True(controller.RemoveAppearanceObserver(removeSelf ? first : second));
+			};
+
+			Shell.SetBackgroundColor(shell, Colors.Red);
+
+			Assert.Equal(removeSelf ? secondCount + 1 : secondCount, second.UpdateCount);
+			Assert.Equal(thirdCount + 1, third.UpdateCount);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public void EmptySolidColorBrushCanBeRepopulated(bool initiallyEmpty)
 		{
 			var shell = new Shell();
@@ -795,6 +824,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.NotNull(observer.LastAppearance);
 			Assert.Equal(Colors.Red, observer.LastAppearance.BackgroundColor);
+		}
+
+		sealed class CallbackAppearanceObserver : IAppearanceObserver
+		{
+			public Action Callback { get; set; }
+
+			public void OnAppearanceChanged(ShellAppearance appearance) => Callback?.Invoke();
 		}
 
 		class TestAppearanceObserver : IAppearanceObserver
