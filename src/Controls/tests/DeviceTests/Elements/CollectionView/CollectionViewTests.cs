@@ -46,6 +46,9 @@ namespace Microsoft.Maui.DeviceTests
 			handlers.AddHandler<BoxView, Microsoft.Maui.Controls.Handlers.BoxViewHandler>();
 			handlers.AddHandler<ContentView, ContentViewHandler>();
 			handlers.AddHandler<Label, LabelHandler>();
+#if IOS || MACCATALYST
+			handlers.AddHandler<ActivityIndicator, ActivityIndicatorHandler>();
+#endif
 			handlers.AddHandler<Button, ButtonHandler>();
 			handlers.AddHandler<SwipeView, SwipeViewHandler>();
 			handlers.AddHandler<SwipeItem, SwipeItemMenuItemHandler>();

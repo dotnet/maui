@@ -118,6 +118,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return ItemsViewLayout.GetMinimumLineSpacingForSection(collectionView, layout, section);
 		}
 
+		public override void WillDisplayCell(UICollectionView collectionView, UICollectionViewCell cell, NSIndexPath indexPath)
+		{
+			if (cell is TemplatedCell { PlatformHandler.VirtualView: IVisualTreeElement root })
+			{
+				TemplateHelpers.ResumeActivityIndicators(root);
+			}
+		}
+
 		public override void CellDisplayingEnded(UICollectionView collectionView, UICollectionViewCell cell, NSIndexPath indexPath)
 		{
 			ViewController?.CellDisplayingEndedFromDelegate(cell, indexPath);

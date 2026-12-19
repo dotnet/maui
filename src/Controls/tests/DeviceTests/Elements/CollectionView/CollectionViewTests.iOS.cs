@@ -24,6 +24,69 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ActivityIndicatorStaysVisibleAfterCellReuse2(bool wrapInGrid) =>
+			VerifyActivityIndicatorAfterCellReuse(wrapInGrid);
+
+		async Task VerifyActivityIndicatorAfterCellReuse(bool wrapInGrid)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = Enumerable.Range(0, 300).ToArray(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var indicator = new ActivityIndicator
+					{
+						IsRunning = true,
+						WidthRequest = 32,
+						HeightRequest = 32,
+						HorizontalOptions = LayoutOptions.Center,
+						VerticalOptions = LayoutOptions.Center
+					};
+					return wrapInGrid ? new Grid { indicator } : (View)indicator;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platformView = handler.Controller.CollectionView;
+				await AssertEventually(() => platformView.VisibleCells.Length > 0);
+				var displayedItems = new Dictionary<UICollectionViewCell, nint>();
+				var reusedCell = false;
+
+				foreach (var index in new[] { 0, 60, 120, 180, 240, 0 })
+				{
+					collectionView.ScrollTo(index, position: ScrollToPosition.Start, animate: false);
+					await AssertEventually(
+						() => platformView.IndexPathsForVisibleItems.Any(path => path.Item == index),
+						message: $"Item {index} should be visible after scrolling.");
+
+					foreach (var path in platformView.IndexPathsForVisibleItems)
+					{
+						var cell = Assert.IsAssignableFrom<UICollectionViewCell>(platformView.CellForItem(path));
+						if (displayedItems.TryGetValue(cell, out var previousItem) && previousItem != path.Item)
+							reusedCell = true;
+						displayedItems[cell] = path.Item;
+
+						var root = Assert.Single(cell.ContentView.Subviews);
+						var indicator = Assert.IsType<MauiActivityIndicator>(wrapInGrid ? Assert.Single(root.Subviews) : root);
+						Assert.False(indicator.Hidden, $"The spinner for item {path.Item} should be visible.");
+						Assert.True(indicator.IsAnimating, $"The spinner for item {path.Item} should be animating.");
+					}
+				}
+
+				Assert.True(reusedCell, "At least one native cell should have displayed two different items.");
+			});
+		}
+
 		[Fact]
 		public async Task DisconnectingOwnerDuringFirstBindRemovesUnwrappedNativeContent()
 		{
