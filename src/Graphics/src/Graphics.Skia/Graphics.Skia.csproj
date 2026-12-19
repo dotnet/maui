@@ -39,6 +39,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Graphics\Graphics.csproj" />
+    <InternalsVisibleTo Include="Graphics.Tests" />
   </ItemGroup>
 
   <Import Project="$(MauiSrcDirectory)MultiTargeting.targets" />
