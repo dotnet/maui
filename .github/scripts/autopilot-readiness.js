@@ -394,8 +394,8 @@ module.exports = async ({ github, context, core, getOctokit }) => {
     if (!current || !ACTIVE_STATES.includes(current.state) || force) {
       if (labels.includes(TESTING_LABEL)) await act(`#${number}: remove ${TESTING_LABEL}`, () => removeLabel(number, TESTING_LABEL));
     }
-    // A verdict label only applies to the head it was given for.
-    const currentLabel = current && Object.values(VERDICTS).find(v => v.state === current.state)?.label;
+    // A verdict label only applies to the head it was given for, and a forced rerun replaces it.
+    const currentLabel = current && !(force && !skip) && Object.values(VERDICTS).find(v => v.state === current.state)?.label;
     for (const name of VERDICT_LABELS.filter(n => labels.includes(n) && n !== currentLabel))
       await act(`#${number}: remove ${name}`, () => removeLabel(number, name));
 
