@@ -15,6 +15,11 @@ namespace Microsoft.Maui.Controls.Platform
 {
 	internal partial class FormsListView : Microsoft.UI.Xaml.Controls.ListView, IEmptyView
 	{
+		/// <summary>
+		/// By default, Windows CV1 reserves header and footer space even for a non-null empty ItemsSource,
+		/// which can shift centered MAUI view content. Set this AppContext switch to true before creating
+		/// the CollectionView to restore viewport-relative placement for non-null sources only.
+		/// </summary>
 		internal const string UseLegacyNonNullSourceEmptyViewLayoutSwitch = "Microsoft.Maui.Controls.Windows.UseLegacyNonNullSourceEmptyViewLayout";
 
 		ContentControl _emptyViewContentControl;

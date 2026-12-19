@@ -467,9 +467,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task LegacyNonNullSourceEmptyViewLayoutKeepsCenteredGridInViewport(bool grid)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task NonNullSourceEmptyViewLayoutSwitchControlsCenteredGridPlacement(bool grid, bool useLegacyLayout)
 		{
 			SetupBuilder();
 			const string switchName = FormsListView.UseLegacyNonNullSourceEmptyViewLayoutSwitch;
@@ -480,7 +482,7 @@ namespace Microsoft.Maui.DeviceTests
 			collection.Header = new Label { HeightRequest = 40 };
 
 			AppContext.TryGetSwitch(switchName, out bool previous);
-			AppContext.SetSwitch(switchName, true);
+			AppContext.SetSwitch(switchName, useLegacyLayout);
 			try
 			{
 				await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
@@ -495,11 +497,12 @@ namespace Microsoft.Maui.DeviceTests
 						return Math.Abs(bounds.Y + bounds.Height / 2 - list.ActualHeight / 2 - offset) <= 1;
 					}, timeout: 2500, message: $"Expected the centered Grid message to have offset {offset}");
 
-					await CheckCenter(0);
+					double nonNullOffset = useLegacyLayout ? 0 : 20;
+					await CheckCenter(nonNullOffset);
 					collection.ItemsSource = null;
 					await CheckCenter(20);
 					collection.ItemsSource = items;
-					await CheckCenter(0);
+					await CheckCenter(nonNullOffset);
 				});
 			}
 			finally
