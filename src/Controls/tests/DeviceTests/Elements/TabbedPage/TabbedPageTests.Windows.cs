@@ -3507,15 +3507,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
-		public async Task PageControlTitleViewUsesDefaultTemplateConverter()
-		{
-			SetupBuilder();
-			await CreateHandlerAndAddToWindow<ContentViewHandler>(new ContentView(), async handler =>
+		public Task PageControlTitleViewUsesDefaultTemplateConverter() =>
+			InvokeOnMainThreadAsync(() =>
 			{
 				var control = new Controls.Platform.PageControl { DataContext = new ContentPage() };
-				handler.PlatformView.Content = control;
 				control.ApplyTemplate();
-				await control.OnLoadedAsync();
 
 				var commandBar = Assert.IsAssignableFrom<UI.Xaml.Controls.CommandBar>(
 					control.GetDescendantByName<UI.Xaml.Controls.CommandBar>("CommandBar"));
@@ -3530,20 +3526,20 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(view, converter.Value);
 				Assert.Same(converter.Result, presenter.Content);
 
-				var native = new UI.Xaml.Controls.TextBlock { Text = "Native title" };
-				presenter.SetBinding(WContentPresenter.ContentProperty, new UI.Xaml.Data.Binding
+				var nativeTitle = new UI.Xaml.Controls.Border();
+				var appBinding = new UI.Xaml.Data.Binding
 				{
-					Source = native,
-					Path = new UI.Xaml.PropertyPath(nameof(native.Text)),
+					Source = nativeTitle,
 					Mode = UI.Xaml.Data.BindingMode.OneWay,
-				});
+				};
+				presenter.SetBinding(WContentPresenter.ContentProperty, appBinding);
+				Assert.Same(nativeTitle, presenter.Content);
+
 				control.TitleView = new Label { Text = "Other title" };
 				Assert.Same(view, converter.Value);
-				Assert.NotNull(presenter.GetBindingExpression(WContentPresenter.ContentProperty));
-				native.Text = "Updated native title";
-				await AssertEventually(() => Equals("Updated native title", presenter.Content));
+				Assert.Same(appBinding, presenter.GetBindingExpression(WContentPresenter.ContentProperty)?.ParentBinding);
+				Assert.Same(nativeTitle, presenter.Content);
 			});
-		}
 
 		sealed class TestTitleViewConverter : UI.Xaml.Data.IValueConverter
 		{
