@@ -1292,22 +1292,28 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task LegacyHorizontalGridOffscreenWideItemDoesNotMoveVisibleItem(bool includeHeader)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task LegacyHorizontalGridOffscreenWideItemsDoNotMoveVisibleItem(bool includeHeader, bool growTwice)
 		{
 			SetupBuilder();
 
 			const int span = 4;
-			const int lastItemIndex = 80;
 			const double headerWidth = 120;
-			var items = Enumerable.Repeat("Item", lastItemIndex)
-				.Append(new string('W', 48)).ToArray();
+			var items = Enumerable.Repeat("Item", 80)
+				.Append(new string('W', 24));
+			if (growTwice)
+			{
+				items = items.Append(new string('W', 48));
+			}
+			var itemArray = items.ToArray();
+			var lastItemIndex = itemArray.Length - 1;
 			var collectionView = new CollectionView
 			{
 				WidthRequest = 360,
 				HeightRequest = 320,
-				ItemsSource = items,
+				ItemsSource = itemArray,
 				ItemsLayout = new GridItemsLayout(span, ItemsLayoutOrientation.Horizontal),
 				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems,
 				Header = includeHeader ? "Leading header" : null,
@@ -1332,7 +1338,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(gridView.ContainerFromIndex(lastItemIndex));
 
 				var initialWidth = wrapGrid.ItemWidth;
-				var requestedOffset = Math.Min((includeHeader ? headerWidth : 0) + initialWidth * 2, scrollViewer.ScrollableWidth);
+				var requestedOffset = Math.Min((includeHeader ? headerWidth : 0) + initialWidth * 2 + 2, scrollViewer.ScrollableWidth);
 				scrollViewer.ChangeView(requestedOffset, null, null, true);
 				await AssertEventually(() => scrollViewer.HorizontalOffset > 0 && Math.Abs(scrollViewer.HorizontalOffset - requestedOffset) < 1);
 				gridView.UpdateLayout();
@@ -1356,20 +1362,43 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				Assert.True(anchorIndex >= 0);
-				var measuredWidth = 0d;
-				wrapGrid.RegisterPropertyChangedCallback(UI.Xaml.Controls.ItemsWrapGrid.ItemWidthProperty, (_, _) =>
+				var measuredWidth = initialWidth;
+				var growths = 0;
+				var growthsBeforeFirstCorrection = 0;
+				var firstBatchObserved = false;
+				var firstBatchQueued = false;
+				var widthCallback = wrapGrid.RegisterPropertyChangedCallback(UI.Xaml.Controls.ItemsWrapGrid.ItemWidthProperty, (_, _) =>
 				{
-					if (measuredWidth <= initialWidth + 1 && wrapGrid.ItemWidth > initialWidth + 1)
+					if (wrapGrid.ItemWidth > measuredWidth + 1)
 					{
 						measuredWidth = wrapGrid.ItemWidth;
+						if (++growths == 1)
+						{
+							firstBatchQueued = gridView.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+							{
+								growthsBeforeFirstCorrection = growths;
+								firstBatchObserved = true;
+							});
+						}
 					}
 				});
 
-				wrapGrid.CacheLength = 100;
-				await AssertEventually(() => measuredWidth > initialWidth + 1, message: "Measuring the off-screen item did not increase the grid item width.");
-				await AssertEventually(() =>
-					gridView.ContainerFromIndex(lastItemIndex) is UI.Xaml.Controls.GridViewItem { ActualWidth: > 0 },
-					message: "The off-screen item container was not realized.");
+				try
+				{
+					wrapGrid.CacheLength = 100;
+					await AssertEventually(() => firstBatchQueued && firstBatchObserved, message: "Measuring the off-screen items did not increase the grid item width.");
+					if (growTwice)
+					{
+						Assert.True(growthsBeforeFirstCorrection >= 2, "Both width increases must occur before the first scroll correction.");
+					}
+					await AssertEventually(() =>
+						gridView.ContainerFromIndex(lastItemIndex) is UI.Xaml.Controls.GridViewItem { ActualWidth: > 0 },
+						message: "The off-screen item container was not realized.");
+				}
+				finally
+				{
+					wrapGrid.UnregisterPropertyChangedCallback(UI.Xaml.Controls.ItemsWrapGrid.ItemWidthProperty, widthCallback);
+				}
 
 				var correctionQueueDrained = false;
 				Assert.True(gridView.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => correctionQueueDrained = true));

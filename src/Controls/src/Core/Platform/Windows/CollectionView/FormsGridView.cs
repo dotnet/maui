@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Specialized;
 using Microsoft.Maui.Graphics;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -29,6 +30,9 @@ namespace Microsoft.Maui.Controls.Platform
 		bool _updatingItemSize;
 		bool _itemWidthRecalculationQueued;
 		double _measuredItemWidth;
+		bool _horizontalOffsetAdjustmentQueued;
+		(int Column, double ItemWidth, double Offset, double ExpectedOffset)? _horizontalAnchor;
+		DispatcherQueueHandler _applyHorizontalOffsetAdjustment;
 
 		bool UsesMeasuredItemWidth =>
 			_measureAllHorizontalGridItems && _orientation == Orientation.Horizontal &&
@@ -145,6 +149,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 				_wrapGrid = wrapGrid;
 				_measuredItemWidth = 0;
+				_horizontalAnchor = null;
 				if (_wrapGrid is not null)
 				{
 					_wrapGrid.SizeChanged += WrapGridSizeChanged;
@@ -233,6 +238,7 @@ namespace Microsoft.Maui.Controls.Platform
 		void ResetMeasuredItemWidth()
 		{
 			_measuredItemWidth = 0;
+			_horizontalAnchor = null;
 			_wrapGrid?.ClearValue(ItemsWrapGrid.ItemWidthProperty);
 		}
 
@@ -264,24 +270,38 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			var previousItemWidth = _wrapGrid.ItemWidth;
-			var firstVisibleColumn = GetFirstVisibleColumn();
-			var previousHorizontalOffset = _scrollViewer?.HorizontalOffset ?? 0;
 			_measuredItemWidth = measuredWidth;
 			if (_wrapGrid.ItemWidth != measuredWidth)
 			{
-				_wrapGrid.ItemWidth = measuredWidth;
-				if (firstVisibleColumn > 0 && double.IsFinite(previousItemWidth) && previousItemWidth > 0)
+				var previousOffset = _scrollViewer?.HorizontalOffset ?? 0;
+				if (_horizontalAnchor is { } pendingAnchor && Math.Abs(previousOffset - pendingAnchor.ExpectedOffset) >= 1)
 				{
-					var currentHorizontalOffset = _scrollViewer?.HorizontalOffset ?? previousHorizontalOffset;
-					QueueHorizontalOffsetAdjustment(firstVisibleColumn * (measuredWidth - previousItemWidth), previousHorizontalOffset, currentHorizontalOffset);
+					_horizontalAnchor = null;
+				}
+
+				if (_horizontalAnchor is null)
+				{
+					var column = GetFirstVisibleColumn();
+					if (column > 0)
+					{
+						_horizontalAnchor = (column, _wrapGrid.ItemWidth, previousOffset, previousOffset);
+					}
+				}
+
+				_wrapGrid.ItemWidth = measuredWidth;
+				if (_horizontalAnchor is { } anchor)
+				{
+					anchor.ExpectedOffset = _scrollViewer.HorizontalOffset;
+					_horizontalAnchor = anchor;
+					QueueHorizontalOffsetAdjustment();
 				}
 			}
 		}
 
 		int GetFirstVisibleColumn()
 		{
-			if (_scrollViewer is null || _scrollViewer.ViewportWidth <= 0 || _wrapGrid.ItemWidth <= 0)
+			if (_scrollViewer is null || _scrollViewer.ViewportWidth <= 0 ||
+				!double.IsFinite(_wrapGrid.ItemWidth) || _wrapGrid.ItemWidth <= 0)
 			{
 				return 0;
 			}
@@ -291,27 +311,38 @@ namespace Microsoft.Maui.Controls.Platform
 			return Math.Max(0, (int)Math.Floor(-gridOriginX / _wrapGrid.ItemWidth));
 		}
 
-		void QueueHorizontalOffsetAdjustment(double adjustment, double previousHorizontalOffset, double currentHorizontalOffset)
+		void QueueHorizontalOffsetAdjustment()
 		{
-			if (_scrollViewer is null || adjustment == 0)
+			if (_horizontalOffsetAdjustmentQueued)
 			{
 				return;
 			}
 
-			void ApplyAdjustment()
+			_horizontalOffsetAdjustmentQueued = true;
+			if (!DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, _applyHorizontalOffsetAdjustment ??= ApplyHorizontalOffsetAdjustment))
 			{
-				if (_scrollViewer is not null && Math.Abs(_scrollViewer.HorizontalOffset - currentHorizontalOffset) < 1)
+				ApplyHorizontalOffsetAdjustment();
+			}
+		}
+
+		void ApplyHorizontalOffsetAdjustment()
+		{
+			var scrollViewer = _scrollViewer;
+			if (_horizontalAnchor is { } anchor && scrollViewer is not null &&
+				Math.Abs(scrollViewer.HorizontalOffset - anchor.ExpectedOffset) < 1)
+			{
+				scrollViewer.UpdateLayout();
+				if (scrollViewer == _scrollViewer && _horizontalAnchor is { } finalAnchor &&
+					_wrapGrid.ItemWidth > finalAnchor.ItemWidth)
 				{
-					_scrollViewer.UpdateLayout();
-					var offset = Math.Clamp(previousHorizontalOffset + adjustment, 0, _scrollViewer.ScrollableWidth);
-					_scrollViewer.ChangeView(offset, null, null, true);
+					var offset = Math.Clamp(finalAnchor.Offset + finalAnchor.Column * (_wrapGrid.ItemWidth - finalAnchor.ItemWidth),
+						0, scrollViewer.ScrollableWidth);
+					scrollViewer.ChangeView(offset, null, null, true);
 				}
 			}
 
-			if (!DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ApplyAdjustment))
-			{
-				ApplyAdjustment();
-			}
+			_horizontalAnchor = null;
+			_horizontalOffsetAdjustmentQueued = false;
 		}
 
 		void UpdateItemSize(bool remeasureItems = true)
@@ -344,7 +375,7 @@ namespace Microsoft.Maui.Controls.Platform
 						// WinUI otherwise derives the horizontal item width from the first realized item.
 						if (itemHeightChanged)
 						{
-							_wrapGrid.ClearValue(ItemsWrapGrid.ItemWidthProperty);
+							ResetMeasuredItemWidth();
 						}
 
 						var measuredWidth = itemHeightChanged ? 0 : _measuredItemWidth;
@@ -414,6 +445,7 @@ namespace Microsoft.Maui.Controls.Platform
 			var scrollViewer = GetTemplateChild("ScrollViewer") as ScrollViewer;
 			if (_scrollViewer != scrollViewer)
 			{
+				_horizontalAnchor = null;
 				if (_measureAllHorizontalGridItems && _scrollViewer is not null)
 				{
 					_scrollViewer.SizeChanged -= ScrollViewerSizeChanged;
