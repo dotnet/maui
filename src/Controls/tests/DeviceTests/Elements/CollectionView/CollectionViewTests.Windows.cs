@@ -4574,12 +4574,39 @@ namespace Microsoft.Maui.DeviceTests
 				double previousOffset = scroll.HorizontalOffset;
 
 				var itemRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var trace = new System.Text.StringBuilder();
+				void Snap(string label)
+				{
+					trace.Append($"[{label}] off={scroll.HorizontalOffset:F1} sw={scroll.ScrollableWidth:F1} vw={scroll.ViewportWidth:F1}");
+					for (int i = nextHeaderIndex - 7; i <= nextHeaderIndex + 1; i++)
+					{
+						if (native.ItemsRepeaterControl.TryGetElement(i) is FrameworkElement fe)
+							trace.Append($" {i}:x={fe.TransformToVisual(scroll).TransformPoint(default).X:F1},w={fe.ActualWidth:F1},idx={native.ItemsRepeaterControl.GetElementIndex(fe)}");
+					}
+					trace.Append(" | ");
+				}
+				void OnAnyViewChanged(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs e) =>
+					trace.Append($"VC(int={e.IsIntermediate},off={scroll.HorizontalOffset:F1}) ");
+				scroll.ViewChanged += OnAnyViewChanged;
+				Snap("start prev=" + previousOffset.ToString("F1"));
 				scroll.ViewChanged += OnHeaderScrollCompleted;
 				try
 				{
 					collectionView.ScrollToGroup(nextGroup, animate: false);
+					Snap("after ScrollToGroup");
 					await itemRequested.Task.WaitAsync(TimeSpan.FromSeconds(5));
-					await AssertEventually(() => IsAligned(nextHeaderIndex - 1), timeout: 5000);
+					Snap("after itemRequested");
+					try
+					{
+						await AssertEventually(() => IsAligned(nextHeaderIndex - 1), timeout: 5000);
+					}
+					catch (Exception ex)
+					{
+						Snap("timeout");
+						await DrainDispatcher();
+						Snap("drained");
+						throw new InvalidOperationException("ATRACE: " + trace + " :: " + ex.Message);
+					}
 					await DrainDispatcher();
 					Assert.True(IsAligned(nextHeaderIndex - 1));
 					var supersededHeader = Assert.IsAssignableFrom<FrameworkElement>(native.ItemsRepeaterControl.TryGetElement(nextHeaderIndex));
@@ -4588,6 +4615,7 @@ namespace Microsoft.Maui.DeviceTests
 				finally
 				{
 					scroll.ViewChanged -= OnHeaderScrollCompleted;
+					scroll.ViewChanged -= OnAnyViewChanged;
 				}
 
 				void OnHeaderScrollCompleted(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
@@ -4597,8 +4625,11 @@ namespace Microsoft.Maui.DeviceTests
 
 					// The handler queues the header correction on the same final ViewChanged, before this listener.
 					scroll.ViewChanged -= OnHeaderScrollCompleted;
+					Snap("listener before ScrollTo");
 					collectionView.ScrollTo(groupSize - 1, nextGroup - 1, ScrollToPosition.Start, animate: false);
+					Snap("listener after ScrollTo");
 					scroll.UpdateLayout();
+					Snap("listener after UpdateLayout");
 					itemRequested.SetResult();
 				}
 
