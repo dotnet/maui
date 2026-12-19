@@ -13,6 +13,26 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CheckBoxHandlerTests
 	{
+		[Fact]
+		public Task ViewContentTapRecognizerFollowsNativeAttachment()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler(new CheckBoxStub { Content = new LabelStub { Text = "Content" } });
+				var host = handler.ContainerView;
+				using var parent = new UIView();
+				parent.AddSubview(host);
+				Assert.IsType<UITapGestureRecognizer>(Assert.Single(host.GestureRecognizers));
+
+				host.RemoveFromSuperview();
+				Assert.Empty(host.GestureRecognizers ?? Array.Empty<UIGestureRecognizer>());
+
+				parent.AddSubview(host);
+				Assert.IsType<UITapGestureRecognizer>(Assert.Single(host.GestureRecognizers));
+				host.RemoveFromSuperview();
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

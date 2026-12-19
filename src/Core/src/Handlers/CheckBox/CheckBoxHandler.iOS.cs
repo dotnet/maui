@@ -191,7 +191,7 @@ namespace Microsoft.Maui.Handlers
 		sealed class CheckBoxContentHost : WrapperView
 		{
 			WeakReference<IView>? _content;
-			[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The host removes and disposes the recognizer when the content is cleared or the handler disconnects.")]
+			[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The recognizer uses static callbacks and is removed on native detach or when content is cleared.")]
 			UITapGestureRecognizer? _tap;
 
 			public bool HasContent => _content is not null;
@@ -224,31 +224,43 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				_content = content is null ? null : new WeakReference<IView>(content);
+				UpdateTapRecognizer(Superview is not null);
+				SetNeedsLayout();
+			}
 
-				if (content is not null && _tap is null)
+			public override void WillMoveToSuperview(UIView? newSuperview)
+			{
+				base.WillMoveToSuperview(newSuperview);
+				UpdateTapRecognizer(newSuperview is not null);
+			}
+
+			void UpdateTapRecognizer(bool attached)
+			{
+				if (HasContent && attached)
 				{
-					_tap = new UITapGestureRecognizer(Toggle) { ShouldReceiveTouch = ShouldToggle };
-					AddGestureRecognizer(_tap);
+					if (_tap is null)
+					{
+						_tap = new UITapGestureRecognizer(Toggle) { ShouldReceiveTouch = ShouldToggle };
+						AddGestureRecognizer(_tap);
+					}
 				}
-				else if (content is null && _tap is not null)
+				else if (_tap is not null)
 				{
 					RemoveGestureRecognizer(_tap);
 					_tap.ShouldReceiveTouch = null;
 					_tap.Dispose();
 					_tap = null;
 				}
-
-				SetNeedsLayout();
 			}
 
-			bool ShouldToggle(UIGestureRecognizer recognizer, UITouch touch)
+			static bool ShouldToggle(UIGestureRecognizer recognizer, UITouch touch)
 			{
-				if (Glyph is not { Enabled: true })
+				if (recognizer.View is not CheckBoxContentHost { Glyph.Enabled: true } host)
 				{
 					return false;
 				}
 
-				for (var view = touch.View; view is not null && view != this; view = view.Superview)
+				for (var view = touch.View; view is not null && view != host; view = view.Superview)
 				{
 					if (view is UIControl or UITextView || view.GestureRecognizers is { Length: > 0 })
 					{
@@ -259,9 +271,9 @@ namespace Microsoft.Maui.Handlers
 				return true;
 			}
 
-			void Toggle()
+			static void Toggle(UITapGestureRecognizer recognizer)
 			{
-				if (Glyph is { Enabled: true } glyph)
+				if (recognizer.View is CheckBoxContentHost { Glyph: { Enabled: true } glyph })
 				{
 					glyph.SendActionForControlEvents(UIControlEvent.TouchUpInside);
 				}
