@@ -4586,6 +4586,11 @@ namespace Microsoft.Maui.DeviceTests
 				void LogContainerChains(string stage)
 				{
 					var repeater = native.ItemsRepeaterControl;
+					if (repeater is null)
+					{
+						Console.WriteLine($"TEST_DIAG: {stage}: no repeater");
+						return;
+					}
 					var lines = new System.Text.StringBuilder($"TEST_DIAG: {stage}: {repeater.Children.Count} repeater children");
 					foreach (var child in repeater.Children)
 					{
