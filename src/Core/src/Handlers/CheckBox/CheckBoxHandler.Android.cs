@@ -19,11 +19,11 @@ namespace Microsoft.Maui.Handlers
 		protected override void SetupContainer() =>
 			WrapperView.SetupContainer(PlatformView, Context, ContainerView, SetContainerView, static context => new CheckBoxContentHost(context));
 
-		void InvalidateContentLayout()
+		void UpdateContentFlowDirection(ICheckBox check)
 		{
 			if (ContainerView is CheckBoxContentHost host)
 			{
-				host.RequestLayout();
+				host.UpdateContentFlowDirection(check);
 			}
 		}
 
@@ -53,6 +53,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				var child = content as IView;
 				host.SetContent(child, child?.ToPlatform(MauiContext ?? throw new InvalidOperationException("CheckBox content requires a MAUI context.")));
+				host.UpdateContentFlowDirection(VirtualView);
 			}
 
 			var hasViewContent = ContainerView is CheckBoxContentHost { HasContent: true };
@@ -219,6 +220,16 @@ namespace Microsoft.Maui.Handlers
 				{
 					glyph.Visibility = ViewStates.Visible;
 				}
+			}
+
+			public void UpdateContentFlowDirection(ICheckBox check)
+			{
+				if (_contentSlot is { } slot)
+				{
+					slot.LayoutDirection = Platform.ViewExtensions.GetLayoutDirection(check);
+				}
+
+				RequestLayout();
 			}
 
 			public void SetContent(IView? content, AView? nativeContent)

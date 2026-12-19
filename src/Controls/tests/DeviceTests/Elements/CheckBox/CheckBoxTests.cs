@@ -26,6 +26,40 @@ namespace Microsoft.Maui.DeviceTests
 
 #if ANDROID || IOS || MACCATALYST
 		[Fact]
+		public Task InheritingContentFollowsCheckBoxFlowDirectionChanges()
+		{
+			var content = new HorizontalStackLayout { Children = { new Label { Text = "Content" } } };
+			var checkBox = new CheckBox { Content = content };
+			var layout = new VerticalStackLayout { FlowDirection = FlowDirection.LeftToRight, Children = { checkBox } };
+
+			return AttachAndRun(layout, async _ =>
+			{
+				Assert.Equal(FlowDirection.MatchParent, content.FlowDirection);
+				await AssertNativeDirection(FlowDirection.LeftToRight);
+				checkBox.FlowDirection = FlowDirection.RightToLeft;
+				await AssertNativeDirection(FlowDirection.RightToLeft);
+				checkBox.FlowDirection = FlowDirection.LeftToRight;
+				await AssertNativeDirection(FlowDirection.LeftToRight);
+			});
+
+			Task AssertNativeDirection(FlowDirection expected)
+			{
+#if ANDROID
+				var native = Assert.IsAssignableFrom<global::Android.Views.View>(content.Handler.PlatformView);
+				var nativeDirection = expected == FlowDirection.RightToLeft
+					? global::Android.Views.LayoutDirection.Rtl : global::Android.Views.LayoutDirection.Ltr;
+				return AssertHelpers.AssertEventually(() => native.LayoutDirection == nativeDirection,
+					message: $"Expected the Android content layout to inherit {expected}.");
+#else
+				var native = Assert.IsAssignableFrom<UIKit.UIView>(content.Handler.PlatformView);
+				Assert.Equal(expected == FlowDirection.RightToLeft ? UIKit.UIUserInterfaceLayoutDirection.RightToLeft : UIKit.UIUserInterfaceLayoutDirection.LeftToRight,
+					native.EffectiveUserInterfaceLayoutDirection);
+				return Task.CompletedTask;
+#endif
+			}
+		}
+
+		[Fact]
 		public Task GestureManagerFollowsContainerWhenContentChanges()
 		{
 			return InvokeOnMainThreadAsync(() =>

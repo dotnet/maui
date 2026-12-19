@@ -36,10 +36,10 @@ namespace Microsoft.Maui.Handlers
 			},
 			[nameof(IView.FlowDirection)] = static (handler, view) =>
 			{
-				ViewHandler.MapFlowDirection(handler, view);
+				ViewMapper.UpdateProperty(handler, view, nameof(IView.FlowDirection));
 				if (handler is CheckBoxHandler checkBoxHandler)
 				{
-					checkBoxHandler.InvalidateContentLayout();
+					checkBoxHandler.UpdateContentFlowDirection(view);
 				}
 			},
 #endif
