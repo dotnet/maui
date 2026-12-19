@@ -3513,7 +3513,10 @@ namespace Microsoft.Maui.DeviceTests
 				var control = new Controls.Platform.PageControl { DataContext = new ContentPage() };
 				control.ApplyTemplate();
 
-				var presenter = Assert.IsType<WContentPresenter>(control.GetDescendantByName<WContentPresenter>("TitleViewContent"));
+				var commandBar = Assert.IsAssignableFrom<UI.Xaml.Controls.CommandBar>(
+					control.GetDescendantByName<UI.Xaml.Controls.CommandBar>("CommandBar"));
+				var titleArea = Assert.IsType<UI.Xaml.Controls.Border>(commandBar.Content);
+				var presenter = Assert.IsType<WContentPresenter>(titleArea.GetDescendantByName<WContentPresenter>("TitleViewContent"));
 				Assert.IsAssignableFrom<UI.Xaml.Data.IValueConverter>(presenter.Tag);
 
 				var converter = new TestTitleViewConverter();
