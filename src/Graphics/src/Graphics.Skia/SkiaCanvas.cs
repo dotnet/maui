@@ -830,15 +830,7 @@ namespace Microsoft.Maui.Graphics.Skia
 
 		protected override void PlatformConcatenateTransform(Matrix3x2 transform)
 		{
-			var matrix = new SKMatrix();
-
-			var values = new float[6];
-			_canvas.TotalMatrix.GetValues(values);
-			matrix.Values = values;
-
-			// todo: implement me
-			//matrix.PostConcat (transform.AsMatrix ());
-			//canvas.Matrix = matrix;
+			_canvas.Concat(transform.AsMatrix());
 		}
 
 		public override void SaveState()
