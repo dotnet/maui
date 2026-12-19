@@ -332,9 +332,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task HorizontalAspectFitEmptyViewScalesBetweenHeaderAndFooter(bool grid)
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		public async Task AspectFitEmptyViewScalesBetweenHeaderAndFooter(bool grid, bool horizontal)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -342,25 +344,37 @@ namespace Microsoft.Maui.DeviceTests
 				handlers.AddHandler<CollectionView, CollectionViewHandler>();
 				handlers.AddHandler<Image, Microsoft.Maui.Handlers.ImageHandler>();
 			}));
-			var empty = new Image { Aspect = Aspect.AspectFit, VerticalOptions = LayoutOptions.Start };
-			var collection = MarginTestCollection(grid, true, empty);
-			collection.HeightRequest = 130;
+			var empty = new Image { Aspect = Aspect.AspectFit };
+			var collection = MarginTestCollection(grid, horizontal, empty);
+			collection.WidthRequest = horizontal ? 300 : 130;
+			collection.HeightRequest = horizontal ? 130 : 300;
+			if (horizontal)
+				empty.VerticalOptions = LayoutOptions.Start;
+			else
+				empty.HorizontalOptions = LayoutOptions.Start;
+
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
 			{
 				var list = handler.PlatformView;
 				var native = (Microsoft.UI.Xaml.Controls.Image)empty.Handler.PlatformView;
-				native.Source = new Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap(280, 100);
-				await AssertEventually(() => native.ActualWidth > 200 && native.ActualHeight > 90);
-				double originalHeight = native.ActualHeight;
+				native.Source = new Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap(horizontal ? 280 : 100, horizontal ? 100 : 280);
+				await AssertEventually(() => horizontal
+					? native.ActualWidth > 200 && native.ActualHeight > 90
+					: native.ActualHeight > 200 && native.ActualWidth > 90);
+				double originalCrossExtent = horizontal ? native.ActualHeight : native.ActualWidth;
 
-				collection.Header = new Label { WidthRequest = 50 };
-				collection.Footer = new Label { WidthRequest = 50 };
+				Label Decoration() => horizontal ? new Label { WidthRequest = 50 } : new Label { HeightRequest = 50 };
+				collection.Header = Decoration();
+				collection.Footer = Decoration();
 
 				await AssertEventually(() =>
 				{
 					var bounds = MarginTestBounds(native, list);
-					return bounds.Left >= 49 && bounds.Right <= list.ActualWidth - 49
-						&& bounds.Height > 0 && bounds.Height < originalHeight - 1;
+					return bounds.Width > 0 && bounds.Height > 0 && (horizontal
+						? bounds.Left >= 49 && bounds.Right <= list.ActualWidth - 49
+							&& bounds.Height < originalCrossExtent - 1
+						: bounds.Top >= 49 && bounds.Bottom <= list.ActualHeight - 49
+							&& bounds.Width < originalCrossExtent - 1);
 				}, timeout: 2500, message: "AspectFit EmptyView did not scale into the gap between the decorations");
 			});
 		}

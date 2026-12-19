@@ -236,18 +236,25 @@ namespace Microsoft.Maui.Controls.Platform
 				_content.Measure(availableSize);
 				var desired = _content.DesiredSize;
 				double horizontalInset = _inset.Left + _inset.Right;
-				double gap = availableSize.Width - horizontalInset;
-				if (horizontalInset > 0 && gap > 0 && desired.Width > gap
-					&& !(_content.Width > gap) && _content.MinWidth <= gap)
+				double verticalInset = _inset.Top + _inset.Bottom;
+				bool horizontal = horizontalInset > 0;
+				double inset = horizontal ? horizontalInset : verticalInset;
+				double gap = (horizontal ? availableSize.Width : availableSize.Height) - inset;
+				if (inset > 0 && gap > 0 && (horizontal ? desired.Width : desired.Height) > gap
+					&& !((horizontal ? _content.Width : _content.Height) > gap)
+					&& (horizontal ? _content.MinWidth : _content.MinHeight) <= gap)
 				{
-					// A narrower slot may reflow or scale content. Measure with unlimited height so clipping
-					// cannot make content that is too tall look as though it fits.
-					_content.Measure(new WSize(gap, double.PositiveInfinity));
+					// Constrain the scroll axis only, so clipping on the other axis cannot masquerade as a fit.
+					_content.Measure(horizontal ? new WSize(gap, double.PositiveInfinity) : new WSize(double.PositiveInfinity, gap));
 					var fitted = _content.DesiredSize;
-					// WinUI can cap DesiredSize.Width at the constraint. At that width, require
-					// a height change to distinguish responsive content from clipped fixed content.
-					if (fitted.Width <= gap && fitted.Height <= availableSize.Height
-						&& (fitted.Width < gap || fitted.Height != desired.Height))
+					double fittedExtent = horizontal ? fitted.Width : fitted.Height;
+					double fittedCrossExtent = horizontal ? fitted.Height : fitted.Width;
+					double desiredCrossExtent = horizontal ? desired.Height : desired.Width;
+					double availableCrossExtent = horizontal ? availableSize.Height : availableSize.Width;
+					// At the constraint, a cross-axis size change distinguishes responsive content from
+					// fixed content whose DesiredSize WinUI capped.
+					if (fittedExtent <= gap && fittedCrossExtent <= availableCrossExtent
+						&& (fittedExtent < gap || fittedCrossExtent != desiredCrossExtent))
 					{
 						desired = fitted;
 					}
@@ -259,7 +266,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 				return new WSize(
 					Math.Min(availableSize.Width, desired.Width + horizontalInset),
-					Math.Min(availableSize.Height, desired.Height + _inset.Top + _inset.Bottom));
+					Math.Min(availableSize.Height, desired.Height + verticalInset));
 			}
 
 			protected override WSize ArrangeOverride(WSize finalSize)
