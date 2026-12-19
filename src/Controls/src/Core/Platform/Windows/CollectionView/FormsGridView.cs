@@ -255,6 +255,16 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
+		void ScrollViewerViewChanging(object sender, ScrollViewerViewChangingEventArgs e)
+		{
+			// A native scroll can have a new target before HorizontalOffset is updated.
+			if (sender == _scrollViewer && _horizontalAnchor is { } anchor &&
+				Math.Abs(e.NextView.HorizontalOffset - anchor.ExpectedOffset) >= 1)
+			{
+				_horizontalAnchor = null;
+			}
+		}
+
 		void MeasureItemWidth(FrameworkElement container)
 		{
 			if (_wrapGrid is null || _updatingItemSize)
@@ -279,7 +289,7 @@ namespace Microsoft.Maui.Controls.Platform
 					_horizontalAnchor = null;
 				}
 
-				if (_horizontalAnchor is null)
+				if (_horizontalAnchor is null && !_horizontalOffsetAdjustmentQueued)
 				{
 					var column = GetFirstVisibleColumn();
 					if (column > 0)
@@ -333,6 +343,7 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				scrollViewer.UpdateLayout();
 				if (scrollViewer == _scrollViewer && _horizontalAnchor is { } finalAnchor &&
+					Math.Abs(scrollViewer.HorizontalOffset - finalAnchor.ExpectedOffset) < 1 &&
 					_wrapGrid.ItemWidth > finalAnchor.ItemWidth)
 				{
 					var offset = Math.Clamp(finalAnchor.Offset + finalAnchor.Column * (_wrapGrid.ItemWidth - finalAnchor.ItemWidth),
@@ -449,12 +460,14 @@ namespace Microsoft.Maui.Controls.Platform
 				if (MeasuresAllHorizontalGridItems && _scrollViewer is not null)
 				{
 					_scrollViewer.SizeChanged -= ScrollViewerSizeChanged;
+					_scrollViewer.ViewChanging -= ScrollViewerViewChanging;
 				}
 
 				_scrollViewer = scrollViewer;
 				if (MeasuresAllHorizontalGridItems && _scrollViewer is not null)
 				{
 					_scrollViewer.SizeChanged += ScrollViewerSizeChanged;
+					_scrollViewer.ViewChanging += ScrollViewerViewChanging;
 				}
 			}
 

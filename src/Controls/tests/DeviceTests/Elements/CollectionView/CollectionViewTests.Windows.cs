@@ -1420,6 +1420,7 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 
 			const int lastItemIndex = 80;
+			const double minimumItemWidth = 120;
 			var items = Enumerable.Repeat("Item", lastItemIndex)
 				.Append(new string('W', 48)).ToArray();
 			var collectionView = new CollectionView
@@ -1431,7 +1432,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems,
 				ItemTemplate = new Controls.DataTemplate(() =>
 				{
-					var label = new Label { LineBreakMode = LineBreakMode.NoWrap };
+					var label = new Label { LineBreakMode = LineBreakMode.NoWrap, MinimumWidthRequest = minimumItemWidth };
 					label.SetBinding(Label.TextProperty, ".");
 					return label;
 				})
@@ -1447,18 +1448,30 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(gridView.ContainerFromIndex(lastItemIndex));
 
 				var initialWidth = wrapGrid.ItemWidth;
-				var initialOffset = Math.Min(initialWidth * 2, scrollViewer.ScrollableWidth);
+				var initialOffset = Math.Min(initialWidth * 2.25, scrollViewer.ScrollableWidth);
 				scrollViewer.ChangeView(initialOffset, null, null, true);
 				await AssertEventually(() => scrollViewer.HorizontalOffset > 0 && Math.Abs(scrollViewer.HorizontalOffset - initialOffset) < 1);
 				initialOffset = scrollViewer.HorizontalOffset;
+				gridView.UpdateLayout();
+				Assert.Null(gridView.ContainerFromIndex(lastItemIndex));
 
 				var requestedOffset = initialOffset / 2;
 				var measuredWidth = 0d;
 				var newScrollRequestQueued = false;
-				var newScrollRequestApplied = false;
+				var newScrollRequestAccepted = false;
+				var anchorCorrectionRequested = false;
 				var lowPriorityDrainQueued = false;
 				var lowPriorityWorkDrained = false;
-				wrapGrid.RegisterPropertyChangedCallback(UI.Xaml.Controls.ItemsWrapGrid.ItemWidthProperty, (_, _) =>
+				void TrackScrollTarget(object sender, UI.Xaml.Controls.ScrollViewerViewChangingEventArgs args)
+				{
+					if (measuredWidth > initialWidth + 1 &&
+						args.NextView.HorizontalOffset > initialOffset + (measuredWidth - initialWidth) / 2)
+					{
+						anchorCorrectionRequested = true;
+					}
+				}
+
+				var widthCallback = wrapGrid.RegisterPropertyChangedCallback(UI.Xaml.Controls.ItemsWrapGrid.ItemWidthProperty, (_, _) =>
 				{
 					if (measuredWidth > initialWidth + 1 || wrapGrid.ItemWidth <= initialWidth + 1)
 					{
@@ -1468,20 +1481,28 @@ namespace Microsoft.Maui.DeviceTests
 					measuredWidth = wrapGrid.ItemWidth;
 					newScrollRequestQueued = gridView.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
 					{
-						scrollViewer.ChangeView(requestedOffset, null, null, true);
-						newScrollRequestApplied = true;
+						newScrollRequestAccepted = scrollViewer.ChangeView(requestedOffset, null, null, true);
 						lowPriorityDrainQueued = gridView.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => lowPriorityWorkDrained = true);
 					});
 				});
 
-				wrapGrid.CacheLength = 100;
-				await AssertEventually(() => measuredWidth > initialWidth + 1, message: "Measuring the off-screen item did not widen the grid.");
-				await AssertEventually(() =>
-					gridView.ContainerFromIndex(lastItemIndex) is UI.Xaml.Controls.GridViewItem { ActualWidth: > 0 },
-					message: "The off-screen item container was not realized.");
-				await AssertEventually(() => newScrollRequestQueued && newScrollRequestApplied && lowPriorityDrainQueued && lowPriorityWorkDrained);
-				await AssertEventually(() => Math.Abs(scrollViewer.HorizontalOffset - requestedOffset) < 1,
-					message: "The queued width correction overrode a newer scroll request.");
+				scrollViewer.ViewChanging += TrackScrollTarget;
+				try
+				{
+					wrapGrid.CacheLength = 100;
+					await AssertEventually(() => measuredWidth > initialWidth + 1, message: "Measuring the off-screen item did not widen the grid.");
+					await AssertEventually(() => newScrollRequestQueued && lowPriorityDrainQueued && lowPriorityWorkDrained,
+						message: "The scroll request and width correction did not get their dispatcher turns.");
+					Assert.True(newScrollRequestAccepted, "The native ScrollViewer rejected the newer scroll request.");
+					await AssertEventually(() => Math.Abs(scrollViewer.HorizontalOffset - requestedOffset) < 1,
+						message: "The queued width correction overrode a newer scroll request.");
+					Assert.False(anchorCorrectionRequested, "The grid requested the stale anchor offset after the item width grew.");
+				}
+				finally
+				{
+					scrollViewer.ViewChanging -= TrackScrollTarget;
+					wrapGrid.UnregisterPropertyChangedCallback(UI.Xaml.Controls.ItemsWrapGrid.ItemWidthProperty, widthCallback);
+				}
 			});
 		}
 
