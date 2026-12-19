@@ -95,6 +95,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			internal bool HasMoves => _moveCount != 0;
 			internal bool HasUnsupportedChanges => _unsupported != 0;
 			internal int GroupShiftBoundsBuildCount { get; private set; }
+			internal int GroupMembershipCheckCount { get; private set; }
 			internal int RepeatedReplacementScanCount { get; private set; }
 			internal int UnverifiedChildCount => _unverified.Count;
 			internal bool HasOnlyMovesAndReplacements(MarshalingObservableCollection snapshot) =>
@@ -140,6 +141,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				return true;
 			}
+
+			internal bool ContainsChild(MarshalingObservableCollection snapshot) => _children.ContainsKey(snapshot);
 
 			bool HasOnlyUniqueNonShiftingChildChanges(ObservableGroupedSource grouped, bool allowMoves)
 			{
@@ -381,6 +384,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				void VerifyGroup(ChildBacklog other)
 				{
+					GroupMembershipCheckCount++;
 					other.IsNonUnique = !grouped.IsUniqueGroupSnapshot(other.Snapshot);
 					if (other.IsNonUnique)
 						_nonUnique++;
@@ -578,6 +582,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			lock (_pending)
 				_indexedBacklog?.InvalidateGroupMembership();
+		}
+
+		internal bool HasIndexedChangesForGroup(MarshalingObservableCollection snapshot)
+		{
+			lock (_pending)
+				return _indexedBacklog?.ContainsChild(snapshot) == true;
+		}
+
+		internal int PendingGroupMembershipCheckCount
+		{
+			get
+			{
+				lock (_pending)
+					return _indexedBacklog?.GroupMembershipCheckCount ?? 0;
+			}
 		}
 
 		internal int PendingIndexedShiftRecordCount

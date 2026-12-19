@@ -1091,9 +1091,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_disposed)
 					return;
 
-			_groupSnapshots = null;
-			if (_dispatcher is ItemsViewCollectionChangedDispatcher dispatcher)
-				dispatcher.InvalidateGroupedBacklog();
+			if (!TryTrimGroupSnapshotIndex(args))
+			{
+				_groupSnapshots = null;
+				if (_dispatcher is ItemsViewCollectionChangedDispatcher dispatcher)
+					dispatcher.InvalidateGroupedBacklog();
+			}
 			var prepared = _deliveringGroupSnapshots;
 			_deliveringGroupSnapshots = null;
 			var replacementRows = _deliveringReplacementRows;
@@ -1160,6 +1163,34 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return true;
 			}
 			return false;
+		}
+
+		bool TryTrimGroupSnapshotIndex(NotifyCollectionChangedEventArgs args)
+		{
+			if (_groupSnapshots is not { } snapshots || _hasNonGroupItems || _liveCountGroups != 0 ||
+				args is not { Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0, OldItems.Count: > 0 } ||
+				args.OldStartingIndex != _groups.Count - args.OldItems.Count ||
+				_dispatcher is not ItemsViewCollectionChangedDispatcher dispatcher)
+				return false;
+
+			// A tail removal cannot change the indices of surviving groups. If an occurrence
+			// is shared or has queued edits, let the backlog revalidate membership as usual.
+			for (int n = args.OldStartingIndex; n < _groups.Count; n++)
+			{
+				var source = _groups[n];
+				if (!ReferenceEquals(GetGroupReference(source), args.OldItems[n - args.OldStartingIndex]))
+					return false;
+				if (source is ObservableItemsSource { Snapshot: { } child } &&
+					(!snapshots.TryGetValue(child.OriginalCollection, out var entry) || entry.Repeated ||
+					 !ReferenceEquals(entry.Snapshot, child) || dispatcher.HasIndexedChangesForGroup(child)))
+					return false;
+			}
+
+			for (int n = args.OldStartingIndex; n < _groups.Count; n++)
+				if (_groups[n] is ObservableItemsSource { Snapshot: { } child })
+					snapshots.Remove(child.OriginalCollection);
+
+			return true;
 		}
 
 		static bool ContainsOnlyNonGroupItems(IList items)

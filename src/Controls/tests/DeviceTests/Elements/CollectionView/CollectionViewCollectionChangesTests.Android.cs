@@ -5182,7 +5182,8 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			const int changeCount = 128;
 			const int removalCount = 64;
-			var groups = new ObservableCollection<ObservableCollection<string>>(Enumerable.Range(0, removalCount + 2)
+			var survivingCount = mixedChildren ? changeCount : 1;
+			var groups = new ObservableCollection<ObservableCollection<string>>(Enumerable.Range(0, removalCount + survivingCount)
 				.Select(i => new ObservableCollection<string> { i.ToString() }));
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
@@ -5193,8 +5194,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				Layout(handler.PlatformView);
 				var source = (ObservableGroupedSource)adapter.ItemsSource;
-				var first = ((ObservableItemsSource)source.GetGroupItemsViewSource(0)).Snapshot;
-				var second = ((ObservableItemsSource)source.GetGroupItemsViewSource(1)).Snapshot;
+				var children = Enumerable.Range(0, survivingCount)
+					.Select(i => ((ObservableItemsSource)source.GetGroupItemsViewSource(i)).Snapshot).ToArray();
 				var dispatcher = (MarshalingObservableCollection.ICollectionChangeDispatcher)adapter.CollectionChangedDispatcher;
 				var payload = new CountedReplacementItems { "item" };
 				var replacement = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, payload, payload, 0);
@@ -5203,7 +5204,7 @@ namespace Microsoft.Maui.DeviceTests
 				Task.Run(() =>
 				{
 					for (int i = 0; i < changeCount; i++)
-						dispatcher.DispatchChange(deliver, true, replacement, mixedChildren && i % 2 == 1 ? second : first);
+						dispatcher.DispatchChange(deliver, true, replacement, children[i % survivingCount]);
 				}).GetAwaiter().GetResult();
 
 				var readsBeforeRemoval = payload.CountReads;
@@ -5214,10 +5215,12 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				Assert.Equal(0, delivered);
 				Assert.InRange(payload.CountReads - readsBeforeRemoval, 0, readsPerChange * changeCount);
+				if (mixedChildren)
+					Assert.Equal(survivingCount, adapter.CollectionChangedDispatcher.PendingGroupMembershipCheckCount);
 
 				await DispatchBarrier(view);
 				Assert.Equal(changeCount, delivered);
-				AssertItems(adapter.ItemsSource, "0", "1");
+				Assert.Equal(Enumerable.Range(0, survivingCount).Select(i => i.ToString()), Items(adapter.ItemsSource));
 			});
 		}
 
