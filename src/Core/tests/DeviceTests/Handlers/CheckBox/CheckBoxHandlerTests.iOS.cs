@@ -33,6 +33,42 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		public Task ContentWrapsAtExplicitWidthWhenMeasuredInAWideRow(bool useView, bool useClip)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				const string text = "This checkbox caption should wrap onto several lines when the width is set.";
+				var label = useView ? new LabelStub { Text = text } : null;
+				var checkBox = new CheckBoxStub
+				{
+					Width = double.NaN,
+					Height = double.NaN,
+					Content = label is not null ? label : text,
+					Clip = useClip ? new RectangleShapeStub(10, 10) : null,
+				};
+				var handler = CreateHandler(checkBox);
+				if (label is not null)
+				{
+					var nativeLabel = Assert.IsAssignableFrom<MauiLabel>(label.Handler.PlatformView);
+					nativeLabel.Lines = 0;
+					nativeLabel.LineBreakMode = UILineBreakMode.WordWrap;
+				}
+
+				var wide = handler.GetDesiredSize(800, double.PositiveInfinity);
+
+				checkBox.Width = 115;
+				handler.UpdateValue(nameof(IView.Width));
+				var narrow = handler.GetDesiredSize(800, double.PositiveInfinity);
+
+				Assert.Equal(115d, narrow.Width);
+				Assert.True(narrow.Height > wide.Height);
+			});
+		}
+
 		[Fact]
 		public Task ContentCanRequestParentRemeasureForSafeAreaChanges()
 		{

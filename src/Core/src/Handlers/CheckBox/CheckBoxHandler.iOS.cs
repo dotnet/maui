@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using CoreGraphics;
 using Microsoft.Maui.Graphics;
 using UIKit;
+using static Microsoft.Maui.Primitives.Dimension;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -144,8 +145,17 @@ namespace Microsoft.Maui.Handlers
 			handler.PlatformView?.UpdateForeground(check);
 		}
 
-		public override Size GetDesiredSize(double widthConstraint, double heightConstraint) =>
-			ApplyMinimumSize(base.GetDesiredSize(widthConstraint, heightConstraint), widthConstraint, heightConstraint, MinimumSize);
+		public override Size GetDesiredSize(double widthConstraint, double heightConstraint)
+		{
+			var measureWidth = widthConstraint;
+			if (VirtualView is { } view && view is ICheckBoxContent { Content: IView or string { Length: > 0 } } &&
+				IsExplicitSet(view.Width))
+			{
+				measureWidth = ViewHandlerExtensions.ResolveConstraints(widthConstraint, view.Width, view.MinimumWidth, view.MaximumWidth);
+			}
+
+			return ApplyMinimumSize(base.GetDesiredSize(measureWidth, heightConstraint), widthConstraint, heightConstraint, MinimumSize);
+		}
 
 		internal static Size ApplyMinimumSize(Size size, double widthConstraint, double heightConstraint, double minimumSize)
 		{
