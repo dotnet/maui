@@ -9,6 +9,7 @@ using Microsoft.Maui.Controls.Animations;
 using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Controls.Platform.Compatibility;
+using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
 using ObjCRuntime;
 using UIKit;
@@ -36,21 +37,38 @@ namespace Microsoft.Maui.DeviceTests
 				await OnNavigatedToAsync(shell.CurrentPage);
 				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
 				Assert.Equal(1, tabs.InitialVisibilityMappings);
-				var visibilityMappings = tabs.VisibilityMappings;
+				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.TabBar);
+				Assert.Equal(UITabBarControllerMode.TabBar, controller.Mode);
+				Assert.NotNull(controller.View.Window);
 
-				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
+				using var probe = new LayoutCountingView();
+				controller.View.AddSubview(probe);
+				try
+				{
+					controller.View.LayoutIfNeeded();
+					var layoutCount = probe.LayoutCount;
+					var visibilityMappings = tabs.VisibilityMappings;
+					tabs.LayoutProbe = probe;
+					probe.SetNeedsLayout();
 
-				Assert.Equal(visibilityMappings + 1, tabs.VisibilityMappings);
-				// The display mode change must not undo the override. On a compact iPhone in TabSidebar mode UIKit
-				// ignores TabBarHidden = true itself (it reads back false right after the override sets it), so
-				// compare with what the override achieved instead of assuming the tab bar can be hidden.
-				Assert.NotNull(tabs.TabBarHiddenAfterOverride);
-				if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
-					Assert.True(tabs.TabBarHiddenAfterOverride, "UIKit must honor the visibility override on iPad and Mac Catalyst.");
-				Assert.True(tabs.TabBarHiddenAfterOverride == controller.TabBarHidden,
-					$"The visibility override must keep the tab bar hidden. Hidden after override: {tabs.TabBarHiddenAfterOverride}, " +
-					$"hidden now: {controller.TabBarHidden}, mode {controller.Mode}, sidebar hidden {controller.Sidebar.Hidden}, " +
-					$"size class {controller.TraitCollection.HorizontalSizeClass}.");
+					Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
+
+					Assert.Equal(UITabBarControllerMode.TabSidebar, controller.Mode);
+					Assert.Equal(visibilityMappings + 1, tabs.VisibilityMappings);
+					Assert.True(tabs.LayoutCountAtVisibilityMapping > layoutCount,
+						"The native controller must lay out the new mode before invoking the visibility mapper.");
+
+					// Compact iPhone can reject TabBarHidden = true in TabSidebar mode.
+					Assert.NotNull(tabs.TabBarHiddenAfterOverride);
+					if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
+						Assert.True(tabs.TabBarHiddenAfterOverride, "UIKit must honor the visibility override on iPad and Mac Catalyst.");
+					Assert.Equal(tabs.TabBarHiddenAfterOverride, (bool?)controller.TabBarHidden);
+				}
+				finally
+				{
+					tabs.LayoutProbe = null;
+					probe.RemoveFromSuperview();
+				}
 			});
 		}
 
@@ -124,6 +142,8 @@ namespace Microsoft.Maui.DeviceTests
 			public int InitialVisibilityMappings { get; private set; }
 			public int VisibilityMappings { get; private set; }
 			public bool? TabBarHiddenAfterOverride { get; private set; }
+			public LayoutCountingView? LayoutProbe { get; set; }
+			public int? LayoutCountAtVisibilityMapping { get; private set; }
 
 			PropertyMapper IPropertyMapperView.GetPropertyMapperOverrides()
 			{
@@ -131,6 +151,7 @@ namespace Microsoft.Maui.DeviceTests
 				mapper.AppendToMapping(Shell.TabBarIsVisibleProperty.PropertyName, (handler, _) =>
 				{
 					VisibilityMappings++;
+					LayoutCountAtVisibilityMapping = LayoutProbe?.LayoutCount;
 					if (ReferenceEquals(PropertyMapperPassScope.Current?.Handler, handler))
 						InitialVisibilityMappings++;
 					if ((OperatingSystem.IsIOSVersionAtLeast(18) || OperatingSystem.IsMacCatalystVersionAtLeast(18)) &&
