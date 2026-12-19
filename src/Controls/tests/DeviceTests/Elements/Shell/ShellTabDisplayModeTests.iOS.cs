@@ -9,6 +9,7 @@ using Microsoft.Maui.Controls.Animations;
 using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Controls.Platform.Compatibility;
+using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
 using ObjCRuntime;
 using UIKit;
@@ -36,14 +37,40 @@ namespace Microsoft.Maui.DeviceTests
 				await OnNavigatedToAsync(shell.CurrentPage);
 				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
 				Assert.Equal(1, tabs.InitialVisibilityMappings);
-				var visibilityMappings = tabs.VisibilityMappings;
+				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.TabBar);
+				Assert.Equal(UITabBarControllerMode.TabBar, controller.Mode);
+				Assert.NotNull(controller.View.Window);
 
-				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
+				using var probe = new LayoutCountingView();
+				controller.View.AddSubview(probe);
+				try
+				{
+					controller.View.LayoutIfNeeded();
+					var layoutCount = probe.LayoutCount;
+					var visibilityMappings = tabs.VisibilityMappings;
+					probe.SetNeedsLayout();
 
-				Assert.Equal(visibilityMappings + 1, tabs.VisibilityMappings);
-				Assert.True(controller.TabBarHidden,
-					$"The visibility override must keep the tab bar hidden. Hidden after override: {tabs.TabBarHiddenAfterOverride}, " +
-					$"mode {controller.Mode}, sidebar hidden {controller.Sidebar.Hidden}, size class {controller.TraitCollection.HorizontalSizeClass}.");
+					Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
+
+					Assert.Equal(UITabBarControllerMode.TabSidebar, controller.Mode);
+					Assert.Equal(layoutCount, probe.LayoutCount);
+					Assert.Equal(visibilityMappings, tabs.VisibilityMappings);
+
+					controller.View.LayoutIfNeeded();
+
+					Assert.True(probe.LayoutCount > layoutCount);
+					Assert.Equal(visibilityMappings + 1, tabs.VisibilityMappings);
+
+					// Compact iPhone can reject TabBarHidden = true in TabSidebar mode.
+					Assert.NotNull(tabs.TabBarHiddenAfterOverride);
+					if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
+						Assert.True(tabs.TabBarHiddenAfterOverride, "UIKit must honor the visibility override on iPad and Mac Catalyst.");
+					Assert.Equal(tabs.TabBarHiddenAfterOverride, (bool?)controller.TabBarHidden);
+				}
+				finally
+				{
+					probe.RemoveFromSuperview();
+				}
 			});
 		}
 
@@ -248,6 +275,54 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ShowingTabsInTabBarModeDefersLayout(bool useShellHandlerHierarchy)
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
+				return;
+
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var first = new ContentPage();
+			var shell = await CreateTwoTabShellAsync(first, new ContentPage());
+			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.TabBar);
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(first);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+				Assert.NotNull(controller.View.Window);
+				Assert.Equal(UITabBarControllerMode.TabBar, controller.Mode);
+				Shell.SetTabBarIsVisible(first, false);
+				controller.View.LayoutIfNeeded();
+				Assert.True(controller.TabBarHidden);
+
+				using var probe = new LayoutCountingView();
+				controller.View.AddSubview(probe);
+				try
+				{
+					controller.View.LayoutIfNeeded();
+					var layoutCount = probe.LayoutCount;
+					probe.SetNeedsLayout();
+
+					Shell.SetTabBarIsVisible(first, true);
+
+					Assert.Equal(layoutCount, probe.LayoutCount);
+					controller.View.LayoutIfNeeded();
+					Assert.True(probe.LayoutCount > layoutCount);
+					Assert.False(controller.TabBarHidden);
+				}
+				finally
+				{
+					probe.RemoveFromSuperview();
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]
@@ -282,6 +357,13 @@ namespace Microsoft.Maui.DeviceTests
 
 				Shell.SetTabBarIsVisible(first, true);
 				AssertVisibility("shown again", hidden: false, sidebarHidden: !initiallyOpen);
+
+				// A second hide can interrupt the sidebar restore before the next layout.
+				Shell.SetTabBarIsVisible(first, false);
+				Shell.SetTabBarIsVisible(first, true);
+				Shell.SetTabBarIsVisible(first, false);
+				Shell.SetTabBarIsVisible(first, true);
+				AssertVisibility("shown after an interrupted restore", hidden: false, sidebarHidden: !initiallyOpen);
 
 				void AssertVisibility(string step, bool hidden, bool sidebarHidden)
 				{
@@ -356,7 +438,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true)]
 		public async Task ChangingOverflowTabModeFromAppearingKeepsPopDestination(bool useShellHandlerHierarchy, bool rootDestination)
 		{
-			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
+			// Default only overflows into More where Shell forces compact tabs (iPad and Mac Catalyst). With the
+			// Regular trait this test forces on an iPhone, UIKit shows all seven tabs and selects the section directly.
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
+				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
 				return;
 
 			if (useShellHandlerHierarchy)
@@ -848,10 +933,11 @@ namespace Microsoft.Maui.DeviceTests
 					"The top page must be shown in More.", DescribeState);
 				var retainedStack = more.ViewControllers[..^2];
 				Assert.Contains(nativeTop, more.PopToViewController(nativeDestination, false));
+				var stackAfterPop = DescribeStack(more, ("root", nativeRoot), ("destination", nativeDestination), ("top", nativeTop));
 
 				var section = shell.CurrentItem.CurrentItem;
 				await AssertEventuallyWithState(() => section.Stack.Count == 2 && section.Stack[1] == destination,
-					"The native pop must sync the Shell stack.", DescribeState);
+					"The native pop must sync the Shell stack.", () => $"{DescribeState()} More right after the pop: {stackAfterPop}.");
 				controller.View.SetNeedsLayout();
 				controller.View.LayoutIfNeeded();
 				Assert.Equal(retainedStack, more.ViewControllers);
@@ -865,7 +951,7 @@ namespace Microsoft.Maui.DeviceTests
 					var selectedName = ReferenceEquals(selected, more) ? "more" : selected?.GetType().Name;
 					return $"Selected {selectedName}, mode {controller.Mode}, size class {controller.TraitCollection.HorizontalSizeClass}, " +
 						$"more {DescribeStack(more, ("root", nativeRoot))}, current page {shell.CurrentPage?.Title}, " +
-						$"Shell stack {shell.CurrentItem.CurrentItem.Stack.Count}.";
+						$"Shell stack {shell.CurrentItem.CurrentItem.Stack.Count}, more delegate {more.WeakDelegate?.GetType().Name ?? "<none>"}.";
 				}
 			});
 		}

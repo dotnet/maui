@@ -313,11 +313,17 @@ namespace Microsoft.Maui.Controls.Handlers
 
         void ITabBarManagerDelegate.OnViewDidLayoutSubviews()
         {
+            var displayMode = _tabManager?.DisplayMode;
+            bool updateVisibility = displayMode?.TakePendingVisibilityUpdate() == true;
+            displayMode?.ApplyPendingSidebarVisibility(_tabBarController);
             ReconcileMoreNavigationStack();
             _appearanceTracker?.UpdateLayout(_tabBarController);
             UpdateNavBarHidden();
             UpdateTabBarAutomationIds();
             UpdateMoreCellsEnabled();
+            if (updateVisibility && displayMode is { HasPendingVisibilityUpdate: false } &&
+                ReferenceEquals(displayMode, _tabManager?.DisplayMode) && ((IElementHandler)this).VirtualView is ShellItem)
+                UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
         }
 
         void ITabBarManagerDelegate.OnTraitCollectionDidChange(UITraitCollection previousTraitCollection)
@@ -577,6 +583,21 @@ namespace Microsoft.Maui.Controls.Handlers
 
                 if (IsCurrentDelegate(handler))
                     handler.UpdateMoreCellsEnabled();
+            }
+
+            /// <summary>
+            /// UIKit reports an unanimated More pop (e.g. <c>PopToViewController(..., false)</c>) with a deferred
+            /// <see cref="DidShowViewController"/>. Reports such a pop before a layout pass reconciles the More stack,
+            /// so the stale Shell stack does not push the popped pages back.
+            /// </summary>
+            internal void SyncUnreportedPop(UINavigationController more)
+            {
+                if (_lastShownMoreController is null || !_lastShownMoreController.TryGetTarget(out var previous) ||
+                    more.TopViewController is not { } shown || shown == previous ||
+                    previous.NavigationController is not null || more.GetTransitionCoordinator() is not null)
+                    return;
+
+                DidShowViewController(more, shown, false);
             }
 
             bool IsCurrentDelegate(ShellItemHandler handler) =>
@@ -1192,17 +1213,21 @@ namespace Microsoft.Maui.Controls.Handlers
 
             var displayMode = _tabManager.DisplayMode;
             bool wasUsingAdaptiveTabs = displayMode.UsingAdaptiveTabs;
-            _tabBarController.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(shellItem), displayMode);
+            _tabBarController.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(shellItem), displayMode, deferVisibilityUpdate: true);
             if (!wasUsingAdaptiveTabs && !displayMode.UsingAdaptiveTabs)
                 return;
 
             _hasUsedAdaptiveTabs |= displayMode.UsingAdaptiveTabs;
             ReconcileMoreNavigationStack();
-            UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
+            if (!displayMode.HasPendingVisibilityUpdate)
+                UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
         }
 
         void ReconcileMoreNavigationStack()
         {
+            if (_hasUsedAdaptiveTabs && _tabBarController.MoreNavigationController is { } more)
+                _moreNavigationDelegate?.SyncUnreportedPop(more);
+
             if (!_hasUsedAdaptiveTabs ||
                 ((IElementHandler)this).VirtualView is not ShellItem { CurrentItem: { IsManagedPopPending: false } current } item ||
                 RendererForShellContent(current) is not ShellSectionHandler.ShellSectionHandlerAdapter renderer)

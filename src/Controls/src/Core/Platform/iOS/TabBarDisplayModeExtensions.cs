@@ -12,7 +12,7 @@ namespace Microsoft.Maui.Controls.Platform
 			|| controller.TraitCollection.HorizontalSizeClass != UIUserInterfaceSizeClass.Regular;
 
 		internal static void UpdateTabBarDisplayMode(this UITabBarController controller, TabBarDisplayMode mode,
-			Microsoft.Maui.Platform.TabBarControllerDisplayMode state)
+			Microsoft.Maui.Platform.TabBarControllerDisplayMode state, bool deferVisibilityUpdate = false)
 		{
 			if (!System.OperatingSystem.IsIOSVersionAtLeast(18) && !System.OperatingSystem.IsMacCatalystVersionAtLeast(18))
 				return;
@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls.Platform
 				TabBarDisplayMode.Default => null,
 				TabBarDisplayMode.TabBar => UITabBarControllerMode.TabBar,
 				_ => UITabBarControllerMode.TabSidebar
-			}, mode == TabBarDisplayMode.Sidebar);
+			}, mode == TabBarDisplayMode.Sidebar, deferVisibilityUpdate);
 		}
 
 		internal static bool UsesMoreNavigationForStack(this UITabBarController controller, UINavigationController section,

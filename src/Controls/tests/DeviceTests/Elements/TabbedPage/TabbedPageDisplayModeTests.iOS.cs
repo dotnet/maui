@@ -12,6 +12,54 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class TabbedPageTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ChangingTabbedPageDisplayModeDefersLayout(bool compatibility)
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
+				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
+				return;
+
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (compatibility)
+					handlers.AddHandler<TabbedPage, TabbedRenderer>();
+				else
+					handlers.AddHandler<TabbedPage, TabbedViewHandler>();
+			}));
+			var page = CreateBasicTabbedPage();
+			page.TabBarDisplayMode = TabBarDisplayMode.TabBar;
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(page), _ =>
+			{
+				var controller = Assert.IsAssignableFrom<UITabBarController>(
+					Assert.IsAssignableFrom<IPlatformViewHandler>(page.Handler).ViewController);
+				Assert.NotNull(controller.View.Window);
+				Assert.Equal(UITabBarControllerMode.TabBar, controller.Mode);
+				using var probe = new LayoutCountingView();
+				controller.View.AddSubview(probe);
+				try
+				{
+					controller.View.LayoutIfNeeded();
+					var layoutCount = probe.LayoutCount;
+					probe.SetNeedsLayout();
+
+					page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+
+					Assert.Equal(UITabBarControllerMode.TabSidebar, controller.Mode);
+					Assert.Equal(layoutCount, probe.LayoutCount);
+					controller.View.LayoutIfNeeded();
+					Assert.True(probe.LayoutCount > layoutCount);
+				}
+				finally
+				{
+					probe.RemoveFromSuperview();
+				}
+				return Task.CompletedTask;
+			});
+		}
+
 		[Fact]
 		public async Task PreconfiguredSidebarRetainsCompatibilityMapperOverride()
 		{
