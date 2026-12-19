@@ -761,6 +761,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					var layoutView = Assert.IsType<DetachingScrollCollectionView>(nativeView);
 					double offsetBeforeCorrection = 0;
+					string offsetChangeStack = null;
 					layoutView.AfterNextLayout = () =>
 					{
 						// Induce a known alignment error during self-sizing, where NativeScrolled
@@ -779,11 +780,33 @@ namespace Microsoft.Maui.DeviceTests
 
 					if (startDrag.Value)
 					{
+						// The induced offset reveals rows above the header that UIKit self-sizes in the same layout pass,
+						// moving the offset to keep the visible content in place. That happens before the drag, so the
+						// drag must not move the viewport from where it is when the drag starts.
+						var headerBeforeDrag = nativeView.GetLayoutAttributesForSupplementaryElement(UICollectionElementKindSectionKey.Header, headerPath)?.Frame;
+						Assert.NotNull(headerBeforeDrag);
+						var offsetBeforeDrag = (double)nativeView.ContentOffset.Y;
+						var alignedOffsetBeforeDrag = (double)(headerBeforeDrag.Value.Y - nativeView.AdjustedContentInset.Top);
+						// Otherwise the pending correction would have nothing to move, and the assertion below couldn't fail.
+						Assert.True(Math.Abs(offsetBeforeDrag - alignedOffsetBeforeDrag) > 1,
+							$"The header should still be misaligned when the drag starts. Offset: {offsetBeforeCorrection} -> {offsetBeforeDrag}, aligned: {alignedOffsetBeforeDrag}.");
+						var contentHeightBeforeDrag = (double)nativeView.ContentSize.Height;
+						using var offsetObserver = nativeView.AddObserver("contentOffset", NSKeyValueObservingOptions.New, _ =>
+						{
+							if (offsetChangeStack is null && Math.Abs((double)nativeView.ContentOffset.Y - offsetBeforeDrag) > 1)
+								offsetChangeStack = $"{nativeView.ContentOffset.Y}:{Environment.NewLine}{string.Join(Environment.NewLine, NSThread.NativeCallStack.Take(40))}";
+						});
 						Assert.IsAssignableFrom<UICollectionViewDelegateFlowLayout>(nativeView.Delegate).DraggingStarted(nativeView);
+						var offsetAfterDrag = (double)nativeView.ContentOffset.Y;
 						var afterCorrection = new TaskCompletionSource<bool>();
 						DispatchQueue.MainQueue.DispatchAsync(() => afterCorrection.SetResult(true));
 						await afterCorrection.Task;
-						Assert.InRange((double)nativeView.ContentOffset.Y - offsetBeforeCorrection, -1d, 1d);
+						var offsetChange = (double)nativeView.ContentOffset.Y - offsetBeforeDrag;
+						var headerAfterCorrection = nativeView.GetLayoutAttributesForSupplementaryElement(UICollectionElementKindSectionKey.Header, headerPath)?.Frame.Y;
+						Assert.True(Math.Abs(offsetChange) <= 1,
+							$"The viewport moved by {offsetChange} after the drag started. Offset: {offsetBeforeCorrection} -> {offsetBeforeDrag} before the drag -> {offsetAfterDrag} after DraggingStarted -> {nativeView.ContentOffset.Y}. Header: {headerBeforeDrag.Value.Y} -> {headerAfterCorrection}, " +
+							$"content height: {contentHeightBeforeDrag} -> {nativeView.ContentSize.Height}, tracking: {nativeView.Tracking}, dragging: {nativeView.Dragging}. " +
+							$"First move to {offsetChangeStack ?? "(not observed)"}");
 						return;
 					}
 				}

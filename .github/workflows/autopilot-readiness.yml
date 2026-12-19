@@ -140,8 +140,10 @@ jobs:
           SUMMARY: ${{ inputs.summary }}
           MAX_DISPATCH: ${{ vars.AUTOPILOT_READINESS_MAX_DISPATCH || '5' }}
           MAX_IN_FLIGHT: ${{ vars.AUTOPILOT_READINESS_MAX_IN_FLIGHT || '10' }}
+          # Rebases PR branches that are behind their target branch before testing (as MAUI Autopilot does).
+          PUSH_TOKEN: ${{ secrets.AUTOPILOT_PUSH_TOKEN }}
           QUIET_MINUTES: ${{ vars.AUTOPILOT_READINESS_QUIET_MINUTES || '0' }}
         with:
           retries: 3
           script: |
-            await require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/autopilot-readiness.js`)({ github, context, core });
+            await require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/autopilot-readiness.js`)({ github, context, core, getOctokit });

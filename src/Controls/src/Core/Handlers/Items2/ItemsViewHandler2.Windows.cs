@@ -65,6 +65,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	ScrollViewer? _scrollViewer;
 	(int Index, ItemTemplateContext2 Header)? _pendingHorizontalHeaderAlignment;
 	int _headerScrollRequest;
+	int _scrollToRequest;
+	bool _isBringingItemIntoView;
 	PointerEventHandler? _cancelHeaderAlignmentOnPointer;
 	bool _isGroupHeaderScrolling;
 	bool _isScrollInProgress;
@@ -1931,12 +1933,38 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	void PerformScrollTo(WItemsView platformView, int index, double offset, bool animated)
 	{
-		platformView.StartBringItemIntoView(index, new BringIntoViewOptions()
+		int request = ++_scrollToRequest;
+		if (_isBringingItemIntoView)
 		{
-			AnimationDesired = animated,
-			VerticalAlignmentRatio = offset,
-			HorizontalAlignmentRatio = offset
-		});
+			// WinUI can raise scroll callbacks while it is still bringing an item into view. Starting
+			// another bring-into-view from one of them keeps the first from ever completing, so run the
+			// newer request after the current one returns, unless an even newer request supersedes it.
+			if (!platformView.DispatcherQueue.TryEnqueue(() =>
+			{
+				if (request == _scrollToRequest && ReferenceEquals(base.PlatformView, platformView))
+					PerformScrollTo(platformView, index, offset, animated);
+			}))
+			{
+				Debug.WriteLine("Unable to schedule the requested item scroll.");
+			}
+
+			return;
+		}
+
+		_isBringingItemIntoView = true;
+		try
+		{
+			platformView.StartBringItemIntoView(index, new BringIntoViewOptions()
+			{
+				AnimationDesired = animated,
+				VerticalAlignmentRatio = offset,
+				HorizontalAlignmentRatio = offset
+			});
+		}
+		finally
+		{
+			_isBringingItemIntoView = false;
+		}
 	}
 
 	private protected bool TryScrollToProjectedGroupHeader(int? groupIndex, object? group, bool animate)

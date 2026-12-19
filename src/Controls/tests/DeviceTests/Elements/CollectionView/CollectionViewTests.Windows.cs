@@ -3546,7 +3546,7 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
 				var platform = handler.PlatformView;
-				await AssertEventually(() => platform.SelectedItems.Count() == 2);
+				await AssertEventually(() => platform.SelectedItems.Count() == 2, message: "The initial selection never reached the native view.");
 				await DrainSelectionQueue();
 				var reset = false;
 				platform.SelectionChanged += OnNativeSelectionChanged;
@@ -3554,14 +3554,15 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					platform.Deselect(0);
 					platform.Select(1);
-					await AssertEventually(() => reset);
+					await AssertEventually(() => reset, message: "The native replacement was never selected.");
 				}
 				finally
 				{
 					platform.SelectionChanged -= OnNativeSelectionChanged;
 				}
 
-				await AssertEventually(() => collectionView.SelectedItems.Contains(replacement));
+				await AssertEventually(() => collectionView.SelectedItems.Contains(replacement),
+					message: "The reset dropped the pending native replacement from SelectedItems.");
 				AssertSelection();
 				secondSibling.Clear();
 				await DrainSelectionQueue();
@@ -4572,9 +4573,10 @@ namespace Microsoft.Maui.DeviceTests
 						return;
 
 					// The handler queues the header correction on the same final ViewChanged, before this listener.
+					// WinUI can raise this ViewChanged from inside ItemsView.StartBringItemIntoView, so don't force
+					// a nested layout pass here; the newer request must still cancel the queued correction.
 					scroll.ViewChanged -= OnHeaderScrollCompleted;
 					collectionView.ScrollTo(groupSize - 1, nextGroup - 1, ScrollToPosition.Start, animate: false);
-					scroll.UpdateLayout();
 					itemRequested.SetResult();
 				}
 
