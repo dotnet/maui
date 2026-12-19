@@ -910,13 +910,14 @@ public static class KeyboardAutoManagerScroll
 	static (nfloat Content, nfloat ScrollIndicator) AdjustKeyboardBottomInsets(
 		UIScrollView scrollView, nfloat contentInset, nfloat scrollIndicatorInset, bool useFullKeyboardInset)
 	{
-		if (useFullKeyboardInset)
+		if (!OperatingSystem.IsIOSVersionAtLeast(11, 0))
 		{
 			return (contentInset, scrollIndicatorInset);
 		}
 
 		var safeAreaBottom = scrollView.SafeAreaInsets.Bottom;
-		return (contentInset - safeAreaBottom, scrollIndicatorInset - safeAreaBottom);
+		// The native indicator does not use the scroll content's container padding.
+		return (useFullKeyboardInset ? contentInset : contentInset - safeAreaBottom, scrollIndicatorInset - safeAreaBottom);
 	}
 
 	static UIScrollView? FindParentScroll(UIScrollView? view)
