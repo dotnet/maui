@@ -1178,6 +1178,39 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Theory]
+		[InlineData(true, 55, 40)]
+		[InlineData(false, 75, 20)]
+		public void GrowingAutoSizedBasisItemMeasuresWithMaximumOnOuterSlotOnlyWhenFilling(
+			bool fill, double contentWidth, double contentHeight)
+		{
+			var flexLayout = AttachWithExplicitContentSizing(new Grid(), new FlexLayout { Wrap = FlexWrap.Wrap });
+			var handler = Substitute.For<IViewHandler>();
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(args =>
+				{
+					// Model the handler's native maximum: it sees a constraint without margins.
+					double width = Math.Min(75, args.ArgAt<double>(0));
+					return new Size(width, width < 70 ? 40 : 20);
+				});
+			var label = new Label
+			{
+				Handler = handler,
+				Margin = new Thickness(0, 0, 20, 0),
+				MaximumWidthRequest = 75,
+				HorizontalOptions = fill ? LayoutOptions.Fill : LayoutOptions.Start
+			};
+			FlexLayout.SetBasis(label, new FlexBasis(60));
+			FlexLayout.SetGrow(label, 1);
+			flexLayout.Add(label);
+
+			var measured = flexLayout.CrossPlatformMeasure(100, double.PositiveInfinity);
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 100, measured.Height));
+
+			Assert.Equal(new Size(100, contentHeight), measured);
+			Assert.Equal(new Rect(fill ? 12.5 : 0, 0, contentWidth, contentHeight), label.Frame);
+		}
+
+		[Theory]
 		[InlineData(95, false, false)]
 		[InlineData(90, false, false)]
 		[InlineData(89, true, false)]

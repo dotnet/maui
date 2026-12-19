@@ -577,11 +577,17 @@ namespace Microsoft.Maui.Controls
 
 						if (useMainAxisContentSize && !it.Basis.IsAuto)
 						{
-							// The engine passes the outer slot before measure removes the margin.
+							// Match ComputeFrame: a filling child's maximum caps the outer slot before margins are removed.
 							if (mainAxisIsHorizontal && !hasExplicitWidth && !float.IsNaN(w))
-								sizeConstraints.Width = Math.Max(child.Margin.HorizontalThickness, Math.Min(sizeConstraints.Width, w));
+							{
+								double slot = it.HasNonFillMainAxisAlignment ? w : Math.Min(w, child.MaximumWidth);
+								sizeConstraints.Width = Math.Max(child.Margin.HorizontalThickness, Math.Min(sizeConstraints.Width, slot));
+							}
 							else if (!mainAxisIsHorizontal && !hasExplicitHeight && !float.IsNaN(h))
-								sizeConstraints.Height = Math.Max(child.Margin.VerticalThickness, Math.Min(sizeConstraints.Height, h));
+							{
+								double slot = it.HasNonFillMainAxisAlignment ? h : Math.Min(h, child.MaximumHeight);
+								sizeConstraints.Height = Math.Max(child.Margin.VerticalThickness, Math.Min(sizeConstraints.Height, slot));
+							}
 						}
 
 						// In the cross axis, an explicit size takes precedence over the engine slot.
