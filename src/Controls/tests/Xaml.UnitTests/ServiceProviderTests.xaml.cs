@@ -59,10 +59,11 @@ public partial class ServiceProviderTests : ContentPage
 		public void Dispose() => DispatcherProvider.SetCurrent(null);
 
 		[Theory]
-		[InlineData(XamlInflator.SourceGen)]
+		[InlineData(XamlInflator.XamlC)]
 		internal void TestServiceProviders(XamlInflator inflator)
 		{
 			var page = new ServiceProviderTests(inflator);
+			MockCompiler.Compile(typeof(ServiceProviderTests));
 
 			Assert.Null(page.label0.Text);
 			Assert.Contains("IProvideValueTarget", page.label1.Text, StringComparison.Ordinal);

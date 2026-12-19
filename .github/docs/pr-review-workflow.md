@@ -323,9 +323,9 @@ its generated `.lock.yml`. The hosted adapter
 the canonical [`maui-expert-reviewer.md`](../agents/maui-expert-reviewer.md);
 the 32-dimension rulebook is not duplicated. The primary expert, its fresh
 single-level dimension workers, and the separately configured threat detector
-all use **`gpt-6.2-sol`**. The primary review sandbox's inference-proxy
+all use **`gpt-6.1-sol`**. The primary review sandbox's inference-proxy
 allowlist rejects other model IDs, including worker requests. The shared
-[`gpt-6.2-sol.md`](../workflows/shared/gpt-6.2-sol.md) import supplies pricing
+[`gpt-6.1-sol.md`](../workflows/shared/gpt-6.1-sol.md) import supplies pricing
 for the pinned runtime. The pinned
 gh-aw version does not propagate that allowlist to the separate detector:
 its model is explicitly pinned and delegation is forbidden by its prompt.
@@ -338,8 +338,7 @@ The four canonical waves are preserved: code-first briefing and platform/
 dimension routing, independent passes in batches of at most two, candidate
 validation against surrounding source/callers/tests/blame, and required
 findings-file output. Path routing takes the union of matching rows; Logic
-and Correctness and Regression Prevention always run; Complexity Reduction runs
-when a PR adds 300 or more lines of shipped source.
+and Correctness, Regression Prevention and Complexity Reduction always run.
 The trusted collector freezes the expected dimension set from the union of
 canonical path rules and conservative conditional triggers; publication rejects
 a model-selected subset. The mapping is tied to the canonical routing section's
