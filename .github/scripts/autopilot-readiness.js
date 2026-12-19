@@ -37,7 +37,7 @@ const field = (body, name) => (new RegExp(`<!-- autopilot-readiness-${name}: ([^
 const minutesSince = iso => (Date.now() - Date.parse(iso)) / 60000;
 const neutralize = text => String(text || '').replace(/@(?=[A-Za-z0-9])/g, '@\u200b');
 
-module.exports = async ({ github, context, core }) => {
+module.exports = async ({ github, context, core, getOctokit }) => {
   const repo = context.repo;
   const env = process.env;
   const dryRun = env.DRY_RUN === 'true';
@@ -197,7 +197,45 @@ module.exports = async ({ github, context, core }) => {
     }
   };
 
+  // How many commits the PR head is behind its target branch.
+  const behindBy = async pr => (await github.rest.repos.compareCommitsWithBasehead({ ...repo, basehead: `${pr.base.ref}...${pr.head.sha}` })
+    .catch(() => null))?.data.behind_by ?? 0;
+
+  // Tests must run on the latest target branch, which may already fix failures the PR would otherwise hit. Rebases
+  // a PR that is behind and force-pushes it (GitHub's "Update branch" with rebase) with AUTOPILOT_PUSH_TOKEN, as MAUI
+  // Autopilot does. Returns { pr, note }: the PR at its new head, or unchanged with why it could not be rebased.
+  const rebaseOntoBase = async (number, pr) => {
+    const behind = await behindBy(pr);
+    if (!behind) return { pr, note: '' };
+    const target = `\`${pr.base.ref}\``;
+    if (!env.PUSH_TOKEN || !getOctokit) return { pr, note: `The branch is ${behind} commit(s) behind ${target} and could not be rebased (no push token); the tests run on GitHub's merge with the latest ${target}.` };
+    if (pr.head.repo?.full_name !== `${repo.owner}/${repo.repo}` && !pr.maintainer_can_modify)
+      return { pr, note: `The branch is ${behind} commit(s) behind ${target} and could not be rebased: "Allow edits by maintainers" is off. The tests run on GitHub's merge with the latest ${target}.` };
+    if (dryRun) { core.info(`[dry run] #${number}: rebase onto ${pr.base.ref} (${behind} behind)`); return { pr, note: '' }; }
+    try {
+      await getOctokit(env.PUSH_TOKEN).graphql('mutation($id: ID!, $oid: GitObjectID!) { updatePullRequestBranch(input: { pullRequestId: $id, expectedHeadOid: $oid, updateMethod: REBASE }) { clientMutationId } }',
+        { id: pr.node_id, oid: pr.head.sha });
+    } catch (e) {
+      core.warning(`#${number}: rebase onto ${pr.base.ref} failed: ${e.message}`);
+      return { pr, note: `The branch is ${behind} commit(s) behind ${target} and could not be rebased (${String(e.message).split('\n')[0].slice(0, 200)}); the tests run on GitHub's merge with the latest ${target}.` };
+    }
+    // The rebase is asynchronous; wait for the new head before selecting tests for it.
+    for (let i = 0; i < 20; i++) {
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const { data: next } = await github.rest.pulls.get({ ...repo, pull_number: number });
+      if (next.head.sha !== pr.head.sha) {
+        core.info(`#${number}: rebased onto ${pr.base.ref} (${behind} behind): ${pr.head.sha.slice(0, 7)} -> ${next.head.sha.slice(0, 7)}`);
+        return { pr: next, note: `Rebased the branch onto the latest ${target} (${behind} commit(s) behind) and force-pushed it, so the tests run against it.` };
+      }
+    }
+    return { pr, note: `Rebased the branch onto the latest ${target}, but GitHub had not updated the PR head yet; the new commit is tested next.`, pending: true };
+  };
+
   const startRunTests = async (number, pr, record, attempts) => {
+    const rebase = await rebaseOntoBase(number, pr);
+    // Its push starts a new readiness check for the new head (autopilot-readiness-trigger.yml).
+    if (rebase.pending) return core.info(`#${number}: ${rebase.note}`);
+    pr = rebase.pr;
     const runId = await dispatchWorkflow(RUN_TESTS_WORKFLOW, { pr_number: String(number), suite: 'all', origin: 'readiness' });
     dispatched++;
     if (inFlight !== null) inFlight++;
@@ -206,7 +244,7 @@ module.exports = async ({ github, context, core }) => {
       sha: pr.head.sha, state: 'testing', runs: runId ? [runId] : [], attempts, own: true,
       title: 'Testing',
       text: `Running \`/review run-tests\` on \`${pr.head.sha.slice(0, 7)}\` to check whether this PR is ready for \`/review autopilot\`.`,
-      details: 'A new commit stops this run and tests the new commit instead. A maintainer can comment `/review readiness` to do that right away.',
+      details: `${rebase.note ? `${rebase.note}\n\n` : ''}A new commit stops this run and tests the new commit instead. A maintainer can comment \`/review readiness\` to do that right away.`,
     });
   };
 
@@ -356,9 +394,10 @@ module.exports = async ({ github, context, core }) => {
     }
     if (current && force && ACTIVE_STATES.includes(current.state)) await stopPrevious(number, current, comments);
 
-    // A maintainer already ran /review run-tests on this head: use its results.
+    // A maintainer already ran /review run-tests on this head: use its results, unless the head is behind its target
+    // branch (then the tests run again after a rebase, on the latest target branch).
     const existing = runTestsResult(comments)(head);
-    if (existing && !force) {
+    if (existing && !force && !(await behindBy(pr))) {
       await act(`#${number}: add ${TESTING_LABEL}`, () => addLabel(number, TESTING_LABEL));
       const next = { sha: head, state: 'testing', runs: [], attempts: 0, title: 'Testing',
         text: `Using the existing [\`/review run-tests\` results](${existing.comment.html_url}) for \`${head.slice(0, 7)}\`.` };
