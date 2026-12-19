@@ -1,5 +1,6 @@
 ﻿using System;
 using System.ComponentModel;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Handlers;
 
@@ -27,6 +28,7 @@ namespace Microsoft.Maui.Platform
 
 #if ANDROID
 		IImageSourcePart? _loadingImage;
+		CancellationToken _resetToken;
 
 		// This is a temporary workaround for Android so that images don't just keep vanishing
 		// We will have a better fix in the next release that's better integrated with Glide
@@ -52,13 +54,11 @@ namespace Microsoft.Maui.Platform
 		public void Reset()
 		{
 #if ANDROID
-			var loadingImage = _loadingImage;
+			if (_loadingImage is not null)
+				_resetToken = SourceManager.Token;
 			_loadingImage = null;
 #endif
 			SourceManager.Reset();
-#if ANDROID
-			loadingImage?.UpdateIsLoading(false);
-#endif
 		}
 
 		public async Task UpdateImageSourceAsync()
@@ -68,6 +68,9 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
+#if ANDROID
+			_resetToken = default;
+#endif
 			var token = SourceManager.BeginLoad();
 			var imageSource = Setter.ImageSourcePart;
 
@@ -85,7 +88,7 @@ namespace Microsoft.Maui.Platform
 			}
 #endif
 
-			if (imageSource?.Source is not null)
+			if (imageSource?.Source is { } source)
 			{
 #if IOS || ANDROID || WINDOWS
 				_imageSourceServiceProvider ??= handler.GetRequiredService<IImageSourceServiceProvider>();
@@ -104,6 +107,22 @@ namespace Microsoft.Maui.Platform
 				if (token.IsCancellationRequested || SourceManager.Token != token)
 				{
 					result?.Dispose();
+
+					// Cancellation can complete inline during disconnect, before HandlerChanged.
+					if (_resetToken == token && Setter.Handler is { PlatformView: null, VirtualView: not null })
+						await Task.Yield();
+
+					if (_resetToken == token)
+					{
+						_resetToken = default;
+						if (imageSource.Source == source &&
+							(imageSource is not IElement { Handler: { } attachedHandler } ||
+								(attachedHandler == Setter.Handler && attachedHandler.PlatformView == platformView)))
+						{
+							imageSource.UpdateIsLoading(false);
+						}
+					}
+
 					return;
 				}
 
