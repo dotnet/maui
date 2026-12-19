@@ -579,7 +579,7 @@ namespace Microsoft.Maui.Layouts.Flex
 						(constrains_shrink && child.Shrink > 0) ||
 						((line_has_fixed_size || keeps_desired_size) && layout.flex_shrinks == 0 && child.Shrink == 0))));
 					bool wraps = flex_tolerance < (use_outer_size ? child_outer_size : child_size);
-					if (wraps && use_outer_size && !line_has_constrained_shrink && keeps_desired_size &&
+					if (wraps && use_outer_size && layout.flex_shrinks == 0 && keeps_desired_size &&
 						!child.Basis.IsAuto && child.SelfSizing != null && child.Shrink > 0 &&
 						child_size > child_content_size)
 					{
@@ -702,15 +702,6 @@ namespace Microsoft.Maui.Layouts.Flex
 		float MarginThickness(bool vertical) =>
 			vertical ? MarginTop + MarginBottom : MarginLeft + MarginRight;
 
-		static void layout_align(Justify align, float flex_dim, int children_count, ref float pos_p, ref float spacing_p)
-		{
-			if (flex_dim < 0)
-				throw new ArgumentException($"{nameof(flex_dim)} must not be negative", nameof(flex_dim));
-			pos_p = 0;
-			spacing_p = 0;
-
-			switch (align)
-			{
 		static float basis_size(Basis basis, float dimension)
 		{
 			if (basis.Length < 0)
@@ -721,6 +712,15 @@ namespace Microsoft.Maui.Layouts.Flex
 			return basis.IsRelative ? basis.Length * dimension : basis.Length;
 		}
 
+		static void layout_align(Justify align, float flex_dim, int children_count, ref float pos_p, ref float spacing_p)
+		{
+			if (flex_dim < 0)
+				throw new ArgumentException($"{nameof(flex_dim)} must not be negative", nameof(flex_dim));
+			pos_p = 0;
+			spacing_p = 0;
+
+			switch (align)
+			{
 				case Justify.Start:
 					return;
 				case Justify.End:

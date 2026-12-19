@@ -1183,6 +1183,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(wraps ? new Rect(0, 20, 40, 20) : new Rect(40, 0, 40, 20), second.Frame);
 		}
 
+		[Fact]
+		public void BasisSlackDoesNotAllowAnotherItemToShrinkBelowItsMeasuredWidth()
+		{
+			var flexLayout = AttachWithExplicitContentSizing(new Grid(), new FlexLayout { Wrap = FlexWrap.Wrap });
+			var label = new Label { Handler = Substitute.For<IViewHandler>() };
+			label.Handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(args => args.ArgAt<double>(0) < 55 ? new Size(args.ArgAt<double>(0), 40) : new Size(55, 20));
+			var basisItem = CreateHandlerBackedView(new Size(40, 20));
+			basisItem.WidthRequest = 40;
+			basisItem.Margin = new Thickness(0, 0, 10, 0);
+			FlexLayout.SetBasis(basisItem, new FlexBasis(0.6f, true));
+			flexLayout.Add(label);
+			flexLayout.Add(basisItem);
+
+			var measured = flexLayout.CrossPlatformMeasure(100, double.PositiveInfinity);
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 100, measured.Height));
+
+			Assert.Equal(40, measured.Height);
+			Assert.Equal(new Rect(0, 0, 55, 20), label.Frame);
+			Assert.Equal(5, basisItem.Frame.X, 4);
+			Assert.Equal(20, basisItem.Frame.Y);
+			Assert.Equal(new Size(40, 20), basisItem.Frame.Size);
+		}
+
 		[Theory]
 		[InlineData(96.6, false)]
 		[InlineData(96.4, true)]
