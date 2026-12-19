@@ -258,7 +258,7 @@ namespace Microsoft.Maui.Controls.Platform
 		void ScrollViewerViewChanging(object sender, ScrollViewerViewChangingEventArgs e)
 		{
 			// A native scroll can have a new target before HorizontalOffset is updated.
-			if (sender == _scrollViewer && _horizontalAnchor is { } anchor &&
+			if (sender is ScrollViewer scrollViewer && scrollViewer == _scrollViewer && _horizontalAnchor is { } anchor &&
 				Math.Abs(e.NextView.HorizontalOffset - anchor.ExpectedOffset) >= 1)
 			{
 				_horizontalAnchor = null;
