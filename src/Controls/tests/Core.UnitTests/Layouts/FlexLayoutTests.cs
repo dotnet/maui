@@ -1137,24 +1137,39 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void AutoSizedItemMeasuresAtItsBasisContentWidth(bool relative)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		public void AutoSizedBasisItemMeasuresAtItsFinalWidth(bool relative, bool grow, bool sharesLine)
 		{
 			var flexLayout = AttachWithExplicitContentSizing(new Grid(), new FlexLayout { Wrap = FlexWrap.Wrap });
 			var handler = Substitute.For<IViewHandler>();
 			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
 				.Returns(args => args.ArgAt<double>(0) < 88 ? new Size(args.ArgAt<double>(0), 40) : new Size(88, 20));
 			var label = new Label { Handler = handler, Margin = new Thickness(0, 0, 10, 0) };
-			FlexLayout.SetBasis(label, relative ? new FlexBasis(0.95f, true) : new FlexBasis(95));
+			float basis = grow ? 62.5f : 95;
+			FlexLayout.SetBasis(label, relative ? new FlexBasis(basis / 100, true) : new FlexBasis(basis));
+			if (grow)
+				FlexLayout.SetGrow(label, 1);
 			flexLayout.Add(label);
+			if (sharesLine)
+			{
+				var sibling = CreateHandlerBackedView(new Size(37.5, 20));
+				sibling.WidthRequest = 37.5;
+				flexLayout.Add(sibling);
+			}
 
 			var measured = flexLayout.CrossPlatformMeasure(100, double.PositiveInfinity);
 			flexLayout.CrossPlatformArrange(new Rect(0, 0, 100, measured.Height));
 
-			handler.Received().GetDesiredSize(85, Arg.Any<double>());
-			Assert.Equal(new Size(95, 40), measured);
-			Assert.Equal(new Rect(0, 0, 85, 40), label.Frame);
+			double contentWidth = sharesLine ? 52.5 : grow ? 90 : 85;
+			double height = grow && !sharesLine ? 20 : 40;
+			handler.Received().GetDesiredSize(contentWidth, Arg.Any<double>());
+			Assert.Equal(new Size(grow ? 100 : 95, height), measured);
+			Assert.Equal(new Rect(0, 0, contentWidth, height), label.Frame);
 		}
 
 		[Theory]

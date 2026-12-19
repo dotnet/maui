@@ -611,6 +611,7 @@ namespace Microsoft.Maui.Layouts.Flex
 					line_has_fixed_size |= keeps_desired_size;
 					line_has_constrained_shrink |= constrains_shrink && child.Shrink > 0;
 					line_shrink_limit = Math.Min(line_shrink_limit, child_shrink_limit);
+					layout.has_growing_basis |= inMeasureMode && child.has_growing_auto_basis(layout.vertical);
 
 					float child_size2 = child.Frame[layout.frame_size2_i];
 					if (!float.IsNaN(child_size2) && child_size2 + child.MarginThickness(!layout.vertical) > layout.line_dim)
@@ -720,6 +721,10 @@ namespace Microsoft.Maui.Layouts.Flex
 			return basis.IsRelative ? basis.Length * dimension : basis.Length;
 		}
 
+		bool has_growing_auto_basis(bool vertical) =>
+			Grow > 0 && !Basis.IsAuto && UsesContentSizeOnWrappingMainAxis &&
+			float.IsNaN(vertical ? Height : Width);
+
 		static void layout_align(Justify align, float flex_dim, int children_count, ref float pos_p, ref float spacing_p)
 		{
 			if (flex_dim < 0)
@@ -816,6 +821,15 @@ namespace Microsoft.Maui.Layouts.Flex
 				layout.flex_dim += layout.extra_flex_dim;
 			}
 
+			// layout.flex_dim was inflated by extra_flex_dim. Recover the actual free
+			// space so growing children keep their basis plus their share of that space.
+			float grow_per_unit = layout.flex_dim > 0 && layout.flex_grows != 0
+				? Math.Max(0, layout.flex_dim - layout.extra_flex_dim) / layout.flex_grows : 0;
+			if (layout.has_growing_basis && grow_per_unit > 0)
+			{
+				measure_growing_basis_items(item, child_begin, child_end, grow_per_unit, ref layout);
+			}
+
 			// Determine the main axis initial position and optional spacing.
 			float pos = 0;
 			float spacing = 0;
@@ -856,15 +870,9 @@ namespace Microsoft.Maui.Layouts.Flex
 				float flex_size = 0;
 				if (layout.flex_dim > 0)
 				{
-					// Only the free space is distributed proportionally,
-					// not the total container space. layout.flex_dim was inflated by extra_flex_dim
-					// (the sum of measured sizes of growing items), so we recover the actual free
-					// space by subtracting it back. The item's measured size is preserved and the
-					// proportional share of free space is added on top.
-					float freeSpace = Math.Max(0, layout.flex_dim - layout.extra_flex_dim);
 					if (child.Grow != 0)
 					{
-						flex_size = (freeSpace / layout.flex_grows) * child.Grow;
+						flex_size = grow_per_unit * child.Grow;
 					}
 				}
 				else if (layout.flex_dim < 0)
@@ -975,6 +983,38 @@ namespace Microsoft.Maui.Layouts.Flex
 			}
 		}
 
+		static void measure_growing_basis_items(Item item, int child_begin, int child_end, float grow_per_unit, ref flex_layout layout)
+		{
+			// The basis determined line membership; wrapping content needs the final
+			// slot to determine the line's cross size.
+			layout.line_dim = 0;
+			for (int i = child_begin; i < child_end; i++)
+			{
+				var child = layout.child_at(item, i);
+				if (!child.IsVisible || child.Position == Position.Absolute)
+					continue;
+
+				if (child.SelfSizing is { } measure && child.has_growing_auto_basis(layout.vertical))
+				{
+					float slot = child.Frame[layout.frame_size_i] + grow_per_unit * child.Grow + child.MarginThickness(layout.vertical);
+					float width = layout.vertical ? child.Width : slot;
+					float height = layout.vertical ? slot : child.Height;
+					measure(child, ref width, ref height, true);
+
+					float cross_size = layout.vertical ? width : height;
+					if (!float.IsNaN(cross_size) && (child_align(child, item) != AlignItems.Stretch || layout.align_dim <= 0 ||
+						!float.IsNaN(layout.vertical ? child.Width : child.Height)))
+					{
+						child.Frame[layout.frame_size2_i] = cross_size;
+					}
+				}
+
+				float outer_cross_size = child.Frame[layout.frame_size2_i] + child.MarginThickness(!layout.vertical);
+				if (outer_cross_size > layout.line_dim)
+					layout.line_dim = outer_cross_size;
+			}
+		}
+
 		static float absolute_size(float val, float pos1, float pos2, float dim) =>
 			!float.IsNaN(val) ? val : (!float.IsNaN(pos1) && !float.IsNaN(pos2) ? dim - pos2 - pos1 : 0);
 
@@ -1005,6 +1045,7 @@ namespace Microsoft.Maui.Layouts.Flex
 			public float extra_flex_dim;        // sizes of flexible items
 			public float flex_grows;
 			public float flex_shrinks;
+			public bool has_growing_basis;
 			public float pos2;                  // cross axis position
 
 			// Calculated layout lines - only tracked when needed:
@@ -1029,6 +1070,7 @@ namespace Microsoft.Maui.Layouts.Flex
 				extra_flex_dim = 0;
 				flex_grows = 0;
 				flex_shrinks = 0;
+				has_growing_basis = false;
 			}
 
 			//layout_init
