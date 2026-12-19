@@ -1370,19 +1370,30 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					resources[key] = fallback;
 					top.SetBinding(property, binding);
+					using var trace = new DiagnosticPropertyTrace(top, property);
+					trace.Mark("bound");
 
-					mapped = default;
-					tabs.TabBarDisplayMode = mode;
-
-					Assert.Equal((true, true), mapped);
-					Assert.Equal(mode == TabBarDisplayMode.Sidebar ? UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left :
-						UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
-					if (clearReplayedColor)
+					try
 					{
-						Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(top.Background).Color);
-						tabs.BarBackgroundColor = null;
+						mapped = default;
+						tabs.TabBarDisplayMode = mode;
+						trace.Mark("mode");
+
+						Assert.Equal((true, true), mapped);
+						Assert.Equal(mode == TabBarDisplayMode.Sidebar ? UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left :
+							UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
+						if (clearReplayedColor)
+						{
+							Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(top.Background).Color);
+							tabs.BarBackgroundColor = null;
+							trace.Mark("cleared");
+						}
+						Assert.Same(binding, top.GetBindingExpression(property)?.ParentBinding);
 					}
-					Assert.Same(binding, top.GetBindingExpression(property)?.ParentBinding);
+					catch (Exception ex)
+					{
+						throw new Exception("TRACE" + trace, ex);
+					}
 					Assert.Same(native, top.Background);
 					Assert.Same(paneBackground, pane.Background);
 
