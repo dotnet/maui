@@ -168,8 +168,8 @@
     <SyncfusionMauiToolkitPackageVersion>1.0.12</SyncfusionMauiToolkitPackageVersion>
     <MicrosoftDataSqliteCorePackageVersion>8.0.8</MicrosoftDataSqliteCorePackageVersion>
     <SQLitePCLRawBundleGreenPackageVersion>2.1.10</SQLitePCLRawBundleGreenPackageVersion>
-    <CommunityToolkitMauiPackageVersion>11.1.1</CommunityToolkitMauiPackageVersion>
-    <CommunityToolkitMauiPreviousPackageVersion>9.1.0</CommunityToolkitMauiPreviousPackageVersion>
+    <CommunityToolkitMauiPackageVersion>18.0.0</CommunityToolkitMauiPackageVersion>
+    <CommunityToolkitMauiPreviousPackageVersion>12.3.0</CommunityToolkitMauiPreviousPackageVersion>
     <CommunityToolkitMvvmPackageVersion>8.3.2</CommunityToolkitMvvmPackageVersion>
     <AvaloniaControlsMauiPackageVersion>11.0.0-rc.2.26287.618</AvaloniaControlsMauiPackageVersion>
   </PropertyGroup>
