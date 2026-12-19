@@ -1093,6 +1093,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Fact]
+		public void WrappingDoesNotShrinkPreviouslyMeasuredAutoSizedContentWithMargin()
+		{
+			var flexLayout = AttachWithExplicitContentSizing(new Grid(), new FlexLayout { Wrap = FlexWrap.Wrap });
+			var handler = Substitute.For<IViewHandler>();
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(args => args.ArgAt<double>(0) < 40 ? new Size(args.ArgAt<double>(0), 40) : new Size(40, 20));
+			var label = new Label { Handler = handler, Margin = new Thickness(10, 0, 0, 0) };
+			var second = CreateHandlerBackedView(new Size(40, 20));
+			second.WidthRequest = 40;
+			second.Margin = new Thickness(0, 0, 10, 0);
+			FlexLayout.SetShrink(second, 0);
+			flexLayout.Add(label);
+			flexLayout.Add(second);
+
+			var measured = flexLayout.CrossPlatformMeasure(92, double.PositiveInfinity);
+			flexLayout.CrossPlatformArrange(new Rect(Point.Zero, measured));
+
+			Assert.Equal(new Size(50, 40), measured);
+			Assert.Equal(new Rect(10, 0, 40, 20), label.Frame);
+			Assert.Equal(new Rect(0, 20, 40, 20), second.Frame);
+		}
+
+		[Fact]
 		public void ExplicitSizeIsClampedByMinimumSize()
 		{
 			var root = new Grid();

@@ -470,7 +470,7 @@ namespace Microsoft.Maui.Layouts.Flex
 			int last_layout_child = 0;
 			int relative_children_count = 0;
 			bool line_has_fixed_size = false;
-			bool line_has_fixed_shrink = false;
+			bool line_has_constrained_shrink = false;
 			for (int i = 0; i < item.Count; i++)
 			{
 				var child = layout.child_at(item, i);
@@ -535,6 +535,7 @@ namespace Microsoft.Maui.Layouts.Flex
 				}
 
 				// Honor the `basis' property which overrides the main-axis size.
+				float child_margin = child.MarginThickness(layout.vertical);
 				if (!child.Basis.IsAuto)
 				{
 					if (child.Basis.Length < 0)
@@ -567,18 +568,20 @@ namespace Microsoft.Maui.Layouts.Flex
 				float flex_tolerance = layout.flex_dim;
 #endif
 				float child_size = child.Frame[layout.frame_size_i];
-				float child_outer_size = child_size + child.MarginThickness(layout.vertical);
+				float child_outer_size = child_size + child_margin;
 				if (layout.wrap)
 				{
 					bool has_explicit_size = item.UseExplicitContentSize &&
 						!float.IsNaN(layout.vertical ? child.Height : child.Width);
 					bool keeps_desired_size = has_explicit_size || child.HasNonFillMainAxisAlignment;
-					// Shrinking a slot cannot reduce the arranged size of a view that uses its
-					// desired size, including a view whose slot was set by Basis.
+					bool uses_measured_content = !has_explicit_size && child.UsesContentSizeOnWrappingMainAxis;
+					// Auto-sized content with margins is now measured without the legacy
+					// extra inset. Don't shrink it below the size used to measure wrapping content.
+					bool constrains_shrink = keeps_desired_size || (uses_measured_content && child_margin > 0);
 					bool use_outer_size = item.UseExplicitContentSize &&
-						((!has_explicit_size && child.Basis.IsAuto && child.UsesContentSizeOnWrappingMainAxis) ||
-						(layout.size_dim > 0 && (line_has_fixed_shrink ||
-						(keeps_desired_size && child.Shrink > 0) ||
+						((uses_measured_content && child.Basis.IsAuto) ||
+						(layout.size_dim > 0 && (line_has_constrained_shrink ||
+						(constrains_shrink && child.Shrink > 0) ||
 						((line_has_fixed_size || keeps_desired_size) && layout.flex_shrinks == 0 && child.Shrink == 0))));
 					if (flex_tolerance < (use_outer_size ? child_outer_size : child_size))
 					{
@@ -590,11 +593,11 @@ namespace Microsoft.Maui.Layouts.Flex
 						last_layout_child = i;
 						relative_children_count = 0;
 						line_has_fixed_size = false;
-						line_has_fixed_shrink = false;
+						line_has_constrained_shrink = false;
 					}
 
 					line_has_fixed_size |= keeps_desired_size;
-					line_has_fixed_shrink |= keeps_desired_size && child.Shrink > 0;
+					line_has_constrained_shrink |= constrains_shrink && child.Shrink > 0;
 
 					float child_size2 = child.Frame[layout.frame_size2_i];
 					if (!float.IsNaN(child_size2) && child_size2 + child.MarginThickness(!layout.vertical) > layout.line_dim)
