@@ -1,6 +1,6 @@
 #if WINDOWS
+using System.Globalization;
 using NUnit.Framework;
-using OpenQA.Selenium.Appium;
 using UITest.Appium;
 using UITest.Core;
 
@@ -18,17 +18,24 @@ public class Issue22849 : _IssuesUITest
 	{
 		this.IgnoreOnWindowsCV2("Regression test for the legacy Windows CollectionView handler.");
 
-		Assert.That(App.WaitForElement("GroupFooterCommandStatus").GetText(), Is.EqualTo("Not executed"));
+		const string statusId = "GroupFooterCommandStatus";
+		Assert.That(App.WaitForElement(statusId).GetText(), Is.EqualTo("Not executed"));
 
-		const string footerButtonId = "GroupFooterButton";
-		App.WaitForElement(footerButtonId);
+		var button = App.WaitForElement("GroupFooterButton");
+		// Use the UI Automation hit point, not the bounding-box center or the button's Invoke pattern.
+		float x = 0, y = 0;
+		Assert.That(() =>
+		{
+			var coordinates = button.GetAttribute<string>("ClickablePoint")?.Split(',');
+			return coordinates is [var pointX, var pointY] &&
+				float.TryParse(pointX, NumberStyles.Float, CultureInfo.InvariantCulture, out x) && float.IsFinite(x) &&
+				float.TryParse(pointY, NumberStyles.Float, CultureInfo.InvariantCulture, out y) && float.IsFinite(y);
+		}, Is.True.After(5000, 100), "Windows did not report a clickable point for the group footer button.");
 
-		// Let Windows resolve the pointer target at click time without invoking the button through UI Automation.
-		var driver = ((AppiumWindowsApp)App).Driver;
-		var button = driver.FindElement(MobileBy.AccessibilityId(footerButtonId));
-		driver.ExecuteScript("windows: click", new Dictionary<string, object> { ["elementId"] = button.Id });
+		App.ClickCoordinates(x, y);
 
-		Assert.That(App.WaitForTextEqualToElement("GroupFooterCommandStatus", "Command executed"), Is.True);
+		Assert.That(App.WaitForTextEqualToElement(statusId, "Command executed"), Is.True,
+			() => $"Click at ({x}, {y}) did not execute the command. Status: '{App.WaitForElement(statusId).GetText()}'.");
 	}
 }
 #endif
