@@ -5188,10 +5188,13 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, false, true)]
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, false, true)]
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, true, true)]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, false, false, true)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, false, false, true)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, false, false, true)]
 		public Task SynchronousMoveSwitchOnlyOvertakesCountPreservingChildChange(bool synchronous, bool insert,
 			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
 			bool groupHeader = false, bool groupFooter = false, bool header = false, bool footer = false,
-			bool templatedFooter = false)
+			bool templatedFooter = false, bool templatedHeader = false)
 		{
 			var first = new ObservableCollection<string> { "a", "b" };
 			var second = new ObservableCollection<string> { "c", "d" };
@@ -5202,6 +5205,11 @@ namespace Microsoft.Maui.DeviceTests
 			view.ItemsUpdatingScrollMode = scrollMode;
 			if (header)
 				view.Header = new Label { Text = "Header" };
+			if (templatedHeader)
+			{
+				view.Header = "Header";
+				view.HeaderTemplate = new DataTemplate(() => new Label { Text = "Header" });
+			}
 			if (footer)
 				view.Footer = new Label { Text = "Footer" };
 			if (templatedFooter)
@@ -5210,7 +5218,7 @@ namespace Microsoft.Maui.DeviceTests
 				view.GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 20 });
 			if (groupFooter)
 				view.GroupFooterTemplate = new DataTemplate(() => new Label { HeightRequest = 20 });
-			var firstGroupStart = header ? 1 : 0;
+			var firstGroupStart = header || templatedHeader ? 1 : 0;
 			var firstGroupFirstItem = firstGroupStart + (groupHeader ? 1 : 0);
 			var groupSize = 2 + (groupHeader ? 1 : 0) + (groupFooter ? 1 : 0);
 			var groupedItemCount = 2 * groupSize;
@@ -5224,6 +5232,8 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					Layout(recycler);
+					if (templatedHeader)
+						Assert.True(adapter.ItemsSource.IsHeader(0));
 					Task.Run(() =>
 					{
 						if (insert)
