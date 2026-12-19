@@ -280,7 +280,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			foreach (var formsItemContentControl in formsItemContentControls)
 			{
-				if (formsItemContentControl.IsHeaderOrFooter)
+				if (formsItemContentControl.IsSelectionExcluded)
 				{
 					continue;
 				}

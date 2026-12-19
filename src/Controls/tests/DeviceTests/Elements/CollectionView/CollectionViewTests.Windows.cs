@@ -1257,6 +1257,40 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task LegacyGroupFooterIsCleanedUpWhenItemsSourceIsCleared()
+		{
+			SetupBuilder();
+
+			var group = new[] { "Item" };
+			Label realizedFooter = null;
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 300,
+				WidthRequest = 300,
+				IsGrouped = true,
+				ItemsSource = new[] { group },
+				ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "Item" }),
+				GroupFooterTemplate = new Controls.DataTemplate(() => realizedFooter = new Label { Text = "Group footer" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				await AssertEventually(() => realizedFooter?.IsLoaded == true);
+
+				var footer = realizedFooter;
+				var footerHandler = Assert.IsAssignableFrom<IElementHandler>(footer.Handler);
+				Assert.Same(footer, footerHandler.VirtualView);
+				Assert.Same(group, footer.BindingContext);
+				Assert.Contains(footer, collectionView.LogicalChildrenInternal);
+
+				collectionView.ItemsSource = null;
+
+				Assert.Null(footerHandler.VirtualView);
+				Assert.DoesNotContain(footer, collectionView.LogicalChildrenInternal);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
