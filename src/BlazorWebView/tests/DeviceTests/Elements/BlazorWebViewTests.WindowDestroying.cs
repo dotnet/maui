@@ -74,6 +74,27 @@ public partial class BlazorWebViewTests
 	}
 
 #if !WINDOWS
+	[Fact]
+	public void SubclassPropertyChangeInfersPropertyName()
+	{
+		var bwv = new BlazorWebViewWithStatus();
+
+		Assert.PropertyChanged(bwv, nameof(BlazorWebViewWithStatus.Status), () => bwv.Status = "Ready");
+	}
+
+	sealed class BlazorWebViewWithStatus : BlazorWebView
+	{
+		public string Status
+		{
+			get;
+			set
+			{
+				field = value;
+				OnPropertyChanged();
+			}
+		} = string.Empty;
+	}
+
 	// Windows keeps its own teardown: Window.Destroying disconnects the handlers of its Page even after that page moved
 	// to another window, and BlazorWebView.Windows.cs stays subscribed to a destroyed window.
 	[Fact]

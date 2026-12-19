@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components.Web;
@@ -183,7 +184,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		private Window? _windowWatchedForDestroying;
 
 		/// <inheritdoc/>
-		protected override void OnPropertyChanged(string? propertyName = null)
+		protected override void OnPropertyChanged([CallerMemberName] string? propertyName = null)
 		{
 			base.OnPropertyChanged(propertyName);
 
