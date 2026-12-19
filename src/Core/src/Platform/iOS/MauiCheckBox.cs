@@ -77,6 +77,8 @@ namespace Microsoft.Maui.Platform
 
 		internal float MinimumViewSize { get; set; }
 
+		internal bool UsesManagedCaption { get; set; }
+
 		internal uint BackgroundColorVersion { get; private set; }
 
 		public override UIColor? BackgroundColor
@@ -320,7 +322,7 @@ namespace Microsoft.Maui.Platform
 
 		public override CGSize SizeThatFits(CGSize size)
 		{
-			if (CurrentTitle is { Length: > 0 } && TitleLabel is { } title)
+			if (UsesManagedCaption && CurrentTitle is { Length: > 0 } && TitleLabel is { } title)
 			{
 				var glyphSize = Math.Max(MinimumViewSize, DefaultSize);
 				var textSize = title.SizeThatFits(new CGSize(Math.Max(0, size.Width - glyphSize), size.Height));
@@ -347,7 +349,7 @@ namespace Microsoft.Maui.Platform
 				UpdateDisplay(image);
 			}
 
-			if (CurrentTitle is { Length: > 0 } && TitleLabel is { } title && ImageView is { } glyph)
+			if (UsesManagedCaption && CurrentTitle is { Length: > 0 } && TitleLabel is { } title && ImageView is { } glyph)
 			{
 				var glyphArea = Math.Min(Bounds.Width, Math.Max(MinimumViewSize, DefaultSize));
 				var glyphSize = Math.Min(DefaultSize, Math.Min(glyphArea, Bounds.Height));

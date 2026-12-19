@@ -46,8 +46,14 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			var text = content as string;
-			native.SetTitle(string.IsNullOrEmpty(text) ? null : text, UIControlState.Normal);
-			if (!string.IsNullOrEmpty(text) && native.TitleLabel is { } title)
+			var hasManagedCaption = !string.IsNullOrEmpty(text);
+			if (content is not null || native.UsesManagedCaption)
+			{
+				native.UsesManagedCaption = hasManagedCaption;
+				native.SetTitle(hasManagedCaption ? text : null, UIControlState.Normal);
+			}
+
+			if (hasManagedCaption && native.TitleLabel is { } title)
 			{
 				native.SetTitleColor(UIColor.Label, UIControlState.Normal);
 				native.SetTitleColor(UIColor.TertiaryLabel, UIControlState.Disabled);

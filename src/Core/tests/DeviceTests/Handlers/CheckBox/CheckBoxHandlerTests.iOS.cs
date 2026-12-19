@@ -14,6 +14,33 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CheckBoxHandlerTests
 	{
 		[Fact]
+		public Task NativeCaptionUsesUIKitAlignmentUnlessContentSuppliesText()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var checkBox = new CheckBoxStub { IsChecked = true };
+				var handler = CreateHandler(checkBox);
+				var native = GetNativeCheckBox(handler);
+				native.Frame = new CGRect(0, 0, 300, 60);
+				native.SemanticContentAttribute = UISemanticContentAttribute.ForceLeftToRight;
+				native.SetTitle("Native", UIControlState.Normal);
+				native.LayoutSubviews();
+				Assert.True(native.ImageView.Frame.X > 60);
+
+				checkBox.Content = "Managed";
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				native.LayoutSubviews();
+				Assert.True(native.ImageView.Frame.X < 44);
+
+				checkBox.Content = null;
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				native.SetTitle("Native again", UIControlState.Normal);
+				native.LayoutSubviews();
+				Assert.True(native.ImageView.Frame.X > 60);
+			});
+		}
+
+		[Fact]
 		public Task ReusingCheckBoxHandlerDisconnectsDiscardedSwitchContent()
 		{
 			return InvokeOnMainThreadAsync(() =>
