@@ -1135,7 +1135,15 @@ namespace Microsoft.Maui.Graphics
 					{
 						if (segment == segmentIndex)
 						{
-							_operations.RemoveAt(segmentIndex);
+							var end = segmentIndex + 1;
+							if (!IsEmptyClose(segmentIndex))
+							{
+								// Don't let an empty Close take the place of the real one.
+								while (end < _operations.Count && _operations[end] == PathOperation.Close)
+									end++;
+							}
+
+							_operations.RemoveRange(segmentIndex, end - segmentIndex);
 							RebuildSubPathState();
 							return;
 						}

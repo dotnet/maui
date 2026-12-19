@@ -104,6 +104,30 @@ public class PathEditingStateTests
 		}
 	}
 
+	[Theory]
+	[InlineData(1)]
+	[InlineData(2)]
+	public void RemovingRealCloseDoesNotPromoteCloseOfDeletedArcOnlyFigure(int deletedFigures)
+	{
+		var path = new PathF(0, 0).LineTo(10, 0).LineTo(10, 10).LineTo(0, 10);
+		var closeIndex = path.OperationCount;
+		path.Close();
+		for (var i = 0; i < deletedFigures; i++)
+		{
+			var arcIndex = path.OperationCount;
+			path.AddArc(20, 20, 40, 40, 0, 90, false);
+			path.Close();
+			path.RemoveSegment(arcIndex);
+		}
+
+		path.RemoveSegment(closeIndex);
+
+		Assert.False(path.Closed);
+		Assert.Equal(1, path.SubPathCount);
+		Assert.False(path.IsSubPathClosed(0));
+		Assert.Equal(new[] { PathOperation.Move, PathOperation.Line, PathOperation.Line, PathOperation.Line }, path.SegmentTypes);
+	}
+
 	[Fact]
 	public void FlatteningSkipsCloseOfDeletedArcOnlyFigure()
 	{
