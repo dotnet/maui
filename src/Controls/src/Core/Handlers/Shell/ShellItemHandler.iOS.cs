@@ -313,6 +313,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
         void ITabBarManagerDelegate.OnViewDidLayoutSubviews()
         {
+            _tabManager?.DisplayMode.ApplyPendingSidebarVisibility(_tabBarController);
             ReconcileMoreNavigationStack();
             _appearanceTracker?.UpdateLayout(_tabBarController);
             UpdateNavBarHidden();
@@ -543,6 +544,8 @@ namespace Microsoft.Maui.Controls.Handlers
                 }
 
                 bool isMore = ReferenceEquals(navigationController, handler._tabBarController.MoreNavigationController);
+                if (isMore)
+                    Microsoft.Maui.Platform.AdaptiveTabTrace.Write($"H.DidShow {Microsoft.Maui.Platform.AdaptiveTabTrace.Name(viewController)} animated={animated} popSource={Microsoft.Maui.Platform.AdaptiveTabTrace.Name(popSource)} last={(_lastShownMoreController?.TryGetTarget(out var lastShown) == true ? Microsoft.Maui.Platform.AdaptiveTabTrace.Name(lastShown) + " nav=" + (lastShown.NavigationController is null ? "null" : lastShown.NavigationController == navigationController ? "more" : "other") : "none")} stack={Microsoft.Maui.Platform.AdaptiveTabTrace.Names(navigationController.ViewControllers)}");
                 if (isMore && handler._hasUsedAdaptiveTabs)
                 {
                     // UIKit does not ask for an animator for unanimated pops.
@@ -577,6 +580,22 @@ namespace Microsoft.Maui.Controls.Handlers
 
                 if (IsCurrentDelegate(handler))
                     handler.UpdateMoreCellsEnabled();
+            }
+
+            /// <summary>
+            /// UIKit reports an unanimated More pop (e.g. <c>PopToViewController(..., false)</c>) with a deferred
+            /// <see cref="DidShowViewController"/>. Reports such a pop before a layout pass reconciles the More stack,
+            /// so the stale Shell stack does not push the popped pages back.
+            /// </summary>
+            internal void SyncUnreportedPop(UINavigationController more)
+            {
+                Microsoft.Maui.Platform.AdaptiveTabTrace.Write($"H.Sync top={Microsoft.Maui.Platform.AdaptiveTabTrace.Name(more.TopViewController)} last={(_lastShownMoreController?.TryGetTarget(out var diagLast) == true ? Microsoft.Maui.Platform.AdaptiveTabTrace.Name(diagLast) + " nav=" + (diagLast.NavigationController is null ? "null" : "set") : "none")} coordinator={more.GetTransitionCoordinator() is not null}");
+                if (_lastShownMoreController is null || !_lastShownMoreController.TryGetTarget(out var previous) ||
+                    more.TopViewController is not { } shown || shown == previous ||
+                    previous.NavigationController is not null || more.GetTransitionCoordinator() is not null)
+                    return;
+
+                DidShowViewController(more, shown, false);
             }
 
             bool IsCurrentDelegate(ShellItemHandler handler) =>
@@ -1203,6 +1222,9 @@ namespace Microsoft.Maui.Controls.Handlers
 
         void ReconcileMoreNavigationStack()
         {
+            if (_hasUsedAdaptiveTabs && _tabBarController.MoreNavigationController is { } more)
+                _moreNavigationDelegate?.SyncUnreportedPop(more);
+
             if (!_hasUsedAdaptiveTabs ||
                 ((IElementHandler)this).VirtualView is not ShellItem { CurrentItem: { IsManagedPopPending: false } current } item ||
                 RendererForShellContent(current) is not ShellSectionHandler.ShellSectionHandlerAdapter renderer)

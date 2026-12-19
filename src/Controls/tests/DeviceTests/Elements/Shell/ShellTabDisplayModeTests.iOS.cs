@@ -41,9 +41,16 @@ namespace Microsoft.Maui.DeviceTests
 				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
 
 				Assert.Equal(visibilityMappings + 1, tabs.VisibilityMappings);
-				Assert.True(controller.TabBarHidden,
+				// The display mode change must not undo the override. On a compact iPhone in TabSidebar mode UIKit
+				// ignores TabBarHidden = true itself (it reads back false right after the override sets it), so
+				// compare with what the override achieved instead of assuming the tab bar can be hidden.
+				Assert.NotNull(tabs.TabBarHiddenAfterOverride);
+				if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
+					Assert.True(tabs.TabBarHiddenAfterOverride, "UIKit must honor the visibility override on iPad and Mac Catalyst.");
+				Assert.True(tabs.TabBarHiddenAfterOverride == controller.TabBarHidden,
 					$"The visibility override must keep the tab bar hidden. Hidden after override: {tabs.TabBarHiddenAfterOverride}, " +
-					$"mode {controller.Mode}, sidebar hidden {controller.Sidebar.Hidden}, size class {controller.TraitCollection.HorizontalSizeClass}.");
+					$"hidden now: {controller.TabBarHidden}, mode {controller.Mode}, sidebar hidden {controller.Sidebar.Hidden}, " +
+					$"size class {controller.TraitCollection.HorizontalSizeClass}.");
 			});
 		}
 
@@ -266,6 +273,7 @@ namespace Microsoft.Maui.DeviceTests
 			var first = new ContentPage();
 			var shell = await CreateTwoTabShellAsync(first, new ContentPage());
 			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Automatic);
+			Microsoft.Maui.Platform.AdaptiveTabTrace.Log = new System.Text.StringBuilder();
 			await CreateHandlerAndAddToWindow(shell, async () =>
 			{
 				await OnNavigatedToAsync(first);
@@ -297,7 +305,10 @@ namespace Microsoft.Maui.DeviceTests
 							var actual = controller.Sidebar.Hidden;
 							// Distinguish a sidebar state the product never requested from one UIKit refuses.
 							controller.Sidebar.Hidden = sidebarHidden;
-							Assert.Fail($"{step} (layout pass {i}): expected Sidebar.Hidden={sidebarHidden}, actual {actual}; " +
+							controller.View.SetNeedsLayout();
+							controller.View.LayoutIfNeeded();
+							var afterDirectLayout = controller.Sidebar.Hidden;
+							Assert.Fail($"TRACE{Microsoft.Maui.Platform.AdaptiveTabTrace.Log} || directAfterLayout={afterDirectLayout} {step} (layout pass {i}): expected Sidebar.Hidden={sidebarHidden}, actual {actual}; " +
 								$"before layout {sidebarHiddenBeforeLayout}, mode {controller.Mode}, " +
 								$"size class {controller.TraitCollection.HorizontalSizeClass}, TabBar.Hidden {controller.TabBar?.Hidden}, " +
 								$"setting it directly keeps {controller.Sidebar.Hidden}.");
@@ -356,7 +367,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true)]
 		public async Task ChangingOverflowTabModeFromAppearingKeepsPopDestination(bool useShellHandlerHierarchy, bool rootDestination)
 		{
-			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
+			// Default only overflows into More where Shell forces compact tabs (iPad and Mac Catalyst). With the
+			// Regular trait this test forces on an iPhone, UIKit shows all seven tabs and selects the section directly.
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
+				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
 				return;
 
 			if (useShellHandlerHierarchy)
@@ -575,6 +589,7 @@ namespace Microsoft.Maui.DeviceTests
 					more.GetTransitionCoordinator() is null && controller.GetTransitionCoordinator() is null,
 					timeout: 5000, message: "The pushed detail must move to More when the section overflows.");
 				var list = more.ViewControllers[0];
+				Microsoft.Maui.Platform.AdaptiveTabTrace.Log = new System.Text.StringBuilder();
 				if (popToMoreList)
 				{
 					Assert.NotSame(nativeRoot, list);
@@ -669,7 +684,14 @@ namespace Microsoft.Maui.DeviceTests
 					var selectedName = ReferenceEquals(selected, navigation) ? "section" : ReferenceEquals(selected, more) ? "more" : selected?.GetType().Name;
 					return $"Selected {selectedName}, mode {controller.Mode}, size class {controller.TraitCollection.HorizontalSizeClass}, " +
 						$"more {DescribeStack(more, known)}, section {DescribeStack(navigation, known)}, Shell stack {section.Stack.Count}, " +
-						$"current page {shell.CurrentPage?.Title}, more transition {more.GetTransitionCoordinator() is not null}.";
+						$"current page {shell.CurrentPage?.Title}, more transition {more.GetTransitionCoordinator() is not null}. TRACE " +
+						TraceTail();
+				}
+
+				static string TraceTail()
+				{
+					var text = Microsoft.Maui.Platform.AdaptiveTabTrace.Log?.ToString() ?? "";
+					return text.Length > 5000 ? "..." + text.Substring(text.Length - 5000) : text;
 				}
 
 				UIViewController[] PopMoreToList()
@@ -848,10 +870,11 @@ namespace Microsoft.Maui.DeviceTests
 					"The top page must be shown in More.", DescribeState);
 				var retainedStack = more.ViewControllers[..^2];
 				Assert.Contains(nativeTop, more.PopToViewController(nativeDestination, false));
+				var stackAfterPop = DescribeStack(more, ("root", nativeRoot), ("destination", nativeDestination), ("top", nativeTop));
 
 				var section = shell.CurrentItem.CurrentItem;
 				await AssertEventuallyWithState(() => section.Stack.Count == 2 && section.Stack[1] == destination,
-					"The native pop must sync the Shell stack.", DescribeState);
+					"The native pop must sync the Shell stack.", () => $"{DescribeState()} More right after the pop: {stackAfterPop}.");
 				controller.View.SetNeedsLayout();
 				controller.View.LayoutIfNeeded();
 				Assert.Equal(retainedStack, more.ViewControllers);
@@ -865,7 +888,7 @@ namespace Microsoft.Maui.DeviceTests
 					var selectedName = ReferenceEquals(selected, more) ? "more" : selected?.GetType().Name;
 					return $"Selected {selectedName}, mode {controller.Mode}, size class {controller.TraitCollection.HorizontalSizeClass}, " +
 						$"more {DescribeStack(more, ("root", nativeRoot))}, current page {shell.CurrentPage?.Title}, " +
-						$"Shell stack {shell.CurrentItem.CurrentItem.Stack.Count}.";
+						$"Shell stack {shell.CurrentItem.CurrentItem.Stack.Count}, more delegate {more.WeakDelegate?.GetType().Name ?? "<none>"}.";
 				}
 			});
 		}
