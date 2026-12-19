@@ -310,6 +310,7 @@ namespace Microsoft.Maui.Controls.Platform
 			internal void SetOverride(WBrush? value)
 			{
 				PreserveLiveValue();
+				AdaptiveTabDiagnostics.Write($"BG.SetOverride {AdaptiveTabDiagnostics.Describe(target, property)} savedBinding={_backgroundBinding is not null} value#{(value is null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value))}");
 				// Background changes can synchronously exit Sidebar and restore the snapshot.
 				_appliedValue = new((object?)value ?? DependencyProperty.UnsetValue);
 				_hasAppliedValue = true;
@@ -322,6 +323,7 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				bool wasApplied = _hasAppliedValue;
 				_hasAppliedValue = false;
+				AdaptiveTabDiagnostics.Write($"BG.Restore force={force} wasApplied={wasApplied} matches={_appliedValue.Matches(target.ReadLocalValue(property))} {AdaptiveTabDiagnostics.Describe(target, property)} savedBinding={_backgroundBinding is not null} sameBinding={ReferenceEquals(target.GetBindingExpression(property)?.ParentBinding, _backgroundBinding)}");
 				if (!force && ((wasApplied && !_appliedValue.Matches(target.ReadLocalValue(property))) ||
 					(target.GetBindingExpression(property)?.ParentBinding is { } current &&
 						!ReferenceEquals(current, _backgroundBinding))))
@@ -372,7 +374,15 @@ namespace Microsoft.Maui.Controls.Platform
 				(_appliedResources ??= new AppliedValue[_keys.Length])[index] = new(brush);
 				_appliedMask |= 1 << index;
 				_liveMappingMask &= ~(1 << index);
-				_target.Resources[_keys[index]] = brush;
+				try
+				{
+					_target.Resources[_keys[index]] = brush;
+				}
+				catch (System.Exception ex)
+				{
+					AdaptiveTabDiagnostics.Write($"FG.SetReplayedResource THREW 0x{ex.HResult:X8} key={_keys[index]} target={_target.GetType().Name} loaded={_target.IsLoaded} count={_target.Resources.Count} brush#{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(brush)} inTree={_target.XamlRoot is not null}");
+					throw;
+				}
 			}
 
 			internal void MarkLiveResourceMapping(int index) => _liveMappingMask |= 1 << index;

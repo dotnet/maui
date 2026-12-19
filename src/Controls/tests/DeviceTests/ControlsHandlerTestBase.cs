@@ -152,7 +152,11 @@ namespace Microsoft.Maui.DeviceTests
 
 			TestRunnerLogger.LogDebug($"Before InvokeOnMainThreadAsync");
 
+#if WINDOWS
+			return WithAdaptiveTabDiagnostics(InvokeOnMainThreadAsync(async () =>
+#else
 			return InvokeOnMainThreadAsync(async () =>
+#endif
 			{
 				TestRunnerLogger.LogDebug($"Starting InvokeOnMainThreadAsync");
 				IWindow window = CreateWindowForContent(view);
@@ -286,8 +290,35 @@ namespace Microsoft.Maui.DeviceTests
 					if (stopwatch.ElapsedMilliseconds > 15000)
 						TestRunnerLogger.LogError($"Test took longer than 15 seconds to complete.");
 				}
+#if WINDOWS
+			}));
+#else
 			});
+#endif
 		}
+#if WINDOWS
+		// DIAGNOSTIC ONLY (draft PR): attach adaptive tab restore decisions to failures.
+		static async Task WithAdaptiveTabDiagnostics(Task task)
+		{
+			var log = new System.Text.StringBuilder();
+			Microsoft.Maui.Controls.Platform.AdaptiveTabDiagnostics.Log = log;
+			try
+			{
+				await task;
+			}
+			catch (Exception ex) when (log.Length > 0)
+			{
+				var text = log.ToString();
+				if (text.Length > 6000)
+					text = "..." + text.Substring(text.Length - 6000);
+				throw new Exception("DIAG" + text, ex);
+			}
+			finally
+			{
+				Microsoft.Maui.Controls.Platform.AdaptiveTabDiagnostics.Log = null;
+			}
+		}
+#endif
 
 		/// <summary>
 		/// This is more complicated as we have different logic depending on the view being focused or not.
