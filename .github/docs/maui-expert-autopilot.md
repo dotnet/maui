@@ -209,7 +209,10 @@ How the fixes are published:
   `rules/dimension-{id}.md`, so a dimension worker reads its own rules, not all 32. A re-review that Autopilot requests
   after a fix round re-runs only the dimensions with findings in the previous review plus those the changes since it
   route to (always including 5 and 6), and those workers review `delta.diff`, the change since the previous review,
-  not the whole PR again; the review says which dimensions it re-checked. The first review of a loop, the full review
+  not the whole PR again; the review says which dimensions it re-checked. When the previous review was partly incomplete (some
+  dimension workers didn't finish), it lists them under "Dimensions that didn't finish", and the re-review runs those
+  again and stays scoped. Before, any incomplete review made the next one a full review, which reopened the whole PR
+  every round (on #41953 a full review after a fix round raised 7 new blocking findings). The first review of a loop, the full review
   before the loop finishes as ready, and any review where the scope can't be worked out cover every routed dimension
   on the whole PR. Complexity Reduction (16) runs only when a PR adds 300 or more lines of shipped source, Trimming/AOT
   (18) only for `[ElementHandler]`, reflection or trimming-annotation changes, Public API (7) only for `PublicAPI.*.txt`
