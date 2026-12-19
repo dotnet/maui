@@ -327,6 +327,17 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		// ResourceDictionary.ContainsKey can also report framework theme resources, so check local entries.
+		static bool HasLocalResource(UI.Xaml.ResourceDictionary resources, string key)
+		{
+			foreach (var entry in resources)
+			{
+				if (Equals(entry.Key, key))
+					return true;
+			}
+			return false;
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -847,7 +858,7 @@ namespace Microsoft.Maui.DeviceTests
 				tabs.SelectedTabColor = Colors.Orange;
 				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[key]).Color);
 				tabs.SelectedTabColor = null;
-				Assert.False(nav.TopNavArea.Resources.ContainsKey(key));
+				Assert.False(HasLocalResource(nav.TopNavArea.Resources, key));
 			});
 		}
 
@@ -901,8 +912,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(item.SelectedTitleColor).Color);
 				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(item.UnselectedTitleColor).Color);
 				tabs.BarTextColor = null;
-				Assert.False(resources.ContainsKey(selectedKey));
-				Assert.False(resources.ContainsKey(unselectedKey));
+				Assert.False(HasLocalResource(resources, selectedKey));
+				Assert.False(HasLocalResource(resources, unselectedKey));
 				Assert.Null(item.SelectedTitleColor);
 				Assert.Null(item.UnselectedTitleColor);
 
@@ -1189,7 +1200,7 @@ namespace Microsoft.Maui.DeviceTests
 				if (hadNativeIndicator)
 					Assert.Same(nativeBrush, pane.Resources[key]);
 				else
-					Assert.False(pane.Resources.ContainsKey(key));
+					Assert.False(HasLocalResource(pane.Resources, key));
 
 				tabs.SelectedTabColor = Colors.Orange;
 				var liveBrush = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
@@ -2005,7 +2016,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(unselectedTitle, item.UnselectedTitleColor);
 				Assert.Equal(Colors.Pink.ToWindowsColor(), selectedIcon.Color);
 				Assert.Equal(0.5, unselectedIcon.Opacity);
-				Assert.Equal(0.6, selectedTitle.Opacity);
+				// WinUI stores brush opacity in single precision, so 0.6 reads back as (float)0.6.
+				Assert.Equal((float)0.6, selectedTitle.Opacity);
 				Assert.Equal(Colors.Yellow.ToWindowsColor(), unselectedTitle.Color);
 			});
 		}
