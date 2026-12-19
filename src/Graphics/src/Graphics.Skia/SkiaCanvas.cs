@@ -832,9 +832,15 @@ namespace Microsoft.Maui.Graphics.Skia
 
 		protected override void PlatformConcatenateTransform(Matrix3x2 transform)
 		{
-			// Post-concatenation uses output coordinates, so rasterization scale, not drawable zoom, scales the offset.
-			transform.M31 *= DisplayTransformScale.X;
-			transform.M32 *= DisplayTransformScale.Y;
+			// Convert the logical transform to raster coordinates before post-concatenating it.
+			var (scaleX, scaleY) = DisplayTransformScale;
+			if (scaleX != scaleY)
+			{
+				transform.M12 *= scaleY / scaleX;
+				transform.M21 *= scaleX / scaleY;
+			}
+			transform.M31 *= scaleX;
+			transform.M32 *= scaleY;
 			_canvas.SetMatrix(SKMatrix44.Concat(_canvas.TotalMatrix44, new SKMatrix44(transform.AsMatrix())));
 		}
 
