@@ -108,6 +108,16 @@ internal static class DeferredItemsSnapshot
 			return true;
 
 		// Notifications describe the changed positions, but may carry backing values rather than projected rows.
+		if (source is IReadOnlyList<object> list)
+		{
+			if (start < 0 || start > list.Count - items.Length)
+				return false;
+
+			for (var i = 0; i < items.Length; i++)
+				items[i] = list[start + i];
+			return true;
+		}
+
 		var end = start + items.Length;
 		var index = 0;
 		foreach (var item in source)

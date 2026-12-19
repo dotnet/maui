@@ -679,6 +679,57 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public IEnumerator GetEnumerator() => source.Select(item => $"Row {item}").GetEnumerator();
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void IndexedProjectedAppendReadsOnlyTheAppendedRow(bool deferred)
+		{
+			var dispatcher = new DeferredCollectionDispatcher(deferred);
+			var source = new RangeCollection { 1, 2, 3 };
+			var projection = new IndexedProjection(source);
+			var collection = new MarshalingObservableCollection.OwnedSnapshot(projection, dispatcher);
+			var previouslyEnumerated = projection.EnumeratedRows;
+
+			source.Add(4);
+			dispatcher.Drain();
+
+			Assert.Equal(new object[] { "Row 1", "Row 2", "Row 3", "Row 4" }, collection);
+			Assert.Equal(previouslyEnumerated, projection.EnumeratedRows);
+			Assert.Equal(1, projection.IndexedReads);
+		}
+
+		sealed class IndexedProjection(RangeCollection source) : IReadOnlyList<object>, INotifyCollectionChanged
+		{
+			public int EnumeratedRows { get; private set; }
+			public int IndexedReads { get; private set; }
+			public int Count => source.Count;
+			public object this[int index]
+			{
+				get
+				{
+					IndexedReads++;
+					return $"Row {source[index]}";
+				}
+			}
+
+			public event NotifyCollectionChangedEventHandler CollectionChanged
+			{
+				add => source.CollectionChanged += value;
+				remove => source.CollectionChanged -= value;
+			}
+
+			public IEnumerator<object> GetEnumerator()
+			{
+				foreach (var item in source)
+				{
+					EnumeratedRows++;
+					yield return $"Row {item}";
+				}
+			}
+
+			IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+		}
+
 		[Fact]
 		public void DeferredReplacementsCaptureBothReusedPayloads()
 		{
@@ -745,11 +796,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			collection.Dispose();
 		}
 
-		sealed class DeferredCollectionDispatcher : IDispatcher, MarshalingObservableCollection.ICollectionChangeDispatcher
+		sealed class DeferredCollectionDispatcher(bool deferred = true) : IDispatcher, MarshalingObservableCollection.ICollectionChangeDispatcher
 		{
 			readonly Queue<Action> _pending = new();
 
-			public bool IsDispatchRequired => true;
+			public bool IsDispatchRequired => deferred;
 			public bool Dispatch(Action action)
 			{
 				_pending.Enqueue(action);
