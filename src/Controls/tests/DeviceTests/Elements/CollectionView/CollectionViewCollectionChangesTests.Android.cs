@@ -802,6 +802,62 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task GroupedRootReplacementPublishesSilentChildEditBeforeYoungerInsertion(bool deferred)
+		{
+			var group = new RangeObservableCollection<string>("a", "b");
+			var groups = new ObservableCollection<ObservableCollection<string>> { group };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = adapter.ItemsSource;
+				var child = source.GetGroupItemsViewSource(0);
+				using var observer = new RecordingObserver(recycler, source, deferred ? 3 : 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					if (deferred)
+					{
+						Task.Run(() =>
+						{
+							group[1] = "z";
+							group.SetSilently(0, "x");
+							groups[0] = group;
+							group.Add("y");
+						}).GetAwaiter().GetResult();
+
+						Assert.Empty(observer.Events);
+						AssertItems(source, "a", "b");
+						await DispatchBarrier(view);
+					}
+					else
+					{
+						group.SetSilently(0, "x");
+						AssertItems(source, "a", "b");
+						groups[0] = group;
+						AssertItems(source, "x", "b");
+						group.Add("y");
+					}
+
+					Assert.Equal(deferred
+						? new[] { "change:1:1|a,z", "change:0:2|x,z", "insert:2:1|x,z,y" }
+						: new[] { "change:0:2|x,b", "insert:2:1|x,b,y" }, observer.Events);
+					Assert.Same(child, source.GetGroupItemsViewSource(0));
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public Task DeferredGroupedRootResetPublishesSilentChildEditBeforeYoungerInsertion(bool earlierReplacement)
 		{
 			var group = new RangeObservableCollection<string>("a", "b");

@@ -26,6 +26,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		Dictionary<IEnumerable, int> _observedGroupCounts;
 		bool _dispatchStopped;
 		Dictionary<IEnumerable, Queue<ObservableItemsSource>> _deliveringGroupSnapshots;
+		Dictionary<IEnumerable, List<object>> _deliveringReplacementRows;
 		List<IItemsViewSource> _groups = new List<IItemsViewSource>();
 		Dictionary<IEnumerable, (MarshalingObservableCollection Snapshot, int Index, bool Repeated)> _groupSnapshots;
 		readonly bool _hasGroupHeaders;
@@ -725,15 +726,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (args.Action == NotifyCollectionChangedAction.Move)
 				return deliver;
 
-			if (args.Action == NotifyCollectionChangedAction.Replace && args.NewItems.Count == args.OldItems.Count)
-			{
-				int i = 0;
-				while (i < args.NewItems.Count && ReferenceEquals(args.NewItems[i], args.OldItems[i]))
-					i++;
-				if (i == args.NewItems.Count)
-					return deliver;
-			}
-
 			lock (_pendingGroupSnapshots)
 			{
 				if (_disposed || _dispatchStopped)
@@ -755,10 +747,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							if (previousCount > 0 && reset.OriginalChange is null && group is IList list)
 							{
 								// Capture silent edits now, without reading ahead of younger child notifications.
-								var rows = new List<object>(list.Count);
-								for (var i = 0; i < list.Count; i++)
-									rows.Add(list[i]);
-								(resetRows ??= new(ReferenceEqualityComparer.Instance)).Add(group, rows);
+								(resetRows ??= new(ReferenceEqualityComparer.Instance)).Add(group, CaptureListRows(list));
 							}
 							for (int i = previousCount; i < count; i++)
 								PrepareGroupSnapshot(ref snapshots, group);
@@ -774,9 +763,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (args.NewItems != null)
 					{
 						UpdateObservableGroupCounts(_observedGroupCounts, args.NewItems, 1);
-						if (deferred)
-							PrepareNewGroupSnapshots(ref snapshots, args.NewItems,
-								args.Action == NotifyCollectionChangedAction.Replace ? args.OldItems : null);
+						var replaced = args.Action == NotifyCollectionChangedAction.Replace ? args.OldItems : null;
+						if (deferred || replaced is not null)
+						{
+							var rows = PrepareNewGroupSnapshots(ref snapshots, args.NewItems, replaced, deferred);
+							if (rows is not null)
+								deliver = CreateReplacementRowsDelivery(rows, deliver);
+						}
 					}
 				}
 
@@ -808,7 +801,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			deliver();
 		};
 
-		void PrepareNewGroupSnapshots(ref Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, IList newItems, IList replacedItems)
+		Action CreateReplacementRowsDelivery(Dictionary<IEnumerable, List<object>> rows, Action deliver) => () =>
+		{
+			var previous = _deliveringReplacementRows;
+			_deliveringReplacementRows = rows;
+			try
+			{
+				deliver();
+			}
+			finally
+			{
+				_deliveringReplacementRows = previous;
+			}
+		};
+
+		Dictionary<IEnumerable, List<object>> PrepareNewGroupSnapshots(
+			ref Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, IList newItems, IList replacedItems, bool deferred)
 		{
 			// ReplaceGroups can reuse only the occurrences in this event's old range.
 			var single = replacedItems?.Count == 1 ? replacedItems[0] : null;
@@ -819,18 +827,38 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				UpdateObservableGroupCounts(reusable, replacedItems, 1);
 			}
 
+			Dictionary<IEnumerable, List<object>> rows = null;
 			for (int i = 0; i < newItems.Count; i++)
 			{
 				if (newItems[i] is not (IEnumerable group and INotifyCollectionChanged))
 					continue;
 
-				if (ReferenceEquals(single, group))
+				var retained = ReferenceEquals(single, group);
+				if (retained)
 					single = null;
 				else if (reusable?.TryGetValue(group, out var count) == true && count > 0)
+				{
 					reusable[group] = count - 1;
-				else
+					retained = true;
+				}
+
+				if (retained && group is IList list && rows?.ContainsKey(group) != true)
+				{
+					// Publish silent child edits at the root replacement, not at a younger child event.
+					(rows ??= new(ReferenceEqualityComparer.Instance)).Add(group, CaptureListRows(list));
+				}
+				else if (!retained && deferred)
 					PrepareGroupSnapshot(ref snapshots, group);
 			}
+			return rows;
+		}
+
+		static List<object> CaptureListRows(IList list)
+		{
+			var rows = new List<object>(list.Count);
+			for (int n = 0; n < list.Count; n++)
+				rows.Add(list[n]);
+			return rows;
 		}
 
 		void PrepareGroupSnapshot(ref Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, IEnumerable group)
@@ -1068,6 +1096,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				dispatcher.InvalidateGroupedBacklog();
 			var prepared = _deliveringGroupSnapshots;
 			_deliveringGroupSnapshots = null;
+			var replacementRows = _deliveringReplacementRows;
+			_deliveringReplacementRows = null;
 			var reset = args as MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs;
 			var logicalChange = reset?.OriginalChange ?? reset;
 			var rootEditIndex = reset?.RootEditIndex ?? -1;
@@ -1090,7 +1120,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				// Keep the full-refresh notification, but retain group identity across identifiable root edits.
 				logicalChange ??= args;
-				if (TryReconcileIndexedMixedRootChange(logicalChange, prepared, rootEditIndex))
+				if (TryReconcileIndexedMixedRootChange(logicalChange, prepared, rootEditIndex, replacementRows))
 					NotifyAllItemsChanged();
 				else
 					Reload(prepared: prepared, logicalChange: logicalChange, notifyInsertion: false, rootRemovalIndex: rootRemovalIndex);
@@ -1106,7 +1136,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Remove(args);
 					break;
 				case NotifyCollectionChangedAction.Replace:
-					Replace(args, prepared);
+					Replace(args, prepared, replacementRows);
 					break;
 				case NotifyCollectionChangedAction.Move:
 					Move(args);
@@ -1143,7 +1173,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		bool TryReconcileIndexedMixedRootChange(NotifyCollectionChangedEventArgs change,
-			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, int inferredMoveSourceIndex)
+			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, int inferredMoveSourceIndex,
+			Dictionary<IEnumerable, List<object>> replacementRows)
 		{
 			if (change is not ({ Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 } or
 				{ Action: NotifyCollectionChangedAction.Replace, NewStartingIndex: >= 0, OldStartingIndex: >= 0 } or
@@ -1204,7 +1235,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				foreach (var item in incoming)
 					if (item is IEnumerable group and not string)
 						added.Add(group);
-				ReplaceGroups(oldGroupIndex, removedGroupCount, newGroupIndex, added, prepared);
+				ReplaceGroups(oldGroupIndex, removedGroupCount, newGroupIndex, added, prepared, replacementRows);
 			}
 			_groupOffsets.Invalidate();
 			_hasNonGroupItems = _groupSource.Count != _groups.Count;
@@ -1823,7 +1854,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return itemCount;
 		}
 
-		void Replace(NotifyCollectionChangedEventArgs args, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
+		void Replace(NotifyCollectionChangedEventArgs args, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared,
+			Dictionary<IEnumerable, List<object>> replacementRows)
 		{
 			var groupCount = args.NewItems.Count;
 
@@ -1833,7 +1865,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					args.OldStartingIndex >= 0 && args.NewStartingIndex >= 0)
 				{
 					// Keep surviving group snapshots so queued child changes are applied in order.
-					ReplaceGroups(args.OldStartingIndex, args.OldItems.Count, args.NewStartingIndex, args.NewItems, prepared);
+					ReplaceGroups(args.OldStartingIndex, args.OldItems.Count, args.NewStartingIndex, args.NewItems, prepared, replacementRows);
 					RefreshMaterializedGroups(args.NewStartingIndex, args.NewStartingIndex + groupCount);
 					NotifyAllItemsChanged();
 					return;
@@ -1852,7 +1884,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var start = Math.Min(oldStartIndex, newStartIndex);
 			var end = Math.Max(oldStartIndex, newStartIndex) + groupCount;
 			var absolutePosition = GetAbsolutePosition(_groups[start], 0);
-			var newItemCount = ReplaceGroups(oldStartIndex, groupCount, newStartIndex, args.NewItems, prepared);
+			var newItemCount = ReplaceGroups(oldStartIndex, groupCount, newStartIndex, args.NewItems, prepared, replacementRows);
 			// The incoming range was already materialized by ReplaceGroups. Rebind any refreshed siblings too.
 			var refreshed = RefreshMaterializedGroups(newStartIndex, newStartIndex + groupCount);
 			if (newItemCount != oldItemCount || refreshed.CountChanged)
@@ -1881,7 +1913,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		int ReplaceGroups(int oldIndex, int oldCount, int newIndex, IList newGroups,
-			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
+			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, Dictionary<IEnumerable, List<object>> replacementRows = null)
 		{
 			// Match only within the replaced range and consume each old snapshot at most once.
 			if (oldCount == 1 && newGroups.Count == 1)
@@ -1893,6 +1925,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					var previousCount = single.Count;
 					if (single is ListSource plain)
 						plain.RefreshMaterializedItems();
+					else
+						RefreshReplacementRows(single, replacementRows);
 					if (oldIndex != newIndex)
 					{
 						_groups.RemoveAt(oldIndex);
@@ -1918,6 +1952,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			for (int n = 0; n < sources.Length; n++)
 			{
 				sources[n] = ReuseOrCreateGroupSource(snapshots, (IEnumerable)newGroups[n], prepared, refreshDeferredItems: true);
+				RefreshReplacementRows(sources[n], replacementRows);
 				itemCount += sources[n].Count;
 			}
 			_groups.InsertRange(newIndex, sources);
@@ -1925,6 +1960,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			DisposeUnusedGroupSnapshots(snapshots);
 			return itemCount;
+		}
+
+		static void RefreshReplacementRows(IItemsViewSource source, Dictionary<IEnumerable, List<object>> rows)
+		{
+			if (rows is not null && source is ObservableItemsSource { Snapshot: { } snapshot } &&
+				rows.TryGetValue(snapshot.OriginalCollection, out var items))
+			{
+				snapshot.Clear();
+				snapshot.AddRange(items);
+			}
 		}
 
 		void Move(NotifyCollectionChangedEventArgs args)
