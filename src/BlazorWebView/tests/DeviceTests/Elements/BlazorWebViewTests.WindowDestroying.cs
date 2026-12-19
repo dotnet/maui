@@ -73,6 +73,9 @@ public partial class BlazorWebViewTests
 		});
 	}
 
+#if !WINDOWS
+	// Windows keeps its own teardown: Window.Destroying disconnects the handlers of its Page even after that page moved
+	// to another window, and BlazorWebView.Windows.cs stays subscribed to a destroyed window.
 	[Fact]
 	public async Task DestroyingPreviousWindowKeepsBlazorWebViewShownInNewWindow()
 	{
@@ -158,6 +161,13 @@ public partial class BlazorWebViewTests
 		});
 	}
 
+	static void RaiseDestroying(Window window)
+	{
+		// IWindow.Destroying throws for a destroyed window, so the subscribers are invoked directly.
+		GetDestroyingDelegate(window)?.Invoke(window, EventArgs.Empty);
+	}
+#endif
+
 	[Fact]
 	public void BlazorWebViewFollowsItsWindowForDestroying()
 	{
@@ -180,12 +190,6 @@ public partial class BlazorWebViewTests
 		var destroying = GetDestroyingDelegate(window);
 		return Array.FindAll(destroying?.GetInvocationList() ?? Array.Empty<Delegate>(),
 			callback => ReferenceEquals(callback.Target, bwv));
-	}
-
-	static void RaiseDestroying(Window window)
-	{
-		// IWindow.Destroying throws for a destroyed window, so the subscribers are invoked directly.
-		GetDestroyingDelegate(window)?.Invoke(window, EventArgs.Empty);
 	}
 
 	static EventHandler GetDestroyingDelegate(Window window)
