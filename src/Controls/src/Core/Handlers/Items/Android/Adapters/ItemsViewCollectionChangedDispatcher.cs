@@ -1709,7 +1709,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool CanDeliverRootRemovalInline(MarshalingObservableCollection snapshot, IList removed, int index, int count)
 		{
 			if (_collectionView is not { IsGrouped: true, AnchorMode: ScrollAnchorMode.None,
-					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } ||
+					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView or
+						ItemsUpdatingScrollMode.KeepLastItemInView } view ||
 				snapshot.OriginalCollection is not IList || _pendingMainThreadChangeCount != 0 ||
 				_pendingSelectionCount != 0 || _pending.Count == 0 || _pending.Count != _pendingChangeCount ||
 				GroupedSource is not { HasOnlyGroupedItems: true } grouped)
@@ -1727,7 +1728,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return groupIndex >= 0 && (groupIndex < index || groupIndex >= index + count);
 			}
 
-			return GetIndexedBacklog().CanRemoveRootGroups(grouped, removed);
+			return view.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepLastItemInView &&
+				GetIndexedBacklog().CanRemoveRootGroups(grouped, removed);
 		}
 
 		bool CanRemoveAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index, int count)

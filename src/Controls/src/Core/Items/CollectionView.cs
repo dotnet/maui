@@ -151,6 +151,9 @@ namespace Microsoft.Maui.Controls
 	/// moves and replacements in other uniquely occurring groups are queued.
 	/// With <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, this also applies to a tail removal within the group.
 	/// The removal notification then precedes those notifications. A pending selection or scroll can still defer it.
+	/// With <see cref="ScrollAnchorMode.None"/> in any of the three scroll modes, an indexed removal from a grouped
+	/// <c>IList</c> root can also run immediately outside native layout when the only pending changes are indexed
+	/// background replacements in one uniquely occurring group that survives the removal.
 	/// Other removals may wait behind pending changes,
 	/// delaying adapter lookup updates and removal notifications until delivery.
 	/// With <see cref="ScrollAnchorMode.None"/> in any of the three scroll modes, a removal from a uniquely occurring <c>IList</c>

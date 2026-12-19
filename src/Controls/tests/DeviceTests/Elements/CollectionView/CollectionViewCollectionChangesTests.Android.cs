@@ -5080,6 +5080,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, ItemsUpdatingScrollMode.KeepScrollOffset)]
 		[InlineData(false, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(false, ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(true, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		public Task SynchronousGroupedRootRemovalOnlyOvertakesSurvivingChildReplacement(bool replaceRemovedGroup,
 			ItemsUpdatingScrollMode scrollMode)
 		{
