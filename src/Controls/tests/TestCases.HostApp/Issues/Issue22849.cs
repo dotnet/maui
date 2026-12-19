@@ -22,7 +22,24 @@ public class Issue22849 : ContentPage
 
 		var layout = new Grid { RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star) } };
 		layout.Add(status);
-		layout.Add(collectionView, 0, 1);
 		Content = layout;
+		layout.Loaded += AddCollectionView;
+
+		void AddCollectionView(object sender, EventArgs args)
+		{
+			layout.Loaded -= AddCollectionView;
+
+			const string switchName = "Microsoft.Maui.Controls.Windows.EnableLegacyCollectionViewGroupFooterInteraction";
+			AppContext.TryGetSwitch(switchName, out var previousValue);
+			AppContext.SetSwitch(switchName, true);
+			try
+			{
+				layout.Add(collectionView, 0, 1);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previousValue);
+			}
+		}
 	}
 }

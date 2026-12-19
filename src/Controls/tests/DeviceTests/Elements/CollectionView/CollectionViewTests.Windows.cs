@@ -23,6 +23,8 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		const string InteractiveGroupFooterSwitch = "Microsoft.Maui.Controls.Windows.EnableLegacyCollectionViewGroupFooterInteraction";
+
 		[Theory]
 		[InlineData("Background")]
 		[InlineData("Remove")]
@@ -1932,7 +1934,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, SelectionMode.Single, true)]
 		[InlineData(true, SelectionMode.Multiple, false)]
 		[InlineData(true, SelectionMode.Multiple, true)]
-		public async Task LegacyGroupFooterCompatibilitySwitchRestoresLegacyBehavior(bool useGridLayout, SelectionMode selectionMode, bool useLegacyBehavior)
+		public async Task LegacyGroupFooterPreservesSelectionAndHitTestingUnlessOptedIn(bool useGridLayout, SelectionMode selectionMode, bool enableInteraction)
 		{
 			SetupBuilder();
 
@@ -1952,9 +1954,9 @@ namespace Microsoft.Maui.DeviceTests
 				GroupFooterTemplate = new Controls.DataTemplate(() => realizedFooter = new Label { Text = "Group footer" })
 			};
 
-			const string switchName = "Microsoft.Maui.Controls.Windows.DisableLegacyCollectionViewGroupFooterHitTesting";
-			AppContext.TryGetSwitch(switchName, out var previousValue);
-			AppContext.SetSwitch(switchName, useLegacyBehavior);
+			AppContext.TryGetSwitch(InteractiveGroupFooterSwitch, out var previousValue);
+			if (enableInteraction)
+				AppContext.SetSwitch(InteractiveGroupFooterSwitch, true);
 			try
 			{
 				await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
@@ -1968,26 +1970,26 @@ namespace Microsoft.Maui.DeviceTests
 					var row = Assert.Single(list.Items.OfType<ItemTemplateContext>().Where(item => !ReferenceEquals(item, footer)));
 
 					Assert.Same(group, realizedFooter.BindingContext);
-					Assert.Equal(!useLegacyBehavior, ((UIElement)list.ContainerFromItem(footer)).IsHitTestVisible);
+					Assert.Equal(enableInteraction, ((UIElement)list.ContainerFromItem(footer)).IsHitTestVisible);
 					Assert.True(((UIElement)list.ContainerFromItem(row)).IsHitTestVisible);
 
 					if (selectionMode == SelectionMode.Single)
 					{
 						collectionView.SelectedItem = group;
 						Assert.Same(group, collectionView.SelectedItem);
-						Assert.Same(useLegacyBehavior ? footer : null, list.SelectedItem);
+						Assert.Same(enableInteraction ? null : footer, list.SelectedItem);
 					}
 					else
 					{
 						collectionView.SelectedItems.Add(group);
 						Assert.Same(group, Assert.Single(collectionView.SelectedItems));
-						if (useLegacyBehavior)
-							Assert.Same(footer, Assert.Single(list.SelectedItems));
-						else
+						if (enableInteraction)
 							Assert.Empty(list.SelectedItems);
+						else
+							Assert.Same(footer, Assert.Single(list.SelectedItems));
 					}
 
-					Assert.Equal(useLegacyBehavior, realizedFooter.IsItemSelected);
+					Assert.Equal(!enableInteraction, realizedFooter.IsItemSelected);
 
 					if (selectionMode == SelectionMode.Single)
 					{
@@ -2005,7 +2007,8 @@ namespace Microsoft.Maui.DeviceTests
 			}
 			finally
 			{
-				AppContext.SetSwitch(switchName, previousValue);
+				if (enableInteraction)
+					AppContext.SetSwitch(InteractiveGroupFooterSwitch, previousValue);
 			}
 		}
 
@@ -2035,7 +2038,18 @@ namespace Microsoft.Maui.DeviceTests
 				GroupFooterTemplate = new Controls.DataTemplate(() => new Button { Text = "Footer button" })
 			};
 
-			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			AppContext.TryGetSwitch(InteractiveGroupFooterSwitch, out var previousValue);
+			AppContext.SetSwitch(InteractiveGroupFooterSwitch, true);
+			try
+			{
+				await RunInteractiveFooterTest();
+			}
+			finally
+			{
+				AppContext.SetSwitch(InteractiveGroupFooterSwitch, previousValue);
+			}
+
+			Task RunInteractiveFooterTest() => CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
 			{
 				var list = handler.PlatformView;
 				GroupFooterItemTemplateContext footer = null;

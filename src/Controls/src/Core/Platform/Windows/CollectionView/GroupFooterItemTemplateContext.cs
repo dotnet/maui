@@ -7,12 +7,12 @@ namespace Microsoft.Maui.Controls.Platform
 	[WinRT.GeneratedBindableCustomProperty]
 	internal partial class GroupFooterItemTemplateContext : ItemTemplateContext
 	{
-		// Set before the native view is created to disable pointer hit testing and restore programmatic footer selection.
+		// Opt in before the native view is created to enable pointer input and exclude the group footer from selection.
 		internal static bool UseLegacyBehavior =>
-			AppContext.TryGetSwitch("Microsoft.Maui.Controls.Windows.DisableLegacyCollectionViewGroupFooterHitTesting", out var disabled) && disabled;
+			!AppContext.TryGetSwitch("Microsoft.Maui.Controls.Windows.EnableLegacyCollectionViewGroupFooterInteraction", out var enabled) || !enabled;
 
 		internal static bool UsesLegacyBehavior(object platformView) =>
-			platformView is FormsListView { UsesLegacyGroupFooterBehavior: true } or FormsGridView { UsesLegacyGroupFooterBehavior: true };
+			platformView is not (FormsListView { UsesLegacyGroupFooterBehavior: false } or FormsGridView { UsesLegacyGroupFooterBehavior: false });
 
 		public GroupFooterItemTemplateContext(DataTemplate formsDataTemplate, object item,
 			BindableObject container, double? height = null, double? width = null, Thickness? itemSpacing = null, IMauiContext mauiContext = null)
