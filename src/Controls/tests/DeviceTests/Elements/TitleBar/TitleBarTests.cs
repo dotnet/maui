@@ -73,6 +73,28 @@ namespace Microsoft.Maui.DeviceTests
 
 			await AssertionExtensions.WaitForGC(handlerReference, platformViewReference);
 		}
+
+		[Theory]
+		[InlineData(FlowDirection.LeftToRight, UISemanticContentAttribute.ForceLeftToRight)]
+		[InlineData(FlowDirection.RightToLeft, UISemanticContentAttribute.ForceRightToLeft)]
+		public async Task ProgressBarResetsFlowDirectionWhenTitleBarReturnsToMatchParent(
+			FlowDirection initialDirection, UISemanticContentAttribute initialSemanticContentAttribute)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var progressBar = new ProgressBar();
+				var grid = new Grid { Children = { progressBar } };
+				var titleBar = new TitleBar { FlowDirection = initialDirection, Content = grid };
+
+				var handler = CreateHandler<ProgressBarHandler>(progressBar);
+				Assert.Equal(initialSemanticContentAttribute, handler.PlatformView.SemanticContentAttribute);
+
+				titleBar.FlowDirection = FlowDirection.MatchParent;
+				Assert.Equal(UISemanticContentAttribute.Unspecified, handler.PlatformView.SemanticContentAttribute);
+			});
+		}
 	}
 }
 #endif
