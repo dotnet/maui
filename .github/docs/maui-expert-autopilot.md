@@ -323,8 +323,8 @@ flowchart TD
   branch failures are never "fixed" in the PR (a base break uses the usual unblock-PR path).
 - **Each re-run also runs the whole `maui-pr` pipeline** (`origin: fix-tests`), like the readiness gate, so a
   failure in a unit test or build that only `maui-pr` covers is verified too.
-- **Up to 6 fix rounds**: one per failed test run, counting the run the loop started from. A seventh failed run
-  stops the loop with `s/autopilot-needs-maintainer-decision`.
+- **Up to 6 fix rounds**, counted from the command (or the loop's last result): branch updates, retries and test
+  runs don't count. Tests still failing after the sixth round stop the loop with `s/autopilot-needs-maintainer-decision`.
 - **Done** when the tests pass (or the AI finds none to run), or the fixer judges every remaining failure unrelated
   with concrete evidence: `s/autopilot-tests-fixed` and a **Tests fixed** comment. The loop doesn't continue into the
   full review on its own; a maintainer comments `/review autopilot` for that, which removes the label. If tests on
