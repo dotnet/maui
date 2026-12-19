@@ -885,8 +885,6 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 	}
 
-	internal bool HasQueuedPlatformSelectionUpdate => _platformSelectionUpdateQueued;
-
 	internal void UpdateGroupedRows(GroupedItemTemplateCollection2 rows, Action notifyChange)
 	{
 		if (!ReferenceEquals(GroupedRows, rows) || _ignorePlatformSelectionChange ||
