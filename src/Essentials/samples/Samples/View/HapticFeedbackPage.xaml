@@ -2,8 +2,9 @@
                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
                 xmlns:views="clr-namespace:Samples.View"
                 xmlns:viewmodels="clr-namespace:Samples.ViewModel"
+                xmlns:devices="clr-namespace:Microsoft.Maui.Devices;assembly=Microsoft.Maui.Essentials"
                 x:Class="Samples.View.HapticFeedbackPage"
-                Title="Vibration">
+                Title="Haptic Feedback">
     <views:BasePage.BindingContext>
         <viewmodels:HapticFeedbackViewModel />
     </views:BasePage.BindingContext>
@@ -13,9 +14,18 @@
 
         <ScrollView Grid.Row="1">
             <StackLayout Padding="12,0,12,12" Spacing="6">
-                <Button Text="Click" Command="{Binding ClickCommand}" />
-                <Button Text="LongPress" Command="{Binding LongPressCommand}" />
-                <Label Text="HapticFeadback is not supported." TextColor="Red" FontAttributes="Italic"
+                <Button Text="Click" Command="{Binding PerformCommand}" CommandParameter="{x:Static devices:HapticFeedbackType.Click}" />
+                <Button Text="LongPress" Command="{Binding PerformCommand}" CommandParameter="{x:Static devices:HapticFeedbackType.LongPress}" />
+                <Button Text="Selection" Command="{Binding PerformCommand}" CommandParameter="{x:Static devices:HapticFeedbackType.Selection}" />
+                <Button Text="Success" Command="{Binding PerformCommand}" CommandParameter="{x:Static devices:HapticFeedbackType.Success}" />
+                <Button Text="Warning" Command="{Binding PerformCommand}" CommandParameter="{x:Static devices:HapticFeedbackType.Warning}" />
+                <Button Text="Error" Command="{Binding PerformCommand}" CommandParameter="{x:Static devices:HapticFeedbackType.Error}" />
+                <Button Text="LightImpact" Command="{Binding PerformCommand}" CommandParameter="{x:Static devices:HapticFeedbackType.LightImpact}" />
+                <Button Text="MediumImpact" Command="{Binding PerformCommand}" CommandParameter="{x:Static devices:HapticFeedbackType.MediumImpact}" />
+                <Button Text="HeavyImpact" Command="{Binding PerformCommand}" CommandParameter="{x:Static devices:HapticFeedbackType.HeavyImpact}" />
+                <Button Text="SoftImpact" Command="{Binding PerformCommand}" CommandParameter="{x:Static devices:HapticFeedbackType.SoftImpact}" />
+                <Button Text="RigidImpact" Command="{Binding PerformCommand}" CommandParameter="{x:Static devices:HapticFeedbackType.RigidImpact}" />
+                <Label Text="HapticFeedback is not supported." TextColor="Red" FontAttributes="Italic"
                        IsVisible="{Binding IsSupported, Converter={StaticResource NegativeConverter}}" />
             </StackLayout>
         </ScrollView>
