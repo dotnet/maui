@@ -46,15 +46,12 @@ namespace Microsoft.Maui.Platform
 
 		readonly record struct ButtonPropertyState(object LocalValue, Binding? Binding, object AppliedValue, bool AppliedBinding)
 		{
-			public static ButtonPropertyState Capture(Button button, DependencyProperty property, Binding? clearedBinding = null)
+			public static ButtonPropertyState Capture(Button button, DependencyProperty property, bool afterClear = false)
 			{
 				var localValue = button.ReadLocalValue(property);
-				var binding = (localValue as BindingExpression)?.ParentBinding ??
-					button.GetBindingExpression(property)?.ParentBinding;
 				// WinUI can still report the outgoing binding after a clear callback writes a local value.
-				if (clearedBinding is not null && object.Equals(binding, clearedBinding) &&
-					localValue is not BindingExpression && !IsUnsetValue(localValue))
-					binding = null;
+				var binding = localValue is BindingExpression expression ? expression.ParentBinding :
+					afterClear ? null : button.GetBindingExpression(property)?.ParentBinding;
 				if (binding is not null)
 					localValue = DependencyProperty.UnsetValue;
 
@@ -395,14 +392,14 @@ namespace Microsoft.Maui.Platform
 			{
 				snapshot = ButtonPropertyState.Capture(button, property);
 				saved = snapshot;
-				if (snapshot.Binding is { } originalBinding)
+				if (snapshot.Binding is not null)
 				{
 					button.ClearValue(property);
 					if (version != cache.SearchDeleteButtonUpdateVersion)
 						return;
 
 					// Clearing a binding can synchronously install a new value source.
-					var replacement = ButtonPropertyState.Capture(button, property, originalBinding);
+					var replacement = ButtonPropertyState.Capture(button, property, afterClear: true);
 					if (!IsUnsetValue(replacement.LocalValue) || replacement.Binding is not null)
 						snapshot = replacement;
 				}

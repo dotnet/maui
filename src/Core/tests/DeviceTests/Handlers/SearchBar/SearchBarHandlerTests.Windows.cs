@@ -981,6 +981,8 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else
 					{
+						originalButton.IsEnabled = true;
+						originalButton.Visibility = NativeVisibility.Visible;
 						Assert.Null(button.GetBindingExpression(enabledProperty));
 						Assert.False(Assert.IsType<bool>(button.ReadLocalValue(enabledProperty)));
 						Assert.Null(button.GetBindingExpression(visibilityProperty));
