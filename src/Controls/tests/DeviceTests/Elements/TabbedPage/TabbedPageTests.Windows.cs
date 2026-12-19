@@ -3508,7 +3508,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Fact]
 		public Task PageControlTitleViewUsesDefaultTemplateConverter() =>
-			InvokeOnMainThreadAsync(() =>
+			InvokeOnMainThreadAsync(async () =>
 			{
 				var control = new Controls.Platform.PageControl { DataContext = new ContentPage() };
 				control.ApplyTemplate();
@@ -3530,13 +3530,14 @@ namespace Microsoft.Maui.DeviceTests
 				presenter.SetBinding(WContentPresenter.ContentProperty, new UI.Xaml.Data.Binding
 				{
 					Source = native,
-					Path = new UI.Xaml.PropertyPath(nameof(native.Content))
+					Path = new UI.Xaml.PropertyPath(nameof(native.Content)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay,
 				});
 				control.TitleView = new Label { Text = "Other title" };
 				Assert.Same(view, converter.Value);
 				Assert.NotNull(presenter.GetBindingExpression(WContentPresenter.ContentProperty));
 				native.Content = "Updated native title";
-				Assert.Equal("Updated native title", presenter.Content);
+				await AssertEventually(() => Equals("Updated native title", presenter.Content));
 			});
 
 		sealed class TestTitleViewConverter : UI.Xaml.Data.IValueConverter
