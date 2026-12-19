@@ -2667,6 +2667,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ImmediateStartJumpReportsPositionBeforeScrolledSubscribers()
+		{
+			SetupBuilder();
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				ItemsSource = new[] { "A", "B", "C" },
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = Assert.IsAssignableFrom<MauiCarouselRecyclerView>(handler.PlatformView);
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => recycler.IsInitialized && GetPlatformPosition(handler) == 0);
+				int? positionInScrolled = null;
+				carousel.Scrolled += (_, args) =>
+				{
+					if (args.CenterItemIndex == 1)
+						positionInScrolled ??= carousel.Position;
+				};
+
+				carousel.ScrollTo(1, position: ScrollToPosition.Start, animate: false);
+
+				await AssertEventually(() => positionInScrolled.HasValue);
+				Assert.Equal(1, positionInScrolled);
+			});
+		}
+
+		[Fact]
 		public async Task NonloopingReplayKeepsSelectedOccurrenceThroughIndexlessInsertion()
 		{
 			SetupBuilder();

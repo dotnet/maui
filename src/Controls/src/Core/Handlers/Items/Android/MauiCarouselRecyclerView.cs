@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		(int Position, object Item, Action Replay, int ScrollCounter, int ItemCounter)? _pendingPosition;
 		PendingItemRequest _pendingItemRequest;
 		(ScrollToRequestEventArgs Args, int Position)? _replayingApplicationScroll;
-		(int Jump, int ScrollRequest, int PositionRequest, int ItemCounter, bool SupersededCorrection)? _applicationJump;
+		(int Jump, int ScrollRequest, int PositionRequest, int ItemCounter, bool SupersededCorrection, bool ReportInScrolled)? _applicationJump;
 		int _currentItemUpdateCounter;
 		bool _noNeedForScroll;
 		bool _initialized;
@@ -354,7 +354,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_pendingItemRequest = null;
 			}
 
-			ApplyScrollTo(args, position, supersededCorrection);
+			var reportInScrolled = _initialized && !Carousel.Loop && !IsInLayout && !_isInternalPositionUpdate &&
+				!supersededCorrection && args.ScrollToPosition == Microsoft.Maui.Controls.ScrollToPosition.Start &&
+				!ItemsViewAdapter.CollectionChangedDispatcher.HasPendingChanges;
+			ApplyScrollTo(args, position, supersededCorrection, reportInScrolled);
 		}
 
 		internal override bool TryDeferScroll(ScrollToRequestEventArgs args, bool fromPlatform = false)
@@ -394,7 +397,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return resolved;
 		}
 
-		void ApplyScrollTo(ScrollToRequestEventArgs args, int position, bool supersededCorrection = false)
+		void ApplyScrollTo(ScrollToRequestEventArgs args, int position, bool supersededCorrection = false, bool reportInScrolled = false)
 		{
 			_applicationJump = null;
 			var applicationRequest = args is not (ItemsUpdateScrollRequest or SelectionReplayScrollRequest);
@@ -412,7 +415,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				ScrollHelper.JumpScrollToPosition(position, args.ScrollToPosition);
 				if (applicationRequest && validTarget)
-					_applicationJump = (ScrollHelper.Jumps, _applicationScrollCounter, _positionRequest, _currentItemUpdateCounter, supersededCorrection);
+					_applicationJump = (ScrollHelper.Jumps, _applicationScrollCounter, _positionRequest, _currentItemUpdateCounter, supersededCorrection, reportInScrolled);
 			}
 
 			if (applicationRequest)
@@ -464,7 +467,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var removalSupersededByJump = e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Remove &&
 				_applicationJump is { SupersededCorrection: true } && IsCurrentApplicationJump();
 			if (_applicationJump is { SupersededCorrection: true } jump)
-				_applicationJump = (jump.Jump, jump.ScrollRequest, jump.PositionRequest, jump.ItemCounter, false);
+			{
+				jump.SupersededCorrection = false;
+				_applicationJump = jump;
+			}
 
 			// Equal-count Replace keeps the item count unchanged, so the position is preserved
 			// explicitly instead of relying on GetPosition(CurrentItem), which returns -1 for the
@@ -1130,7 +1136,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// A jump's alignment can raise Scrolled before the final layout report.
 			if (IsCurrentApplicationJump())
+			{
+				// An immediate Start jump has no second alignment step. Publish selection
+				// before application Scrolled subscribers read it, without mapping another jump.
+				if (_applicationJump is { ReportInScrolled: true } && e.CenterItemIndex >= 0 &&
+					!ItemsViewAdapter.CollectionChangedDispatcher.HasPendingChanges && !HasPendingPosition() && !HasPendingItemRequest())
+					ReportNativeSelection(e.CenterItemIndex);
 				return;
+			}
 
 			_noNeedForScroll = false;
 			var index = e.CenterItemIndex;
