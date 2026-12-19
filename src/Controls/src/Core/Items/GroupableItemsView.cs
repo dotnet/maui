@@ -1,6 +1,4 @@
 #nullable disable
-using System;
-using System.Diagnostics;
 using Microsoft.Maui.Controls.Internals;
 namespace Microsoft.Maui.Controls
 {
@@ -16,7 +14,7 @@ namespace Microsoft.Maui.Controls
 	{
 		/// <summary>Bindable property for <see cref="IsGrouped"/>.</summary>
 		public static readonly BindableProperty IsGroupedProperty =
-			BindableProperty<bool>.CreateCompatible(nameof(IsGrouped), typeof(GroupableItemsView), false);
+			BindableProperty.Create(nameof(IsGrouped), typeof(bool), typeof(GroupableItemsView), BooleanBoxes.FalseBox);
 
 		/// <summary>
 		/// Gets or sets a value indicating whether items should be displayed in groups.
@@ -28,13 +26,13 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public bool IsGrouped
 		{
-			get => GetValue((BindableProperty<bool>)IsGroupedProperty);
-			set => SetValue((BindableProperty<bool>)IsGroupedProperty, value);
+			get => (bool)GetValue(IsGroupedProperty);
+			set => SetValue(IsGroupedProperty, BooleanBoxes.Box(value));
 		}
 
 		/// <summary>Bindable property for <see cref="GroupHeaderTemplate"/>.</summary>
 		public static readonly BindableProperty GroupHeaderTemplateProperty =
-			BindableProperty<DataTemplate>.CreateCompatible(nameof(GroupHeaderTemplate), typeof(GroupableItemsView), default(DataTemplate));
+			BindableProperty.Create(nameof(GroupHeaderTemplate), typeof(DataTemplate), typeof(GroupableItemsView), default(DataTemplate));
 
 		/// <summary>
 		/// Gets or sets the <see cref="DataTemplate"/> used to display the header for each group.
@@ -45,13 +43,13 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public DataTemplate GroupHeaderTemplate
 		{
-			get => GetValue((BindableProperty<DataTemplate>)GroupHeaderTemplateProperty);
-			set => SetValue((BindableProperty<DataTemplate>)GroupHeaderTemplateProperty, value);
+			get => (DataTemplate)GetValue(GroupHeaderTemplateProperty);
+			set => SetValue(GroupHeaderTemplateProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="GroupFooterTemplate"/>.</summary>
 		public static readonly BindableProperty GroupFooterTemplateProperty =
-			BindableProperty<DataTemplate>.CreateCompatible(nameof(GroupFooterTemplate), typeof(GroupableItemsView), default(DataTemplate));
+			BindableProperty.Create(nameof(GroupFooterTemplate), typeof(DataTemplate), typeof(GroupableItemsView), default(DataTemplate));
 
 		/// <summary>
 		/// Gets or sets the <see cref="DataTemplate"/> used to display the footer for each group.
@@ -62,117 +60,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public DataTemplate GroupFooterTemplate
 		{
-			get => GetValue((BindableProperty<DataTemplate>)GroupFooterTemplateProperty);
-			set => SetValue((BindableProperty<DataTemplate>)GroupFooterTemplateProperty, value);
+			get => (DataTemplate)GetValue(GroupFooterTemplateProperty);
+			set => SetValue(GroupFooterTemplateProperty, value);
 		}
-
-		internal override void ScrollToFirstItem(bool animate)
-		{
-			if (!IsGrouped)
-			{
-				base.ScrollToFirstItem(animate);
-				return;
-			}
-
-			// The first item of the first group that has any.
-			if (ItemsSource is System.Collections.IEnumerable groups)
-			{
-				var index = 0;
-				foreach (var group in groups)
-				{
-					if (CountItems(group as System.Collections.IEnumerable) > 0)
-					{
-						ScrollTo(0, index, ScrollToPosition.Start, animate);
-						return;
-					}
-
-					index++;
-				}
-			}
-		}
-
-		internal override void ScrollToLastItem(bool animate)
-		{
-			if (!IsGrouped)
-			{
-				base.ScrollToLastItem(animate);
-				return;
-			}
-
-			// The last item of the last group that has any.
-			var groupIndex = -1;
-			var itemIndex = -1;
-			var index = 0;
-			if (ItemsSource is System.Collections.IEnumerable groups)
-			{
-				foreach (var group in groups)
-				{
-					var count = CountItems(group as System.Collections.IEnumerable);
-					if (count > 0)
-					{
-						groupIndex = index;
-						itemIndex = count - 1;
-					}
-
-					index++;
-				}
-			}
-
-			if (groupIndex >= 0)
-			{
-				ScrollTo(itemIndex, groupIndex, ScrollToPosition.End, animate);
-			}
-		}
-
-#nullable enable
-		/// <summary>Scrolls the specified group's header to the start of the visible area, as far as the scroll range permits.</summary>
-		/// <param name="groupIndex">The zero-based index of the group in <see cref="ItemsView.ItemsSource"/>.</param>
-		/// <param name="animate"><see langword="true"/> to animate the scroll; otherwise, jump immediately.</param>
-		/// <remarks>
-		/// Call on the UI thread after the view has been laid out. Empty groups can be scrolled to if their headers render.
-		/// No scrolling occurs if the header is unavailable or the handler does not support group header scrolling.
-		/// On Windows, rendering group headers also requires an item template.
-		/// </remarks>
-		/// <exception cref="ArgumentOutOfRangeException"><paramref name="groupIndex"/> is negative.</exception>
-		public void ScrollToGroup(int groupIndex, bool animate = true)
-		{
-			if (groupIndex < 0)
-				throw new ArgumentOutOfRangeException(nameof(groupIndex));
-
-			ScrollToGroupHeader(groupIndex, null, animate);
-		}
-
-		/// <summary>Scrolls the specified group's header to the start of the visible area, as far as the scroll range permits.</summary>
-		/// <param name="group">The group object from <see cref="ItemsView.ItemsSource"/>, not an item or a header title.</param>
-		/// <param name="animate"><see langword="true"/> to animate the scroll; otherwise, jump immediately.</param>
-		/// <remarks>
-		/// Call on the UI thread after the view has been laid out. If multiple groups compare equal, specify an index
-		/// with <see cref="ScrollToGroup(int, bool)"/> to select a specific occurrence.
-		/// No scrolling occurs if the header is unavailable or the handler does not support group header scrolling.
-		/// On Windows, rendering group headers also requires an item template.
-		/// </remarks>
-		/// <exception cref="ArgumentNullException"><paramref name="group"/> is <see langword="null"/>.</exception>
-		public void ScrollToGroup(object group, bool animate = true)
-		{
-			if (group is null)
-				throw new ArgumentNullException(nameof(group));
-
-			ScrollToGroupHeader(null, group, animate);
-		}
-
-		void ScrollToGroupHeader(int? groupIndex, object? group, bool animate)
-		{
-			if (!IsGrouped || ItemsSource is null || GroupHeaderTemplate is null ||
-				Handler is not IGroupHeaderScrollHandler scrollHandler ||
-				!scrollHandler.TryScrollToGroupHeader(groupIndex, group, animate))
-			{
-				Debug.WriteLine("Unable to scroll to the requested group header.");
-			}
-		}
-	}
-
-	internal interface IGroupHeaderScrollHandler
-	{
-		bool TryScrollToGroupHeader(int? groupIndex, object? group, bool animate);
 	}
 }
