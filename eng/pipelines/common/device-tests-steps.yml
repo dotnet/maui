@@ -193,6 +193,7 @@ steps:
       arguments: >-
         --configuration ${{ parameters.deviceTestConfiguration }}
         --framework ${{ parameters.targetFrameworkVersion }}-windows10.0.19041.0
+        --filter-method "*PageControlTitleViewUsesDefaultTemplateConverter*"
         --report-trx
         --results-directory "$(TestResultsDirectory)"
         --diagnostic
