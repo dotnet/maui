@@ -175,6 +175,26 @@ namespace Microsoft.Maui.DeviceTests
             });
 
         [Fact]
+        public Task AppleSteppedSliderRestoresNativeRangeAfterInvertedBounds() =>
+            InvokeOnMainThreadAsync(() =>
+            {
+                var slider = new Slider(-1, 0, -1) { StepSize = 1 };
+                var native = CreateHandler<SliderHandler>(slider).PlatformView;
+
+                slider.Minimum = 0.5;
+                Assert.True(slider.Minimum > slider.Maximum);
+                slider.Maximum = 2.5;
+
+                Assert.Equal((0f, 1f), (native.MinValue, native.MaxValue));
+                native.Value = native.MaxValue;
+                native.SendActionForControlEvents(UIControlEvent.ValueChanged);
+                Assert.Equal(2.5, slider.Value);
+                native.Value = native.MinValue;
+                native.SendActionForControlEvents(UIControlEvent.ValueChanged);
+                Assert.Equal(0.5, slider.Value);
+            });
+
+        [Fact]
         public Task SteppedRtlKeyboardHandlesOnlyUnmodifiedRightArrow() =>
             InvokeOnMainThreadAsync(() =>
             {
