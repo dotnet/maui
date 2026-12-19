@@ -32,7 +32,7 @@ namespace Microsoft.Maui.Controls.Xaml.Diagnostics
 			}
 			MauiLogger<BindingDiagnostics>.Log(LogLevel.Warning, message, messageArgs);
 
-			_weakEventManager.HandleEvent(null, new BindingBaseErrorEventArgs(VisualDiagnostics.GetSourceInfo(binding), binding, errorCode, message, messageArgs), nameof(BindingFailed));
+			_weakEventManager.HandleEventWithoutWrapping(null, new BindingBaseErrorEventArgs(VisualDiagnostics.GetSourceInfo(binding), binding, errorCode, message, messageArgs), nameof(BindingFailed));
 		}
 
 		internal static void SendBindingFailure(BindingBase binding, object source, BindableObject bo, BindableProperty bp, string errorCode, string message, params object[] messageArgs)
@@ -43,7 +43,7 @@ namespace Microsoft.Maui.Controls.Xaml.Diagnostics
 			}
 			MauiLogger<BindingDiagnostics>.Log(LogLevel.Warning, message, messageArgs);
 
-			_weakEventManager.HandleEvent(null, new BindingErrorEventArgs(VisualDiagnostics.GetSourceInfo(binding), binding, source, bo, bp, errorCode, message, messageArgs), nameof(BindingFailed));
+			_weakEventManager.HandleEventWithoutWrapping(null, new BindingErrorEventArgs(VisualDiagnostics.GetSourceInfo(binding), binding, source, bo, bp, errorCode, message, messageArgs), nameof(BindingFailed));
 		}
 	}
 }

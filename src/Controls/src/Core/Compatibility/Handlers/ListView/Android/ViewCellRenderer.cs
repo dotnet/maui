@@ -48,7 +48,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (cell.View == null)
 				throw new InvalidOperationException($"ViewCell must have a {nameof(cell.View)}");
 
-			var view = (IPlatformViewHandler)cell.View.ToHandlerForFramework(cell.FindMauiContext());
+			var view = (IPlatformViewHandler)cell.View.ToHandler(cell.FindMauiContext());
 			cell.View.IsPlatformEnabled = true;
 
 			// If the convertView is null we don't want to return the same view, we need to return a new one.
@@ -79,7 +79,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			c?.DisconnectHandler();
 		}
 
-		internal sealed class ViewCellContainer : ViewGroup, INativeElementView, IVisualTreeElementProvidable
+		internal sealed class ViewCellContainer : ViewGroup, INativeElementView
 		{
 			readonly View _parent;
 			readonly BindableProperty _rowHeight;
@@ -93,8 +93,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			ListViewRenderer _listViewRenderer;
 			bool _watchForLongPress;
 			AView _currentView;
-
-			IVisualTreeElement IVisualTreeElementProvidable.GetElement() => _viewHandler?.VirtualView as IVisualTreeElement;
 
 			ListViewRenderer ListViewRenderer
 			{
@@ -248,7 +246,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 				_viewCell = cell;
 
-				var platformView = _viewCell.View.ToPlatformForHandler(Element.FindMauiContext());
+				var platformView = _viewCell.View.ToPlatform(Element.FindMauiContext());
 				_viewHandler = (IPlatformViewHandler)_viewCell.View.Handler;
 				platformView.RemoveFromParent();
 				AddView(platformView);
@@ -357,7 +355,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 			static bool HasTapGestureRecognizers(View view)
 			{
-				return view.GestureRecognizersOrEmpty.Any(t => t is TapGestureRecognizer)
+				return view.GestureRecognizers.Any(t => t is TapGestureRecognizer)
 					|| ((IElementController)view).LogicalChildren.OfType<View>().Any(HasTapGestureRecognizers);
 			}
 
