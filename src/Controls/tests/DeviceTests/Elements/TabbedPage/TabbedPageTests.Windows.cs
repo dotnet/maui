@@ -280,8 +280,10 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(nativeSelectedText, nav.TopNavArea.Resources[selectedText]);
 				Assert.Same(nativeUnselectedText, nav.TopNavArea.Resources[unselectedText]);
 				Assert.Same(nativeIndicator, nav.TopNavArea.Resources[key]);
-				Assert.Equal(0, selectedMappings);
-				Assert.Equal(0, unselectedMappings);
+				// A nested assignment to TabBarDisplayMode is queued while its setter is active.
+				// A replay initiated through the handler can apply Default immediately instead.
+				Assert.Equal(firstReplay ? 1 : 0, selectedMappings);
+				Assert.Equal(firstReplay ? 1 : 0, unselectedMappings);
 			});
 		}
 
@@ -1571,8 +1573,11 @@ namespace Microsoft.Maui.DeviceTests
 				tabs.SelectedTabColor = Colors.Orange;
 				if (changeBarTextColor)
 					tabs.BarTextColor = Colors.Green;
+				var mappedSelectedBrush = nav.TopNavArea.Resources[selectedText];
+				Assert.NotSame(mappedSelectedBrush, nav.TopNavArea.Resources[selectedPointerOver]);
 				var liveBrush = new WSolidColorBrush(Colors.Pink.ToWindowsColor());
 				nav.TopNavArea.Resources[selectedPointerOver] = liveBrush;
+				Assert.Same(mappedSelectedBrush, nav.TopNavArea.Resources[selectedText]);
 				nav.Width = nav.MinWidth = nav.MaxWidth = 800;
 				await AssertEventually(() => nav.ActualWidth == 800 && nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top);
 				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
