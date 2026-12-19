@@ -17,16 +17,19 @@ namespace Microsoft.Maui.Platform
 		bool _sidebarWasVisible;
 		bool _hidden;
 		bool? _pendingSidebarHidden;
+		int _pendingVisibilityUpdates;
 
 		internal bool UsingAdaptiveTabs { get; private set; }
-		internal bool HasPendingVisibilityUpdate { get; private set; }
+		internal bool HasPendingVisibilityUpdate => _pendingVisibilityUpdates != 0;
 
-		internal bool TakePendingVisibilityUpdate()
+		internal int TakePendingVisibilityUpdates()
 		{
-			bool pending = HasPendingVisibilityUpdate;
-			HasPendingVisibilityUpdate = false;
+			int pending = _pendingVisibilityUpdates;
+			_pendingVisibilityUpdates = 0;
 			return pending;
 		}
+
+		internal void DeferVisibilityUpdates(int count) => _pendingVisibilityUpdates += count;
 
 		internal void Initialize(UITabBarController controller)
 		{
@@ -43,11 +46,11 @@ namespace Microsoft.Maui.Platform
 
 		[SupportedOSPlatform("ios18.0")]
 		[SupportedOSPlatform("maccatalyst18.0")]
-		internal void Update(UITabBarController controller, UITabBarControllerMode? mode, bool showSidebar, bool deferVisibilityUpdate)
+		internal bool Update(UITabBarController controller, UITabBarControllerMode? mode, bool showSidebar, bool deferVisibilityUpdate)
 		{
 			// Earlier versions keep the same legacy tabs for every requested mode.
 			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
-				return;
+				return false;
 
 			_ = controller.View;
 			Initialize(controller);
@@ -59,7 +62,7 @@ namespace Microsoft.Maui.Platform
 			if (mode is null)
 			{
 				if (!UsingAdaptiveTabs)
-					return;
+					return false;
 
 				UsingAdaptiveTabs = false;
 				_pendingSidebarHidden = null;
@@ -73,7 +76,7 @@ namespace Microsoft.Maui.Platform
 			else
 			{
 				if (UsingAdaptiveTabs && previousMode == mode.Value && _showSidebar == showSidebar)
-					return;
+					return false;
 
 				if (!UsingAdaptiveTabs)
 				{
@@ -98,9 +101,13 @@ namespace Microsoft.Maui.Platform
 			}
 
 			// UIKit can ignore tab bar visibility changes until it lays out the new mode.
-			HasPendingVisibilityUpdate |= deferVisibilityUpdate && controller.Mode != previousMode &&
-				controller.View?.Window is not null;
+			// Catalyst's legacy correction sets the tab bar view directly and can still run synchronously.
+			bool defer = deferVisibilityUpdate && controller.Mode != previousMode && controller.View?.Window is not null &&
+				(mode is not null || !OperatingSystem.IsMacCatalystVersionAtLeast(18));
+			if (defer)
+				DeferVisibilityUpdates(1);
 			controller.View?.SetNeedsLayout();
+			return defer;
 		}
 
 		[SupportedOSPlatform("ios18.0")]
@@ -161,8 +168,7 @@ namespace Microsoft.Maui.Platform
 		}
 
 		/// <summary>
-		/// Applies a sidebar visibility that UIKit ignored while showing the tab bar. Call after the tab bar
-		/// controller lays out its subviews.
+		/// Applies a sidebar visibility request that UIKit ignored before layout.
 		/// </summary>
 		internal void ApplyPendingSidebarVisibility(UITabBarController controller)
 		{

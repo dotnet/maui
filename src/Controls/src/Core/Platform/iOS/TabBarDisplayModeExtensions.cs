@@ -11,13 +11,13 @@ namespace Microsoft.Maui.Controls.Platform
 			|| (!System.OperatingSystem.IsIOSVersionAtLeast(18) && !System.OperatingSystem.IsMacCatalystVersionAtLeast(18))
 			|| controller.TraitCollection.HorizontalSizeClass != UIUserInterfaceSizeClass.Regular;
 
-		internal static void UpdateTabBarDisplayMode(this UITabBarController controller, TabBarDisplayMode mode,
+		internal static bool UpdateTabBarDisplayMode(this UITabBarController controller, TabBarDisplayMode mode,
 			Microsoft.Maui.Platform.TabBarControllerDisplayMode state, bool deferVisibilityUpdate = false)
 		{
 			if (!System.OperatingSystem.IsIOSVersionAtLeast(18) && !System.OperatingSystem.IsMacCatalystVersionAtLeast(18))
-				return;
+				return false;
 
-			state.Update(controller, mode switch
+			return state.Update(controller, mode switch
 			{
 				TabBarDisplayMode.Default => null,
 				TabBarDisplayMode.TabBar => UITabBarControllerMode.TabBar,

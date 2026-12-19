@@ -309,7 +309,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		{
 			base.ViewDidLayoutSubviews();
 
-			bool updateVisibility = _displayMode.TakePendingVisibilityUpdate();
+			bool updateVisibility = _displayMode.TakePendingVisibilityUpdates() > 0;
 			_displayMode.ApplyPendingSidebarVisibility(this);
 			ReconcileMoreNavigationStack();
 			_appearanceTracker?.UpdateLayout(this);
@@ -568,12 +568,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return;
 			}
 
-			this.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(ShellItem), _displayMode, deferVisibilityUpdate: true);
+			bool deferred = this.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(ShellItem), _displayMode, deferVisibilityUpdate: true);
 			_hasUsedAdaptiveTabs |= _displayMode.UsingAdaptiveTabs;
 			if (_displayMode.UsingAdaptiveTabs)
 				ApplyAdaptiveTabItemsEnabledState();
 			ReconcileMoreNavigationStack();
-			if (!_displayMode.HasPendingVisibilityUpdate)
+			if (!deferred && !_disposed && !_disconnected)
 				UpdateTabBarHidden();
 		}
 

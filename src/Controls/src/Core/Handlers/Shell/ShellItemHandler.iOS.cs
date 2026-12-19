@@ -317,7 +317,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 return;
 
             var displayMode = manager.DisplayMode;
-            bool updateVisibility = displayMode.TakePendingVisibilityUpdate();
+            int visibilityUpdates = displayMode.TakePendingVisibilityUpdates();
             displayMode.ApplyPendingSidebarVisibility(_tabBarController);
             ReconcileMoreNavigationStack();
             if (!ReferenceEquals(manager, _tabManager) || !ReferenceEquals(item, ((IElementHandler)this).VirtualView))
@@ -327,9 +327,18 @@ namespace Microsoft.Maui.Controls.Handlers
             UpdateNavBarHidden();
             UpdateTabBarAutomationIds();
             UpdateMoreCellsEnabled();
-            if (updateVisibility && displayMode is { HasPendingVisibilityUpdate: false } &&
-                ReferenceEquals(displayMode, _tabManager?.DisplayMode) && ((IElementHandler)this).VirtualView is ShellItem)
+            // Each mode mapping requested its own visibility mapping, even if UIKit batched the layouts.
+            for (; visibilityUpdates > 0 && ReferenceEquals(manager, _tabManager) &&
+                ReferenceEquals(item, ((IElementHandler)this).VirtualView); visibilityUpdates--)
+            {
+                if (displayMode.HasPendingVisibilityUpdate)
+                {
+                    displayMode.DeferVisibilityUpdates(visibilityUpdates);
+                    break;
+                }
+
                 UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
+            }
         }
 
         void ITabBarManagerDelegate.OnTraitCollectionDidChange(UITraitCollection previousTraitCollection)
@@ -1219,13 +1228,14 @@ namespace Microsoft.Maui.Controls.Handlers
 
             var displayMode = _tabManager.DisplayMode;
             bool wasUsingAdaptiveTabs = displayMode.UsingAdaptiveTabs;
-            _tabBarController.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(shellItem), displayMode, deferVisibilityUpdate: true);
+            bool deferred = _tabBarController.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(shellItem), displayMode, deferVisibilityUpdate: true);
             if (!wasUsingAdaptiveTabs && !displayMode.UsingAdaptiveTabs)
                 return;
 
             _hasUsedAdaptiveTabs |= displayMode.UsingAdaptiveTabs;
             ReconcileMoreNavigationStack();
-            if (!displayMode.HasPendingVisibilityUpdate)
+            if (!deferred && ReferenceEquals(displayMode, _tabManager?.DisplayMode) &&
+                ReferenceEquals(shellItem, ((IElementHandler)this).VirtualView))
                 UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
         }
 

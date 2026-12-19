@@ -66,11 +66,50 @@ namespace Microsoft.Maui.DeviceTests
 					if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
 						Assert.True(tabs.TabBarHiddenAfterOverride, "UIKit must honor the visibility override on iPad and Mac Catalyst.");
 					Assert.Equal(tabs.TabBarHiddenAfterOverride, (bool?)controller.TabBarHidden);
+
+					visibilityMappings = tabs.VisibilityMappings;
+					Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.TabBar);
+					Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
+					Assert.Equal(visibilityMappings, tabs.VisibilityMappings);
+					controller.View.LayoutIfNeeded();
+					Assert.Equal(visibilityMappings + 2, tabs.VisibilityMappings);
 				}
 				finally
 				{
 					probe.RemoveFromSuperview();
 				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReturningToDefaultCorrectsCatalystTabBarImmediately(bool useShellHandlerHierarchy)
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18))
+				return;
+
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var first = new ContentPage();
+			var shell = await CreateTwoTabShellAsync(first, new ContentPage());
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(first);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+				Assert.Equal(UITabBarControllerMode.TabSidebar, controller.Mode);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.TabBar);
+				controller.View.LayoutIfNeeded();
+				Assert.Equal(UITabBarControllerMode.TabBar, controller.Mode);
+
+				controller.TabBar.Hidden = true;
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Default);
+
+				Assert.Equal(UITabBarControllerMode.TabSidebar, controller.Mode);
+				Assert.False(controller.TabBar.Hidden);
 			});
 		}
 
