@@ -1097,11 +1097,34 @@ namespace Microsoft.Maui.Graphics
 					{
 						if (segment == segmentIndex)
 						{
-							_points.RemoveAt(pointIndex);
-							_points.RemoveAt(pointIndex);
-							_operations.RemoveAt(segmentIndex);
-							_arcAngles.RemoveAt(arcIndex);
-							_arcAngles.RemoveAt(arcIndex);
+							var keepFigureStart = false;
+							if ((segmentIndex == 0 || _operations[segmentIndex - 1] == PathOperation.Close) &&
+								segmentIndex + 1 < _operations.Count)
+							{
+								var nextOperation = _operations[segmentIndex + 1];
+								if (nextOperation == PathOperation.Close)
+									_operations.RemoveAt(segmentIndex + 1);
+								else
+									keepFigureStart = nextOperation is PathOperation.Line or PathOperation.Quad or PathOperation.Cubic;
+							}
+
+							if (keepFigureStart)
+							{
+								// The remaining segments still need a start point for this figure.
+								var topLeft = _points[pointIndex];
+								var bottomRight = _points[pointIndex + 1];
+								_points[pointIndex] = GeometryUtil.EllipseAngleToPoint(topLeft.X, topLeft.Y,
+									bottomRight.X - topLeft.X, bottomRight.Y - topLeft.Y, -_arcAngles[arcIndex + 1]);
+								_points.RemoveAt(pointIndex + 1);
+								_operations[segmentIndex] = PathOperation.Move;
+							}
+							else
+							{
+								_points.RemoveRange(pointIndex, 2);
+								_operations.RemoveAt(segmentIndex);
+							}
+
+							_arcAngles.RemoveRange(arcIndex, 2);
 							_arcClockwise.RemoveAt(arcClockwiseIndex);
 							RebuildSubPathState();
 							return;

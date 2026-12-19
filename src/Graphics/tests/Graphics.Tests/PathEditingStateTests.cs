@@ -64,6 +64,66 @@ public class PathEditingStateTests
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public void RemovingOnlyArcOfClosedFigureDoesNotLeaveItsClose(bool previousFigure)
+	{
+		var path = new PathF();
+		if (previousFigure)
+		{
+			path.MoveTo(0, 0).LineTo(10, 10);
+			path.Close();
+		}
+		var arcIndex = path.OperationCount;
+		path.AddArc(20, 20, 40, 40, 0, 90, false);
+		path.Close();
+
+		path.RemoveSegment(arcIndex);
+
+		Assert.Equal(arcIndex, path.OperationCount);
+		Assert.Equal(previousFigure, path.Closed);
+		path.Open();
+
+		Assert.Equal(previousFigure ? 2 : 0, path.OperationCount);
+		Assert.Equal(previousFigure ? 1 : 0, path.SubPathCount);
+		Assert.False(path.Closed);
+		if (previousFigure)
+			Assert.Equal(PathOperation.Line, path.GetSegmentType(1));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void RemovingLeadingArcKeepsRemainingFigureOpenable(bool previousFigure)
+	{
+		var path = new PathF();
+		if (previousFigure)
+		{
+			path.MoveTo(0, 0).LineTo(10, 10);
+			path.Close();
+		}
+		var arcIndex = path.OperationCount;
+		path.AddArc(20, 20, 40, 60, 0, 90, false).LineTo(50, 50);
+		path.Close();
+
+		path.RemoveSegment(arcIndex);
+
+		var figureIndex = previousFigure ? 1 : 0;
+		Assert.True(path.IsSubPathClosed(figureIndex));
+		path.Open();
+
+		Assert.Equal(arcIndex + 2, path.OperationCount);
+		Assert.Equal(figureIndex + 1, path.SubPathCount);
+		Assert.Equal(PathOperation.Move, path.GetSegmentType(arcIndex));
+		Assert.Equal(PathOperation.Line, path.GetSegmentType(arcIndex + 1));
+		Assert.Equal(new PointF(30, 20), path[path.Count - 2]);
+		Assert.Equal(new PointF(50, 50), path[path.Count - 1]);
+		Assert.Equal(previousFigure, path.IsSubPathClosed(0));
+		Assert.False(path.IsSubPathClosed(figureIndex));
+		Assert.False(path.Closed);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public void RemovingStandaloneArcUpdatesFigureCount(bool previousFigure)
 	{
 		var path = new PathF();
