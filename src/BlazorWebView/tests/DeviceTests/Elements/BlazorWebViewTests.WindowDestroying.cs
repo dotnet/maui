@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components.WebView.Maui;
@@ -74,27 +75,6 @@ public partial class BlazorWebViewTests
 	}
 
 #if !WINDOWS
-	[Fact]
-	public void SubclassPropertyChangeInfersPropertyName()
-	{
-		var bwv = new BlazorWebViewWithStatus();
-
-		Assert.PropertyChanged(bwv, nameof(BlazorWebViewWithStatus.Status), () => bwv.Status = "Ready");
-	}
-
-	sealed class BlazorWebViewWithStatus : BlazorWebView
-	{
-		public string Status
-		{
-			get;
-			set
-			{
-				field = value;
-				OnPropertyChanged();
-			}
-		} = string.Empty;
-	}
-
 	// Windows keeps its own teardown: Window.Destroying disconnects the handlers of its Page even after that page moved
 	// to another window, and BlazorWebView.Windows.cs stays subscribed to a destroyed window.
 	[Fact]
@@ -146,7 +126,7 @@ public partial class BlazorWebViewTests
 
 		return InvokeOnMainThreadAsync(() =>
 		{
-			var bwv = new BlazorWebView();
+			var bwv = CreateBlazorWebViewWithHostPage();
 			var window = new Window(new ContentPage { Content = bwv });
 			IWindow lifecycle = window;
 			try
@@ -173,7 +153,7 @@ public partial class BlazorWebViewTests
 	}
 
 	[Fact]
-	public async Task DestroyedWindowNoLongerReachesBlazorWebView()
+	public async Task DestroyedWindowNoLongerReachesDisconnectedHandler()
 	{
 		EnsureHandlerCreated(additionalCreationActions: appBuilder =>
 		{
@@ -182,40 +162,26 @@ public partial class BlazorWebViewTests
 
 		var disposed = CreateDisposedSignal();
 		var bwv = CreateDisposalTrackingBlazorWebView(disposed);
-		var window = new Window(new ContentPage { Content = bwv });
-		Assert.Single(GetDestroyingSubscriptions(window, bwv));
+		var page = new ContentPage { Content = bwv };
+		var window = new Window(page);
 
 		await InvokeOnMainThreadAsync(async () =>
 		{
-			var firstHandler = CreateHandler<BlazorWebViewHandler>(bwv);
-			await WebViewHelpers.WaitForWebViewReady(firstHandler.PlatformView);
-			await WebViewHelpers.WaitForControlDiv(firstHandler.PlatformView, controlValueToWaitFor: "Rendered");
+			var bwvHandler = CreateHandler<BlazorWebViewHandler>(bwv);
+			await WebViewHelpers.WaitForWebViewReady(bwvHandler.PlatformView);
+			await WebViewHelpers.WaitForControlDiv(bwvHandler.PlatformView, controlValueToWaitFor: "Rendered");
+			Assert.Single(GetDestroyingSubscriptions(window, bwvHandler));
 
 			((IWindow)window).Destroying();
 
 			await disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
-			Assert.Empty(GetDestroyingSubscriptions(window, bwv));
+			Assert.Null(bwv.Handler);
+			Assert.Empty(GetDestroyingSubscriptions(window, bwvHandler));
 
-			// The view is still in the destroyed window's page. Raising that window's Destroying again must
-			// leave a handler connected later alone.
-			var secondDisposed = CreateDisposedSignal();
-			bwv.RootComponents[0].Parameters[nameof(DisposalTrackingComponent.Disposed)] = secondDisposed;
-			var secondHandler = CreateHandler<BlazorWebViewHandler>(bwv);
-			try
-			{
-				await WebViewHelpers.WaitForWebViewReady(secondHandler.PlatformView);
-				await WebViewHelpers.WaitForControlDiv(secondHandler.PlatformView, controlValueToWaitFor: "Rendered");
-
-				RaiseDestroying(window);
-
-				await Task.Delay(TimeSpan.FromSeconds(1));
-				Assert.Same(secondHandler, bwv.Handler);
-				Assert.False(secondDisposed.Task.IsCompleted);
-			}
-			finally
-			{
-				((IElementHandler)secondHandler).DisconnectHandler();
-			}
+			// The disconnected handler no longer follows the view into another window either.
+			var newWindow = new Window(page);
+			Assert.Same(newWindow, bwv.Window);
+			Assert.Empty(GetDestroyingSubscriptions(newWindow, bwvHandler));
 		});
 	}
 
@@ -229,7 +195,7 @@ public partial class BlazorWebViewTests
 
 		return InvokeOnMainThreadAsync(() =>
 		{
-			var bwv = new BlazorWebView();
+			var bwv = CreateBlazorWebViewWithHostPage();
 			var page = new ContentPage
 			{
 				ControlTemplate = new ControlTemplate(() =>
@@ -240,15 +206,16 @@ public partial class BlazorWebViewTests
 				}),
 				Content = bwv,
 			};
-			IWindow window = new Window(page);
+			var window = new Window(page);
 			var bwvHandler = CreateHandler<BlazorWebViewHandler>(bwv);
 			try
 			{
 				// The presenter makes the page the view's Parent, so the policy sits on an element Parent skips.
 				Assert.Same(page, bwv.Parent);
 				Assert.Same(window, bwv.Window);
+				Assert.Single(GetDestroyingSubscriptions(window, bwvHandler));
 
-				window.Destroying();
+				((IWindow)window).Destroying();
 
 				Assert.Same(bwvHandler, bwv.Handler);
 			}
@@ -269,13 +236,13 @@ public partial class BlazorWebViewTests
 
 		return InvokeOnMainThreadAsync(() =>
 		{
-			var bwv = new BlazorWebView();
+			var bwv = CreateBlazorWebViewWithHostPage();
 			var page = new ContentPage { Content = bwv };
 			var previousWindow = new Window();
 			Window newWindow = null;
 			EventHandler movePageToNewWindow = (sender, args) => newWindow = new Window(page);
 
-			// Subscribed before the page arrives, so it runs before the view's own Destroying callback.
+			// Subscribed before the handler starts watching the window, so it runs before the handler's callback.
 			previousWindow.Destroying += movePageToNewWindow;
 			previousWindow.Page = page;
 			var bwvHandler = CreateHandler<BlazorWebViewHandler>(bwv);
@@ -285,7 +252,7 @@ public partial class BlazorWebViewTests
 
 				Assert.Same(newWindow, bwv.Window);
 				Assert.Same(bwvHandler, bwv.Handler);
-				Assert.Single(GetDestroyingSubscriptions(newWindow, bwv));
+				Assert.Single(GetDestroyingSubscriptions(newWindow, bwvHandler));
 			}
 			finally
 			{
@@ -295,43 +262,100 @@ public partial class BlazorWebViewTests
 		});
 	}
 
-	static void RaiseDestroying(Window window)
+	[Fact]
+	public Task DestroyingWindowDisconnectsBlazorWebViewAddedWhileWindowDisappears()
 	{
-		// IWindow.Destroying throws for a destroyed window, so the subscribers are invoked directly.
-		GetDestroyingDelegate(window)?.Invoke(window, EventArgs.Empty);
+		EnsureHandlerCreated(additionalCreationActions: appBuilder =>
+		{
+			appBuilder.Services.AddMauiBlazorWebView();
+		});
+
+		return InvokeOnMainThreadAsync(() =>
+		{
+			var page = new ContentPage { Content = new Label() };
+			var window = new Window(page);
+			IWindow lifecycle = window;
+			lifecycle.Activated();
+			var bwv = CreateBlazorWebViewWithHostPage();
+			BlazorWebViewHandler bwvHandler = null;
+
+			// Destroying() deactivates the window after it marks it destroyed and before it raises Destroying, the
+			// point where it also sends the page's Disappearing (which needs a window inside an application).
+			PropertyChangedEventHandler addBlazorWebView = (sender, args) =>
+			{
+				if (args.PropertyName == nameof(Window.IsActivated))
+				{
+					page.Content = bwv;
+					bwvHandler = CreateHandler<BlazorWebViewHandler>(bwv);
+				}
+			};
+			window.PropertyChanged += addBlazorWebView;
+			try
+			{
+				lifecycle.Destroying();
+
+				Assert.NotNull(bwvHandler);
+				Assert.Null(bwv.Handler);
+			}
+			finally
+			{
+				window.PropertyChanged -= addBlazorWebView;
+				bwv.Handler?.DisconnectHandler();
+			}
+		});
 	}
-#endif
 
 	[Fact]
-	public void BlazorWebViewFollowsItsWindowForDestroying()
+	public Task BlazorWebViewHandlerFollowsItsViewIntoEachWindow()
 	{
-		var bwv = new BlazorWebView();
-		var page = new ContentPage { Content = bwv };
-		var previousWindow = new Window(page);
-		Assert.Single(GetDestroyingSubscriptions(previousWindow, bwv));
+		EnsureHandlerCreated(additionalCreationActions: appBuilder =>
+		{
+			appBuilder.Services.AddMauiBlazorWebView();
+		});
 
-		var newWindow = new Window(page);
-		Assert.Empty(GetDestroyingSubscriptions(previousWindow, bwv));
-		Assert.Single(GetDestroyingSubscriptions(newWindow, bwv));
+		return InvokeOnMainThreadAsync(() =>
+		{
+			var bwv = CreateBlazorWebViewWithHostPage();
+			var page = new ContentPage { Content = bwv };
+			var previousWindow = new Window(page);
+			var bwvHandler = CreateHandler<BlazorWebViewHandler>(bwv);
+			try
+			{
+				Assert.Single(GetDestroyingSubscriptions(previousWindow, bwvHandler));
 
-		page.Content = null;
-		Assert.Null(bwv.Window);
-		Assert.Empty(GetDestroyingSubscriptions(newWindow, bwv));
+				var newWindow = new Window(page);
+				Assert.Empty(GetDestroyingSubscriptions(previousWindow, bwvHandler));
+				Assert.Single(GetDestroyingSubscriptions(newWindow, bwvHandler));
+
+				page.Content = null;
+				Assert.Null(bwv.Window);
+				Assert.Empty(GetDestroyingSubscriptions(newWindow, bwvHandler));
+
+				((IElementHandler)bwvHandler).DisconnectHandler();
+				page.Content = bwv;
+				Assert.Same(newWindow, bwv.Window);
+				Assert.Empty(GetDestroyingSubscriptions(newWindow, bwvHandler));
+			}
+			finally
+			{
+				((IElementHandler)bwvHandler).DisconnectHandler();
+			}
+		});
 	}
 
-	static Delegate[] GetDestroyingSubscriptions(Window window, BlazorWebView bwv)
-	{
-		var destroying = GetDestroyingDelegate(window);
-		return Array.FindAll(destroying?.GetInvocationList() ?? Array.Empty<Delegate>(),
-			callback => ReferenceEquals(callback.Target, bwv));
-	}
+	// The handler watches the window once it starts its WebViewManager, which needs a host page.
+	static BlazorWebView CreateBlazorWebViewWithHostPage() =>
+		new() { HostPage = "wwwroot/index.html" };
 
-	static EventHandler GetDestroyingDelegate(Window window)
+	static Delegate[] GetDestroyingSubscriptions(Window window, BlazorWebViewHandler bwvHandler)
 	{
 		var field = typeof(Window).GetField(nameof(Window.Destroying), BindingFlags.Instance | BindingFlags.NonPublic);
 		Assert.NotNull(field);
-		return (EventHandler)field.GetValue(window);
+		var destroying = (EventHandler)field.GetValue(window);
+		return Array.FindAll(destroying?.GetInvocationList() ?? Array.Empty<Delegate>(),
+			callback => ReferenceEquals(callback.Target, bwvHandler));
 	}
+#endif
 
 	// One signal per rendered component: a component from an earlier test that disposes late cannot complete it.
 	static TaskCompletionSource CreateDisposedSignal() =>

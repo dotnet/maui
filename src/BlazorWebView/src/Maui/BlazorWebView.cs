@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components.Web;
@@ -177,100 +176,6 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 			return GetBlazorWebViewHandler(handler);
 		}
-
-#if !WINDOWS
-		// Windows has its own Window_Destroying (BlazorWebView.Windows.cs), and there Window.Destroying
-		// already disconnects the page's handlers.
-		private Window? _windowWatchedForDestroying;
-		private EventHandler? _windowCreatedHandler;
-		private EventHandler? _windowDestroyingHandler;
-
-		/// <inheritdoc/>
-		protected override void OnPropertyChanged([CallerMemberName] string? propertyName = null)
-		{
-			base.OnPropertyChanged(propertyName);
-
-			if (propertyName == nameof(Window))
-			{
-				WatchWindowForDestroying(Window);
-			}
-		}
-
-		private void WatchWindowForDestroying(Window? window)
-		{
-			if (_windowWatchedForDestroying is not null)
-			{
-				_windowWatchedForDestroying.Created -= _windowCreatedHandler;
-				_windowWatchedForDestroying.Destroying -= _windowDestroyingHandler;
-			}
-
-			_windowWatchedForDestroying = window;
-
-			if (window is null)
-			{
-				return;
-			}
-
-			// A recreated activity can reuse the same Window without a Window property change.
-			if (window.IsDestroyed)
-			{
-				window.Created += _windowCreatedHandler ??= OnWindowCreated;
-			}
-			else
-			{
-				window.Destroying += _windowDestroyingHandler ??= OnWindowDestroying;
-			}
-		}
-
-		private void OnWindowCreated(object? sender, EventArgs e)
-		{
-			if (ReferenceEquals(sender, _windowWatchedForDestroying))
-			{
-				WatchWindowForDestroying(_windowWatchedForDestroying);
-			}
-		}
-
-		/// <summary>
-		/// Window.Destroying disconnects the window's own handler but not this view's: on Android the window
-		/// keeps its scope so a recreated activity can reuse it, and on iOS and Mac Catalyst the page stays
-		/// connected (https://github.com/dotnet/maui/issues/40928). Nothing else disposes the WebViewManager
-		/// then, so the Razor components, their timers and JS calls would keep running next to the app the
-		/// next window starts, for the life of the process (https://github.com/dotnet/maui/issues/40056).
-		/// </summary>
-		private void OnWindowDestroying(object? sender, EventArgs e)
-		{
-			// An earlier Destroying subscriber can move the page into another window. The event still reaches
-			// this callback, because it was raised before the move unsubscribed it.
-			if (!ReferenceEquals(sender, _windowWatchedForDestroying))
-			{
-				return;
-			}
-
-			WatchWindowForDestroying(_windowWatchedForDestroying);
-
-			if (Handler is null || IsHandlerDisconnectPolicyManual())
-			{
-				return;
-			}
-
-			this.DisconnectHandlers();
-		}
-
-		private bool IsHandlerDisconnectPolicyManual()
-		{
-			// RealParent, not Parent: a ContentPresenter makes its templated page the Parent of the view it hosts,
-			// while a page-level DisconnectHandlers() walks down through the presenter and stops at its policy.
-			for (Element? element = this; element is not null and not Microsoft.Maui.Controls.Window; element = element.RealParent)
-			{
-				if (HandlerProperties.GetDisconnectPolicy(element) == HandlerDisconnectPolicy.Manual)
-				{
-					return true;
-				}
-			}
-
-			return false;
-		}
-#endif
 
 		private static IBlazorWebViewHandler GetBlazorWebViewHandler(IViewHandler handler) =>
 			handler as IBlazorWebViewHandler ??
