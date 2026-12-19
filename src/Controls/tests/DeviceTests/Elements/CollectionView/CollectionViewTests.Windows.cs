@@ -1258,6 +1258,80 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task LegacyHorizontalGridGrowsWhenRealizedItemTextChanges()
+		{
+			SetupBuilder();
+
+			var item = new NotifyingTextItem();
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 400,
+				HeightRequest = 160,
+				ItemsSource = new[] { new NotifyingTextItem(), item },
+				ItemsLayout = new GridItemsLayout(1, ItemsLayoutOrientation.Horizontal),
+				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems,
+				ItemTemplate = new Controls.DataTemplate(() =>
+				{
+					var label = new Label { LineBreakMode = LineBreakMode.NoWrap };
+					label.SetBinding(Label.TextProperty, nameof(NotifyingTextItem.Text));
+					return label;
+				})
+			};
+
+			await RunLegacyHorizontalGridSizingTest(collectionView, async handler =>
+			{
+				var grid = Assert.IsType<FormsGridView>(handler.PlatformView);
+				await AssertEventually(() =>
+					grid.ItemsPanelRoot is UI.Xaml.Controls.ItemsWrapGrid { ItemHeight: > 0, ItemWidth: > 0 } &&
+					grid.ContainerFromIndex(0) is UI.Xaml.Controls.GridViewItem { ActualWidth: > 0 } &&
+					grid.ContainerFromIndex(1) is UI.Xaml.Controls.GridViewItem { ActualWidth: > 0 } realized &&
+					realized.GetFirstDescendant<UI.Xaml.Controls.TextBlock>() is { IsLoaded: true, Text: "Short" });
+
+				var panel = Assert.IsType<UI.Xaml.Controls.ItemsWrapGrid>(grid.ItemsPanelRoot);
+				var first = Assert.IsType<UI.Xaml.Controls.GridViewItem>(grid.ContainerFromIndex(0));
+				var container = Assert.IsType<UI.Xaml.Controls.GridViewItem>(grid.ContainerFromIndex(1));
+				var text = container.GetFirstDescendant<UI.Xaml.Controls.TextBlock>();
+				var initialWidth = panel.ItemWidth;
+				var initialHeight = panel.ItemHeight;
+				const string longText = "A much longer item name";
+				var widthProbe = new UI.Xaml.Controls.TextBlock
+				{
+					Text = longText,
+					FontFamily = text.FontFamily,
+					FontSize = text.FontSize,
+					FontWeight = text.FontWeight,
+					FontStyle = text.FontStyle
+				};
+				widthProbe.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+				var requiredWidth = widthProbe.DesiredSize.Width;
+				Assert.True(requiredWidth > initialWidth + 1);
+
+				item.Text = longText;
+
+				await AssertEventually(() => text.Text == longText && panel.ItemWidth >= requiredWidth - 1 &&
+					container.ActualWidth >= requiredWidth - 1 && first.ActualWidth >= requiredWidth - 1);
+				Assert.Same(container, grid.ContainerFromIndex(1));
+				Assert.Same(text, container.GetFirstDescendant<UI.Xaml.Controls.TextBlock>());
+				Assert.Equal(initialHeight, panel.ItemHeight);
+			});
+		}
+
+		sealed class NotifyingTextItem : BindableObject
+		{
+			string _text = "Short";
+
+			public string Text
+			{
+				get => _text;
+				set
+				{
+					_text = value;
+					OnPropertyChanged();
+				}
+			}
+		}
+
+		[Fact]
 		public async Task LegacyHorizontalGridRemeasuresItemWidthsWhenRowHeightChanges()
 		{
 			SetupBuilder();

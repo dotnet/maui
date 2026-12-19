@@ -34,7 +34,7 @@ namespace Microsoft.Maui.Controls.Platform
 		(int Column, double ItemWidth, double Offset, double ExpectedOffset)? _horizontalAnchor;
 		DispatcherQueueHandler _applyHorizontalOffsetAdjustment;
 
-		bool UsesMeasuredItemWidth =>
+		internal bool UsesMeasuredItemWidth =>
 			MeasuresAllHorizontalGridItems && _orientation == Orientation.Horizontal &&
 			ItemSizingStrategy == ItemSizingStrategy.MeasureAllItems;
 
@@ -262,6 +262,15 @@ namespace Microsoft.Maui.Controls.Platform
 				Math.Abs(e.NextView.HorizontalOffset - anchor.ExpectedOffset) >= 1)
 			{
 				_horizontalAnchor = null;
+			}
+		}
+
+		internal void RemeasureRealizedItemWidth(GridViewItem container)
+		{
+			if (UsesMeasuredItemWidth && IsLoaded && IndexFromContainer(container) >= 0)
+			{
+				container.InvalidateMeasure();
+				MeasureItemWidth(container);
 			}
 		}
 
