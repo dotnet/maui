@@ -4996,6 +4996,45 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task SynchronousGroupedRootRemovalOnlyOvertakesSurvivingChildReplacement(bool replaceRemovedGroup)
+		{
+			var first = new ObservableCollection<string> { "a", "b" };
+			var second = new ObservableCollection<string> { "c", "d" };
+			var groups = new ObservableCollection<ObservableCollection<string>> { first, second };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => (replaceRemovedGroup ? second : first)[0] = "x").GetAwaiter().GetResult();
+					groups.RemoveAt(1);
+
+					Assert.Equal(replaceRemovedGroup ? 4 : 2, adapter.ItemCount);
+					await DispatchBarrier(view);
+					Assert.Equal(replaceRemovedGroup
+						? new[] { "change:2:1|a,b,x,d", "remove:2:2|a,b" }
+						: new[] { "remove:2:2|a,b", "change:0:1|x,b" }, observer.Events);
+					Assert.Equal(first, Items(adapter.ItemsSource));
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]

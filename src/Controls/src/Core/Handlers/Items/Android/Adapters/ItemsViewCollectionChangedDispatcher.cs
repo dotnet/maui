@@ -1652,13 +1652,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (CanRemoveCarouselTailAheadOfBackgroundMoves(snapshot, index, count))
 				return true;
 
+			if (snapshot.IsGroupedRoot)
+				return CanDeliverRootRemovalInline(snapshot, change.OldItems!, index, count);
+
 			return ((_collectionView is { } view &&
 				  ((view.AnchorMode == ScrollAnchorMode.None &&
 					view.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView) ||
 				   (HasScrollAnchor(view) &&
 					(view.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView ||
 					 (view.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView && snapshot.OriginalCollection is IList)))) &&
-				  (!view.IsGrouped || (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true))) ||
+				  (!view.IsGrouped || GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true)) ||
 				 (_carouselView is { Position: var position } && position < snapshot.Count - count &&
 				  UsesSynchronousCarouselStructuralCompatibility(snapshot,
 					  allowKeepItemsInView: position >= 0 && index > position,
@@ -1666,6 +1669,32 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				((HasOnlyBackgroundReplacements(snapshot) && _replacementMaxEnd <= index) ||
 				 (!_deliveringBackgroundChange && CanRemoveAheadOfBackgroundMoves(snapshot, index, count)) ||
 				 CanRemoveAheadOfOtherChildReplacements(snapshot));
+		}
+
+		bool CanDeliverRootRemovalInline(MarshalingObservableCollection snapshot, IList removed, int index, int count)
+		{
+			if (_collectionView is not { IsGrouped: true, AnchorMode: ScrollAnchorMode.None,
+					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } ||
+				snapshot.OriginalCollection is not IList || _pendingMainThreadChangeCount != 0 ||
+				_pendingSelectionCount != 0 || _pending.Count == 0 || _pending.Count != _pendingChangeCount ||
+				GroupedSource is not { HasOnlyGroupedItems: true } grouped)
+				return false;
+
+			for (var i = 0; i < count; i++)
+				if (!ReferenceEquals(snapshot[index + i], removed[i]))
+					return false;
+
+			foreach (var pending in _pending)
+			{
+				if (pending.Snapshot is not { IsGroupedRoot: false } child ||
+					pending.Change is not { } change || !IsIndexedReplacement(change))
+					return false;
+				var groupIndex = grouped.GetUniqueGroupIndex(child);
+				if (groupIndex < 0 || (groupIndex >= index && groupIndex < index + count))
+					return false;
+			}
+
+			return true;
 		}
 
 		bool CanRemoveAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index, int count)
