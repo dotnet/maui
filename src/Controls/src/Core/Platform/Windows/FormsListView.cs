@@ -15,6 +15,8 @@ namespace Microsoft.Maui.Controls.Platform
 {
 	internal partial class FormsListView : Microsoft.UI.Xaml.Controls.ListView, IEmptyView
 	{
+		internal const string UseLegacyNonNullSourceEmptyViewLayoutSwitch = "Microsoft.Maui.Controls.Windows.UseLegacyNonNullSourceEmptyViewLayout";
+
 		ContentControl _emptyViewContentControl;
 		ScrollViewer _scrollViewer;
 		readonly EmptyViewLayout _emptyViewLayout = new();
@@ -99,12 +101,14 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			var inset = new WThickness();
 			bool horizontal = ScrollViewer.GetVerticalScrollMode(listView) == Microsoft.UI.Xaml.Controls.ScrollMode.Disabled;
+			bool hasItemsSource = listView.ItemsSource is not null;
 
 			if (emptyViewContentControl is not null
 				&& emptyViewContentControl.Visibility == WVisibility.Visible
 				&& scrollViewer?.Content is ItemsPresenter presenter
 				&& listView.ItemsPanelRoot is Panel panel
 				&& (listView.Header is not null || listView.Footer is not null)
+				&& !(hasItemsSource && AppContext.TryGetSwitch(UseLegacyNonNullSourceEmptyViewLayoutSwitch, out bool legacy) && legacy)
 				&& TryGetHeaderFooterExtents(presenter, panel, horizontal, out double header, out double footer))
 			{
 				var padding = presenter.Padding;
@@ -122,7 +126,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			// Keep the inset separate from the template host, whose Margin may be bound.
-			emptyViewLayout.SetInset(inset, listView.ItemsSource is not null);
+			emptyViewLayout.SetInset(inset, hasItemsSource);
 		}
 
 		// EmptyView is an overlay outside the ItemsPresenter. Reserve its native header/footer extents,

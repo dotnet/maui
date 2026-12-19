@@ -4,6 +4,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Hosting;
 using Microsoft.UI.Xaml;
 using Xunit;
@@ -415,6 +416,48 @@ namespace Microsoft.Maui.DeviceTests
 				collection.ItemsSource = items;
 				await CheckCenter(0);
 			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LegacyNonNullSourceEmptyViewLayoutKeepsCenteredGridInViewport(bool grid)
+		{
+			SetupBuilder();
+			const string switchName = FormsListView.UseLegacyNonNullSourceEmptyViewLayoutSwitch;
+			var items = new ObservableCollection<string>();
+			var message = new Label { Text = "No items", VerticalOptions = LayoutOptions.Center };
+			var collection = MarginTestCollection(grid, false, new Controls.Grid { message });
+			collection.ItemsSource = items;
+			collection.Header = new Label { HeightRequest = 40 };
+
+			AppContext.TryGetSwitch(switchName, out bool previous);
+			AppContext.SetSwitch(switchName, true);
+			try
+			{
+				await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+				{
+					var list = handler.PlatformView;
+					Task CheckCenter(double offset) => AssertEventually(() =>
+					{
+						if (message.Handler?.PlatformView is not FrameworkElement { ActualHeight: > 0 } native)
+							return false;
+
+						var bounds = MarginTestBounds(native, list);
+						return Math.Abs(bounds.Y + bounds.Height / 2 - list.ActualHeight / 2 - offset) <= 1;
+					}, timeout: 2500, message: $"Expected the centered Grid message to have offset {offset}");
+
+					await CheckCenter(0);
+					collection.ItemsSource = null;
+					await CheckCenter(20);
+					collection.ItemsSource = items;
+					await CheckCenter(0);
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
 		}
 
 		[Theory]
