@@ -252,6 +252,7 @@ namespace Microsoft.Maui.Controls.Platform
 					double desiredCrossExtent = horizontal ? desired.Height : desired.Width;
 					double availableCrossExtent = horizontal ? availableSize.Height : availableSize.Width;
 					if (fittedExtent <= gap && fittedCrossExtent <= availableCrossExtent
+						&& FitsStackChildren(gap, horizontal)
 						&& (fittedExtent < gap || fittedCrossExtent != desiredCrossExtent || FitsUnclippedLayout(gap, horizontal)))
 					{
 						desired = fitted;
@@ -265,6 +266,40 @@ namespace Microsoft.Maui.Controls.Platform
 				return new WSize(
 					Math.Min(availableSize.Width, desired.Width + horizontalInset),
 					Math.Min(availableSize.Height, desired.Height + verticalInset));
+			}
+
+			bool FitsStackChildren(double gap, bool horizontal)
+			{
+				bool stacksAlongInset = _formsContent switch
+				{
+					HorizontalStackLayout => horizontal,
+					VerticalStackLayout => !horizontal,
+					StackLayout stackLayout => horizontal == (stackLayout.Orientation == StackOrientation.Horizontal),
+					_ => false,
+				};
+				if (!stacksAlongInset || _formsContent is not IStackLayout stack)
+				{
+					return true;
+				}
+
+				// A stack caps its own desired size, but arranges children at their full measured extent.
+				var margin = _content.Margin;
+				double extent = horizontal ? stack.Padding.HorizontalThickness + margin.Left + margin.Right
+					: stack.Padding.VerticalThickness + margin.Top + margin.Bottom;
+				int visibleChildren = 0;
+				for (int i = 0; i < stack.Count; i++)
+				{
+					var child = stack[i];
+					if (child.Visibility == Visibility.Collapsed)
+					{
+						continue;
+					}
+
+					extent += horizontal ? child.DesiredSize.Width : child.DesiredSize.Height;
+					visibleChildren++;
+				}
+
+				return extent + Math.Max(0, visibleChildren - 1) * stack.Spacing <= gap;
 			}
 
 			bool FitsUnclippedLayout(double gap, bool horizontal)

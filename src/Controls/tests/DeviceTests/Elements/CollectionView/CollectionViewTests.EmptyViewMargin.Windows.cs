@@ -433,6 +433,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ClippedStackEmptyViewKeepsRoomForBothChildren(bool horizontal)
+		{
+			SetupBuilder();
+			var first = new Button { Text = "First", WidthRequest = 140, HeightRequest = 140 };
+			var second = new Button { Text = "Retry", WidthRequest = 140, HeightRequest = 140 };
+			StackBase empty = horizontal ? new HorizontalStackLayout { HeightRequest = 150 }
+				: new VerticalStackLayout { WidthRequest = 150 };
+			empty.IsClippedToBounds = true;
+			empty.Children.Add(first);
+			empty.Children.Add(second);
+			var collection = MarginTestCollection(false, horizontal, empty);
+			collection.HeightRequest = 300;
+			collection.Header = new Label { WidthRequest = 50, HeightRequest = 50 };
+			collection.Footer = new Label { WidthRequest = 50, HeightRequest = 50 };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				await AssertEventually(() =>
+				{
+					if (empty.Handler?.PlatformView is not FrameworkElement { IsLoaded: true } stack
+						|| second.Handler?.PlatformView is not FrameworkElement { IsLoaded: true } retry)
+						return false;
+
+					var bounds = MarginTestBounds(retry, stack);
+					return horizontal
+						? bounds.Width >= 139 && bounds.Right <= stack.ActualWidth + 1
+						: bounds.Height >= 139 && bounds.Bottom <= stack.ActualHeight + 1;
+				}, timeout: 2500, message: "The reduced EmptyView slot clipped the second stack child");
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, true)]
 		public async Task EmptyViewLayoutPreservesRuntimeMarginAndPadding(bool grid, bool horizontal)
