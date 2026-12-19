@@ -2121,10 +2121,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(NotifyCollectionChangedAction.Remove)]
-		[InlineData(NotifyCollectionChangedAction.Replace)]
-		[InlineData(NotifyCollectionChangedAction.Reset)]
-		public async Task LegacyHorizontalGridRecalculatesItemWidthAfterCollectionChanges(NotifyCollectionChangedAction change)
+		[InlineData(NotifyCollectionChangedAction.Remove, false)]
+		[InlineData(NotifyCollectionChangedAction.Replace, false)]
+		[InlineData(NotifyCollectionChangedAction.Reset, false)]
+		[InlineData(NotifyCollectionChangedAction.Remove, true)]
+		[InlineData(NotifyCollectionChangedAction.Replace, true)]
+		[InlineData(NotifyCollectionChangedAction.Reset, true)]
+		public async Task LegacyHorizontalGridRecalculatesItemWidthAfterCollectionChanges(NotifyCollectionChangedAction change, bool isGrouped)
 		{
 			SetupBuilder();
 
@@ -2134,9 +2137,16 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				WidthRequest = 400,
 				HeightRequest = 200,
-				ItemsSource = items,
+				IsGrouped = isGrouped,
+				ItemsSource = isGrouped ? new ObservableCollection<ObservableCollection<string>> { items } : items,
 				ItemsLayout = new GridItemsLayout(1, ItemsLayoutOrientation.Horizontal),
-				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems
+				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems,
+				ItemTemplate = new Controls.DataTemplate(() =>
+				{
+					var label = new Label { LineBreakMode = LineBreakMode.NoWrap };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
 			};
 
 			await RunLegacyHorizontalGridSizingTest(collectionView, async handler =>
