@@ -11,6 +11,8 @@ using WGradientStop = Microsoft.UI.Xaml.Media.GradientStop;
 using WGrid = Microsoft.UI.Xaml.Controls.Grid;
 using WPoint = Windows.Foundation.Point;
 using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
+using WMatrix = Microsoft.UI.Xaml.Media.Matrix;
+using WMatrixTransform = Microsoft.UI.Xaml.Media.MatrixTransform;
 using WTransform = Microsoft.UI.Xaml.Media.Transform;
 
 namespace Microsoft.Maui.Controls.Platform
@@ -218,8 +220,8 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			readonly object? _value = value;
 			readonly double? _opacity = (value as WBrush)?.Opacity;
-			readonly WTransform? _transform = (value as WBrush)?.Transform;
-			readonly WTransform? _relativeTransform = (value as WBrush)?.RelativeTransform;
+			readonly object? _transform = CaptureTransform((value as WBrush)?.Transform);
+			readonly object? _relativeTransform = CaptureTransform((value as WBrush)?.RelativeTransform);
 			readonly WColor? _color = (value as WSolidColorBrush)?.Color;
 			readonly Microsoft.UI.Xaml.Media.GradientSpreadMethod? _spreadMethod = GetSpreadMethod(value);
 			readonly (double Offset, WColor Color)[]? _gradientStops = CaptureGradientStops(value);
@@ -228,11 +230,21 @@ namespace Microsoft.Maui.Controls.Platform
 
 			internal bool Matches(object? current) =>
 				ReferenceEquals(_value, current) && _opacity == (current as WBrush)?.Opacity &&
-				ReferenceEquals(_transform, (current as WBrush)?.Transform) &&
-				ReferenceEquals(_relativeTransform, (current as WBrush)?.RelativeTransform) &&
+				TransformMatches(_transform, (current as WBrush)?.Transform) &&
+				TransformMatches(_relativeTransform, (current as WBrush)?.RelativeTransform) &&
 				_color == (current as WSolidColorBrush)?.Color &&
 				_spreadMethod == GetSpreadMethod(current) &&
 				System.Nullable.Equals(_gradientGeometry, GetGradientGeometry(current)) && GradientStopsMatch(current);
+
+			// A brush's default transforms are native MatrixTransforms that get a new managed wrapper on
+			// every read, so compare matrix transforms by value. This still detects in-place matrix edits.
+			static object? CaptureTransform(WTransform? transform) =>
+				transform is WMatrixTransform matrix ? matrix.Matrix : transform;
+
+			static bool TransformMatches(object? captured, WTransform? current) =>
+				captured is WMatrix matrix
+					? current is WMatrixTransform currentMatrix && currentMatrix.Matrix.Equals(matrix)
+					: ReferenceEquals(captured, current);
 
 			static Microsoft.UI.Xaml.Media.GradientSpreadMethod? GetSpreadMethod(object? value) => value switch
 			{
