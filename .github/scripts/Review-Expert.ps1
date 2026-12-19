@@ -217,12 +217,14 @@ function Test-ExpertBlocking {
 }
 
 function Get-ExpertDeclinedThreads {
-    # Expert findings that a MAUI Autopilot fix round answered "Not changed", with a reason.
+    # Expert findings that a MAUI Autopilot fix round answered "Not changed" (with a reason) or left for a maintainer
+    # to decide ("Needs a maintainer decision").
     param([object[]]$Inline)
     $replies = @{}
     foreach ($comment in $Inline) {
         if ($comment.in_reply_to_id -and $comment.user.login -ceq 'github-actions[bot]' -and
-            ([string]$comment.body) -match 'MAUI Autopilot' -and ([string]$comment.body).Contains("$([char]0x274C) Not changed")) {
+            ([string]$comment.body) -match 'MAUI Autopilot' -and
+            ([string]$comment.body) -match "$([char]0x274C) (Not changed|Needs a maintainer decision)") {
             $replies[[string]$comment.in_reply_to_id] = $true
         }
     }
