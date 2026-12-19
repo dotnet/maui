@@ -35,7 +35,7 @@ public class RefreshViewFeatureTests : _GalleryUITest
 		App.WaitForElement("ScrollViewContentButton");
 		App.Tap("ScrollViewContentButton");
 		App.WaitForElement("RefreshView");
-		App.ScrollUp("RefreshView", ScrollStrategy.Gesture);
+		App.ScrollUp("RefreshView", ScrollStrategy.Drag);
 		Assert.That(App.WaitForTextToBePresentInElement("RefreshStatusLabel", "Refresh completed"), Is.True);
 	}
 #endif
