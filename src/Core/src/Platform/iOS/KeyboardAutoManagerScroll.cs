@@ -682,20 +682,20 @@ public static class KeyboardAutoManagerScroll
 			// Adjust the parent's ContentInset.Bottom so we can still scroll to the top with the keyboard showing
 			if (forceSetContentInsets && superScrollView is not null)
 			{
-				ApplyContentInset(superScrollView, LastScrollView, false, false);
+				ApplyContentInset(superScrollView, false, false);
 				// if our View is an editor, we can adjust the ContentInset.Bottom so that the text cursor will stay above the keyboard
 				if (superScrollView != View && View is UITextView textView)
 				{
-					ApplyContentInset(textView, textView, false, true);
+					ApplyContentInset(textView, false, true);
 				}
 			}
 			else
 			{
-				ApplyContentInset(ScrolledView, LastScrollView, true, false);
+				ApplyContentInset(ScrolledView, true, false);
 				// if our View is an editor, we can adjust the ContentInset.Bottom so that the text cursor will stay above the keyboard
 				if (ScrolledView != View && View is UITextView textView)
 				{
-					ApplyContentInset(textView, textView, true, true);
+					ApplyContentInset(textView, true, true);
 				}
 			}
 		}
@@ -717,7 +717,7 @@ public static class KeyboardAutoManagerScroll
 				// where the keyboard will be. We need to scroll the ContainerView and add ContentInsets to the scrollview.
 				if (LastScrollView is not null)
 				{
-					ApplyContentInset(LastScrollView, LastScrollView, false, false);
+					ApplyContentInset(LastScrollView, false, false);
 				}
 			}
 		}
@@ -807,14 +807,14 @@ public static class KeyboardAutoManagerScroll
 		if (TextFieldToken is not null && IsKeyboardShowing && scrollView.KeyboardInsetSession == KeyboardInsetSession
 			&& View?.IsDescendantOfView(scrollView) == true)
 		{
-			ApplyContentInset(scrollView, scrollView, didMove: false, isInnerEditor: false);
+			ApplyContentInset(scrollView, didMove: false, isInnerEditor: false);
 		}
 	}
 
 	// Adjusts the ContentInset of our view that Scrolled so that we can still scroll to the top and bottom with the keyboard showing.
-	static void ApplyContentInset(UIScrollView? scrolledView, UIScrollView? lastScrollView, bool didMove, bool isInnerEditor)
+	static void ApplyContentInset(UIScrollView? scrolledView, bool didMove, bool isInnerEditor)
 	{
-		if (scrolledView is null || lastScrollView is null || ContainerView is null)
+		if (scrolledView is null || ContainerView is null)
 		{
 			return;
 		}
@@ -862,15 +862,13 @@ public static class KeyboardAutoManagerScroll
 			}
 		}
 
-		var shouldApplyInset = lastScrollView.ContentInset != movedInsets;
 		// Track the receiver, including when it already has the desired inset.
-		if (IsKeyboardShowing && TextFieldToken is not null && scrolledView is MauiScrollView mauiScrollView
-			&& (shouldApplyInset || scrolledView.ContentInset == movedInsets))
+		if (IsKeyboardShowing && TextFieldToken is not null && scrolledView is MauiScrollView mauiScrollView)
 		{
 			mauiScrollView.KeyboardInsetSession = KeyboardInsetSession;
 		}
 
-		if (shouldApplyInset)
+		if (scrolledView.ContentInset != movedInsets)
 		{
 			UIView.Animate(AnimationDuration, 0, UIViewAnimationOptions.CurveEaseOut, () => AnimateInset(scrolledView, movedInsets, bottomScrollIndicatorInset), () => { });
 		}

@@ -161,12 +161,13 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
-		[InlineData(false, false, false)]
-		[InlineData(false, true, false)]
-		[InlineData(false, true, true)]
-		[InlineData(true, false, false)]
+		[InlineData(false, false, false, false)]
+		[InlineData(false, true, false, false)]
+		[InlineData(false, true, true, false)]
+		[InlineData(false, true, false, true)]
+		[InlineData(true, false, false, false)]
 		public Task ChangingBottomSafeAreaEdgeRefreshesActiveKeyboardInsets(
-			bool disconnect, bool nested, bool focusLeavesAndReturns) =>
+			bool disconnect, bool nested, bool focusLeavesAndReturns, bool innerHasTargetInset) =>
 			InvokeOnMainThreadAsync(async () =>
 			{
 				var layout = new SafeAreaLayoutStub { Edges = SafeAreaEdges.All };
@@ -206,12 +207,21 @@ namespace Microsoft.Maui.DeviceTests
 					var originalDisconnectLifecycle = KeyboardAutoManagerScroll.ShouldDisconnectLifecycle;
 					var originalHandling = KeyboardAutoManagerScroll.IsKeyboardAutoScrollHandling;
 					var startingOffsetField = typeof(KeyboardAutoManagerScroll).GetField("StartingContentOffset", Flags);
+					var startingContentInsetsField = typeof(KeyboardAutoManagerScroll).GetField("StartingContentInsets", Flags);
+					var startingIndicatorInsetsField = typeof(KeyboardAutoManagerScroll).GetField("StartingScrollIndicatorInsets", Flags);
 					Assert.NotNull(startingOffsetField);
+					Assert.NotNull(startingContentInsetsField);
+					Assert.NotNull(startingIndicatorInsetsField);
 					var originalStartingOffset = startingOffsetField.GetValue(null);
+					var originalStartingContentInsets = startingContentInsetsField.GetValue(null);
+					var originalStartingIndicatorInsets = startingIndicatorInsetsField.GetValue(null);
 
 					try
 					{
 						KeyboardAutoManagerScroll.Connect();
+						startingOffsetField.SetValue(null, new CGPoint(0, 0));
+						startingContentInsetsField.SetValue(null, UIEdgeInsets.Zero);
+						startingIndicatorInsetsField.SetValue(null, UIEdgeInsets.Zero);
 
 						// Simulate an already-managed keyboard overlapping the last 100 points of the view.
 						lastScrollViewField.SetValue(null, innerScrollView ?? scrollView);
@@ -219,7 +229,14 @@ namespace Microsoft.Maui.DeviceTests
 						containerField.SetValue(null, container);
 						KeyboardAutoManagerScroll.KeyboardFrame = new CGRect(frame.X, frame.Bottom - 100, frame.Width, 100);
 						KeyboardAutoManagerScroll.IsKeyboardShowing = true;
-						applyContentInset.Invoke(null, new object[] { scrollView, innerScrollView ?? scrollView, nested, false });
+						if (innerHasTargetInset)
+						{
+							Assert.NotNull(innerScrollView);
+							innerScrollView.ContentInset = new UIEdgeInsets(0, 0, 86, 0);
+							Assert.Equal(0, (double)scrollView.ContentInset.Bottom);
+						}
+
+						applyContentInset.Invoke(null, new object[] { scrollView, nested, false });
 						Assert.Equal(86, (double)scrollView.ContentInset.Bottom);
 						Assert.Equal(86, (double)scrollView.VerticalScrollIndicatorInsets.Bottom);
 
@@ -233,7 +250,7 @@ namespace Microsoft.Maui.DeviceTests
 
 							entryField.SetValue(null, entry);
 							lastScrollViewField.SetValue(null, innerScrollView);
-							applyContentInset.Invoke(null, new object[] { innerScrollView, innerScrollView, false, false });
+							applyContentInset.Invoke(null, new object[] { innerScrollView, false, false });
 						}
 
 						// Refresh compares against the receiver, not the inner view.
@@ -273,6 +290,8 @@ namespace Microsoft.Maui.DeviceTests
 						entryField.SetValue(null, originalEntry);
 						lastScrollViewField.SetValue(null, originalScrollView);
 						startingOffsetField.SetValue(null, originalStartingOffset);
+						startingContentInsetsField.SetValue(null, originalStartingContentInsets);
+						startingIndicatorInsetsField.SetValue(null, originalStartingIndicatorInsets);
 						if (wasConnected)
 							KeyboardAutoManagerScroll.Connect();
 						else
