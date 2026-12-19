@@ -33,6 +33,19 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task ContentCanRequestParentRemeasureForSafeAreaChanges()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LayoutStub();
+				var handler = CreateHandler(new CheckBoxStub { Content = content });
+				var native = Assert.IsAssignableFrom<MauiView>(content.Handler.PlatformView);
+				Assert.Same(GetNativeCheckBox(handler).Superview, native.Superview);
+				Assert.True(native.IsFinalMeasureHandledBySuperView());
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

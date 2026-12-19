@@ -207,7 +207,9 @@ namespace Microsoft.Maui.Handlers
 			public CheckBoxContentHost(CGRect bounds) : base(bounds)
 			{
 				// WrapperView masks its first child, leaving the wrapper's shadow unclipped.
-				AddSubview(new UIView(bounds));
+				var group = new UIView(bounds);
+				group.MarkAsCrossPlatformLayoutBacking();
+				AddSubview(group);
 			}
 
 			public void SetContent(IView? content, UIView? nativeContent)
