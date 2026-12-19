@@ -57,11 +57,13 @@ namespace Microsoft.Maui.DeviceTests
 				replacement.SearchButtonPressed += (_, _) => submissions++;
 				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
 				var handler = new SearchBarHandler(mapper);
+				var changedAttachment = false;
 				mapper.AppendToMapping(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility), (_, view) =>
 				{
-					if (!ReferenceEquals(view, searchBar) || view.Text != query)
+					if (changedAttachment || !ReferenceEquals(view, searchBar) || view.Text != query)
 						return;
 
+					changedAttachment = true;
 					if (replace)
 					{
 						handler.SetVirtualView(replacement);
@@ -83,6 +85,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					handler.SubmitQuery(platform, platform.Text);
 
+					Assert.True(changedAttachment);
 					Assert.Equal(swapBack ? "restored" : query, searchBar.Text);
 					Assert.Equal("replacement", replacement.Text);
 					Assert.Equal(0, submissions);
