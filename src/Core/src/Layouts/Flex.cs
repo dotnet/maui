@@ -242,6 +242,8 @@ namespace Microsoft.Maui.Layouts.Flex
 		public Item? Parent { get; private set; }
 		bool ShouldOrderChildren { get; set; }
 
+		internal bool UseExplicitContentSize { get; set; }
+
 		///<summary>This property defines how the layout engine will distribute space between and around child items that have been arranged on multiple lines. This property is ignored if the root item does not have its <see cref="P:Microsoft.Maui.Controls.Flex.Item.Wrap" /> property set to Wrap or WrapReverse.</summary>
 		///<remarks>The default value for this property is Stretch.</remarks>
 		/// <value>The content of the align.</value>
@@ -461,6 +463,8 @@ namespace Microsoft.Maui.Layouts.Flex
 
 			int last_layout_child = 0;
 			int relative_children_count = 0;
+			bool line_has_explicit_size = false;
+			bool line_has_explicit_shrink = false;
 			for (int i = 0; i < item.Count; i++)
 			{
 				var child = layout.child_at(item, i);
@@ -555,9 +559,17 @@ namespace Microsoft.Maui.Layouts.Flex
 				float flex_tolerance = layout.flex_dim;
 #endif
 				float child_size = child.Frame[layout.frame_size_i];
+				float child_outer_size = child_size + child.MarginThickness(layout.vertical);
 				if (layout.wrap)
 				{
-					if (flex_tolerance < child_size)
+					bool has_explicit_size = item.UseExplicitContentSize &&
+						!float.IsNaN(layout.vertical ? child.Height : child.Width);
+					// Explicitly sized views keep their measured size when arranged, even when
+					// the engine shrinks their slots. Only rely on shrink from auto-sized views.
+					bool use_outer_size = layout.size_dim > 0 && (line_has_explicit_shrink ||
+						(line_has_explicit_size && layout.flex_shrinks == 0 && child.Shrink == 0) ||
+						(has_explicit_size && child.Basis.IsAuto && (layout.flex_shrinks == 0 || child.Shrink > 0)));
+					if (flex_tolerance < (use_outer_size ? child_outer_size : child_size))
 					{
 						// Not enough space for this child on this line, layout the
 						// remaining items and move it to a new line.
@@ -566,7 +578,12 @@ namespace Microsoft.Maui.Layouts.Flex
 						layout.reset();
 						last_layout_child = i;
 						relative_children_count = 0;
+						line_has_explicit_size = false;
+						line_has_explicit_shrink = false;
 					}
+
+					line_has_explicit_size |= has_explicit_size;
+					line_has_explicit_shrink |= has_explicit_size && child.Shrink > 0;
 
 					float child_size2 = child.Frame[layout.frame_size2_i];
 					if (!float.IsNaN(child_size2) && child_size2 + child.MarginThickness(!layout.vertical) > layout.line_dim)
@@ -587,7 +604,7 @@ namespace Microsoft.Maui.Layouts.Flex
 					// If flex_dim is zero, it's because we're measuring unconstrained in that direction
 					// So we don't need to keep a running tally of available space
 
-					layout.flex_dim -= child_size + child.MarginThickness(layout.vertical);
+					layout.flex_dim -= child_outer_size;
 				}
 
 				relative_children_count++;
@@ -839,7 +856,9 @@ namespace Microsoft.Maui.Layouts.Flex
 						break;
 
 					case AlignItems.Stretch:
-						if (align_size == 0)
+						// Compatibility layouts still use zero as a stretch sentinel, even for explicit sizes.
+						if (align_size == 0 && (!item.UseExplicitContentSize ||
+							float.IsNaN(layout.vertical ? child.Width : child.Height)))
 						{
 							child.Frame[layout.frame_size2_i] = layout.line_dim
 								- ((layout.vertical ? child.MarginLeft : child.MarginTop)
