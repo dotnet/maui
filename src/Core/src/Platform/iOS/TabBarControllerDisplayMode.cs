@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Platform
 		bool _showSidebar;
 		bool _sidebarWasVisible;
 		bool _hidden;
+		bool? _pendingSidebarHidden;
 
 		internal bool UsingAdaptiveTabs { get; private set; }
 
@@ -52,6 +53,7 @@ namespace Microsoft.Maui.Platform
 					return;
 
 				UsingAdaptiveTabs = false;
+				_pendingSidebarHidden = null;
 				controller.Mode = _defaultMode;
 				if (managesHorizontalSizeClass)
 					SetHorizontalSizeClassOverride(controller, _defaultHorizontalSizeClassOverride);
@@ -80,6 +82,7 @@ namespace Microsoft.Maui.Platform
 				controller.Mode = mode.Value;
 				_showSidebar = showSidebar;
 				_sidebarWasVisible = showSidebar;
+				_pendingSidebarHidden = null;
 				controller.Sidebar.Hidden = !showSidebar || _hidden;
 
 				// UIKit ignores tab bar visibility changes until it lays out a new mode, so the
@@ -121,6 +124,7 @@ namespace Microsoft.Maui.Platform
 
 			if (!visible && !_hidden)
 				_sidebarWasVisible = !controller.Sidebar.Hidden;
+			_pendingSidebarHidden = null;
 
 			bool tabBarVisibilityChanged = controller.TabBarHidden != !visible;
 			if (tabBarVisibilityChanged)
@@ -131,11 +135,42 @@ namespace Microsoft.Maui.Platform
 			{
 				// UIKit drops a sidebar change made while the tab bar it just showed is still being laid out.
 				if (tabBarVisibilityChanged && controller.View?.Window is not null)
+				{
+					controller.View.SetNeedsLayout();
 					controller.View.LayoutIfNeeded();
-				controller.Sidebar.Hidden = !(_showSidebar || _sidebarWasVisible);
+				}
+				bool sidebarHidden = !(_showSidebar || _sidebarWasVisible);
+				controller.Sidebar.Hidden = sidebarHidden;
+				// If UIKit still ignored it, apply it again after the next layout pass.
+				if (controller.Sidebar.Hidden != sidebarHidden)
+				{
+					_pendingSidebarHidden = sidebarHidden;
+					controller.View?.SetNeedsLayout();
+				}
 			}
 
 			_hidden = !visible;
+		}
+
+		/// <summary>
+		/// Applies a sidebar visibility that UIKit ignored while showing the tab bar. Call after the tab bar
+		/// controller lays out its subviews.
+		/// </summary>
+		internal void ApplyPendingSidebarVisibility(UITabBarController controller)
+		{
+			if (_pendingSidebarHidden is not { } hidden ||
+				(!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18)))
+				return;
+
+			if (!UsingAdaptiveTabs || _hidden || controller.Sidebar.Hidden == hidden)
+			{
+				_pendingSidebarHidden = null;
+				return;
+			}
+
+			controller.Sidebar.Hidden = hidden;
+			if (controller.Sidebar.Hidden == hidden)
+				_pendingSidebarHidden = null;
 		}
 
 		[SupportedOSPlatform("ios18.0")]

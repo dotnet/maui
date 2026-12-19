@@ -309,6 +309,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		{
 			base.ViewDidLayoutSubviews();
 
+			_displayMode.ApplyPendingSidebarVisibility(this);
 			ReconcileMoreNavigationStack();
 			_appearanceTracker?.UpdateLayout(this);
 			UpdateNavBarHidden();
