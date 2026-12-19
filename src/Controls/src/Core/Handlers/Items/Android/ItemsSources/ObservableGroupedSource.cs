@@ -759,6 +759,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						if (resetRows is not null)
 							deliver = CreateResetRowsDelivery(resetRows, deliver);
 					}
+					if (reset.OriginalChange is { Action: NotifyCollectionChangedAction.Replace } replacement)
+					{
+						// New subscriptions were prepared from the reset membership above.
+						var rows = PrepareNewGroupSnapshots(ref snapshots, replacement.NewItems, replacement.OldItems, deferred: false);
+						if (rows is not null)
+							deliver = CreateReplacementRowsDelivery(rows, deliver);
+					}
 				}
 				else
 				{
@@ -1109,7 +1116,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var logicalChange = reset?.OriginalChange ?? reset;
 			var rootEditIndex = reset?.RootEditIndex ?? -1;
 			if (rootEditIndex >= 0 && logicalChange is { Action: NotifyCollectionChangedAction.Replace } &&
-				TryReconcileIndexlessReplacement(logicalChange, prepared, rootEditIndex))
+				TryReconcileIndexlessReplacement(logicalChange, prepared, replacementRows, rootEditIndex))
 			{
 				NotifyAllItemsChanged();
 				return;
@@ -1130,7 +1137,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (TryReconcileIndexedMixedRootChange(logicalChange, prepared, rootEditIndex, replacementRows))
 					NotifyAllItemsChanged();
 				else
-					Reload(prepared: prepared, logicalChange: logicalChange, notifyInsertion: false, rootRemovalIndex: rootRemovalIndex);
+					Reload(prepared: prepared, logicalChange: logicalChange, notifyInsertion: false,
+						rootRemovalIndex: rootRemovalIndex, replacementRows: replacementRows);
 				return;
 			}
 
@@ -1149,7 +1157,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Move(args);
 					break;
 				case NotifyCollectionChangedAction.Reset:
-					Reload(prepared: prepared, logicalChange: logicalChange, rootRemovalIndex: rootRemovalIndex);
+					Reload(prepared: prepared, logicalChange: logicalChange, rootRemovalIndex: rootRemovalIndex, replacementRows: replacementRows);
 					break;
 				default:
 					throw new ArgumentOutOfRangeException();
@@ -1282,20 +1290,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		void Reload(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared = null,
-			NotifyCollectionChangedEventArgs logicalChange = null, bool notifyInsertion = true, int rootRemovalIndex = -1)
+			NotifyCollectionChangedEventArgs logicalChange = null, bool notifyInsertion = true, int rootRemovalIndex = -1,
+			Dictionary<IEnumerable, List<object>> replacementRows = null)
 		{
 			// A root Add may add groups without adding any adapter rows.
 			var itemsInserted = notifyInsertion && logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 };
 			var previousCount = itemsInserted ? Count : 0;
-			ReconcileGroupTracking(prepared, logicalChange, rootRemovalIndex: rootRemovalIndex);
+			ReconcileGroupTracking(prepared, logicalChange, rootRemovalIndex: rootRemovalIndex, replacementRows: replacementRows);
 			NotifyAllItemsChanged(itemsInserted && Count > previousCount);
 		}
 
 		void ReconcileGroupTracking(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, NotifyCollectionChangedEventArgs logicalChange,
-			bool unstagedRoot = false, int rootRemovalIndex = -1)
+			bool unstagedRoot = false, int rootRemovalIndex = -1, Dictionary<IEnumerable, List<object>> replacementRows = null)
 		{
 			if (logicalChange is { Action: NotifyCollectionChangedAction.Replace } &&
-				TryReconcileIndexlessReplacement(logicalChange, prepared))
+				TryReconcileIndexlessReplacement(logicalChange, prepared, replacementRows))
 				return;
 
 			// The root snapshot has already changed. Match child snapshots by reference,
@@ -1439,8 +1448,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			for (int n = 0; n < _groupSource.Count; n++)
 			{
 				if (_groupSource[n] is IEnumerable group && group is not string)
-					_groups.Add(ReuseOrCreateGroupSource(snapshots, group, prepared, refreshDeferredItems: isRootReset,
-						refreshObservableLists: refreshObservableLists));
+				{
+					var source = ReuseOrCreateGroupSource(snapshots, group, prepared, refreshDeferredItems: isRootReset,
+						refreshObservableLists: refreshObservableLists);
+					RefreshReplacementRows(source, replacementRows);
+					_groups.Add(source);
+				}
 			}
 			_groupOffsets.Invalidate();
 			_hasNonGroupItems = _groupSource.Count != _groups.Count;
@@ -1474,7 +1487,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		bool TryReconcileIndexlessReplacement(NotifyCollectionChangedEventArgs change,
-			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, int rootReplacementIndex = -1)
+			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, Dictionary<IEnumerable, List<object>> replacementRows,
+			int rootReplacementIndex = -1)
 		{
 			if (GetGroupReferences() is not { } before)
 				return false;
@@ -1531,7 +1545,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return false;
 			}
 
-			ReplaceGroups(index, removed.Count, index, added, prepared);
+			ReplaceGroups(index, removed.Count, index, added, prepared, replacementRows);
 			_hasNonGroupItems = _groupSource.Count != _groups.Count;
 			RefreshMaterializedGroups(index, index + added.Count);
 			return true;

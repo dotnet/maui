@@ -899,6 +899,56 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task IndexlessGroupedRootReplacementPublishesSilentAppendBeforeYoungerInsertion(bool deferred)
+		{
+			var group = new RangeObservableCollection<string>("a");
+			var groups = new RangeObservableCollection<ObservableCollection<string>>(group);
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = adapter.ItemsSource;
+				var child = source.GetGroupItemsViewSource(0);
+				using var observer = new RecordingObserver(recycler, source, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					if (deferred)
+					{
+						Task.Run(() =>
+						{
+							group.AddSilently("b");
+							groups.ReplaceWithoutIndex(0, group);
+							group.Add("c");
+						}).GetAwaiter().GetResult();
+						Assert.Empty(observer.Events);
+						await DispatchBarrier(view);
+					}
+					else
+					{
+						group.AddSilently("b");
+						groups.ReplaceWithoutIndex(0, group);
+						AssertItems(source, "a", "b");
+						group.Add("c");
+					}
+
+					Assert.Equal(new[] { "reset|a,b", "insert:2:1|a,b,c" }, observer.Events);
+					Assert.Same(child, source.GetGroupItemsViewSource(0));
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public Task DeferredGroupedRootResetPublishesSilentChildEditBeforeYoungerInsertion(bool earlierReplacement)
 		{
 			var group = new RangeObservableCollection<string>("a", "b");
@@ -8478,6 +8528,8 @@ namespace Microsoft.Maui.DeviceTests
 				=> InsertWithoutIndex(Count, item);
 
 			public void SetSilently(int index, T item) => Items[index] = item;
+
+			public void AddSilently(T item) => Items.Add(item);
 
 			public void RaiseReset() => OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 
