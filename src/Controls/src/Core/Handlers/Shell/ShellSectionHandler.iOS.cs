@@ -952,14 +952,30 @@ namespace Microsoft.Maui.Controls.Handlers
                 // below) only when the transition has finished, as with the compatibility renderer.
                 var stack = navigationController.ViewControllers ?? Array.Empty<UIViewController>();
                 var popSource = new TaskCompletionSource<bool>();
+                var destination = stack.Length > 1 ? stack[^2] : null;
                 NavigateInMore(
                     navigationController,
                     UINavigationControllerOperation.Pop,
                     stack.Length > 0 ? stack[stack.Length - 1] : null,
-                    stack.Length > 1 ? stack[stack.Length - 2] : null,
+                    destination,
                     animated,
                     () => navigationController.PopViewController(animated),
-                    () => popSource.TrySetResult(true));
+                    () =>
+                    {
+                        // Catalyst can return the destination root to its own controller but leave More showing its list.
+                        if (OperatingSystem.IsMacCatalyst() && destination is not null && destination == _rootViewController &&
+                            stack.Length == 3 && ((IElementHandler)this).VirtualView is ShellSection { IsManagedPopPending: true } section &&
+                            navigationController.ViewControllers is { Length: 1 } moreStack && moreStack[0] == stack[0] &&
+                            _navigationController.ParentViewController is UITabBarController tabs &&
+                            tabs.SelectedViewController == navigationController && _navigationController.TopViewController == destination &&
+                            section.Parent is ShellItem item && item.CurrentItem == section)
+                        {
+                            _navigationController.SetViewControllers([], false);
+                            navigationController.SetViewControllers([moreStack[0], destination], false);
+                        }
+
+                        popSource.TrySetResult(true);
+                    });
                 CompletePopImmediately();
                 popTask = popSource.Task;
             }
