@@ -313,6 +313,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
         void ITabBarManagerDelegate.OnViewDidLayoutSubviews()
         {
+            _tabManager?.DisplayMode.ApplyPendingSidebarVisibility(_tabBarController);
             ReconcileMoreNavigationStack();
             _appearanceTracker?.UpdateLayout(_tabBarController);
             UpdateNavBarHidden();

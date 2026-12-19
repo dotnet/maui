@@ -312,6 +312,8 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					new VerticalStackLayout
 					{
+						// Every layout applies the title-bar inset itself, so the stack opts out too.
+						SafeAreaEdges = SafeAreaEdges.None,
 						WidthRequest = 180,
 						Spacing = 6,
 						HorizontalOptions = LayoutOptions.Center,
