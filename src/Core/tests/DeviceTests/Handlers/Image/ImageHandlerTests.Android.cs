@@ -129,6 +129,53 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task ClearingSourceReportsCompletionForCancelledNullResult() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var image = new TStub();
+				var handler = CreateHandler<CountedImageHandler>(image);
+				using var previousDrawable = new ColorDrawable(Colors.Red.ToPlatform());
+				handler.PlatformView.SetImageDrawable(previousDrawable);
+				var provider = handler.Services.GetRequiredService<IImageSourceServiceProvider>();
+				var service = Assert.IsType<CountedImageSourceServiceStub>(
+					provider.GetRequiredImageSourceService<CountedImageSourceStub>());
+				service.ReturnNullOnCancellation = true;
+
+				var events = new List<string>();
+				image.LoadingStarted += () => events.Add("LoadingStarted");
+				image.LoadingCompleted += successful => events.Add($"LoadingCompleted({successful})");
+				image.LoadingFailed += _ => events.Add("LoadingFailed");
+
+				image.Source = new CountedImageSourceStub(Colors.Blue, true);
+				var pending = handler.SourceLoader.UpdateImageSourceAsync();
+
+				try
+				{
+					Assert.False(pending.IsCompleted);
+					Assert.Equal(new[] { "LoadingStarted" }, events);
+					Assert.True(image.IsLoading);
+					Assert.Same(previousDrawable, handler.PlatformView.Drawable);
+
+					image.Source = null;
+					await handler.SourceLoader.UpdateImageSourceAsync().WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.True(service.LoadCancellationToken.IsCancellationRequested);
+					Assert.False(image.IsLoading);
+					Assert.Null(handler.PlatformView.Drawable);
+					handler.ImageEvents.Clear();
+				}
+				finally
+				{
+					service.DoWork.Set();
+					await pending.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+
+				Assert.Equal(new[] { "LoadingStarted", "LoadingCompleted(False)" }, events);
+				Assert.False(image.IsLoading);
+				Assert.Empty(handler.ImageEvents);
+				Assert.Null(handler.PlatformView.Drawable);
+			});
+
+		[Fact]
 		public async Task CancelledLoadThatFailsDoesNotClearReplacementImage()
 		{
 			await InvokeOnMainThreadAsync(async () =>

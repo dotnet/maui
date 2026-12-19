@@ -91,8 +91,7 @@ namespace Microsoft.Maui.Platform
 					}
 				}
 
-				if (OwnsLoadingState(sourceManager, cancellationToken))
-					events?.LoadingCompleted(applied);
+				events?.LoadingCompleted(applied && OwnsLoadingState(sourceManager, cancellationToken));
 				return result;
 			}
 			catch (Exception ex) when (ex is OperationCanceledException || cancellationToken.IsCancellationRequested ||
