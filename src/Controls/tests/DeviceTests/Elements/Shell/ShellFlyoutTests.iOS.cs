@@ -363,9 +363,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.True(displayNameFrame.Y >= header.Bounds.Y &&
 					orgNameFrame.Y + orgNameFrame.Height <= header.Bounds.Y + header.Bounds.Height,
-					$"The updated labels must fit inside the unchanged header. Header bounds {header.Bounds}, layout {layout.ToPlatform().Frame}, stack {displayNameView.Superview?.Frame}, display name {displayNameFrame}, organization {orgNameFrame}, layout bounds {layout.Bounds}, stack bounds {((IView)layout.Children[0]).Frame}, " +
-					$"layout desired {((IView)layout).DesiredSize}, stack desired {((IView)layout.Children[0]).DesiredSize}, " +
-					$"layout safe area {layout.ToPlatform().SafeAreaInsets}, header safe area {header.SafeAreaInsets}, header margin {header.Margin}.");
+					$"The updated labels must fit inside the unchanged header. Header bounds {header.Bounds}, layout {layout.ToPlatform().Frame}, stack {displayNameView.Superview?.Frame}, display name {displayNameFrame}, organization {orgNameFrame}, layout bounds {layout.Bounds}, stack bounds {((IView)layout.Children[0]).Frame}.");
 				Assert.True(orgNameFrame.Y >= displayNameFrame.Y + displayNameFrame.Height,
 					"The updated header labels must not overlap.");
 			});
