@@ -18,7 +18,7 @@ BeforeAll {
     $scriptPath = Join-Path $PSScriptRoot 'Review-Expert.ps1'
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$null, [ref]$null)
     foreach ($name in 'Get-ExpertExpectedDimensions', 'Get-ExpertDimensionNames', 'Get-ExpertSeverity', 'Test-ExpertBlocking',
-        'Get-ExpertDeclinedThreads', 'Find-ExpertDeclinedMatch', 'Get-ExpertUnfinishedDimensions') {
+        'Get-ExpertDeclinedThreads', 'Find-ExpertDeclinedMatch', 'Get-ExpertFindings', 'Assert-ExpertPath', 'Get-ExpertUnfinishedDimensions') {
         $function = $ast.Find({
                 param($node)
                 $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -142,6 +142,21 @@ Describe 'unfinished dimensions of an earlier review' {
         @{ Name = 'an incomplete review without the list'; Body = 'Source assessment incomplete (10/12 dimensions); finding count is partial.' }
     ) {
         $null -eq (Get-ExpertUnfinishedDimensions $Body) | Should -BeTrue
+    }
+}
+
+Describe 'finding severity caps' {
+    BeforeAll {
+        $paths = [Collections.Generic.HashSet[string]]::new([string[]]@('src/A.cs'))
+        $finding = { param($Body) ,@(@{ path = 'src/A.cs'; line = 3; body = $Body }) }
+    }
+    It 'accepts a <Severity> Behavioral Change Disclosure finding' -ForEach @(
+        @{ Severity = 'major' }, @{ Severity = 'moderate' }, @{ Severity = 'minor' }
+    ) {
+        @(Get-ExpertFindings (& $finding "**[$Severity] Behavioral Change Disclosure** - x") $paths).Count | Should -Be 1
+    }
+    It 'rejects a critical Behavioral Change Disclosure finding' {
+        { Get-ExpertFindings (& $finding '**[critical] Behavioral Change Disclosure** - x') $paths } | Should -Throw '*major severity cap*'
     }
 }
 

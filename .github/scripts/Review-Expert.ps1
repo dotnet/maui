@@ -378,8 +378,9 @@ function Get-ExpertFindings {
         if ($finding.body -match '^\*\*\[(?!major\])[^\]]+\]\s+Input and Path Correctness\*\*') {
             throw 'Input and Path Correctness findings must retain their major severity cap.'
         }
-        if ($finding.body -match '^\*\*\[(?!major\])[^\]]+\]\s+Behavioral Change Disclosure\*\*') {
-            throw 'Behavioral Change Disclosure findings must retain their major severity cap.'
+        # Undisclosed changes are major; a change the PR description already discloses is moderate at most.
+        if ($finding.body -match '^\*\*\[critical\]\s+Behavioral Change Disclosure\*\*') {
+            throw 'Behavioral Change Disclosure findings must not exceed their major severity cap.'
         }
         $entry = [ordered]@{ path = $finding.path; line = [int]$finding.line; body = $finding.body }
         $key = ConvertTo-Json -InputObject $entry -Compress
