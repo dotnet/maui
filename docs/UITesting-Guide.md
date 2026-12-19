@@ -34,8 +34,21 @@ dotnet build ./src/Provisioning/Provisioning.csproj -t:ProvisionAppium -p:SkipAp
 ### Windows-Specific
 
 - Enable Developer Mode in Windows Settings
-- Install Windows App Driver v1.2.1 from https://github.com/microsoft/WinAppDriver/releases
+- Windows UI tests use [Appium WinCore Driver](https://github.com/appium/appium-wincore-driver);
+  WinAppDriver is not required.
+- `ProvisionAppium` installs the Windows Appium and WinCore versions pinned in
+  `eng/Versions.props`. If Node.js is older than 24 or npm is older than 10, it
+  downloads a checksum-verified Windows Node.js distribution under
+  `artifacts/tools/node` and uses it for provisioning. Azure Pipelines also
+  prepends that directory to `PATH` for subsequent test steps. This allows
+  selected-test runs to use older trusted pipeline templates without inheriting
+  an incompatible Node.js runtime.
+- For local runs, install Node.js 24 LTS before provisioning, or add the
+  downloaded Node.js directory to the test process's `PATH`.
 - Ensure `%USERPROFILE%\AppData\Roaming\npm` is in PATH
+
+Run the Node provisioning regression checks with
+`Invoke-Pester ./src/Provisioning/Provisioning.Tests.ps1`.
 
 ### Android-Specific
 

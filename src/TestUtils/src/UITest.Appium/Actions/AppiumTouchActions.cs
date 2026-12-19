@@ -98,6 +98,8 @@ namespace UITest.Appium
 
 		CommandResponse TapElement(AppiumElement element)
 		{
+			WaitForStablePosition(_appiumApp, element);
+
 			try
 			{
 				element.Click();
@@ -125,6 +127,34 @@ namespace UITest.Appium
 				TapCoordinates(p.X, p.Y);
 				return CommandResponse.SuccessEmptyResponse;
 			}
+		}
+
+		internal static void WaitForStablePosition(AppiumApp app, AppiumElement element)
+		{
+			if (app.GetTestDevice() != TestDevice.Windows ||
+				!string.Equals(app.Config.GetProperty<string>("AutomationName"), "Wincore", StringComparison.OrdinalIgnoreCase))
+				return;
+
+			// WinCore sends physical clicks, so targets moving during navigation can be missed.
+			var timeout = Stopwatch.StartNew();
+			var stable = Stopwatch.StartNew();
+			var position = element.Location;
+			while (timeout.Elapsed < TimeSpan.FromSeconds(5))
+			{
+				Thread.Sleep(100);
+				var current = element.Location;
+				if (current != position)
+				{
+					position = current;
+					stable.Restart();
+				}
+				else if (stable.Elapsed >= TimeSpan.FromMilliseconds(300))
+				{
+					return;
+				}
+			}
+
+			throw new TimeoutException("The Windows element did not stop moving before the tap.");
 		}
 
 		internal static CommandResponse TapIOSCenter(AppiumApp app, AppiumElement element)

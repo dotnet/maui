@@ -102,6 +102,8 @@ namespace UITest.Appium
 			if (_appiumApp.Driver is MacDriver)
 				identifier = element.GetAttribute("identifier");
 
+			AppiumTouchActions.WaitForStablePosition(_appiumApp, element);
+
 			try
 			{
 				element.Click();
