@@ -88,9 +88,21 @@ namespace Microsoft.Maui.Controls.Platform
 		static void SetTopTextResource(FrameworkElement area, string key, object? value)
 		{
 			if (ReferenceEquals(value, DependencyProperty.UnsetValue))
-				area.Resources.Remove(key);
+			{
+				bool removed = area.Resources.Remove(key);
+				bool local = false;
+				foreach (var entry in area.Resources)
+				{
+					if (Equals(entry.Key, key))
+						local = true;
+				}
+				AdaptiveTabDiagnostics.Write($"TXT.Remove {key} removed={removed} containsKey={area.Resources.ContainsKey(key)} localEntry={local} merged={area.Resources.MergedDictionaries.Count} themes={area.Resources.ThemeDictionaries.Count}");
+			}
 			else
+			{
+				AdaptiveTabDiagnostics.Write($"TXT.Set {key}");
 				area.Resources[key] = value;
+			}
 		}
 
 		internal static void SetTopForegroundResource(FrameworkElement area, int index, WBrush? value) =>
@@ -182,8 +194,12 @@ namespace Microsoft.Maui.Controls.Platform
 
 			internal void RestoreMode()
 			{
+				AdaptiveTabDiagnostics.Write($"PANE.RestoreMode restoreLocal={restoreLocalMode} wasBound={_mode.WasBound} before={view.PaneDisplayMode} {AdaptiveTabDiagnostics.Describe(view, NavigationView.PaneDisplayModeProperty)}");
 				if (restoreLocalMode)
+				{
 					_mode.Restore(view, NavigationView.PaneDisplayModeProperty);
+					AdaptiveTabDiagnostics.Write($"PANE.Restored after={view.PaneDisplayMode} pin={view.PinPaneDisplayModeTo} {AdaptiveTabDiagnostics.Describe(view, NavigationView.PaneDisplayModeProperty)}");
+				}
 				else
 					view.PaneDisplayMode = NavigationViewPaneDisplayMode.Top;
 			}
@@ -398,6 +414,27 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 				catch (System.Exception ex)
 				{
+					string Try(System.Action action)
+					{
+						try { action(); return "ok"; }
+						catch (System.Exception e) { return $"0x{e.HResult:X8}"; }
+					}
+					var resources = _target.Resources;
+					var key = _keys[index];
+					bool hadKey = false;
+					object? oldValue = null;
+					foreach (var entry in resources)
+					{
+						if (Equals(entry.Key, key)) { hadKey = true; oldValue = entry.Value; }
+					}
+					AdaptiveTabDiagnostics.Write($"FG.Experiments hadKey={hadKey} oldSame={ReferenceEquals(oldValue, brush)} old={oldValue?.GetType().Name} " +
+						$"freshSameKey={Try(() => resources[key] = new WSolidColorBrush(Microsoft.UI.Colors.Red))} " +
+						$"sameBrushOtherKey={Try(() => resources["MauiDiagProbeKey"] = brush)} " +
+						$"freshOtherKey={Try(() => resources["MauiDiagProbeKey2"] = new WSolidColorBrush(Microsoft.UI.Colors.Red))} " +
+						$"removeThenInsert={Try(() => { resources.Remove(key); resources[key] = brush; })} " +
+						$"retry={Try(() => resources[key] = brush)}");
+					resources.Remove("MauiDiagProbeKey");
+					resources.Remove("MauiDiagProbeKey2");
 					AdaptiveTabDiagnostics.Write($"FG.SetReplayedResource THREW 0x{ex.HResult:X8} key={_keys[index]} target={_target.GetType().Name} loaded={_target.IsLoaded} count={_target.Resources.Count} brush#{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(brush)} inTree={_target.XamlRoot is not null}");
 					throw;
 				}

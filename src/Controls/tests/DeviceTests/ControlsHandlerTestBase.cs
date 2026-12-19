@@ -302,6 +302,24 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			var log = new System.Text.StringBuilder();
 			Microsoft.Maui.Controls.Platform.AdaptiveTabDiagnostics.Log = log;
+			EventHandler<System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs> firstChance = (_, e) =>
+			{
+				if (e.Exception is System.Runtime.InteropServices.COMException com && ReferenceEquals(Microsoft.Maui.Controls.Platform.AdaptiveTabDiagnostics.Log, log))
+				{
+					var frames = new System.Diagnostics.StackTrace(1, false).GetFrames();
+					var names = new System.Text.StringBuilder();
+					for (int i = 0, n = 0; i < frames.Length && n < 10; i++)
+					{
+						var m = frames[i].GetMethod();
+						if (m?.DeclaringType?.Namespace?.StartsWith("Microsoft.Maui", StringComparison.Ordinal) != true)
+							continue;
+						names.Append(m.DeclaringType.Name).Append('.').Append(m.Name).Append(" < ");
+						n++;
+					}
+					log.Append(" | FIRSTCHANCE 0x").Append(com.HResult.ToString("X8")).Append(' ').Append(names);
+				}
+			};
+			AppDomain.CurrentDomain.FirstChanceException += firstChance;
 			try
 			{
 				await task;
@@ -309,12 +327,13 @@ namespace Microsoft.Maui.DeviceTests
 			catch (Exception ex) when (log.Length > 0)
 			{
 				var text = log.ToString();
-				if (text.Length > 6000)
-					text = "..." + text.Substring(text.Length - 6000);
+				if (text.Length > 9000)
+					text = text.Substring(0, 3000) + " ...... " + text.Substring(text.Length - 6000);
 				throw new Exception("DIAG" + text, ex);
 			}
 			finally
 			{
+				AppDomain.CurrentDomain.FirstChanceException -= firstChance;
 				Microsoft.Maui.Controls.Platform.AdaptiveTabDiagnostics.Log = null;
 			}
 		}
