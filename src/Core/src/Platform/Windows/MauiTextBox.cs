@@ -46,12 +46,18 @@ namespace Microsoft.Maui.Platform
 
 		readonly record struct ButtonPropertyState(object LocalValue, Binding? Binding, object AppliedValue, bool AppliedBinding)
 		{
-			public static ButtonPropertyState Capture(Button button, DependencyProperty property, bool afterClear = false)
+			public static ButtonPropertyState Capture(Button button, DependencyProperty property, Binding? clearedBinding = null)
 			{
 				var localValue = button.ReadLocalValue(property);
-				// WinUI can still report the outgoing binding after a clear callback writes a local value.
-				var binding = localValue is BindingExpression expression ? expression.ParentBinding :
-					afterClear ? null : button.GetBindingExpression(property)?.ParentBinding;
+				var binding = (localValue as BindingExpression)?.ParentBinding ?? button.GetBindingExpression(property)?.ParentBinding;
+				// The outgoing expression can still be visible while WinUI finishes the clear.
+				if (clearedBinding is not null && object.Equals(binding, clearedBinding))
+				{
+					binding = null;
+					if (localValue is BindingExpression)
+						localValue = DependencyProperty.UnsetValue;
+				}
+
 				if (binding is not null)
 					localValue = DependencyProperty.UnsetValue;
 
@@ -130,6 +136,7 @@ namespace Microsoft.Maui.Platform
 			public WeakReference<ScrollViewer>? ContentElement { get; set; }
 			public int ContentElementSearchCount { get; set; }
 			public int SearchDeleteButtonUpdateVersion { get; set; }
+			public int ButtonBindingClearVersion { get; set; } = -1;
 			public bool HasPendingSearchDeleteButtonUpdate { get; set; }
 			public WeakReference<ColumnDefinition>? DeleteButtonColumn { get; set; }
 			public WeakReference<Button>? SuppressedDeleteButton { get; set; }
@@ -223,6 +230,14 @@ namespace Microsoft.Maui.Platform
 			if (d is AutoSuggestBox searchBox)
 			{
 				var cache = s_templateCaches.GetOrCreateValue(searchBox);
+				// Let the original clear finish before installing a binding for the same suppression.
+				// A replacement button or an enable request must still supersede the pending pass.
+				if (cache.ButtonBindingClearVersion == cache.SearchDeleteButtonUpdateVersion &&
+					!GetIsDeleteButtonEnabled(searchBox) &&
+					cache.SuppressedDeleteButton?.TryGetTarget(out var clearingButton) == true &&
+					clearingButton == searchBox.GetDescendantByName<Button>(DeleteButtonElementName))
+					return;
+
 				cache.HasPendingSearchDeleteButtonUpdate = true;
 				try
 				{
@@ -392,14 +407,24 @@ namespace Microsoft.Maui.Platform
 			{
 				snapshot = ButtonPropertyState.Capture(button, property);
 				saved = snapshot;
-				if (snapshot.Binding is not null)
+				if (snapshot.Binding is { } originalBinding)
 				{
-					button.ClearValue(property);
+					var previousClearVersion = cache.ButtonBindingClearVersion;
+					cache.ButtonBindingClearVersion = version;
+					try
+					{
+						button.ClearValue(property);
+					}
+					finally
+					{
+						cache.ButtonBindingClearVersion = previousClearVersion;
+					}
+
 					if (version != cache.SearchDeleteButtonUpdateVersion)
 						return;
 
 					// Clearing a binding can synchronously install a new value source.
-					var replacement = ButtonPropertyState.Capture(button, property, afterClear: true);
+					var replacement = ButtonPropertyState.Capture(button, property, originalBinding);
 					if (!IsUnsetValue(replacement.LocalValue) || replacement.Binding is not null)
 						snapshot = replacement;
 				}

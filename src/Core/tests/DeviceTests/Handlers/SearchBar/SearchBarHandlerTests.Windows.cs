@@ -1069,6 +1069,8 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(reentered);
 					Assert.False(button.IsEnabled);
 					Assert.Equal(NativeVisibility.Collapsed, button.Visibility);
+					var suppressionBinding = button.GetBindingExpression(property)?.ParentBinding;
+					Assert.Same(source, MauiTextBox.GetSuppressedBinding(suppressionBinding)?.Source);
 
 					if (disconnect)
 						((IElementHandler)handler).DisconnectHandler();
