@@ -119,7 +119,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			// Keep the inset separate from the template host, whose Margin may be bound.
-			emptyViewLayout.SetInset(inset);
+			emptyViewLayout.SetInset(inset, listView.ItemsSource is not null);
 		}
 
 		// EmptyView is an overlay outside the ItemsPresenter. Reserve its native header/footer extents,
@@ -187,6 +187,7 @@ namespace Microsoft.Maui.Controls.Platform
 			FrameworkElement _content;
 			View _formsContent;
 			WThickness _inset;
+			bool _hasItemsSource;
 
 			internal bool HasContent => _content != null;
 
@@ -204,11 +205,12 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 
-			internal void SetInset(WThickness inset)
+			internal void SetInset(WThickness inset, bool hasItemsSource)
 			{
-				if (_inset != inset)
+				if (_inset != inset || _hasItemsSource != hasItemsSource)
 				{
 					_inset = inset;
+					_hasItemsSource = hasItemsSource;
 					InvalidateMeasure();
 				}
 			}
@@ -250,8 +252,17 @@ namespace Microsoft.Maui.Controls.Platform
 				if (_content is not null)
 				{
 					var desired = _content.DesiredSize;
-					var (x, width) = GetContentSlot(finalSize.Width, desired.Width, _inset.Left, _inset.Right);
-					var (y, height) = GetContentSlot(finalSize.Height, desired.Height, _inset.Top, _inset.Bottom);
+					var inset = _inset;
+					// Keep the legacy viewport centering for a string that already clears the decorations.
+					if (_hasItemsSource && _formsContent is null && _content is TextBlock
+						&& Math.Max(inset.Left, inset.Right) <= (finalSize.Width - desired.Width) / 2
+						&& Math.Max(inset.Top, inset.Bottom) <= (finalSize.Height - desired.Height) / 2)
+					{
+						inset = default;
+					}
+
+					var (x, width) = GetContentSlot(finalSize.Width, desired.Width, inset.Left, inset.Right);
+					var (y, height) = GetContentSlot(finalSize.Height, desired.Height, inset.Top, inset.Bottom);
 
 					_formsContent?.Arrange(new Rect(0, 0, width, height));
 					_content.Arrange(new WRect(x, y, width, height));

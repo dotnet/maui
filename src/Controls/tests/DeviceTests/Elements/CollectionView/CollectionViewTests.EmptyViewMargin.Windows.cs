@@ -347,6 +347,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task EmptySourceKeepsStringEmptyViewCenteredWhenItClearsHeader()
+		{
+			SetupBuilder();
+			const string emptyText = "No items";
+			var items = new ObservableCollection<string>();
+			var collection = MarginTestCollection(false, false, emptyText);
+			collection.ItemsSource = items;
+			collection.Header = new Label { HeightRequest = 40 };
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				var list = handler.PlatformView;
+
+				Task CheckCenter(double offset) => AssertEventually(() =>
+				{
+					if (FindMarginTestText(list, emptyText) is not { ActualHeight: > 0 } text)
+						return false;
+
+					var bounds = MarginTestBounds(text, list);
+					return Math.Abs(bounds.Y + bounds.Height / 2 - list.ActualHeight / 2 - offset) <= 1;
+				}, timeout: 2500, message: $"Expected EmptyView to be centered with offset {offset}");
+
+				await CheckCenter(0);
+				collection.ItemsSource = null;
+				await CheckCenter(20);
+				collection.ItemsSource = items;
+				await CheckCenter(0);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
