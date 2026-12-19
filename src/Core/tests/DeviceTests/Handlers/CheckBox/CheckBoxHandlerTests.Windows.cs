@@ -29,6 +29,35 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task ClearingContentClipRestoresNativeChildToCheckBoxHost()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LabelStub { Text = "Content" };
+				var handler = CreateHandler(new CheckBoxStub { Content = content });
+				var checkBox = GetNativeCheckBox(handler);
+				return checkBox.AttachAndRun(() =>
+				{
+					var native = Assert.IsAssignableFrom<FrameworkElement>(content.Handler.PlatformView);
+					var host = Assert.IsAssignableFrom<Panel>(checkBox.Content);
+					Assert.Same(host, VisualTreeHelper.GetParent(native));
+
+					content.Clip = new RectangleShapeStub(10, 10);
+					content.Handler.UpdateValue(nameof(IView.Clip));
+					var wrapper = Assert.IsAssignableFrom<FrameworkElement>(content.Handler.ContainerView);
+					Assert.Same(host, VisualTreeHelper.GetParent(wrapper));
+					Assert.Same(wrapper, VisualTreeHelper.GetParent(native));
+
+					content.Clip = null;
+					content.Handler.UpdateValue(nameof(IView.Clip));
+					Assert.Null(content.Handler.ContainerView);
+					Assert.Null(VisualTreeHelper.GetParent(wrapper));
+					Assert.Same(host, VisualTreeHelper.GetParent(native));
+				}, handler.MauiContext);
+			});
+		}
+
+		[Fact]
 		public Task StateBackgroundOverridesOnlyApplyWithContent()
 		{
 			return InvokeOnMainThreadAsync(() =>

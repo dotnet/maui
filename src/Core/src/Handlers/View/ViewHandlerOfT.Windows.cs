@@ -82,15 +82,15 @@ namespace Microsoft.Maui.Handlers
 					wrapperView.Dispose();
 				}
 			}
+		}
 
-			static UIElementCollection? GetParentChildren(FrameworkElement view)
-			{
-				// A templated content host can be the visual parent without being the logical parent.
-				var parent = view.Parent as Panel ?? VisualTreeHelper.GetParent(view) as Panel;
+		static UIElementCollection? GetParentChildren(FrameworkElement view)
+		{
+			// A templated content host can be the visual parent without being the logical parent.
+			var parent = view.Parent as Panel ?? VisualTreeHelper.GetParent(view) as Panel;
 #pragma warning disable RS0030 // Prefer CachedChildren where the parent is a MauiPanel.
-				return parent is MauiPanel mauiPanel ? mauiPanel.CachedChildren : parent?.Children;
+			return parent is MauiPanel mauiPanel ? mauiPanel.CachedChildren : parent?.Children;
 #pragma warning restore RS0030 // Do not use banned APIs
-			}
 		}
 	}
 }
