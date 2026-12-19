@@ -5266,6 +5266,47 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task KeepLastItemInViewRootRemovalOvertakesReplacementsInMultipleSurvivingGroups()
+		{
+			var first = new ObservableCollection<string> { "a", "b" };
+			var removed = new ObservableCollection<string> { "c" };
+			var last = new ObservableCollection<string> { "d", "e" };
+			var groups = new ObservableCollection<ObservableCollection<string>> { first, removed, last };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepLastItemInView;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						first[1] = "x";
+						last[1] = "y";
+					}).GetAwaiter().GetResult();
+					groups.RemoveAt(1);
+
+					Assert.Equal(4, adapter.ItemCount);
+					Assert.Equal(-1, adapter.GetPositionForItem("c"));
+					Assert.Equal(new[] { "remove:2:1|a,b,d,e" }, observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "remove:2:1|a,b,d,e", "change:1:1|a,x,d,e", "change:3:1|a,x,d,y" }, observer.Events);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, 0)]
 		[InlineData(true, 8)]
