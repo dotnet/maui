@@ -44,6 +44,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _collectionCurrentItemOverrideVersion = -1;
 		int _collectionCurrentItemOverrideQueueVersion;
 		int _collectionCurrentItemOverrideRetryCount;
+		bool _collectionCurrentItemOverrideScrollRequested;
 		bool _centerLoopedCollectionCurrentItemOverride;
 		global::Microsoft.UI.Dispatching.DispatcherQueueTimer _collectionCurrentItemOverrideRetryTimer;
 		global::Windows.Foundation.Collections.VectorChangedEventHandler<object> _collectionCurrentItemOverrideItemsChanged;
@@ -1261,6 +1262,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			StopCollectionCurrentItemOverrideRetryTimer();
 			_collectionCurrentItemOverrideRetryCount = 0;
+			_collectionCurrentItemOverrideScrollRequested = false;
 			QueueCollectionCurrentItemOverrideScrollCore(currentItem, position, collectionChangeVersion);
 		}
 
@@ -1362,7 +1364,47 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			ClearCollectionCurrentItemOverride();
+			// After a collection change the panel can still be correcting estimated item positions, so a
+			// centered ScrollTo can land between items. Keep the override until its item is centered;
+			// otherwise that landing is reconciled as a native scroll that replaces the override.
+			var isCentered = TryGetClosestVisibleItem(
+				position,
+				out _,
+				out var horizontalOffset,
+				out var verticalOffset,
+				out var distance)
+				&& distance <= CenteringTolerance;
+			if (_collectionCurrentItemOverrideScrollRequested)
+			{
+				if (isCentered)
+				{
+					ClearCollectionCurrentItemOverride();
+					return;
+				}
+
+				if (distance != double.MaxValue)
+				{
+					_isRecentering = true;
+					_recenteringHorizontalOffset = horizontalOffset;
+					_recenteringVerticalOffset = verticalOffset;
+					if (!_scrollViewer.ChangeView(horizontalOffset, verticalOffset, null, true))
+						_isRecentering = false;
+				}
+
+				ScheduleCollectionCurrentItemOverrideRetry();
+				return;
+			}
+
+			if (isCentered)
+			{
+				ClearCollectionCurrentItemOverride();
+			}
+			else
+			{
+				_collectionCurrentItemOverrideScrollRequested = true;
+				ScheduleCollectionCurrentItemOverrideRetry();
+			}
+
 			_centerLoopedCollectionCurrentItemOverride = itemsView.Loop;
 			try
 			{
@@ -1480,6 +1522,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_collectionCurrentItemOverrideVersion = -1;
 			_collectionCurrentItemOverrideQueueVersion++;
 			_collectionCurrentItemOverrideRetryCount = 0;
+			_collectionCurrentItemOverrideScrollRequested = false;
 			StopWaitingForCollectionCurrentItemOverride();
 		}
 

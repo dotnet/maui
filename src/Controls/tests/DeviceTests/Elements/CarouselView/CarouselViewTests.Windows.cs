@@ -868,6 +868,83 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CollectionOverrideScrollLandingBetweenItemsKeepsOverride()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<object>(CreateItems());
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: false);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var initialPhysicalPosition = await WaitForInitialPositionAsync(handler, scrollViewer);
+				var itemWidth = GetItemLength(
+					GetItemContainer(handler, initialPhysicalPosition),
+					ItemsLayoutOrientation.Horizontal);
+
+				// Leave the override item partly visible and off center, as after a collection change.
+				carouselView.ItemsLayout.SnapPointsAlignment = SnapPointsAlignment.Start;
+				scrollViewer.HorizontalSnapPointsType = WSnapPointsType.None;
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, itemWidth * 2.6);
+				carouselView.ItemsLayout.SnapPointsAlignment = SnapPointsAlignment.Center;
+				scrollViewer.HorizontalSnapPointsType = WSnapPointsType.None;
+
+				SetPrivateField(handler, "_isPositionUpdateFromCollection", true);
+				try
+				{
+					carouselView.Position = 3;
+				}
+				finally
+				{
+					SetPrivateField(handler, "_isPositionUpdateFromCollection", false);
+				}
+
+				SetPrivateField(handler, "_isInternalPositionUpdate", true);
+				try
+				{
+					carouselView.CurrentItem = items[3];
+				}
+				finally
+				{
+					SetPrivateField(handler, "_isInternalPositionUpdate", false);
+				}
+
+				// Stale native geometry makes the centered scroll land between items 1 and 2.
+				int overrideScrollToRequests = 0;
+				carouselView.ScrollToRequested += (_, args) =>
+				{
+					if (args.Mode == ScrollToMode.Position && args.Index == 3)
+					{
+						overrideScrollToRequests++;
+						Assert.True(scrollViewer.ChangeView(itemWidth * 1.44, null, null, true));
+					}
+				};
+
+				SetPrivateField(handler, "_collectionCurrentItemOverride", items[3]);
+				InvokePrivateMethod(
+					handler,
+					"QueueCollectionCurrentItemOverrideScroll",
+					items[3],
+					3,
+					GetPrivateField<int>(handler, "_collectionChangeVersion"));
+
+				await AssertEventually(
+					() => overrideScrollToRequests == 1,
+					timeout: 2000,
+					message: "The current-item override did not request its centered scroll.");
+				await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 3);
+				await AssertEventually(
+					() => GetPrivateField<object>(handler, "_collectionCurrentItemOverride") is null,
+					timeout: 2000,
+					message: "The current-item override was not released after its item was centered.");
+
+				Assert.Equal(3, carouselView.Position);
+				Assert.Same(items[3], carouselView.CurrentItem);
+				Assert.Equal(1, overrideScrollToRequests);
+			});
+		}
+
+		[Fact]
 		public async Task CollectionChangePreservesPositionOverrideFromCurrentItemChanged()
 		{
 			SetupBuilder();
