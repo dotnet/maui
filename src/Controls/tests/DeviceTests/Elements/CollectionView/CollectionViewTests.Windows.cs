@@ -4573,10 +4573,9 @@ namespace Microsoft.Maui.DeviceTests
 						return;
 
 					// The handler queues the header correction on the same final ViewChanged, before this listener.
-					// WinUI can raise this ViewChanged from inside ItemsView.StartBringItemIntoView, so don't force
-					// a nested layout pass here; the newer request must still cancel the queued correction.
 					scroll.ViewChanged -= OnHeaderScrollCompleted;
 					collectionView.ScrollTo(groupSize - 1, nextGroup - 1, ScrollToPosition.Start, animate: false);
+					scroll.UpdateLayout();
 					itemRequested.SetResult();
 				}
 
