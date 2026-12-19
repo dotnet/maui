@@ -10,9 +10,8 @@ namespace Microsoft.Maui
 	/// <inheritdoc cref="IFontRegistrar"/>
 	public partial class FontRegistrar : IFontRegistrar
 	{
-		// Reference-typed values avoid Dictionary<__Canon, ValueTuple<...>> instantiations under Native AOT.
-		readonly Dictionary<string, RegisteredFont> _embeddedFonts = new(StringComparer.Ordinal);
-		readonly Dictionary<string, RegisteredFont> _nativeFonts = new(StringComparer.Ordinal);
+		readonly Dictionary<string, (string Filename, string? Alias, Assembly Assembly)> _embeddedFonts = new(StringComparer.Ordinal);
+		readonly Dictionary<string, (string Filename, string? Alias)> _nativeFonts = new(StringComparer.Ordinal);
 		readonly Dictionary<string, string?> _fontLookupCache = new(StringComparer.Ordinal);
 		readonly IServiceProvider? _serviceProvider;
 
@@ -33,21 +32,19 @@ namespace Microsoft.Maui
 		/// <inheritdoc/>
 		public void Register(string filename, string? alias, Assembly assembly)
 		{
-			var registeredFont = new RegisteredFont(filename, alias, assembly);
-			_embeddedFonts[filename] = registeredFont;
+			_embeddedFonts[filename] = (filename, alias, assembly);
 
 			if (!string.IsNullOrWhiteSpace(alias))
-				_embeddedFonts[alias!] = registeredFont;
+				_embeddedFonts[alias!] = (filename, alias, assembly);
 		}
 
 		/// <inheritdoc/>
 		public void Register(string filename, string? alias)
 		{
-			var registeredFont = new RegisteredFont(filename, alias, null);
-			_nativeFonts[filename] = registeredFont;
+			_nativeFonts[filename] = (filename, alias);
 
 			if (!string.IsNullOrWhiteSpace(alias))
-				_nativeFonts[alias!] = registeredFont;
+				_nativeFonts[alias!] = (filename, alias);
 		}
 
 		/// <inheritdoc/>
@@ -101,35 +98,18 @@ namespace Microsoft.Maui
 			return _fontLookupCache[cacheKey] = result;
 		}
 
-		static Stream GetEmbeddedResourceStream(RegisteredFont embeddedFont)
+		static Stream GetEmbeddedResourceStream((string Filename, string? Alias, Assembly Assembly) embeddedFont)
 		{
-			var assembly = embeddedFont.Assembly!;
-			var resourceNames = assembly.GetManifestResourceNames();
+			var resourceNames = embeddedFont.Assembly.GetManifestResourceNames();
 			var searchName = "." + embeddedFont.Filename;
 
 			foreach (var name in resourceNames)
 			{
 				if (name.EndsWith(searchName, StringComparison.CurrentCultureIgnoreCase))
-					return assembly.GetManifestResourceStream(name)!;
+					return embeddedFont.Assembly.GetManifestResourceStream(name)!;
 			}
 
 			throw new FileNotFoundException($"Resource ending with {embeddedFont.Filename} not found.");
-		}
-
-		sealed class RegisteredFont
-		{
-			public RegisteredFont(string filename, string? alias, Assembly? assembly)
-			{
-				Filename = filename;
-				Alias = alias;
-				Assembly = assembly;
-			}
-
-			public string Filename { get; }
-
-			public string? Alias { get; }
-
-			public Assembly? Assembly { get; }
 		}
 	}
 }
