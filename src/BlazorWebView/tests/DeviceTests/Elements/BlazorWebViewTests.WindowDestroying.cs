@@ -137,6 +137,42 @@ public partial class BlazorWebViewTests
 	}
 
 	[Fact]
+	public Task DestroyingRecreatedWindowDisconnectsNewBlazorWebViewHandler()
+	{
+		EnsureHandlerCreated(additionalCreationActions: appBuilder =>
+		{
+			appBuilder.Services.AddMauiBlazorWebView();
+		});
+
+		return InvokeOnMainThreadAsync(() =>
+		{
+			var bwv = new BlazorWebView();
+			var window = new Window(new ContentPage { Content = bwv });
+			IWindow lifecycle = window;
+			try
+			{
+				var firstHandler = CreateHandler<BlazorWebViewHandler>(bwv);
+				lifecycle.Created();
+				lifecycle.Destroying();
+				Assert.Null(bwv.Handler);
+
+				var secondHandler = CreateHandler<BlazorWebViewHandler>(bwv);
+				Assert.NotSame(firstHandler, secondHandler);
+				Assert.Same(secondHandler, bwv.Handler);
+				Assert.Same(window, bwv.Window);
+
+				lifecycle.Created();
+				lifecycle.Destroying();
+				Assert.Null(bwv.Handler);
+			}
+			finally
+			{
+				bwv.Handler?.DisconnectHandler();
+			}
+		});
+	}
+
+	[Fact]
 	public async Task DestroyedWindowNoLongerReachesBlazorWebView()
 	{
 		EnsureHandlerCreated(additionalCreationActions: appBuilder =>

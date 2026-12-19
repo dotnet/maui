@@ -182,6 +182,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		// Windows has its own Window_Destroying (BlazorWebView.Windows.cs), and there Window.Destroying
 		// already disconnects the page's handlers.
 		private Window? _windowWatchedForDestroying;
+		private EventHandler? _windowCreatedHandler;
+		private EventHandler? _windowDestroyingHandler;
 
 		/// <inheritdoc/>
 		protected override void OnPropertyChanged([CallerMemberName] string? propertyName = null)
@@ -198,14 +200,33 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		{
 			if (_windowWatchedForDestroying is not null)
 			{
-				_windowWatchedForDestroying.Destroying -= OnWindowDestroying;
+				_windowWatchedForDestroying.Created -= _windowCreatedHandler;
+				_windowWatchedForDestroying.Destroying -= _windowDestroyingHandler;
 			}
 
 			_windowWatchedForDestroying = window;
 
-			if (_windowWatchedForDestroying is not null)
+			if (window is null)
 			{
-				_windowWatchedForDestroying.Destroying += OnWindowDestroying;
+				return;
+			}
+
+			// A recreated activity can reuse the same Window without a Window property change.
+			if (window.IsDestroyed)
+			{
+				window.Created += _windowCreatedHandler ??= OnWindowCreated;
+			}
+			else
+			{
+				window.Destroying += _windowDestroyingHandler ??= OnWindowDestroying;
+			}
+		}
+
+		private void OnWindowCreated(object? sender, EventArgs e)
+		{
+			if (ReferenceEquals(sender, _windowWatchedForDestroying))
+			{
+				WatchWindowForDestroying(_windowWatchedForDestroying);
 			}
 		}
 
@@ -218,8 +239,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// </summary>
 		private void OnWindowDestroying(object? sender, EventArgs e)
 		{
-			// A destroyed window keeps no callback into this view, so raising Destroying again cannot reach it.
-			WatchWindowForDestroying(null);
+			WatchWindowForDestroying(_windowWatchedForDestroying);
 
 			if (Handler is null || IsHandlerDisconnectPolicyManual())
 			{
