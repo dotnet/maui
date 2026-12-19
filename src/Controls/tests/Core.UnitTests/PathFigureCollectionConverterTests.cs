@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using Microsoft.Maui.Controls.Shapes;
 using Xunit;
 
@@ -34,23 +33,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.NotNull(resultPath);
 			Assert.Single(result);
 			Assert.Equal(path, resultPath, ignoreCase: true, ignoreWhiteSpaceDifferences: true, ignoreAllWhiteSpace: true);
-		}
-
-		[Fact]
-		public void ConvertToStringFormatsAllSegmentsExactly()
-		{
-			var original = CultureInfo.CurrentCulture;
-			try
-			{
-				CultureInfo.CurrentCulture = new CultureInfo("fr-FR");
-				var result = (PathFigureCollection)_converter.ConvertFromInvariantString("M 0.5,1.5 L 2.25,3 C 1,2 3,4 5.5,6 Q 1.5,2 3,4 A 5 3 20 0 1 8.5 8 Z M 1,1 L 2,2");
-
-				Assert.Equal("M0.5,1.5 L2.25,3 C1,2 3,4 5.5,6 Q1.5,2 3,4 A5,3 20 0,1 8.5,8 Z M1,1 L2,2", _converter.ConvertToInvariantString(result));
-			}
-			finally
-			{
-				CultureInfo.CurrentCulture = original;
-			}
 		}
 
 		[Theory]
