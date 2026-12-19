@@ -113,11 +113,24 @@ namespace Microsoft.Maui.Controls
 
 			var oldView = (View)oldValue;
 			var newView = (View)newValue;
+			// A template change can reuse view content, but labels generated from strings belong to this presenter.
+			bool replacedTemplatedContent = false;
+			if (oldView?.RealParent == self && oldView.ParentOverride is IContentView templatedParent)
+			{
+				var content = templatedParent.Content;
+				replacedTemplatedContent = ReferenceEquals(content, newView)
+					|| (content is string && newView is ContentConverter.ContentLabel)
+					|| (content is not View && oldView is ContentConverter.ContentLabel);
+			}
+
 			if (oldView is not null)
 			{
 				self.RemoveLogicalChild(oldView);
 				oldView.ParentOverride = null;
 			}
+
+			if (replacedTemplatedContent)
+				TemplateUtilities.DisconnectRemovedView(oldView);
 
 			if (newView is not null)
 			{

@@ -5,6 +5,7 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -53,6 +54,53 @@ namespace Microsoft.Maui.DeviceTests
 				contentView.ControlTemplate = dataTemplate;
 				Assert.True(GetChildCount(contentViewHandler) == 1);
 				Assert.True(GetContentChildCount(contentViewHandler) == 3);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RemovingMountedTemplateDisconnectsTreeAfterUnloaded(bool clearTemplate)
+		{
+			SetupBuilder();
+
+			var child = new Label { Text = "Outgoing template child" };
+			var root = new VerticalStackLayout { Children = { child } };
+			var content = new Label { Text = "Untemplated content" };
+			var replacement = new Label { Text = "Replacement template" };
+			var contentView = new Microsoft.Maui.Controls.ContentView
+			{
+				Content = content,
+				ControlTemplate = new ControlTemplate(() => root),
+			};
+			IElementHandler handlerDuringUnload = null;
+			root.Unloaded += (_, _) => handlerDuringUnload = root.Handler;
+
+			await AttachAndRun<ContentViewHandler>(contentView, async _ =>
+			{
+				await AssertEventually(() => root.IsLoaded);
+				var outgoingHandler = root.Handler;
+				Assert.NotNull(outgoingHandler);
+				Assert.NotNull(child.Handler);
+
+				var switchName = TemplateUtilities.DisconnectRemovedViewsSwitch;
+				AppContext.TryGetSwitch(switchName, out var previous);
+				try
+				{
+					AppContext.SetSwitch(switchName, true);
+					contentView.ControlTemplate = clearTemplate ? null : new ControlTemplate(() => replacement);
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, previous);
+				}
+
+				await AssertEventually(() => root.Handler is null && child.Handler is null,
+					message: "The outgoing template tree did not disconnect.");
+				Assert.Same(outgoingHandler, handlerDuringUnload);
+				await AssertEventually(() => (clearTemplate ? content : replacement).IsLoaded);
+				if (clearTemplate)
+					Assert.Same(contentView, content.Parent);
 			});
 		}
 

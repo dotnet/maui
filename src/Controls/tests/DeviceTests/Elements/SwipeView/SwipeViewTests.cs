@@ -13,6 +13,12 @@ using Microsoft.Maui.Controls.Handlers.Items;
 
 namespace Microsoft.Maui.DeviceTests
 {
+#if WINDOWS
+	[CollectionDefinition(nameof(SwipeViewTests), DisableParallelization = true)]
+	public class SwipeViewTestsCollection { }
+
+	[Collection(nameof(SwipeViewTests))]
+#endif
 	[Category(TestCategory.SwipeView)]
 	public partial class SwipeViewTests : ControlsHandlerTestBase
 	{
@@ -34,7 +40,37 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-#if !WINDOWS
+#if WINDOWS
+		[Fact]
+		public async Task ClearingMountedTemplateWithoutContentDisconnectsTemplate()
+		{
+			SetupBuilder();
+			var root = new Label { Text = "Swipe template content" };
+			var swipeView = new SwipeView { ControlTemplate = new ControlTemplate(() => root) };
+
+			await AttachAndRun<SwipeViewHandler>(swipeView, async handler =>
+			{
+				await AssertHelpers.AssertEventually(() => root.IsLoaded);
+				Assert.NotNull(root.Handler);
+				Assert.Same(root.Handler.PlatformView, handler.PlatformView.Content);
+
+				var switchName = TemplateUtilities.DisconnectRemovedViewsSwitch;
+				AppContext.TryGetSwitch(switchName, out var previous);
+				try
+				{
+					AppContext.SetSwitch(switchName, true);
+					swipeView.ControlTemplate = null;
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, previous);
+				}
+
+				Assert.Null(handler.PlatformView.Content);
+				await AssertHelpers.AssertEventually(() => root.Handler is null);
+			});
+		}
+#else
 		[Fact(DisplayName = "SwipeView LogicalChildren Works Correctly")]
 		public async Task SwipeViewLogicalChildren()
 		{
