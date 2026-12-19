@@ -738,19 +738,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					var previous = _observedGroupCounts;
 					_observedGroupCounts = new(ReferenceEqualityComparer.Instance);
 					UpdateObservableGroupCounts(_observedGroupCounts, reset.Items, 1);
-					if (deferred)
+					// The last pending change can still be notifying observers when the queue is empty.
+					var captureResetRows = reset.OriginalChange is null &&
+						(deferred || _dispatcher is ItemsViewCollectionChangedDispatcher { CanReadLiveGroupedRoot: false });
+					if (deferred || captureResetRows)
 					{
 						Dictionary<IEnumerable, List<object>> resetRows = null;
 						foreach (var (group, count) in _observedGroupCounts)
 						{
 							previous.TryGetValue(group, out var previousCount);
-							if (previousCount > 0 && reset.OriginalChange is null && group is IList list)
+							if (previousCount > 0 && captureResetRows && group is IList list)
 							{
 								// Capture silent edits now, without reading ahead of younger child notifications.
 								(resetRows ??= new(ReferenceEqualityComparer.Instance)).Add(group, CaptureListRows(list));
 							}
-							for (int i = previousCount; i < count; i++)
-								PrepareGroupSnapshot(ref snapshots, group);
+							if (deferred)
+								for (int i = previousCount; i < count; i++)
+									PrepareGroupSnapshot(ref snapshots, group);
 						}
 						if (resetRows is not null)
 							deliver = CreateResetRowsDelivery(resetRows, deliver);
@@ -1398,7 +1402,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 			var isRootReset = !unstagedRoot && (logicalChange is null || logicalChange.Action == NotifyCollectionChangedAction.Reset);
-			// Deferred root Resets already captured retained list rows when the event was raised.
+			// When live reads are unsafe, the root Reset already captured retained list rows.
 			var refreshObservableLists = logicalChange is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs &&
 				_dispatcher is ItemsViewCollectionChangedDispatcher { CanReadLiveGroupedRoot: true };
 			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: preserveNonObservableGroups || isRootReset,

@@ -799,6 +799,47 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task GroupedRootResetFromLastBackgroundReplacementObserverRefreshesRetainedList()
+		{
+			var group = new RangeObservableCollection<string>("a", "b");
+			var groups = new RangeObservableCollection<ObservableCollection<string>>(group);
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = adapter.ItemsSource;
+				var child = source.GetGroupItemsViewSource(0);
+				int positionAfterReset = -1;
+				using var observer = new RecordingObserver(recycler, source, 2, onFirstChange: _ =>
+				{
+					group.SetSilently(0, "x");
+					groups.RaiseReset();
+					positionAfterReset = adapter.GetPositionForItem("x");
+				});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() => group[1] = "z").GetAwaiter().GetResult();
+
+					await DispatchBarrier(view);
+					Assert.Equal(0, positionAfterReset);
+					Assert.Equal(new[] { "change:1:1|a,z", "reset|x,z" }, observer.Events);
+					Assert.Same(child, source.GetGroupItemsViewSource(0));
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
