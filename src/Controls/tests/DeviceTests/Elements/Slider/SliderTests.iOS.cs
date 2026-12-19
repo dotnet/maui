@@ -198,15 +198,13 @@ namespace Microsoft.Maui.DeviceTests
         public Task SteppedRtlKeyboardHandlesOnlyUnmodifiedRightArrow() =>
             InvokeOnMainThreadAsync(() =>
             {
-                var slider = new Slider(0, 10, 10) { StepSize = 3 };
-                var native = new KeyboardProbeSlider
-                {
-                    SemanticContentAttribute = UISemanticContentAttribute.ForceRightToLeft
-                };
+                var slider = new Slider(0, 10, 10) { StepSize = 3, FlowDirection = FlowDirection.RightToLeft };
+                var native = new KeyboardProbeSlider();
                 var handler = new KeyboardProbeSliderHandler(native);
                 handler.SetMauiContext(MauiContext);
                 handler.SetVirtualView(slider);
                 Assert.Same(native, handler.PlatformView);
+                Assert.Equal(UIUserInterfaceLayoutDirection.RightToLeft, native.EffectiveUserInterfaceLayoutDirection);
                 using var presses = new NSSet<UIPress>();
 
                 native.Modifiers = UIKeyModifierFlags.Shift;
