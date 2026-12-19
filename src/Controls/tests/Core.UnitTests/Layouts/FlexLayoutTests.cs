@@ -1054,6 +1054,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(explicitItemHasShrink ? new Rect(10, 80, 40, 40) : new Rect(45, 40, 40, 40), explicitSize.Frame);
 		}
 
+		[Theory]
+		[InlineData(false, 92, true)]
+		[InlineData(true, 92, true)]
+		[InlineData(false, 100, false)]
+		[InlineData(true, 100, false)]
+		public void WrappingDoesNotRelyOnShrinkFromViewsThatKeepTheirDesiredWidth(
+			bool useBasis, double availableWidth, bool wraps)
+		{
+			var flexLayout = AttachWithExplicitContentSizing(new Grid(), new FlexLayout { Wrap = FlexWrap.Wrap });
+			var first = CreateHandlerBackedView(new Size(40, 40));
+			first.Margin = new Thickness(10, 0, 0, 0);
+			var second = CreateHandlerBackedView(new Size(40, 40));
+			second.WidthRequest = 40;
+			second.Margin = new Thickness(0, 0, 10, 0);
+
+			if (useBasis)
+			{
+				first.WidthRequest = 40;
+				FlexLayout.SetShrink(first, 0);
+				FlexLayout.SetBasis(second, new FlexBasis(50));
+			}
+			else
+			{
+				first.HorizontalOptions = LayoutOptions.Start;
+				FlexLayout.SetShrink(second, 0);
+			}
+
+			flexLayout.Add(first);
+			flexLayout.Add(second);
+
+			var measured = flexLayout.CrossPlatformMeasure(availableWidth, double.PositiveInfinity);
+			Assert.Equal(wraps ? new Size(50, 80) : new Size(100, 40), measured);
+
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, availableWidth, measured.Height));
+			Assert.Equal(new Rect(10, 0, 40, 40), first.Frame);
+			Assert.Equal(wraps ? new Rect(0, 40, 40, 40) : new Rect(50, 0, 40, 40), second.Frame);
+		}
+
 		[Fact]
 		public void ExplicitSizeIsClampedByMinimumSize()
 		{

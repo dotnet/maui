@@ -478,6 +478,9 @@ namespace Microsoft.Maui.Controls
 			item.MarginRight = (float)mright;
 			item.MarginBottom = (float)mbottom;
 			bool useExplicitContentSize = _root.UseExplicitContentSize;
+			item.HasNonFillMainAxisAlignment = useExplicitContentSize && _root.Wrap != Flex.Wrap.NoWrap &&
+				(_root.Direction is Flex.Direction.Row or Flex.Direction.RowReverse
+					? view.HorizontalLayoutAlignment : view.VerticalLayoutAlignment) != Primitives.LayoutAlignment.Fill;
 			var width = GetWidth(view);
 			item.Width = width < 0 ? float.NaN : (float)(useExplicitContentSize ? ResolveExplicitSize(width, view.MinimumWidth, view.MaximumWidth) : width);
 			var height = GetHeight(view);
