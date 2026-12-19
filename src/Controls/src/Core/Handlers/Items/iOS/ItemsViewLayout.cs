@@ -1,4 +1,4 @@
-#nullable disable
+﻿#nullable disable
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -121,6 +121,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_currentSize = size;
 
 			var newSize = new CGSize(Math.Floor(size.Width), Math.Floor(size.Height));
+			CvLayoutTrace.Add($"UpdateConstraints {size}");
 			ConstrainTo(newSize);
 
 			UpdateCellConstraints();
@@ -138,6 +139,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public virtual UIEdgeInsets GetInsetForSection(UICollectionView collectionView, UICollectionViewLayout layout,
 			nint section)
 		{
+			CvLayoutTrace.Add($"GetInsetForSection {section} of {collectionView.NumberOfSections()} item={ItemSize} est={EstimatedItemSize}");
 			// If we're at the last section, we don't need to add the right inset
 			if (section >= (collectionView.NumberOfSections() - 1))
 			{
@@ -209,6 +211,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override bool ShouldInvalidateLayout(UICollectionViewLayoutAttributes preferredAttributes, UICollectionViewLayoutAttributes originalAttributes)
 		{
+			CvLayoutTrace.Add($"ShouldInvalidateLayout {preferredAttributes.IndexPath?.Section}/{preferredAttributes.IndexPath?.Item} kind={preferredAttributes.RepresentedElementKind} preferred={preferredAttributes.Frame} original={originalAttributes.Frame}");
 			// This is currently causing an infinite layout loop on iOS 15 https://github.com/dotnet/maui/issues/6566
 			if (preferredAttributes.RepresentedElementKind == "UICollectionElementKindSectionHeader" && OperatingSystem.IsIOSVersionAtLeast(15))
 				return base.ShouldInvalidateLayout(preferredAttributes, originalAttributes);
@@ -262,6 +265,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Constrain and measure the prototype cell
 			prototype.ConstrainTo(ConstrainedDimension);
 			var measure = prototype.Measure();
+			CvLayoutTrace.Add($"DetermineCellSize constrained={ConstrainedDimension} measure={measure} prototype={prototype.GetType().Name} strategy={ItemSizingStrategy}");
 
 			if (ItemSizingStrategy == ItemSizingStrategy.MeasureFirstItem)
 			{

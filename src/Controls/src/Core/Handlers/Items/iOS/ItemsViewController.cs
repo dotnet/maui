@@ -1,4 +1,4 @@
-#nullable disable
+﻿#nullable disable
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -171,7 +171,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			CheckForEmptySource();
 
-			return ItemsSource.ItemCountInGroup(section);
+			var traceCount = ItemsSource.ItemCountInGroup(section);
+			CvLayoutTrace.Add($"GetItemsCount s={section} -> {traceCount} src={ItemsSource.GetType().Name} bounds={collectionView.Bounds}");
+			return traceCount;
 		}
 
 		void CheckForEmptySource()
@@ -410,7 +412,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return _emptyUIView.Frame.Size.ToSize();
 			}
 
+			CvLayoutTrace.Add($"GetSize begin frame={CollectionView.Frame} layout={CollectionView.CollectionViewLayout.GetType().Name} item={ItemsViewLayout.ItemSize} est={ItemsViewLayout.EstimatedItemSize} constrained={ItemsViewLayout.ConstrainedDimension} sections={CollectionView.NumberOfSections()}");
 			var contentSize = CollectionView.CollectionViewLayout.CollectionViewContentSize.ToSize();
+			CvLayoutTrace.Add($"GetSize content={contentSize}");
 
 			// For horizontal layouts, items use the CollectionView frame height as their height
 			// (ConstrainedDimension = frame height). When no items are loaded (Width == 0),
@@ -544,6 +548,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public override nint NumberOfSections(UICollectionView collectionView)
 		{
 			CheckForEmptySource();
+			CvLayoutTrace.Add($"NumberOfSections -> {ItemsSource.GroupCount} src={ItemsSource.GetType().Name} itemCount={ItemsSource.ItemCount}");
 			return ItemsSource.GroupCount;
 		}
 
@@ -1022,6 +1027,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal CGSize GetSizeForItem(NSIndexPath indexPath)
+		{
+			var traceSize = GetSizeForItemCore(indexPath);
+			CvLayoutTrace.Add($"GetSizeForItem {indexPath.Section}/{indexPath.Item} -> {traceSize} item={ItemsViewLayout.ItemSize} est={ItemsViewLayout.EstimatedItemSize} valid={ItemsSource.IsIndexPathValid(indexPath)}");
+			return traceSize;
+		}
+
+		CGSize GetSizeForItemCore(NSIndexPath indexPath)
 		{
 			if (ItemsViewLayout.EstimatedItemSize.IsEmpty)
 			{

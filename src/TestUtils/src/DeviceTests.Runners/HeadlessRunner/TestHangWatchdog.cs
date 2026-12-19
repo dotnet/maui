@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -34,10 +34,17 @@ sealed class TestHangWatchdog : IDisposable
 		_dispatcher = dispatcher;
 		_timeout = timeout;
 		_timer = new Timer(_ => Check(), null, CheckInterval, CheckInterval);
+		AppContext.SetData("MAUI_CVTRACE", _trace);
 	}
 
+	readonly ConcurrentQueue<string> _trace = new();
+
 	// Different nonserializable theory rows can share a test node UID, so the display name is part of the key.
-	public void Started(string uid, string name) => _running[uid + "\n" + name] = (name, Stopwatch.GetTimestamp());
+	public void Started(string uid, string name)
+	{
+		_trace.Clear();
+		_running[uid + "\n" + name] = (name, Stopwatch.GetTimestamp());
+	}
 
 	public void Finished(string uid, string name) => _running.TryRemove(uid + "\n" + name, out _);
 
@@ -56,6 +63,10 @@ sealed class TestHangWatchdog : IDisposable
 		var report = new StringBuilder()
 			.AppendLine($"TEST_HANG: '{name}' has not finished after {elapsed:hh\\:mm\\:ss}.")
 			.AppendLine(DescribeMainThread());
+		var trace = _trace.ToArray();
+		report.AppendLine($"CVTRACE: {trace.Length} entries (oldest first)");
+		foreach (var line in trace)
+			report.AppendLine("CVTRACE: " + line);
 		Console.Error.WriteLine(report);
 #if WINDOWS
 		MauiTestApplication.CaptureWindowsHangDump(name);
