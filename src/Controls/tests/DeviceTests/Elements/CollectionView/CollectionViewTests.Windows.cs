@@ -4569,7 +4569,9 @@ namespace Microsoft.Maui.DeviceTests
 
 				void OnHeaderScrollCompleted(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
 				{
-					if (args.IsIntermediate || scroll.HorizontalOffset >= previousOffset - 1)
+					// Realizing the header can first shift the offset by a few pixels inside ScrollToGroup's own layout;
+					// wait for the scroll to the header, which moves the view left by more than a viewport.
+					if (args.IsIntermediate || scroll.HorizontalOffset >= previousOffset - scroll.ViewportWidth)
 						return;
 
 					// The handler queues the header correction on the same final ViewChanged, before this listener.
