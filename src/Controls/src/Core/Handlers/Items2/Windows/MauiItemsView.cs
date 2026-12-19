@@ -81,8 +81,11 @@ internal partial class MauiItemsView : UI.Xaml.Controls.ItemsView, IEmptyView
 			options.AnimationDesired = false;
 		}
 
+		BringIntoViewTrace?.Invoke($"BIV(i={index},idx={repeater.GetElementIndex(element)},x={element.TransformToVisual(repeater).TransformPoint(default).X:F1},w={(element as FrameworkElement)?.ActualWidth:F1},ratio={options.HorizontalAlignmentRatio},anim={options.AnimationDesired}) ");
 		element.StartBringIntoView(options);
 	}
+
+	internal static Action<string>? BringIntoViewTrace;
 
 	public MauiItemsView()
 	{

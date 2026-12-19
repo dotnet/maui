@@ -4586,8 +4586,9 @@ namespace Microsoft.Maui.DeviceTests
 					trace.Append(" | ");
 				}
 				void OnAnyViewChanged(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs e) =>
-					trace.Append($"VC(int={e.IsIntermediate},off={scroll.HorizontalOffset:F1}) ");
+					Snap($"VC(int={e.IsIntermediate})");
 				scroll.ViewChanged += OnAnyViewChanged;
+				MauiItemsView.BringIntoViewTrace = m => trace.Append(m);
 				Snap("start prev=" + previousOffset.ToString("F1"));
 				scroll.ViewChanged += OnHeaderScrollCompleted;
 				try
@@ -4616,6 +4617,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					scroll.ViewChanged -= OnHeaderScrollCompleted;
 					scroll.ViewChanged -= OnAnyViewChanged;
+					MauiItemsView.BringIntoViewTrace = null;
 				}
 
 				void OnHeaderScrollCompleted(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
