@@ -132,24 +132,6 @@ class MauiTestApplication : Application
 		Console.WriteLine($"Native resource diagnostics: process={Environment.ProcessId}, GDI snapshot threshold={GdiObjectSnapshotThreshold}.");
 	}
 
-	internal static void WriteWindowsTrace(string testName, System.Collections.Generic.IEnumerable<string> lines)
-	{
-		var directory = Volatile.Read(ref _windowsResourceDumpDirectory);
-		if (directory is null)
-			return;
-
-		try
-		{
-			File.AppendAllLines(
-				Path.Combine(directory, $"cvtrace-{Environment.ProcessId}.log"),
-				new[] { $"=== {testName}" }.Concat(lines));
-		}
-		catch (Exception exception)
-		{
-			Console.Error.WriteLine($"Could not write the CarouselView trace: {exception.Message}");
-		}
-	}
-
 	internal static void CaptureWindowsTestFailureDump(string testName)
 	{
 		var directory = Volatile.Read(ref _windowsResourceDumpDirectory);

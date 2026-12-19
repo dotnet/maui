@@ -24,6 +24,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		const double CenteringTolerance = 1;
 		const int MaxCollectionCurrentItemOverrideRetries = 10;
+		const int MaxCollectionScrollTargetAttempts = 3;
 
 		LoopableCollectionView _loopableCollectionView;
 		ScrollViewer _scrollViewer;
@@ -44,8 +45,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _collectionCurrentItemOverrideVersion = -1;
 		int _collectionCurrentItemOverrideQueueVersion;
 		int _collectionCurrentItemOverrideRetryCount;
-		bool _collectionCurrentItemOverrideScrollRequested;
 		bool _centerLoopedCollectionCurrentItemOverride;
+		object _collectionScrollTargetItem;
+		int _collectionScrollTargetPosition = -1;
+		int _collectionScrollTargetAttempts;
 		global::Microsoft.UI.Dispatching.DispatcherQueueTimer _collectionCurrentItemOverrideRetryTimer;
 		global::Windows.Foundation.Collections.VectorChangedEventHandler<object> _collectionCurrentItemOverrideItemsChanged;
 		readonly WeakVectorChangedProxy _collectionCurrentItemOverrideProxy = new();
@@ -69,28 +72,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		global::Microsoft.UI.Xaml.Input.PointerEventHandler _scrollViewerPointerReleased;
 		global::Microsoft.UI.Xaml.Input.PointerEventHandler _scrollViewerPointerWheelChanged;
 		readonly WeakNotifyCollectionChangedProxy _proxy = new();
-
-		static void CvTrace(string message)
-		{
-			if (AppContext.GetData("MAUI_CVTRACE") is System.Collections.Concurrent.ConcurrentQueue<string> trace)
-				trace.Enqueue($"{DateTime.UtcNow:HH:mm:ss.ffff} {message}");
-		}
-
-		string CvState
-		{
-			get
-			{
-				try
-				{
-				var panel = ListViewBase?.ItemsPanelRoot as ItemsStackPanel;
-				return $"off=({_scrollViewer?.HorizontalOffset:0.##},{_scrollViewer?.VerticalOffset:0.##}) vis={panel?.FirstVisibleIndex}-{panel?.LastVisibleIndex} pos={ItemsView?.Position} rec={_isRecentering}/{_recenteringAttemptCount} tgt=({_recenteringHorizontalOffset:0.##},{_recenteringVerticalOffset:0.##}) goto={_gotoPosition} cc={_isCollectionChanged}/{_isCollectionChangeScrollPending} cidx={_centerItemIndexFromScroll} crv={_centerRequestVersion} ovr={_collectionCurrentItemOverride is not null}@{_collectionCurrentItemOverridePosition}#{_collectionCurrentItemOverrideRetryCount} items={ListViewBase?.Items.Count} drag={ItemsView?.IsDragging}/{ItemsView?.IsScrolling}";
-				}
-				catch (Exception exception)
-				{
-					return $"state unavailable: {exception.GetType().Name}";
-				}
-			}
-		}
 
 		~CarouselViewHandler()
 		{
@@ -141,8 +122,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_currentItemUpdateFromScroll = null;
 			_hasCurrentItemUpdateFromCollection = false;
 			_currentItemUpdateFromCollection = null;
-			CvTrace("OverrideClear caller=ResetScrollState");
 			ClearCollectionCurrentItemOverride();
+			ClearCollectionScrollTarget();
 			DisposeCollectionCurrentItemOverrideRetryTimer();
 			_collectionItemsSource = null;
 			ResetRecenteringState();
@@ -337,7 +318,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override async Task ScrollTo(ScrollToRequestEventArgs args)
 		{
-			CvTrace($"ScrollTo mode={args.Mode} idx={args.Index} pos={args.ScrollToPosition} anim={args.IsAnimated} {CvState}");
+			if (args.Mode != ScrollToMode.Position || args.Index != _collectionScrollTargetPosition)
+				ClearCollectionScrollTarget();
+
 			_centerRequestVersion++;
 			var loopableCollectionView = _centerLoopedCollectionCurrentItemOverride
 				? _loopableCollectionView
@@ -618,7 +601,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_hasCurrentItemUpdateFromScroll)
 					return;
 
-				CvTrace("OverrideClear caller=UpdateCurrentItem");
 				ClearCollectionCurrentItemOverride();
 			}
 
@@ -652,7 +634,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			CvTrace($"UpdateCurrentItem ScrollTo {currentItemPosition} {CvState}");
 			// Disable animation during collection changes to prevent cascading scroll events
 			var animate = ItemsView.AnimateCurrentItemChanges && !_isInternalPositionUpdate;
 			ItemsView.ScrollTo(currentItemPosition, position: ScrollToPosition.Center, animate: animate);
@@ -762,7 +743,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CarouselScrolled(object sender, ItemsViewScrolledEventArgs e)
 		{
-			CvTrace($"Scrolled center={e.CenterItemIndex} first={e.FirstVisibleItemIndex} last={e.LastVisibleItemIndex} init={InitialPositionSet} {CvState}");
 			// Ignore ViewChanged events fired before the initial position is established.
 			if (!InitialPositionSet)
 			{
@@ -813,7 +793,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void SetPositionFromScroll(int physicalPosition)
 		{
-			CvTrace($"SetPositionFromScroll phys={physicalPosition} {CvState}");
 			if (physicalPosition == -1)
 			{
 				return;
@@ -830,9 +809,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			if (_collectionScrollTargetItem is not null)
+			{
+				if (ShouldCenterCarouselItem()
+					&& _collectionScrollTargetPosition == ItemsView.Position
+					&& ReferenceEquals(_collectionScrollTargetItem, ItemsView.CurrentItem))
+				{
+					return;
+				}
+
+				ClearCollectionScrollTarget();
+			}
+
 			if (position == Element.Position)
 			{
-				CvTrace("OverrideClear caller=SetPositionFromScroll");
 				ClearCollectionCurrentItemOverride();
 				return;
 			}
@@ -847,7 +837,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					&& _collectionCurrentItemOverride is not null
 					&& !ReferenceEquals(_collectionCurrentItemOverride, itemsView.CurrentItem))
 				{
-					CvTrace("OverrideClear caller=SetPositionFromScroll");
 					ClearCollectionCurrentItemOverride();
 				}
 			}
@@ -859,7 +848,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void OnScrollViewChanging(object sender, ScrollViewerViewChangingEventArgs e)
 		{
-			CvTrace($"VCing next=({e.NextView.HorizontalOffset:0.##},{e.NextView.VerticalOffset:0.##}) final=({e.FinalView.HorizontalOffset:0.##},{e.FinalView.VerticalOffset:0.##}) inertial={e.IsInertial} ptr={_isPointerPressed} {CvState}");
 			if (ItemsView.ItemsSource is null)
 				return;
 
@@ -902,13 +890,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_isCollectionChanged = false;
 			_isCollectionChangeScrollPending = false;
 			_centerItemIndexFromScroll = -1;
-			CvTrace("OverrideClear caller=OnUserScrollStarting");
 			ClearCollectionCurrentItemOverride();
+			ClearCollectionScrollTarget();
 		}
 
 		void OnScrollViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
 		{
-			CvTrace($"VC inter={e.IsIntermediate} {CvState}");
 			if (!_isRecentering)
 			{
 				ItemsView.SetIsDragging(e.IsIntermediate);
@@ -917,6 +904,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (e.IsIntermediate)
 				return;
+
+			if (_collectionScrollTargetItem is not null
+				&& TryGetClosestVisibleItem(_collectionScrollTargetPosition, out _, out _, out _, out var targetDistance)
+				&& targetDistance <= CenteringTolerance)
+			{
+				ClearCollectionScrollTarget();
+			}
 
 			var centerItemIndexFromScroll = _centerItemIndexFromScroll;
 			_centerItemIndexFromScroll = -1;
@@ -935,7 +929,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var recenteringTarget = new Point(_recenteringHorizontalOffset, _recenteringVerticalOffset);
 				if (AreClose(currentOffset, recenteringTarget))
 				{
-					CvTrace("VC recenter acknowledged");
 					_failedRecenteringOffset = null;
 					_failedRecenteringTarget = null;
 					_recenteringAttemptCount = 0;
@@ -947,7 +940,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					&& AreClose(currentOffset, failedOffset)
 					&& AreClose(recenteringTarget, failedTarget))
 				{
-					CvTrace("VC recenter failed again; giving up");
 					return;
 				}
 
@@ -982,15 +974,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var centerRequestVersion = ++_centerRequestVersion;
-			CvTrace($"QueueCenter v={centerRequestVersion} idx={centerItemIndexFromScroll} prefer={preferCenterItemIndexFromScroll}");
 			if (!dispatcherQueue.TryEnqueue(
 				Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
 				() =>
 				{
 					if (centerRequestVersion == _centerRequestVersion)
 						CenterCarouselItem(centerItemIndexFromScroll, preferCenterItemIndexFromScroll);
-					else
-						CvTrace($"QueueCenter v={centerRequestVersion} stale {CvState}");
 				}))
 			{
 				CenterCarouselItem(centerItemIndexFromScroll, preferCenterItemIndexFromScroll);
@@ -1004,13 +993,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			int centerItemIndexFromScroll,
 			bool preferCenterItemIndexFromScroll)
 		{
-			CvTrace($"Center idx={centerItemIndexFromScroll} prefer={preferCenterItemIndexFromScroll} should={ShouldCenterCarouselItem()} {CvState}");
 			if (!InitialPositionSet
 				|| _gotoPosition != -1
 				|| !ShouldCenterCarouselItem())
 			{
 				return;
 			}
+
+			if (_collectionScrollTargetItem is not null && TryAdvanceCollectionScrollTarget())
+				return;
 
 			var preferredPosition = preferCenterItemIndexFromScroll ? centerItemIndexFromScroll : -1;
 			if (!TryGetClosestVisibleItem(
@@ -1020,12 +1011,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				out var verticalOffset,
 				out var distance))
 			{
-				CvTrace("Center no visible candidate");
 				SetPositionFromScroll(centerItemIndexFromScroll);
 				return;
 			}
-
-			CvTrace($"Center closest={closestVisibleIndex} target=({horizontalOffset:0.##},{verticalOffset:0.##}) dist={distance:0.##}");
 
 			var itemsView = ((IElementHandler)this).VirtualView as CarouselView;
 			if (itemsView is null)
@@ -1041,10 +1029,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView)
 				|| _gotoPosition != -1
 				|| itemsView.Position != closestPosition)
-			{
-				CvTrace($"Center superseded closest={closestPosition} {CvState}");
 				return;
-			}
 
 			if (distance > CenteringTolerance && _recenteringAttemptCount < 2)
 			{
@@ -1052,14 +1037,83 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_isRecentering = true;
 				_recenteringHorizontalOffset = horizontalOffset;
 				_recenteringVerticalOffset = verticalOffset;
-				var accepted = _scrollViewer.ChangeView(horizontalOffset, verticalOffset, null, true);
-				CvTrace($"Center ChangeView accepted={accepted} {CvState}");
-				if (!accepted)
+				if (!_scrollViewer.ChangeView(horizontalOffset, verticalOffset, null, true))
 				{
 					_isRecentering = false;
 					_recenteringAttemptCount = 0;
 				}
 			}
+		}
+
+		/// <summary>
+		/// Moves a collection current-item override's scroll toward its item when the scroll landed elsewhere.
+		/// Returns false when the target no longer applies and normal reconciliation should run.
+		/// </summary>
+		bool TryAdvanceCollectionScrollTarget()
+		{
+			var itemsView = ((IElementHandler)this).VirtualView as CarouselView;
+			if (itemsView is null
+				|| itemsView.Position != _collectionScrollTargetPosition
+				|| !ReferenceEquals(itemsView.CurrentItem, _collectionScrollTargetItem)
+				|| _collectionScrollTargetAttempts >= MaxCollectionScrollTargetAttempts)
+			{
+				ClearCollectionScrollTarget();
+				return false;
+			}
+
+			_collectionScrollTargetAttempts++;
+			if (TryGetClosestVisibleItem(
+				_collectionScrollTargetPosition,
+				out _,
+				out var horizontalOffset,
+				out var verticalOffset,
+				out var distance))
+			{
+				// Once the item is laid out in view, ordinary recentering keeps it selected.
+				ClearCollectionScrollTarget();
+				if (distance > CenteringTolerance)
+				{
+					_isRecentering = true;
+					_recenteringHorizontalOffset = horizontalOffset;
+					_recenteringVerticalOffset = verticalOffset;
+					if (!_scrollViewer.ChangeView(horizontalOffset, verticalOffset, null, true))
+						_isRecentering = false;
+				}
+
+				return true;
+			}
+
+			if (ListViewBase is null
+				|| _collectionScrollTargetPosition >= ItemCount
+				|| GetItem(_collectionScrollTargetPosition) is not ItemTemplateContext itemTemplateContext)
+			{
+				ClearCollectionScrollTarget();
+				return false;
+			}
+
+			var useLoopCenter = itemsView.Loop && _loopableCollectionView is not null;
+			var previousCenterMode = useLoopCenter && _loopableCollectionView.CenterMode;
+			try
+			{
+				if (useLoopCenter)
+					_loopableCollectionView.CenterMode = true;
+
+				ListViewBase.ScrollIntoView(itemTemplateContext, ScrollIntoViewAlignment.Leading);
+			}
+			finally
+			{
+				if (useLoopCenter)
+					_loopableCollectionView.CenterMode = previousCenterMode;
+			}
+
+			return true;
+		}
+
+		void ClearCollectionScrollTarget()
+		{
+			_collectionScrollTargetItem = null;
+			_collectionScrollTargetPosition = -1;
+			_collectionScrollTargetAttempts = 0;
 		}
 
 		bool ShouldCenterCarouselItem()
@@ -1152,8 +1206,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void OnCollectionItemsSourceChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
-			CvTrace($"Collection {e.Action} new={e.NewStartingIndex} old={e.OldStartingIndex} {CvState}");
 			_centerRequestVersion++;
+			ClearCollectionScrollTarget();
 
 			var itemsView = ((IElementHandler)this).VirtualView as CarouselView;
 			if (itemsView is null)
@@ -1282,7 +1336,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (collectionChangeVersion != _collectionChangeVersion)
 					return;
 
-				CvTrace($"Collection result pos={carouselPosition} overridden={currentItemOverridden} {CvState}");
 				if (currentItemOverridden)
 				{
 					_collectionCurrentItemOverride = itemsView.CurrentItem;
@@ -1293,7 +1346,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 				else
 				{
-					CvTrace("OverrideClear caller=OnCollectionItemsSourceChanged");
 					ClearCollectionCurrentItemOverride();
 				}
 			}
@@ -1312,7 +1364,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			StopCollectionCurrentItemOverrideRetryTimer();
 			_collectionCurrentItemOverrideRetryCount = 0;
-			_collectionCurrentItemOverrideScrollRequested = false;
 			QueueCollectionCurrentItemOverrideScrollCore(currentItem, position, collectionChangeVersion);
 		}
 
@@ -1339,7 +1390,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var queueVersion = ++_collectionCurrentItemOverrideQueueVersion;
-			CvTrace($"OverrideQueue pos={position} qv={queueVersion} {CvState}");
 			var dispatcherQueue = ListViewBase?.DispatcherQueue;
 			if (dispatcherQueue is null
 				|| !dispatcherQueue.TryEnqueue(
@@ -1368,7 +1418,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				|| collectionChangeVersion != _collectionChangeVersion
 				|| !ReferenceEquals(_collectionCurrentItemOverride, currentItem))
 			{
-				CvTrace($"OverrideComplete stale qv={queueVersion}/{_collectionCurrentItemOverrideQueueVersion} cv={collectionChangeVersion}/{_collectionChangeVersion}");
 				return;
 			}
 
@@ -1377,8 +1426,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				|| !ReferenceEquals(itemsView.CurrentItem, currentItem)
 				|| itemsView.Position != position)
 			{
-				CvTrace($"OverrideComplete selection moved pos={position} sameItem={ReferenceEquals(itemsView?.CurrentItem, currentItem)} {CvState}");
-				CvTrace("OverrideClear caller=CompleteCollectionCurrentItemOverrideScroll");
 				ClearCollectionCurrentItemOverride();
 				return;
 			}
@@ -1391,7 +1438,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				|| position >= ListViewBase.Items.Count
 				|| !ReferenceEquals(ListViewBase.Items[position], itemTemplateContext))
 			{
-				CvTrace($"OverrideComplete native items not updated pos={position} {CvState}");
 				ScheduleCollectionCurrentItemOverrideRetry();
 				return;
 			}
@@ -1399,7 +1445,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (ListViewBase.ItemsPanelRoot is not ItemsStackPanel itemsPanel
 				|| !IsCollectionCurrentItemOverrideVisible(itemsView, position, itemsPanel))
 			{
-				CvTrace($"OverrideComplete not visible pos={position}; ScrollIntoView {CvState}");
 				var useLoopCenter = itemsView.Loop && _loopableCollectionView is not null;
 				var previousCenterMode = useLoopCenter && _loopableCollectionView.CenterMode;
 				try
@@ -1420,47 +1465,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			CvTrace($"OverrideComplete ScrollTo pos={position} {CvState}");
-			// After a collection change the panel can still be correcting estimated item positions, so a
-			// centered ScrollTo can land between items. Keep the override until its item is centered;
-			// otherwise that landing is reconciled as a native scroll that replaces the override.
-			var isCentered = TryGetClosestVisibleItem(
-				position,
-				out _,
-				out var horizontalOffset,
-				out var verticalOffset,
-				out var distance)
-				&& distance <= CenteringTolerance;
-			CvTrace($"OverrideComplete centered={isCentered} dist={distance:0.##} requested={_collectionCurrentItemOverrideScrollRequested}");
-			if (_collectionCurrentItemOverrideScrollRequested)
-			{
-				if (isCentered)
-				{
-					ClearCollectionCurrentItemOverride();
-					return;
-				}
+			ClearCollectionCurrentItemOverride();
 
-				if (distance != double.MaxValue)
-				{
-					_isRecentering = true;
-					_recenteringHorizontalOffset = horizontalOffset;
-					_recenteringVerticalOffset = verticalOffset;
-					if (!_scrollViewer.ChangeView(horizontalOffset, verticalOffset, null, true))
-						_isRecentering = false;
-				}
-
-				ScheduleCollectionCurrentItemOverrideRetry();
-				return;
-			}
-
-			if (isCentered)
+			// After a collection change the panel can still be correcting estimated item positions, so this
+			// centered ScrollTo can land between items. Until the item is centered, keep that landing from
+			// being reconciled as a native scroll that selects another item.
+			if (ShouldCenterCarouselItem()
+				&& (!TryGetClosestVisibleItem(position, out _, out _, out _, out var distance)
+					|| distance > CenteringTolerance))
 			{
-				ClearCollectionCurrentItemOverride();
-			}
-			else
-			{
-				_collectionCurrentItemOverrideScrollRequested = true;
-				ScheduleCollectionCurrentItemOverrideRetry();
+				_collectionScrollTargetItem = currentItem;
+				_collectionScrollTargetPosition = position;
+				_collectionScrollTargetAttempts = 0;
 			}
 
 			_centerLoopedCollectionCurrentItemOverride = itemsView.Loop;
@@ -1500,8 +1516,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (_collectionCurrentItemOverrideRetryCount >= MaxCollectionCurrentItemOverrideRetries)
 			{
-				CvTrace($"OverrideRetry budget exhausted {CvState}");
-				CvTrace("OverrideClear caller=ScheduleCollectionCurrentItemOverrideRetry");
 				ClearCollectionCurrentItemOverride();
 				return;
 			}
@@ -1509,7 +1523,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var dispatcherQueue = ListViewBase?.DispatcherQueue;
 			if (dispatcherQueue is null)
 			{
-				CvTrace("OverrideClear caller=ScheduleCollectionCurrentItemOverrideRetry");
 				ClearCollectionCurrentItemOverride();
 				return;
 			}
@@ -1578,14 +1591,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ClearCollectionCurrentItemOverride()
 		{
-			if (_collectionCurrentItemOverride is not null)
-				CvTrace($"OverrideClear {CvState}");
 			_collectionCurrentItemOverride = null;
 			_collectionCurrentItemOverridePosition = -1;
 			_collectionCurrentItemOverrideVersion = -1;
 			_collectionCurrentItemOverrideQueueVersion++;
 			_collectionCurrentItemOverrideRetryCount = 0;
-			_collectionCurrentItemOverrideScrollRequested = false;
 			StopWaitingForCollectionCurrentItemOverride();
 		}
 

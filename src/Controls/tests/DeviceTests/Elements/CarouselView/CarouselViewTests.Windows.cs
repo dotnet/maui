@@ -1711,12 +1711,6 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		static void TestTrace(string message)
-		{
-			if (AppContext.GetData("MAUI_CVTRACE") is System.Collections.Concurrent.ConcurrentQueue<string> trace)
-				trace.Enqueue($"{DateTime.UtcNow:HH:mm:ss.ffff} {message}");
-		}
-
 		static object[] CreateItems() =>
 			[new object(), new object(), new object(), new object(), new object()];
 
@@ -1857,7 +1851,6 @@ namespace Microsoft.Maui.DeviceTests
 					return;
 
 				int observedVersion = ++terminalViewChangedVersion;
-				TestTrace($"TEST settle terminal VC v={observedVersion} off=({scrollViewer.HorizontalOffset:0.##},{scrollViewer.VerticalOffset:0.##})");
 				_ = CompleteAfterQuietPeriodAsync(observedVersion, viewChangingVersion);
 			}
 
@@ -1865,7 +1858,6 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await Task.Delay(100);
 				await DrainDispatcherQueueAsync(scrollViewer);
-				TestTrace($"TEST settle quiet v={observedVersion}/{terminalViewChangedVersion} off=({scrollViewer.HorizontalOffset:0.##},{scrollViewer.VerticalOffset:0.##})");
 
 				// The handler recenters from a low-priority callback that can run at the end of the quiet
 				// period. Its ChangeView raises ViewChanging synchronously, so a newer ViewChanging means a
@@ -1881,7 +1873,6 @@ namespace Microsoft.Maui.DeviceTests
 			scrollViewer.ViewChanged += OnViewChanged;
 			try
 			{
-				TestTrace("TEST settle action");
 				action();
 				await settled.Task.WaitAsync(TimeSpan.FromSeconds(3));
 			}
