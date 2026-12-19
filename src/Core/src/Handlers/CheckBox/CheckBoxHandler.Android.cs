@@ -11,6 +11,8 @@ namespace Microsoft.Maui.Handlers
 {
 	public partial class CheckBoxHandler : ViewHandler<ICheckBox, AppCompatCheckBox>
 	{
+		(Java.Lang.ICharSequence? Text, float Size)? _nativeCaption;
+
 		public override bool NeedsContainer =>
 			(VirtualView as ICheckBoxContent)?.Content is IView || base.NeedsContainer;
 
@@ -43,15 +45,8 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			var text = content as string;
-			if (!string.IsNullOrEmpty(text))
-			{
-				var fontSize = this.GetRequiredService<IFontManager>().GetFontSize(Font.Default);
-				native.SetTextSize(fontSize.Unit, fontSize.Value);
-			}
-
 			var hadViewContent = ContainerView is CheckBoxContentHost { HasContent: true };
-			native.Text = text ?? string.Empty;
+			UpdateCaption(native, content);
 			UpdateValue(nameof(IViewHandler.ContainerView));
 
 			if (ContainerView is CheckBoxContentHost host)
@@ -64,6 +59,31 @@ namespace Microsoft.Maui.Handlers
 			{
 				UpdateValue(nameof(ICheckBox.Background));
 			}
+		}
+
+		void UpdateCaption(AppCompatCheckBox native, object? content)
+		{
+			if (content is null)
+			{
+				if (_nativeCaption is { } caption)
+				{
+					native.TextFormatted = caption.Text;
+					native.SetTextSize(global::Android.Util.ComplexUnitType.Px, caption.Size);
+					_nativeCaption = null;
+				}
+
+				return;
+			}
+
+			_nativeCaption ??= (native.TextFormatted, native.TextSize);
+			var text = content as string;
+			if (!string.IsNullOrEmpty(text))
+			{
+				var fontSize = this.GetRequiredService<IFontManager>().GetFontSize(Font.Default);
+				native.SetTextSize(fontSize.Unit, fontSize.Value);
+			}
+
+			native.Text = text ?? string.Empty;
 		}
 
 		protected override AppCompatCheckBox CreatePlatformView()
@@ -85,6 +105,7 @@ namespace Microsoft.Maui.Handlers
 		protected override void DisconnectHandler(AppCompatCheckBox platformView)
 		{
 			platformView.CheckedChange -= OnCheckedChange;
+			_nativeCaption = null;
 		}
 
 		// This is an Android-specific mapping

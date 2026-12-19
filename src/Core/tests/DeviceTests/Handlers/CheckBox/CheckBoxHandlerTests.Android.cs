@@ -11,6 +11,45 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CheckBoxHandlerTests
 	{
+		[Fact]
+		public Task NativeCaptionSurvivesUnsetContentAndIsRestoredWhenCleared()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var checkBox = new CheckBoxStub();
+				var handler = new NativeCaptionCheckBoxHandler();
+				handler.SetMauiContext(MauiContext);
+				handler.SetVirtualView(checkBox);
+				var native = GetNativeCheckBox(handler);
+				Assert.Equal("Native caption", native.Text);
+				var nativeSize = native.TextSize;
+
+				checkBox.Content = "MAUI caption";
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.Equal("MAUI caption", native.Text);
+
+				checkBox.Content = new LabelStub { Text = "View content" };
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.Equal(string.Empty, native.Text);
+
+				checkBox.Content = null;
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.Equal("Native caption", native.Text);
+				Assert.Equal(nativeSize, native.TextSize);
+			});
+		}
+
+		sealed class NativeCaptionCheckBoxHandler : CheckBoxHandler
+		{
+			protected override AppCompatCheckBox CreatePlatformView()
+			{
+				var native = base.CreatePlatformView();
+				native.Text = "Native caption";
+				native.SetTextSize(global::Android.Util.ComplexUnitType.Px, 50);
+				return native;
+			}
+		}
+
 		[Theory]
 		[InlineData(FlowDirection.MatchParent)]
 		[InlineData(FlowDirection.RightToLeft)]
