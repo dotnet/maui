@@ -247,6 +247,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ViewportSizedEmptyViewDoesNotPaintOverHeader()
+		{
+			SetupBuilder();
+			var empty = new Controls.Grid
+			{
+				HeightRequest = 160,
+				BackgroundColor = Microsoft.Maui.Graphics.Colors.Red,
+				Children = { new Label { Text = "No items", VerticalOptions = LayoutOptions.End } },
+			};
+			var header = new Controls.Grid
+			{
+				HeightRequest = 40,
+				BackgroundColor = Microsoft.Maui.Graphics.Colors.Blue,
+			};
+			var collection = MarginTestCollection(false, false, empty);
+			collection.HeightRequest = 160;
+			collection.Header = header;
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				var list = handler.PlatformView;
+				await AssertEventually(() => empty.Handler?.PlatformView is FrameworkElement { ActualHeight: >= 159 }
+					&& header.Handler?.PlatformView is FrameworkElement { ActualHeight: >= 39 });
+
+				var bitmap = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+				await bitmap.RenderAsync(list);
+				var pixels = (await bitmap.GetPixelsAsync()).ToArray();
+
+				global::Windows.UI.Color ReadColor(double y)
+				{
+					int row = (int)(y * bitmap.PixelHeight / list.ActualHeight);
+					int offset = (row * bitmap.PixelWidth + bitmap.PixelWidth / 2) * 4;
+					return global::Windows.UI.Color.FromArgb(pixels[offset + 3], pixels[offset + 2], pixels[offset + 1], pixels[offset]);
+				}
+
+				Assert.Equal(global::Microsoft.UI.Colors.Blue, ReadColor(15));
+				Assert.Equal(global::Microsoft.UI.Colors.Red, ReadColor(80));
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

@@ -74,6 +74,9 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			_emptyViewContentControl = GetTemplateChild("EmptyViewContentControl") as ContentControl;
+			_emptyViewLayout.DefaultListHost = ReferenceEquals(Template, UwpApp.Current.Resources["FormsListViewTemplate"])
+				? _emptyViewContentControl
+				: null;
 
 			_scrollViewer = GetTemplateChild("ScrollViewer") as ScrollViewer;
 
@@ -190,6 +193,7 @@ namespace Microsoft.Maui.Controls.Platform
 			bool _hasItemsSource;
 
 			internal bool HasContent => _content != null;
+			internal ContentControl DefaultListHost { get; set; }
 
 			internal void SetContent(FrameworkElement content, View formsContent)
 			{
@@ -264,12 +268,28 @@ namespace Microsoft.Maui.Controls.Platform
 					var (x, width) = GetContentSlot(finalSize.Width, desired.Width, inset.Left, inset.Right);
 					var (y, height) = GetContentSlot(finalSize.Height, desired.Height, inset.Top, inset.Bottom);
 
+					if (DefaultListHost is { } host)
+					{
+						// Only bring the overlay forward if decorations would hide smaller content in a cramped slot.
+						// Keep viewport-sized content under the header/footer and the native scrollbars.
+						bool needsForeground = NeedsForeground(finalSize.Width, desired.Width, inset.Left + inset.Right)
+							|| NeedsForeground(finalSize.Height, desired.Height, inset.Top + inset.Bottom);
+						int zIndex = needsForeground ? 1 : 0;
+						if (Canvas.GetZIndex(host) != zIndex)
+						{
+							Canvas.SetZIndex(host, zIndex);
+						}
+					}
+
 					_formsContent?.Arrange(new Rect(0, 0, width, height));
 					_content.Arrange(new WRect(x, y, width, height));
 				}
 
 				return finalSize;
 			}
+
+			static bool NeedsForeground(double available, double desired, double inset) =>
+				desired > 0 && desired < available && desired > available - inset;
 
 			static (double Start, double Extent) GetContentSlot(double available, double desired, double leading, double trailing)
 			{
