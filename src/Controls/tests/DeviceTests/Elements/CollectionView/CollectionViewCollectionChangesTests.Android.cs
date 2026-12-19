@@ -5118,6 +5118,52 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, 0)]
+		[InlineData(true, 8)]
+		public Task SynchronousGroupedRootRemovalsDoNotRescanQueuedReplacements(bool mixedChildren, int readsPerChange)
+		{
+			const int changeCount = 128;
+			const int removalCount = 64;
+			var groups = new ObservableCollection<ObservableCollection<string>>(Enumerable.Range(0, removalCount + 2)
+				.Select(i => new ObservableCollection<string> { i.ToString() }));
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				Layout(handler.PlatformView);
+				var source = (ObservableGroupedSource)adapter.ItemsSource;
+				var first = ((ObservableItemsSource)source.GetGroupItemsViewSource(0)).Snapshot;
+				var second = ((ObservableItemsSource)source.GetGroupItemsViewSource(1)).Snapshot;
+				var dispatcher = (MarshalingObservableCollection.ICollectionChangeDispatcher)adapter.CollectionChangedDispatcher;
+				var payload = new CountedReplacementItems { "item" };
+				var replacement = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, payload, payload, 0);
+				var delivered = 0;
+				Action deliver = () => delivered++;
+				Task.Run(() =>
+				{
+					for (int i = 0; i < changeCount; i++)
+						dispatcher.DispatchChange(deliver, true, replacement, mixedChildren && i % 2 == 1 ? second : first);
+				}).GetAwaiter().GetResult();
+
+				var readsBeforeRemoval = payload.CountReads;
+				for (int i = 0; i < removalCount; i++)
+				{
+					groups.RemoveAt(groups.Count - 1);
+					Assert.Equal(groups.Count, adapter.ItemCount);
+				}
+				Assert.Equal(0, delivered);
+				Assert.InRange(payload.CountReads - readsBeforeRemoval, 0, readsPerChange * changeCount);
+
+				await DispatchBarrier(view);
+				Assert.Equal(changeCount, delivered);
+				AssertItems(adapter.ItemsSource, "0", "1");
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]

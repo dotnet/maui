@@ -128,6 +128,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return true;
 			}
 
+			internal bool CanRemoveRootGroups(ObservableGroupedSource grouped, IList removed)
+			{
+				if (!HasOnlyUniqueNonShiftingChildChanges(grouped, allowMoves: false))
+					return false;
+
+				for (int i = 0; i < removed.Count; i++)
+					if (removed[i] is IEnumerable group &&
+						grouped.GetUniqueSnapshotForGroup(group) is { } snapshot && _children.ContainsKey(snapshot))
+						return false;
+
+				return true;
+			}
+
 			bool HasOnlyUniqueNonShiftingChildChanges(ObservableGroupedSource grouped, bool allowMoves)
 			{
 				if (_unsupported != 0 || _shiftCount != 0 || (!allowMoves && HasMoves))
@@ -1706,17 +1719,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (!ReferenceEquals(snapshot[index + i], removed[i]))
 					return false;
 
-			foreach (var pending in _pending)
+			if (_indexedSuffixCount == _pending.Count)
 			{
-				if (pending.Snapshot is not { IsGroupedRoot: false } child ||
-					pending.Change is not { } change || !IsIndexedReplacement(change))
+				if (_indexedSuffixSnapshot is not { IsGroupedRoot: false } child || !HasOnlyBackgroundReplacements(child))
 					return false;
 				var groupIndex = grouped.GetUniqueGroupIndex(child);
-				if (groupIndex < 0 || (groupIndex >= index && groupIndex < index + count))
-					return false;
+				return groupIndex >= 0 && (groupIndex < index || groupIndex >= index + count);
 			}
 
-			return true;
+			return GetIndexedBacklog().CanRemoveRootGroups(grouped, removed);
 		}
 
 		bool CanRemoveAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index, int count)
