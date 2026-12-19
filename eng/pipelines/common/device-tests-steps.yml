@@ -235,6 +235,8 @@ steps:
       $exclude = @()
       foreach ($category in $categories) { $exclude += @('--filter-not-trait', "Category=$category") }
       $shards += New-Object psobject -Property @{ Name = 'Uncategorized'; Filter = $exclude }
+      # DO NOT MERGE: CarouselView flake trace probe.
+      $shards = @(1..30 | ForEach-Object { New-Object psobject -Property @{ Name = "CarouselView$_"; Filter = @('--filter-trait', 'Category=CarouselView') } })
 
       $resultsRoot = "$(TestResultsDirectory)"
       $noBuild = '${{ parameters.device }}' -eq 'packaged'

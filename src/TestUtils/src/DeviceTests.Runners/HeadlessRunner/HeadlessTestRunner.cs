@@ -136,6 +136,7 @@ public sealed class HeadlessTestRunner(HeadlessRunnerOptions runnerOptions, Test
 					if (IsHangWatched(node))
 						watchdog.Started(node.Uid.Value, node.DisplayName);
 					Console.WriteLine($"TEST_START: {node.DisplayName}");
+					AppContext.SetData("MAUI_CVTRACE", new System.Collections.Concurrent.ConcurrentQueue<string>());
 #if WINDOWS
 					MauiTestApplication.CaptureWindowsResourcePressureDump();
 #endif
@@ -143,6 +144,13 @@ public sealed class HeadlessTestRunner(HeadlessRunnerOptions runnerOptions, Test
 				else if (state is not null and not DiscoveredTestNodeStateProperty)
 				{
 					watchdog.Finished(node.Uid.Value, node.DisplayName);
+					if (state is FailedTestNodeStateProperty or ErrorTestNodeStateProperty
+						&& AppContext.GetData("MAUI_CVTRACE") is System.Collections.Concurrent.ConcurrentQueue<string> cvTrace
+						&& !cvTrace.IsEmpty)
+					{
+						foreach (var line in cvTrace)
+							Console.WriteLine($"CVTRACE: {line}");
+					}
 #if WINDOWS
 					if (state is FailedTestNodeStateProperty or ErrorTestNodeStateProperty)
 						MauiTestApplication.CaptureWindowsTestFailureDump(node.DisplayName);
