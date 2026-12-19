@@ -684,8 +684,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				foreach (var pending in _pending)
 				{
 					// The remove and insert shift local indices at and after each endpoint.
-					if (pending.Snapshot is not { IsGroupedRoot: false } snapshot || pending.Change is not { } change)
+					if (pending.Snapshot is not { } snapshot || pending.Change is not { } change)
 						return false;
+					if (snapshot.IsGroupedRoot)
+					{
+						// A root move strictly after both endpoints preserves their flattened positions.
+						if (pending.Kind == PendingKind.BackgroundChange && grouped.HasOnlyGroupedItems &&
+							snapshot.OriginalCollection is IList && IsIndexedMove(change) &&
+							Math.Min(change.OldStartingIndex, change.NewStartingIndex) > lastEndpointGroup &&
+							Math.Max(change.OldStartingIndex, change.NewStartingIndex) <= snapshot.Count - change.NewItems!.Count)
+							continue;
+						return false;
+					}
 					if (IsIndexedMove(change))
 					{
 						var moveEnd = Math.Max(change.OldStartingIndex, change.NewStartingIndex) + change.NewItems!.Count;

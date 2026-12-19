@@ -1683,6 +1683,42 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(3, true)]
+		[InlineData(0, false)]
+		public Task NativeCrossGroupReorderOvertakesOnlyDisjointRootMoves(int destination, bool movesInline)
+		{
+			var first = new ObservableCollection<string> { "a", "b" };
+			var second = new ObservableCollection<string> { "c", "d" };
+			var third = new ObservableCollection<string> { "e" };
+			var fourth = new ObservableCollection<string> { "f" };
+			var groups = new ObservableCollection<ObservableCollection<string>> { first, second, third, fourth };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = view.CanReorderItems = view.CanMixGroups = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var completed = 0;
+			view.ReorderCompleted += (_, _) => completed++;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				Layout(handler.PlatformView);
+				Task.Run(() => groups.Move(2, destination)).GetAwaiter().GetResult();
+
+				Assert.Equal(movesInline, adapter.OnItemMove(1, 2));
+				Assert.Equal(movesInline ? 1 : 0, completed);
+				if (movesInline)
+				{
+					Assert.Equal(new[] { "a" }, first);
+					Assert.Equal(new[] { "c", "b", "d" }, second);
+					AssertItems(adapter.ItemsSource, "a", "c", "b", "d", "e", "f");
+				}
+
+				await DispatchBarrier(view);
+				Assert.Equal(groups.SelectMany(group => group), Items(adapter.ItemsSource));
+			});
+		}
+
+		[Theory]
 		[InlineData(0, true, false)]
 		[InlineData(1, false, false)]
 		[InlineData(2, false, false)]
