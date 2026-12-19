@@ -2026,9 +2026,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset)]
-		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView)]
-		public async Task NewScrollSupersedesQueuedSelectionCorrection(ItemsUpdatingScrollMode scrollMode)
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, 3, 0, 0)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, 3, 0, 0)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, 2, 3, 1)]
+		public async Task NewScrollSupersedesQueuedSelectionCorrection(ItemsUpdatingScrollMode scrollMode,
+			int selectionIndex, int removedIndex, int jumpIndex)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<string> { "A", "B", "C" };
@@ -2045,24 +2047,26 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var recycler = handler.PlatformView;
 				await recycler.WaitForLayoutOrNonZeroSize();
-				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A") && GetPlatformPosition(handler) == 0);
 				var adapter = recycler.GetAdapter();
 				var layout = new ScrollRecordingLayoutManager(recycler.Context);
 				recycler.SetLayoutManager(layout);
-				using var observer = new RemovalObserver(() => carousel.ScrollTo(0, position: ScrollToPosition.Center, animate: false));
+				using var observer = new RemovalObserver(() => carousel.ScrollTo(jumpIndex, position: ScrollToPosition.Center, animate: false));
 				adapter.RegisterAdapterDataObserver(observer);
 				try
 				{
 					Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
 					items.Add("D");
-					carousel.CurrentItem = "D";
-					items.RemoveAt(0);
+					carousel.CurrentItem = items[selectionIndex];
+					items.RemoveAt(removedIndex);
 
-					await AssertEventually(() => layout.Targets.IndexOf(3) >= 0 &&
-						layout.Targets.LastIndexOf(0) > layout.Targets.IndexOf(3) &&
-						carousel.Position == 0 && Equals(carousel.CurrentItem, "replacement") && GetPlatformPosition(handler) == 0,
+					await AssertEventually(() => layout.Targets.IndexOf(selectionIndex) >= 0 &&
+						layout.Targets.LastIndexOf(jumpIndex) > layout.Targets.IndexOf(selectionIndex) &&
+						carousel.Position == jumpIndex && Equals(carousel.CurrentItem, items[jumpIndex]) &&
+						GetPlatformPosition(handler) == jumpIndex,
 						message: "The removal observer's newer jump did not supersede the replayed selection.");
-					Assert.DoesNotContain(2, layout.Targets);
+					if (removedIndex < selectionIndex)
+						Assert.DoesNotContain(selectionIndex - 1, layout.Targets);
 				}
 				finally
 				{
