@@ -821,11 +821,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Theory]
-		[InlineData(false, true, 95, true)]
-		[InlineData(true, true, 95, true)]
-		[InlineData(false, false, 95, true)]
-		[InlineData(true, false, 95, true)]
-		[InlineData(false, false, 100, false)]
+		[InlineData(false, true, 94, true)]
+		[InlineData(true, true, 94, true)]
+		[InlineData(false, false, 94, true)]
+		[InlineData(true, false, 94, true)]
+		[InlineData(false, false, 95, false)]
+		[InlineData(true, false, 95, false)]
 		public void AutoSizedItemWrapsWhenPrecedingFixedItemCannotShrink(
 			bool hasBasis, bool fixedItemHasShrink, double availableWidth, bool wraps)
 		{
@@ -839,7 +840,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			autoSize.Margin = new Thickness(5, 0, 0, 0);
 			FlexLayout.SetShrink(autoSize, 0);
 			if (hasBasis)
-				FlexLayout.SetBasis(autoSize, new FlexBasis(50));
+				FlexLayout.SetBasis(autoSize, new FlexBasis(45));
 			flexLayout.Add(fixedSize);
 			flexLayout.Add(autoSize);
 
@@ -847,8 +848,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			flexLayout.CrossPlatformArrange(new Rect(0, 0, availableWidth, measured.Height));
 
 			Assert.Equal(new Rect(10, 0, 40, 40), fixedSize.Frame);
-			Assert.Equal(wraps ? new Rect(10, 40, 40, 40) : new Rect(60, 0, 40, 40), autoSize.Frame);
+			Assert.Equal(wraps ? new Rect(5, 40, 40, 40) : new Rect(55, 0, 40, 40), autoSize.Frame);
 			Assert.Equal(wraps ? 80 : 40, measured.Height);
+		}
+
+		[Theory]
+		[InlineData(FlexDirection.Row, 85, false)]
+		[InlineData(FlexDirection.Row, 84, true)]
+		[InlineData(FlexDirection.Column, 85, false)]
+		[InlineData(FlexDirection.Column, 84, true)]
+		public void AutoSizedItemWrapsOnlyWhenItsOuterSizeDoesNotFit(FlexDirection direction, double available, bool wraps)
+		{
+			var flexLayout = AttachWithExplicitContentSizing(new Grid(), new FlexLayout { Direction = direction, Wrap = FlexWrap.Wrap });
+			bool isRow = direction == FlexDirection.Row;
+			var fixedSize = CreateHandlerBackedView(new Size(40, 40));
+			if (isRow)
+				fixedSize.WidthRequest = 40;
+			else
+				fixedSize.HeightRequest = 40;
+			var autoSize = CreateHandlerBackedView(new Size(40, 40));
+			autoSize.Margin = isRow ? new Thickness(0, 0, 5, 0) : new Thickness(0, 0, 0, 5);
+			FlexLayout.SetShrink(fixedSize, 0);
+			FlexLayout.SetShrink(autoSize, 0);
+			flexLayout.Add(fixedSize);
+			flexLayout.Add(autoSize);
+
+			var measured = isRow
+				? flexLayout.CrossPlatformMeasure(available, double.PositiveInfinity)
+				: flexLayout.CrossPlatformMeasure(double.PositiveInfinity, available);
+			Assert.Equal(isRow ? new Size(wraps ? 45 : 85, wraps ? 80 : 40) : new Size(wraps ? 80 : 40, wraps ? 45 : 85), measured);
+
+			flexLayout.CrossPlatformArrange(new Rect(Point.Zero, measured));
+
+			Assert.Equal(new Rect(0, 0, 40, 40), fixedSize.Frame);
+			var secondPosition = isRow != wraps ? new Point(40, 0) : new Point(0, 40);
+			Assert.Equal(new Rect(secondPosition, new Size(40, 40)), autoSize.Frame);
 		}
 
 		// A wrapping FlexLayout whose items have an explicit size and a margin was measured

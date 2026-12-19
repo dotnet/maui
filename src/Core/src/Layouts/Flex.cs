@@ -244,6 +244,10 @@ namespace Microsoft.Maui.Layouts.Flex
 
 		internal bool UseExplicitContentSize { get; set; }
 
+		internal bool UsesContentSizeOnWrappingMainAxis =>
+			Parent is { UseExplicitContentSize: true, Wrap: not Wrap.NoWrap } &&
+			Position != Position.Absolute && SelfSizing != null;
+
 		///<summary>This property defines how the layout engine will distribute space between and around child items that have been arranged on multiple lines. This property is ignored if the root item does not have its <see cref="P:Microsoft.Maui.Controls.Flex.Item.Wrap" /> property set to Wrap or WrapReverse.</summary>
 		///<remarks>The default value for this property is Stretch.</remarks>
 		/// <value>The content of the align.</value>
@@ -566,9 +570,12 @@ namespace Microsoft.Maui.Layouts.Flex
 						!float.IsNaN(layout.vertical ? child.Height : child.Width);
 					// Explicitly sized views keep their measured size when arranged, even when
 					// the engine shrinks their slots. Only rely on shrink from auto-sized views.
-					bool use_outer_size = layout.size_dim > 0 && (line_has_explicit_shrink ||
+					// Auto-sized items with normalized measurements keep their margin-inclusive fit check.
+					bool use_outer_size = item.UseExplicitContentSize &&
+						((!has_explicit_size && child.Basis.IsAuto && child.UsesContentSizeOnWrappingMainAxis) ||
+						(layout.size_dim > 0 && (line_has_explicit_shrink ||
 						(line_has_explicit_size && layout.flex_shrinks == 0 && child.Shrink == 0) ||
-						(has_explicit_size && child.Basis.IsAuto && (layout.flex_shrinks == 0 || child.Shrink > 0)));
+						(has_explicit_size && child.Basis.IsAuto && (layout.flex_shrinks == 0 || child.Shrink > 0)))));
 					if (flex_tolerance < (use_outer_size ? child_outer_size : child_size))
 					{
 						// Not enough space for this child on this line, layout the

@@ -513,6 +513,8 @@ namespace Microsoft.Maui.Controls
 
 		internal bool InMeasureMode { get; set; }
 
+		bool IsHorizontalMainAxis => Direction is FlexDirection.Row or FlexDirection.RowReverse;
+
 		void AddFlexItem(int index, IView child)
 		{
 			if (_root == null)
@@ -533,6 +535,8 @@ namespace Microsoft.Maui.Controls
 				{
 					Size request;
 					bool useExplicitContentSize = it.Parent.UseExplicitContentSize;
+					bool useMainAxisContentSize = it.UsesContentSizeOnWrappingMainAxis;
+					bool mainAxisIsHorizontal = IsHorizontalMainAxis;
 
 					if (inMeasureMode)
 					{
@@ -553,18 +557,15 @@ namespace Microsoft.Maui.Controls
 						// Measuring with the wider constraint lets wrapping content (e.g. Label
 						// text) wrap against a width it will never receive at arrange time, and
 						// the overflowing line ends up cut off. Tighten each axis by the item's
-						// margins first...
-						// (Note: IView.Measure subtracts the margin from this constraint once more
-						// before the platform measures. That mirrors the arrange path, where the
-						// engine frame is already reduced by the margin and ComputeFrame subtracts
-						// it again from the bounds. What matters for wrapping content is that the
-						// two paths agree on the final size.)
-						if (!hasExplicitWidth && !double.IsPositiveInfinity(sizeConstraints.Width))
+						// margins first when the arrange path also subtracts them twice.
+						if (!hasExplicitWidth && !(useMainAxisContentSize && mainAxisIsHorizontal) &&
+							!double.IsPositiveInfinity(sizeConstraints.Width))
 						{
 							sizeConstraints.Width = Math.Max(0, sizeConstraints.Width - (it.MarginLeft + it.MarginRight));
 						}
 
-						if (!hasExplicitHeight && !double.IsPositiveInfinity(sizeConstraints.Height))
+						if (!hasExplicitHeight && !(useMainAxisContentSize && !mainAxisIsHorizontal) &&
+							!double.IsPositiveInfinity(sizeConstraints.Height))
 						{
 							sizeConstraints.Height = Math.Max(0, sizeConstraints.Height - (it.MarginTop + it.MarginBottom));
 						}
@@ -574,8 +575,6 @@ namespace Microsoft.Maui.Controls
 						// its minimum and maximum), so include the margin that the child's measure
 						// pass will remove. Auto-sized items use the engine's cross-axis size (w/h),
 						// which already accounts for the margin.
-						bool mainAxisIsHorizontal = Direction == FlexDirection.Row || Direction == FlexDirection.RowReverse;
-
 						if (mainAxisIsHorizontal)
 						{
 							if (hasExplicitHeight)
@@ -607,6 +606,15 @@ namespace Microsoft.Maui.Controls
 					{
 						// Arrange pass, do not ever run a measure here!
 						request = child.DesiredSize;
+					}
+
+					// The engine adds margins to the main-axis content size when laying out a line.
+					if (useMainAxisContentSize && it.Basis.IsAuto)
+					{
+						if (mainAxisIsHorizontal && float.IsNaN(it.Width))
+							request.Width = Math.Max(0, request.Width - (it.MarginLeft + it.MarginRight));
+						else if (!mainAxisIsHorizontal && float.IsNaN(it.Height))
+							request.Height = Math.Max(0, request.Height - (it.MarginTop + it.MarginBottom));
 					}
 
 					// When WidthRequest/HeightRequest is explicitly set, the Flex.Item already has
@@ -672,15 +680,17 @@ namespace Microsoft.Maui.Controls
 				return bounds;
 			}
 
-			// For an explicitly sized dimension the engine frame is that size, placed after the
-			// leading margin. IView.Arrange expects bounds that include the margins.
-			if (!float.IsNaN(item.Width))
+			// A content-sized engine frame starts after the leading margin.
+			// IView.Arrange expects bounds that include the margins.
+			bool useMainAxisContentSize = item.UsesContentSizeOnWrappingMainAxis;
+			bool mainAxisIsHorizontal = IsHorizontalMainAxis;
+			if (!float.IsNaN(item.Width) || (useMainAxisContentSize && mainAxisIsHorizontal))
 			{
 				bounds.X -= item.MarginLeft;
 				bounds.Width += item.MarginLeft + item.MarginRight;
 			}
 
-			if (!float.IsNaN(item.Height))
+			if (!float.IsNaN(item.Height) || (useMainAxisContentSize && !mainAxisIsHorizontal))
 			{
 				bounds.Y -= item.MarginTop;
 				bounds.Height += item.MarginTop + item.MarginBottom;
