@@ -353,7 +353,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var reportInScrolled = _initialized && !Carousel.Loop && !IsInLayout && !_isInternalPositionUpdate &&
-				!supersededCorrection && args.ScrollToPosition == Microsoft.Maui.Controls.ScrollToPosition.Start &&
+				!supersededCorrection &&
+				args.ScrollToPosition is Microsoft.Maui.Controls.ScrollToPosition.Start or Microsoft.Maui.Controls.ScrollToPosition.MakeVisible &&
 				!ItemsViewAdapter.CollectionChangedDispatcher.HasPendingChanges;
 			ApplyScrollTo(args, position, supersededCorrection, reportInScrolled);
 		}
@@ -1131,7 +1132,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// A jump's alignment can raise Scrolled before the final layout report.
 			if (IsCurrentApplicationJump())
 			{
-				// An immediate Start jump has no second alignment step. Publish selection
+				// Immediate Start and MakeVisible jumps have no second alignment step. Publish selection
 				// before application Scrolled subscribers read it, without mapping another jump.
 				if (_applicationJump is { ReportInScrolled: true } && e.CenterItemIndex >= 0 &&
 					!ItemsViewAdapter.CollectionChangedDispatcher.HasPendingChanges && !HasPendingPosition() && !HasPendingItemRequest())

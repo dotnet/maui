@@ -2724,8 +2724,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ImmediateStartJumpReportsPositionBeforeScrolledSubscribers()
+		[Theory]
+		[InlineData(ScrollToPosition.Start)]
+		[InlineData(ScrollToPosition.MakeVisible)]
+		public async Task ImmediateJumpReportsPositionBeforeScrolledSubscribers(ScrollToPosition alignment)
 		{
 			SetupBuilder();
 			var carousel = new CarouselView
@@ -2748,7 +2750,10 @@ namespace Microsoft.Maui.DeviceTests
 						positionInScrolled ??= carousel.Position;
 				};
 
-				carousel.ScrollTo(1, position: ScrollToPosition.Start, animate: false);
+				if (alignment == ScrollToPosition.MakeVisible)
+					carousel.ScrollTo(1, animate: false);
+				else
+					carousel.ScrollTo(1, position: alignment, animate: false);
 
 				await AssertEventually(() => positionInScrolled.HasValue);
 				Assert.Equal(1, positionInScrolled);
