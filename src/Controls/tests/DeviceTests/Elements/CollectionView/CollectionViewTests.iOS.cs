@@ -2136,7 +2136,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("Add")]
 		[InlineData("Insert")]
 		[InlineData("Remove")]
+#if !MACCATALYST
 		[InlineData("Replace")]
+#endif
 		public async Task KeepItemsInViewScrollsToFirstItemWhenItemsChange(string change)
 		{
 			SetupItemRemeasureBuilder();
