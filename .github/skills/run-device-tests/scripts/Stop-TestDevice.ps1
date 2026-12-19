@@ -147,6 +147,10 @@ elseif ($state.Platform -eq 'ios' -and $state.Device) {
         }
     }
     & xcrun simctl spawn $state.Device log show --last 15m --style compact *> (Join-Path $ResultsDirectory 'simulator.log')
+    # Busy system daemons fill the 15-minute window above, so also keep the test app's own output
+    # (including a hang watchdog's report) for the whole run.
+    $runStart = (Get-Item -LiteralPath $ResultsDirectory).CreationTime.ToString('yyyy-MM-dd HH:mm:ss')
+    & xcrun simctl spawn $state.Device log show --start $runStart --style compact --predicate 'process BEGINSWITH "Microsoft.Maui."' *> (Join-Path $ResultsDirectory 'app.log')
     & xcrun simctl shutdown $state.Device
     & xcrun simctl delete $state.Device
     if ($LASTEXITCODE -ne 0) { throw "Could not delete job-owned simulator $($state.Device)." }

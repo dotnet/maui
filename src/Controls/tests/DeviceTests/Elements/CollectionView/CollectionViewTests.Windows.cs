@@ -3546,7 +3546,7 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
 				var platform = handler.PlatformView;
-				await AssertEventually(() => platform.SelectedItems.Count() == 2);
+				await AssertEventually(() => platform.SelectedItems.Count() == 2, message: "The initial selection never reached the native view.");
 				await DrainSelectionQueue();
 				var reset = false;
 				platform.SelectionChanged += OnNativeSelectionChanged;
@@ -3554,14 +3554,15 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					platform.Deselect(0);
 					platform.Select(1);
-					await AssertEventually(() => reset);
+					await AssertEventually(() => reset, message: "The native replacement was never selected.");
 				}
 				finally
 				{
 					platform.SelectionChanged -= OnNativeSelectionChanged;
 				}
 
-				await AssertEventually(() => collectionView.SelectedItems.Contains(replacement));
+				await AssertEventually(() => collectionView.SelectedItems.Contains(replacement),
+					message: "The reset dropped the pending native replacement from SelectedItems.");
 				AssertSelection();
 				secondSibling.Clear();
 				await DrainSelectionQueue();
@@ -4591,9 +4592,13 @@ namespace Microsoft.Maui.DeviceTests
 						Console.WriteLine($"TEST_DIAG: {stage}: no repeater");
 						return;
 					}
-					var lines = new System.Text.StringBuilder($"TEST_DIAG: {stage}: {repeater.Children.Count} repeater children");
-					foreach (var child in repeater.Children)
+					var childCount = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(repeater);
+					var lines = new System.Text.StringBuilder($"TEST_DIAG: {stage}: {childCount} repeater children");
+					for (int i = 0; i < childCount; i++)
 					{
+						if (Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(repeater, i) is not UIElement child)
+							continue;
+
 						var visited = new HashSet<Microsoft.UI.Xaml.DependencyObject>();
 						var chain = new List<string>();
 						for (Microsoft.UI.Xaml.DependencyObject current = child; current is not null && chain.Count < 64;
