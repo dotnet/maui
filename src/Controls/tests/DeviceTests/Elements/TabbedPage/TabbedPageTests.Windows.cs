@@ -2236,6 +2236,7 @@ namespace Microsoft.Maui.DeviceTests
 					nav.SetBinding(property, binding);
 				else
 					nav.ClearValue(property);
+				Microsoft.Maui.Controls.Platform.AdaptiveTabDiagnostics.Write($"TEST pane initial={nav.PaneDisplayMode} source={source.PaneDisplayMode}");
 
 				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
 				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
