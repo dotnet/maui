@@ -288,8 +288,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 					if (DefaultListHost is { } host)
 					{
-						// Only bring the overlay forward if decorations would hide smaller content in a cramped slot.
-						// Keep viewport-sized content under the header/footer and the native scrollbars.
+						// Keep native decorations in front while there is space to show part of the EmptyView.
+						// Only raise smaller content when the decorations consume the entire viewport.
 						bool needsForeground = NeedsForeground(finalSize.Width, desired.Width, inset.Left + inset.Right)
 							|| NeedsForeground(finalSize.Height, desired.Height, inset.Top + inset.Bottom);
 						int zIndex = needsForeground ? 1 : 0;
@@ -307,7 +307,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			static bool NeedsForeground(double available, double desired, double inset) =>
-				desired > 0 && desired < available && desired > available - inset;
+				desired > 0 && desired < available && inset >= available;
 
 			static (double Start, double Extent) GetContentSlot(double available, double desired, double leading, double trailing)
 			{

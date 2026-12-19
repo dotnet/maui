@@ -248,29 +248,34 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ViewportSizedEmptyViewDoesNotPaintOverHeader()
+		[Theory]
+		[InlineData(160, 160, 40)]
+		[InlineData(200, 140, 90)]
+		public async Task OversizedEmptyViewDoesNotPaintOverHeader(double viewportHeight, double emptyHeight, double headerHeight)
 		{
 			SetupBuilder();
 			var empty = new Controls.Grid
 			{
-				HeightRequest = 160,
+				HeightRequest = emptyHeight,
 				BackgroundColor = Microsoft.Maui.Graphics.Colors.Red,
 				Children = { new Label { Text = "No items", VerticalOptions = LayoutOptions.End } },
 			};
 			var header = new Controls.Grid
 			{
-				HeightRequest = 40,
+				HeightRequest = headerHeight,
 				BackgroundColor = Microsoft.Maui.Graphics.Colors.Blue,
 			};
 			var collection = MarginTestCollection(false, false, empty);
-			collection.HeightRequest = 160;
+			collection.HeightRequest = viewportHeight;
 			collection.Header = header;
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
 			{
 				var list = handler.PlatformView;
-				await AssertEventually(() => empty.Handler?.PlatformView is FrameworkElement { ActualHeight: >= 159 }
-					&& header.Handler?.PlatformView is FrameworkElement { ActualHeight: >= 39 });
+				await AssertEventually(() => empty.Handler?.PlatformView is FrameworkElement native
+					&& native.ActualHeight >= emptyHeight - 1
+					&& header.Handler?.PlatformView is FrameworkElement headerNative
+					&& headerNative.ActualHeight >= headerHeight - 1
+					&& Math.Abs(MarginTestBounds(native, list).Top - (viewportHeight - emptyHeight)) <= 1);
 
 				var bitmap = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
 				await bitmap.RenderAsync(list);
@@ -283,8 +288,8 @@ namespace Microsoft.Maui.DeviceTests
 					return global::Windows.UI.Color.FromArgb(pixels[offset + 3], pixels[offset + 2], pixels[offset + 1], pixels[offset]);
 				}
 
-				Assert.Equal(global::Microsoft.UI.Colors.Blue, ReadColor(15));
-				Assert.Equal(global::Microsoft.UI.Colors.Red, ReadColor(80));
+				Assert.Equal(global::Microsoft.UI.Colors.Blue, ReadColor(headerHeight - 10));
+				Assert.Equal(global::Microsoft.UI.Colors.Red, ReadColor(headerHeight + 20));
 			});
 		}
 
