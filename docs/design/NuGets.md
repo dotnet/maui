@@ -10,7 +10,7 @@ There are several artifacts in the .NET MAUI "universe":
   * `Microsoft.Maui.Controls` - The super/root package of .NET MAUI Controls
     * `Microsoft.Maui.Controls.Core` - The Controls assemblies
     * `Microsoft.Maui.Controls.Xaml` - The XAML parser
-    * `Microsoft.Maui.Controls.Build.Tasks` - XAML source generators, targets and globs
+    * `Microsoft.Maui.Controls.Build.Tasks` - The real set of XAML[C|G] targets and globs
   * `Microsoft.Maui.Resizetizer` - The framework-and-platform-agnostic asset generator and integrator
   * `Microsoft.Maui.Core` - The base interfaces and handlers for all .NET MAUI things
   * `Microsoft.Maui.Essentials` - The core set of framework-agnostic, cross-platform APIs
@@ -132,7 +132,7 @@ When the targets were all in the workload, they all ran at a point where the TFM
 
 This is the real work folder and is just `netstandard` because that is the TFM of the build tasks assembly - and that is just because this needs to be loaded by both the full MSBuild and the dotnet core MSBuild.
 
-These targets follow the structure outlined above with some props files and then the targets files importing a before and after targets. Some of the things that these files do is set the globs and include the various XAML compiler tasks. It also hooks up the analyzers.
+These targets follow the structure outlined above with some props files and then the targets files importing a before and after targets. Some of the things that these files do is set the globs and include the various XAML compiler tasks. It also hooks up the analyzers and AOT profiles.
 
 **Root Files**
 
@@ -151,6 +151,10 @@ The targets and tasks in this NuGet are pretty minimal and really just set some 
 The targets and props in Resizetizer are pretty standard and really all fit into 1 file. However, to be consistent we have the 4 base files.
 
 The properties, targets and tasks are all imported on all platforms and are conditioned per TFM.
+
+If a `buildTransitive` target supplies the same `MauiImage` to both the app and a referenced project, Resizetizer keeps the app's item when the source path and image processing settings match and no conflicting image has the same output name. When images with the same output name differ in source path or settings, all items retain their original order for duplicate-output validation. If `ResizetizerErrorOnDuplicateOutputFilename=false`, the last item still wins.
+
+Processing settings are compared using Resizetizer's parsed values and defaults, so equivalent values such as `Resize="True"` and `Resize="true"` do not create a duplicate-output error. For GIFs, an omitted `Resize` is treated as `false` before comparison.
 
 #### Targets in Blazor WebView
 

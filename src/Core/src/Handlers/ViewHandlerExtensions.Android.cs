@@ -30,7 +30,8 @@ namespace Microsoft.Maui
 			}
 
 			var destination = context.ToCrossPlatformRectInReferenceFrame(l, t, r, b);
-			return arrangeFunc is null ? virtualView.Arrange(destination) : arrangeFunc(destination);
+			arrangeFunc ??= virtualView.Arrange;
+			return arrangeFunc(destination);
 		}
 
 		// TODO: Possibly reconcile this code with LayoutViewGroup.OnMeasure
@@ -118,11 +119,18 @@ namespace Microsoft.Maui
 
 			var (left, top, right, bottom) = context.ToPixels(frame);
 
-			// Mirrors within an RTL parent's padded content box so asymmetric padding (e.g. landscape display-cutout insets)
-			// doesn't shift the child (dotnet/maui#36543). Done in Java to avoid a peer lookup of the parent.
-			PlatformInterop.LayoutView(platformView, left, top, right, bottom);
+			var viewParent = platformView.Parent;
+			if (viewParent?.LayoutDirection == LayoutDirection.Rtl && viewParent is View parentView)
+			{
+				// Mirror within the parent's padded content box so asymmetric padding (e.g. landscape display-cutout insets) doesn't shift the child (dotnet/maui#36543).
+				var width = right - left;
+				left = parentView.Width - parentView.PaddingRight - (left - parentView.PaddingLeft) - width;
+				right = left + width;
+			}
 
-			Handlers.ViewHandler.InvokeFrame(viewHandler, frame);
+			platformView.Layout(left, top, right, bottom);
+
+			viewHandler.Invoke(nameof(IView.Frame), frame);
 		}
 
 		/// <summary>
